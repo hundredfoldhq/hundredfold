@@ -125,6 +125,15 @@ export const REFUSED_REMOVALS: string[] = [
   // A redirection beside a protected operand does not hide it.
   "rm -rf / > /dev/null",
   "rm -rf / 2> /dev/null",
+  // The `&` or `|` of a redirection is not a separator.
+  "rm -rf x 2>&1 /",
+  "rm -rf x 2>&1 $HOME",
+  "rm -rf x >&2 $HOME",
+  "rm -rf x &>/dev/null $HOME",
+  "rm -rf x &> /dev/null /usr",
+  "rm -rf x >| log $HOME",
+  "rm -rf x >|log /usr",
+  "rm -rf x 2>&- ~",
   "rm -rf ${HOME%/}",
   "FOO=1 rm -rf /",
   "sudo rm -rf /",
@@ -165,6 +174,13 @@ export const ALLOWED_REMOVALS: string[] = [
   "rm -rf build >> /tmp/rm.log",
   "rm -rf build 2>/dev/null",
   "rm -rf build > /dev/null; echo ran-ok",
+  "rm -rf build >/dev/null 2>&1",
+  "rm -rf build > /dev/null 2>&1",
+  "rm -rf build &> /dev/null",
+  "rm -rf build >| /tmp/log",
+  "rm -rf build 2>&1 | tee /tmp/log",
+  // A quoted word holding spaces is one operand.
+  'rm -rf /tmp/x "; ls /"',
   // A quoted separator is part of a specific path.
   'rm -rf "a;b"',
   "rm -rf 'x|y' /tmp/z",

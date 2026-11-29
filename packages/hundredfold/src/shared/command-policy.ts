@@ -200,17 +200,18 @@ function commandSegments(text: string): string[] {
 
 /**
  * One piece of shell text at a time: a quoted string (to its closing quote, or
- * the end when unclosed), a backslash escape, a command separator (captured),
- * or a run of anything else.
+ * the end when unclosed), a backslash escape, a redirection operator holding
+ * `&` or `|` (`>&2`, `2>&1`, `&>`, `>|`), a command separator (captured), or a
+ * run of anything else.
  */
-const SEPARATOR_SCAN = /'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|([;&|\n`()])|[^'"\\;&|\n`()]+/g;
+const SEPARATOR_SCAN = /'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|[<>]&\d*-?|&>>?|>\||([;&|\n`()])|[^'"\\;&|\n`()<>]+|[<>]/g;
 
 /**
  * The commands of a shell text split as the shell splits them: a separator
  * inside quotes or after a backslash (`rm -rf "a;b" /`, `x\|y`) is part of a
- * word. Judged alongside {@link commandSegments}, which still finds a command
- * written inside a quoted string or a heredoc, so a removal is refused when
- * either reading refuses it.
+ * word, and so is the `&` or `|` of a redirection. Judged alongside
+ * {@link commandSegments}, which still finds a command written inside a quoted
+ * string or a heredoc, so a removal is refused when either reading refuses it.
  */
 function quotedCommandSegments(text: string): string[] {
   const segments = [""];
@@ -219,6 +220,15 @@ function quotedCommandSegments(text: string): string[] {
     else segments[segments.length - 1] += piece;
   }
   return segments;
+}
+
+/** One shell word: quoted strings and escapes are part of it, so `"a b"` is one word. */
+const SHELL_WORD = /(?:'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|[^\s'"\\])+/g;
+
+/** A command's words split on whitespace (the text reading), or on whitespace outside quotes (the shell's reading). */
+function commandWords(segment: string, shellReading: boolean): string[] {
+  const text = withoutComment(segment);
+  return shellReading ? (text.match(SHELL_WORD) ?? []) : text.trim().split(/\s+/).filter(Boolean);
 }
 
 /**
@@ -236,8 +246,11 @@ function withoutComment(segment: string): string {
 
 /** The reason `text` is refused as a destructive command, if any of its commands is. */
 function destructiveCommandReason(text: string): string | undefined {
-  for (const segment of [...commandSegments(text), ...quotedCommandSegments(text)]) {
-    const raw = withoutComment(segment).trim().split(/\s+/).filter(Boolean);
+  const readings = [
+    ...commandSegments(text).map((segment) => commandWords(segment, false)),
+    ...quotedCommandSegments(text).map((segment) => commandWords(segment, true)),
+  ];
+  for (const raw of readings) {
     const { words, elevated } = stripCommandPrefix(raw);
     if (words.length === 0) continue;
     const name = commandName(words[0]!);
