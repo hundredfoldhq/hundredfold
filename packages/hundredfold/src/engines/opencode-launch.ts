@@ -9,7 +9,8 @@ import type { HundredfoldConfig, RemoteExecutionConfig } from "../shared/config-
 import { buildOpencodeArgs, buildOpencodePrompt, describeOpencodeLaunch, type OpencodeRunFlags } from "./opencode-protocol.js";
 import { opencodeApiOf, type OpencodeApi } from "./opencode-version.js";
 import { runLocalCostRead, runRemoteCostRead } from "./opencode-v2-run-cost.js";
-import { COMMAND_TIMEOUT_ENV, localCommandTimeoutPlugins } from "./opencode-command-timeout.js";
+import { COMMAND_TIMEOUT_ENV } from "./opencode-command-timeout.js";
+import { localOpencodePlugins } from "./opencode-command-policy.js";
 import type { OpencodeAccountStaging } from "./opencode-accounts.js";
 import { SCRUB_LIST_ENV, scrubListValue } from "../mcp/scrub-list-env.js";
 import { stagedOpencodeAccounts } from "../shared/opencode-accounts-config.js";
@@ -165,7 +166,7 @@ export function localOpencodeLaunch(
 ): OpencodeLaunchPlan {
   const bin = resolveBin("opencode", opts.bin);
   const api = ctx.api ?? 1;
-  const configHandle = writeOpencodeSessionConfig(opts.resolvedMcp, trackingId, api, localCommandTimeoutPlugins(api, ctx.commandTimeoutMs ?? 0), ctx.accounts);
+  const configHandle = writeOpencodeSessionConfig(opts.resolvedMcp, trackingId, api, localOpencodePlugins(api, ctx.commandTimeoutMs ?? 0), ctx.accounts);
 
   logger.info(
     `opencode engine starting: ${bin} ${describeOpencodeLaunch(opts)} `
