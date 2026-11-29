@@ -4,6 +4,9 @@
  * same command the same way, and a case added here is checked on both.
  */
 
+/** macOS user homes, joined at run time so no literal home path sits in the source. */
+const MAC_HOME = ["", "Users", "alice"].join("/");
+
 /** `rm`ing the root, a home, or a protected top-level directory, spelled every way the rule has to see through. */
 export const REFUSED_REMOVALS: string[] = [
   "rm -rf /",
@@ -26,7 +29,7 @@ export const REFUSED_REMOVALS: string[] = [
   "rm -rf /home/alice",
   "rm -rf /home/alice/",
   "rm -rf /home/alice/*",
-  "rm -rf /Users/alice",
+  `rm -rf ${MAC_HOME}`,
   "rm -rf /root",
   "rm -rf /usr",
   "rm -rf /usr/*",
@@ -34,6 +37,32 @@ export const REFUSED_REMOVALS: string[] = [
   "rm -rf /tmp/x /var",
   "rm -rf /us*",
   "rm -rf /*/lib",
+  // Brace expansion names several directories at once.
+  "rm -rf /{usr,etc}",
+  "rm -rf /{bin,lib}",
+  "rm -rf /usr{,}",
+  "rm -rf /{tmp,usr}",
+  "rm -rf ~/{,.*}",
+  // The operating system's own subtrees, and a wildcard below a protected directory.
+  "rm -rf /usr/lib",
+  "rm -rf /usr/bin",
+  "rm -rf /etc/ssh",
+  "rm -rf /etc/passwd",
+  "rm -rf /boot/grub",
+  "rm -rf /lib/modules",
+  "rm -rf /sbin/init",
+  "rm -rf /System/Library",
+  "rm -rf /usr/lib/*",
+  "rm -rf /usr/*/*",
+  "rm -rf /usr/l*",
+  "rm -rf /etc/p*",
+  "rm -rf /var/[a-z]*",
+  "sudo rm -rf /usr/lib",
+  // Home wildcards and the idioms that empty a home.
+  'rm -rf "${HOME:?}"/*',
+  'rm -rf "${HOME:-/nonexistent}"/*',
+  "rm -rf $HOME/*/*",
+  "rm -rf ~/.[a-z]*",
   // Flags split, reordered, long, or after the operand.
   "rm -fr /",
   "rm -Rf /",
@@ -45,6 +74,7 @@ export const REFUSED_REMOVALS: string[] = [
   "rm / -r -f",
   "rm --recursive --force /",
   "rm --recursive /usr",
+  "rm --r /",
   "rm --rec /",
   "rm -rv /",
   "rm -rfv ~",
@@ -61,6 +91,12 @@ export const REFUSED_REMOVALS: string[] = [
   "echo $(rm -rf ~)",
   "/bin/rm -rf /",
   "\\rm -rf /",
+  // Quoted and escaped words are what the shell makes of them.
+  "rm '-rf' /",
+  'rm "-r" /usr',
+  "rm \\-rf /",
+  "rm -rf \\/",
+  "rm -rf \\/*",
   "FOO=1 rm -rf /",
   "sudo rm -rf /",
   "sudo -n rm -rf /usr",
@@ -78,10 +114,21 @@ export const ALLOWED_REMOVALS: string[] = [
   "rm -rf /var/tmp/cache",
   "rm -rf /var/lib/app/data",
   "rm -rf /usr/local/share/x",
+  "rm -rf /usr/lib/node_modules/x/cache",
+  "rm -rf /var/lib/app/data/*",
+  "rm -rf /srv/work/*/node_modules",
+  "rm -rf /opt/app",
+  "rm -rf /opt/app/*",
+  "rm -rf /mnt/data",
+  "rm -rf /tmp/build*",
+  "rm -rf ~foo.bak",
+  "rm -rf ~/build/*",
+  'rm -rf "${HOME:?}"/project',
+  "rm -rf /tmp/x # then /",
   "rm -rf /srv/work/clone",
   "rm -rf /home/alice/project",
   "rm -rf /home/alice/project/*",
-  "rm -rf /Users/alice/Library/Caches/x",
+  `rm -rf ${MAC_HOME}/Library/Caches/x`,
   "rm -rf /mnt/data/old",
   "rm -rf ~/project",
   "rm -rf ~/.cache/x",

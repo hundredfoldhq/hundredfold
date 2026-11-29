@@ -90,6 +90,33 @@ describe("the 1.x plugin", () => {
   });
 });
 
+describe("a policy module that cannot be loaded", () => {
+  const MISSING = "file:///nonexistent/command-policy.js";
+
+  it("refuses every shell call on 1.x, with the reason, and leaves other tools alone", async () => {
+    vi.stubEnv("HUNDREDFOLD_COMMAND_POLICY_MODULE", MISSING);
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const hooks = await (Object.values(await v1Module())[0] as () => Promise<Record<string, (i: unknown, o: { args: Record<string, unknown> }) => Promise<void>>>)();
+    const before = hooks["tool.execute.before"]!;
+    await expect(before({ tool: "bash" }, { args: { command: "ls" } })).rejects.toThrow(/^command policy unavailable: /);
+    await expect(before({ tool: "bash" }, { args: {} })).rejects.toThrow(/^command policy unavailable: /);
+    await expect(before({ tool: "read" }, { args: { filePath: "x" } })).resolves.toBeUndefined();
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining("command policy unavailable"));
+  });
+
+  it("refuses every shell call on 2.x, with the reason, and leaves other tools alone", async () => {
+    vi.stubEnv("HUNDREDFOLD_COMMAND_POLICY_MODULE", MISSING);
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const plugin = (await v2Module()).default as { setup: (ctx: unknown) => Promise<void> };
+    let hook: ((event: { tool: string; input: Record<string, unknown> }) => Promise<void>) | undefined;
+    await plugin.setup({ tool: { hook: async (name: string, fn: typeof hook) => { if (name === "execute.before") hook = fn; } } });
+    await expect(hook!({ tool: "shell", input: { command: "ls" } })).rejects.toThrow(/^command policy unavailable: /);
+    await expect(hook!({ tool: "shell", input: {} })).rejects.toThrow(/^command policy unavailable: /);
+    await expect(hook!({ tool: "read", input: { path: "x" } })).resolves.toBeUndefined();
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining("command policy unavailable"));
+  });
+});
+
 describe("the 2.x plugin", () => {
   async function shellHook() {
     vi.stubEnv("HUNDREDFOLD_COMMAND_POLICY_MODULE", POLICY_SOURCE);

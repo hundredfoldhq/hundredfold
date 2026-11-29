@@ -42,20 +42,31 @@ const DISK_REFUSAL = "Refusing disk-destructive command";
  * `/tmp` and `/var/tmp` are deliberately NOT here: they are scratch space made
  * to be cleaned, and the root of the rule is "the system or somebody's data",
  * not "any absolute path". Anything deeper than a top-level directory, such as
- * `/usr/local/share/x` or `/srv/work/clone`, is a specific target and is allowed.
+ * `/srv/work/clone` or `/var/lib/app/data`, is a specific target and is allowed,
+ * except below a {@link SYSTEM_TREES} directory (see there).
  */
 const PROTECTED_TOP_LEVEL = new Set([
   "bin", "boot", "dev", "etc", "home", "lib", "lib32", "lib64", "libx32", "media", "mnt", "opt", "proc",
   "root", "run", "sbin", "srv", "sys", "usr", "var",
   "users", "library", "system", "applications", "volumes", "private",
 ]);
+/**
+ * Top-level directories that ARE the operating system: their children
+ * (`/usr/lib`, `/etc/ssh`, `/boot/grub`, `/System/Library`) are as fatal to
+ * remove as the directory itself, so they are protected one level down too.
+ * Deeper (`/usr/local/share/x`) is a specific target again. `/srv`, `/opt`,
+ * `/mnt`, `/media` and `/var` hold data and software, not the system, and are
+ * protected only as a whole.
+ */
+const SYSTEM_TREES = new Set(["bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "libx32", "proc", "run", "sbin", "sys", "usr", "system", "library"]);
 /** The directories whose children are each one user's home: `/home/alice` is a home, `/home/alice/src` is not. */
 const HOME_PARENTS = new Set(["home", "users"]);
 /** A path component that is only a wildcard (`*`, `.*`, `**`): `rm -r /usr/*` empties `/usr`. */
 const GLOB_ONLY = /^\.?[*?]+$/;
-const GLOB_CHARS = /[*?[]/;
-/** `~`, `~user`, `$HOME`, `${HOME}` at the start of a word. */
-const HOME_WORD = /^(?:~[A-Za-z0-9_.-]*|\$HOME|\$\{HOME\})(?=\/|$)/;
+/** A wildcard or brace expansion: it can name any of several directories (`/us*`, `/{usr,etc}`, `/usr{,}`). */
+const GLOB_CHARS = /[*?[{]/;
+/** `~`, `~user`, `$HOME`, `${HOME}` (and its `${HOME:?}`, `${HOME:-x}` forms) at the start of a word. */
+const HOME_WORD = /^(?:~[A-Za-z0-9_-]*|\$HOME|\$\{HOME(?::?[?+=-][^}]*)?\})(?=\/|$)/;
 
 /** The components of `tail` with `.` and `..` resolved, or undefined when a `..` climbs above its start (the root, or a home). */
 function resolveComponents(tail: string): string[] | undefined {
@@ -75,8 +86,11 @@ function isProtectedBelowRoot(stack: readonly string[]): boolean {
   const top = stack[0]!;
   if (GLOB_CHARS.test(top)) return true;
   const lower = top.toLowerCase();
-  if (stack.length === 1) return PROTECTED_TOP_LEVEL.has(lower);
-  return stack.length === 2 && HOME_PARENTS.has(lower);
+  if (!PROTECTED_TOP_LEVEL.has(lower)) return false;
+  if (stack.length === 1) return true;
+  // A wildcard right below a protected top-level directory (`/usr/l*`, `/var/[a-z]*`) can name any of its children.
+  if (GLOB_CHARS.test(stack[1]!)) return true;
+  return stack.length === 2 && (HOME_PARENTS.has(lower) || SYSTEM_TREES.has(lower));
 }
 
 /** Whether one operand of a recursive remove names the filesystem root, a home directory, or a protected top-level directory (or all of the contents of one). */
@@ -89,7 +103,8 @@ function isProtectedRemovalTarget(operand: string): boolean {
   if (!stack) return true;
   // `dir/*` removes what `dir` holds, so it is judged as `dir`.
   if (stack.length > 0 && GLOB_ONLY.test(stack[stack.length - 1]!)) stack.pop();
-  return home ? stack.length === 0 : isProtectedBelowRoot(stack);
+  // A wildcard straight below a home (`~/.[a-z]*`, `$HOME/*/*`) can name any of its entries.
+  return home ? stack.length === 0 || (stack.length === 1 && GLOB_CHARS.test(stack[0]!)) : isProtectedBelowRoot(stack);
 }
 
 /** Words that start a command line without being its command, and the options of each that take a value. */
@@ -135,11 +150,13 @@ function parseRmArgs(args: readonly string[]): { recursive: boolean; operands: s
   let recursive = false;
   const operands: string[] = [];
   let optionsEnded = false;
-  for (const arg of args) {
+  for (const raw of args) {
+    // The shell drops quotes and backslashes before `rm` sees a word: `'-rf'`, `\-rf` and `\/` are `-rf` and `/`.
+    const arg = raw.replace(/['"]/g, "").replace(/\\(.)/g, "$1");
     if (optionsEnded || !arg.startsWith("-") || arg === "-") operands.push(arg);
     else if (arg === "--") optionsEnded = true;
-    // GNU `rm` takes any unambiguous prefix of a long option; only `--recursive` starts with `--re`.
-    else if (arg.startsWith("--")) recursive ||= arg.length >= 4 && "--recursive".startsWith(arg);
+    // GNU `rm` takes any unambiguous prefix of a long option; only `--recursive` starts with `--r`.
+    else if (arg.startsWith("--")) recursive ||= "--recursive".startsWith(arg);
     else recursive ||= /[rR]/.test(arg);
   }
   return { recursive, operands };
@@ -167,7 +184,10 @@ function commandSegments(text: string): string[] {
 /** The reason `text` is refused as a destructive command, if any of its commands is. */
 function destructiveCommandReason(text: string): string | undefined {
   for (const segment of commandSegments(text)) {
-    const { words, elevated } = stripCommandPrefix(segment.trim().split(/\s+/).filter(Boolean));
+    const raw = segment.trim().split(/\s+/).filter(Boolean);
+    // A word that starts with `#` begins a comment: what follows is not an argument.
+    const comment = raw.findIndex((word) => word.startsWith("#"));
+    const { words, elevated } = stripCommandPrefix(comment < 0 ? raw : raw.slice(0, comment));
     if (words.length === 0) continue;
     const name = commandName(words[0]!);
     if (name === "rm") {

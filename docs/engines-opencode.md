@@ -137,15 +137,18 @@ Every shell command a session runs is judged by the gateway's command policy fir
 
 What the plugin applies is the policy's destructive-command and secret-exfiltration rules. The remote HUNDREDFOLD_HOME containment rules need facts about the session's mount and stay Claude-only.
 
-**Recursive removal.** `rm` with a recursive flag (`-r`, `-R`, `-rf`, `--recursive`, in any spelling or order, before or after the paths) is refused when a path names:
+**Recursive removal.** `rm` with a recursive flag (`-r`, `-R`, `-rf`, `--recursive` or a prefix of it, in any spelling or order, quoted or escaped, before or after the paths) is refused when a path names:
 
 - the filesystem root (`/`, `/*`, `//`, `/.`, or anything that normalizes to it, such as `/usr/..`);
-- a home directory or all of its contents: `~`, `$HOME`, `${HOME}`, `~/*`, `/home/<user>`, `/Users/<user>`;
-- a top-level system directory or all of its contents (`/usr`, `/etc`, `/var`, `/home`, `/srv`, `/opt`, `/root`, …), or a wildcard that could match one (`/us*`).
+- a home directory or all of its contents: `~`, `$HOME`, `${HOME}`, `"${HOME:?}"/*`, `~/*`, a wildcard straight below a home (`~/.[a-z]*`), or a user's home under `/home` or the macOS equivalent;
+- a top-level directory or all of its contents (`/usr`, `/etc`, `/var`, `/home`, `/srv`, `/opt`, `/root`, ...), or a wildcard or brace expansion that could name one (`/us*`, `/{usr,etc}`);
+- a child of an operating-system tree (`/usr`, `/etc`, `/boot`, `/bin`, `/sbin`, `/lib*`, `/dev`, `/proc`, `/sys`, `/run` and the macOS system directories): `/usr/lib`, `/etc/ssh`, `/boot/grub`; and a wildcard right below any protected top-level directory (`/var/[a-z]*`).
 
-A deeper path is allowed: `/tmp/x`, `/var/lib/app/data`, `/srv/work/clone`, `/home/alice/project`, `~/project`. So are `/tmp` and `/var/tmp` and their contents, which are scratch space. The same holds after `sudo`, `env`, `nice` and the like, after `;`, `&&`, `|`, newlines, backticks and parentheses, and for `/bin/rm`. A command that is not `rm` is never refused for what it contains: `grep -rn rm src` and `cp -r /usr/share/x /tmp/y` are fine.
+Anything more specific is allowed: `/tmp/x`, `/var/lib/app/data`, `/srv/work/clone`, `/opt/app`, `/mnt/data`, `/usr/local/share/x`, `/home/alice/project`, `~/project`. So are `/tmp` and `/var/tmp` and their contents, which are scratch space. The same holds after `sudo`, `env`, `nice` and the like, after `;`, `&&`, `|`, newlines, backticks and parentheses, and for `/bin/rm`. A command that is not `rm` is never refused for what it contains: `grep -rn rm src` and `cp -r /usr/share/x /tmp/y` are fine.
 
-The policy reads the command as text. A root removal written inside a heredoc or a quoted string is still refused, since a heredoc fed to `cat` and one fed to `sh` look alike; example text that names a specific path is not.
+The policy reads the command as text. A root removal written inside a heredoc or a quoted string is still refused, since a heredoc fed to `cat` and one fed to `sh` look alike; example text that names a specific path is not. It does not see through a wrapper that runs another command (`timeout 5 rm ...`, `xargs rm`, `bash -c '...'`, `busybox rm`), a path assembled at run time, or a `sudo`/`env`/`nice` option spelled in long form; like the rest of this layer it is a guard against a mistake, not a sandbox.
+
+If the policy module cannot be loaded (a broken or partial install), the plugin refuses every shell call with `command policy unavailable: <reason>` rather than letting them run.
 
 ### Usage limits
 
