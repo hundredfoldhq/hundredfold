@@ -181,13 +181,24 @@ function commandSegments(text: string): string[] {
   return text.replace(/\\\n/g, " ").split(/[;&|\n`()]/);
 }
 
+/**
+ * One piece of a command at a time, in the order the shell reads it: a quoted
+ * string (to its closing quote, or the end when unclosed), a backslash escape,
+ * a comment (captured), or any other single character. Only a `#` that starts
+ * a word outside quotes begins a comment, so `"a #b"` and `x\ #y` are words.
+ */
+const COMMENT_SCAN = /'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|\s)#[\s\S]*)|[\s\S]/g;
+
+/** `segment` without its trailing comment, if it has one. */
+function withoutComment(segment: string): string {
+  return segment.replace(COMMENT_SCAN, (piece, comment: string | undefined) => (comment ? "" : piece));
+}
+
 /** The reason `text` is refused as a destructive command, if any of its commands is. */
 function destructiveCommandReason(text: string): string | undefined {
   for (const segment of commandSegments(text)) {
-    const raw = segment.trim().split(/\s+/).filter(Boolean);
-    // A word that starts with `#` begins a comment: what follows is not an argument.
-    const comment = raw.findIndex((word) => word.startsWith("#"));
-    const { words, elevated } = stripCommandPrefix(comment < 0 ? raw : raw.slice(0, comment));
+    const raw = withoutComment(segment).trim().split(/\s+/).filter(Boolean);
+    const { words, elevated } = stripCommandPrefix(raw);
     if (words.length === 0) continue;
     const name = commandName(words[0]!);
     if (name === "rm") {
