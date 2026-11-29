@@ -65,8 +65,8 @@ const HOME_PARENTS = new Set(["home", "users"]);
 const GLOB_ONLY = /^\.?[*?]+$/;
 /** A wildcard or brace expansion: it can name any of several directories (`/us*`, `/{usr,etc}`, `/usr{,}`). */
 const GLOB_CHARS = /[*?[{]/;
-/** `~`, `~user`, `$HOME`, `${HOME}` (and its `${HOME:?}`, `${HOME:-x}` forms) at the start of a word. */
-const HOME_WORD = /^(?:~[A-Za-z0-9_-]*|\$HOME|\$\{HOME(?::?[?+=-][^}]*)?\})(?=\/|$)/;
+/** `~`, `~user`, `$HOME`, `${HOME}` (and any expansion of it, `${HOME:?}`, `${HOME:-x}`, `${HOME%/}`) at the start of a word. */
+const HOME_WORD = /^(?:~[A-Za-z0-9_-]*|\$HOME|\$\{HOME(?:[^A-Za-z0-9_}][^}]*)?\})(?=\/|$)/;
 
 /** The components of `tail` with `.` and `..` resolved, or undefined when a `..` climbs above its start (the root, or a home). */
 function resolveComponents(tail: string): string[] | undefined {
@@ -120,9 +120,13 @@ const COMMAND_PREFIXES: ReadonlyMap<string, ReadonlySet<string>> = new Map(Objec
 }));
 const ELEVATING_PREFIXES = new Set(["sudo", "doas"]);
 
-/** A command word as the shell would run it: quotes dropped, a leading backslash (`\rm`) and a directory (`/bin/rm`) removed. */
+/**
+ * A command word as the shell would run it: quotes and backslashes (`\rm`,
+ * `r\m`) dropped and a directory (`/bin/rm`) removed. Lower-cased, since on a
+ * case-insensitive filesystem (macOS by default) `RM` runs `rm`.
+ */
 function commandName(word: string): string {
-  return word.replace(/['"]/g, "").replace(/^.*\//, "").replace(/^\\/, "");
+  return word.replace(/['"\\]/g, "").replace(/^.*\//, "").toLowerCase();
 }
 
 /** One command's words, with any `VAR=value`, `sudo`/`env`/`nice`… prefix and its options removed. */
@@ -162,9 +166,22 @@ function parseRmArgs(args: readonly string[]): { recursive: boolean; operands: s
   return { recursive, operands };
 }
 
+/** A redirection operator written as a word of its own (`>`, `2>>`, `<`, `>|`, `&>`): the word after it is a file, not an argument. */
+const REDIRECTION = /^(?:\d*|&)(?:[<>]|>>|>\||<>|<<-?|<<<|[<>]&)$/;
+
+/** `args` without redirection operators that stand alone and the file each names (`> /dev/null`). */
+function withoutRedirections(args: readonly string[]): string[] {
+  const kept: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (REDIRECTION.test(args[i]!)) i++;
+    else kept.push(args[i]!);
+  }
+  return kept;
+}
+
 /** The reason `rm …` (its arguments) is refused, if it removes a protected target recursively. */
 function recursiveRemovalReason(args: readonly string[], elevated: boolean): string | undefined {
-  const { recursive, operands } = parseRmArgs(args);
+  const { recursive, operands } = parseRmArgs(withoutRedirections(args));
   if (!recursive || !operands.some(isProtectedRemovalTarget)) return undefined;
   return elevated ? SUDO_RM_REFUSAL : RM_REFUSAL;
 }
@@ -182,6 +199,29 @@ function commandSegments(text: string): string[] {
 }
 
 /**
+ * One piece of shell text at a time: a quoted string (to its closing quote, or
+ * the end when unclosed), a backslash escape, a command separator (captured),
+ * or a run of anything else.
+ */
+const SEPARATOR_SCAN = /'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|([;&|\n`()])|[^'"\\;&|\n`()]+/g;
+
+/**
+ * The commands of a shell text split as the shell splits them: a separator
+ * inside quotes or after a backslash (`rm -rf "a;b" /`, `x\|y`) is part of a
+ * word. Judged alongside {@link commandSegments}, which still finds a command
+ * written inside a quoted string or a heredoc, so a removal is refused when
+ * either reading refuses it.
+ */
+function quotedCommandSegments(text: string): string[] {
+  const segments = [""];
+  for (const [piece, separator] of text.replace(/\\\n/g, " ").matchAll(SEPARATOR_SCAN)) {
+    if (separator) segments.push("");
+    else segments[segments.length - 1] += piece;
+  }
+  return segments;
+}
+
+/**
  * One piece of a command at a time, in the order the shell reads it: a quoted
  * string (to its closing quote, or the end when unclosed), a backslash escape,
  * a comment (captured), or any other single character. Only a `#` that starts
@@ -196,7 +236,7 @@ function withoutComment(segment: string): string {
 
 /** The reason `text` is refused as a destructive command, if any of its commands is. */
 function destructiveCommandReason(text: string): string | undefined {
-  for (const segment of commandSegments(text)) {
+  for (const segment of [...commandSegments(text), ...quotedCommandSegments(text)]) {
     const raw = withoutComment(segment).trim().split(/\s+/).filter(Boolean);
     const { words, elevated } = stripCommandPrefix(raw);
     if (words.length === 0) continue;
