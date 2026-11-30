@@ -70,8 +70,9 @@ function switchWrite(body: TargetPatchInput["body"], resolved: Extract<SwitchRes
  * A request that leaves the session in its slot (a session the balancer pinned onto its own login, told to run on that login
  * unbalanced with `profile: null`): nothing moves, but the balancer's record goes and the own-login marker is written, or the session
  * would go on resolving against the chain its pick came from and read as balanced. The route writes the returned meta with the rest
- * of the request, so a model or effort sent with it still applies. It is not held for an idle session: the meta is read from the
- * stored row and nothing else writes a pick back (only a start or a switch does).
+ * of the request, so a model or effort sent with it still applies. It is not held while a turn runs: only a start or a switch writes a
+ * pick, so nothing re-creates one, but a turn that settles afterwards may write back the meta it started with, which undoes this request
+ * (the state before it, with no billing effect) rather than the other way round.
  */
 function stayingMeta(session: Session, resolved: Extract<SwitchResolution, { ok: true }>): TargetPatchResult {
   const held = (session.transportMeta ?? {}) as JsonObject;
