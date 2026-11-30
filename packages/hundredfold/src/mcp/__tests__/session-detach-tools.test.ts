@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildSessionTools } from "../session-tools.js";
 import { buildDelegationTools } from "../delegation-tools.js";
+import { handleMcpRequest } from "../server.js";
 import type { HundredfoldMcpContext, HundredfoldMcpTool } from "../toolkit.js";
 
 /** `stop_session` detach, and `notifyParent` on `spawn_session` and `delegate_task`, against a stubbed gateway. */
@@ -106,11 +107,12 @@ describe("notifyParent", () => {
   const spawned = { id: "s1", engine: "claude", status: "running" };
   const delegated = { workItemId: "ACM-5", sessionId: "d1", engine: "claude", status: "running" };
 
-  it("spawn_session forwards a boolean, and the hint says it will not wake the caller when false", async () => {
-    const off = gateway({ status: 201, body: spawned });
+  it("spawn_session forwards a boolean, and the hint follows the stored state the gateway reports", async () => {
+    const off = gateway({ status: 201, body: { ...spawned, notifyParent: false } });
     const out = (await sessionTool("spawn_session").handler({ prompt: "go", notifyParent: false }, off.ctx)) as Out;
     expect(off.calls[0]!.body).toEqual({ prompt: "go", notifyParent: false });
     expect(out.hint).toMatch(/will not wake you; read_session when you want the result/);
+    expect(out).toMatchObject({ notifyParent: false });
     expect(out.hint).not.toMatch(/reply wakes you/);
 
     const on = gateway({ status: 201, body: spawned });
@@ -128,12 +130,30 @@ describe("notifyParent", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("delegate_task forwards a boolean, and the hint names the Todo to read when false", async () => {
-    const off = gateway({ status: 201, body: delegated });
+  it("delegate_task forwards a boolean, and the hint names the Todo to read and how to re-attach when the gateway reports it detached", async () => {
+    const off = gateway({ status: 201, body: { ...delegated, notifyParent: false } });
     const out = (await delegateTool().handler({ task: "go", employee: "alpha", notifyParent: false }, off.ctx)) as Out;
     expect(off.calls[0]!.body).toEqual({ task: "go", employee: "alpha", notifyParent: false });
-    expect(out.hint).toMatch(/will not wake you; read_session or ACM-5 when you want the result/);
+    expect(out).toMatchObject({ notifyParent: false });
+    expect(out.hint).toMatch(/not listening to it: nothing it does wakes you; read_session or ACM-5 when you want the result/);
+    expect(out.hint).toContain('stop_session { sessionId: "d1", detach: false } re-attaches');
     expect(out.hint).not.toMatch(/reply wakes you/);
+  });
+
+  it("delegate_task builds the hint from the response, not the argument", async () => {
+    // A landing or a replay can find the delegator detached already, though the call named no flag.
+    const detachedAlready = gateway({ status: 200, body: { ...delegated, reused: true, notifyParent: false } });
+    const out = (await delegateTool().handler({ task: "go", employee: "alpha" }, detachedAlready.ctx)) as Out;
+    expect(detachedAlready.calls[0]!.body).toEqual({ task: "go", employee: "alpha" });
+    expect(out).toMatchObject({ notifyParent: false });
+    expect(out.hint).toMatch(/not listening to it/);
+    expect(out.hint).not.toMatch(/reply wakes you/);
+
+    // And the flag the call named does not make the hint say so when the gateway stored nothing.
+    const attached = gateway({ status: 201, body: delegated });
+    const named = (await delegateTool().handler({ task: "go", employee: "alpha", notifyParent: false }, attached.ctx)) as Out;
+    expect(named).not.toHaveProperty("notifyParent");
+    expect(named.hint).toMatch(/reply wakes you/);
   });
 
   it("delegate_task keeps 'reply wakes you' when it is true or omitted, and refuses a non-boolean", async () => {
@@ -149,5 +169,28 @@ describe("notifyParent", () => {
   it("delegate_task carries a detach refusal's reason through, with the Todos that block it", async () => {
     const { ctx } = gateway({ status: 409, body: { error: "Not detached: this session's own Todo waits on ACM-9", blockingTodos: ["ACM-9"] } });
     await expect(delegateTool().handler({ task: "go", employee: "alpha", workItemId: "ACM-9", notifyParent: false }, ctx)).rejects.toThrow(/409.*ACM-9/);
+  });
+});
+
+describe("the argument validator names a wrong type, not a missing value", () => {
+  /** The error text of a `tools/call` made through the server's own validation, before any handler runs. */
+  async function refusal(tool: HundredfoldMcpTool, args: Record<string, unknown>): Promise<string> {
+    const { ctx, calls } = gateway({ status: 200, body: {} });
+    const response = await handleMcpRequest({ id: 1, method: "tools/call", params: { name: tool.name, arguments: args } }, [tool], ctx);
+    expect(calls).toEqual([]);
+    return (response!.result as { content: Array<{ text: string }> }).content[0]!.text;
+  }
+
+  it("says notifyParent and detach must be booleans", async () => {
+    const wrongType = await refusal(delegateTool(), { task: "go", employee: "alpha", notifyParent: "false" });
+    expect(wrongType).toMatch(/notifyParent must be a boolean/);
+    expect(wrongType).not.toMatch(/is required/);
+    expect(await refusal(sessionTool("spawn_session"), { prompt: "go", notifyParent: 0 })).toMatch(/notifyParent must be a boolean/);
+    expect(await refusal(sessionTool("stop_session"), { sessionId: "child", detach: "yes" })).toMatch(/detach must be a boolean/);
+  });
+
+  it("still says a missing required argument is required", async () => {
+    expect(await refusal(delegateTool(), { employee: "alpha" })).toMatch(/task is required/);
+    expect(await refusal(sessionTool("spawn_session"), {})).toMatch(/prompt is required/);
   });
 });

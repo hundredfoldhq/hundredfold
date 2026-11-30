@@ -16,8 +16,13 @@
 ## spawn_session, delegate_task
 
 `notifyParent?: boolean`, a bare boolean with no description, forwarded when it is a boolean.
-The result hint replaces "reply wakes you" with "it will not wake you; read_session or its Todo
-when you want the result".
+The result carries `notifyParent: false` and a hint that replaces "reply wakes you" when the gateway's
+response says the caller is detached from the session ("you are not listening to it; read_session or its
+Todo when you want the result", and how to re-attach). The hint is built from the response, not from the
+argument: a landing or a replay can find the caller detached already, and a flag the gateway did not store
+is not announced.
+
+A non-boolean `notifyParent` or `detach` is refused with "<name> must be a boolean", never "is required".
 
 ## Manifest
 

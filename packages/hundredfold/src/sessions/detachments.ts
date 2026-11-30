@@ -264,11 +264,24 @@ interface QueuedDeliveryRow {
 
 type DeliveryDetachment = (parentId: string, row: QueuedDeliveryRow) => Detachment | undefined;
 
+/**
+ * Whether a comment's author lies below a child `targetId` has detached from: the author's reporting chain reaches
+ * one, or the author works the Todo it commented on (a session the Dispatcher started on it reports to nobody) and
+ * that Todo lies below one, the way the Todo-tree wake and the quiet-child escalation judge it.
+ */
+export function detachedCommentSourceFor(targetId: string, comment: { sessionId?: string | null; workItemId: string }): Detachment | undefined {
+  if (!comment.sessionId) return undefined;
+  const bySession = detachedSourceFor(targetId, comment.sessionId);
+  if (bySession) return bySession;
+  const worksTheTodo = listSessionsByWorkItem(comment.workItemId).some((author) => author.id === comment.sessionId && isExecutionAttempt(author));
+  return worksTheTodo ? detachedTodoSourceFor(targetId, comment.workItemId) : undefined;
+}
+
 /** A comment wake's outbox row names the comment in `source_attempt`, not its author. */
 const commentWake: DeliveryDetachment = (parentId, row) => {
   const commentId = /^(?:mention|reply):(.+)$/.exec(row.source_attempt)?.[1];
-  const author = commentId ? getComment(commentId)?.sessionId : undefined;
-  return author ? detachedSourceFor(parentId, author) : undefined;
+  const comment = commentId ? getComment(commentId) : undefined;
+  return comment ? detachedCommentSourceFor(parentId, comment) : undefined;
 };
 
 /**

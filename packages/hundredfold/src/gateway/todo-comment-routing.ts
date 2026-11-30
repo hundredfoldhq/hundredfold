@@ -2,7 +2,7 @@ import { logger } from "../shared/logger.js";
 import { scopedMentionRefusal, scopedReplyAllowed } from "./department-scope/comments.js";
 import type { Employee, Session } from "../shared/types.js";
 import { getSession } from "../sessions/registry.js";
-import { detachedSourceFor, noteSuppressed } from "../sessions/detachments.js";
+import { detachedCommentSourceFor, noteSuppressed } from "../sessions/detachments.js";
 import { isRemoteMcpSession } from "../sessions/remote-mcp-session.js";
 import { initDb } from "../shared/db.js";
 import { commentAccountId } from "../work-items/comment-meta.js";
@@ -111,7 +111,7 @@ function answeredSession(comment: WorkItemComment, authorEmployee: string | unde
  * the Todo. Counts the wake it dropped against the detachment.
  */
 function silencedByDetachment(comment: WorkItemComment, session: Session): boolean {
-  const detachment = comment.sessionId ? detachedSourceFor(session.id, comment.sessionId) : undefined;
+  const detachment = detachedCommentSourceFor(session.id, comment);
   if (!detachment) return false;
   // One comment is one suppressed wake per detachment, however many of its
   // mentions and replies the gate judges; routeTodoComment counts them at the end.

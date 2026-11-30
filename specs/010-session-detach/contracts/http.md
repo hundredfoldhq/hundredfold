@@ -41,7 +41,9 @@ Accept `notifyParent: boolean`. Only `false` changes anything.
 - A non-boolean value gets 400.
 - With `false`, the detachment is recorded with `created_by = "creation"` before the first turn.
 - On a delegation, the FR-005 refusal runs before any Todo or session change, as a 409 with the same body as `/detach`.
-- The response gains `"notifyParent": false` when it was set.
+- The response carries `"notifyParent": false` when the parent is detached from the session the call created or landed in, and nothing otherwise. It reports the stored state, not the argument: a delegation that lands in a session the delegator was already detached from says `false` with the flag omitted, and does not re-attach it (only `/reattach` does).
+- FR-005 runs on any landing into a session the delegator is detached from, flag or not.
+- A replay of a delegation (same `idempotencyKey`) echoes the stored state, never the retry's flag. A flag the caller may not use (403) or a non-boolean (400) is refused before the replay is answered.
 
 ## POST /api/sessions/:id/message (unchanged contract)
 

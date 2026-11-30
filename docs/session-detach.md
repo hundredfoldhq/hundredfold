@@ -18,7 +18,9 @@ Without it, every child's end of turn, every Todo it settles and every hourly ch
   it too. A session is judged by the chain it reports through (the delegator recorded for it,
   else the session that spawned it), so a child delegated to by `P` but spawned by someone else
   is `P`'s to detach, and detaching it does not send its updates to the other parent: they are
-  dropped.
+  dropped. A delegation that has landed in a live session whose brief has not started yet is already
+  part of the tree: detach and detach-all name it, and its later reports are gated. One walk decides this
+  for the relay, the routes, the refusal, every gate and the child check.
 - **It survives a stop.** A stopped child that is started again must not begin waking `P`. A
   detachment goes away only when either session is deleted, or on re-attach.
 - **It covers the children there are now.** A child created after `P` detached from its siblings
@@ -59,12 +61,20 @@ Todo's status, so `P` can see where it stands.
 
 ## The Todo refusal
 
-Detaching is refused, with a 409 that names the Todos, when it would stall `P`: when `P` executes
-a Todo, or its employee holds one blocked with `P` as the owner, and that Todo has child Todos
-that are not closed and are executed in the subtree being detached. Those Todos reach `P` only
-by waking it when they settle, so `P` would wait for ever. Wait for them to settle, or move your
-own Todo out of `executing` and `blocked`, and try again. Nothing is written on a refusal, and
-detach-all is refused as a whole when one child blocks.
+Detaching is refused, with a 409 that names the Todos, when it would stall `P`: when `P` owns an open
+Todo (executing, or blocked on someone) and that Todo has child Todos that are not closed and are executed
+in the subtree being detached. "Owns" is judged the way the Todo-tree wake picks its target: `P` is the
+session a wake about that Todo's children would reach, so a Todo it created or was delegated, with no execute
+link, counts as well as one it executes. Those Todos reach `P` only by waking it when they settle, so `P`
+would wait for ever. Wait for them to settle, or move your own Todo out of `executing` and `blocked`, and
+try again. Nothing is written on a refusal, and detach-all is refused as a whole when one child blocks.
+
+The refusal is checked once, at detach. A Todo can change afterwards: it can be sent back to executing, a
+backlog child can be executed later by the subtree, and the owner can fall back onto `P`. So the wake is
+judged again when it is sent: **a Todo-tree wake to the session that owns the open parent Todo is always
+delivered**, and it does not count as suppressed. Detachment never silences the wakes of a Todo `P` is
+working at that moment. A wake about a Todo that has left `executing` and `blocked` is not sent at all, as
+before.
 
 ## `notifyParent: false`
 
@@ -84,9 +94,12 @@ detachment is recorded as made by creation, and no child check is armed for it.
   the child will not wake it, and to use `read_session` or the Todo.
 - It detaches the caller, so a session may use it only with itself as the parent (the default). Naming another
   session as the parent is a 403, with nothing created; the operator may name any.
-- It only ever adds a detachment. A later delegation into a live session the caller is still detached from, with
-  `notifyParent` omitted or `true`, leaves that detachment in place and its brief unchanged: re-attach is
-  always explicit.
+- It only ever adds a detachment, and re-attach is always explicit. A later delegation into a live session the
+  caller is still detached from, with `notifyParent` omitted or `true`, leaves the detachment in place. The
+  answer reports the stored state (`notifyParent: false`), the brief tells the delegate nobody is listening,
+  no child check is armed, and the Todo refusal runs as it does for the flag.
+- The result and its hint follow what the gateway stored, not what the call asked for. A replay of a keyed
+  delegation echoes the stored state too, and a flag the caller may not use is refused before the replay is answered.
 - A non-boolean value is a 400. A call with no session to detach (the operator's own) records
   nothing.
 
@@ -110,6 +123,9 @@ a child settle with the outcome `detached`.
 12. The stall notice about `P`'s own message to a detached child.
 13. An @mention of `P`'s employee by the subtree, when it would wake `P`.
 14. A reply to `P`'s comment by the subtree.
+
+The subtree of a comment's author includes a session that works a Todo below the detached child's Todo
+(one the Dispatcher started reports to nobody, so no chain of sessions reaches it).
 
 Not gated: a manager-visibility notice (about a delegation, sent to a manager), a session's own
 resume, restart and background-task wakes, and `P`'s own heartbeats.
