@@ -29,6 +29,7 @@ import { recordTurnStartedByChildReport } from "../sessions/settled-session-repl
 import { isHeartbeatQueueItem, markHeartbeatTurn } from "../heartbeats/turn-origin.js";
 import { staleChildWatchWakeReason } from "../heartbeats/child-watch.js";
 import { retireStaleLateralNotice } from "../sessions/lateral-notice-staleness.js";
+import { withdrawDetachedOnlyQueueItems } from "../sessions/detachments.js";
 import { clearTurnOutput, markTurnOutput } from "../sessions/turn/output-clock.js";
 import type { ApiContext } from "./api.js";
 import { announceRemovedMessages } from "./announce-withdrawn.js";
@@ -103,6 +104,12 @@ async function runQueuedTurn(
   if (staleNotice) {
     logger.info(`Dropped stale undelivered-messages notice ${opts.queueItemId} for session ${session.id}: ${staleNotice.reason}`);
     announceRemovedMessages(context, session, staleNotice.removedMessageIds);
+    return;
+  }
+  // Gate G5: a wake whose every update comes from a child the session has since
+  // detached from does not start a turn. Its deliveries are given up on as detached.
+  if (opts.queueItemId && withdrawDetachedOnlyQueueItems(session.id, { queueItemIds: [opts.queueItemId], running: true }).queueItemIds.length > 0) {
+    logger.info(`Dropped queued wake ${opts.queueItemId} for session ${session.id}: its updates are from sessions it detached from`);
     return;
   }
   const startedAttempt = beginSessionAttempt(session.id, {
