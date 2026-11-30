@@ -254,7 +254,15 @@ and when.
   records the detachment for the new child before its first turn can start (same transaction
   as the spawn or delegation link). It is subject to FR-005, refused before anything is
   created. On `delegate_task` the brief framing says the delegator is not listening and asks
-  for the outcome on the Todo. Omitted or `true` behaves as today.
+  for the outcome on the Todo. Omitted or `true` behaves as today, with one exception. A
+  delegation without the flag that lands in a session `P` is already detached from does not
+  re-attach it; only an explicit re-attach does. The response then reports the stored state
+  (`notifyParent: false`), and the tool hint follows the response, not the argument: it says
+  `P` is not listening and how to re-attach. FR-005 runs on any landing into a session `P` is
+  detached from, flag or not.
+- **FR-006a**: An idempotent replay of a delegation echoes the stored detachment state (whether
+  `P` is detached from the delegate), never the replayed request's flag. The FR-003 check on
+  `notifyParent: false` runs before the replay is answered.
 - **FR-002**: The gateway MUST expose the same operations over HTTP for the operator and the
   web app, and report a session's detachments (child, when, by whom, suppressed count) on the
   session read.
@@ -262,8 +270,23 @@ and when.
   detachments. Every other caller, including the child and any other session above the
   parent, is refused.
 - **FR-004**: The call MUST refuse a child that is not in the parent's reporting tree.
+- **FR-004a**: The reporting tree is computed by one walk, shared by the end-of-turn relay, the
+  detach and re-attach routes, FR-005, the FR-010 gates and the child-watch heartbeat's open
+  children. A delegation that has landed in a live session whose brief turn has not started yet
+  is part of that tree.
 - **FR-005**: The call MUST refuse when the parent executes, or its employee holds blocked, a
   Todo with not-yet-closed child Todos executed in the subtree being detached, and name them.
+  "The parent executes it" is judged the way the Todo-tree wake picks its target: `P` is the
+  session a child-settle wake for that Todo would reach (its owner session, including as the
+  Todo's creator or owning session without an execute link). It is not judged only by
+  execute links.
+- **FR-005a**: Backstop at wake time. The FR-005 refusal is checked once, at detach. Later
+  changes can then create a Todo `P` waits on: a Todo sent back to executing, a backlog child
+  later executed in the subtree, or an owner fallback onto `P`. A Todo-tree settle wake (FR-010
+  path 9) whose target is `P` is therefore delivered, not suppressed, when its parent Todo is
+  open (executing or blocked) and `P` is that Todo's owner session at wake time. Detachment never
+  silences the wakes of a Todo `P` is currently working. Such a delivered wake does not count as
+  suppressed. The refusal stays, as the early and named answer.
 
 **Gating (every wake path)**
 
@@ -275,9 +298,11 @@ and when.
   4. usage-limit paused notice;
   5. usage-limit resumed notice;
   6. delegation-completion recovery at startup;
-  7. retry or startup replay of an outbox delivery claimed before the detach;
+  7. retry or startup replay of an outbox delivery claimed before the detach, whether it is
+     session-sourced or Todo-sourced;
   8. a wake already accepted into `P`'s queue but not yet started;
-  9. Todo-tree wake on a child Todo settling, including its re-dispatch fallback;
+  9. Todo-tree wake on a child Todo settling, including its re-dispatch fallback, except as
+     FR-005a delivers it;
   10. quiet-child escalation (falls through to the next target, never to `P`);
   11. the child-watch heartbeat (detached children are not open children; arming is skipped
       for them);
