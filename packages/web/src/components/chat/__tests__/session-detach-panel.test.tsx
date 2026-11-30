@@ -47,7 +47,7 @@ describe('SessionDetachPanel', () => {
 
   it('shows a 409 refusal with its blocking Todos', async () => {
     fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
-      if (init?.method === 'POST') return json(409, { error: 'Cannot detach: waiting on child Todos.', blockingTodos: ['MAR-1', 'MAR-2'] })
+      if (init?.method === 'POST') return json(409, { error: 'Cannot detach: waiting on child Todos.', blockingTodos: ['TODO-1', 'TODO-2'] })
       return path.endsWith('/children') ? json(200, children) : json(200, read)
     })
     mount()
@@ -55,7 +55,7 @@ describe('SessionDetachPanel', () => {
     await userEvent.click(rows[0].querySelector('button')!)
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain('Cannot detach')
-    expect(alert.textContent).toContain('MAR-1, MAR-2')
+    expect(alert.textContent).toContain('TODO-1, TODO-2')
   })
 
   it('tells a child its parent stopped listening', async () => {
