@@ -8,7 +8,7 @@ import { EXPECTED_ENUMS, EXPECTED_REQUIRED, EXPECTED_TOOL_NAMES } from "./tool-m
 // concise rather than growing into this ceiling. Rebased down when the
 // Experiments and Workflow tools were removed, so the ceiling again sits ON
 // the largest wrapper (Pi).
-const MAX_MANIFEST_TOKENS = 4494;
+const MAX_MANIFEST_TOKENS = 4538;
 // Exact gate: js-tiktoken 1.0.21 with its local o200k_base ranks. The provider
 // projection is the OpenAI Responses API function-tool request shape pinned on 2026-07-12.
 const ATTESTED = {
@@ -328,9 +328,15 @@ const ATTESTED = {
   // line ("Hang up your voice call; the chat stays. Only on a clear request."), the least that says what it ends and
   // when to use it. +36 on the JSON-RPC wrapper, +45 on Pi, +40 on OpenAI, so the ceiling moves by 44 (4450 -> 4494)
   // and Pi, 45 over its old total, sits ON it again (4449 -> 4494).
-  rpc: { tokens: 4099, sha256: "07a34e675aff5434aedf6b0a0b5895c6a09bc96a90a52627ff14fd82da1424f2" },
-  pi: { tokens: 4494, sha256: "d08134eeb8d8c36138951c7648509b7ebb6bb294edf1af39035ef152a8412256" },
-  openai: { tokens: 4242, sha256: "50f83e5711fcdded75194fc3eec7db5a1964b1497f9e747c60d70f7442d54965" },
+  // Rebased for session detach: `notifyParent` on spawn_session and delegate_task (a bare boolean each, the result hint
+  // teaches the rest), `detach` on stop_session, and the clause that says what it does (it stops nothing; true stops a child's
+  // reports waking you, your own id means all children; false re-attaches). The operator chose the creation flag at the
+  // design gate, and no tool is added, so the count stays 52. "for the new session" came off delegate_task's `fallbackMode`
+  // (the tool only ever starts one) and bought 4 back. Measured with this tokenizer: +44 on every wrapper (rpc 4099 -> 4143,
+  // Pi 4494 -> 4538, OpenAI 4242 -> 4286), so the ceiling moves by exactly the Pi 44, and Pi sits ON it again.
+  rpc: { tokens: 4143, sha256: "bd1509c92971653f47909fdda1eb2bfec141bb1b53d12b3c9f1c3fef8d7c17c0" },
+  pi: { tokens: 4538, sha256: "bedd6f35fcc0b45a51753d82d972a23901f6f765061bcc57f032db4da56d4d40" },
+  openai: { tokens: 4286, sha256: "f14a2187795400f7403c40dd4f51fb617ccdf896e208eba4369c2ff645a929bf" },
 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;

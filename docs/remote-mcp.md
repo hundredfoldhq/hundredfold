@@ -29,6 +29,9 @@ cron, cost, managed files), **ledger writes**, and **session control**:
   that employee's session. Given an existing `workItemId` it hands on that Todo instead,
   whoever created it and whatever its status, including one in `in_review`. A pending
   approval on it stays pending: only the operator surface decides it.
+  Both `delegate_task` and `spawn_session` take `notifyParent: false` to create the child
+  already detached from the caller, and `stop_session` takes `detach` to detach from a child or
+  re-attach to it (see [Detaching a session from its children](session-detach.md)).
 
 What still holds for the connector's principal, enforced by the gateway and not just the
 tool list:

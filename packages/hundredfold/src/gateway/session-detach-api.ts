@@ -104,6 +104,24 @@ export function blockingTodosForDetach(parentId: string, childIds: readonly stri
   return [...blocking].sort();
 }
 
+/**
+ * The same refusal for a child that does not exist yet, asked before a delegation
+ * changes anything: the Todo it hands over would be executed by the new child, so
+ * it blocks when it is an open child of a Todo the delegator waits on. A delegation
+ * that lands in a live session also blocks on what that session's subtree already runs.
+ */
+export function blockingTodosForCreation(parentId: string, input: { workItem?: WorkItem; liveSessionId?: string }): string[] {
+  const parent = getSession(parentId);
+  if (!parent) return [];
+  const blocking = new Set(input.liveSessionId ? blockingTodosForDetach(parentId, [input.liveSessionId]) : []);
+  const handed = input.workItem;
+  if (handed?.parentId && handed.status !== "done" && handed.status !== "cancelled"
+    && todosWaitingOnWakes(parent).some((todo) => todo.id === handed.parentId)) {
+    blocking.add(handed.id);
+  }
+  return [...blocking].sort();
+}
+
 export function refusalForBlockingTodos(blockingTodos: readonly string[]): { error: string; blockingTodos: string[] } {
   return {
     error: `Not detached: this session's own Todo waits on ${blockingTodos.join(", ")}, which wake it only when they settle, so it would stall. `
@@ -260,4 +278,22 @@ export async function handleSessionDetachApi(
     return true;
   }
   return false;
+}
+
+/** The creation flag, shared by `POST /api/sessions` and `POST /api/delegations`: only `false` changes anything, any other non-boolean is a 400. */
+export function parseNotifyParent(value: unknown): { ok: true; notifyParent: boolean | undefined } | { ok: false; error: string } {
+  if (value === undefined) return { ok: true, notifyParent: undefined };
+  if (typeof value !== "boolean") return { ok: false, error: "notifyParent must be a boolean" };
+  return { ok: true, notifyParent: value };
+}
+
+/**
+ * Why `notifyParent: false` is refused for this caller, or undefined when it may be used. The flag detaches
+ * a parent, and only that session itself or the operator may do that, so a session caller may use it only
+ * with itself as the parent. Otherwise it could plant an unmonitorable child under another session.
+ */
+export function notifyParentRefusal(caller: CallerIdentity, parentSessionId: string | undefined): string | undefined {
+  if (caller.kind !== "session" || parentSessionId === undefined || parentSessionId === caller.callerId) return undefined;
+  return "notifyParent: false detaches the parent from the new session, and only the session itself, or the operator, can detach it. "
+    + "Create the session with yourself as its parent.";
 }

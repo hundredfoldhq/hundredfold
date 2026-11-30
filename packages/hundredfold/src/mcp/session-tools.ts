@@ -108,6 +108,21 @@ function gatewayFailure(what: string, status: number, body: unknown): Hundredfol
   return new HundredfoldMcpToolError(`${what} failed (HTTP ${status}): ${detail}`);
 }
 
+/** `notifyParent` as the tool takes it: a boolean or nothing. Only `false` changes anything; a non-boolean is refused here as the gateway refuses it. */
+export function optionalNotifyParent(args: Record<string, unknown>): boolean | undefined {
+  const value = args.notifyParent;
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "boolean") throw new HundredfoldMcpToolError("notifyParent must be a boolean when provided");
+  return value;
+}
+
+/** A refused detach or re-attach: the gateway's own reason, which for a 409 names the Todos that block it and for a 404 says which session is not a child. */
+function detachFailure(what: string, status: number, body: unknown): HundredfoldMcpToolError {
+  const rec = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  const detail = typeof rec.error === "string" ? rec.error : asText(body);
+  return new HundredfoldMcpToolError(`${what} refused (${status}): ${detail}`);
+}
+
 const sessionPath = (id: string): string => `/api/sessions/${encodeURIComponent(id)}`;
 
 /** The summary shape list/read expose — never message bodies in lists. */
@@ -214,6 +229,52 @@ function sendHint(sent: SendReceipt): string {
 
 /* ── The tool group ─────────────────────────────────────────────────────────── */
 
+interface DetachReceipt {
+  detached?: Array<{ childSessionId?: string; alreadyDetached?: boolean }>;
+  withdrawnQueueItems?: number;
+}
+
+interface ReattachReceipt {
+  childSessionId?: string;
+  reattached?: boolean;
+  child?: unknown;
+  suppressedWhileDetached?: number;
+  children?: ReattachReceipt[];
+}
+
+/** `stop_session { detach: true }`: the caller stops hearing from one child, or from every child when it names its own id. Nothing is stopped. */
+async function detachChildren(ctx: HundredfoldMcpContext, callerId: string, sessionId: string): Promise<Record<string, unknown>> {
+  const { status, body } = await gatewayRequest(ctx, "POST", `${sessionPath(callerId)}/detach`, { childSessionId: sessionId });
+  if (status >= 400) throw detachFailure(`detaching from session "${sessionId}"`, status, body);
+  const done = (body ?? {}) as DetachReceipt;
+  const detached = (done.detached ?? []).map((entry) => entry.childSessionId).filter((id): id is string => typeof id === "string");
+  const all = sessionId === callerId;
+  const none = all && detached.length === 0 ? " You have no children to detach from." : "";
+  const [who, theirs, one] = all ? ["Your children keep", "Their", "one sends"] : ["It keeps", "Its", "it sends"];
+  return {
+    action: "detached",
+    detached,
+    hint: `${who} running; nothing was stopped. ${theirs} automatic updates no longer wake you, but a message ${one} you on purpose still arrives.${none} `
+      + "stop_session with detach: false re-attaches; nothing missed is replayed.",
+  };
+}
+
+/** `stop_session { detach: false }`: the caller hears from one child again, or from every child it detached from when it names its own id. */
+async function reattachChildren(ctx: HundredfoldMcpContext, callerId: string, sessionId: string): Promise<Record<string, unknown>> {
+  const { status, body } = await gatewayRequest(ctx, "POST", `${sessionPath(callerId)}/reattach`, { childSessionId: sessionId });
+  if (status >= 400) throw detachFailure(`re-attaching to session "${sessionId}"`, status, body);
+  const done = (body ?? {}) as ReattachReceipt;
+  const action = done.reattached === true ? "reattached" : "already-attached";
+  const dropped = done.children ? done.children.reduce((sum, child) => sum + (child.suppressedWhileDetached ?? 0), 0) : done.suppressedWhileDetached ?? 0;
+  return {
+    action,
+    ...(done.children ? { children: done.children } : { child: done.child ?? null }),
+    hint: action === "already-attached"
+      ? "It was not detached; nothing changed. Next: read_session."
+      : `${done.children ? "Their" : "Its"} next report wakes you again. Nothing ${done.children ? "they" : "it"} did while detached is replayed${dropped > 0 ? ` (${dropped} update${dropped === 1 ? "" : "s"} dropped)` : ""}. Next: read_session.`,
+  };
+}
+
 export function buildSessionTools(): HundredfoldMcpTool[] {
   const spawnSession: HundredfoldMcpTool = {
     name: "spawn_session",
@@ -237,6 +298,7 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
           description:
             "Usage-limit behaviour: fallback, fallback-children (its children inherit), or auto-resume (never switch model). Default: fallback-children if this session has it, else auto-resume.",
         },
+        notifyParent: { type: "boolean" },
       },
       required: ["prompt"],
     },
@@ -248,6 +310,8 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
         const v = optionalString(args, key);
         if (v !== undefined) body[key] = v;
       }
+      const notifyParent = optionalNotifyParent(args);
+      if (notifyParent !== undefined) body.notifyParent = notifyParent;
       const { status, body: resp } = await gatewayRequest(ctx, "POST", "/api/sessions", body);
       if (status >= 400) throw gatewayFailure("spawning the session", status, resp);
       const s = (resp ?? {}) as SessionRecord;
@@ -257,7 +321,9 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
         engine: s.engine,
         model: s.model ?? null,
         status: s.status,
-        hint: "Session linked to you as a child. END YOUR TURN; reply wakes you. Next: read_session; never poll.",
+        hint: notifyParent === false
+          ? "Session linked to you as a child. It will not wake you; read_session when you want the result. END YOUR TURN; never poll."
+          : "Session linked to you as a child. END YOUR TURN; reply wakes you. Next: read_session; never poll.",
       };
     },
   };
@@ -397,15 +463,19 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
 
   const stopSession: HundredfoldMcpTool = {
     name: "stop_session",
-    description: "Stop a running descendant session without deleting its record.",
+    description: "Stop a running descendant session without deleting its record. With detach set it stops nothing: true stops its reports waking you (your own id: all children), false re-attaches.",
     inputSchema: {
       type: "object",
-      properties: { sessionId: { type: "string" } },
+      properties: { sessionId: { type: "string" }, detach: { type: "boolean" } },
       required: ["sessionId"],
     },
     handler: async (args, ctx) => {
-      requireCallerIdentity(ctx);
+      const callerId = requireCallerIdentity(ctx);
       const sessionId = requireString(args, "sessionId");
+      if (args.detach !== undefined && args.detach !== null) {
+        if (typeof args.detach !== "boolean") throw new HundredfoldMcpToolError("detach must be a boolean when provided");
+        return args.detach ? detachChildren(ctx, callerId, sessionId) : reattachChildren(ctx, callerId, sessionId);
+      }
       const { status, body } = await gatewayRequest(ctx, "POST", `${sessionPath(sessionId)}/stop`, {});
       if (status >= 400) throw gatewayFailure(`stopping session "${sessionId}"`, status, body);
       // GRS-017f: report an ACTION RESULT, not a session-state field. Stop is

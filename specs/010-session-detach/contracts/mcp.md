@@ -10,6 +10,7 @@
   - The hint says the child keeps running, that deliberate messages from it still arrive, and how to re-attach.
 - `detach: false`: `POST /api/sessions/<caller>/reattach`.
   - Returns `{ action: "reattached" | "already-attached", child, hint }`.
+  - With the caller's own id (re-attach all) it returns `{ action, children: [<the child shape above, one per child>], hint }` instead of `child`, mirroring http.md.
 - Refusals pass through with the gateway's reason (the 409 names the blocking Todos).
 
 ## spawn_session, delegate_task

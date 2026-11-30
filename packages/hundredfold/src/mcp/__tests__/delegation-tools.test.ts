@@ -72,11 +72,12 @@ describe("delegate_task — registry + schema", () => {
     const props = t.inputSchema.properties as Record<string, { type: string; items?: { type: string } }>;
     expect(props.attachments).toMatchObject({ type: "array", items: { type: "string" } });
     expect(props.freshSession).toMatchObject({ type: "boolean" });
+    expect(props.notifyParent).toEqual({ type: "boolean" });
     for (const [name, prop] of Object.entries(props)) {
-      if (name !== "attachments" && name !== "freshSession") expect(prop.type).toBe("string");
+      if (name !== "attachments" && name !== "freshSession" && name !== "notifyParent") expect(prop.type).toBe("string");
     }
     expect(Object.keys(t.inputSchema.properties).sort()).toEqual(
-      ["attachments", "effortLevel", "employee", "engine", "fallbackMode", "freshSession", "idempotencyKey", "intent", "model", "task", "title", "workItemId"].sort(),
+      ["attachments", "effortLevel", "employee", "engine", "fallbackMode", "freshSession", "idempotencyKey", "intent", "model", "notifyParent", "task", "title", "workItemId"].sort(),
     );
   });
 
