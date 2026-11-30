@@ -29,11 +29,239 @@ export interface CommandPolicyOptions {
   remoteHome?: string;
 }
 
-const DESTRUCTIVE: Array<{ re: RegExp; reason: string }> = [
-  { re: /(^|[;&|]\s*)rm\s+-[A-Za-z]*r[A-Za-z]*f?\s+(?:\/|~(?:\s|$)|\$HOME(?:\s|$))/i, reason: "Refusing destructive recursive removal of a home/root path" },
-  { re: /(^|[;&|]\s*)sudo\s+rm\s+-[A-Za-z]*r[A-Za-z]*f?\s+\//i, reason: "Refusing sudo destructive removal" },
-  { re: /(^|[;&|]\s*)(?:mkfs|dd\s+if=.*\sof=\/dev\/|diskutil\s+erase)/i, reason: "Refusing disk-destructive command" },
-];
+/** Disk-destructive commands, matched at the start of one command (see {@link commandSegments}). */
+const DISK_DESTRUCTIVE = /^(?:mkfs|dd\s+if=.*\sof=\/dev\/|diskutil\s+erase)/i;
+
+const RM_REFUSAL = "Refusing destructive recursive removal of a home/root path";
+const SUDO_RM_REFUSAL = "Refusing sudo destructive removal";
+const DISK_REFUSAL = "Refusing disk-destructive command";
+
+/**
+ * Top-level directories that a recursive remove must never take as a whole
+ * (compared lower-case, so a case-insensitive filesystem cannot slip past).
+ * `/tmp` and `/var/tmp` are deliberately NOT here: they are scratch space made
+ * to be cleaned, and the root of the rule is "the system or somebody's data",
+ * not "any absolute path". Anything deeper than a top-level directory, such as
+ * `/srv/work/clone` or `/var/lib/app/data`, is a specific target and is allowed,
+ * except below a {@link SYSTEM_TREES} directory (see there).
+ */
+const PROTECTED_TOP_LEVEL = new Set([
+  "bin", "boot", "dev", "etc", "home", "lib", "lib32", "lib64", "libx32", "media", "mnt", "opt", "proc",
+  "root", "run", "sbin", "srv", "sys", "usr", "var",
+  "users", "library", "system", "applications", "volumes", "private",
+]);
+/**
+ * Top-level directories that ARE the operating system: their children
+ * (`/usr/lib`, `/etc/ssh`, `/boot/grub`, `/System/Library`) are as fatal to
+ * remove as the directory itself, so they are protected one level down too.
+ * Deeper (`/usr/local/share/x`) is a specific target again. `/srv`, `/opt`,
+ * `/mnt`, `/media` and `/var` hold data and software, not the system, and are
+ * protected only as a whole.
+ */
+const SYSTEM_TREES = new Set(["bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "libx32", "proc", "run", "sbin", "sys", "usr", "system", "library"]);
+/** The directories whose children are each one user's home: `/home/alice` is a home, `/home/alice/src` is not. */
+const HOME_PARENTS = new Set(["home", "users"]);
+/** A path component that is only a wildcard (`*`, `.*`, `**`): `rm -r /usr/*` empties `/usr`. */
+const GLOB_ONLY = /^\.?[*?]+$/;
+/** A wildcard or brace expansion: it can name any of several directories (`/us*`, `/{usr,etc}`, `/usr{,}`). */
+const GLOB_CHARS = /[*?[{]/;
+/** `~`, `~user`, `$HOME`, `${HOME}` (and any expansion of it, `${HOME:?}`, `${HOME:-x}`, `${HOME%/}`) at the start of a word. */
+const HOME_WORD = /^(?:~[A-Za-z0-9_-]*|\$HOME|\$\{HOME(?:[^A-Za-z0-9_}][^}]*)?\})(?=\/|$)/;
+
+/** The components of `tail` with `.` and `..` resolved, or undefined when a `..` climbs above its start (the root, or a home). */
+function resolveComponents(tail: string): string[] | undefined {
+  const stack: string[] = [];
+  for (const part of tail.split("/")) {
+    if (!part || part === ".") continue;
+    if (part !== "..") stack.push(part);
+    else if (stack.length === 0) return undefined;
+    else stack.pop();
+  }
+  return stack;
+}
+
+/** Whether the resolved components below `/` name a protected directory. */
+function isProtectedBelowRoot(stack: readonly string[]): boolean {
+  if (stack.length === 0) return true;
+  const top = stack[0]!;
+  if (GLOB_CHARS.test(top)) return true;
+  const lower = top.toLowerCase();
+  if (!PROTECTED_TOP_LEVEL.has(lower)) return false;
+  if (stack.length === 1) return true;
+  // A wildcard right below a protected top-level directory (`/usr/l*`, `/var/[a-z]*`) can name any of its children.
+  if (GLOB_CHARS.test(stack[1]!)) return true;
+  return stack.length === 2 && (HOME_PARENTS.has(lower) || SYSTEM_TREES.has(lower));
+}
+
+/** Whether one operand of a recursive remove names the filesystem root, a home directory, or a protected top-level directory (or all of the contents of one). */
+function isProtectedRemovalTarget(operand: string): boolean {
+  const word = operand.replace(/['"]/g, "");
+  const home = HOME_WORD.exec(word);
+  if (!home && !word.startsWith("/")) return false;
+  // `~/..` is above the home and `/..` above the root: both stay judged, never cleared.
+  const stack = resolveComponents(home ? word.slice(home[0].length) : word);
+  if (!stack) return true;
+  // `dir/*` removes what `dir` holds, so it is judged as `dir`.
+  if (stack.length > 0 && GLOB_ONLY.test(stack[stack.length - 1]!)) stack.pop();
+  // A wildcard straight below a home (`~/.[a-z]*`, `$HOME/*/*`) can name any of its entries.
+  return home ? stack.length === 0 || (stack.length === 1 && GLOB_CHARS.test(stack[0]!)) : isProtectedBelowRoot(stack);
+}
+
+/** Words that start a command line without being its command, and the options of each that take a value. */
+const COMMAND_PREFIXES: ReadonlyMap<string, ReadonlySet<string>> = new Map(Object.entries({
+  sudo: new Set(["-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U", "-T"]),
+  doas: new Set(["-u", "-C"]),
+  env: new Set(["-u", "-C", "-S"]),
+  nice: new Set(["-n"]),
+  ionice: new Set(["-c", "-n", "-p"]),
+  nohup: new Set(), exec: new Set(), command: new Set(), builtin: new Set(), time: new Set(), stdbuf: new Set(),
+  // Shell keywords that precede a command on the same line.
+  then: new Set(), do: new Set(), else: new Set(), elif: new Set(), if: new Set(), while: new Set(), until: new Set(), "!": new Set(), "{": new Set(),
+}));
+const ELEVATING_PREFIXES = new Set(["sudo", "doas"]);
+
+/**
+ * A command word as the shell would run it: quotes and backslashes (`\rm`,
+ * `r\m`) dropped and a directory (`/bin/rm`) removed. Lower-cased, since on a
+ * case-insensitive filesystem (macOS by default) `RM` runs `rm`.
+ */
+function commandName(word: string): string {
+  return word.replace(/['"\\]/g, "").replace(/^.*\//, "").toLowerCase();
+}
+
+/** One command's words, with any `VAR=value`, `sudo`/`env`/`nice`… prefix and its options removed. */
+function stripCommandPrefix(words: readonly string[]): { words: string[]; elevated: boolean } {
+  let i = 0;
+  let elevated = false;
+  while (i < words.length) {
+    const word = words[i]!;
+    if (ENV_ASSIGNMENT.test(word)) {
+      i++;
+      continue;
+    }
+    const name = commandName(word);
+    const prefix = COMMAND_PREFIXES.get(name);
+    if (!prefix) break;
+    if (ELEVATING_PREFIXES.has(name)) elevated = true;
+    i++;
+    while (words[i]?.startsWith("-")) i += prefix.has(words[i]!) ? 2 : 1;
+  }
+  return { words: words.slice(i), elevated };
+}
+
+/** What `rm`'s arguments ask for: whether it recurses, and the paths it names (`--` ends the options; GNU `rm` takes options after paths too). */
+function parseRmArgs(args: readonly string[]): { recursive: boolean; operands: string[] } {
+  let recursive = false;
+  const operands: string[] = [];
+  let optionsEnded = false;
+  for (const raw of args) {
+    // The shell drops quotes and backslashes before `rm` sees a word: `'-rf'`, `\-rf` and `\/` are `-rf` and `/`.
+    const arg = raw.replace(/['"]/g, "").replace(/\\(.)/g, "$1");
+    if (optionsEnded || !arg.startsWith("-") || arg === "-") operands.push(arg);
+    else if (arg === "--") optionsEnded = true;
+    // GNU `rm` takes any unambiguous prefix of a long option; only `--recursive` starts with `--r`.
+    else if (arg.startsWith("--")) recursive ||= "--recursive".startsWith(arg);
+    else recursive ||= /[rR]/.test(arg);
+  }
+  return { recursive, operands };
+}
+
+/** A redirection operator written as a word of its own (`>`, `2>>`, `<`, `>|`, `&>`): the word after it is a file, not an argument. */
+const REDIRECTION = /^(?:\d*|&)(?:[<>]|>>|>\||<>|<<-?|<<<|[<>]&)$/;
+
+/** `args` without redirection operators that stand alone and the file each names (`> /dev/null`). */
+function withoutRedirections(args: readonly string[]): string[] {
+  const kept: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (REDIRECTION.test(args[i]!)) i++;
+    else kept.push(args[i]!);
+  }
+  return kept;
+}
+
+/** The reason `rm …` (its arguments) is refused, if it removes a protected target recursively. */
+function recursiveRemovalReason(args: readonly string[], elevated: boolean): string | undefined {
+  const { recursive, operands } = parseRmArgs(withoutRedirections(args));
+  if (!recursive || !operands.some(isProtectedRemovalTarget)) return undefined;
+  return elevated ? SUDO_RM_REFUSAL : RM_REFUSAL;
+}
+
+/**
+ * The commands of a shell text, one string each: split at `;`, `&`, `|`,
+ * newlines, backticks and parentheses, after joining `\`-continued lines. The
+ * text is read as text, not parsed, so a command inside quotes or a heredoc
+ * body is split out like any other, and is judged like one. That is accepted:
+ * an example `rm -rf /` in a heredoc that is only data is refused, the safe
+ * side of a layer that cannot tell a heredoc fed to `cat` from one fed to `sh`.
+ */
+function commandSegments(text: string): string[] {
+  return text.replace(/\\\n/g, " ").split(/[;&|\n`()]/);
+}
+
+/**
+ * One piece of shell text at a time: a quoted string (to its closing quote, or
+ * the end when unclosed), a backslash escape, a redirection operator holding
+ * `&` or `|` (`>&2`, `2>&1`, `&>`, `>|`), a command separator (captured), or a
+ * run of anything else.
+ */
+const SEPARATOR_SCAN = /'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|[<>]&\d*-?|&>>?|>\||([;&|\n`()])|[^'"\\;&|\n`()<>]+|[<>]/g;
+
+/**
+ * The commands of a shell text split as the shell splits them: a separator
+ * inside quotes or after a backslash (`rm -rf "a;b" /`, `x\|y`) is part of a
+ * word, and so is the `&` or `|` of a redirection. Judged alongside
+ * {@link commandSegments}, which still finds a command written inside a quoted
+ * string or a heredoc, so a removal is refused when either reading refuses it.
+ */
+function quotedCommandSegments(text: string): string[] {
+  const segments = [""];
+  for (const [piece, separator] of text.replace(/\\\n/g, " ").matchAll(SEPARATOR_SCAN)) {
+    if (separator) segments.push("");
+    else segments[segments.length - 1] += piece;
+  }
+  return segments;
+}
+
+/** One shell word: quoted strings and escapes are part of it, so `"a b"` is one word. */
+const SHELL_WORD = /(?:'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|[^\s'"\\])+/g;
+
+/** A command's words split on whitespace (the text reading), or on whitespace outside quotes (the shell's reading). */
+function commandWords(segment: string, shellReading: boolean): string[] {
+  const text = withoutComment(segment);
+  return shellReading ? (text.match(SHELL_WORD) ?? []) : text.trim().split(/\s+/).filter(Boolean);
+}
+
+/**
+ * One piece of a command at a time, in the order the shell reads it: a quoted
+ * string (to its closing quote, or the end when unclosed), a backslash escape,
+ * a comment (captured), or any other single character. Only a `#` that starts
+ * a word outside quotes begins a comment, so `"a #b"` and `x\ #y` are words.
+ */
+const COMMENT_SCAN = /'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|\s)#[\s\S]*)|[\s\S]/g;
+
+/** `segment` without its trailing comment, if it has one. */
+function withoutComment(segment: string): string {
+  return segment.replace(COMMENT_SCAN, (piece, comment: string | undefined) => (comment ? "" : piece));
+}
+
+/** The reason `text` is refused as a destructive command, if any of its commands is. */
+function destructiveCommandReason(text: string): string | undefined {
+  const readings = [
+    ...commandSegments(text).map((segment) => commandWords(segment, false)),
+    ...quotedCommandSegments(text).map((segment) => commandWords(segment, true)),
+  ];
+  for (const raw of readings) {
+    const { words, elevated } = stripCommandPrefix(raw);
+    if (words.length === 0) continue;
+    const name = commandName(words[0]!);
+    if (name === "rm") {
+      const reason = recursiveRemovalReason(words.slice(1), elevated);
+      if (reason) return reason;
+    }
+    if (DISK_DESTRUCTIVE.test([name, ...words.slice(1)].join(" "))) return DISK_REFUSAL;
+  }
+  return undefined;
+}
 
 /** Both codenames, as a regex alternation: a home an older build created, or a symlink left at its old path, is as secret as the current one. */
 const CODENAME_ALTERNATION = nameAliases((n) => n.codename).join("|");
@@ -257,9 +485,8 @@ export function evaluateWritePathPolicy(filePath: string, opts?: CommandPolicyOp
 export function evaluateCommandPolicy(command: string, opts?: CommandPolicyOptions): CommandPolicyDecision {
   const text = String(command ?? "").trim();
   if (!text) return { action: "allow" };
-  for (const rule of DESTRUCTIVE) {
-    if (rule.re.test(text)) return { action: "block", reason: rule.reason };
-  }
+  const destructive = destructiveCommandReason(text);
+  if (destructive) return { action: "block", reason: destructive };
   if (SECRET_PATH.test(text) && EXFIL.test(text)) {
     return { action: "block", reason: "Refusing command that appears to exfiltrate secret files" };
   }

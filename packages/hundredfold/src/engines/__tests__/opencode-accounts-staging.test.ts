@@ -159,8 +159,13 @@ describe("the key variable on a local child", () => {
 
   it("is untouched for a turn with no accounts", () => {
     const plan = localOpencodeLaunch(runOpts(), "trk-3", { disableFff: true, api: 2 });
-    expect(plan.env.OPENCODE_CONFIG).toBeUndefined();
-    expect(plan.env.GO_B_KEY).toBeUndefined();
+    try {
+      // The staged file carries only the command policy: no provider block.
+      expect(JSON.parse(fs.readFileSync(plan.env.OPENCODE_CONFIG!, "utf8"))).not.toHaveProperty("provider");
+      expect(plan.env.GO_B_KEY).toBeUndefined();
+    } finally {
+      cleanupOpencodeSessionConfig(plan.configHandle);
+    }
   });
 });
 
@@ -182,10 +187,11 @@ describe("a real run turn", { timeout: 20_000 }, () => {
     });
   }
 
-  it("is given no config at all when no account is declared and the session has no servers", async () => {
+  it("is given only the command policy when no account is declared and the session has no servers", async () => {
     const engine = new OpencodeEngine({ mode: () => "run" });
     await engine.run(runOpts());
-    expect(staged()[0]?.config).toBeNull();
+    expect(staged()[0]?.config).not.toHaveProperty("provider");
+    expect(staged()[0]?.config).toHaveProperty("mcp");
   });
 });
 
@@ -345,7 +351,7 @@ describe("an employee whose chain reaches one account", () => {
     const engine = new OpencodeEngine({ mode: () => "run", accounts: readerFor([]) });
     await engine.run(runOpts({ sessionId: "sess-reach-none" }));
     const [seen] = staged();
-    expect(seen?.config).toBeNull();
+    expect(seen?.config).not.toHaveProperty("provider");
     expect(seen?.env).toEqual({ GO_A_KEY: null, GO_B_KEY: null, OPENCODE_GO_API_KEY: null });
   });
 

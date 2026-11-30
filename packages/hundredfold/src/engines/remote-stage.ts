@@ -25,6 +25,7 @@ import { piHundredfoldMcpAttachable, piHundredfoldSessionEnv, remotePiExtensionS
 import { buildOpencodeSessionConfigFor, serializeOpencodeSessionConfig } from "./opencode-mcp.js";
 import type { OpencodeAccountStaging } from "./opencode-accounts.js";
 import { opencodeApiOf } from "./opencode-version.js";
+import { commandPolicyPluginEntry } from "./opencode-command-policy.js";
 import { commandTimeoutPluginEntry, remoteAssetsDir } from "./opencode-command-timeout.js";
 import { parseOpencodeVersion } from "../shared/opencode-bin-version.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
@@ -1613,7 +1614,6 @@ async function stageOpencodeConfig(
 ): Promise<string | undefined> {
   const { resolvedMcp } = staged;
   const hasMcp = Boolean(resolvedMcp && Object.keys(resolvedMcp.mcpServers ?? {}).length > 0);
-  if (!hasMcp && !staged.commandTimeout && !staged.accounts) return undefined;
   const remapped = hasMcp
     ? remapMcpConfigForRemote(resolvedMcp!, {
       remoteNode: facts.nodeBin,
@@ -1623,7 +1623,12 @@ async function stageOpencodeConfig(
     })
     : undefined;
   const api = opencodeApiOf(facts.opencodeVersion);
-  const plugins = staged.commandTimeout ? [commandTimeoutPluginEntry(api, remoteAssetsDir(facts.entryDir), path.posix.join)] : [];
+  // The command policy is always staged; the remote install's own `dist/` is what it loads.
+  const assetsDir = remoteAssetsDir(facts.entryDir);
+  const plugins = [
+    ...(staged.commandTimeout ? [commandTimeoutPluginEntry(api, assetsDir, path.posix.join)] : []),
+    commandPolicyPluginEntry(api, assetsDir, path.posix.join),
+  ];
   const config = buildOpencodeSessionConfigFor(remapped, api, plugins, staged.accounts);
   if (!config) return undefined;
   const configPath = path.posix.join(sessionHome, "tmp", "opencode.json");

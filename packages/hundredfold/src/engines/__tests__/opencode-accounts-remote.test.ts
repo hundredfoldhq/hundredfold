@@ -159,14 +159,16 @@ describe.skipIf(process.platform === "win32")("a remote opencode session with ac
   });
 
   it("stages no account block and no key file for a session whose chain reaches none, or that has no accounts", async () => {
-    expect((await stage("2.0.32", twoAccounts([]))).config).toBeUndefined();
+    expect((await stage("2.0.32", twoAccounts([]))).config?.provider).toBeUndefined();
     const { envFile, accountKeysFilePath } = await stage("2.0.32", undefined);
     expect(envFile).not.toMatch(/GO_[AB]_KEY/);
     expect(accountKeysFilePath).toBeUndefined();
   });
 
-  it("stages nothing without accounts, MCP servers or a ceiling, as before", async () => {
-    expect((await stage("2.0.32", undefined)).config).toBeUndefined();
+  it("stages only the command policy without accounts, MCP servers or a ceiling", async () => {
+    const { config } = await stage("2.0.32", undefined);
+    expect(config?.provider).toBeUndefined();
+    expect(config).toMatchObject({ mcp: { servers: {} }, plugins: [expect.stringMatching(/\/assets\/opencode\/command-policy\/v2$/)] });
   });
 });
 
