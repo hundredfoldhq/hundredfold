@@ -27,6 +27,12 @@ export function ParentDetachedNotice({ at }: { at: string }) {
   )
 }
 
+/** Whether `text` names `id` as a whole token, so `T-1` is not found inside `T-10`. */
+function names(text: string, id: string): boolean {
+  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(^|[^\\w-])${escaped}(?![\\w-])`).test(text)
+}
+
 interface Refusal { child: string; message: string; blocking: string[] }
 
 function useDetachActions(sessionId: string) {
@@ -107,15 +113,17 @@ export function SessionDetachPanel({ sessionId }: { sessionId: string }) {
   const actions = useDetachActions(sessionId)
   if (!parentDetached && byId.size === 0 && detachments.length === 0) return null
   const { refusal } = actions
+  // The server's refusal already names its blocking Todos; list only any it left out.
+  const unnamed = refusal ? refusal.blocking.filter((id) => !names(refusal.message, id)) : []
   return (
     <div data-testid="session-detach-panel" style={PANEL}>
       {parentDetached && <ParentDetachedNotice at={parentDetached.createdAt} />}
       {/* Above the scrolling rows, so a refusal is in view whichever row was clicked. */}
       {refusal && (
         <div role="alert" data-testid="detach-refusal" style={ALERT}>
-          <span>
+          <span data-testid="detach-refusal-message" style={ALERT_TEXT}>
             {refusal.message}
-            {refusal.blocking.length > 0 && <> Blocking Todos: {refusal.blocking.join(', ')}</>}
+            {unnamed.length > 0 && <> Blocking Todos: {unnamed.join(', ')}</>}
           </span>
           <button type="button" style={BTN} aria-label="Dismiss" onClick={actions.dismiss}>×</button>
         </div>
@@ -129,7 +137,7 @@ export function SessionDetachPanel({ sessionId }: { sessionId: string }) {
 
 /** Floats under the pane's title bar so it is visible over the transcript without moving it. */
 const PANEL = {
-  position: 'absolute', top: 64, left: 12, right: 12, zIndex: 20, maxHeight: '35%', display: 'flex', flexDirection: 'column', gap: 6,
+  position: 'absolute', top: 64, left: 12, right: 12, zIndex: 20, maxHeight: '35%', overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 6,
   padding: '8px 12px', fontSize: 12, borderRadius: 12, border: '1px solid var(--separator)',
   background: 'var(--bg-secondary, var(--bg))', boxShadow: '0 4px 16px rgba(0,0,0,.25)',
 } as const
@@ -138,4 +146,6 @@ const LIST = { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', display: 'flex
 const ROW = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 } as const
 const NOTICE = { flexShrink: 0, color: 'var(--text-secondary)' } as const
 const ALERT = { ...ROW, flexShrink: 0, color: 'var(--system-red)' } as const
+/** A long refusal scrolls inside about three lines, leaving room for the rows. */
+const ALERT_TEXT = { maxHeight: '4.5em', overflowY: 'auto' } as const
 const BTN = { color: 'var(--accent)', background: 'none', border: 'none', cursor: 'pointer', fontSize: 12 } as const

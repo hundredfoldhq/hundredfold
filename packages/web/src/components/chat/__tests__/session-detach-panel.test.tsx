@@ -58,6 +58,17 @@ describe('SessionDetachPanel', () => {
     expect(alert.textContent).toContain('TODO-1, TODO-2')
   })
 
+  it('still lists a blocking Todo the message names only as part of a longer id', async () => {
+    fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return json(409, { error: 'Not detached: waits on TODO-10.', blockingTodos: ['TODO-1', 'TODO-10'] })
+      return path.endsWith('/children') ? json(200, children) : json(200, read)
+    })
+    mount()
+    const rows = await screen.findAllByTestId('attached-child')
+    await userEvent.click(rows[0].querySelector('button')!)
+    expect((await screen.findByRole('alert')).textContent).toContain('Not detached: waits on TODO-10. Blocking Todos: TODO-1')
+  })
+
   it('clears a refusal on the next action', async () => {
     let refuse = true
     fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
@@ -79,7 +90,7 @@ describe('SessionDetachPanel', () => {
     const panel = await screen.findByTestId('session-detach-panel')
     const list = screen.getByTestId('detach-child-list')
     expect(panel.style.maxHeight).toBe('35%')
-    expect(panel.style.overflowY).toBe('')
+    expect(panel.style.overflow).toBe('hidden')
     expect(list.style.overflowY).toBe('auto')
     expect(list.style.minHeight).toBe('0px')
     expect(screen.getAllByTestId('attached-child').every((row) => list.contains(row))).toBe(true)
@@ -100,6 +111,26 @@ describe('SessionDetachPanel', () => {
     expect(alert.parentElement).toBe(screen.getByTestId('session-detach-panel'))
     expect(alert.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(alert.style.flexShrink).toBe('0')
+    const message = screen.getByTestId('detach-refusal-message')
+    expect(message.style.maxHeight).toBe('4.5em')
+    expect(message.style.overflowY).toBe('auto')
+  })
+
+  it('names each blocking Todo once when the server message already lists them', async () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `TODO-${10 + i}`)
+    // The gateway's 409 shape: the error text names the blocking Todos and blockingTodos repeats them.
+    const error = `Not detached: this session's own Todo waits on ${ids.join(', ')}, which wake it only when they settle, so it would stall. `
+      + 'Wait for them to settle, or move your Todo out of executing and blocked first.'
+    fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return json(409, { error, blockingTodos: ids })
+      return path.endsWith('/children') ? json(200, children) : json(200, read)
+    })
+    mount()
+    const rows = await screen.findAllByTestId('attached-child')
+    await userEvent.click(rows[0].querySelector('button')!)
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).not.toContain('Blocking Todos:')
+    for (const id of ids) expect(alert.textContent!.split(id).length - 1).toBe(1)
   })
 
   it('dismisses a refusal', async () => {
