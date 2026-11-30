@@ -73,12 +73,46 @@ describe('SessionDetachPanel', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
   })
 
-  it('caps its height and scrolls so many children never bury the transcript', async () => {
+  it('caps its height and scrolls only the child rows so many children never bury the transcript', async () => {
     children = Array.from({ length: 13 }, (_, i) => ({ id: `K${i}`, title: `Child ${i}` }))
     mount()
     const panel = await screen.findByTestId('session-detach-panel')
+    const list = screen.getByTestId('detach-child-list')
     expect(panel.style.maxHeight).toBe('35%')
-    expect(panel.style.overflowY).toBe('auto')
+    expect(panel.style.overflowY).toBe('')
+    expect(list.style.overflowY).toBe('auto')
+    expect(list.style.minHeight).toBe('0px')
+    expect(screen.getAllByTestId('attached-child').every((row) => list.contains(row))).toBe(true)
+  })
+
+  it('keeps a refusal from a row deep in a long list outside the scrolling rows, above them', async () => {
+    children = Array.from({ length: 13 }, (_, i) => ({ id: `K${i}`, title: `Child ${i}` }))
+    fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return json(409, { error: 'Cannot detach: waiting on child Todos.', blockingTodos: ['TODO-1'] })
+      return path.endsWith('/children') ? json(200, children) : json(200, read)
+    })
+    mount()
+    const rows = await screen.findAllByTestId('attached-child')
+    await userEvent.click(rows[7].querySelector('button')!)
+    const alert = await screen.findByRole('alert')
+    const list = screen.getByTestId('detach-child-list')
+    expect(list.contains(alert)).toBe(false)
+    expect(alert.parentElement).toBe(screen.getByTestId('session-detach-panel'))
+    expect(alert.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(alert.style.flexShrink).toBe('0')
+  })
+
+  it('dismisses a refusal', async () => {
+    fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return json(409, { error: 'Not detached.', blockingTodos: [] })
+      return path.endsWith('/children') ? json(200, children) : json(200, read)
+    })
+    mount()
+    const rows = await screen.findAllByTestId('attached-child')
+    await userEvent.click(rows[0].querySelector('button')!)
+    await screen.findByRole('alert')
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('tells a child its parent stopped listening', async () => {

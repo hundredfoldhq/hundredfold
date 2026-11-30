@@ -43,7 +43,12 @@ function useDetachActions(sessionId: string) {
     },
     onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.sessionDetach(sessionId) }),
   })
-  return { refusal, pending: act.isPending, run: (child: string, detach: boolean) => act.mutate({ child, detach }) }
+  return {
+    refusal,
+    pending: act.isPending,
+    run: (child: string, detach: boolean) => act.mutate({ child, detach }),
+    dismiss: () => setRefusal(null),
+  }
 }
 
 function ChildRows({ detachments, byId, actions }: {
@@ -105,24 +110,32 @@ export function SessionDetachPanel({ sessionId }: { sessionId: string }) {
   return (
     <div data-testid="session-detach-panel" style={PANEL}>
       {parentDetached && <ParentDetachedNotice at={parentDetached.createdAt} />}
-      <ChildRows detachments={detachments} byId={byId} actions={actions} />
+      {/* Above the scrolling rows, so a refusal is in view whichever row was clicked. */}
       {refusal && (
         <div role="alert" data-testid="detach-refusal" style={ALERT}>
-          {refusal.message}
-          {refusal.blocking.length > 0 && <> Blocking Todos: {refusal.blocking.join(', ')}</>}
+          <span>
+            {refusal.message}
+            {refusal.blocking.length > 0 && <> Blocking Todos: {refusal.blocking.join(', ')}</>}
+          </span>
+          <button type="button" style={BTN} aria-label="Dismiss" onClick={actions.dismiss}>×</button>
         </div>
       )}
+      <div data-testid="detach-child-list" style={LIST}>
+        <ChildRows detachments={detachments} byId={byId} actions={actions} />
+      </div>
     </div>
   )
 }
 
 /** Floats under the pane's title bar so it is visible over the transcript without moving it. */
 const PANEL = {
-  position: 'absolute', top: 64, left: 12, right: 12, zIndex: 20, maxHeight: '35%', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6,
+  position: 'absolute', top: 64, left: 12, right: 12, zIndex: 20, maxHeight: '35%', display: 'flex', flexDirection: 'column', gap: 6,
   padding: '8px 12px', fontSize: 12, borderRadius: 12, border: '1px solid var(--separator)',
   background: 'var(--bg-secondary, var(--bg))', boxShadow: '0 4px 16px rgba(0,0,0,.25)',
 } as const
+/** Only the rows scroll; the notice and any refusal stay pinned above them. */
+const LIST = { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 } as const
 const ROW = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 } as const
-const NOTICE = { color: 'var(--text-secondary)' } as const
-const ALERT = { color: 'var(--system-red)' } as const
+const NOTICE = { flexShrink: 0, color: 'var(--text-secondary)' } as const
+const ALERT = { ...ROW, flexShrink: 0, color: 'var(--system-red)' } as const
 const BTN = { color: 'var(--accent)', background: 'none', border: 'none', cursor: 'pointer', fontSize: 12 } as const
