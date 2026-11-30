@@ -17,7 +17,7 @@ import {
 } from "./opencode-mcp.js";
 import { buildOpencodeServeArgs } from "./opencode-protocol.js";
 import { cleanEnv, opencodeProcessEnv, REMOTE_ENV_DENY, type OpencodeProcessOptions } from "./opencode-launch.js";
-import { localCommandTimeoutPlugins } from "./opencode-command-timeout.js";
+import { localOpencodePlugins } from "./opencode-command-policy.js";
 import {
   buildSshSpawnArgs,
   ensureRemoteReady,
@@ -701,6 +701,8 @@ export class OpencodeServerPool {
   private async waitMcpConnected(server: OpencodeServer, spec: OpencodeServerSpec, since: number): Promise<void> {
     if (server.api !== 2 || !server.stagedApi) return;
     const names = Object.keys(buildOpencodeSessionConfig(spec.resolvedMcp)?.mcp ?? {});
+    // A config staged only for a plugin (the command policy) has no MCP servers to wait for.
+    if (names.length === 0) return;
     const left = Math.max(1_000, this.bootstrapTimeoutMs() - (Date.now() - since));
     const missing = await v2WaitMcpReady(server, names, { timeoutMs: left, settleMs: V2_MCP_SETTLE_MS });
     if (missing.length) logger.warn(`opencode server for session ${server.sessionId}: MCP server(s) not connected: ${missing.join(", ")}`);
@@ -759,7 +761,7 @@ export class OpencodeServerPool {
     // when it settles.
     const api = knownApi ?? opencodeApiOf(await localOpencodeVersion(bin));
     const processOptions = this.processOptions();
-    const plugins = localCommandTimeoutPlugins(api, processOptions.commandTimeoutMs ?? 0);
+    const plugins = localOpencodePlugins(api, processOptions.commandTimeoutMs ?? 0);
     const accounts = this.deps.accounts?.({ sessionId, ...(spec.model ? { model: spec.model } : {}) });
     const configHandle = writeOpencodeSessionConfig(spec.resolvedMcp, `${sessionId}.server`, api, plugins, accounts);
     const env = localServerEnv(sessionId, { ...processOptions, ...(accounts ? { accounts } : {}) }, password, configHandle, accounts);

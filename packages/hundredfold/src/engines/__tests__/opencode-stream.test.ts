@@ -324,12 +324,12 @@ describe("OpencodeEngine — reading opencode's event stream", () => {
     expect(result.result).toBe("pong");
   });
 
-  it("does not set OPENCODE_CONFIG for a session with no MCP servers", async () => {
-    // No servers → no staged file → opencode's own config is left entirely alone.
+  it("stages only the command policy for a session with no MCP servers", async () => {
+    // No servers → the staged file carries just the policy plugin, merged with opencode's own config.
     await new OpencodeEngine().run(runOpts());
 
     const env = hoisted.spawns[0]!.opts.env as Record<string, string>;
-    expect(env.OPENCODE_CONFIG).toBeUndefined();
+    expect(env.OPENCODE_CONFIG).toMatch(/\.json$/);
     // A self-upgrade between two turns would swap the binary under a session
     // opencode is still holding in its own store.
     expect(env.OPENCODE_DISABLE_AUTOUPDATE).toBe("1");

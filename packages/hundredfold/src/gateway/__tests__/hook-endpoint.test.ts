@@ -113,6 +113,18 @@ describe("handleHookPost", () => {
     expect(seen).toEqual([]);
   });
 
+  it("refuses a root or home removal with split flags, and delivers a specific removal", () => {
+    const reg = makeReg();
+    const seen: string[] = [];
+    reg.register("s1", (h) => seen.push(h.hook_event_name));
+    const post = (command: string) => handleHookPost({ reg, secret: "sek", remoteAddress: "127.0.0.1" },
+      "sek", { hundredfoldSessionId: "s1", hook: { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } } });
+    for (const command of ["rm -r -f /", "rm -f -r ~", "rm --recursive --force $HOME"]) expect(post(command).status, command).toBe(451);
+    expect(seen).toEqual([]);
+    for (const command of ["rm -rf /tmp/build-output", "rm -rf /srv/work/clone"]) expect(post(command).status, command).not.toBe(451);
+    expect(seen).toEqual(["PreToolUse", "PreToolUse"]);
+  });
+
   it("returns 401 when the server secret is empty (defense-in-depth)", () => {
     const reg = makeReg();
     const res = handleHookPost({ reg, secret: "", remoteAddress: "127.0.0.1" },
