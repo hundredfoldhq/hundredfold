@@ -1,0 +1,99 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryKeys } from '@/lib/query-keys'
+import {
+  DetachError, detachChild, getSessionDetachView, listSessionChildren, reattachChild,
+} from '@/lib/session-detach-api'
+
+const REFRESH_MS = 15_000
+
+function when(iso: string): string {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString()
+}
+
+function childLabel(child: Record<string, unknown> | undefined, id: string): string {
+  const title = typeof child?.title === 'string' && child.title ? child.title : null
+  const employee = typeof child?.employee === 'string' && child.employee ? child.employee : null
+  return title ?? employee ?? id
+}
+
+/** Shown on a child's page when the parent that spawned it stopped listening. */
+export function ParentDetachedNotice({ at }: { at: string }) {
+  return (
+    <div role="status" data-testid="parent-detached-notice" style={NOTICE}>
+      Parent stopped listening at {when(at)}
+    </div>
+  )
+}
+
+/**
+ * Detach state for one session: a marker per child it stopped listening to, a
+ * detach control on every other child, and the notice when this session is the
+ * detached child. Acts as the operator through the session routes.
+ */
+export function SessionDetachPanel({ sessionId }: { sessionId: string }) {
+  const qc = useQueryClient()
+  const [refusal, setRefusal] = useState<{ child: string; message: string; blocking: string[] } | null>(null)
+  const view = useQuery({
+    queryKey: queryKeys.sessionDetach(sessionId),
+    queryFn: () => getSessionDetachView(sessionId),
+    refetchInterval: REFRESH_MS,
+  })
+  const children = useQuery({
+    queryKey: [...queryKeys.sessionDetach(sessionId), 'children'],
+    queryFn: () => listSessionChildren(sessionId),
+    refetchInterval: REFRESH_MS,
+  })
+  const act = useMutation({
+    mutationFn: ({ child, detach }: { child: string; detach: boolean }) =>
+      detach ? detachChild(sessionId, child) : reattachChild(sessionId, child),
+    onMutate: () => setRefusal(null),
+    onError: (err, { child }) => {
+      setRefusal(err instanceof DetachError
+        ? { child, message: err.message, blocking: err.blockingTodos }
+        : { child, message: err instanceof Error ? err.message : 'Request failed', blocking: [] })
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.sessionDetach(sessionId) }),
+  })
+
+  const detachments = view.data?.detachments ?? []
+  const byId = new Map((children.data ?? []).map((c) => [String(c.id), c]))
+  const detachedIds = new Set(detachments.map((d) => d.childSessionId))
+  const attached = [...byId.keys()].filter((c) => !detachedIds.has(c))
+  const parentDetached = view.data?.parentDetached ?? null
+  if (!parentDetached && byId.size === 0 && detachments.length === 0) return null
+
+  const run = (child: string, detach: boolean) => act.mutate({ child, detach })
+  return (
+    <div data-testid="session-detach-panel" style={PANEL}>
+      {parentDetached && <ParentDetachedNotice at={parentDetached.createdAt} />}
+      {detachments.map((d) => (
+        <div key={d.childSessionId} data-testid="detached-child" style={ROW}>
+          <span>
+            <strong>{childLabel(byId.get(d.childSessionId), d.childSessionId)}</strong>{' '}
+            detached {when(d.createdAt)} · {d.suppressed} suppressed {d.suppressed === 1 ? 'wake' : 'wakes'}
+          </span>
+          <button type="button" disabled={act.isPending} onClick={() => run(d.childSessionId, false)}>Re-attach</button>
+        </div>
+      ))}
+      {attached.map((c) => (
+        <div key={c} data-testid="attached-child" style={ROW}>
+          <span>{childLabel(byId.get(c), c)}</span>
+          <button type="button" disabled={act.isPending} onClick={() => run(c, true)}>Detach</button>
+        </div>
+      ))}
+      {refusal && (
+        <div role="alert" data-testid="detach-refusal" style={ALERT}>
+          {refusal.message}
+          {refusal.blocking.length > 0 && <> Blocking Todos: {refusal.blocking.join(', ')}</>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+const PANEL = { display: 'flex', flexDirection: 'column', gap: 4, padding: '6px 12px', fontSize: 12, borderBottom: '1px solid var(--separator)' } as const
+const ROW = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 } as const
+const NOTICE = { color: 'var(--text-secondary)' } as const
+const ALERT = { color: 'var(--system-red)' } as const

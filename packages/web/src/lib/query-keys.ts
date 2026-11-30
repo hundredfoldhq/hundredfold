@@ -16,6 +16,7 @@ export const queryKeys = {
     contextUsage: (id: string) => ['sessions', id, 'context-usage'] as const,
   },
   /** What a session's status is waiting on; only fetched while its popup is open. */
+  sessionDetach: (id: string) => ['session-detach', id] as const,
   sessionWaitsAll: ['session-waits'] as const,
   sessionWaits: (id: string) => ['session-waits', id] as const,
   subagentTranscript: (sessionId: string, agentId: string) => ['subagent-transcript', sessionId, agentId] as const,

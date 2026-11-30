@@ -43,6 +43,7 @@ const CliTerminal = lazy(() => import('@/components/cli-terminal').then(m => ({ 
 import type { CliTerminalHandle } from '@/components/cli-terminal'
 import { buildNewSessionParams, composeSessionEngine, resolveNewSessionSelector, sessionProfileValue, shouldPersistNewSessionSelector } from '@/components/chat/new-chat-helpers'
 import { readNewSessionSelector, writeNewSessionSelector } from '@/components/chat/new-session-selector'
+import { SessionDetachPanel } from '@/components/chat/session-detach-panel'
 import { Slot } from '@/contrib/slot'
 import { AREAS } from '@/contrib/types'
 import type { EnginesResponse } from '@/lib/api'
@@ -589,6 +590,7 @@ export function ChatPane({
       {loadError && sessionId && !terminalPane && (
         <SessionLoadNotice retrying={Boolean(loadRetrying)} onRetry={() => void reloadSession(sessionId)} />
       )}
+      {sessionId && !terminalPane ? <SessionDetachPanel sessionId={sessionId} /> : null}
       {terminalPane ? <TerminalPaneBody sessionId={terminalPane} /> : viewMode === 'cli' && sessionId ? (
         // Reserve flex space during lazy-chunk load so the ChatInput below stays
         // pinned to the bottom instead of flashing to the top for a frame.
