@@ -156,6 +156,14 @@ function ownerToWake(parent: WorkItem | undefined, isEmployee: (name: string) =>
   return parent.assignee && isEmployee(parent.assignee) ? parent.assignee : undefined;
 }
 
+/** Mark the rows the detach silenced, count them against their detachments, and hand back the rest. */
+function withoutDetachedRows(db: DatabaseType, parent: WorkItem, owner: string, target: Session | undefined, rows: ChildSettleRow[]): ChildSettleRow[] {
+  const { detached, live } = splitDetached(parent, owner, target, rows);
+  markChildSettles(db, detached.map(({ row }) => row.id), "detached");
+  for (const { parentSessionId, childSessionId } of detached) noteSuppressed(parentSessionId, childSessionId);
+  return live;
+}
+
 /** One parent's rows decided and marked, inside one transaction. */
 function decideFlush(db: DatabaseType, parentId: string, isEmployee: (name: string) => boolean): FlushAfterCommit {
   const rows = pendingChildSettles(parentId, db);
@@ -171,9 +179,7 @@ function decideFlush(db: DatabaseType, parentId: string, isEmployee: (name: stri
   const told = rows.filter((row) => !own.includes(row));
   if (told.length === 0) return { kind: "none" };
   const target = parentOwnerSession(parent, owner);
-  const { detached, live } = splitDetached(parent, owner, target, told);
-  markChildSettles(db, detached.map(({ row }) => row.id), "detached");
-  for (const { parentSessionId, childSessionId } of detached) noteSuppressed(parentSessionId, childSessionId);
+  const live = withoutDetachedRows(db, parent, owner, target, told);
   if (live.length === 0) return target ? { kind: "release", target } : { kind: "none" };
   if (!target) return withoutOwnerSession(db, parent, live);
   const deduped = live.filter((row) => reportsToTarget(row, target));

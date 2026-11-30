@@ -161,19 +161,17 @@ describe("G5: boot replay of an accepted wake (staleQueuedWake)", () => {
     const lost = { ...context, sessionManager: { ...context.sessionManager, getQueue: () => acceptWithoutExecuting() } } as unknown as ApiContext;
     const parent = createParent("g5-replay");
     const detached = completeChildAttempt(createChild(parent.id, "g5-replay-detached").id);
-    const attached = completeChildAttempt(createChild(parent.id, "g5-replay-attached").id);
     await withRouteBackedFetch(lost, {}, async () => {
       callbacks.notifyParentSession(detached, { result: "done" });
       await eventually(() => expect(deliveriesFrom(detached.id)[0]?.status).toBe("accepted"));
     });
-    // A wake from a sibling that is still attached sits on its own row (a different lane position).
+    // A wake for a parent that detached from nobody sits on its own row, and replays.
     const solo = createParent("g5-replay-solo");
     const soloChild = completeChildAttempt(createChild(solo.id, "g5-replay-solo-child").id);
     await withRouteBackedFetch(lost, {}, async () => {
       callbacks.notifyParentSession(soloChild, { result: "done" });
       await eventually(() => expect(deliveriesFrom(soloChild.id)[0]?.status).toBe("accepted"));
     });
-    expect(attached.id).toBeTruthy();
     detach(parent.id, detached.id, "operator");
 
     await withRouteBackedFetch(context, {}, async () => {
