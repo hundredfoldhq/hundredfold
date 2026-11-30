@@ -24,6 +24,12 @@ object VoiceNative {
     /** A segment finished playing in full. */
     @JvmStatic external fun nativePlayed(segmentId: Long)
 
+    /**
+     * Queued audio is not coming out of the output (`stalled`, `restarted`, `failed`), or is again
+     * (`recovered`). Numbers and short key=value text only, never reply or transcript text.
+     */
+    @JvmStatic external fun nativePlaybackIssue(kind: String, segmentId: Long, stalledMs: Long, pendingMs: Long, detail: String)
+
     /** Stop from the notification. */
     @JvmStatic external fun nativeStopRequested(reason: String)
 

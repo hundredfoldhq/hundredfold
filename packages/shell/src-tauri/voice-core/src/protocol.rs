@@ -61,7 +61,41 @@ pub enum ClientFrame {
         #[serde(rename = "suspendedMs")]
         suspended_ms: u64,
     },
+    /// Queued audio is not coming out of the output, or is again: the gateway logs why a reply was not heard.
+    PlaybackIssue {
+        kind: &'static str,
+        #[serde(rename = "segmentId")]
+        segment_id: Option<u32>,
+        #[serde(rename = "stalledMs")]
+        stalled_ms: u64,
+        #[serde(rename = "pendingMs")]
+        pending_ms: u64,
+        detail: String,
+    },
     Bye,
+}
+
+/// The `kind` values of a `playback_issue` frame, as the platform audio code names them.
+pub fn playback_issue_kind(kind: &str) -> Option<&'static str> {
+    match kind {
+        "stalled" => Some("stalled"),
+        "restarted" => Some("restarted"),
+        "failed" => Some("failed"),
+        "recovered" => Some("recovered"),
+        _ => None,
+    }
+}
+
+/// The platform's `key=value` detail, cut to a short plain line: it is logged by the gateway, so nothing
+/// outside letters, digits and `_=,.:-` and spaces survives, and it never carries reply or transcript text.
+pub fn clean_issue_detail(detail: &str) -> String {
+    detail
+        .chars()
+        .filter(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '_' | '=' | ',' | '.' | ':' | '-' | ' ')
+        })
+        .take(160)
+        .collect()
 }
 
 impl ClientFrame {

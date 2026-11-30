@@ -241,6 +241,28 @@ pub extern "system" fn Java_run_hundredfold_shell_voice_VoiceNative_nativePlayed
 }
 
 #[no_mangle]
+pub extern "system" fn Java_run_hundredfold_shell_voice_VoiceNative_nativePlaybackIssue(
+    mut env: JNIEnv,
+    _class: JClass,
+    kind: JString,
+    segment_id: jlong,
+    stalled_ms: jlong,
+    pending_ms: jlong,
+    detail: JString,
+) {
+    let mut text = |value: &JString| env.get_string(value).map(String::from).unwrap_or_default();
+    let kind = text(&kind);
+    let detail = text(&detail);
+    platform_event(Input::PlaybackIssue {
+        kind,
+        segment_id: u32::try_from(segment_id).ok(),
+        stalled_ms: u64::try_from(stalled_ms).unwrap_or(0),
+        pending_ms: u64::try_from(pending_ms).unwrap_or(0),
+        detail,
+    });
+}
+
+#[no_mangle]
 pub extern "system" fn Java_run_hundredfold_shell_voice_VoiceNative_nativeStopRequested(
     mut env: JNIEnv,
     _class: JClass,

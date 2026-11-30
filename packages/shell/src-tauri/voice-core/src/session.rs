@@ -15,7 +15,10 @@ use crate::{
     audio::{parse_down_frame, FrameChunker},
     cues::{wanted, Cue, CueInputs, CueRequest, CueSettings, Turn},
     diag_debug, diag_info, diag_warn,
-    protocol::{ClientFrame, GatewayFrame, Mode, Onset, OUTPUT_SAMPLE_RATE, PROTOCOL_VERSION},
+    protocol::{
+        clean_issue_detail, playback_issue_kind, ClientFrame, GatewayFrame, Mode, Onset,
+        OUTPUT_SAMPLE_RATE, PROTOCOL_VERSION,
+    },
 };
 
 /// After an interruption, audio and segment announcements that were already in
@@ -133,6 +136,15 @@ pub enum Input {
     },
     /// A segment finished playing in full.
     SegmentPlayed(u32),
+    /// The platform's output stopped taking queued audio (or went on again); `kind` is `stalled`,
+    /// `restarted`, `failed` or `recovered`.
+    PlaybackIssue {
+        kind: String,
+        segment_id: Option<u32>,
+        stalled_ms: u64,
+        pending_ms: u64,
+        detail: String,
+    },
     Ptt {
         down: bool,
     },
@@ -719,6 +731,36 @@ impl Session {
                 );
                 vec![Action::SendText(
                     ClientFrame::Played { segment_id }.to_json(),
+                )]
+            }
+            Input::PlaybackIssue {
+                kind,
+                segment_id,
+                stalled_ms,
+                pending_ms,
+                detail,
+            } => {
+                let Some(kind) = playback_issue_kind(&kind) else {
+                    return Vec::new();
+                };
+                if self.phase != Phase::Running {
+                    return Vec::new();
+                }
+                let detail = clean_issue_detail(&detail);
+                diag_warn!(
+                    "event=playback_issue run={} kind={kind} segment={} stalled_ms={stalled_ms} pending_ms={pending_ms} {detail} t_ms={now_ms}",
+                    self.run_id,
+                    opt(segment_id.map(u64::from)),
+                );
+                vec![Action::SendText(
+                    ClientFrame::PlaybackIssue {
+                        kind,
+                        segment_id,
+                        stalled_ms,
+                        pending_ms,
+                        detail,
+                    }
+                    .to_json(),
                 )]
             }
             Input::Ptt { down } => {
@@ -1927,5 +1969,57 @@ mod tests {
         session.handle(Input::GatewayBinary(down_seq(4, 1, &[1, 2])), 6);
         assert_eq!(session.totals().down_dropped, 1);
         assert_eq!(session.totals().barge_ins, 1);
+    }
+
+    fn issue(kind: &str, detail: &str) -> Input {
+        Input::PlaybackIssue {
+            kind: kind.into(),
+            segment_id: Some(1),
+            stalled_ms: 620,
+            pending_ms: 6100,
+            detail: detail.into(),
+        }
+    }
+
+    #[test]
+    fn a_playback_issue_goes_to_the_gateway_so_its_log_says_why_a_reply_was_not_heard() {
+        let mut session = running(Mode::HandsFree);
+        let actions = session.handle(
+            issue("stalled", "play_state=3 track_device=builtin_speaker"),
+            9,
+        );
+        assert_eq!(
+            texts(&actions),
+            vec![
+                r#"{"type":"playback_issue","kind":"stalled","segmentId":1,"stalledMs":620,"pendingMs":6100,"detail":"play_state=3 track_device=builtin_speaker"}"#
+            ]
+        );
+        for kind in ["restarted", "failed", "recovered"] {
+            assert_eq!(
+                texts(&session.handle(issue(kind, ""), 10)).len(),
+                1,
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_playback_issue_with_an_unknown_kind_or_outside_a_running_session_is_not_sent() {
+        let mut session = running(Mode::HandsFree);
+        assert!(session.handle(issue("exploded", ""), 1).is_empty());
+        let mut connecting = Session::new(Mode::HandsFree);
+        connecting.handle(Input::SocketOpened, 0);
+        assert!(connecting.handle(issue("stalled", ""), 1).is_empty());
+    }
+
+    #[test]
+    fn a_playback_issue_detail_is_cut_to_a_short_plain_line() {
+        let mut session = running(Mode::HandsFree);
+        let detail = format!("a=b \"quoted\"\n{}", "x".repeat(400));
+        let sent = texts(&session.handle(issue("stalled", &detail), 1));
+        let value: serde_json::Value = serde_json::from_str(&sent[0]).unwrap();
+        let cleaned = value["detail"].as_str().unwrap();
+        assert!(cleaned.starts_with("a=b quotedxxx"), "{cleaned}");
+        assert_eq!(cleaned.len(), 160);
     }
 }

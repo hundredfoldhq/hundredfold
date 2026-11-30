@@ -40,12 +40,17 @@ class VoiceAudio(private val sink: Sink = NativeSink) {
         fun capture(frame: ByteArray, length: Int)
         fun onset(segmentId: Long, playedMs: Long)
         fun played(segmentId: Long)
+
+        /** The output stopped consuming queued audio, or went on again; see [PlaybackWatchdog]. */
+        fun playbackIssue(kind: String, segmentId: Long, stalledMs: Long, pendingMs: Long, detail: String)
     }
 
     private object NativeSink : Sink {
         override fun capture(frame: ByteArray, length: Int) = VoiceNative.nativeCapture(frame, length)
         override fun onset(segmentId: Long, playedMs: Long) = VoiceNative.nativeOnset(segmentId, playedMs)
         override fun played(segmentId: Long) = VoiceNative.nativePlayed(segmentId)
+        override fun playbackIssue(kind: String, segmentId: Long, stalledMs: Long, pendingMs: Long, detail: String) =
+            VoiceNative.nativePlaybackIssue(kind, segmentId, stalledMs, pendingMs, detail)
     }
 
     private class Chunk(val generation: Int, val segmentId: Int, val pcm: ByteArray)
@@ -93,6 +98,8 @@ class VoiceAudio(private val sink: Sink = NativeSink) {
     private val detector = OnsetDetector()
     private val queue = LinkedBlockingQueue<Chunk>()
     private val guard = InterruptGuard()
+    private val watchdog = PlaybackWatchdog()
+    private val retained = RetainedAudio(RETAIN_MAX_FRAMES)
 
     private var record: AudioRecord? = null
     private var track: AudioTrack? = null
@@ -206,6 +213,7 @@ class VoiceAudio(private val sink: Sink = NativeSink) {
         }
         var info: String? = null
         var detail: String? = null
+        var repaired: String? = null
         val oddLength = pcm.size % 2 != 0
         // The ledger learns of the audio when it is queued, not when the writer thread
         // reaches it: the gateway runs ahead of playback, so a segment's end marker
@@ -219,8 +227,10 @@ class VoiceAudio(private val sink: Sink = NativeSink) {
                 return@synchronized
             }
             val pendingMs = track?.let { ledger.pendingFrames(head(it)) * 1000 / OUTPUT_RATE } ?: -1L
+            retained.add(segmentId, ledger.writtenFrames(), pcm)
             ledger.write(segmentId, pcm.size / 2)
             queue.put(Chunk(generation, segmentId, pcm))
+            repaired = ensurePlayingLocked()
             val first = !queuedAt.containsKey(segmentId)
             if (first) queuedAt[segmentId] = now
             queuedChunks += 1
@@ -235,6 +245,7 @@ class VoiceAudio(private val sink: Sink = NativeSink) {
         }
         info?.let { Log.i(TAG, it) }
         detail?.let { Log.d(TAG, it) }
+        repaired?.let { Log.w(TAG, it) }
         if (oddLength) Log.w(TAG, "event=play_odd_length segment=$segmentId bytes=${pcm.size}")
     }
 
@@ -366,8 +377,58 @@ class VoiceAudio(private val sink: Sink = NativeSink) {
         out.play()
         headBase = rawHead(out)
         ledger.reset()
+        retained.clear()
+        watchdog.reset()
         return discarded
     }
+
+    /**
+     * The speech track is meant to be playing whenever the session runs and is not paused. If the system
+     * left it in another state (it can after a route or focus change), queued audio would wait forever, so
+     * this starts it again. Returns the log line when it had to.
+     */
+    private fun ensurePlayingLocked(): String? {
+        val out = track ?: return null
+        if (!running || paused || out.playState == AudioTrack.PLAYSTATE_PLAYING) return null
+        val before = out.playState
+        out.play()
+        return "event=playback_state_repaired play_state_before=$before play_state_after=${out.playState} " +
+            "track_device=${deviceName(out.routedDevice)}"
+    }
+
+    /**
+     * Carries out one step of the stall watchdog, under `lock`. Returns the issue to report after the lock
+     * is released. A nudge keeps everything queued; a restart does what a flush does (the sequence that
+     * demonstrably gets a stuck output going again) and queues the unplayed audio again from where the
+     * head is, so nothing is lost and the ledger stays as it was.
+     */
+    private fun stallStepLocked(out: AudioTrack, outcome: PlaybackWatchdog.Outcome, head: Long): Issue? {
+        val pendingMs = ledger.pendingFrames(head) * 1000 / OUTPUT_RATE
+        val segment = (ledger.currentSegment(head) ?: -1).toLong()
+        val state = "play_state=${out.playState} track_device=${deviceName(out.routedDevice)} underruns=${out.underrunCount} " +
+            "queue_chunks=${queue.size} generation=$generation"
+        return when (outcome.step) {
+            PlaybackWatchdog.Step.NUDGE -> {
+                runCatching { out.pause(); out.play() }
+                Issue("stalled", segment, outcome.stalledMs, pendingMs, state)
+            }
+            PlaybackWatchdog.Step.RESTART -> {
+                val replay = retained.replayFrom(head)
+                generation += 1
+                queue.clear()
+                runCatching { out.pause(); out.flush(); out.play() }
+                val start = replay?.startFrame ?: head
+                headBase = rawHead(out) - start
+                watchdog.rebased(start)
+                replay?.pieces?.forEach { queue.put(Chunk(generation, it.segmentId, it.pcm)) }
+                Issue("restarted", segment, outcome.stalledMs, pendingMs, "$state replay_from_ms=${start * 1000 / OUTPUT_RATE}")
+            }
+            PlaybackWatchdog.Step.GIVE_UP -> Issue("failed", segment, outcome.stalledMs, pendingMs, state)
+            PlaybackWatchdog.Step.NONE -> null
+        }
+    }
+
+    private class Issue(val kind: String, val segmentId: Long, val stalledMs: Long, val pendingMs: Long, val detail: String)
 
     private fun captureLoop(rec: AudioRecord, out: AudioTrack) {
         val frame = ByteArray(FRAME_BYTES)
@@ -421,6 +482,7 @@ class VoiceAudio(private val sink: Sink = NativeSink) {
             var windowNote: String? = null
             var audibleNote: String? = null
             val playedNotes = ArrayList<String>()
+            var issue: Issue? = null
             synchronized(lock) {
                 val head = head(out)
                 if (ledger.isPlaying(head)) {
@@ -465,6 +527,15 @@ class VoiceAudio(private val sink: Sink = NativeSink) {
                     audibleLogged.remove(id)
                     playedNotes.add("event=segment_played segment=$id since_queued_ms=${if (queued != null) frameAt - queued else -1}")
                 }
+                retained.trim(head)
+                if (!fired) {
+                    val outcome = watchdog.observe(frameAt, head, ledger.pendingFrames(head), flowing = running && !paused)
+                    issue = when {
+                        outcome.recovered -> Issue("recovered", (ledger.currentSegment(head) ?: -1).toLong(), outcome.stalledMs, ledger.pendingFrames(head) * 1000 / OUTPUT_RATE, "play_state=${out.playState}")
+                        outcome.step != PlaybackWatchdog.Step.NONE -> stallStepLocked(out, outcome, head)
+                        else -> null
+                    }
+                }
                 // After a flush the ledger is empty, so this also ends the window of a barge-in.
                 if (listen.active && !ledger.isPlaying(head)) {
                     val open = if (fired) null else ledger.openSegmentId()
@@ -486,6 +557,13 @@ class VoiceAudio(private val sink: Sink = NativeSink) {
             windowNote?.let { Log.i(TAG, it) }
             audibleNote?.let { Log.i(TAG, it) }
             playedNotes.forEach { Log.i(TAG, it) }
+            issue?.let {
+                Log.w(
+                    TAG,
+                    "event=playback_${it.kind} segment=${it.segmentId} stalled_ms=${it.stalledMs} pending_ms=${it.pendingMs} ${it.detail}",
+                )
+                sink.playbackIssue(it.kind, it.segmentId, it.stalledMs, it.pendingMs, it.detail)
+            }
             if (debugLog) Log.d(TAG, "event=capture_frame rms=${fmt(level)} bytes=$FRAME_BYTES")
             if (fired) sink.onset(onsetSegment, onsetPlayedMs)
             finished.forEach { sink.played(it.toLong()) }
@@ -576,6 +654,8 @@ class VoiceAudio(private val sink: Sink = NativeSink) {
         /** A capture frame later than this after the one before it is logged as a stall. */
         private const val CAPTURE_GAP_WARN_MS = 100L
         private const val STATS_EVERY_MS = 10_000L
+        /** What a restart can replay: two minutes of speech, far more than a reply. */
+        private const val RETAIN_MAX_FRAMES = OUTPUT_RATE * 120L
 
         /**
          * A short name for an audio device's type (never its product name, which is the user's own),

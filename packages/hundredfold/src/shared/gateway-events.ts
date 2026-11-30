@@ -43,6 +43,7 @@ export type {
   VoiceMetricsFrame,
   VoiceMissedFrame,
   VoiceMode,
+  VoicePlaybackIssueFrame,
   VoiceReadyFrame,
   VoiceSegmentEndFrame,
   VoiceSegmentStartFrame,
