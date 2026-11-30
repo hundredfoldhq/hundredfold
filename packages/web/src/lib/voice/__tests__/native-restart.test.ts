@@ -190,6 +190,28 @@ describe("starting voice again straight after a stop", () => {
     expect(rig.attempts.slice(0, 2)).toEqual(["chat-1", "chat-2"]) // sent after the bound, not never
   })
 
+  it("a stop that comes while the shell is still starting ends the run that comes up", async () => {
+    const rig = shell(0)
+    let finish!: () => void
+    const realStart = rig.value.voiceStart
+    rig.value.voiceStart = vi.fn(async (input, onFrame) => {
+      await new Promise<void>((resolve) => { finish = resolve })
+      return realStart(input, onFrame)
+    }) as unknown as NativeVoiceBridge["voiceStart"]
+    const only = session(rig.value, "chat-1")
+    const started = only.start()
+    await settle()
+    only.stop() // the shell has no run to stop yet
+    expect(rig.value.voiceStop).toHaveBeenCalledTimes(1)
+    finish()
+    await vi.advanceTimersByTimeAsync(10)
+    await started
+    // The run came up after the stop; it is ended, not left running behind an idle screen.
+    expect(rig.value.voiceStop).toHaveBeenCalledTimes(2)
+    expect(rig.isRunning()).toBe(false)
+    expect(voicePhase(only.getSnapshot())).toBe("off")
+  })
+
   it("a busy shell with no stop of ours behind it is refused at once, without waiting", async () => {
     const rig = shell(1_500)
     await session(rig.value, "chat-1").start() // another run, never stopped from here

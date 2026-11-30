@@ -70,6 +70,14 @@ const RECENT_STOP_MS = 10_000
 const TEARDOWN_WAIT_MS = 6_000
 const TEARDOWN_POLL_MS = 100
 
+/** `promise`, or a timeout (whichever is first): a stop the shell never answers must not hold the next start back for ever. */
+function boundedWait(promise: Promise<void>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms)
+    void promise.finally(() => { clearTimeout(timer); resolve() })
+  })
+}
+
 function stopsOf(bridge: NativeVoiceBridge): ShellStops {
   let stops = shellStops.get(bridge)
   if (!stops) shellStops.set(bridge, (stops = { pending: null, lastAt: 0 }))
@@ -157,14 +165,19 @@ export class NativeVoiceSession implements VoiceController {
     // The one exception is a stop still in flight: the start follows it rather than racing it.
     const pending = stopsOf(this.bridge).pending
     const started = pending
-      // Bounded: a stop the shell never answers must not hold the next start back for ever.
-      ? Promise.race([pending, new Promise<void>((resolve) => setTimeout(resolve, TEARDOWN_WAIT_MS))]).then(() => this.invokeStart(sessionId, "after_stop"))
+      ? boundedWait(pending, TEARDOWN_WAIT_MS).then(() => this.invokeStart(sessionId, "after_stop"))
       : this.invokeStart(sessionId, "now")
     return started.then(
       (result) => {
         if (!result) return
         voiceLog.info("native_voice_started", { ok: result.ok, wait_ms: voiceNow() - this.startedAt })
         if (!result.ok) this.store.dispatch({ type: "failed", message: nativeStartMessage("unsupported") })
+        // The stop that came while the shell was still starting reached a shell with nothing of ours
+        // running yet (or only the run before it). The run has come up since, so end it now.
+        else if (this.stopping) {
+          voiceLog.info("native_stop_after_start", { wait_ms: voiceNow() - this.startedAt })
+          this.requestShellStop()
+        }
       },
       (error: unknown) => {
         voiceLog.warn("native_voice_start_failed", { code: errorCode(error), wait_ms: voiceNow() - this.startedAt, ...errorFields(error) })
@@ -215,12 +228,16 @@ export class NativeVoiceSession implements VoiceController {
     this.talking = false
     voiceLog.info("session_stop", { kind: "native", status: this.store.snapshot.status, run_ms: Math.round(voiceNow() - this.startedAt), forwarded: this.forwarded })
     dropHandoff(this)
+    this.requestShellStop()
+    this.store.dispatch({ type: "stopped" })
+  }
+
+  private requestShellStop(): void {
     const stops = stopsOf(this.bridge)
     stops.lastAt = Date.now()
     const done = this.bridge.voiceStop().then(() => undefined, () => undefined)
     const tracked = done.finally(() => { if (stops.pending === tracked) stops.pending = null })
     stops.pending = tracked
-    this.store.dispatch({ type: "stopped" })
   }
 
   dispose(): void {

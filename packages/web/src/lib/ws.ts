@@ -52,6 +52,8 @@ export function createGatewaySocket(
   let watchdogTimer: ReturnType<typeof setTimeout> | null = null;
   let probeTimer: ReturnType<typeof setTimeout> | null = null;
   let attempt = 0;
+  /** Replacements since a socket last proved it can both send and receive (an answered ping). */
+  let unproven = 0;
   let closed = false;
 
   function clearLiveTimers() {
@@ -99,7 +101,18 @@ export function createGatewaySocket(
       }
     }
     opts?.onClose?.();
-    connect();
+    if (unproven++ === 0) {
+      connect();
+      return;
+    }
+    // The socket that replaced the last one has not got a ping answered either: whatever is wrong is
+    // not cured by reconnecting, so back off rather than churn a new socket every ping interval.
+    const delay = nextReconnectDelay(unproven - 1);
+    dlog("ws", `reconnect scheduled in ${delay}ms (replacement ${unproven})`);
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      connect();
+    }, delay);
   }
 
   /** One ping on the current socket; a socket that cannot take it is replaced. */
@@ -173,7 +186,10 @@ export function createGatewaySocket(
       clearProbe();
       try {
         const data = JSON.parse(e.data);
-        if (data?.event === "pong") return; // liveness only — nothing to dispatch
+        if (data?.event === "pong") {
+          unproven = 0; // a ping went out and its answer came back
+          return; // liveness only — nothing to dispatch
+        }
         const frame = decodeGatewayEvent(data);
         if (!frame) {
           dlog("ws", `dropped invalid gateway event: ${String(data?.event)}`);

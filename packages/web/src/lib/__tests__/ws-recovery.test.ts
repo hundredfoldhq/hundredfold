@@ -101,6 +101,27 @@ describe("gateway socket recovery", () => {
       gateway.close()
     })
 
+    it("backs off when the replacement cannot send either, until a ping is answered", () => {
+      const { gateway } = opened()
+      live()[0].sendError = notOpen()
+      vi.advanceTimersByTime(WS_PING_INTERVAL_MS)
+      expect(live()).toHaveLength(2) // first failure: replaced at once
+      live()[1]._open()
+      live()[1].sendError = notOpen()
+      vi.advanceTimersByTime(WS_PING_INTERVAL_MS)
+      expect(live()).toHaveLength(2) // second: waits for a backoff
+      vi.advanceTimersByTime(WS_RECONNECT_MAX_MS)
+      expect(live()).toHaveLength(3)
+      // Once a ping is answered the next failure is immediate again.
+      live()[2]._open()
+      vi.advanceTimersByTime(WS_PING_INTERVAL_MS)
+      live()[2]._emit({ event: "pong", payload: {} })
+      live()[2].sendError = notOpen()
+      vi.advanceTimersByTime(WS_PING_INTERVAL_MS)
+      expect(live()).toHaveLength(4)
+      gateway.close()
+    })
+
     it("does not reconnect in a tight loop when the gateway is unreachable", () => {
       const { gateway } = opened()
       live()[0].sendError = notOpen()
@@ -243,12 +264,38 @@ describe("gateway socket recovery over the native transport", () => {
     gateway.close()
   })
 
-  it("replaces an open socket that has no stream to send on (the logged \"Socket is not open\" ping)", async () => {
-    // The open call answered without an id after the stream had already opened, so the
-    // page holds an OPEN socket that receives frames but cannot send.
-    const stream = vi.fn(async (input: NativeStreamInput, onEvent: (event: NativeStreamEvent) => void) => {
+  it.each([
+    ["the current keys", { event: "opened", streamId: "s" }],
+    ["a shell that spells them in snake case", { event: "opened", stream_id: "s" }],
+  ])("pings over a stream opened by %s, and does not churn the socket", async (_name, openedEvent) => {
+    // A shell that sent `stream_id` left the page with an OPEN socket and no id to send on: every ping
+    // threw "Socket is not open" while frames kept arriving. Both spellings now leave a socket that works.
+    let emit: (event: unknown) => void = () => {}
+    const stream = vi.fn(async (input: NativeStreamInput, onEvent: (event: unknown) => void) => {
       if (input.action === "open") {
-        queueMicrotask(() => onEvent({ event: "opened", streamId: "s" }))
+        emit = onEvent
+        // On a device the open call answers first and the stream's `opened` event follows once connected.
+        setTimeout(() => onEvent(openedEvent), 5)
+        return { streamId: "s" }
+      }
+      // The gateway answers a ping with a pong.
+      if (input.action === "send") queueMicrotask(() => emit({ event: "message", streamId: "s", text: '{"event":"pong","payload":{}}' }))
+      return { streamId: (input as { streamId: string }).streamId }
+    })
+    install({ runtime: "tauri", stream } as unknown as HundredfoldNativeBridge)
+    const gateway = createGatewaySocket(() => {})
+    await vi.advanceTimersByTimeAsync(10)
+    await vi.advanceTimersByTimeAsync(WS_PING_INTERVAL_MS * 4)
+    expect(opens(stream)).toBe(1)
+    expect(stream.mock.calls.filter(([input]) => (input as NativeStreamInput).action === "send")).toHaveLength(4)
+    gateway.close()
+  })
+
+  it("replaces an open socket that has no stream to send on at the first ping, then backs off", async () => {
+    // No id anywhere (an older shell and a page that cannot learn it): the page cannot send at all.
+    const stream = vi.fn(async (input: NativeStreamInput, onEvent: (event: unknown) => void) => {
+      if (input.action === "open") {
+        queueMicrotask(() => onEvent({ event: "opened" }))
         return {} as { streamId: string }
       }
       return { streamId: (input as { streamId: string }).streamId }
@@ -256,9 +303,13 @@ describe("gateway socket recovery over the native transport", () => {
     install({ runtime: "tauri", stream } as unknown as HundredfoldNativeBridge)
     const gateway = createGatewaySocket(() => {})
     await vi.advanceTimersByTimeAsync(10)
-    expect(gateway.isOpen()).toBe(true)
     await vi.advanceTimersByTimeAsync(WS_PING_INTERVAL_MS)
-    expect(opens(stream)).toBe(2) // before: logged "ping send failed" and nothing else
+    expect(opens(stream)).toBe(2) // the first failed ping replaced the socket at once
+    await vi.advanceTimersByTimeAsync(WS_PING_INTERVAL_MS)
+    // The replacement fails its ping too: the next replacement waits (a backoff), not an immediate open.
+    expect(opens(stream)).toBe(2)
+    await vi.advanceTimersByTimeAsync(2_100) // the first backoff step is under 2 s
+    expect(opens(stream)).toBe(3)
     gateway.close()
   })
 
