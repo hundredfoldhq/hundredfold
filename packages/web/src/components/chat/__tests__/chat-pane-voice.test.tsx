@@ -11,6 +11,7 @@ const apiMocks = vi.hoisted(() => ({
   updateSession: vi.fn(() => Promise.resolve({})),
   sendMessage: vi.fn(() => Promise.resolve({})),
 }))
+vi.mock('@/components/chat/session-detach-panel', () => ({ SessionDetachPanel: () => null }))
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
 
 const voiceCalls = vi.hoisted(() => [] as Array<{ sessionId: unknown; newChat: VoiceSessionStarter | null | undefined }>)
