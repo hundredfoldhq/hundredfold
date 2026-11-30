@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { cleanEnv, localOpencodeLaunch, opencodeDiscoveryEnv, opencodeProcessEnv } from "../opencode-launch.js";
+import { cleanupOpencodeSessionConfig } from "../opencode-mcp.js";
 import { discoverOpencodeModels } from "../../shared/opencode-discovery.js";
 import type { HundredfoldConfig } from "../../shared/config-types.js";
 import type { EngineRunOpts } from "../../shared/types.js";
@@ -64,10 +65,17 @@ describe("cleanEnv — opencode's inherited session env", () => {
 describe("localOpencodeLaunch — a staged config wins over an inherited one", () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it("leaves OPENCODE_CONFIG unset for a session with no MCP servers", () => {
+  it("stages its own file, with only the command policy, for a session with no MCP servers", () => {
     vi.stubEnv("OPENCODE_CONFIG", PARENT.OPENCODE_CONFIG);
 
-    expect(localOpencodeLaunch(baseOpts(), "sess-B", { disableFff: true }).env.OPENCODE_CONFIG).toBeUndefined();
+    const plan = localOpencodeLaunch(baseOpts(), "sess-B", { disableFff: true });
+    try {
+      expect(plan.env.OPENCODE_CONFIG).toBeDefined();
+      expect(plan.env.OPENCODE_CONFIG).not.toBe(PARENT.OPENCODE_CONFIG);
+      expect(JSON.parse(fs.readFileSync(plan.env.OPENCODE_CONFIG!, "utf8"))).toMatchObject({ plugin: [expect.stringMatching(/command-policy\/v1\.js$/)] });
+    } finally {
+      cleanupOpencodeSessionConfig(plan.configHandle);
+    }
   });
 
   it("sets the session's own staged path when it has servers", () => {

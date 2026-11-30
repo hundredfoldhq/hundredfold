@@ -1328,7 +1328,7 @@ describe("the config staged for an OpenCode 2 server", { timeout: 30_000 }, () =
     const h = harness();
     await streamed(h);
     expect((await logOf(h)).some((e) => e.path === "/api/mcp")).toBe(false);
-    expect((await call(h, "/test/info")).body.config).toBeNull();
+    expect((await call(h, "/test/info")).body.config).toMatchObject({ mcp: { servers: {} }, plugins: [expect.stringMatching(/\/assets\/opencode\/command-policy\/v2$/)] });
   });
 });
 
@@ -1342,15 +1342,18 @@ describe("the command ceiling on an OpenCode 2 server", { timeout: 30_000 }, () 
     expect(result.error).toBeUndefined();
     const info = (await call(h, "/test/info")).body;
     expect(info.commandTimeoutMs).toBe("5000");
-    expect(info.config.plugins).toEqual([expect.stringMatching(/^file:\/.*\/assets\/opencode\/command-timeout\/v2$/)]);
+    expect(info.config.plugins).toEqual([
+      expect.stringMatching(/^file:\/.*\/assets\/opencode\/command-timeout\/v2$/),
+      expect.stringMatching(/^file:\/.*\/assets\/opencode\/command-policy\/v2$/),
+    ]);
   });
 
-  it("is off when not configured: no plugin, nothing in the environment", async () => {
+  it("is off when not configured: no timeout plugin, nothing in the environment", async () => {
     const h = harness();
     await streamed(h);
     const info = (await call(h, "/test/info")).body;
     expect(info.commandTimeoutMs).toBeNull();
-    expect(info.config).toBeNull();
+    expect(info.config.plugins).toEqual([expect.stringMatching(/\/assets\/opencode\/command-policy\/v2$/)]);
   });
 });
 

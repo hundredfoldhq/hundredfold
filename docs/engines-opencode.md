@@ -131,6 +131,25 @@ So a hung command, or one waiting for input, can hold a turn indefinitely. Upgra
 - The value is read each time a process starts, as for `disableFff`. A server already running keeps the ceiling it started with.
 - An opencode run by hand in a terminal does not get the ceiling.
 
+### Command policy
+
+Every shell command a session runs is judged by the gateway's command policy first: a Claude session through its PreToolUse hook, an opencode session through a plugin that asks the same function (`assets/opencode/command-policy/`, listed in the staged config beside the timeout plugin, on 1.x and 2.x, locally and on a remote host). A refused command is not run; the model is told the reason and the turn carries on. There is no setting for it.
+
+What the plugin applies is the policy's destructive-command and secret-exfiltration rules. The remote HUNDREDFOLD_HOME containment rules need facts about the session's mount and stay Claude-only.
+
+**Recursive removal.** `rm` with a recursive flag (`-r`, `-R`, `-rf`, `--recursive` or a prefix of it, in any spelling or order, quoted or escaped, before or after the paths) is refused when a path names:
+
+- the filesystem root (`/`, `/*`, `//`, `/.`, or anything that normalizes to it, such as `/usr/..`);
+- a home directory or all of its contents: `~`, `$HOME`, `${HOME}`, `"${HOME:?}"/*`, `~/*`, a wildcard straight below a home (`~/.[a-z]*`), or a user's home under `/home` or the macOS equivalent;
+- a top-level directory or all of its contents (`/usr`, `/etc`, `/var`, `/home`, `/srv`, `/opt`, `/root`, ...), or a wildcard or brace expansion that could name one (`/us*`, `/{usr,etc}`);
+- a child of an operating-system tree (`/usr`, `/etc`, `/boot`, `/bin`, `/sbin`, `/lib*`, `/dev`, `/proc`, `/sys`, `/run` and the macOS system directories): `/usr/lib`, `/etc/ssh`, `/boot/grub`; and a wildcard right below any protected top-level directory (`/var/[a-z]*`).
+
+Anything more specific is allowed: `/tmp/x`, `/var/lib/app/data`, `/srv/work/clone`, `/opt/app`, `/mnt/data`, `/usr/local/share/x`, `/home/alice/project`, `~/project`. So are `/tmp` and `/var/tmp` and their contents, which are scratch space. The same holds after `sudo`, `env`, `nice` and the like, after `;`, `&&`, `|`, newlines, backticks and parentheses, and for `/bin/rm`. A command that is not `rm` is never refused for what it contains: `grep -rn rm src` and `cp -r /usr/share/x /tmp/y` are fine.
+
+The policy reads the command as text, twice: once split at every `;`, `&`, `|`, newline, backtick and parenthesis, and once split only where the shell splits it (a separator inside quotes or after a backslash is part of a word). A removal is refused when either reading refuses it. So a root removal that follows a separator inside a heredoc or a quoted string (`bash -c 'cd /tmp; rm -rf /'`) is still refused, since a heredoc fed to `cat` and one fed to `sh` look alike, while example text that names a specific path is not. It does not see a removal that is the whole of a quoted string (`bash -c 'rm -rf /'`), a wrapper that runs another command (`timeout 5 rm ...`, `xargs rm`, `busybox rm`), a path assembled at run time (`$'/'`, `${x:-/}`, `~+`), a relative operand after a `cd` (`cd / && rm -rf *`), or a `sudo`/`env`/`nice` option spelled in long form; like the rest of this layer it is a guard against a mistake, not a sandbox.
+
+If the policy module cannot be loaded (a broken or partial install), the plugin refuses every shell call with `command policy unavailable: <reason>` rather than letting them run.
+
 ### Usage limits
 
 opencode itself publishes no account quota, but OpenCode Go does, through its own usage endpoint: see [Provider-reported usage](#provider-reported-usage-opencode-go) below, which needs no configuration. The ledger meter below is the estimate that stands in when that reading cannot be had, and the only meter for a provider that has no usage endpoint. Go's allowance is documented: each model gets a monthly limit in dollars of usage, metered over three windows — five hours at 20% of it, seven days at 50%, thirty days at 100%. opencode reports every step's cost at the provider's own prices, and hundredfold records every turn's cost with a timestamp (on OpenCode 2 in `run` mode, read back from opencode once the turn ends; see [Cost of a turn on OpenCode 2](#cost-of-a-turn-on-opencode-2-run-mode)), so hundredfold can meter its own opencode spend against those windows:

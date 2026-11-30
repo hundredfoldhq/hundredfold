@@ -95,12 +95,13 @@ describe.skipIf(process.platform === "win32")("a remote opencode session's stage
 
   it("lists the command-timeout plugin from the host's own hundredfold install, in the API's shape", async () => {
     const assets = path.posix.join(facts.entryDir, "..", "..", "..", "assets");
-    expect(await stagedConfig("2.0.29", true)).toMatchObject({ plugins: [`file:${assets}/opencode/command-timeout/v2`], mcp: { servers: {} } });
-    expect(await stagedConfig("1.19.0", true)).toMatchObject({ plugin: [`file://${assets}/opencode/command-timeout/v1.js`] });
+    expect(await stagedConfig("2.0.29", true)).toMatchObject({ plugins: [`file:${assets}/opencode/command-timeout/v2`, `file:${assets}/opencode/command-policy/v2`], mcp: { servers: {} } });
+    expect(await stagedConfig("1.19.0", true)).toMatchObject({ plugin: [`file://${assets}/opencode/command-timeout/v1.js`, `file://${assets}/opencode/command-policy/v1.js`] });
   });
 
-  it("stages no config without the ceiling or MCP servers", async () => {
-    expect(await stagedConfig("2.0.29", false)).toBeUndefined();
+  it("stages only the command policy without the ceiling or MCP servers", async () => {
+    const assets = path.posix.join(facts.entryDir, "..", "..", "..", "assets");
+    expect(await stagedConfig("2.0.29", false)).toMatchObject({ plugins: [`file:${assets}/opencode/command-policy/v2`], mcp: { servers: {} } });
   });
 });
 
