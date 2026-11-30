@@ -58,6 +58,29 @@ describe('SessionDetachPanel', () => {
     expect(alert.textContent).toContain('TODO-1, TODO-2')
   })
 
+  it('clears a refusal on the next action', async () => {
+    let refuse = true
+    fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return refuse ? json(409, { error: 'Not detached.', blockingTodos: ['TODO-1'] }) : json(200, {})
+      return path.endsWith('/children') ? json(200, children) : json(200, read)
+    })
+    mount()
+    const rows = await screen.findAllByTestId('attached-child')
+    await userEvent.click(rows[0].querySelector('button')!)
+    await screen.findByRole('alert')
+    refuse = false
+    await userEvent.click(rows[1].querySelector('button')!)
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
+  it('caps its height and scrolls so many children never bury the transcript', async () => {
+    children = Array.from({ length: 13 }, (_, i) => ({ id: `K${i}`, title: `Child ${i}` }))
+    mount()
+    const panel = await screen.findByTestId('session-detach-panel')
+    expect(panel.style.maxHeight).toBe('35%')
+    expect(panel.style.overflowY).toBe('auto')
+  })
+
   it('tells a child its parent stopped listening', async () => {
     children = []
     read = { detachments: [], parentDetached: { parentSessionId: 'X', createdAt: '2026-01-02T03:04:05Z' } }

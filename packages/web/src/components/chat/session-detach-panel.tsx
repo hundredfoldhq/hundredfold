@@ -118,7 +118,7 @@ export function SessionDetachPanel({ sessionId }: { sessionId: string }) {
 
 /** Floats under the pane's title bar so it is visible over the transcript without moving it. */
 const PANEL = {
-  position: 'absolute', top: 64, left: 12, right: 12, zIndex: 20, display: 'flex', flexDirection: 'column', gap: 6,
+  position: 'absolute', top: 64, left: 12, right: 12, zIndex: 20, maxHeight: '35%', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6,
   padding: '8px 12px', fontSize: 12, borderRadius: 12, border: '1px solid var(--separator)',
   background: 'var(--bg-secondary, var(--bg))', boxShadow: '0 4px 16px rgba(0,0,0,.25)',
 } as const
