@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query-keys'
 import {
-  DetachError, detachChild, getSessionDetachView, listSessionChildren, reattachChild,
+  DetachError, type SessionDetachment, detachChild, getSessionDetachView, listSessionChildren, reattachChild,
 } from '@/lib/session-detach-api'
 
 const REFRESH_MS = 15_000
@@ -27,24 +27,11 @@ export function ParentDetachedNotice({ at }: { at: string }) {
   )
 }
 
-/**
- * Detach state for one session: a marker per child it stopped listening to, a
- * detach control on every other child, and the notice when this session is the
- * detached child. Acts as the operator through the session routes.
- */
-export function SessionDetachPanel({ sessionId }: { sessionId: string }) {
+interface Refusal { child: string; message: string; blocking: string[] }
+
+function useDetachActions(sessionId: string) {
   const qc = useQueryClient()
-  const [refusal, setRefusal] = useState<{ child: string; message: string; blocking: string[] } | null>(null)
-  const view = useQuery({
-    queryKey: queryKeys.sessionDetach(sessionId),
-    queryFn: () => getSessionDetachView(sessionId),
-    refetchInterval: REFRESH_MS,
-  })
-  const children = useQuery({
-    queryKey: [...queryKeys.sessionDetach(sessionId), 'children'],
-    queryFn: () => listSessionChildren(sessionId),
-    refetchInterval: REFRESH_MS,
-  })
+  const [refusal, setRefusal] = useState<Refusal | null>(null)
   const act = useMutation({
     mutationFn: ({ child, detach }: { child: string; detach: boolean }) =>
       detach ? detachChild(sessionId, child) : reattachChild(sessionId, child),
@@ -56,33 +43,63 @@ export function SessionDetachPanel({ sessionId }: { sessionId: string }) {
     },
     onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.sessionDetach(sessionId) }),
   })
+  return { refusal, pending: act.isPending, run: (child: string, detach: boolean) => act.mutate({ child, detach }) }
+}
 
-  const detachments = view.data?.detachments ?? []
-  const byId = new Map((children.data ?? []).map((c) => [String(c.id), c]))
+function ChildRows({ detachments, byId, actions }: {
+  detachments: SessionDetachment[]
+  byId: Map<string, Record<string, unknown>>
+  actions: ReturnType<typeof useDetachActions>
+}) {
   const detachedIds = new Set(detachments.map((d) => d.childSessionId))
   const attached = [...byId.keys()].filter((c) => !detachedIds.has(c))
-  const parentDetached = view.data?.parentDetached ?? null
-  if (!parentDetached && byId.size === 0 && detachments.length === 0) return null
-
-  const run = (child: string, detach: boolean) => act.mutate({ child, detach })
   return (
-    <div data-testid="session-detach-panel" style={PANEL}>
-      {parentDetached && <ParentDetachedNotice at={parentDetached.createdAt} />}
+    <>
       {detachments.map((d) => (
         <div key={d.childSessionId} data-testid="detached-child" style={ROW}>
           <span>
             <strong>{childLabel(byId.get(d.childSessionId), d.childSessionId)}</strong>{' '}
             detached {when(d.createdAt)} · {d.suppressed} suppressed {d.suppressed === 1 ? 'wake' : 'wakes'}
           </span>
-          <button type="button" disabled={act.isPending} onClick={() => run(d.childSessionId, false)}>Re-attach</button>
+          <button type="button" disabled={actions.pending} onClick={() => actions.run(d.childSessionId, false)}>Re-attach</button>
         </div>
       ))}
       {attached.map((c) => (
         <div key={c} data-testid="attached-child" style={ROW}>
           <span>{childLabel(byId.get(c), c)}</span>
-          <button type="button" disabled={act.isPending} onClick={() => run(c, true)}>Detach</button>
+          <button type="button" disabled={actions.pending} onClick={() => actions.run(c, true)}>Detach</button>
         </div>
       ))}
+    </>
+  )
+}
+
+/**
+ * Detach state for one session: a marker per child it stopped listening to, a
+ * detach control on every other child, and the notice when this session is the
+ * detached child. Acts as the operator through the session routes.
+ */
+export function SessionDetachPanel({ sessionId }: { sessionId: string }) {
+  const view = useQuery({
+    queryKey: queryKeys.sessionDetach(sessionId),
+    queryFn: () => getSessionDetachView(sessionId),
+    refetchInterval: REFRESH_MS,
+  })
+  const children = useQuery({
+    queryKey: [...queryKeys.sessionDetach(sessionId), 'children'],
+    queryFn: () => listSessionChildren(sessionId),
+    refetchInterval: REFRESH_MS,
+  })
+  const actions = useDetachActions(sessionId)
+  const detachments = view.data?.detachments ?? []
+  const parentDetached = view.data?.parentDetached ?? null
+  const byId = new Map((children.data ?? []).map((c) => [String(c.id), c]))
+  if (!parentDetached && byId.size === 0 && detachments.length === 0) return null
+  const { refusal } = actions
+  return (
+    <div data-testid="session-detach-panel" style={PANEL}>
+      {parentDetached && <ParentDetachedNotice at={parentDetached.createdAt} />}
+      <ChildRows detachments={detachments} byId={byId} actions={actions} />
       {refusal && (
         <div role="alert" data-testid="detach-refusal" style={ALERT}>
           {refusal.message}
