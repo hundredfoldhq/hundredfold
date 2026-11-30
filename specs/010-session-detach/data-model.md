@@ -24,7 +24,7 @@ Created by its own module with `CREATE TABLE IF NOT EXISTS`, following the prece
 
 ## Suppression records (existing tables, new values)
 
-- `callback_deliveries.status = 'dead_lettered'` (as the stopped-session path writes it), with the dead-letter reason `detached`.
+- `callback_deliveries.status = 'dead_letter'` (as the stopped-session path writes it), with the dead-letter reason `detached`.
 - `work_item_child_settles.outcome = 'detached'`.
 - A withdrawn queue item takes the status the stopped path gives a dropped item. Its deliveries are dead-lettered `detached`.
 
