@@ -3,8 +3,8 @@ import { loadMentionHarness, mentionTestHome, sessionHeaders } from "./todo-ment
 
 /**
  * A session that owns an open Todo waits on its child Todos' wakes. The detach refusal names them, judged by the
- * owner-session resolution the wake itself uses (E2), and the wake is judged again when it is sent, since the Todo
- * can change after the refusal (E3). Real gateway API, registry, Todo store, transitions and outbox (temp HUNDREDFOLD_HOME).
+ * owner-session resolution the wake itself uses (FR-005), and the wake is judged again when it is sent, since the Todo
+ * can change after the refusal (FR-005a). Real gateway API, registry, Todo store, transitions and outbox (temp HUNDREDFOLD_HOME).
  */
 mentionTestHome("hundredfold-detach-waits-");
 
@@ -61,7 +61,7 @@ const wokenSessions = () => delivered.map((id) => h.registry.getSessionDelivery(
 const suppressed = (parentId: string, childId: string) =>
   db.prepare("SELECT suppressed FROM session_detachments WHERE parent_session_id = ? AND child_session_id = ?").pluck().get(parentId, childId) as number;
 
-describe("E2: the refusal is judged the way the wake picks its target", () => {
+describe("the refusal is judged the way the wake picks its target", () => {
   it("names the child Todos of a Todo the session owns as its creator, with no execute link", async () => {
     const p = ownerSession();
     const c = childSession(p.id);
@@ -90,7 +90,7 @@ describe("E2: the refusal is judged the way the wake picks its target", () => {
   });
 });
 
-describe("E3: a settle wake to the session that owns the open Todo is delivered", () => {
+describe("a settle wake to the session that owns the open Todo is delivered", () => {
   it("wakes a session whose Todo was sent back to executing after it detached (the live sequence)", async () => {
     const p = ownerSession();
     const c = childSession(p.id);
