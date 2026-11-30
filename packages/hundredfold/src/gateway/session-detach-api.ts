@@ -104,6 +104,24 @@ export function blockingTodosForDetach(parentId: string, childIds: readonly stri
   return [...blocking].sort();
 }
 
+/**
+ * The same refusal for a child that does not exist yet, asked before a delegation
+ * changes anything: the Todo it hands over would be executed by the new child, so
+ * it blocks when it is an open child of a Todo the delegator waits on. A delegation
+ * that lands in a live session also blocks on what that session's subtree already runs.
+ */
+export function blockingTodosForCreation(parentId: string, input: { workItem?: WorkItem; liveSessionId?: string }): string[] {
+  const parent = getSession(parentId);
+  if (!parent) return [];
+  const blocking = new Set(input.liveSessionId ? blockingTodosForDetach(parentId, [input.liveSessionId]) : []);
+  const handed = input.workItem;
+  if (handed?.parentId && handed.status !== "done" && handed.status !== "cancelled"
+    && todosWaitingOnWakes(parent).some((todo) => todo.id === handed.parentId)) {
+    blocking.add(handed.id);
+  }
+  return [...blocking].sort();
+}
+
 export function refusalForBlockingTodos(blockingTodos: readonly string[]): { error: string; blockingTodos: string[] } {
   return {
     error: `Not detached: this session's own Todo waits on ${blockingTodos.join(", ")}, which wake it only when they settle, so it would stall. `
@@ -260,4 +278,11 @@ export async function handleSessionDetachApi(
     return true;
   }
   return false;
+}
+
+/** The creation flag, shared by `POST /api/sessions` and `POST /api/delegations`: only `false` changes anything, any other non-boolean is a 400. */
+export function parseNotifyParent(value: unknown): { ok: true; notifyParent: boolean | undefined } | { ok: false; error: string } {
+  if (value === undefined) return { ok: true, notifyParent: undefined };
+  if (typeof value !== "boolean") return { ok: false, error: "notifyParent must be a boolean" };
+  return { ok: true, notifyParent: value };
 }

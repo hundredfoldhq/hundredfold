@@ -1,4 +1,6 @@
 import { logger } from "../shared/logger.js";
+import { initDb } from "../shared/db.js";
+import { detach } from "../sessions/detachments.js";
 import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
 import { createSession, getSession, insertMessage, updateSession, enqueueQueueItem } from "../sessions/registry.js";
 import { validateNewSessionSelection, type NewSessionSelectionResult } from "../sessions/session-patch.js";
@@ -76,6 +78,12 @@ export interface SpawnSessionInput {
    * discard it. Only the operator's `speech: true` spawn asks for this.
    */
   awaitFirstMessage?: boolean;
+  /**
+   * Detach `parentSessionId` from the new session in the transaction that writes
+   * its row, so not even its first turn can wake the parent. Set only for
+   * `notifyParent: false`, and only with a parent.
+   */
+  detachedFromParent?: boolean;
 }
 
 /**
@@ -304,7 +312,7 @@ function createSpawnedSession(
   selection: Extract<SpawnSelection, { ok: true }>, stored: { fallbackMode: SessionFallbackMode | undefined; fallbackTarget: StoredFallbackTarget | undefined },
 ): Session {
   const provenance = input.provenance ?? defaultProvenance();
-  const session = createSession({
+  const create = () => createSession({
     engine: selection.engineName,
     source: provenance.source,
     sourceRef: provenance.sourceRef,
@@ -335,6 +343,14 @@ function createSpawnedSession(
     portalName: config.portal?.portalName,
     transportMeta: reroutedSessionMeta(selection.reroute, awaitingFirstMessageMeta(input, metaWithAccountPick(undefined, selection))),
   });
+  // The detachment lands with the row, before the first turn can be enqueued.
+  const session = input.detachedFromParent && input.parentSessionId
+    ? initDb().transaction(() => {
+      const created = create();
+      detach(input.parentSessionId!, created.id, "creation");
+      return created;
+    })()
+    : create();
   chargeAccountStart(selection);
   return session;
 }

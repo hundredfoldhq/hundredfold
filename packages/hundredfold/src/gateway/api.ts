@@ -291,7 +291,7 @@ import {
   readWorkItemQueryParams,
   SEARCH_QUERY_ROUTE_CHAR_CAP,
 } from "./work-item-query.js";
-import { announceDelegation, claimHeldBy, landInLiveSession, reusedDelegationBody, reusedDelegationReceipt, delegationLoopError, delegationReplayBody } from "./delegation-handoff.js";
+import { announceDelegation, claimHeldBy, DELEGATOR_NOT_LISTENING_NOTICE, landInLiveSession, reusedDelegationBody, reusedDelegationReceipt, delegationLoopError, delegationReplayBody, SPAWNER_NOT_LISTENING_NOTICE, withNotListeningNotice } from "./delegation-handoff.js";
 import { liveEmployeeSession } from "../work-items/employee-sessions.js";
 import { recordNewDelegateSession, reportingParentSessionId } from "../work-items/employee-session-delegation.js";
 import { noticeTargetSessionId } from "../sessions/turn-requester.js";
@@ -348,7 +348,8 @@ import {
 import { handleHeartbeatApi } from "./heartbeat-api.js";
 import { armChildWatch } from "../heartbeats/child-watch.js";
 import { handleSelfCompactionApi } from "./self-compaction-api.js";
-import { handleSessionDetachApi } from "./session-detach-api.js";
+import { blockingTodosForCreation, handleSessionDetachApi, parseNotifyParent, refusalForBlockingTodos } from "./session-detach-api.js";
+import { detach as detachSession } from "../sessions/detachments.js";
 import { activeDetachmentIndex, sessionDetachmentView, type DetachmentIndex } from "../sessions/detachments.js";
 import { handleSessionContextApi } from "./session-context-api.js";
 import { interruptsAtToolBoundary, messageDeliveryError, resolveMessageDelivery, runningTurnAction } from "./message-interrupt.js";
@@ -3578,6 +3579,10 @@ export async function handleApiRequest(
       if (!fallbackParam.ok) return badRequest(res, fallbackParam.error);
       const fresh = parseFreshSession(body.freshSession);
       if (!fresh.ok) return badRequest(res, fresh.error);
+      const notify = parseNotifyParent(body.notifyParent);
+      if (!notify.ok) return badRequest(res, notify.error);
+      // `notifyParent: false` detaches the delegator from the delegate it is about to create (or land in), from the first turn on.
+      const detachedFromDelegator = notify.notifyParent === false && !!delegatorSession && !!parentSessionId;
       let attachments: string[] | undefined;
       if (body.attachments !== undefined) {
         if (!Array.isArray(body.attachments) || body.attachments.length > 20) {
@@ -3721,6 +3726,11 @@ export async function handleApiRequest(
         delegatorSessionId: parentSessionId, sessionCallerId: delegationCaller.kind === "session" ? delegationCaller.callerId : undefined,
       });
       if (freshRefusal) return json(res, { error: freshRefusal.error }, freshRefusal.status);
+      // The refusal a detach would give, before the Todo is claimed or assigned and before any session exists.
+      if (detachedFromDelegator) {
+        const blocking = blockingTodosForCreation(parentSessionId!, { workItem, liveSessionId: reused?.id });
+        if (blocking.length > 0) return json(res, refusalForBlockingTodos(blocking), 409);
+      }
       let claim = (reused && claimHeldBy(workItem.id, reused)) || (replaced && claimBeforeReplacing(workItem.id, replaced))
         || claimTodoForDelegation(res, workItem.id, delegationCaller.kind === "session" ? delegationCaller.callerId : undefined);
       if (!claim) return;
@@ -3753,17 +3763,24 @@ export async function handleApiRequest(
       const announcement = { context, activity: chatActivityContext(context), parentSessionId, delegatorSession, workItem, employeeName, engineName, delegateEmployee, roster, title };
       if (reused && employeeName) {
         try {
-          landInLiveSession({
-            workItem, session: reused, employeeName, delegateEmployee, claim, actor: delegationActor, attachments,
-            role: resolveDelegationLinkRole(intent, workItem.status), parentSessionId, brief, title, idempotencyDigest,
-          });
+          // The detachment is written with the landing, so the delegate's turn for this brief starts already detached.
+          const landingClaim = claim;
+          initDb().transaction(() => {
+            if (detachedFromDelegator) detachSession(parentSessionId!, reused.id, "creation");
+            landInLiveSession({
+              workItem, session: reused, employeeName, delegateEmployee, claim: landingClaim, actor: delegationActor, attachments,
+              role: resolveDelegationLinkRole(intent, workItem.status), parentSessionId, brief, title, idempotencyDigest,
+              notListening: detachedFromDelegator,
+            });
+          })();
         } catch (linkErr) {
           claim.release();
           return json(res, { error: `delegation into session ${reused.id} failed: ${linkErr instanceof Error ? linkErr.message : linkErr}`, workItemId: workItem.id }, 500);
         }
         announceDelegation({ ...announcement, session: reused, dispatchedAt: Date.now() });
-        if (delegationCaller.kind === "session") armChildWatch(delegationCaller.callerId);
-        return json(res, reusedDelegationBody(workItem.id, reused, title, { engine: engineName, model: selection.model, effortLevel: selection.effortLevel, fallbackMode: fallbackParam.mode, claudeConfigDir }, config));
+        if (delegationCaller.kind === "session" && !detachedFromDelegator) armChildWatch(delegationCaller.callerId);
+        const landed = reusedDelegationBody(workItem.id, reused, title, { engine: engineName, model: selection.model, effortLevel: selection.effortLevel, fallbackMode: fallbackParam.mode, claudeConfigDir }, config);
+        return json(res, notify.notifyParent === false ? { ...landed, notifyParent: false } : landed);
       }
       // The key is the session's turn lane: SessionQueue serializes turns per
       // key, so it must be unique per session. Keyed on the Todo alone, every
@@ -3777,9 +3794,11 @@ export async function handleApiRequest(
         const effectiveStatus = effectiveSessionStatus(replaced, currentRuntimeActivity(replaced, context));
         claim = replaceLiveSession(context, { workItemId: workItem.id, live: replaced, effectiveStatus, claim });
       }
+      // The delegate is told its delegator is not listening, and the row and the detachment land in one transaction.
+      const spawnBrief = withNotListeningNotice(brief, DELEGATOR_NOT_LISTENING_NOTICE, detachedFromDelegator);
       let session: Session;
       try {
-        session = createSession({
+        const createDelegate = () => createSession({
           engine: engineName,
           source: "web",
           sourceRef: sessionKey,
@@ -3795,7 +3814,7 @@ export async function handleApiRequest(
           fallbackMode,
           fallbackTarget,
           claudeConfigDir: claudeConfigDir ?? selection.claudeConfigDir ?? undefined,
-          prompt: brief,
+          prompt: spawnBrief,
           title,
           portalName: config.portal?.portalName,
           transportMeta: reroutedSessionMeta(selection.reroute, metaWithAccountPick({
@@ -3804,6 +3823,13 @@ export async function handleApiRequest(
             ...(delegateEmployee?.displayName ? { delegationEmployeeDisplay: delegateEmployee.displayName } : {}),
           }, selection)),
         });
+        session = detachedFromDelegator
+          ? initDb().transaction(() => {
+            const created = createDelegate();
+            detachSession(parentSessionId!, created.id, "creation");
+            return created;
+          })()
+          : createDelegate();
         chargeAccountStart(selection);
       } catch (spawnErr) {
         claim.release();
@@ -3826,7 +3852,7 @@ export async function handleApiRequest(
       }
       rehomeAttachmentsToSession(attachments, session.id);
       const delegationMedia = fileIdsToMedia(attachments);
-      insertMessage(session.id, "user", brief, delegationMedia.length > 0 ? delegationMedia : undefined);
+      insertMessage(session.id, "user", spawnBrief, delegationMedia.length > 0 ? delegationMedia : undefined);
 
       // 3. LINK — BEFORE any dispatch step (017d codex review finding 1). The
       //    whole point of the in-process transaction is that the work item ↔
@@ -3874,15 +3900,15 @@ export async function handleApiRequest(
       }
       logger.info(`Delegation ${workItem.id}: session ${session.id} linked + dispatching for ${employeeName ?? engineName}`);
       const delegationQueueKey = session.sessionKey || session.sourceRef || session.id;
-      const delegationQueueItemId = enqueueQueueItem(session.id, delegationQueueKey, brief);
+      const delegationQueueItemId = enqueueQueueItem(session.id, delegationQueueKey, spawnBrief);
       context.emit("queue:updated", { sessionId: session.id, sessionKey: delegationQueueKey });
       const attachmentPaths = resolveAttachmentPaths(attachments);
-      dispatchWebSessionRun(session, brief, engine as Engine, context, {
+      dispatchWebSessionRun(session, spawnBrief, engine as Engine, context, {
         queueItemId: delegationQueueItemId,
         attachments: attachmentPaths.length > 0 ? attachmentPaths : undefined,
       });
       announceDelegation({ ...announcement, session, dispatchedAt: Date.parse(session.createdAt) || Date.now() });
-      if (delegationCaller.kind === "session") armChildWatch(delegationCaller.callerId);
+      if (delegationCaller.kind === "session" && !detachedFromDelegator) armChildWatch(delegationCaller.callerId);
 
       return json(res, {
         workItemId: workItem.id,
@@ -3895,6 +3921,7 @@ export async function handleApiRequest(
         status: session.status,
         title,
         ...(replaced ? { replacedSessionId: replaced.id } : {}),
+        ...(notify.notifyParent === false ? { notifyParent: false } : {}),
       }, 201);
     }
 
@@ -3931,6 +3958,10 @@ export async function handleApiRequest(
       if (typeof body.parentSessionId === "string" && !getSession(body.parentSessionId)) {
         return badRequest(res, `unknown parentSessionId "${body.parentSessionId}"`);
       }
+      const notifyParent = parseNotifyParent(body.notifyParent);
+      if (!notifyParent.ok) return badRequest(res, notifyParent.error);
+      // Nothing to detach from without a parent. A spawn has no Todo, so the refusal for a Todo the parent waits on cannot apply to it.
+      const spawnedDetached = notifyParent.notifyParent === false && typeof body.parentSessionId === "string";
       const config = context.getConfig();
       const spawnAsPortal = spawnAsPortalRefusal(spawnCaller, body.employee, config.portal?.portalName);
       if (spawnAsPortal) return json(res, { error: spawnAsPortal }, 403);
@@ -3944,7 +3975,8 @@ export async function handleApiRequest(
       // and inherits its parent's.
       const userId = requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader);
       const spawned = await spawnSession(context, {
-        prompt,
+        prompt: spawnedDetached && typeof prompt === "string" ? withNotListeningNotice(prompt, SPAWNER_NOT_LISTENING_NOTICE, true) : prompt,
+        detachedFromParent: spawnedDetached,
         employee: employeeName,
         engine: body.engine,
         model: body.model,
@@ -3962,9 +3994,11 @@ export async function handleApiRequest(
         awaitFirstMessage: speechStart,
       });
       if (!spawned.ok) return spawned.status === 403 ? json(res, { error: spawned.error }, 403) : badRequest(res, spawned.error);
-      if (spawnCaller.kind === "session" && body.parentSessionId === spawnCaller.callerId) armChildWatch(spawnCaller.callerId);
+      if (spawnCaller.kind === "session" && body.parentSessionId === spawnCaller.callerId && !spawnedDetached) armChildWatch(spawnCaller.callerId);
 
-      return json(res, serializeSessionResponse(spawned.session, context), 201);
+      return json(res, notifyParent.notifyParent === false
+        ? { ...serializeSessionResponse(spawned.session, context), notifyParent: false }
+        : serializeSessionResponse(spawned.session, context), 201);
     }
 
     // POST /api/sessions/:id/message

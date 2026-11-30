@@ -121,7 +121,7 @@ export function buildDelegationTools(): HundredfoldMcpTool[] {
           type: "string",
           enum: [...SESSION_FALLBACK_MODES],
           description:
-            "Usage-limit behaviour for the new session: fallback, fallback-children (its children inherit), or auto-resume (never switch model). Default: fallback-children if this session has it, else auto-resume.",
+            "Usage-limit behaviour: fallback, fallback-children (its children inherit), or auto-resume (never switch model). Default: fallback-children if this session has it, else auto-resume.",
         },
         title: { type: "string" },
         workItemId: { type: "string" },
@@ -139,6 +139,7 @@ export function buildDelegationTools(): HundredfoldMcpTool[] {
           type: "array",
           items: { type: "string" },
         },
+        notifyParent: { type: "boolean" },
       },
       required: ["task"],
     },
@@ -156,6 +157,8 @@ export function buildDelegationTools(): HundredfoldMcpTool[] {
       if (freshSession !== undefined) body.freshSession = freshSession;
       const attachments = optionalStringArray(args, "attachments");
       if (attachments !== undefined) body.attachments = attachments;
+      const notifyParent = optionalBoolean(args, "notifyParent");
+      if (notifyParent !== undefined) body.notifyParent = notifyParent;
       if (!body.employee && !body.engine) {
         throw new HundredfoldMcpToolError(
           "provide employee or engine — delegate to a named employee (list_employees / find_employees show the roster) or to a bare engine.",
@@ -175,7 +178,9 @@ export function buildDelegationTools(): HundredfoldMcpTool[] {
         ...(d.replacedSessionId ? { replacedSessionId: d.replacedSessionId } : {}),
         hint:
           `Work item ${String(d.workItemId ?? "?")} tracks this; session ${String(d.sessionId ?? "?")} is executing. ` +
-          "END YOUR TURN; reply wakes you. Next: read_session; never poll.",
+          (notifyParent === false
+            ? `It will not wake you; read_session or ${String(d.workItemId ?? "its Todo")} when you want the result. END YOUR TURN; never poll.`
+            : "END YOUR TURN; reply wakes you. Next: read_session; never poll."),
       };
     },
   };
