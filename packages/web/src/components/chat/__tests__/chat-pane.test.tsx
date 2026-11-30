@@ -14,6 +14,7 @@ const apiMocks = vi.hoisted(() => ({
   sendMessage: vi.fn(() => Promise.resolve({})),
 }))
 
+vi.mock('@/components/chat/session-detach-panel', () => ({ SessionDetachPanel: () => null }))
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
 
 // One object for every render: a new chat's selector pre-fill depends on the org, so a fresh one each time never settles.

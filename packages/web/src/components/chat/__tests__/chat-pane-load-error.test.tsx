@@ -7,6 +7,7 @@ const apiMocks = vi.hoisted(() => ({
   updateSession: vi.fn(() => Promise.resolve({})),
   sendMessage: vi.fn(() => Promise.resolve({})),
 }))
+vi.mock('@/components/chat/session-detach-panel', () => ({ SessionDetachPanel: () => null }))
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
 const orgResult = { data: { employees: [] } }
 const featuresResult = { data: { notesEnabled: false, staleChat: { enabled: false } }, isPending: false }
