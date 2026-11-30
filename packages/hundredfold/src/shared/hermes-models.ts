@@ -72,6 +72,8 @@ export async function discoverHermesModels(bin: string): Promise<HermesModelDisc
     });
     proc.on("error", () => { clearTimeout(timer); finish({ models: [] }); });
     proc.on("close", () => { clearTimeout(timer); finish({ models: [] }); });
+    // A child that exits before it reads (EPIPE) errors its stdin pipe, which `proc.on("error")` does not cover; unhandled, that would crash the gateway.
+    proc.stdin!.on("error", () => { clearTimeout(timer); finish({ models: [] }); });
     proc.stdin!.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 1, clientCapabilities: {} } }) + "\n");
   });
 }

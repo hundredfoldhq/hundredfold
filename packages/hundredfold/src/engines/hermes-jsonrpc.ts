@@ -12,6 +12,8 @@ export class HermesRpc {
 
   constructor(private stdin: Writable, stdout: Readable) {
     stdout.on("data", (d: Buffer) => this.onData(d));
+    // A child that exits before it reads errors its stdin pipe (EPIPE). Unhandled, that would crash the gateway; fail the waiting requests instead.
+    stdin.on("error", (err: Error) => this.rejectAll(new Error("hermes acp stdin error: " + err.message)));
   }
 
   request<T = unknown>(method: string, params: object): Promise<T> {
