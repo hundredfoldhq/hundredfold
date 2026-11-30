@@ -17,6 +17,7 @@ import type { Session } from "../shared/types.js";
 import { fullMessageDigest, fullMessageMeta } from "../shared/full-message.js";
 import type { ChatBlockEnvelope, JsonObject } from "../shared/types.js";
 import { enforceDelegationCompletionContract } from "./delegation-completion-contract.js";
+import { DETACHED_DELIVERY_REASON } from "./detachments.js";
 import { isRemoteMcpSession } from "./remote-mcp-session.js";
 import { __resetHeldRepliesForTest, holdsInterimRelay, recoverHeldInterimReplies, releaseHeldReply, reviewHeldInterimReply, setHeldReplyRelay } from "./held-replies.js";
 import { withReportingParent } from "../work-items/employee-session-delegation.js";
@@ -626,8 +627,10 @@ export async function deliverClaimedSessionDelivery(deliveryId: string): Promise
     }
     const diagnostic = error instanceof Error ? error.message : String(error);
     if (getSessionDelivery(attempt.id)?.status === "dead_letter") {
-      // The target refused it for good (it was stopped) and dead-lettered it with the reason.
-      logger.warn(`[callbacks] Delivery ${attempt.id} refused by session ${attempt.targetSessionId}: ${diagnostic}`);
+      // The target refused it for good (it was stopped, or detached from the source) and dead-lettered it with the reason.
+      // A detached update is routine, not a warning.
+      const detached = getSessionDelivery(attempt.id)?.lastError === DETACHED_DELIVERY_REASON;
+      (detached ? logger.debug : logger.warn)(`[callbacks] Delivery ${attempt.id} refused by session ${attempt.targetSessionId}: ${diagnostic}`);
       return "scheduled";
     }
     const delayIndex = Math.min(attempt.attemptCount - 1, CALLBACK_DELIVERY_RETRY_DELAYS_MS.length - 1);
