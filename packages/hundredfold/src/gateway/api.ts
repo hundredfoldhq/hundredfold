@@ -348,6 +348,8 @@ import {
 import { handleHeartbeatApi } from "./heartbeat-api.js";
 import { armChildWatch } from "../heartbeats/child-watch.js";
 import { handleSelfCompactionApi } from "./self-compaction-api.js";
+import { handleSessionDetachApi } from "./session-detach-api.js";
+import { activeDetachmentIndex, sessionDetachmentView, type DetachmentIndex } from "../sessions/detachments.js";
 import { handleSessionContextApi } from "./session-context-api.js";
 import { interruptsAtToolBoundary, messageDeliveryError, resolveMessageDelivery, runningTurnAction } from "./message-interrupt.js";
 import { interruptForLateralSend, type LateralInterruptOutcome } from "./lateral-interrupt.js";
@@ -1136,6 +1138,7 @@ export function serializeSession(
   context: ApiContext,
   delegatedActivityIndex?: ReadonlyMap<string, DelegatedActivity>,
   pendingQueueItems?: ReadonlyMap<string, number>,
+  detachmentIndex?: DetachmentIndex,
 ): Session {
   // The badge counts the durable pending rows the chat's queued bar lists, not
   // the in-process chain, which keeps a cancelled row until its slot is skipped;
@@ -1156,6 +1159,7 @@ export function serializeSession(
       ? new Date(bg.lastActivityAt).toISOString()
       : session.lastActivity,
     queueDepth,
+    ...sessionDetachmentView(session, detachmentIndex),
     transportState,
     turnProgress: computeLiveTurnProgress(session, context),
     backgroundActivity: bg ? serializeRuntimeActivity(bg) : null,
@@ -1176,7 +1180,8 @@ function sessionClaudeProfileWire(session: Session, context: ApiContext): Sessio
 function serializeSessionList(sessions: readonly Session[], context: ApiContext): Session[] {
   const delegatedActivityIndex = buildSessionDelegatedActivityIndex(listSessions(), context);
   const pendingQueueItems = countPendingQueueItemsByKey();
-  return sessions.map((session) => serializeSession(session, context, delegatedActivityIndex, pendingQueueItems));
+  const detachmentIndex = activeDetachmentIndex();
+  return sessions.map((session) => serializeSession(session, context, delegatedActivityIndex, pendingQueueItems, detachmentIndex));
 }
 
 function serializeSessionResponse(session: Session, context: ApiContext): Session {
@@ -1316,6 +1321,11 @@ export async function handleApiRequest(
       resolveCaller: () => resolveScopedWriteCallerIdentity(req, context),
       opencodeMode: () => context.getConfig().engines.opencode?.mode,
       getConfig: context.getConfig,
+    })) return;
+    if (await handleSessionDetachApi(req, res, { method, pathname, url }, {
+      resolveCaller: () => resolveScopedWriteCallerIdentity(req, context),
+      emit: context.emit,
+      present: (session) => serializeSession(session, context),
     })) return;
     if (await handleSessionContextApi(req, res, { method, pathname, url }, { getConfig: context.getConfig, resolveCaller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
     if (pathname.startsWith("/api/terminals") && await handleTerminalApi(req, res, { method, pathname, url }, terminalApiOptions(req, context))) return;

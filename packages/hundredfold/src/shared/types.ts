@@ -565,6 +565,9 @@ export interface Session {
   /** Most recent turn's input-context token count (for the UI context meter). */
   lastContextTokens: number | null;
   queueDepth?: number;
+  /** Serialize-time only (derived, never persisted): the children this session has detached from, and when its own parent did the same to it. */
+  detachments?: Array<{ childSessionId: string; createdAt: string; createdBy: string; suppressed: number }>;
+  parentDetached?: { parentSessionId: string; createdAt: string } | null;
   /** Wire-only, on a single-session read: stopped on purpose and not started since. */
   stopped?: boolean;
   transportState?: "idle" | "queued" | "running" | "error" | "interrupted";
