@@ -16,6 +16,13 @@ client handles audio itself.
 pairing credential, same origin rules), sends `hello {client: "native"}`, and starts
 native capture and playback. From then on audio never passes through JavaScript.
 
+Only one session runs at a time. `voice_stop` returns once the session has released the audio
+hardware (bounded at three seconds). A `voice_start` that arrives while the previous session has
+been asked to stop but has not finished ending waits for it, up to the same bound, and is refused
+with `voice-busy` only when a session is running that nobody asked to stop, or when the ending one
+does not finish. The web side also waits for its own `voice_stop` to answer before starting
+again, and asks again a few times after a `voice-busy`.
+
 ## Events (Rust → web), on a Tauri channel
 
 The gateway's JSON frames are forwarded as-is (`ready`, `transcript`, `turn`,

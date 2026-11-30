@@ -68,14 +68,53 @@ export function createGatewaySocket(
   function startPing() {
     if (pingTimer) clearInterval(pingTimer);
     pingTimer = setInterval(() => {
-      if (ws && ws.readyState === WS_OPEN) {
-        try {
-          ws.send(JSON.stringify({ event: "ping" }));
-        } catch (err) {
-          dlog("ws", `ping send failed: ${String(err)}`);
-        }
+      const sock = ws;
+      // The timer is cleared whenever a socket closes, so a tick that finds the
+      // socket not OPEN means it died without telling us (e.g. a native stream
+      // that was torn down underneath it). Don't keep ticking at it.
+      if (!sock || sock.readyState !== WS_OPEN) {
+        dlog("ws", "ping tick on a socket that is not open — reconnecting now");
+        dropAndReconnect();
+        return;
+      }
+      try {
+        sock.send(JSON.stringify({ event: "ping" }));
+      } catch (err) {
+        // readyState said OPEN but the transport refused to send: the socket is
+        // dead for our purposes. Stop pinging it and reconnect immediately
+        // instead of logging the same failure every interval until the watchdog
+        // (or the OS) eventually notices.
+        dlog("ws", `ping send failed: ${String(err)} — reconnecting now`);
+        dropAndReconnect();
       }
     }, WS_PING_INTERVAL_MS);
+  }
+
+  /**
+   * Abandon the current socket as dead and open a replacement right away,
+   * skipping the backoff (the failure is local knowledge, not a server refusing
+   * connections). Later events from the abandoned socket are ignored through
+   * the `sock !== ws` guard, so we report the loss to `onClose` ourselves.
+   */
+  function dropAndReconnect() {
+    if (closed) return;
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    const stale = ws;
+    ws = null;
+    clearLiveTimers();
+    if (stale && stale.readyState !== 3 /* CLOSED */) {
+      try {
+        stale.close();
+      } catch {
+        /* ignore */
+      }
+    }
+    opts?.onClose?.();
+    attempt = 0;
+    connect();
   }
 
   function scheduleReconnect() {

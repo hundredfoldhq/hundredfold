@@ -42,8 +42,11 @@ use crate::{
 const CAPTURE_QUEUE_FRAMES: usize = 256;
 /// How long `voice_start` waits for the gateway socket to connect.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long `voice_stop` waits for the session to finish ending.
+/// How long `voice_stop` waits for the session to finish ending, and how long `voice_start` waits for
+/// one that is ending before it refuses as busy.
 const STOP_WAIT: Duration = Duration::from_secs(3);
+/// How often those waits look at the session again.
+const STOP_POLL: Duration = Duration::from_millis(10);
 /// How often the session's running counts are logged.
 const STATS_EVERY: Duration = Duration::from_secs(10);
 /// A gap this long between gateway frames is worth a warning: the gateway sends a keepalive well inside it.
@@ -99,6 +102,9 @@ fn platform() -> Option<Arc<dyn AudioPlatform>> {
 #[derive(Clone, Copy)]
 struct Status {
     running: bool,
+    /// A stop has been asked for but the session has not finished ending yet. A start arriving in that
+    /// window waits for the end instead of being refused as busy.
+    stopping: bool,
     state: &'static str,
 }
 
@@ -145,9 +151,92 @@ pub fn platform_capture(bytes: &[u8]) {
 /// An event from platform audio: an onset, a segment that finished playing, a
 /// Stop from the notification or lock screen, or an audio interruption.
 pub fn platform_event(input: Input) {
-    if let Ok(active) = ACTIVE.lock() {
+    deliver(&ACTIVE, input);
+}
+
+fn deliver(slot: &Mutex<Option<Active>>, input: Input) {
+    if let Ok(active) = slot.lock() {
         if let Some(active) = active.as_ref() {
+            // The Stop is only queued: the session ends when its task next reads the queue. Say so
+            // now, so a start that comes in between can tell "ending" from "running".
+            if matches!(input, Input::Stop { .. }) {
+                if let Ok(mut status) = active.status.lock() {
+                    status.stopping = true;
+                }
+            }
             let _ = active.control.send(input);
+        }
+    }
+}
+
+/// Why the single session slot could not be claimed.
+#[derive(Debug, PartialEq)]
+enum Refused {
+    /// A session is running and nobody has asked it to stop, or one that was asked to stop did not
+    /// finish ending in time.
+    Busy { active_run: u64 },
+    /// The slot's lock was poisoned.
+    Unavailable,
+}
+
+enum Claim {
+    Claimed,
+    /// Held by a session whose stop was requested but whose teardown is not finished.
+    Ending,
+    Held {
+        active_run: u64,
+    },
+    Unavailable,
+}
+
+/// Puts `pending` in the single session slot when nothing is running there; `pending` stays `Some`
+/// when the slot is held.
+fn try_claim(slot: &Mutex<Option<Active>>, pending: &mut Option<Active>) -> Claim {
+    let Ok(mut held) = slot.lock() else {
+        return Claim::Unavailable;
+    };
+    if let Some(current) = held.as_ref() {
+        let status = lock_status(&current.status);
+        if status.running {
+            return if status.stopping {
+                Claim::Ending
+            } else {
+                Claim::Held {
+                    active_run: current.id,
+                }
+            };
+        }
+    }
+    *held = pending.take();
+    Claim::Claimed
+}
+
+/// Claims the slot. A session that is still ending (its stop was requested, its teardown is not
+/// finished) is waited for up to `wait`, because the usual cause is a start tapped right after a stop;
+/// a session that is simply running is refused at once.
+async fn claim_slot(
+    slot: &Mutex<Option<Active>>,
+    active: Active,
+    wait: Duration,
+) -> Result<(), Refused> {
+    let mut pending = Some(active);
+    let deadline = tokio::time::Instant::now() + wait;
+    loop {
+        match try_claim(slot, &mut pending) {
+            Claim::Claimed => return Ok(()),
+            Claim::Held { active_run } => return Err(Refused::Busy { active_run }),
+            Claim::Unavailable => return Err(Refused::Unavailable),
+            Claim::Ending => {
+                if tokio::time::Instant::now() >= deadline {
+                    let active_run = slot
+                        .lock()
+                        .ok()
+                        .and_then(|held| held.as_ref().map(|a| a.id))
+                        .unwrap_or(0);
+                    return Err(Refused::Busy { active_run });
+                }
+                tokio::time::sleep(STOP_POLL).await;
+            }
         }
     }
 }
@@ -218,6 +307,7 @@ pub fn voice_path(session_id: &str) -> Option<String> {
 fn lock_status(status: &Mutex<Status>) -> Status {
     status.lock().map(|s| *s).unwrap_or(Status {
         running: false,
+        stopping: false,
         state: "idle",
     })
 }
@@ -247,28 +337,32 @@ pub async fn voice_start<R: Runtime>(
     let (capture_tx, capture_rx) = mpsc::channel(CAPTURE_QUEUE_FRAMES);
     let status = Arc::new(Mutex::new(Status {
         running: true,
+        stopping: false,
         state: NativeState::Connecting.as_str(),
     }));
     let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    {
-        let mut active = ACTIVE.lock().map_err(|_| NativeError::transport())?;
-        if active
-            .as_ref()
-            .is_some_and(|a| lock_status(&a.status).running)
-        {
-            diag_warn!(
-                "event=voice_start_refused run={id} session_id={} reason=busy active_run={}",
-                input.session_id,
-                active.as_ref().map_or(0, |a| a.id)
-            );
-            return Err(NativeError::voice_busy());
-        }
-        *active = Some(Active {
+    let claimed = claim_slot(
+        &ACTIVE,
+        Active {
             id,
             control: control_tx.clone(),
             capture: capture_tx,
             status: status.clone(),
-        });
+        },
+        STOP_WAIT,
+    )
+    .await;
+    match claimed {
+        Ok(()) => {}
+        Err(Refused::Busy { active_run }) => {
+            diag_warn!(
+                "event=voice_start_refused run={id} session_id={} reason=busy active_run={active_run} ms={}",
+                input.session_id,
+                started_at.elapsed().as_millis()
+            );
+            return Err(NativeError::voice_busy());
+        }
+        Err(Refused::Unavailable) => return Err(NativeError::transport()),
     }
     // The capture counters are process-wide: a run's `stats` lines count from its own start.
     CAPTURE_BLOCKS.store(0, Ordering::Relaxed);
@@ -398,7 +492,15 @@ pub async fn voice_stop<R: Runtime>(window: WebviewWindow<R>) -> Result<VoiceAck
     if let Some(status) = status {
         let deadline = tokio::time::Instant::now() + STOP_WAIT;
         while lock_status(&status).running && tokio::time::Instant::now() < deadline {
-            tokio::time::sleep(Duration::from_millis(10)).await;
+            tokio::time::sleep(STOP_POLL).await;
+        }
+        if lock_status(&status).running {
+            // Teardown is stuck (the platform's stop has not returned); the next start waits and
+            // is then refused, so leave a line that says why.
+            diag_warn!(
+                "event=voice_stop_timeout waited_ms={}",
+                STOP_WAIT.as_millis()
+            );
         }
     }
     Ok(VoiceAck { ok: true })
@@ -425,6 +527,7 @@ pub async fn voice_status<R: Runtime>(
         .and_then(|active| active.as_ref().map(|a| lock_status(&a.status)))
         .unwrap_or(Status {
             running: false,
+            stopping: false,
             state: "idle",
         });
     Ok(VoiceStatus {
@@ -788,6 +891,127 @@ mod tests {
             }),
             "insecure-origin"
         );
+    }
+
+    fn slot_with(
+        running: bool,
+        stopping: bool,
+    ) -> (
+        super::Mutex<Option<super::Active>>,
+        super::Arc<super::Mutex<super::Status>>,
+    ) {
+        let status = super::Arc::new(super::Mutex::new(super::Status {
+            running,
+            stopping,
+            state: "running",
+        }));
+        let (control, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let (capture, _rx2) = tokio::sync::mpsc::channel(1);
+        // The receivers are dropped: these tests never read what is sent.
+        let slot = super::Mutex::new(Some(super::Active {
+            id: 1,
+            control,
+            capture,
+            status: status.clone(),
+        }));
+        (slot, status)
+    }
+
+    fn newcomer() -> super::Active {
+        let (control, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let (capture, _rx2) = tokio::sync::mpsc::channel(1);
+        super::Active {
+            id: 2,
+            control,
+            capture,
+            status: super::Arc::new(super::Mutex::new(super::Status {
+                running: true,
+                stopping: false,
+                state: "connecting",
+            })),
+        }
+    }
+
+    fn holder(slot: &super::Mutex<Option<super::Active>>) -> Option<u64> {
+        slot.lock().unwrap().as_ref().map(|a| a.id)
+    }
+
+    #[test]
+    fn a_start_is_refused_at_once_while_a_session_runs_that_nobody_is_stopping() {
+        let (slot, _status) = slot_with(true, false);
+        let started = std::time::Instant::now();
+        let result = tauri::async_runtime::block_on(super::claim_slot(
+            &slot,
+            newcomer(),
+            std::time::Duration::from_secs(5),
+        ));
+        assert_eq!(result, Err(super::Refused::Busy { active_run: 1 }));
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        assert_eq!(holder(&slot), Some(1));
+    }
+
+    #[test]
+    fn a_start_right_after_a_stop_waits_for_the_session_to_finish_ending_instead_of_failing() {
+        // The stop has been requested but the session task has not finished its teardown: the
+        // state a start tapped straight after a stop finds.
+        let (slot, status) = slot_with(true, false);
+        super::deliver(
+            &slot,
+            super::Input::Stop {
+                reason: "user".into(),
+            },
+        );
+        assert!(status.lock().unwrap().stopping);
+        let ending = status.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            ending.lock().unwrap().running = false;
+        });
+        let result = tauri::async_runtime::block_on(super::claim_slot(
+            &slot,
+            newcomer(),
+            std::time::Duration::from_secs(3),
+        ));
+        assert_eq!(result, Ok(()));
+        assert_eq!(holder(&slot), Some(2));
+    }
+
+    #[test]
+    fn a_session_whose_teardown_never_finishes_refuses_the_start_after_the_wait() {
+        let (slot, _status) = slot_with(true, true);
+        let result = tauri::async_runtime::block_on(super::claim_slot(
+            &slot,
+            newcomer(),
+            std::time::Duration::from_millis(60),
+        ));
+        assert_eq!(result, Err(super::Refused::Busy { active_run: 1 }));
+        assert_eq!(holder(&slot), Some(1));
+    }
+
+    #[test]
+    fn only_a_stop_marks_a_session_as_ending() {
+        let (slot, status) = slot_with(true, false);
+        super::deliver(&slot, super::Input::Ptt { down: true });
+        assert!(!status.lock().unwrap().stopping);
+        super::deliver(
+            &slot,
+            super::Input::Stop {
+                reason: "notification".into(),
+            },
+        );
+        assert!(status.lock().unwrap().stopping);
+    }
+
+    #[test]
+    fn a_finished_session_leaves_the_slot_free() {
+        let (slot, _status) = slot_with(false, false);
+        let result = tauri::async_runtime::block_on(super::claim_slot(
+            &slot,
+            newcomer(),
+            std::time::Duration::from_secs(1),
+        ));
+        assert_eq!(result, Ok(()));
+        assert_eq!(holder(&slot), Some(2));
     }
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]

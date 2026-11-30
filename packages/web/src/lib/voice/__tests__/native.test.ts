@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import type { HundredfoldNativeBridge } from "@/platform/native-bridge"
-import { NativeVoiceSession, nativeStartMessage, nativeVoiceBridge, type NativeVoiceBridge } from "../native"
+import { BUSY_RETRY_DELAYS_MS, NativeVoiceSession, nativeStartMessage, nativeVoiceBridge, type NativeVoiceBridge } from "../native"
 import { voicePhase } from "../state"
 
 function bridge(overrides: Partial<NativeVoiceBridge> = {}) {
@@ -69,7 +69,7 @@ describe("NativeVoiceSession", () => {
     expect(nativeStartMessage("permission-denied")).toMatch(/permission/i)
   })
 
-  it.each(["unsupported", "voice-busy", "invalid-path", "invalid-request", "transport-failed", "something-new"])("%s gets the generic message", async (code) => {
+  it.each(["unsupported", "invalid-path", "invalid-request", "transport-failed", "something-new"])("%s gets the generic message", async (code) => {
     const { value } = bridge({ voiceStart: vi.fn(async () => { throw { code } }) } as Partial<NativeVoiceBridge>)
     const session = new NativeVoiceSession(value, { sessionId: "s", mode: "hands-free", origin: ORIGIN })
     await session.start()
@@ -118,6 +118,97 @@ describe("NativeVoiceSession", () => {
     send(JSON.stringify(READY))
     send({ type: "nonsense" })
     expect(voicePhase(session.getSnapshot())).toBe("listening")
+  })
+})
+
+describe("NativeVoiceSession start while the shell is still releasing the previous session", () => {
+  afterEach(() => { vi.useRealTimers() })
+  const OPTIONS = { sessionId: "s1", mode: "hands-free", origin: ORIGIN } as const
+  const busy = { code: "voice-busy" }
+
+  it("a start tapped right after a stop waits until the shell has answered the stop", async () => {
+    let answerStop: () => void = () => {}
+    const { value, voiceStart } = bridge({
+      voiceStop: vi.fn(() => new Promise<{ ok: boolean }>((resolve) => { answerStop = () => resolve({ ok: true }) })),
+    } as Partial<NativeVoiceBridge>)
+    const first = new NativeVoiceSession(value, OPTIONS)
+    await first.start()
+    first.stop()
+    // A new control for the same chat: a fresh session object on the same bridge.
+    const second = new NativeVoiceSession(value, OPTIONS)
+    const started = second.start()
+    await Promise.resolve()
+    expect(voiceStart).toHaveBeenCalledTimes(1) // sent now, the shell would still be ending the first run
+    expect(voicePhase(second.getSnapshot())).toBe("connecting")
+    answerStop()
+    await started
+    expect(voiceStart).toHaveBeenCalledTimes(2)
+    expect(second.getSnapshot().error).toBeNull()
+  })
+
+  it("does not delay a start when no stop is outstanding", async () => {
+    const { value, voiceStart } = bridge()
+    const first = new NativeVoiceSession(value, OPTIONS)
+    await first.start()
+    first.stop()
+    await Promise.resolve() // the stop is answered
+    await Promise.resolve()
+    await Promise.resolve()
+    const second = new NativeVoiceSession(value, OPTIONS)
+    void second.start()
+    expect(voiceStart).toHaveBeenCalledTimes(2) // synchronous, inside the tap
+  })
+
+  it("asks again when the shell says voice-busy, and starts once it has finished ending", async () => {
+    vi.useFakeTimers()
+    const voiceStart = vi.fn().mockRejectedValueOnce(busy).mockRejectedValueOnce(busy).mockResolvedValue({ ok: true })
+    const { value } = bridge({ voiceStart } as Partial<NativeVoiceBridge>)
+    const session = new NativeVoiceSession(value, OPTIONS)
+    const started = session.start()
+    await vi.runAllTimersAsync()
+    await started
+    expect(voiceStart).toHaveBeenCalledTimes(3)
+    expect(voicePhase(session.getSnapshot())).toBe("connecting")
+    expect(session.getSnapshot().error).toBeNull()
+  })
+
+  it("gives up with the generic message when the shell stays busy for good", async () => {
+    vi.useFakeTimers()
+    const voiceStart = vi.fn().mockRejectedValue(busy)
+    const { value } = bridge({ voiceStart } as Partial<NativeVoiceBridge>)
+    const session = new NativeVoiceSession(value, OPTIONS)
+    const started = session.start()
+    await vi.runAllTimersAsync()
+    await started
+    expect(voiceStart).toHaveBeenCalledTimes(1 + BUSY_RETRY_DELAYS_MS.length)
+    expect(session.getSnapshot()).toMatchObject({ status: "off" })
+    expect(session.getSnapshot().error).toBe("Couldn't start voice mode on this device.")
+  })
+
+  it("stops asking when the person stops while it waits, and shows no error", async () => {
+    vi.useFakeTimers()
+    const voiceStart = vi.fn().mockRejectedValue(busy)
+    const { value } = bridge({ voiceStart } as Partial<NativeVoiceBridge>)
+    const session = new NativeVoiceSession(value, OPTIONS)
+    const started = session.start()
+    await vi.advanceTimersByTimeAsync(1) // first refusal received, now waiting to ask again
+    session.stop()
+    await vi.runAllTimersAsync()
+    await started
+    expect(voiceStart).toHaveBeenCalledTimes(1)
+    expect(session.getSnapshot()).toMatchObject({ status: "off" })
+    expect(session.getSnapshot().error).toBeNull()
+  })
+
+  it("does not ask again for any other failure", async () => {
+    vi.useFakeTimers()
+    const voiceStart = vi.fn().mockRejectedValue({ code: "permission-denied" })
+    const { value } = bridge({ voiceStart } as Partial<NativeVoiceBridge>)
+    const session = new NativeVoiceSession(value, OPTIONS)
+    const started = session.start()
+    await vi.runAllTimersAsync()
+    await started
+    expect(voiceStart).toHaveBeenCalledTimes(1)
   })
 })
 

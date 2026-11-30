@@ -21,6 +21,8 @@ class FakeWebSocket {
   url: string
   readyState = FakeWebSocket.CONNECTING
   sent: string[] = []
+  /** When set, send() throws it, the way a native socket does when its stream is gone. */
+  sendError: Error | null = null
   onopen: ((e?: unknown) => void) | null = null
   onmessage: ((e: { data: string }) => void) | null = null
   onclose: ((e?: unknown) => void) | null = null
@@ -32,6 +34,7 @@ class FakeWebSocket {
   }
 
   send(data: string) {
+    if (this.sendError) throw this.sendError
     this.sent.push(data)
   }
 
@@ -159,6 +162,54 @@ describe('createGatewaySocket', () => {
     const beforeManual = live().length
     sock.reconnect()
     expect(live().length).toBe(beforeManual + 1)
+    sock.close()
+  })
+
+  it('a ping that fails to send forces an immediate reconnect and stops pinging the dead socket', () => {
+    const onClose = vi.fn()
+    const onOpen = vi.fn()
+    const sock = createGatewaySocket(() => {}, { onClose, onOpen })
+    const dead = live()[0]
+    dead._open()
+    // Reports OPEN but refuses to send: the native transport's "Socket is not open".
+    dead.sendError = new DOMException('Socket is not open', 'InvalidStateError')
+    vi.advanceTimersByTime(WS_PING_INTERVAL_MS + 5)
+    // Reconnected at once, not after a backoff delay.
+    expect(live()).toHaveLength(2)
+    expect(onClose).toHaveBeenCalledTimes(1)
+    live()[1]._open()
+    expect(onOpen).toHaveBeenCalledTimes(2)
+    // The dead socket is never pinged again, and the late events of it are ignored.
+    dead.sendError = null
+    vi.advanceTimersByTime(WS_PING_INTERVAL_MS * 2) // still inside the watchdog window
+    expect(dead.sent).toHaveLength(0)
+    expect(live()[1].sent.filter((s) => s.includes('"ping"')).length).toBeGreaterThanOrEqual(1)
+    expect(live()).toHaveLength(2)
+    sock.close()
+  })
+
+  it('a ping tick on a socket that is no longer OPEN reconnects instead of waiting for the watchdog', () => {
+    const sock = createGatewaySocket(() => {})
+    const stuck = live()[0]
+    stuck._open()
+    // Closing for good with no close event ever delivered: nothing else would notice.
+    stuck.readyState = FakeWebSocket.CLOSING
+    vi.advanceTimersByTime(WS_PING_INTERVAL_MS + 5)
+    expect(live()).toHaveLength(2)
+    sock.close()
+  })
+
+  it('keeps retrying with the normal backoff when the replacement socket never opens', () => {
+    const sock = createGatewaySocket(() => {})
+    live()[0]._open()
+    live()[0].sendError = new DOMException('Socket is not open', 'InvalidStateError')
+    vi.advanceTimersByTime(WS_PING_INTERVAL_MS + 5)
+    expect(live()).toHaveLength(2)
+    // The replacement fails to connect: that goes through the ordinary backoff, not a tight loop.
+    live()[1].close()
+    expect(live()).toHaveLength(2)
+    vi.advanceTimersByTime(WS_RECONNECT_MAX_MS + 5)
+    expect(live()).toHaveLength(3)
     sock.close()
   })
 

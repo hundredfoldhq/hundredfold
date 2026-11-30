@@ -49,6 +49,49 @@ export function nativeStartMessage(error: unknown): string {
   return Object.hasOwn(START_ERRORS, code) ? START_ERRORS[code] : GENERIC_START_ERROR
 }
 
+/**
+ * Waits before each further `voice_start` when the shell answers `voice-busy`: the previous session is
+ * still releasing the audio hardware (a stop is only queued when the shell answers it, and the audio
+ * teardown takes a moment). Bounded, so a session that really is stuck still ends in the failed state.
+ */
+export const BUSY_RETRY_DELAYS_MS: readonly number[] = [100, 200, 400, 800, 1200]
+
+/**
+ * The `voice_stop` a bridge is still waiting on. A new session on the same bridge starts only after it
+ * has answered: the shell answers once the old session has released the microphone and speaker, and a
+ * start sent before that is refused as busy.
+ */
+const pendingStops = new WeakMap<object, Promise<void>>()
+
+type StartResult = Awaited<ReturnType<NativeVoiceBridge["voiceStart"]>>
+
+/**
+ * `voice-busy` means the shell has not finished ending the previous session. Starting again shortly
+ * succeeds, so ask again a few times rather than failing the tap. Resolves `null` when the person
+ * stopped meanwhile: there is nothing left to start.
+ */
+async function retryWhileBusy(
+  first: Promise<StartResult | null>,
+  invoke: () => Promise<StartResult>,
+  abandoned: () => boolean,
+  onRetry: (delayMs: number) => void,
+): Promise<StartResult | null> {
+  let attempt = first
+  for (const delay of BUSY_RETRY_DELAYS_MS) {
+    try {
+      return await attempt
+    } catch (error) {
+      if (errorCode(error) !== "voice-busy") throw error
+      if (abandoned()) return null
+      onRetry(delay)
+      await new Promise<void>((resolve) => setTimeout(resolve, delay))
+      if (abandoned()) return null
+      attempt = invoke()
+    }
+  }
+  return await attempt
+}
+
 const NATIVE_STATES = new Set(["connecting", "running", "paused", "stopped"])
 
 /** The shell's own state object, whether forwarded parsed or as a string. */
@@ -73,6 +116,8 @@ export function asNativeState(raw: unknown): NativeStateEvent | null {
 export class NativeVoiceSession implements VoiceController {
   private readonly store = new VoiceStore()
   private stopping = false
+  /** Counts starts, so a start still waiting or retrying when the person stopped and started again gives up. */
+  private run = 0
   private talking = false
   // Diagnostics only.
   private startedAt = 0
@@ -98,6 +143,7 @@ export class NativeVoiceSession implements VoiceController {
   start(): Promise<void> {
     if (this.store.snapshot.status !== "off") return Promise.resolve()
     this.stopping = false
+    this.run += 1
     this.talking = false
     this.startedAt = voiceNow()
     voiceLog.info("session_start", { kind: "native", mode: this.options.mode, session: this.session, new_chat: this.session === null })
@@ -126,13 +172,24 @@ export class NativeVoiceSession implements VoiceController {
   }
 
   private startShell(sessionId: string): Promise<void> {
+    const run = this.run
+    const abandoned = () => this.stopping || run !== this.run
     // The shell command is invoked inside the tap when the chat exists; its result is awaited afterwards.
-    const started = this.bridge.voiceStart(
+    // Only when a stop is still being answered does the call wait for it (a start now would be refused).
+    const invoke = () => this.bridge.voiceStart(
       { target: { origin: this.options.origin }, sessionId, mode: this.options.mode },
       (raw) => this.onForwarded(raw),
     )
-    return started.then(
+    const stopping = pendingStops.get(this.bridge)
+    const first: Promise<StartResult | null> = stopping ? stopping.then(() => (abandoned() ? null : invoke())) : invoke()
+    return retryWhileBusy(first, invoke, abandoned, (delay) => {
+      voiceLog.info("native_voice_busy_retry", { delay_ms: delay, wait_ms: voiceNow() - this.startedAt })
+    }).then(
       (result) => {
+        if (result === null) {
+          voiceLog.info("native_voice_start_abandoned", { wait_ms: voiceNow() - this.startedAt })
+          return
+        }
         voiceLog.info("native_voice_started", { ok: result.ok, wait_ms: voiceNow() - this.startedAt })
         if (!result.ok) this.store.dispatch({ type: "failed", message: nativeStartMessage("unsupported") })
       },
@@ -149,7 +206,10 @@ export class NativeVoiceSession implements VoiceController {
     this.talking = false
     voiceLog.info("session_stop", { kind: "native", status: this.store.snapshot.status, run_ms: Math.round(voiceNow() - this.startedAt), forwarded: this.forwarded })
     dropHandoff(this)
-    void this.bridge.voiceStop().catch(() => undefined)
+    const stopped = this.bridge.voiceStop().then(() => undefined, () => undefined).finally(() => {
+      if (pendingStops.get(this.bridge) === stopped) pendingStops.delete(this.bridge)
+    })
+    pendingStops.set(this.bridge, stopped)
     this.store.dispatch({ type: "stopped" })
   }
 
