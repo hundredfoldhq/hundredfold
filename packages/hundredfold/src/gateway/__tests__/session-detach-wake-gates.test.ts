@@ -383,3 +383,28 @@ describe("FR-015: a deliberate send_to_session is never gated", () => {
     expect(dbModule.initDb().prepare("SELECT COUNT(*) FROM callback_deliveries WHERE status = 'dead_letter'").pluck().get()).toBe(0);
   });
 });
+
+describe("B9: a sibling that is not detached from wakes the parent as before", () => {
+  it("delivers the sibling's completion, once, while another sibling is detached and silent", async () => {
+    const { seenPrompts, queue, context, parent } = fixture();
+    const detached = completeChildAttempt(createChild(parent.id, "b9-detached").id);
+    const sibling = completeChildAttempt(createChild(parent.id, "b9-sibling").id);
+    detach(parent.id, detached.id, "operator");
+
+    await withRouteBackedFetch(context, {}, async () => {
+      callbacks.notifyParentSession(detached, { result: "from the detached child" });
+      callbacks.notifyParentSession(sibling, { result: "from the sibling" });
+      await eventually(() => {
+        expect(queue.isRunning(parent.sessionKey)).toBe(false);
+        expect(seenPrompts).toHaveLength(1);
+      });
+    });
+
+    expect(seenPrompts[0]).toContain(sibling.id);
+    expect(seenPrompts[0]).not.toContain(detached.id);
+    expect(notificationsOf(parent.id)).toHaveLength(1);
+    expect(deliveriesFrom(sibling.id)).toEqual([{ kind: "parent-completion", status: "accepted", reason: null }]);
+    expect(deliveriesFrom(detached.id)).toEqual([{ kind: "parent-completion", status: "dead_letter", reason: "detached" }]);
+    expect(suppressedOf(parent.id, detached.id)).toBe(1);
+  });
+});

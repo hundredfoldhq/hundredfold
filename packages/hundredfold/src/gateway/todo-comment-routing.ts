@@ -2,6 +2,7 @@ import { logger } from "../shared/logger.js";
 import { scopedMentionRefusal, scopedReplyAllowed } from "./department-scope/comments.js";
 import type { Employee, Session } from "../shared/types.js";
 import { getSession } from "../sessions/registry.js";
+import { detachedSourceFor, noteSuppressed } from "../sessions/detachments.js";
 import { isRemoteMcpSession } from "../sessions/remote-mcp-session.js";
 import { initDb } from "../shared/db.js";
 import { commentAccountId } from "../work-items/comment-meta.js";
@@ -100,7 +101,19 @@ function answeredSession(comment: WorkItemComment, authorEmployee: string | unde
   const answered = comment.repliedToId ? getComment(comment.repliedToId) : undefined;
   const session = answered?.sessionId ? getSession(answered.sessionId) : undefined;
   if (!session || !canMessageSession(session) || session.id === comment.sessionId || !scopedReplyAllowed(comment, session)) return undefined;
-  return answersItself(session, authorEmployee, roster) ? undefined : session;
+  if (answersItself(session, authorEmployee, roster) || silencedByDetachment(comment, session)) return undefined;
+  return session;
+}
+
+/**
+ * Gate G6. A comment written by a session that sits below a child `session` has
+ * detached from does not wake it, as a mention or as a reply; the comment stays on
+ * the Todo. Counts the wake it dropped against the detachment.
+ */
+function silencedByDetachment(comment: WorkItemComment, session: Session): boolean {
+  const detachment = comment.sessionId ? detachedSourceFor(session.id, comment.sessionId) : undefined;
+  if (detachment) noteSuppressed(detachment.parentSessionId, detachment.childSessionId);
+  return !!detachment;
 }
 
 function answersItself(session: Session, authorEmployee: string | undefined, roster: Roster): boolean {
@@ -141,6 +154,7 @@ function wakeTarget(context: ApiContext, item: WorkItem, comment: WorkItemCommen
     title: `Tagged on ${item.id}: ${item.title}`,
     userId: commentAccountOf(comment),
     sourceAttempt: `mention:${comment.id}`,
+    silencedFor: (session: Session) => silencedByDetachment(comment, session),
     deliveryKind: "todo-mention",
     message: mentionPrompt(item, comment),
     displayMessage: `🏷️ ${item.id} · ${authorLabel(comment)}\n${comment.body}`,
@@ -150,6 +164,7 @@ function wakeTarget(context: ApiContext, item: WorkItem, comment: WorkItemCommen
   if (!employee) return wakeRootOnTodo(context, input);
   const owner = owningEmployeeSession(item, employee.name);
   if (!owner || !scopedReplyAllowed(comment, owner)) return wakeEmployeeOnTodo(context, { ...input, employee });
+  if (silencedByDetachment(comment, owner)) return { ok: true, session: owner, started: false, silenced: true };
   deliverIntoSession(owner, input);
   return { ok: true, session: owner, started: false };
 }
@@ -161,6 +176,8 @@ function wakeOne(context: ApiContext, item: WorkItem, comment: WorkItemComment, 
   } catch (error) {
     woke = { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
+  // A wake the detachment silenced is no failure to report: the comment stays, nobody is told.
+  if (woke.ok && woke.silenced) return undefined;
   if (woke.ok) return { employee: employee?.name ?? null, sessionId: woke.session.id, kind: "mention", started: woke.started };
   reportFailedWake(comment, name, woke.error);
   return undefined;

@@ -690,4 +690,20 @@ describe("G3: a quiet child below a session that detached from it", () => {
     expect(deliveries()[1]).toMatchObject({ targetSessionId: manager, sourceId: child.id, deliveryKind: "todo-quiet-escalation" });
     expect(deliveries().some((delivery) => delivery.targetSessionId === ownerSession)).toBe(false);
   });
+
+  it("B9: a quiet sibling that is not detached from still escalates to the owner, as before, beside a detached one", () => {
+    const parent = executingTodo(OWNER);
+    const ownerSession = sessionOn(OWNER, parent.id);
+    const silenced = executingTodo(WORKER, parent.id);
+    const silencedProducer = sessionOn(WORKER, silenced.id, "idle", { parent: ownerSession });
+    const heard = executingTodo(WORKER, parent.id);
+    sessionOn(WORKER, heard.id, "idle", { parent: ownerSession });
+    detachments.detach(ownerSession, silencedProducer, "operator");
+
+    escalate();
+
+    const toOwner = deliveries().filter((delivery) => delivery.targetSessionId === ownerSession);
+    expect(toOwner).toEqual([expect.objectContaining({ sourceId: heard.id, deliveryKind: "todo-quiet-escalation" })]);
+    expect(kinds(silenced.id)).toEqual(["quiet_nudged", "quiet_escalated"]);
+  });
 });

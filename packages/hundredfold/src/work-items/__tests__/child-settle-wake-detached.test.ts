@@ -197,4 +197,25 @@ describe("G2: a child Todo below a session the owner's session detached from", (
     expect(delivered).toHaveLength(1);
     expect(rowsOf(parent.id)).toEqual([expect.objectContaining({ outcome: "woken" })]);
   });
+
+  it("B9: a settle under a child that is not detached from wakes the owner exactly as before, beside a detached one", () => {
+    const { parent, ownerSession } = parentWithOwner();
+    const silenced = childOf(parent.id, "silenced child");
+    const silencedDelegate = delegateOf(ownerSession, silenced.id);
+    const heard = childOf(parent.id, "heard child");
+    delegateOf(ownerSession, heard.id);
+    detachments.detach(ownerSession, silencedDelegate, "operator");
+    // Moved by the board walk, not by its own session, whose callback would otherwise tell the owner.
+    settle(heard.id, "in_review", "board-walk", "Opened the PR.");
+
+    wake.flushChildSettles(parent.id, deps);
+
+    expect(delivered).toHaveLength(1);
+    const delivery = deliveryOf(delivered[0]!);
+    expect(delivery).toMatchObject({ targetSessionId: ownerSession, sourceId: parent.id, deliveryKind: "todo-child-settled" });
+    expect(delivery.payload.message).toContain(heard.id);
+    expect(delivery.payload.message).toContain("Opened the PR.");
+    expect(rowsOf(parent.id)).toEqual([expect.objectContaining({ outcome: "woken", delivery_id: delivery.id })]);
+    expect(suppressedOf(ownerSession, silencedDelegate)).toBe(0);
+  });
 });
