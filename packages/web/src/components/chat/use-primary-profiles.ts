@@ -1,20 +1,8 @@
 import { useFallbackChains } from '@/hooks/use-fallback-chains'
 import type { FallbackChainsResponse } from '@hundredfold/fallback-chain-wire'
 import { pickEngine } from '@/lib/account-pick-format'
-import { effectivePrimaryProfile, startableProfileNames } from './new-chat-helpers'
+import { effectivePrimaryProfile, hasHomeGroup, startableProfileNames } from './new-chat-helpers'
 import { MAIN_LOGIN_LABEL, OWN_LOGIN_LABEL } from './model-picker-panels'
-
-/** The pick a new session of the chat's subject (its employee, else the engine) would make now, when its chain opens with a group that holds its own account. */
-function startPickOf(chains: FallbackChainsResponse | undefined, employee: string | undefined, engine: 'claude' | 'opencode') {
-  const [kind, id] = employee ? ['employee', employee] : ['engine', engine]
-  return chains?.subjects?.find((s) => s.kind === kind && s.id === id)?.startPick
-}
-
-/** Whether the chat's subject (its employee, else the Claude engine) has a chain opening with a group of Claude accounts that holds its own. An opencode group is the opencode rows' to say. */
-function hasHomeGroup(chains: FallbackChainsResponse | undefined, employee: string | undefined): boolean {
-  const pick = startPickOf(chains, employee, 'claude')
-  return pick !== undefined && pickEngine(pick) === 'claude'
-}
 
 /** What the explicit own-login row is called: "Main login" when the chat's subject runs on the gateway's own login, "Own login" when its own login is a named profile. */
 function ownLoginLabelOf(chains: FallbackChainsResponse | undefined, employee: string | undefined): string {

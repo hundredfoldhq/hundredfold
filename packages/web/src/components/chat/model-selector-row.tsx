@@ -42,8 +42,10 @@ interface ModelSelectorRowProps {
   allowProfiles?: boolean
   /** The chat's employee runs on a remote host, where the gateway refuses a profile: hide the rows. */
   employeeRemote?: boolean
-  /** A new chat's employee, whose chain says whether its default option is a balanced split. Absent: the Claude engine's own chain. */
+  /** The chat's employee, whose chain says whether a new chat's default option is a balanced split, and what its own login is called. Absent: the Claude engine's own chain. */
   employee?: string
+  /** An existing chat: its record says it runs on its own login and the balancer never pinned it (`sessionRunsUnbalanced`). With a home group on its chain that is Main login. */
+  sessionUnbalanced?: boolean
   /** Told the profile the new chat may actually start on: confirmed declared, employee local; undefined otherwise. */
   onEffectiveProfile?: (profile: string | undefined) => void
 }
@@ -231,13 +233,20 @@ function opencodeChipLabel(modelId: string, accounts: OpencodeAccountChoice[], b
  * a new chat only one it may start on. A remote employee runs on its host's Claude login, which has no name
  * here: no segment. With opencode accounts declared it names the account the model is served through.
  */
-function chipProfileLabel(o: { engine: string; modelId: string; accounts: OpencodeAccountChoice[]; balancedAccount?: string; claude: { mode: 'new' | 'existing'; employeeRemote?: boolean; effective?: string; own?: string; balanced?: boolean; ownLoginLabel?: string } }): string | undefined {
+type ClaudeChip = { mode: 'new' | 'existing'; employeeRemote?: boolean; effective?: string; own?: string; balanced?: boolean; ownLoginLabel?: string; sessionUnbalanced?: boolean }
+
+/** The Claude chip text. No profile is the own login, named: a new chat is balanced when its chain has a group; an existing chat the balancer never pinned, on such a chain, is on the Main login. */
+function claudeChipLabel(c: ClaudeChip): string {
+  const ownLogin = c.ownLoginLabel ?? MAIN_LOGIN_LABEL
+  const pinned = c.mode === 'existing' && c.sessionUnbalanced && c.balanced
+  const plain = c.mode === 'new' && c.balanced ? BALANCED_LABEL : pinned ? ownLogin : OWN_LOGIN_LABEL
+  const shown = c.mode === 'new' ? c.effective : c.own
+  return (shown === OWN_LOGIN_PROFILE ? ownLogin : shown) ?? plain
+}
+
+function chipProfileLabel(o: { engine: string; modelId: string; accounts: OpencodeAccountChoice[]; balancedAccount?: string; claude: ClaudeChip }): string | undefined {
   if (o.engine === 'opencode') return opencodeChipLabel(o.modelId, o.accounts, o.balancedAccount)
-  if (o.engine !== 'claude' || o.claude.employeeRemote) return undefined
-  // A new chat with no profile named is balanced across its group when it has one; an existing chat shows the account it is on.
-  const plain = o.claude.mode === 'new' && o.claude.balanced ? BALANCED_LABEL : OWN_LOGIN_LABEL
-  const shown = o.claude.mode === 'new' ? o.claude.effective : o.claude.own
-  return (shown === OWN_LOGIN_PROFILE ? o.claude.ownLoginLabel ?? MAIN_LOGIN_LABEL : shown) ?? plain
+  return o.engine === 'claude' && !o.claude.employeeRemote ? claudeChipLabel(o.claude) : undefined
 }
 
 /**
@@ -255,11 +264,11 @@ function chipProfileLabel(o: { engine: string; modelId: string; accounts: Openco
  * The model list, search and engine panel are the shared `ModelPicker`; this adds
  * the effort row, notes and context footer around it.
  */
-export function ModelSelectorRow({ mode, value, onChange, pendingNote, errorNote, disabled, contextTokens, allowProfiles, employeeRemote, employee, onEffectiveProfile }: ModelSelectorRowProps) {
+export function ModelSelectorRow({ mode, value, onChange, pendingNote, errorNote, disabled, contextTokens, allowProfiles, employeeRemote, employee, sessionUnbalanced, onEffectiveProfile }: ModelSelectorRowProps) {
   const { data: registry, isLoading } = useModelRegistry()
   const engine = useResolvedEngine(registry, mode, value, onChange)
   const profilesEnabled = Boolean(allowProfiles)
-  const { profiles, effective: effectiveProfile, balanced, ownLoginLabel, balancedProvider } = usePrimaryProfiles(profilesEnabled, value.profile, employeeRemote, mode === 'new' ? employee : undefined)
+  const { profiles, effective: effectiveProfile, balanced, ownLoginLabel, balancedProvider } = usePrimaryProfiles(profilesEnabled, value.profile, employeeRemote, employee)
   const opencodeAccounts = useOpencodeAccounts(opencodeAvailable(registry))
   // Only a new chat starts a session the balancer picks for; an existing chat shows the account it is on.
   const balancedAccount = mode === 'new' ? opencodeAccounts.find((a) => a.provider === balancedProvider)?.name : undefined
@@ -277,7 +286,7 @@ export function ModelSelectorRow({ mode, value, onChange, pendingNote, errorNote
   const pickProfile = (profile: string | undefined) => onChange(profileSelection(registry, engine, modelId, value, profile))
   const pickModel = (next: string) => onChange(withProfile({ engine, model: next, effortLevel: clampEffort(effortLevelsFor(registry, engine, next), value.effortLevel) }, value.profile))
 
-  const profileLabel = chipProfileLabel({ engine, modelId, accounts: opencodeAccounts, balancedAccount, claude: { mode, employeeRemote, effective: effectiveProfile, own: value.profile, balanced, ownLoginLabel } })
+  const profileLabel = chipProfileLabel({ engine, modelId, accounts: opencodeAccounts, balancedAccount, claude: { mode, employeeRemote, effective: effectiveProfile, own: value.profile, balanced, ownLoginLabel, sessionUnbalanced } })
 
   return (
     <DropdownMenu>

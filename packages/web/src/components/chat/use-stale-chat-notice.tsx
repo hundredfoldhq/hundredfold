@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { StaleChatNotice } from '@/components/chat/stale-chat-notice'
+import { sessionRunsUnbalanced } from '@/components/chat/new-chat-helpers'
 import { useFeatures } from '@/hooks/use-features'
 import {
   dismissStaleChat,
@@ -17,6 +18,8 @@ export interface FreshChatSourceSession {
   effortLevel?: string
   /** The declared Claude account the session runs on (`claudeProfile.name`); absent on its employee's own login. */
   profile?: string
+  /** A Claude session on its own login that the balancer never pinned (see `sessionRunsUnbalanced`): where its chain spreads new sessions by headroom, it was started on Main login. */
+  ownLogin?: boolean
 }
 
 const POLICY_OFF: StaleChatPolicy = { enabled: false, tokenThreshold: 300_000, staleAfterMinutes: 60 }
@@ -45,7 +48,7 @@ function readStaleness(
   }
 }
 
-function toFreshChatSource(id: string, session: Record<string, unknown>): FreshChatSourceSession {
+export function toFreshChatSource(id: string, session: Record<string, unknown>): FreshChatSourceSession {
   const effortLevel = session.effortLevel ?? session.effort_level
   const profileName = (session.claudeProfile as { name?: unknown } | null | undefined)?.name
   const engine = typeof session.engine === 'string' ? session.engine : undefined
@@ -55,6 +58,7 @@ function toFreshChatSource(id: string, session: Record<string, unknown>): FreshC
     engine,
     // The profile only means anything while the session is still on claude (a fallback leaves it).
     profile: engine === 'claude' && typeof profileName === 'string' ? profileName : undefined,
+    ...(sessionRunsUnbalanced(session) ? { ownLogin: true } : {}),
     model: typeof session.model === 'string' ? session.model : undefined,
     effortLevel: typeof effortLevel === 'string' ? effortLevel : undefined,
   }

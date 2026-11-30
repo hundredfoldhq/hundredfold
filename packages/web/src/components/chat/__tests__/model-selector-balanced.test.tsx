@@ -66,15 +66,16 @@ vi.mock('@/hooks/use-fallback-chains', async (importActual) => {
 import { ModelSelectorRow, type SelectorValue } from '../model-selector-row'
 import { composeSessionEngine } from '../new-chat-helpers'
 
-function Harness({ mode = 'new', employee, employeeRemote, initial = { engine: 'claude', model: 'opus' }, onChange }: {
+function Harness({ mode = 'new', employee, employeeRemote, sessionUnbalanced, initial = { engine: 'claude', model: 'opus' }, onChange }: {
   mode?: 'new' | 'existing'
   employee?: string
   employeeRemote?: boolean
+  sessionUnbalanced?: boolean
   initial?: SelectorValue
   onChange?: (v: SelectorValue) => void
 }) {
   const [val, setVal] = useState<SelectorValue>(initial)
-  return <ModelSelectorRow mode={mode} allowProfiles employee={employee} employeeRemote={employeeRemote} value={val} onChange={(v) => { setVal(v); onChange?.(v) }} />
+  return <ModelSelectorRow mode={mode} allowProfiles employee={employee} employeeRemote={employeeRemote} sessionUnbalanced={sessionUnbalanced} value={val} onChange={(v) => { setVal(v); onChange?.(v) }} />
 }
 
 const chip = () => screen.getByRole('button', { name: /model and effort/i })
@@ -222,5 +223,36 @@ describe('the "Main login" row beside Balanced', () => {
     renderRow(<Harness initial={{ engine: 'claude', model: 'opus', profile: '@own' }} />)
     expect(chip().getAttribute('aria-label')).toContain('Claude · Own login')
     expect(chip().getAttribute('aria-label')).not.toContain('@own')
+  })
+})
+
+describe('the chip of an existing chat', () => {
+  it('reads "Main login" for a session the balancer never pinned, where its chain has a home group', () => {
+    state.subjects = [subject('engine', 'claude', PICK)]
+    renderRow(<Harness mode="existing" sessionUnbalanced />)
+    expect(chip().getAttribute('aria-label')).toContain('Claude · Main login · Opus 4.8')
+  })
+
+  it('reads "Own login" for a balanced session (it has a pick), and where the chain has no group', () => {
+    state.subjects = [subject('engine', 'claude', PICK)]
+    const { unmount } = renderRow(<Harness mode="existing" sessionUnbalanced={false} />)
+    expect(chip().getAttribute('aria-label')).toContain('Claude · Own login')
+    unmount()
+
+    state.subjects = [subject('engine', 'claude')]
+    renderRow(<Harness mode="existing" sessionUnbalanced />)
+    expect(chip().getAttribute('aria-label')).toContain('Claude · Own login')
+  })
+
+  it('follows the session\'s employee: "Own login" for one whose own login is a named profile, and the declared account for one on a profile', () => {
+    state.subjects = [subject('employee', 'builder', PICK, 'claude:abc123')]
+    const { unmount } = renderRow(<Harness mode="existing" employee="builder" sessionUnbalanced />)
+    expect(chip().getAttribute('aria-label')).toContain('Claude · Own login')
+    expect(state.employees).toContain('builder')
+    unmount()
+
+    state.subjects = [subject('engine', 'claude', PICK)]
+    renderRow(<Harness mode="existing" sessionUnbalanced initial={{ engine: 'claude', model: 'opus', profile: 'work' }} />)
+    expect(chip().getAttribute('aria-label')).toContain('Claude · work')
   })
 })

@@ -84,7 +84,8 @@ vi.mock('@/lib/api', async (importActual) => {
 import { ModelSelectorRow, type SelectorValue } from '../model-selector-row'
 import { useNewChatFallback } from '../use-new-chat-fallback'
 import { renderHook } from '@testing-library/react'
-import { buildFreshChatParams, buildNewSessionParams, composeSessionEngine, effectivePrimaryProfile, resolveNewSessionSelector, startableProfileNames } from '../new-chat-helpers'
+import { toFreshChatSource } from '../use-stale-chat-notice'
+import { buildFreshChatParams, buildNewSessionParams, composeSessionEngine, continuationProfile, effectivePrimaryProfile, sessionRunsUnbalanced, resolveNewSessionSelector, startableProfileNames } from '../new-chat-helpers'
 import { readNewSessionSelector, writeNewSessionSelector } from '../new-session-selector'
 
 function Harness({ initial, onChange }: { initial: SelectorValue; onChange?: (v: SelectorValue) => void }) {
@@ -341,5 +342,51 @@ describe('a fresh continuation chat', () => {
   it('does not send the profile for a remote employee, or when there was none', () => {
     expect(buildFreshChatParams({ message: 'go', previous, employeeRemote: true }).engine).toBe('claude')
     expect(buildFreshChatParams({ message: 'go', previous: { ...previous, profile: undefined } }).engine).toBe('claude')
+  })
+})
+
+const OWN = '@own'
+
+describe('a continuation of a session started on Main login', () => {
+  const PICK = { at: 't', trigger: 'start', source: 'engine', groupIndex: 0, picked: 'claude', reason: 'weighted', candidates: [{ account: 'claude', label: 'own', state: 'fresh', weight: 60, sharePercent: 60 }] }
+  const chains = (withGroup: boolean) => ({
+    profiles: [{ name: 'work', account: 'claude:work', configDir: '/x/work' }],
+    subjects: [{ kind: 'employee', id: 'lead', primary: null, configured: null, legacy: false, effective: [], ...(withGroup ? { startPick: PICK } : {}) }],
+  }) as never
+  const record = (over: Record<string, unknown>) => ({ id: 's1', employee: 'lead', engine: 'claude', model: 'opus', claudeProfile: null, transportMeta: {}, ...over })
+  const continuedEngine = (session: Record<string, unknown>, withGroup = true) => {
+    const previous = toFreshChatSource('s1', session)
+    return buildFreshChatParams({ message: 'go', previous: { ...previous, profile: continuationProfile(previous, chains(withGroup)) } }).engine
+  }
+
+  it('reads a Claude session on no profile with no pick as unbalanced, and anything else as not', () => {
+    expect(sessionRunsUnbalanced(record({}))).toBe(true)
+    expect(sessionRunsUnbalanced(record({ transportMeta: null }))).toBe(true)
+    expect(sessionRunsUnbalanced(record({ transportMeta: { accountPick: PICK } }))).toBe(false)
+    expect(sessionRunsUnbalanced(record({ claudeProfile: { name: 'work', key: 'claude:work' } }))).toBe(false)
+    expect(sessionRunsUnbalanced(record({ engine: 'codex' }))).toBe(false)
+    expect(sessionRunsUnbalanced(null)).toBe(false)
+  })
+
+  it('continues as claude:@own where the chain has a home group, so the new chat is not balanced', () => {
+    expect(continuedEngine(record({}))).toBe('claude:@own')
+  })
+
+  it('continues bare when the session was balanced (it has a pick), so it is balanced again', () => {
+    expect(continuedEngine(record({ transportMeta: { accountPick: PICK } }))).toBe('claude')
+  })
+
+  it('continues bare when the chain has no home group, where the bare engine already is the own login', () => {
+    expect(continuedEngine(record({}), false)).toBe('claude')
+  })
+
+  it('still continues on a declared account, and drops it once it is no longer declared', () => {
+    expect(continuedEngine(record({ claudeProfile: { name: 'work', key: 'claude:work' } }))).toBe('claude:work')
+    expect(continuedEngine(record({ claudeProfile: { name: 'gone', key: 'claude:gone' } }))).toBe('claude')
+  })
+
+  it('is not sent for a remote employee: the chat page never asks (the gateway would refuse nothing, but the row is hidden)', () => {
+    const previous = toFreshChatSource('s1', record({}))
+    expect(buildFreshChatParams({ message: 'go', previous: { ...previous, profile: OWN }, employeeRemote: true }).engine).toBe('claude')
   })
 })

@@ -1,4 +1,5 @@
 import type { FallbackChainsResponse } from '@hundredfold/fallback-chain-wire'
+import { pickEngine } from '@/lib/account-pick-format'
 
 export interface NewSessionSelectorValue {
   engine?: string
@@ -13,6 +14,17 @@ export interface NewSessionSelectorValue {
  * composer below sends it as `claude:@own`; an account name starts with a letter or a digit, so it never collides with one.
  */
 export const OWN_LOGIN_PROFILE = '@own'
+
+/**
+ * Whether a session record says "own login, unbalanced": a local Claude session on no declared profile that the balancer never
+ * pinned (every balanced start records `transportMeta.accountPick`, even when the pick is the own login). Whether that is a choice
+ * at all is the chain's to say (a home group, else the plain login is all there is), so the caller asks that separately.
+ */
+export function sessionRunsUnbalanced(session: { engine?: unknown; claudeProfile?: unknown; transportMeta?: unknown } | null | undefined): boolean {
+  if (!session || session.engine !== 'claude' || session.claudeProfile) return false
+  const meta = session.transportMeta
+  return !(meta && typeof meta === 'object' && 'accountPick' in meta && (meta as { accountPick?: unknown }).accountPick)
+}
 
 /** The one place the primary profile is composed into the engine string the gateway takes: `claude:<name>`. */
 export function composeSessionEngine(engine?: string | null, profile?: string | null): string | undefined {
@@ -167,4 +179,29 @@ export const UNKNOWN_SESSION_PROFILE = 'Unknown profile'
 export function sessionProfileValue(claudeProfile: { name?: string | null } | null | undefined): string | undefined {
   if (!claudeProfile) return undefined
   return claudeProfile.name ?? UNKNOWN_SESSION_PROFILE
+}
+
+/** The pick a new session of the chat's subject (its employee, else the engine) would make now, when its chain opens with a group that holds its own account. */
+function startPickOf(chains: FallbackChainsResponse | undefined, employee: string | undefined, engine: 'claude' | 'opencode') {
+  const [kind, id] = employee ? ['employee', employee] : ['engine', engine]
+  return chains?.subjects?.find((s) => s.kind === kind && s.id === id)?.startPick
+}
+
+/** Whether the chat's subject (its employee, else the Claude engine) has a chain opening with a group of Claude accounts that holds its own. An opencode group is the opencode rows' to say. */
+export function hasHomeGroup(chains: FallbackChainsResponse | undefined, employee: string | undefined): boolean {
+  const pick = startPickOf(chains, employee, 'claude')
+  return pick !== undefined && pickEngine(pick) === 'claude'
+}
+
+/**
+ * The profile a continuation chat starts on: the previous session's declared account, if it is still declared; else, for a session on
+ * its own login that the balancer never pinned, the own login again when its chain has a home group (without one the bare engine
+ * already is the own login). A balanced session (it has a pick) continues bare, and is balanced again.
+ */
+export function continuationProfile(
+  previous: { profile?: string; ownLogin?: boolean; employee?: string },
+  chains: FallbackChainsResponse | undefined,
+): string | undefined {
+  if (previous.profile) return effectivePrimaryProfile({ profile: previous.profile, declared: startableProfileNames(chains) })
+  return previous.ownLogin && hasHomeGroup(chains, previous.employee) ? OWN_LOGIN_PROFILE : undefined
 }
