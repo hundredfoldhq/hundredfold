@@ -61,6 +61,21 @@ class PlaybackWatchdogTest {
     }
 
     @Test
+    fun aPauseWithNoObservationsInItDoesNotCarryTheStallClockIntoTheResume() {
+        // The capture loop makes no observations while paused: pause() and resume() reset the watchdog instead.
+        val dog = PlaybackWatchdog()
+        var head = 0L
+        for (now in 0L..1_000L step 20) {
+            head += 480
+            dog.at(now, head = head)
+        }
+        dog.reset()
+        // Resumed seconds later, the head not moved yet: the wait starts again from the first frame.
+        for (now in 6_000L..6_580L step 20) assertEquals(step, dog.at(now, head = head).step)
+        assertEquals(PlaybackWatchdog.Step.NUDGE, dog.at(6_600, head = head).step)
+    }
+
+    @Test
     fun theHeadMovingAgainAfterAnActedOnStallIsReportedRecoveredOnce() {
         val dog = PlaybackWatchdog(nudgeAfterMs = 600)
         dog.at(0)

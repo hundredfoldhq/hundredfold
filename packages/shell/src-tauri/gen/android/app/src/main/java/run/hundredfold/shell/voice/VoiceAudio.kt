@@ -315,7 +315,8 @@ class VoiceAudio(private val sink: Sink = NativeSink) {
 
     fun pause() {
         Log.i(TAG, "event=audio_pause underruns=${track?.underrunCount ?: -1}")
-        synchronized(lock) { stopCueLocked() }
+        // The capture loop makes no observations while paused, so the stall clock is cleared here.
+        synchronized(lock) { stopCueLocked(); watchdog.reset() }
         paused = true
         track?.pause()
         record?.stop()
@@ -326,7 +327,7 @@ class VoiceAudio(private val sink: Sink = NativeSink) {
         val out = track ?: return
         Log.i(TAG, "event=audio_resume record_device=${deviceName(rec.routedDevice)} track_device=${deviceName(out.routedDevice)}")
         paused = false
-        synchronized(lock) { detector.reset() }
+        synchronized(lock) { detector.reset(); watchdog.reset() }
         rec.startRecording()
         out.play()
     }
@@ -406,11 +407,11 @@ class VoiceAudio(private val sink: Sink = NativeSink) {
         val pendingMs = ledger.pendingFrames(head) * 1000 / OUTPUT_RATE
         val segment = (ledger.currentSegment(head) ?: -1).toLong()
         val state = "play_state=${out.playState} track_device=${deviceName(out.routedDevice)} underruns=${out.underrunCount} " +
-            "queue_chunks=${queue.size} generation=$generation"
+            "queue_chunks=${queue.size}"
         return when (outcome.step) {
             PlaybackWatchdog.Step.NUDGE -> {
                 runCatching { out.pause(); out.play() }
-                Issue("stalled", segment, outcome.stalledMs, pendingMs, state)
+                Issue("stalled", segment, outcome.stalledMs, pendingMs, "$state generation=$generation")
             }
             PlaybackWatchdog.Step.RESTART -> {
                 val replay = retained.replayFrom(head)
@@ -421,9 +422,9 @@ class VoiceAudio(private val sink: Sink = NativeSink) {
                 headBase = rawHead(out) - start
                 watchdog.rebased(start)
                 replay?.pieces?.forEach { queue.put(Chunk(generation, it.segmentId, it.pcm)) }
-                Issue("restarted", segment, outcome.stalledMs, pendingMs, "$state replay_from_ms=${start * 1000 / OUTPUT_RATE}")
+                Issue("restarted", segment, outcome.stalledMs, pendingMs, "$state generation=$generation replay_from_ms=${start * 1000 / OUTPUT_RATE}")
             }
-            PlaybackWatchdog.Step.GIVE_UP -> Issue("failed", segment, outcome.stalledMs, pendingMs, state)
+            PlaybackWatchdog.Step.GIVE_UP -> Issue("failed", segment, outcome.stalledMs, pendingMs, "$state generation=$generation")
             PlaybackWatchdog.Step.NONE -> null
         }
     }
