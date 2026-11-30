@@ -107,7 +107,7 @@ The work is built in four parts:
 Each task needs a red/green test through the real entry point, one that fails when the fix is
 removed. Start from QA's repros where they exist.
 
-- [ ] E1 FR-004a, one reporting walk:
+- [x] E1 FR-004a, one reporting walk:
   - `reportingChildrenOf` (detachments.ts), `reportsUpToSession` (session-detach-api.ts), the
     relay's `reportsUpTo` (employee-session-delegation.ts), FR-005's subtree, the gates' subtree
     walk and `openChildrenOf` (child-watch.ts) all use one walk;
@@ -115,10 +115,10 @@ removed. Start from QA's repros where they exist.
   - Tests: detach by id and detach-all both cover a delegate with a pending landed brief; its
     later report is gated; a session that a foreign delegation later landed in does not keep
     `P`'s heartbeat armed after detach-all.
-- [ ] E2 FR-005 judged the way the gate picks its target: `todosWaitingOnWakes` uses the
+- [x] E2 FR-005 judged the way the gate picks its target: `todosWaitingOnWakes` uses the
   child-settle wake's owner-session resolution (`parentOwnerSession`), not only execute links.
   This also fixes the employee-session branch that can never count today.
-- [ ] E3 FR-005a backstop in G2: a settle wake whose target is `P` is delivered when its parent
+- [x] E3 FR-005a backstop in G2: a settle wake whose target is `P` is delivered when its parent
   Todo is executing or blocked and `P` is that Todo's owner session at wake time. It is not
   counted as suppressed. Tests (QA R1–R5):
   - a reopened Todo;
@@ -127,23 +127,23 @@ removed. Start from QA's repros where they exist.
     `notifyParent: false`;
   - an owner fallback onto `P`.
   - Also test that a settle to `P` with its parent Todo in in_review is still suppressed.
-- [ ] E4 FR-006, a landing into a detached session:
+- [x] E4 FR-006, a landing into a detached session:
   - the landed response reports the stored detachment state;
   - `delegate_task`'s hint is built from the response, not the argument;
   - FR-005 runs on any landing into a session `P` is detached from;
   - no implicit re-attach;
   - update docs/session-detach.md and contracts/mcp.md and http.md to match.
-- [ ] E5 FR-006a: an idempotent replay echoes the stored state; `notifyParentRefusal` runs before
+- [x] E5 FR-006a: an idempotent replay echoes the stored state; `notifyParentRefusal` runs before
   the replay answer.
-- [ ] E6 FR-010 path 7: G1 also judges Todo-sourced rows (`TODO_DELIVERY_DETACHMENT` /
+- [x] E6 FR-010 path 7: G1 also judges Todo-sourced rows (`TODO_DELIVERY_DETACHMENT` /
   `detachedTodoSourceFor`), so a replayed `todo-quiet-escalation` row is dead-lettered
   `detached` before it writes `P`'s transcript or queue or flips `P` to running. Add a test with
   a Todo-kind row.
-- [ ] E7 G6 (comments): reproduce QA's suspicion first. A session started by the Dispatcher on a
+- [x] E7 G6 (comments): reproduce QA's suspicion first. Reproduced: a session the Dispatcher started on a Todo below the detached child's Todo, commenting on a Todo its parent created, woke the parent. G6 and the queued-wake withdrawal now walk the Todo tree through one `detachedCommentSourceFor`. A session started by the Dispatcher on a
   Todo below `C`'s @mentions `P`'s employee. If that wakes `P`, have G6 also walk the Todo tree
   (`detachedTodoSourceFor`), the way G2 and G3 do, and add a test. If it does not wake `P`, say
   so with the evidence.
-- [ ] E8 Nits:
+- [x] E8 Nits:
   - the MCP validator says "must be a boolean" for a non-boolean `notifyParent` or `detach`, not
     "is required";
   - a 404 for an unknown :id before auth stays, as decided in part A (session ids are uuids).
