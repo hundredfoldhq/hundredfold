@@ -112,9 +112,15 @@ function answeredSession(comment: WorkItemComment, authorEmployee: string | unde
  */
 function silencedByDetachment(comment: WorkItemComment, session: Session): boolean {
   const detachment = comment.sessionId ? detachedSourceFor(session.id, comment.sessionId) : undefined;
-  if (detachment) noteSuppressed(detachment.parentSessionId, detachment.childSessionId);
-  return !!detachment;
+  if (!detachment) return false;
+  // One comment is one suppressed wake per detachment, however many of its
+  // mentions and replies the gate judges; routeTodoComment counts them at the end.
+  if (silencedInRouting) silencedInRouting.set(`${detachment.parentSessionId}:${detachment.childSessionId}`, detachment);
+  else noteSuppressed(detachment.parentSessionId, detachment.childSessionId);
+  return true;
 }
+
+let silencedInRouting: Map<string, { parentSessionId: string; childSessionId: string }> | undefined;
 
 function answersItself(session: Session, authorEmployee: string | undefined, roster: Roster): boolean {
   return !!session.employee && (session.employee === authorEmployee || !!roster.get(session.employee.toLowerCase())?.system);
@@ -251,12 +257,19 @@ export function routeTodoComment(context: ApiContext, comment: WorkItemComment):
   if (!item) return [];
   const authorEmployee = comment.authorKind === "employee" ? comment.author : undefined;
   const roster = rosterByMention(context);
-  const wakes = wakeMentioned(context, item, comment, authorEmployee, roster);
-  const answered = answeredSession(comment, authorEmployee, roster);
-  if (answered && !wakes.some((wake) => wake.sessionId === answered.id) && deliverReply(item, comment, answered)) {
-    wakes.push({ employee: answered.employee ?? null, sessionId: answered.id, kind: "reply", started: false });
+  const silenced = new Map<string, { parentSessionId: string; childSessionId: string }>();
+  silencedInRouting = silenced;
+  try {
+    const wakes = wakeMentioned(context, item, comment, authorEmployee, roster);
+    const answered = answeredSession(comment, authorEmployee, roster);
+    if (answered && !wakes.some((wake) => wake.sessionId === answered.id) && deliverReply(item, comment, answered)) {
+      wakes.push({ employee: answered.employee ?? null, sessionId: answered.id, kind: "reply", started: false });
+    }
+    return wakes;
+  } finally {
+    silencedInRouting = undefined;
+    for (const { parentSessionId, childSessionId } of silenced.values()) noteSuppressed(parentSessionId, childSessionId);
   }
-  return wakes;
 }
 
 /** Route every comment the gateway records, whichever path wrote it: the

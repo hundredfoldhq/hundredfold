@@ -228,8 +228,7 @@ export function suppressDetachedDelivery(
   const detachment = detachedSourceFor(delivery.targetSessionId, delivery.sourceId);
   if (!detachment) return undefined;
   initDb().transaction(() => {
-    deadLetterSessionDelivery(delivery.id, DETACHED_DELIVERY_REASON);
-    noteSuppressed(detachment.parentSessionId, detachment.childSessionId);
+    if (deadLetterSessionDelivery(delivery.id, DETACHED_DELIVERY_REASON)) noteSuppressed(detachment.parentSessionId, detachment.childSessionId);
   })();
   return detachment;
 }

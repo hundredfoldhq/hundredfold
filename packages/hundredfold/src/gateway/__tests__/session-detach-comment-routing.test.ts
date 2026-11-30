@@ -99,6 +99,19 @@ describe("G6: a reply to the parent's comment", () => {
     expect(h.deliveriesTo(parent.id, "todo-agent-reply")).toHaveLength(1);
   });
 
+  it("counts one comment that both mentions the parent's employee and replies to it once", async () => {
+    const { item, parent, child } = tree("mention and reply");
+    const root = await h.comment(item.id, "question", { as: parent.id });
+
+    await h.comment(item.id, "@alpha answer", { as: child.id, parentCommentId: root.id });
+    expect(h.deliveriesTo(parent.id, "todo-mention")).toEqual([]);
+    expect(h.deliveriesTo(parent.id, "todo-agent-reply")).toEqual([]);
+    expect(suppressedOf(parent.id, child.id)).toBe(1);
+
+    await h.comment(item.id, "@alpha again, @alpha twice", { as: child.id });
+    expect(suppressedOf(parent.id, child.id)).toBe(2);
+  });
+
   it("still delivers the operator's reply", async () => {
     const { item, parent } = tree("operator reply");
     const root = await h.comment(item.id, "question", { as: parent.id });
