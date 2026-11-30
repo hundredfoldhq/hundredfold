@@ -157,7 +157,8 @@ export class NativeVoiceSession implements VoiceController {
     // The one exception is a stop still in flight: the start follows it rather than racing it.
     const pending = stopsOf(this.bridge).pending
     const started = pending
-      ? pending.then(() => this.invokeStart(sessionId, "after_stop"))
+      // Bounded: a stop the shell never answers must not hold the next start back for ever.
+      ? Promise.race([pending, new Promise<void>((resolve) => setTimeout(resolve, TEARDOWN_WAIT_MS))]).then(() => this.invokeStart(sessionId, "after_stop"))
       : this.invokeStart(sessionId, "now")
     return started.then(
       (result) => {

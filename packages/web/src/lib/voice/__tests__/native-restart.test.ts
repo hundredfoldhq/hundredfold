@@ -174,6 +174,22 @@ describe("starting voice again straight after a stop", () => {
     expect(rig.starts).toEqual(["chat-1"])
   })
 
+  it("does not hold a start back for ever behind a stop the shell never answers", async () => {
+    const rig = shell(0)
+    rig.value.voiceStop = vi.fn(() => new Promise<{ ok: boolean }>(() => {}))
+    const first = session(rig.value, "chat-1")
+    await first.start()
+    first.stop()
+    // The answer to the stop is lost, so the second start is held back, but only for the bound.
+    const again = session(rig.value, "chat-2")
+    const started = again.start()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(rig.attempts).toEqual(["chat-1"]) // still waiting for the stop
+    await vi.advanceTimersByTimeAsync(20_000)
+    await started
+    expect(rig.attempts.slice(0, 2)).toEqual(["chat-1", "chat-2"]) // sent after the bound, not never
+  })
+
   it("a busy shell with no stop of ours behind it is refused at once, without waiting", async () => {
     const rig = shell(1_500)
     await session(rig.value, "chat-1").start() // another run, never stopped from here
