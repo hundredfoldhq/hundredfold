@@ -5,9 +5,8 @@ import type { Session } from "../shared/types.js";
 import { getSession, claimSessionDelivery, listSessionsByWorkItem } from "../sessions/registry.js";
 import { deliverClaimedSessionDelivery } from "../sessions/callbacks.js";
 import { withReportingParent } from "./employee-session-delegation.js";
-import { canMessageSession } from "./employee-sessions.js";
 import { isExecutionAttempt } from "./link-role.js";
-import { owningEmployeeSession } from "./todo-owner-session.js";
+import { ownsOpenTodo, parentOwnerSession } from "./todo-owner-session.js";
 import { addTodoStatusChangeListener } from "./live-events.js";
 import { addComment } from "./comment-add.js";
 import { getWorkItem, type WorkItem } from "./store.js";
@@ -21,6 +20,7 @@ import {
   reopenChildSettles,
   type ChildSettleRow,
 } from "./child-settles.js";
+import { detachedSourceFor, detachedTodoSourceFor, noteSuppressed } from "../sessions/detachments.js";
 import { childSettlePayload, childSettleReason, settleMoverEmployee } from "./child-settle-message.js";
 
 /**
@@ -59,14 +59,7 @@ export function setReleaseChildWatchIfSettled(release: ReleaseChildWatch | null)
   releaseChildWatchIfSettled = release ?? (() => undefined);
 }
 
-/** `owner`'s newest messageable session linked to execute the parent, else the
- *  session through which the owner holds it from outside (`owningEmployeeSession`).
- *  An idle or interrupted session counts: a message starts a turn on it. */
-export function parentOwnerSession(parent: WorkItem, owner: string): Session | undefined {
-  const working = listSessionsByWorkItem(parent.id)
-    .find((session) => session.employee === owner && isExecutionAttempt(session) && canMessageSession(session));
-  return working ?? owningEmployeeSession(parent, owner);
-}
+export { parentOwnerSession };
 
 /** The session id a move's actor names, when it was a session. */
 function actorSession(row: ChildSettleRow): Session | undefined {
@@ -78,13 +71,45 @@ function isSelfMove(row: ChildSettleRow, owner: string): boolean {
   return settleMoverEmployee(row) === owner;
 }
 
-/** That child's own turn-end callback reaches the target, so a wake would tell it twice. */
+/** That child's own turn-end callback reaches the target, so a wake would tell it twice. A child the target has
+ *  detached from sends no callback, so the settle is the only word the target gets. */
 function reportsToTarget(row: ChildSettleRow, target: Session): boolean {
   const session = actorSession(row);
-  return !!session && withReportingParent(session).parentSessionId === target.id;
+  return !!session && withReportingParent(session).parentSessionId === target.id && !detachedSourceFor(target.id, session.id);
 }
 
 const ids = (rows: readonly ChildSettleRow[]): number[] => rows.map((row) => row.id);
+
+/**
+ * Gate G2. The rows whose child Todo sits below a child the owner's session has
+ * detached from, which are not told to anyone, and the rest.
+ *
+ * Backstop: a wake whose target owns the open parent Todo is never silenced. The
+ * detach refusal is checked once, and the Todo can change after it (sent back to
+ * executing, a backlog child executed later, an owner fallback onto this session), so
+ * the wake is judged here again, at the moment it is sent. The target is the owner's
+ * session on a parent that is executing or blocked, so every wake to a target is
+ * delivered and none counts as suppressed. With no session to wake, the owner's own
+ * sessions on the parent are judged, so the re-dispatch fallback does not start the
+ * work the detach silenced.
+ */
+function splitDetached(
+  parent: WorkItem,
+  owner: string,
+  target: Session | undefined,
+  rows: readonly ChildSettleRow[],
+): { detached: Array<{ row: ChildSettleRow; parentSessionId: string; childSessionId: string }>; live: ChildSettleRow[] } {
+  if (target && ownsOpenTodo(parent, target.id)) return { detached: [], live: [...rows] };
+  const judged = listSessionsByWorkItem(parent.id).filter((session) => session.employee === owner && isExecutionAttempt(session));
+  const detached: Array<{ row: ChildSettleRow; parentSessionId: string; childSessionId: string }> = [];
+  const live: ChildSettleRow[] = [];
+  for (const row of rows) {
+    const found = judged.map((session) => detachedTodoSourceFor(session.id, row.childId)).find(Boolean);
+    if (found) detached.push({ row, parentSessionId: found.parentSessionId, childSessionId: found.childSessionId });
+    else live.push(row);
+  }
+  return { detached, live };
+}
 
 type FlushAfterCommit =
   | { kind: "wake"; parent: WorkItem; target: Session; deliveryId: string | undefined }
@@ -129,6 +154,14 @@ function ownerToWake(parent: WorkItem | undefined, isEmployee: (name: string) =>
   return parent.assignee && isEmployee(parent.assignee) ? parent.assignee : undefined;
 }
 
+/** Mark the rows the detach silenced, count them against their detachments, and hand back the rest. */
+function withoutDetachedRows(db: DatabaseType, parent: WorkItem, owner: string, target: Session | undefined, rows: ChildSettleRow[]): ChildSettleRow[] {
+  const { detached, live } = splitDetached(parent, owner, target, rows);
+  markChildSettles(db, detached.map(({ row }) => row.id), "detached");
+  for (const { parentSessionId, childSessionId } of detached) noteSuppressed(parentSessionId, childSessionId);
+  return live;
+}
+
 /** One parent's rows decided and marked, inside one transaction. */
 function decideFlush(db: DatabaseType, parentId: string, isEmployee: (name: string) => boolean): FlushAfterCommit {
   const rows = pendingChildSettles(parentId, db);
@@ -144,10 +177,12 @@ function decideFlush(db: DatabaseType, parentId: string, isEmployee: (name: stri
   const told = rows.filter((row) => !own.includes(row));
   if (told.length === 0) return { kind: "none" };
   const target = parentOwnerSession(parent, owner);
-  if (!target) return withoutOwnerSession(db, parent, told);
-  const deduped = told.filter((row) => reportsToTarget(row, target));
+  const live = withoutDetachedRows(db, parent, owner, target, told);
+  if (live.length === 0) return target ? { kind: "release", target } : { kind: "none" };
+  if (!target) return withoutOwnerSession(db, parent, live);
+  const deduped = live.filter((row) => reportsToTarget(row, target));
   markChildSettles(db, ids(deduped), "deduped");
-  const remaining = told.filter((row) => !deduped.includes(row));
+  const remaining = live.filter((row) => !deduped.includes(row));
   if (remaining.length === 0) return { kind: "release", target };
   const claim = claimWake(parent, target, remaining);
   markChildSettles(db, ids(remaining), "woken", { deliveryId: claim.id });

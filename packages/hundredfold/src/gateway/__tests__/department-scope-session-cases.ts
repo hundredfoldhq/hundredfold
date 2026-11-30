@@ -37,6 +37,14 @@ const compact: CaseBuilder = async (fx) => {
   return { allow: at(child.id), allowStatus: 409, refuse: { kind: "unknown", req: at(fx.coo.id), like: at(unknown), ids: [fx.coo.id, unknown] } };
 };
 
+/** Detach and re-attach act on the caller's own session; one outside D answers as unknown. */
+const detachRow = (suffix: "detach" | "reattach"): CaseBuilder => async (fx) => {
+  const child = await sessionOf("side-qa", { parentSessionId: fx.self.id });
+  const unknown = randomUUID();
+  const at = (id: string): Req => ["POST", `/api/sessions/${id}/${suffix}`, { childSessionId: child.id }];
+  return { allow: at(fx.self.id), allowStatus: 200, refuse: { kind: "unknown", req: at(fx.coo.id), like: at(unknown), ids: [fx.coo.id, unknown] } };
+};
+
 const searchMessages: CaseBuilder = (fx) => {
   const own = `zebrafish-${randomUUID().slice(0, 8)}`;
   const theirs = `zebrafish-${randomUUID().slice(0, 8)}`;
@@ -112,6 +120,8 @@ export const SESSION_CASES: Record<string, CaseBuilder> = {
   "GET /api/sessions/:id/context-usage": onSession("GET", "/context-usage", 200),
   "POST /api/sessions/:id/stop": stop,
   "POST /api/sessions/:id/compact": compact,
+  "POST /api/sessions/:id/detach": detachRow("detach"),
+  "POST /api/sessions/:id/reattach": detachRow("reattach"),
   "GET /api/sessions/:id/children": onSession("GET", "/children", 200, undefined, async (fx) => fx.self.id),
   "POST /api/sessions/:id/message": onSession("POST", "/message", 200, { message: "hello" }),
   "POST /api/sessions/:id/attachments": (fx) => ({

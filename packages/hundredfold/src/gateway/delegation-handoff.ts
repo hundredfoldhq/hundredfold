@@ -134,13 +134,33 @@ export interface LandInLiveSessionInput {
   attachments: string[] | undefined;
   /** A retry with the same key delivers the brief once. */
   idempotencyDigest: string | undefined;
+  /** The delegator asked for no updates (`notifyParent: false`) and has been detached from this session. */
+  notListening?: boolean;
+}
+
+/** What a delegate is told when its delegator is not listening: the outcome belongs on the Todo, and a message back would wake the delegator anyway. */
+export const DELEGATOR_NOT_LISTENING_NOTICE =
+  "The delegator is not listening for updates from you: nothing you finish wakes it. "
+  + "Leave the outcome on this Todo (a comment, then move it to in_review), and do not message the delegator with it.";
+
+/** What a spawned session is told when its parent is not listening: there is no Todo, so the outcome is its own transcript. */
+export const SPAWNER_NOT_LISTENING_NOTICE =
+  "The session that started you is not listening for updates from you: nothing you finish wakes it. "
+  + "Put the outcome in your final reply, which it reads on its own schedule, and do not message it with the result.";
+
+/** The brief with the not-listening notice appended, or unchanged when the parent is listening. */
+export function withNotListeningNotice(brief: string, notice: string, notListening: boolean | undefined): string {
+  return notListening ? `${brief}\n\n${notice}` : brief;
 }
 
 function delegatedBrief(input: LandInLiveSessionInput): string {
   const paths = resolveAttachmentPaths(input.attachments);
   const files = paths.length > 0 ? `\n\nAttached files:\n${paths.map((file) => `- ${file}`).join("\n")}` : "";
+  const reporting = input.notListening
+    ? `You now hold the Todo. ${DELEGATOR_NOT_LISTENING_NOTICE}`
+    : "You now hold the Todo, and your report goes to whoever delegated it.";
   return `📋 Todo ${input.workItem.id} has been delegated to you, in the session you already have on it. `
-    + `You now hold the Todo, and your report goes to whoever delegated it.\n\n${input.brief}${files}`;
+    + `${reporting}\n\n${input.brief}${files}`;
 }
 
 /** A session that executed the Todo stays its executor: relinking it as a

@@ -14,6 +14,7 @@ const apiMocks = vi.hoisted(() => ({
   sendMessage: vi.fn(() => Promise.resolve({})),
 }))
 
+vi.mock('@/components/chat/session-detach-panel', () => ({ SessionDetachPanel: () => null }))
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
 
 vi.mock('@/hooks/use-employees', () => ({

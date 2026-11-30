@@ -14,6 +14,7 @@ const apiMocks = vi.hoisted(() => ({
   sendMessage: vi.fn(() => Promise.resolve({})),
 }))
 
+vi.mock('@/components/chat/session-detach-panel', () => ({ SessionDetachPanel: ({ sessionId }: { sessionId: string }) => <div data-testid="detach-panel-stub">{sessionId}</div> }))
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
 
 // One object for every render: a new chat's selector pre-fill depends on the org, so a fresh one each time never settles.
@@ -171,6 +172,16 @@ describe('ChatPane', () => {
       expect(screen.queryByTestId('employee-picker')).toBeNull()
       expect(onNewChatEmployeeChange).not.toHaveBeenCalled()
     })
+  })
+
+  it('mounts the detach panel for an existing session only', () => {
+    renderPane({ sessionId: 's1' })
+    expect(screen.getByTestId('detach-panel-stub').textContent).toBe('s1')
+  })
+
+  it('shows no detach panel on a new chat', () => {
+    renderPane({ sessionId: undefined })
+    expect(screen.queryByTestId('detach-panel-stub')).toBeNull()
   })
 
   it('makes focus state real at the pane and composer boundaries', () => {

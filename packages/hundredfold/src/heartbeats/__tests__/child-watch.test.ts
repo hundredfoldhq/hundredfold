@@ -33,6 +33,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   db.prepare("DELETE FROM heartbeats").run();
+  db.prepare("DELETE FROM session_detachments").run();
 });
 
 let seq = 0;
@@ -339,6 +340,57 @@ describe("child-watch firing", () => {
     const deliver = vi.fn();
     expect(scheduler.sweepOnce({ now: () => 60_001, deliver })).toBe(1);
     expect(store.getHeartbeat(manual.id)!.status).toBe("armed");
+  });
+});
+
+describe("G4: children the session detached from are not open", () => {
+  /** A child session running a Todo the owner minted: open work, until the owner detaches from the session. */
+  function runningDelegate(owner: string) {
+    const todo = childTodo(owner, "executing");
+    const child = session(owner);
+    db.prepare("UPDATE sessions SET status = 'running', work_item_id = ?, work_item_role = 'execute' WHERE id = ?").run(todo.id, child.id);
+    return { todo, child };
+  }
+
+  it("disarms the watch when only detached children remain, for both the Todo and the session", async () => {
+    const { detach } = await import("../../sessions/detachments.js");
+    const owner = session().id;
+    const { todo, child } = runningDelegate(owner);
+    watch.armChildWatch(owner);
+    expect(watch.openChildrenOf(owner)).toEqual({ todoIds: [todo.id], sessionIds: [child.id] });
+    expect(watch.releaseChildWatchIfSettled(owner)).toBe(false);
+
+    detach(owner, child.id, "operator");
+
+    expect(watch.openChildrenOf(owner)).toEqual({ todoIds: [], sessionIds: [] });
+    expect(watch.releaseChildWatchIfSettled(owner)).toBe(true);
+    expect(armed(owner)).toHaveLength(0);
+  });
+
+  it("keeps the watch while an attached child is open beside a detached one", async () => {
+    const { detach } = await import("../../sessions/detachments.js");
+    const owner = session().id;
+    const detached = runningDelegate(owner);
+    const attached = runningDelegate(owner);
+    watch.armChildWatch(owner);
+    detach(owner, detached.child.id, "operator");
+
+    expect(watch.openChildrenOf(owner)).toEqual({ todoIds: [attached.todo.id], sessionIds: [attached.child.id] });
+    expect(watch.releaseChildWatchIfSettled(owner)).toBe(false);
+    expect(armed(owner)).toHaveLength(1);
+  });
+
+  it("makes a due hourly check disarm instead of wake once only detached children remain", async () => {
+    const { detach } = await import("../../sessions/detachments.js");
+    const owner = session().id;
+    const { child } = runningDelegate(owner);
+    watch.armChildWatch(owner);
+    const [heartbeat] = armed(owner);
+    expect(watch.childWatchSettledReason(heartbeat!)).toBeNull();
+
+    detach(owner, child.id, "operator");
+
+    expect(watch.childWatchSettledReason(heartbeat!)).toBe(watch.CHILD_WATCH_DISARM_REASON);
   });
 });
 

@@ -4,6 +4,7 @@ import type React from 'react'
 import { ChatPane } from '../chat-pane'
 import { PaneTabsContext, type PaneTabsBinding } from '@/components/chat/pane-tabs-context'
 
+vi.mock('@/components/chat/session-detach-panel', () => ({ SessionDetachPanel: () => null }))
 vi.mock('@/lib/api', () => ({ api: { updateSession: vi.fn(() => Promise.resolve({})), sendMessage: vi.fn(() => Promise.resolve({})) } }))
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => stable.org }))
 vi.mock('@/hooks/use-features', () => ({ useFeatures: () => stable.features }))

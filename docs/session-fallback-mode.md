@@ -93,6 +93,8 @@ A session's engine, Claude profile or model can change after it started, by two 
 
 `delegate_task` and `spawn_session` take an optional `fallbackMode` (`fallback`, `fallback-children` or `auto-resume`). Left out, the new session follows the inheritance rule above. A bad value is refused with a 400 that names the three.
 
+Both also take `notifyParent`: `false` creates the child already detached, so nothing it does wakes the caller (see [Detaching a session from its children](session-detach.md)).
+
 When a delegation lands in a session the employee already has on the Todo, that session keeps its own mode, as it keeps its engine and model. If the delegation named a `fallbackMode` the session does not have, the response reports it under `selectionIgnored`.
 
 Both tools also take `engine: "claude:<name>"` to start the session on a declared Claude account; see [Starting on a chosen profile](#starting-on-a-chosen-profile).

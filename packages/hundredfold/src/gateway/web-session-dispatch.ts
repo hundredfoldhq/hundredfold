@@ -29,6 +29,7 @@ import { recordTurnStartedByChildReport } from "../sessions/settled-session-repl
 import { isHeartbeatQueueItem, markHeartbeatTurn } from "../heartbeats/turn-origin.js";
 import { staleChildWatchWakeReason } from "../heartbeats/child-watch.js";
 import { retireStaleLateralNotice } from "../sessions/lateral-notice-staleness.js";
+import { withdrawDetachedOnlyQueueItems } from "../sessions/detachments.js";
 import { clearTurnOutput, markTurnOutput } from "../sessions/turn/output-clock.js";
 import type { ApiContext } from "./api.js";
 import { announceRemovedMessages } from "./announce-withdrawn.js";
@@ -77,6 +78,32 @@ async function settleDispatchFailure(
 }
 
 /**
+ * A queued wake that has nothing left to say is dropped (the queue closes its row) rather than
+ * spending a model turn to find that out: a child-watch wake that can wait here for hours, once
+ * nothing is left to watch; a notice that a sender's messages are undelivered, once they have all
+ * run or been withdrawn; and, gate G5, a wake whose every update is from a child the session
+ * detached from after the wake was accepted. True when it was dropped.
+ */
+function dropWakeWithNothingToSay(session: Session, context: ApiContext, queueItemId: string | undefined): boolean {
+  const stale = staleChildWatchWakeReason(queueItemId);
+  if (stale) {
+    logger.info(`Dropped stale child-watch wake ${queueItemId} for session ${session.id}: ${stale}`);
+    return true;
+  }
+  const staleNotice = retireStaleLateralNotice(queueItemId);
+  if (staleNotice) {
+    logger.info(`Dropped stale undelivered-messages notice ${queueItemId} for session ${session.id}: ${staleNotice.reason}`);
+    announceRemovedMessages(context, session, staleNotice.removedMessageIds);
+    return true;
+  }
+  if (queueItemId && withdrawDetachedOnlyQueueItems(session.id, { queueItemIds: [queueItemId], running: true }).queueItemIds.length > 0) {
+    logger.info(`Dropped queued wake ${queueItemId} for session ${session.id}: its updates are from sessions it detached from`);
+    return true;
+  }
+  return false;
+}
+
+/**
  * One turn, once the queue has let it through.
  *
  * `onAttempt` fires the moment the attempt exists rather than when the turn
@@ -90,21 +117,7 @@ async function runQueuedTurn(
   request: Omit<WebTurnRequest, "attemptToken">,
   opts: { sessionKey: string; queueItemId?: string; operatorTurn?: boolean; onAttempt: (token: string) => void },
 ): Promise<void> {
-  // A child-watch wake can wait here for hours; if nothing is left to watch by
-  // the time it is let through, it is dropped (the queue closes its row) rather
-  // than spending a model turn to find that out.
-  const stale = staleChildWatchWakeReason(opts.queueItemId);
-  if (stale) {
-    logger.info(`Dropped stale child-watch wake ${opts.queueItemId} for session ${session.id}: ${stale}`);
-    return;
-  }
-  // Likewise a notice that a sender's messages are undelivered, once they have all run or been withdrawn.
-  const staleNotice = retireStaleLateralNotice(opts.queueItemId);
-  if (staleNotice) {
-    logger.info(`Dropped stale undelivered-messages notice ${opts.queueItemId} for session ${session.id}: ${staleNotice.reason}`);
-    announceRemovedMessages(context, session, staleNotice.removedMessageIds);
-    return;
-  }
+  if (dropWakeWithNothingToSay(session, context, opts.queueItemId)) return;
   const startedAttempt = beginSessionAttempt(session.id, {
     lastActivity: new Date().toISOString(),
     lastError: null,

@@ -127,12 +127,19 @@ function recordedHop(session: ReportingSession): { to: string | null; recorded: 
 }
 
 /** Everyone `sessionId` reports to or will: its recorded delegator or parent,
- *  and the delegator of every brief waiting to start in it. */
-function reportsToNow(sessionId: string): string[] {
+ *  and the delegator of every brief waiting to start in it. The one hop of the
+ *  reporting walk: the relay, the detach routes and every detach gate follow it. */
+export function reportsToNow(sessionId: string): string[] {
   const session = getSession(sessionId);
   const waiting = briefsTable().prepare('SELECT delegator_session_id FROM work_item_delegation_briefs WHERE session_id = ?')
     .pluck().all(sessionId) as Array<string | null>;
   return [session ? recordedHop(session).to : null, ...waiting].filter((id): id is string => !!id);
+}
+
+/** Sessions with a brief that has landed in them and not started, delegated by `delegatorSessionId`. */
+export function sessionsWithBriefFrom(delegatorSessionId: string): string[] {
+  return briefsTable().prepare('SELECT DISTINCT session_id FROM work_item_delegation_briefs WHERE delegator_session_id = ?')
+    .pluck().all(delegatorSessionId) as string[];
 }
 
 /** Whether following who reports to whom from `start`, counting briefs that

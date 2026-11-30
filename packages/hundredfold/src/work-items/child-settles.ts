@@ -36,8 +36,8 @@ CREATE INDEX IF NOT EXISTS idx_child_settles_pending
   ON work_item_child_settles(parent_id) WHERE flushed_at IS NULL;
 `;
 
-/** What became of a settled child's row once its parent was flushed. */
-export type ChildSettleOutcome = "woken" | "deduped" | "redispatched" | "recorded";
+/** What became of a settled child's row once its parent was flushed. `detached`: the owner's session had stopped listening to the subtree the child sits in, so nobody was woken. */
+export type ChildSettleOutcome = "woken" | "deduped" | "redispatched" | "recorded" | "detached";
 
 /** The statuses a child leaves work in: the ones that hand it back to someone. */
 const SETTLED_STATUSES: ReadonlySet<WorkItemStatus> = new Set<WorkItemStatus>(["in_review", "blocked", "done", "cancelled"]);
