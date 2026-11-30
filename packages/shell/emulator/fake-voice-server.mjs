@@ -7,7 +7,7 @@
 // It does just enough of the hub's job to drive a locked-screen exchange: a
 // level-based VAD on the up audio, a canned transcript, and a spoken reply
 // streamed in real time as down frames, split into segments. It honours
-// `barge_in`, `played`, `ptt_*`, `resume` and `bye`, and it can send its own
+// `barge_in`, `played`, `playback_issue`, `ptt_*`, `resume` and `bye`, and it can send its own
 // `stop_playback`. There is no speech recognition and no model: the transcript
 // is a placeholder saying how long the utterance was.
 //
@@ -300,6 +300,9 @@ export function createFakeVoiceServer({ port = 7790, logPath, replyWav, gatewayS
             send({ type: "turn", state: "idle" })
             log("reply_complete")
           }
+          break
+        case "playback_issue":
+          log("playback_issue", { kind: frame.kind, segmentId: frame.segmentId, stalledMs: frame.stalledMs, pendingMs: frame.pendingMs, detail: frame.detail })
           break
         case "resume": log("resume", { suspendedMs: frame.suspendedMs }); break
         case "bye": log("bye"); ws.close(1000, "bye"); break

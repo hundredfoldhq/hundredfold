@@ -70,6 +70,24 @@ While voice runs, the session outlives the UI: on Android, BACK at the app root 
 task to the background instead of finishing the activity. Removing the task from recents
 ends the session cleanly (`bye`, close 1000).
 
+## Playback that does not start
+
+The client knows what it has queued and where the output's playback head is. Audio queued while the head
+does not move is a reply that is never heard, and the ledger would otherwise show it as playing until the
+user talks over it (a barge-in with `playedMs` 0). The Android build watches for this (`PlaybackWatchdog`):
+after 0.6 s it pauses and plays the output again (queued audio kept), after 1.5 s it restarts the output the
+way a flush does and queues the unplayed audio again from the head, and after 3 s it gives up and only waits
+for the head to move. Each step, and the recovery, is sent as a `playback_issue` frame (voice-socket.md) and
+logged with the output's state and route; the track is also started again if a reply is queued while the
+system left it in another state. A restart can repeat up to one buffer of audio that had begun to play.
+The iOS build has the same watchdog (`PlaybackWatchdog` in `VoiceLogic.swift`, ticked every 100 ms by
+`VoiceController`): the head is the frames the player node has reported played, a restart stops and plays the
+node again and schedules the buffers it had not yet played, and a buffer scheduled while the engine runs but the
+node is not playing starts the node first. A step only runs while the session still wants audio (not stopped,
+interrupted or paused) and the engine runs (playing a node on a stopped engine raises an exception; the route-change and
+interruption handlers own restarting the engine, so with it stopped the stall is only reported), and the step reports through `hf_voice_on_playback_issue`. The iOS code is written to this
+contract and cannot be built here: it needs a Mac with Xcode to build and run.
+
 ## Sound cues
 
 Rust decides (`voice-core/src/cues.rs`, `session.rs`) from the forwarded gateway frames (see voice-socket.md,

@@ -87,6 +87,9 @@ struct PlaybackLedger {
 
     func isPlaying(head: Int64) -> Bool { head < written }
 
+    /// Frames queued since the last flush: where the next write begins.
+    var writtenFrames: Int64 { written }
+
     /// Frames queued and not yet played, for diagnostics.
     func pendingFrames(head: Int64) -> Int64 { max(0, written - head) }
 
@@ -144,5 +147,86 @@ struct InterruptGuard {
             return false
         }
         return true
+    }
+}
+
+/// Notices audio that is queued while the player's head does not move, which is how a reply that never
+/// starts sounds from the outside: the ledger says speech is playing, nothing is heard, and no segment is
+/// reported played until a barge-in flush resets the player. Mirrors the Kotlin class of the same name.
+///
+/// Pure bookkeeping: the caller passes the clock, the head and what is pending, and carries out the step
+/// it gets back. Each stall escalates once per threshold: a nudge (pause and play, queued audio kept), a
+/// restart (stop, play and schedule the unplayed audio again), and finally a give-up, after which it only
+/// waits for the head to move again.
+struct PlaybackWatchdog {
+    enum Step { case quiet, nudge, restart, giveUp }
+
+    /// What one observation found. `recovered` is true on the observation where the head moved again
+    /// after a stall that had already been acted on, with the time it was stuck in `stalledMs`;
+    /// `stalledMs` also carries how long the head has been stuck when `step` is not `.quiet`.
+    struct Outcome {
+        let step: Step
+        let recovered: Bool
+        let stalledMs: Int64
+    }
+
+    /// Playback normally starts within a few tens of milliseconds of the first buffer.
+    static let nudgeAfterMs: Int64 = 600
+    static let restartAfterMs: Int64 = 1_500
+    static let giveUpAfterMs: Int64 = 3_000
+
+    private let nudgeAfter: Int64
+    private let restartAfter: Int64
+    private let giveUpAfter: Int64
+    private var watching = false
+    private var lastHead: Int64 = 0
+    private var progressAt: Int64 = 0
+    private var stepsTaken = 0
+
+    init(
+        nudgeAfterMs: Int64 = PlaybackWatchdog.nudgeAfterMs,
+        restartAfterMs: Int64 = PlaybackWatchdog.restartAfterMs,
+        giveUpAfterMs: Int64 = PlaybackWatchdog.giveUpAfterMs
+    ) {
+        nudgeAfter = nudgeAfterMs
+        restartAfter = restartAfterMs
+        giveUpAfter = giveUpAfterMs
+    }
+
+    /// `flowing`: audio is meant to be coming out (voice mode runs and is not paused or interrupted).
+    mutating func observe(now: Int64, head: Int64, pendingFrames: Int64, flowing: Bool) -> Outcome {
+        let quiet = Outcome(step: .quiet, recovered: false, stalledMs: 0)
+        guard flowing, pendingFrames > 0 else {
+            reset()
+            return quiet
+        }
+        if !watching || head > lastHead {
+            let recovered = watching && stepsTaken > 0
+            let stalled = recovered ? now - progressAt : 0
+            watching = true
+            lastHead = head
+            progressAt = now
+            stepsTaken = 0
+            return recovered ? Outcome(step: .quiet, recovered: true, stalledMs: stalled) : quiet
+        }
+        let stalled = now - progressAt
+        let step: Step
+        if stepsTaken == 0 && stalled >= nudgeAfter {
+            step = .nudge
+        } else if stepsTaken == 1 && stalled >= restartAfter {
+            step = .restart
+        } else if stepsTaken == 2 && stalled >= giveUpAfter {
+            step = .giveUp
+        } else {
+            return quiet
+        }
+        stepsTaken += 1
+        return Outcome(step: step, recovered: false, stalledMs: stalled)
+    }
+
+    /// Playback was flushed, paused or ended: nothing is being waited on.
+    mutating func reset() {
+        watching = false
+        stepsTaken = 0
     }
 }

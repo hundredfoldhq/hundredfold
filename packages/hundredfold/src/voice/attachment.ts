@@ -4,7 +4,7 @@
  * into utterances and messages, and session events into speech. Lifecycle and
  * limits are the hub's; this class is the conversation.
  */
-import type { VoiceBackgrounding, VoiceClientFrame, VoiceDetachReason, VoiceMode, VoiceServerFrame } from "../shared/gateway-events.js";
+import type { VoiceBackgrounding, VoiceClientFrame, VoiceDetachReason, VoiceMode, VoicePlaybackIssueFrame, VoiceServerFrame } from "../shared/gateway-events.js";
 import {
   VOICE_CLOSE, VOICE_INPUT_SAMPLE_RATE, VOICE_KEEPALIVE_MS, VOICE_MAX_INPUT_FRAME_BYTES, VOICE_OUTPUT_SAMPLE_RATE, VOICE_PROTOCOL_VERSION,
 } from "../shared/gateway-events.js";
@@ -28,6 +28,9 @@ const OPEN = 1;
 const ENDING_CODES = new Set<number>([1000, 1001, 1005, 1009, VOICE_CLOSE.protocolError, VOICE_CLOSE.accessLost, VOICE_CLOSE.sessionGone, VOICE_CLOSE.inUse, VOICE_CLOSE.limit]);
 /** A reason the provider gave for being unavailable, kept short and free of addresses before it reaches a client. */
 const REASON_MAX = 200;
+/** What a client's `playback_issue` frame may say, kept short and plain before it reaches the log. */
+const PLAYBACK_ISSUE_KINDS = ["stalled", "restarted", "failed", "recovered"] as const;
+const PLAYBACK_DETAIL_MAX = 160;
 /**
  * How long a requested hang-up waits for the client to report the goodbye played. A client that never reports
  * (an older build, a lost frame) must not leave the call open for good.
@@ -447,12 +450,28 @@ export class VoiceAttachment {
       case "played":
         this.voice.markPlayed(frame.segmentId);
         return this.tryEnd();
+      case "playback_issue": return this.onPlaybackIssue(frame);
       case "resume": return this.onResume();
       case "bye":
         this.byeReceived = true;
         this.close(1000, "bye");
         return this.finish();
     }
+  }
+
+  /** The client's output is not playing what it was given: the log line that says why a reply was not heard. */
+  private onPlaybackIssue(frame: VoicePlaybackIssueFrame): void {
+    const kinds: readonly string[] = PLAYBACK_ISSUE_KINDS;
+    const kind = kinds.includes(frame.kind) ? frame.kind : "unknown";
+    const count = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(Math.round(value), 0), 3_600_000) : 0);
+    const segment = typeof frame.segmentId === "number" && Number.isInteger(frame.segmentId) && frame.segmentId >= 0 ? frame.segmentId : -1;
+    const detail = typeof frame.detail === "string" ? frame.detail.replace(/[^A-Za-z0-9_=,.: -]/g, "").slice(0, PLAYBACK_DETAIL_MAX) : "";
+    const fields = {
+      kind, segment, stalled_ms: count(frame.stalledMs), pending_ms: count(frame.pendingMs), detail,
+      speaking: this.voice.speaking(), client: this.clientKind,
+    };
+    if (kind === "recovered") this.trace.info("client_playback_issue", fields);
+    else this.trace.warn("client_playback_issue", fields);
   }
 
   private onResume(): void {

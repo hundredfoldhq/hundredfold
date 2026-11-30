@@ -80,6 +80,24 @@ export interface VoicePlayedFrame {
   segmentId: number
 }
 
+/**
+ * What a client says when audio it was given is not coming out of its output, so the gateway log can say
+ * why a reply was not heard. Additive: a gateway that predates it ignores the frame.
+ */
+export interface VoicePlaybackIssueFrame {
+  type: "playback_issue"
+  /** `stalled`: queued audio is not playing; `restarted`: the client restarted its output; `failed`: it gave up; `recovered`: playback moved again. */
+  kind: "stalled" | "restarted" | "failed" | "recovered"
+  /** The segment under the playback head, or null when none was. */
+  segmentId: number | null
+  /** How long queued audio went without playing. */
+  stalledMs: number
+  /** Audio queued and not yet played. */
+  pendingMs: number
+  /** Short `key=value` facts about the output (its state, route, underruns); never reply or transcript text. */
+  detail: string
+}
+
 /** The client is back after the device suspended it. */
 export interface VoiceResumeFrame {
   type: "resume"
@@ -95,6 +113,7 @@ export type VoiceClientFrame =
   | VoicePttFrame
   | VoiceBargeInFrame
   | VoicePlayedFrame
+  | VoicePlaybackIssueFrame
   | VoiceResumeFrame
   | VoiceByeFrame
 

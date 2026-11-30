@@ -152,6 +152,36 @@ pub unsafe extern "C" fn hf_voice_on_stop(reason: *const c_char) {
     platform_event(Input::Stop { reason });
 }
 
+/// Playback was queued but the player's head stopped moving (`kind` stalled, restarted, failed or
+/// recovered). `segment_id` is negative when no segment was playing. `kind` and `detail` are
+/// NUL-terminated UTF-8 strings; the session validates and truncates both.
+///
+/// # Safety
+/// `kind` and `detail` must each be null or a valid NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn hf_voice_on_playback_issue(
+    kind: *const c_char,
+    segment_id: i64,
+    stalled_ms: i64,
+    pending_ms: i64,
+    detail: *const c_char,
+) {
+    let text = |value: *const c_char| {
+        if value.is_null() {
+            String::new()
+        } else {
+            CStr::from_ptr(value).to_string_lossy().into_owned()
+        }
+    };
+    platform_event(Input::PlaybackIssue {
+        kind: text(kind),
+        segment_id: u32::try_from(segment_id).ok(),
+        stalled_ms: u64::try_from(stalled_ms).unwrap_or(0),
+        pending_ms: u64::try_from(pending_ms).unwrap_or(0),
+        detail: text(detail),
+    });
+}
+
 /// `AVAudioSession` interruption began (`began` true) or ended.
 #[no_mangle]
 pub extern "C" fn hf_voice_on_interruption(began: bool, suspended_ms: u64) {

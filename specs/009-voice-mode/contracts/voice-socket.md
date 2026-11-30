@@ -53,6 +53,7 @@ meanwhile carries on. Same auth, origin and session checks as any upgrade. Addit
 | `ptt_down` / `ptt_up` | | push-to-talk boundaries |
 | `barge_in` | `segmentId: number \| null`, `playedMs` | the client's onset detector fired over playback; playback already stopped |
 | `played` | `segmentId` | a segment finished playing in full |
+| `playback_issue` | `kind: "stalled" \| "restarted" \| "failed" \| "recovered"`, `segmentId: number \| null`, `stalledMs`, `pendingMs`, `detail` | queued audio is not coming out of the client's output (`stalled`), the client restarted its output (`restarted`) or gave up (`failed`), or playback moved again (`recovered`). Only for the log, so a reply that was not heard can be explained: `detail` is a short `key=value` line (output state, route, underruns), never reply text. Additive: a gateway that predates it ignores the frame, and the gateway never answers it |
 | `resume` | `suspendedMs` | the client is back after a device suspension (FR-033) |
 | `bye` | | end voice mode |
 

@@ -43,6 +43,9 @@ class PlaybackLedger(private val sampleRate: Int) {
     /** True while audio written to the output has not finished playing. */
     fun isPlaying(head: Long): Boolean = head < written
 
+    /** Frames written to the output since the last flush: where the next write begins. */
+    fun writtenFrames(): Long = written
+
     /** Frames written and not yet played, for diagnostics. */
     fun pendingFrames(head: Long): Long = (written - head).coerceAtLeast(0)
 

@@ -105,6 +105,17 @@ private struct VoiceDiag {
     }
 }
 
+/// A buffer handed to the player and not yet played, kept so a stalled player can be restarted and the
+/// unplayed audio scheduled again. Positions are frames since the last flush, the same scale as the
+/// ledger and `playedFrames`.
+private struct RetainedChunk {
+    let segmentId: Int
+    let startFrame: Int64
+    let buffer: AVAudioPCMBuffer
+
+    var endFrame: Int64 { startFrame + Int64(buffer.frameLength) }
+}
+
 // Native voice mode on iOS (specs/009-voice-mode/contracts/native-voice.md).
 //
 // Written to the contract and not yet built or run: it needs a Mac with Xcode and
@@ -130,6 +141,7 @@ final class VoiceController {
     private static let outputRate = 24_000.0
     private static let frameBytes = 640 // 20 ms of PCM16 mono at 16 kHz
     private static let playbackChunkFrames = 960 // 40 ms: the granularity of "played"
+    private static let maxRetainedChunks = 3_000 // two minutes of audio
 
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
@@ -168,6 +180,16 @@ final class VoiceController {
     /// The cue the session last asked for (PCM16LE mono), kept so a restarted engine can play it again. Guarded by `state`.
     private var cuePCM: Data?
     private var diag = VoiceDiag()
+    /// Playback watchdog (see `PlaybackWatchdog`): the timer ticks on its own queue, the state is guarded by `state`.
+    private let watchdogQueue = DispatchQueue(label: "run.hundredfold.voice.watchdog", qos: .utility)
+    private var watchdogTimer: DispatchSourceTimer?
+    private var watchdog = PlaybackWatchdog()
+    /// Scheduled and not yet played, for a restart. Guarded by `state`; appended on `audioOps` as each buffer is scheduled.
+    private var retained: [RetainedChunk] = []
+    /// Bumped by a restart so completions of buffers scheduled before it are ignored. Guarded by `state`.
+    private var epoch = 0
+    /// The Rust side paused playback (`pause()`): a head that does not move is expected. Guarded by `state`.
+    private var playbackPaused = false
 
     private func nowMs() -> Int64 {
         Int64((DispatchTime.now().uptimeNanoseconds - clock.uptimeNanoseconds) / 1_000_000)
@@ -274,7 +296,11 @@ final class VoiceController {
             interruptedAt = nil
             diag = VoiceDiag()
             diag.lastStatsMs = nowMs()
+            retained.removeAll()
+            watchdog = PlaybackWatchdog()
+            playbackPaused = false
         }
+        startWatchdog()
         VoiceLog.info("event=voice_started generation=\(state.sync { generation }) ms=\(nowMs() - startedAt)")
         observeSystem(session)
         DispatchQueue.main.async { self.showLockScreenControl() }
@@ -300,6 +326,7 @@ final class VoiceController {
     /// point, any number of times.
     private func teardown() {
         VoiceLog.info("event=teardown engine_running=\(engine.isRunning)")
+        stopWatchdog()
         engine.inputNode.removeTap(onBus: 0)
         player.stop()
         state.sync {
@@ -317,6 +344,7 @@ final class VoiceController {
         state.sync {
             converter = nil
             pendingCapture.removeAll()
+            retained.removeAll()
         }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
@@ -513,6 +541,7 @@ final class VoiceController {
         var firstOfSegment = false
         var queuedMs: Int64 = 0
         var firstQueuedAt: Int64 = 0
+        var baseFrame: Int64 = 0
         let accepted = state.sync { () -> Int? in
             guard running else {
                 rejection = "not_running"
@@ -525,6 +554,7 @@ final class VoiceController {
             queuedMs = ledger.pendingFrames(head: playedFrames) * 1000 / Int64(Self.outputRate)
             // The ledger learns of the audio when it is queued: the gateway runs ahead
             // of playback, so a segment's end marker can arrive before its audio plays.
+            baseFrame = ledger.writtenFrames
             ledger.write(segmentId: segmentId, frames: pcm.count / 2)
             firstOfSegment = diag.firstQueuedMs[segmentId] == nil
             if firstOfSegment { diag.firstQueuedMs[segmentId] = nowMs() }
@@ -570,23 +600,166 @@ final class VoiceController {
         }
         let queuedAtMs = firstQueuedAt
         let isNewSegment = firstOfSegment
+        var startFrame = baseFrame
         for (index, buffer) in buffers.enumerated() {
             let count = Int64(buffer.frameLength)
-            let reportsFirstChunk = isNewSegment && index == 0
+            let chunk = RetainedChunk(segmentId: segmentId, startFrame: startFrame, buffer: buffer)
+            startFrame += count
+            let firstChunk: Int64? = isNewSegment && index == 0 ? queuedAtMs : nil
             audioOps.async { [weak self] in
-                guard let self, self.state.sync(execute: { self.generation == token }) else {
+                guard let self else { return }
+                // Retained here, in the order of scheduling, so a restart (also on this queue) sees exactly
+                // what the player was given.
+                let scheduleEpoch = self.state.sync { () -> Int? in
+                    guard self.generation == token else { return nil }
+                    self.retained.append(chunk)
+                    // A cap, not a window: far more than a reply, so only a runaway stall reaches it.
+                    if self.retained.count > Self.maxRetainedChunks { self.retained.removeFirst() }
+                    return self.epoch
+                }
+                guard let scheduleEpoch else {
                     VoiceLog.debug("event=schedule_skipped_stale segment=\(segmentId) generation=\(token)")
                     return
                 }
-                self.player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
-                    self?.state.async {
-                        guard let self, self.generation == token else { return }
-                        self.playedFrames += count
-                        if reportsFirstChunk {
-                            VoiceLog.info("event=segment_first_chunk_played segment=\(segmentId) since_queued_ms=\(self.nowMs() - queuedAtMs) chunk_ms=\(count * 1000 / Int64(Self.outputRate))")
-                        }
-                    }
+                self.ensurePlayingForSchedule(segmentId: segmentId)
+                self.schedule(chunk, token: token, epoch: scheduleEpoch, firstChunkQueuedAtMs: firstChunk)
+            }
+        }
+    }
+
+    /// Hands one buffer to the player. The completion moves the head only if no flush (generation) and no
+    /// restart (epoch) has happened since it was scheduled. Runs on `audioOps`.
+    private func schedule(_ chunk: RetainedChunk, token: Int, epoch scheduleEpoch: Int, firstChunkQueuedAtMs: Int64?) {
+        let count = Int64(chunk.buffer.frameLength)
+        let segmentId = chunk.segmentId
+        player.scheduleBuffer(chunk.buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            self?.state.async {
+                guard let self, self.generation == token, self.epoch == scheduleEpoch else { return }
+                self.playedFrames += count
+                if let queuedAtMs = firstChunkQueuedAtMs {
+                    VoiceLog.info("event=segment_first_chunk_played segment=\(segmentId) since_queued_ms=\(self.nowMs() - queuedAtMs) chunk_ms=\(count * 1000 / Int64(Self.outputRate))")
                 }
+            }
+        }
+    }
+
+    /// A buffer is about to be scheduled: if the engine runs but the player is not playing (and nobody paused
+    /// it), start it. Audio queued on a player that is not playing is never heard, and the ledger would count
+    /// it as playing. A stopped engine is left to the engine-restart paths and the watchdog: playing a node
+    /// while the engine is stopped raises an exception. Runs on `audioOps`.
+    private func ensurePlayingForSchedule(segmentId: Int) {
+        let wanted = state.sync { running && interruptedAt == nil && !playbackPaused }
+        guard wanted else { return }
+        let engineRunning = engine.isRunning
+        guard engineRunning, !player.isPlaying else {
+            if !engineRunning {
+                VoiceLog.warn("event=schedule_engine_stopped segment=\(segmentId) \(engineFormats())")
+            }
+            return
+        }
+        VoiceLog.warn("event=player_not_playing_at_schedule segment=\(segmentId) \(engineFormats())")
+        player.play()
+    }
+
+    // MARK: playback watchdog
+
+    private func startWatchdog() {
+        stopWatchdog()
+        let timer = DispatchSource.makeTimerSource(queue: watchdogQueue)
+        timer.schedule(deadline: .now() + .milliseconds(100), repeating: .milliseconds(100))
+        timer.setEventHandler { [weak self] in self?.watchdogTick() }
+        watchdogTimer = timer
+        timer.resume()
+    }
+
+    private func stopWatchdog() {
+        watchdogTimer?.cancel()
+        watchdogTimer = nil
+    }
+
+    /// One observation: is audio queued while the head stands still? A stall escalates (see `PlaybackWatchdog`);
+    /// the step is carried out on `audioOps`, where every other player operation runs.
+    private func watchdogTick() {
+        let now = nowMs()
+        let found = state.sync { () -> (PlaybackWatchdog.Outcome, Int64, Int64)? in
+            guard running else {
+                watchdog.reset()
+                return nil
+            }
+            let head = playedFrames
+            while let first = retained.first, first.endFrame <= head { retained.removeFirst() }
+            let flowing = interruptedAt == nil && !playbackPaused
+            let outcome = watchdog.observe(now: now, head: head, pendingFrames: ledger.pendingFrames(head: head), flowing: flowing)
+            guard outcome.step != .quiet || outcome.recovered else { return nil }
+            let pendingMs = ledger.pendingFrames(head: head) * 1000 / Int64(Self.outputRate)
+            return (outcome, Int64(ledger.currentSegment(head: head) ?? -1), pendingMs)
+        }
+        guard let (outcome, segment, pendingMs) = found else { return }
+        audioOps.async { [weak self] in
+            self?.carryOut(outcome, segment: segment, pendingMs: pendingMs)
+        }
+    }
+
+    /// A nudge keeps everything queued; a restart does what a flush does (the sequence that demonstrably gets a
+    /// player going again) and schedules the unplayed audio again from the head, so nothing is lost and the
+    /// ledger stays as it was. Runs on `audioOps`.
+    ///
+    /// The step was decided some time ago, so first check the session still wants it: a stop, an interruption or
+    /// a pause since then must not be undone by a player or engine operation. The engine itself is never
+    /// restarted from here (`restartAudio` belongs to the route-change and interruption handlers and has no
+    /// mutual exclusion): with the engine stopped the stall is only reported, and those handlers bring it back.
+    private func carryOut(_ outcome: PlaybackWatchdog.Outcome, segment: Int64, pendingMs: Int64) {
+        guard state.sync(execute: { running && interruptedAt == nil && !playbackPaused }) else { return }
+        let session = AVAudioSession.sharedInstance()
+        let engineWasRunning = engine.isRunning
+        let playerState = "engine_running=\(engineWasRunning) player_playing=\(player.isPlaying) \(audioState(session))"
+        if outcome.recovered {
+            report("recovered", segment: segment, stalledMs: outcome.stalledMs, pendingMs: pendingMs, detail: playerState)
+            return
+        }
+        switch outcome.step {
+        case .quiet:
+            return
+        case .nudge:
+            // Playing a node while the engine is stopped raises an exception.
+            guard engineWasRunning else {
+                report("stalled", segment: segment, stalledMs: outcome.stalledMs, pendingMs: pendingMs, detail: "\(playerState) step_skipped=engine_not_running")
+                return
+            }
+            player.pause()
+            player.play()
+            report("stalled", segment: segment, stalledMs: outcome.stalledMs, pendingMs: pendingMs, detail: playerState)
+        case .restart:
+            // The buffers already scheduled must keep their epoch until the player is really stopped, so a
+            // restart waits for a running engine.
+            guard engineWasRunning else {
+                report("stalled", segment: segment, stalledMs: outcome.stalledMs, pendingMs: pendingMs, detail: "\(playerState) step_skipped=engine_not_running")
+                return
+            }
+            let (replay, token, newEpoch, from) = state.sync { () -> ([RetainedChunk], Int, Int, Int64) in
+                epoch += 1
+                let head = playedFrames
+                let chunks = retained.filter { $0.endFrame > head }.sorted { $0.startFrame < $1.startFrame }
+                return (chunks, generation, epoch, head)
+            }
+            player.stop()
+            player.play()
+            for chunk in replay {
+                guard state.sync(execute: { generation == token }) else { break }
+                schedule(chunk, token: token, epoch: newEpoch, firstChunkQueuedAtMs: nil)
+            }
+            report("restarted", segment: segment, stalledMs: outcome.stalledMs, pendingMs: pendingMs, detail: "\(playerState) replay_chunks=\(replay.count) replay_from_ms=\(from * 1000 / Int64(Self.outputRate))")
+        case .giveUp:
+            report("failed", segment: segment, stalledMs: outcome.stalledMs, pendingMs: pendingMs, detail: playerState)
+        }
+    }
+
+    /// Logs a stall step and sends it to the gateway as a `playback_issue` frame.
+    private func report(_ kind: String, segment: Int64, stalledMs: Int64, pendingMs: Int64, detail: String) {
+        VoiceLog.warn("event=playback_issue kind=\(kind) segment=\(segment) stalled_ms=\(stalledMs) pending_ms=\(pendingMs) \(detail)")
+        kind.withCString { kindPointer in
+            detail.withCString { detailPointer in
+                hf_voice_on_playback_issue(kindPointer, segment, stalledMs, pendingMs, detailPointer)
             }
         }
     }
@@ -618,6 +791,8 @@ final class VoiceController {
         generation += 1
         ledger.reset()
         playedFrames = 0
+        retained.removeAll()
+        watchdog.reset()
         // Queued behind any schedule that was accepted before this flush, ahead of any accepted after it.
         audioOps.async { [player] in
             player.stop()
@@ -667,11 +842,18 @@ final class VoiceController {
         state.sync {
             cuePCM = nil
             cuePlayer.stop()
+            // A head that does not move while paused is expected: the stall clock starts again on resume.
+            playbackPaused = true
+            watchdog.reset()
         }
         player.pause()
     }
     func resume() {
-        let active = state.sync(execute: { running })
+        let active = state.sync { () -> Bool in
+            playbackPaused = false
+            watchdog.reset()
+            return running
+        }
         VoiceLog.info("event=player_resume running=\(active) engine_running=\(engine.isRunning)")
         if active { player.play() }
     }
