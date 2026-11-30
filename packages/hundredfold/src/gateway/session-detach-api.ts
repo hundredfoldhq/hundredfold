@@ -123,6 +123,20 @@ export function refusalForBlockingTodos(blockingTodos: readonly string[]): { err
   };
 }
 
+/**
+ * The refusal for a delegation that named no flag but lands in a session its delegator is already detached
+ * from. The caller never asked to detach, so moving its own Todo is the wrong advice: the landing stays
+ * detached until the caller re-attaches, and that is the step it is told to take.
+ */
+export function refusalForDetachedLanding(landingSessionId: string, blockingTodos: readonly string[]): { error: string; blockingTodos: string[] } {
+  return {
+    error: `Not delegated: you are detached from session ${landingSessionId}, which already works this Todo, so the brief would land there detached, `
+      + `and your own Todo waits on ${blockingTodos.join(", ")}, which would then never wake you. `
+      + `Re-attach first with stop_session { sessionId: "${landingSessionId}", detach: false }, then delegate again.`,
+    blockingTodos: [...blockingTodos],
+  };
+}
+
 function actorOf(caller: CallerIdentity): DetachmentActor | undefined {
   if (caller.kind === "operator") return "operator";
   return caller.kind === "session" ? `session:${caller.callerId}` : undefined;

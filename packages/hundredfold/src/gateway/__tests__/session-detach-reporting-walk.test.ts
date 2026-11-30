@@ -104,6 +104,30 @@ describe("a delegation that has landed in a live session and not started", () =>
     expect(detachments.detachedSourceFor(p.id, holder.id)).toMatchObject({ childSessionId: c.id });
   });
 
+  it("follows every edge of a session: a recorded hop elsewhere does not hide the landed brief that leads to a detached child", async () => {
+    const p = parentSession();
+    const elsewhere = parentSession();
+    const c = h.registry.createSession({ engine: "codex", source: "web", sourceRef: `c:${crypto.randomUUID()}`, connector: "web", employee: "worker", parentSessionId: p.id });
+    const z = h.registry.createSession({ engine: "codex", source: "web", sourceRef: `z:${crypto.randomUUID()}`, connector: "web", employee: "worker", parentSessionId: c.id });
+    const todo = h.store.createWorkItem({ title: "landing", source: "human", status: "executing", assignee: "worker" });
+    const holder = h.executing(todo.id, "worker");
+    // `holder` reports to `elsewhere` today; `z`, below `c`, has landed a brief in it that has not started.
+    db.prepare("UPDATE sessions SET parent_session_id = ? WHERE id = ?").run(elsewhere.id, holder.id);
+    const landed = await h.call("POST", "/api/delegations", { workItemId: todo.id, employee: "worker", task: "carry on" }, sessionHeaders(z.id));
+    expect(landed.body).toMatchObject({ reused: true, sessionId: holder.id });
+    expect(h.delegation.reportsToNow(holder.id)).toEqual([elsewhere.id, z.id]);
+    await detachCall(p.id, { childSessionId: c.id });
+
+    expect(detachments.detachedSourceFor(p.id, holder.id)).toMatchObject({ childSessionId: c.id });
+    expect(detachments.detachedSourceFor(elsewhere.id, holder.id)).toBeUndefined();
+    const { delivery } = h.registry.claimSessionDelivery({
+      targetSessionId: p.id, sourceKind: "session", sourceId: holder.id, sourceAttempt: "turn-1", sourceOutcome: "completed", sourceVersion: 1,
+      deliveryKind: "parent-completion", payload: { message: "done", displayMessage: "done" },
+    });
+    expect(detachments.suppressDetachedDelivery(delivery)).toMatchObject({ childSessionId: c.id });
+    expect(h.registry.getSessionDelivery(delivery.id)).toMatchObject({ status: "dead_letter" });
+  });
+
   it("stays attached to a session that reports to somebody else", async () => {
     const { p, holder } = await landedDelegation();
     const other = parentSession();

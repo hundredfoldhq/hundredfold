@@ -97,7 +97,9 @@ detachment is recorded as made by creation, and no child check is armed for it.
 - It only ever adds a detachment, and re-attach is always explicit. A later delegation into a live session the
   caller is still detached from, with `notifyParent` omitted or `true`, leaves the detachment in place. The
   answer reports the stored state (`notifyParent: false`), the brief tells the delegate nobody is listening,
-  no child check is armed, and the Todo refusal runs as it does for the flag.
+  no child check is armed, and the Todo refusal runs as it does for the flag. When it refuses such a
+  delegation, the 409 names the session and the step that fixes it: re-attach with
+  `stop_session { sessionId, detach: false }`, then delegate again.
 - The result and its hint follow what the gateway stored, not what the call asked for. A replay of a keyed
   delegation echoes the stored state too, and a flag the caller may not use is refused before the replay is answered.
 - A non-boolean value is a 400. A call with no session to detach (the operator's own) records

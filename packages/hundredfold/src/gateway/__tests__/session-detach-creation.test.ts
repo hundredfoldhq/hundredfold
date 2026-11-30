@@ -393,8 +393,18 @@ describe("a landing into a session the delegator is already detached from", () =
     const res = await delegateTask({ workItemId: step.id, employee: "worker" }, sessionHeaders(p.id));
 
     expect(res).toMatchObject({ status: 409, body: { blockingTodos: [step.id] } });
+    // The caller never asked to detach: it is told to re-attach to that session, not to move its own Todo.
+    expect(res.body.error).toContain(`you are detached from session ${holder.id}`);
+    expect(res.body.error).toContain(`stop_session { sessionId: "${holder.id}", detach: false }`);
+    expect(res.body.error).not.toMatch(/move your Todo/);
     expect(h.deliveriesTo(holder.id, "todo-delegation")).toHaveLength(briefsBefore);
     expect(rowsFor(p.id)).toEqual([{ c: holder.id, by: "operator", r: null }]);
+
+    // Asked with the flag, it is the detach refusal, word for word.
+    const flagged = await delegateTask({ workItemId: step.id, employee: "worker", notifyParent: false }, sessionHeaders(p.id));
+    expect(flagged).toMatchObject({ status: 409, body: { blockingTodos: [step.id] } });
+    expect(flagged.body.error).toMatch(/^Not detached: this session's own Todo waits on .*move your Todo out of executing and blocked first\.$/);
+    expect(h.deliveriesTo(holder.id, "todo-delegation")).toHaveLength(briefsBefore);
   });
 
   it("an explicit re-attach is what ends it: the next landing is a plain one", async () => {

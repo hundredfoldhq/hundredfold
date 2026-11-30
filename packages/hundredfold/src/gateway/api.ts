@@ -347,7 +347,7 @@ import {
 } from "./lifecycle.js";
 import { handleHeartbeatApi } from "./heartbeat-api.js";
 import { armChildWatch } from "../heartbeats/child-watch.js";
-import { blockingTodosForCreation, notifyParentRefusal, parseNotifyParent, refusalForBlockingTodos } from "./session-detach-api.js";
+import { blockingTodosForCreation, notifyParentRefusal, parseNotifyParent, refusalForBlockingTodos, refusalForDetachedLanding } from "./session-detach-api.js";
 import { activeDetachment, detach as detachSession } from "../sessions/detachments.js";
 import { handleSelfCompactionApi } from "./self-compaction-api.js";
 import { handleSessionDetachApi } from "./session-detach-api.js";
@@ -3738,7 +3738,9 @@ export async function handleApiRequest(
       // The refusal a detach would give, before the Todo is claimed or assigned and before any session exists.
       if (detachedFromDelegator) {
         const blocking = blockingTodosForCreation(parentSessionId!, { workItem, liveSessionId: reused?.id });
-        if (blocking.length > 0) return json(res, refusalForBlockingTodos(blocking), 409);
+        if (blocking.length > 0) {
+          return json(res, asksToDetach ? refusalForBlockingTodos(blocking) : refusalForDetachedLanding(reused!.id, blocking), 409);
+        }
       }
       let claim = (reused && claimHeldBy(workItem.id, reused)) || (replaced && claimBeforeReplacing(workItem.id, replaced))
         || claimTodoForDelegation(res, workItem.id, delegationCaller.kind === "session" ? delegationCaller.callerId : undefined);
