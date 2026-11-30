@@ -63,6 +63,7 @@ beforeEach(() => {
 
 /** The account a session runs on: its pinned profile's key, else its employee's own login. */
 const accountOf = (session: Session): string => (session.claudeConfigDir ? KEY_A : "claude");
+const markerOf = (session: Session) => (session.transportMeta as { ownLogin?: unknown } | null)?.ownLogin;
 const pickOf = (session: Session) => (session.transportMeta as { accountPick?: { picked: string; reason: string; candidates: Array<{ account: string }> } } | null)?.accountPick;
 
 /** Ten starts through one path, tallied by the account each session was pinned to. */
@@ -240,7 +241,27 @@ describe("a session that names a profile", () => {
   });
 });
 
+describe("sessions that did not name the own login carry no marker", () => {
+  it("a balanced start, a declared profile and a session of an older kind (no pick, no marker) read as plain", async () => {
+    const balanced = registry.getSession((await spawn({ employee: "a-worker" })).body.id)!;
+    expect([pickOf(balanced) !== undefined, markerOf(balanced)]).toEqual([true, undefined]);
+    const named = registry.getSession((await spawn({ employee: "a-worker", engine: "claude:A" })).body.id)!;
+    expect([pickOf(named), markerOf(named)]).toEqual([undefined, undefined]);
+    // A session from before balancing has neither: the same as no choice at all.
+    const old = registry.getSession(registry.createSession({ engine: "claude", source: "web", sourceRef: "web:old", model: "opus" }).id)!;
+    expect([pickOf(old), markerOf(old)]).toEqual([undefined, undefined]);
+  });
+});
+
 describe("a session that names the own login (claude:@own)", () => {
+  it("is copied with its marker by a duplicate, the one server path that starts a session from an existing one", async () => {
+    const created = await spawn({ employee: "a-worker", engine: "claude:@own" });
+    const session = registry.getSession(created.body.id)!;
+    registry.recordEngineSessionId(session.id, "claude", "thread-to-fork");
+    const copy = registry.duplicateSession(session.id).session;
+    expect([copy.claudeConfigDir, pickOf(copy), markerOf(copy)]).toEqual([null, undefined, true]);
+  });
+
   const firstPick = async (): Promise<string> => pickOf(registry.getSession((await spawn({ employee: "a-worker" })).body.id)!)!.picked;
 
   it("is the claude engine on no profile, with no pick, and charges no start", async () => {
@@ -252,6 +273,7 @@ describe("a session that names the own login (claude:@own)", () => {
       expect(session.engine).toBe("claude"); // never the sentinel
       expect(session.claudeConfigDir).toBeNull();
       expect(pickOf(session)).toBeUndefined();
+      expect(markerOf(session)).toBe(true); // the choice is recorded, not inferred from the missing pick
       expect(accountOf(session)).toBe("claude");
     }
     // The rotation is where a fresh one starts (60/40: the own login first, then A): a charged start would have moved it on.
@@ -263,12 +285,12 @@ describe("a session that names the own login (claude:@own)", () => {
     const bare = await spawn({ engine: "claude:@own" });
     expect(bare.status).toBe(201);
     const bareSession = registry.getSession(bare.body.id)!;
-    expect([bareSession.engine, bareSession.claudeConfigDir, pickOf(bareSession)]).toEqual(["claude", null, undefined]);
+    expect([bareSession.engine, bareSession.claudeConfigDir, pickOf(bareSession), markerOf(bareSession)]).toEqual(["claude", null, undefined, true]);
 
     const delegated = await delegate({ engine: "claude:@own" });
     expect(delegated.status).toBe(201);
     const delegatedSession = registry.getSession(delegated.body.sessionId)!;
-    expect([delegatedSession.engine, delegatedSession.claudeConfigDir, pickOf(delegatedSession)]).toEqual(["claude", null, undefined]);
+    expect([delegatedSession.engine, delegatedSession.claudeConfigDir, pickOf(delegatedSession), markerOf(delegatedSession)]).toEqual(["claude", null, undefined, true]);
   });
 
   it("is allowed a department-scoped caller's spawn and a remote employee, where a declared profile is refused", async () => {
@@ -327,6 +349,7 @@ describe("an existing balanced session switched to its own login (profile: null)
     expect(after.claudeConfigDir).toBeNull();
     expect(after.engine).toBe("claude");
     expect(pickOf(after)).toBeUndefined();
+    expect(markerOf(after)).toBe(true); // the choice is now recorded
     // It is a Claude session with no pick and no profile: the same as one started on claude:@own.
     const own = registry.getSession((await spawn({ employee: "a-worker", engine: "claude:@own" })).body.id)!;
     expect([after.claudeConfigDir, pickOf(after)]).toEqual([own.claudeConfigDir, pickOf(own)]);

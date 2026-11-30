@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { StaleChatNotice } from '@/components/chat/stale-chat-notice'
-import { sessionRunsUnbalanced } from '@/components/chat/new-chat-helpers'
+import { sessionChoseOwnLogin } from '@/components/chat/new-chat-helpers'
 import { useFeatures } from '@/hooks/use-features'
 import {
   dismissStaleChat,
@@ -18,7 +18,7 @@ export interface FreshChatSourceSession {
   effortLevel?: string
   /** The declared Claude account the session runs on (`claudeProfile.name`); absent on its employee's own login. */
   profile?: string
-  /** A Claude session on its own login that the balancer never pinned (see `sessionRunsUnbalanced`): where its chain spreads new sessions by headroom, it was started on Main login. */
+  /** The operator chose the own login unbalanced for this session (`transportMeta.ownLogin`, see `sessionChoseOwnLogin`): where its chain spreads new sessions by headroom, that is Main login. */
   ownLogin?: boolean
 }
 
@@ -58,7 +58,7 @@ export function toFreshChatSource(id: string, session: Record<string, unknown>):
     engine,
     // The profile only means anything while the session is still on claude (a fallback leaves it).
     profile: engine === 'claude' && typeof profileName === 'string' ? profileName : undefined,
-    ...(sessionRunsUnbalanced(session) ? { ownLogin: true } : {}),
+    ...(sessionChoseOwnLogin(session) ? { ownLogin: true } : {}),
     model: typeof session.model === 'string' ? session.model : undefined,
     effortLevel: typeof effortLevel === 'string' ? effortLevel : undefined,
   }

@@ -16,14 +16,14 @@ export interface NewSessionSelectorValue {
 export const OWN_LOGIN_PROFILE = '@own'
 
 /**
- * Whether a session record says "own login, unbalanced": a local Claude session on no declared profile that the balancer never
- * pinned (every balanced start records `transportMeta.accountPick`, even when the pick is the own login). Whether that is a choice
- * at all is the chain's to say (a home group, else the plain login is all there is), so the caller asks that separately.
+ * Whether a session record says the operator chose the own login unbalanced (`transportMeta.ownLogin`, written by `claude:@own` and by a
+ * switch naming no profile). Only that: a Claude session with no pick and no profile may as well predate balancing, or have had no group
+ * to balance across, so a missing pick is no evidence of a choice. Whether the choice is one at all is the chain's to say (a home group).
  */
-export function sessionRunsUnbalanced(session: { engine?: unknown; claudeProfile?: unknown; transportMeta?: unknown } | null | undefined): boolean {
-  if (!session || session.engine !== 'claude' || session.claudeProfile) return false
+export function sessionChoseOwnLogin(session: { engine?: unknown; transportMeta?: unknown } | null | undefined): boolean {
+  if (!session || session.engine !== 'claude') return false
   const meta = session.transportMeta
-  return !(meta && typeof meta === 'object' && 'accountPick' in meta && (meta as { accountPick?: unknown }).accountPick)
+  return Boolean(meta && typeof meta === 'object' && (meta as { ownLogin?: unknown }).ownLogin === true)
 }
 
 /** The one place the primary profile is composed into the engine string the gateway takes: `claude:<name>`. */
@@ -195,8 +195,8 @@ export function hasHomeGroup(chains: FallbackChainsResponse | undefined, employe
 
 /**
  * The profile a continuation chat starts on: the previous session's declared account, if it is still declared; else, for a session on
- * its own login that the balancer never pinned, the own login again when its chain has a home group (without one the bare engine
- * already is the own login). A balanced session (it has a pick) continues bare, and is balanced again.
+ * whose own-login choice the record carries, the own login again when its chain has a home group (without one the bare engine already
+ * is the own login). A session with no marker (balanced, plain, or from before balancing) continues bare.
  */
 export function continuationProfile(
   previous: { profile?: string; ownLogin?: boolean; employee?: string },

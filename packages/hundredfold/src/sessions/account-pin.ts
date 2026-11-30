@@ -11,6 +11,7 @@ import { recordAccountStart, resetAccountCredits } from "../shared/fallback-acco
 import { getModelRegistry } from "../shared/models.js";
 import { isRemoteTarget, sshDestination } from "../shared/remote-target.js";
 import type { Employee, HundredfoldConfig, JsonObject } from "../shared/types.js";
+import { OWN_LOGIN_META_KEY } from "./account-pick-meta.js";
 import { availabilityRegistry, engineInstalledWhereRun } from "./availability-registry.js";
 import { metaWithRemoteAccountPin, type RemoteAccountPin } from "./remote-account-pin.js";
 import { runsOnlyOnClaude } from "./scoped-engine.js";
@@ -221,9 +222,13 @@ export function pinAccountAtCreation(args: AccountPinArgs): AccountPin {
 }
 
 /** The session's transport meta with the pick recorded (and the remote account pin, for a remote employee's session), or the meta as it was when there is none. */
-export function metaWithAccountPick(meta: JsonObject | undefined, pin: Pick<AccountPin, "accountPick" | "remoteAccountPin"> | undefined): JsonObject | undefined {
+export function metaWithAccountPick(
+  meta: JsonObject | undefined,
+  pin: (Pick<AccountPin, "accountPick" | "remoteAccountPin"> & { /** The caller named `claude:@own`: recorded beside, never with, a pick. */ ownLogin?: boolean }) | undefined,
+): JsonObject | undefined {
   const picked = pin?.accountPick ? { ...(meta ?? {}), accountPick: pin.accountPick as unknown as JsonObject } : meta;
-  return metaWithRemoteAccountPin(picked, pin?.remoteAccountPin ?? undefined);
+  const marked = pin?.ownLogin && !pin.accountPick ? { ...(picked ?? {}), [OWN_LOGIN_META_KEY]: true } : picked;
+  return metaWithRemoteAccountPin(marked, pin?.remoteAccountPin ?? undefined);
 }
 
 /** Charges a start that really happened to the account it picked. Call it once, right after the session row was created; never for a validation or a preview. */

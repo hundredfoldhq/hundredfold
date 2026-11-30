@@ -115,5 +115,6 @@ describe("a remote employee's session that names the own login (claude:@own)", (
     expect(meta(session)?.accountPick).toBeUndefined();
     expect(meta(session)?.remoteAccountPin).toBeUndefined();
     expect(session.claudeConfigDir ?? null).toBeNull();
+    expect((session.transportMeta as { ownLogin?: unknown } | null)?.ownLogin).toBe(true);
   });
 });

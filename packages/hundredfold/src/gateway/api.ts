@@ -3797,7 +3797,7 @@ export async function handleApiRequest(
             [DELEGATION_COMPLETION_TRACKED_META_KEY]: true,
             ...(replaced ? { [REPLACED_SESSION_META_KEY]: replaced.id } : {}),
             ...(delegateEmployee?.displayName ? { delegationEmployeeDisplay: delegateEmployee.displayName } : {}),
-          }, selection)),
+          }, { ...selection, ...(primary?.ownLogin ? { ownLogin: true } : {}) })),
         });
         chargeAccountStart(selection);
       } catch (spawnErr) {

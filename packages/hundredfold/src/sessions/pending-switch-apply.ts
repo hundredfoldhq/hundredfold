@@ -49,13 +49,22 @@ function requestFor(to: SwitchTargetView): SwitchRequest {
   return { engine: to.engine, profile, model, effortLevel: to.effortLevel ?? undefined };
 }
 
+/** What the switch writes of the account choice, each field only when the resolution decided it: the pick, the own-login marker, the remote pin. */
+function accountChoice(choice: { accountPick?: AccountPick | null; ownLogin?: boolean; remoteAccountPin?: RemoteAccountPin | null }): { accountPick?: AccountPick | null; ownLogin?: boolean; remoteAccountPin?: RemoteAccountPin | null } {
+  return {
+    ...(choice.accountPick === undefined ? {} : { accountPick: choice.accountPick }),
+    ...(choice.ownLogin === undefined ? {} : { ownLogin: choice.ownLogin }),
+    ...(choice.remoteAccountPin === undefined ? {} : { remoteAccountPin: choice.remoteAccountPin }),
+  };
+}
+
 /** The target to apply, or why the switch no longer can happen: the session moved meanwhile, or the target is no longer one it may move to. */
-function resolveForApply(config: HundredfoldConfig, session: Session, pending: PendingSwitch): { ok: true; target: SwitchTargetView; accountPick?: AccountPick | null; remoteAccountPin?: RemoteAccountPin | null } | { ok: false; reason: string } {
+function resolveForApply(config: HundredfoldConfig, session: Session, pending: PendingSwitch): { ok: true; target: SwitchTargetView; accountPick?: AccountPick | null; remoteAccountPin?: RemoteAccountPin | null; ownLogin?: boolean } | { ok: false; reason: string } {
   if (!stillOn(ownSwitchTarget(config, session), pending.from)) return { ok: false, reason: "the session was moved to another target meanwhile" };
   const resolved = resolveSwitchTarget(config, session, requestFor(pending.to), { caller: "session", reapply: true });
   if (!resolved.ok) return { ok: false, reason: resolved.error };
-  const { target, accountPick, remoteAccountPin } = resolved;
-  return { ok: true, target, ...(accountPick === undefined ? {} : { accountPick }), ...(remoteAccountPin === undefined ? {} : { remoteAccountPin }) };
+  const { target, accountPick, remoteAccountPin, ownLogin } = resolved;
+  return { ok: true, target, ...accountChoice({ accountPick, ownLogin, remoteAccountPin }) };
 }
 
 /** What carried the conversation over, from how the compaction ended. */
@@ -124,7 +133,7 @@ function declineSwitch(env: ApplyEnvironment, session: Session, pending: Pending
 export function applyPendingSwitch(env: ApplyEnvironment, session: Session, pending: PendingSwitch, attemptToken: string): AppliedSwitch | undefined {
   const resolved = resolveForApply(env.config, session, pending);
   if (!resolved.ok) return declineSwitch(env, session, pending, attemptToken, resolved.reason);
-  const { target, accountPick, remoteAccountPin } = resolved;
+  const { target, accountPick, remoteAccountPin, ownLogin } = resolved;
   const carried = carryFor(pending);
   // Read while the row still names the left conversation: the write below moves it.
   const leftTranscript = pending.conversation === "new" ? leftTranscriptOf(session, env.config) : undefined;
@@ -138,8 +147,7 @@ export function applyPendingSwitch(env: ApplyEnvironment, session: Session, pend
     freshTarget: pending.conversation === "new",
     sync: "none",
     lastSwitch: last as unknown as JsonObject,
-    ...(accountPick === undefined ? {} : { accountPick }),
-    ...(remoteAccountPin === undefined ? {} : { remoteAccountPin }),
+    ...accountChoice({ accountPick, ownLogin, remoteAccountPin }),
   }, { attemptToken });
   if (!switched) return undefined;
   chargeAccountStart({ accountPick: accountPick ?? undefined });

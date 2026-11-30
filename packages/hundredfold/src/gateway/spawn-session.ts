@@ -99,7 +99,7 @@ function defaultProvenance(): SpawnProvenance {
  *  gateway-default session. */
 type SpawnSelection =
   | { ok: false; error: string; status?: 400 | 403 }
-  | { ok: true; engineName: string; model?: string; effortLevel?: string; reroute?: SessionReroute; fallbackMode?: SessionFallbackMode; claudeConfigDir?: string; accountPick?: AccountPick; remoteAccountPin?: RemoteAccountPin };
+  | { ok: true; engineName: string; model?: string; effortLevel?: string; reroute?: SessionReroute; fallbackMode?: SessionFallbackMode; claudeConfigDir?: string; accountPick?: AccountPick; remoteAccountPin?: RemoteAccountPin; ownLogin?: true };
 
 /** The mode a spawn stores: its explicit one, else the parent's rule (undefined for a root). */
 function resolveFallbackMode(
@@ -145,10 +145,10 @@ function storedFallback(
  */
 function engineChoice(
   config: HundredfoldConfig, input: SpawnSessionInput, employee: Employee | undefined,
-): { ok: true; engine: unknown; claudeConfigDir?: string; unbalanced?: true } | { ok: false; error: string; status?: 400 | 403 } {
+): { ok: true; engine: unknown; claudeConfigDir?: string; unbalanced?: true; ownLogin?: true } | { ok: false; error: string; status?: 400 | 403 } {
   if (typeof input.engine !== "string" || !input.engine.trim()) return { ok: true, engine: input.engine };
   const primary = resolvePrimaryEngine(config, input.engine, { employee, scopedCaller: input.scopedCaller, operatorCaller: input.operatorCaller });
-  return primary.ok ? { ok: true, engine: primary.engine, claudeConfigDir: primary.profile?.profile.dir, ...(choosesAccount(primary) ? { unbalanced: true as const } : {}) } : primary;
+  return primary.ok ? { ok: true, engine: primary.engine, claudeConfigDir: primary.profile?.profile.dir, ...(choosesAccount(primary) ? { unbalanced: true as const } : {}), ...(primary.ownLogin ? { ownLogin: true as const } : {}) } : primary;
 }
 
 /** The employee a spawn is for and the defaults it brings, or why there is none. */
@@ -186,12 +186,12 @@ function resolveSelection(
     effortLevel: input.effortLevel,
   }, { ...employeeDefaults, ...(fallbackMode ? { fallbackMode } : {}), ...(choice.unbalanced ? { namedProfile: true } : {}) });
   if (!selection.ok) return { ok: false, error: selection.error || "invalid engine/model/effort" };
-  return spawnSelectionOf(config, selection, { fallbackMode, claudeConfigDir: choice.claudeConfigDir });
+  return spawnSelectionOf(config, selection, { fallbackMode, claudeConfigDir: choice.claudeConfigDir, ownLogin: choice.ownLogin });
 }
 
 /** The spawn a validated selection makes: the profile the caller named, else the account the balancer pinned. */
 function spawnSelectionOf(
-  config: HundredfoldConfig, selection: NewSessionSelectionResult, named: { fallbackMode: SessionFallbackMode | undefined; claudeConfigDir: string | undefined },
+  config: HundredfoldConfig, selection: NewSessionSelectionResult, named: { fallbackMode: SessionFallbackMode | undefined; claudeConfigDir: string | undefined; ownLogin?: true },
 ): SpawnSelection {
   const claudeConfigDir = named.claudeConfigDir ?? selection.claudeConfigDir ?? undefined;
   return {
@@ -204,6 +204,8 @@ function spawnSelectionOf(
     ...(claudeConfigDir ? { claudeConfigDir } : {}),
     ...(selection.accountPick ? { accountPick: selection.accountPick } : {}),
     ...(selection.remoteAccountPin ? { remoteAccountPin: selection.remoteAccountPin } : {}),
+    // The caller named `claude:@own`: recorded so a continuation and the chip can tell it from a session that merely has no pick.
+    ...(named.ownLogin ? { ownLogin: true as const } : {}),
   };
 }
 
