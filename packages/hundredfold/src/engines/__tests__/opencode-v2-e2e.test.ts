@@ -369,4 +369,29 @@ describe.skipIf(!RUN)("opencode server mode on OpenCode 2", () => {
       await capped.stopAll();
     }
   }, 120_000);
+
+  it("refuses a shell command the command policy refuses, runs one it allows, and the turn carries on", async () => {
+    // HOME is this test's own directory, so a refused `rm -rf $HOME` that was not refused would only empty that.
+    const work = path.join(home, "work");
+    const victim = path.join(home, "policy-victim");
+    fs.mkdirSync(path.join(victim, "sub"), { recursive: true });
+    const run = async (command: string, label: string): Promise<StreamDelta[]> => {
+      const args = Buffer.from(JSON.stringify({ command, description: "clean up" })).toString("base64");
+      const deltas: StreamDelta[] = [];
+      const result = await engine.run({
+        prompt: `clean CALLTOOL=shell ARGS64=${args}`, cwd: work, sessionId: `${sessionId}-policy-${label}`, bin: BIN, model: "mock/m1",
+        onStream: (d) => deltas.push(d),
+      });
+      expect(result.error).toBeUndefined();
+      expect(result.result).toBe("tool done");
+      return deltas;
+    };
+    const refused = await run("rm -rf $HOME", "refused");
+    expect(refused.some((d) => d.type === "tool_result" && /Refusing destructive recursive removal of a home\/root path/.test(d.content))).toBe(true);
+    expect(fs.existsSync(path.join(home, ".config", "opencode", "opencode.json"))).toBe(true);
+    const allowed = await run(`rm -rf ${victim}/sub`, "allowed");
+    expect(allowed.some((d) => d.type === "tool_result" && /Refusing/.test(d.content))).toBe(false);
+    expect(fs.existsSync(path.join(victim, "sub"))).toBe(false);
+    expect(fs.existsSync(victim)).toBe(true);
+  }, 120_000);
 });

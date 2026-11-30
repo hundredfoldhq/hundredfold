@@ -1,0 +1,8 @@
+{
+  "name": "hundredfold-command-policy",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "description": "Applies Hundredfold's command policy to OpenCode 2 shell commands (staged by Hundredfold)."
+}
