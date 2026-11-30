@@ -2019,6 +2019,8 @@ export async function handleApiRequest(
         busy: blocksEngineSwitch(getSessionTransportState(session, context)),
       });
       if (moved.kind === "refused") return badRequest(res, moved.error);
+      // A session balanced onto its own login, sent to it unbalanced: the pick goes with whatever else the request changes.
+      if (moved.kind === "none" && moved.transportMeta) updates.transportMeta = moved.transportMeta;
       if (moved.kind === "switched") {
         const switched = Object.keys(updates).length > 0 ? updateSession(params.id, updates) ?? moved.session : moved.session;
         context.emit("session:updated", { sessionId: params.id });

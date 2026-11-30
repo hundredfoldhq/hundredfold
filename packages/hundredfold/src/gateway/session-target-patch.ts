@@ -1,7 +1,7 @@
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { HundredfoldConfig, JsonObject, Session } from "../shared/types.js";
 import { leftTranscriptOf } from "../sessions/left-transcript.js";
-import { getSession, switchSessionTarget, updateSession, type SwitchSessionTargetOptions } from "../sessions/registry.js";
+import { getSession, switchSessionTarget, type SwitchSessionTargetOptions } from "../sessions/registry.js";
 import type { AccountPick } from "../shared/fallback-chain-wire.js";
 import { readAccountPick } from "../sessions/account-pick-meta.js";
 import { recordSwitchNotice, type LastSwitch } from "../sessions/switch-notice.js";
@@ -23,7 +23,8 @@ export function parseProfileField(raw: unknown): { ok: true; profile: string | n
 }
 
 export type TargetPatchResult =
-  | { kind: "none" }
+  /** Nothing moved. `transportMeta` is the meta the session should be left with when the request still changes it (a balancer pick dropped), for the route to write with the rest of the patch. */
+  | { kind: "none"; transportMeta?: NonNullable<Session["transportMeta"]> }
   | { kind: "refused"; error: string }
   | { kind: "switched"; session: Session };
 
@@ -68,13 +69,14 @@ function switchWrite(body: TargetPatchInput["body"], resolved: Extract<SwitchRes
 
 /**
  * A session the balancer pinned onto its own login, told to run on that login unbalanced (`profile: null`): it stays in its slot, so
- * nothing moves, but the balancer's record goes, or the session would go on resolving against the chain its pick came from and read as balanced.
+ * nothing moves, but the balancer's record goes, or the session would go on resolving against the chain its pick came from and read as
+ * balanced. The route writes the returned meta with the rest of the request, so a model or effort sent with it still applies. It is
+ * not held for an idle session: the meta is read from the stored row and nothing else writes a pick back (only a start or a switch does).
  */
 function clearedPick(session: Session, accountPick: AccountPick | null | undefined): TargetPatchResult {
   if (accountPick !== null || readAccountPick(session.transportMeta) === undefined) return { kind: "none" };
-  const { accountPick: _pick, ...meta } = (session.transportMeta ?? {}) as JsonObject;
-  const updated = updateSession(session.id, { transportMeta: meta });
-  return updated ? { kind: "switched", session: updated } : { kind: "none" };
+  const { accountPick: _pick, ...transportMeta } = (session.transportMeta ?? {}) as JsonObject;
+  return { kind: "none", transportMeta };
 }
 
 /**

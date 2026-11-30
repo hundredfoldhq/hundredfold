@@ -332,6 +332,25 @@ describe("an existing balanced session switched to its own login (profile: null)
     expect([after.claudeConfigDir, pickOf(after)]).toEqual([own.claudeConfigDir, pickOf(own)]);
   });
 
+  it("keeps a model and effort sent with the profile: they apply in the same request that drops the pick", async () => {
+    writeUsage({ claude: 5, [KEY_A]: 95 });
+    const before = registry.getSession((await spawn({ employee: "a-worker" })).body.id)!;
+    expect(pickOf(before)!.picked).toBe("claude");
+    const target = before.model === "opus" ? "sonnet" : "opus";
+    const res = await call("PATCH", `/api/sessions/${before.id}`, { profile: null, model: target, effortLevel: "high" });
+    expect(res.status).toBe(200);
+    const after = registry.getSession(before.id)!;
+    expect(after.model).toBe(target);
+    expect(after.effortLevel).toBe("high");
+    expect(pickOf(after)).toBeUndefined();
+    // The same request without the profile changes the model and leaves the pick, as before.
+    const kept = registry.getSession((await spawn({ employee: "a-worker" })).body.id)!;
+    expect(pickOf(kept)).toBeDefined();
+    await call("PATCH", `/api/sessions/${kept.id}`, { model: target, effortLevel: "high" });
+    expect(registry.getSession(kept.id)!.model).toBe(target);
+    expect(pickOf(registry.getSession(kept.id)!)).toBeDefined();
+  });
+
   it("a session with no pick is left untouched by the same request", async () => {
     const own = registry.getSession((await spawn({ employee: "a-worker", engine: "claude:@own" })).body.id)!;
     const again = await call("PATCH", `/api/sessions/${own.id}`, { profile: null });

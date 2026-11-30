@@ -145,7 +145,7 @@ function isOwnTarget(config: HundredfoldConfig, session: Session, own: SwitchTar
 }
 
 function engineRefusal(config: HundredfoldConfig, session: Session, engine: string, opts: ResolveOptions): SwitchResolution | undefined {
-  if (namesOwnLogin(engine)) return refusal("invalid-target", `engine "${engine}" names the own login; name the engine and give a null profile`);
+  if (namesOwnLogin(engine)) return refusal("invalid-target", `engine "${engine}" names the own login; name the engine and give an empty profile`);
   if (namesClaudeProfile(engine)) return refusal("invalid-target", `engine "${engine}" names a Claude profile; name the engine and give the profile separately`);
   if (!getModelRegistry(config)[engine]) return refusal("invalid-target", `unknown engine "${engine}"`);
   const scoped = scopedSwitchRefusal(session, engine);
