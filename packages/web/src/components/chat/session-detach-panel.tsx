@@ -79,7 +79,7 @@ function ChildRows({ detachments, byId, actions }: {
  * detach control on every other child, and the notice when this session is the
  * detached child. Acts as the operator through the session routes.
  */
-export function SessionDetachPanel({ sessionId }: { sessionId: string }) {
+function useDetachState(sessionId: string) {
   const view = useQuery({
     queryKey: queryKeys.sessionDetach(sessionId),
     queryFn: () => getSessionDetachView(sessionId),
@@ -90,10 +90,16 @@ export function SessionDetachPanel({ sessionId }: { sessionId: string }) {
     queryFn: () => listSessionChildren(sessionId),
     refetchInterval: REFRESH_MS,
   })
+  return {
+    detachments: view.data?.detachments ?? [],
+    parentDetached: view.data?.parentDetached ?? null,
+    byId: new Map((children.data ?? []).map((c) => [String(c.id), c])),
+  }
+}
+
+export function SessionDetachPanel({ sessionId }: { sessionId: string }) {
+  const { detachments, parentDetached, byId } = useDetachState(sessionId)
   const actions = useDetachActions(sessionId)
-  const detachments = view.data?.detachments ?? []
-  const parentDetached = view.data?.parentDetached ?? null
-  const byId = new Map((children.data ?? []).map((c) => [String(c.id), c]))
   if (!parentDetached && byId.size === 0 && detachments.length === 0) return null
   const { refusal } = actions
   return (
