@@ -308,6 +308,25 @@ describe("the refusal when the caller's own Todo waits on the subtree", () => {
     expect((await detach(p, { childSessionId: c2 })).status).toBe(200);
   });
 
+  it("does not refuse for a blocked Todo that its employee holds through a different session", async () => {
+    const caller = session(undefined, { employee: "boss" });
+    const owner = session(undefined, { employee: "boss" });
+    const c = session(caller, { employee: "worker" });
+    const { parentTodo } = waiting("blocked", owner, c);
+    expect(workItems.getWorkItem(parentTodo.id)!.status).toBe("blocked");
+    expect((await detach(caller, { childSessionId: c })).status).toBe(200);
+  });
+
+  it("does not refuse for an executing Todo the caller was only consulted on", async () => {
+    const p = session(undefined, { employee: "boss" });
+    const c = session(p, { employee: "worker" });
+    const parentTodo = workItems.createWorkItem({ title: "plan", source: "human", status: "executing", assignee: "boss" });
+    workItems.linkSession(parentTodo.id, p, null, "consult");
+    const childTodo = workItems.createWorkItem({ title: "step", source: "human", parentId: parentTodo.id, status: "executing", assignee: "worker" });
+    workItems.linkSession(childTodo.id, c, null, "execute");
+    expect((await detach(p, { childSessionId: c })).status).toBe(200);
+  });
+
   it("does not refuse for a child Todo nobody in the subtree executes, nor for work the parent runs itself", async () => {
     const p = session(undefined, { employee: "boss" });
     const c = session(p, { employee: "worker" });
@@ -367,6 +386,15 @@ describe("what a detach does besides recording it", () => {
     await detach(p, { childSessionId: c });
     expect(registry.listHeldInterimReplySessionIds()).toEqual(expect.arrayContaining([sibling]));
     expect(registry.listHeldInterimReplySessionIds()).not.toContain(c);
+  });
+
+  it("leaves a grandchild's held reply alone: it is aimed at the grandchild's own parent", async () => {
+    const p = session();
+    const c = session(p);
+    const g = session(c);
+    registry.holdInterimReply(g, { text: "interim", workItemId: "AAA-1", at: Date.now() }, 25);
+    expect((await detach(p, { childSessionId: g })).status).toBe(200);
+    expect(registry.listHeldInterimReplySessionIds()).toContain(g);
   });
 
   describe("the child-watch heartbeat", () => {
@@ -448,6 +476,16 @@ describe("reattach", () => {
     expect(res.body.reattached).toBe(true);
     expect(res.body.children.map((child: { childSessionId: string }) => child.childSessionId).sort()).toEqual([a, b].sort());
     expect(detachments.hasActiveDetachments(p)).toBe(false);
+  });
+
+  it("re-attaches a child that no longer reports to the session when the detachment is still active", async () => {
+    const p = session();
+    const stray = session();
+    detachments.detach(p, stray, "operator");
+    expect((await reattach(p, { childSessionId: stray })).body).toMatchObject({ childSessionId: stray, reattached: true });
+    expect(detachments.activeDetachments(p)).toEqual([]);
+    // With no detachment left to lift, a session outside the tree is still unknown to it.
+    expect((await reattach(p, { childSessionId: stray })).status).toBe(404);
   });
 
   it("detaches again after a reattach", async () => {

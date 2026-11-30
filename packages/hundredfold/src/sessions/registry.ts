@@ -2348,7 +2348,10 @@ export function deleteSessions(ids: string[]): number {
     db.prepare(`DELETE FROM tool_details WHERE session_id IN (${placeholders})`).run(...deletable);
     db.prepare(`DELETE FROM queue_items WHERE session_id IN (${placeholders})`).run(...deletable);
     db.prepare(`DELETE FROM meta WHERE key IN (${placeholders})`).run(...deletable.map(stoppedMarkerKey));
-    db.prepare(`DELETE FROM session_detachments WHERE parent_session_id IN (${placeholders}) OR child_session_id IN (${placeholders})`).run(...deletable, ...deletable);
+    // Two statements, one list each: a single OR over both columns would bind the ids twice
+    // and hit SQLite's variable limit at half the batch size.
+    db.prepare(`DELETE FROM session_detachments WHERE parent_session_id IN (${placeholders})`).run(...deletable);
+    db.prepare(`DELETE FROM session_detachments WHERE child_session_id IN (${placeholders})`).run(...deletable);
     db.prepare(`DELETE FROM chat_pins WHERE pin_key IN (${placeholders})`).run(...deletable);
     const result = db.prepare(`DELETE FROM sessions WHERE id IN (${placeholders}) AND work_item_id IS NULL`).run(...deletable);
     return { changes: result.changes, deletedIds: deletable };

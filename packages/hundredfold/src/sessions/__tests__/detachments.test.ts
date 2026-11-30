@@ -172,6 +172,30 @@ describe("detachedSourceFor", () => {
     expect(detachments.detachedSourceFor(q, child)).toBeUndefined();
   });
 
+  it("reportingChildrenOf lists a child under the one session it reports to, not under its session parent", () => {
+    const p = session().id;
+    const q = session().id;
+    const todo = workItems.createWorkItem({ title: "delegated", source: "human" });
+    const child = session(q, { employee: "worker" }).id;
+    workItems.linkSession(todo.id, child, null, "execute");
+    recordNewDelegateSession(todo.id, "worker", child, p);
+    const plain = session(q).id;
+
+    expect(detachments.reportingChildrenOf(p)).toEqual([child]);
+    expect(detachments.reportingChildrenOf(q)).toEqual([plain]);
+  });
+
+  it("reportingChildrenOf ignores a recorded delegator whose brief has not been delegated yet", () => {
+    const p = session().id;
+    const q = session().id;
+    const todo = workItems.createWorkItem({ title: "delegated", source: "human" });
+    const child = session(q, { employee: "worker" }).id;
+    workItems.linkSession(todo.id, child, null, "execute");
+    recordNewDelegateSession(todo.id, "worker", child, p);
+    db.prepare("UPDATE work_item_employee_sessions SET delegated_at = NULL WHERE session_id = ?").run(child);
+    expect(detachments.reportingChildrenOf(p)).not.toContain(child);
+  });
+
   it("ends on a cycle in the reporting chain instead of looping", () => {
     const p = session().id;
     const a = session().id;
@@ -287,6 +311,24 @@ describe("deleting a session removes its detachments; stopping it does not", () 
     detachments.detach(p, c, "operator");
     detachments.detach(a, b, "operator");
     expect(registry.deleteSessions([c, a])).toBe(2);
+    expect(rows()).toEqual([]);
+  });
+
+  it("deleteSessions keeps working past half of SQLite's variable limit", () => {
+    // The detachment cleanup must not bind the id list twice in one statement.
+    const [p, c] = chain(1) as [string, string];
+    detachments.detach(p, c, "operator");
+    const ids: string[] = [c];
+    const insert = db.prepare("INSERT INTO sessions (id, engine, source, source_ref, status, created_at, last_activity) VALUES (?, 'claude', 'web', ?, 'idle', ?, ?)");
+    const now = new Date().toISOString();
+    db.transaction(() => {
+      for (let i = 0; i < 16400; i++) {
+        const id = `bulk-${i}-${seq}`;
+        insert.run(id, `bulk-${i}`, now, now);
+        ids.push(id);
+      }
+    })();
+    expect(registry.deleteSessions(ids)).toBe(ids.length);
     expect(rows()).toEqual([]);
   });
 
