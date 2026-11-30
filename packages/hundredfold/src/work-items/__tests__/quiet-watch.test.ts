@@ -24,6 +24,7 @@ let registry: typeof import("../../sessions/registry.js");
 let background: typeof import("../../sessions/background-work.js");
 let events: typeof import("../event-log.js");
 let autoStart: typeof import("../auto-start.js");
+let detachments: typeof import("../../sessions/detachments.js");
 let db: import("better-sqlite3").Database;
 
 beforeAll(async () => {
@@ -34,6 +35,7 @@ beforeAll(async () => {
   background = await import("../../sessions/background-work.js");
   events = await import("../event-log.js");
   autoStart = await import("../auto-start.js");
+  detachments = await import("../../sessions/detachments.js");
   db = (await import("../../shared/db.js")).initDb();
 });
 
@@ -44,13 +46,14 @@ const MIN = 60_000;
 let base = Date.now();
 let offset = 0;
 const deps = {
-  isEmployee: (name: string) => name === OWNER || name === WORKER || name === DISPATCHER,
+  isEmployee: (name: string) => name === OWNER || name === WORKER || name === DISPATCHER || name === "quiet-other",
   isSystemEmployee: (name: string) => name === DISPATCHER,
   redispatch: vi.fn((_id: string, _reason: string) => ({ status: "executing" as const })),
   now: () => base + offset,
 };
 
 beforeEach(() => {
+  db.prepare("DELETE FROM session_detachments").run();
   delivered.length = 0;
   deps.redispatch.mockClear();
   background.runtimeActivity.clear();
@@ -622,5 +625,69 @@ describe("a Todo that is not quiet", () => {
     const ids = deliveries().map((delivery) => delivery.sourceId);
     expect(ids).not.toContain(blocked.id);
     expect(ids).not.toContain(operators.id);
+  });
+});
+
+describe("G3: a quiet child below a session that detached from it", () => {
+  const commentsOn = (id: string) => db.prepare("SELECT body FROM work_item_comments WHERE work_item_id = ?").all(id) as Array<{ body: string }>;
+
+  /** Nudge the child, let it stay quiet, and run the escalation step. */
+  function escalate() {
+    at(16);
+    sweep();
+    at(40);
+    sweep();
+  }
+
+  it("skips the session a root Todo's producer reports to, and says so on the Todo instead", () => {
+    const manager = sessionOn(OWNER, null);
+    const item = executingTodo(WORKER);
+    const producer = sessionOn(WORKER, item.id, "idle", { parent: manager });
+    detachments.detach(manager, producer, "operator");
+
+    escalate();
+
+    expect(deliveries().map((delivery) => delivery.deliveryKind)).toEqual(["todo-quiet-nudge"]);
+    expect(commentsOn(item.id)).toEqual([expect.objectContaining({ body: expect.stringContaining("nobody was told") })]);
+    expect(kinds(item.id)).toEqual(["quiet_nudged", "quiet_escalated"]);
+    expect(events.listWorkItemEvents(item.id).find((event) => event.kind === "quiet_escalated")!.detail).toMatchObject({ to: "none" });
+  });
+
+  it("escalates to the same session once it is re-attached", () => {
+    const manager = sessionOn(OWNER, null);
+    const item = executingTodo(WORKER);
+    const producer = sessionOn(WORKER, item.id, "idle", { parent: manager });
+    detachments.detach(manager, producer, "operator");
+    detachments.reattach(manager, producer, "operator");
+
+    escalate();
+
+    expect(deliveries()[1]).toMatchObject({ targetSessionId: manager, deliveryKind: "todo-quiet-escalation" });
+  });
+
+  it("skips a detached parent owner and does not start a new session for it", () => {
+    const { parent, child, ownerSession, workerSession } = tree();
+    detachments.detach(ownerSession, workerSession, "operator");
+
+    escalate();
+
+    expect(deliveries().map((delivery) => delivery.deliveryKind)).toEqual(["todo-quiet-nudge"]);
+    expect(deps.redispatch).not.toHaveBeenCalled();
+    expect(commentsOn(child.id)).toEqual([expect.objectContaining({ body: expect.stringContaining("nobody was told") })]);
+    expect(kinds(parent.id)).toEqual([]);
+  });
+
+  it("falls through to the session the producer reports to when the parent owner detached", () => {
+    const parent = executingTodo(OWNER);
+    const ownerSession = sessionOn(OWNER, parent.id);
+    const manager = sessionOn("quiet-other", null);
+    const child = executingTodo(WORKER, parent.id);
+    const producer = sessionOn(WORKER, child.id, "idle", { parent: manager });
+    detachments.detach(ownerSession, producer, "operator");
+
+    escalate();
+
+    expect(deliveries()[1]).toMatchObject({ targetSessionId: manager, sourceId: child.id, deliveryKind: "todo-quiet-escalation" });
+    expect(deliveries().some((delivery) => delivery.targetSessionId === ownerSession)).toBe(false);
   });
 });

@@ -21,6 +21,7 @@ import {
   reopenChildSettles,
   type ChildSettleRow,
 } from "./child-settles.js";
+import { detachedTodoSourceFor, noteSuppressed } from "../sessions/detachments.js";
 import { childSettlePayload, childSettleReason, settleMoverEmployee } from "./child-settle-message.js";
 
 /**
@@ -86,6 +87,32 @@ function reportsToTarget(row: ChildSettleRow, target: Session): boolean {
 
 const ids = (rows: readonly ChildSettleRow[]): number[] => rows.map((row) => row.id);
 
+/**
+ * Gate G2. The rows whose child Todo sits below a child the owner's session has
+ * detached from, which are not told to anyone, and the rest. The session judged
+ * is the one the wake would go to; with none to wake, the owner's own sessions on
+ * the parent, so the re-dispatch fallback does not start the work the detach
+ * silenced.
+ */
+function splitDetached(
+  parent: WorkItem,
+  owner: string,
+  target: Session | undefined,
+  rows: readonly ChildSettleRow[],
+): { detached: Array<{ row: ChildSettleRow; parentSessionId: string; childSessionId: string }>; live: ChildSettleRow[] } {
+  const judged = target
+    ? [target]
+    : listSessionsByWorkItem(parent.id).filter((session) => session.employee === owner && isExecutionAttempt(session));
+  const detached: Array<{ row: ChildSettleRow; parentSessionId: string; childSessionId: string }> = [];
+  const live: ChildSettleRow[] = [];
+  for (const row of rows) {
+    const found = judged.map((session) => detachedTodoSourceFor(session.id, row.childId)).find(Boolean);
+    if (found) detached.push({ row, parentSessionId: found.parentSessionId, childSessionId: found.childSessionId });
+    else live.push(row);
+  }
+  return { detached, live };
+}
+
 type FlushAfterCommit =
   | { kind: "wake"; parent: WorkItem; target: Session; deliveryId: string | undefined }
   | { kind: "redispatch"; parent: WorkItem; rows: ChildSettleRow[] }
@@ -144,10 +171,14 @@ function decideFlush(db: DatabaseType, parentId: string, isEmployee: (name: stri
   const told = rows.filter((row) => !own.includes(row));
   if (told.length === 0) return { kind: "none" };
   const target = parentOwnerSession(parent, owner);
-  if (!target) return withoutOwnerSession(db, parent, told);
-  const deduped = told.filter((row) => reportsToTarget(row, target));
+  const { detached, live } = splitDetached(parent, owner, target, told);
+  markChildSettles(db, detached.map(({ row }) => row.id), "detached");
+  for (const { parentSessionId, childSessionId } of detached) noteSuppressed(parentSessionId, childSessionId);
+  if (live.length === 0) return target ? { kind: "release", target } : { kind: "none" };
+  if (!target) return withoutOwnerSession(db, parent, live);
+  const deduped = live.filter((row) => reportsToTarget(row, target));
   markChildSettles(db, ids(deduped), "deduped");
-  const remaining = told.filter((row) => !deduped.includes(row));
+  const remaining = live.filter((row) => !deduped.includes(row));
   if (remaining.length === 0) return { kind: "release", target };
   const claim = claimWake(parent, target, remaining);
   markChildSettles(db, ids(remaining), "woken", { deliveryId: claim.id });
