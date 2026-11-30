@@ -448,8 +448,8 @@ pub async fn forget(
 #[cfg(test)]
 mod tests {
     use super::{
-        append_bounded, decode_request, forbidden_header, parse_pair_parts, trusted_document,
-        HeaderPair, RequestInput,
+        append_bounded, decode_request, forbidden_header, pair_status_error, parse_pair_parts,
+        trusted_document, HeaderPair, RequestInput,
     };
     use crate::origin::GatewayTarget;
     use reqwest::header::{HeaderMap, HeaderValue, SET_COOKIE};

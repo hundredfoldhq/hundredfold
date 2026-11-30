@@ -45,6 +45,58 @@ describe("native gateway transport", () => {
     )
   })
 
+  describe("a shell that spells the stream keys in snake case", () => {
+    function legacyBridge() {
+      const bridge = fakeBridge()
+      bridge.stream.mockImplementation(async (input: { action: string }, onEvent: (event: unknown) => void) => {
+        if (input.action === "open") queueMicrotask(() => onEvent({ event: "opened", stream_id: "stream-1" }))
+        return { streamId: "stream-1" }
+      })
+      return { bridge }
+    }
+
+    it("keeps the stream id when the opened event carries it as stream_id, so the socket can send", async () => {
+      const { bridge } = legacyBridge()
+      const socket = createNativeGatewayTransport("http://127.0.0.1:7779", bridge).openSocket("/ws")
+      await vi.waitFor(() => expect(socket.readyState).toBe(GATEWAY_SOCKET_OPEN))
+      expect(() => socket.send(JSON.stringify({ event: "ping" }))).not.toThrow()
+      // Both spellings go out, so a shell of either age reads the one it knows.
+      expect(bridge.stream).toHaveBeenCalledWith(
+        { action: "send", streamId: "stream-1", stream_id: "stream-1", text: '{"event":"ping"}' },
+        expect.any(Function),
+      )
+    })
+
+    it("does not lose the id when an opened event has none at all", async () => {
+      const bridge = fakeBridge()
+      bridge.stream.mockImplementation(async (input: { action: string }, onEvent: (event: unknown) => void) => {
+        if (input.action === "open") queueMicrotask(() => onEvent({ event: "opened" }))
+        return { streamId: "stream-1" }
+      })
+      const socket = createNativeGatewayTransport("http://127.0.0.1:7779", bridge).openSocket("/ws")
+      await vi.waitFor(() => expect(socket.readyState).toBe(GATEWAY_SOCKET_OPEN))
+      expect(() => socket.send("x")).not.toThrow()
+    })
+
+    it("reads bytes_base64 on a message", async () => {
+      const bridge = fakeBridge()
+      let emit!: (event: unknown) => void
+      bridge.stream.mockImplementation(async (_input: unknown, onEvent: (event: unknown) => void) => {
+        emit = onEvent
+        queueMicrotask(() => onEvent({ event: "opened", stream_id: "stream-1" }))
+        return { streamId: "stream-1" }
+      })
+      const socket = createNativeGatewayTransport("http://127.0.0.1:7779", bridge).openSocket("/ws")
+      socket.binaryType = "arraybuffer"
+      const received: unknown[] = []
+      socket.onmessage = (event) => received.push(event.data)
+      await vi.waitFor(() => expect(socket.readyState).toBe(GATEWAY_SOCKET_OPEN))
+      emit({ event: "message", stream_id: "stream-1", bytes_base64: btoa("hi") })
+      expect(received).toHaveLength(1)
+      expect(new TextDecoder().decode(received[0] as ArrayBuffer)).toBe("hi")
+    })
+  })
+
   it("closes a native stream that finishes opening after the socket was closed", async () => {
     let resolveOpen!: (receipt: { streamId: string }) => void
     const bridge = fakeBridge()
@@ -55,7 +107,7 @@ describe("native gateway transport", () => {
     resolveOpen({ streamId: "late-stream" })
 
     await vi.waitFor(() => expect(bridge.stream).toHaveBeenCalledWith(
-      { action: "close", streamId: "late-stream" },
+      { action: "close", streamId: "late-stream", stream_id: "late-stream" },
       expect.any(Function),
     ))
     expect(socket.readyState).toBe(GATEWAY_SOCKET_CLOSED)
