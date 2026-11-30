@@ -286,3 +286,14 @@ export function parseNotifyParent(value: unknown): { ok: true; notifyParent: boo
   if (typeof value !== "boolean") return { ok: false, error: "notifyParent must be a boolean" };
   return { ok: true, notifyParent: value };
 }
+
+/**
+ * Why `notifyParent: false` is refused for this caller, or undefined when it may be used. The flag detaches
+ * a parent, and only that session itself or the operator may do that, so a session caller may use it only
+ * with itself as the parent. Otherwise it could plant an unmonitorable child under another session.
+ */
+export function notifyParentRefusal(caller: CallerIdentity, parentSessionId: string | undefined): string | undefined {
+  if (caller.kind !== "session" || parentSessionId === undefined || parentSessionId === caller.callerId) return undefined;
+  return "notifyParent: false detaches the parent from the new session, and only the session itself, or the operator, can detach it. "
+    + "Create the session with yourself as its parent.";
+}

@@ -347,9 +347,10 @@ import {
 } from "./lifecycle.js";
 import { handleHeartbeatApi } from "./heartbeat-api.js";
 import { armChildWatch } from "../heartbeats/child-watch.js";
-import { handleSelfCompactionApi } from "./self-compaction-api.js";
-import { blockingTodosForCreation, handleSessionDetachApi, parseNotifyParent, refusalForBlockingTodos } from "./session-detach-api.js";
+import { blockingTodosForCreation, notifyParentRefusal, parseNotifyParent, refusalForBlockingTodos } from "./session-detach-api.js";
 import { detach as detachSession } from "../sessions/detachments.js";
+import { handleSelfCompactionApi } from "./self-compaction-api.js";
+import { handleSessionDetachApi } from "./session-detach-api.js";
 import { activeDetachmentIndex, sessionDetachmentView, type DetachmentIndex } from "../sessions/detachments.js";
 import { handleSessionContextApi } from "./session-context-api.js";
 import { interruptsAtToolBoundary, messageDeliveryError, resolveMessageDelivery, runningTurnAction } from "./message-interrupt.js";
@@ -3549,7 +3550,8 @@ export async function handleApiRequest(
           if (!replay.workItemId) {
             return json(res, { error: "delegation idempotency receipt exists without a linked Todo", sessionId: replay.id }, 409);
           }
-          return json(res, delegationReplayBody(replay, !spawned));
+          const replayed = delegationReplayBody(replay, !spawned);
+          return json(res, body.notifyParent === false ? { ...replayed, notifyParent: false } : replayed);
         }
       }
 
@@ -3581,6 +3583,8 @@ export async function handleApiRequest(
       if (!fresh.ok) return badRequest(res, fresh.error);
       const notify = parseNotifyParent(body.notifyParent);
       if (!notify.ok) return badRequest(res, notify.error);
+      const notifyRefused = notify.notifyParent === false ? notifyParentRefusal(delegationCaller, parentSessionId) : undefined;
+      if (notifyRefused) return json(res, { error: notifyRefused }, 403);
       // `notifyParent: false` detaches the delegator from the delegate it is about to create (or land in), from the first turn on.
       const detachedFromDelegator = notify.notifyParent === false && !!delegatorSession && !!parentSessionId;
       let attachments: string[] | undefined;
@@ -3960,6 +3964,8 @@ export async function handleApiRequest(
       }
       const notifyParent = parseNotifyParent(body.notifyParent);
       if (!notifyParent.ok) return badRequest(res, notifyParent.error);
+      const notifyRefused = notifyParent.notifyParent === false ? notifyParentRefusal(spawnCaller, body.parentSessionId) : undefined;
+      if (notifyRefused) return json(res, { error: notifyRefused }, 403);
       // Nothing to detach from without a parent. A spawn has no Todo, so the refusal for a Todo the parent waits on cannot apply to it.
       const spawnedDetached = notifyParent.notifyParent === false && typeof body.parentSessionId === "string";
       const config = context.getConfig();

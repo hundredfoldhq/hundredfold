@@ -9,7 +9,7 @@ import { loadMentionHarness, mentionTestHome, sessionHeaders } from "./todo-ment
 mentionTestHome("hundredfold-detach-creation-");
 
 /** For each turn the gateway dispatched: the child session, and whether its detachment was already written. */
-const dispatched = vi.hoisted(() => [] as Array<{ sessionId: string; detachedAtDispatch: boolean }>);
+const dispatched = vi.hoisted(() => [] as Array<{ sessionId: string; detachedAtDispatch: boolean; prompt: string }>);
 vi.mock("../web-session-dispatch.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../web-session-dispatch.js")>();
   const { initDb } = await import("../../shared/db.js");
@@ -18,7 +18,7 @@ vi.mock("../web-session-dispatch.js", async (importOriginal) => {
     dispatchWebSessionRun: (...args: Parameters<typeof actual.dispatchWebSessionRun>) => {
       const sessionId = args[0].id;
       const row = initDb().prepare("SELECT 1 FROM session_detachments WHERE child_session_id = ? AND reattached_at IS NULL").get(sessionId);
-      dispatched.push({ sessionId, detachedAtDispatch: row !== undefined });
+      dispatched.push({ sessionId, detachedAtDispatch: row !== undefined, prompt: args[1] });
       return actual.dispatchWebSessionRun(...args);
     },
   };
@@ -93,7 +93,7 @@ describe("POST /api/delegations with notifyParent: false", () => {
     const child = res.body.sessionId as string;
     expect(rowsFor(p.id)).toEqual([{ c: child, by: "creation", r: null }]);
     expect(detachments.detachedSourceFor(p.id, child)).toBeDefined();
-    expect(dispatched).toEqual([{ sessionId: child, detachedAtDispatch: true }]);
+    expect(dispatched).toEqual([{ sessionId: child, detachedAtDispatch: true, prompt: expect.stringContaining(handoff.DELEGATOR_NOT_LISTENING_NOTICE) }]);
     expect(firstMessage(child)).toContain(handoff.DELEGATOR_NOT_LISTENING_NOTICE);
     expect(firstMessage(child)).toContain("do the work");
   });
@@ -130,6 +130,16 @@ describe("POST /api/delegations with notifyParent: false", () => {
     }
     expect(h.store.listWorkItems()).toHaveLength(todosBefore);
     expect(sessionCount()).toBe(sessionsBefore);
+  });
+
+  it("replays a keyed delegation with the same notifyParent: false in its body", async () => {
+    const p = parentSession();
+    const body = { notifyParent: false, idempotencyKey: "detach-replay" };
+    const first = await delegateTask(body, sessionHeaders(p.id));
+    const second = await delegateTask(body, sessionHeaders(p.id));
+    expect(first).toMatchObject({ status: 201, body: { notifyParent: false } });
+    expect(second).toMatchObject({ status: 200, body: { replayed: true, sessionId: first.body.sessionId, notifyParent: false } });
+    expect(rowsFor(p.id)).toHaveLength(1);
   });
 
   it("records nothing when the delegation has no session to detach (the operator's own)", async () => {
@@ -185,6 +195,21 @@ describe("POST /api/delegations with notifyParent: false", () => {
       const res = await delegateTask({ workItemId: running.id, employee: "worker", notifyParent: false }, sessionHeaders(p.id));
 
       expect(res).toMatchObject({ status: 409, body: { blockingTodos: [running.id] } });
+      expect(rowsFor(p.id)).toEqual([]);
+      expect(h.deliveriesTo(holder.id, "todo-delegation")).toEqual([]);
+    });
+
+    it("refuses a delegation into a live session whose subtree runs one of the plan's open child Todos", async () => {
+      const { p, plan } = planWithChildTodo();
+      const other = h.store.createWorkItem({ title: "unrelated work", source: "human", assignee: "worker", status: "executing" });
+      const holder = h.executing(other.id);
+      const sub = h.registry.createSession({ engine: "codex", source: "web", sourceRef: `sub:${crypto.randomUUID()}`, connector: "web", employee: "worker", parentSessionId: holder.id });
+      const step = h.store.createWorkItem({ title: "open step", source: "human", parentId: plan.id, status: "executing", assignee: "worker" });
+      h.store.linkSession(step.id, sub.id, null, "execute");
+
+      const res = await delegateTask({ workItemId: other.id, employee: "worker", notifyParent: false }, sessionHeaders(p.id));
+
+      expect(res).toMatchObject({ status: 409, body: { blockingTodos: [step.id] } });
       expect(rowsFor(p.id)).toEqual([]);
       expect(h.deliveriesTo(holder.id, "todo-delegation")).toEqual([]);
     });
@@ -252,7 +277,7 @@ describe("POST /api/sessions with notifyParent: false", () => {
     expect(res).toMatchObject({ status: 201, body: { notifyParent: false } });
     const child = res.body.id as string;
     expect(rowsFor(p.id)).toEqual([{ c: child, by: "creation", r: null }]);
-    expect(dispatched).toEqual([{ sessionId: child, detachedAtDispatch: true }]);
+    expect(dispatched).toEqual([{ sessionId: child, detachedAtDispatch: true, prompt: expect.stringContaining(handoff.SPAWNER_NOT_LISTENING_NOTICE) }]);
     expect(firstMessage(child)).toContain(handoff.SPAWNER_NOT_LISTENING_NOTICE);
     expect(firstMessage(child)).toContain("do the work");
     expect(childWatches(p.id)).toEqual([]);
@@ -297,5 +322,35 @@ describe("POST /api/sessions with notifyParent: false", () => {
     const back = await h.call("POST", `/api/sessions/${p.id}/reattach`, { childSessionId: child }, sessionHeaders(p.id));
     expect(back).toMatchObject({ status: 200, body: { reattached: true } });
     expect(detachments.detachedSourceFor(p.id, child)).toBeUndefined();
+  });
+});
+
+describe("notifyParent: false names only the caller as the parent", () => {
+  it("refuses a session that names another session as the parent, on a spawn and on a delegation, and creates nothing", async () => {
+    const attacker = parentSession();
+    const victim = parentSession();
+    const sessionsBefore = sessionCount();
+    const todosBefore = h.store.listWorkItems().length;
+
+    const spawned = await spawn({ notifyParent: false, parentSessionId: victim.id }, sessionHeaders(attacker.id));
+    const delegated = await delegateTask({ notifyParent: false, parentSessionId: victim.id }, sessionHeaders(attacker.id));
+
+    expect([spawned.status, delegated.status]).toEqual([403, 403]);
+    expect(spawned.body.error).toMatch(/only the session itself, or the operator, can detach/);
+    expect(sessionCount()).toBe(sessionsBefore);
+    expect(h.store.listWorkItems()).toHaveLength(todosBefore);
+    expect(rowsFor(victim.id)).toEqual([]);
+    expect(dispatched).toEqual([]);
+  });
+
+  it("still lets a session name another parent without the flag, itself as the parent with it, and the operator any parent", async () => {
+    const caller = parentSession();
+    const other = parentSession();
+    expect((await spawn({ parentSessionId: other.id }, sessionHeaders(caller.id))).status).toBe(201);
+    expect((await spawn({ notifyParent: false, parentSessionId: caller.id }, sessionHeaders(caller.id))).status).toBe(201);
+    expect((await delegateTask({ notifyParent: false, parentSessionId: caller.id }, sessionHeaders(caller.id))).status).toBe(201);
+    const byOperator = await spawn({ notifyParent: false, parentSessionId: other.id }, {});
+    expect(byOperator.status).toBe(201);
+    expect(rowsFor(other.id)).toEqual([{ c: byOperator.body.id, by: "creation", r: null }]);
   });
 });

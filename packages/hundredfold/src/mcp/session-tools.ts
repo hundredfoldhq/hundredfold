@@ -271,7 +271,7 @@ async function reattachChildren(ctx: HundredfoldMcpContext, callerId: string, se
     ...(done.children ? { children: done.children } : { child: done.child ?? null }),
     hint: action === "already-attached"
       ? "It was not detached; nothing changed. Next: read_session."
-      : `Its next report wakes you again. Nothing it did while detached is replayed${dropped > 0 ? ` (${dropped} update${dropped === 1 ? "" : "s"} dropped)` : ""}. Next: read_session.`,
+      : `${done.children ? "Their" : "Its"} next report wakes you again. Nothing ${done.children ? "they" : "it"} did while detached is replayed${dropped > 0 ? ` (${dropped} update${dropped === 1 ? "" : "s"} dropped)` : ""}. Next: read_session.`,
   };
 }
 

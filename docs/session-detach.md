@@ -82,6 +82,11 @@ detachment is recorded as made by creation, and no child check is armed for it.
   result. A delegate is told to leave its outcome on the Todo (a comment, then `in_review`); a
   spawned session is told to put it in its final reply. The result hint tells the caller that
   the child will not wake it, and to use `read_session` or the Todo.
+- It detaches the caller, so a session may use it only with itself as the parent (the default). Naming another
+  session as the parent is a 403, with nothing created; the operator may name any.
+- It only ever adds a detachment. A later delegation into a live session the caller is still detached from, with
+  `notifyParent` omitted or `true`, leaves that detachment in place and its brief unchanged: re-attach is
+  always explicit.
 - A non-boolean value is a 400. A call with no session to detach (the operator's own) records
   nothing.
 
