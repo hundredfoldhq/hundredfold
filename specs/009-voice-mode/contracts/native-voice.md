@@ -16,6 +16,13 @@ client handles audio itself.
 pairing credential, same origin rules), sends `hello {client: "native"}`, and starts
 native capture and playback. From then on audio never passes through JavaScript.
 
+There is one voice run at a time. A `voice_start` while a run is live is refused with
+`voice-busy` at once. A run that is already ending (a stop was asked for, and the socket,
+the audio engine and the audio session are still being released) is waited for, up to
+eight seconds, so a start straight after a stop, in the same chat or another, succeeds
+instead of racing the teardown; only a teardown that outlasts the wait is refused. The
+web client also holds its own start back until the `voice_stop` it sent has answered.
+
 ## Events (Rust → web), on a Tauri channel
 
 The gateway's JSON frames are forwarded as-is (`ready`, `transcript`, `turn`,

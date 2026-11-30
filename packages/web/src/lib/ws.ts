@@ -15,9 +15,17 @@ export const WS_PING_INTERVAL_MS = 25_000;
  * larger than the ping cadence so a healthy-but-idle socket is never reaped.
  */
 export const WS_WATCHDOG_TIMEOUT_MS = 60_000;
+/**
+ * How long an open socket gets to answer a liveness probe (sent when the app
+ * returns to the foreground) before it is replaced. A pong, or any other frame,
+ * counts as an answer.
+ */
+export const WS_PROBE_TIMEOUT_MS = 8_000;
 
-/** WebSocket.OPEN, hoisted so this module doesn't depend on the global at parse time. */
+/** WebSocket.CONNECTING / OPEN, hoisted so this module doesn't depend on the global at parse time. */
+const WS_CONNECTING = 0;
 const WS_OPEN = 1;
+const PING = JSON.stringify({ event: "ping" });
 
 export interface GatewaySocket {
   /** Permanently close the socket and stop all timers/reconnects. */
@@ -26,6 +34,12 @@ export interface GatewaySocket {
   reconnect: () => void;
   /** Whether the underlying socket is currently OPEN. */
   isOpen: () => boolean;
+  /**
+   * Check the socket now, for when the app comes back to the foreground or the
+   * network returns: reconnect at once if it isn't open; if it claims to be open,
+   * ping it and replace it unless something answers within {@link WS_PROBE_TIMEOUT_MS}.
+   */
+  check: () => void;
 }
 
 export function createGatewaySocket(
@@ -36,6 +50,7 @@ export function createGatewaySocket(
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let pingTimer: ReturnType<typeof setInterval> | null = null;
   let watchdogTimer: ReturnType<typeof setTimeout> | null = null;
+  let probeTimer: ReturnType<typeof setTimeout> | null = null;
   let attempt = 0;
   let closed = false;
 
@@ -48,6 +63,58 @@ export function createGatewaySocket(
       clearTimeout(watchdogTimer);
       watchdogTimer = null;
     }
+    clearProbe();
+  }
+
+  function clearProbe() {
+    if (probeTimer) {
+      clearTimeout(probeTimer);
+      probeTimer = null;
+    }
+  }
+
+  /**
+   * Drop the current socket without waiting for it to say it is gone, and open a
+   * fresh one now. Used when the socket is known to be unusable (a send failed,
+   * it is not open, it went silent) because its own close event is not something to
+   * wait for: the native transport's stream can end without delivering one, and a
+   * socket that is already closed has nothing left to report. Its late events are
+   * ignored by the identity guard in connect().
+   */
+  function replaceSocket(reason: string) {
+    if (closed) return;
+    dlog("ws", `${reason}; replacing the socket`);
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    const stale = ws;
+    ws = null;
+    clearLiveTimers();
+    if (stale && stale.readyState !== 3 /* CLOSED */) {
+      try {
+        stale.close();
+      } catch {
+        /* ignore */
+      }
+    }
+    opts?.onClose?.();
+    connect();
+  }
+
+  /** One ping on the current socket; a socket that cannot take it is replaced. */
+  function pingOrReplace() {
+    const sock = ws;
+    if (!sock || sock.readyState === WS_CONNECTING) return;
+    if (sock.readyState !== WS_OPEN) {
+      replaceSocket(`ping skipped, socket is not open (readyState ${sock.readyState})`);
+      return;
+    }
+    try {
+      sock.send(PING);
+    } catch (err) {
+      replaceSocket(`ping send failed: ${String(err)}`);
+    }
   }
 
   // (Re)arm the silence watchdog. Called on open and on every inbound frame, so
@@ -55,27 +122,13 @@ export function createGatewaySocket(
   function armWatchdog() {
     if (watchdogTimer) clearTimeout(watchdogTimer);
     watchdogTimer = setTimeout(() => {
-      dlog("ws", "watchdog timeout — socket silent, forcing reconnect");
-      // Force-close; the socket's onclose schedules the backoff reconnect.
-      try {
-        ws?.close();
-      } catch {
-        /* ignore */
-      }
+      replaceSocket("watchdog timeout — socket silent");
     }, WS_WATCHDOG_TIMEOUT_MS);
   }
 
   function startPing() {
     if (pingTimer) clearInterval(pingTimer);
-    pingTimer = setInterval(() => {
-      if (ws && ws.readyState === WS_OPEN) {
-        try {
-          ws.send(JSON.stringify({ event: "ping" }));
-        } catch (err) {
-          dlog("ws", `ping send failed: ${String(err)}`);
-        }
-      }
-    }, WS_PING_INTERVAL_MS);
+    pingTimer = setInterval(pingOrReplace, WS_PING_INTERVAL_MS);
   }
 
   function scheduleReconnect() {
@@ -117,6 +170,7 @@ export function createGatewaySocket(
     sock.onmessage = (e) => {
       if (sock !== ws) return;
       armWatchdog(); // any inbound byte proves the path is alive
+      clearProbe();
       try {
         const data = JSON.parse(e.data);
         if (data?.event === "pong") return; // liveness only — nothing to dispatch
@@ -166,6 +220,25 @@ export function createGatewaySocket(
     connect();
   }
 
+  function check() {
+    if (closed) return;
+    if (!ws || ws.readyState !== WS_OPEN) {
+      reconnectNow();
+      return;
+    }
+    if (probeTimer) return; // a probe is already waiting for its answer
+    try {
+      ws.send(PING);
+    } catch (err) {
+      replaceSocket(`probe send failed: ${String(err)}`);
+      return;
+    }
+    probeTimer = setTimeout(() => {
+      probeTimer = null;
+      replaceSocket("no answer to the liveness probe");
+    }, WS_PROBE_TIMEOUT_MS);
+  }
+
   connect();
 
   return {
@@ -180,5 +253,6 @@ export function createGatewaySocket(
     },
     reconnect: reconnectNow,
     isOpen: () => ws !== null && ws.readyState === WS_OPEN,
+    check,
   };
 }

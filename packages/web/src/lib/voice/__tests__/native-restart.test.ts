@@ -1,0 +1,200 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { NativeVoiceSession, type NativeVoiceBridge } from "../native"
+import type { VoiceSessionStarter } from "../controller"
+import { voicePhase } from "../state"
+
+const ORIGIN = "https://gw.example.test"
+
+/**
+ * A stand-in for the mobile shell's voice commands, with the one behaviour that
+ * matters here: a run keeps the shell busy until its teardown has finished, and a
+ * start in that time is refused with `voice-busy`, as the real shell does.
+ *
+ * `returnsEarly` models a stop the shell answers before the run has ended (the
+ * shell only waits a bounded time for it) or one it did not get from this client.
+ */
+function shell(teardownMs: number, { returnsEarly = false } = {}) {
+  let running = false
+  const starts: string[] = []
+  const stops: number[] = []
+  const attempts: string[] = []
+  const voiceStatus = vi.fn(async () => ({ running, state: running ? "running" : "idle" }))
+  const value = {
+    runtime: "tauri",
+    voiceStart: vi.fn(async ({ sessionId }: { sessionId: string }) => {
+      attempts.push(sessionId)
+      if (running) throw { code: "voice-busy", message: "Voice mode is already running" }
+      running = true
+      starts.push(sessionId)
+      return { ok: true }
+    }),
+    voiceStop: vi.fn(async () => {
+      stops.push(Date.now())
+      if (!running) return { ok: true }
+      const ended = new Promise<void>((resolve) => setTimeout(() => { running = false; resolve() }, teardownMs))
+      if (!returnsEarly) await ended
+      return { ok: true }
+    }),
+    voicePtt: vi.fn(async () => ({ ok: true })),
+    voiceStatus,
+  } as unknown as NativeVoiceBridge
+  return { value, starts, stops, attempts, voiceStatus, isRunning: () => running }
+}
+
+const session = (bridge: NativeVoiceBridge, sessionId: string | VoiceSessionStarter) =>
+  new NativeVoiceSession(bridge, { sessionId, mode: "hands-free", origin: ORIGIN })
+
+/** Lets the promise chains of a start settle without moving the clock. */
+const settle = () => vi.advanceTimersByTimeAsync(0)
+
+describe("starting voice again straight after a stop", () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
+  it("waits for the shell to finish the stop instead of failing with voice-busy (same chat)", async () => {
+    const rig = shell(1_500)
+    const first = session(rig.value, "chat-1")
+    await first.start()
+    expect(rig.isRunning()).toBe(true)
+
+    first.stop()
+    await vi.advanceTimersByTimeAsync(600) // a second tap soon after the stop
+    const again = session(rig.value, "chat-1")
+    const started = again.start()
+    expect(again.getSnapshot().status).toBe("connecting")
+    // The shell is still ending the first run: the second start has not been sent to it.
+    expect(rig.attempts).toEqual(["chat-1"])
+
+    await vi.advanceTimersByTimeAsync(1_000)
+    await started
+    expect(rig.attempts).toEqual(["chat-1", "chat-1"])
+    expect(rig.starts).toEqual(["chat-1", "chat-1"])
+    expect(again.getSnapshot().error).toBeNull()
+    expect(again.getSnapshot().status).not.toBe("off")
+  })
+
+  it("also into a different chat", async () => {
+    const rig = shell(1_500)
+    const first = session(rig.value, "chat-1")
+    await first.start()
+    first.stop()
+    const other = session(rig.value, "chat-2")
+    const started = other.start()
+    await vi.advanceTimersByTimeAsync(2_000)
+    await started
+    expect(rig.starts).toEqual(["chat-1", "chat-2"])
+    expect(rig.attempts).toEqual(["chat-1", "chat-2"]) // never refused, so never retried
+    expect(other.getSnapshot().error).toBeNull()
+  })
+
+  it("also into a new chat that has to be created first", async () => {
+    const rig = shell(1_500)
+    const first = session(rig.value, "chat-1")
+    await first.start()
+    first.stop()
+    const starter: VoiceSessionStarter = { create: vi.fn(async () => "chat-new"), bind: vi.fn(), discard: vi.fn() }
+    const fresh = session(rig.value, starter)
+    const started = fresh.start()
+    await vi.advanceTimersByTimeAsync(2_000)
+    await started
+    expect(rig.starts).toEqual(["chat-1", "chat-new"])
+    expect(starter.bind).toHaveBeenCalledWith("chat-new", fresh)
+    expect(fresh.getSnapshot().error).toBeNull()
+  })
+
+  it("starts at once when no stop is running (still inside the tap)", async () => {
+    const rig = shell(1_500)
+    const only = session(rig.value, "chat-1")
+    void only.start()
+    expect(rig.value.voiceStart).toHaveBeenCalledTimes(1)
+  })
+
+  it("two quick stop/start cycles in a row both start", async () => {
+    const rig = shell(1_200)
+    let current = session(rig.value, "chat-1")
+    await current.start()
+    for (const chat of ["chat-2", "chat-1", "chat-2"]) {
+      current.stop()
+      await vi.advanceTimersByTimeAsync(600)
+      current = session(rig.value, chat)
+      const started = current.start()
+      await vi.advanceTimersByTimeAsync(1_500)
+      await started
+      expect(current.getSnapshot().error).toBeNull()
+    }
+    expect(rig.starts).toEqual(["chat-1", "chat-2", "chat-1", "chat-2"])
+  })
+
+  it("a stop on the new session while it waits cancels the start", async () => {
+    const rig = shell(1_500)
+    const first = session(rig.value, "chat-1")
+    await first.start()
+    first.stop()
+    const again = session(rig.value, "chat-1")
+    const started = again.start()
+    again.stop()
+    await vi.advanceTimersByTimeAsync(3_000)
+    await started
+    expect(rig.starts).toEqual(["chat-1"])
+    expect(voicePhase(again.getSnapshot())).toBe("off")
+    expect(again.getSnapshot().error).toBeNull()
+  })
+
+  it("a shell that answers the stop early and is still tearing down gets one retry once it is idle", async () => {
+    const rig = shell(2_000, { returnsEarly: true })
+    const first = session(rig.value, "chat-1")
+    await first.start()
+    first.stop()
+    const again = session(rig.value, "chat-1")
+    const started = again.start()
+    await settle()
+    // The stop was answered, so the start went out, and was refused: the run is still ending.
+    expect(rig.attempts).toEqual(["chat-1", "chat-1"])
+    expect(again.getSnapshot().status).toBe("connecting")
+    expect(again.getSnapshot().error).toBeNull()
+
+    await vi.advanceTimersByTimeAsync(2_500)
+    await started
+    expect(rig.attempts).toEqual(["chat-1", "chat-1", "chat-1"])
+    expect(rig.starts).toEqual(["chat-1", "chat-1"])
+    expect(again.getSnapshot().error).toBeNull()
+  })
+
+  it("gives up with the usual message when the shell never goes idle", async () => {
+    const rig = shell(120_000, { returnsEarly: true })
+    const first = session(rig.value, "chat-1")
+    await first.start()
+    first.stop()
+    const again = session(rig.value, "chat-1")
+    const started = again.start()
+    await vi.advanceTimersByTimeAsync(10_000)
+    await started
+    expect(again.getSnapshot().status).toBe("off")
+    expect(again.getSnapshot().error).toBe("Couldn't start voice mode on this device.")
+    expect(rig.starts).toEqual(["chat-1"])
+  })
+
+  it("a busy shell with no stop of ours behind it is refused at once, without waiting", async () => {
+    const rig = shell(1_500)
+    await session(rig.value, "chat-1").start() // another run, never stopped from here
+    const other = session(rig.value, "chat-2")
+    await other.start()
+    expect(rig.attempts).toEqual(["chat-1", "chat-2"])
+    expect(rig.voiceStatus).not.toHaveBeenCalled()
+    expect(other.getSnapshot().error).toBe("Couldn't start voice mode on this device.")
+  })
+
+  it("does not wait on a shell whose stop failed outright", async () => {
+    const rig = shell(0)
+    rig.value.voiceStop = vi.fn(async () => { throw new Error("ipc down") })
+    const first = session(rig.value, "chat-1")
+    await first.start()
+    first.stop()
+    const again = session(rig.value, "chat-1")
+    const started = again.start()
+    await vi.advanceTimersByTimeAsync(10_000)
+    await started
+    // The stop failed, the run is still live, and the retry window ends in the usual error.
+    expect(again.getSnapshot().error).toBe("Couldn't start voice mode on this device.")
+  })
+})

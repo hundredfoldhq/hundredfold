@@ -56,12 +56,11 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
 
     // Resume listeners: a half-open socket can survive a tab backgrounding, a
     // network handoff, or an iOS bfcache restore in readyState=OPEN while being
-    // functionally dead. On every "we're back" signal, reconnect immediately if
-    // the socket isn't open (this clears any pending backoff and connects now).
+    // functionally dead. On every "we're back" signal, check the socket: one that
+    // isn't open reconnects immediately (clearing any pending backoff), and one that
+    // claims to be open is pinged and replaced unless it answers within seconds.
     // The onOpen handler then bumps connectionSeq, which drives per-pane catch-up.
-    const resume = () => {
-      if (!socket.isOpen()) socket.reconnect();
-    };
+    const resume = () => socket.check();
     const onVisibility = () => {
       if (document.visibilityState === "visible") resume();
     };
