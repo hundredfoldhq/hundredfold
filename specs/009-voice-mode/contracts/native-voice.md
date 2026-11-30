@@ -83,8 +83,9 @@ system left it in another state. A restart can repeat up to one buffer of audio 
 The iOS build has the same watchdog (`PlaybackWatchdog` in `VoiceLogic.swift`, ticked every 100 ms by
 `VoiceController`): the head is the frames the player node has reported played, a restart stops and plays the
 node again and schedules the buffers it had not yet played, and a buffer scheduled while the engine runs but the
-node is not playing starts the node first. A restart waits for a running engine (playing a node on a stopped
-engine raises an exception), and reports through `hf_voice_on_playback_issue`. The iOS code is written to this
+node is not playing starts the node first. A step only runs while the session still wants audio (not stopped,
+interrupted or paused) and the engine runs (playing a node on a stopped engine raises an exception; the route-change and
+interruption handlers own restarting the engine, so with it stopped the stall is only reported), and the step reports through `hf_voice_on_playback_issue`. The iOS code is written to this
 contract and cannot be built here: it needs a Mac with Xcode to build and run.
 
 ## Sound cues

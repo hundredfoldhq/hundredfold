@@ -703,7 +703,13 @@ final class VoiceController {
     /// A nudge keeps everything queued; a restart does what a flush does (the sequence that demonstrably gets a
     /// player going again) and schedules the unplayed audio again from the head, so nothing is lost and the
     /// ledger stays as it was. Runs on `audioOps`.
+    ///
+    /// The step was decided some time ago, so first check the session still wants it: a stop, an interruption or
+    /// a pause since then must not be undone by a player or engine operation. The engine itself is never
+    /// restarted from here (`restartAudio` belongs to the route-change and interruption handlers and has no
+    /// mutual exclusion): with the engine stopped the stall is only reported, and those handlers bring it back.
     private func carryOut(_ outcome: PlaybackWatchdog.Outcome, segment: Int64, pendingMs: Int64) {
+        guard state.sync(execute: { running && interruptedAt == nil && !playbackPaused }) else { return }
         let session = AVAudioSession.sharedInstance()
         let engineWasRunning = engine.isRunning
         let playerState = "engine_running=\(engineWasRunning) player_playing=\(player.isPlaying) \(audioState(session))"
@@ -715,18 +721,19 @@ final class VoiceController {
         case .quiet:
             return
         case .nudge:
-            if !engineWasRunning { _ = restartAudio() }
-            if engine.isRunning {
-                player.pause()
-                player.play()
+            // Playing a node while the engine is stopped raises an exception.
+            guard engineWasRunning else {
+                report("stalled", segment: segment, stalledMs: outcome.stalledMs, pendingMs: pendingMs, detail: "\(playerState) step_skipped=engine_not_running")
+                return
             }
+            player.pause()
+            player.play()
             report("stalled", segment: segment, stalledMs: outcome.stalledMs, pendingMs: pendingMs, detail: playerState)
         case .restart:
-            if !engineWasRunning { _ = restartAudio() }
-            // Without a running engine the player cannot be played (that raises an exception), and the buffers
-            // already scheduled must keep their epoch, so a restart waits for the engine.
-            guard engine.isRunning else {
-                report("stalled", segment: segment, stalledMs: outcome.stalledMs, pendingMs: pendingMs, detail: "\(playerState) restart_skipped=engine_not_running")
+            // The buffers already scheduled must keep their epoch until the player is really stopped, so a
+            // restart waits for a running engine.
+            guard engineWasRunning else {
+                report("stalled", segment: segment, stalledMs: outcome.stalledMs, pendingMs: pendingMs, detail: "\(playerState) step_skipped=engine_not_running")
                 return
             }
             let (replay, token, newEpoch, from) = state.sync { () -> ([RetainedChunk], Int, Int, Int64) in
