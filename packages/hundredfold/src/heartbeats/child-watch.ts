@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
-import { getSession, getSessionDeliveryByQueueItemId, listChildSessions, listSessionsByWorkItem } from "../sessions/registry.js";
+import { getSession, getSessionDeliveryByQueueItemId, listSessionsByWorkItem } from "../sessions/registry.js";
 import { TODO_DISPATCHER_NAME } from "../gateway/system-employees.js";
 import { isSessionInFlight } from "../work-items/open-delegations.js";
 import { walkWillStart } from "../work-items/quiet-children.js";
 import { employeeSessionsTable } from "../work-items/employee-sessions.js";
-import { detachedSourceFor, detachedTodoSourceFor } from "../sessions/detachments.js";
+import { detachedSourceFor, detachedTodoSourceFor, reportingChildrenOf } from "../sessions/detachments.js";
 import { disarmHeartbeat, getHeartbeat } from "./store.js";
 import { HEARTBEAT_NO_CHANGE_REPLY } from "./turn-origin.js";
 import type { Heartbeat } from "./types.js";
@@ -143,9 +143,9 @@ export function openChildrenOf(sessionId: string): OpenChildren {
     }
   };
   for (const row of rows) judge(row, 0);
-  const sessionIds = listChildSessions(sessionId)
-    .filter((child) => isSessionInFlight(child) && !detachedSourceFor(sessionId, child.id))
-    .map((child) => child.id);
+  const sessionIds = reportingChildrenOf(sessionId)
+    .filter((id) => !detachedSourceFor(sessionId, id))
+    .filter((id) => { const child = getSession(id); return !!child && isSessionInFlight(child); });
   return { todoIds: [...todoIds].filter((id) => !detachedTodoSourceFor(sessionId, id)).sort(), sessionIds };
 }
 

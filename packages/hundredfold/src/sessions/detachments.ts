@@ -4,8 +4,9 @@ import { parseDispatchPayload } from "./queue-dispatch.js";
 import { LATERAL_STALL_DELIVERY_KIND } from "./lateral-notice-staleness.js";
 import { isExecutionAttempt } from "../work-items/link-role.js";
 import { employeeSessionsTable } from "../work-items/employee-sessions.js";
-import { reportingParentSessionId } from "../work-items/employee-session-delegation.js";
+import { reportingParentSessionId, reportsToNow, sessionsWithBriefFrom } from "../work-items/employee-session-delegation.js";
 import { getWorkItem } from "../work-items/store.js";
+import { ownsOpenTodo } from "../work-items/todo-owner-session.js";
 import { getComment } from "../work-items/comments.js";
 
 /**
@@ -148,36 +149,34 @@ export function noteSuppressed(parentId: string, childId: string): void {
 }
 
 /**
- * The sessions that report to `parentId` now: ones it spawned, and ones a
- * delegation of its own landed in, by `reportingParentSessionId`, so a child
- * whose recorded delegator is not its session parent is counted once, with the
- * session it really reports to.
+ * The sessions that report to `parentId` now or will once a brief that has landed in
+ * them starts: ones it spawned, ones a delegation of its own landed in or is waiting
+ * to start in. Judged by the one reporting walk (`reportsToNow`), so a child whose
+ * recorded delegator is not its session parent is counted once, with the session it
+ * really reports to.
  */
 export function reportingChildrenOf(parentId: string): string[] {
   const delegated = employeeSessionsTable()
     .prepare("SELECT session_id FROM work_item_employee_sessions WHERE delegator_session_id = ? AND delegated_at IS NOT NULL")
     .pluck().all(parentId) as string[];
-  const candidates = new Map(listChildSessions(parentId).map((session) => [session.id, session]));
-  for (const id of delegated) {
-    const session = candidates.has(id) ? undefined : getSession(id);
-    if (session) candidates.set(id, session);
-  }
-  return [...candidates.values()]
-    .filter((session) => reportingParentSessionId(session) === parentId)
-    .map((session) => session.id);
+  const candidates = new Set([...listChildSessions(parentId).map((session) => session.id), ...delegated, ...sessionsWithBriefFrom(parentId)]);
+  return [...candidates].filter((id) => !!getSession(id) && reportsToNow(id).includes(parentId));
 }
 
-/** The walk behind both predicates: follow `sourceSessionId` up the reporting chain and return the entry of `byChild` it meets first. */
+/** The walk behind both predicates: follow `sourceSessionId` up the one reporting walk and return the entry of `byChild` it meets first. */
 function walkUpToAny<T>(targetId: string, sourceSessionId: string, byChild: ReadonlyMap<string, T>): T | undefined {
   const visited = new Set<string>();
-  let current: string | null = sourceSessionId;
-  for (let hops = 0; current && hops <= DETACHMENT_WALK_MAX_HOPS; hops++) {
-    if (current === targetId || visited.has(current)) return undefined;
-    visited.add(current);
-    const match = byChild.get(current);
-    if (match) return match;
-    const session = getSession(current);
-    current = session ? reportingParentSessionId(session) : null;
+  let depth: string[] = [sourceSessionId];
+  for (let hops = 0; depth.length > 0 && hops <= DETACHMENT_WALK_MAX_HOPS; hops++) {
+    const next: string[] = [];
+    for (const current of depth) {
+      if (current === targetId || visited.has(current)) continue;
+      visited.add(current);
+      const match = byChild.get(current);
+      if (match) return match;
+      if (getSession(current)) next.push(...reportsToNow(current));
+    }
+    depth = next;
   }
   return undefined;
 }
@@ -216,16 +215,20 @@ export function detachedSourceFor(targetId: string, sourceSessionId: string): De
 /**
  * Gate G1, the message route's callback branch: a claimed delivery that comes
  * from a detached source is given up on. It is dead-lettered `detached` and
- * counted, so no retry or boot replay can deliver it later. Only the kinds in
- * `DETACHABLE_SESSION_DELIVERY_KINDS` are judged; everything else, and a
- * deliberate `send_to_session` (which never has a delivery row), passes. Returns
- * the detachment that silenced it.
+ * counted, so no retry or boot replay can deliver it later. Session-sourced
+ * deliveries of the kinds in `DETACHABLE_SESSION_DELIVERY_KINDS` are judged, and
+ * so are the Todo-sourced ones in `TODO_DELIVERY_DETACHMENT` (a replayed quiet-child
+ * escalation, a Todo-tree wake): they are judged the way the queue judges them
+ * (`detachmentOfQueuedDelivery`). Everything else, and a deliberate
+ * `send_to_session` (which never has a delivery row), passes. Returns the
+ * detachment that silenced it.
  */
 export function suppressDetachedDelivery(
-  delivery: { id: string; targetSessionId: string; sourceKind: string; sourceId: string; deliveryKind: string },
+  delivery: { id: string; targetSessionId: string; sourceKind: string; sourceId: string; sourceAttempt?: string; deliveryKind: string },
 ): Detachment | undefined {
-  if (delivery.sourceKind !== "session" || !DETACHABLE_SESSION_DELIVERY_KINDS.has(delivery.deliveryKind)) return undefined;
-  const detachment = detachedSourceFor(delivery.targetSessionId, delivery.sourceId);
+  const detachment = detachmentOfQueuedDelivery(delivery.targetSessionId, {
+    id: delivery.id, source_kind: delivery.sourceKind, source_id: delivery.sourceId, source_attempt: delivery.sourceAttempt ?? "", delivery_kind: delivery.deliveryKind,
+  });
   if (!detachment) return undefined;
   initDb().transaction(() => {
     if (deadLetterSessionDelivery(delivery.id, DETACHED_DELIVERY_REASON)) noteSuppressed(detachment.parentSessionId, detachment.childSessionId);
@@ -261,15 +264,33 @@ interface QueuedDeliveryRow {
 
 type DeliveryDetachment = (parentId: string, row: QueuedDeliveryRow) => Detachment | undefined;
 
+/**
+ * Whether a comment's author lies below a child `targetId` has detached from: the author's reporting chain reaches
+ * one, or the author works the Todo it commented on (a session the Dispatcher started on it reports to nobody) and
+ * that Todo lies below one, the way the Todo-tree wake and the quiet-child escalation judge it.
+ */
+export function detachedCommentSourceFor(targetId: string, comment: { sessionId?: string | null; workItemId: string }): Detachment | undefined {
+  if (!comment.sessionId) return undefined;
+  const bySession = detachedSourceFor(targetId, comment.sessionId);
+  if (bySession) return bySession;
+  const worksTheTodo = listSessionsByWorkItem(comment.workItemId).some((author) => author.id === comment.sessionId && isExecutionAttempt(author));
+  return worksTheTodo ? detachedTodoSourceFor(targetId, comment.workItemId) : undefined;
+}
+
 /** A comment wake's outbox row names the comment in `source_attempt`, not its author. */
 const commentWake: DeliveryDetachment = (parentId, row) => {
   const commentId = /^(?:mention|reply):(.+)$/.exec(row.source_attempt)?.[1];
-  const author = commentId ? getComment(commentId)?.sessionId : undefined;
-  return author ? detachedSourceFor(parentId, author) : undefined;
+  const comment = commentId ? getComment(commentId) : undefined;
+  return comment ? detachedCommentSourceFor(parentId, comment) : undefined;
 };
 
-/** One wake can carry several children's settles; every one must be below a detached child. */
+/**
+ * One wake can carry several children's settles; every one must be below a detached child. A wake about a Todo
+ * its target owns and is working (executing, or blocked on someone) is never silenced: the detach refusal is
+ * checked once, and the Todo can change after it.
+ */
 const childSettledWake: DeliveryDetachment = (parentId, row) => {
+  if (ownsOpenTodo(getWorkItem(row.source_id), parentId)) return undefined;
   const settled = initDb().prepare("SELECT child_id FROM work_item_child_settles WHERE delivery_id = ?").pluck().all(row.id) as string[];
   const matches = settled.map((childId) => detachedTodoSourceFor(parentId, childId));
   return settled.length > 0 && matches.every(Boolean) ? matches[0] : undefined;
@@ -286,6 +307,7 @@ const TODO_DELIVERY_DETACHMENT: Readonly<Record<string, DeliveryDetachment>> = {
 
 /** The detachment a queued delivery to `parentId` comes from, or undefined when it comes from anyone else or from something no detachment silences. */
 function detachmentOfQueuedDelivery(parentId: string, row: QueuedDeliveryRow): Detachment | undefined {
+  if (!hasActiveDetachments(parentId)) return undefined;
   if (row.source_kind === "session") {
     return DETACHABLE_SESSION_DELIVERY_KINDS.has(row.delivery_kind) ? detachedSourceFor(parentId, row.source_id) : undefined;
   }

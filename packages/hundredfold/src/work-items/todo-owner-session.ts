@@ -2,7 +2,7 @@ import type { Session } from '../shared/types.js';
 import { getSession, listSessionsByWorkItem } from '../sessions/registry.js';
 import { isLegacyWorkflowPhaseSession } from '../sessions/legacy-workflow-phase.js';
 import { canMessageSession, employeeSessionsTable, isLiveEmployeeSession } from './employee-sessions.js';
-import { toWorkItemLinkRole } from './link-role.js';
+import { isExecutionAttempt, toWorkItemLinkRole } from './link-role.js';
 import type { WorkItem } from './store.js';
 
 /**
@@ -60,4 +60,25 @@ export function owningEmployeeSession(item: WorkItem, employee: string): Session
     if (session?.employee === employee && canMessageSession(session) && !isLegacyWorkflowPhaseSession(session)) return session;
   }
   return undefined;
+}
+
+/** `owner`'s newest messageable session linked to execute the parent, else the
+ *  session through which the owner holds it from outside (`owningEmployeeSession`).
+ *  An idle or interrupted session counts: a message starts a turn on it. This is the
+ *  session a wake about the Todo's children goes to. */
+export function parentOwnerSession(parent: WorkItem, owner: string): Session | undefined {
+  const working = listSessionsByWorkItem(parent.id)
+    .find((session) => session.employee === owner && isExecutionAttempt(session) && canMessageSession(session));
+  return working ?? owningEmployeeSession(parent, owner);
+}
+
+/**
+ * Whether the session is the one a wake about this Todo's children would reach right
+ * now: the Todo is open (executing, or blocked on someone) and the session is its
+ * owner's session. Detachment never silences the wakes of a Todo its session is
+ * working at this moment.
+ */
+export function ownsOpenTodo(todo: WorkItem | undefined, sessionId: string): boolean {
+  if (!todo || (todo.status !== 'executing' && todo.status !== 'blocked') || !todo.assignee) return false;
+  return parentOwnerSession(todo, todo.assignee)?.id === sessionId;
 }

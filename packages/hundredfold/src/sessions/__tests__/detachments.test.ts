@@ -10,7 +10,7 @@ process.env.HUNDREDFOLD_HOME = home;
 // Passthrough spies: the fast-path test counts how often the walk reaches them.
 vi.mock("../../work-items/employee-session-delegation.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../work-items/employee-session-delegation.js")>();
-  return { ...actual, reportingParentSessionId: vi.fn(actual.reportingParentSessionId) };
+  return { ...actual, reportingParentSessionId: vi.fn(actual.reportingParentSessionId), reportsToNow: vi.fn(actual.reportsToNow) };
 });
 vi.mock("../registry.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../registry.js")>();
@@ -202,7 +202,7 @@ describe("detachedSourceFor", () => {
     const b = session(a).id;
     db.prepare("UPDATE sessions SET parent_session_id = ? WHERE id = ?").run(b, a);
     detachments.detach(p, session(p).id, "operator");
-    const spy = vi.mocked(delegation.reportingParentSessionId);
+    const spy = vi.mocked(delegation.reportsToNow);
     spy.mockClear();
     expect(detachments.detachedSourceFor(p, a)).toBeUndefined();
     expect(spy.mock.calls.length).toBeLessThan(5);
@@ -218,7 +218,7 @@ describe("detachedSourceFor", () => {
 
   it("costs one query and no walk for a target with no active detachment", () => {
     const [p, c, g] = chain(2) as [string, string, string];
-    const walk = vi.mocked(delegation.reportingParentSessionId);
+    const walk = vi.mocked(delegation.reportsToNow);
     const read = vi.mocked(registry.getSession);
     walk.mockClear();
     read.mockClear();
@@ -510,6 +510,33 @@ describe("withdrawDetachedOnlyQueueItems", () => {
       expect(detachments.withdrawDetachedOnlyQueueItems(p).queueItemIds).toEqual([onlyDetached.queueItemId]);
     });
 
+    /** A parent Todo `employee` owns in `status`, one detached child of `p` executing a step of it, and the wake about that step queued for `p`. */
+    function queuedSettleWake(status: "executing" | "in_review") {
+      const employee = `owner-${++seq}`;
+      const p = session(undefined, { employee }).id;
+      const c = session(p).id;
+      const parentTodo = workItems.createWorkItem({ title: "plan", source: "human", status, assignee: employee });
+      workItems.linkSession(parentTodo.id, p, null, "execute");
+      const stepTodo = workItems.createWorkItem({ title: "step", source: "human", parentId: parentTodo.id });
+      workItems.linkSession(stepTodo.id, c, null, "execute");
+      detachments.detach(p, c, "operator");
+      const queued = todoDelivery(p, "todo-child-settled", parentTodo.id, `child-settles:${seq}-${seq}`);
+      settleRow(parentTodo.id, stepTodo.id, queued.id);
+      return { p, queued };
+    }
+
+    it("keeps a child-settled wake about a Todo its target owns and is working", () => {
+      const { p, queued } = queuedSettleWake("executing");
+      expect(detachments.withdrawDetachedOnlyQueueItems(p).queueItemIds).toEqual([]);
+      expect(queueStatus(queued.queueItemId)).toBe("pending");
+    });
+
+    it("withdraws a child-settled wake about a Todo that has left executing", () => {
+      const { p, queued } = queuedSettleWake("in_review");
+      expect(detachments.withdrawDetachedOnlyQueueItems(p).queueItemIds).toEqual([queued.queueItemId]);
+      expect(queueStatus(queued.queueItemId)).toBe("cancelled");
+    });
+
     it("withdraws a quiet escalation about a detached Todo, and not one about the parent's own Todo", () => {
       const [p, c] = chain(1) as [string, string];
       const detachedTodo = workItems.createWorkItem({ title: "c", source: "human" });
@@ -538,6 +565,20 @@ describe("withdrawDetachedOnlyQueueItems", () => {
       const out = detachments.withdrawDetachedOnlyQueueItems(p);
       expect(out.queueItemIds).toEqual([mention.queueItemId]);
       expect(queueStatus(reply.queueItemId)).toBe("pending");
+    });
+
+    it("withdraws a mention written by a session that works a Todo below a detached child's Todo, though no session chain connects them", () => {
+      const [p, c] = chain(1) as [string, string];
+      const dispatched = session().id;
+      const step = workItems.createWorkItem({ title: "step", source: "human" });
+      workItems.linkSession(step.id, c, null, "execute");
+      const below = workItems.createWorkItem({ title: "below", source: "human", parentId: step.id });
+      workItems.linkSession(below.id, dispatched, null, "execute");
+      const byDispatched = commentAdd.addComment({ workItemId: below.id, body: "hey @p", author: "worker", authorKind: "employee", sessionId: dispatched });
+      detachments.detach(p, c, "operator");
+      const mention = todoDelivery(p, "todo-mention", below.id, `mention:${byDispatched.id}`);
+
+      expect(detachments.withdrawDetachedOnlyQueueItems(p).queueItemIds).toEqual([mention.queueItemId]);
     });
   });
 });

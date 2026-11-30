@@ -75,6 +75,8 @@ interface DelegationResponse {
   status?: string;
   title?: string;
   replayed?: boolean;
+  /** `false` when the delegator is detached from the delegate, as stored: the answer to what the delegator will hear, whatever it asked for. */
+  notifyParent?: boolean;
   /** The delegate's session a `freshSession` delegation ended to start this one. */
   replacedSessionId?: string;
   error?: string;
@@ -167,6 +169,8 @@ export function buildDelegationTools(): HundredfoldMcpTool[] {
       const { status, body: resp } = await gatewayRequest(ctx, "POST", "/api/delegations", body);
       if (status >= 400) throw delegationFailure(status, resp);
       const d = (resp ?? {}) as DelegationResponse;
+      // What the caller will hear is what the gateway stored, not what this call asked for: a landing or a replay can find it detached already.
+      const notListening = d.notifyParent === false;
       return {
         workItemId: d.workItemId,
         sessionId: d.sessionId,
@@ -175,11 +179,13 @@ export function buildDelegationTools(): HundredfoldMcpTool[] {
         model: d.model ?? null,
         status: d.status,
         replayed: d.replayed === true,
+        ...(notListening ? { notifyParent: false } : {}),
         ...(d.replacedSessionId ? { replacedSessionId: d.replacedSessionId } : {}),
         hint:
           `Work item ${String(d.workItemId ?? "?")} tracks this; session ${String(d.sessionId ?? "?")} is executing. ` +
-          (notifyParent === false
-            ? `It will not wake you; read_session or ${String(d.workItemId ?? "its Todo")} when you want the result. END YOUR TURN; never poll.`
+          (notListening
+            ? `You are not listening to it: nothing it does wakes you; read_session or ${String(d.workItemId ?? "its Todo")} when you want the result. `
+              + `stop_session { sessionId: "${String(d.sessionId ?? "?")}", detach: false } re-attaches. END YOUR TURN; never poll.`
             : "END YOUR TURN; reply wakes you. Next: read_session; never poll."),
       };
     },

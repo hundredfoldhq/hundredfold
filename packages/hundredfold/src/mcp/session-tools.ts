@@ -136,6 +136,8 @@ interface SessionRecord {
   lastActivity?: string | null;
   lastError?: string | null;
   parentSessionId?: string | null;
+  /** `false` when the caller is detached from the session, as stored. */
+  notifyParent?: boolean;
   stopped?: boolean;
   messages?: Array<{ role?: string; content?: string; timestamp?: number; meta?: unknown; queued?: boolean }>;
 }
@@ -321,7 +323,8 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
         engine: s.engine,
         model: s.model ?? null,
         status: s.status,
-        hint: notifyParent === false
+        ...(s.notifyParent === false ? { notifyParent: false } : {}),
+        hint: s.notifyParent === false
           ? "Session linked to you as a child. It will not wake you; read_session when you want the result. END YOUR TURN; never poll."
           : "Session linked to you as a child. END YOUR TURN; reply wakes you. Next: read_session; never poll.",
       };

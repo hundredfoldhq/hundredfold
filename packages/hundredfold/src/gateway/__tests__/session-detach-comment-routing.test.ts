@@ -119,3 +119,51 @@ describe("G6: a reply to the parent's comment", () => {
     expect(h.deliveriesTo(parent.id, "todo-reply")).toHaveLength(1);
   });
 });
+
+describe("G6: a comment by a session below a detached child's Todo, which no reporting chain connects to it", () => {
+  /**
+   * `alpha`'s session owns a plan and detached from its child `bravo`, which executes a step of it. A session the
+   * Dispatcher started on a Todo below that step reports to nobody, so no session chain reaches the detached child.
+   */
+  function dispatcherBelowDetachedChild(ownedBy: "creator" | "none") {
+    const parent = h.employeeSession("alpha");
+    const child = childOf(parent.id);
+    const step = h.store.createWorkItem({ title: "step", status: "executing", assignee: "bravo", source: "human" });
+    h.store.linkSession(step.id, child.id, null, "execute");
+    const below = h.store.createWorkItem({
+      title: "below the step", status: "executing", assignee: "worker", parentId: step.id,
+      ...(ownedBy === "creator" ? { source: "session" as const, sourceRef: `session:${parent.id}:${crypto.randomUUID()}` } : { source: "human" as const }),
+    });
+    const dispatched = h.executing(below.id, "worker");
+    detachments.detach(parent.id, child.id, "operator");
+    return { parent, child, below, dispatched };
+  }
+
+  it("does not wake the session that created the Todo the comment is on, and counts the wake it dropped", async () => {
+    const { parent, child, below, dispatched } = dispatcherBelowDetachedChild("creator");
+
+    await h.comment(below.id, "@alpha question from below the detached child", { as: dispatched.id });
+
+    expect(h.deliveriesTo(parent.id, "todo-mention")).toEqual([]);
+    expect(suppressedOf(parent.id, child.id)).toBe(1);
+  });
+
+  it("still wakes it for a comment by a session below an attached sibling's Todo", async () => {
+    const { parent, child, below, dispatched } = dispatcherBelowDetachedChild("creator");
+    detachments.reattach(parent.id, child.id, "operator");
+
+    await h.comment(below.id, "@alpha question from below the step", { as: dispatched.id });
+
+    expect(h.deliveriesTo(parent.id, "todo-mention")).toHaveLength(1);
+  });
+
+  it("does not silence the operator, nor a session that does not work the Todo", async () => {
+    const { parent, below } = dispatcherBelowDetachedChild("creator");
+    const stranger = h.employeeSession("bravo", "stranger");
+
+    await h.comment(below.id, "@alpha operator asks");
+    expect(h.deliveriesTo(parent.id, "todo-mention")).toHaveLength(1);
+    await h.comment(below.id, "@alpha a stranger asks", { as: stranger.id });
+    expect(h.deliveriesTo(parent.id, "todo-mention")).toHaveLength(2);
+  });
+});

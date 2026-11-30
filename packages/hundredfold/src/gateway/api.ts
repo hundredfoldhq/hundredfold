@@ -348,7 +348,7 @@ import {
 import { handleHeartbeatApi } from "./heartbeat-api.js";
 import { armChildWatch } from "../heartbeats/child-watch.js";
 import { blockingTodosForCreation, notifyParentRefusal, parseNotifyParent, refusalForBlockingTodos } from "./session-detach-api.js";
-import { detach as detachSession } from "../sessions/detachments.js";
+import { activeDetachment, detach as detachSession } from "../sessions/detachments.js";
 import { handleSelfCompactionApi } from "./self-compaction-api.js";
 import { handleSessionDetachApi } from "./session-detach-api.js";
 import { activeDetachmentIndex, DETACHED_DELIVERY_REASON, sessionDetachmentView, suppressDetachedDelivery, type DetachmentIndex } from "../sessions/detachments.js";
@@ -3539,6 +3539,11 @@ export async function handleApiRequest(
       // an ordinary delegation receipt.
       const parentSessionId = resolveSpawnParentSessionId(delegationCaller, body.parentSessionId, "delegation");
       const delegatorSession = parentSessionId ? getSession(parentSessionId) : undefined;
+      // The flag is judged before a replay is answered: a retry cannot get through what the first call would be refused.
+      const notify = parseNotifyParent(body.notifyParent);
+      if (!notify.ok) return badRequest(res, notify.error);
+      const notifyRefused = notify.notifyParent === false ? notifyParentRefusal(delegationCaller, parentSessionId) : undefined;
+      if (notifyRefused) return json(res, { error: notifyRefused }, 403);
       // A completed first call is the durable idempotency receipt. Resolve it
       // before re-validating the remaining mutable request context: the caller-
       // chosen key owns the result, and an ordinary retry returns the original
@@ -3550,8 +3555,9 @@ export async function handleApiRequest(
           if (!replay.workItemId) {
             return json(res, { error: "delegation idempotency receipt exists without a linked Todo", sessionId: replay.id }, 409);
           }
+          // The stored state, never the replayed request's flag.
           const replayed = delegationReplayBody(replay, !spawned);
-          return json(res, body.notifyParent === false ? { ...replayed, notifyParent: false } : replayed);
+          return json(res, parentSessionId && activeDetachment(parentSessionId, replay.id) ? { ...replayed, notifyParent: false } : replayed);
         }
       }
 
@@ -3581,12 +3587,6 @@ export async function handleApiRequest(
       if (!fallbackParam.ok) return badRequest(res, fallbackParam.error);
       const fresh = parseFreshSession(body.freshSession);
       if (!fresh.ok) return badRequest(res, fresh.error);
-      const notify = parseNotifyParent(body.notifyParent);
-      if (!notify.ok) return badRequest(res, notify.error);
-      const notifyRefused = notify.notifyParent === false ? notifyParentRefusal(delegationCaller, parentSessionId) : undefined;
-      if (notifyRefused) return json(res, { error: notifyRefused }, 403);
-      // `notifyParent: false` detaches the delegator from the delegate it is about to create (or land in), from the first turn on.
-      const detachedFromDelegator = notify.notifyParent === false && !!delegatorSession && !!parentSessionId;
       let attachments: string[] | undefined;
       if (body.attachments !== undefined) {
         if (!Array.isArray(body.attachments) || body.attachments.length > 20) {
@@ -3730,6 +3730,11 @@ export async function handleApiRequest(
         delegatorSessionId: parentSessionId, sessionCallerId: delegationCaller.kind === "session" ? delegationCaller.callerId : undefined,
       });
       if (freshRefusal) return json(res, { error: freshRefusal.error }, freshRefusal.status);
+      // `notifyParent: false` detaches the delegator from the delegate it is about to create (or land in), from the first turn on.
+      // A landing into a session the delegator is already detached from stays detached, flag or not: only an explicit re-attach undoes it.
+      const asksToDetach = notify.notifyParent === false && !!delegatorSession && !!parentSessionId;
+      const alreadyDetached = !!reused && !!parentSessionId && !!activeDetachment(parentSessionId, reused.id);
+      const detachedFromDelegator = asksToDetach || alreadyDetached;
       // The refusal a detach would give, before the Todo is claimed or assigned and before any session exists.
       if (detachedFromDelegator) {
         const blocking = blockingTodosForCreation(parentSessionId!, { workItem, liveSessionId: reused?.id });
@@ -3770,7 +3775,7 @@ export async function handleApiRequest(
           // The detachment is written with the landing, so the delegate's turn for this brief starts already detached.
           const landingClaim = claim;
           initDb().transaction(() => {
-            if (detachedFromDelegator) detachSession(parentSessionId!, reused.id, "creation");
+            if (asksToDetach) detachSession(parentSessionId!, reused.id, "creation");
             landInLiveSession({
               workItem, session: reused, employeeName, delegateEmployee, claim: landingClaim, actor: delegationActor, attachments,
               role: resolveDelegationLinkRole(intent, workItem.status), parentSessionId, brief, title, idempotencyDigest,
@@ -3784,7 +3789,7 @@ export async function handleApiRequest(
         announceDelegation({ ...announcement, session: reused, dispatchedAt: Date.now() });
         if (delegationCaller.kind === "session" && !detachedFromDelegator) armChildWatch(delegationCaller.callerId);
         const landed = reusedDelegationBody(workItem.id, reused, title, { engine: engineName, model: selection.model, effortLevel: selection.effortLevel, fallbackMode: fallbackParam.mode, claudeConfigDir }, config);
-        return json(res, notify.notifyParent === false ? { ...landed, notifyParent: false } : landed);
+        return json(res, detachedFromDelegator ? { ...landed, notifyParent: false } : landed);
       }
       // The key is the session's turn lane: SessionQueue serializes turns per
       // key, so it must be unique per session. Keyed on the Todo alone, every
@@ -3827,7 +3832,7 @@ export async function handleApiRequest(
             ...(delegateEmployee?.displayName ? { delegationEmployeeDisplay: delegateEmployee.displayName } : {}),
           }, selection)),
         });
-        session = detachedFromDelegator
+        session = asksToDetach
           ? initDb().transaction(() => {
             const created = createDelegate();
             detachSession(parentSessionId!, created.id, "creation");
@@ -3850,6 +3855,7 @@ export async function handleApiRequest(
             status: replay.status,
             title: getWorkItem(replay.workItemId)?.title ?? replay.title ?? null,
             replayed: true,
+            ...(parentSessionId && activeDetachment(parentSessionId, replay.id) ? { notifyParent: false } : {}),
           });
         }
         throw spawnErr;
@@ -3925,7 +3931,7 @@ export async function handleApiRequest(
         status: session.status,
         title,
         ...(replaced ? { replacedSessionId: replaced.id } : {}),
-        ...(notify.notifyParent === false ? { notifyParent: false } : {}),
+        ...(detachedFromDelegator ? { notifyParent: false } : {}),
       }, 201);
     }
 
@@ -4002,7 +4008,7 @@ export async function handleApiRequest(
       if (!spawned.ok) return spawned.status === 403 ? json(res, { error: spawned.error }, 403) : badRequest(res, spawned.error);
       if (spawnCaller.kind === "session" && body.parentSessionId === spawnCaller.callerId && !spawnedDetached) armChildWatch(spawnCaller.callerId);
 
-      return json(res, notifyParent.notifyParent === false
+      return json(res, spawnedDetached
         ? { ...serializeSessionResponse(spawned.session, context), notifyParent: false }
         : serializeSessionResponse(spawned.session, context), 201);
     }
