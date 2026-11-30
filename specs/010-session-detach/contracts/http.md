@@ -19,12 +19,13 @@ child (every session whose reporting parent is `:id`).
 
 ## POST /api/sessions/:id/reattach
 
-Request: `{ "childSessionId": string }` (required, 400 without it).
+Request: `{ "childSessionId": string }` (required, 400 without it). Naming the session's own id re-attaches every child it is detached from, mirroring detach-all and `stop_session { detach: false }` on its own id.
 
 | Case | Status | Body |
 | --- | --- | --- |
 | re-attached | 200 | `{ "childSessionId", "reattached": true, "child": { "status", "lastActivity", "workItem": { "id", "status" } \| null }, "suppressedWhileDetached": number }` |
 | not detached | 200 | the same shape with `"reattached": false` (no-op) |
+| own id (re-attach all) | 200 | `{ "reattached": boolean, "children": [<the re-attached shape above, one per child>] }` (`reattached` is false when there was nothing to re-attach) |
 | child not in tree | 404 | `{ error }` |
 
 Re-attaching queues nothing.
