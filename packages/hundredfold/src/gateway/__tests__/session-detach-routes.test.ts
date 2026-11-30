@@ -424,6 +424,22 @@ describe("what a detach does besides recording it", () => {
       expect(open).toBeTruthy();
     });
 
+    it("does not count an open Todo that a detached child is executing", async () => {
+      const p = session();
+      const c = session(p, { employee: "worker" });
+      const anchor = workItems.createWorkItem({ title: "anchor", source: "human", status: "executing", assignee: "someone" });
+      const delegated = workItems.createWorkItem({
+        title: "delegated step", source: "delegation", parentId: anchor.id, status: "executing", assignee: "worker", sourceRef: `delegate:${p}:step`,
+      });
+      workItems.linkSession(delegated.id, c, null, "execute");
+      expect(watch.openChildrenOf(p).todoIds).toContain(delegated.id);
+      watch.armChildWatch(p);
+      const res = await detach(p, { childSessionId: c }, asSession(p));
+      expect(res.status).toBe(200);
+      expect(watch.openChildrenOf(p).todoIds).not.toContain(delegated.id);
+      expect(res.body.heartbeat).toBe("disarmed");
+    });
+
     it("disarms once the remaining attached children have all settled", async () => {
       const p = session();
       const [detachedChild, settled] = [session(p, { running: true }), session(p)];
