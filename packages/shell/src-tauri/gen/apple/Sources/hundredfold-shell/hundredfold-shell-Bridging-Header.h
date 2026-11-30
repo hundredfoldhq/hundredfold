@@ -12,5 +12,7 @@ void hf_voice_on_onset(int64_t segment_id, int64_t played_ms);
 void hf_voice_on_played(uint32_t segment_id);
 void hf_voice_on_stop(const char *reason);
 void hf_voice_on_interruption(bool began, uint64_t suspended_ms);
+void hf_voice_on_playback_issue(const char *kind, int64_t segment_id, int64_t stalled_ms,
+                                int64_t pending_ms, const char *detail);
 
 #endif
