@@ -88,6 +88,22 @@ describe("a delegation that has landed in a live session and not started", () =>
     expect(h.registry.getSessionDelivery(delivery.id)).toMatchObject({ status: "dead_letter" });
   });
 
+  it("reaches a session below a detached child through a delegation that has landed in it and not started", async () => {
+    const p = parentSession();
+    const c = h.registry.createSession({ engine: "codex", source: "web", sourceRef: `c:${crypto.randomUUID()}`, connector: "web", employee: "worker", parentSessionId: p.id });
+    const z = h.registry.createSession({ engine: "codex", source: "web", sourceRef: `z:${crypto.randomUUID()}`, connector: "web", employee: "worker", parentSessionId: c.id });
+    const todo = h.store.createWorkItem({ title: "landing", source: "human", status: "executing", assignee: "worker" });
+    const holder = h.executing(todo.id, "worker");
+    // `z`, which reports to `c`, hands `holder` a Todo: until the brief runs, `holder` reports to whoever it did before.
+    const landed = await h.call("POST", "/api/delegations", { workItemId: todo.id, employee: "worker", task: "carry on" }, sessionHeaders(z.id));
+    expect(landed.body).toMatchObject({ reused: true, sessionId: holder.id });
+    await detachCall(p.id);
+
+    expect(rows(p.id)).toEqual([c.id]);
+    expect(h.delegation.reportingParentSessionId(h.registry.getSession(holder.id)!)).not.toBe(z.id);
+    expect(detachments.detachedSourceFor(p.id, holder.id)).toMatchObject({ childSessionId: c.id });
+  });
+
   it("stays attached to a session that reports to somebody else", async () => {
     const { p, holder } = await landedDelegation();
     const other = parentSession();
