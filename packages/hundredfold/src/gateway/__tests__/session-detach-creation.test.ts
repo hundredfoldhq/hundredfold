@@ -354,3 +354,103 @@ describe("notifyParent: false names only the caller as the parent", () => {
     expect(rowsFor(other.id)).toEqual([{ c: byOperator.body.id, by: "creation", r: null }]);
   });
 });
+
+describe("a landing into a session the delegator is already detached from", () => {
+  const briefOf = (sessionId: string) => {
+    const [{ payload }] = db.prepare("SELECT payload FROM callback_deliveries WHERE target_session_id = ? AND delivery_kind = 'todo-delegation' ORDER BY created_at DESC").all(sessionId) as Array<{ payload: string }>;
+    return (JSON.parse(payload) as { message: string }).message;
+  };
+
+  it("reports the stored detachment, tells the delegate nobody is listening and does not re-attach, though the call named no flag", async () => {
+    const p = parentSession();
+    const item = h.store.createWorkItem({ title: "more for the worker", assignee: "worker", status: "executing" });
+    const holder = h.executing(item.id);
+    expect((await delegateTask({ workItemId: item.id, employee: "worker", notifyParent: false }, sessionHeaders(p.id))).status).toBe(200);
+    db.prepare("DELETE FROM heartbeats").run();
+
+    for (const flag of [{}, { notifyParent: true }]) {
+      const res = await delegateTask({ workItemId: item.id, employee: "worker", ...flag }, sessionHeaders(p.id));
+
+      expect(res).toMatchObject({ status: 200, body: { sessionId: holder.id, reused: true, notifyParent: false } });
+      expect(rowsFor(p.id)).toEqual([{ c: holder.id, by: "creation", r: null }]);
+      expect(briefOf(holder.id)).toContain(handoff.DELEGATOR_NOT_LISTENING_NOTICE);
+      expect(briefOf(holder.id)).not.toContain("your report goes to whoever delegated it");
+      expect(childWatches(p.id)).toEqual([]);
+    }
+    expect(detachments.detachedSourceFor(p.id, h.runBriefTurn(holder.id).id)).toBeDefined();
+  });
+
+  it("runs the Todo refusal on it, flag or not, and writes nothing", async () => {
+    const p = parentSession();
+    const plan = h.store.createWorkItem({ title: "plan", source: "human", status: "executing", assignee: "org-root" });
+    h.store.linkSession(plan.id, p.id, null, "execute");
+    const step = h.store.createWorkItem({ title: "step", source: "human", parentId: plan.id, status: "executing", assignee: "worker" });
+    const holder = h.executing(step.id);
+    // Detached while nothing of the plan's ran in it; the plan's step has been handed to it since.
+    detachments.detach(p.id, holder.id, "operator");
+    const briefsBefore = h.deliveriesTo(holder.id, "todo-delegation").length;
+
+    const res = await delegateTask({ workItemId: step.id, employee: "worker" }, sessionHeaders(p.id));
+
+    expect(res).toMatchObject({ status: 409, body: { blockingTodos: [step.id] } });
+    expect(h.deliveriesTo(holder.id, "todo-delegation")).toHaveLength(briefsBefore);
+    expect(rowsFor(p.id)).toEqual([{ c: holder.id, by: "operator", r: null }]);
+  });
+
+  it("an explicit re-attach is what ends it: the next landing is a plain one", async () => {
+    const p = parentSession();
+    const item = h.store.createWorkItem({ title: "more for the worker", assignee: "worker", status: "executing" });
+    const holder = h.executing(item.id);
+    detachments.detach(p.id, holder.id, "operator");
+    detachments.reattach(p.id, holder.id, "operator");
+
+    const res = await delegateTask({ workItemId: item.id, employee: "worker" }, sessionHeaders(p.id));
+
+    expect(res.status).toBe(200);
+    expect(res.body).not.toHaveProperty("notifyParent");
+    expect(briefOf(holder.id)).toContain("your report goes to whoever delegated it");
+    expect(childWatches(p.id)).toHaveLength(1);
+  });
+});
+
+describe("a replayed delegation", () => {
+  it("echoes the stored detachment, never the retry's flag", async () => {
+    const p = parentSession();
+    const detachedFirst = await delegateTask({ notifyParent: false, idempotencyKey: "replay-stored-off" }, sessionHeaders(p.id));
+    const attachedFirst = await delegateTask({ idempotencyKey: "replay-stored-on" }, sessionHeaders(p.id));
+
+    const offRetry = await delegateTask({ idempotencyKey: "replay-stored-off" }, sessionHeaders(p.id));
+    const onRetry = await delegateTask({ notifyParent: false, idempotencyKey: "replay-stored-on" }, sessionHeaders(p.id));
+
+    expect(offRetry).toMatchObject({ status: 200, body: { replayed: true, sessionId: detachedFirst.body.sessionId, notifyParent: false } });
+    expect(onRetry).toMatchObject({ status: 200, body: { replayed: true, sessionId: attachedFirst.body.sessionId } });
+    expect(onRetry.body).not.toHaveProperty("notifyParent");
+    expect(rowsFor(p.id)).toEqual([{ c: detachedFirst.body.sessionId, by: "creation", r: null }]);
+  });
+
+  it("echoes the stored detachment of a delegation that landed in a live session", async () => {
+    const p = parentSession();
+    const item = h.store.createWorkItem({ title: "more for the worker", assignee: "worker", status: "executing" });
+    h.executing(item.id);
+    const first = await delegateTask({ workItemId: item.id, employee: "worker", notifyParent: false, idempotencyKey: "replay-landed" }, sessionHeaders(p.id));
+    const retry = await delegateTask({ workItemId: item.id, employee: "worker", idempotencyKey: "replay-landed" }, sessionHeaders(p.id));
+
+    expect(first.status).toBe(200);
+    expect(retry).toMatchObject({ status: 200, body: { replayed: true, reused: true, notifyParent: false } });
+  });
+
+  it("refuses a flag the caller may not use before it answers the replay", async () => {
+    const caller = parentSession();
+    const other = parentSession();
+    const first = await delegateTask({ parentSessionId: other.id, idempotencyKey: "replay-refused" }, sessionHeaders(caller.id));
+    expect(first.status).toBe(201);
+
+    const retry = await delegateTask({ notifyParent: false, parentSessionId: other.id, idempotencyKey: "replay-refused" }, sessionHeaders(caller.id));
+    const malformed = await delegateTask({ notifyParent: "false", idempotencyKey: "replay-refused" }, sessionHeaders(caller.id));
+
+    expect(retry.status).toBe(403);
+    expect(retry.body.error).toMatch(/only the session itself, or the operator, can detach/);
+    expect(malformed.status).toBe(400);
+    expect(rowsFor(other.id)).toEqual([]);
+  });
+});

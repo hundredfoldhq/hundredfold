@@ -10,7 +10,7 @@ process.env.HUNDREDFOLD_HOME = home;
 // Passthrough spies: the fast-path test counts how often the walk reaches them.
 vi.mock("../../work-items/employee-session-delegation.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../work-items/employee-session-delegation.js")>();
-  return { ...actual, reportingParentSessionId: vi.fn(actual.reportingParentSessionId) };
+  return { ...actual, reportingParentSessionId: vi.fn(actual.reportingParentSessionId), reportsToNow: vi.fn(actual.reportsToNow) };
 });
 vi.mock("../registry.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../registry.js")>();
@@ -202,7 +202,7 @@ describe("detachedSourceFor", () => {
     const b = session(a).id;
     db.prepare("UPDATE sessions SET parent_session_id = ? WHERE id = ?").run(b, a);
     detachments.detach(p, session(p).id, "operator");
-    const spy = vi.mocked(delegation.reportingParentSessionId);
+    const spy = vi.mocked(delegation.reportsToNow);
     spy.mockClear();
     expect(detachments.detachedSourceFor(p, a)).toBeUndefined();
     expect(spy.mock.calls.length).toBeLessThan(5);
@@ -218,7 +218,7 @@ describe("detachedSourceFor", () => {
 
   it("costs one query and no walk for a target with no active detachment", () => {
     const [p, c, g] = chain(2) as [string, string, string];
-    const walk = vi.mocked(delegation.reportingParentSessionId);
+    const walk = vi.mocked(delegation.reportsToNow);
     const read = vi.mocked(registry.getSession);
     walk.mockClear();
     read.mockClear();

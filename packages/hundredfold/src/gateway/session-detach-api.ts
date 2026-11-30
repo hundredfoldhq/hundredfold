@@ -11,16 +11,14 @@ import {
   reportingChildrenOf,
   todoBelowChildren,
   withdrawDetachedOnlyQueueItems,
-  DETACHMENT_WALK_MAX_HOPS,
   type DetachmentActor,
   type WithdrawnQueueItems,
 } from "../sessions/detachments.js";
 import { releaseHeldReply } from "../sessions/held-replies.js";
-import { getSession, listSessionsByWorkItem } from "../sessions/registry.js";
-import { parentOwnerSession } from "../work-items/child-settle-wake.js";
+import { getSession } from "../sessions/registry.js";
+import { ownsOpenTodo } from "../work-items/todo-owner-session.js";
 import { employeeSessionsTable } from "../work-items/employee-sessions.js";
-import { reportingParentSessionId } from "../work-items/employee-session-delegation.js";
-import { isExecutionAttempt } from "../work-items/link-role.js";
+import { reportingParentSessionId, reportsUpTo } from "../work-items/employee-session-delegation.js";
 import { getWorkItem, listWorkItems, type WorkItem } from "../work-items/store.js";
 import { readJsonBody } from "./http-helpers.js";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
@@ -45,17 +43,9 @@ export interface SessionDetachApiOptions {
 
 type DetachBody = { childSessionId?: unknown };
 
-/** Whether `childId` reports up to `parentId`, by the chain every relay follows, within the walk's cap. */
+/** Whether `childId` reports up to `parentId`, by the walk every relay follows: it counts a delegation that has landed in a live session and not yet started. */
 export function reportsUpToSession(parentId: string, childId: string): boolean {
-  const visited = new Set<string>();
-  let current: string | null = childId;
-  for (let hops = 0; current && hops <= DETACHMENT_WALK_MAX_HOPS && !visited.has(current); hops++) {
-    visited.add(current);
-    const session: Session | undefined = getSession(current);
-    current = session ? reportingParentSessionId(session) : null;
-    if (current === parentId) return true;
-  }
-  return false;
+  return childId !== parentId && reportsUpTo(childId, parentId);
 }
 
 /** Every Todo the session is linked to: its own, and the ones the employee-session record names for it. */
@@ -67,21 +57,24 @@ function linkedTodoIds(parent: Session): Set<string> {
   return ids;
 }
 
-function isExecutedBy(item: WorkItem | undefined, sessionId: string): item is WorkItem {
-  return item?.status === "executing" && listSessionsByWorkItem(item.id).some((session) => session.id === sessionId && isExecutionAttempt(session));
-}
-
-/** The Todos the session relies on its children's wakes to finish: ones it executes, and ones its employee holds blocked. */
+/**
+ * The Todos the session relies on its children's wakes to finish: the open ones (executing, or blocked
+ * on someone) whose child-settle wake would reach this session, judged by the owner-session
+ * resolution the wake itself uses, so a Todo this session owns as its creator or delegator, or through
+ * its employee-session record, with no execute link, counts as well.
+ */
 function todosWaitingOnWakes(parent: Session): WorkItem[] {
-  const held = new Map<string, WorkItem>();
+  const employee = parent.employee;
+  if (!employee) return [];
+  const candidates = new Map<string, WorkItem>();
   for (const id of linkedTodoIds(parent)) {
     const item = getWorkItem(id);
-    if (isExecutedBy(item, parent.id)) held.set(item.id, item);
+    if (item) candidates.set(item.id, item);
   }
-  const employee = parent.employee;
-  const blocked = employee ? listWorkItems({ status: "blocked", assignee: employee }) : [];
-  for (const item of blocked) if (parentOwnerSession(item, employee!)?.id === parent.id) held.set(item.id, item);
-  return [...held.values()];
+  for (const status of ["executing", "blocked"] as const) {
+    for (const item of listWorkItems({ status, assignee: employee })) candidates.set(item.id, item);
+  }
+  return [...candidates.values()].filter((item) => item.assignee === employee && ownsOpenTodo(item, parent.id));
 }
 
 /**
