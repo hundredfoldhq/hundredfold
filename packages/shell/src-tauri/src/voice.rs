@@ -120,6 +120,10 @@ struct Active {
 /// access to Tauri state.
 static ACTIVE: Mutex<Option<Active>> = Mutex::new(None);
 static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+/// Bumped by every Stop that reaches [`deliver`]. A start waiting for an ending session compares it to the
+/// value it saw when it began waiting: a Stop in between was meant for the session being started, which is
+/// not in the slot yet, so the start gives up instead of claiming the slot and running unstoppably.
+static STOP_EPOCH: AtomicU64 = AtomicU64::new(0);
 /// Capture blocks handed over by the platform, their bytes, and those dropped because the session
 /// was not keeping up. Plain counters: the capture thread does no formatting for them.
 static CAPTURE_BLOCKS: AtomicU64 = AtomicU64::new(0);
@@ -151,10 +155,13 @@ pub fn platform_capture(bytes: &[u8]) {
 /// An event from platform audio: an onset, a segment that finished playing, a
 /// Stop from the notification or lock screen, or an audio interruption.
 pub fn platform_event(input: Input) {
-    deliver(&ACTIVE, input);
+    deliver(&ACTIVE, &STOP_EPOCH, input);
 }
 
-fn deliver(slot: &Mutex<Option<Active>>, input: Input) {
+fn deliver(slot: &Mutex<Option<Active>>, epoch: &AtomicU64, input: Input) {
+    if matches!(input, Input::Stop { .. }) {
+        epoch.fetch_add(1, Ordering::SeqCst);
+    }
     if let Ok(active) = slot.lock() {
         if let Some(active) = active.as_ref() {
             // The Stop is only queued: the session ends when its task next reads the queue. Say so
@@ -175,6 +182,8 @@ enum Refused {
     /// A session is running and nobody has asked it to stop, or one that was asked to stop did not
     /// finish ending in time.
     Busy { active_run: u64 },
+    /// A Stop arrived while the start was waiting for the slot.
+    Stopped,
     /// The slot's lock was poisoned.
     Unavailable,
 }
@@ -182,7 +191,9 @@ enum Refused {
 enum Claim {
     Claimed,
     /// Held by a session whose stop was requested but whose teardown is not finished.
-    Ending,
+    Ending {
+        active_run: u64,
+    },
     Held {
         active_run: u64,
     },
@@ -199,7 +210,9 @@ fn try_claim(slot: &Mutex<Option<Active>>, pending: &mut Option<Active>) -> Clai
         let status = lock_status(&current.status);
         if status.running {
             return if status.stopping {
-                Claim::Ending
+                Claim::Ending {
+                    active_run: current.id,
+                }
             } else {
                 Claim::Held {
                     active_run: current.id,
@@ -213,26 +226,37 @@ fn try_claim(slot: &Mutex<Option<Active>>, pending: &mut Option<Active>) -> Clai
 
 /// Claims the slot. A session that is still ending (its stop was requested, its teardown is not
 /// finished) is waited for up to `wait`, because the usual cause is a start tapped right after a stop;
-/// a session that is simply running is refused at once.
+/// a session that is simply running is refused at once. A Stop that arrives during the wait cancels the
+/// start: it was asked for after this start began, so it is aimed at the session being started.
 async fn claim_slot(
     slot: &Mutex<Option<Active>>,
+    epoch: &AtomicU64,
     active: Active,
     wait: Duration,
 ) -> Result<(), Refused> {
     let mut pending = Some(active);
+    let began = epoch.load(Ordering::SeqCst);
     let deadline = tokio::time::Instant::now() + wait;
     loop {
+        if epoch.load(Ordering::SeqCst) != began {
+            return Err(Refused::Stopped);
+        }
         match try_claim(slot, &mut pending) {
-            Claim::Claimed => return Ok(()),
+            Claim::Claimed => {
+                // A Stop that came in between the check above and the claim could not reach this
+                // session (it was not in the slot yet), so look again now that it is.
+                if epoch.load(Ordering::SeqCst) != began {
+                    if let Ok(mut held) = slot.lock() {
+                        *held = None;
+                    }
+                    return Err(Refused::Stopped);
+                }
+                return Ok(());
+            }
             Claim::Held { active_run } => return Err(Refused::Busy { active_run }),
             Claim::Unavailable => return Err(Refused::Unavailable),
-            Claim::Ending => {
+            Claim::Ending { active_run } => {
                 if tokio::time::Instant::now() >= deadline {
-                    let active_run = slot
-                        .lock()
-                        .ok()
-                        .and_then(|held| held.as_ref().map(|a| a.id))
-                        .unwrap_or(0);
                     return Err(Refused::Busy { active_run });
                 }
                 tokio::time::sleep(STOP_POLL).await;
@@ -343,6 +367,7 @@ pub async fn voice_start<R: Runtime>(
     let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let claimed = claim_slot(
         &ACTIVE,
+        &STOP_EPOCH,
         Active {
             id,
             control: control_tx.clone(),
@@ -357,6 +382,16 @@ pub async fn voice_start<R: Runtime>(
         Err(Refused::Busy { active_run }) => {
             diag_warn!(
                 "event=voice_start_refused run={id} session_id={} reason=busy active_run={active_run} ms={}",
+                input.session_id,
+                started_at.elapsed().as_millis()
+            );
+            return Err(NativeError::voice_busy());
+        }
+        Err(Refused::Stopped) => {
+            // Refused as busy: the web side treats that quietly when the person has stopped, which is
+            // the one way to get here.
+            diag_warn!(
+                "event=voice_start_cancelled run={id} session_id={} reason=stop_while_waiting ms={}",
                 input.session_id,
                 started_at.elapsed().as_millis()
             );
@@ -932,6 +967,10 @@ mod tests {
         }
     }
 
+    fn epoch() -> std::sync::atomic::AtomicU64 {
+        std::sync::atomic::AtomicU64::new(0)
+    }
+
     fn holder(slot: &super::Mutex<Option<super::Active>>) -> Option<u64> {
         slot.lock().unwrap().as_ref().map(|a| a.id)
     }
@@ -942,6 +981,7 @@ mod tests {
         let started = std::time::Instant::now();
         let result = tauri::async_runtime::block_on(super::claim_slot(
             &slot,
+            &epoch(),
             newcomer(),
             std::time::Duration::from_secs(5),
         ));
@@ -957,6 +997,7 @@ mod tests {
         let (slot, status) = slot_with(true, false);
         super::deliver(
             &slot,
+            &epoch(),
             super::Input::Stop {
                 reason: "user".into(),
             },
@@ -969,6 +1010,7 @@ mod tests {
         });
         let result = tauri::async_runtime::block_on(super::claim_slot(
             &slot,
+            &epoch(),
             newcomer(),
             std::time::Duration::from_secs(3),
         ));
@@ -981,6 +1023,7 @@ mod tests {
         let (slot, _status) = slot_with(true, true);
         let result = tauri::async_runtime::block_on(super::claim_slot(
             &slot,
+            &epoch(),
             newcomer(),
             std::time::Duration::from_millis(60),
         ));
@@ -989,12 +1032,71 @@ mod tests {
     }
 
     #[test]
+    fn a_stop_while_a_start_waits_cancels_the_start_instead_of_leaving_it_running() {
+        // The old session is ending; a start is waiting for it; the person taps stop. That stop is
+        // aimed at the session being started, which is not in the slot, so it must not be lost: the
+        // start has to give up rather than claim the slot once the old session has ended.
+        let (slot, status) = slot_with(true, true);
+        let epoch = epoch();
+        let result = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                super::deliver(
+                    &slot,
+                    &epoch,
+                    super::Input::Stop {
+                        reason: "user".into(),
+                    },
+                );
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                status.lock().unwrap().running = false;
+            });
+            tauri::async_runtime::block_on(super::claim_slot(
+                &slot,
+                &epoch,
+                newcomer(),
+                std::time::Duration::from_secs(3),
+            ))
+        });
+        assert_eq!(result, Err(super::Refused::Stopped));
+        // The new session never took the slot, so nothing is left running.
+        assert_eq!(holder(&slot), Some(1));
+    }
+
+    #[test]
+    fn a_stop_that_came_before_the_start_began_waiting_does_not_cancel_it() {
+        let (slot, status) = slot_with(true, false);
+        let epoch = epoch();
+        super::deliver(
+            &slot,
+            &epoch,
+            super::Input::Stop {
+                reason: "user".into(),
+            },
+        );
+        let ending = status.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            ending.lock().unwrap().running = false;
+        });
+        let result = tauri::async_runtime::block_on(super::claim_slot(
+            &slot,
+            &epoch,
+            newcomer(),
+            std::time::Duration::from_secs(3),
+        ));
+        assert_eq!(result, Ok(()));
+        assert_eq!(holder(&slot), Some(2));
+    }
+
+    #[test]
     fn only_a_stop_marks_a_session_as_ending() {
         let (slot, status) = slot_with(true, false);
-        super::deliver(&slot, super::Input::Ptt { down: true });
+        super::deliver(&slot, &epoch(), super::Input::Ptt { down: true });
         assert!(!status.lock().unwrap().stopping);
         super::deliver(
             &slot,
+            &epoch(),
             super::Input::Stop {
                 reason: "notification".into(),
             },
@@ -1007,6 +1109,7 @@ mod tests {
         let (slot, _status) = slot_with(false, false);
         let result = tauri::async_runtime::block_on(super::claim_slot(
             &slot,
+            &epoch(),
             newcomer(),
             std::time::Duration::from_secs(1),
         ));

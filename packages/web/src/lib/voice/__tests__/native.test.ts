@@ -138,7 +138,7 @@ describe("NativeVoiceSession start while the shell is still releasing the previo
     const second = new NativeVoiceSession(value, OPTIONS)
     const started = second.start()
     await Promise.resolve()
-    expect(voiceStart).toHaveBeenCalledTimes(1) // sent now, the shell would still be ending the first run
+    expect(voiceStart).toHaveBeenCalledTimes(1) // only the first run's start: the second is held back until the stop is answered
     expect(voicePhase(second.getSnapshot())).toBe("connecting")
     answerStop()
     await started
@@ -151,9 +151,7 @@ describe("NativeVoiceSession start while the shell is still releasing the previo
     const first = new NativeVoiceSession(value, OPTIONS)
     await first.start()
     first.stop()
-    await Promise.resolve() // the stop is answered
-    await Promise.resolve()
-    await Promise.resolve()
+    await new Promise<void>((resolve) => setTimeout(resolve, 0)) // the stop is answered
     const second = new NativeVoiceSession(value, OPTIONS)
     void second.start()
     expect(voiceStart).toHaveBeenCalledTimes(2) // synchronous, inside the tap
@@ -198,6 +196,20 @@ describe("NativeVoiceSession start while the shell is still releasing the previo
     expect(voiceStart).toHaveBeenCalledTimes(1)
     expect(session.getSnapshot()).toMatchObject({ status: "off" })
     expect(session.getSnapshot().error).toBeNull()
+  })
+
+  it("stops the shell again when the person stopped while the shell was still answering the start", async () => {
+    let answerStart: (value: { ok: boolean }) => void = () => {}
+    const voiceStart = vi.fn(() => new Promise<{ ok: boolean }>((resolve) => { answerStart = resolve }))
+    const { value } = bridge({ voiceStart } as unknown as Partial<NativeVoiceBridge>)
+    const session = new NativeVoiceSession(value, OPTIONS)
+    const started = session.start()
+    session.stop()
+    expect(value.voiceStop).toHaveBeenCalledTimes(1) // may have reached the shell before the session existed there
+    answerStart({ ok: true })
+    await started
+    expect(value.voiceStop).toHaveBeenCalledTimes(2)
+    expect(session.getSnapshot()).toMatchObject({ status: "off" })
   })
 
   it("does not ask again for any other failure", async () => {

@@ -21,7 +21,9 @@ hardware (bounded at three seconds). A `voice_start` that arrives while the prev
 been asked to stop but has not finished ending waits for it, up to the same bound, and is refused
 with `voice-busy` only when a session is running that nobody asked to stop, or when the ending one
 does not finish. The web side also waits for its own `voice_stop` to answer before starting
-again, and asks again a few times after a `voice-busy`.
+again, and asks again a few times after a `voice-busy`. A `voice_stop` that arrives while a
+`voice_start` is waiting cancels that start (answered `voice-busy`, which the web side ignores once
+the person has stopped); the web side also repeats its stop if a start was answered after it.
 
 ## Events (Rust → web), on a Tauri channel
 

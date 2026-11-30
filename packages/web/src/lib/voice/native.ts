@@ -191,6 +191,13 @@ export class NativeVoiceSession implements VoiceController {
           return
         }
         voiceLog.info("native_voice_started", { ok: result.ok, wait_ms: voiceNow() - this.startedAt })
+        // The person stopped while the shell was still answering this start. Its stop may have reached the
+        // shell before the session existed there, so stop again: nothing else would end this run.
+        if (result.ok && this.stopping && run === this.run) {
+          voiceLog.info("native_voice_stop_repeated", { wait_ms: voiceNow() - this.startedAt })
+          this.requestStop()
+          return
+        }
         if (!result.ok) this.store.dispatch({ type: "failed", message: nativeStartMessage("unsupported") })
       },
       (error: unknown) => {
@@ -206,11 +213,16 @@ export class NativeVoiceSession implements VoiceController {
     this.talking = false
     voiceLog.info("session_stop", { kind: "native", status: this.store.snapshot.status, run_ms: Math.round(voiceNow() - this.startedAt), forwarded: this.forwarded })
     dropHandoff(this)
+    this.requestStop()
+    this.store.dispatch({ type: "stopped" })
+  }
+
+  /** Asks the shell to stop, and remembers the answer so a start that follows waits for it. */
+  private requestStop(): void {
     const stopped = this.bridge.voiceStop().then(() => undefined, () => undefined).finally(() => {
       if (pendingStops.get(this.bridge) === stopped) pendingStops.delete(this.bridge)
     })
     pendingStops.set(this.bridge, stopped)
-    this.store.dispatch({ type: "stopped" })
   }
 
   dispose(): void {
