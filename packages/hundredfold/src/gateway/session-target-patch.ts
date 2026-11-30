@@ -1,7 +1,9 @@
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { HundredfoldConfig, JsonObject, Session } from "../shared/types.js";
 import { leftTranscriptOf } from "../sessions/left-transcript.js";
-import { getSession, switchSessionTarget, type SwitchSessionTargetOptions } from "../sessions/registry.js";
+import { getSession, switchSessionTarget, updateSession, type SwitchSessionTargetOptions } from "../sessions/registry.js";
+import type { AccountPick } from "../shared/fallback-chain-wire.js";
+import { readAccountPick } from "../sessions/account-pick-meta.js";
 import { recordSwitchNotice, type LastSwitch } from "../sessions/switch-notice.js";
 import { chargeAccountStart } from "../sessions/account-pin.js";
 import { resolveSwitchTarget, staysInSlot, type SwitchResolution, type SwitchTargetView } from "../sessions/switch-target.js";
@@ -65,6 +67,17 @@ function switchWrite(body: TargetPatchInput["body"], resolved: Extract<SwitchRes
 }
 
 /**
+ * A session the balancer pinned onto its own login, told to run on that login unbalanced (`profile: null`): it stays in its slot, so
+ * nothing moves, but the balancer's record goes, or the session would go on resolving against the chain its pick came from and read as balanced.
+ */
+function clearedPick(session: Session, accountPick: AccountPick | null | undefined): TargetPatchResult {
+  if (accountPick !== null || readAccountPick(session.transportMeta) === undefined) return { kind: "none" };
+  const { accountPick: _pick, ...meta } = (session.transportMeta ?? {}) as JsonObject;
+  const updated = updateSession(session.id, { transportMeta: meta });
+  return updated ? { kind: "switched", session: updated } : { kind: "none" };
+}
+
+/**
  * The switch a PUT/PATCH asks for, if it asks for one. `none` when the request names no
  * engine or profile that moves the session (the route then handles model/effort as before).
  */
@@ -75,7 +88,7 @@ export function patchSessionTarget(input: TargetPatchInput): TargetPatchResult {
   const resolved = resolveSwitchTarget(config, session, body, { caller: "operator" });
   if (!resolved.ok) return { kind: "refused", error: resolved.error };
   const { target, own } = resolved;
-  if (staysInSlot(config, session, target, resolved.remoteAccountPin)) return { kind: "none" };
+  if (staysInSlot(config, session, target, resolved.remoteAccountPin)) return clearedPick(session, resolved.accountPick);
   if (input.busy) return { kind: "refused", error: "Cannot switch engine or profile while a turn is running, waiting, or queued" };
 
   const lastSwitch = operatorSwitchRecord(session, config, own, target);

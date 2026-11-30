@@ -14,7 +14,8 @@ import { usePrimaryProfiles } from './use-primary-profiles'
 import { useOpencodeAccounts } from './use-opencode-accounts'
 import { accountOfModelId, accountSelection, opencodeAvailable, type OpencodeAccountChoice } from './opencode-accounts'
 import { engineDisplayName } from '@/lib/engine-names'
-import { BALANCED_LABEL, OPENCODE_BALANCED_LABEL, OWN_LOGIN_LABEL } from './model-picker-panels'
+import { BALANCED_LABEL, MAIN_LOGIN_LABEL, OPENCODE_BALANCED_LABEL, OWN_LOGIN_LABEL } from './model-picker-panels'
+import { OWN_LOGIN_PROFILE } from './new-chat-helpers'
 
 export interface SelectorValue {
   engine?: string
@@ -230,12 +231,13 @@ function opencodeChipLabel(modelId: string, accounts: OpencodeAccountChoice[], b
  * a new chat only one it may start on. A remote employee runs on its host's Claude login, which has no name
  * here: no segment. With opencode accounts declared it names the account the model is served through.
  */
-function chipProfileLabel(o: { engine: string; modelId: string; accounts: OpencodeAccountChoice[]; balancedAccount?: string; claude: { mode: 'new' | 'existing'; employeeRemote?: boolean; effective?: string; own?: string; balanced?: boolean } }): string | undefined {
+function chipProfileLabel(o: { engine: string; modelId: string; accounts: OpencodeAccountChoice[]; balancedAccount?: string; claude: { mode: 'new' | 'existing'; employeeRemote?: boolean; effective?: string; own?: string; balanced?: boolean; ownLoginLabel?: string } }): string | undefined {
   if (o.engine === 'opencode') return opencodeChipLabel(o.modelId, o.accounts, o.balancedAccount)
   if (o.engine !== 'claude' || o.claude.employeeRemote) return undefined
   // A new chat with no profile named is balanced across its group when it has one; an existing chat shows the account it is on.
   const plain = o.claude.mode === 'new' && o.claude.balanced ? BALANCED_LABEL : OWN_LOGIN_LABEL
-  return (o.claude.mode === 'new' ? o.claude.effective : o.claude.own) ?? plain
+  const shown = o.claude.mode === 'new' ? o.claude.effective : o.claude.own
+  return (shown === OWN_LOGIN_PROFILE ? o.claude.ownLoginLabel ?? MAIN_LOGIN_LABEL : shown) ?? plain
 }
 
 /**
@@ -257,7 +259,7 @@ export function ModelSelectorRow({ mode, value, onChange, pendingNote, errorNote
   const { data: registry, isLoading } = useModelRegistry()
   const engine = useResolvedEngine(registry, mode, value, onChange)
   const profilesEnabled = Boolean(allowProfiles)
-  const { profiles, effective: effectiveProfile, balanced, balancedProvider } = usePrimaryProfiles(profilesEnabled, value.profile, employeeRemote, mode === 'new' ? employee : undefined)
+  const { profiles, effective: effectiveProfile, balanced, ownLoginLabel, balancedProvider } = usePrimaryProfiles(profilesEnabled, value.profile, employeeRemote, mode === 'new' ? employee : undefined)
   const opencodeAccounts = useOpencodeAccounts(opencodeAvailable(registry))
   // Only a new chat starts a session the balancer picks for; an existing chat shows the account it is on.
   const balancedAccount = mode === 'new' ? opencodeAccounts.find((a) => a.provider === balancedProvider)?.name : undefined
@@ -275,7 +277,7 @@ export function ModelSelectorRow({ mode, value, onChange, pendingNote, errorNote
   const pickProfile = (profile: string | undefined) => onChange(profileSelection(registry, engine, modelId, value, profile))
   const pickModel = (next: string) => onChange(withProfile({ engine, model: next, effortLevel: clampEffort(effortLevelsFor(registry, engine, next), value.effortLevel) }, value.profile))
 
-  const profileLabel = chipProfileLabel({ engine, modelId, accounts: opencodeAccounts, balancedAccount, claude: { mode, employeeRemote, effective: effectiveProfile, own: value.profile, balanced } })
+  const profileLabel = chipProfileLabel({ engine, modelId, accounts: opencodeAccounts, balancedAccount, claude: { mode, employeeRemote, effective: effectiveProfile, own: value.profile, balanced, ownLoginLabel } })
 
   return (
     <DropdownMenu>
@@ -286,7 +288,7 @@ export function ModelSelectorRow({ mode, value, onChange, pendingNote, errorNote
         sideOffset={8}
         className="w-64 max-w-[calc(100vw-2rem)] rounded-[var(--radius-lg)] p-1.5"
       >
-        <ModelPicker registry={registry} engine={engine} modelId={modelId} onPickEngine={pickEngine} onPickModel={pickModel} profiles={profilesEnabled ? profiles : undefined} profile={mode === 'existing' ? value.profile : effectiveProfile} balanced={mode === 'new' && balanced} onPickProfile={profilesEnabled ? pickProfile : undefined} accounts={opencodeAccounts} onPickAccount={pickAccount} balancedAccount={balancedAccount}>
+        <ModelPicker registry={registry} engine={engine} modelId={modelId} onPickEngine={pickEngine} onPickModel={pickModel} profiles={profilesEnabled ? profiles : undefined} profile={mode === 'existing' ? value.profile : effectiveProfile} balanced={mode === 'new' && balanced} ownLoginLabel={ownLoginLabel} onPickProfile={profilesEnabled ? pickProfile : undefined} accounts={opencodeAccounts} onPickAccount={pickAccount} balancedAccount={balancedAccount}>
           <EffortRow efforts={efforts} effort={effort} onPick={(level) => onChange(withProfile({ engine, model: modelId, effortLevel: level }, value.profile))} />
           <SelectorNotes mode={mode} errorNote={errorNote} pendingNote={pendingNote} />
           <ContextFooter usage={formatContextUsage(contextTokens, contextWindowFor(registry, engine, modelId))} />

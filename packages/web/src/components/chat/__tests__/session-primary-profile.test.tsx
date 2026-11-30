@@ -319,6 +319,16 @@ describe('effectivePrimaryProfile', () => {
     expect(effectivePrimaryProfile({ profile: 'work', declared: ['work'], employeeRemote: true })).toBeUndefined()
     expect(effectivePrimaryProfile({ declared: ['work'] })).toBeUndefined()
   })
+
+  it('passes the own-login choice only beside a balanced split, for a local employee', () => {
+    expect(effectivePrimaryProfile({ profile: '@own', declared: ['work'], balanced: true })).toBe('@own')
+    expect(effectivePrimaryProfile({ profile: '@own', declared: undefined, balanced: true })).toBe('@own')
+    expect(effectivePrimaryProfile({ profile: '@own', declared: ['work'] })).toBeUndefined()
+    expect(effectivePrimaryProfile({ profile: '@own', declared: ['work'], balanced: true, employeeRemote: true })).toBeUndefined()
+    expect(composeSessionEngine('claude', '@own')).toBe('claude:@own')
+    expect(composeSessionEngine('opencode', '@own')).toBe('opencode')
+    expect(buildNewSessionParams({ message: 'hi', selectedEmployee: null, engine: 'claude', profile: '@own' }).engine).toBe('claude:@own')
+  })
 })
 
 describe('a fresh continuation chat', () => {

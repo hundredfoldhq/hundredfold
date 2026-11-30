@@ -240,6 +240,106 @@ describe("a session that names a profile", () => {
   });
 });
 
+describe("a session that names the own login (claude:@own)", () => {
+  const firstPick = async (): Promise<string> => pickOf(registry.getSession((await spawn({ employee: "a-worker" })).body.id)!)!.picked;
+
+  it("is the claude engine on no profile, with no pick, and charges no start", async () => {
+    // Starts naming the own login: none is balanced, none spends a turn of the rotation.
+    for (let n = 0; n < 3; n++) {
+      const created = await spawn({ employee: "a-worker", engine: "claude:@own" });
+      expect(created.status).toBe(201);
+      const session = registry.getSession(created.body.id)!;
+      expect(session.engine).toBe("claude"); // never the sentinel
+      expect(session.claudeConfigDir).toBeNull();
+      expect(pickOf(session)).toBeUndefined();
+      expect(accountOf(session)).toBe("claude");
+    }
+    // The rotation is where a fresh one starts (60/40: the own login first, then A): a charged start would have moved it on.
+    expect(await firstPick()).toBe("claude");
+    expect(await firstPick()).toBe(KEY_A);
+  });
+
+  it("is not balanced for the instance default (no employee) either, and a delegation names it the same way", async () => {
+    const bare = await spawn({ engine: "claude:@own" });
+    expect(bare.status).toBe(201);
+    const bareSession = registry.getSession(bare.body.id)!;
+    expect([bareSession.engine, bareSession.claudeConfigDir, pickOf(bareSession)]).toEqual(["claude", null, undefined]);
+
+    const delegated = await delegate({ engine: "claude:@own" });
+    expect(delegated.status).toBe(201);
+    const delegatedSession = registry.getSession(delegated.body.sessionId)!;
+    expect([delegatedSession.engine, delegatedSession.claudeConfigDir, pickOf(delegatedSession)]).toEqual(["claude", null, undefined]);
+  });
+
+  it("is allowed a department-scoped caller's spawn and a remote employee, where a declared profile is refused", async () => {
+    // The scoped caller and remote refusals are in resolvePrimaryEngine's own tests; here the route accepts the sentinel and still refuses an unknown name.
+    expect((await spawn({ employee: "a-worker", engine: "claude:@own" })).status).toBe(201);
+    expect((await spawn({ employee: "a-worker", engine: "claude:nobody" })).status).toBe(400);
+  });
+
+  it("keeps the chain with its group: a limit can still move it on as the operator's chain says", async () => {
+    const created = await spawn({ employee: "a-worker", engine: "claude:@own" });
+    const got = await call("GET", `/api/sessions/${created.body.id}`);
+    expect(got.body.fallback.chain.pick).toBeUndefined();
+    expect(got.body.fallback.chain.source).toBe("engine");
+    const accounts = got.body.fallback.chain.links.map((link: { account: string }) => link.account);
+    expect(accounts[0]).toBe("claude"); // its own target: the default login
+    expect(accounts).toContain(KEY_A); // the group's other member is still in the chain
+    // A balanced session of the same config reads its pick; this one reads none.
+    const balanced = await spawn({ employee: "a-worker", engine: "claude" });
+    expect(pickOf(registry.getSession(balanced.body.id)!)).toBeDefined();
+  });
+
+  it("is refused on a session that already exists with a message that says what to send instead", async () => {
+    const created = await spawn({ employee: "a-worker" });
+    const refused = await call("PATCH", `/api/sessions/${created.body.id}`, { engine: "claude:@own" });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toMatch(/"profile": null/);
+  });
+});
+
+describe("an existing balanced session switched to its own login (profile: null)", () => {
+  it("loses its pick and its pin: pinned to another account, it moves to the own login", async () => {
+    writeUsage({ claude: 95, [KEY_A]: 5 }); // A has the headroom: the balanced start pins there
+    const created = await spawn({ employee: "a-worker" });
+    const before = registry.getSession(created.body.id)!;
+    expect(before.claudeConfigDir).toBe(DIR_A);
+    expect(pickOf(before)!.picked).toBe(KEY_A);
+    registry.updateSession(before.id, { status: "idle" }); // no turn in flight: a move waits for one
+
+    const switched = await call("PATCH", `/api/sessions/${before.id}`, { profile: null });
+    expect(switched.status).toBe(200);
+    const after = registry.getSession(before.id)!;
+    expect(after.claudeConfigDir).toBeNull();
+    expect(pickOf(after)).toBeUndefined();
+  });
+
+  it("loses its pick when the balancer had pinned it onto the own login, though nothing else moves", async () => {
+    writeUsage({ claude: 5, [KEY_A]: 95 }); // the own login has the headroom: the balanced start is the own login, stored as no profile
+    const created = await spawn({ employee: "a-worker" });
+    const before = registry.getSession(created.body.id)!;
+    expect(before.claudeConfigDir).toBeNull();
+    expect(pickOf(before)!.picked).toBe("claude");
+
+    const switched = await call("PATCH", `/api/sessions/${before.id}`, { profile: null });
+    expect(switched.status).toBe(200);
+    const after = registry.getSession(before.id)!;
+    expect(after.claudeConfigDir).toBeNull();
+    expect(after.engine).toBe("claude");
+    expect(pickOf(after)).toBeUndefined();
+    // It is a Claude session with no pick and no profile: the same as one started on claude:@own.
+    const own = registry.getSession((await spawn({ employee: "a-worker", engine: "claude:@own" })).body.id)!;
+    expect([after.claudeConfigDir, pickOf(after)]).toEqual([own.claudeConfigDir, pickOf(own)]);
+  });
+
+  it("a session with no pick is left untouched by the same request", async () => {
+    const own = registry.getSession((await spawn({ employee: "a-worker", engine: "claude:@own" })).body.id)!;
+    const again = await call("PATCH", `/api/sessions/${own.id}`, { profile: null });
+    expect(again.status).toBe(400); // nothing to change
+    expect(registry.getSession(own.id)!.transportMeta).toEqual(own.transportMeta);
+  });
+});
+
 describe("starts that are not charged", () => {
   const firstPick = async (): Promise<string> => pickOf(registry.getSession((await spawn({ employee: "a-worker" })).body.id)!)!.picked;
 

@@ -11,7 +11,7 @@ import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
 import { orgRegistry } from "../gateway/org-registry.js";
 import { engineInstalledWhereRun } from "./availability-registry.js";
 import { standingOverride } from "./engine-override-revert.js";
-import { namesClaudeProfile } from "./primary-profile.js";
+import { namesClaudeProfile, namesOwnLogin } from "./primary-profile.js";
 import { scopedSwitchRefusal } from "./scoped-engine.js";
 import { ownClaudeAccountOf, withoutAccountOverride } from "./session-account.js";
 import { validateNewSessionSelection } from "./session-patch.js";
@@ -145,6 +145,7 @@ function isOwnTarget(config: HundredfoldConfig, session: Session, own: SwitchTar
 }
 
 function engineRefusal(config: HundredfoldConfig, session: Session, engine: string, opts: ResolveOptions): SwitchResolution | undefined {
+  if (namesOwnLogin(engine)) return refusal("invalid-target", `engine "${engine}" names the own login; name the engine and give a null profile`);
   if (namesClaudeProfile(engine)) return refusal("invalid-target", `engine "${engine}" names a Claude profile; name the engine and give the profile separately`);
   if (!getModelRegistry(config)[engine]) return refusal("invalid-target", `unknown engine "${engine}"`);
   const scoped = scopedSwitchRefusal(session, engine);

@@ -2,6 +2,7 @@ import { useFallbackChains } from '@/hooks/use-fallback-chains'
 import type { FallbackChainsResponse } from '@hundredfold/fallback-chain-wire'
 import { pickEngine } from '@/lib/account-pick-format'
 import { effectivePrimaryProfile, startableProfileNames } from './new-chat-helpers'
+import { MAIN_LOGIN_LABEL, OWN_LOGIN_LABEL } from './model-picker-panels'
 
 /** The pick a new session of the chat's subject (its employee, else the engine) would make now, when its chain opens with a group that holds its own account. */
 function startPickOf(chains: FallbackChainsResponse | undefined, employee: string | undefined, engine: 'claude' | 'opencode') {
@@ -13,6 +14,13 @@ function startPickOf(chains: FallbackChainsResponse | undefined, employee: strin
 function hasHomeGroup(chains: FallbackChainsResponse | undefined, employee: string | undefined): boolean {
   const pick = startPickOf(chains, employee, 'claude')
   return pick !== undefined && pickEngine(pick) === 'claude'
+}
+
+/** What the explicit own-login row is called: "Main login" when the chat's subject runs on the gateway's own login, "Own login" when its own login is a named profile. */
+function ownLoginLabelOf(chains: FallbackChainsResponse | undefined, employee: string | undefined): string {
+  const [kind, id] = employee ? ['employee', employee] : ['engine', 'claude']
+  const account = chains?.subjects?.find((s) => s.kind === kind && s.id === id)?.primary?.account
+  return account === undefined || account === 'claude' ? MAIN_LOGIN_LABEL : OWN_LOGIN_LABEL
 }
 
 /** The provider a model id is served under: `opencode-go/glm-5` is `opencode-go`. */
@@ -47,13 +55,16 @@ function balancedOpencodeProvider(chains: FallbackChainsResponse | undefined, em
 export function usePrimaryProfiles(enabled: boolean, profile: string | undefined, employeeRemote: boolean | undefined, employee?: string) {
   const { data: chains } = useFallbackChains(employee, enabled)
   const declared = enabled ? startableProfileNames(chains) : undefined
+  const balanced = enabled && !employeeRemote && hasHomeGroup(chains, employee)
   return {
     /** The default option spreads new sessions across a group by headroom. */
-    balanced: enabled && !employeeRemote && hasHomeGroup(chains, employee),
+    balanced,
+    /** The row that pins a new session to the own login beside it (`claude:@own`), and what it is called. Meaningful only when `balanced`. */
+    ownLoginLabel: ownLoginLabelOf(chains, employee),
     /** The provider a new opencode session is balanced from (a remote employee's too: the gateway reads the readings), or undefined. */
     balancedProvider: enabled ? balancedOpencodeProvider(chains, employee) : undefined,
     /** Rows to offer; empty while unconfirmed or for a remote employee. */
     profiles: employeeRemote || !declared ? [] : declared,
-    effective: enabled ? effectivePrimaryProfile({ profile, declared, employeeRemote }) : undefined,
+    effective: enabled ? effectivePrimaryProfile({ profile, declared, employeeRemote, balanced }) : undefined,
   }
 }

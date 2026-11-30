@@ -8,6 +8,12 @@ export interface NewSessionSelectorValue {
   profile?: string
 }
 
+/**
+ * The profile value that means "this employee's own login, never balanced". It rides beside the declared account names, so the one
+ * composer below sends it as `claude:@own`; an account name starts with a letter or a digit, so it never collides with one.
+ */
+export const OWN_LOGIN_PROFILE = '@own'
+
 /** The one place the primary profile is composed into the engine string the gateway takes: `claude:<name>`. */
 export function composeSessionEngine(engine?: string | null, profile?: string | null): string | undefined {
   if (!engine) return undefined
@@ -24,7 +30,10 @@ export function effectivePrimaryProfile(opts: {
   profile?: string | null
   declared?: readonly string[] | null
   employeeRemote?: boolean
+  /** The chat's default option is a balanced split: only then is "own login" a choice beside it. */
+  balanced?: boolean
 }): string | undefined {
+  if (opts.profile === OWN_LOGIN_PROFILE) return opts.balanced && !opts.employeeRemote ? OWN_LOGIN_PROFILE : undefined
   if (!opts.profile || opts.employeeRemote || !opts.declared) return undefined
   return opts.declared.includes(opts.profile) ? opts.profile : undefined
 }
