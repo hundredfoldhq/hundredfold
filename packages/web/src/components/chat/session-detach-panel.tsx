@@ -61,13 +61,13 @@ function ChildRows({ detachments, byId, actions }: {
             <strong>{childLabel(byId.get(d.childSessionId), d.childSessionId)}</strong>{' '}
             detached {when(d.createdAt)} · {d.suppressed} suppressed {d.suppressed === 1 ? 'wake' : 'wakes'}
           </span>
-          <button type="button" disabled={actions.pending} onClick={() => actions.run(d.childSessionId, false)}>Re-attach</button>
+          <button type="button" style={BTN} disabled={actions.pending} onClick={() => actions.run(d.childSessionId, false)}>Re-attach</button>
         </div>
       ))}
       {attached.map((c) => (
         <div key={c} data-testid="attached-child" style={ROW}>
           <span>{childLabel(byId.get(c), c)}</span>
-          <button type="button" disabled={actions.pending} onClick={() => actions.run(c, true)}>Detach</button>
+          <button type="button" style={BTN} disabled={actions.pending} onClick={() => actions.run(c, true)}>Detach</button>
         </div>
       ))}
     </>
@@ -116,7 +116,13 @@ export function SessionDetachPanel({ sessionId }: { sessionId: string }) {
   )
 }
 
-const PANEL = { display: 'flex', flexDirection: 'column', gap: 4, padding: '6px 12px', fontSize: 12, borderBottom: '1px solid var(--separator)' } as const
+/** Floats under the pane's title bar so it is visible over the transcript without moving it. */
+const PANEL = {
+  position: 'absolute', top: 64, left: 12, right: 12, zIndex: 20, display: 'flex', flexDirection: 'column', gap: 6,
+  padding: '8px 12px', fontSize: 12, borderRadius: 12, border: '1px solid var(--separator)',
+  background: 'var(--bg-secondary, var(--bg))', boxShadow: '0 4px 16px rgba(0,0,0,.25)',
+} as const
 const ROW = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 } as const
 const NOTICE = { color: 'var(--text-secondary)' } as const
 const ALERT = { color: 'var(--system-red)' } as const
+const BTN = { color: 'var(--accent)', background: 'none', border: 'none', cursor: 'pointer', fontSize: 12 } as const
