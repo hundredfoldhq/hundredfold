@@ -6,6 +6,7 @@ import { TODO_DISPATCHER_NAME } from "../gateway/system-employees.js";
 import { isSessionInFlight } from "../work-items/open-delegations.js";
 import { walkWillStart } from "../work-items/quiet-children.js";
 import { employeeSessionsTable } from "../work-items/employee-sessions.js";
+import { detachedSourceFor, detachedTodoSourceFor } from "../sessions/detachments.js";
 import { disarmHeartbeat, getHeartbeat } from "./store.js";
 import { HEARTBEAT_NO_CHANGE_REPLY } from "./turn-origin.js";
 import type { Heartbeat } from "./types.js";
@@ -15,6 +16,8 @@ export const CHILD_WATCH_PURPOSE = "child-watch";
 export const CHILD_WATCH_EVERY_SECONDS = 3600;
 export const CHILD_WATCH_TTL_MS = 24 * 3600 * 1000;
 export const CHILD_WATCH_DISARM_REASON = "children-settled";
+/** Why a child-watch is disarmed when its session detaches from the last child it was watching. */
+export const CHILD_WATCH_DETACHED_REASON = "children-detached";
 export const CHILD_WATCH_MESSAGE =
   "Child check (armed by the gateway because you have open child work): run get_work_item_tree on " +
   "your Todo and read the child sessions you started; act on any child that has settled. " +
@@ -107,7 +110,8 @@ function isWatchersOwnWork(child: ChildRow, watcherId: string, watcherEmployee: 
  * about it can do nothing. A settled child (`blocked`, on the operator or anyone
  * else, or `in_review`) is not open either: its settling already woke the parent.
  * A child the session is working itself ({@link isWatchersOwnWork}) is looked
- * through: its own children are judged in its place.
+ * through: its own children are judged in its place. Work below a child the
+ * session has detached from is not open either: the session asked not to hear of it.
  */
 export function openChildrenOf(sessionId: string): OpenChildren {
   const db = initDb();
@@ -139,8 +143,10 @@ export function openChildrenOf(sessionId: string): OpenChildren {
     }
   };
   for (const row of rows) judge(row, 0);
-  const sessionIds = listChildSessions(sessionId).filter(isSessionInFlight).map((child) => child.id);
-  return { todoIds: [...todoIds].sort(), sessionIds };
+  const sessionIds = listChildSessions(sessionId)
+    .filter((child) => isSessionInFlight(child) && !detachedSourceFor(sessionId, child.id))
+    .map((child) => child.id);
+  return { todoIds: [...todoIds].filter((id) => !detachedTodoSourceFor(sessionId, id)).sort(), sessionIds };
 }
 
 /** Why a due heartbeat is a child-watch with nothing left to watch, else null. */
@@ -209,18 +215,32 @@ export function staleChildWatchWakeReason(queueItemId: string | undefined, now =
 /**
  * Disarm the session's child-watch heartbeat when it has no open children, so no
  * idle wake is ever sent. Returns whether it disarmed one. Never throws.
+ * `reason` is what the disarmed heartbeat records.
  */
-export function releaseChildWatchIfSettled(sessionId: string, now = Date.now()): boolean {
+export function releaseChildWatchIfSettled(sessionId: string, now = Date.now(), reason = CHILD_WATCH_DISARM_REASON): boolean {
   try {
     const { todoIds, sessionIds } = openChildrenOf(sessionId);
     if (todoIds.length > 0 || sessionIds.length > 0) return false;
     const ids = initDb().prepare(`
       SELECT id FROM heartbeats WHERE owner_session_id = ? AND purpose = ? AND status = 'armed'
     `).pluck().all(sessionId, CHILD_WATCH_PURPOSE) as string[];
-    for (const id of ids) disarmHeartbeat(id, CHILD_WATCH_DISARM_REASON, now);
+    for (const id of ids) disarmHeartbeat(id, reason, now);
     return ids.length > 0;
   } catch (error) {
     logger.warn(`[heartbeats] child-watch release for session ${sessionId} failed: ${error instanceof Error ? error.message : String(error)}`);
     return false;
   }
+}
+
+/**
+ * After the session detached from children: the child-watch it holds is disarmed
+ * (`children-detached`) when no attached open child remains. `armed` means one is
+ * still watching a child the session listens to; `none` that it held no watch.
+ */
+export function releaseChildWatchAfterDetach(sessionId: string, now = Date.now()): "disarmed" | "armed" | "none" {
+  const armed = () => initDb().prepare("SELECT 1 FROM heartbeats WHERE owner_session_id = ? AND purpose = ? AND status = 'armed' LIMIT 1")
+    .get(sessionId, CHILD_WATCH_PURPOSE) !== undefined;
+  if (!armed()) return "none";
+  releaseChildWatchIfSettled(sessionId, now, CHILD_WATCH_DETACHED_REASON);
+  return armed() ? "armed" : "disarmed";
 }
