@@ -11,7 +11,7 @@ import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
 import { orgRegistry } from "../gateway/org-registry.js";
 import { engineInstalledWhereRun } from "./availability-registry.js";
 import { standingOverride } from "./engine-override-revert.js";
-import { namesClaudeProfile } from "./primary-profile.js";
+import { namesClaudeProfile, namesOwnLogin } from "./primary-profile.js";
 import { scopedSwitchRefusal } from "./scoped-engine.js";
 import { ownClaudeAccountOf, withoutAccountOverride } from "./session-account.js";
 import { validateNewSessionSelection } from "./session-patch.js";
@@ -67,6 +67,8 @@ export type SwitchResolution =
     ok: true; target: SwitchTargetView; own: SwitchTargetView; sameTarget: boolean;
     /** What the switch writes of the balancer's record: the pick (an engine-only switch onto Claude whose chain opens with a group), null to clear it (the switch names a profile), absent to leave it. */
     accountPick?: AccountPick | null;
+    /** The explicit own-login choice (`transportMeta.ownLogin`), written in the same write as the pick: true when the switch names the own login (a null or empty profile on Claude), false when any other choice replaces it (a named profile, a balanced pick, another engine), absent when the switch leaves it. */
+    ownLogin?: boolean;
     /** The same for a remote employee's session: the declared remote account it is pinned to, null to remove an earlier pin, absent to leave it. */
     remoteAccountPin?: RemoteAccountPin | null;
   }
@@ -145,6 +147,7 @@ function isOwnTarget(config: HundredfoldConfig, session: Session, own: SwitchTar
 }
 
 function engineRefusal(config: HundredfoldConfig, session: Session, engine: string, opts: ResolveOptions): SwitchResolution | undefined {
+  if (namesOwnLogin(engine)) return refusal("invalid-target", `engine "${engine}" names the own login; name the engine and give an empty profile`);
   if (namesClaudeProfile(engine)) return refusal("invalid-target", `engine "${engine}" names a Claude profile; name the engine and give the profile separately`);
   if (!getModelRegistry(config)[engine]) return refusal("invalid-target", `unknown engine "${engine}"`);
   const scoped = scopedSwitchRefusal(session, engine);
@@ -325,6 +328,13 @@ function pickWrite(engine: string, from: { session: Session; engine: string }, r
   return accountPick === undefined ? {} : { accountPick };
 }
 
+/** What the switch writes of the own-login marker: set by a switch that names the own login, cleared by every other choice of account or engine, else left. */
+function ownLoginWrite(engine: string, from: { engine: string }, request: SwitchRequest, balanced: AccountPin | undefined): boolean | undefined {
+  if (engine === "claude" && (request.profile === null || request.profile === "")) return true;
+  const namesProfile = engine === "claude" && typeof request.profile === "string";
+  return balanced || namesProfile || engine !== from.engine ? false : undefined;
+}
+
 /**
  * What the switch writes of a remote employee's account pin: the balancer's own (a pick, or null when it picked the employee's login),
  * or null when a session holding a pin is told to run as its own login (a profile named on Claude), else nothing. A session with no pin
@@ -358,6 +368,10 @@ function markedTarget(target: SwitchTargetView, session: Session, how: { balance
   return keepsPin ? { ...target, keepsRemotePin: true } : target;
 }
 
+function ownLoginFields(ownLogin: boolean | undefined): { ownLogin?: boolean } {
+  return ownLogin === undefined ? {} : { ownLogin };
+}
+
 /** The target built and judged for the caller: what the balancer's picks write, the refusals a session asking meets, and whether it is where the session already runs. */
 function finishSwitch(
   config: HundredfoldConfig,
@@ -376,7 +390,8 @@ function finishSwitch(
   if (refused) return refused;
   return {
     ok: true, target, own, sameTarget: isOwnTarget(config, session, own, target, after),
-    ...pickWrite(engine, { session, engine: own.engine }, request, balanced), ...(remoteAccountPin === undefined ? {} : { remoteAccountPin }),
+    ...pickWrite(engine, { session, engine: own.engine }, request, balanced), ...ownLoginFields(ownLoginWrite(engine, own, request, balanced)),
+    ...(remoteAccountPin === undefined ? {} : { remoteAccountPin }),
   };
 }
 

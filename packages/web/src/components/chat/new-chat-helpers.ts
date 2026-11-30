@@ -1,4 +1,5 @@
 import type { FallbackChainsResponse } from '@hundredfold/fallback-chain-wire'
+import { pickEngine } from '@/lib/account-pick-format'
 
 export interface NewSessionSelectorValue {
   engine?: string
@@ -6,6 +7,23 @@ export interface NewSessionSelectorValue {
   effortLevel?: string
   /** Declared Claude account the new chat starts on; kept beside the bare engine, never inside it. */
   profile?: string
+}
+
+/**
+ * The profile value that means "this employee's own login, never balanced". It rides beside the declared account names, so the one
+ * composer below sends it as `claude:@own`; an account name starts with a letter or a digit, so it never collides with one.
+ */
+export const OWN_LOGIN_PROFILE = '@own'
+
+/**
+ * Whether a session record says the operator chose the own login unbalanced (`transportMeta.ownLogin`, written by `claude:@own` and by a
+ * switch naming no profile). Only that: a Claude session with no pick and no profile may as well predate balancing, or have had no group
+ * to balance across, so a missing pick is no evidence of a choice. Whether the choice is one at all is the chain's to say (a home group).
+ */
+export function sessionChoseOwnLogin(session: { engine?: unknown; transportMeta?: unknown } | null | undefined): boolean {
+  if (!session || session.engine !== 'claude') return false
+  const meta = session.transportMeta
+  return Boolean(meta && typeof meta === 'object' && (meta as { ownLogin?: unknown }).ownLogin === true)
 }
 
 /** The one place the primary profile is composed into the engine string the gateway takes: `claude:<name>`. */
@@ -24,7 +42,10 @@ export function effectivePrimaryProfile(opts: {
   profile?: string | null
   declared?: readonly string[] | null
   employeeRemote?: boolean
+  /** The chat's default option is a balanced split: only then is "own login" a choice beside it. */
+  balanced?: boolean
 }): string | undefined {
+  if (opts.profile === OWN_LOGIN_PROFILE) return opts.balanced && !opts.employeeRemote ? OWN_LOGIN_PROFILE : undefined
   if (!opts.profile || opts.employeeRemote || !opts.declared) return undefined
   return opts.declared.includes(opts.profile) ? opts.profile : undefined
 }
@@ -158,4 +179,29 @@ export const UNKNOWN_SESSION_PROFILE = 'Unknown profile'
 export function sessionProfileValue(claudeProfile: { name?: string | null } | null | undefined): string | undefined {
   if (!claudeProfile) return undefined
   return claudeProfile.name ?? UNKNOWN_SESSION_PROFILE
+}
+
+/** The pick a new session of the chat's subject (its employee, else the engine) would make now, when its chain opens with a group that holds its own account. */
+function startPickOf(chains: FallbackChainsResponse | undefined, employee: string | undefined, engine: 'claude' | 'opencode') {
+  const [kind, id] = employee ? ['employee', employee] : ['engine', engine]
+  return chains?.subjects?.find((s) => s.kind === kind && s.id === id)?.startPick
+}
+
+/** Whether the chat's subject (its employee, else the Claude engine) has a chain opening with a group of Claude accounts that holds its own. An opencode group is the opencode rows' to say. */
+export function hasHomeGroup(chains: FallbackChainsResponse | undefined, employee: string | undefined): boolean {
+  const pick = startPickOf(chains, employee, 'claude')
+  return pick !== undefined && pickEngine(pick) === 'claude'
+}
+
+/**
+ * The profile a continuation chat starts on: the previous session's declared account, if it is still declared; else, for a session on
+ * whose own-login choice the record carries, the own login again when its chain has a home group (without one the bare engine already
+ * is the own login). A session with no marker (balanced, plain, or from before balancing) continues bare.
+ */
+export function continuationProfile(
+  previous: { profile?: string; ownLogin?: boolean; employee?: string },
+  chains: FallbackChainsResponse | undefined,
+): string | undefined {
+  if (previous.profile) return effectivePrimaryProfile({ profile: previous.profile, declared: startableProfileNames(chains) })
+  return previous.ownLogin && hasHomeGroup(chains, previous.employee) ? OWN_LOGIN_PROFILE : undefined
 }

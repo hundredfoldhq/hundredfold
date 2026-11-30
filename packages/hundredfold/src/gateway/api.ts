@@ -365,7 +365,7 @@ import { handleSessionWaitsApi } from "./session-waits-api.js";
 import { handleToolDetailsApi } from "./tool-details-api.js";
 import { handleSubagentTranscriptApi } from "./subagent-transcript-api.js";
 import { resolveScopedCaller } from "./department-scope/caller.js";
-import { namesClaudeProfile, resolvePrimaryEngine } from "../sessions/primary-profile.js";
+import { choosesAccount, namesClaudeProfile, namesOwnLogin, resolvePrimaryEngine } from "../sessions/primary-profile.js";
 import { handleDepartmentsApi } from "./departments-api.js";
 import { setWorkItemSprint, type Sprint } from "../work-items/sprints.js";
 import { readCreateSprint, sprintRow } from "./work-item-create-sprint.js";
@@ -2000,6 +2000,9 @@ export async function handleApiRequest(
           return badRequest(res, "engine must be a non-empty string");
         }
         requestedEngine = body.engine.trim();
+        if (namesOwnLogin(requestedEngine)) {
+          return badRequest(res, `engine "${requestedEngine}" names the own login, which is chosen when a session is created; to move an existing session to it send "profile": null, and keep engine an engine name`);
+        }
         if (namesClaudeProfile(requestedEngine)) {
           return badRequest(res, `engine "${requestedEngine}" names a Claude profile, which is chosen when a session is created; to change it afterwards send "profile", and keep engine an engine name`);
         }
@@ -2016,6 +2019,8 @@ export async function handleApiRequest(
         busy: blocksEngineSwitch(getSessionTransportState(session, context)),
       });
       if (moved.kind === "refused") return badRequest(res, moved.error);
+      // A session balanced onto its own login, sent to it unbalanced: the pick goes with whatever else the request changes.
+      if (moved.kind === "none" && moved.transportMeta) updates.transportMeta = moved.transportMeta;
       if (moved.kind === "switched") {
         const switched = Object.keys(updates).length > 0 ? updateSession(params.id, updates) ?? moved.session : moved.session;
         context.emit("session:updated", { sessionId: params.id });
@@ -3631,7 +3636,7 @@ export async function handleApiRequest(
         engine: todoOverride.engine ?? requestedEngine,
         model: todoOverride.engine ? todoOverride.model ?? undefined : body.model,
         effortLevel: body.effortLevel,
-      }, { ...(todoOverride.engine ? { employee: employeeName } : employeeDefaults), ...(fallbackMode ? { fallbackMode } : {}), ...(claudeConfigDir ? { namedProfile: true } : {}) });
+      }, { ...(todoOverride.engine ? { employee: employeeName } : employeeDefaults), ...(fallbackMode ? { fallbackMode } : {}), ...(choosesAccount(primary) ? { namedProfile: true } : {}) });
       if (!selection.ok) return badRequest(res, selection.error || "invalid engine/model/effort");
       // The Todo's skills are preloaded by prefixing the brief the delegate reads.
       const brief = todoOverride.prefix + task;
@@ -3792,7 +3797,7 @@ export async function handleApiRequest(
             [DELEGATION_COMPLETION_TRACKED_META_KEY]: true,
             ...(replaced ? { [REPLACED_SESSION_META_KEY]: replaced.id } : {}),
             ...(delegateEmployee?.displayName ? { delegationEmployeeDisplay: delegateEmployee.displayName } : {}),
-          }, selection)),
+          }, { ...selection, ...(primary?.ownLogin ? { ownLogin: true } : {}) })),
         });
         chargeAccountStart(selection);
       } catch (spawnErr) {

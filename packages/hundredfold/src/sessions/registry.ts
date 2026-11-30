@@ -1300,6 +1300,8 @@ export interface SwitchSessionTargetOptions {
   lastSwitch?: JsonObject;
   /** The account balancer's record, written in the same write: set by an engine-only switch onto Claude that picked an account, `null` removes an earlier one (the switch pinned a profile), absent leaves it. */
   accountPick?: AccountPick | null;
+  /** The explicit own-login choice (`transportMeta.ownLogin`), written in the same write as the pick so the two never disagree: `true` records it, `false` removes it (any other choice), absent leaves it. A pick always removes it. */
+  ownLogin?: boolean;
   /** A remote employee's account pin, written in the same write: a pin set by an engine-only switch onto Claude that picked a remote account, `null` removes an earlier one (the switch picked the employee's own login), absent leaves it. */
   remoteAccountPin?: RemoteAccountPin | null;
 }
@@ -1402,6 +1404,9 @@ function switchedMeta(session: Session, opts: SwitchSessionTargetOptions, target
   if (opts.lastSwitch) meta.lastSwitch = opts.lastSwitch;
   if (opts.accountPick) meta.accountPick = opts.accountPick as unknown as JsonObject;
   else if (opts.accountPick === null) delete meta.accountPick;
+  // A pick says the balancer chose; the marker says the operator did. A write never leaves both.
+  if (opts.ownLogin === true && !opts.accountPick) meta.ownLogin = true;
+  else if (opts.ownLogin === false || opts.accountPick) delete meta.ownLogin;
   return (metaWithRemoteAccountPin(meta as JsonObject, opts.remoteAccountPin) ?? meta) as JsonObject;
 }
 

@@ -104,3 +104,17 @@ describe("a remote employee's session the balancer leaves on its own login", () 
     expect(meta(session)?.remoteAccountPin).toBeUndefined();
   });
 });
+
+describe("a remote employee's session that names the own login (claude:@own)", () => {
+  it("runs on the host's own login: no pick and no pin, even where the balancer would have chosen the spare", async () => {
+    writeUsage({ [OWN_KEY]: 100, [SPARE_KEY]: 0 });
+    const created = await spawn({ employee: "a-worker", engine: "claude:@own" });
+    expect(created.status).toBe(201);
+    const session = registry.getSession(created.body.id)!;
+    expect(session.engine).toBe("claude");
+    expect(meta(session)?.accountPick).toBeUndefined();
+    expect(meta(session)?.remoteAccountPin).toBeUndefined();
+    expect(session.claudeConfigDir ?? null).toBeNull();
+    expect((session.transportMeta as { ownLogin?: unknown } | null)?.ownLogin).toBe(true);
+  });
+});

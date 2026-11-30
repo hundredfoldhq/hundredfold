@@ -12,6 +12,7 @@ import type { EngineRegistryEntry, ModelInfo } from '@/lib/api'
 import { engineDisplayName } from '@/lib/engine-names'
 import type { ModelList } from './use-model-list'
 import type { OpencodeAccountChoice } from './opencode-accounts'
+import { OWN_LOGIN_PROFILE } from './new-chat-helpers'
 
 const SECTION_LABEL = 'px-2 pt-0.5 pb-1 text-[length:var(--text-caption2)] font-[var(--weight-bold)] uppercase tracking-[0.4px] text-[var(--text-quaternary)]'
 
@@ -184,13 +185,17 @@ function opencodeRowsOf(opencode: OpencodeRows, engine: string) {
 
 /** The plain Claude row's name: the own login, or the balanced split when the subject's chain opens with a group holding it. */
 export const OWN_LOGIN_LABEL = 'Own login'
+export const MAIN_LOGIN_LABEL = 'Main login'
 export const BALANCED_LABEL = 'Balanced (by headroom)'
 
 /** Claude, listed once per profile; the plain row is the employee's/gateway's own login, named as such, or "Balanced" when a group spreads new sessions by headroom (it sends no profile either way). */
-function claudeRowsOf(profiles: string[], profile: string | undefined, engine: string, balanced: boolean | undefined, onChooseProfile: (profile: string | undefined) => void) {
+function claudeRowsOf(profiles: string[], profile: string | undefined, engine: string, split: { balanced?: boolean; ownLoginLabel?: string }, onChooseProfile: (profile: string | undefined) => void) {
+  const { balanced, ownLoginLabel } = split
   const name = engineDisplayName('claude')
   return [
     <EngineRow key="claude" label={`${name} · ${balanced ? BALANCED_LABEL : OWN_LOGIN_LABEL}`} on={engine === 'claude' && !profile} onPick={() => onChooseProfile(undefined)} />,
+    // Beside the balanced split, the own login alone: with no group the plain row above already is that.
+    ...(balanced ? [<EngineRow key="claude:@own" label={`${name} · ${ownLoginLabel ?? MAIN_LOGIN_LABEL}`} on={engine === 'claude' && profile === OWN_LOGIN_PROFILE} onPick={() => onChooseProfile(OWN_LOGIN_PROFILE)} />] : []),
     ...profiles.map((p) => (
       <EngineRow key={`claude:${p}`} label={`${name} · ${p}`} on={engine === 'claude' && profile === p} onPick={() => onChooseProfile(p)} />
     )),
@@ -199,7 +204,7 @@ function claudeRowsOf(profiles: string[], profile: string | undefined, engine: s
 
 /** The engine list: pick one to browse its models. With declared Claude accounts, Claude is listed once per profile;
  *  with declared opencode accounts, opencode is listed once per account. */
-export function EnginePanel({ engines, engine, onBack, onChoose, onRefresh, profiles, profile, balanced, onChooseProfile, opencode }: {
+export function EnginePanel({ engines, engine, onBack, onChoose, onRefresh, profiles, profile, balanced, ownLoginLabel, onChooseProfile, opencode }: {
   engines: EngineRegistryEntry[]
   engine: string
   onBack: () => void
@@ -210,13 +215,15 @@ export function EnginePanel({ engines, engine, onBack, onChoose, onRefresh, prof
   profile?: string
   /** The plain Claude row is the balanced split, not the own login. */
   balanced?: boolean
+  /** What the own-login row beside the balanced split is called: "Main login", or "Own login" when the employee's own login is a named profile. */
+  ownLoginLabel?: string
   onChooseProfile?: (profile: string | undefined) => void
   /** Declared opencode accounts; absent or empty leaves opencode as one row. */
   opencode?: OpencodeRows
 }) {
   const rowsOf = (e: EngineRegistryEntry) => {
     if (e.name === 'opencode' && opencode?.accounts.length) return opencodeRowsOf(opencode, engine)
-    if (e.name === 'claude' && profiles?.length && onChooseProfile) return claudeRowsOf(profiles, profile, engine, balanced, onChooseProfile)
+    if (e.name === 'claude' && profiles?.length && onChooseProfile) return claudeRowsOf(profiles, profile, engine, { balanced, ownLoginLabel }, onChooseProfile)
     return [<EngineRow key={e.name} label={engineDisplayName(e.name)} on={e.name === engine} onPick={() => onChoose(e.name)} />]
   }
   return (

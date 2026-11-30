@@ -41,7 +41,7 @@ import { useOnboardingSeed } from '@/components/chat/use-onboarding-seed'
 
 const CliTerminal = lazy(() => import('@/components/cli-terminal').then(m => ({ default: m.CliTerminal })))
 import type { CliTerminalHandle } from '@/components/cli-terminal'
-import { buildNewSessionParams, composeSessionEngine, resolveNewSessionSelector, sessionProfileValue, shouldPersistNewSessionSelector } from '@/components/chat/new-chat-helpers'
+import { buildNewSessionParams, composeSessionEngine, resolveNewSessionSelector, sessionProfileValue, sessionChoseOwnLogin, shouldPersistNewSessionSelector } from '@/components/chat/new-chat-helpers'
 import { readNewSessionSelector, writeNewSessionSelector } from '@/components/chat/new-session-selector'
 import { Slot } from '@/contrib/slot'
 import { AREAS } from '@/contrib/types'
@@ -694,7 +694,8 @@ export function ChatPane({
             allowProfiles
             onEffectiveProfile={setEffectiveProfile}
             employeeRemote={sessionId ? sessionEmployeeRemote : selectedEmployeeRemote}
-            employee={selectedEmployee ?? undefined}
+            employee={(sessionId ? sessionEmployeeName : selectedEmployee) ?? undefined}
+            ownLoginChosen={sessionId ? sessionChoseOwnLogin(currentSession) : undefined}
           />
           {/* Never locked by a running turn: a change reaches the gateway at once and applies from the next usage limit. */}
           <FallbackModeChip
