@@ -1,5 +1,5 @@
 import { initDb } from "../shared/db.js";
-import { getSession, listChildSessions, listSessionsByWorkItem } from "./registry.js";
+import { deadLetterSessionDelivery, getSession, listChildSessions, listSessionsByWorkItem } from "./registry.js";
 import { parseDispatchPayload } from "./queue-dispatch.js";
 import { LATERAL_STALL_DELIVERY_KIND } from "./lateral-notice-staleness.js";
 import { isExecutionAttempt } from "../work-items/link-role.js";
@@ -68,6 +68,9 @@ export const DETACHABLE_SESSION_DELIVERY_KINDS: ReadonlySet<string> = new Set([
   "rate-limit-resumed",
   LATERAL_STALL_DELIVERY_KIND,
 ]);
+
+/** The dead-letter reason of a delivery a detachment silenced; `callback_deliveries.last_error` carries it. */
+export const DETACHED_DELIVERY_REASON = "detached";
 
 /** Whether the parent has any active detachment: one indexed read, the whole cost of the common case. */
 export function hasActiveDetachments(parentId: string): boolean {
@@ -211,6 +214,26 @@ export function detachedSourceFor(targetId: string, sourceSessionId: string): De
 }
 
 /**
+ * Gate G1, the message route's callback branch: a claimed delivery that comes
+ * from a detached source is given up on. It is dead-lettered `detached` and
+ * counted, so no retry or boot replay can deliver it later. Only the kinds in
+ * `DETACHABLE_SESSION_DELIVERY_KINDS` are judged; everything else, and a
+ * deliberate `send_to_session` (which never has a delivery row), passes. Returns
+ * the detachment that silenced it.
+ */
+export function suppressDetachedDelivery(
+  delivery: { id: string; targetSessionId: string; sourceKind: string; sourceId: string; deliveryKind: string },
+): Detachment | undefined {
+  if (delivery.sourceKind !== "session" || !DETACHABLE_SESSION_DELIVERY_KINDS.has(delivery.deliveryKind)) return undefined;
+  const detachment = detachedSourceFor(delivery.targetSessionId, delivery.sourceId);
+  if (!detachment) return undefined;
+  initDb().transaction(() => {
+    if (deadLetterSessionDelivery(delivery.id, DETACHED_DELIVERY_REASON)) noteSuppressed(detachment.parentSessionId, detachment.childSessionId);
+  })();
+  return detachment;
+}
+
+/**
  * The same question for a Todo: it lies below a detached child when a session
  * executing it, or any Todo above it, does. The first such detachment is returned.
  */
@@ -286,20 +309,26 @@ export interface WithdrawnQueueItems {
  * its detachment; their transcript banners stay, as a stop leaves them.
  *
  * `options.queueItemIds` narrows it to those rows (a queued wake judged at the
- * moment it would run). Runs inside the caller's transaction when there is one.
+ * moment it would run). `options.running` lets those rows be judged after the
+ * queue has taken them: their deliveries are dead-lettered and the row is left
+ * for the queue, which closes it when the turn that was never started returns.
+ * Runs inside the caller's transaction when there is one.
  */
-export function withdrawDetachedOnlyQueueItems(parentId: string, options: { queueItemIds?: readonly string[] } = {}): WithdrawnQueueItems {
+export function withdrawDetachedOnlyQueueItems(
+  parentId: string,
+  options: { queueItemIds?: readonly string[]; running?: boolean } = {},
+): WithdrawnQueueItems {
   const withdrawn: WithdrawnQueueItems = { queueItemIds: [], deliveryIds: [] };
   if (!hasActiveDetachments(parentId)) return withdrawn;
   const db = initDb();
   return db.transaction(() => {
-    const pending = db.prepare("SELECT id, dispatch_payload FROM queue_items WHERE session_id = ? AND status = 'pending' ORDER BY position, created_at")
-      .all(parentId) as Array<{ id: string; dispatch_payload: string | null }>;
+    const pending = db.prepare(`SELECT id, dispatch_payload, status FROM queue_items WHERE session_id = ? AND status IN ('pending'${options.running ? ", 'running'" : ""}) ORDER BY position, created_at`)
+      .all(parentId) as Array<{ id: string; dispatch_payload: string | null; status: string }>;
     const only = options.queueItemIds ? new Set(options.queueItemIds) : undefined;
     for (const item of pending) {
       if (only && !only.has(item.id)) continue;
       const rows = detachedOnlyDeliveries(parentId, item);
-      if (rows && cancelDetachedItem(parentId, item.id, rows)) {
+      if (rows && cancelDetachedItem(parentId, item.id, rows, item.status === "running")) {
         withdrawn.queueItemIds.push(item.id);
         withdrawn.deliveryIds.push(...rows.map(({ row }) => row.id));
       }
@@ -318,10 +347,10 @@ function detachedOnlyDeliveries(parentId: string, item: { id: string; dispatch_p
   return rows.length > 0 && detachedOnly.length === rows.length ? detachedOnly : undefined;
 }
 
-/** Cancel the row if it has not started, dead-letter its deliveries and count each against its detachment. */
-function cancelDetachedItem(parentId: string, itemId: string, deliveries: ReadonlyArray<{ row: QueuedDeliveryRow; detachment: Detachment }>): boolean {
+/** Cancel the row if it has not started (one the queue already took is left to it), dead-letter its deliveries and count each against its detachment. */
+function cancelDetachedItem(parentId: string, itemId: string, deliveries: ReadonlyArray<{ row: QueuedDeliveryRow; detachment: Detachment }>, running: boolean): boolean {
   const db = initDb();
-  if (db.prepare("UPDATE queue_items SET status = 'cancelled' WHERE id = ? AND status = 'pending'").run(itemId).changes !== 1) return false;
+  if (!running && db.prepare("UPDATE queue_items SET status = 'cancelled' WHERE id = ? AND status = 'pending'").run(itemId).changes !== 1) return false;
   const now = Date.now();
   const deadLetter = db.prepare(`
     UPDATE callback_deliveries

@@ -80,6 +80,8 @@ export interface WakeOnTodoInput extends TodoSessionDelivery {
   title: string;
   /** The account a new session is attributed to (the one who woke it); none leaves it unattributed. A delivery into a live session changes nothing. */
   userId?: string;
+  /** Whether the live session found must not be told: it detached from whoever sent this, so nothing is delivered and nothing is started. A new session is never judged, since it has detached from no one. */
+  silencedFor?: (session: Session) => boolean;
 }
 
 export interface WakeEmployeeInput extends WakeOnTodoInput {
@@ -87,7 +89,7 @@ export interface WakeEmployeeInput extends WakeOnTodoInput {
 }
 
 export type WakeEmployeeResult =
-  | { ok: true; session: Session; started: boolean }
+  | { ok: true; session: Session; started: boolean; silenced?: true }
   | { ok: false; error: string };
 
 interface Spawn { engineName: string; model?: string; effortLevel?: string; reroute?: SessionReroute; pin: Pick<NewSessionSelectionResult, "accountPick" | "claudeConfigDir" | "remoteAccountPin">; prompt: string }
@@ -176,6 +178,7 @@ function wakeOnTodo(context: ApiContext, input: WakeOnTodoInput, employee: Emplo
   // Delivering needs no engine: only a start is refused for want of one.
   const live = liveEmployeeSession(input.workItemId, slot);
   if (live) {
+    if (input.silencedFor?.(live)) return { ok: true, session: live, started: false, silenced: true };
     deliverIntoSession(live, input);
     return { ok: true, session: live, started: false };
   }
@@ -188,6 +191,7 @@ function wakeOnTodo(context: ApiContext, input: WakeOnTodoInput, employee: Emplo
     chargeAccountStart(spawn.pin);
     startFirstTurn(context, resolved.session, spawn);
   }
+  else if (input.silencedFor?.(resolved.session)) return { ok: true, ...resolved, silenced: true };
   else deliverIntoSession(resolved.session, input);
   return { ok: true, ...resolved };
 }

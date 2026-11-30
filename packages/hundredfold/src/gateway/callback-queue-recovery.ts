@@ -13,12 +13,16 @@ import { dispatchWebSessionRun } from "./web-session-dispatch.js";
 import { isStoppedByUser } from "../sessions/stopped-marker.js";
 import { withdrawPendingQueueItemsForStop } from "../sessions/queue-stop.js";
 import { staleChildWatchWakeReason } from "../heartbeats/child-watch.js";
+import { withdrawDetachedOnlyQueueItems } from "../sessions/detachments.js";
 import { retireStaleLateralNotice } from "../sessions/lateral-notice-staleness.js";
 
 /** Why a queued wake (a child-watch tick, an undelivered-messages notice) has nothing left to say, else null. A stale notice is retired as it is found. */
 function staleQueuedWake(queueItemId: string, session: Session, context: ApiContext): string | null {
   const childWatch = staleChildWatchWakeReason(queueItemId);
   if (childWatch) return childWatch;
+  if (withdrawDetachedOnlyQueueItems(session.id, { queueItemIds: [queueItemId] }).queueItemIds.length > 0) {
+    return "its updates are from sessions this session detached from";
+  }
   const notice = retireStaleLateralNotice(queueItemId);
   if (!notice) return null;
   announceRemovedMessages(context, session, notice.removedMessageIds);

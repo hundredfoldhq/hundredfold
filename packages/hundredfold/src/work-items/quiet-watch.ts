@@ -3,6 +3,7 @@ import { logger } from "../shared/logger.js";
 import type { Session, SessionDeliveryPayload } from "../shared/types.js";
 import { claimSessionDelivery, getSession, listSessionsByWorkItem } from "../sessions/registry.js";
 import { deliverClaimedSessionDelivery } from "../sessions/callbacks.js";
+import { detachedTodoSourceFor } from "../sessions/detachments.js";
 import { isAwaitingOwnBackgroundTask, runtimeActivity } from "../sessions/background-work.js";
 import { addComment } from "./comment-add.js";
 import { parentOwnerSession } from "./child-settle-wake.js";
@@ -185,6 +186,19 @@ function reportingSession(producer: Session | undefined, isSystemEmployee: (name
   return session.employee && isSystemEmployee(session.employee) ? undefined : session;
 }
 
+/**
+ * Gate G3. A session that has detached from whoever works this Todo is not told it
+ * has gone quiet: it is passed over, so the escalation falls through to the next
+ * target below, and the Todo's own routing (a comment, the stall check) carries on.
+ */
+function detachedFromTodo(quiet: QuietTodo, session: Session | undefined): boolean {
+  return !!session && !!detachedTodoSourceFor(session.id, quiet.item.id);
+}
+
+function listeningTo(quiet: QuietTodo, session: Session | undefined): Session | undefined {
+  return detachedFromTodo(quiet, session) ? undefined : session;
+}
+
 /** Whoever owns the work from above: the parent's owner, then who the producer reports to.
  *  A parent is re-dispatched only when its owner has no session to tell. The
  *  session that delegated the child is the commonest place the owner works the
@@ -193,7 +207,7 @@ function reportingSession(producer: Session | undefined, isSystemEmployee: (name
  *  hold the parent without any of its context. */
 function escalationTarget(quiet: QuietTodo, deps: QuietWatchDeps): EscalationTarget {
   const assigneeSession = quiet.producer ?? (quiet.assigneeSessionId ? getSession(quiet.assigneeSessionId) : undefined);
-  const reporting = reportingSession(assigneeSession, deps.isSystemEmployee ?? (() => false));
+  const reporting = listeningTo(quiet, reportingSession(assigneeSession, deps.isSystemEmployee ?? (() => false)));
   const owned = ownedParent(quiet.item, deps.isEmployee);
   const aboveParent = owned ? parentTarget(owned, quiet, reporting) : undefined;
   if (aboveParent) return aboveParent;
@@ -206,11 +220,15 @@ function escalationTarget(quiet: QuietTodo, deps: QuietWatchDeps): EscalationTar
  *  `executing` parent. */
 function parentTarget(owned: { parent: WorkItem; owner: string }, quiet: QuietTodo, reporting: Session | undefined): EscalationTarget | undefined {
   const notProducer = (session: Session | undefined): session is Session => !!session && session.id !== quiet.producer?.id;
-  const parentSession = parentOwnerSession(owned.parent, owned.owner);
+  const rawParentSession = parentOwnerSession(owned.parent, owned.owner);
+  const parentSession = listeningTo(quiet, rawParentSession);
   if (notProducer(parentSession)) return { kind: "session", session: parentSession };
   if (notProducer(reporting) && reporting.employee === owned.owner) return { kind: "session", session: reporting };
-  const delegating = owningEmployeeSession(quiet.item, owned.owner);
+  const rawDelegating = owningEmployeeSession(quiet.item, owned.owner);
+  const delegating = listeningTo(quiet, rawDelegating);
   if (notProducer(delegating)) return { kind: "session", session: delegating };
+  // An owner that stopped listening is not started again in a new session to hear what it declined.
+  if (detachedFromTodo(quiet, rawParentSession) || detachedFromTodo(quiet, rawDelegating)) return undefined;
   return owned.parent.status === "executing" ? { kind: "redispatch", parent: owned.parent } : undefined;
 }
 
