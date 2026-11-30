@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-29
 
-**Status**: Draft, awaiting the spec gate
+**Status**: Approved at the spec gate on 2026-11-30, with two changes (see Gate decisions)
 
 **Input**: A session that has delegated work can release itself from updates about its
 children, so it stops being woken each time a child replies, finishes or settles. The
@@ -19,14 +19,15 @@ capacity, whether or not it still wants the result:
 - the child's end-of-turn reply or error, relayed to the parent;
 - replies that arrive outside a gateway turn, and interim replies released from a hold;
 - the child pausing on, or resuming after, a usage limit;
-- the child messaging it with `send_to_session` (the normal way a child reports back);
+- the child messaging it with `send_to_session` (a deliberate message; it stays delivered,
+  see FR-015);
 - the child's Todo settling, through the Todo-tree wake;
 - the gateway-armed hourly "child check" heartbeat;
 - a quiet-child escalation;
 - a stall notice about a message it sent the child;
 - an @mention, or a reply to its comment, posted by the child on a Todo.
 
-There is no way to opt out. A parent that has finished with its tree, or never wanted the
+There is no way to opt out, neither after the fact nor when the child is created. A parent that has finished with its tree, or never wanted the
 answer, burns a turn on every one of these. For a top-tier model that is the dominant cost of
 fire-and-forget delegation.
 
@@ -54,9 +55,10 @@ woken by anything the child or its own descendants do.
 spent.
 
 **Independent Test**: a sandbox with a fake engine. `P` spawns `C1` and `C2` and detaches
-from `C1`. `C1` takes several turns, messages `P`, delegates a grandchild, settles its Todo
-and finishes. `P`'s queue stays empty and its turn count does not move. `C2` finishing still
-wakes `P` exactly as today.
+from `C1`. `C1` takes several turns, delegates a grandchild, settles its Todo and finishes.
+`P`'s queue stays empty and its turn count does not move. `C2` finishing still wakes `P`
+exactly as today. A deliberate `send_to_session` from `C1` to `P`, run as a separate step,
+delivers and wakes `P` once.
 
 **Acceptance Scenarios**:
 
@@ -64,9 +66,10 @@ wakes `P` exactly as today.
    **Then** no delivery is queued for `P` and no turn starts on `P`.
 2. **Given** `P` detached from `C`, **When** `C`'s Todo moves to `in_review`, `blocked`,
    `done` or `cancelled`, **Then** `P` is not woken.
-3. **Given** `P` detached from `C`, **When** `C` calls `send_to_session` to `P`, **Then** the
-   call is refused with a message telling `C` the session detached and to leave its outcome
-   on its Todo instead, and nothing is queued for `P`.
+3. **Given** `P` detached from `C`, **When** `C` (or anything below it) calls
+   `send_to_session` to `P`, **Then** the message is delivered and wakes `P` as today. A
+   deliberate message is not an automatic update; direct messaging has uses besides reporting
+   on delegated work. Only automatic relays, wakes and notices are gated.
 4. **Given** `P` detached from `C`, and `C` has spawned `G`, **When** `G` reports,
    **Then** `G`'s report reaches `C` as today (detaching does not cut a child off from its own
    children) and nothing reaches `P`.
@@ -157,6 +160,35 @@ next turn wakes the parent.
 
 ---
 
+### User Story 6 - Create a child already detached (Priority: P1)
+
+A session hands work to an orchestrator and wants no updates from anything underneath it, from
+the start. It spawns or delegates with `notifyParent: false`. The child is detached from the
+moment it exists, so not even its first turn wakes the parent.
+
+**Why this priority**: it is the fire-and-forget case in one call. Detaching after the call
+leaves a window in which the child's first turn can already have queued a wake.
+
+**Independent Test**: `P` calls `spawn_session` and `delegate_task` with `notifyParent: false`.
+Each child runs to completion; `P`'s queue stays empty and its turn count does not move. The
+child-watch heartbeat is not armed for them.
+
+**Acceptance Scenarios**:
+
+1. **Given** `P` spawns `C` with `notifyParent: false`, **When** `C` ends its first turn,
+   **Then** nothing is queued for `P`. The detachment exists before `C`'s first turn starts.
+2. **Given** `P` delegates with `notifyParent: false`, **When** the brief reaches the delegate
+   (a new session, or a live session the delegation lands in), **Then** the brief tells the
+   delegate that the delegator is not listening for updates and to leave its outcome on its
+   Todo, in place of "your report goes to whoever delegated it".
+3. **Given** `P` would be refused a detach from that child (Edge Cases, first bullet),
+   **When** it delegates with `notifyParent: false`, **Then** the delegation is refused for the
+   same reason, before any Todo is changed or session started.
+4. **Given** a child created with `notifyParent: false`, **When** `P` re-attaches, **Then** it
+   behaves as any re-attach (User Story 4).
+
+---
+
 ### User Story 5 - The operator sees and controls detachments (Priority: P3)
 
 On a session's page the operator sees which children it has detached from (and a child's page
@@ -191,8 +223,12 @@ and when.
   through a chain) is refused as not found.
 - **A child tries to detach its parent.** Refused: only the parent session itself or the
   operator can create or remove `P`'s detachments.
-- **`P` messages a detached child.** Allowed; detaching is one-directional. A stall notice
-  about that message is suppressed, because it is about the detached child.
+- **`P` messages a detached child.** Allowed; detaching is one-directional. The automatic
+  end-of-turn relay of `C`'s answer to `P` is suppressed like any other relay, and so is a
+  stall notice about that message. `C` reaches `P` only by a deliberate `send_to_session`.
+- **A descendant reports back by message.** A child that follows a "send your outcome to the
+  requesting session" convention still wakes `P`, because a deliberate message is delivered.
+  The creation flag's brief text (User Story 6) tells a delegate not to.
 - **The child is stopped.** The detachment stays: a stop is recoverable, and a resumed child
   must not start waking `P` again. Detachments are removed only when either session is
   deleted.
@@ -214,6 +250,11 @@ and when.
 - **FR-001**: An agent MUST be able to detach its own session from one child, from all of its
   current children, and to re-attach to a child, through its existing session tool set, without
   a new core tool. The call names the child, or the caller's own session to mean all.
+- **FR-006**: `spawn_session` and `delegate_task` MUST accept `notifyParent: false`, which
+  records the detachment for the new child before its first turn can start (same transaction
+  as the spawn or delegation link). It is subject to FR-005, refused before anything is
+  created. On `delegate_task` the brief framing says the delegator is not listening and asks
+  for the outcome on the Todo. Omitted or `true` behaves as today.
 - **FR-002**: The gateway MUST expose the same operations over HTTP for the operator and the
   web app, and report a session's detachments (child, when, by whom, suppressed count) on the
   session read.
@@ -240,10 +281,11 @@ and when.
   10. quiet-child escalation (falls through to the next target, never to `P`);
   11. the child-watch heartbeat (detached children are not open children; arming is skipped
       for them);
-  12. `send_to_session` from the subtree to `P` (refused with a reason the sender can act on);
-  13. lateral stall notice about `P`'s own message to a detached child;
-  14. @mention of `P`'s employee by the subtree, when it would wake `P`;
-  15. reply to `P`'s comment by the subtree.
+  12. lateral stall notice about `P`'s own message to a detached child;
+  13. @mention of `P`'s employee by the subtree, when it would wake `P`;
+  14. reply to `P`'s comment by the subtree.
+- **FR-015**: A deliberate `send_to_session` from the subtree to `P` MUST NOT be gated: it is
+  delivered and wakes `P`. A test pins this, failing if the message path is gated.
 - **FR-011**: Each gate in FR-010 MUST have a test that fails when that gate is removed.
 - **FR-012**: A suppressed outbox delivery MUST be recorded as dead-lettered with reason
   `detached`; a suppressed Todo-tree row with outcome `detached`; and the detachment's
@@ -269,9 +311,10 @@ and when.
 
 **Documentation**
 
-- **FR-040**: The tool's description in the MCP manifest states detach and re-attach in one
-  clause within the manifest token budget; the docs describe the behaviour, the escalation
-  routing and the Todo refusal.
+- **FR-040**: The MCP manifest describes `stop_session`'s detach and re-attach in one clause,
+  and `notifyParent` on `spawn_session` and `delegate_task`, within the manifest token budget
+  (room is made by trimming existing prose). The docs describe the behaviour, the escalation
+  routing, the deliberate-message exception and the Todo refusal.
 
 ### Key Entities
 
@@ -283,42 +326,34 @@ and when.
 
 ## Success Criteria *(mandatory)*
 
-- **SC-001**: In the live sandbox run of User Story 1, the detached parent's turn count and
-  queue length are unchanged from the moment of detach to the child's completion (0 wakes), and
-  the attached sibling produces the same wakes as on `main`.
+- **SC-001**: In the live sandbox runs of User Stories 1 and 6, the detached parent's turn
+  count and queue length are unchanged from the moment of detach (or creation) to the child's
+  completion (0 wakes), and the attached sibling produces the same wakes as on `main`.
 - **SC-002**: A fully detached parent has no armed child-watch heartbeat.
-- **SC-003**: Each of the 15 wake paths in FR-010 has a red/green test: removing its gate turns
-  it red.
+- **SC-003**: Each of the 14 wake paths in FR-010 has a red/green test: removing its gate turns
+  it red. FR-015's delivered message has a test that turns red if the message path is gated.
 - **SC-004**: Every escalation in User Story 3 is visible to the operator without reading any
   transcript.
 - **SC-005**: The MCP manifest stays within its token ceiling and the tool count does not grow.
 
-## Decisions for the gate
+## Gate decisions (2026-11-30)
 
-These are the calls I made where the Todo left a choice. Each has a recommendation; the gate is
-where the operator overrides any of them.
+The operator reviewed the seven recommendations. Five stand; two changed.
 
-1. **Surface**: extend `stop_session` (a `detach` flag: `true` detaches, `false` re-attaches;
-   the caller's own id means all children) rather than add a `detach_session` tool. Rung 1 of
-   the Footprint Ladder; the manifest has one token of headroom, so the clause is paid for by
-   trimming existing prose. A new tool would add a name, description and schema to every
-   session's context.
-2. **No creation flag in v1**: `spawn_session` / `delegate_task` do not get `notifyParent:
-   false`. Detaching straight after the call has the same effect for one extra tool call and
-   costs no manifest tokens on two tools. Revisit if agents are seen to want it.
-3. **Subtree, one direction**: detaching from `C` covers everything below `C` as far as `P` is
-   concerned, but `C` still hears from its own children.
-4. **Suppress, do not reroute**: session chatter goes to nobody; Todo escalations use the Todo's
-   existing routing, which never relied on `P` alone except in the case the refusal (Edge
-   Cases, first bullet) prevents.
-5. **@mentions and comment replies are suppressed too** (paths 14 and 15). The comment stays on
-   the Todo; the quiet watch and stall check are the backstop. The alternative, letting an
-   explicit @mention through, keeps one deliberate channel open but breaks "nothing from those
-   children wakes it".
-6. **Refuse rather than warn** when `P` owns an executing or blocked Todo that waits on the
-   subtree. A warning would be ignored and the parent Todo would stall silently.
-7. **No replay on re-attach**: the re-attach result states the child's current state; nothing
-   is queued.
+1. **Surface**: agreed. `stop_session` gets a `detach` flag (`true` detaches, `false`
+   re-attaches; the caller's own id means all children), not a new tool.
+2. **Creation flag**: changed. `spawn_session` and `delegate_task` get `notifyParent: false`
+   (User Story 6, FR-006). The manifest budget is made room for by trimming existing prose.
+3. **Subtree, one direction**: agreed. The motivating case is a session that hands work to an
+   orchestrator and wants no updates from anything underneath.
+4. **Suppress, do not reroute**: agreed. Todo escalations keep their existing routing and never
+   wake the detached parent.
+5. **@mentions and comment replies**: suppressed, as recommended. Changed for deliberate
+   messages: `send_to_session` from the subtree to the detached parent is delivered (FR-015),
+   because direct messaging is used for more than delegation. Automatic relays, wakes and
+   notices stay gated.
+6. **Refuse rather than warn**: agreed.
+7. **No replay on re-attach**: agreed.
 
 ## Assumptions
 
