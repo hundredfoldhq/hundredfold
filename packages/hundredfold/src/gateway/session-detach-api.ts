@@ -172,10 +172,10 @@ function afterDetach(parent: Session, targets: readonly string[], withdrawn: Wit
 }
 
 async function detachRoute(req: IncomingMessage, res: ServerResponse, parentId: string, options: SessionDetachApiOptions): Promise<void> {
-  const caller = options.resolveCaller();
-  if (!allowed(res, caller, parentId)) return;
   const parent = getSession(parentId);
   if (!parent) return notFound(res);
+  const caller = options.resolveCaller();
+  if (!allowed(res, caller, parentId)) return;
   const body = await readBody(req, res);
   const targets = body && detachTargets(res, parentId, body);
   if (!targets) return;
@@ -226,9 +226,9 @@ function announceReattached(parentId: string, results: ReadonlyArray<{ childSess
 }
 
 async function reattachRoute(req: IncomingMessage, res: ServerResponse, parentId: string, options: SessionDetachApiOptions): Promise<void> {
+  if (!getSession(parentId)) return notFound(res);
   const caller = options.resolveCaller();
   if (!allowed(res, caller, parentId)) return;
-  if (!getSession(parentId)) return notFound(res);
   const body = await readBody(req, res);
   if (!body) return;
   const childId = body.childSessionId;

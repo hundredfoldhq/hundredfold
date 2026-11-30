@@ -187,9 +187,12 @@ describe("who may detach", () => {
     expect(rows()).toEqual([]);
   });
 
-  it("answers 404 for an unknown session, to the operator", async () => {
+  it("answers 404 for an unknown session, to the operator and to a session alike", async () => {
+    const caller = session();
     expect((await detach("no-such-session", {})).status).toBe(404);
     expect((await reattach("no-such-session", { childSessionId: "x" })).status).toBe(404);
+    expect((await detach("no-such-session", {}, asSession(caller))).status).toBe(404);
+    expect((await reattach("no-such-session", { childSessionId: "x" }, asSession(caller))).status).toBe(404);
   });
 });
 
