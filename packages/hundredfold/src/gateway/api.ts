@@ -349,7 +349,7 @@ import { handleHeartbeatApi } from "./heartbeat-api.js";
 import { armChildWatch } from "../heartbeats/child-watch.js";
 import { handleSelfCompactionApi } from "./self-compaction-api.js";
 import { handleSessionDetachApi } from "./session-detach-api.js";
-import { activeDetachmentIndex, sessionDetachmentView, type DetachmentIndex } from "../sessions/detachments.js";
+import { activeDetachmentIndex, DETACHED_DELIVERY_REASON, sessionDetachmentView, suppressDetachedDelivery, type DetachmentIndex } from "../sessions/detachments.js";
 import { handleSessionContextApi } from "./session-context-api.js";
 import { interruptsAtToolBoundary, messageDeliveryError, resolveMessageDelivery, runningTurnAction } from "./message-interrupt.js";
 import { interruptForLateralSend, type LateralInterruptOutcome } from "./lateral-interrupt.js";
@@ -4013,6 +4013,14 @@ export async function handleApiRequest(
         releaseSelfCompactionOfDelivery(callbackDelivery);
         withdrawPendingSwitchOfDelivery(callbackDelivery);
         refuseStoppedSession(res, session);
+        return;
+      }
+      // An automatic update from a child this session stopped listening to is
+      // given up on the same way. Only the callback branch is gated: a deliberate
+      // send_to_session from that child is delivered below, as always.
+      if (callbackDelivery && suppressDetachedDelivery(callbackDelivery)) {
+        res.writeHead(409, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ status: "not_delivered", sessionId: session.id, reason: DETACHED_DELIVERY_REASON }));
         return;
       }
       if (callbackDelivery) {
