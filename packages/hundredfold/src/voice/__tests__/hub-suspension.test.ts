@@ -187,6 +187,18 @@ describe("a client that lost its connection before the gateway noticed (?resume=
     expect(back.socket.ofType("segment_start")).toHaveLength(0);
   });
 
+  it("the flag gives another principal nothing: refused as in use, and the conversation is left alone", async () => {
+    const h = createHarness();
+    const first = h.connect();
+    const other = h.connect({ principal: { kind: "member", userId: "u-2", userSessionId: "s-2" }, resuming: true });
+    expect(other.attachment).toBeNull();
+    expect(other.socket.closed).toEqual({ code: 4409, reason: "in_use" });
+    expect(first.socket.closed).toBeNull();
+    expect(first.attachment.suspended).toBe(false);
+    await h.reply("Still for the first client.");
+    expect(first.socket.ofType("segment_start").map((f) => f.text)).toEqual(["Still for the first client."]);
+  });
+
   it("without the flag a new socket from the same client still takes over, as before", () => {
     const h = createHarness();
     const first = h.connect();

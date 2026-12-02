@@ -1970,9 +1970,11 @@ mod tests {
             })
             .unwrap();
         wait_until("the run to end", || !run.running());
-        let last = run.written_to(1);
-        assert!(last.contains(&r#"{"type":"bye"}"#.to_owned()), "{last:?}");
-        assert!(last.contains(&"<close>".to_owned()));
+        // Frames are recorded by a task of their own: wait for them rather than read them at once.
+        wait_until("the bye and close on the new connection", || {
+            let last = run.written_to(1);
+            last.contains(&r#"{"type":"bye"}"#.to_owned()) && last.contains(&"<close>".to_owned())
+        });
         assert_eq!(
             run.platform.calls().last().map(String::as_str),
             Some("stop")
@@ -1988,7 +1990,9 @@ mod tests {
             run.opened() == vec![1]
         });
         // Let go as a lost connection, not closed as a goodbye that would end the conversation on the gateway.
-        assert!(run.written_to(0).contains(&"<abandon>".to_owned()));
+        wait_until("the old connection to be let go", || {
+            run.written_to(0).contains(&"<abandon>".to_owned())
+        });
         assert!(!run.written_to(0).contains(&"<close>".to_owned()));
         wait_until("the new connection to resume", || {
             run.written_to(1)
@@ -2024,7 +2028,9 @@ mod tests {
             "a second attempt",
             || run.opened() == vec![1, 2],
         );
-        assert!(run.written_to(1).contains(&"<abandon>".to_owned()));
+        wait_until("the attempt to be let go", || {
+            run.written_to(1).contains(&"<abandon>".to_owned())
+        });
         assert!(run.running());
         assert_eq!(lock_status(&run.status).state, "connecting");
         run.control
@@ -2138,14 +2144,13 @@ mod tests {
         assert_eq!(lock_status(&run.status).state, "stopped");
         // Said goodbye on whichever connection it had by then (its keepalives stopped too, so it may
         // have reconnected first).
-        let sent: Vec<String> = run
-            .written
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|(_, text)| text.clone())
-            .collect();
-        assert!(sent.contains(&r#"{"type":"bye"}"#.to_owned()), "{sent:?}");
+        wait_until("the bye", || {
+            run.written
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(_, text)| text == r#"{"type":"bye"}"#)
+        });
         // Its stop is queued behind the stuck call: starts are refused until the audio comes back.
         assert_ne!(super::PLATFORM_STUCK.load(Ordering::SeqCst), 0);
         release.send(()).unwrap();
