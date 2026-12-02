@@ -210,6 +210,10 @@ describe("starting voice again straight after a stop", () => {
     expect(rig.value.voiceStop).toHaveBeenCalledTimes(2)
     expect(rig.isRunning()).toBe(false)
     expect(voicePhase(only.getSnapshot())).toBe("off")
+    // Both stops, the repeat included, name the run's own start.
+    const token = (vi.mocked(rig.value.voiceStart).mock.calls[0][0] as { token?: string }).token
+    expect(token).toBeTruthy()
+    expect(vi.mocked(rig.value.voiceStop).mock.calls.map((call) => call[0])).toEqual([{ token }, { token }])
   })
 
   it("a busy shell with no stop of ours behind it is refused at once, without waiting", async () => {
@@ -234,5 +238,109 @@ describe("starting voice again straight after a stop", () => {
     await started
     // The stop failed, the run is still live, and the retry window ends in the usual error.
     expect(again.getSnapshot().error).toBe("Couldn't start voice mode on this device.")
+  })
+})
+
+/**
+ * The shell's start tokens, as the real one applies them: a stop with a token ends the run that carries it and
+ * cancels the waiting start that carries it, and touches nothing else. A stop with no token ends everything.
+ * Which starts a stop can still cancel is up to the test (`cancellable`): a start that is past its cancel
+ * checks runs whatever the stop, which is how a start is answered after its stop.
+ */
+function tokenShell(cancellable: Set<string>) {
+  type Pending = { token?: string; sessionId: string; resolve: (ack: { ok: boolean }) => void; reject: (error: unknown) => void }
+  const waiting: Pending[] = []
+  const running = new Set<string | undefined>()
+  const value = {
+    runtime: "tauri",
+    voiceStart: vi.fn((input: { sessionId: string; token?: string }) => new Promise<{ ok: boolean }>((resolve, reject) => {
+      waiting.push({ token: input.token, sessionId: input.sessionId, resolve, reject })
+    })),
+    voiceStop: vi.fn(async (input?: { token?: string }) => {
+      const token = input?.token
+      for (const start of [...waiting]) {
+        if (!cancellable.has(start.sessionId) || (token !== undefined && start.token !== token)) continue
+        waiting.splice(waiting.indexOf(start), 1)
+        start.reject({ code: "voice-cancelled", message: "Voice mode was stopped before it started" })
+      }
+      for (const run of [...running]) if (token === undefined || run === token) running.delete(run)
+      return { ok: true }
+    }),
+    voicePtt: vi.fn(async () => ({ ok: true })),
+    voiceStatus: vi.fn(async () => ({ running: running.size > 0, state: "running" })),
+  } as unknown as NativeVoiceBridge
+  /** The shell answers the start for `sessionId`: its run is up. */
+  const answer = (sessionId: string, nth = 0) => {
+    const start = waiting.filter((pending) => pending.sessionId === sessionId)[nth]
+    if (!start) throw new Error(`no start waiting for ${sessionId}`)
+    waiting.splice(waiting.indexOf(start), 1)
+    running.add(start.token)
+    start.resolve({ ok: true })
+  }
+  /** The shell refuses the `nth` start waiting for `sessionId`. */
+  const refuse = (sessionId: string, code: string, nth = 0) => {
+    const start = waiting.filter((pending) => pending.sessionId === sessionId)[nth]
+    if (!start) throw new Error(`no start waiting for ${sessionId}`)
+    waiting.splice(waiting.indexOf(start), 1)
+    start.reject({ code })
+  }
+  return { value, answer, refuse, waitingFor: (sessionId: string) => waiting.some((pending) => pending.sessionId === sessionId), running }
+}
+
+describe("two controls on one bridge", () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
+  it("A's repeat stop does not cancel the start B has waiting", async () => {
+    const rig = tokenShell(new Set(["chat-b"]))
+    const a = session(rig.value, "chat-a")
+    const b = session(rig.value, "chat-b")
+    const started = a.start()
+    await settle()
+    a.stop() // A's start is past its cancel checks: it will be answered after this stop
+    await settle()
+    const bStarted = b.start() // B's start waits in the shell, where a stop could cancel it
+    await settle()
+    expect(rig.waitingFor("chat-b")).toBe(true)
+    rig.answer("chat-a") // answered after its stop: A repeats the stop
+    await started
+    await settle()
+    expect(vi.mocked(rig.value.voiceStop)).toHaveBeenCalledTimes(2)
+    const tokenOf = (id: string) => (vi.mocked(rig.value.voiceStart).mock.calls.map((call) => call[0] as { sessionId: string; token: string }).find((input) => input.sessionId === id))!.token
+    expect(vi.mocked(rig.value.voiceStop).mock.calls.map((call) => call[0])).toEqual([{ token: tokenOf("chat-a") }, { token: tokenOf("chat-a") }])
+    expect(tokenOf("chat-b")).not.toBe(tokenOf("chat-a"))
+    // B's start is still there, and goes on to run.
+    expect(rig.waitingFor("chat-b")).toBe(true)
+    rig.answer("chat-b")
+    await bStarted
+    expect(rig.running).toEqual(new Set([tokenOf("chat-b")]))
+    expect(voicePhase(b.getSnapshot())).toBe("connecting")
+    expect(b.getSnapshot().status).not.toBe("off")
+  })
+
+  it("a start answered after its stop is stopped by its own token, even when a newer start has begun", async () => {
+    const rig = tokenShell(new Set())
+    const a = session(rig.value, "chat-a")
+    const first = a.start()
+    await settle()
+    a.stop() // stop and start again: the first start is still in the shell
+    await settle()
+    const second = a.start()
+    await settle()
+    const tokens = vi.mocked(rig.value.voiceStart).mock.calls.map((call) => (call[0] as { token: string }).token)
+    expect(tokens).toHaveLength(2)
+    expect(tokens[1]).not.toBe(tokens[0])
+    rig.answer("chat-a", 0) // the first start answers late: its run is up
+    await first
+    await settle()
+    // The stop for the first start is repeated with the first start's token, not left behind.
+    expect(vi.mocked(rig.value.voiceStop).mock.calls.map((call) => call[0])).toEqual([{ token: tokens[0] }, { token: tokens[0] }])
+    expect(rig.running.size).toBe(0)
+    // The second start fails and the person stops: nothing of the first run is left either.
+    rig.refuse("chat-a", "transport-failed", 0)
+    await second
+    await settle()
+    a.stop()
+    expect(rig.running.size).toBe(0)
   })
 })

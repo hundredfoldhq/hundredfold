@@ -72,7 +72,7 @@ const VOICE_METHODS: &str = r#"voiceStart: (input, onFrame) => {
         const on_event = new Channel(onFrame);
         return internals.invoke('voice_start', { input, onEvent: on_event });
       },
-      voiceStop: () => internals.invoke('voice_stop', {}),
+      voiceStop: (input) => internals.invoke('voice_stop', input ? { input } : {}),
       voicePtt: (input) => invoke('voice_ptt', input),
       voiceStatus: () => internals.invoke('voice_status', {}),"#;
 #[cfg(not(mobile))]
