@@ -583,7 +583,7 @@ impl Session {
             lost_ms: now_ms,
         });
         self.keepalive_ms = None;
-        self.ptt_down = false;
+        // A push-to-talk button still held stays held: the new connection is told on its `ready`.
         self.chunker.clear();
         self.barge_in = None;
         self.last_seq = None;
@@ -720,17 +720,20 @@ impl Session {
                 )]
             }
             Input::SocketClosed { code, reason } => {
-                if self.reconnect.is_some() {
+                let was_reconnecting = self.reconnect.is_some();
+                if was_reconnecting {
                     if worth_reconnecting(code) {
                         return self.retry_reconnect("socket_closed", code, now_ms);
                     }
                     // A deliberate ending instead (in use by someone else, access lost, no pairing any
-                    // more, ...): that is the end, reported as any closed connection is.
+                    // more, ...): that is the end, reported with its code as any closed connection is.
                     self.reconnect = None;
                 } else if self.phase == Phase::Running && worth_reconnecting(code) {
                     return self.begin_reconnect("socket_closed", code, now_ms);
                 }
-                let connected = self.phase != Phase::AwaitingSocket;
+                // A session that was getting its connection back had one: its end is a closed connection,
+                // not a start that failed, whichever attempt it fell on.
+                let connected = was_reconnecting || self.phase != Phase::AwaitingSocket;
                 let before = self.phase;
                 self.phase = Phase::Stopped;
                 diag_warn!(
@@ -948,6 +951,12 @@ impl Session {
                 )]
             }
             Input::Ptt { down } => {
+                // While the connection is being got back the button is only remembered: the new connection
+                // is told on its `ready` if it is still held.
+                if self.reconnect.is_some() && self.mode == Mode::PushToTalk && !self.paused {
+                    self.ptt_down = down;
+                    return Vec::new();
+                }
                 if self.phase != Phase::Running
                     || self.mode != Mode::PushToTalk
                     || self.paused
@@ -1088,6 +1097,9 @@ impl Session {
                     actions.push(Action::SendText(
                         ClientFrame::Resume { suspended_ms }.to_json(),
                     ));
+                    if self.mode == Mode::PushToTalk && self.ptt_down && !self.paused {
+                        actions.push(Action::SendText(ClientFrame::PttDown.to_json()));
+                    }
                 }
                 self.cues = CueState {
                     settings: ready.cues,
@@ -1843,6 +1855,43 @@ mod tests {
             .iter()
             .any(|a| matches!(a, Action::Reconnect { .. })));
         assert!(actions.contains(&Action::StopPlatform));
+        // Reported with its code, so the web can say why (access lost), not as a generic failure.
+        assert!(actions.contains(&Action::State(StateEvent {
+            state: NativeState::Stopped,
+            reason: Some("socket_closed".into()),
+            code: Some(4401),
+        })));
+    }
+
+    #[test]
+    fn a_push_to_talk_button_held_through_a_reconnection_is_still_held_after_it() {
+        let mut session = running(Mode::PushToTalk);
+        session.handle(Input::Ptt { down: true }, 1);
+        lost(&mut session, None, 10);
+        session.handle(Input::SocketOpened, 300);
+        let ready = session.handle(Input::GatewayText(READY.into()), 310);
+        assert!(
+            texts(&ready).contains(&r#"{"type":"ptt_down"}"#.to_owned()),
+            "{ready:?}"
+        );
+        let sent = session.handle(Input::Capture(vec![0; UP_FRAME_BYTES]), 311);
+        assert_eq!(sent.len(), 1);
+    }
+
+    #[test]
+    fn a_push_to_talk_button_let_go_during_a_reconnection_is_not_pressed_again() {
+        let mut session = running(Mode::PushToTalk);
+        session.handle(Input::Ptt { down: true }, 1);
+        lost(&mut session, None, 10);
+        assert!(session.handle(Input::Ptt { down: false }, 20).is_empty());
+        session.handle(Input::SocketOpened, 300);
+        let ready = session.handle(Input::GatewayText(READY.into()), 310);
+        assert!(
+            !texts(&ready).iter().any(|t| t.contains("ptt_")),
+            "{ready:?}"
+        );
+        let sent = session.handle(Input::Capture(vec![0; UP_FRAME_BYTES]), 311);
+        assert!(sent.is_empty());
     }
 
     #[test]

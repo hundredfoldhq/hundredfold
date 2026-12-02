@@ -57,6 +57,9 @@ const GATEWAY_SILENCE_WARN: Duration = Duration::from_secs(15);
 /// How long the end of a run waits for the platform to release the audio before it gives the voice
 /// slot up anyway (see [`PlatformThread`]).
 const PLATFORM_STOP_WAIT: Duration = Duration::from_secs(3);
+/// A platform audio call running this long has not returned and will not: the run is ended.
+const PLATFORM_CALL_STUCK: Duration = Duration::from_secs(5);
+const PLATFORM_CHECK_EVERY: Duration = Duration::from_secs(1);
 
 /// What the session asks of the platform's audio code.
 #[derive(Clone, Debug, PartialEq)]
@@ -156,6 +159,8 @@ enum PlatformJob {
 /// start refused as busy) until the app was killed.
 struct PlatformThread {
     jobs: Option<std::sync::mpsc::Sender<PlatformJob>>,
+    /// When the call under way began, while one is.
+    busy_since: Arc<Mutex<Option<Instant>>>,
     /// Used directly when no thread could be started.
     platform: Arc<dyn AudioPlatform>,
 }
@@ -164,12 +169,23 @@ impl PlatformThread {
     fn spawn(run: u64, platform: Arc<dyn AudioPlatform>) -> Self {
         let (jobs, queue) = std::sync::mpsc::channel::<PlatformJob>();
         let worker = platform.clone();
+        let busy_since = Arc::new(Mutex::new(None));
+        let busy = busy_since.clone();
         let spawned = std::thread::Builder::new()
             .name(format!("voice-platform-{run}"))
             .spawn(move || {
+                let mark = |at: Option<Instant>| {
+                    if let Ok(mut busy) = busy.lock() {
+                        *busy = at;
+                    }
+                };
                 for job in queue {
                     match job {
-                        PlatformJob::Command(command) => worker.command(command),
+                        PlatformJob::Command(command) => {
+                            mark(Some(Instant::now()));
+                            worker.command(command);
+                            mark(None);
+                        }
                         PlatformJob::Stop(done) => {
                             worker.stop();
                             let _ = done.send(());
@@ -185,8 +201,17 @@ impl PlatformThread {
         }
         Self {
             jobs: spawned.is_ok().then_some(jobs),
+            busy_since,
             platform,
         }
+    }
+
+    /// How long the call under way has been running, if one is.
+    fn stuck_for(&self) -> Option<Duration> {
+        self.busy_since
+            .lock()
+            .ok()
+            .and_then(|busy| busy.map(|since| since.elapsed()))
     }
 
     fn command(&self, command: PlatformCommand) {
@@ -594,6 +619,12 @@ pub async fn voice_start<R: Runtime>(
         &input.session_id,
     )
     .await?;
+    // The run this start waited for may have ended with its audio stuck (the slot is given up then).
+    if let Err(error) = refuse_if_platform_stuck(&PLATFORM_STUCK, &input.session_id) {
+        give_back(&ACTIVE, id);
+        mark_ended(&status);
+        return Err(error);
+    }
     // The capture counters are process-wide: a run's `stats` lines count from its own start.
     CAPTURE_BLOCKS.store(0, Ordering::Relaxed);
     CAPTURE_BYTES.store(0, Ordering::Relaxed);
@@ -835,6 +866,9 @@ async fn run_session(
     // A reconnection attempt whose socket has not opened by then has failed: a connect to an unreachable
     // gateway can otherwise hang for as long as the network stack allows.
     let mut attempt_deadline: Option<tokio::time::Instant> = None;
+    let mut platform_check = tokio::time::interval(PLATFORM_CHECK_EVERY);
+    platform_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut platform_reported = false;
     let mut last_gateway_rx = Instant::now();
     let mut last_stats = (Instant::now(), 0u64, 0u64);
     let mut play_commands = 0u64;
@@ -874,7 +908,12 @@ async fn run_session(
                     );
                     if let Ok(mut status) = status.lock() {
                         status.state = event.state.as_str();
-                        status.running = event.state != NativeState::Stopped;
+                        // A stopped session still holds the slot until the platform has released the audio
+                        // (or been given up on): only the end of this function clears `running`. A start that
+                        // took the slot earlier would call into a platform whose stop is still under way.
+                        if event.state == NativeState::Stopped {
+                            status.stopping = true;
+                        }
                     }
                     let _ = web.send(InvokeResponseBody::Json(event.to_json()));
                 }
@@ -948,6 +987,25 @@ async fn run_session(
         });
         let input = tokio::select! {
             biased;
+            // Events first: after the loop was not running for a while (the app frozen in the background),
+            // what arrived meanwhile is read before any deadline is judged, so frames already queued are
+            // not taken for silence, nor a `ready` already here for a timeout.
+            input = control.recv() => match input {
+                Some(input) => input,
+                None => Input::Stop { reason: "closed".into() },
+            },
+            event = socket_events.recv() => match event {
+                Some((from, input)) if from == connection => input,
+                Some((from, input)) => {
+                    diag_debug!(
+                        "event=stale_connection_event run={id} from={from} current={connection} closed={}",
+                        matches!(input, Input::SocketClosed { .. })
+                    );
+                    continue;
+                }
+                // `reopen` keeps a sender, so this does not happen while the run lives.
+                None => continue,
+            },
             _ = sleep_until(ready_deadline) => {
                 ready_deadline = None;
                 Input::ReadyTimeout
@@ -983,22 +1041,21 @@ async fn run_session(
             _ = sleep_until(silent_at) => Input::GatewaySilent {
                 silent_ms: u64::try_from(last_gateway_rx.elapsed().as_millis()).unwrap_or(u64::MAX),
             },
-            input = control.recv() => match input {
-                Some(input) => input,
-                None => Input::Stop { reason: "closed".into() },
-            },
-            event = socket_events.recv() => match event {
-                Some((from, input)) if from == connection => input,
-                Some((from, input)) => {
-                    diag_debug!(
-                        "event=stale_connection_event run={id} from={from} current={connection} closed={}",
-                        matches!(input, Input::SocketClosed { .. })
-                    );
-                    continue;
+            _ = platform_check.tick() => {
+                match platform.stuck_for() {
+                    Some(stuck) if stuck >= PLATFORM_CALL_STUCK && !platform_reported => {
+                        platform_reported = true;
+                        diag_warn!(
+                            "event=platform_call_stuck run={id} ms={}",
+                            stuck.as_millis()
+                        );
+                        // Nothing will play or be heard again in this run: end it now rather than leave it
+                        // looking alive until the person notices.
+                        Input::Stop { reason: "platform_stuck".into() }
+                    }
+                    _ => continue,
                 }
-                // `reopen` keeps a sender, so this does not happen while the run lives.
-                None => continue,
-            },
+            }
             frame = capture.recv() => match frame {
                 Some(frame) => Input::Capture(frame),
                 None => continue,
@@ -1565,31 +1622,52 @@ mod tests {
     }
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    /// Platform audio that records what it is asked, and whose calls can be held until released.
+    /// Platform audio that records what it is asked, and whose first command (or whose stop) can be held
+    /// until released, like an audio API waiting on itself.
     struct HeldPlatform {
         calls: Mutex<Vec<String>>,
-        hold: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+        hold_command: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+        hold_stop: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
     }
 
     impl HeldPlatform {
-        fn new() -> (Arc<Self>, std::sync::mpsc::Sender<()>) {
+        fn build(command: bool, stop: bool) -> (Arc<Self>, std::sync::mpsc::Sender<()>) {
             let (release, held) = std::sync::mpsc::channel();
+            let held = Some(held);
+            let (hold_command, hold_stop) = match (command, stop) {
+                (true, _) => (held, None),
+                (_, true) => (None, held),
+                _ => (None, None),
+            };
             (
                 Arc::new(Self {
                     calls: Mutex::new(Vec::new()),
-                    hold: Mutex::new(Some(held)),
+                    hold_command: Mutex::new(hold_command),
+                    hold_stop: Mutex::new(hold_stop),
                 }),
                 release,
             )
         }
+        /// The first command blocks until released.
+        fn new() -> (Arc<Self>, std::sync::mpsc::Sender<()>) {
+            Self::build(true, false)
+        }
+        /// The stop blocks until released.
+        fn holding_stop() -> (Arc<Self>, std::sync::mpsc::Sender<()>) {
+            Self::build(false, true)
+        }
         fn free() -> Arc<Self> {
-            Arc::new(Self {
-                calls: Mutex::new(Vec::new()),
-                hold: Mutex::new(None),
-            })
+            Self::build(false, false).0
         }
         fn calls(&self) -> Vec<String> {
             self.calls.lock().unwrap().clone()
+        }
+    }
+
+    fn wait_on(hold: &Mutex<Option<std::sync::mpsc::Receiver<()>>>) {
+        let held = hold.lock().unwrap().take();
+        if let Some(held) = held {
+            let _ = held.recv();
         }
     }
 
@@ -1604,16 +1682,20 @@ mod tests {
             Ok(())
         }
         fn command(&self, command: super::PlatformCommand) {
-            // The first command blocks until released, like an audio API waiting on itself.
-            let held = self.hold.lock().unwrap().take();
-            if let Some(held) = held {
-                let _ = held.recv();
-            }
+            wait_on(&self.hold_command);
             self.calls.lock().unwrap().push(format!("{command:?}"));
         }
         fn stop(&self) {
+            wait_on(&self.hold_stop);
             self.calls.lock().unwrap().push("stop".into());
         }
+    }
+
+    /// Tests that drive a whole run touch the process-wide stuck-platform flag: one at a time.
+    static RUNS: Mutex<()> = Mutex::new(());
+
+    fn one_run_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+        RUNS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     #[test]
@@ -1713,6 +1795,8 @@ mod tests {
         opened: Arc<Mutex<Vec<u64>>>,
         status: Arc<Mutex<Status>>,
         platform: Arc<HeldPlatform>,
+        /// What the run told the web, as JSON.
+        web: Arc<Mutex<Vec<String>>>,
         _capture: mpsc::Sender<Vec<u8>>,
     }
 
@@ -1756,6 +1840,10 @@ mod tests {
 
     /// Starts a run whose first connection opens and gets `ready` (keepalive every second).
     fn start_run(gateway: Gateway) -> Run {
+        start_run_on(gateway, HeldPlatform::free())
+    }
+
+    fn start_run_on(gateway: Gateway, platform: Arc<HeldPlatform>) -> Run {
         let (control, control_rx) = mpsc::unbounded_channel();
         let (socket, socket_rx) = mpsc::unbounded_channel();
         let (capture, capture_rx) = mpsc::channel(8);
@@ -1766,7 +1854,6 @@ mod tests {
             stopping: false,
             state: "connecting",
         }));
-        let platform = HeldPlatform::free();
         let reopen: super::Reopen = {
             let (written, opened, socket) = (written.clone(), opened.clone(), socket.clone());
             Box::new(move |connection| {
@@ -1784,6 +1871,14 @@ mod tests {
             })
         };
         let (started, _) = tokio::sync::oneshot::channel();
+        let web = Arc::new(Mutex::new(Vec::new()));
+        let told = web.clone();
+        let web_channel = Channel::new(move |body| {
+            if let InvokeResponseBody::Json(json) = body {
+                told.lock().unwrap().push(json);
+            }
+            Ok(())
+        });
         tauri::async_runtime::spawn(super::run_session(
             1_000,
             hundredfold_voice_core::protocol::Mode::HandsFree,
@@ -1793,7 +1888,7 @@ mod tests {
             control_rx,
             socket_rx,
             capture_rx,
-            channel(),
+            web_channel,
             status.clone(),
             started,
         ));
@@ -1808,11 +1903,14 @@ mod tests {
             opened,
             status,
             platform,
+            web,
             _capture: capture,
         };
         wait_until("the first connection to be ready", || {
             lock_status(&run.status).state == "running"
         });
+        // Frames are recorded by a task of their own: the hello may land after the state does.
+        wait_until("the hello to be sent", || !run.written_to(0).is_empty());
         run
     }
 
@@ -1832,6 +1930,7 @@ mod tests {
 
     #[test]
     fn a_dropped_connection_is_reopened_and_resumed_and_the_dead_ones_late_close_is_ignored() {
+        let _one = one_run_at_a_time();
         let run = start_run(Gateway::Answers);
         assert_eq!(run.written_to(0), vec![HELLO]);
         run.socket
@@ -1882,6 +1981,7 @@ mod tests {
 
     #[test]
     fn a_connection_that_goes_silent_is_taken_for_dead_and_reopened() {
+        let _one = one_run_at_a_time();
         let run = start_run(Gateway::Answers);
         // Keepalives every second: three missed and the connection is given up on, without any close.
         wait_until("a silent connection to be reopened", || {
@@ -1905,6 +2005,7 @@ mod tests {
 
     #[test]
     fn a_reconnection_whose_socket_never_opens_gives_up_on_it_and_tries_again() {
+        let _one = one_run_at_a_time();
         let run = start_run(Gateway::Silent);
         run.socket
             .send((
@@ -1936,6 +2037,7 @@ mod tests {
 
     #[test]
     fn a_reconnection_without_a_pairing_ends_the_run() {
+        let _one = one_run_at_a_time();
         let run = start_run(Gateway::Unpaired);
         run.socket
             .send((
@@ -1952,6 +2054,104 @@ mod tests {
             run.platform.calls().last().map(String::as_str),
             Some("stop")
         );
+        // The web is told why: access lost, not a generic failure on this device.
+        let told: Vec<serde_json::Value> = run
+            .web
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|json| serde_json::from_str(json).unwrap())
+            .collect();
+        assert!(
+            told.contains(&serde_json::json!({
+                "type": "native_state",
+                "state": "stopped",
+                "reason": "socket_closed",
+                "code": 4401
+            })),
+            "{told:?}"
+        );
+    }
+
+    fn stop(run: &Run) {
+        run.control
+            .send(Input::Stop {
+                reason: "user".into(),
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn a_stopped_run_keeps_the_slot_until_the_platform_has_let_the_audio_go() {
+        let _one = one_run_at_a_time();
+        let (platform, release) = HeldPlatform::holding_stop();
+        let run = start_run_on(Gateway::Answers, platform.clone());
+        stop(&run);
+        wait_until("the session to stop", || {
+            lock_status(&run.status).state == "stopped"
+        });
+        // The platform is still releasing the audio: a start now must wait, not claim the slot.
+        std::thread::sleep(Duration::from_millis(300));
+        let status = lock_status(&run.status);
+        assert!(status.running && status.stopping);
+        release.send(()).unwrap();
+        wait_until("the run to end", || !run.running());
+        assert_eq!(super::PLATFORM_STUCK.load(Ordering::SeqCst), 0);
+        assert_eq!(platform.calls().last().map(String::as_str), Some("stop"));
+    }
+
+    #[test]
+    fn a_platform_stop_that_never_returns_frees_the_slot_and_marks_the_audio_stuck() {
+        let _one = one_run_at_a_time();
+        let (platform, release) = HeldPlatform::holding_stop();
+        let run = start_run_on(Gateway::Answers, platform);
+        stop(&run);
+        wait_up_to(
+            super::PLATFORM_STOP_WAIT + Duration::from_secs(3),
+            "the run to give the slot up",
+            || !run.running(),
+        );
+        assert_ne!(super::PLATFORM_STUCK.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            super::refuse_if_platform_stuck(&super::PLATFORM_STUCK, "s")
+                .unwrap_err()
+                .code,
+            "voice-audio-stuck"
+        );
+        release.send(()).unwrap();
+        wait_until("the stuck flag to clear", || {
+            super::PLATFORM_STUCK.load(Ordering::SeqCst) == 0
+        });
+    }
+
+    #[test]
+    fn a_run_whose_audio_call_never_returns_ends_itself() {
+        let _one = one_run_at_a_time();
+        // The first platform call (configuring the onset detector on `ready`) never comes back.
+        let (platform, release) = HeldPlatform::new();
+        let run = start_run_on(Gateway::Answers, platform);
+        wait_up_to(
+            super::PLATFORM_CALL_STUCK + super::PLATFORM_STOP_WAIT + Duration::from_secs(4),
+            "the run to end on its own",
+            || !run.running(),
+        );
+        assert_eq!(lock_status(&run.status).state, "stopped");
+        // Said goodbye on whichever connection it had by then (its keepalives stopped too, so it may
+        // have reconnected first).
+        let sent: Vec<String> = run
+            .written
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, text)| text.clone())
+            .collect();
+        assert!(sent.contains(&r#"{"type":"bye"}"#.to_owned()), "{sent:?}");
+        // Its stop is queued behind the stuck call: starts are refused until the audio comes back.
+        assert_ne!(super::PLATFORM_STUCK.load(Ordering::SeqCst), 0);
+        release.send(()).unwrap();
+        wait_until("the stuck flag to clear", || {
+            super::PLATFORM_STUCK.load(Ordering::SeqCst) == 0
+        });
     }
 
     #[test]

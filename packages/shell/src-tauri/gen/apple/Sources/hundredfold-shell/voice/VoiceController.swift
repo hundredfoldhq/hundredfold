@@ -150,11 +150,13 @@ final class VoiceController {
     private let cuePlayer = AVAudioPlayerNode()
     /// Serial queue guarding all mutable state below.
     private let state = DispatchQueue(label: "run.hundredfold.voice.state")
-    /// Every player-node operation (stop, play, pause, buffer scheduling), for the speech player and the
-    /// cue player alike, runs here: never under `state` and never on the capture tap's thread.
-    /// `AVAudioPlayerNode.stop()` waits on the engine, which can be waiting on the tap, and the tap takes
-    /// `state`. On the tap's own thread that trapped in libdispatch; from another thread holding `state`
-    /// it is a silent deadlock that freezes the caller (the Rust session) until the app is killed.
+    /// Speech-player stops (flushes, stall restarts), buffer scheduling and every cue-player operation run
+    /// here. The rule this queue serves: no player-node operation runs under `state` or on the capture
+    /// tap's thread. `AVAudioPlayerNode.stop()` waits on the engine, which can be waiting on the tap, and
+    /// the tap takes `state`. On the tap's own thread that trapped in libdispatch; from another thread
+    /// holding `state` it is a silent deadlock that freezes the caller (the Rust session) until the app
+    /// is killed. The speech player's plain play and pause in `start`, `restartAudio`, `pause` and `resume`
+    /// still run on their callers' threads, outside `state`.
     private let audioOps = DispatchQueue(label: "run.hundredfold.voice.audio")
     /// Serialises `start` and `stop` end to end. Rust calls both from its own threads: a
     /// `start` arriving while a `stop` is still inside `teardown` would otherwise pass the
