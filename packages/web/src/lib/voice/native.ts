@@ -335,15 +335,6 @@ export class NativeVoiceSession implements VoiceController {
     })
   }
 
-  /** Pause voice mode as a headset press would; the shell reports the pause back as a native state. */
-  pause(): Promise<void> {
-    if (this.store.snapshot.status !== "on" || !this.bridge.voicePause) return Promise.resolve()
-    voiceLog.info("native_voice_pause", { via: "control" })
-    return this.bridge.voicePause().then(() => undefined, (error: unknown) => {
-      voiceLog.warn("native_voice_pause_failed", errorFields(error))
-    })
-  }
-
   dismissNotice(): void {
     this.store.dispatch({ type: "dismiss-notice" })
   }

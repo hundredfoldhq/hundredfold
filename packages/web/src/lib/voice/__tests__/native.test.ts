@@ -464,16 +464,6 @@ describe("NativeVoiceSession native_state events", () => {
     await expect(older.session.resumeFromTap()).resolves.toBeUndefined()
   })
 
-  it("pause calls voice_pause only while running", async () => {
-    const voicePause = vi.fn(async () => ({ ok: true }))
-    const { session, send } = await runningWith({ voicePause })
-    await session.pause()
-    expect(voicePause).toHaveBeenCalledTimes(1)
-    send({ type: "native_state", state: "paused", reason: "user" })
-    await session.pause()
-    expect(voicePause).toHaveBeenCalledTimes(1)
-  })
-
   async function runningWith(overrides: Partial<NativeVoiceBridge>) {
     const rig = bridge(overrides)
     const session = new NativeVoiceSession(rig.value, { sessionId: "s", mode: "hands-free", origin: ORIGIN })
