@@ -50,6 +50,8 @@ export interface VoiceConfig {
     silenceMs?: number;
     /** Extra silence waited when the words so far look unfinished (0 turns it off). Defaults to 800. */
     unfinishedHoldMs?: number;
+    /** Silence that ends an utterance spoken over the assistant (a barge-in); never shorter than `silenceMs`. Defaults to `silenceMs` plus 1000. */
+    afterInterruptSilenceMs?: number;
     /** Audio kept from before speech started. Defaults to 300. */
     prerollMs?: number;
   };
@@ -159,7 +161,7 @@ export interface ResolvedVoiceConfig {
   language: string;
   stt: ResolvedVoiceSide;
   tts: ResolvedVoiceSide & { voice: string; speed: number };
-  vad: { threshold: number; minSpeechMs: number; silenceMs: number; unfinishedHoldMs: number; prerollMs: number };
+  vad: { threshold: number; minSpeechMs: number; silenceMs: number; unfinishedHoldMs: number; afterInterruptSilenceMs: number; prerollMs: number };
   filter: { minConfidence: number; noSpeechThreshold: number; phantomMaxMs: number; phantomPhrases: string[] };
   bargeIn: { enabled: boolean; minSpeechMs: number; onsetThreshold: number };
   autoBackground: { enabled: boolean; afterSeconds: number };
@@ -263,6 +265,7 @@ function vadProblems(vad: Obj | undefined): string[] {
     ...inRange("voice.vad.minSpeechMs", vad.minSpeechMs, [50, 2000], true),
     ...inRange("voice.vad.silenceMs", vad.silenceMs, [200, 5000], true),
     ...inRange("voice.vad.unfinishedHoldMs", vad.unfinishedHoldMs, [0, 5000], true),
+    ...inRange("voice.vad.afterInterruptSilenceMs", vad.afterInterruptSilenceMs, [200, 10000], true),
     ...inRange("voice.vad.prerollMs", vad.prerollMs, [0, 1000], true),
   ];
 }
@@ -437,8 +440,14 @@ function resolveTts(voice: Obj): ResolvedVoiceConfig["tts"] {
   return { ...side, voice: setting(tts, "voice", VOICE_PROVIDER_DEFAULTS[side.provider].ttsVoice), speed: setting(tts, "speed", VOICE_SPEED_DEFAULT) };
 }
 
+/** How much longer than `silenceMs` an utterance spoken over the assistant waits, when nothing says otherwise. */
+const AFTER_INTERRUPT_EXTRA_MS = 1000;
+
 function resolveVad(vad: Obj): ResolvedVoiceConfig["vad"] {
-  return { threshold: setting(vad, "threshold", 0.5), minSpeechMs: setting(vad, "minSpeechMs", 250), silenceMs: setting(vad, "silenceMs", 1000), unfinishedHoldMs: setting(vad, "unfinishedHoldMs", 800), prerollMs: setting(vad, "prerollMs", 300) };
+  const silenceMs = setting(vad, "silenceMs", 1000);
+  // Someone who just talked over the assistant is mid-thought: their window is never shorter than a normal turn's.
+  const afterInterruptSilenceMs = Math.max(silenceMs, setting(vad, "afterInterruptSilenceMs", silenceMs + AFTER_INTERRUPT_EXTRA_MS));
+  return { threshold: setting(vad, "threshold", 0.5), minSpeechMs: setting(vad, "minSpeechMs", 250), silenceMs, unfinishedHoldMs: setting(vad, "unfinishedHoldMs", 800), afterInterruptSilenceMs, prerollMs: setting(vad, "prerollMs", 300) };
 }
 
 function resolveFilter(filter: Obj): ResolvedVoiceConfig["filter"] {

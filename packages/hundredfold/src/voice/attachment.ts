@@ -417,7 +417,7 @@ export class VoiceAttachment {
         input_rate: ready.input.sampleRate, output_rate: ready.output.sampleRate, stt: ready.stt.provider, partials: ready.stt.partials,
         tts: ready.tts.provider, voice: ready.tts.voice, onset_threshold: ready.onset.threshold, onset_min_ms: ready.onset.minSpeechMs,
         barge_in: this.config.bargeIn.enabled, backgrounding: ready.backgrounding, mode: this.mode,
-        vad_threshold: this.config.vad.threshold, vad_min_speech_ms: this.config.vad.minSpeechMs, vad_silence_ms: this.config.vad.silenceMs, tts_speed: this.liveSpeed(),
+        vad_threshold: this.config.vad.threshold, vad_min_speech_ms: this.config.vad.minSpeechMs, vad_silence_ms: this.config.vad.silenceMs, vad_after_interrupt_silence_ms: this.config.vad.afterInterruptSilenceMs, tts_speed: this.liveSpeed(),
       });
     }
   }
@@ -531,6 +531,7 @@ export class VoiceAttachment {
       language: this.config.language,
       prerollMs: this.config.vad.prerollMs,
       unfinishedHoldMs: this.config.vad.unfinishedHoldMs,
+      afterInterrupt: { silenceMs: this.config.vad.afterInterruptSilenceMs, resumeLagMs: this.config.vad.minSpeechMs, active: () => this.bargeIn.active },
       maxUtteranceMs: this.config.limits.maxUtteranceSeconds * 1000,
       tailMs: this.config.vad.silenceMs,
       vadLagMs: vadLagFor(this.config.vad.minSpeechMs),

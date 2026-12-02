@@ -15,7 +15,7 @@ export function baseConfig(over: Partial<ResolvedVoiceConfig> = {}): ResolvedVoi
     mode: "hands-free", language: "en",
     stt: { provider: "local", model: "parakeet-tdt-0.6b-v2", baseUrl: null, apiKeyRef: null },
     tts: { provider: "local", model: "kokoro-v1.0", baseUrl: null, apiKeyRef: null, voice: "af_test", speed: 1 },
-    vad: { threshold: 0.5, minSpeechMs: 250, silenceMs: 1000, unfinishedHoldMs: 800, prerollMs: 300 },
+    vad: { threshold: 0.5, minSpeechMs: 250, silenceMs: 1000, unfinishedHoldMs: 800, afterInterruptSilenceMs: 1000, prerollMs: 300 },
     filter: { minConfidence: 0.3, noSpeechThreshold: 0.8, phantomMaxMs: 500, phantomPhrases: [...DEFAULT_PHANTOM_PHRASES] },
     bargeIn: { enabled: true, minSpeechMs: 250, onsetThreshold: 0.02 },
     autoBackground: { enabled: true, afterSeconds: 5 },
@@ -34,6 +34,8 @@ export interface HarnessOptions {
   decorate?: (engine: FakeEngine) => void;
   /** Run the hub against this engine instead of a fake: a real engine class, for its real capability detection. */
   realEngine?: import("../../shared/types.js").Engine;
+  /** Build the VAD from the resolved config instead of a scripted fake: for tests that feed real PCM. */
+  createVad?: (config: ResolvedVoiceConfig) => import("../provider.js").VadStream;
 }
 
 export function createHarness(options: HarnessOptions = {}) {
@@ -61,7 +63,12 @@ export function createHarness(options: HarnessOptions = {}) {
   };
   const deps: VoiceHubDeps = {
     config: () => state.config,
-    providers: () => ({ stt, tts, createVad: () => { const vad = new FakeVad(); vads.push(vad); return vad; } }),
+    providers: () => ({ stt, tts, createVad: () => {
+      if (options.createVad && state.config) return options.createVad(state.config);
+      const vad = new FakeVad();
+      vads.push(vad);
+      return vad;
+    } }),
     getSession: (id) => (state.sessionExists ? { id, engine: state.engineName } : undefined),
     getEngine: () => options.realEngine ?? engine,
     turnRunning: () => state.turnRunning,

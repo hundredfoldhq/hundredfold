@@ -26,6 +26,7 @@ otherwise a `ResolvedVoiceConfig` with every default filled.
 | `vad.minSpeechMs` | integer | `250` | 50 to 2000 |
 | `vad.silenceMs` | integer | `1000` | 200 to 5000 |
 | `vad.unfinishedHoldMs` | integer | `800` | 0 to 5000 |
+| `vad.afterInterruptSilenceMs` | integer | `vad.silenceMs` + 1000 | 200 to 10000; raised to `vad.silenceMs` when lower |
 | `vad.prerollMs` | integer | `300` | 0 to 1000 |
 | `filter.minConfidence` | number | `0.3` | 0 to 1; a final whose provider-reported confidence is below it is dropped (0: never) |
 | `filter.noSpeechThreshold` | number | `0.8` | 0 to 1; a final whose provider-reported no-speech chance is above it and that came with no confidence is dropped (1: never); with a confidence, only `filter.minConfidence` applies |
