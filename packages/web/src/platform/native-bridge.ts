@@ -75,6 +75,9 @@ export interface HundredfoldNativeBridge {
   voiceStart?(input: NativeVoiceStartInput, onFrame: (frame: unknown) => void): Promise<{ ok: boolean }>
   voiceStop?(input?: NativeVoiceStopInput): Promise<{ ok: boolean }>
   voicePtt?(input: { down: boolean }): Promise<{ ok: boolean }>
+  /** Pause / resume voice mode as a headset press does (absent on a shell that predates them). */
+  voicePause?(): Promise<{ ok: boolean }>
+  voiceResume?(): Promise<{ ok: boolean }>
   voiceStatus?(): Promise<{ running: boolean; state: string }>
 }
 

@@ -215,11 +215,20 @@ function frame(state: VoiceUiState, f: VoiceServerFrame, now: number): VoiceUiSt
   return handler ? handler(state, f, now) : state
 }
 
-/** The mobile shell's own state: a stop from the lock screen goes back to idle, a call pauses, a failure says so. */
+/** The shell paused voice mode: the listener did (an AirPods press, the lock screen), or a call, Siri or another app did. */
+function nativePaused(state: VoiceUiState, a: ActionOf<"native-state">): VoiceUiState {
+  if (state.status === "off") return state
+  // The listener's pause is the browser's headset pause on screen, with a tap to resume. A call on top of it is the
+  // system's pause again (it outranks the listener's, and ending it does not resume this one).
+  if (a.reason === "user") return { ...state, status: "user-paused", notice: null, vadSpeaking: false, partial: "", needsTap: false }
+  return { ...state, status: "paused", notice: PAUSED_NOTICE, vadSpeaking: false, partial: "" }
+}
+
+/** The mobile shell's own state: a stop from the lock screen goes back to idle, a call or the listener pauses, a failure says so. */
 function nativeState(state: VoiceUiState, a: ActionOf<"native-state">): VoiceUiState {
   switch (a.state) {
-    case "paused": return state.status === "off" ? state : { ...state, status: "paused", notice: PAUSED_NOTICE, vadSpeaking: false, partial: "" }
-    case "running": return state.status === "paused" ? { ...state, status: state.ready ? "on" : "connecting", notice: null } : state
+    case "paused": return nativePaused(state, a)
+    case "running": return state.status === "paused" || state.status === "user-paused" ? { ...state, status: state.ready ? "on" : "connecting", notice: null } : state
     case "stopped": return state.hungUp ? ended(state, { hungUp: true }) : ended(state, { error: nativeStopError(a) })
     case "connecting": return state
   }

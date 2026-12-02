@@ -37,6 +37,8 @@ extern "C" {
     /// Loops this PCM16LE mono 24 kHz buffer as a sound cue on its own player node; a null pointer or
     /// zero length stops the cue.
     fn hf_voice_set_cue(pcm: *const u8, length: usize);
+    /// Puts the system's input mute (`AVAudioApplication`, iOS 17+) in step with the listener's pause.
+    fn hf_voice_set_user_paused(paused: bool);
     fn hf_voice_stop();
     /// Writes one diagnostic line (UTF-8, `length` bytes, no NUL) to the unified log. `level` is 0 debug,
     /// 1 info, 2 warning. Swift copies the bytes before returning.
@@ -98,6 +100,7 @@ impl AudioPlatform for IosPlatform {
                 PlatformCommand::Resume => hf_voice_resume(),
                 PlatformCommand::Cue(Some(pcm)) => hf_voice_set_cue(pcm.as_ptr(), pcm.len()),
                 PlatformCommand::Cue(None) => hf_voice_set_cue(std::ptr::null(), 0),
+                PlatformCommand::UserPaused(paused) => hf_voice_set_user_paused(paused),
             }
         }
     }
@@ -190,4 +193,17 @@ pub extern "C" fn hf_voice_on_interruption(began: bool, suspended_ms: u64) {
     } else {
         Input::InterruptionEnded { suspended_ms }
     });
+}
+
+/// The listener paused voice mode from outside the app's own control: an AirPods stem press (the
+/// system's call-mute gesture, `AVAudioApplication` input muted) or the lock screen.
+#[no_mangle]
+pub extern "C" fn hf_voice_on_user_pause() {
+    platform_event(Input::UserPause);
+}
+
+/// The listener resumed voice mode the same way (input unmuted, or the lock screen's play).
+#[no_mangle]
+pub extern "C" fn hf_voice_on_user_resume() {
+    platform_event(Input::UserResume);
 }

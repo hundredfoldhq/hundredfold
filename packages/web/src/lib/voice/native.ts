@@ -322,9 +322,26 @@ export class NativeVoiceSession implements VoiceController {
     void this.bridge.voicePtt({ down: false }).catch(() => undefined)
   }
 
-  /** The shell resumes by itself after a lock or an interruption; there is nothing for a tap to do. */
+  /**
+   * The shell resumes by itself after a lock or an interruption, so a tap has nothing to do then. A pause the listener
+   * made (an AirPods press, the lock screen) is theirs to end: the tap tells the shell, which carries on where it stopped.
+   * The state returns to running when the shell reports it, not here.
+   */
   resumeFromTap(): Promise<void> {
-    return Promise.resolve()
+    if (this.store.snapshot.status !== "user-paused" || !this.bridge.voiceResume) return Promise.resolve()
+    voiceLog.info("native_voice_resume", { via: "tap" })
+    return this.bridge.voiceResume().then(() => undefined, (error: unknown) => {
+      voiceLog.warn("native_voice_resume_failed", errorFields(error))
+    })
+  }
+
+  /** Pause voice mode as a headset press would; the shell reports the pause back as a native state. */
+  pause(): Promise<void> {
+    if (this.store.snapshot.status !== "on" || !this.bridge.voicePause) return Promise.resolve()
+    voiceLog.info("native_voice_pause", { via: "control" })
+    return this.bridge.voicePause().then(() => undefined, (error: unknown) => {
+      voiceLog.warn("native_voice_pause_failed", errorFields(error))
+    })
   }
 
   dismissNotice(): void {

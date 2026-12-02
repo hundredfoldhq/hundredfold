@@ -402,6 +402,86 @@ describe("NativeVoiceSession native_state events", () => {
     expect(session.getSnapshot().notice).toBeNull()
   })
 
+  it("a pause the listener made shows the user-paused control with no call notice, and running brings it back", async () => {
+    const { session, send } = await running()
+    send({ type: "native_state", state: "paused", reason: "user" })
+    expect(voicePhase(session.getSnapshot())).toBe("user-paused")
+    expect(session.getSnapshot()).toMatchObject({ status: "user-paused", notice: null, needsTap: false, vadSpeaking: false, partial: "" })
+    send({ type: "native_state", state: "running" })
+    expect(voicePhase(session.getSnapshot())).toBe("listening")
+  })
+
+  it("a call on top of a user pause shows the call, and the pause comes back when the call ends", async () => {
+    const { session, send } = await running()
+    send({ type: "native_state", state: "paused", reason: "user" })
+    send({ type: "native_state", state: "paused", reason: "interruption" })
+    expect(voicePhase(session.getSnapshot())).toBe("paused")
+    send({ type: "native_state", state: "paused", reason: "user" })
+    expect(voicePhase(session.getSnapshot())).toBe("user-paused")
+  })
+
+  it("a user pause that ran out ends voice mode quietly", async () => {
+    const { session, send } = await running()
+    send({ type: "native_state", state: "paused", reason: "user" })
+    send({ type: "native_state", state: "stopped", reason: "user" })
+    expect(session.getSnapshot()).toMatchObject({ status: "off", error: null })
+  })
+
+  it("a user pause after the session was stopped changes nothing", async () => {
+    const { session, send } = await running()
+    session.stop()
+    send({ type: "native_state", state: "paused", reason: "user" })
+    expect(voicePhase(session.getSnapshot())).toBe("off")
+  })
+
+  it("tap to resume while user-paused calls voice_resume, and the state waits for the shell", async () => {
+    const voiceResume = vi.fn(async () => ({ ok: true }))
+    const { session, send } = await runningWith({ voiceResume })
+    send({ type: "native_state", state: "paused", reason: "user" })
+    await session.resumeFromTap()
+    expect(voiceResume).toHaveBeenCalledTimes(1)
+    expect(voicePhase(session.getSnapshot())).toBe("user-paused")
+    send({ type: "native_state", state: "running" })
+    expect(voicePhase(session.getSnapshot())).toBe("listening")
+  })
+
+  it("a tap that is not on a user pause does not call voice_resume (a call's pause resumes itself)", async () => {
+    const voiceResume = vi.fn(async () => ({ ok: true }))
+    const { session, send } = await runningWith({ voiceResume })
+    await session.resumeFromTap()
+    send({ type: "native_state", state: "paused", reason: "interruption" })
+    await session.resumeFromTap()
+    expect(voiceResume).not.toHaveBeenCalled()
+  })
+
+  it("a failed or missing voice_resume is not an error to show", async () => {
+    const failing = await runningWith({ voiceResume: vi.fn(async () => { throw new Error("boom") }) })
+    failing.send({ type: "native_state", state: "paused", reason: "user" })
+    await expect(failing.session.resumeFromTap()).resolves.toBeUndefined()
+    expect(failing.session.getSnapshot().error).toBeNull()
+    const older = await running()
+    older.send({ type: "native_state", state: "paused", reason: "user" })
+    await expect(older.session.resumeFromTap()).resolves.toBeUndefined()
+  })
+
+  it("pause calls voice_pause only while running", async () => {
+    const voicePause = vi.fn(async () => ({ ok: true }))
+    const { session, send } = await runningWith({ voicePause })
+    await session.pause()
+    expect(voicePause).toHaveBeenCalledTimes(1)
+    send({ type: "native_state", state: "paused", reason: "user" })
+    await session.pause()
+    expect(voicePause).toHaveBeenCalledTimes(1)
+  })
+
+  async function runningWith(overrides: Partial<NativeVoiceBridge>) {
+    const rig = bridge(overrides)
+    const session = new NativeVoiceSession(rig.value, { sessionId: "s", mode: "hands-free", origin: ORIGIN })
+    await session.start()
+    rig.send(READY)
+    return { ...rig, session }
+  }
+
   it.each([
     [4409, /in use on this chat by someone else/],
     [4429, /Too many voice sessions on this gateway/],

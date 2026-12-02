@@ -10,6 +10,8 @@ client handles audio itself.
 | `voice_start` | `{ target, sessionId, mode, token? }` | `{ ok }`, or an error code: `permission-denied`, `not-paired`, `unsupported`, `voice-busy`, `voice-cancelled`, `invalid-path`, `invalid-request`, `transport-failed` |
 | `voice_stop` | `{ token? }`, or nothing | `{ ok }` (`invalid-request` for a malformed token) |
 | `voice_ptt` | `{ down: boolean }` | `{ ok }` |
+| `voice_pause` | — | `{ ok }` |
+| `voice_resume` | — | `{ ok }` |
 | `voice_status` | — | `{ running, state }` |
 
 `voice_start` opens `/ws/voice/:sessionId` through the existing `stream` machinery (same
@@ -92,8 +94,23 @@ feature.
 | Playback | `AVAudioPlayerNode` queue, flushable | `AudioTrack` streaming, flushable |
 | Sound cue | `AVAudioPlayerNode` of its own, looped; never in the speech queue | `AudioTrack` of its own (static, looped) on the capture's audio session; never in the speech queue |
 | Onset detector | RMS over 20 ms frames, `minSpeechMs` hold (same parameters as `ready.onset`) | same |
-| Lock-screen control | Now Playing info ("Voice mode on"), remote `pause`/`stop` → `voice_stop` | notification action "Stop" → `voice_stop` |
+| Lock-screen control | Now Playing info ("Voice mode on"), remote `pause` → user pause, `play` → user resume, `togglePlayPause` → toggle, `stop` → `voice_stop` | notification action "Stop" → `voice_stop` |
 | Permissions | `NSMicrophoneUsageDescription` | `RECORD_AUDIO`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, `POST_NOTIFICATIONS` |
+
+The listener's own pause is separate from an interruption. On iOS 17+ the app runs in
+`.playAndRecord` / `.voiceChat`, which the system treats as a call, so an AirPods stem press is the
+call-mute gesture: the system mutes the input and posts
+`AVAudioApplication.inputMuteStateChangeNotification`. Muted maps to `Input::UserPause` and unmuted to
+`Input::UserResume` (`hf_voice_on_user_pause` / `hf_voice_on_user_resume`); the lock screen's pause and
+play, and the web control's `voice_pause` / `voice_resume`, send the same two inputs, and the platform
+keeps the system's input mute in step with the session's state (`PlatformCommand::UserPaused`). A user
+pause holds playback (not flushed, so speech carries on where it stopped), sends no capture, releases a
+held push-to-talk button and makes no cue; it is reported as `native_state {state: "paused", reason:
+"user"}`, and a resume tells the gateway `resume {suspendedMs}`. A user pause and an interruption are
+independent: the end of a call does not resume a user pause, and a resume during a call waits for the
+call to end (while both hold, the state says `interruption`). A user pause that lasts 10 minutes ends
+voice mode (`native_state {state: "stopped", reason: "user"}`), as the browser client's pause does.
+Duplicate pauses and resumes do nothing.
 
 A transient interruption (a phone call, Siri, a short focus loss) pauses capture and
 playback, reported as `native_state {state: "paused", reason: "interruption"}`, and resumes

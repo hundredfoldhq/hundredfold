@@ -32,6 +32,8 @@ pub const INTERRUPT_GUARD_MS: u64 = 400;
 
 /// How long the gateway has, after the socket opens, to answer `hello` with `ready`.
 pub const READY_TIMEOUT_MS: u64 = 10_000;
+/// How long a listener's pause may last before voice mode ends: the same ten minutes the web client holds one.
+pub const USER_PAUSE_HOLD_MS: u64 = 10 * 60_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
@@ -98,6 +100,10 @@ pub mod reason {
     pub const NOTIFICATION: &str = "notification";
     /// A system interruption (a call, Siri, another app) paused voice mode.
     pub const INTERRUPTION: &str = "interruption";
+    /// The listener paused voice mode (an AirPods stem press, the lock screen, the in-app control)
+    /// and has not resumed it. Same value as [`USER`]: on a `paused` state it says the listener paused,
+    /// on a `stopped` one that they ended it (a pause that ran out ends it as they would).
+    pub const USER_PAUSE: &str = "user";
     /// The session could not start or had to end: no connection, an audio format
     /// the client does not speak.
     pub const ERROR: &str = "error";
@@ -162,6 +168,11 @@ pub enum Input {
     InterruptionEnded {
         suspended_ms: u64,
     },
+    /// The listener paused voice mode: from the headset, the lock screen or the in-app control.
+    UserPause,
+    UserResume,
+    /// A user pause has lasted [`USER_PAUSE_HOLD_MS`]. Ignored unless it still has.
+    UserPauseTimeout,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -240,7 +251,15 @@ fn opt(value: Option<u64>) -> i64 {
 pub struct Session {
     mode: Mode,
     phase: Phase,
-    paused: bool,
+    /// A call, Siri or another app has the audio. Independent of `user_paused`: the end of one
+    /// never ends the other.
+    interrupted: bool,
+    /// The listener paused voice mode.
+    user_paused: bool,
+    /// When playback was paused (the first of the two pauses to begin), for the `resume` the gateway is told.
+    paused_at_ms: u64,
+    /// When the user pause began, so a stale timeout is not taken for this pause's.
+    user_paused_at_ms: u64,
     ptt_down: bool,
     highest_segment: Option<u32>,
     drop_through: Option<u32>,
@@ -293,7 +312,10 @@ impl Session {
         Self {
             mode,
             phase: Phase::AwaitingSocket,
-            paused: false,
+            interrupted: false,
+            user_paused: false,
+            paused_at_ms: 0,
+            user_paused_at_ms: 0,
             ptt_down: false,
             highest_segment: None,
             drop_through: None,
@@ -333,7 +355,7 @@ impl Session {
     pub fn state(&self) -> NativeState {
         match self.phase {
             Phase::AwaitingSocket | Phase::AwaitingReady => NativeState::Connecting,
-            Phase::Running if self.paused => NativeState::Paused,
+            Phase::Running if self.paused() => NativeState::Paused,
             Phase::Running => NativeState::Running,
             Phase::Stopped => NativeState::Stopped,
         }
@@ -344,9 +366,29 @@ impl Session {
         vec![state(NativeState::Connecting, None)]
     }
 
+    /// Playback is held and nothing is sent: a call or the listener's own pause, or both.
+    fn paused(&self) -> bool {
+        self.interrupted || self.user_paused
+    }
+
+    /// Whether the listener's pause is on, for the platform to keep the system's input mute in step.
+    pub fn user_paused(&self) -> bool {
+        self.phase == Phase::Running && self.user_paused
+    }
+
+    /// What a `paused` state says caused it: a call outranks the listener's pause, because a tap
+    /// cannot end a call.
+    fn pause_reason(&self) -> &'static str {
+        if self.interrupted {
+            reason::INTERRUPTION
+        } else {
+            reason::USER_PAUSE
+        }
+    }
+
     fn sending(&self) -> bool {
         self.phase == Phase::Running
-            && !self.paused
+            && !self.paused()
             && (self.mode == Mode::HandsFree || self.ptt_down)
     }
 
@@ -525,7 +567,7 @@ impl Session {
     fn cue_change(&mut self) -> Option<Option<CueRequest>> {
         let wanted = wanted(&CueInputs {
             settings: self.cues.settings,
-            running: self.phase == Phase::Running && !self.paused,
+            running: self.phase == Phase::Running && !self.paused(),
             turn: self.cues.turn,
             hearing: self.cues.vad_speaking
                 || self.cues.partial
@@ -794,7 +836,7 @@ impl Session {
             Input::Ptt { down } => {
                 if self.phase != Phase::Running
                     || self.mode != Mode::PushToTalk
-                    || self.paused
+                    || self.paused()
                     || self.ptt_down == down
                 {
                     return Vec::new();
@@ -833,43 +875,121 @@ impl Session {
                 }
             }
             Input::InterruptionBegan => {
-                if self.phase != Phase::Running || self.paused {
+                if self.phase != Phase::Running || self.interrupted {
                     return Vec::new();
                 }
-                self.paused = true;
-                self.chunker.clear();
+                let was_paused = self.paused();
+                self.interrupted = true;
                 diag_info!(
-                    "event=interruption_began run={} ptt_down={} t_ms={now_ms}",
+                    "event=interruption_began run={} ptt_down={} user_paused={} t_ms={now_ms}",
                     self.run_id,
-                    self.ptt_down
+                    self.ptt_down,
+                    self.user_paused
                 );
-                let mut actions = vec![Action::PausePlayback];
-                if self.ptt_down {
-                    self.ptt_down = false;
-                    actions.push(Action::SendText(ClientFrame::PttUp.to_json()));
+                if was_paused {
+                    // Playback is already held by the listener's pause; a call only changes what the control says.
+                    return vec![state(
+                        NativeState::Paused,
+                        Some(reason::INTERRUPTION.to_owned()),
+                    )];
                 }
-                actions.push(state(
-                    NativeState::Paused,
-                    Some(reason::INTERRUPTION.to_owned()),
-                ));
-                actions
+                self.pause_began(now_ms)
             }
             Input::InterruptionEnded { suspended_ms } => {
-                if self.phase != Phase::Running || !self.paused {
+                if self.phase != Phase::Running || !self.interrupted {
                     return Vec::new();
                 }
-                self.paused = false;
+                self.interrupted = false;
                 diag_info!(
-                    "event=interruption_ended run={} suspended_ms={suspended_ms} t_ms={now_ms}",
+                    "event=interruption_ended run={} suspended_ms={suspended_ms} user_paused={} t_ms={now_ms}",
+                    self.run_id,
+                    self.user_paused
+                );
+                if self.user_paused {
+                    // The listener's pause goes on: only what the control says changes.
+                    return vec![state(
+                        NativeState::Paused,
+                        Some(reason::USER_PAUSE.to_owned()),
+                    )];
+                }
+                // Playback was held since the first pause began, which may be before the call did.
+                let held = now_ms.saturating_sub(self.paused_at_ms);
+                self.resumed(suspended_ms.max(held))
+            }
+            Input::UserPause => {
+                if self.phase != Phase::Running || self.user_paused {
+                    return Vec::new();
+                }
+                let was_paused = self.paused();
+                self.user_paused = true;
+                self.user_paused_at_ms = now_ms;
+                diag_info!(
+                    "event=user_pause run={} ptt_down={} interrupted={} t_ms={now_ms}",
+                    self.run_id,
+                    self.ptt_down,
+                    self.interrupted
+                );
+                if was_paused {
+                    // A call already holds everything and the control already says so.
+                    return Vec::new();
+                }
+                self.pause_began(now_ms)
+            }
+            Input::UserResume => {
+                if self.phase != Phase::Running || !self.user_paused {
+                    return Vec::new();
+                }
+                self.user_paused = false;
+                let held = now_ms.saturating_sub(self.paused_at_ms);
+                diag_info!(
+                    "event=user_resume run={} suspended_ms={held} interrupted={} t_ms={now_ms}",
+                    self.run_id,
+                    self.interrupted
+                );
+                if self.interrupted {
+                    // Waits for the call to end: nothing is heard or said until then.
+                    return Vec::new();
+                }
+                self.resumed(held)
+            }
+            Input::UserPauseTimeout => {
+                let held = now_ms.saturating_sub(self.user_paused_at_ms);
+                if self.phase != Phase::Running || !self.user_paused || held < USER_PAUSE_HOLD_MS {
+                    return Vec::new();
+                }
+                diag_info!(
+                    "event=user_pause_timeout run={} held_ms={held} t_ms={now_ms}",
                     self.run_id
                 );
-                vec![
-                    Action::ResumePlayback,
-                    Action::SendText(ClientFrame::Resume { suspended_ms }.to_json()),
-                    state(NativeState::Running, None),
-                ]
+                self.stop(reason::USER, now_ms)
             }
         }
+    }
+
+    /// A pause has just begun while none was on: playback is held, the microphone is let go and a
+    /// held push-to-talk button released. The second pause to begin does none of this.
+    fn pause_began(&mut self, now_ms: u64) -> Vec<Action> {
+        self.paused_at_ms = now_ms;
+        self.chunker.clear();
+        let mut actions = vec![Action::PausePlayback];
+        if self.ptt_down {
+            self.ptt_down = false;
+            actions.push(Action::SendText(ClientFrame::PttUp.to_json()));
+        }
+        actions.push(state(
+            NativeState::Paused,
+            Some(self.pause_reason().to_owned()),
+        ));
+        actions
+    }
+
+    /// Both pauses are over: playback carries on and the gateway is told how long it was held.
+    fn resumed(&mut self, suspended_ms: u64) -> Vec<Action> {
+        vec![
+            Action::ResumePlayback,
+            Action::SendText(ClientFrame::Resume { suspended_ms }.to_json()),
+            state(NativeState::Running, None),
+        ]
     }
 
     fn gateway_text(&mut self, text: String, now_ms: u64) -> Vec<Action> {
@@ -1630,6 +1750,211 @@ mod tests {
         assert!(session.handle(Input::Capture(vec![0; 640]), 13).is_empty());
     }
 
+    fn paused_session() -> Session {
+        // A running hands-free session at t=0 (the start cue is over).
+        let mut session = running(Mode::HandsFree);
+        session.start_cue_over();
+        session
+    }
+
+    fn resume_ms(actions: &[Action]) -> Option<u64> {
+        actions.iter().find_map(|action| match action {
+            Action::SendText(text) => text
+                .contains("\"resume\"")
+                .then(|| serde_json::from_str::<serde_json::Value>(text).ok())
+                .flatten()
+                .and_then(|value| value["suspendedMs"].as_u64()),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn a_user_pause_holds_playback_and_capture_and_a_user_resume_carries_on() {
+        let mut session = paused_session();
+        let paused = session.handle(Input::UserPause, 100);
+        assert!(paused.contains(&Action::PausePlayback));
+        assert!(!paused.contains(&Action::FlushPlayback));
+        assert!(paused.contains(&state(NativeState::Paused, Some("user".into()))));
+        assert_eq!(session.state(), NativeState::Paused);
+        assert!(session.user_paused());
+        assert!(session
+            .handle(Input::Capture(vec![0; 640]), 110)
+            .iter()
+            .all(|a| !matches!(a, Action::SendBinary(_))));
+
+        let resumed = session.handle(Input::UserResume, 4300);
+        assert!(resumed.contains(&Action::ResumePlayback));
+        assert_eq!(resume_ms(&resumed), Some(4200));
+        assert!(resumed.contains(&state(NativeState::Running, None)));
+        assert_eq!(session.state(), NativeState::Running);
+        assert!(!session.user_paused());
+    }
+
+    #[test]
+    fn a_user_pause_releases_a_held_push_to_talk_button() {
+        let mut session = paused_session_ptt();
+        session.handle(Input::Ptt { down: true }, 1);
+        let paused = session.handle(Input::UserPause, 2);
+        assert!(paused.contains(&Action::SendText(ClientFrame::PttUp.to_json())));
+        // The button is not held when the pause ends.
+        session.handle(Input::UserResume, 12);
+        assert!(session.handle(Input::Ptt { down: false }, 13).is_empty());
+    }
+
+    fn paused_session_ptt() -> Session {
+        let mut session = running(Mode::PushToTalk);
+        session.start_cue_over();
+        session
+    }
+
+    #[test]
+    fn push_to_talk_is_ignored_while_the_listener_is_paused() {
+        let mut session = paused_session_ptt();
+        session.handle(Input::UserPause, 1);
+        assert!(session.handle(Input::Ptt { down: true }, 2).is_empty());
+    }
+
+    #[test]
+    fn a_repeated_user_pause_or_resume_is_a_no_op() {
+        let mut session = paused_session();
+        assert!(session.handle(Input::UserResume, 1).is_empty());
+        session.handle(Input::UserPause, 2);
+        assert!(session.handle(Input::UserPause, 3).is_empty());
+        session.handle(Input::UserResume, 4);
+        assert!(session.handle(Input::UserResume, 5).is_empty());
+    }
+
+    #[test]
+    fn a_user_pause_before_ready_or_after_the_end_is_ignored() {
+        let mut starting = Session::new(Mode::HandsFree);
+        starting.handle(Input::SocketOpened, 0);
+        assert_eq!(starting.state(), NativeState::Connecting);
+        assert!(starting.handle(Input::UserPause, 1).is_empty());
+        assert!(!starting.user_paused());
+        let mut stopped = paused_session();
+        stopped.handle(
+            Input::Stop {
+                reason: "user".into(),
+            },
+            1,
+        );
+        assert!(stopped.handle(Input::UserPause, 2).is_empty());
+    }
+
+    #[test]
+    fn the_end_of_a_call_does_not_resume_a_user_pause() {
+        let mut session = paused_session();
+        session.handle(Input::UserPause, 10);
+        let began = session.handle(Input::InterruptionBegan, 20);
+        // Playback is already held; only the reason the control shows changes.
+        assert!(!began.contains(&Action::PausePlayback));
+        assert_eq!(
+            began,
+            vec![state(NativeState::Paused, Some("interruption".into()))]
+        );
+        let ended = session.handle(Input::InterruptionEnded { suspended_ms: 500 }, 520);
+        assert!(!ended.contains(&Action::ResumePlayback));
+        assert_eq!(resume_ms(&ended), None);
+        assert_eq!(ended, vec![state(NativeState::Paused, Some("user".into()))]);
+        assert_eq!(session.state(), NativeState::Paused);
+        // Capture is still not sent.
+        assert!(session
+            .handle(Input::Capture(vec![0; 640]), 530)
+            .iter()
+            .all(|a| !matches!(a, Action::SendBinary(_))));
+        // The listener resumes: held since the user pause began.
+        let resumed = session.handle(Input::UserResume, 1010);
+        assert!(resumed.contains(&Action::ResumePlayback));
+        assert_eq!(resume_ms(&resumed), Some(1000));
+    }
+
+    #[test]
+    fn a_user_pause_during_a_call_changes_nothing_and_the_call_ending_then_keeps_it() {
+        let mut session = paused_session();
+        session.handle(Input::InterruptionBegan, 10);
+        assert!(session.handle(Input::UserPause, 20).is_empty());
+        assert_eq!(session.state(), NativeState::Paused);
+        let ended = session.handle(Input::InterruptionEnded { suspended_ms: 100 }, 110);
+        assert_eq!(ended, vec![state(NativeState::Paused, Some("user".into()))]);
+        let resumed = session.handle(Input::UserResume, 210);
+        assert!(resumed.contains(&Action::ResumePlayback));
+        assert_eq!(resume_ms(&resumed), Some(200));
+    }
+
+    #[test]
+    fn a_user_resume_during_a_call_waits_for_the_call_to_end() {
+        let mut session = paused_session();
+        session.handle(Input::UserPause, 10);
+        session.handle(Input::InterruptionBegan, 20);
+        assert!(session.handle(Input::UserResume, 30).is_empty());
+        assert_eq!(session.state(), NativeState::Paused);
+        assert!(!session.user_paused());
+        let ended = session.handle(Input::InterruptionEnded { suspended_ms: 100 }, 120);
+        assert!(ended.contains(&Action::ResumePlayback));
+        // Held since the user pause, longer than the call.
+        assert_eq!(resume_ms(&ended), Some(110));
+        assert_eq!(session.state(), NativeState::Running);
+    }
+
+    #[test]
+    fn a_call_then_a_user_pause_then_the_call_ending_waits_for_the_resume() {
+        let mut session = paused_session();
+        session.handle(Input::InterruptionBegan, 10);
+        session.handle(Input::UserPause, 15);
+        session.handle(Input::InterruptionEnded { suspended_ms: 90 }, 100);
+        session.handle(Input::UserResume, 150);
+        assert_eq!(session.state(), NativeState::Running);
+    }
+
+    #[test]
+    fn a_plain_interruption_still_resumes_with_the_platforms_duration() {
+        let mut session = paused_session();
+        session.handle(Input::InterruptionBegan, 10);
+        let ended = session.handle(Input::InterruptionEnded { suspended_ms: 4200 }, 4210);
+        assert_eq!(resume_ms(&ended), Some(4200));
+    }
+
+    #[test]
+    fn a_user_pause_that_lasts_ten_minutes_ends_voice_mode() {
+        let mut session = paused_session();
+        session.handle(Input::UserPause, 1_000);
+        // Too early (a timer of an earlier pause, say).
+        assert!(session
+            .handle(Input::UserPauseTimeout, 1_000 + USER_PAUSE_HOLD_MS - 1)
+            .is_empty());
+        let ended = session.handle(Input::UserPauseTimeout, 1_000 + USER_PAUSE_HOLD_MS);
+        assert!(ended.contains(&Action::StopPlatform));
+        assert!(ended.contains(&state(NativeState::Stopped, Some("user".into()))));
+        assert!(session.is_stopped());
+    }
+
+    #[test]
+    fn the_pause_timeout_is_ignored_when_the_pause_is_over() {
+        let mut session = paused_session();
+        session.handle(Input::UserPause, 0);
+        session.handle(Input::UserResume, 10);
+        assert!(session
+            .handle(Input::UserPauseTimeout, USER_PAUSE_HOLD_MS + 10)
+            .is_empty());
+        assert!(!session.is_stopped());
+        // A new pause counts from its own start.
+        session.handle(Input::UserPause, USER_PAUSE_HOLD_MS + 20);
+        assert!(session
+            .handle(Input::UserPauseTimeout, USER_PAUSE_HOLD_MS + 30)
+            .is_empty());
+        assert!(!session.is_stopped());
+    }
+
+    #[test]
+    fn the_pause_timeout_ends_voice_mode_even_during_a_call() {
+        let mut session = paused_session();
+        session.handle(Input::UserPause, 0);
+        session.handle(Input::InterruptionBegan, 5);
+        assert!(session
+            .handle(Input::UserPauseTimeout, USER_PAUSE_HOLD_MS)
+            .contains(&Action::StopPlatform));
+    }
+
     #[test]
     fn a_route_change_is_not_an_interruption() {
         // Headphones coming and going never reach the core: the platform keeps
@@ -1953,6 +2278,22 @@ mod tests {
         assert_eq!(cue_actions(&paused), vec![None]);
         let resumed = session.handle(Input::InterruptionEnded { suspended_ms: 500 }, 3);
         assert_eq!(cue_actions(&resumed), vec![Some(Cue::Thinking)]);
+    }
+
+    #[test]
+    fn a_user_pause_silences_the_cue_and_a_resume_brings_it_back() {
+        let mut session = running(Mode::HandsFree);
+        turn(&mut session, "thinking");
+        let paused = session.handle(Input::UserPause, 2);
+        assert_eq!(cue_actions(&paused), vec![None]);
+        let resumed = session.handle(Input::UserResume, 3);
+        assert_eq!(cue_actions(&resumed), vec![Some(Cue::Thinking)]);
+    }
+
+    #[test]
+    fn a_user_pause_makes_no_sound_of_its_own() {
+        let mut session = running(Mode::HandsFree);
+        assert!(cue_actions(&session.handle(Input::UserPause, 2)).is_empty());
     }
 
     #[test]

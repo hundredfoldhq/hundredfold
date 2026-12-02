@@ -130,7 +130,12 @@ private struct RetainedChunk {
 //   capture          AVAudioEngine input, voice processing on, converted to 16 kHz PCM16
 //   playback         AVAudioPlayerNode, 24 kHz, flushable
 //   onset detector   RMS over 20 ms frames, parameters from the gateway's `ready.onset`
-//   lock screen      Now Playing "Voice mode on"; pause / stop commands end the session
+//   lock screen      Now Playing "Voice mode on"; stop ends the session. On iOS 17+ pause / play /
+//                    toggle pause and resume it instead (older iOS: all of them end it)
+//   user pause       the app runs as a call (.playAndRecord / .voiceChat), so since iOS 17 an AirPods
+//                    stem press is the call-mute gesture: the system mutes the input and posts
+//                    `AVAudioApplication.inputMuteStateChangeNotification`. Muted pauses voice mode,
+//                    unmuted resumes it; the system mute is kept in step with the session's state
 //   interruptions    a call or Siri pauses capture and playback; they resume afterwards,
 //                    or the session ends when the system does not allow a resume
 //   route changes    a changed input format rebuilds the capture path and keeps going
@@ -190,6 +195,8 @@ final class VoiceController {
     private var epoch = 0
     /// The Rust side paused playback (`pause()`): a head that does not move is expected. Guarded by `state`.
     private var playbackPaused = false
+    /// The listener's pause as the session last said it (or the system mute last said it). Guarded by `state`.
+    private var userPaused = false
 
     private func nowMs() -> Int64 {
         Int64((DispatchTime.now().uptimeNanoseconds - clock.uptimeNanoseconds) / 1_000_000)
@@ -251,6 +258,8 @@ final class VoiceController {
             try session.setPreferredSampleRate(Self.outputRate)
             stage = "activate"
             try session.setActive(true)
+            // A new run never starts muted, whatever the last one left behind.
+            setSystemInputMuted(false)
             // Voice processing gives the input platform echo cancellation against
             // this app's own playback.
             stage = "voice_processing"
@@ -299,6 +308,7 @@ final class VoiceController {
             retained.removeAll()
             watchdog = PlaybackWatchdog()
             playbackPaused = false
+            userPaused = false
         }
         startWatchdog()
         VoiceLog.info("event=voice_started generation=\(state.sync { generation }) ms=\(nowMs() - startedAt)")
@@ -345,7 +355,10 @@ final class VoiceController {
             converter = nil
             pendingCapture.removeAll()
             retained.removeAll()
+            userPaused = false
         }
+        // The next press must mute, not unmute: give the system's mute back before the session goes.
+        setSystemInputMuted(false)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
@@ -884,6 +897,64 @@ final class VoiceController {
         observers.append(center.addObserver(
             forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: nil
         ) { _ in VoiceLog.warn("event=media_services_reset") })
+        if #available(iOS 17, *) {
+            observers.append(center.addObserver(
+                forName: AVAudioApplication.inputMuteStateChangeNotification, object: nil, queue: nil
+            ) { [weak self] note in self?.inputMuteChanged(note) })
+        }
+    }
+
+    // MARK: the listener's pause (iOS 17+)
+
+    /// The system's input mute changed: an AirPods stem press (the call-mute gesture), or our own
+    /// `setSystemInputMuted` coming back. Muted pauses voice mode and unmuted resumes it; the session
+    /// takes a repeat as nothing, so the echo of our own change is harmless.
+    @available(iOS 17, *)
+    private func inputMuteChanged(_ note: Notification) {
+        guard let muted = note.userInfo?[AVAudioApplication.muteStateKey] as? Bool else {
+            VoiceLog.warn("event=input_mute_change muted=unknown")
+            return
+        }
+        let changed = state.sync { () -> Bool in
+            let changed = userPaused != muted
+            userPaused = muted
+            return changed
+        }
+        VoiceLog.info("event=input_mute_change muted=\(muted) changed=\(changed)")
+        guard changed else { return }
+        if muted { hf_voice_on_user_pause() } else { hf_voice_on_user_resume() }
+        updateNowPlayingRate(paused: muted)
+    }
+
+    /// The session's pause changed (from here or from anywhere else: the lock screen, the in-app control, the end
+    /// of a run): put the system's input mute and the lock screen in step, so the next press goes the right way.
+    func setUserPaused(_ paused: Bool) {
+        state.sync { userPaused = paused }
+        VoiceLog.info("event=user_paused paused=\(paused)")
+        setSystemInputMuted(paused)
+        updateNowPlayingRate(paused: paused)
+    }
+
+    /// Only changes the system's mute when it differs, so our own change is not posted again and again.
+    private func setSystemInputMuted(_ muted: Bool) {
+        guard #available(iOS 17, *) else { return }
+        let application = AVAudioApplication.shared
+        guard application.isInputMuted != muted else { return }
+        do {
+            try application.setInputMuted(muted)
+        } catch {
+            let failure = error as NSError
+            VoiceLog.warn("event=set_input_muted_failed muted=\(muted) domain=\(failure.domain) code=\(failure.code)")
+        }
+    }
+
+    private func updateNowPlayingRate(paused: Bool) {
+        DispatchQueue.main.async {
+            let center = MPNowPlayingInfoCenter.default()
+            guard var info = center.nowPlayingInfo else { return }
+            info[MPNowPlayingInfoPropertyPlaybackRate] = paused ? 0.0 : 1.0
+            center.nowPlayingInfo = info
+        }
     }
 
     private func configurationChanged() {
@@ -942,21 +1013,45 @@ final class VoiceController {
             MPNowPlayingInfoPropertyIsLiveStream: true,
         ]
         let commands = MPRemoteCommandCenter.shared()
-        for command in [commands.pauseCommand, commands.stopCommand, commands.togglePlayPauseCommand] {
+        let named: [(String, MPRemoteCommand)] = [
+            ("pause", commands.pauseCommand),
+            ("play", commands.playCommand),
+            ("toggle", commands.togglePlayPauseCommand),
+            ("stop", commands.stopCommand),
+        ]
+        for (name, command) in named {
+            // Before iOS 17 there is no pause, so play is not offered and every command ends voice mode as it did.
+            if name == "play", #unavailable(iOS 17) { continue }
             command.isEnabled = true
-            command.addTarget { _ in
-                VoiceLog.info("event=lock_screen_command")
-                "lock_screen".withCString { hf_voice_on_stop($0) }
+            command.addTarget { [weak self] _ in
+                self?.remoteCommand(name)
                 return .success
             }
         }
         UIApplication.shared.beginReceivingRemoteControlEvents()
     }
 
+    /// A lock-screen or headset command. On iOS 17+ pause, play and toggle pause and resume voice mode (stop
+    /// ends it); older iOS ends it for all of them. The session answers with `setUserPaused`, which puts the
+    /// system's mute in step.
+    private func remoteCommand(_ name: String) {
+        VoiceLog.info("event=remote_command name=\(name)")
+        guard #available(iOS 17, *), name != "stop" else {
+            "lock_screen".withCString { hf_voice_on_stop($0) }
+            return
+        }
+        let paused = state.sync { userPaused }
+        switch name {
+        case "pause": hf_voice_on_user_pause()
+        case "play": hf_voice_on_user_resume()
+        default: if paused { hf_voice_on_user_resume() } else { hf_voice_on_user_pause() }
+        }
+    }
+
     private func hideLockScreenControl() {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         let commands = MPRemoteCommandCenter.shared()
-        for command in [commands.pauseCommand, commands.stopCommand, commands.togglePlayPauseCommand] {
+        for command in [commands.pauseCommand, commands.playCommand, commands.stopCommand, commands.togglePlayPauseCommand] {
             command.removeTarget(nil)
         }
         UIApplication.shared.endReceivingRemoteControlEvents()
@@ -1004,6 +1099,9 @@ public func hf_voice_pause() { VoiceController.shared.pause() }
 
 @_cdecl("hf_voice_resume")
 public func hf_voice_resume() { VoiceController.shared.resume() }
+
+@_cdecl("hf_voice_set_user_paused")
+public func hf_voice_set_user_paused(_ paused: Bool) { VoiceController.shared.setUserPaused(paused) }
 
 @_cdecl("hf_voice_stop")
 public func hf_voice_stop() { VoiceController.shared.stop() }
