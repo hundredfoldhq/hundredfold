@@ -231,3 +231,24 @@ describe("a pause the user asked for", () => {
     expect(run([{ type: "user-paused" }, { type: "resumed" }], on()).status).toBe("on")
   })
 })
+
+describe("the shell's pause the listener made", () => {
+  const userPause: VoiceAction = { type: "native-state", state: "paused", reason: "user" }
+
+  it("is user-paused with no notice, from running or a connecting run, and not from off", () => {
+    expect(run([userPause], on())).toMatchObject({ status: "user-paused", notice: null, needsTap: false })
+    expect(run([userPause]).status).toBe("off")
+  })
+
+  it("drops what was being heard and a pending tap request", () => {
+    const heard = run([frame({ type: "vad", speaking: true }), { type: "needs-tap" }], on())
+    expect(run([userPause], heard)).toMatchObject({ vadSpeaking: false, partial: "", needsTap: false })
+  })
+
+  it("running brings it back to on, and a call outranks it until it ends", () => {
+    expect(run([userPause, { type: "native-state", state: "running" }], on()).status).toBe("on")
+    const call: VoiceAction = { type: "native-state", state: "paused", reason: "interruption" }
+    expect(run([userPause, call], on()).status).toBe("paused")
+    expect(run([userPause, call, userPause], on()).status).toBe("user-paused")
+  })
+})

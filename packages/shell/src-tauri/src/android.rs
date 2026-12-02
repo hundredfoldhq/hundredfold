@@ -171,6 +171,8 @@ impl AudioPlatform for AndroidPlatform {
             PlatformCommand::Pause => self.call("pause", "()V", &[]),
             PlatformCommand::Resume => self.call("resume", "()V", &[]),
             PlatformCommand::Cue(pcm) => self.set_cue(pcm.as_deref().unwrap_or(&[])),
+            // Android has no system mute to keep in step with a pause.
+            PlatformCommand::UserPaused(_) => Ok(()),
         };
     }
 

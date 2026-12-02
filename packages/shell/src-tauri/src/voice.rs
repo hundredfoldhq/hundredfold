@@ -14,7 +14,7 @@ use hundredfold_voice_core::{
     cues::render_loop,
     diag_debug, diag_info, diag_warn,
     protocol::{Mode, Onset},
-    session::{Action, Input, NativeState, Session, READY_TIMEOUT_MS},
+    session::{Action, Input, NativeState, Session, READY_TIMEOUT_MS, USER_PAUSE_HOLD_MS},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -71,6 +71,11 @@ pub enum PlatformCommand {
     /// Loop this PCM16LE mono 24 kHz buffer as a sound cue, on a channel of its own beside the speech
     /// player (never through it, so it cannot arm the onset detector); `None` stops the cue.
     Cue(Option<Vec<u8>>),
+    /// Whether the listener has paused voice mode. The platform keeps the system's own input mute
+    /// in step (iOS: the AirPods press mutes the call), so the next press toggles the right way.
+    /// Sent after every pause or resume input, so a press the session could not take (before `ready`)
+    /// is put right too.
+    UserPaused(bool),
 }
 
 /// The platform half of native voice. Android implements it over JNI, iOS over
@@ -740,6 +745,22 @@ pub async fn voice_ptt<R: Runtime>(
     Ok(VoiceAck { ok: true })
 }
 
+/// The in-app control (or the lock screen, through the web) pauses voice mode: playback is held and
+/// nothing is listened for, until `voice_resume`.
+#[tauri::command]
+pub async fn voice_pause<R: Runtime>(window: WebviewWindow<R>) -> Result<VoiceAck, NativeError> {
+    confine(&window)?;
+    platform_event(Input::UserPause);
+    Ok(VoiceAck { ok: true })
+}
+
+#[tauri::command]
+pub async fn voice_resume<R: Runtime>(window: WebviewWindow<R>) -> Result<VoiceAck, NativeError> {
+    confine(&window)?;
+    platform_event(Input::UserResume);
+    Ok(VoiceAck { ok: true })
+}
+
 #[tauri::command]
 pub async fn voice_status<R: Runtime>(
     window: WebviewWindow<R>,
@@ -782,6 +803,10 @@ async fn run_session(
     let mut play_commands = 0u64;
     // Set when the socket opens, cleared once `ready` has arrived (or the session ended).
     let mut ready_deadline: Option<tokio::time::Instant> = None;
+    // Set when the listener pauses, cleared when the pause ends: a pause does not go on for ever.
+    let mut user_pause_deadline: Option<tokio::time::Instant> = None;
+    // What the platform was last told about the pause (false: not paused).
+    let mut platform_user_paused = false;
     let mut pending = session.begin();
     loop {
         // The session has decided to end (a stop, a closed socket, an error): from here the platform
@@ -882,6 +907,15 @@ async fn run_session(
                 ready_deadline = None;
                 Input::ReadyTimeout
             }
+            _ = async {
+                match user_pause_deadline {
+                    Some(deadline) => tokio::time::sleep_until(deadline).await,
+                    None => std::future::pending::<()>().await,
+                }
+            } => {
+                user_pause_deadline = None;
+                Input::UserPauseTimeout
+            }
             input = control.recv() => match input {
                 Some(input) => input,
                 None => Input::Stop { reason: "closed".into() },
@@ -933,9 +967,21 @@ async fn run_session(
             ready_deadline =
                 Some(tokio::time::Instant::now() + Duration::from_millis(READY_TIMEOUT_MS));
         }
+        let pause_input = matches!(input, Input::UserPause | Input::UserResume);
         pending = session.handle(input, clock.elapsed().as_millis() as u64);
         if session.state() != NativeState::Connecting {
             ready_deadline = None;
+        }
+        let user_paused = session.user_paused();
+        if user_paused && user_pause_deadline.is_none() {
+            user_pause_deadline =
+                Some(tokio::time::Instant::now() + Duration::from_millis(USER_PAUSE_HOLD_MS));
+        } else if !user_paused {
+            user_pause_deadline = None;
+        }
+        if pause_input || user_paused != platform_user_paused {
+            platform_user_paused = user_paused;
+            platform.command(PlatformCommand::UserPaused(user_paused));
         }
     }
     if let Some(started) = started.take() {
