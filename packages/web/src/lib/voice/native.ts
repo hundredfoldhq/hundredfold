@@ -147,10 +147,12 @@ export class NativeVoiceSession implements VoiceController {
   /** A new chat: the shell needs the id, so the session is created first and the shell started on it. */
   private async createThenStart(run: number): Promise<void> {
     const starter = this.options.sessionId as VoiceSessionStarter
+    const startedAt = this.startedAt
     let id: string
     try {
       id = await starter.create()
     } catch (error) {
+      if (!this.settles(run, startedAt, "create", error)) return
       this.store.dispatch({ type: "failed", message: error instanceof Error && error.message ? error.message : GENERIC_START_ERROR })
       return
     }
@@ -167,6 +169,8 @@ export class NativeVoiceSession implements VoiceController {
   private startShell(sessionId: string, run: number): Promise<void> {
     // The shell command is invoked inside the tap when the chat exists; its result is awaited afterwards.
     // The one exception is a stop still in flight: the start follows it rather than racing it.
+    // This run's own start time: a newer start resets `startedAt`, and a stale answer is logged against its own run.
+    const startedAt = this.startedAt
     const pending = stopsOf(this.bridge).pending
     const started = pending
       ? boundedWait(pending, TEARDOWN_WAIT_MS).then(() => this.invokeStart(sessionId, "after_stop", run))
@@ -174,12 +178,14 @@ export class NativeVoiceSession implements VoiceController {
     return started.then(
       (result) => {
         if (!result) return
-        voiceLog.info("native_voice_started", { ok: result.ok, wait_ms: voiceNow() - this.startedAt })
-        if (!result.ok) this.store.dispatch({ type: "failed", message: nativeStartMessage("unsupported") })
+        voiceLog.info("native_voice_started", { ok: result.ok, wait_ms: voiceNow() - startedAt })
+        if (!result.ok) {
+          if (this.settles(run, startedAt, "shell", "unsupported")) this.store.dispatch({ type: "failed", message: nativeStartMessage("unsupported") })
+        }
         // The stop that came while the shell was still starting reached a shell with nothing of ours
         // running yet (or only the run before it). The run has come up since, so end it now.
         else if (this.stopping && run === this.run) {
-          voiceLog.info("native_stop_after_start", { wait_ms: voiceNow() - this.startedAt })
+          voiceLog.info("native_stop_after_start", { wait_ms: voiceNow() - startedAt })
           this.requestShellStop()
         }
       },
@@ -187,14 +193,34 @@ export class NativeVoiceSession implements VoiceController {
         // The shell cancels a start that was waiting for the run before it when the person stops. That is
         // not a failure to show: this session is already stopped (or is a newer start's to settle).
         if (errorCode(error) === "voice-cancelled") {
-          voiceLog.info("native_voice_start_cancelled", { wait_ms: voiceNow() - this.startedAt })
-          if (run === this.run && !this.stopping) this.store.dispatch({ type: "stopped" })
+          voiceLog.info("native_voice_start_cancelled", { wait_ms: voiceNow() - startedAt })
+          if (this.isCurrent(run)) {
+            dropHandoff(this)
+            this.store.dispatch({ type: "stopped" })
+          }
           return
         }
-        voiceLog.warn("native_voice_start_failed", { code: errorCode(error), wait_ms: voiceNow() - this.startedAt, ...errorFields(error) })
+        if (!this.settles(run, startedAt, "shell", error)) return
+        voiceLog.warn("native_voice_start_failed", { code: errorCode(error), wait_ms: voiceNow() - startedAt, ...errorFields(error) })
         this.store.dispatch({ type: "failed", message: nativeStartMessage(error) })
       },
     )
+  }
+
+  /** The start is still the one on screen: not stopped since, and no newer start has begun. */
+  private isCurrent(run: number): boolean {
+    return run === this.run && !this.stopping
+  }
+
+  /**
+   * Whether a start that ended badly still owns the screen. A stopped start (or one a newer start replaced) can
+   * still fail afterwards: the shell answers a run cut short by the stop with `transport-failed`, and a chat that
+   * was still being created can fail to be made. That is the end of a run already over, not an error to show.
+   */
+  private settles(run: number, startedAt: number, step: "create" | "shell", error: unknown): boolean {
+    if (this.isCurrent(run)) return true
+    voiceLog.info("native_voice_start_stale", { step, code: errorCode(error), stopped: this.stopping, superseded: run !== this.run, wait_ms: voiceNow() - startedAt })
+    return false
   }
 
   /**
