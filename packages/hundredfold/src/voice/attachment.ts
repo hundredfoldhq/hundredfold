@@ -203,6 +203,8 @@ export class VoiceAttachment {
   loseSocket(): void {
     const socket = this.socket;
     if (this.ended || !socket) return;
+    // The close traced next is this side's doing: the socket itself has not closed.
+    this.trace.info("socket_lost", { cause: "resume_live" });
     this.onSocketClosed(socket, 1006);
     try {
       socket.close(1000, "replaced");
