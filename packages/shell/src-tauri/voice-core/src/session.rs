@@ -33,6 +33,29 @@ pub const INTERRUPT_GUARD_MS: u64 = 400;
 /// How long the gateway has, after the socket opens, to answer `hello` with `ready`.
 pub const READY_TIMEOUT_MS: u64 = 10_000;
 
+/// Gateway keepalives that may go missing before a connection that was ready is taken for dead. A
+/// connection can die without either end noticing (the phone changed network, the app was frozen):
+/// the socket stays "open" and nothing arrives on it, so the session would wait for ever.
+pub const SILENT_KEEPALIVES: u64 = 3;
+/// How long after its connection is lost the session keeps trying to get it back before it ends.
+/// Well inside the gateway's resume window, which keeps the conversation waiting for the client.
+pub const RECONNECT_GIVE_UP_MS: u64 = 120_000;
+/// The wait before each attempt to reconnect, by attempt; the last one repeats.
+const RECONNECT_BACKOFF_MS: [u64; 6] = [250, 1_000, 2_000, 4_000, 8_000, 10_000];
+
+fn reconnect_backoff_ms(attempt: u32) -> u64 {
+    let index = usize::try_from(attempt.saturating_sub(1)).unwrap_or(usize::MAX);
+    RECONNECT_BACKOFF_MS[index.min(RECONNECT_BACKOFF_MS.len() - 1)]
+}
+
+/// A close the gateway did not mean as the end of voice mode: no close frame at all (the connection
+/// was lost), going away (a gateway restart), or a server-side failure. Every deliberate ending
+/// (a bye, a take-over by another device, access lost, in use, the attachment limit) has its own
+/// code and is not retried: reconnecting would undo it.
+fn worth_reconnecting(code: Option<u16>) -> bool {
+    matches!(code, None | Some(1001 | 1006 | 1011 | 1012 | 1013 | 1014))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
     AwaitingSocket,
@@ -103,6 +126,8 @@ pub mod reason {
     pub const ERROR: &str = "error";
     /// The gateway closed the socket, or the connection was lost.
     pub const SOCKET_CLOSED: &str = "socket_closed";
+    /// With `connecting`: the connection was lost and the session is getting it back.
+    pub const RECONNECTING: &str = "reconnecting";
 
     /// Maps what the platform says caused a stop onto the contract's values.
     pub fn of_stop(requested: &str) -> &'static str {
@@ -157,6 +182,11 @@ pub enum Input {
     },
     /// The gateway did not send `ready` in time after the socket opened.
     ReadyTimeout,
+    /// Nothing has come from the gateway for [`Session::silence_limit_ms`]: the connection is dead
+    /// even though the socket has not said so.
+    GatewaySilent {
+        silent_ms: u64,
+    },
     /// A phone call, Siri or another app took the audio.
     InterruptionBegan,
     InterruptionEnded {
@@ -185,6 +215,11 @@ pub enum Action {
     PausePlayback,
     ResumePlayback,
     CloseSocket,
+    /// Open a new gateway socket for this session after `after_ms`. The one before it is closed (a
+    /// `CloseSocket` comes first) and nothing more from it may reach the session.
+    Reconnect {
+        after_ms: u64,
+    },
     StopPlatform,
 }
 
@@ -254,6 +289,19 @@ pub struct Session {
     last_seq: Option<u16>,
     barge_in: Option<BargeIn>,
     totals: Totals,
+    /// `ready.keepaliveMs` of the current connection.
+    keepalive_ms: Option<u64>,
+    /// Set from a lost connection until a new one is ready (or the session gives up).
+    reconnect: Option<Reconnect>,
+}
+
+/// Getting a lost connection back.
+#[derive(Clone, Copy, Debug)]
+struct Reconnect {
+    /// The attempt under way (or about to be), from 1.
+    attempt: u32,
+    /// When the connection was lost.
+    lost_ms: u64,
 }
 
 /// What the cue decision depends on besides the phase, kept from the gateway's frames.
@@ -306,6 +354,8 @@ impl Session {
             last_seq: None,
             barge_in: None,
             totals: Totals::default(),
+            keepalive_ms: None,
+            reconnect: None,
         }
     }
 
@@ -328,6 +378,21 @@ impl Session {
 
     pub fn is_stopped(&self) -> bool {
         self.phase == Phase::Stopped
+    }
+
+    /// How long the gateway may stay silent before the connection is taken for dead, while one is
+    /// running and the gateway said how often it sends a keepalive.
+    pub fn silence_limit_ms(&self) -> Option<u64> {
+        if self.phase != Phase::Running {
+            return None;
+        }
+        self.keepalive_ms
+            .map(|keepalive| keepalive.saturating_mul(SILENT_KEEPALIVES))
+    }
+
+    /// The connection was lost and the session is getting it back.
+    pub fn is_reconnecting(&self) -> bool {
+        self.reconnect.is_some()
     }
 
     pub fn state(&self) -> NativeState {
@@ -486,6 +551,7 @@ impl Session {
     fn stop(&mut self, reason: &'static str, now_ms: u64) -> Vec<Action> {
         let was = self.phase;
         self.phase = Phase::Stopped;
+        self.reconnect = None;
         self.log_end(was, "stop", reason, now_ms);
         let mut actions = Vec::new();
         if matches!(was, Phase::AwaitingReady | Phase::Running) {
@@ -495,6 +561,83 @@ impl Session {
         actions.push(Action::StopPlatform);
         actions.push(state(NativeState::Stopped, Some(reason.to_owned())));
         actions
+    }
+
+    /// The running connection is gone (closed without meaning to end, or silent): keep the platform
+    /// going, drop what the old connection was playing, and open a new one. The gateway keeps the
+    /// conversation for a client that comes back, and replays replies it missed once told `resume`.
+    fn begin_reconnect(&mut self, cause: &str, code: Option<u16>, now_ms: u64) -> Vec<Action> {
+        diag_warn!(
+            "event=connection_lost run={} cause={cause} code={} open_segments={} t_ms={now_ms}",
+            self.run_id,
+            code.map_or(-1, i32::from),
+            self.segments.len()
+        );
+        self.finish_all(None, "connection_lost", "connection_lost", None, now_ms);
+        self.phase = Phase::AwaitingSocket;
+        self.reconnect = Some(Reconnect {
+            attempt: 1,
+            lost_ms: now_ms,
+        });
+        self.keepalive_ms = None;
+        self.ptt_down = false;
+        self.chunker.clear();
+        self.barge_in = None;
+        self.last_seq = None;
+        // A new connection's audio is all wanted: what was cut belonged to the old one, which can no
+        // longer reach the session.
+        self.highest_segment = None;
+        self.drop_through = None;
+        self.guard_until_ms = 0;
+        self.cues.speech.clear();
+        self.cues.vad_speaking = false;
+        self.cues.partial = false;
+        vec![
+            Action::CloseSocket,
+            Action::FlushPlayback,
+            state(
+                NativeState::Connecting,
+                Some(reason::RECONNECTING.to_owned()),
+            ),
+            Action::Reconnect {
+                after_ms: reconnect_backoff_ms(1),
+            },
+        ]
+    }
+
+    /// An attempt to reconnect failed: try again after the next wait, or give up once the connection
+    /// has been gone for [`RECONNECT_GIVE_UP_MS`].
+    fn retry_reconnect(&mut self, cause: &str, code: Option<u16>, now_ms: u64) -> Vec<Action> {
+        let Some(reconnect) = self.reconnect.as_mut() else {
+            return Vec::new();
+        };
+        let lost_for_ms = now_ms.saturating_sub(reconnect.lost_ms);
+        diag_warn!(
+            "event=reconnect_attempt_failed run={} attempt={} cause={cause} code={} lost_for_ms={lost_for_ms} t_ms={now_ms}",
+            self.run_id,
+            reconnect.attempt,
+            code.map_or(-1, i32::from)
+        );
+        if lost_for_ms >= RECONNECT_GIVE_UP_MS {
+            let attempts = reconnect.attempt;
+            self.reconnect = None;
+            let before = self.phase;
+            self.phase = Phase::Stopped;
+            diag_warn!(
+                "event=reconnect_gave_up run={} attempts={attempts} lost_for_ms={lost_for_ms} t_ms={now_ms}",
+                self.run_id
+            );
+            self.log_end(before, "reconnect", "gave_up", now_ms);
+            return vec![
+                Action::CloseSocket,
+                Action::StopPlatform,
+                state(NativeState::Stopped, Some(reason::SOCKET_CLOSED.to_owned())),
+            ];
+        }
+        reconnect.attempt += 1;
+        let after_ms = reconnect_backoff_ms(reconnect.attempt);
+        self.phase = Phase::AwaitingSocket;
+        vec![Action::CloseSocket, Action::Reconnect { after_ms }]
     }
 
     pub fn handle(&mut self, input: Input, now_ms: u64) -> Vec<Action> {
@@ -574,6 +717,16 @@ impl Session {
                 )]
             }
             Input::SocketClosed { code, reason } => {
+                if self.reconnect.is_some() {
+                    if worth_reconnecting(code) {
+                        return self.retry_reconnect("socket_closed", code, now_ms);
+                    }
+                    // A deliberate ending instead (in use by someone else, access lost, no pairing any
+                    // more, ...): that is the end, reported as any closed connection is.
+                    self.reconnect = None;
+                } else if self.phase == Phase::Running && worth_reconnecting(code) {
+                    return self.begin_reconnect("socket_closed", code, now_ms);
+                }
                 let connected = self.phase != Phase::AwaitingSocket;
                 let before = self.phase;
                 self.phase = Phase::Stopped;
@@ -822,7 +975,9 @@ impl Session {
                 self.stop(mapped, now_ms)
             }
             Input::ReadyTimeout => {
-                if self.phase == Phase::AwaitingReady {
+                if self.phase == Phase::AwaitingReady && self.reconnect.is_some() {
+                    self.retry_reconnect("ready_timeout", None, now_ms)
+                } else if self.phase == Phase::AwaitingReady {
                     diag_warn!(
                         "event=ready_timeout run={} t_ms={now_ms} timeout_ms={READY_TIMEOUT_MS}",
                         self.run_id
@@ -831,6 +986,17 @@ impl Session {
                 } else {
                     Vec::new()
                 }
+            }
+            Input::GatewaySilent { silent_ms } => {
+                if self.phase != Phase::Running {
+                    return Vec::new();
+                }
+                diag_warn!(
+                    "event=gateway_silent run={} silent_ms={silent_ms} limit_ms={} t_ms={now_ms}",
+                    self.run_id,
+                    opt(self.silence_limit_ms())
+                );
+                self.begin_reconnect("silent", None, now_ms)
             }
             Input::InterruptionBegan => {
                 if self.phase != Phase::Running || self.paused {
@@ -904,8 +1070,22 @@ impl Session {
                     actions.extend(self.stop(reason::ERROR, now_ms));
                     return actions;
                 }
-                let first_ready = self.phase == Phase::AwaitingReady;
+                // A reconnection's `ready` is not the start of voice mode: no start beeps, no microphone hold-back.
+                let first_ready = self.phase == Phase::AwaitingReady && self.reconnect.is_none();
                 self.phase = Phase::Running;
+                self.keepalive_ms = ready.keepalive_ms;
+                if let Some(reconnect) = self.reconnect.take() {
+                    let suspended_ms = now_ms.saturating_sub(reconnect.lost_ms);
+                    diag_info!(
+                        "event=reconnected run={} attempts={} suspended_ms={suspended_ms} t_ms={now_ms}",
+                        self.run_id,
+                        reconnect.attempt
+                    );
+                    // Asks the gateway for the replies that finished while this client was away.
+                    actions.push(Action::SendText(
+                        ClientFrame::Resume { suspended_ms }.to_json(),
+                    ));
+                }
                 self.cues = CueState {
                     settings: ready.cues,
                     // What the platform plays carries over, so a second `ready` can still stop it.
@@ -1452,7 +1632,8 @@ mod tests {
 
     #[test]
     fn a_closed_socket_reports_the_close_code_to_the_web() {
-        for code in [4401u16, 4404, 4409, 4429, 1000, 1001] {
+        // The deliberate endings; a lost connection or a gateway going away is reconnected instead.
+        for code in [4401u16, 4404, 4409, 4429, 1000, 4400] {
             let mut session = running(Mode::HandsFree);
             let actions = session.handle(
                 Input::SocketClosed {
@@ -1504,17 +1685,214 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_connection_lost_without_a_close_frame_has_no_code() {
-        let mut session = running(Mode::HandsFree);
-        let actions = session.handle(
+    fn lost(session: &mut Session, code: Option<u16>, now_ms: u64) -> Vec<Action> {
+        session.handle(
             Input::SocketClosed {
-                code: None,
+                code,
                 reason: String::new(),
             },
-            1,
+            now_ms,
+        )
+    }
+
+    const READY_WITH_KEEPALIVE: &str = r#"{"type":"ready","protocol":1,"sessionId":"s","input":{"encoding":"pcm16","sampleRate":16000},"output":{"encoding":"pcm16","sampleRate":24000},"stt":{"provider":"x","partials":true},"tts":{"provider":"y","voice":null},"onset":{"threshold":0.08,"minSpeechMs":240},"backgrounding":"native","limits":{"maxUtteranceSeconds":60},"keepaliveMs":10000}"#;
+
+    #[test]
+    fn a_lost_connection_is_reconnected_instead_of_ending_voice_mode() {
+        for code in [
+            None,
+            Some(1001),
+            Some(1006),
+            Some(1011),
+            Some(1012),
+            Some(1013),
+            Some(1014),
+        ] {
+            let mut session = running(Mode::HandsFree);
+            let actions = lost(&mut session, code, 1);
+            assert!(!session.is_stopped(), "{code:?}");
+            assert!(session.is_reconnecting());
+            assert_eq!(session.state(), NativeState::Connecting);
+            assert!(actions.contains(&Action::CloseSocket));
+            assert!(actions.contains(&Action::FlushPlayback));
+            assert!(actions.contains(&state(NativeState::Connecting, Some("reconnecting".into()))));
+            assert!(actions.contains(&Action::Reconnect { after_ms: 250 }));
+            // The platform keeps running: the microphone and speaker come back with the connection.
+            assert!(!actions.contains(&Action::StopPlatform));
+        }
+    }
+
+    #[test]
+    fn a_reconnected_session_says_hello_again_and_asks_for_what_it_missed() {
+        let mut session = running(Mode::HandsFree);
+        lost(&mut session, None, 1_000);
+        let hello = session.handle(Input::SocketOpened, 1_300);
+        assert_eq!(
+            texts(&hello),
+            vec![r#"{"type":"hello","protocol":1,"mode":"hands-free","client":"native"}"#]
         );
-        assert!(actions.contains(&state(NativeState::Stopped, Some("socket_closed".into()))));
+        let ready = session.handle(Input::GatewayText(READY.into()), 1_500);
+        assert_eq!(session.state(), NativeState::Running);
+        assert!(!session.is_reconnecting());
+        assert!(texts(&ready).contains(&r#"{"type":"resume","suspendedMs":500}"#.to_owned()));
+        assert!(ready.contains(&state(NativeState::Running, None)));
+        // Not the start of voice mode: no start beeps, and the microphone is sent up at once.
+        assert!(!ready.iter().any(|a| matches!(a, Action::SetCue(Some(_)))));
+        let sent = session.handle(Input::Capture(vec![0; UP_FRAME_BYTES]), 1_501);
+        assert_eq!(sent.len(), 1);
+    }
+
+    #[test]
+    fn audio_on_the_new_connection_plays_even_after_a_cut_on_the_old_one() {
+        let mut session = running(Mode::HandsFree);
+        session.handle(Input::GatewayBinary(down(3, &[1, 0])), 10);
+        session.handle(
+            Input::Onset {
+                segment_id: Some(3),
+                played_ms: 5,
+            },
+            20,
+        );
+        lost(&mut session, None, 30);
+        session.handle(Input::SocketOpened, 300);
+        session.handle(Input::GatewayText(READY.into()), 310);
+        // The gateway may number the replayed reply's segments from where it likes.
+        let replay = session.handle(Input::GatewayBinary(down(1, &[1, 0])), 320);
+        assert_eq!(
+            replay,
+            vec![Action::Play {
+                segment_id: 1,
+                pcm: vec![1, 0]
+            }]
+        );
+    }
+
+    #[test]
+    fn nothing_is_sent_up_while_the_connection_is_being_got_back() {
+        let mut session = running(Mode::HandsFree);
+        lost(&mut session, None, 1);
+        assert!(session
+            .handle(Input::Capture(vec![0; UP_FRAME_BYTES]), 2)
+            .is_empty());
+        assert!(session.handle(Input::SegmentPlayed(1), 3).is_empty());
+    }
+
+    #[test]
+    fn failed_attempts_back_off_and_the_session_gives_up_after_two_minutes() {
+        let mut session = running(Mode::HandsFree);
+        lost(&mut session, None, 0);
+        let mut waits = Vec::new();
+        let mut now = 0;
+        loop {
+            now += 5_000;
+            let actions = lost(&mut session, None, now);
+            if session.is_stopped() {
+                assert!(now >= RECONNECT_GIVE_UP_MS);
+                assert!(actions.contains(&Action::StopPlatform));
+                // A connection that could not be got back reads as lost, not as a start that failed.
+                assert!(
+                    actions.contains(&state(NativeState::Stopped, Some("socket_closed".into())))
+                );
+                assert!(!session.is_reconnecting());
+                break;
+            }
+            assert!(actions.contains(&Action::CloseSocket));
+            waits.extend(actions.iter().filter_map(|a| match a {
+                Action::Reconnect { after_ms } => Some(*after_ms),
+                _ => None,
+            }));
+        }
+        assert_eq!(&waits[..6], &[1_000, 2_000, 4_000, 8_000, 10_000, 10_000]);
+    }
+
+    #[test]
+    fn a_gateway_that_does_not_answer_a_reconnection_is_tried_again() {
+        let mut session = running(Mode::HandsFree);
+        lost(&mut session, None, 0);
+        session.handle(Input::SocketOpened, 300);
+        let actions = session.handle(Input::ReadyTimeout, 300 + READY_TIMEOUT_MS);
+        assert!(!session.is_stopped());
+        assert!(actions.contains(&Action::CloseSocket));
+        assert!(actions.contains(&Action::Reconnect { after_ms: 1_000 }));
+    }
+
+    #[test]
+    fn a_reconnection_the_gateway_refuses_ends_voice_mode_with_its_reason() {
+        let mut session = running(Mode::HandsFree);
+        lost(&mut session, None, 0);
+        session.handle(Input::SocketOpened, 300);
+        let actions = lost(&mut session, Some(4409), 400);
+        assert!(session.is_stopped());
+        assert!(actions.contains(&Action::State(StateEvent {
+            state: NativeState::Stopped,
+            reason: Some("socket_closed".into()),
+            code: Some(4409),
+        })));
+    }
+
+    #[test]
+    fn a_deliberate_ending_before_a_reconnection_opened_is_the_end_too() {
+        let mut session = running(Mode::HandsFree);
+        lost(&mut session, None, 0);
+        let actions = lost(&mut session, Some(4401), 300);
+        assert!(session.is_stopped());
+        assert!(!actions
+            .iter()
+            .any(|a| matches!(a, Action::Reconnect { .. })));
+        assert!(actions.contains(&Action::StopPlatform));
+    }
+
+    #[test]
+    fn a_stop_while_reconnecting_ends_at_once_without_another_attempt() {
+        let mut session = running(Mode::HandsFree);
+        lost(&mut session, None, 0);
+        let actions = session.handle(
+            Input::Stop {
+                reason: "user".into(),
+            },
+            100,
+        );
+        assert!(session.is_stopped());
+        assert!(!session.is_reconnecting());
+        assert!(
+            texts(&actions).is_empty(),
+            "no bye on a socket that is not open"
+        );
+        assert!(actions.contains(&Action::StopPlatform));
+        assert!(!actions
+            .iter()
+            .any(|a| matches!(a, Action::Reconnect { .. })));
+        assert!(lost(&mut session, None, 200).is_empty());
+    }
+
+    #[test]
+    fn silence_is_only_judged_on_a_running_connection_whose_gateway_sends_keepalives() {
+        let mut session = Session::new(Mode::HandsFree);
+        assert_eq!(session.silence_limit_ms(), None);
+        session.handle(Input::SocketOpened, 0);
+        assert_eq!(session.silence_limit_ms(), None);
+        session.handle(Input::GatewayText(READY_WITH_KEEPALIVE.into()), 0);
+        assert_eq!(session.silence_limit_ms(), Some(30_000));
+        assert_eq!(
+            running(Mode::HandsFree).silence_limit_ms(),
+            None,
+            "no keepaliveMs"
+        );
+        lost(&mut session, None, 1);
+        assert_eq!(session.silence_limit_ms(), None);
+    }
+
+    #[test]
+    fn a_silent_gateway_is_taken_for_a_lost_connection() {
+        let mut session = starting_session(Mode::HandsFree, READY_WITH_KEEPALIVE);
+        let actions = session.handle(Input::GatewaySilent { silent_ms: 30_000 }, 40_000);
+        assert!(session.is_reconnecting());
+        assert!(actions.contains(&Action::CloseSocket));
+        assert!(actions.contains(&Action::Reconnect { after_ms: 250 }));
+        // Only a running connection: one being got back is judged by its attempts.
+        assert!(session
+            .handle(Input::GatewaySilent { silent_ms: 30_000 }, 40_001)
+            .is_empty());
     }
 
     #[test]
@@ -1962,7 +2340,7 @@ mod tests {
                 reason: "user".into(),
             },
             Input::SocketClosed {
-                code: Some(1006),
+                code: Some(4409),
                 reason: String::new(),
             },
         ] {

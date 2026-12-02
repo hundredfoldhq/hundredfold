@@ -70,6 +70,16 @@ describe("NativeVoiceSession", () => {
     expect(nativeStartMessage("permission-denied")).toMatch(/permission/i)
   })
 
+  it("tells the person to restart the app when the phone's voice audio is stuck", async () => {
+    const { value } = bridge({ voiceStart: vi.fn(async () => { throw { code: "voice-audio-stuck" } }) } as Partial<NativeVoiceBridge>)
+    const session = new NativeVoiceSession(value, { sessionId: "s", mode: "hands-free", origin: ORIGIN })
+    await session.start()
+    expect(session.getSnapshot()).toMatchObject({ status: "off" })
+    expect(session.getSnapshot().error).toMatch(/close and reopen the app/i)
+    // Not a busy shell finishing a stop: no retry.
+    expect(value.voiceStart).toHaveBeenCalledTimes(1)
+  })
+
   it.each(["unsupported", "invalid-path", "invalid-request", "transport-failed", "something-new"])("%s gets the generic message", async (code) => {
     const { value } = bridge({ voiceStart: vi.fn(async () => { throw { code } }) } as Partial<NativeVoiceBridge>)
     const session = new NativeVoiceSession(value, { sessionId: "s", mode: "hands-free", origin: ORIGIN })

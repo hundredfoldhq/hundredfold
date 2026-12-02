@@ -54,6 +54,9 @@ const TEARDOWN_POLL: Duration = Duration::from_millis(20);
 const STATS_EVERY: Duration = Duration::from_secs(10);
 /// A gap this long between gateway frames is worth a warning: the gateway sends a keepalive well inside it.
 const GATEWAY_SILENCE_WARN: Duration = Duration::from_secs(15);
+/// How long the end of a run waits for the platform to release the audio before it gives the voice
+/// slot up anyway (see [`PlatformThread`]).
+const PLATFORM_STOP_WAIT: Duration = Duration::from_secs(3);
 
 /// What the session asks of the platform's audio code.
 #[derive(Clone, Debug, PartialEq)]
@@ -134,6 +137,124 @@ static STOP_EPOCH: AtomicU64 = AtomicU64::new(0);
 static CAPTURE_BLOCKS: AtomicU64 = AtomicU64::new(0);
 static CAPTURE_BYTES: AtomicU64 = AtomicU64::new(0);
 static CAPTURE_DROPPED: AtomicU64 = AtomicU64::new(0);
+/// The run whose platform stop has not returned, or 0. While it is set the platform's audio calls are
+/// stuck (an audio API waiting on itself), and a new run would hang on its first call too, so a start
+/// is refused with `voice-audio-stuck` instead of `voice-busy` or a start that never answers.
+static PLATFORM_STUCK: AtomicU64 = AtomicU64::new(0);
+
+/// What a run's platform thread is asked to do.
+enum PlatformJob {
+    Command(PlatformCommand),
+    /// Stop the platform, say so, and end the thread.
+    Stop(oneshot::Sender<()>),
+}
+
+/// A run's calls into the platform's audio code (Swift on iOS, Kotlin on Android), made one at a
+/// time and in order on a thread of their own. They block, and one that never returns must not take
+/// the session loop with it: made on the loop's task, a stuck call stopped the gateway's frames, the
+/// socket's pongs and the stop that would have ended the run, so the voice slot stayed taken (every
+/// start refused as busy) until the app was killed.
+struct PlatformThread {
+    jobs: Option<std::sync::mpsc::Sender<PlatformJob>>,
+    /// Used directly when no thread could be started.
+    platform: Arc<dyn AudioPlatform>,
+}
+
+impl PlatformThread {
+    fn spawn(run: u64, platform: Arc<dyn AudioPlatform>) -> Self {
+        let (jobs, queue) = std::sync::mpsc::channel::<PlatformJob>();
+        let worker = platform.clone();
+        let spawned = std::thread::Builder::new()
+            .name(format!("voice-platform-{run}"))
+            .spawn(move || {
+                for job in queue {
+                    match job {
+                        PlatformJob::Command(command) => worker.command(command),
+                        PlatformJob::Stop(done) => {
+                            worker.stop();
+                            let _ = done.send(());
+                            return;
+                        }
+                    }
+                }
+                // The run ended without asking for a stop: release the audio all the same.
+                worker.stop();
+            });
+        if let Err(error) = &spawned {
+            diag_warn!("event=platform_thread_failed run={run} error={error}");
+        }
+        Self {
+            jobs: spawned.is_ok().then_some(jobs),
+            platform,
+        }
+    }
+
+    fn command(&self, command: PlatformCommand) {
+        match &self.jobs {
+            Some(jobs) => {
+                let _ = jobs.send(PlatformJob::Command(command));
+            }
+            None => self.platform.command(command),
+        }
+    }
+
+    /// Asks for the platform's stop; the receiver answers when it has returned.
+    fn stop(&self) -> oneshot::Receiver<()> {
+        let (done, stopped) = oneshot::channel();
+        match &self.jobs {
+            Some(jobs) => {
+                let _ = jobs.send(PlatformJob::Stop(done));
+            }
+            None => {
+                self.platform.stop();
+                let _ = done.send(());
+            }
+        }
+        stopped
+    }
+}
+
+/// A start while an earlier run's audio calls are stuck would hang on its own first one.
+fn refuse_if_platform_stuck(stuck: &AtomicU64, session_id: &str) -> Result<(), NativeError> {
+    let run = stuck.load(Ordering::SeqCst);
+    if run == 0 {
+        return Ok(());
+    }
+    diag_warn!(
+        "event=voice_start_refused session_id={session_id} reason=platform_stuck stuck_run={run}"
+    );
+    Err(NativeError::voice_audio_stuck())
+}
+
+/// Waits up to `wait` for run `id`'s platform stop. Returns whether it came back. One that does not
+/// leaves the run's id in `stuck` until it does, and logs both ends, so the run can end (and give the
+/// voice slot up) while the audio is still stuck.
+async fn await_platform_stop(
+    id: u64,
+    stopped: oneshot::Receiver<()>,
+    wait: Duration,
+    stuck: &'static AtomicU64,
+) -> bool {
+    let started = Instant::now();
+    let mut stopped = stopped;
+    if tokio::time::timeout(wait, &mut stopped).await.is_ok() {
+        return true;
+    }
+    stuck.store(id, Ordering::SeqCst);
+    diag_warn!(
+        "event=platform_stop_stuck run={id} waited_ms={}",
+        wait.as_millis()
+    );
+    tauri::async_runtime::spawn(async move {
+        let _ = stopped.await;
+        let _ = stuck.compare_exchange(id, 0, Ordering::SeqCst, Ordering::SeqCst);
+        diag_warn!(
+            "event=platform_stop_returned_late run={id} ms={}",
+            started.elapsed().as_millis()
+        );
+    });
+    false
+}
 
 /// Captured audio from the platform. Called on the capture thread; never
 /// blocks.
@@ -219,28 +340,44 @@ fn mark_ended(status: &Mutex<Status>) {
     }
 }
 
-struct VoiceSink(mpsc::UnboundedSender<Input>);
+/// One gateway connection's events, tagged with the connection they came from. A run that reconnects
+/// has had several; only the current one's events reach the session, so a dead connection's late
+/// close cannot count against the next one.
+struct VoiceSink {
+    events: mpsc::UnboundedSender<(u64, Input)>,
+    connection: u64,
+}
+
+impl VoiceSink {
+    fn send(&self, input: Input) -> bool {
+        self.events.send((self.connection, input)).is_ok()
+    }
+}
 
 impl SocketSink for VoiceSink {
     fn opened(&self, _: &str) -> bool {
-        self.0.send(Input::SocketOpened).is_ok()
+        self.send(Input::SocketOpened)
     }
     fn text(&self, _: &str, text: String) -> bool {
-        self.0.send(Input::GatewayText(text)).is_ok()
+        self.send(Input::GatewayText(text))
     }
     fn binary(&self, _: &str, bytes: Vec<u8>) -> bool {
-        self.0.send(Input::GatewayBinary(bytes)).is_ok()
+        self.send(Input::GatewayBinary(bytes))
     }
     fn closed(&self, _: &str, code: Option<u16>, reason: String) {
-        let _ = self.0.send(Input::SocketClosed { code, reason });
+        self.send(Input::SocketClosed { code, reason });
     }
     fn failed(&self, _: &str) {
-        let _ = self.0.send(Input::SocketClosed {
+        self.send(Input::SocketClosed {
             code: None,
             reason: String::new(),
         });
     }
 }
+
+/// Opens connection number `connection` of a run; returns its sender.
+type Reopen =
+    Box<dyn Fn(u64) -> Result<mpsc::UnboundedSender<OutgoingFrame>, NativeError> + Send + 'static>;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -429,6 +566,7 @@ pub async fn voice_start<R: Runtime>(
     if state.credentials.get(&origin)?.is_none() {
         return Err(NativeError::not_paired());
     }
+    refuse_if_platform_stuck(&PLATFORM_STUCK, &input.session_id)?;
 
     // Reserve the single session slot before touching the platform.
     let (control_tx, control_rx) = mpsc::unbounded_channel();
@@ -524,12 +662,36 @@ pub async fn voice_start<R: Runtime>(
             return Err(NativeError::transport());
         }
     }
+    let (socket_tx, socket_rx) = mpsc::unbounded_channel();
+    let reopen: Reopen = {
+        let credentials = state.credentials.clone();
+        let streams = state.streams.clone();
+        let target = input.target.clone();
+        let path = path.clone();
+        let events = socket_tx.clone();
+        Box::new(move |connection| {
+            open_gateway_stream(
+                &credentials,
+                &streams,
+                &target,
+                &path,
+                VoiceSink {
+                    events: events.clone(),
+                    connection,
+                },
+            )
+            .map(|(_, sender)| sender)
+        })
+    };
     let (_, sender) = match open_gateway_stream(
         &state.credentials,
         &state.streams,
         &input.target,
         &path,
-        VoiceSink(control_tx),
+        VoiceSink {
+            events: socket_tx,
+            connection: 0,
+        },
     ) {
         Ok(opened) => opened,
         Err(error) => {
@@ -546,7 +708,9 @@ pub async fn voice_start<R: Runtime>(
         mode,
         platform.clone(),
         sender,
+        reopen,
         control_rx,
+        socket_rx,
         capture_rx,
         on_event,
         status,
@@ -635,13 +799,23 @@ pub async fn voice_status<R: Runtime>(
     })
 }
 
+/// Sleeps until `deadline`, or for ever without one.
+async fn sleep_until(deadline: Option<tokio::time::Instant>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline).await,
+        None => std::future::pending::<()>().await,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_session(
     id: u64,
     mode: Mode,
     platform: Arc<dyn AudioPlatform>,
     sender: mpsc::UnboundedSender<OutgoingFrame>,
+    reopen: Reopen,
     mut control: mpsc::UnboundedReceiver<Input>,
+    mut socket_events: mpsc::UnboundedReceiver<(u64, Input)>,
     mut capture: mpsc::Receiver<Vec<u8>>,
     web: Channel<InvokeResponseBody>,
     status: Arc<Mutex<Status>>,
@@ -651,7 +825,12 @@ async fn run_session(
     let mut session = Session::new(mode);
     session.set_run_id(id);
     let clock = Instant::now();
-    let mut platform_stopped = false;
+    let platform = PlatformThread::spawn(id, platform);
+    let mut platform_stop: Option<oneshot::Receiver<()>> = None;
+    // The connection whose events the session takes, and its sender; a reconnect moves both on.
+    let mut sender = sender;
+    let mut connection = 0u64;
+    let mut reconnect_at: Option<tokio::time::Instant> = None;
     let mut last_gateway_rx = Instant::now();
     let mut last_stats = (Instant::now(), 0u64, 0u64);
     let mut play_commands = 0u64;
@@ -734,11 +913,20 @@ async fn run_session(
                 Action::CloseSocket => {
                     let _ = sender.send(OutgoingFrame::Close);
                 }
+                Action::Reconnect { after_ms } => {
+                    // From here the old connection's events are stale.
+                    connection += 1;
+                    ready_deadline = None;
+                    reconnect_at =
+                        Some(tokio::time::Instant::now() + Duration::from_millis(after_ms));
+                    diag_info!(
+                        "event=reconnect_scheduled run={id} connection={connection} after_ms={after_ms}"
+                    );
+                }
                 Action::StopPlatform => {
-                    if !platform_stopped {
-                        platform_stopped = true;
+                    if platform_stop.is_none() {
                         diag_info!("event=platform_stop run={id}");
-                        platform.stop();
+                        platform_stop = Some(platform.stop());
                     }
                 }
             }
@@ -746,20 +934,53 @@ async fn run_session(
         if session.is_stopped() {
             break;
         }
+        // A running connection that has gone quiet for several keepalives is dead, whatever its socket says.
+        let silent_at = session.silence_limit_ms().map(|limit| {
+            tokio::time::Instant::from_std(last_gateway_rx) + Duration::from_millis(limit)
+        });
         let input = tokio::select! {
             biased;
-            _ = async {
-                match ready_deadline {
-                    Some(deadline) => tokio::time::sleep_until(deadline).await,
-                    None => std::future::pending::<()>().await,
-                }
-            } => {
+            _ = sleep_until(ready_deadline) => {
                 ready_deadline = None;
                 Input::ReadyTimeout
             }
+            _ = sleep_until(reconnect_at) => {
+                reconnect_at = None;
+                match reopen(connection) {
+                    Ok(opened) => {
+                        diag_info!("event=reconnect_opening run={id} connection={connection}");
+                        sender = opened;
+                        continue;
+                    }
+                    Err(error) => {
+                        diag_warn!(
+                            "event=reconnect_open_failed run={id} connection={connection} code={}",
+                            error.code
+                        );
+                        // No pairing any more: that is the end, not a connection to wait for.
+                        let code = (error.code == "not-paired").then_some(4401);
+                        Input::SocketClosed { code, reason: String::new() }
+                    }
+                }
+            }
+            _ = sleep_until(silent_at) => Input::GatewaySilent {
+                silent_ms: u64::try_from(last_gateway_rx.elapsed().as_millis()).unwrap_or(u64::MAX),
+            },
             input = control.recv() => match input {
                 Some(input) => input,
                 None => Input::Stop { reason: "closed".into() },
+            },
+            event = socket_events.recv() => match event {
+                Some((from, input)) if from == connection => input,
+                Some((from, input)) => {
+                    diag_debug!(
+                        "event=stale_connection_event run={id} from={from} current={connection} closed={}",
+                        matches!(input, Input::SocketClosed { .. })
+                    );
+                    continue;
+                }
+                // `reopen` keeps a sender, so this does not happen while the run lives.
+                None => continue,
             },
             frame = capture.recv() => match frame {
                 Some(frame) => Input::Capture(frame),
@@ -805,6 +1026,8 @@ async fn run_session(
             let _ = started.send(matches!(input, Input::SocketOpened));
         }
         if matches!(input, Input::SocketOpened) {
+            // A new connection's silence is measured from when it opened.
+            last_gateway_rx = Instant::now();
             ready_deadline =
                 Some(tokio::time::Instant::now() + Duration::from_millis(READY_TIMEOUT_MS));
         }
@@ -816,8 +1039,11 @@ async fn run_session(
     if let Some(started) = started.take() {
         let _ = started.send(false);
     }
+    // Bounded: a stop that does not come back must not keep the run (and the voice slot) alive.
+    let stopped = platform_stop.unwrap_or_else(|| platform.stop());
+    let released = await_platform_stop(id, stopped, PLATFORM_STOP_WAIT, &PLATFORM_STUCK).await;
     diag_info!(
-        "event=run_session_end run={id} t_ms={} capture_dropped_total={}",
+        "event=run_session_end run={id} t_ms={} capture_dropped_total={} platform_released={released}",
         clock.elapsed().as_millis(),
         CAPTURE_DROPPED.load(Ordering::Relaxed)
     );
@@ -865,6 +1091,7 @@ mod tests {
             (NativeError::unsupported(), "unsupported"),
             (NativeError::voice_busy(), "voice-busy"),
             (NativeError::voice_cancelled(), "voice-cancelled"),
+            (NativeError::voice_audio_stuck(), "voice-audio-stuck"),
             (NativeError::invalid_path(), "invalid-path"),
             (NativeError::invalid_request(), "invalid-request"),
             (NativeError::transport(), "transport-failed"),
@@ -1320,6 +1547,392 @@ mod tests {
     }
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    /// Platform audio that records what it is asked, and whose calls can be held until released.
+    struct HeldPlatform {
+        calls: Mutex<Vec<String>>,
+        hold: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+    }
+
+    impl HeldPlatform {
+        fn new() -> (Arc<Self>, std::sync::mpsc::Sender<()>) {
+            let (release, held) = std::sync::mpsc::channel();
+            (
+                Arc::new(Self {
+                    calls: Mutex::new(Vec::new()),
+                    hold: Mutex::new(Some(held)),
+                }),
+                release,
+            )
+        }
+        fn free() -> Arc<Self> {
+            Arc::new(Self {
+                calls: Mutex::new(Vec::new()),
+                hold: Mutex::new(None),
+            })
+        }
+        fn calls(&self) -> Vec<String> {
+            self.calls.lock().unwrap().clone()
+        }
+    }
+
+    impl super::AudioPlatform for HeldPlatform {
+        fn request_permissions(&self) -> Result<(), crate::commands::NativeError> {
+            Ok(())
+        }
+        fn start(
+            &self,
+            _: hundredfold_voice_core::protocol::Mode,
+        ) -> Result<(), crate::commands::NativeError> {
+            Ok(())
+        }
+        fn command(&self, command: super::PlatformCommand) {
+            // The first command blocks until released, like an audio API waiting on itself.
+            let held = self.hold.lock().unwrap().take();
+            if let Some(held) = held {
+                let _ = held.recv();
+            }
+            self.calls.lock().unwrap().push(format!("{command:?}"));
+        }
+        fn stop(&self) {
+            self.calls.lock().unwrap().push("stop".into());
+        }
+    }
+
+    #[test]
+    fn platform_calls_keep_their_order_and_the_stop_comes_last() {
+        let platform = HeldPlatform::free();
+        let thread = super::PlatformThread::spawn(1, platform.clone());
+        thread.command(super::PlatformCommand::Flush);
+        thread.command(super::PlatformCommand::Pause);
+        let stopped = thread.stop();
+        tauri::async_runtime::block_on(async { stopped.await.unwrap() });
+        assert_eq!(platform.calls(), vec!["Flush", "Pause", "stop"]);
+    }
+
+    #[test]
+    fn a_stuck_platform_call_holds_up_neither_the_caller_nor_the_end_of_the_run() {
+        static STUCK: AtomicU64 = AtomicU64::new(0);
+        let (platform, release) = HeldPlatform::new();
+        let thread = super::PlatformThread::spawn(7, platform.clone());
+        let asked = Instant::now();
+        thread.command(super::PlatformCommand::Cue(None));
+        thread.command(super::PlatformCommand::Flush);
+        assert!(
+            asked.elapsed() < Duration::from_millis(100),
+            "commands do not wait on the platform"
+        );
+        let stopped = thread.stop();
+        let released = tauri::async_runtime::block_on(super::await_platform_stop(
+            7,
+            stopped,
+            Duration::from_millis(50),
+            &STUCK,
+        ));
+        assert!(!released);
+        assert_eq!(STUCK.load(Ordering::SeqCst), 7);
+        assert_eq!(
+            super::refuse_if_platform_stuck(&STUCK, "s")
+                .unwrap_err()
+                .code,
+            "voice-audio-stuck"
+        );
+        // The stuck call returns at last: the stop it was holding up runs, and starts are allowed again.
+        release.send(()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while STUCK.load(Ordering::SeqCst) != 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(STUCK.load(Ordering::SeqCst), 0);
+        assert!(super::refuse_if_platform_stuck(&STUCK, "s").is_ok());
+        assert_eq!(platform.calls(), vec!["Cue(None)", "Flush", "stop"]);
+    }
+
+    #[test]
+    fn a_platform_stop_that_returns_in_time_marks_nothing_stuck() {
+        static STUCK: AtomicU64 = AtomicU64::new(0);
+        let thread = super::PlatformThread::spawn(9, HeldPlatform::free());
+        let released = tauri::async_runtime::block_on(super::await_platform_stop(
+            9,
+            thread.stop(),
+            Duration::from_secs(2),
+            &STUCK,
+        ));
+        assert!(released);
+        assert_eq!(STUCK.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_run_that_never_asked_for_a_stop_still_releases_the_platform() {
+        let platform = HeldPlatform::free();
+        drop(super::PlatformThread::spawn(11, platform.clone()));
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while platform.calls().is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(platform.calls(), vec!["stop"]);
+    }
+
+    const READY_KEEPALIVE_1S: &str = r#"{"type":"ready","protocol":1,"input":{"encoding":"pcm16","sampleRate":16000},"output":{"encoding":"pcm16","sampleRate":24000},"keepaliveMs":1000}"#;
+
+    /// What the test gateway does with a new connection.
+    #[derive(Clone, Copy)]
+    enum Gateway {
+        /// Opens it and answers `ready` at once.
+        Answers,
+        /// Says nothing at all.
+        Silent,
+        /// The pairing is gone: the connection cannot even be opened.
+        Unpaired,
+    }
+
+    /// A run driven through its channels, with a fake gateway behind `reopen`.
+    struct Run {
+        control: mpsc::UnboundedSender<Input>,
+        socket: mpsc::UnboundedSender<(u64, Input)>,
+        /// Every frame written, with the connection it went to.
+        written: Arc<Mutex<Vec<(u64, String)>>>,
+        /// The connections `reopen` was asked for.
+        opened: Arc<Mutex<Vec<u64>>>,
+        status: Arc<Mutex<Status>>,
+        platform: Arc<HeldPlatform>,
+        _capture: mpsc::Sender<Vec<u8>>,
+    }
+
+    impl Run {
+        fn written_to(&self, connection: u64) -> Vec<String> {
+            self.written
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(to, _)| *to == connection)
+                .map(|(_, text)| text.clone())
+                .collect()
+        }
+        fn opened(&self) -> Vec<u64> {
+            self.opened.lock().unwrap().clone()
+        }
+        fn running(&self) -> bool {
+            lock_status(&self.status).running
+        }
+    }
+
+    fn connection_sink(
+        connection: u64,
+        written: Arc<Mutex<Vec<(u64, String)>>>,
+    ) -> mpsc::UnboundedSender<crate::stream::OutgoingFrame> {
+        use crate::stream::OutgoingFrame;
+        let (sender, mut frames) = mpsc::unbounded_channel();
+        tauri::async_runtime::spawn(async move {
+            while let Some(frame) = frames.recv().await {
+                let text = match frame {
+                    OutgoingFrame::Text(text) => text,
+                    OutgoingFrame::Binary(_) => "<binary>".into(),
+                    OutgoingFrame::Close => "<close>".into(),
+                };
+                written.lock().unwrap().push((connection, text));
+            }
+        });
+        sender
+    }
+
+    /// Starts a run whose first connection opens and gets `ready` (keepalive every second).
+    fn start_run(gateway: Gateway) -> Run {
+        let (control, control_rx) = mpsc::unbounded_channel();
+        let (socket, socket_rx) = mpsc::unbounded_channel();
+        let (capture, capture_rx) = mpsc::channel(8);
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let status = Arc::new(Mutex::new(Status {
+            running: true,
+            stopping: false,
+            state: "connecting",
+        }));
+        let platform = HeldPlatform::free();
+        let reopen: super::Reopen = {
+            let (written, opened, socket) = (written.clone(), opened.clone(), socket.clone());
+            Box::new(move |connection| {
+                opened.lock().unwrap().push(connection);
+                if let Gateway::Unpaired = gateway {
+                    return Err(crate::commands::NativeError::not_paired());
+                }
+                let sender = connection_sink(connection, written.clone());
+                if let Gateway::Answers = gateway {
+                    let _ = socket.send((connection, Input::SocketOpened));
+                    let _ =
+                        socket.send((connection, Input::GatewayText(READY_KEEPALIVE_1S.into())));
+                }
+                Ok(sender)
+            })
+        };
+        let (started, _) = tokio::sync::oneshot::channel();
+        tauri::async_runtime::spawn(super::run_session(
+            1_000,
+            hundredfold_voice_core::protocol::Mode::HandsFree,
+            platform.clone(),
+            connection_sink(0, written.clone()),
+            reopen,
+            control_rx,
+            socket_rx,
+            capture_rx,
+            channel(),
+            status.clone(),
+            started,
+        ));
+        socket.send((0, Input::SocketOpened)).unwrap();
+        socket
+            .send((0, Input::GatewayText(READY_KEEPALIVE_1S.into())))
+            .unwrap();
+        let run = Run {
+            control,
+            socket,
+            written,
+            opened,
+            status,
+            platform,
+            _capture: capture,
+        };
+        wait_until("the first connection to be ready", || {
+            lock_status(&run.status).state == "running"
+        });
+        run
+    }
+
+    fn wait_until(what: &str, done: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(6);
+        while !done() {
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    const HELLO: &str = r#"{"type":"hello","protocol":1,"mode":"hands-free","client":"native"}"#;
+
+    #[test]
+    fn a_dropped_connection_is_reopened_and_resumed_and_the_dead_ones_late_close_is_ignored() {
+        let run = start_run(Gateway::Answers);
+        assert_eq!(run.written_to(0), vec![HELLO]);
+        run.socket
+            .send((
+                0,
+                Input::SocketClosed {
+                    code: None,
+                    reason: String::new(),
+                },
+            ))
+            .unwrap();
+        wait_until("the second connection to resume", || {
+            run.written_to(1)
+                .iter()
+                .any(|frame| frame.starts_with(r#"{"type":"resume""#))
+        });
+        assert_eq!(run.opened(), vec![1]);
+        assert_eq!(run.written_to(1)[0], HELLO);
+        assert!(run.running());
+        // The dead connection's socket task reports its end late: it must not cost the new one.
+        run.socket
+            .send((
+                0,
+                Input::SocketClosed {
+                    code: None,
+                    reason: String::new(),
+                },
+            ))
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(400));
+        assert_eq!(run.opened(), vec![1]);
+        assert_eq!(lock_status(&run.status).state, "running");
+        // And a stop still ends the run, on the new connection.
+        run.control
+            .send(Input::Stop {
+                reason: "user".into(),
+            })
+            .unwrap();
+        wait_until("the run to end", || !run.running());
+        let last = run.written_to(1);
+        assert!(last.contains(&r#"{"type":"bye"}"#.to_owned()), "{last:?}");
+        assert!(last.contains(&"<close>".to_owned()));
+        assert_eq!(
+            run.platform.calls().last().map(String::as_str),
+            Some("stop")
+        );
+    }
+
+    #[test]
+    fn a_connection_that_goes_silent_is_taken_for_dead_and_reopened() {
+        let run = start_run(Gateway::Answers);
+        // Keepalives every second: three missed and the connection is given up on, without any close.
+        wait_until("a silent connection to be reopened", || {
+            run.opened() == vec![1]
+        });
+        assert!(run.written_to(0).contains(&"<close>".to_owned()));
+        wait_until("the new connection to resume", || {
+            run.written_to(1)
+                .iter()
+                .any(|frame| frame.starts_with(r#"{"type":"resume""#))
+        });
+        run.control
+            .send(Input::Stop {
+                reason: "user".into(),
+            })
+            .unwrap();
+        wait_until("the run to end", || !run.running());
+    }
+
+    #[test]
+    fn a_gateway_that_stays_unreachable_keeps_being_tried() {
+        let run = start_run(Gateway::Silent);
+        run.socket
+            .send((
+                0,
+                Input::SocketClosed {
+                    code: Some(1006),
+                    reason: String::new(),
+                },
+            ))
+            .unwrap();
+        wait_until("a first reconnection attempt", || run.opened() == vec![1]);
+        // That one never opens; the session's own ready timeout would end the attempt, but a socket
+        // that fails to connect reports so: simulate it, and the next attempt follows.
+        run.socket
+            .send((
+                1,
+                Input::SocketClosed {
+                    code: None,
+                    reason: String::new(),
+                },
+            ))
+            .unwrap();
+        wait_until("a second attempt", || run.opened() == vec![1, 2]);
+        assert!(run.running());
+        assert_eq!(lock_status(&run.status).state, "connecting");
+        run.control
+            .send(Input::Stop {
+                reason: "user".into(),
+            })
+            .unwrap();
+        wait_until("the run to end", || !run.running());
+    }
+
+    #[test]
+    fn a_reconnection_without_a_pairing_ends_the_run() {
+        let run = start_run(Gateway::Unpaired);
+        run.socket
+            .send((
+                0,
+                Input::SocketClosed {
+                    code: None,
+                    reason: String::new(),
+                },
+            ))
+            .unwrap();
+        wait_until("the run to end", || !run.running());
+        assert_eq!(run.opened(), vec![1]);
+        assert_eq!(
+            run.platform.calls().last().map(String::as_str),
+            Some("stop")
+        );
+    }
+
     #[test]
     fn desktop_has_no_native_voice() {
         let app = app();

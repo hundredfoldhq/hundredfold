@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { VoiceServerFrame } from "@hundredfold/gateway-events"
-import { INITIAL_VOICE_STATE, voicePhase, voiceReducer, type VoiceAction, type VoiceUiState } from "../state"
+import { INITIAL_VOICE_STATE, RECONNECTING_NOTICE, voicePhase, voiceReducer, type VoiceAction, type VoiceUiState } from "../state"
 
 const READY: VoiceServerFrame = {
   type: "ready", protocol: 1, sessionId: "s",
@@ -140,6 +140,34 @@ describe("endings", () => {
     const again = run([{ type: "connecting", mode: "hands-free" }, frame(READY)], hungUp)
     expect(again.hungUp).toBe(false)
     expect(run([{ type: "native-state", state: "stopped", reason: "socket_closed", code: 1006 }], on()).error).toBe("Voice connection lost.")
+  })
+
+  it("shows the shell getting a lost connection back, then carries on once the gateway is ready again", () => {
+    const working = run([frame({ type: "turn", state: "working", tool: "Bash" })], on())
+    const reconnecting = run([{ type: "native-state", state: "connecting", reason: "reconnecting" }], working)
+    expect(reconnecting.status).toBe("connecting")
+    expect(voicePhase(reconnecting)).toBe("connecting")
+    expect(reconnecting.notice).toBe(RECONNECTING_NOTICE)
+    expect(reconnecting.turn).toBe("idle")
+    expect(reconnecting.tool).toBeNull()
+    expect(reconnecting.error).toBeNull()
+    const back = run([frame(READY)], reconnecting)
+    expect(back.status).toBe("on")
+    expect(back.notice).toBeNull()
+    // A notice of its own (replies missed while away) is not cleared by a later ready.
+    const missed = run([frame({ type: "missed", messageIds: ["m"] }), frame(READY)], reconnecting)
+    expect(missed.notice).toMatch(/while you were away/)
+    // One that gives up ends as a lost connection.
+    const lost = run([{ type: "native-state", state: "stopped", reason: "socket_closed" }], reconnecting)
+    expect(lost.status).toBe("off")
+    expect(lost.error).toBe("Voice connection lost.")
+  })
+
+  it("a reconnecting report after voice mode was turned off changes nothing", () => {
+    const off = INITIAL_VOICE_STATE
+    expect(run([{ type: "native-state", state: "connecting", reason: "reconnecting" }], off)).toBe(off)
+    const connecting = run([{ type: "connecting", mode: "hands-free" }])
+    expect(run([{ type: "native-state", state: "connecting" }], connecting)).toBe(connecting)
   })
 
   it("does not call a requested close an error", () => {

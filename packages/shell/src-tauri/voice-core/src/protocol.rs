@@ -146,6 +146,10 @@ pub struct Ready {
     pub onset: Onset,
     /// `ready.cues`; the defaults when the gateway sent none.
     pub cues: CueSettings,
+    /// `ready.keepaliveMs`: how often the gateway sends a `keepalive` while the socket is attached, so a
+    /// connection that has gone quiet for several of these can be told from a quiet conversation. `None`
+    /// from a gateway that does not send one (or a value out of range): then silence proves nothing.
+    pub keepalive_ms: Option<u64>,
 }
 
 /// Parameters of the client's playback-stopping onset detector (`ready.onset`).
@@ -222,6 +226,10 @@ impl GatewayFrame {
                         min_speech_ms,
                     },
                     cues,
+                    keepalive_ms: value
+                        .get("keepaliveMs")
+                        .and_then(|k| k.as_u64())
+                        .filter(|k| (1_000..=120_000).contains(k)),
                 })
             }
             "stop_playback" => Self::StopPlayback {
@@ -286,5 +294,24 @@ mod tests {
         assert_eq!(ready.protocol, 1);
         assert!(ready.input_ok && ready.output_ok);
         assert_eq!(ready.onset, Onset::default());
+        assert_eq!(ready.keepalive_ms, Some(10_000));
+    }
+
+    #[test]
+    fn a_ready_without_a_usable_keepalive_interval_has_none() {
+        for extra in [
+            "",
+            r#","keepaliveMs":0"#,
+            r#","keepaliveMs":"10000""#,
+            r#","keepaliveMs":3600000"#,
+        ] {
+            let text = format!(
+                r#"{{"type":"ready","protocol":1,"input":{{"encoding":"pcm16","sampleRate":16000}},"output":{{"encoding":"pcm16","sampleRate":24000}}{extra}}}"#
+            );
+            let Some(GatewayFrame::Ready(ready)) = GatewayFrame::parse(&text) else {
+                panic!("ready did not parse: {text}");
+            };
+            assert_eq!(ready.keepalive_ms, None, "{text}");
+        }
     }
 }

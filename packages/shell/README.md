@@ -78,7 +78,7 @@ Everything below is specified in `specs/009-voice-mode/contracts/native-voice.md
 
 | Command | Input | Result |
 |---|---|---|
-| `voice_start` | `{ target, sessionId, mode: "hands-free" \| "push-to-talk" }` and an event channel | `{ ok }`, or an error code: `permission-denied`, `not-paired`, `unsupported`, `voice-busy`, `invalid-path`, `invalid-request`, `transport-failed` |
+| `voice_start` | `{ target, sessionId, mode: "hands-free" \| "push-to-talk" }` and an event channel | `{ ok }`, or an error code: `permission-denied`, `not-paired`, `unsupported`, `voice-busy`, `voice-cancelled`, `voice-audio-stuck`, `invalid-path`, `invalid-request`, `transport-failed` |
 | `voice_stop` | none | `{ ok }` |
 | `voice_ptt` | `{ down }` | `{ ok }` |
 | `voice_status` | none | `{ running, state }` (`idle`, `connecting`, `running`, `paused`, `stopped`) |

@@ -92,6 +92,7 @@ export type VoiceAction =
 
 export const SUSPENDED_NOTICE = "Voice mode was suspended by the device."
 export const PAUSED_NOTICE = "Voice mode is paused by a call or another app. It resumes when that ends."
+export const RECONNECTING_NOTICE = "Connection lost. Reconnecting…"
 
 const NATIVE_STOP_ERRORS: Partial<Record<NonNullable<NativeStateEvent["reason"]>, string>> = {
   error: "Voice mode stopped on this device.",
@@ -192,7 +193,7 @@ function missedNotice(count: number): string {
 
 const FRAME_HANDLERS: FrameHandlers = {
   ready: (state, f) => ({
-    ...state, status: "on", turn: "idle", error: null, needsTap: false,
+    ...state, status: "on", turn: "idle", error: null, needsTap: false, notice: state.notice === RECONNECTING_NOTICE ? null : state.notice,
     ready: { onset: f.onset, cues: parseCueSettings(f.cues), backgrounding: f.backgrounding, partials: f.stt.partials, maxUtteranceSeconds: f.limits.maxUtteranceSeconds },
   }),
   vad: (state, f) => ({ ...state, vadSpeaking: f.speaking }),
@@ -215,14 +216,20 @@ function frame(state: VoiceUiState, f: VoiceServerFrame, now: number): VoiceUiSt
   return handler ? handler(state, f, now) : state
 }
 
-/** The mobile shell's own state: a stop from the lock screen goes back to idle, a call pauses, a failure says so. */
+/** The mobile shell's own state: a stop from the lock screen goes back to idle, a call pauses, a lost connection reconnects, a failure says so. */
 function nativeState(state: VoiceUiState, a: ActionOf<"native-state">): VoiceUiState {
   switch (a.state) {
     case "paused": return state.status === "off" ? state : { ...state, status: "paused", notice: PAUSED_NOTICE, vadSpeaking: false, partial: "" }
     case "running": return state.status === "paused" ? { ...state, status: state.ready ? "on" : "connecting", notice: null } : state
     case "stopped": return state.hungUp ? ended(state, { hungUp: true }) : ended(state, { error: nativeStopError(a) })
-    case "connecting": return state
+    case "connecting": return nativeReconnecting(state, a)
   }
+}
+
+/** The shell lost its connection and is getting it back on its own: say so until the gateway is ready again. */
+function nativeReconnecting(state: VoiceUiState, a: ActionOf<"native-state">): VoiceUiState {
+  if (a.reason !== "reconnecting" || state.status === "off") return state
+  return { ...state, status: "connecting", turn: "idle", tool: null, holding: null, vadSpeaking: false, partial: "", notice: RECONNECTING_NOTICE }
 }
 
 type ActionOf<K extends VoiceAction["type"]> = Extract<VoiceAction, { type: K }>
