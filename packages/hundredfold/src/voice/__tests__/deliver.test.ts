@@ -52,6 +52,7 @@ function stubEngine(over: { steerable?: boolean; reportsWork?: boolean } = {}): 
 
 let engine: StubEngine = stubEngine();
 const emitted: string[] = [];
+const startedPayloads: unknown[] = [];
 const queueStub = {
   enqueue: async (_key: string, fn: () => Promise<void>) => { await fn(); },
   clearCancelled: () => {},
@@ -71,7 +72,7 @@ const context = {
   connectors: new Map(),
   startTime: Date.now(),
   gatewayAuthToken: "test-token",
-  emit: (event: string) => { emitted.push(event); },
+  emit: (event: string, payload?: unknown) => { emitted.push(event); if (event === "session:started") startedPayloads.push(payload); },
   sessionManager: { getEngines: () => new Map(), getEngine: () => engine, getQueue: () => queueStub },
 } as unknown as import("../../gateway/api.js").ApiContext;
 
@@ -87,6 +88,7 @@ afterAll(() => { fs.rmSync(tmpHome, { recursive: true, force: true }); });
 beforeEach(() => {
   engine = stubEngine();
   emitted.length = 0;
+  startedPayloads.length = 0;
 });
 
 let n = 0;
@@ -121,6 +123,13 @@ describe("a spoken message reaches the session like a typed one", () => {
     // What the engine's own transcript would hold reads back as the stored message: no second row.
     expect(transcriptEntryText({ type: "user", message: { content: engine.runs[0].prompt }, timestamp: new Date().toISOString() }))
       .toEqual({ role: "user", content: "what time is it" });
+  });
+
+  it("the turn it starts is announced as a person's, so it still cuts off an older reply being spoken", async () => {
+    const session = newSession();
+    await deliver.deliverVoiceMessage(context, { sessionId: session.id, text: "what time is it", meta, mode: "queue", operator: true });
+    await engineRan();
+    expect(startedPayloads).toEqual([{ sessionId: session.id, userTurn: true }]);
   });
 
   it("the queue row keeps the clean text and carries the envelope in its dispatch payload", async () => {
