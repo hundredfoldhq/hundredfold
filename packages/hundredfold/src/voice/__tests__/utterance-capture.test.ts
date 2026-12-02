@@ -6,7 +6,7 @@ import { FakeClock, FakeStt, FakeVad } from "./fakes.js";
 /** 20 ms of 16 kHz PCM16 mono. */
 const FRAME = Buffer.alloc(640, 3);
 
-function make(over: { pushToTalk?: boolean; prerollMs?: number; maxUtteranceMs?: number; tailMs?: number; vadLagMs?: number; unfinishedHoldMs?: number } = {}) {
+function make(over: { pushToTalk?: boolean; prerollMs?: number; maxUtteranceMs?: number; tailMs?: number; vadLagMs?: number; unfinishedHoldMs?: number; interrupted?: { silenceMs: number; active: () => boolean } } = {}) {
   const clock = new FakeClock();
   const stt = new FakeStt();
   const vad = new FakeVad();
@@ -14,7 +14,7 @@ function make(over: { pushToTalk?: boolean; prerollMs?: number; maxUtteranceMs?:
   const finals: FinishedUtterance[] = [];
   let n = 0;
   const capture = new UtteranceCapture({
-    stt, vad, language: "en", prerollMs: over.prerollMs ?? 300, unfinishedHoldMs: over.unfinishedHoldMs, maxUtteranceMs: over.maxUtteranceMs ?? 60_000, tailMs: over.tailMs, vadLagMs: over.vadLagMs,
+    stt, vad, language: "en", prerollMs: over.prerollMs ?? 300, unfinishedHoldMs: over.unfinishedHoldMs, afterInterrupt: over.interrupted, maxUtteranceMs: over.maxUtteranceMs ?? 60_000, tailMs: over.tailMs, vadLagMs: over.vadLagMs,
     pushToTalk: over.pushToTalk ?? false, clock, newId: () => `u${++n}`,
     events: {
       onVad: (s) => log.push(`vad:${s}`),
@@ -519,5 +519,69 @@ describe("UtteranceCapture, speech spoken while the models load", () => {
     vad.end();
     vad.start(4000 - 1620);
     expect(stt.streams[1].bytes()).toBe(0);
+  });
+});
+
+describe("UtteranceCapture, an utterance spoken over the assistant", () => {
+  /** The VAD ends after 1000 ms of silence; an interruption waits until 3000 ms. */
+  function interrupted(active: { value: boolean }) {
+    return make({ prerollMs: 0, tailMs: 1000, unfinishedHoldMs: 800, interrupted: { silenceMs: 3000, active: () => active.value } });
+  }
+
+  it("holds the VAD's end for the rest of the longer silence, and ends there", () => {
+    const active = { value: true };
+    const { vad, stt, feed, clock } = interrupted(active);
+    vad.start(0); feed(20);
+    stt.last().partial("Wait, that is not what I meant.");
+    vad.end();
+    clock.advance(1999);
+    expect(stt.last().ended).toBe(false);
+    clock.advance(1);
+    expect(stt.last().ended).toBe(true);
+  });
+
+  it("a pause shorter than the longer silence continues the same utterance", () => {
+    const active = { value: true };
+    const { vad, stt, feed, clock, log } = interrupted(active);
+    vad.start(0); feed(20);
+    vad.end();
+    clock.advance(1500); // 2500 ms of silence in all, inside the 3000 ms
+    vad.start(900);
+    clock.advance(5000);
+    expect(stt.streams).toHaveLength(1);
+    expect(stt.last().ended).toBe(false);
+    feed(10);
+    vad.end();
+    clock.advance(2000);
+    expect(stt.last().ended).toBe(true);
+    expect(log.filter((l) => l.startsWith("start:"))).toEqual(["start:u1"]);
+  });
+
+  it("takes the longer of the interruption's wait and the unfinished-words hold", () => {
+    const active = { value: true };
+    const { vad, stt, feed, clock } = make({ prerollMs: 0, tailMs: 1000, unfinishedHoldMs: 3000, interrupted: { silenceMs: 2000, active: () => active.value } });
+    vad.start(0); feed(20);
+    stt.last().partial("and then I");
+    vad.end();
+    clock.advance(2999);
+    expect(stt.last().ended).toBe(false);
+    clock.advance(1);
+    expect(stt.last().ended).toBe(true);
+  });
+
+  it("an utterance that is not an interruption ends at the VAD's end", () => {
+    const active = { value: false };
+    const { vad, stt, feed } = interrupted(active);
+    vad.start(0); feed(20);
+    stt.last().partial("Book me a table.");
+    vad.end();
+    expect(stt.last().ended).toBe(true);
+  });
+
+  it("a longer silence that is no longer than the VAD's own adds no wait", () => {
+    const { vad, stt, feed } = make({ prerollMs: 0, tailMs: 1000, interrupted: { silenceMs: 1000, active: () => true } });
+    vad.start(0); feed(20);
+    vad.end();
+    expect(stt.last().ended).toBe(true);
   });
 });

@@ -19,7 +19,7 @@ describe("voiceConfigProblems", () => {
     expect(problems({
       enabled: true, mode: "push-to-talk", language: "en-GB",
       stt: { provider: "local", model: "parakeet-unified-en-0.6b" }, tts: { provider: "local", voice: "bf_emma", speed: 0.5 },
-      vad: { threshold: 0, minSpeechMs: 50, silenceMs: 5000, unfinishedHoldMs: 5000, prerollMs: 1000 },
+      vad: { threshold: 0, minSpeechMs: 50, silenceMs: 5000, unfinishedHoldMs: 5000, afterInterruptSilenceMs: 10000, prerollMs: 1000 },
       filter: { minConfidence: 1, noSpeechThreshold: 0, phantomMaxMs: 5000, phantomPhrases: [] },
       bargeIn: { enabled: false, minSpeechMs: 2000, onsetThreshold: 1 },
       autoBackground: { enabled: true, afterSeconds: 600 },
@@ -47,6 +47,8 @@ describe("voiceConfigProblems", () => {
     ["voice.vad.silenceMs", { vad: { silenceMs: 199 } }, "voice.vad.silenceMs"],
     ["voice.vad.unfinishedHoldMs", { vad: { unfinishedHoldMs: -1 } }, "voice.vad.unfinishedHoldMs"],
     ["voice.vad.unfinishedHoldMs", { vad: { unfinishedHoldMs: 5001 } }, "voice.vad.unfinishedHoldMs"],
+    ["voice.vad.afterInterruptSilenceMs", { vad: { afterInterruptSilenceMs: 199 } }, "voice.vad.afterInterruptSilenceMs"],
+    ["voice.vad.afterInterruptSilenceMs", { vad: { afterInterruptSilenceMs: 10001 } }, "voice.vad.afterInterruptSilenceMs"],
     ["voice.vad.prerollMs", { vad: { prerollMs: 1001 } }, "voice.vad.prerollMs"],
     ["voice.filter.minConfidence", { filter: { minConfidence: 1.1 } }, "voice.filter.minConfidence"],
     ["voice.filter.noSpeechThreshold", { filter: { noSpeechThreshold: -0.1 } }, "voice.filter.noSpeechThreshold"],
@@ -250,7 +252,7 @@ describe("resolveVoiceConfig", () => {
       mode: "hands-free", language: "en",
       stt: { provider: "local", model: "parakeet-tdt-0.6b-v2", baseUrl: null, apiKeyRef: null },
       tts: { provider: "local", model: "kokoro-v1.0", baseUrl: null, apiKeyRef: null, voice: "af_heart", speed: 1 },
-      vad: { threshold: 0.5, minSpeechMs: 250, silenceMs: 1000, unfinishedHoldMs: 800, prerollMs: 300 },
+      vad: { threshold: 0.5, minSpeechMs: 250, silenceMs: 1000, unfinishedHoldMs: 800, afterInterruptSilenceMs: 2000, prerollMs: 300 },
       filter: { minConfidence: 0.3, noSpeechThreshold: 0.8, phantomMaxMs: 500, phantomPhrases: [...DEFAULT_PHANTOM_PHRASES] },
       bargeIn: { enabled: true, minSpeechMs: 250, onsetThreshold: 0.02 },
       autoBackground: { enabled: true, afterSeconds: 5 },
@@ -280,11 +282,17 @@ describe("resolveVoiceConfig", () => {
     })!;
     expect(resolved.mode).toBe("push-to-talk");
     expect(resolved.tts).toMatchObject({ voice: "bf_emma", speed: 1.25 });
-    expect(resolved.vad).toEqual({ threshold: 0.5, minSpeechMs: 250, silenceMs: 900, unfinishedHoldMs: 800, prerollMs: 300 });
+    expect(resolved.vad).toEqual({ threshold: 0.5, minSpeechMs: 250, silenceMs: 900, unfinishedHoldMs: 800, afterInterruptSilenceMs: 1900, prerollMs: 300 });
     expect(resolved.bargeIn).toEqual({ enabled: false, minSpeechMs: 250, onsetThreshold: 0.02 });
     expect(resolved.limits).toEqual({ maxUtteranceSeconds: 60, maxConcurrentAttachments: 2 });
     expect(resolved.local.device).toBe("cpu");
     expect(resolved.holdingLine).toBe("One moment.");
+  });
+
+  it("waits longer after an interruption than on a normal turn, and never less than the normal wait", () => {
+    expect(resolve({ enabled: true, vad: { silenceMs: 2000 } })?.vad.afterInterruptSilenceMs).toBe(3000);
+    expect(resolve({ enabled: true, vad: { silenceMs: 2000, afterInterruptSilenceMs: 4000 } })?.vad.afterInterruptSilenceMs).toBe(4000);
+    expect(resolve({ enabled: true, vad: { silenceMs: 2000, afterInterruptSilenceMs: 500 } })?.vad.afterInterruptSilenceMs).toBe(2000);
   });
 
   it("takes each provider's own defaults and keeps the key as a reference only", () => {

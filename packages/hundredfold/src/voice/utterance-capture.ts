@@ -68,6 +68,11 @@ export interface CaptureOptions {
   prerollMs: number;
   /** Extra silence waited after the VAD's end when the transcript so far looks unfinished; 0 or absent: none. */
   unfinishedHoldMs?: number;
+  /**
+   * The silence that ends an utterance spoken over the assistant (a barge-in), when longer than the VAD's own. It is
+   * asked when the VAD ends an utterance: while it says true, the end is held for the difference. Absent: no extra wait.
+   */
+  afterInterrupt?: { silenceMs: number; active(): boolean };
   maxUtteranceMs: number;
   /** The VAD's trailing silence: what a live utterance holds past the end of speech, and a catch-up one is given. */
   tailMs?: number;
@@ -223,7 +228,7 @@ export class UtteranceCapture {
     const catchUp = this.capturing?.catchUp;
     // Only a live utterance has words to judge; a catch-up one ends where the VAD says.
     if (!catchUp && this.holdEnd()) {
-      this.trace.info("utterance_end_held", { utterance: this.capturing?.id, hold_ms: this.options.unfinishedHoldMs });
+      this.trace.info("utterance_end_held", { utterance: this.capturing?.id, unfinished_hold_ms: this.options.unfinishedHoldMs, interrupt_hold_ms: this.interruptHoldMs() });
       return;
     }
     this.closeOpen(catchUp ? this.catchUpEnd(atMs) : this.written);
@@ -321,17 +326,29 @@ export class UtteranceCapture {
     if (spanMs >= this.options.maxUtteranceMs || fromByte < this.written - this.ringBytes) this.cutForLength(open);
   }
 
-  /** Wait a little longer before ending an utterance whose words so far look unfinished. */
+  /**
+   * Wait a little longer before ending an utterance: when its words so far look unfinished, and when it is an
+   * interruption of the assistant, whose pauses are longer. The longer of the two waits applies.
+   */
   private holdEnd(): boolean {
     const open = this.capturing;
-    const hold = this.options.unfinishedHoldMs ?? 0;
-    if (!open || hold <= 0 || !looksUnfinished(open.partial)) return false;
+    if (!open) return false;
+    const unfinished = (this.options.unfinishedHoldMs ?? 0) > 0 && looksUnfinished(open.partial) ? this.options.unfinishedHoldMs! : 0;
+    const hold = Math.max(unfinished, this.interruptHoldMs());
+    if (hold <= 0) return false;
     this.clearHold();
     this.cancelHold = this.options.clock.setTimeout(() => {
       this.cancelHold = null;
       if (!this.closed && this.capturing === open) this.endSpeech();
     }, hold);
     return true;
+  }
+
+  /** What an interruption waits beyond the VAD's own trailing silence before it ends: 0 for any other utterance. */
+  private interruptHoldMs(): number {
+    const interrupt = this.options.afterInterrupt;
+    if (!interrupt || !interrupt.active()) return 0;
+    return Math.max(0, interrupt.silenceMs - (this.options.tailMs ?? 0));
   }
 
   private clearHold(): void {
