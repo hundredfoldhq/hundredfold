@@ -140,12 +140,12 @@ export class NativeVoiceSession implements VoiceController {
     this.startedAt = voiceNow()
     voiceLog.info("session_start", { kind: "native", mode: this.options.mode, session: this.session, new_chat: this.session === null })
     this.store.dispatch({ type: "connecting", mode: this.options.mode })
-    if (this.session === null) return this.createThenStart()
-    return this.startShell(this.session)
+    if (this.session === null) return this.createThenStart(this.run)
+    return this.startShell(this.session, this.run)
   }
 
   /** A new chat: the shell needs the id, so the session is created first and the shell started on it. */
-  private async createThenStart(): Promise<void> {
+  private async createThenStart(run: number): Promise<void> {
     const starter = this.options.sessionId as VoiceSessionStarter
     let id: string
     try {
@@ -154,17 +154,17 @@ export class NativeVoiceSession implements VoiceController {
       this.store.dispatch({ type: "failed", message: error instanceof Error && error.message ? error.message : GENERIC_START_ERROR })
       return
     }
-    if (this.stopping || this.store.snapshot.status === "off") {
+    // Stopped meanwhile, or stopped and started again (the later start makes its own chat).
+    if (this.stopping || run !== this.run || this.store.snapshot.status === "off") {
       starter.discard(id)
       return
     }
     this.session = id
     starter.bind(id, this)
-    return this.startShell(id)
+    return this.startShell(id, run)
   }
 
-  private startShell(sessionId: string): Promise<void> {
-    const run = this.run
+  private startShell(sessionId: string, run: number): Promise<void> {
     // The shell command is invoked inside the tap when the chat exists; its result is awaited afterwards.
     // The one exception is a stop still in flight: the start follows it rather than racing it.
     const pending = stopsOf(this.bridge).pending
@@ -184,10 +184,11 @@ export class NativeVoiceSession implements VoiceController {
         }
       },
       (error: unknown) => {
-        // The shell cancels a start that was waiting for the run before it when the person stops, and
-        // answers it `voice-busy`. They have stopped: that is not a failure to show them.
-        if (errorCode(error) === "voice-busy" && (this.stopping || run !== this.run)) {
-          voiceLog.info("native_voice_start_abandoned", { wait_ms: voiceNow() - this.startedAt })
+        // The shell cancels a start that was waiting for the run before it when the person stops. That is
+        // not a failure to show: this session is already stopped (or is a newer start's to settle).
+        if (errorCode(error) === "voice-cancelled") {
+          voiceLog.info("native_voice_start_cancelled", { wait_ms: voiceNow() - this.startedAt })
+          if (run === this.run && !this.stopping) this.store.dispatch({ type: "stopped" })
           return
         }
         voiceLog.warn("native_voice_start_failed", { code: errorCode(error), wait_ms: voiceNow() - this.startedAt, ...errorFields(error) })

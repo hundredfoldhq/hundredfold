@@ -123,9 +123,11 @@ struct Active {
 /// access to Tauri state.
 static ACTIVE: Mutex<Option<Active>> = Mutex::new(None);
 static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-/// Bumped by every Stop that reaches [`deliver`]. A start waiting for an ending run compares it to the
-/// value it saw when it began waiting: a Stop in between was meant for the run being started, which is
+/// Bumped by every `voice_stop` command (the in-app stop, see [`user_stop`]). A start compares it to the
+/// value it saw when it began: a `voice_stop` in between was meant for the run being started, which is
 /// not in the slot yet, so the start gives up instead of claiming the slot and running unstoppably.
+/// Stops from the platform (notification, lock screen, audio focus) do not bump it: they end the
+/// run that is in the slot and say nothing about a start that is waiting.
 static STOP_EPOCH: AtomicU64 = AtomicU64::new(0);
 /// Capture blocks handed over by the platform, their bytes, and those dropped because the session
 /// was not keeping up. Plain counters: the capture thread does no formatting for them.
@@ -158,15 +160,23 @@ pub fn platform_capture(bytes: &[u8]) {
 /// An event from platform audio: an onset, a segment that finished playing, a
 /// Stop from the notification or lock screen, or an audio interruption.
 pub fn platform_event(input: Input) {
-    deliver(&ACTIVE, &STOP_EPOCH, input);
+    deliver(&ACTIVE, input);
+}
+
+/// The in-app stop: marks every start that began before it as cancelled, then stops the run in `slot`.
+fn user_stop(slot: &Mutex<Option<Active>>, epoch: &AtomicU64) {
+    epoch.fetch_add(1, Ordering::SeqCst);
+    deliver(
+        slot,
+        Input::Stop {
+            reason: "user".into(),
+        },
+    );
 }
 
 /// Hands an event to the run in `slot`. A stop marks the run as ending at once, so a start that
 /// arrives before the session has got to it waits for it rather than being refused.
-fn deliver(slot: &Mutex<Option<Active>>, epoch: &AtomicU64, input: Input) {
-    if matches!(input, Input::Stop { .. }) {
-        epoch.fetch_add(1, Ordering::SeqCst);
-    }
+fn deliver(slot: &Mutex<Option<Active>>, input: Input) {
     if let Ok(active) = slot.lock() {
         if let Some(active) = active.as_ref() {
             if matches!(input, Input::Stop { .. }) {
@@ -294,31 +304,48 @@ fn try_claim(slot: &Mutex<Option<Active>>, new: Active) -> Result<(), (Refusal, 
 
 /// Reserves the single session slot. A live run refuses the start at once (`voice-busy`). A run that
 /// is already ending is waited for, up to `wait`: the stop came first, so the start that follows it
-/// has to follow it, not fail because the audio session is still being released. A Stop that arrives
-/// during the wait cancels the start (`voice-busy`, which the web side ignores once the person has
-/// stopped): it was asked for after this start began, so it is aimed at the run being started.
+/// has to follow it, not fail because the audio session is still being released. A `voice_stop` that
+/// comes after the start began (`epoch` no longer equals `began`, the value read when it began) cancels
+/// the start with `voice-cancelled`: it is aimed at the run being started, which is not in the slot.
 async fn claim_slot(
     slot: &Mutex<Option<Active>>,
     epoch: &AtomicU64,
+    began: u64,
+    new: Active,
+    wait: Duration,
+    session_id: &str,
+) -> Result<(), NativeError> {
+    claim_slot_between(slot, epoch, began, new, wait, session_id, || {}).await
+}
+
+/// [`claim_slot`], calling `between` after each cancel check and before the claim it guards (tests use it
+/// to land a stop in that gap).
+async fn claim_slot_between(
+    slot: &Mutex<Option<Active>>,
+    epoch: &AtomicU64,
+    began: u64,
     mut new: Active,
     wait: Duration,
     session_id: &str,
+    between: impl Fn(),
 ) -> Result<(), NativeError> {
     let id = new.id;
     let started = Instant::now();
     let mut waited = false;
-    let began = epoch.load(Ordering::SeqCst);
     loop {
         if epoch.load(Ordering::SeqCst) != began {
             return Err(stopped_while_waiting(id, session_id, started));
         }
+        between();
         match try_claim(slot, new) {
             Ok(()) => {
                 // A Stop between the check above and the claim could not reach this run (it was not
                 // in the slot yet), so look again now that it is.
                 if epoch.load(Ordering::SeqCst) != began {
                     if let Ok(mut held) = slot.lock() {
-                        *held = None;
+                        if held.as_ref().is_some_and(|a| a.id == id) {
+                            *held = None;
+                        }
                     }
                     return Err(stopped_while_waiting(id, session_id, started));
                 }
@@ -361,7 +388,7 @@ fn stopped_while_waiting(id: u64, session_id: &str, started: Instant) -> NativeE
         "event=voice_start_cancelled run={id} session_id={session_id} reason=stop_while_waiting ms={}",
         started.elapsed().as_millis()
     );
-    NativeError::voice_busy()
+    NativeError::voice_cancelled()
 }
 
 #[tauri::command]
@@ -373,6 +400,8 @@ pub async fn voice_start<R: Runtime>(
 ) -> Result<VoiceAck, NativeError> {
     confine(&window)?;
     let started_at = Instant::now();
+    // Read before anything else, so a `voice_stop` that lands during the setup below still cancels this start.
+    let began = STOP_EPOCH.load(Ordering::SeqCst);
     let mode = Mode::parse(&input.mode).ok_or_else(NativeError::invalid_request)?;
     let path = voice_path(&input.session_id).ok_or_else(NativeError::invalid_path)?;
     let origin = CanonicalOrigin::parse(&input.target.origin)?;
@@ -396,6 +425,7 @@ pub async fn voice_start<R: Runtime>(
     claim_slot(
         &ACTIVE,
         &STOP_EPOCH,
+        began,
         Active {
             id,
             control: control_tx.clone(),
@@ -526,9 +556,7 @@ pub async fn voice_stop<R: Runtime>(window: WebviewWindow<R>) -> Result<VoiceAck
         "event=voice_stop_command running={}",
         status.as_ref().is_some_and(|s| lock_status(s).running)
     );
-    platform_event(Input::Stop {
-        reason: "user".into(),
-    });
+    user_stop(&ACTIVE, &STOP_EPOCH);
     // Return once the session has ended, so a start in the same tick is not refused
     // as busy. Bounded: the stop is already on its way if the session is slow to end.
     if let Some(status) = status {
@@ -778,14 +806,17 @@ async fn run_session(
 #[cfg(test)]
 mod tests {
     use super::{
-        claim_slot, deliver, try_claim, valid_session_id, voice_path, voice_ptt, voice_start,
-        voice_status, voice_stop, Active, Refusal, Status,
+        claim_slot, claim_slot_between, deliver, try_claim, user_stop, valid_session_id,
+        voice_path, voice_ptt, voice_start, voice_status, voice_stop, Active, Refusal, Status,
     };
     use super::{VoicePttInput, VoiceStartInput};
     use crate::{commands::NativeState, origin::GatewayTarget};
     use hundredfold_voice_core::session::Input;
     use std::{
-        sync::{atomic::AtomicU64, Arc, Mutex},
+        sync::{
+            atomic::{AtomicU64, Ordering},
+            Arc, Mutex,
+        },
         time::{Duration, Instant},
     };
     use tauri::{
@@ -803,6 +834,7 @@ mod tests {
             (NativeError::not_paired(), "not-paired"),
             (NativeError::unsupported(), "unsupported"),
             (NativeError::voice_busy(), "voice-busy"),
+            (NativeError::voice_cancelled(), "voice-cancelled"),
             (NativeError::invalid_path(), "invalid-path"),
             (NativeError::invalid_request(), "invalid-request"),
             (NativeError::transport(), "transport-failed"),
@@ -1016,11 +1048,10 @@ mod tests {
         let live = status(true, false);
         let (active, mut inbox) = run(1, live.clone());
         let slot = slot_with(active);
-        deliver(&slot, &epoch(), Input::Ptt { down: true });
+        deliver(&slot, Input::Ptt { down: true });
         assert!(!live.lock().unwrap().stopping);
         deliver(
             &slot,
-            &epoch(),
             Input::Stop {
                 reason: "user".into(),
             },
@@ -1036,7 +1067,6 @@ mod tests {
         let slot = slot_with(run(1, done.clone()).0);
         deliver(
             &slot,
-            &epoch(),
             Input::Stop {
                 reason: "user".into(),
             },
@@ -1059,6 +1089,7 @@ mod tests {
             claim_slot(
                 &slot,
                 &epoch(),
+                0,
                 run(2, status(true, false)).0,
                 Duration::from_secs(5),
                 "s1",
@@ -1084,6 +1115,7 @@ mod tests {
             claim_slot(
                 &slot,
                 &epoch(),
+                0,
                 run(2, status(true, false)).0,
                 Duration::from_secs(5),
                 "another-chat",
@@ -1100,6 +1132,7 @@ mod tests {
         let outcome = tauri::async_runtime::block_on(claim_slot(
             &slot,
             &epoch(),
+            0,
             run(2, status(true, false)).0,
             Duration::from_millis(120),
             "s1",
@@ -1116,6 +1149,7 @@ mod tests {
         let outcome = tauri::async_runtime::block_on(claim_slot(
             &slot,
             &epoch(),
+            0,
             run(2, status(true, false)).0,
             Duration::from_secs(30),
             "s1",
@@ -1132,28 +1166,24 @@ mod tests {
         let ending = status(true, true);
         let slot = slot_with(run(1, ending.clone()).0);
         let epoch = epoch();
+        let began = epoch.load(Ordering::SeqCst);
         let outcome = std::thread::scope(|scope| {
             scope.spawn(|| {
                 std::thread::sleep(Duration::from_millis(100));
-                deliver(
-                    &slot,
-                    &epoch,
-                    Input::Stop {
-                        reason: "user".into(),
-                    },
-                );
+                user_stop(&slot, &epoch);
                 std::thread::sleep(Duration::from_millis(200));
                 ending.lock().unwrap().running = false;
             });
             tauri::async_runtime::block_on(claim_slot(
                 &slot,
                 &epoch,
+                began,
                 run(2, status(true, false)).0,
                 Duration::from_secs(3),
                 "s1",
             ))
         });
-        assert_eq!(outcome.unwrap_err().code, "voice-busy");
+        assert_eq!(outcome.unwrap_err().code, "voice-cancelled");
         assert_eq!(held_by(&slot), Some(1));
     }
 
@@ -1162,13 +1192,8 @@ mod tests {
         let ending = status(true, false);
         let slot = slot_with(run(1, ending.clone()).0);
         let epoch = epoch();
-        deliver(
-            &slot,
-            &epoch,
-            Input::Stop {
-                reason: "user".into(),
-            },
-        );
+        user_stop(&slot, &epoch);
+        let began = epoch.load(Ordering::SeqCst);
         let release = ending.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(50));
@@ -1177,12 +1202,68 @@ mod tests {
         let outcome = tauri::async_runtime::block_on(claim_slot(
             &slot,
             &epoch,
+            began,
             run(2, status(true, false)).0,
             Duration::from_secs(3),
             "s1",
         ));
         assert!(outcome.is_ok());
         assert_eq!(held_by(&slot), Some(2));
+    }
+
+    #[test]
+    fn a_stop_from_the_platform_does_not_cancel_a_waiting_start() {
+        // Notification, lock screen and audio focus stops end the run in the slot; they say nothing
+        // about the start that is waiting for it, and the old run's own teardown may send one.
+        let ending = status(true, true);
+        let slot = slot_with(run(1, ending.clone()).0);
+        let epoch = epoch();
+        let began = epoch.load(Ordering::SeqCst);
+        let outcome = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(60));
+                deliver(
+                    &slot,
+                    Input::Stop {
+                        reason: "focus_lost".into(),
+                    },
+                );
+                std::thread::sleep(Duration::from_millis(60));
+                ending.lock().unwrap().running = false;
+            });
+            tauri::async_runtime::block_on(claim_slot(
+                &slot,
+                &epoch,
+                began,
+                run(2, status(true, false)).0,
+                Duration::from_secs(3),
+                "s1",
+            ))
+        });
+        assert!(outcome.is_ok());
+        assert_eq!(held_by(&slot), Some(2));
+    }
+
+    #[test]
+    fn a_stop_between_the_check_and_the_claim_gives_the_slot_back() {
+        // The slot is free, so the claim succeeds at once; the stop lands after the cancel check and
+        // before the claim, when it could not reach the run being started. The start must not keep it.
+        let slot: Mutex<Option<Active>> = Mutex::new(None);
+        let epoch = epoch();
+        let began = epoch.load(Ordering::SeqCst);
+        let outcome = tauri::async_runtime::block_on(claim_slot_between(
+            &slot,
+            &epoch,
+            began,
+            run(2, status(true, false)).0,
+            Duration::from_secs(1),
+            "s1",
+            || {
+                epoch.fetch_add(1, Ordering::SeqCst);
+            },
+        ));
+        assert_eq!(outcome.unwrap_err().code, "voice-cancelled");
+        assert_eq!(held_by(&slot), None);
     }
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]

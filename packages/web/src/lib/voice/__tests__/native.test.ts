@@ -157,16 +157,62 @@ describe("NativeVoiceSession start while the shell is still releasing the previo
     expect(voiceStart).toHaveBeenCalledTimes(2) // synchronous, inside the tap
   })
 
-  it("shows no error for a start the shell cancelled because the person stopped meanwhile", async () => {
+  it("ends quietly when the shell cancelled the start because the person stopped meanwhile", async () => {
     let refuse: (reason: unknown) => void = () => {}
     const voiceStart = vi.fn(() => new Promise<{ ok: boolean }>((_, reject) => { refuse = reject }))
     const { value } = bridge({ voiceStart } as unknown as Partial<NativeVoiceBridge>)
     const session = new NativeVoiceSession(value, OPTIONS)
     const started = session.start()
     session.stop()
-    refuse(busy) // the shell cancels a start that was waiting for the run before it
+    refuse({ code: "voice-cancelled" })
     await started
     expect(session.getSnapshot()).toMatchObject({ status: "off", error: null })
+  })
+
+  it("a cancel the person did not ask for through this session returns it to idle without an error", async () => {
+    // e.g. another control's stop: nothing here was stopped, yet the start did not happen.
+    const voiceStart = vi.fn().mockRejectedValue({ code: "voice-cancelled" })
+    const { value } = bridge({ voiceStart } as Partial<NativeVoiceBridge>)
+    const session = new NativeVoiceSession(value, OPTIONS)
+    await session.start()
+    expect(session.getSnapshot()).toMatchObject({ status: "off", error: null })
+  })
+
+  it("a cancelled start from before a restart does not end the newer start", async () => {
+    let refuse: (reason: unknown) => void = () => {}
+    let calls = 0
+    const voiceStart = vi.fn(() => {
+      calls += 1
+      if (calls === 1) return new Promise<{ ok: boolean }>((_, reject) => { refuse = reject })
+      return Promise.resolve({ ok: true })
+    })
+    const { value } = bridge({ voiceStart } as unknown as Partial<NativeVoiceBridge>)
+    const session = new NativeVoiceSession(value, OPTIONS)
+    const first = session.start()
+    session.stop()
+    const second = session.start()
+    refuse({ code: "voice-cancelled" })
+    await Promise.all([first, second])
+    expect(voicePhase(session.getSnapshot())).toBe("connecting")
+    expect(session.getSnapshot().error).toBeNull()
+  })
+
+  it("a new chat still being created when the person stopped and started again is discarded", async () => {
+    const resolvers: Array<(id: string) => void> = []
+    const starter = { create: vi.fn(() => new Promise<string>((r) => { resolvers.push(r) })), bind: vi.fn(), discard: vi.fn() }
+    const { value, voiceStart } = bridge()
+    const session = new NativeVoiceSession(value, { sessionId: starter, mode: "hands-free", origin: ORIGIN })
+    const first = session.start()
+    session.stop()
+    const second = session.start()
+    resolvers[0]("chat-a")
+    resolvers[1]("chat-b")
+    await Promise.all([first, second])
+    expect(starter.discard).toHaveBeenCalledTimes(1)
+    expect(starter.discard).toHaveBeenCalledWith("chat-a")
+    expect(voiceStart).toHaveBeenCalledTimes(1)
+    expect(voiceStart.mock.calls[0][0]).toMatchObject({ sessionId: "chat-b" })
+    expect(session.getSnapshot().error).toBeNull()
   })
 
   it("still shows a busy refusal to a person who has not stopped", async () => {
