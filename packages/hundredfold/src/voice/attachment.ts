@@ -531,7 +531,7 @@ export class VoiceAttachment {
       language: this.config.language,
       prerollMs: this.config.vad.prerollMs,
       unfinishedHoldMs: this.config.vad.unfinishedHoldMs,
-      afterInterrupt: { silenceMs: this.config.vad.afterInterruptSilenceMs, active: () => this.bargeIn.active },
+      afterInterrupt: { silenceMs: this.config.vad.afterInterruptSilenceMs, resumeLagMs: this.config.vad.minSpeechMs, active: () => this.bargeIn.active },
       maxUtteranceMs: this.config.limits.maxUtteranceSeconds * 1000,
       tailMs: this.config.vad.silenceMs,
       vadLagMs: vadLagFor(this.config.vad.minSpeechMs),

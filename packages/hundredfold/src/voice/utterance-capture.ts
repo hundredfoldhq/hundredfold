@@ -72,7 +72,12 @@ export interface CaptureOptions {
    * The silence that ends an utterance spoken over the assistant (a barge-in), when longer than the VAD's own. It is
    * asked when the VAD ends an utterance: while it says true, the end is held for the difference. Absent: no extra wait.
    */
-  afterInterrupt?: { silenceMs: number; active(): boolean };
+  afterInterrupt?: {
+    silenceMs: number;
+    /** The VAD says speech resumed only after this much voice (its `minSpeechMs`): the hold is that much longer, so a pause of up to `silenceMs` is one utterance. */
+    resumeLagMs?: number;
+    active(): boolean;
+  };
   maxUtteranceMs: number;
   /** The VAD's trailing silence: what a live utterance holds past the end of speech, and a catch-up one is given. */
   tailMs?: number;
@@ -348,7 +353,8 @@ export class UtteranceCapture {
   private interruptHoldMs(): number {
     const interrupt = this.options.afterInterrupt;
     if (!interrupt || !interrupt.active()) return 0;
-    return Math.max(0, interrupt.silenceMs - (this.options.tailMs ?? 0));
+    const extra = interrupt.silenceMs - (this.options.tailMs ?? 0);
+    return extra <= 0 ? 0 : extra + (interrupt.resumeLagMs ?? 0);
   }
 
   private clearHold(): void {

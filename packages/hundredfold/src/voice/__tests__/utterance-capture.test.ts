@@ -6,7 +6,7 @@ import { FakeClock, FakeStt, FakeVad } from "./fakes.js";
 /** 20 ms of 16 kHz PCM16 mono. */
 const FRAME = Buffer.alloc(640, 3);
 
-function make(over: { pushToTalk?: boolean; prerollMs?: number; maxUtteranceMs?: number; tailMs?: number; vadLagMs?: number; unfinishedHoldMs?: number; interrupted?: { silenceMs: number; active: () => boolean } } = {}) {
+function make(over: { pushToTalk?: boolean; prerollMs?: number; maxUtteranceMs?: number; tailMs?: number; vadLagMs?: number; unfinishedHoldMs?: number; interrupted?: { silenceMs: number; resumeLagMs?: number; active: () => boolean } } = {}) {
   const clock = new FakeClock();
   const stt = new FakeStt();
   const vad = new FakeVad();
@@ -583,5 +583,21 @@ describe("UtteranceCapture, an utterance spoken over the assistant", () => {
     vad.start(0); feed(20);
     vad.end();
     expect(stt.last().ended).toBe(true);
+  });
+});
+
+describe("UtteranceCapture, the interruption hold and the VAD's resume lag", () => {
+  it("holds for the resume lag too, so speech that resumed just inside the window is not cut", () => {
+    // The VAD ends at 1000 ms of silence; the window is 3000 ms; resumed speech is reported 250 ms after it began.
+    const { vad, stt, feed, clock, log } = make({ prerollMs: 0, tailMs: 1000, interrupted: { silenceMs: 3000, resumeLagMs: 250, active: () => true } });
+    vad.start(0); feed(20);
+    vad.end();
+    clock.advance(2249); // 3249 ms after the last voice: the report for speech that began at 2990 ms
+    expect(stt.last().ended).toBe(false);
+    vad.start(900);
+    expect(stt.streams).toHaveLength(1);
+    clock.advance(10_000);
+    expect(stt.last().ended).toBe(false);
+    expect(log.filter((l) => l.startsWith("start:"))).toEqual(["start:u1"]);
   });
 });
