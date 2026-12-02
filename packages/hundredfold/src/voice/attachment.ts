@@ -20,13 +20,13 @@ import { createTracer, errorField, type Tracer } from "./trace.js";
 import { UtteranceCapture, vadLagFor, type FinishedUtterance } from "./utterance-capture.js";
 
 const OPEN = 1;
+/** The close of a pause the user asked for (voice-socket.md): what they stopped listening to is not replayed. */
+const USER_PAUSE_CLOSE = 4000;
 /**
  * Close codes after which the attachment ends rather than waiting for the client to come back. 1009 (a frame over
  * the size limit) and 1005 (a close with no status) are not a device suspension: the client is not coming back to
  * this attachment, and waiting would hold its slot against the concurrency limit for the whole resume window.
  */
-/** The close of a pause the user asked for (voice-socket.md): what they stopped listening to is not replayed. */
-const USER_PAUSE_CLOSE = 4000;
 const ENDING_CODES = new Set<number>([1000, 1001, 1005, 1009, VOICE_CLOSE.protocolError, VOICE_CLOSE.accessLost, VOICE_CLOSE.sessionGone, VOICE_CLOSE.inUse, VOICE_CLOSE.limit]);
 /** A reason the provider gave for being unavailable, kept short and free of addresses before it reaches a client. */
 const REASON_MAX = 200;
