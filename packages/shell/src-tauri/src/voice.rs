@@ -835,8 +835,9 @@ async fn run_session(
 #[cfg(test)]
 mod tests {
     use super::{
-        claim_slot, claim_slot_between, deliver, try_claim, user_stop, valid_session_id,
-        voice_path, voice_ptt, voice_start, voice_status, voice_stop, Active, Refusal, Status,
+        claim_slot, claim_slot_between, deliver, give_back, lock_status, mark_stopping, try_claim,
+        user_stop, valid_session_id, voice_path, voice_ptt, voice_start, voice_status, voice_stop,
+        Active, Refusal, Status,
     };
     use super::{VoicePttInput, VoiceStartInput};
     use crate::{commands::NativeState, origin::GatewayTarget};
