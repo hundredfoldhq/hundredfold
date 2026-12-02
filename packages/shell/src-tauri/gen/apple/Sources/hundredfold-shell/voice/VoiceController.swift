@@ -398,7 +398,9 @@ final class VoiceController {
             VoiceLog.warn("event=engine_start_failed stage=restart domain=\(failure.domain) code=\(failure.code)")
             return false
         }
-        player.play()
+        // A restart can come while the listener's pause holds the sentence (a call ending, the headset changing):
+        // the player stays paused until the session resumes it.
+        if !state.sync(execute: { playbackPaused }) { player.play() }
         VoiceLog.info("event=engine_restarted \(engineFormats()) \(voiceProcessingState()) ms=\(nowMs() - began)")
         // The restart stopped the cue's node, and the session only asks again when the wanted cue changes,
         // so play the last one it asked for.
@@ -486,7 +488,8 @@ final class VoiceController {
             diag.frames += 1
             diag.maxCaptureLevel = max(diag.maxCaptureLevel, level)
             var heldBefore = 0
-            if ledger.isPlaying(head: head) {
+            // While paused nothing is listened for, whatever the ledger still holds past the head.
+            if !playbackPaused && ledger.isPlaying(head: head) {
                 if !diag.wasPlaying { diag.beginWindow(now: now) }
                 diag.listenFrames += 1
                 diag.sumLevel += level
@@ -807,9 +810,11 @@ final class VoiceController {
         retained.removeAll()
         watchdog.reset()
         // Queued behind any schedule that was accepted before this flush, ahead of any accepted after it.
+        // A flush during a pause leaves the player stopped: the resume starts it.
+        let paused = playbackPaused
         audioOps.async { [player] in
             player.stop()
-            player.play()
+            if !paused { player.play() }
         }
         return discarded
     }

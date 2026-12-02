@@ -109,7 +109,9 @@ held push-to-talk button and makes no cue; it is reported as `native_state {stat
 "user"}`, and a resume tells the gateway `resume {suspendedMs}`. A user pause and an interruption are
 independent: the end of a call does not resume a user pause, and a resume during a call waits for the
 call to end (while both hold, the state says `interruption`). A user pause that lasts 10 minutes ends
-voice mode (`native_state {state: "stopped", reason: "user"}`), as the browser client's pause does.
+voice mode (`native_state {state: "stopped", reason: "user"}`); the browser client's pause instead asks for a tap after ten minutes.
+While paused (either pause) the onset detector is not consulted: the platform does not listen for
+speech over the held sentence, and the core ignores an onset it still reports.
 Duplicate pauses and resumes do nothing.
 
 A transient interruption (a phone call, Siri, a short focus loss) pauses capture and

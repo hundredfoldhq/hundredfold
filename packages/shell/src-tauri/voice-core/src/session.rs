@@ -744,11 +744,14 @@ impl Session {
                 segment_id,
                 played_ms,
             } => {
-                if self.phase != Phase::Running {
+                // While paused the held sentence stays held: nothing is listened for, so an onset the
+                // platform still reports (a mute that did not silence the input) cannot cut it.
+                if self.phase != Phase::Running || self.paused() {
                     diag_debug!(
-                        "event=barge_in_ignored run={} phase={:?} t_ms={now_ms}",
+                        "event=barge_in_ignored run={} phase={:?} paused={} t_ms={now_ms}",
                         self.run_id,
-                        self.phase
+                        self.phase,
+                        self.paused()
                     );
                     return Vec::new();
                 }
@@ -1904,6 +1907,27 @@ mod tests {
         session.handle(Input::InterruptionEnded { suspended_ms: 90 }, 100);
         session.handle(Input::UserResume, 150);
         assert_eq!(session.state(), NativeState::Running);
+    }
+
+    #[test]
+    fn speech_during_a_pause_does_not_cut_the_held_sentence() {
+        for first in [Input::UserPause, Input::InterruptionBegan] {
+            let mut session = paused_session();
+            session.handle(first, 10);
+            let onset = Input::Onset {
+                segment_id: Some(1),
+                played_ms: 500,
+            };
+            assert!(session.handle(onset.clone(), 20).is_empty());
+            // Nothing was dropped: the sentence carries on when the pause ends.
+            let ended = match session.handle(Input::UserResume, 30) {
+                actions if actions.contains(&Action::ResumePlayback) => actions,
+                _ => session.handle(Input::InterruptionEnded { suspended_ms: 20 }, 30),
+            };
+            assert!(ended.contains(&Action::ResumePlayback));
+            // Once running again an onset is a barge-in as before.
+            assert!(!session.handle(onset, 40).is_empty());
+        }
     }
 
     #[test]
