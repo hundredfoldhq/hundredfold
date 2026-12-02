@@ -466,6 +466,13 @@ pub async fn voice_start<R: Runtime>(
         release();
         return Err(NativeError::permission_denied());
     }
+    // The permission prompt can sit on screen for a while: an in-app stop meanwhile ends this start
+    // before the platform audio session (and Android's foreground service) is brought up for nothing.
+    if STOP_EPOCH.load(Ordering::SeqCst) != began {
+        diag_info!("event=voice_start_cancelled run={id} at=permissions");
+        release();
+        return Err(NativeError::voice_cancelled());
+    }
     // Starting the audio session can wait on the OS (Android brings up the
     // foreground service), so it runs off the async workers.
     let started = {

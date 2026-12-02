@@ -197,6 +197,77 @@ describe("NativeVoiceSession start while the shell is still releasing the previo
     expect(session.getSnapshot().error).toBeNull()
   })
 
+  it("a start the person stopped is not shown as failing when the shell then answers it with an error", async () => {
+    // Once the shell has claimed the start, a stop cuts the run short and the start answers transport-failed.
+    for (const answer of [(refuse: (reason: unknown) => void) => refuse({ code: "transport-failed" }), null] as const) {
+      let refuse: (reason: unknown) => void = () => {}
+      let resolve: (value: { ok: boolean }) => void = () => {}
+      const voiceStart = vi.fn(() => new Promise<{ ok: boolean }>((res, rej) => { resolve = res; refuse = rej }))
+      const { value } = bridge({ voiceStart } as unknown as Partial<NativeVoiceBridge>)
+      const session = new NativeVoiceSession(value, OPTIONS)
+      const started = session.start()
+      session.stop()
+      if (answer) answer(refuse)
+      else resolve({ ok: false })
+      await started
+      expect(session.getSnapshot()).toMatchObject({ status: "off", error: null })
+    }
+  })
+
+  it("a stopped start's late error does not end the newer start", async () => {
+    let refuse: (reason: unknown) => void = () => {}
+    let calls = 0
+    const voiceStart = vi.fn(() => {
+      calls += 1
+      if (calls === 1) return new Promise<{ ok: boolean }>((_, reject) => { refuse = reject })
+      return new Promise<{ ok: boolean }>(() => {}) // still being started by the shell
+    })
+    const { value } = bridge({ voiceStart } as unknown as Partial<NativeVoiceBridge>)
+    const session = new NativeVoiceSession(value, OPTIONS)
+    const first = session.start()
+    session.stop()
+    void session.start()
+    refuse({ code: "transport-failed" })
+    await first
+    expect(voicePhase(session.getSnapshot())).toBe("connecting")
+    expect(session.getSnapshot().error).toBeNull()
+  })
+
+  it("a new chat that fails to be created after the person stopped and started again does not end the newer start", async () => {
+    const pending: Array<{ resolve: (id: string) => void; reject: (error: unknown) => void }> = []
+    const starter = {
+      create: vi.fn(() => new Promise<string>((resolve, reject) => { pending.push({ resolve, reject }) })),
+      bind: vi.fn(), discard: vi.fn(),
+    }
+    const { value, voiceStart } = bridge()
+    const session = new NativeVoiceSession(value, { sessionId: starter, mode: "hands-free", origin: ORIGIN })
+    const first = session.start()
+    session.stop()
+    const second = session.start()
+    pending[0].reject(new Error("no chat"))
+    await first
+    expect(voicePhase(session.getSnapshot())).toBe("connecting")
+    expect(session.getSnapshot().error).toBeNull()
+    pending[1].resolve("chat-b")
+    await second
+    expect(starter.bind).toHaveBeenCalledExactlyOnceWith("chat-b", session)
+    expect(voiceStart).toHaveBeenCalledTimes(1)
+    expect(voiceStart.mock.calls[0][0]).toMatchObject({ sessionId: "chat-b" })
+    expect(session.getSnapshot().error).toBeNull()
+  })
+
+  it("a creation that fails after the person stopped shows no error", async () => {
+    let reject: (error: unknown) => void = () => {}
+    const starter = { create: vi.fn(() => new Promise<string>((_, rej) => { reject = rej })), bind: vi.fn(), discard: vi.fn() }
+    const { value } = bridge()
+    const session = new NativeVoiceSession(value, { sessionId: starter, mode: "hands-free", origin: ORIGIN })
+    const started = session.start()
+    session.stop()
+    reject(new Error("no chat"))
+    await started
+    expect(session.getSnapshot()).toMatchObject({ status: "off", error: null })
+  })
+
   it("a new chat still being created when the person stopped and started again is discarded", async () => {
     const resolvers: Array<(id: string) => void> = []
     const starter = { create: vi.fn(() => new Promise<string>((r) => { resolvers.push(r) })), bind: vi.fn(), discard: vi.fn() }
