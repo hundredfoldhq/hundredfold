@@ -35,6 +35,7 @@ const stable = vi.hoisted(() => ({
   },
 }))
 
+vi.mock('@/components/chat/session-detach-panel', () => ({ SessionDetachPanel: () => null }))
 vi.mock('@/lib/api', () => ({ api: { updateSession: vi.fn(() => Promise.resolve({})) } }))
 
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => stable.org }))

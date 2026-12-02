@@ -1300,6 +1300,8 @@ export interface SwitchSessionTargetOptions {
   lastSwitch?: JsonObject;
   /** The account balancer's record, written in the same write: set by an engine-only switch onto Claude that picked an account, `null` removes an earlier one (the switch pinned a profile), absent leaves it. */
   accountPick?: AccountPick | null;
+  /** The explicit own-login choice (`transportMeta.ownLogin`), written in the same write as the pick so the two never disagree: `true` records it, `false` removes it (any other choice), absent leaves it. A pick always removes it. */
+  ownLogin?: boolean;
   /** A remote employee's account pin, written in the same write: a pin set by an engine-only switch onto Claude that picked a remote account, `null` removes an earlier one (the switch picked the employee's own login), absent leaves it. */
   remoteAccountPin?: RemoteAccountPin | null;
 }
@@ -1402,6 +1404,9 @@ function switchedMeta(session: Session, opts: SwitchSessionTargetOptions, target
   if (opts.lastSwitch) meta.lastSwitch = opts.lastSwitch;
   if (opts.accountPick) meta.accountPick = opts.accountPick as unknown as JsonObject;
   else if (opts.accountPick === null) delete meta.accountPick;
+  // A pick says the balancer chose; the marker says the operator did. A write never leaves both.
+  if (opts.ownLogin === true && !opts.accountPick) meta.ownLogin = true;
+  else if (opts.ownLogin === false || opts.accountPick) delete meta.ownLogin;
   return (metaWithRemoteAccountPin(meta as JsonObject, opts.remoteAccountPin) ?? meta) as JsonObject;
 }
 
@@ -2325,6 +2330,7 @@ export function deleteSession(id: string): boolean {
     db.prepare('DELETE FROM tool_details WHERE session_id = ?').run(id);
     db.prepare('DELETE FROM queue_items WHERE session_id = ?').run(id);
     db.prepare('DELETE FROM meta WHERE key = ?').run(stoppedMarkerKey(id));
+    db.prepare('DELETE FROM session_detachments WHERE parent_session_id = ? OR child_session_id = ?').run(id, id);
     db.prepare('DELETE FROM chat_pins WHERE pin_key = ?').run(id);
     return db.prepare('DELETE FROM sessions WHERE id = ? AND work_item_id IS NULL').run(id).changes > 0;
   });
@@ -2347,6 +2353,10 @@ export function deleteSessions(ids: string[]): number {
     db.prepare(`DELETE FROM tool_details WHERE session_id IN (${placeholders})`).run(...deletable);
     db.prepare(`DELETE FROM queue_items WHERE session_id IN (${placeholders})`).run(...deletable);
     db.prepare(`DELETE FROM meta WHERE key IN (${placeholders})`).run(...deletable.map(stoppedMarkerKey));
+    // Two statements, one list each: a single OR over both columns would bind the ids twice
+    // and hit SQLite's variable limit at half the batch size.
+    db.prepare(`DELETE FROM session_detachments WHERE parent_session_id IN (${placeholders})`).run(...deletable);
+    db.prepare(`DELETE FROM session_detachments WHERE child_session_id IN (${placeholders})`).run(...deletable);
     db.prepare(`DELETE FROM chat_pins WHERE pin_key IN (${placeholders})`).run(...deletable);
     const result = db.prepare(`DELETE FROM sessions WHERE id IN (${placeholders}) AND work_item_id IS NULL`).run(...deletable);
     return { changes: result.changes, deletedIds: deletable };

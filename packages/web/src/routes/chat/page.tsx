@@ -66,7 +66,7 @@ import { cn } from '@/lib/utils'
 import type { ViewMode } from '@/lib/view-mode'
 import type { GatewayEvent } from '@hundredfold/gateway-events'
 import { shareDebugLog, clearDebugLog } from '@/lib/debug-log'
-import { buildFreshChatParams, effectivePrimaryProfile, startableProfileNames } from '@/components/chat/new-chat-helpers'
+import { buildFreshChatParams, continuationProfile } from '@/components/chat/new-chat-helpers'
 import { fetchFallbackChains } from '@/lib/api-fallback-chains'
 import { buildContinuationPrompt } from '@/lib/stale-chat'
 import { PRODUCT_NAME } from "@/lib/brand"
@@ -570,11 +570,12 @@ function ChatPage() {
     const prompt = buildContinuationPrompt(previous.id)
     const employeeRemote = Boolean(previous.employee && orgQuery.data?.employees.find((e) => e.name === previous.employee)?.remoteHost)
     // Continue on the same Claude account, but only one confirmed still declared: a read that fails stops
-    // the fresh chat rather than silently moving it to another login.
+    // the fresh chat rather than silently moving it to another login. A session the operator started on Main
+    // login (own login, never balanced) continues there, where its chain would otherwise balance the new chat.
     let profile = previous.profile
-    if (profile && !employeeRemote) {
-      const chains = await qc.fetchQuery({ queryKey: queryKeys.fallbackChains(undefined), queryFn: () => fetchFallbackChains(), staleTime: 15_000 })
-      profile = effectivePrimaryProfile({ profile, declared: startableProfileNames(chains) })
+    if ((profile || previous.ownLogin) && !employeeRemote) {
+      const chains = await qc.fetchQuery({ queryKey: queryKeys.fallbackChains(previous.employee), queryFn: () => fetchFallbackChains(previous.employee), staleTime: 15_000 })
+      profile = continuationProfile(previous, chains)
     }
     const result = await api.createSession(buildFreshChatParams({
       message: prompt,

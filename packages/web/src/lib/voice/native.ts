@@ -50,46 +50,38 @@ export function nativeStartMessage(error: unknown): string {
 }
 
 /**
- * Waits before each further `voice_start` when the shell answers `voice-busy`: the previous session is
- * still releasing the audio hardware (a stop is only queued when the shell answers it, and the audio
- * teardown takes a moment). Bounded, so a session that really is stuck still ends in the failed state.
+ * Shell stops that have been asked for, per bridge. The shell ends a voice run in
+ * the background (it says goodbye, closes the socket and gives the audio session
+ * back), and refuses a start with `voice-busy` until that is done. The screen is
+ * ready for another tap the moment a stop is requested, so a start must wait for the
+ * stop before it.
  */
-export const BUSY_RETRY_DELAYS_MS: readonly number[] = [100, 200, 400, 800, 1200]
+interface ShellStops {
+  /** The stop in flight, until the shell has answered it. */
+  pending: Promise<void> | null
+  /** When the last stop was requested; a `voice-busy` soon after one is teardown still running. */
+  lastAt: number
+}
+const shellStops = new WeakMap<NativeVoiceBridge, ShellStops>()
 
-/**
- * The `voice_stop` a bridge is still waiting on. A new session on the same bridge starts only after it
- * has answered: the shell answers once the old session has released the microphone and speaker, and a
- * start sent before that is refused as busy.
- */
-const pendingStops = new WeakMap<object, Promise<void>>()
+/** A `voice-busy` within this long of a stop is that stop still finishing, not another run. */
+const RECENT_STOP_MS = 10_000
+/** How long a start waits for the shell to finish ending the run before it. */
+const TEARDOWN_WAIT_MS = 6_000
+const TEARDOWN_POLL_MS = 100
 
-type StartResult = Awaited<ReturnType<NativeVoiceBridge["voiceStart"]>>
+/** `promise`, or a timeout (whichever is first): a stop the shell never answers must not hold the next start back for ever. */
+function boundedWait(promise: Promise<void>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms)
+    void promise.finally(() => { clearTimeout(timer); resolve() })
+  })
+}
 
-/**
- * `voice-busy` means the shell has not finished ending the previous session. Starting again shortly
- * succeeds, so ask again a few times rather than failing the tap. Resolves `null` when the person
- * stopped meanwhile: there is nothing left to start.
- */
-async function retryWhileBusy(
-  first: Promise<StartResult | null>,
-  invoke: () => Promise<StartResult>,
-  abandoned: () => boolean,
-  onRetry: (delayMs: number) => void,
-): Promise<StartResult | null> {
-  let attempt = first
-  for (const delay of BUSY_RETRY_DELAYS_MS) {
-    try {
-      return await attempt
-    } catch (error) {
-      if (errorCode(error) !== "voice-busy") throw error
-      if (abandoned()) return null
-      onRetry(delay)
-      await new Promise<void>((resolve) => setTimeout(resolve, delay))
-      if (abandoned()) return null
-      attempt = invoke()
-    }
-  }
-  return await attempt
+function stopsOf(bridge: NativeVoiceBridge): ShellStops {
+  let stops = shellStops.get(bridge)
+  if (!stops) shellStops.set(bridge, (stops = { pending: null, lastAt: 0 }))
+  return stops
 }
 
 const NATIVE_STATES = new Set(["connecting", "running", "paused", "stopped"])
@@ -173,38 +165,73 @@ export class NativeVoiceSession implements VoiceController {
 
   private startShell(sessionId: string): Promise<void> {
     const run = this.run
-    const abandoned = () => this.stopping || run !== this.run
     // The shell command is invoked inside the tap when the chat exists; its result is awaited afterwards.
-    // Only when a stop is still being answered does the call wait for it (a start now would be refused).
-    const invoke = () => this.bridge.voiceStart(
-      { target: { origin: this.options.origin }, sessionId, mode: this.options.mode },
-      (raw) => this.onForwarded(raw),
-    )
-    const stopping = pendingStops.get(this.bridge)
-    const first: Promise<StartResult | null> = stopping ? stopping.then(() => (abandoned() ? null : invoke())) : invoke()
-    return retryWhileBusy(first, invoke, abandoned, (delay) => {
-      voiceLog.info("native_voice_busy_retry", { delay_ms: delay, wait_ms: voiceNow() - this.startedAt })
-    }).then(
+    // The one exception is a stop still in flight: the start follows it rather than racing it.
+    const pending = stopsOf(this.bridge).pending
+    const started = pending
+      ? boundedWait(pending, TEARDOWN_WAIT_MS).then(() => this.invokeStart(sessionId, "after_stop", run))
+      : this.invokeStart(sessionId, "now", run)
+    return started.then(
       (result) => {
-        if (result === null) {
+        if (!result) return
+        voiceLog.info("native_voice_started", { ok: result.ok, wait_ms: voiceNow() - this.startedAt })
+        if (!result.ok) this.store.dispatch({ type: "failed", message: nativeStartMessage("unsupported") })
+        // The stop that came while the shell was still starting reached a shell with nothing of ours
+        // running yet (or only the run before it). The run has come up since, so end it now.
+        else if (this.stopping && run === this.run) {
+          voiceLog.info("native_stop_after_start", { wait_ms: voiceNow() - this.startedAt })
+          this.requestShellStop()
+        }
+      },
+      (error: unknown) => {
+        // The shell cancels a start that was waiting for the run before it when the person stops, and
+        // answers it `voice-busy`. They have stopped: that is not a failure to show them.
+        if (errorCode(error) === "voice-busy" && (this.stopping || run !== this.run)) {
           voiceLog.info("native_voice_start_abandoned", { wait_ms: voiceNow() - this.startedAt })
           return
         }
-        voiceLog.info("native_voice_started", { ok: result.ok, wait_ms: voiceNow() - this.startedAt })
-        // The person stopped while the shell was still answering this start. Its stop may have reached the
-        // shell before the session existed there, so stop again: nothing else would end this run.
-        if (result.ok && this.stopping && run === this.run) {
-          voiceLog.info("native_voice_stop_repeated", { wait_ms: voiceNow() - this.startedAt })
-          this.requestStop()
-          return
-        }
-        if (!result.ok) this.store.dispatch({ type: "failed", message: nativeStartMessage("unsupported") })
-      },
-      (error: unknown) => {
         voiceLog.warn("native_voice_start_failed", { code: errorCode(error), wait_ms: voiceNow() - this.startedAt, ...errorFields(error) })
         this.store.dispatch({ type: "failed", message: nativeStartMessage(error) })
       },
     )
+  }
+
+  /**
+   * Ask the shell to start, once. A stop that was still running when this session
+   * began has been waited for already; one the shell is still finishing anyway (a
+   * lock-screen stop, an engine that is slow to release) answers `voice-busy`, so a
+   * busy answer soon after a stop of ours waits for the shell to go idle and asks again.
+   */
+  private async invokeStart(sessionId: string, when: "now" | "after_stop", run: number): Promise<{ ok: boolean } | null> {
+    // The session may have been ended while it waited (or ended and started again, which is a newer
+    // start's to make); a stopped session does not start the shell.
+    const abandoned = () => this.stopping || run !== this.run
+    if (abandoned()) return null
+    if (when === "after_stop") voiceLog.info("native_start_after_stop", { wait_ms: voiceNow() - this.startedAt })
+    const ask = () => this.bridge.voiceStart(
+      { target: { origin: this.options.origin }, sessionId, mode: this.options.mode },
+      (raw) => this.onForwarded(raw),
+    )
+    try {
+      return await ask()
+    } catch (error) {
+      if (abandoned() || errorCode(error) !== "voice-busy" || !(await this.shellIdleSoon(abandoned))) throw error
+      voiceLog.info("native_start_retry", { wait_ms: voiceNow() - this.startedAt })
+      return ask()
+    }
+  }
+
+  /** After a `voice-busy` that follows a stop of ours: wait for the shell to report no run, or give up. */
+  private async shellIdleSoon(abandoned: () => boolean): Promise<boolean> {
+    const stops = stopsOf(this.bridge)
+    if (!this.bridge.voiceStatus || Date.now() - stops.lastAt > RECENT_STOP_MS) return false
+    const deadline = Date.now() + TEARDOWN_WAIT_MS
+    while (!abandoned() && Date.now() < deadline) {
+      const status = await this.bridge.voiceStatus().catch(() => null)
+      if (status && !status.running) return !abandoned()
+      await new Promise((resolve) => setTimeout(resolve, TEARDOWN_POLL_MS))
+    }
+    return false
   }
 
   stop(): void {
@@ -213,16 +240,16 @@ export class NativeVoiceSession implements VoiceController {
     this.talking = false
     voiceLog.info("session_stop", { kind: "native", status: this.store.snapshot.status, run_ms: Math.round(voiceNow() - this.startedAt), forwarded: this.forwarded })
     dropHandoff(this)
-    this.requestStop()
+    this.requestShellStop()
     this.store.dispatch({ type: "stopped" })
   }
 
-  /** Asks the shell to stop, and remembers the answer so a start that follows waits for it. */
-  private requestStop(): void {
-    const stopped = this.bridge.voiceStop().then(() => undefined, () => undefined).finally(() => {
-      if (pendingStops.get(this.bridge) === stopped) pendingStops.delete(this.bridge)
-    })
-    pendingStops.set(this.bridge, stopped)
+  private requestShellStop(): void {
+    const stops = stopsOf(this.bridge)
+    stops.lastAt = Date.now()
+    const done = this.bridge.voiceStop().then(() => undefined, () => undefined)
+    const tracked = done.finally(() => { if (stops.pending === tracked) stops.pending = null })
+    stops.pending = tracked
   }
 
   dispose(): void {

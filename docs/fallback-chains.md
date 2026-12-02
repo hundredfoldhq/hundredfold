@@ -129,7 +129,10 @@ it was pinned to and why: each account's headroom and share (weighted by headroo
 sent the pick without the numbers, and sees the accounts, their states and the reason.
 In the new-chat picker the default option reads "Balanced (by headroom)" when the chosen
 employee's chain opens with a group holding its own account, and sends no profile;
-choosing a profile still sends `claude:<name>`.
+choosing a profile still sends `claude:<name>`. Beside it the picker offers "Main login" (the
+gateway's own login; "Own login" when the employee's own login is a named profile), which sends
+`claude:@own`: the session starts on the own login with no balancing. The row is offered only
+where Balanced is, because without a group the plain row already is the own login.
 
 #### opencode account groups
 
@@ -353,8 +356,8 @@ dispatch, a Todo capture, a connector-routed session. The session starts on the 
 profile already lives (`claudeConfigDir`; a pick equal to the employee's own login
 stores nothing, so that row is as it was before groups), and records the pick in
 `transportMeta.accountPick`. A caller that names a profile (`engine:
-claude:<name>`) is pinned there and not balanced; naming `engine: claude` or a
-model is still balanced. Nothing starts a new pick afterwards: not a turn, a
+claude:<name>`, or `claude:@own` for the employee's own login) is pinned there and
+not balanced, and records no pick; naming `engine: claude` or a model is still balanced. Nothing starts a new pick afterwards: not a turn, a
 resume, a restart, a session reset or a revert. A limit walks the chain and the
 return at the reset goes back to the pinned account, not to the employee's login
 and not to the group's first member.

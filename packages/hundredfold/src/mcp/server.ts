@@ -178,9 +178,12 @@ function parseToolArguments(tool: HundredfoldMcpTool, input: unknown): Record<st
     const detail = parsed.error.issues
       .map((issue) => {
         const field = issue.path.length ? issue.path.join(".") : "arguments";
-        return issue.code === "invalid_type" && issue.input === undefined
-          ? `${field} is required`
-          : `${field}: ${issue.message}`;
+        if (issue.code !== "invalid_type") return `${field}: ${issue.message}`;
+        // Zod leaves the offending value off the issue, so what was sent is read from the arguments: a value that is there but the
+        // wrong type is not missing.
+        const sent = issue.path.reduce<unknown>((value, key) => (value && typeof value === "object" ? (value as Record<PropertyKey, unknown>)[key] : undefined), input ?? {});
+        if (sent === undefined) return `${field} is required`;
+        return `${field} must be ${/^[aeiou]/.test(issue.expected) ? "an" : "a"} ${issue.expected}`;
       })
       .join("; ");
     throw new Error(`invalid arguments for ${tool.name}: ${detail}`);

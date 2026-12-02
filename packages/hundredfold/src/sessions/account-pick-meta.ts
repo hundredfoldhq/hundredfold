@@ -91,3 +91,15 @@ export function metaWithoutPickForModel(session: Pick<Session, "engine" | "model
   const { accountPick: _pick, ...rest } = meta;
   return rest;
 }
+
+/**
+ * The operator's explicit choice of the own login (`transportMeta.ownLogin: true`): the session was started, or switched, on its employee's
+ * own login unbalanced (`claude:@own`, or a switch naming no profile). It records intent only; nothing routes on it. A session with no pick
+ * and no marker is plain: it may predate balancing, or have no group to balance across. Written beside `accountPick` and never with one.
+ */
+export const OWN_LOGIN_META_KEY = "ownLogin";
+
+/** Whether a session's `transportMeta` records the explicit own-login choice. */
+export function readOwnLogin(meta: Session["transportMeta"] | null | undefined): boolean {
+  return (meta as Record<string, unknown> | null | undefined)?.[OWN_LOGIN_META_KEY] === true;
+}

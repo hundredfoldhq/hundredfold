@@ -16,9 +16,26 @@ import type { Employee, HundredfoldConfig } from "../shared/types.js";
 
 const PREFIX = `${DEFAULT_CLAUDE_ACCOUNT}:`;
 
+/**
+ * `claude:@own` starts the session on its employee's own login, unbalanced: no declared account is named, and a balanced
+ * group at the head of its chain does not spread it. An account name starts with a letter or a digit (`ACCOUNT_NAME_RE`),
+ * so the sentinel never collides with a declared account.
+ */
+export const OWN_LOGIN_ENGINE = `${PREFIX}@own`;
+
 export type PrimaryEngine =
-  | { ok: true; engine: string; profile?: DeclaredClaudeAccount }
+  | { ok: true; engine: string; profile?: DeclaredClaudeAccount; /** `claude:@own`: the employee's own login, never balanced. */ ownLogin?: true }
   | { ok: false; status: 400 | 403; error: string };
+
+/** Whether a parsed engine string leaves the account to nothing but itself: a declared profile, or the own login. Neither is balanced. */
+export function choosesAccount(primary: Extract<PrimaryEngine, { ok: true }> | undefined): boolean {
+  return Boolean(primary && (primary.profile || primary.ownLogin));
+}
+
+/** Whether an engine string is the own-login sentinel. */
+export function namesOwnLogin(raw: unknown): boolean {
+  return typeof raw === "string" && raw.trim() === OWN_LOGIN_ENGINE;
+}
 
 /** Whether an engine string names a Claude profile rather than an engine. */
 export function namesClaudeProfile(raw: unknown): raw is string {
@@ -29,6 +46,7 @@ export function namesClaudeProfile(raw: unknown): raw is string {
 export function parsePrimaryEngine(config: Pick<HundredfoldConfig, "engines">, raw: string): PrimaryEngine {
   const value = raw.trim();
   if (!value.startsWith(PREFIX)) return { ok: true, engine: value };
+  if (value === OWN_LOGIN_ENGINE) return { ok: true, engine: DEFAULT_CLAUDE_ACCOUNT, ownLogin: true };
   const name = value.slice(PREFIX.length).trim();
   const declared = declaredClaudeAccounts(config);
   const profile = declared.find((account) => account.name === name);
@@ -67,7 +85,8 @@ function profileRefusal(profile: DeclaredClaudeAccount, context: RequestContext)
  */
 export function resolvePrimaryEngine(config: Pick<HundredfoldConfig, "engines">, raw: string, context: RequestContext): PrimaryEngine {
   // Before the lookup: a scoped caller is not told which profiles exist.
-  if (namesClaudeProfile(raw) && context.scopedCaller) {
+  // The own login is no other account's allowance, so a scoped caller may name it.
+  if (namesClaudeProfile(raw) && !namesOwnLogin(raw) && context.scopedCaller) {
     return { ok: false, status: 403, error: "a department-scoped session cannot start a session on another Claude profile" };
   }
   const parsed = parsePrimaryEngine(config, raw);

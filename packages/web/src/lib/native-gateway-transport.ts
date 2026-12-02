@@ -1,4 +1,4 @@
-import type { HundredfoldNativeBridge, NativeStreamEvent } from "@/platform/native-bridge"
+import type { HundredfoldNativeBridge, NativeStreamEvent, NativeStreamInput } from "@/platform/native-bridge"
 import {
   GATEWAY_SOCKET_CLOSED,
   GATEWAY_SOCKET_CLOSING,
@@ -60,6 +60,27 @@ function responseBody(method: string, status: number, bodyBase64: string): Uint8
   return base64ToBytes(bodyBase64)
 }
 
+/**
+ * Shells built before the wire keys were fixed spelled them in snake case on the way in and out
+ * (`stream_id`, `bytes_base64`), where the contract says `streamId` and `bytesBase64`. The web app
+ * is updated far more often than an installed shell, so both spellings are understood on the way
+ * in, and both are sent on the way out (a shell ignores keys it does not know). Without this a
+ * stream's `opened` event arrives without an id, and the socket is open but cannot send.
+ */
+function currentKeys(event: NativeStreamEvent): NativeStreamEvent {
+  const legacy = event as { streamId?: string; stream_id?: string; bytesBase64?: string; bytes_base64?: string }
+  const streamId = legacy.streamId ?? legacy.stream_id
+  const bytesBase64 = legacy.bytesBase64 ?? legacy.bytes_base64
+  return { ...event, ...(streamId === undefined ? {} : { streamId }), ...(bytesBase64 === undefined ? {} : { bytesBase64 }) } as NativeStreamEvent
+}
+
+function withLegacyKeys(input: NativeStreamInput): NativeStreamInput {
+  if (input.action === "open") return input
+  const legacy: Record<string, unknown> = { stream_id: input.streamId }
+  if (input.action === "send" && input.bytesBase64 !== undefined) legacy.bytes_base64 = input.bytesBase64
+  return { ...input, ...legacy } as NativeStreamInput
+}
+
 class NativeGatewaySocket implements GatewaySocketConnection {
   readyState = GATEWAY_SOCKET_CONNECTING
   binaryType: BinaryType = "blob"
@@ -76,7 +97,7 @@ class NativeGatewaySocket implements GatewaySocketConnection {
       .then(({ streamId }) => {
         this.#streamId = streamId
         if (this.#closed) {
-          return bridge.stream({ action: "close", streamId }, () => {})
+          return bridge.stream(withLegacyKeys({ action: "close", streamId }), () => {})
             .finally(() => this.#finish(1000, ""))
         }
       })
@@ -91,7 +112,7 @@ class NativeGatewaySocket implements GatewaySocketConnection {
     if (this.readyState !== GATEWAY_SOCKET_OPEN || !this.#streamId) throw new DOMException("Socket is not open", "InvalidStateError")
     const streamId = this.#streamId
     if (typeof data === "string") {
-      void this.bridge.stream({ action: "send", streamId, text: data }, () => {}).catch(() => this.#fail())
+      void this.bridge.stream(withLegacyKeys({ action: "send", streamId, text: data }), () => {}).catch(() => this.#fail())
       return
     }
     void (async () => {
@@ -100,7 +121,7 @@ class NativeGatewaySocket implements GatewaySocketConnection {
         : ArrayBuffer.isView(data)
           ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
           : new Uint8Array(data)
-      await this.bridge.stream({ action: "send", streamId, bytesBase64: bytesToBase64(bytes) }, () => {})
+      await this.bridge.stream(withLegacyKeys({ action: "send", streamId, bytesBase64: bytesToBase64(bytes) }), () => {})
     })().catch(() => this.#fail())
   }
 
@@ -109,11 +130,12 @@ class NativeGatewaySocket implements GatewaySocketConnection {
     this.#closed = true
     this.readyState = GATEWAY_SOCKET_CLOSING
     if (!this.#streamId) return
-    void this.bridge.stream({ action: "close", streamId: this.#streamId }, () => {})
+    void this.bridge.stream(withLegacyKeys({ action: "close", streamId: this.#streamId }), () => {})
       .finally(() => this.#finish(1000, ""))
   }
 
-  #receive(event: NativeStreamEvent): void {
+  #receive(raw: NativeStreamEvent): void {
+    const event = currentKeys(raw)
     if (this.#closed && event.event !== "closed") return
     if (event.event === "opened") {
       this.#opened(event.streamId)
@@ -130,8 +152,9 @@ class NativeGatewaySocket implements GatewaySocketConnection {
     this.#finish(event.code ?? 1000, event.reason)
   }
 
-  #opened(streamId: string): void {
-    this.#streamId = streamId
+  #opened(streamId: string | undefined): void {
+    // An event without an id must not erase the one the open call returned.
+    this.#streamId = streamId || this.#streamId
     this.readyState = GATEWAY_SOCKET_OPEN
     this.onopen?.(new Event("open"))
   }

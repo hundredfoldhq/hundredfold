@@ -88,6 +88,41 @@ describe("parsePrimaryEngine", () => {
   });
 });
 
+describe("claude:@own", () => {
+  it("is the claude engine on its employee's own login, naming no declared account", () => {
+    expect(parsePrimaryEngine(config, "claude:@own")).toEqual({ ok: true, engine: "claude", ownLogin: true });
+    expect(parsePrimaryEngine(config, " claude:@own ")).toEqual({ ok: true, engine: "claude", ownLogin: true });
+    // With no account declared at all it is still the own login.
+    expect(parsePrimaryEngine(configWith({}), "claude:@own")).toEqual({ ok: true, engine: "claude", ownLogin: true });
+  });
+
+  it("is not an account name: a declared account starts with a letter or a digit, so none can be called @own", () => {
+    const declared = configWith({ "@own": { configDir: FRIEND } });
+    expect(parsePrimaryEngine(declared, "claude:@own")).toEqual({ ok: true, engine: "claude", ownLogin: true });
+  });
+
+  it("is allowed a department-scoped caller, which it narrows to its own allowance", () => {
+    expect(resolvePrimaryEngine(config, "claude:@own", { scopedCaller: true })).toEqual({ ok: true, engine: "claude", ownLogin: true });
+    // The profile refusal is unchanged.
+    expect(resolvePrimaryEngine(config, "claude:friend", { scopedCaller: true })).toMatchObject({ ok: false, status: 403 });
+  });
+
+  it("is allowed a remote employee, whose own login is its host's, and a member of a scoped department", () => {
+    const remote = { name: "far", engine: "claude", remoteHost: "build-box" } as Employee;
+    expect(resolvePrimaryEngine(config, "claude:@own", { employee: remote })).toEqual({ ok: true, engine: "claude", ownLogin: true });
+    expect(resolvePrimaryEngine(config, "claude:@own", { employee: employee, scopedCaller: false, operatorCaller: false })).toEqual({ ok: true, engine: "claude", ownLogin: true });
+  });
+
+  it("is a chosen account all the same: choosesAccount says nothing is balanced for it, and for a declared profile, but not for a bare engine", async () => {
+    const { choosesAccount } = await import("../primary-profile.js");
+    const own = parsePrimaryEngine(config, "claude:@own");
+    const named = parsePrimaryEngine(config, "claude:friend");
+    const bare = parsePrimaryEngine(config, "claude");
+    expect([own, named, bare].map((p) => choosesAccount(p as { ok: true; engine: string }))).toEqual([true, true, false]);
+    expect(choosesAccount(undefined)).toBe(false);
+  });
+});
+
 describe("resolvePrimaryEngine", () => {
   it("refuses a department-scoped caller with a 403 that does not list the declared profiles", () => {
     const refused = resolvePrimaryEngine(config, "claude:friend", { scopedCaller: true });

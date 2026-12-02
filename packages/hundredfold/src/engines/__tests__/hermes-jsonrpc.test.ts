@@ -44,4 +44,11 @@ describe("HermesRpc", () => {
     rpc.rejectAll(new Error("dead"));
     await expect(p).rejects.toThrow("dead");
   });
+
+  it("rejects pending requests, rather than throwing, when the stdin pipe errors", async () => {
+    const { rpc, toServer } = pair();
+    const p = rpc.request("initialize", {});
+    toServer.destroy(Object.assign(new Error("write EPIPE"), { code: "EPIPE" }));
+    await expect(p).rejects.toThrow(/stdin error: write EPIPE/);
+  });
 });

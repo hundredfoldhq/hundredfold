@@ -40,8 +40,14 @@ pub struct OpenStream {
 
 pub type StreamRegistry = Arc<Mutex<HashMap<String, OpenStream>>>;
 
+// `rename_all` on an enum renames its variants only; `rename_all_fields` is what makes the
+// fields of the struct variants camelCase on the wire, as the web client's contract has them.
 #[derive(Deserialize)]
-#[serde(tag = "action", rename_all = "camelCase")]
+#[serde(
+    tag = "action",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum StreamInput {
     Open {
         target: GatewayTarget,
@@ -58,7 +64,11 @@ pub enum StreamInput {
 }
 
 #[derive(Clone, Serialize)]
-#[serde(tag = "event", rename_all = "camelCase")]
+#[serde(
+    tag = "event",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum StreamEvent {
     Opened {
         stream_id: String,
@@ -438,7 +448,10 @@ pub fn close_origin_streams(registry: &StreamRegistry, origin: &CanonicalOrigin)
 
 #[cfg(test)]
 mod tests {
-    use super::{close_origin_streams, normal_close, OpenStream, OutgoingFrame, StreamRegistry};
+    use super::{
+        close_origin_streams, normal_close, OpenStream, OutgoingFrame, StreamEvent, StreamInput,
+        StreamRegistry,
+    };
     use crate::origin::CanonicalOrigin;
     use std::{
         collections::HashMap,
@@ -481,5 +494,69 @@ mod tests {
         assert!(matches!(a_rx.try_recv(), Ok(OutgoingFrame::Close)));
         assert!(b_rx.try_recv().is_err());
         assert!(registry.lock().unwrap().contains_key("b"));
+    }
+
+    /// The page reads `streamId` and `bytesBase64` (platform/native-bridge.ts). A key spelled any other
+    /// way arrives as undefined: a socket whose `opened` event lost its id is open but cannot send.
+    #[test]
+    fn events_to_the_page_use_camel_case_keys() {
+        let json = |event: StreamEvent| serde_json::to_value(event).unwrap();
+        assert_eq!(
+            json(StreamEvent::Opened {
+                stream_id: "s".into()
+            }),
+            serde_json::json!({ "event": "opened", "streamId": "s" })
+        );
+        assert_eq!(
+            json(StreamEvent::Message {
+                stream_id: "s".into(),
+                text: Some("t".into()),
+                bytes_base64: None,
+            }),
+            serde_json::json!({ "event": "message", "streamId": "s", "text": "t", "bytesBase64": null })
+        );
+        assert_eq!(
+            json(StreamEvent::Closed {
+                stream_id: "s".into(),
+                code: Some(1000),
+                reason: String::new(),
+            }),
+            serde_json::json!({ "event": "closed", "streamId": "s", "code": 1000, "reason": "" })
+        );
+        assert_eq!(
+            json(StreamEvent::Failed {
+                stream_id: "s".into(),
+                code: "stream-failed",
+                message: "m",
+            }),
+            serde_json::json!({ "event": "failed", "streamId": "s", "code": "stream-failed", "message": "m" })
+        );
+    }
+
+    #[test]
+    fn inputs_from_the_page_use_camel_case_keys() {
+        let input = |value: serde_json::Value| serde_json::from_value::<StreamInput>(value);
+        assert!(matches!(
+            input(serde_json::json!({ "action": "send", "streamId": "s", "text": "t" })),
+            Ok(StreamInput::Send { stream_id, text: Some(_), bytes_base64: None }) if stream_id == "s"
+        ));
+        assert!(matches!(
+            input(serde_json::json!({ "action": "send", "streamId": "s", "bytesBase64": "AAE=" })),
+            Ok(StreamInput::Send {
+                bytes_base64: Some(_),
+                ..
+            })
+        ));
+        assert!(matches!(
+            input(serde_json::json!({ "action": "close", "streamId": "s" })),
+            Ok(StreamInput::Close { stream_id }) if stream_id == "s"
+        ));
+        // A page that also sends the older snake_case spelling (for a shell that predates this) still parses.
+        assert!(matches!(
+            input(
+                serde_json::json!({ "action": "send", "streamId": "s", "stream_id": "s", "text": "t", "bytes_base64": null })
+            ),
+            Ok(StreamInput::Send { .. })
+        ));
     }
 }

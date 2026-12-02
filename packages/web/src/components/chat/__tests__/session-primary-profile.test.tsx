@@ -84,7 +84,8 @@ vi.mock('@/lib/api', async (importActual) => {
 import { ModelSelectorRow, type SelectorValue } from '../model-selector-row'
 import { useNewChatFallback } from '../use-new-chat-fallback'
 import { renderHook } from '@testing-library/react'
-import { buildFreshChatParams, buildNewSessionParams, composeSessionEngine, effectivePrimaryProfile, resolveNewSessionSelector, startableProfileNames } from '../new-chat-helpers'
+import { toFreshChatSource } from '../use-stale-chat-notice'
+import { buildFreshChatParams, buildNewSessionParams, composeSessionEngine, continuationProfile, effectivePrimaryProfile, sessionChoseOwnLogin, resolveNewSessionSelector, startableProfileNames } from '../new-chat-helpers'
 import { readNewSessionSelector, writeNewSessionSelector } from '../new-session-selector'
 
 function Harness({ initial, onChange }: { initial: SelectorValue; onChange?: (v: SelectorValue) => void }) {
@@ -319,6 +320,16 @@ describe('effectivePrimaryProfile', () => {
     expect(effectivePrimaryProfile({ profile: 'work', declared: ['work'], employeeRemote: true })).toBeUndefined()
     expect(effectivePrimaryProfile({ declared: ['work'] })).toBeUndefined()
   })
+
+  it('passes the own-login choice only beside a balanced split, for a local employee', () => {
+    expect(effectivePrimaryProfile({ profile: '@own', declared: ['work'], balanced: true })).toBe('@own')
+    expect(effectivePrimaryProfile({ profile: '@own', declared: undefined, balanced: true })).toBe('@own')
+    expect(effectivePrimaryProfile({ profile: '@own', declared: ['work'] })).toBeUndefined()
+    expect(effectivePrimaryProfile({ profile: '@own', declared: ['work'], balanced: true, employeeRemote: true })).toBeUndefined()
+    expect(composeSessionEngine('claude', '@own')).toBe('claude:@own')
+    expect(composeSessionEngine('opencode', '@own')).toBe('opencode')
+    expect(buildNewSessionParams({ message: 'hi', selectedEmployee: null, engine: 'claude', profile: '@own' }).engine).toBe('claude:@own')
+  })
 })
 
 describe('a fresh continuation chat', () => {
@@ -331,5 +342,58 @@ describe('a fresh continuation chat', () => {
   it('does not send the profile for a remote employee, or when there was none', () => {
     expect(buildFreshChatParams({ message: 'go', previous, employeeRemote: true }).engine).toBe('claude')
     expect(buildFreshChatParams({ message: 'go', previous: { ...previous, profile: undefined } }).engine).toBe('claude')
+  })
+})
+
+const OWN = '@own'
+
+describe('a continuation of a session started on Main login', () => {
+  const PICK = { at: 't', trigger: 'start', source: 'engine', groupIndex: 0, picked: 'claude', reason: 'weighted', candidates: [{ account: 'claude', label: 'own', state: 'fresh', weight: 60, sharePercent: 60 }] }
+  const chains = (withGroup: boolean) => ({
+    profiles: [{ name: 'work', account: 'claude:work', configDir: '/x/work' }],
+    subjects: [{ kind: 'employee', id: 'lead', primary: null, configured: null, legacy: false, effective: [], ...(withGroup ? { startPick: PICK } : {}) }],
+  }) as never
+  const record = (over: Record<string, unknown>) => ({ id: 's1', employee: 'lead', engine: 'claude', model: 'opus', claudeProfile: null, transportMeta: {}, ...over })
+  const continuedEngine = (session: Record<string, unknown>, withGroup = true) => {
+    const previous = toFreshChatSource('s1', session)
+    return buildFreshChatParams({ message: 'go', previous: { ...previous, profile: continuationProfile(previous, chains(withGroup)) } }).engine
+  }
+
+  it('reads the recorded choice and nothing else: a missing pick says nothing', () => {
+    expect(sessionChoseOwnLogin(record({ transportMeta: { ownLogin: true } }))).toBe(true)
+    // No pick and no marker: a session from before balancing, or one with no group to balance across. Not a choice.
+    expect(sessionChoseOwnLogin(record({}))).toBe(false)
+    expect(sessionChoseOwnLogin(record({ transportMeta: null }))).toBe(false)
+    expect(sessionChoseOwnLogin(record({ transportMeta: { accountPick: PICK } }))).toBe(false)
+    expect(sessionChoseOwnLogin(record({ transportMeta: { ownLogin: 'yes' } }))).toBe(false)
+    expect(sessionChoseOwnLogin(record({ engine: 'codex', transportMeta: { ownLogin: true } }))).toBe(false)
+    expect(sessionChoseOwnLogin(null)).toBe(false)
+  })
+
+  it('continues as claude:@own when the record carries the marker and the chain has a home group', () => {
+    expect(continuedEngine(record({ transportMeta: { ownLogin: true } }))).toBe('claude:@own')
+  })
+
+  it('continues bare, balanced again, with no pick and no marker (a session older than balancing, or a plain one)', () => {
+    expect(continuedEngine(record({}))).toBe('claude')
+    expect(continuedEngine(record({ transportMeta: null }))).toBe('claude')
+  })
+
+  it('continues bare when the session was balanced (it has a pick)', () => {
+    expect(continuedEngine(record({ transportMeta: { accountPick: PICK } }))).toBe('claude')
+  })
+
+  it('continues bare when the chain has no home group, where the bare engine already is the own login', () => {
+    expect(continuedEngine(record({ transportMeta: { ownLogin: true } }), false)).toBe('claude')
+  })
+
+  it('still continues on a declared account, and drops it once it is no longer declared', () => {
+    expect(continuedEngine(record({ claudeProfile: { name: 'work', key: 'claude:work' } }))).toBe('claude:work')
+    expect(continuedEngine(record({ claudeProfile: { name: 'gone', key: 'claude:gone' } }))).toBe('claude')
+  })
+
+  it('is not sent for a remote employee: the picker hides the row there', () => {
+    const previous = toFreshChatSource('s1', record({ transportMeta: { ownLogin: true } }))
+    expect(buildFreshChatParams({ message: 'go', previous: { ...previous, profile: OWN }, employeeRemote: true }).engine).toBe('claude')
   })
 })

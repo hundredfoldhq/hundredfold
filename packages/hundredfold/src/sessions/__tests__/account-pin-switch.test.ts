@@ -240,3 +240,86 @@ describe("a session's own switch (compact_session)", () => {
     expect(pickOf(row)).toBeUndefined();
   });
 });
+
+describe("the own-login marker (transportMeta.ownLogin)", () => {
+  const ownLoginOf = (session: Session) => (session.transportMeta as { ownLogin?: unknown } | null)?.ownLogin;
+  const patch = (session: Session, body: Record<string, unknown>) => patchSessionTarget({ session, config, emit: emit as never, body, busy: false });
+  /** A Claude session on its own login with the marker, as `claude:@own` starts one. */
+  const marked = (ref: string, extra: Record<string, unknown> = {}): Session => {
+    const created = registry.createSession({ engine: "claude", source: "web", sourceRef: ref, model: "opus", transportMeta: { ownLogin: true }, ...extra });
+    return registry.getSession(created.id)!;
+  };
+
+  it("is written by a switch that names the own login, whether or not the session holds a pick", () => {
+    const onSpare = registry.getSession(registry.createSession({ engine: "claude", source: "web", sourceRef: "web:m0", model: "opus", claudeConfigDir: SPARE }).id)!;
+    expect(resolveSwitchTarget(config, onSpare, { profile: null }, { caller: "operator" })).toMatchObject({ ok: true, ownLogin: true, accountPick: null });
+    expect(resolveSwitchTarget(config, onSpare, { profile: "" }, { caller: "operator" })).toMatchObject({ ok: true, ownLogin: true });
+    patch(onSpare, { profile: null });
+    expect(ownLoginOf(registry.getSession(onSpare.id)!)).toBe(true);
+    expect(registry.getSession(onSpare.id)!.claudeConfigDir).toBeNull();
+  });
+
+  it("is written, with the pick dropped, when a session balanced onto its own login is sent to it unbalanced (it stays in its slot)", () => {
+    const picked = { at: "t", trigger: "start", source: "engine", groupIndex: 0, picked: "claude", reason: "weighted", candidates: [{ account: "claude", label: "own", state: "fresh", weight: 1, sharePercent: 100 }] };
+    const session = registry.getSession(registry.createSession({ engine: "claude", source: "web", sourceRef: "web:m1", model: "opus", transportMeta: { accountPick: picked } }).id)!;
+    const moved = patch(session, { profile: null });
+    expect(moved.kind).toBe("none");
+    expect((moved as { transportMeta?: Record<string, unknown> }).transportMeta).toEqual({ ownLogin: true });
+  });
+
+  it("is cleared by a switch to a named profile", () => {
+    const session = marked("web:m2");
+    patch(session, { profile: "spare" });
+    const row = registry.getSession(session.id)!;
+    expect(row.claudeConfigDir).toBe(SPARE);
+    expect(ownLoginOf(row)).toBeUndefined();
+  });
+
+  it("is cleared by a switch to another engine, and by the balanced switch back onto Claude", () => {
+    const session = marked("web:m3");
+    patch(session, { engine: "codex" });
+    expect(ownLoginOf(registry.getSession(session.id)!)).toBeUndefined();
+    patch(registry.getSession(session.id)!, { engine: "claude" });
+    const row = registry.getSession(session.id)!;
+    expect(pickOf(row)).toMatchObject({ trigger: "switch" });
+    expect(ownLoginOf(row)).toBeUndefined();
+  });
+
+  it("is never written beside a pick, whatever a caller asks of the write", () => {
+    const session = codexSession("web:m4");
+    const pick = { at: "t", trigger: "switch", source: "engine", groupIndex: 0, picked: friendKey, reason: "weighted", candidates: [{ account: friendKey, label: "friend", state: "fresh", weight: 1, sharePercent: 100 }] };
+    registry.switchSessionTarget(session.id, { engine: "claude", model: "opus", ownLogin: true, accountPick: pick as never });
+    const row = registry.getSession(session.id)!;
+    expect(pickOf(row)).toBeDefined();
+    expect(ownLoginOf(row)).toBeUndefined();
+  });
+
+  it("is left alone by a model change on the same account", () => {
+    const session = marked("web:m5");
+    const resolved = resolveSwitchTarget(config, session, { model: "sonnet" }, { caller: "operator" });
+    expect(resolved.ok && resolved).not.toHaveProperty("ownLogin");
+    expect(patch(session, { engine: "claude" }).kind).toBe("none");
+    expect(ownLoginOf(registry.getSession(session.id)!)).toBe(true);
+  });
+
+  it("is set and cleared by the session's own switch when it is applied", () => {
+    const applied = (session: Session, request: Record<string, unknown>) => {
+      const resolved = resolveSwitchTarget(config, session, request, { caller: "session" });
+      if (!resolved.ok) throw new Error(resolved.error);
+      const pending = buildPendingSwitch(config, session, resolved, { claimedAt: Date.now(), handoff: { handoff: "continue" } as never, opencodeMode: undefined });
+      registry.updateSession(session.id, { status: "running", attemptToken: "attempt-m" });
+      return applyPendingSwitch({ config, emit: emit as never }, registry.getSession(session.id)!, pending, "attempt-m");
+    };
+    const session = codexSession("web:m6");
+    expect(applied(session, { engine: "claude", profile: "" })).toMatchObject({ applied: true });
+    expect(ownLoginOf(registry.getSession(session.id)!)).toBe(true);
+    expect(registry.getSession(session.id)!.claudeConfigDir).toBeNull();
+    expect(applied(registry.getSession(session.id)!, { engine: "claude", profile: "spare" })).toMatchObject({ applied: true });
+    expect(ownLoginOf(registry.getSession(session.id)!)).toBeUndefined();
+    // And the balanced switch from another engine records no marker.
+    const balanced = codexSession("web:m7");
+    expect(applied(balanced, { engine: "claude" })).toMatchObject({ applied: true });
+    expect(pickOf(registry.getSession(balanced.id)!)).toBeDefined();
+    expect(ownLoginOf(registry.getSession(balanced.id)!)).toBeUndefined();
+  });
+});

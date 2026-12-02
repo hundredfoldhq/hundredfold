@@ -16,14 +16,15 @@ client handles audio itself.
 pairing credential, same origin rules), sends `hello {client: "native"}`, and starts
 native capture and playback. From then on audio never passes through JavaScript.
 
-Only one session runs at a time. `voice_stop` returns once the session has released the audio
-hardware (bounded at three seconds). A `voice_start` that arrives while the previous session has
-been asked to stop but has not finished ending waits for it, up to the same bound, and is refused
-with `voice-busy` only when a session is running that nobody asked to stop, or when the ending one
-does not finish. The web side also waits for its own `voice_stop` to answer before starting
-again, and asks again a few times after a `voice-busy`. A `voice_stop` that arrives while a
-`voice_start` is waiting cancels that start (answered `voice-busy`, which the web side ignores once
-the person has stopped); the web side also repeats its stop if a start was answered after it.
+There is one voice run at a time. A `voice_start` while a run is live is refused with
+`voice-busy` at once. A run that is already ending (a stop was asked for, and the socket,
+the audio engine and the audio session are still being released) is waited for, up to
+eight seconds, so a start straight after a stop, in the same chat or another, succeeds
+instead of racing the teardown; only a teardown that outlasts the wait is refused. The
+web client also holds its own start back until the `voice_stop` it sent has answered.
+A `voice_stop` that arrives while a `voice_start` is waiting for the ending run cancels that start
+(answered `voice-busy`, which the web side ignores once the person has stopped); the web side also
+repeats its stop if a start was answered after it.
 
 ## Events (Rust → web), on a Tauri channel
 

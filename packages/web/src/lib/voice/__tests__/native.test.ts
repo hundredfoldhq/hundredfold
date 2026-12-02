@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { HundredfoldNativeBridge } from "@/platform/native-bridge"
-import { BUSY_RETRY_DELAYS_MS, NativeVoiceSession, nativeStartMessage, nativeVoiceBridge, type NativeVoiceBridge } from "../native"
+import { NativeVoiceSession, nativeStartMessage, nativeVoiceBridge, type NativeVoiceBridge } from "../native"
 import { voicePhase } from "../state"
 
 function bridge(overrides: Partial<NativeVoiceBridge> = {}) {
@@ -157,44 +157,42 @@ describe("NativeVoiceSession start while the shell is still releasing the previo
     expect(voiceStart).toHaveBeenCalledTimes(2) // synchronous, inside the tap
   })
 
-  it("asks again when the shell says voice-busy, and starts once it has finished ending", async () => {
-    vi.useFakeTimers()
-    const voiceStart = vi.fn().mockRejectedValueOnce(busy).mockRejectedValueOnce(busy).mockResolvedValue({ ok: true })
-    const { value } = bridge({ voiceStart } as Partial<NativeVoiceBridge>)
+  it("shows no error for a start the shell cancelled because the person stopped meanwhile", async () => {
+    let refuse: (reason: unknown) => void = () => {}
+    const voiceStart = vi.fn(() => new Promise<{ ok: boolean }>((_, reject) => { refuse = reject }))
+    const { value } = bridge({ voiceStart } as unknown as Partial<NativeVoiceBridge>)
     const session = new NativeVoiceSession(value, OPTIONS)
     const started = session.start()
-    await vi.runAllTimersAsync()
-    await started
-    expect(voiceStart).toHaveBeenCalledTimes(3)
-    expect(voicePhase(session.getSnapshot())).toBe("connecting")
-    expect(session.getSnapshot().error).toBeNull()
-  })
-
-  it("gives up with the generic message when the shell stays busy for good", async () => {
-    vi.useFakeTimers()
-    const voiceStart = vi.fn().mockRejectedValue(busy)
-    const { value } = bridge({ voiceStart } as Partial<NativeVoiceBridge>)
-    const session = new NativeVoiceSession(value, OPTIONS)
-    const started = session.start()
-    await vi.runAllTimersAsync()
-    await started
-    expect(voiceStart).toHaveBeenCalledTimes(1 + BUSY_RETRY_DELAYS_MS.length)
-    expect(session.getSnapshot()).toMatchObject({ status: "off" })
-    expect(session.getSnapshot().error).toBe("Couldn't start voice mode on this device.")
-  })
-
-  it("stops asking when the person stops while it waits, and shows no error", async () => {
-    vi.useFakeTimers()
-    const voiceStart = vi.fn().mockRejectedValue(busy)
-    const { value } = bridge({ voiceStart } as Partial<NativeVoiceBridge>)
-    const session = new NativeVoiceSession(value, OPTIONS)
-    const started = session.start()
-    await vi.advanceTimersByTimeAsync(1) // first refusal received, now waiting to ask again
     session.stop()
-    await vi.runAllTimersAsync()
+    refuse(busy) // the shell cancels a start that was waiting for the run before it
     await started
+    expect(session.getSnapshot()).toMatchObject({ status: "off", error: null })
+  })
+
+  it("still shows a busy refusal to a person who has not stopped", async () => {
+    const voiceStart = vi.fn().mockRejectedValue(busy)
+    const { value } = bridge({ voiceStart } as Partial<NativeVoiceBridge>)
+    const session = new NativeVoiceSession(value, OPTIONS)
+    await session.start()
+    expect(session.getSnapshot()).toMatchObject({ status: "off", error: "Couldn't start voice mode on this device." })
+  })
+
+  it("a start held back for a stop gives up when the person stopped and started again meanwhile", async () => {
+    const answers: Array<() => void> = []
+    const { value, voiceStart } = bridge({
+      voiceStop: vi.fn(() => new Promise<{ ok: boolean }>((resolve) => { answers.push(() => resolve({ ok: true })) })),
+    } as Partial<NativeVoiceBridge>)
+    const earlier = new NativeVoiceSession(value, OPTIONS)
+    await earlier.start()
+    earlier.stop() // its stop is still unanswered
     expect(voiceStart).toHaveBeenCalledTimes(1)
-    expect(session.getSnapshot()).toMatchObject({ status: "off" })
+    const session = new NativeVoiceSession(value, OPTIONS)
+    const first = session.start() // held back until the stop is answered
+    session.stop()
+    const second = session.start() // the same control tapped again: this is the run that should start
+    answers.forEach((answer) => answer())
+    await Promise.all([first, second])
+    expect(voiceStart).toHaveBeenCalledTimes(2) // one start for the earlier run, one for the latest run only
     expect(session.getSnapshot().error).toBeNull()
   })
 

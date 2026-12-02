@@ -8,6 +8,7 @@ import { ChatPane } from '../chat-pane'
 
 const live = vi.hoisted(() => ({ session: null as Record<string, unknown> | null, hydrating: false }))
 
+vi.mock('@/components/chat/session-detach-panel', () => ({ SessionDetachPanel: () => null }))
 vi.mock('@/lib/api', () => ({ api: { updateSession: vi.fn(), sendMessage: vi.fn() } }))
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => ({ data: { employees: [] } }) }))
 vi.mock('@/hooks/use-features', () => ({ useFeatures: () => ({ data: { notesEnabled: false, staleChat: { enabled: false } }, isPending: false }) }))
