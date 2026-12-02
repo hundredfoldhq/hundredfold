@@ -332,7 +332,8 @@ export class VoiceAttachment {
   /** The events that mark a turn: its start, its end, and what the session owes its engine afterwards. */
   private onTurnEvent(event: string, payload: Record<string, unknown>): void {
     switch (event) {
-      case "session:started": return this.voice.onStarted();
+      // A payload that does not say is taken as a person's message, which is what cuts an unfinished reply.
+      case "session:started": return this.voice.onStarted({ userTurn: payload.userTurn !== false });
       case "session:completed": return this.onTurnEnded(true, typeof payload.result === "string" ? payload.result : "");
       case "session:interrupted": return this.onTurnEnded(false, "");
       case "session:compacted": return this.dispatcher.promptOwed();

@@ -4569,6 +4569,7 @@ export async function handleApiRequest(
           queueItemId,
           attachments: attachmentPaths.length > 0 ? attachmentPaths : undefined,
           operatorTurn: !isNotification && msgCaller.kind === "operator",
+          userTurn: !isNotification,
         });
       }
 

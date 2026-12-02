@@ -115,7 +115,7 @@ async function runQueuedTurn(
   session: Session,
   context: ApiContext,
   request: Omit<WebTurnRequest, "attemptToken">,
-  opts: { sessionKey: string; queueItemId?: string; operatorTurn?: boolean; onAttempt: (token: string) => void },
+  opts: { sessionKey: string; queueItemId?: string; operatorTurn?: boolean; userTurn?: boolean; onAttempt: (token: string) => void },
 ): Promise<void> {
   if (dropWakeWithNothingToSay(session, context, opts.queueItemId)) return;
   const startedAttempt = beginSessionAttempt(session.id, {
@@ -132,7 +132,9 @@ async function runQueuedTurn(
   startDelegatedTurn(startedAttempt, opts.queueItemId);
   recordTurnRequester(startedAttempt, opts.queueItemId);
   recordTurnStartedByChildReport(startedAttempt, opts.queueItemId);
-  context.emit("session:started", { sessionId: session.id });
+  // Tells a listener (voice) whether a person's message started this turn. A turn that answers a notification
+  // must not cut off the reply being spoken to a person: it is spoken after it.
+  context.emit("session:started", { sessionId: session.id, userTurn: opts.userTurn === true });
   // Item moved pending → running: refresh the queue panel.
   if (opts.queueItemId) context.emit("queue:updated", { sessionId: session.id, sessionKey: opts.sessionKey });
   // The turn's progress clock starts with the attempt, not when the runner reaches the engine.
@@ -181,20 +183,26 @@ async function wasSteeredIn(session: Session, queueItemId: string | undefined): 
   return true;
 }
 
+/** How one web turn is dispatched, beyond the session, prompt, engine and gateway it runs in. */
+interface WebRunOptions {
+  delayMs?: number;
+  queueItemId?: string;
+  attachments?: string[];
+  /** The operator sent this message themselves (an operator-authenticated
+   *  user message, never a notification). Stamped on the attempt it runs in;
+   *  absent means it is not, which is what every other caller wants. */
+  operatorTurn?: boolean;
+  /** A person's message (the operator's or a member's) started this turn. Absent means it answers a
+   *  notification: a callback, a wake, a Todo or a brief. */
+  userTurn?: boolean;
+}
+
 export function dispatchWebSessionRun(
   session: Session,
   prompt: string,
   engine: Engine,
   context: ApiContext,
-  opts?: {
-    delayMs?: number;
-    queueItemId?: string;
-    attachments?: string[];
-    /** The operator sent this message themselves (an operator-authenticated
-     *  user message, never a notification). Stamped on the attempt it runs in;
-     *  absent means it is not, which is what every other caller wants. */
-    operatorTurn?: boolean;
-  },
+  opts?: WebRunOptions,
 ): void {
   let dispatchedAttemptToken: string | undefined;
   const sessionKey = session.sessionKey || session.sourceRef;
@@ -206,6 +214,7 @@ export function dispatchWebSessionRun(
           sessionKey,
           queueItemId: opts?.queueItemId,
           operatorTurn: opts?.operatorTurn,
+          userTurn: opts?.userTurn,
           onAttempt: (token) => { dispatchedAttemptToken = token; },
         });
       }, opts?.queueItemId);
