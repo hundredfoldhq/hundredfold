@@ -84,6 +84,13 @@ function stopsOf(bridge: NativeVoiceBridge): ShellStops {
   return stops
 }
 
+let tokenSeq = 0
+/** A token for one start, unique among this page's starts: the shell matches a stop to the start it means by it. */
+function mintStartToken(): string {
+  const random = globalThis.crypto?.randomUUID?.()
+  return random ?? `t${Date.now().toString(36)}-${(tokenSeq += 1).toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
 const NATIVE_STATES = new Set(["connecting", "running", "paused", "stopped"])
 
 /** The shell's own state object, whether forwarded parsed or as a string. */
@@ -110,6 +117,8 @@ export class NativeVoiceSession implements VoiceController {
   private stopping = false
   /** Counts starts, so a start still waiting or retrying when the person stopped and started again gives up. */
   private run = 0
+  /** The current run's start token, sent with its start and with every stop meant for it. */
+  private token = ""
   private talking = false
   // Diagnostics only.
   private startedAt = 0
@@ -136,6 +145,7 @@ export class NativeVoiceSession implements VoiceController {
     if (this.store.snapshot.status !== "off") return Promise.resolve()
     this.stopping = false
     this.run += 1
+    this.token = mintStartToken()
     this.talking = false
     this.startedAt = voiceNow()
     voiceLog.info("session_start", { kind: "native", mode: this.options.mode, session: this.session, new_chat: this.session === null })
@@ -171,10 +181,12 @@ export class NativeVoiceSession implements VoiceController {
     // The one exception is a stop still in flight: the start follows it rather than racing it.
     // This run's own start time: a newer start resets `startedAt`, and a stale answer is logged against its own run.
     const startedAt = this.startedAt
+    // Read now, with `run`: a later start mints its own, and this run's stop must carry this run's.
+    const token = this.token
     const pending = stopsOf(this.bridge).pending
     const started = pending
-      ? boundedWait(pending, TEARDOWN_WAIT_MS).then(() => this.invokeStart(sessionId, "after_stop", run))
-      : this.invokeStart(sessionId, "now", run)
+      ? boundedWait(pending, TEARDOWN_WAIT_MS).then(() => this.invokeStart(sessionId, "after_stop", run, token))
+      : this.invokeStart(sessionId, "now", run, token)
     return started.then(
       (result) => {
         if (!result) return
@@ -186,7 +198,7 @@ export class NativeVoiceSession implements VoiceController {
         // running yet (or only the run before it). The run has come up since, so end it now.
         else if (this.stopping && run === this.run) {
           voiceLog.info("native_stop_after_start", { wait_ms: voiceNow() - startedAt })
-          this.requestShellStop()
+          this.requestShellStop(token)
         }
       },
       (error: unknown) => {
@@ -229,14 +241,14 @@ export class NativeVoiceSession implements VoiceController {
    * lock-screen stop, an engine that is slow to release) answers `voice-busy`, so a
    * busy answer soon after a stop of ours waits for the shell to go idle and asks again.
    */
-  private async invokeStart(sessionId: string, when: "now" | "after_stop", run: number): Promise<{ ok: boolean } | null> {
+  private async invokeStart(sessionId: string, when: "now" | "after_stop", run: number, token: string): Promise<{ ok: boolean } | null> {
     // The session may have been ended while it waited (or ended and started again, which is a newer
     // start's to make); a stopped session does not start the shell.
     const abandoned = () => this.stopping || run !== this.run
     if (abandoned()) return null
     if (when === "after_stop") voiceLog.info("native_start_after_stop", { wait_ms: voiceNow() - this.startedAt })
     const ask = () => this.bridge.voiceStart(
-      { target: { origin: this.options.origin }, sessionId, mode: this.options.mode },
+      { target: { origin: this.options.origin }, sessionId, mode: this.options.mode, token },
       (raw) => this.onForwarded(raw),
     )
     try {
@@ -267,14 +279,15 @@ export class NativeVoiceSession implements VoiceController {
     this.talking = false
     voiceLog.info("session_stop", { kind: "native", status: this.store.snapshot.status, run_ms: Math.round(voiceNow() - this.startedAt), forwarded: this.forwarded })
     dropHandoff(this)
-    this.requestShellStop()
+    this.requestShellStop(this.token)
     this.store.dispatch({ type: "stopped" })
   }
 
-  private requestShellStop(): void {
+  /** Stops the run that carries `token`; the shell leaves any other start or run alone. */
+  private requestShellStop(token: string): void {
     const stops = stopsOf(this.bridge)
     stops.lastAt = Date.now()
-    const done = this.bridge.voiceStop().then(() => undefined, () => undefined)
+    const done = this.bridge.voiceStop({ token }).then(() => undefined, () => undefined)
     const tracked = done.finally(() => { if (stops.pending === tracked) stops.pending = null })
     stops.pending = tracked
   }

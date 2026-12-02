@@ -30,7 +30,7 @@ describe("NativeVoiceSession", () => {
     const { value, voiceStart, send } = bridge()
     const session = new NativeVoiceSession(value, { sessionId: "s1", mode: "hands-free", origin: ORIGIN })
     const started = session.start()
-    expect(voiceStart.mock.calls[0][0]).toEqual({ target: { origin: ORIGIN }, sessionId: "s1", mode: "hands-free" })
+    expect(voiceStart.mock.calls[0][0]).toEqual({ target: { origin: ORIGIN }, sessionId: "s1", mode: "hands-free", token: expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/) })
     expect(voicePhase(session.getSnapshot())).toBe("connecting")
     await started
     send(READY)
@@ -46,6 +46,20 @@ describe("NativeVoiceSession", () => {
     const { value, voiceStart } = bridge()
     void new NativeVoiceSession(value, { sessionId: "s1", mode: "hands-free", origin: ORIGIN }).start()
     expect(voiceStart).toHaveBeenCalledTimes(1)
+  })
+
+  it("stops with the token it started with, and each start has its own", async () => {
+    const { value, voiceStart } = bridge()
+    const session = new NativeVoiceSession(value, { sessionId: "s1", mode: "hands-free", origin: ORIGIN })
+    await session.start()
+    const first = (voiceStart.mock.calls[0][0] as { token: string }).token
+    session.stop()
+    expect(value.voiceStop).toHaveBeenLastCalledWith({ token: first })
+    await session.start()
+    const second = (voiceStart.mock.calls[1][0] as { token: string }).token
+    expect(second).not.toBe(first)
+    session.stop()
+    expect(value.voiceStop).toHaveBeenLastCalledWith({ token: second })
   })
 
   it("stops through voice_stop and ignores frames that arrive after", async () => {
@@ -500,7 +514,7 @@ describe("NativeVoiceSession on a chat that does not exist yet", () => {
     const session = new NativeVoiceSession(value, { sessionId: starter, mode: "hands-free", origin: ORIGIN })
     await session.start()
     expect(starter.create).toHaveBeenCalledTimes(1)
-    expect(voiceStart.mock.calls[0][0]).toEqual({ target: { origin: ORIGIN }, sessionId: "new-1", mode: "hands-free" })
+    expect(voiceStart.mock.calls[0][0]).toEqual({ target: { origin: ORIGIN }, sessionId: "new-1", mode: "hands-free", token: expect.any(String) })
     expect(session.boundSessionId()).toBe("new-1")
     expect(starter.bind).toHaveBeenCalledExactlyOnceWith("new-1", session)
     expect(starter.bind.mock.invocationCallOrder[0]).toBeLessThan(voiceStart.mock.invocationCallOrder[0])

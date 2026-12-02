@@ -7,8 +7,8 @@ client handles audio itself.
 
 | Command | Input | Result |
 |---|---|---|
-| `voice_start` | `{ target, sessionId, mode }` | `{ ok }`, or an error code: `permission-denied`, `not-paired`, `unsupported`, `voice-busy`, `voice-cancelled`, `invalid-path`, `invalid-request`, `transport-failed` |
-| `voice_stop` | — | `{ ok }` |
+| `voice_start` | `{ target, sessionId, mode, token? }` | `{ ok }`, or an error code: `permission-denied`, `not-paired`, `unsupported`, `voice-busy`, `voice-cancelled`, `invalid-path`, `invalid-request`, `transport-failed` |
+| `voice_stop` | `{ token? }`, or nothing | `{ ok }` (`invalid-request` for a malformed token) |
 | `voice_ptt` | `{ down: boolean }` | `{ ok }` |
 | `voice_status` | — | `{ running, state }` |
 
@@ -30,6 +30,24 @@ answers the prompt. Once the start is past that, a stop ends the run it is bring
 may answer `transport-failed`; the web side shows no error for a start that has been stopped or
 replaced by a newer start, whatever it answers. The web side also repeats its stop if a start was
 answered after it.
+
+### Start tokens
+
+The web side mints a `token` for each run and sends it in `voice_start` and in every `voice_stop` meant for
+that run, the repeat stop included: 1 to 64 characters of letters, digits, `-` and `_` (anything else is
+`invalid-request`). The shell keeps it with the run.
+
+- A `voice_stop` **with** a token cancels only the start carrying that token (waiting for the ending run,
+  or in the permission prompt) and stops the run in the slot only if that run carries it too. Another
+  control's start, or its run, is left alone, so one chat's repeat stop cannot cancel another chat's start.
+- The shell remembers a stopped token for five minutes (the 64 most recent), so a `voice_stop` that reaches
+  it before its `voice_start` has looked still cancels that start (`voice-cancelled`); the two IPC calls
+  can arrive in either order.
+- A `voice_stop` **without** a token (a web build that predates tokens) behaves as it always did: it stops
+  whatever runs, and cancels every start that began before it, a token-bearing one included. Stops from the
+  platform carry no token and never cancel a start.
+- A `voice_start` without a token is accepted, and is cancelled only by a token-less stop.
+- A shell that predates tokens ignores the field and the argument, so a newer web build still works there.
 
 ## Events (Rust → web), on a Tauri channel
 

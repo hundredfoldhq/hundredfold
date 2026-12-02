@@ -40,6 +40,16 @@ export interface NativeVoiceStartInput {
   target: NativeGatewayTarget
   sessionId: string
   mode: "hands-free" | "push-to-talk"
+  /**
+   * Identifies this run. The `voice_stop` that carries the same token cancels this start (or ends this run)
+   * and no other, so one chat's control cannot cancel another's. Optional: a shell that predates it ignores
+   * it, and a start without one is cancelled by any token-less stop.
+   */
+  token?: string
+}
+export interface NativeVoiceStopInput {
+  /** The `token` of the run being stopped. Without one the shell stops whatever runs, as it always did. */
+  token?: string
 }
 
 export interface HundredfoldNativeBridge {
@@ -63,7 +73,7 @@ export interface HundredfoldNativeBridge {
    * to `onFrame` as they were sent. Contract: contracts/native-voice.md.
    */
   voiceStart?(input: NativeVoiceStartInput, onFrame: (frame: unknown) => void): Promise<{ ok: boolean }>
-  voiceStop?(): Promise<{ ok: boolean }>
+  voiceStop?(input?: NativeVoiceStopInput): Promise<{ ok: boolean }>
   voicePtt?(input: { down: boolean }): Promise<{ ok: boolean }>
   voiceStatus?(): Promise<{ running: boolean; state: string }>
 }
