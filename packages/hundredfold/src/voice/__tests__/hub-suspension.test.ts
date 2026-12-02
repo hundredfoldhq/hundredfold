@@ -175,6 +175,30 @@ describe("a client that lost its connection before the gateway noticed (?resume=
     expect(back.socket.ofType("segment_start").map((f) => f.text)).toEqual(["Second sentence."]);
   });
 
+  it("a pause keeps only replies that finish while paused, not the rest of one the user stopped listening to", async () => {
+    const h = createHarness();
+    const first = h.connect();
+    await h.reply("First sentence. Second sentence.");
+    h.hub.socketClosed(first.attachment, first.socket, 4000);
+    const back = h.connect();
+    back.attachment.onText(h.json({ type: "resume", suspendedMs: 1 }));
+    await settle();
+    expect(back.socket.ofType("missed")).toHaveLength(0);
+    expect(back.socket.ofType("segment_start")).toHaveLength(0);
+  });
+
+  it("a connection the client let go of to reconnect (4001) keeps the unheard part, as a lost one does", async () => {
+    const h = createHarness();
+    const first = h.connect();
+    await h.reply("First sentence. Second sentence.");
+    h.hub.socketClosed(first.attachment, first.socket, 4001);
+    const back = h.connect({ resuming: true });
+    expect(back.attachment).toBe(first.attachment);
+    back.attachment.onText(h.json({ type: "resume", suspendedMs: 1 }));
+    await settle();
+    expect(back.socket.ofType("segment_start").map((f) => f.text)).toEqual(["First sentence.", "Second sentence."]);
+  });
+
   it("a reply heard to its end is not replayed", async () => {
     const h = createHarness();
     const first = h.connect();

@@ -25,6 +25,8 @@ const OPEN = 1;
  * the size limit) and 1005 (a close with no status) are not a device suspension: the client is not coming back to
  * this attachment, and waiting would hold its slot against the concurrency limit for the whole resume window.
  */
+/** The close of a pause the user asked for (voice-socket.md): what they stopped listening to is not replayed. */
+const USER_PAUSE_CLOSE = 4000;
 const ENDING_CODES = new Set<number>([1000, 1001, 1005, 1009, VOICE_CLOSE.protocolError, VOICE_CLOSE.accessLost, VOICE_CLOSE.sessionGone, VOICE_CLOSE.inUse, VOICE_CLOSE.limit]);
 /** A reason the provider gave for being unavailable, kept short and free of addresses before it reaches a client. */
 const REASON_MAX = 200;
@@ -191,7 +193,7 @@ export class VoiceAttachment {
       open_ms: this.deps.clock.now() - this.startedAt,
     });
     if (ends) return this.finish();
-    this.suspend();
+    this.suspend(code !== USER_PAUSE_CLOSE);
   }
 
   /**
@@ -316,14 +318,15 @@ export class VoiceAttachment {
     this.onEnd(this);
   }
 
-  private suspend(): void {
+  /** `keepUnheard`: the connection was lost, so what was sent and not played never reached the client (not so for a pause). */
+  private suspend(keepUnheard: boolean): void {
     if (this.suspendedAt !== null) return;
     this.suspendedAt = this.deps.clock.now();
     this.trace.info("suspended", { unplayed: this.voice.speaking(), audio_out_frames: this.audioOutFrames, audio_out_dropped: this.droppedOut });
     this.capture?.close();
     this.capture = null;
     this.bargeIn.clear();
-    this.voice.suspend();
+    this.voice.suspend(keepUnheard);
     // The utterance that held a pending hang-up died with the capture, and a grace timer has no client to wait on.
     this.endHeld = false;
     this.cancelEndGrace?.();

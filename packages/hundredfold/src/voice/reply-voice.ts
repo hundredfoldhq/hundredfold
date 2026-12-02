@@ -325,14 +325,15 @@ export class ReplyVoice {
   // ── suspension ─────────────────────────────────────────────────────────────
 
   /**
-   * The client is gone: collect replies instead of speaking them. A reply that had finished but was still being
-   * spoken never reached the client (it went into a dead connection), so what it did not hear is collected too.
-   * One still streaming is collected whole when it finishes.
+   * The client is gone: collect replies instead of speaking them. One still streaming is collected whole when it
+   * finishes. With `keepUnheard` (the connection was lost, not paused) a reply that had finished but was still being
+   * spoken never reached the client, so what it did not hear is collected too; a pause is the user choosing to stop
+   * listening, and what they stopped is not played again.
    */
-  suspend(): void {
+  suspend(keepUnheard = false): void {
     this.suspended = true;
     const cut = this.pipeline.cut(null, 0);
-    for (const part of [cut, ...(cut.others ?? [])]) this.keepUnheard(part);
+    if (keepUnheard) for (const part of [cut, ...(cut.others ?? [])]) this.keepUnheard(part);
     this.pipeline.hold();
   }
 

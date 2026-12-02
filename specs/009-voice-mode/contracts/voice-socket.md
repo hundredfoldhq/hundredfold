@@ -41,10 +41,12 @@ meanwhile carries on. Same auth, origin and session checks as any upgrade. Addit
 ### Coming back after a lost connection
 
 A client often notices a dead connection before the gateway does (the keepalives stop arriving while the gateway's
-socket still looks open). It lets the old socket go with `4000` (reason `reconnecting`), which is not an ending code,
+socket still looks open). It lets the old socket go with `4001` (reason `reconnecting`), which is not an ending code,
 and opens `GET /ws/voice/:sessionId?resume=1`, says `hello`, then `resume`. The gateway answers with `missed` and speaks
 what the client did not hear: replies that finished while it was away, and the unheard part of one that had been sent
-into the dead connection. Additive: no protocol version bump.
+into the dead connection. Any lost connection (no close frame, `1006`, `4001`, a live socket taken for dead by
+`?resume=1`) keeps that unheard part; a pause (`4000`) does not, since the user chose to stop listening. Additive: no
+protocol version bump.
 
 ## Audio
 

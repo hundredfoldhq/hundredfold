@@ -31,8 +31,9 @@ pub enum OutgoingFrame {
     Text(String),
     Binary(Vec<u8>),
     Close,
-    /// Close with 4000 "reconnecting": this client is not leaving, its connection is being replaced, so the
-    /// gateway keeps the conversation for it instead of ending it as it does for a normal closure.
+    /// Close with 4001 "reconnecting": this client is not leaving, its connection is being replaced, so the
+    /// gateway keeps the conversation for it instead of ending it as it does for a normal closure (and, unlike
+    /// the 4000 of a pause, replays what the connection was sent and never played).
     Abandon,
 }
 
@@ -286,7 +287,7 @@ fn normal_close() -> Message {
 /// A close for a connection being replaced: not one of the codes the gateway takes as the end of voice mode.
 fn abandon_close() -> Message {
     Message::Close(Some(CloseFrame {
-        code: CloseCode::Library(4000),
+        code: CloseCode::Library(4001),
         reason: "reconnecting".into(),
     }))
 }
