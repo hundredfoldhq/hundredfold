@@ -129,6 +129,13 @@ impl NativeError {
     pub(crate) fn voice_busy() -> Self {
         Self::new("voice-busy", "Voice mode is already running")
     }
+    /// A start that was waiting for the run before it was cancelled because the person stopped.
+    pub(crate) fn voice_cancelled() -> Self {
+        Self::new(
+            "voice-cancelled",
+            "Voice mode was stopped before it started",
+        )
+    }
     pub(crate) fn unknown_stream() -> Self {
         Self::new("unknown-stream", "The native gateway stream is not open")
     }

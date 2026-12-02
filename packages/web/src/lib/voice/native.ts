@@ -108,6 +108,8 @@ export function asNativeState(raw: unknown): NativeStateEvent | null {
 export class NativeVoiceSession implements VoiceController {
   private readonly store = new VoiceStore()
   private stopping = false
+  /** Counts starts, so a start still waiting or retrying when the person stopped and started again gives up. */
+  private run = 0
   private talking = false
   // Diagnostics only.
   private startedAt = 0
@@ -133,16 +135,17 @@ export class NativeVoiceSession implements VoiceController {
   start(): Promise<void> {
     if (this.store.snapshot.status !== "off") return Promise.resolve()
     this.stopping = false
+    this.run += 1
     this.talking = false
     this.startedAt = voiceNow()
     voiceLog.info("session_start", { kind: "native", mode: this.options.mode, session: this.session, new_chat: this.session === null })
     this.store.dispatch({ type: "connecting", mode: this.options.mode })
-    if (this.session === null) return this.createThenStart()
-    return this.startShell(this.session)
+    if (this.session === null) return this.createThenStart(this.run)
+    return this.startShell(this.session, this.run)
   }
 
   /** A new chat: the shell needs the id, so the session is created first and the shell started on it. */
-  private async createThenStart(): Promise<void> {
+  private async createThenStart(run: number): Promise<void> {
     const starter = this.options.sessionId as VoiceSessionStarter
     let id: string
     try {
@@ -151,22 +154,23 @@ export class NativeVoiceSession implements VoiceController {
       this.store.dispatch({ type: "failed", message: error instanceof Error && error.message ? error.message : GENERIC_START_ERROR })
       return
     }
-    if (this.stopping || this.store.snapshot.status === "off") {
+    // Stopped meanwhile, or stopped and started again (the later start makes its own chat).
+    if (this.stopping || run !== this.run || this.store.snapshot.status === "off") {
       starter.discard(id)
       return
     }
     this.session = id
     starter.bind(id, this)
-    return this.startShell(id)
+    return this.startShell(id, run)
   }
 
-  private startShell(sessionId: string): Promise<void> {
+  private startShell(sessionId: string, run: number): Promise<void> {
     // The shell command is invoked inside the tap when the chat exists; its result is awaited afterwards.
     // The one exception is a stop still in flight: the start follows it rather than racing it.
     const pending = stopsOf(this.bridge).pending
     const started = pending
-      ? boundedWait(pending, TEARDOWN_WAIT_MS).then(() => this.invokeStart(sessionId, "after_stop"))
-      : this.invokeStart(sessionId, "now")
+      ? boundedWait(pending, TEARDOWN_WAIT_MS).then(() => this.invokeStart(sessionId, "after_stop", run))
+      : this.invokeStart(sessionId, "now", run)
     return started.then(
       (result) => {
         if (!result) return
@@ -174,12 +178,19 @@ export class NativeVoiceSession implements VoiceController {
         if (!result.ok) this.store.dispatch({ type: "failed", message: nativeStartMessage("unsupported") })
         // The stop that came while the shell was still starting reached a shell with nothing of ours
         // running yet (or only the run before it). The run has come up since, so end it now.
-        else if (this.stopping) {
+        else if (this.stopping && run === this.run) {
           voiceLog.info("native_stop_after_start", { wait_ms: voiceNow() - this.startedAt })
           this.requestShellStop()
         }
       },
       (error: unknown) => {
+        // The shell cancels a start that was waiting for the run before it when the person stops. That is
+        // not a failure to show: this session is already stopped (or is a newer start's to settle).
+        if (errorCode(error) === "voice-cancelled") {
+          voiceLog.info("native_voice_start_cancelled", { wait_ms: voiceNow() - this.startedAt })
+          if (run === this.run && !this.stopping) this.store.dispatch({ type: "stopped" })
+          return
+        }
         voiceLog.warn("native_voice_start_failed", { code: errorCode(error), wait_ms: voiceNow() - this.startedAt, ...errorFields(error) })
         this.store.dispatch({ type: "failed", message: nativeStartMessage(error) })
       },
@@ -192,9 +203,11 @@ export class NativeVoiceSession implements VoiceController {
    * lock-screen stop, an engine that is slow to release) answers `voice-busy`, so a
    * busy answer soon after a stop of ours waits for the shell to go idle and asks again.
    */
-  private async invokeStart(sessionId: string, when: "now" | "after_stop"): Promise<{ ok: boolean } | null> {
-    // The session may have been ended while it waited; a stopped session does not start the shell.
-    if (this.stopping) return null
+  private async invokeStart(sessionId: string, when: "now" | "after_stop", run: number): Promise<{ ok: boolean } | null> {
+    // The session may have been ended while it waited (or ended and started again, which is a newer
+    // start's to make); a stopped session does not start the shell.
+    const abandoned = () => this.stopping || run !== this.run
+    if (abandoned()) return null
     if (when === "after_stop") voiceLog.info("native_start_after_stop", { wait_ms: voiceNow() - this.startedAt })
     const ask = () => this.bridge.voiceStart(
       { target: { origin: this.options.origin }, sessionId, mode: this.options.mode },
@@ -203,20 +216,20 @@ export class NativeVoiceSession implements VoiceController {
     try {
       return await ask()
     } catch (error) {
-      if (this.stopping || errorCode(error) !== "voice-busy" || !(await this.shellIdleSoon())) throw error
+      if (abandoned() || errorCode(error) !== "voice-busy" || !(await this.shellIdleSoon(abandoned))) throw error
       voiceLog.info("native_start_retry", { wait_ms: voiceNow() - this.startedAt })
       return ask()
     }
   }
 
   /** After a `voice-busy` that follows a stop of ours: wait for the shell to report no run, or give up. */
-  private async shellIdleSoon(): Promise<boolean> {
+  private async shellIdleSoon(abandoned: () => boolean): Promise<boolean> {
     const stops = stopsOf(this.bridge)
     if (!this.bridge.voiceStatus || Date.now() - stops.lastAt > RECENT_STOP_MS) return false
     const deadline = Date.now() + TEARDOWN_WAIT_MS
-    while (!this.stopping && Date.now() < deadline) {
+    while (!abandoned() && Date.now() < deadline) {
       const status = await this.bridge.voiceStatus().catch(() => null)
-      if (status && !status.running) return !this.stopping
+      if (status && !status.running) return !abandoned()
       await new Promise((resolve) => setTimeout(resolve, TEARDOWN_POLL_MS))
     }
     return false

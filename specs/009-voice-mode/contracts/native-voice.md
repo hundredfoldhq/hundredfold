@@ -7,7 +7,7 @@ client handles audio itself.
 
 | Command | Input | Result |
 |---|---|---|
-| `voice_start` | `{ target, sessionId, mode }` | `{ ok }`, or an error code: `permission-denied`, `not-paired`, `unsupported`, `voice-busy`, `invalid-path`, `invalid-request`, `transport-failed` |
+| `voice_start` | `{ target, sessionId, mode }` | `{ ok }`, or an error code: `permission-denied`, `not-paired`, `unsupported`, `voice-busy`, `voice-cancelled`, `invalid-path`, `invalid-request`, `transport-failed` |
 | `voice_stop` | — | `{ ok }` |
 | `voice_ptt` | `{ down: boolean }` | `{ ok }` |
 | `voice_status` | — | `{ running, state }` |
@@ -22,6 +22,10 @@ the audio engine and the audio session are still being released) is waited for, 
 eight seconds, so a start straight after a stop, in the same chat or another, succeeds
 instead of racing the teardown; only a teardown that outlasts the wait is refused. The
 web client also holds its own start back until the `voice_stop` it sent has answered.
+A `voice_stop` command that arrives while a `voice_start` is waiting for the ending run cancels that
+start, answered `voice-cancelled`, which the web side does not show as an error. Stops from the
+platform (notification, lock screen, audio focus) end the run in the slot and do not cancel a waiting
+start. The web side also repeats its stop if a start was answered after it.
 
 ## Events (Rust → web), on a Tauri channel
 
