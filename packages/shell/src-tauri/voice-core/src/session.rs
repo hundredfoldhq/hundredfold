@@ -215,8 +215,11 @@ pub enum Action {
     PausePlayback,
     ResumePlayback,
     CloseSocket,
-    /// Open a new gateway socket for this session after `after_ms`. The one before it is closed (a
-    /// `CloseSocket` comes first) and nothing more from it may reach the session.
+    /// Let the current gateway socket go without ending voice mode: a close the gateway takes for a lost
+    /// connection (it keeps the conversation for the client to resume), not a goodbye.
+    DropSocket,
+    /// Open a new gateway socket for this session after `after_ms`, as a client coming back. The one before
+    /// it is let go (a `DropSocket` comes first) and nothing more from it may reach the session.
     Reconnect {
         after_ms: u64,
     },
@@ -593,7 +596,7 @@ impl Session {
         self.cues.vad_speaking = false;
         self.cues.partial = false;
         vec![
-            Action::CloseSocket,
+            Action::DropSocket,
             Action::FlushPlayback,
             state(
                 NativeState::Connecting,
@@ -637,7 +640,7 @@ impl Session {
         reconnect.attempt += 1;
         let after_ms = reconnect_backoff_ms(reconnect.attempt);
         self.phase = Phase::AwaitingSocket;
-        vec![Action::CloseSocket, Action::Reconnect { after_ms }]
+        vec![Action::DropSocket, Action::Reconnect { after_ms }]
     }
 
     pub fn handle(&mut self, input: Input, now_ms: u64) -> Vec<Action> {
@@ -1713,7 +1716,7 @@ mod tests {
             assert!(!session.is_stopped(), "{code:?}");
             assert!(session.is_reconnecting());
             assert_eq!(session.state(), NativeState::Connecting);
-            assert!(actions.contains(&Action::CloseSocket));
+            assert!(actions.contains(&Action::DropSocket));
             assert!(actions.contains(&Action::FlushPlayback));
             assert!(actions.contains(&state(NativeState::Connecting, Some("reconnecting".into()))));
             assert!(actions.contains(&Action::Reconnect { after_ms: 250 }));
@@ -1796,7 +1799,7 @@ mod tests {
                 assert!(!session.is_reconnecting());
                 break;
             }
-            assert!(actions.contains(&Action::CloseSocket));
+            assert!(actions.contains(&Action::DropSocket));
             waits.extend(actions.iter().filter_map(|a| match a {
                 Action::Reconnect { after_ms } => Some(*after_ms),
                 _ => None,
@@ -1812,7 +1815,7 @@ mod tests {
         session.handle(Input::SocketOpened, 300);
         let actions = session.handle(Input::ReadyTimeout, 300 + READY_TIMEOUT_MS);
         assert!(!session.is_stopped());
-        assert!(actions.contains(&Action::CloseSocket));
+        assert!(actions.contains(&Action::DropSocket));
         assert!(actions.contains(&Action::Reconnect { after_ms: 1_000 }));
     }
 
@@ -1887,7 +1890,7 @@ mod tests {
         let mut session = starting_session(Mode::HandsFree, READY_WITH_KEEPALIVE);
         let actions = session.handle(Input::GatewaySilent { silent_ms: 30_000 }, 40_000);
         assert!(session.is_reconnecting());
-        assert!(actions.contains(&Action::CloseSocket));
+        assert!(actions.contains(&Action::DropSocket));
         assert!(actions.contains(&Action::Reconnect { after_ms: 250 }));
         // Only a running connection: one being got back is judged by its attempts.
         assert!(session

@@ -667,7 +667,8 @@ pub async fn voice_start<R: Runtime>(
         let credentials = state.credentials.clone();
         let streams = state.streams.clone();
         let target = input.target.clone();
-        let path = path.clone();
+        // A client coming back: the gateway resumes the conversation even if it still holds the old socket open.
+        let path = format!("{path}?resume=1");
         let events = socket_tx.clone();
         Box::new(move |connection| {
             open_gateway_stream(
@@ -831,6 +832,9 @@ async fn run_session(
     let mut sender = sender;
     let mut connection = 0u64;
     let mut reconnect_at: Option<tokio::time::Instant> = None;
+    // A reconnection attempt whose socket has not opened by then has failed: a connect to an unreachable
+    // gateway can otherwise hang for as long as the network stack allows.
+    let mut attempt_deadline: Option<tokio::time::Instant> = None;
     let mut last_gateway_rx = Instant::now();
     let mut last_stats = (Instant::now(), 0u64, 0u64);
     let mut play_commands = 0u64;
@@ -913,6 +917,10 @@ async fn run_session(
                 Action::CloseSocket => {
                     let _ = sender.send(OutgoingFrame::Close);
                 }
+                Action::DropSocket => {
+                    let _ = sender.send(OutgoingFrame::Abandon);
+                    attempt_deadline = None;
+                }
                 Action::Reconnect { after_ms } => {
                     // From here the old connection's events are stale.
                     connection += 1;
@@ -950,6 +958,7 @@ async fn run_session(
                     Ok(opened) => {
                         diag_info!("event=reconnect_opening run={id} connection={connection}");
                         sender = opened;
+                        attempt_deadline = Some(tokio::time::Instant::now() + CONNECT_TIMEOUT);
                         continue;
                     }
                     Err(error) => {
@@ -962,6 +971,14 @@ async fn run_session(
                         Input::SocketClosed { code, reason: String::new() }
                     }
                 }
+            }
+            _ = sleep_until(attempt_deadline) => {
+                attempt_deadline = None;
+                diag_warn!(
+                    "event=reconnect_connect_timeout run={id} connection={connection} timeout_ms={}",
+                    CONNECT_TIMEOUT.as_millis()
+                );
+                Input::SocketClosed { code: None, reason: String::new() }
             }
             _ = sleep_until(silent_at) => Input::GatewaySilent {
                 silent_ms: u64::try_from(last_gateway_rx.elapsed().as_millis()).unwrap_or(u64::MAX),
@@ -1026,6 +1043,7 @@ async fn run_session(
             let _ = started.send(matches!(input, Input::SocketOpened));
         }
         if matches!(input, Input::SocketOpened) {
+            attempt_deadline = None;
             // A new connection's silence is measured from when it opened.
             last_gateway_rx = Instant::now();
             ready_deadline =
@@ -1728,6 +1746,7 @@ mod tests {
                     OutgoingFrame::Text(text) => text,
                     OutgoingFrame::Binary(_) => "<binary>".into(),
                     OutgoingFrame::Close => "<close>".into(),
+                    OutgoingFrame::Abandon => "<abandon>".into(),
                 };
                 written.lock().unwrap().push((connection, text));
             }
@@ -1798,7 +1817,11 @@ mod tests {
     }
 
     fn wait_until(what: &str, done: impl Fn() -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(6);
+        wait_up_to(Duration::from_secs(6), what, done)
+    }
+
+    fn wait_up_to(limit: Duration, what: &str, done: impl Fn() -> bool) {
+        let deadline = Instant::now() + limit;
         while !done() {
             assert!(Instant::now() < deadline, "timed out waiting for {what}");
             std::thread::sleep(Duration::from_millis(5));
@@ -1864,7 +1887,9 @@ mod tests {
         wait_until("a silent connection to be reopened", || {
             run.opened() == vec![1]
         });
-        assert!(run.written_to(0).contains(&"<close>".to_owned()));
+        // Let go as a lost connection, not closed as a goodbye that would end the conversation on the gateway.
+        assert!(run.written_to(0).contains(&"<abandon>".to_owned()));
+        assert!(!run.written_to(0).contains(&"<close>".to_owned()));
         wait_until("the new connection to resume", || {
             run.written_to(1)
                 .iter()
@@ -1879,7 +1904,7 @@ mod tests {
     }
 
     #[test]
-    fn a_gateway_that_stays_unreachable_keeps_being_tried() {
+    fn a_reconnection_whose_socket_never_opens_gives_up_on_it_and_tries_again() {
         let run = start_run(Gateway::Silent);
         run.socket
             .send((
@@ -1891,18 +1916,14 @@ mod tests {
             ))
             .unwrap();
         wait_until("a first reconnection attempt", || run.opened() == vec![1]);
-        // That one never opens; the session's own ready timeout would end the attempt, but a socket
-        // that fails to connect reports so: simulate it, and the next attempt follows.
-        run.socket
-            .send((
-                1,
-                Input::SocketClosed {
-                    code: None,
-                    reason: String::new(),
-                },
-            ))
-            .unwrap();
-        wait_until("a second attempt", || run.opened() == vec![1, 2]);
+        // That socket never opens and never fails (an unreachable gateway): the attempt's own connect timeout
+        // ends it, it is let go, and the next attempt follows.
+        wait_up_to(
+            super::CONNECT_TIMEOUT + Duration::from_secs(5),
+            "a second attempt",
+            || run.opened() == vec![1, 2],
+        );
+        assert!(run.written_to(1).contains(&"<abandon>".to_owned()));
         assert!(run.running());
         assert_eq!(lock_status(&run.status).state, "connecting");
         run.control

@@ -32,6 +32,8 @@ export interface AttachRequest {
   principal: VoicePrincipal;
   /** Only end this principal's suspended attachment on the session, if there is one; never attach (`?end=suspended`). */
   endSuspended?: boolean;
+  /** The client lost its connection and is back (`?resume=1`): its old socket, if still open here, is dead. */
+  resuming?: boolean;
 }
 
 export class VoiceHub {
@@ -132,6 +134,12 @@ export class VoiceHub {
       socket.close(VOICE_CLOSE.inUse, "in_use");
       return null;
     }
+    if (!existing.suspended && request.resuming) {
+      // The same client on a new connection: the old socket is dead even if it has not closed here yet. Suspend as a
+      // lost connection does, so the replies it never heard are kept for the resume, and adopt below.
+      this.trace.info("hub_resume_live", { session: request.sessionId, att: existing.id });
+      existing.loseSocket();
+    }
     if (existing.suspended) {
       this.trace.info("hub_adopt", { session: request.sessionId, att: existing.id, suspended_ms: existing.suspendedSince === null ? undefined : this.deps.clock.now() - existing.suspendedSince });
       this.cancelExpiry(request.sessionId);
@@ -208,7 +216,8 @@ export class VoiceHub {
   /** The socket of an attachment closed: it ends or waits for its client. */
   socketClosed(attachment: VoiceAttachment, socket: VoiceSocket, code: number): void {
     attachment.onSocketClosed(socket, code);
-    if (attachment.suspended && this.attachments.get(attachment.sessionId) === attachment) {
+    // Only a client that is still away: a resumed attachment's old socket can close after the new one was adopted.
+    if (attachment.suspendedSince !== null && this.attachments.get(attachment.sessionId) === attachment) {
       this.trace.info("hub_suspend_window", { session: attachment.sessionId, att: attachment.id, window_ms: RESUME_WINDOW_MS });
       this.cancelExpiry(attachment.sessionId);
       this.expiries.set(attachment.sessionId, this.deps.clock.setTimeout(() => attachment.expire(), RESUME_WINDOW_MS));

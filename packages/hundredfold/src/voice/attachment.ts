@@ -194,6 +194,21 @@ export class VoiceAttachment {
     this.suspend();
   }
 
+  /**
+   * The client says this socket's connection is dead and it is coming back on another: suspend as if it had closed
+   * without meaning to end, and let it go. Its own close, when it comes, is a stale socket's and changes nothing.
+   */
+  loseSocket(): void {
+    const socket = this.socket;
+    if (this.ended || !socket) return;
+    this.onSocketClosed(socket, 1006);
+    try {
+      socket.close(1000, "replaced");
+    } catch {
+      // Already gone.
+    }
+  }
+
   /** A later socket from the same principal picks up a suspended attachment. */
   adopt(socket: VoiceSocket, principal: VoicePrincipal): void {
     this.trace.info("socket_adopted", { suspended_ms: this.suspendedAt === null ? undefined : this.deps.clock.now() - this.suspendedAt });

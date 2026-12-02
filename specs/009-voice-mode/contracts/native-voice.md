@@ -41,8 +41,10 @@ the slot up; until that stop returns, a `voice_start` is refused at once with `v
 
 A run does not end when its connection is lost. A socket that closes without a close frame, with
 `1001` (the gateway is going away) or with a server error (`1006`, `1011` to `1014`), or that brings
-nothing at all (not even the gateway's `keepalive`) for three of `ready.keepaliveMs`, is closed and
-opened again, after 0.25, 1, 2, 4 and 8 seconds and then every 10 seconds. Meanwhile the run reports
+nothing at all (not even the gateway's `keepalive`) for three of `ready.keepaliveMs`, is let go
+(closed `4000` `reconnecting`, not an ending code) and opened again as `/ws/voice/:sessionId?resume=1`
+(see voice-socket.md), after 0.25, 1, 2, 4 and 8 seconds and then every 10 seconds; an attempt whose
+socket has not opened within ten seconds counts as failed. Meanwhile the run reports
 `native_state {state: "connecting", reason: "reconnecting"}`, keeps the platform audio running,
 drops what the old connection was playing and sends nothing up. The new connection says `hello`
 as usual; on its `ready` the run sends `resume {suspendedMs}` so the gateway, which kept the

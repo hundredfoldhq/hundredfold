@@ -324,11 +324,24 @@ export class ReplyVoice {
 
   // ── suspension ─────────────────────────────────────────────────────────────
 
-  /** The client is gone: collect replies instead of speaking them. */
+  /**
+   * The client is gone: collect replies instead of speaking them. A reply that had finished but was still being
+   * spoken never reached the client (it went into a dead connection), so what it did not hear is collected too.
+   * One still streaming is collected whole when it finishes.
+   */
   suspend(): void {
     this.suspended = true;
-    this.pipeline.cut(null, 0);
+    const cut = this.pipeline.cut(null, 0);
+    for (const part of [cut, ...(cut.others ?? [])]) this.keepUnheard(part);
     this.pipeline.hold();
+  }
+
+  private keepUnheard(cut: CutResult): void {
+    if (cut.unheard.length === 0 || (this.reply !== null && cut.replyKey === this.reply.id)) return;
+    const reply = this.last !== null && cut.replyKey === this.last.id ? this.last : undefined;
+    const messageId = reply ? this.resolveMessage(reply) : cut.unheardIds.find((id) => id !== undefined);
+    this.trace.info("reply_missed", { reply: cut.replyKey, unheard_sentences: cut.unheard.length, cut_off: true });
+    this.missed.push({ messageId, text: cut.unheard.join(" ") });
   }
 
   /** The client reconnected: replies are spoken live again. */
