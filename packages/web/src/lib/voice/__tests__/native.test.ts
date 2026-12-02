@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { HundredfoldNativeBridge } from "@/platform/native-bridge"
 import { NativeVoiceSession, nativeStartMessage, nativeVoiceBridge, type NativeVoiceBridge } from "../native"
 import { voicePhase } from "../state"
+import { awaitsClaim, claimHandoff, offerHandoff, type VoiceController } from "../controller"
 
 function bridge(overrides: Partial<NativeVoiceBridge> = {}) {
   let forward: (frame: unknown) => void = () => {}
@@ -176,6 +177,22 @@ describe("NativeVoiceSession start while the shell is still releasing the previo
     const session = new NativeVoiceSession(value, OPTIONS)
     await session.start()
     expect(session.getSnapshot()).toMatchObject({ status: "off", error: null })
+  })
+
+  it("a cancel nobody asked for here also lets go of the new chat's handoff", async () => {
+    const voiceStart = vi.fn().mockRejectedValue({ code: "voice-cancelled" })
+    const { value } = bridge({ voiceStart } as Partial<NativeVoiceBridge>)
+    const starter = {
+      create: vi.fn(async () => "chat-h"),
+      bind: vi.fn((id: string, controller: VoiceController) => offerHandoff(id, controller)),
+      discard: vi.fn(),
+    }
+    const session = new NativeVoiceSession(value, { sessionId: starter, mode: "hands-free", origin: ORIGIN })
+    await session.start()
+    expect(starter.bind).toHaveBeenCalledOnce()
+    expect(session.getSnapshot()).toMatchObject({ status: "off", error: null })
+    expect(awaitsClaim(session)).toBe(false)
+    expect(claimHandoff("chat-h")).toBeUndefined()
   })
 
   it("a cancelled start from before a restart does not end the newer start", async () => {

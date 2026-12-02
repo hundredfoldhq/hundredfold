@@ -195,6 +195,30 @@ fn mark_stopping(status: &Mutex<Status>) {
     }
 }
 
+/// A run that never got as far as `run_session` (cancelled, refused permission, or failed to bring the
+/// platform up): empties `slot` if this run still holds it, and marks the run ended, which is otherwise
+/// `run_session`'s job. A `voice_stop` waiting on this run's status returns then, not after `STOP_WAIT`.
+fn give_back(slot: &Mutex<Option<Active>>, id: u64) {
+    let held = slot.lock().ok().and_then(|mut held| {
+        if held.as_ref().is_some_and(|a| a.id == id) {
+            held.take()
+        } else {
+            None
+        }
+    });
+    if let Some(active) = held {
+        mark_ended(&active.status);
+    }
+}
+
+fn mark_ended(status: &Mutex<Status>) {
+    if let Ok(mut status) = status.lock() {
+        status.running = false;
+        status.stopping = false;
+        status.state = NativeState::Stopped.as_str();
+    }
+}
+
 struct VoiceSink(mpsc::UnboundedSender<Input>);
 
 impl SocketSink for VoiceSink {
@@ -342,11 +366,7 @@ async fn claim_slot_between(
                 // A Stop between the check above and the claim could not reach this run (it was not
                 // in the slot yet), so look again now that it is.
                 if epoch.load(Ordering::SeqCst) != began {
-                    if let Ok(mut held) = slot.lock() {
-                        if held.as_ref().is_some_and(|a| a.id == id) {
-                            *held = None;
-                        }
-                    }
+                    give_back(slot, id);
                     return Err(stopped_while_waiting(id, session_id, started));
                 }
                 if waited {
@@ -445,11 +465,12 @@ pub async fn voice_start<R: Runtime>(
         input.session_id,
         mode
     );
-    let release = move || {
-        if let Ok(mut active) = ACTIVE.lock() {
-            if active.as_ref().is_some_and(|a| a.id == id) {
-                *active = None;
-            }
+    // Every exit before `run_session` takes over: give the slot back and mark this run ended.
+    let release = {
+        let status = status.clone();
+        move || {
+            give_back(&ACTIVE, id);
+            mark_ended(&status);
         }
     };
 
@@ -462,16 +483,17 @@ pub async fn voice_start<R: Runtime>(
         matches!(permitted, Ok(Ok(()))),
         started_at.elapsed().as_millis()
     );
-    if !matches!(permitted, Ok(Ok(()))) {
-        release();
-        return Err(NativeError::permission_denied());
-    }
-    // The permission prompt can sit on screen for a while: an in-app stop meanwhile ends this start
-    // before the platform audio session (and Android's foreground service) is brought up for nothing.
+    // The permission prompt can sit on screen for a while: an in-app stop meanwhile ends this start,
+    // whatever the answer, before the platform audio session (and Android's foreground service) is
+    // brought up for nothing.
     if STOP_EPOCH.load(Ordering::SeqCst) != began {
         diag_info!("event=voice_start_cancelled run={id} at=permissions");
         release();
         return Err(NativeError::voice_cancelled());
+    }
+    if !matches!(permitted, Ok(Ok(()))) {
+        release();
+        return Err(NativeError::permission_denied());
     }
     // Starting the audio session can wait on the OS (Android brings up the
     // foreground service), so it runs off the async workers.
@@ -1271,6 +1293,29 @@ mod tests {
         ));
         assert_eq!(outcome.unwrap_err().code, "voice-cancelled");
         assert_eq!(held_by(&slot), None);
+    }
+
+    #[test]
+    fn a_run_given_back_before_it_ran_is_ended_for_a_waiting_stop() {
+        // A stop waits on the run's status; nothing else will clear it for a run that never reached
+        // run_session, so giving the slot back must.
+        let ours = status(true, false);
+        let slot = slot_with(run(2, ours.clone()).0);
+        mark_stopping(&ours);
+        give_back(&slot, 2);
+        assert_eq!(held_by(&slot), None);
+        let ended = lock_status(&ours);
+        assert!(!ended.running && !ended.stopping);
+        assert_eq!(ended.state, "stopped");
+    }
+
+    #[test]
+    fn giving_back_leaves_a_later_run_alone() {
+        let later = status(true, false);
+        let slot = slot_with(run(3, later.clone()).0);
+        give_back(&slot, 2);
+        assert_eq!(held_by(&slot), Some(3));
+        assert!(lock_status(&later).running);
     }
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]

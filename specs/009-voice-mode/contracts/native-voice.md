@@ -25,10 +25,11 @@ web client also holds its own start back until the `voice_stop` it sent has answ
 A `voice_stop` command that arrives while a `voice_start` is waiting for the ending run cancels that
 start, answered `voice-cancelled`, which the web side does not show as an error. Stops from the
 platform (notification, lock screen, audio focus) end the run in the slot and do not cancel a waiting
-start. A `voice_stop` during the permission prompt cancels the start the same way. Once the start is
-past that, a stop ends the run it is bringing up, and the start may answer `transport-failed`; the
-web side shows no error for a start that has been stopped or replaced by a newer start, whatever it
-answers. The web side also repeats its stop if a start was answered after it.
+start. A `voice_stop` during the permission prompt cancels the start the same way, whatever the person
+answers the prompt. Once the start is past that, a stop ends the run it is bringing up, and the start
+may answer `transport-failed`; the web side shows no error for a start that has been stopped or
+replaced by a newer start, whatever it answers. The web side also repeats its stop if a start was
+answered after it.
 
 ## Events (Rust → web), on a Tauri channel
 
