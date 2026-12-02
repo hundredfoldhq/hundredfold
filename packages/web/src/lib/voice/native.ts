@@ -119,6 +119,12 @@ export class NativeVoiceSession implements VoiceController {
   private run = 0
   /** The current run's start token, sent with its start and with every stop meant for it. */
   private token = ""
+  /**
+   * Starts that are still waiting for the shell's answer, by token, and whether a stop was asked for since. A start
+   * answered after its stop needs the stop again, even when a newer start has begun since: the run it brought up
+   * carries its own token, and a stop for the newer start would not end it.
+   */
+  private readonly starting = new Map<string, boolean>()
   private talking = false
   // Diagnostics only.
   private startedAt = 0
@@ -183,12 +189,15 @@ export class NativeVoiceSession implements VoiceController {
     const startedAt = this.startedAt
     // Read now, with `run`: a later start mints its own, and this run's stop must carry this run's.
     const token = this.token
+    this.starting.set(token, false)
     const pending = stopsOf(this.bridge).pending
     const started = pending
       ? boundedWait(pending, TEARDOWN_WAIT_MS).then(() => this.invokeStart(sessionId, "after_stop", run, token))
       : this.invokeStart(sessionId, "now", run, token)
     return started.then(
       (result) => {
+        const stopped = this.starting.get(token) === true
+        this.starting.delete(token)
         if (!result) return
         voiceLog.info("native_voice_started", { ok: result.ok, wait_ms: voiceNow() - startedAt })
         if (!result.ok) {
@@ -196,12 +205,13 @@ export class NativeVoiceSession implements VoiceController {
         }
         // The stop that came while the shell was still starting reached a shell with nothing of ours
         // running yet (or only the run before it). The run has come up since, so end it now.
-        else if (this.stopping && run === this.run) {
-          voiceLog.info("native_stop_after_start", { wait_ms: voiceNow() - startedAt })
+        else if (stopped) {
+          voiceLog.info("native_stop_after_start", { wait_ms: voiceNow() - startedAt, superseded: run !== this.run })
           this.requestShellStop(token)
         }
       },
       (error: unknown) => {
+        this.starting.delete(token)
         // The shell cancels a start that was waiting for the run before it when the person stops. That is
         // not a failure to show: this session is already stopped (or is a newer start's to settle).
         if (errorCode(error) === "voice-cancelled") {
@@ -279,12 +289,14 @@ export class NativeVoiceSession implements VoiceController {
     this.talking = false
     voiceLog.info("session_stop", { kind: "native", status: this.store.snapshot.status, run_ms: Math.round(voiceNow() - this.startedAt), forwarded: this.forwarded })
     dropHandoff(this)
+    if (this.starting.has(this.token)) this.starting.set(this.token, true)
     this.requestShellStop(this.token)
     this.store.dispatch({ type: "stopped" })
   }
 
   /** Stops the run that carries `token`; the shell leaves any other start or run alone. */
   private requestShellStop(token: string): void {
+    if (!token) return
     const stops = stopsOf(this.bridge)
     stops.lastAt = Date.now()
     const done = this.bridge.voiceStop({ token }).then(() => undefined, () => undefined)

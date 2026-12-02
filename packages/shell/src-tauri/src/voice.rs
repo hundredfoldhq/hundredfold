@@ -193,9 +193,9 @@ impl Stops {
         };
         let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
         Self::expire(&mut tokens, now);
-        if !tokens.iter().any(|(t, _)| t == token) {
-            tokens.push_back((token.to_owned(), now));
-        }
+        // A repeated stop starts the memory again, so the queue stays ordered oldest first.
+        tokens.retain(|(t, _)| t != token);
+        tokens.push_back((token.to_owned(), now));
         while tokens.len() > STOPPED_TOKENS_MAX {
             tokens.pop_front();
         }
@@ -707,7 +707,7 @@ pub async fn voice_stop<R: Runtime>(
     let token = parse_token(input.and_then(|input| input.token))?;
     let status = user_stop(&ACTIVE, &STOPS, token.as_deref());
     diag_info!(
-        "event=voice_stop_command token={} running={}",
+        "event=voice_stop_command has_token={} running={}",
         token.is_some(),
         status.as_ref().is_some_and(|s| lock_status(s).running)
     );
@@ -964,7 +964,7 @@ mod tests {
         user_stop, valid_session_id, voice_path, voice_ptt, voice_start, voice_status, voice_stop,
         Active, Refusal, Status, Stops, STOPPED_TOKENS_MAX, STOPPED_TOKEN_TTL,
     };
-    use super::{parse_token, VoicePttInput, VoiceStartInput};
+    use super::{parse_token, VoicePttInput, VoiceStartInput, VoiceStopInput};
     use crate::{commands::NativeState, origin::GatewayTarget};
     use hundredfold_voice_core::session::Input;
     use std::{
@@ -1069,7 +1069,7 @@ mod tests {
                     )
                     .await
                 ));
-                assert!(denied(voice_stop(window.clone()).await));
+                assert!(denied(voice_stop(window.clone(), None).await));
                 assert!(denied(
                     voice_ptt(window.clone(), VoicePttInput { down: true }).await
                 ));
@@ -1087,7 +1087,31 @@ mod tests {
             assert!(!status.running);
             assert_eq!(status.state, "idle");
             // Stopping with nothing running is a no-op, not an error.
-            assert!(voice_stop(main.clone()).await.expect("stop").ok);
+            assert!(voice_stop(main.clone(), None).await.expect("stop").ok);
+            // A stop for a start token, and an empty input, are no-ops here too; a malformed token is refused.
+            let token = |token: &str| {
+                Some(VoiceStopInput {
+                    token: Some(token.into()),
+                })
+            };
+            assert!(
+                voice_stop(main.clone(), token("a-1"))
+                    .await
+                    .expect("stop")
+                    .ok
+            );
+            assert!(
+                voice_stop(main.clone(), Some(VoiceStopInput { token: None }))
+                    .await
+                    .expect("stop")
+                    .ok
+            );
+            for bad in ["", "a b", &"x".repeat(65)] {
+                assert_eq!(
+                    voice_stop(main.clone(), token(bad)).await.unwrap_err().code,
+                    "invalid-request"
+                );
+            }
             assert!(
                 voice_ptt(main, VoicePttInput { down: true })
                     .await

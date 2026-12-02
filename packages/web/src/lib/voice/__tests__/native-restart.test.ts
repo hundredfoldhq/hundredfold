@@ -270,14 +270,21 @@ function tokenShell(cancellable: Set<string>) {
     voiceStatus: vi.fn(async () => ({ running: running.size > 0, state: "running" })),
   } as unknown as NativeVoiceBridge
   /** The shell answers the start for `sessionId`: its run is up. */
-  const answer = (sessionId: string) => {
-    const start = waiting.find((pending) => pending.sessionId === sessionId)
+  const answer = (sessionId: string, nth = 0) => {
+    const start = waiting.filter((pending) => pending.sessionId === sessionId)[nth]
     if (!start) throw new Error(`no start waiting for ${sessionId}`)
     waiting.splice(waiting.indexOf(start), 1)
     running.add(start.token)
     start.resolve({ ok: true })
   }
-  return { value, answer, waitingFor: (sessionId: string) => waiting.some((pending) => pending.sessionId === sessionId), running }
+  /** The shell refuses the `nth` start waiting for `sessionId`. */
+  const refuse = (sessionId: string, code: string, nth = 0) => {
+    const start = waiting.filter((pending) => pending.sessionId === sessionId)[nth]
+    if (!start) throw new Error(`no start waiting for ${sessionId}`)
+    waiting.splice(waiting.indexOf(start), 1)
+    start.reject({ code })
+  }
+  return { value, answer, refuse, waitingFor: (sessionId: string) => waiting.some((pending) => pending.sessionId === sessionId), running }
 }
 
 describe("two controls on one bridge", () => {
@@ -309,5 +316,31 @@ describe("two controls on one bridge", () => {
     expect(rig.running).toEqual(new Set([tokenOf("chat-b")]))
     expect(voicePhase(b.getSnapshot())).toBe("connecting")
     expect(b.getSnapshot().status).not.toBe("off")
+  })
+
+  it("a start answered after its stop is stopped by its own token, even when a newer start has begun", async () => {
+    const rig = tokenShell(new Set())
+    const a = session(rig.value, "chat-a")
+    const first = a.start()
+    await settle()
+    a.stop() // stop and start again: the first start is still in the shell
+    await settle()
+    const second = a.start()
+    await settle()
+    const tokens = vi.mocked(rig.value.voiceStart).mock.calls.map((call) => (call[0] as { token: string }).token)
+    expect(tokens).toHaveLength(2)
+    expect(tokens[1]).not.toBe(tokens[0])
+    rig.answer("chat-a", 0) // the first start answers late: its run is up
+    await first
+    await settle()
+    // The stop for the first start is repeated with the first start's token, not left behind.
+    expect(vi.mocked(rig.value.voiceStop).mock.calls.map((call) => call[0])).toEqual([{ token: tokens[0] }, { token: tokens[0] }])
+    expect(rig.running.size).toBe(0)
+    // The second start fails and the person stops: nothing of the first run is left either.
+    rig.refuse("chat-a", "transport-failed", 0)
+    await second
+    await settle()
+    a.stop()
+    expect(rig.running.size).toBe(0)
   })
 })

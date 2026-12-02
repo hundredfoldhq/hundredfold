@@ -46,6 +46,11 @@ that run, the repeat stop included: 1 to 64 characters of letters, digits, `-` a
 - A `voice_stop` **without** a token (a web build that predates tokens) behaves as it always did: it stops
   whatever runs, and cancels every start that began before it, a token-bearing one included. Stops from the
   platform carry no token and never cancel a start.
+- A token stop never ends a run it did not start: when the run in the slot carries another token (or none),
+  it is a no-op answered `ok`. The web side therefore repeats a stop with the run's own token whenever a
+  start is answered after its stop, even if a newer start has begun since. A page reload that leaves a
+  run behind cannot stop it with a token either (the new page's tokens match nothing); only a token-less
+  stop or a platform stop ends it.
 - A `voice_start` without a token is accepted, and is cancelled only by a token-less stop.
 - A shell that predates tokens ignores the field and the argument, so a newer web build still works there.
 
