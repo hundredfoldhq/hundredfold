@@ -213,9 +213,9 @@ function sendHint(sent: SendReceipt): string {
   const next = "Next: END YOUR TURN for reply or read_session.";
   if (sent.status === "duplicate") {
     const replaced = sent.superseded === "withdrawn" ? " The message it replaces was withdrawn unread." : "";
-    if (sent.interrupt === "interrupted") return `Not queued again: an identical message of yours is already queued, and the target's turn was cut short so it reads that next.${replaced} ${next}`;
+    if (sent.interrupt === "interrupted") return `Not queued again: an identical message of yours (same idempotencyKey or text) is already queued, and the target's turn was cut short so it reads that next.${replaced} ${next}`;
     const refused = interruptRefusal(sent.interrupt);
-    return `Not queued again: an identical message of yours is already queued.${replaced}${refused ? ` Interrupt: ${refused.replace(/^Queued(, not interrupted)?: /, "")}` : ""} ${next}`;
+    return `Not queued again: an identical message of yours (same idempotencyKey or text) is already queued or was just read.${replaced}${refused ? ` Interrupt: ${refused.replace(/^Queued(, not interrupted)?: /, "")}` : ""} ${next}`;
   }
   if (sent.interrupt === "interrupted") {
     return `Delivered: the target's turn was cut short between tool calls, and it reads this (after any message of yours queued before it) as its next turn. Nothing it had already done is lost. ${next}`;
@@ -289,7 +289,7 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
         employee: {
           type: "string",
           description:
-            "Employee slug; choose by role/persona fit from list_employees/find_employees. Omit for a plain session or if no employee fits.",
+            "Employee slug; choose by role/persona fit from list_employees/find_employees. Omit for a plain session.",
         },
         engine: { type: "string" },
         model: { type: "string" },
@@ -341,6 +341,7 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
         message: { type: "string" },
         supersedes: { type: "string" },
         interrupt: { type: "boolean" },
+        idempotencyKey: { type: "string" },
       },
       required: ["sessionId", "message"],
     },
@@ -354,7 +355,22 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
       }
       const supersedes = optionalString(args, "supersedes");
       const interrupt = args.interrupt === true;
-      const { status, body } = await gatewayRequest(ctx, "POST", `${sessionPath(sessionId)}/message`, { message, ...(supersedes ? { supersedes } : {}), ...(interrupt ? { interrupt } : {}) });
+      const idempotencyKey = optionalString(args, "idempotencyKey");
+      let reply: { status: number; body: unknown };
+      try {
+        reply = await gatewayRequest(ctx, "POST", `${sessionPath(sessionId)}/message`, { message, ...(supersedes ? { supersedes } : {}), ...(interrupt ? { interrupt } : {}), ...(idempotencyKey ? { idempotencyKey } : {}) });
+      } catch (e) {
+        // The gateway queues the message before it answers, so a request that
+        // timed out or dropped may already have landed: say so, and how to retry safely.
+        if (e instanceof HundredfoldMcpToolError) {
+          const retry = idempotencyKey
+            ? `Retry with the same idempotencyKey ("${idempotencyKey}"): a repeat of one key lands once.`
+            : "read_session to check before resending; an identical resend is not queued twice while the first is still queued, a re-worded one is. Pass an idempotencyKey (any unique string, reused on each retry) to make a retry safe.";
+          throw new HundredfoldMcpToolError(`${e.message} The message may already be queued on "${sessionId}" (the gateway queues it before it answers). ${retry}`);
+        }
+        throw e;
+      }
+      const { status, body } = reply;
       if (status >= 400) throw gatewayFailure(`messaging session "${sessionId}"`, status, body);
       const sent = (body ?? {}) as SendReceipt;
       return {
@@ -372,7 +388,7 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
 
   const readSession: HundredfoldMcpTool = {
     name: "read_session",
-    description: "Read one session status and messages in full.",
+    description: "Read a session status and messages.",
     inputSchema: {
       type: "object",
       properties: {
@@ -466,7 +482,7 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
 
   const stopSession: HundredfoldMcpTool = {
     name: "stop_session",
-    description: "Stop a running descendant session without deleting its record. With detach set it stops nothing: true stops its reports waking you (your own id: all children), false re-attaches.",
+    description: "Stop a running descendant session. With detach set it stops nothing: true stops its reports waking you (your own id: all children), false re-attaches.",
     inputSchema: {
       type: "object",
       properties: { sessionId: { type: "string" }, detach: { type: "boolean" } },
