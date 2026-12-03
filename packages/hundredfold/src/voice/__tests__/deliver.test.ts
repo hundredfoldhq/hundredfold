@@ -127,7 +127,7 @@ describe("a spoken message reaches the session like a typed one", () => {
 
   it("the turn it starts is announced as a person's, so it still cuts off an older reply being spoken", async () => {
     const session = newSession();
-    await deliver.deliverVoiceMessage(context, { sessionId: session.id, text: "what time is it", meta, mode: "queue", operator: true });
+    await deliver.deliverVoiceMessage(context, { sessionId: session.id, text: "what time is it", envelope: "", meta, mode: "queue", operator: true });
     await engineRan();
     expect(startedPayloads).toEqual([{ sessionId: session.id, userTurn: true }]);
   });

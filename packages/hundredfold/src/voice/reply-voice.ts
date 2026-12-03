@@ -333,11 +333,25 @@ export class ReplyVoice {
 
   // ── suspension ─────────────────────────────────────────────────────────────
 
-  /** The client is gone: collect replies instead of speaking them. */
-  suspend(): void {
+  /**
+   * The client is gone: collect replies instead of speaking them. One still streaming is collected whole when it
+   * finishes. With `keepUnheard` (the connection was lost, not paused) a reply that had finished but was still being
+   * spoken never reached the client, so what it did not hear is collected too; a pause is the user choosing to stop
+   * listening, and what they stopped is not played again.
+   */
+  suspend(keepUnheard = false): void {
     this.suspended = true;
-    this.pipeline.cut(null, 0);
+    const cut = this.pipeline.cut(null, 0);
+    if (keepUnheard) for (const part of [cut, ...(cut.others ?? [])]) this.keepUnheard(part);
     this.pipeline.hold();
+  }
+
+  private keepUnheard(cut: CutResult): void {
+    if (cut.unheard.length === 0 || (this.reply !== null && cut.replyKey === this.reply.id)) return;
+    const reply = this.last !== null && cut.replyKey === this.last.id ? this.last : undefined;
+    const messageId = reply ? this.resolveMessage(reply) : cut.unheardIds.find((id) => id !== undefined);
+    this.trace.info("reply_missed", { reply: cut.replyKey, unheard_sentences: cut.unheard.length, cut_off: true });
+    this.missed.push({ messageId, text: cut.unheard.join(" ") });
   }
 
   /** The client reconnected: replies are spoken live again. */

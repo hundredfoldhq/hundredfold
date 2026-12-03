@@ -129,6 +129,14 @@ impl NativeError {
     pub(crate) fn voice_busy() -> Self {
         Self::new("voice-busy", "Voice mode is already running")
     }
+    /// The audio calls of an earlier run never returned (the platform audio is stuck), so a new run
+    /// cannot bring the audio up; only restarting the app clears it.
+    pub(crate) fn voice_audio_stuck() -> Self {
+        Self::new(
+            "voice-audio-stuck",
+            "Voice audio stopped responding; restart the app to use voice mode again",
+        )
+    }
     /// A start that was waiting for the run before it was cancelled because the person stopped.
     pub(crate) fn voice_cancelled() -> Self {
         Self::new(

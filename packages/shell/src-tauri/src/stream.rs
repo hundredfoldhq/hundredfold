@@ -31,6 +31,10 @@ pub enum OutgoingFrame {
     Text(String),
     Binary(Vec<u8>),
     Close,
+    /// Close with 4001 "reconnecting": this client is not leaving, its connection is being replaced, so the
+    /// gateway keeps the conversation for it instead of ending it as it does for a normal closure (and, unlike
+    /// the 4000 of a pause, replays what the connection was sent and never played).
+    Abandon,
 }
 
 pub struct OpenStream {
@@ -280,6 +284,14 @@ fn normal_close() -> Message {
     }))
 }
 
+/// A close for a connection being replaced: not one of the codes the gateway takes as the end of voice mode.
+fn abandon_close() -> Message {
+    Message::Close(Some(CloseFrame {
+        code: CloseCode::Library(4001),
+        reason: "reconnecting".into(),
+    }))
+}
+
 /// What crossed one socket, for the line logged when it ends.
 #[derive(Default)]
 struct SocketStats {
@@ -369,6 +381,7 @@ async fn run_socket(
                     if writer.send(Message::Binary(bytes.into())).await.is_err() { cause = "send_failed"; break; }
                 }
                 Some(OutgoingFrame::Close) | None => { let _ = writer.send(normal_close()).await; break; }
+                Some(OutgoingFrame::Abandon) => { let _ = writer.send(abandon_close()).await; cause = "abandoned"; break; }
             },
             incoming = reader.next() => match incoming {
                 Some(Ok(Message::Text(text))) => {

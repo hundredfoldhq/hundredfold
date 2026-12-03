@@ -155,9 +155,13 @@ final class VoiceController {
     private let cuePlayer = AVAudioPlayerNode()
     /// Serial queue guarding all mutable state below.
     private let state = DispatchQueue(label: "run.hundredfold.voice.state")
-    /// Player stop/play and buffer scheduling run here, never under `state` and never on the capture
-    /// tap's thread: `AVAudioPlayerNode.stop()` waits on the engine, which can be waiting on that tap
-    /// (a barge-in flush from the tap thread deadlocked and trapped in libdispatch).
+    /// Speech-player stops (flushes, stall restarts), buffer scheduling and every cue-player operation run
+    /// here. The rule this queue serves: no player-node operation runs under `state` or on the capture
+    /// tap's thread. `AVAudioPlayerNode.stop()` waits on the engine, which can be waiting on the tap, and
+    /// the tap takes `state`. On the tap's own thread that trapped in libdispatch; from another thread
+    /// holding `state` it is a silent deadlock that freezes the caller (the Rust session) until the app
+    /// is killed. The speech player's plain play and pause in `start`, `restartAudio`, `pause` and `resume`
+    /// still run on their callers' threads, outside `state`.
     private let audioOps = DispatchQueue(label: "run.hundredfold.voice.audio")
     /// Serialises `start` and `stop` end to end. Rust calls both from its own threads: a
     /// `start` arriving while a `stop` is still inside `teardown` would otherwise pass the
@@ -338,9 +342,11 @@ final class VoiceController {
         VoiceLog.info("event=teardown engine_running=\(engine.isRunning)")
         stopWatchdog()
         engine.inputNode.removeTap(onBus: 0)
-        player.stop()
-        state.sync {
-            cuePCM = nil
+        state.sync { cuePCM = nil }
+        // Node operations belong to `audioOps`: these stops run after anything already queued there, and
+        // `state` is not held while they wait on the engine.
+        audioOps.sync {
+            player.stop()
             cuePlayer.stop()
         }
         engine.stop()
@@ -820,27 +826,33 @@ final class VoiceController {
     }
 
     /// Loops `pcm` (PCM16LE mono at 24 kHz) as the sound cue, replacing any cue; empty data stops it.
-    /// The remembered cue and every operation on its node happen under `state`, so a stop from the Rust
-    /// thread cannot interleave with a route-change restart replaying the old cue.
+    /// The remembered cue lives under `state`; the node is only touched on `audioOps` (see `applyCue`).
+    /// Called on the Rust session's thread, which must never wait on the engine while holding `state`.
     func setCue(_ pcm: Data) {
         VoiceLog.debug("event=cue_set bytes=\(pcm.count)")
-        state.sync {
-            cuePCM = pcm.count >= 2 ? pcm : nil
-            cuePlayer.stop()
-            playCueLocked()
-        }
+        state.sync { cuePCM = pcm.count >= 2 ? pcm : nil }
+        audioOps.async { [weak self] in self?.applyCue() }
     }
 
     /// Plays the cue the session last asked for, if any. The restart after a route change stops the node,
     /// and the session only asks again when the wanted cue changes, so the controller replays it itself.
     private func playCue() {
-        state.sync { playCueLocked() }
+        audioOps.async { [weak self] in self?.applyCue() }
     }
 
-    /// A node must not be played while the engine is stopped (that raises an exception), so in the gap of
-    /// a route change or interruption this does nothing and the restart plays the cue instead.
-    private func playCueLocked() {
-        guard running, interruptedAt == nil, let pcm = cuePCM, engine.isRunning else { return }
+    /// Makes the cue node play what the session last asked for: stop it, then loop the remembered cue if the
+    /// session is live. Runs on `audioOps`, so a cue change and a route-change replay cannot interleave, and the
+    /// cue is read when the step runs, so the latest request wins whatever order the two were queued in.
+    /// A stopped session leaves the node alone: `teardown` stops it (on this queue) before detaching it.
+    private func applyCue() {
+        let wanted = state.sync { () -> (live: Bool, pcm: Data?) in
+            (running, running && interruptedAt == nil ? cuePCM : nil)
+        }
+        guard wanted.live else { return }
+        cuePlayer.stop()
+        // A node must not be played while the engine is stopped (that raises an exception), so in the gap of
+        // a route change or interruption this does nothing and the restart plays the cue instead.
+        guard let pcm = wanted.pcm, engine.isRunning else { return }
         let frames = pcm.count / 2
         guard let buffer = AVAudioPCMBuffer(pcmFormat: playbackFormat, frameCapacity: AVAudioFrameCount(frames)),
               let channel = buffer.floatChannelData?[0] else { return }
@@ -859,11 +871,12 @@ final class VoiceController {
         VoiceLog.info("event=player_pause engine_running=\(engine.isRunning)")
         state.sync {
             cuePCM = nil
-            cuePlayer.stop()
             // A head that does not move while paused is expected: the stall clock starts again on resume.
             playbackPaused = true
             watchdog.reset()
         }
+        // With the cue forgotten, applying it just stops the node, on `audioOps` and outside `state`.
+        audioOps.async { [weak self] in self?.applyCue() }
         player.pause()
     }
     func resume() {

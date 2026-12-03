@@ -7,7 +7,7 @@ client handles audio itself.
 
 | Command | Input | Result |
 |---|---|---|
-| `voice_start` | `{ target, sessionId, mode, token? }` | `{ ok }`, or an error code: `permission-denied`, `not-paired`, `unsupported`, `voice-busy`, `voice-cancelled`, `invalid-path`, `invalid-request`, `transport-failed` |
+| `voice_start` | `{ target, sessionId, mode, token? }` | `{ ok }`, or an error code: `permission-denied`, `not-paired`, `unsupported`, `voice-busy`, `voice-cancelled`, `voice-audio-stuck`, `invalid-path`, `invalid-request`, `transport-failed` |
 | `voice_stop` | `{ token? }`, or nothing | `{ ok }` (`invalid-request` for a malformed token) |
 | `voice_ptt` | `{ down: boolean }` | `{ ok }` |
 | `voice_pause` | — | `{ ok }` |
@@ -56,6 +56,42 @@ that run, the repeat stop included: 1 to 64 characters of letters, digits, `-` a
 - A `voice_start` without a token is accepted, and is cancelled only by a token-less stop.
 - A shell that predates tokens ignores the field and the argument, so a newer web build still works there.
 
+The platform's audio calls (Swift, Kotlin) run on a thread of their own for each run, never on the
+session loop, so a call that never returns cannot stop the socket, the gateway's frames or a stop from
+being handled. A run whose platform stop has not returned within three seconds still ends and gives
+the slot up; until that stop returns, a `voice_start` is refused at once with `voice-audio-stuck`
+(only restarting the app clears it), not left to wait and answer `voice-busy`.
+
+## Losing the connection
+
+A run does not end when its connection is lost. A socket that closes without a close frame, with
+`1001` (the gateway is going away) or with a server error (`1006`, `1011` to `1014`), or that brings
+nothing at all (not even the gateway's `keepalive`) for three of `ready.keepaliveMs`, is let go
+(closed `4001` `reconnecting`, not an ending code) and opened again as `/ws/voice/:sessionId?resume=1`
+(see voice-socket.md), after 0.25, 1, 2, 4 and 8 seconds and then every 10 seconds; an attempt whose
+socket has not opened within ten seconds counts as failed. Meanwhile the run reports
+`native_state {state: "connecting", reason: "reconnecting"}`, keeps the platform audio running,
+drops what the old connection was playing and sends nothing up. The new connection says `hello`
+as usual; on its `ready` the run sends `resume {suspendedMs}` so the gateway, which kept the
+conversation for the client, plays the replies it missed, and reports `running` again (no start
+beeps). Events from an earlier connection are ignored. The run gives up two minutes after the
+connection was lost and ends `stopped` with `socket_closed`. A deliberate ending is never retried:
+a `1000` close (a bye, a take-over by another device), the `44xx` codes, or a lost pairing.
+
+Pauses and reconnecting. A pause (a call, or the listener's from the headset, the lock screen or the in-app
+control) is the listener's, not the socket's, so it holds across a lost connection and a reconnection, and
+one that begins or ends while the connection is being got back counts too. While reconnecting the run keeps
+reporting `connecting` (`reconnecting`) and sends nothing up, whatever a pause would have said or sent. On the
+new connection's `ready` it reports `paused` (with its reason) if a pause is still on, and then sends no
+`resume`: the one `resume` is sent when the last pause ends, with the time since the first pause began (or, if
+none is on, since the connection was lost). The listener's ten-minute hold keeps counting through a
+reconnection and ends the run the same way.
+
+Stops and slots. A `voice_stop` (with or without a token), a platform stop, or the give-up after two minutes of
+reconnecting ends the run like any other; the run keeps the voice slot until its platform stop has returned, or
+three seconds (see above), so a start waiting on it (and cancellable by its own token) is not refused as busy
+while the stop is still running.
+
 ## Events (Rust → web), on a Tauri channel
 
 The gateway's JSON frames are forwarded as-is (`ready`, `transcript`, `turn`,
@@ -67,7 +103,7 @@ so the web learns when voice was stopped from the lock screen or notification, o
 by a system interruption:
 
 ```json
-{ "type": "native_state", "state": "connecting" | "running" | "paused" | "stopped", "reason": "user" | "notification" | "interruption" | "error" | "socket_closed", "code": 4409 }
+{ "type": "native_state", "state": "connecting" | "running" | "paused" | "stopped", "reason": "user" | "notification" | "interruption" | "error" | "socket_closed" | "reconnecting", "code": 4409 }
 ```
 
 `reason` is optional. `code` is present only with `reason: "socket_closed"` and carries the

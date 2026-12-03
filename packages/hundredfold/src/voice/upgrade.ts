@@ -20,7 +20,7 @@ import { adoptLegacyHeaders } from "../shared/wire-names.js";
 import { isTerminalSession } from "../terminals/session.js";
 import type { VoiceHub } from "./hub.js";
 import type { VoicePrincipal, VoiceSocket } from "./hub-types.js";
-import { voiceEndsSuspended, voiceSessionId } from "./paths.js";
+import { voiceEndsSuspended, voiceResumes, voiceSessionId } from "./paths.js";
 import { createTracer, errorField } from "./trace.js";
 
 export { voiceSessionId };
@@ -136,7 +136,8 @@ function acceptSocket(req: IncomingMessage, socket: Duplex, head: Buffer, deps: 
     trackHeartbeat(ws);
     accept.onSocket?.(ws);
     const endSuspended = voiceEndsSuspended(req.url || "");
-    const attachment = deps.hub.attach(ws as unknown as VoiceSocket, { sessionId: accept.sessionId, principal: accept.principal, endSuspended });
+    const resuming = voiceResumes(req.url || "");
+    const attachment = deps.hub.attach(ws as unknown as VoiceSocket, { sessionId: accept.sessionId, principal: accept.principal, endSuspended, resuming });
     if (!attachment) return;
     ws.on("message", (data: RawData, isBinary: boolean) => {
       if (!attachment.owns(ws as unknown as VoiceSocket)) return;

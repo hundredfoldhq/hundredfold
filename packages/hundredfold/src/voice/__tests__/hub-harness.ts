@@ -94,9 +94,9 @@ export function createHarness(options: HarnessOptions = {}) {
   }
 
   /** Open a socket on the session and say hello. */
-  function connect(opts: { principal?: VoicePrincipal; sessionId?: string; mode?: "hands-free" | "push-to-talk"; hello?: boolean } = {}) {
+  function connect(opts: { principal?: VoicePrincipal; sessionId?: string; mode?: "hands-free" | "push-to-talk"; hello?: boolean; resuming?: boolean } = {}) {
     const socket = new FakeSocket();
-    const attachment = hub.attach(socket, { sessionId: opts.sessionId ?? SESSION, principal: opts.principal ?? OPERATOR });
+    const attachment = hub.attach(socket, { sessionId: opts.sessionId ?? SESSION, principal: opts.principal ?? OPERATOR, resuming: opts.resuming });
     if (attachment && opts.hello !== false) {
       attachment.onText(JSON.stringify({ type: "hello", protocol: 1, mode: opts.mode ?? "hands-free", client: "web" }));
     }

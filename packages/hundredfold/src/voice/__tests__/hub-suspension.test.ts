@@ -139,6 +139,99 @@ describe("a client the device suspended (FR-033)", () => {
   });
 });
 
+describe("a client that lost its connection before the gateway noticed (?resume=1)", () => {
+  it("resumes the conversation instead of taking it over, and gets what the dead socket was sent and never played", async () => {
+    const h = createHarness();
+    const first = h.connect();
+    h.state.replyMessage = "assistant-7";
+    // A reply finishes and is sent into a connection that has died; the gateway does not know yet.
+    await h.reply("The build is done. Two tests failed.");
+    expect(first.socket.ofType("segment_start").length).toBeGreaterThan(0);
+    const back = h.connect({ resuming: true });
+    expect(back.attachment).toBe(first.attachment);
+    expect(first.socket.closed).toEqual({ code: 1000, reason: "replaced" });
+    expect(back.socket.ofType("detached")).toHaveLength(0);
+    back.attachment.onText(h.json({ type: "resume", suspendedMs: 30_000 }));
+    await settle();
+    expect(back.socket.ofType("missed")).toEqual([{ type: "missed", messageIds: ["assistant-7"] }]);
+    expect(back.socket.ofType("segment_start").map((f) => f.text)).toEqual(["The build is done.", "Two tests failed."]);
+    // The old socket's own close comes late: it is stale and leaves the resumed conversation alone.
+    h.hub.socketClosed(first.attachment, first.socket, 1006);
+    expect(back.attachment.suspended).toBe(false);
+    h.clock.advance(RESUME_WINDOW_MS + 1);
+    await h.reply("Still here.");
+    expect(back.socket.ofType("segment_start").map((f) => f.text).slice(-1)).toEqual(["Still here."]);
+  });
+
+  it("only what was not heard of a cut-off reply is replayed", async () => {
+    const h = createHarness();
+    const first = h.connect();
+    await h.reply("First sentence. Second sentence.");
+    const [heard] = first.socket.ofType("segment_start");
+    first.attachment.onText(h.json({ type: "played", segmentId: heard.segmentId }));
+    const back = h.connect({ resuming: true });
+    back.attachment.onText(h.json({ type: "resume", suspendedMs: 1 }));
+    await settle();
+    expect(back.socket.ofType("segment_start").map((f) => f.text)).toEqual(["Second sentence."]);
+  });
+
+  it("a pause keeps only replies that finish while paused, not the rest of one the user stopped listening to", async () => {
+    const h = createHarness();
+    const first = h.connect();
+    await h.reply("First sentence. Second sentence.");
+    h.hub.socketClosed(first.attachment, first.socket, 4000);
+    const back = h.connect();
+    back.attachment.onText(h.json({ type: "resume", suspendedMs: 1 }));
+    await settle();
+    expect(back.socket.ofType("missed")).toHaveLength(0);
+    expect(back.socket.ofType("segment_start")).toHaveLength(0);
+  });
+
+  it("a connection the client let go of to reconnect (4001) keeps the unheard part, as a lost one does", async () => {
+    const h = createHarness();
+    const first = h.connect();
+    await h.reply("First sentence. Second sentence.");
+    h.hub.socketClosed(first.attachment, first.socket, 4001);
+    const back = h.connect({ resuming: true });
+    expect(back.attachment).toBe(first.attachment);
+    back.attachment.onText(h.json({ type: "resume", suspendedMs: 1 }));
+    await settle();
+    expect(back.socket.ofType("segment_start").map((f) => f.text)).toEqual(["First sentence.", "Second sentence."]);
+  });
+
+  it("a reply heard to its end is not replayed", async () => {
+    const h = createHarness();
+    const first = h.connect();
+    await h.reply("All of it was heard.");
+    playedAll(first.socket, first.attachment);
+    const back = h.connect({ resuming: true });
+    back.attachment.onText(h.json({ type: "resume", suspendedMs: 1 }));
+    await settle();
+    expect(back.socket.ofType("missed")).toHaveLength(0);
+    expect(back.socket.ofType("segment_start")).toHaveLength(0);
+  });
+
+  it("the flag gives another principal nothing: refused as in use, and the conversation is left alone", async () => {
+    const h = createHarness();
+    const first = h.connect();
+    const other = h.connect({ principal: { kind: "member", userId: "u-2", userSessionId: "s-2" }, resuming: true });
+    expect(other.attachment).toBeNull();
+    expect(other.socket.closed).toEqual({ code: 4409, reason: "in_use" });
+    expect(first.socket.closed).toBeNull();
+    expect(first.attachment.suspended).toBe(false);
+    await h.reply("Still for the first client.");
+    expect(first.socket.ofType("segment_start").map((f) => f.text)).toEqual(["Still for the first client."]);
+  });
+
+  it("without the flag a new socket from the same client still takes over, as before", () => {
+    const h = createHarness();
+    const first = h.connect();
+    const second = h.connect();
+    expect(second.attachment).not.toBe(first.attachment);
+    expect(first.socket.ofType("detached")).toEqual([{ type: "detached", reason: "taken_over" }]);
+  });
+});
+
 describe("a client that came back and said hello without resume", () => {
   it("is a live attachment again: another tab taking over is told, and the first one is closed", async () => {
     const h = createHarness();

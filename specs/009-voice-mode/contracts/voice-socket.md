@@ -28,6 +28,7 @@ nothing) and the session still has no message, the gateway deletes it and emits 
 | a different principal holds the session's attachment | accepted then closed `4409` with reason `in_use` |
 | `limits.maxConcurrentAttachments` reached | accepted then closed `4429` with reason `limit`, unless an attachment is suspended (its client dropped): the longest-suspended is ended to make room |
 | `?end=suspended` on an accepted upgrade | never attaches and takes no slot: closed `1000` with reason `bye` at once, nothing sent. If the same principal's attachment on the session is suspended with no socket attached, it ends first, as a `bye` ends it (what it held is dropped, an empty spoken start is discarded). An attachment with a socket, live or still being picked up before its `hello`, and another principal's, are left alone |
+| `?resume=1` on an accepted upgrade | the client lost its connection and is back. The same principal's attachment on the session is resumed (adopted, as after a dropped socket) even if its old socket is still open here: that socket is taken for dead, suspended as a lost connection is (what it had been sent and not reported played is kept as missed) and closed `1000` `replaced`; its own close, when it comes, changes nothing. Otherwise the same as an upgrade without it |
 
 ### Ending a paused conversation
 
@@ -36,6 +37,16 @@ for the resume window and holds the replies that finish meanwhile, and a later s
 A client that then ends voice mode from the pause has no socket to say `bye` on. It opens `GET /ws/voice/:sessionId?end=suspended` instead,
 which ends the conversation only if nobody has picked it up: another tab or device of the same principal that started voice mode on the chat
 meanwhile carries on. Same auth, origin and session checks as any upgrade. Additive: no protocol version bump.
+
+### Coming back after a lost connection
+
+A client often notices a dead connection before the gateway does (the keepalives stop arriving while the gateway's
+socket still looks open). It lets the old socket go with `4001` (reason `reconnecting`), which is not an ending code,
+and opens `GET /ws/voice/:sessionId?resume=1`, says `hello`, then `resume`. The gateway answers with `missed` and speaks
+what the client did not hear: replies that finished while it was away, and the unheard part of one that had been sent
+into the dead connection. Any lost connection (no close frame, `1006`, `4001`, a live socket taken for dead by
+`?resume=1`) keeps that unheard part; a pause (`4000`) does not, since the user chose to stop listening. Additive: no
+protocol version bump.
 
 ## Audio
 

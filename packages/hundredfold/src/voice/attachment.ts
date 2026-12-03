@@ -20,6 +20,8 @@ import { createTracer, errorField, type Tracer } from "./trace.js";
 import { UtteranceCapture, vadLagFor, type FinishedUtterance } from "./utterance-capture.js";
 
 const OPEN = 1;
+/** The close of a pause the user asked for (voice-socket.md): what they stopped listening to is not replayed. */
+const USER_PAUSE_CLOSE = 4000;
 /**
  * Close codes after which the attachment ends rather than waiting for the client to come back. 1009 (a frame over
  * the size limit) and 1005 (a close with no status) are not a device suspension: the client is not coming back to
@@ -191,7 +193,24 @@ export class VoiceAttachment {
       open_ms: this.deps.clock.now() - this.startedAt,
     });
     if (ends) return this.finish();
-    this.suspend();
+    this.suspend(code !== USER_PAUSE_CLOSE);
+  }
+
+  /**
+   * The client says this socket's connection is dead and it is coming back on another: suspend as if it had closed
+   * without meaning to end, and let it go. Its own close, when it comes, is a stale socket's and changes nothing.
+   */
+  loseSocket(): void {
+    const socket = this.socket;
+    if (this.ended || !socket) return;
+    // The close traced next is this side's doing: the socket itself has not closed.
+    this.trace.info("socket_lost", { cause: "resume_live" });
+    this.onSocketClosed(socket, 1006);
+    try {
+      socket.close(1000, "replaced");
+    } catch {
+      // Already gone.
+    }
   }
 
   /** A later socket from the same principal picks up a suspended attachment. */
@@ -301,14 +320,15 @@ export class VoiceAttachment {
     this.onEnd(this);
   }
 
-  private suspend(): void {
+  /** `keepUnheard`: the connection was lost, so what was sent and not played never reached the client (not so for a pause). */
+  private suspend(keepUnheard: boolean): void {
     if (this.suspendedAt !== null) return;
     this.suspendedAt = this.deps.clock.now();
     this.trace.info("suspended", { unplayed: this.voice.speaking(), audio_out_frames: this.audioOutFrames, audio_out_dropped: this.droppedOut });
     this.capture?.close();
     this.capture = null;
     this.bargeIn.clear();
-    this.voice.suspend();
+    this.voice.suspend(keepUnheard);
     // The utterance that held a pending hang-up died with the capture, and a grace timer has no client to wait on.
     this.endHeld = false;
     this.cancelEndGrace?.();

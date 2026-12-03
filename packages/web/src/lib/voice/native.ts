@@ -21,10 +21,12 @@ export function nativeVoiceBridge(bridge: HundredfoldNativeBridge | undefined): 
   return bridge as NativeVoiceBridge
 }
 
-/** Only these two are worth a specific sentence; every other code (unsupported, voice-busy, ...) is the generic one. */
+/** Only these are worth a specific sentence; every other code (unsupported, voice-busy, ...) is the generic one. */
 const START_ERRORS: Record<string, string> = {
   "permission-denied": "Microphone permission was denied. Allow it in the phone's settings for this app.",
   "not-paired": "This app is not paired with the gateway.",
+  // The phone's audio calls of an earlier run never came back: nothing but restarting the app clears that.
+  "voice-audio-stuck": "Voice audio stopped responding. Close and reopen the app to use voice mode again.",
 }
 const GENERIC_START_ERROR = "Couldn't start voice mode on this device."
 
