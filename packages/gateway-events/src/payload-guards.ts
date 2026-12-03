@@ -172,7 +172,7 @@ type PayloadGuard = (value: unknown) => boolean
  * guard for it fails to compile.
  */
 export const payloadGuards: Record<GatewayEventName, PayloadGuard> = {
-  "session:started": isSessionIdPayload,
+  "session:started": (value) => isRecord(value) && isString(value.sessionId) && isOptionalBoolean(value.userTurn),
   "session:created": isSessionIdPayload,
   "session:updated": (value) => isRecord(value) && isString(value.sessionId) && isOptionalString(value.title),
   "session:deleted": isSessionIdPayload,

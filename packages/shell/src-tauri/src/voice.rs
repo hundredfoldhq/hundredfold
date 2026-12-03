@@ -14,10 +14,11 @@ use hundredfold_voice_core::{
     cues::render_loop,
     diag_debug, diag_info, diag_warn,
     protocol::{Mode, Onset},
-    session::{Action, Input, NativeState, Session, READY_TIMEOUT_MS},
+    session::{Action, Input, NativeState, Session, READY_TIMEOUT_MS, USER_PAUSE_HOLD_MS},
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::VecDeque,
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc, Mutex,
@@ -76,6 +77,11 @@ pub enum PlatformCommand {
     /// Loop this PCM16LE mono 24 kHz buffer as a sound cue, on a channel of its own beside the speech
     /// player (never through it, so it cannot arm the onset detector); `None` stops the cue.
     Cue(Option<Vec<u8>>),
+    /// Whether the listener has paused voice mode. The platform keeps the system's own input mute
+    /// in step (iOS: the AirPods press mutes the call), so the next press toggles the right way.
+    /// Sent after every pause or resume input, so a press the session could not take (before `ready`)
+    /// is put right too.
+    UserPaused(bool),
 }
 
 /// The platform half of native voice. Android implements it over JNI, iOS over
@@ -119,6 +125,8 @@ struct Status {
 
 struct Active {
     id: u64,
+    /// The start token the web side minted for this run (see [`Stops`]); `None` from a web build that predates it.
+    token: Option<String>,
     control: mpsc::UnboundedSender<Input>,
     #[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
     capture: mpsc::Sender<Vec<u8>>,
@@ -129,12 +137,106 @@ struct Active {
 /// access to Tauri state.
 static ACTIVE: Mutex<Option<Active>> = Mutex::new(None);
 static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-/// Bumped by every `voice_stop` command (the in-app stop, see [`user_stop`]). A start compares it to the
-/// value it saw when it began: a `voice_stop` in between was meant for the run being started, which is
-/// not in the slot yet, so the start gives up instead of claiming the slot and running unstoppably.
-/// Stops from the platform (notification, lock screen, audio focus) do not bump it: they end the
-/// run that is in the slot and say nothing about a start that is waiting.
-static STOP_EPOCH: AtomicU64 = AtomicU64::new(0);
+/// What the in-app stops (`voice_stop`) have cancelled; see [`Stops`].
+static STOPS: Stops = Stops::new();
+/// How long a stop for a start token is remembered. A stop that overtakes its start (the IPC calls can
+/// arrive in either order) has to still be there when the start looks, which can be after a permission
+/// prompt that sat on screen; tokens are unique per run, so a stale entry matches nothing.
+const STOPPED_TOKEN_TTL: Duration = Duration::from_secs(300);
+/// The most stopped tokens kept; the oldest go first.
+const STOPPED_TOKENS_MAX: usize = 64;
+/// Longest start token accepted.
+const TOKEN_MAX_LEN: usize = 64;
+
+/// A start token: the web side mints one per run and sends it with `voice_start` and with the
+/// `voice_stop` that is meant for that run. Letters, digits, `-` and `_` only, so it is safe to log.
+fn parse_token(token: Option<String>) -> Result<Option<String>, NativeError> {
+    match token {
+        None => Ok(None),
+        Some(token)
+            if !token.is_empty()
+                && token.len() <= TOKEN_MAX_LEN
+                && token
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') =>
+        {
+            Ok(Some(token))
+        }
+        Some(_) => Err(NativeError::invalid_request()),
+    }
+}
+
+/// Which starts a `voice_stop` has cancelled.
+///
+/// A stop carrying a start token cancels only the start (or run) carrying that token, so one chat's
+/// controller cannot cancel another's: the token is remembered, which also makes a stop that reaches
+/// Rust before its start has looked still cancel it. A stop without a token (a web build that predates
+/// tokens) bumps `epoch`, which cancels every start that began before it, as it always did.
+/// Stops from the platform (notification, lock screen, audio focus) touch neither: they end the run in
+/// the slot and say nothing about a start that is waiting.
+struct Stops {
+    epoch: AtomicU64,
+    tokens: Mutex<VecDeque<(String, Instant)>>,
+}
+
+impl Stops {
+    const fn new() -> Self {
+        Self {
+            epoch: AtomicU64::new(0),
+            tokens: Mutex::new(VecDeque::new()),
+        }
+    }
+
+    /// Read before anything else when a start begins, so a stop that lands during its setup still cancels it.
+    fn began(&self) -> u64 {
+        self.epoch.load(Ordering::SeqCst)
+    }
+
+    /// Records a stop: for `token` alone, or, with none, for every start that began before it.
+    fn record(&self, token: Option<&str>) {
+        self.record_at(token, Instant::now());
+    }
+
+    fn record_at(&self, token: Option<&str>, now: Instant) {
+        let Some(token) = token else {
+            self.epoch.fetch_add(1, Ordering::SeqCst);
+            return;
+        };
+        let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
+        Self::expire(&mut tokens, now);
+        // A repeated stop starts the memory again, so the queue stays ordered oldest first.
+        tokens.retain(|(t, _)| t != token);
+        tokens.push_back((token.to_owned(), now));
+        while tokens.len() > STOPPED_TOKENS_MAX {
+            tokens.pop_front();
+        }
+    }
+
+    /// Whether a start that `began` at that epoch and carries `token` has been stopped.
+    fn cancelled(&self, began: u64, token: Option<&str>) -> bool {
+        self.cancelled_at(began, token, Instant::now())
+    }
+
+    fn cancelled_at(&self, began: u64, token: Option<&str>, now: Instant) -> bool {
+        if self.epoch.load(Ordering::SeqCst) != began {
+            return true;
+        }
+        let Some(token) = token else { return false };
+        let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
+        Self::expire(&mut tokens, now);
+        tokens.iter().any(|(t, _)| t == token)
+    }
+
+    fn expire(tokens: &mut VecDeque<(String, Instant)>, now: Instant) {
+        while tokens
+            .front()
+            .is_some_and(|(_, at)| now.saturating_duration_since(*at) >= STOPPED_TOKEN_TTL)
+        {
+            tokens.pop_front();
+        }
+    }
+}
+
 /// Capture blocks handed over by the platform, their bytes, and those dropped because the session
 /// was not keeping up. Plain counters: the capture thread does no formatting for them.
 static CAPTURE_BLOCKS: AtomicU64 = AtomicU64::new(0);
@@ -309,15 +411,26 @@ pub fn platform_event(input: Input) {
     deliver(&ACTIVE, input);
 }
 
-/// The in-app stop: marks every start that began before it as cancelled, then stops the run in `slot`.
-fn user_stop(slot: &Mutex<Option<Active>>, epoch: &AtomicU64) {
-    epoch.fetch_add(1, Ordering::SeqCst);
-    deliver(
-        slot,
-        Input::Stop {
-            reason: "user".into(),
-        },
-    );
+/// The in-app stop. With a `token`, cancels the start carrying it and stops the run in `slot` only if
+/// that run carries it too; without one, cancels every start that began before it and stops whatever
+/// runs. Returns the status of the run it stopped, for the caller to wait on.
+fn user_stop(
+    slot: &Mutex<Option<Active>>,
+    stops: &Stops,
+    token: Option<&str>,
+) -> Option<Arc<Mutex<Status>>> {
+    // Recorded before the delivery: a start that claims the slot in between sees it when it looks again.
+    stops.record(token);
+    let active = slot.lock().ok()?;
+    let active = active.as_ref()?;
+    if token.is_some() && active.token.as_deref() != token {
+        return None;
+    }
+    mark_stopping(&active.status);
+    let _ = active.control.send(Input::Stop {
+        reason: "user".into(),
+    });
+    Some(active.status.clone())
 }
 
 /// Hands an event to the run in `slot`. A stop marks the run as ending at once, so a start that
@@ -410,6 +523,19 @@ pub struct VoiceStartInput {
     pub target: GatewayTarget,
     pub session_id: String,
     pub mode: String,
+    /// Identifies this run, so the `voice_stop` that carries it cancels this start and no other.
+    /// Absent from a web build that predates it.
+    #[serde(default)]
+    pub token: Option<String>,
+}
+
+/// The input of `voice_stop`; the whole input is optional, for a web build that sends none.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceStopInput {
+    /// The token of the run being stopped. Without one, the stop applies to every start and run.
+    #[serde(default)]
+    pub token: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -491,24 +617,24 @@ fn try_claim(slot: &Mutex<Option<Active>>, new: Active) -> Result<(), (Refusal, 
 /// Reserves the single session slot. A live run refuses the start at once (`voice-busy`). A run that
 /// is already ending is waited for, up to `wait`: the stop came first, so the start that follows it
 /// has to follow it, not fail because the audio session is still being released. A `voice_stop` that
-/// comes after the start began (`epoch` no longer equals `began`, the value read when it began) cancels
+/// comes after the start began (the epoch moved past `began`, or it carries the start's own token) cancels
 /// the start with `voice-cancelled`: it is aimed at the run being started, which is not in the slot.
 async fn claim_slot(
     slot: &Mutex<Option<Active>>,
-    epoch: &AtomicU64,
+    stops: &Stops,
     began: u64,
     new: Active,
     wait: Duration,
     session_id: &str,
 ) -> Result<(), NativeError> {
-    claim_slot_between(slot, epoch, began, new, wait, session_id, || {}).await
+    claim_slot_between(slot, stops, began, new, wait, session_id, || {}).await
 }
 
 /// [`claim_slot`], calling `between` after each cancel check and before the claim it guards (tests use it
 /// to land a stop in that gap).
 async fn claim_slot_between(
     slot: &Mutex<Option<Active>>,
-    epoch: &AtomicU64,
+    stops: &Stops,
     began: u64,
     mut new: Active,
     wait: Duration,
@@ -516,10 +642,11 @@ async fn claim_slot_between(
     between: impl Fn(),
 ) -> Result<(), NativeError> {
     let id = new.id;
+    let token = new.token.clone();
     let started = Instant::now();
     let mut waited = false;
     loop {
-        if epoch.load(Ordering::SeqCst) != began {
+        if stops.cancelled(began, new.token.as_deref()) {
             return Err(stopped_while_waiting(id, session_id, started));
         }
         between();
@@ -527,7 +654,7 @@ async fn claim_slot_between(
             Ok(()) => {
                 // A Stop between the check above and the claim could not reach this run (it was not
                 // in the slot yet), so look again now that it is.
-                if epoch.load(Ordering::SeqCst) != began {
+                if stops.cancelled(began, token.as_deref()) {
                     give_back(slot, id);
                     return Err(stopped_while_waiting(id, session_id, started));
                 }
@@ -583,7 +710,8 @@ pub async fn voice_start<R: Runtime>(
     confine(&window)?;
     let started_at = Instant::now();
     // Read before anything else, so a `voice_stop` that lands during the setup below still cancels this start.
-    let began = STOP_EPOCH.load(Ordering::SeqCst);
+    let began = STOPS.began();
+    let token = parse_token(input.token.clone())?;
     let mode = Mode::parse(&input.mode).ok_or_else(NativeError::invalid_request)?;
     let path = voice_path(&input.session_id).ok_or_else(NativeError::invalid_path)?;
     let origin = CanonicalOrigin::parse(&input.target.origin)?;
@@ -607,10 +735,11 @@ pub async fn voice_start<R: Runtime>(
     let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     claim_slot(
         &ACTIVE,
-        &STOP_EPOCH,
+        &STOPS,
         began,
         Active {
             id,
+            token: token.clone(),
             control: control_tx.clone(),
             capture: capture_tx,
             status: status.clone(),
@@ -655,7 +784,7 @@ pub async fn voice_start<R: Runtime>(
     // The permission prompt can sit on screen for a while: an in-app stop meanwhile ends this start,
     // whatever the answer, before the platform audio session (and Android's foreground service) is
     // brought up for nothing.
-    if STOP_EPOCH.load(Ordering::SeqCst) != began {
+    if STOPS.cancelled(began, token.as_deref()) {
         diag_info!("event=voice_start_cancelled run={id} at=permissions");
         release();
         return Err(NativeError::voice_cancelled());
@@ -771,17 +900,18 @@ pub async fn voice_start<R: Runtime>(
 }
 
 #[tauri::command]
-pub async fn voice_stop<R: Runtime>(window: WebviewWindow<R>) -> Result<VoiceAck, NativeError> {
+pub async fn voice_stop<R: Runtime>(
+    window: WebviewWindow<R>,
+    input: Option<VoiceStopInput>,
+) -> Result<VoiceAck, NativeError> {
     confine(&window)?;
-    let status = ACTIVE
-        .lock()
-        .ok()
-        .and_then(|active| active.as_ref().map(|a| a.status.clone()));
+    let token = parse_token(input.and_then(|input| input.token))?;
+    let status = user_stop(&ACTIVE, &STOPS, token.as_deref());
     diag_info!(
-        "event=voice_stop_command running={}",
+        "event=voice_stop_command has_token={} running={}",
+        token.is_some(),
         status.as_ref().is_some_and(|s| lock_status(s).running)
     );
-    user_stop(&ACTIVE, &STOP_EPOCH);
     // Return once the session has ended, so a start in the same tick is not refused
     // as busy. Bounded: the stop is already on its way if the session is slow to end.
     if let Some(status) = status {
@@ -808,6 +938,22 @@ pub async fn voice_ptt<R: Runtime>(
 ) -> Result<VoiceAck, NativeError> {
     confine(&window)?;
     platform_event(Input::Ptt { down: input.down });
+    Ok(VoiceAck { ok: true })
+}
+
+/// The in-app control (or the lock screen, through the web) pauses voice mode: playback is held and
+/// nothing is listened for, until `voice_resume`.
+#[tauri::command]
+pub async fn voice_pause<R: Runtime>(window: WebviewWindow<R>) -> Result<VoiceAck, NativeError> {
+    confine(&window)?;
+    platform_event(Input::UserPause);
+    Ok(VoiceAck { ok: true })
+}
+
+#[tauri::command]
+pub async fn voice_resume<R: Runtime>(window: WebviewWindow<R>) -> Result<VoiceAck, NativeError> {
+    confine(&window)?;
+    platform_event(Input::UserResume);
     Ok(VoiceAck { ok: true })
 }
 
@@ -874,6 +1020,10 @@ async fn run_session(
     let mut play_commands = 0u64;
     // Set when the socket opens, cleared once `ready` has arrived (or the session ended).
     let mut ready_deadline: Option<tokio::time::Instant> = None;
+    // Set when the listener pauses, cleared when the pause ends: a pause does not go on for ever.
+    let mut user_pause_deadline: Option<tokio::time::Instant> = None;
+    // What the platform was last told about the pause (false: not paused).
+    let mut platform_user_paused = false;
     let mut pending = session.begin();
     loop {
         // The session has decided to end (a stop, a closed socket, an error): from here the platform
@@ -1010,6 +1160,10 @@ async fn run_session(
                 ready_deadline = None;
                 Input::ReadyTimeout
             }
+            _ = sleep_until(user_pause_deadline) => {
+                user_pause_deadline = None;
+                Input::UserPauseTimeout
+            }
             _ = sleep_until(reconnect_at) => {
                 reconnect_at = None;
                 match reopen(connection) {
@@ -1106,9 +1260,21 @@ async fn run_session(
             ready_deadline =
                 Some(tokio::time::Instant::now() + Duration::from_millis(READY_TIMEOUT_MS));
         }
+        let pause_input = matches!(input, Input::UserPause | Input::UserResume);
         pending = session.handle(input, clock.elapsed().as_millis() as u64);
         if session.state() != NativeState::Connecting {
             ready_deadline = None;
+        }
+        let user_paused = session.user_paused();
+        if user_paused && user_pause_deadline.is_none() {
+            user_pause_deadline =
+                Some(tokio::time::Instant::now() + Duration::from_millis(USER_PAUSE_HOLD_MS));
+        } else if !user_paused {
+            user_pause_deadline = None;
+        }
+        if pause_input || user_paused != platform_user_paused {
+            platform_user_paused = user_paused;
+            platform.command(PlatformCommand::UserPaused(user_paused));
         }
     }
     if let Some(started) = started.take() {
@@ -1138,9 +1304,9 @@ mod tests {
     use super::{
         claim_slot, claim_slot_between, deliver, give_back, lock_status, mark_stopping, try_claim,
         user_stop, valid_session_id, voice_path, voice_ptt, voice_start, voice_status, voice_stop,
-        Active, Refusal, Status,
+        Active, Refusal, Status, Stops, STOPPED_TOKENS_MAX, STOPPED_TOKEN_TTL,
     };
-    use super::{VoicePttInput, VoiceStartInput};
+    use super::{parse_token, VoicePttInput, VoiceStartInput, VoiceStopInput};
     use crate::{commands::NativeState, origin::GatewayTarget};
     use hundredfold_voice_core::session::Input;
     use std::{
@@ -1218,6 +1384,7 @@ mod tests {
             },
             session_id: "s1".into(),
             mode: "hands-free".into(),
+            token: None,
         }
     }
 
@@ -1245,7 +1412,7 @@ mod tests {
                     )
                     .await
                 ));
-                assert!(denied(voice_stop(window.clone()).await));
+                assert!(denied(voice_stop(window.clone(), None).await));
                 assert!(denied(
                     voice_ptt(window.clone(), VoicePttInput { down: true }).await
                 ));
@@ -1263,7 +1430,31 @@ mod tests {
             assert!(!status.running);
             assert_eq!(status.state, "idle");
             // Stopping with nothing running is a no-op, not an error.
-            assert!(voice_stop(main.clone()).await.expect("stop").ok);
+            assert!(voice_stop(main.clone(), None).await.expect("stop").ok);
+            // A stop for a start token, and an empty input, are no-ops here too; a malformed token is refused.
+            let token = |token: &str| {
+                Some(VoiceStopInput {
+                    token: Some(token.into()),
+                })
+            };
+            assert!(
+                voice_stop(main.clone(), token("a-1"))
+                    .await
+                    .expect("stop")
+                    .ok
+            );
+            assert!(
+                voice_stop(main.clone(), Some(VoiceStopInput { token: None }))
+                    .await
+                    .expect("stop")
+                    .ok
+            );
+            for bad in ["", "a b", &"x".repeat(65)] {
+                assert_eq!(
+                    voice_stop(main.clone(), token(bad)).await.unwrap_err().code,
+                    "invalid-request"
+                );
+            }
             assert!(
                 voice_ptt(main, VoicePttInput { down: true })
                     .await
@@ -1327,6 +1518,7 @@ mod tests {
         (
             Active {
                 id,
+                token: None,
                 control,
                 capture,
                 status,
@@ -1339,8 +1531,19 @@ mod tests {
         Mutex::new(Some(active))
     }
 
-    fn epoch() -> AtomicU64 {
-        AtomicU64::new(0)
+    fn stops() -> Stops {
+        Stops::new()
+    }
+
+    /// A run (or start) carrying the start token `token`.
+    fn token_run(
+        id: u64,
+        token: &str,
+        status: Arc<Mutex<Status>>,
+    ) -> (Active, mpsc::UnboundedReceiver<Input>) {
+        let (mut active, inbox) = run(id, status);
+        active.token = Some(token.to_owned());
+        (active, inbox)
     }
 
     fn held_by(slot: &Mutex<Option<Active>>) -> Option<u64> {
@@ -1420,7 +1623,7 @@ mod tests {
             });
             claim_slot(
                 &slot,
-                &epoch(),
+                &stops(),
                 0,
                 run(2, status(true, false)).0,
                 Duration::from_secs(5),
@@ -1446,7 +1649,7 @@ mod tests {
             });
             claim_slot(
                 &slot,
-                &epoch(),
+                &stops(),
                 0,
                 run(2, status(true, false)).0,
                 Duration::from_secs(5),
@@ -1463,7 +1666,7 @@ mod tests {
         let started = Instant::now();
         let outcome = tauri::async_runtime::block_on(claim_slot(
             &slot,
-            &epoch(),
+            &stops(),
             0,
             run(2, status(true, false)).0,
             Duration::from_millis(120),
@@ -1480,7 +1683,7 @@ mod tests {
         let started = Instant::now();
         let outcome = tauri::async_runtime::block_on(claim_slot(
             &slot,
-            &epoch(),
+            &stops(),
             0,
             run(2, status(true, false)).0,
             Duration::from_secs(30),
@@ -1497,18 +1700,18 @@ mod tests {
         // up rather than claim the slot once the old run has ended.
         let ending = status(true, true);
         let slot = slot_with(run(1, ending.clone()).0);
-        let epoch = epoch();
-        let began = epoch.load(Ordering::SeqCst);
+        let stops = stops();
+        let began = stops.began();
         let outcome = std::thread::scope(|scope| {
             scope.spawn(|| {
                 std::thread::sleep(Duration::from_millis(100));
-                user_stop(&slot, &epoch);
+                user_stop(&slot, &stops, None);
                 std::thread::sleep(Duration::from_millis(200));
                 ending.lock().unwrap().running = false;
             });
             tauri::async_runtime::block_on(claim_slot(
                 &slot,
-                &epoch,
+                &stops,
                 began,
                 run(2, status(true, false)).0,
                 Duration::from_secs(3),
@@ -1523,9 +1726,9 @@ mod tests {
     fn a_stop_that_came_before_the_start_began_waiting_does_not_cancel_it() {
         let ending = status(true, false);
         let slot = slot_with(run(1, ending.clone()).0);
-        let epoch = epoch();
-        user_stop(&slot, &epoch);
-        let began = epoch.load(Ordering::SeqCst);
+        let stops = stops();
+        user_stop(&slot, &stops, None);
+        let began = stops.began();
         let release = ending.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(50));
@@ -1533,7 +1736,7 @@ mod tests {
         });
         let outcome = tauri::async_runtime::block_on(claim_slot(
             &slot,
-            &epoch,
+            &stops,
             began,
             run(2, status(true, false)).0,
             Duration::from_secs(3),
@@ -1549,8 +1752,8 @@ mod tests {
         // about the start that is waiting for it, and the old run's own teardown may send one.
         let ending = status(true, true);
         let slot = slot_with(run(1, ending.clone()).0);
-        let epoch = epoch();
-        let began = epoch.load(Ordering::SeqCst);
+        let stops = stops();
+        let began = stops.began();
         let outcome = std::thread::scope(|scope| {
             scope.spawn(|| {
                 std::thread::sleep(Duration::from_millis(60));
@@ -1565,7 +1768,7 @@ mod tests {
             });
             tauri::async_runtime::block_on(claim_slot(
                 &slot,
-                &epoch,
+                &stops,
                 began,
                 run(2, status(true, false)).0,
                 Duration::from_secs(3),
@@ -1581,17 +1784,17 @@ mod tests {
         // The slot is free, so the claim succeeds at once; the stop lands after the cancel check and
         // before the claim, when it could not reach the run being started. The start must not keep it.
         let slot: Mutex<Option<Active>> = Mutex::new(None);
-        let epoch = epoch();
-        let began = epoch.load(Ordering::SeqCst);
+        let stops = stops();
+        let began = stops.began();
         let outcome = tauri::async_runtime::block_on(claim_slot_between(
             &slot,
-            &epoch,
+            &stops,
             began,
             run(2, status(true, false)).0,
             Duration::from_secs(1),
             "s1",
             || {
-                epoch.fetch_add(1, Ordering::SeqCst);
+                stops.record(None);
             },
         ));
         assert_eq!(outcome.unwrap_err().code, "voice-cancelled");
@@ -1619,6 +1822,232 @@ mod tests {
         give_back(&slot, 2);
         assert_eq!(held_by(&slot), Some(3));
         assert!(lock_status(&later).running);
+    }
+
+    #[test]
+    fn a_token_stop_cancels_its_own_start_while_it_waits_for_the_teardown() {
+        // The run before is ending (it has its own token); a start for token "a" waits for it and the
+        // stop for "a" comes: the start gives up, and the ending run is left as it was.
+        let ending = status(true, true);
+        let (old, mut old_inbox) = token_run(1, "old", ending.clone());
+        let slot = slot_with(old);
+        let stops = stops();
+        let began = stops.began();
+        let outcome = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(100));
+                // The ending run is not "a": nothing is delivered to it, so there is nothing to wait on.
+                assert!(user_stop(&slot, &stops, Some("a")).is_none());
+                std::thread::sleep(Duration::from_millis(200));
+                ending.lock().unwrap().running = false;
+            });
+            tauri::async_runtime::block_on(claim_slot(
+                &slot,
+                &stops,
+                began,
+                token_run(2, "a", status(true, false)).0,
+                Duration::from_secs(3),
+                "s1",
+            ))
+        });
+        assert_eq!(outcome.unwrap_err().code, "voice-cancelled");
+        assert_eq!(held_by(&slot), Some(1));
+        assert!(old_inbox.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_token_stop_for_another_controller_does_not_cancel_a_waiting_start() {
+        // Controller A repeats its stop (its start was answered after its stop) while controller B's
+        // start waits for the teardown. A's stop carries A's token, so B's start is untouched.
+        let ending = status(true, true);
+        let slot = slot_with(token_run(1, "old", ending.clone()).0);
+        let stops = stops();
+        let began = stops.began();
+        let outcome = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(60));
+                user_stop(&slot, &stops, Some("a"));
+                std::thread::sleep(Duration::from_millis(60));
+                ending.lock().unwrap().running = false;
+            });
+            tauri::async_runtime::block_on(claim_slot(
+                &slot,
+                &stops,
+                began,
+                token_run(2, "b", status(true, false)).0,
+                Duration::from_secs(3),
+                "s2",
+            ))
+        });
+        assert!(outcome.is_ok(), "{:?}", outcome.err().map(|e| e.code));
+        assert_eq!(held_by(&slot), Some(2));
+    }
+
+    #[test]
+    fn a_token_stop_stops_only_the_run_that_carries_it() {
+        let live = status(true, false);
+        let (active, mut inbox) = token_run(1, "a", live.clone());
+        let slot = slot_with(active);
+        let stops = stops();
+        // Another controller's stop: the run goes on.
+        assert!(user_stop(&slot, &stops, Some("b")).is_none());
+        assert!(!lock_status(&live).stopping);
+        assert!(inbox.try_recv().is_err());
+        // Its own stop ends it, and hands back the status to wait on.
+        let stopped = user_stop(&slot, &stops, Some("a")).expect("the run carries the token");
+        assert!(Arc::ptr_eq(&stopped, &live));
+        assert!(lock_status(&live).stopping);
+        assert!(matches!(inbox.try_recv(), Ok(Input::Stop { .. })));
+    }
+
+    #[test]
+    fn a_token_stop_after_the_start_claimed_the_slot_stops_that_run() {
+        // The repeat stop of `native_stop_after_start`: the start has been answered, so its run is in the slot.
+        let stops = stops();
+        let began = stops.began();
+        let slot: Mutex<Option<Active>> = Mutex::new(None);
+        let live = status(true, false);
+        let outcome = tauri::async_runtime::block_on(claim_slot(
+            &slot,
+            &stops,
+            began,
+            token_run(2, "a", live.clone()).0,
+            Duration::from_secs(1),
+            "s1",
+        ));
+        assert!(outcome.is_ok());
+        assert!(user_stop(&slot, &stops, Some("a")).is_some());
+        assert!(lock_status(&live).stopping);
+    }
+
+    #[test]
+    fn a_token_stop_that_arrives_before_its_start_began_still_cancels_it() {
+        // IPC reorder: the stop reaches Rust first, so there is no run to stop and no epoch to compare.
+        let slot: Mutex<Option<Active>> = Mutex::new(None);
+        let stops = stops();
+        assert!(user_stop(&slot, &stops, Some("a")).is_none());
+        let began = stops.began();
+        let outcome = tauri::async_runtime::block_on(claim_slot(
+            &slot,
+            &stops,
+            began,
+            token_run(2, "a", status(true, false)).0,
+            Duration::from_secs(1),
+            "s1",
+        ));
+        assert_eq!(outcome.unwrap_err().code, "voice-cancelled");
+        assert_eq!(held_by(&slot), None);
+        // A start for another token is not affected by it.
+        let other = tauri::async_runtime::block_on(claim_slot(
+            &slot,
+            &stops,
+            began,
+            token_run(3, "b", status(true, false)).0,
+            Duration::from_secs(1),
+            "s2",
+        ));
+        assert!(other.is_ok());
+        assert_eq!(held_by(&slot), Some(3));
+    }
+
+    #[test]
+    fn a_token_stop_between_the_check_and_the_claim_gives_the_slot_back() {
+        let slot: Mutex<Option<Active>> = Mutex::new(None);
+        let stops = stops();
+        let began = stops.began();
+        let outcome = tauri::async_runtime::block_on(claim_slot_between(
+            &slot,
+            &stops,
+            began,
+            token_run(2, "a", status(true, false)).0,
+            Duration::from_secs(1),
+            "s1",
+            || stops.record(Some("a")),
+        ));
+        assert_eq!(outcome.unwrap_err().code, "voice-cancelled");
+        assert_eq!(held_by(&slot), None);
+    }
+
+    #[test]
+    fn a_stop_without_a_token_keeps_stopping_whatever_runs_and_cancelling_every_start() {
+        // A web build that predates tokens: `voice_stop` stops the run in the slot, token or not, and
+        // cancels every start that began before it (a start that carries a token included).
+        let live = status(true, false);
+        let (active, mut inbox) = token_run(1, "a", live.clone());
+        let slot = slot_with(active);
+        let stops = stops();
+        let began = stops.began();
+        assert!(user_stop(&slot, &stops, None).is_some());
+        assert!(lock_status(&live).stopping);
+        assert!(matches!(inbox.try_recv(), Ok(Input::Stop { .. })));
+        let cancelled = tauri::async_runtime::block_on(claim_slot(
+            &Mutex::new(None),
+            &stops,
+            began,
+            token_run(2, "b", status(true, false)).0,
+            Duration::from_secs(1),
+            "s2",
+        ));
+        assert_eq!(cancelled.unwrap_err().code, "voice-cancelled");
+        // And a stop without a token leaves a start that began after it alone, as before.
+        let after = stops.began();
+        let ok = tauri::async_runtime::block_on(claim_slot(
+            &Mutex::new(None),
+            &stops,
+            after,
+            run(3, status(true, false)).0,
+            Duration::from_secs(1),
+            "s3",
+        ));
+        assert!(ok.is_ok());
+    }
+
+    #[test]
+    fn a_token_stop_does_not_move_the_epoch() {
+        let stops = stops();
+        let began = stops.began();
+        stops.record(Some("a"));
+        assert_eq!(stops.began(), began);
+        assert!(!stops.cancelled(began, None));
+        assert!(!stops.cancelled(began, Some("b")));
+        assert!(stops.cancelled(began, Some("a")));
+    }
+
+    #[test]
+    fn stopped_tokens_are_remembered_briefly_and_boundedly() {
+        let stops = stops();
+        let t0 = Instant::now();
+        stops.record_at(Some("a"), t0);
+        stops.record_at(Some("a"), t0);
+        assert_eq!(stops.tokens.lock().unwrap().len(), 1);
+        assert!(stops.cancelled_at(
+            0,
+            Some("a"),
+            t0 + STOPPED_TOKEN_TTL - Duration::from_secs(1)
+        ));
+        assert!(!stops.cancelled_at(0, Some("a"), t0 + STOPPED_TOKEN_TTL));
+        // The oldest go first once the limit is passed.
+        for n in 0..=STOPPED_TOKENS_MAX {
+            stops.record_at(Some(&format!("t{n}")), t0);
+        }
+        assert_eq!(stops.tokens.lock().unwrap().len(), STOPPED_TOKENS_MAX);
+        assert!(!stops.cancelled_at(0, Some("t0"), t0));
+        assert!(stops.cancelled_at(0, Some(&format!("t{STOPPED_TOKENS_MAX}")), t0));
+    }
+
+    #[test]
+    fn a_start_token_is_a_short_safe_identifier() {
+        assert_eq!(parse_token(None).unwrap(), None);
+        assert_eq!(
+            parse_token(Some("3f2a-9c_D".into())).unwrap().as_deref(),
+            Some("3f2a-9c_D")
+        );
+        for bad in ["", "a b", "a\nb", "é", &"x".repeat(65)] {
+            assert_eq!(
+                parse_token(Some(bad.into())).unwrap_err().code,
+                "invalid-request"
+            );
+        }
     }
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]

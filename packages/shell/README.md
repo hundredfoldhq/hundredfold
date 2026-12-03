@@ -78,14 +78,16 @@ Everything below is specified in `specs/009-voice-mode/contracts/native-voice.md
 
 | Command | Input | Result |
 |---|---|---|
-| `voice_start` | `{ target, sessionId, mode: "hands-free" \| "push-to-talk" }` and an event channel | `{ ok }`, or an error code: `permission-denied`, `not-paired`, `unsupported`, `voice-busy`, `voice-cancelled`, `voice-audio-stuck`, `invalid-path`, `invalid-request`, `transport-failed` |
-| `voice_stop` | none | `{ ok }` |
+| `voice_start` | `{ target, sessionId, mode: "hands-free" \| "push-to-talk", token? }` and an event channel | `{ ok }`, or an error code: `permission-denied`, `not-paired`, `unsupported`, `voice-busy`, `voice-audio-stuck`, `invalid-path`, `invalid-request`, `transport-failed` |
+| `voice_stop` | `{ token? }` or none: with the run's start token it cancels only that start (see `specs/009-voice-mode/contracts/native-voice.md`) | `{ ok }` |
 | `voice_ptt` | `{ down }` | `{ ok }` |
+| `voice_pause` | none | `{ ok }` |
+| `voice_resume` | none | `{ ok }` |
 | `voice_status` | none | `{ running, state }` (`idle`, `connecting`, `running`, `paused`, `stopped`) |
 
 They are confined to the local `main` window like the other four, and the bundle
 exposes them to the web app as `window.__HUNDREDFOLD_NATIVE__.{voiceStart, voiceStop,
-voicePtt, voiceStatus}` on the mobile shells only (the desktop shell leaves them
+voicePtt, voicePause, voiceResume, voiceStatus}` on the mobile shells only (the desktop shell leaves them
 out, so the web app keeps using the browser's audio there); `voiceStart(input, onFrame)`
 passes the channel's messages to `onFrame`. Error codes are kebab-case, like the
 shell's other native errors.

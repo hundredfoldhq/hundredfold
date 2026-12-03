@@ -165,7 +165,7 @@ export class LocalTtsProvider implements TtsProvider {
 }
 
 /** The sidecar's Silero VAD as a `VadStream`. */
-export function openLocalVad(local: LocalSpeech, vad: Omit<ResolvedVoiceConfig["vad"], "unfinishedHoldMs">): VadStream {
+export function openLocalVad(local: LocalSpeech, vad: Omit<ResolvedVoiceConfig["vad"], "unfinishedHoldMs" | "afterInterruptSilenceMs">): VadStream {
   const { threshold, minSpeechMs, silenceMs, prerollMs } = vad;
   return local.client.vad(randomUUID(), { threshold, minSpeechMs, silenceMs, prerollMs });
 }

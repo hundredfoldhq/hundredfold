@@ -163,6 +163,18 @@ describe("endings", () => {
     expect(lost.error).toBe("Voice connection lost.")
   })
 
+  it("a listener's pause held through a reconnection is still the listener's pause once the gateway is ready again", () => {
+    const paused = run([{ type: "native-state", state: "paused", reason: "user" }], on())
+    expect(paused.status).toBe("user-paused")
+    const reconnecting = run([{ type: "native-state", state: "connecting", reason: "reconnecting" }], paused)
+    expect(reconnecting.status).toBe("connecting")
+    const back = run([frame(READY), { type: "native-state", state: "paused", reason: "user" }], reconnecting)
+    expect(back.status).toBe("user-paused")
+    expect(back.notice).toBeNull()
+    // The resume then carries on as it does without a reconnection.
+    expect(run([{ type: "native-state", state: "running" }], back).status).toBe("on")
+  })
+
   it("a reconnecting report after voice mode was turned off changes nothing", () => {
     const off = INITIAL_VOICE_STATE
     expect(run([{ type: "native-state", state: "connecting", reason: "reconnecting" }], off)).toBe(off)
@@ -257,5 +269,26 @@ describe("a pause the user asked for", () => {
     const suspended = run([{ type: "suspended" }], on())
     expect(run([{ type: "user-paused" }], suspended).status).toBe("suspended")
     expect(run([{ type: "user-paused" }, { type: "resumed" }], on()).status).toBe("on")
+  })
+})
+
+describe("the shell's pause the listener made", () => {
+  const userPause: VoiceAction = { type: "native-state", state: "paused", reason: "user" }
+
+  it("is user-paused with no notice, from running or a connecting run, and not from off", () => {
+    expect(run([userPause], on())).toMatchObject({ status: "user-paused", notice: null, needsTap: false })
+    expect(run([userPause]).status).toBe("off")
+  })
+
+  it("drops what was being heard and a pending tap request", () => {
+    const heard = run([frame({ type: "vad", speaking: true }), { type: "needs-tap" }], on())
+    expect(run([userPause], heard)).toMatchObject({ vadSpeaking: false, partial: "", needsTap: false })
+  })
+
+  it("running brings it back to on, and a call outranks it until it ends", () => {
+    expect(run([userPause, { type: "native-state", state: "running" }], on()).status).toBe("on")
+    const call: VoiceAction = { type: "native-state", state: "paused", reason: "interruption" }
+    expect(run([userPause, call], on()).status).toBe("paused")
+    expect(run([userPause, call, userPause], on()).status).toBe("user-paused")
   })
 })

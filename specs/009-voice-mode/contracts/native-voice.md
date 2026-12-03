@@ -7,9 +7,11 @@ client handles audio itself.
 
 | Command | Input | Result |
 |---|---|---|
-| `voice_start` | `{ target, sessionId, mode }` | `{ ok }`, or an error code: `permission-denied`, `not-paired`, `unsupported`, `voice-busy`, `voice-cancelled`, `voice-audio-stuck`, `invalid-path`, `invalid-request`, `transport-failed` |
-| `voice_stop` | — | `{ ok }` |
+| `voice_start` | `{ target, sessionId, mode, token? }` | `{ ok }`, or an error code: `permission-denied`, `not-paired`, `unsupported`, `voice-busy`, `voice-cancelled`, `voice-audio-stuck`, `invalid-path`, `invalid-request`, `transport-failed` |
+| `voice_stop` | `{ token? }`, or nothing | `{ ok }` (`invalid-request` for a malformed token) |
 | `voice_ptt` | `{ down: boolean }` | `{ ok }` |
+| `voice_pause` | — | `{ ok }` |
+| `voice_resume` | — | `{ ok }` |
 | `voice_status` | — | `{ running, state }` |
 
 `voice_start` opens `/ws/voice/:sessionId` through the existing `stream` machinery (same
@@ -30,6 +32,29 @@ answers the prompt. Once the start is past that, a stop ends the run it is bring
 may answer `transport-failed`; the web side shows no error for a start that has been stopped or
 replaced by a newer start, whatever it answers. The web side also repeats its stop if a start was
 answered after it.
+
+### Start tokens
+
+The web side mints a `token` for each run and sends it in `voice_start` and in every `voice_stop` meant for
+that run, the repeat stop included: 1 to 64 characters of letters, digits, `-` and `_` (anything else is
+`invalid-request`). The shell keeps it with the run.
+
+- A `voice_stop` **with** a token cancels only the start carrying that token (waiting for the ending run,
+  or in the permission prompt) and stops the run in the slot only if that run carries it too. Another
+  control's start, or its run, is left alone, so one chat's repeat stop cannot cancel another chat's start.
+- The shell remembers a stopped token for five minutes (the 64 most recent), so a `voice_stop` that reaches
+  it before its `voice_start` has looked still cancels that start (`voice-cancelled`); the two IPC calls
+  can arrive in either order.
+- A `voice_stop` **without** a token (a web build that predates tokens) behaves as it always did: it stops
+  whatever runs, and cancels every start that began before it, a token-bearing one included. Stops from the
+  platform carry no token and never cancel a start.
+- A token stop never ends a run it did not start: when the run in the slot carries another token (or none),
+  it is a no-op answered `ok`. The web side therefore repeats a stop with the run's own token whenever a
+  start is answered after its stop, even if a newer start has begun since. A page reload that leaves a
+  run behind cannot stop it with a token either (the new page's tokens match nothing); only a token-less
+  stop or a platform stop ends it.
+- A `voice_start` without a token is accepted, and is cancelled only by a token-less stop.
+- A shell that predates tokens ignores the field and the argument, so a newer web build still works there.
 
 The platform's audio calls (Swift, Kotlin) run on a thread of their own for each run, never on the
 session loop, so a call that never returns cannot stop the socket, the gateway's frames or a stop from
@@ -52,6 +77,20 @@ conversation for the client, plays the replies it missed, and reports `running` 
 beeps). Events from an earlier connection are ignored. The run gives up two minutes after the
 connection was lost and ends `stopped` with `socket_closed`. A deliberate ending is never retried:
 a `1000` close (a bye, a take-over by another device), the `44xx` codes, or a lost pairing.
+
+Pauses and reconnecting. A pause (a call, or the listener's from the headset, the lock screen or the in-app
+control) is the listener's, not the socket's, so it holds across a lost connection and a reconnection, and
+one that begins or ends while the connection is being got back counts too. While reconnecting the run keeps
+reporting `connecting` (`reconnecting`) and sends nothing up, whatever a pause would have said or sent. On the
+new connection's `ready` it reports `paused` (with its reason) if a pause is still on, and then sends no
+`resume`: the one `resume` is sent when the last pause ends, with the time since the first pause began (or, if
+none is on, since the connection was lost). The listener's ten-minute hold keeps counting through a
+reconnection and ends the run the same way.
+
+Stops and slots. A `voice_stop` (with or without a token), a platform stop, or the give-up after two minutes of
+reconnecting ends the run like any other; the run keeps the voice slot until its platform stop has returned, or
+three seconds (see above), so a start waiting on it (and cancellable by its own token) is not refused as busy
+while the stop is still running.
 
 ## Events (Rust → web), on a Tauri channel
 
@@ -91,8 +130,25 @@ feature.
 | Playback | `AVAudioPlayerNode` queue, flushable | `AudioTrack` streaming, flushable |
 | Sound cue | `AVAudioPlayerNode` of its own, looped; never in the speech queue | `AudioTrack` of its own (static, looped) on the capture's audio session; never in the speech queue |
 | Onset detector | RMS over 20 ms frames, `minSpeechMs` hold (same parameters as `ready.onset`) | same |
-| Lock-screen control | Now Playing info ("Voice mode on"), remote `pause`/`stop` → `voice_stop` | notification action "Stop" → `voice_stop` |
+| Lock-screen control | Now Playing info ("Voice mode on"), remote `pause` → user pause, `play` → user resume, `togglePlayPause` → toggle, `stop` → `voice_stop` | notification action "Stop" → `voice_stop` |
 | Permissions | `NSMicrophoneUsageDescription` | `RECORD_AUDIO`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, `POST_NOTIFICATIONS` |
+
+The listener's own pause is separate from an interruption. On iOS 17+ the app runs in
+`.playAndRecord` / `.voiceChat`, which the system treats as a call, so an AirPods stem press is the
+call-mute gesture: the system mutes the input and posts
+`AVAudioApplication.inputMuteStateChangeNotification`. Muted maps to `Input::UserPause` and unmuted to
+`Input::UserResume` (`hf_voice_on_user_pause` / `hf_voice_on_user_resume`); the lock screen's pause and
+play, and the web control's `voice_pause` / `voice_resume`, send the same two inputs, and the platform
+keeps the system's input mute in step with the session's state (`PlatformCommand::UserPaused`). A user
+pause holds playback (not flushed, so speech carries on where it stopped), sends no capture, releases a
+held push-to-talk button and makes no cue; it is reported as `native_state {state: "paused", reason:
+"user"}`, and a resume tells the gateway `resume {suspendedMs}`. A user pause and an interruption are
+independent: the end of a call does not resume a user pause, and a resume during a call waits for the
+call to end (while both hold, the state says `interruption`). A user pause that lasts 10 minutes ends
+voice mode (`native_state {state: "stopped", reason: "user"}`); the browser client's pause instead asks for a tap after ten minutes.
+While paused (either pause) the onset detector is not consulted: the platform does not listen for
+speech over the held sentence, and the core ignores an onset it still reports.
+Duplicate pauses and resumes do nothing.
 
 A transient interruption (a phone call, Siri, a short focus loss) pauses capture and
 playback, reported as `native_state {state: "paused", reason: "interruption"}`, and resumes

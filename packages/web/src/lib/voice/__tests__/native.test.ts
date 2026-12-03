@@ -30,7 +30,7 @@ describe("NativeVoiceSession", () => {
     const { value, voiceStart, send } = bridge()
     const session = new NativeVoiceSession(value, { sessionId: "s1", mode: "hands-free", origin: ORIGIN })
     const started = session.start()
-    expect(voiceStart.mock.calls[0][0]).toEqual({ target: { origin: ORIGIN }, sessionId: "s1", mode: "hands-free" })
+    expect(voiceStart.mock.calls[0][0]).toEqual({ target: { origin: ORIGIN }, sessionId: "s1", mode: "hands-free", token: expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/) })
     expect(voicePhase(session.getSnapshot())).toBe("connecting")
     await started
     send(READY)
@@ -46,6 +46,20 @@ describe("NativeVoiceSession", () => {
     const { value, voiceStart } = bridge()
     void new NativeVoiceSession(value, { sessionId: "s1", mode: "hands-free", origin: ORIGIN }).start()
     expect(voiceStart).toHaveBeenCalledTimes(1)
+  })
+
+  it("stops with the token it started with, and each start has its own", async () => {
+    const { value, voiceStart } = bridge()
+    const session = new NativeVoiceSession(value, { sessionId: "s1", mode: "hands-free", origin: ORIGIN })
+    await session.start()
+    const first = (voiceStart.mock.calls[0][0] as { token: string }).token
+    session.stop()
+    expect(value.voiceStop).toHaveBeenLastCalledWith({ token: first })
+    await session.start()
+    const second = (voiceStart.mock.calls[1][0] as { token: string }).token
+    expect(second).not.toBe(first)
+    session.stop()
+    expect(value.voiceStop).toHaveBeenLastCalledWith({ token: second })
   })
 
   it("stops through voice_stop and ignores frames that arrive after", async () => {
@@ -398,6 +412,76 @@ describe("NativeVoiceSession native_state events", () => {
     expect(session.getSnapshot().notice).toBeNull()
   })
 
+  it("a pause the listener made shows the user-paused control with no call notice, and running brings it back", async () => {
+    const { session, send } = await running()
+    send({ type: "native_state", state: "paused", reason: "user" })
+    expect(voicePhase(session.getSnapshot())).toBe("user-paused")
+    expect(session.getSnapshot()).toMatchObject({ status: "user-paused", notice: null, needsTap: false, vadSpeaking: false, partial: "" })
+    send({ type: "native_state", state: "running" })
+    expect(voicePhase(session.getSnapshot())).toBe("listening")
+  })
+
+  it("a call on top of a user pause shows the call, and the pause comes back when the call ends", async () => {
+    const { session, send } = await running()
+    send({ type: "native_state", state: "paused", reason: "user" })
+    send({ type: "native_state", state: "paused", reason: "interruption" })
+    expect(voicePhase(session.getSnapshot())).toBe("paused")
+    send({ type: "native_state", state: "paused", reason: "user" })
+    expect(voicePhase(session.getSnapshot())).toBe("user-paused")
+  })
+
+  it("a user pause that ran out ends voice mode quietly", async () => {
+    const { session, send } = await running()
+    send({ type: "native_state", state: "paused", reason: "user" })
+    send({ type: "native_state", state: "stopped", reason: "user" })
+    expect(session.getSnapshot()).toMatchObject({ status: "off", error: null })
+  })
+
+  it("a user pause after the session was stopped changes nothing", async () => {
+    const { session, send } = await running()
+    session.stop()
+    send({ type: "native_state", state: "paused", reason: "user" })
+    expect(voicePhase(session.getSnapshot())).toBe("off")
+  })
+
+  it("tap to resume while user-paused calls voice_resume, and the state waits for the shell", async () => {
+    const voiceResume = vi.fn(async () => ({ ok: true }))
+    const { session, send } = await runningWith({ voiceResume })
+    send({ type: "native_state", state: "paused", reason: "user" })
+    await session.resumeFromTap()
+    expect(voiceResume).toHaveBeenCalledTimes(1)
+    expect(voicePhase(session.getSnapshot())).toBe("user-paused")
+    send({ type: "native_state", state: "running" })
+    expect(voicePhase(session.getSnapshot())).toBe("listening")
+  })
+
+  it("a tap that is not on a user pause does not call voice_resume (a call's pause resumes itself)", async () => {
+    const voiceResume = vi.fn(async () => ({ ok: true }))
+    const { session, send } = await runningWith({ voiceResume })
+    await session.resumeFromTap()
+    send({ type: "native_state", state: "paused", reason: "interruption" })
+    await session.resumeFromTap()
+    expect(voiceResume).not.toHaveBeenCalled()
+  })
+
+  it("a failed or missing voice_resume is not an error to show", async () => {
+    const failing = await runningWith({ voiceResume: vi.fn(async () => { throw new Error("boom") }) })
+    failing.send({ type: "native_state", state: "paused", reason: "user" })
+    await expect(failing.session.resumeFromTap()).resolves.toBeUndefined()
+    expect(failing.session.getSnapshot().error).toBeNull()
+    const older = await running()
+    older.send({ type: "native_state", state: "paused", reason: "user" })
+    await expect(older.session.resumeFromTap()).resolves.toBeUndefined()
+  })
+
+  async function runningWith(overrides: Partial<NativeVoiceBridge>) {
+    const rig = bridge(overrides)
+    const session = new NativeVoiceSession(rig.value, { sessionId: "s", mode: "hands-free", origin: ORIGIN })
+    await session.start()
+    rig.send(READY)
+    return { ...rig, session }
+  }
+
   it.each([
     [4409, /in use on this chat by someone else/],
     [4429, /Too many voice sessions on this gateway/],
@@ -510,7 +594,7 @@ describe("NativeVoiceSession on a chat that does not exist yet", () => {
     const session = new NativeVoiceSession(value, { sessionId: starter, mode: "hands-free", origin: ORIGIN })
     await session.start()
     expect(starter.create).toHaveBeenCalledTimes(1)
-    expect(voiceStart.mock.calls[0][0]).toEqual({ target: { origin: ORIGIN }, sessionId: "new-1", mode: "hands-free" })
+    expect(voiceStart.mock.calls[0][0]).toEqual({ target: { origin: ORIGIN }, sessionId: "new-1", mode: "hands-free", token: expect.any(String) })
     expect(session.boundSessionId()).toBe("new-1")
     expect(starter.bind).toHaveBeenCalledExactlyOnceWith("new-1", session)
     expect(starter.bind.mock.invocationCallOrder[0]).toBeLessThan(voiceStart.mock.invocationCallOrder[0])

@@ -116,7 +116,7 @@ export async function deliverVoiceMessage(context: ApiContext, delivery: VoiceDe
   if (mode === "steer" && isSteerableEngine(engine)) {
     registerSteeredDelivery(queueItemId, Promise.resolve().then(() => engine.steer(session.id, enginePrompt)));
   }
-  dispatchWebSessionRun(session, enginePrompt, engine, context, { queueItemId, operatorTurn: delivery.operator });
+  dispatchWebSessionRun(session, enginePrompt, engine, context, { queueItemId, operatorTurn: delivery.operator, userTurn: true });
   return { messageId };
 }
 
