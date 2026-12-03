@@ -124,8 +124,18 @@ export function claimIncomingTurn(turn: IncomingTurn): IncomingTurnClaim {
     let queueItemId: string | undefined;
     if (turn.isNotification) {
       if (turn.dedupeKey && turn.dedupeWindowMs !== undefined) {
+        // Accepted means the target has it or will read it. A row cancelled unread (withdrawn by its
+        // sender, taken back by a stop) never will, so a retry of that key is a new send. A row
+        // cancelled because it was folded into another row of the lane is read with that one.
         const earlier = db.prepare(
-          'SELECT id FROM queue_items WHERE dedupe_key = ? AND created_at >= ? ORDER BY created_at DESC, rowid DESC LIMIT 1',
+          `SELECT q.id FROM queue_items q
+            WHERE q.dedupe_key = ? AND q.created_at >= ?
+              AND (q.status IN ('pending', 'running', 'completed')
+                OR (q.status = 'cancelled' AND q.message_id IS NOT NULL AND EXISTS (
+                      SELECT 1 FROM queue_items m, json_each(CASE WHEN json_valid(m.dispatch_payload) THEN m.dispatch_payload ELSE '{}' END, '$.foldedMessageIds') f
+                       WHERE m.session_id = q.session_id AND m.status IN ('pending', 'running', 'completed')
+                         AND f.value = q.message_id)))
+            ORDER BY q.created_at DESC, q.rowid DESC LIMIT 1`,
         ).get(turn.dedupeKey, new Date(Date.now() - turn.dedupeWindowMs).toISOString()) as { id: string } | undefined;
         if (earlier) return duplicateClaim(db, turn, earlier.id);
       }

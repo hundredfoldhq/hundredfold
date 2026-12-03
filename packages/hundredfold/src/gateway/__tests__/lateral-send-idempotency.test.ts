@@ -207,6 +207,60 @@ describe("a send named with an idempotency key lands once", () => {
     expect(prompts).toHaveLength(1);
   });
 
+  /** A target parked behind a long turn, so what is sent to it stays `pending`. */
+  function parkedTarget(name: string) {
+    const { engine, release } = blockingEngine();
+    const queue = new queueModule.SessionQueue();
+    const context = makeContext(engine, queue);
+    const target = createParent(`${name}-target`);
+    const caller = createParent(`${name}-caller`);
+    let releaseBlocker!: () => void;
+    const blocked = new Promise<void>((resolve) => { releaseBlocker = resolve; });
+    void queue.enqueue(target.sessionKey, () => blocked);
+    return { context, target, caller, finish: () => { releaseBlocker(); release(); } };
+  }
+
+  it("sends again under a key whose first send was cancelled unread", async () => {
+    const { context, target, caller, finish } = parkedTarget("keyed-cancelled");
+    const first = await post(context, target.id, { message: "do X", idempotencyKey: "kc" }, toolHeaders(caller.id));
+    dbModule.initDb().prepare("UPDATE queue_items SET status = 'cancelled' WHERE id = ?").run(first.body.queueItemId);
+
+    const again = await post(context, target.id, { message: "do X", idempotencyKey: "kc" }, toolHeaders(caller.id));
+
+    expect(again.body).toMatchObject({ status: "queued" });
+    expect(again.body.queueItemId).not.toBe(first.body.queueItemId);
+    expect(queueRows(target.id).filter((row) => row.status === "pending")).toHaveLength(1);
+    finish();
+  });
+
+  it("sends again under the key of a send its sender replaced", async () => {
+    const { context, target, caller, finish } = parkedTarget("keyed-withdrawn");
+    const a = await post(context, target.id, { message: "version A", idempotencyKey: "ka" }, toolHeaders(caller.id));
+    const b = await post(context, target.id, { message: "version B", idempotencyKey: "kb", supersedes: a.body.queueItemId }, toolHeaders(caller.id));
+    expect(b.body).toMatchObject({ status: "queued", superseded: "withdrawn" });
+
+    const again = await post(context, target.id, { message: "version A", idempotencyKey: "ka" }, toolHeaders(caller.id));
+
+    expect(again.body).toMatchObject({ status: "queued" });
+    expect(again.body.queueItemId).not.toBe(a.body.queueItemId);
+    expect(queueRows(target.id).filter((row) => row.status === "pending")).toHaveLength(2);
+    finish();
+  });
+
+  it("still collapses a retry of a send that was folded into the turn that reads it", async () => {
+    const { context, target, caller, finish } = parkedTarget("keyed-folded");
+    const a = await post(context, target.id, { message: "first part", idempotencyKey: "kf1" }, toolHeaders(caller.id));
+    const b = await post(context, target.id, { message: "second part", idempotencyKey: "kf2" }, toolHeaders(caller.id));
+    const { foldParkedLateralSends } = await import("../../sessions/queued-send-supersede.js");
+    expect(foldParkedLateralSends(target.sessionKey, b.body.queueItemId)).toEqual([a.body.queueItemId]);
+
+    const retry = await post(context, target.id, { message: "first part", idempotencyKey: "kf1" }, toolHeaders(caller.id));
+
+    expect(retry.body).toMatchObject({ status: "duplicate", queueItemId: a.body.queueItemId });
+    expect(queueRows(target.id).filter((row) => row.status === "pending")).toHaveLength(1);
+    finish();
+  });
+
   it("scopes a key to its sender and its target", async () => {
     const { engine, release } = blockingEngine();
     const queue = new queueModule.SessionQueue();
