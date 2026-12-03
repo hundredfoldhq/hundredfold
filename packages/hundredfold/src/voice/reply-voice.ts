@@ -190,12 +190,21 @@ export class ReplyVoice {
 
   // ── session events ─────────────────────────────────────────────────────────
 
-  onStarted(): void {
-    this.trace.info("turn_started", { suppressed_before: this.suppress, unplayed: this.pipeline.hasUnplayedReply(), held: this.pipeline.isHeld(), suspended: this.suspended });
-    this.jumpToNewText();
+  /**
+   * A turn started. A person's message makes it a new reply that jumps ahead of the old one (see
+   * {@link jumpToNewText}). A turn that answers a notification (a child's report, another session's message) does
+   * not: what is being said to the person is finished first, and the notification's reply is spoken after it.
+   */
+  onStarted(turn: { userTurn: boolean } = { userTurn: true }): void {
+    this.trace.info("turn_started", {
+      suppressed_before: this.suppress, unplayed: this.pipeline.hasUnplayedReply(), held: this.pipeline.isHeld(), suspended: this.suspended,
+      user_turn: turn.userTurn,
+    });
+    if (turn.userTurn) this.jumpToNewText();
     this.suppress = false;
     this.reply = this.newReply();
-    if (this.exchange) this.exchange.turnStarted = true;
+    // Only a person's message is what an exchange waits for: a notification turn ahead of it is not its answer.
+    if (this.exchange && turn.userTurn) this.exchange.turnStarted = true;
     this.engineTurn = "thinking";
     this.tool = undefined;
     this.emitTurn();
