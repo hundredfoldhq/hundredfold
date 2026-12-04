@@ -114,6 +114,7 @@ notifications:
 | `resumed` | A limit cleared and the session continued, or it returned to its own account or target. |
 | `claudeAuth` | A Claude login outage, its recovery, and the expiry warning. |
 | `remoteHost` | A remote host waking, coming up, or staying unavailable (`remote.notifyWake` still governs the wake notices). |
+| `mcpAttach` | The hundredfold toolset is detached because the boot smoke test keeps failing, and its recovery. |
 
 Muting only stops the operator-channel message. The notice in the session's
 transcript, the fallback hop record on it, and the session's status are written

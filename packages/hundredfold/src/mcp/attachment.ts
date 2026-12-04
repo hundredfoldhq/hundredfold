@@ -85,6 +85,15 @@ export interface HundredfoldAttachDecision {
   reason: string;
 }
 
+/**
+ * Appended to every gate-denied reason: the verdict is the cached result of the
+ * last boot/reload probe, not a live check, so the operator is told it is
+ * temporary and how to ask for a fresh one.
+ */
+export const GATE_RECHECK_HINT =
+  "This verdict is cached from the last authed smoke probe, not re-checked per request; a failed probe is retried automatically with backoff " +
+  "(see the gateway log), and touching config.yaml or restarting the gateway re-checks it immediately.";
+
 // Module gate state. `null` = unarmed (no probe ran — e.g. attachment is
 // globally off, or a unit-test context); armed ok/failed otherwise. Kept
 // module-level so the sync resolver can consult the async boot probe's result.
@@ -98,6 +107,10 @@ export function getHundredfoldAttachGate(): HundredfoldSmokeResult | null {
 /** Set (or reset with null) the gate state. Production callers use
  *  {@link armHundredfoldAttachGate}; direct set is for tests. */
 export function setHundredfoldAttachGate(result: HundredfoldSmokeResult | null): void {
+  // A directly-set verdict owns the gate: drop any pending background retry and
+  // make an in-flight probe stale, so neither can overwrite it.
+  armEpoch++;
+  cancelRetry();
   attachGate = result;
 }
 
@@ -144,11 +157,11 @@ export function decideHundredfoldAttachment(opts: {
   if (gate === null) {
     return {
       attach: false,
-      reason: `${verdict.reason}, but the authed smoke gate is not armed — failing closed until a probe verifies this gateway`,
+      reason: `${verdict.reason}, but the authed smoke gate is not armed — failing closed until a probe verifies this gateway. ${GATE_RECHECK_HINT}`,
     };
   }
   if (!gate.ok) {
-    return { attach: false, reason: `${verdict.reason}, but the authed smoke test failed — ${gate.reason}` };
+    return { attach: false, reason: `${verdict.reason}, but the authed smoke test failed — ${gate.reason}. ${GATE_RECHECK_HINT}` };
   }
   return verdict;
 }
@@ -286,8 +299,26 @@ export function anyEmployeeForcesHundredfold(employees?: Iterable<Employee>): bo
 
 // Monotonic arm epoch: overlapping arms (config reload racing an org reload)
 // must not let a SLOW, STALE probe overwrite a newer verdict. Only the latest
-// arm commits its result.
+// arm commits its result. A pending retry belongs to one epoch and is cancelled
+// by the next arm.
 let armEpoch = 0;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+function cancelRetry(): void {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+}
+
+/** Failed probes in a row before the operator is told (a boot-time blip that clears on the first retry stays a log line). */
+export const SMOKE_NOTIFY_AFTER_FAILURES = 3;
+/** First retry delay and the ceiling the doubling backoff stops at. */
+export const SMOKE_RETRY_BASE_MS = 5_000;
+export const SMOKE_RETRY_MAX_MS = 5 * 60_000;
+
+/** Delay before retry number `attempt` (1-based): 5s, 10s, 20s … capped at 5 minutes. */
+export function defaultSmokeRetryDelayMs(attempt: number): number {
+  return Math.min(SMOKE_RETRY_BASE_MS * 2 ** Math.max(0, attempt - 1), SMOKE_RETRY_MAX_MS);
+}
 
 /**
  * Arm (or disarm) the gate for the current config + org. Called at gateway
@@ -303,8 +334,16 @@ let armEpoch = 0;
  *
  * Nothing-can-attach (globally off AND no force-on employee) → gate reset to
  * null with ZERO probes — the default path makes no extra calls, and the
- * decision conjunct fails closed on null anyway. Probe failure logs loudly;
- * every attach decision degrades to no-attach until a later arm passes.
+ * decision conjunct fails closed on null anyway.
+ *
+ * A failed probe is not final: the gate stays DENYING and the probe is retried
+ * in the background with doubling backoff until one passes, so a loopback
+ * timeout while the gateway is still busy booting does not leave sessions
+ * without the toolset until someone touches the config. Every failure logs a
+ * warning; after {@link SMOKE_NOTIFY_AFTER_FAILURES} in a row `opts.notify`
+ * tells the operator once, and tells them again when the probe finally passes.
+ * The returned promise settles with the FIRST probe's result (boot does not
+ * wait for retries). Any later arm, or a disarm, cancels the pending retry.
  */
 export async function armHundredfoldAttachGate(
   globalMcp: McpGlobalConfig | undefined,
@@ -315,9 +354,16 @@ export async function armHundredfoldAttachGate(
     log?: { info(msg: string): void; warn(msg: string): void };
     /** Org registry values — scanned for `hundredfoldMcp: true` pilots. */
     employees?: Iterable<Employee>;
+    /** Operator-facing alert (failing for a while / recovered). Fire-and-forget. */
+    notify?: (message: string) => void;
+    /** Retry delay for retry `attempt` (1-based). Default: {@link defaultSmokeRetryDelayMs}. */
+    retryDelayMs?: (attempt: number) => number;
+    /** Per-probe timeout, passed to the smoke test. */
+    timeoutMs?: number;
   },
 ): Promise<HundredfoldSmokeResult | null> {
   const epoch = ++armEpoch;
+  cancelRetry();
   // Kill switch: NOTHING can attach (it beats force-on in the decision), so
   // there is no path to guard — disarm without probing.
   const killSwitch = globalMcp?.gateway?.enabled === false;
@@ -327,20 +373,52 @@ export async function armHundredfoldAttachGate(
   }
   // FAIL CLOSED while probing — replaces any stale verdict before the await.
   attachGate = { ok: false, reason: "authed smoke probe in flight — failing closed until it lands" };
-  const result = await runHundredfoldAuthedSmokeTest(opts);
+  const first = await runHundredfoldAuthedSmokeTest(opts);
   if (epoch !== armEpoch) {
     // A newer arm superseded this probe; its verdict owns the gate.
-    return result;
+    return first;
   }
-  attachGate = result;
-  if (result.ok) {
-    opts.log?.info("hundredfold MCP attachment armed: authed smoke test passed");
-  } else {
+  attachGate = first;
+  let failures = 0;
+  let operatorTold = false;
+  const settle = (result: HundredfoldSmokeResult): void => {
+    if (result.ok) {
+      opts.log?.info(
+        failures > 0
+          ? `hundredfold MCP attachment armed: authed smoke test passed after ${failures} failed probe(s)`
+          : "hundredfold MCP attachment armed: authed smoke test passed",
+      );
+      if (operatorTold) {
+        opts.notify?.("hundredfold toolset attachment recovered: the authed smoke test passes again, new sessions get the hundredfold toolset.");
+      }
+      return;
+    }
+    failures++;
+    const delay = (opts.retryDelayMs ?? defaultSmokeRetryDelayMs)(failures);
     opts.log?.warn(
       `hundredfold MCP attachment DISABLED despite an active attach path (mcp.gateway on, or a hundredfoldMcp pilot) — ` +
-        `authed smoke test failed: ${result.reason}. Sessions will spawn WITHOUT the hundredfold toolset until this is fixed ` +
-        `(config/org reload re-checks).`,
+        `authed smoke test failed (${failures} in a row): ${result.reason}. Sessions will spawn WITHOUT the hundredfold toolset ` +
+        `until a probe passes; retrying in ${Math.round(delay / 1000)}s (a config/org reload re-checks immediately).`,
     );
-  }
-  return result;
+    if (!operatorTold && failures >= SMOKE_NOTIFY_AFTER_FAILURES) {
+      operatorTold = true;
+      opts.notify?.(
+        `hundredfold toolset attachment is DISABLED: the authed smoke test has failed ${failures} times (${result.reason}). ` +
+          `New sessions spawn without the hundredfold toolset and Todo dispatch is refused. The gateway keeps retrying automatically; ` +
+          `touch config.yaml or restart the gateway to re-check now.`,
+      );
+    }
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      void (async () => {
+        const next = await runHundredfoldAuthedSmokeTest(opts);
+        if (epoch !== armEpoch) return; // superseded while the probe was out
+        attachGate = next;
+        settle(next);
+      })();
+    }, delay);
+    retryTimer.unref?.();
+  };
+  settle(first);
+  return first;
 }

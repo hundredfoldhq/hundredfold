@@ -444,3 +444,154 @@ describe("armHundredfoldAttachGate — boot/reload/org-reload wiring semantics",
     expect(gate && !gate.ok).toBe(true);
   });
 });
+
+describe("armHundredfoldAttachGate — failed probes are retried until one passes", () => {
+  const ON = { gateway: { enabled: true } } as McpGlobalConfig;
+  const URL_ = "http://127.0.0.1:7811";
+  let home: string;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    home = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-attach-retry-"));
+    fs.writeFileSync(path.join(home, "gateway.json"), JSON.stringify({ token: "a".repeat(40) }), { mode: 0o600 });
+  });
+  afterEach(() => {
+    setHundredfoldAttachGate(null);
+    vi.useRealTimers();
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  /** A fetch whose n-th call (1-based) takes its outcome from `script[n-1]`; the last entry repeats. */
+  const scripted = (script: Array<"abort" | 200 | 500>, counter: { calls: number }) =>
+    (async () => {
+      const step = script[Math.min(counter.calls, script.length - 1)];
+      counter.calls++;
+      if (step === "abort") throw new Error("This operation was aborted");
+      return { ok: step === 200, status: step } as Response;
+    }) as unknown as typeof fetch;
+  const logs = () => ({ info: vi.fn(), warn: vi.fn() });
+  const verdict = () => decideHundredfoldAttachment({ globalMcp: ON, engine: "claude" });
+
+  it("first probe times out, a later one passes: the gate arms with no reload, and the log says it is retrying", async () => {
+    const counter = { calls: 0 };
+    const log = logs();
+    const first = await armHundredfoldAttachGate(ON, { gatewayUrl: URL_, home, fetchFn: scripted(["abort", "abort", 200], counter), log, retryDelayMs: () => 1_000 });
+    expect(first && !first.ok).toBe(true);
+    expect(verdict().attach).toBe(false);
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(String(log.warn.mock.calls[0]?.[0])).toMatch(/retrying in 1s/);
+
+    await vi.advanceTimersByTimeAsync(1_000); // retry #1: still aborted
+    expect(counter.calls).toBe(2);
+    expect(verdict().attach).toBe(false);
+    expect(log.warn).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(1_000); // retry #2: passes
+    expect(counter.calls).toBe(3);
+    expect(getHundredfoldAttachGate()).toEqual({ ok: true });
+    expect(verdict().attach).toBe(true);
+    expect(log.info).toHaveBeenCalledWith(expect.stringMatching(/armed.*after 2 failed probe/));
+
+    await vi.advanceTimersByTimeAsync(60_000); // no further probes once armed
+    expect(counter.calls).toBe(3);
+  });
+
+  it("backs off: 5s, 10s, 20s … doubling up to a 5 minute ceiling", async () => {
+    const { defaultSmokeRetryDelayMs } = await import("../attachment.js");
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9].map(defaultSmokeRetryDelayMs)).toEqual([5_000, 10_000, 20_000, 40_000, 80_000, 160_000, 300_000, 300_000, 300_000]);
+
+    const counter = { calls: 0 };
+    await armHundredfoldAttachGate(ON, { gatewayUrl: URL_, home, fetchFn: scripted([500], counter) });
+    expect(counter.calls).toBe(1);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(counter.calls).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(counter.calls).toBe(2);
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(counter.calls).toBe(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(counter.calls).toBe(3);
+  });
+
+  it("keeps failing closed between retries and keeps the real failure reason (not the in-flight placeholder)", async () => {
+    const counter = { calls: 0 };
+    await armHundredfoldAttachGate(ON, { gatewayUrl: URL_, home, fetchFn: scripted(["abort"], counter), retryDelayMs: () => 1_000 });
+    await vi.advanceTimersByTimeAsync(1_000);
+    const gate = getHundredfoldAttachGate();
+    expect(gate && !gate.ok && gate.reason).toMatch(/aborted/);
+  });
+
+  it("tells the operator once after three failures in a row, and again on recovery", async () => {
+    const counter = { calls: 0 };
+    const notify = vi.fn();
+    await armHundredfoldAttachGate(ON, { gatewayUrl: URL_, home, fetchFn: scripted(["abort", "abort", "abort", "abort", 200], counter), notify, retryDelayMs: () => 1_000 });
+    expect(notify).not.toHaveBeenCalled(); // failure 1: a boot blip is only a log line
+    await vi.advanceTimersByTimeAsync(1_000); // failure 2
+    expect(notify).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000); // failure 3
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0]?.[0]).toMatch(/DISABLED.*failed 3 times.*aborted/s);
+    await vi.advanceTimersByTimeAsync(1_000); // failure 4: no repeat
+    expect(notify).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000); // passes
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(notify.mock.calls[1]?.[0]).toMatch(/recovered/);
+  });
+
+  it("a blip that clears before the operator was told does not send a recovery notice either", async () => {
+    const notify = vi.fn();
+    await armHundredfoldAttachGate(ON, { gatewayUrl: URL_, home, fetchFn: scripted(["abort", 200], { calls: 0 }), notify, retryDelayMs: () => 1_000 });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(getHundredfoldAttachGate()).toEqual({ ok: true });
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("a config/org re-arm cancels the pending retry and owns the verdict", async () => {
+    const counter = { calls: 0 };
+    await armHundredfoldAttachGate(ON, { gatewayUrl: URL_, home, fetchFn: scripted(["abort"], counter), retryDelayMs: () => 1_000 });
+    const rearm = { calls: 0 };
+    await armHundredfoldAttachGate(ON, { gatewayUrl: URL_, home, fetchFn: scripted([200], rearm) });
+    expect(getHundredfoldAttachGate()).toEqual({ ok: true });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(counter.calls).toBe(1); // the stale retry never fired
+    expect(rearm.calls).toBe(1);
+  });
+
+  it("disarming (kill switch) cancels the pending retry", async () => {
+    const counter = { calls: 0 };
+    await armHundredfoldAttachGate(ON, { gatewayUrl: URL_, home, fetchFn: scripted(["abort"], counter), retryDelayMs: () => 1_000 });
+    await armHundredfoldAttachGate({ gateway: { enabled: false } } as McpGlobalConfig, { gatewayUrl: URL_, home, fetchFn: scripted(["abort"], counter) });
+    expect(getHundredfoldAttachGate()).toBeNull();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(counter.calls).toBe(1);
+  });
+
+  it("a retry probe that was in flight when a newer arm landed cannot overwrite the newer verdict", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((res) => (release = res));
+    let n = 0;
+    const slowOnRetry = (async () => {
+      n++;
+      if (n === 1) throw new Error("aborted");
+      await held; // retry probe hangs …
+      return { ok: true, status: 200 } as Response;
+    }) as unknown as typeof fetch;
+    await armHundredfoldAttachGate(ON, { gatewayUrl: URL_, home, fetchFn: slowOnRetry, retryDelayMs: () => 1_000 });
+    await vi.advanceTimersByTimeAsync(1_000); // … retry now in flight
+    await armHundredfoldAttachGate(ON, { gatewayUrl: URL_, home, fetchFn: (async () => ({ ok: false, status: 401 }) as Response) as unknown as typeof fetch, retryDelayMs: () => 1_000 });
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    const gate = getHundredfoldAttachGate();
+    expect(gate && !gate.ok && gate.reason).toMatch(/401/);
+  });
+
+  it("the refusal reason says the verdict is cached, that it retries, and how to re-check", () => {
+    const failed = decideHundredfoldAttachment({ globalMcp: ON, engine: "claude", gate: { ok: false, reason: "GET /api/org failed: aborted" } });
+    const unarmed = decideHundredfoldAttachment({ globalMcp: ON, engine: "claude", gate: null });
+    for (const d of [failed, unarmed]) {
+      expect(d.attach).toBe(false);
+      expect(d.reason).toMatch(/cached/);
+      expect(d.reason).toMatch(/retried automatically/);
+      expect(d.reason).toMatch(/touching config\.yaml or restarting the gateway/);
+    }
+  });
+});

@@ -28,7 +28,7 @@ import { releaseEngineOnMove } from "../sessions/engine-move-release.js";
 import { acknowledgeRestartRequesters, backgroundWorkAtShutdown, interruptRunningSessionsForShutdown, recordSessionsRunningAtBoot, resumeRestartInterruptedSessions } from "../sessions/restart-resume.js";
 import { initDb } from "../shared/db.js";
 import { SessionManager, type RouteOptions } from "../sessions/manager.js";
-import { recoverSessionDeliveryStateOnStartup } from "../sessions/callbacks.js";
+import { notifyOperatorChannel, recoverSessionDeliveryStateOnStartup } from "../sessions/callbacks.js";
 import { reviewHeldInterimRepliesOnTodoStatusChange, reviewHeldInterimReply } from "../sessions/held-replies.js";
 import { InteractiveClaudeEngine } from "../engines/claude-interactive.js";
 import { enforcePtyIdleCap, ptyIdleCapForHost, PtyLifecycleManager, type PtyLifecycleOpts } from "../engines/pty-lifecycle.js";
@@ -108,6 +108,9 @@ import { loadJobs } from "../cron/jobs.js";
 import { removeRetiredExperimentCheckInJobs } from "../cron/retired-jobs.js";
 import { startScheduler, stopScheduler } from "../cron/scheduler.js";
 import { orgRegistry, refreshOrg } from "./org-registry.js";
+
+/** Operator alert for the hundredfold-attachment smoke gate (muted by `notifications.events.mcpAttach: false`). */
+const notifyMcpAttach = (message: string): void => notifyOperatorChannel(message, undefined, "mcpAttach");
 
 
 const __filename = fileURLToPath(import.meta.url);
@@ -861,7 +864,7 @@ export async function startGateway(
     // changes whether the hundredfold-attachment smoke gate must be armed — re-arm on
     // every org reload. Fail-closed while the probe is in flight (finding 2),
     // so fire-and-forget cannot widen attachment through a stale verdict.
-    void armHundredfoldAttachGate(currentConfig.mcp, { gatewayUrl: process.env.HUNDREDFOLD_GATEWAY_URL!, log: logger, employees: employeeRegistry.values() }).catch(() => {});
+    void armHundredfoldAttachGate(currentConfig.mcp, { gatewayUrl: process.env.HUNDREDFOLD_GATEWAY_URL!, log: logger, employees: employeeRegistry.values(), notify: notifyMcpAttach }).catch(() => {});
     // Keep warm PTYs alive on org reload. Native CLI schedulers can sleep inside
     // an otherwise idle PTY for days; recycling "idle" PTYs here would silently
     // delete those loops. New sessions and cold respawns pick up the fresh org.
@@ -1003,7 +1006,7 @@ export async function startGateway(
       // replaces any stale verdict with a denying probe-in-flight state before
       // its first await, so the reload window fails closed, never stale-open.
       // Employees threaded so a hundredfoldMcp pilot arms the gate too (finding 1).
-      void armHundredfoldAttachGate(currentConfig.mcp, { gatewayUrl: process.env.HUNDREDFOLD_GATEWAY_URL!, log: logger, employees: employeeRegistry.values() }).catch(() => {});
+      void armHundredfoldAttachGate(currentConfig.mcp, { gatewayUrl: process.env.HUNDREDFOLD_GATEWAY_URL!, log: logger, employees: employeeRegistry.values(), notify: notifyMcpAttach }).catch(() => {});
       // Accepted callback queue intents survive a temporarily unavailable
       // engine. Re-evaluate them whenever configuration/model availability is
       // refreshed so recovery does not require another restart or callback.
@@ -1282,10 +1285,10 @@ export async function startGateway(
   // When NO attach path exists (globally off, no pilot — the shipped default),
   // this resets the gate and makes ZERO calls — the default path stays
   // byte-identical to today. A failed probe logs loudly and every attach
-  // decision degrades to no-attach until a config/org reload re-checks; the
+  // decision degrades to no-attach, with the probe retried in the background, until one passes (a config/org reload also re-checks); the
   // decision side ALSO fails closed on an unarmed gate, so nothing attaches
   // before this line runs.
-  await armHundredfoldAttachGate(currentConfig.mcp, { gatewayUrl: process.env.HUNDREDFOLD_GATEWAY_URL!, log: logger, employees: employeeRegistry.values() });
+  await armHundredfoldAttachGate(currentConfig.mcp, { gatewayUrl: process.env.HUNDREDFOLD_GATEWAY_URL!, log: logger, employees: employeeRegistry.values(), notify: notifyMcpAttach });
 
   const restartNotices = acknowledgeRestartRequesters(restartRecordGateway);
   if (restartNotices > 0) logger.info(`Persisted gateway restart notice in ${restartNotices} requesting session(s)`);
