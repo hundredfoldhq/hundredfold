@@ -4,6 +4,9 @@ import { describe, it, expect, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { ChatHeaderMenu } from '../chat-header-menu'
 
+// The child list needs a query client and the gateway; these tests are about the menu around it.
+vi.mock('@/components/chat/child-sessions-menu', () => ({ useChildSessionsMenu: () => ({ item: null, dialog: null }) }))
+
 vi.mock('@/hooks/use-pins', () => ({
   usePins: () => ({ data: new Set<string>() }),
   useTogglePin: () => ({ mutate: vi.fn() }),

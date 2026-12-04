@@ -8,7 +8,7 @@ const apiMocks = vi.hoisted(() => ({
   updateSession: vi.fn(() => Promise.resolve({})),
   sendMessage: vi.fn(() => Promise.resolve({})),
 }))
-vi.mock('@/components/chat/session-detach-panel', () => ({ SessionDetachPanel: () => null }))
+vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, ChildSessionsList: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, byId: new Map(), hasChildren: false }) }))
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
 // Stable references: a fresh object per render would re-trigger the pane's effects.
 const orgResult = { data: { employees: [] } }

@@ -9,6 +9,9 @@ import { menuActions } from '../pane-tab-controls'
 import { renderHook } from '@testing-library/react'
 import { renamedTitle, TabRenameInput, useInlineRename } from '../tab-rename'
 
+// The child list needs a query client and the gateway; these tests are about the menu around it.
+vi.mock('@/components/chat/child-sessions-menu', () => ({ useChildSessionsMenu: () => ({ item: null, dialog: null }) }))
+
 describe('renamedTitle', () => {
   it('trims the draft', () => expect(renamedTitle('Alpha', '  Beta  ')).toBe('Beta'))
   it('cancels on an empty or blank draft', () => {
