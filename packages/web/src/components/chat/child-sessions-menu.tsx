@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Users } from '@/components/ui/icon'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -13,7 +13,11 @@ import { ChildSessionsList, useSessionChildren } from '@/components/chat/session
 export function useChildSessionsMenu(sessionId: string | null): { item: ReactNode; dialog: ReactNode } {
   const [open, setOpen] = useState(false)
   const state = useSessionChildren(sessionId)
-  if (sessionId === null || !state.hasChildren) return { item: null, dialog: null }
+  const available = sessionId !== null && state.hasChildren
+  // A dialog never outlives what it lists: when the chat changes or loses its children it closes for good,
+  // so children appearing again (or Forward to this chat) cannot bring back a modal nobody asked for.
+  useEffect(() => { setOpen(false) }, [sessionId, available])
+  if (sessionId === null || !available) return { item: null, dialog: null }
   return {
     item: (
       <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={() => setOpen(true)}>
@@ -22,7 +26,7 @@ export function useChildSessionsMenu(sessionId: string | null): { item: ReactNod
       </DropdownMenuItem>
     ),
     dialog: (
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open && available} onOpenChange={setOpen}>
         <DialogContent className="w-[min(480px,calc(100vw-24px))] gap-3 rounded-[var(--radius-xl)] p-5" data-pane-focus-preserving>
           <DialogHeader className="gap-1 text-left">
             <DialogTitle className="text-[length:var(--text-title3)] font-[var(--weight-semibold)] text-[var(--text-primary)]">Child sessions</DialogTitle>

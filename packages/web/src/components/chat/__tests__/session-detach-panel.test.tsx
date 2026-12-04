@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useChildSessionsMenu } from '../child-sessions-menu'
+import { queryKeys } from '@/lib/query-keys'
 import { ParentDetachedNotice, useSessionChildren } from '../session-detach-panel'
 
 const fetchMock = vi.fn()
@@ -16,8 +17,8 @@ let read: Record<string, unknown>
 let children: Record<string, unknown>[]
 
 /** A "..." menu carrying the child-sessions entry, as the pane and header menus do. */
-function Menu() {
-  const childSessions = useChildSessionsMenu('P')
+function Menu({ id = 'P' }: { id?: string }) {
+  const childSessions = useChildSessionsMenu(id)
   return (
     <>
       <DropdownMenu>
@@ -220,6 +221,30 @@ describe('SessionDetachPanel', () => {
     wrap(<Menu />)
     await screen.findByRole('button', { name: 'Actions' })
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect(screen.queryByTestId('session-detach-panel')).toBeNull()
+  })
+
+  it('does not reopen a closed-by-loss dialog when the children come back or the chat is revisited', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const ui = (id: string) => <QueryClientProvider client={qc}><Menu id={id} /></QueryClientProvider>
+    const { rerender } = render(ui('P'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Actions' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Child sessions/ }))
+    await screen.findByTestId('session-detach-panel')
+    // The chat loses its children: the dialog goes.
+    children = []
+    await qc.invalidateQueries({ queryKey: queryKeys.sessionDetach('P') })
+    await waitFor(() => expect(screen.queryByTestId('session-detach-panel')).toBeNull())
+    // They come back (or Back/Forward returns to this chat): nothing opens by itself.
+    children = [{ id: 'C1', title: 'Builder' }]
+    await qc.invalidateQueries({ queryKey: queryKeys.sessionDetach('P') })
+    await screen.findByRole('button', { name: 'Actions' })
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([p]) => String(p).endsWith('/children')).length).toBeGreaterThan(2))
+    expect(screen.queryByTestId('session-detach-panel')).toBeNull()
+    // Another chat and back: still closed.
+    rerender(ui('Q'))
+    rerender(ui('P'))
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(6))
     expect(screen.queryByTestId('session-detach-panel')).toBeNull()
   })
 })
