@@ -1097,12 +1097,13 @@ describe("session tools — integration against the real routes/registry", () =>
     await tool("send_to_session").handler({ sessionId: b, message: "hop3" }, ctxA);
     await tool("send_to_session").handler({ sessionId: a, message: "hop4" }, ctxB);
     // Drive the A -> C -> B -> A loop; it must die within the pair budget (16), never run on.
+    // Each send is distinct: a repeat of one still queued is a duplicate and costs nothing.
     let refused = false;
     for (let round = 0; round < 40 && !refused; round++) {
       try {
-        await tool("send_to_session").handler({ sessionId: child.sessionId, message: "relay" }, ctxA);
-        await tool("send_to_session").handler({ sessionId: b, message: "relay" }, ctxC);
-        await tool("send_to_session").handler({ sessionId: a, message: "relay" }, ctxB);
+        await tool("send_to_session").handler({ sessionId: child.sessionId, message: `relay ${round} a` }, ctxA);
+        await tool("send_to_session").handler({ sessionId: b, message: `relay ${round} c` }, ctxC);
+        await tool("send_to_session").handler({ sessionId: a, message: `relay ${round} b` }, ctxB);
       } catch (err) {
         refused = /hop budget/.test(String(err));
         if (!refused) throw err;

@@ -110,6 +110,51 @@ function duplicateClaim(db: ReturnType<typeof initDb>, turn: IncomingTurn, winne
 }
 
 /**
+ * The row an earlier send of this identity left behind, if the target has it or
+ * will read it: the send a new one with the same `dedupeKey` would collapse into.
+ * Read-only, and the same question `claimIncomingTurn` asks, so a caller that
+ * has to know a send is a duplicate before it is accepted (to charge it nothing)
+ * agrees with the claim made in the same tick.
+ *
+ * With a window, a row accepted within it is the same send even once settled.
+ * Without one, only a row still pending or running is.
+ */
+export function findAcceptedSend(
+  db: ReturnType<typeof initDb>,
+  dedupeKey: string,
+  dedupeWindowMs?: number,
+): { id: string } | undefined {
+  if (dedupeWindowMs === undefined) {
+    return db.prepare("SELECT id FROM queue_items WHERE dedupe_key = ? AND status IN ('pending', 'running')").get(dedupeKey) as { id: string } | undefined;
+  }
+  // Accepted means the target has it or will read it. A row cancelled unread (withdrawn by its
+  // sender, taken back by a stop) never will, so a retry of that key is a new send. A row
+  // cancelled because it was folded into another row of the lane is read with that one.
+  return db.prepare(
+    `SELECT q.id FROM queue_items q
+      WHERE q.dedupe_key = ? AND q.created_at >= ?
+        AND (q.status IN ('pending', 'running', 'completed')
+          OR (q.status = 'cancelled' AND q.message_id IS NOT NULL AND EXISTS (
+                SELECT 1 FROM queue_items m, json_each(CASE WHEN json_valid(m.dispatch_payload) THEN m.dispatch_payload ELSE '{}' END, '$.foldedMessageIds') f
+                 WHERE m.session_id = q.session_id AND m.status IN ('pending', 'running', 'completed')
+                   AND f.value = q.message_id)))
+      ORDER BY q.created_at DESC, q.rowid DESC LIMIT 1`,
+  ).get(dedupeKey, new Date(Date.now() - dedupeWindowMs).toISOString()) as { id: string } | undefined;
+}
+
+/**
+ * Is a send of this identity already accepted? See {@link findAcceptedSend}.
+ * Asks what the claim asks: a row inside the window, else a row still pending or
+ * running however old (the unique index collapses into it), so a send that sits
+ * behind a long turn past the window is still a duplicate.
+ */
+export function isDuplicateSend(dedupeKey: string, dedupeWindowMs?: number): boolean {
+  const db = initDb();
+  if (dedupeWindowMs !== undefined && findAcceptedSend(db, dedupeKey, dedupeWindowMs)) return true;
+  return findAcceptedSend(db, dedupeKey) !== undefined;
+}
+
+/**
  * Accept an incoming turn in ONE transaction, so a failed message write can
  * never leave an orphan queue row behind (or the reverse).
  *
@@ -124,19 +169,7 @@ export function claimIncomingTurn(turn: IncomingTurn): IncomingTurnClaim {
     let queueItemId: string | undefined;
     if (turn.isNotification) {
       if (turn.dedupeKey && turn.dedupeWindowMs !== undefined) {
-        // Accepted means the target has it or will read it. A row cancelled unread (withdrawn by its
-        // sender, taken back by a stop) never will, so a retry of that key is a new send. A row
-        // cancelled because it was folded into another row of the lane is read with that one.
-        const earlier = db.prepare(
-          `SELECT q.id FROM queue_items q
-            WHERE q.dedupe_key = ? AND q.created_at >= ?
-              AND (q.status IN ('pending', 'running', 'completed')
-                OR (q.status = 'cancelled' AND q.message_id IS NOT NULL AND EXISTS (
-                      SELECT 1 FROM queue_items m, json_each(CASE WHEN json_valid(m.dispatch_payload) THEN m.dispatch_payload ELSE '{}' END, '$.foldedMessageIds') f
-                       WHERE m.session_id = q.session_id AND m.status IN ('pending', 'running', 'completed')
-                         AND f.value = q.message_id)))
-            ORDER BY q.created_at DESC, q.rowid DESC LIMIT 1`,
-        ).get(turn.dedupeKey, new Date(Date.now() - turn.dedupeWindowMs).toISOString()) as { id: string } | undefined;
+        const earlier = findAcceptedSend(db, turn.dedupeKey, turn.dedupeWindowMs);
         if (earlier) return duplicateClaim(db, turn, earlier.id);
       }
       queueItemId = randomUUID();
@@ -149,9 +182,7 @@ export function claimIncomingTurn(turn: IncomingTurn): IncomingTurnClaim {
          ON CONFLICT DO NOTHING`,
       ).run(queueItemId, turn.sessionId, turn.sessionKey, turn.prompt, position, new Date().toISOString(), turn.dedupeKey ?? null);
       if (inserted.changes === 0) {
-        const winner = db.prepare(
-          "SELECT id FROM queue_items WHERE dedupe_key = ? AND status IN ('pending', 'running')",
-        ).get(turn.dedupeKey) as { id: string } | undefined;
+        const winner = findAcceptedSend(db, turn.dedupeKey!);
         if (!winner) throw new Error(`queue item for session ${turn.sessionId} conflicted with no live row holding its dedupe key`);
         return duplicateClaim(db, turn, winner.id);
       }
