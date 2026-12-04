@@ -4152,7 +4152,7 @@ export async function handleApiRequest(
           // A send that is already queued (a retry, or the same words again) queues
           // nothing and is never charged, so a spent budget does not refuse it: the
           // caller is told it landed. Nothing awaits between this and the claim below.
-          alreadyQueued: isDuplicateSend(lateralDedupeKey!, lateralDedupeWindowMs),
+          alreadyQueued: !callbackDelivery && isDuplicateSend(lateralDedupeKey, lateralDedupeWindowMs),
           callerParentSessionId: callerParentId,
           // Named only in a refusal, so worked out only then: a live session
           // above the caller, other than the peer, whose pair with the caller

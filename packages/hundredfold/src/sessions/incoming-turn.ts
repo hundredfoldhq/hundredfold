@@ -142,9 +142,16 @@ export function findAcceptedSend(
   ).get(dedupeKey, new Date(Date.now() - dedupeWindowMs).toISOString()) as { id: string } | undefined;
 }
 
-/** Is a send of this identity already accepted? See {@link findAcceptedSend}. */
+/**
+ * Is a send of this identity already accepted? See {@link findAcceptedSend}.
+ * Asks what the claim asks: a row inside the window, else a row still pending or
+ * running however old (the unique index collapses into it), so a send that sits
+ * behind a long turn past the window is still a duplicate.
+ */
 export function isDuplicateSend(dedupeKey: string, dedupeWindowMs?: number): boolean {
-  return findAcceptedSend(initDb(), dedupeKey, dedupeWindowMs) !== undefined;
+  const db = initDb();
+  if (dedupeWindowMs !== undefined && findAcceptedSend(db, dedupeKey, dedupeWindowMs)) return true;
+  return findAcceptedSend(db, dedupeKey) !== undefined;
 }
 
 /**

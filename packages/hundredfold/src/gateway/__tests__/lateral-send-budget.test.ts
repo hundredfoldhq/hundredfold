@@ -1,5 +1,5 @@
 import { Readable } from "node:stream";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   api,
   createParent,
@@ -15,8 +15,8 @@ import {
   CALLER_SESSION_HEADER,
   TOOL_CALL_HEADER,
   TOOL_CALL_HEADER_VALUE,
+  ensureSessionCapability,
 } from "../../mcp/identity.js";
-import { ensureSessionCapability } from "../../mcp/identity.js";
 import type { Engine, EngineRunOpts } from "../../shared/types.js";
 import { sessionCommGuards } from "../session-comm-guards.js";
 
@@ -28,6 +28,7 @@ import { sessionCommGuards } from "../session-comm-guards.js";
  */
 
 beforeEach(resetCallbackState);
+afterEach(() => { vi.restoreAllMocks(); });
 
 /** An engine whose turn does not finish until the test releases it. */
 function blockingEngine(): { engine: Engine; prompts: string[]; release: () => void } {
@@ -180,6 +181,34 @@ describe("a duplicate send costs no budget", () => {
     release();
   });
 
+  it("answers a retry of a send still queued past the key window as a duplicate at a spent budget", async () => {
+    const { engine, release } = blockingEngine();
+    const queue = new queueModule.SessionQueue();
+    const context = makeContext(engine, queue);
+    const x = createParent("budget-aged-x");
+    const y = createParent("budget-aged-y");
+    // y is parked behind a long turn, so what x sends stays pending.
+    let releaseBlocker!: () => void;
+    const blocked = new Promise<void>((resolve) => { releaseBlocker = resolve; });
+    void queue.enqueue(y.sessionKey, () => blocked);
+    await post(context, x.id, { message: "question" }, toolHeaders(y.id));
+    const cap = sessionCommGuards.pairMaxMessages();
+    const sent = [];
+    for (let i = 0; i < cap; i++) sent.push(await post(context, y.id, { message: `reply ${i}`, idempotencyKey: `aged-${i}` }, toolHeaders(x.id)));
+    expect(sessionCommGuards.pairCount(x.id, y.id)).toBe(cap);
+    // The first send has now been waiting longer than the window a key binds after settling.
+    dbModule.initDb().prepare("UPDATE queue_items SET created_at = ? WHERE id = ?")
+      .run(new Date(Date.now() - 11 * 60_000).toISOString(), sent[0].body.queueItemId);
+
+    const retry = await post(context, y.id, { message: "reply 0", idempotencyKey: "aged-0" }, toolHeaders(x.id));
+
+    expect(retry.status).toBe(200);
+    expect(retry.body).toMatchObject({ status: "duplicate", queueItemId: sent[0].body.queueItemId });
+    expect(sessionCommGuards.pairCount(x.id, y.id)).toBe(cap);
+    releaseBlocker();
+    release();
+  });
+
   it("does not tag the receiver or mark the sender again for a duplicate relay", async () => {
     const { engine, release } = blockingEngine();
     const context = makeContext(engine, new queueModule.SessionQueue());
@@ -196,8 +225,6 @@ describe("a duplicate send costs no budget", () => {
     expect(retry.body).toMatchObject({ status: "duplicate" });
     expect(record).not.toHaveBeenCalled();
     expect(pair).not.toHaveBeenCalled();
-    record.mockRestore();
-    pair.mockRestore();
     release();
   });
 
