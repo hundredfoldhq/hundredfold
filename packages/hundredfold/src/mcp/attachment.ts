@@ -92,7 +92,10 @@ export interface HundredfoldAttachDecision {
  */
 export const GATE_RECHECK_HINT =
   "This verdict is cached from the last authed smoke probe, not re-checked per request; a failed probe is retried automatically with backoff " +
-  "(see the gateway log), and touching config.yaml or restarting the gateway re-checks it immediately.";
+  "(see the gateway log), and touching config.yaml or restarting the gateway re-checks it immediately";
+/** The same for a gate that is not armed: no probe is pending, so nothing is being retried. */
+export const GATE_UNARMED_HINT =
+  "This verdict is cached, not re-checked per request; touching config.yaml or restarting the gateway runs the authed smoke probe";
 
 // Module gate state. `null` = unarmed (no probe ran — e.g. attachment is
 // globally off, or a unit-test context); armed ok/failed otherwise. Kept
@@ -111,6 +114,7 @@ export function setHundredfoldAttachGate(result: HundredfoldSmokeResult | null):
   // make an in-flight probe stale, so neither can overwrite it.
   armEpoch++;
   cancelRetry();
+  resetOutage();
   attachGate = result;
 }
 
@@ -157,7 +161,7 @@ export function decideHundredfoldAttachment(opts: {
   if (gate === null) {
     return {
       attach: false,
-      reason: `${verdict.reason}, but the authed smoke gate is not armed — failing closed until a probe verifies this gateway. ${GATE_RECHECK_HINT}`,
+      reason: `${verdict.reason}, but the authed smoke gate is not armed — failing closed until a probe verifies this gateway. ${GATE_UNARMED_HINT}`,
     };
   }
   if (!gate.ok) {
@@ -309,6 +313,19 @@ function cancelRetry(): void {
   retryTimer = null;
 }
 
+// The current outage, as module state tied to the gate rather than to one arm:
+// a config/org reload during an outage starts a new arm, and the failure count
+// and "operator told" flag must carry across it, so the operator is neither
+// alerted again for the same outage nor left without the recovery notice.
+// Reset when a probe passes, on a disarm, and by setHundredfoldAttachGate.
+let outageFailures = 0;
+let outageTold = false;
+
+function resetOutage(): void {
+  outageFailures = 0;
+  outageTold = false;
+}
+
 /** Failed probes in a row before the operator is told (a boot-time blip that clears on the first retry stays a log line). */
 export const SMOKE_NOTIFY_AFTER_FAILURES = 3;
 /** First retry delay and the ceiling the doubling backoff stops at. */
@@ -354,8 +371,8 @@ export async function armHundredfoldAttachGate(
     log?: { info(msg: string): void; warn(msg: string): void };
     /** Org registry values — scanned for `hundredfoldMcp: true` pilots. */
     employees?: Iterable<Employee>;
-    /** Operator-facing alert (failing for a while / recovered). Fire-and-forget. */
-    notify?: (message: string) => void;
+    /** Operator-facing alert (failing for a while / recovered). Fire-and-forget; `onResult` reports whether it reached the channel. */
+    notify?: (message: string, onResult?: (sent: boolean) => void) => void;
     /** Retry delay for retry `attempt` (1-based). Default: {@link defaultSmokeRetryDelayMs}. */
     retryDelayMs?: (attempt: number) => number;
     /** Per-probe timeout, passed to the smoke test. */
@@ -369,6 +386,7 @@ export async function armHundredfoldAttachGate(
   const killSwitch = globalMcp?.gateway?.enabled === false;
   if (killSwitch || (!hundredfoldAttachGloballyOn(globalMcp) && !anyEmployeeForcesHundredfold(opts.employees))) {
     attachGate = null;
+    resetOutage();
     return null;
   }
   // FAIL CLOSED while probing — replaces any stale verdict before the await.
@@ -379,39 +397,53 @@ export async function armHundredfoldAttachGate(
     return first;
   }
   attachGate = first;
-  let failures = 0;
-  let operatorTold = false;
+  // Logging and alerting are best-effort: a throw from either must never end the retry chain.
+  const info = (msg: string): void => { try { opts.log?.info(msg); } catch { /* best effort */ } };
+  const warn = (msg: string): void => { try { opts.log?.warn(msg); } catch { /* best effort */ } };
+  const notify = (msg: string, onResult?: (sent: boolean) => void): void => { try { opts.notify?.(msg, onResult); } catch { onResult?.(false); } };
   const settle = (result: HundredfoldSmokeResult): void => {
     if (result.ok) {
-      opts.log?.info(
-        failures > 0
-          ? `hundredfold MCP attachment armed: authed smoke test passed after ${failures} failed probe(s)`
+      info(
+        outageFailures > 0
+          ? `hundredfold MCP attachment armed: authed smoke test passed after ${outageFailures} failed probe(s)`
           : "hundredfold MCP attachment armed: authed smoke test passed",
       );
-      if (operatorTold) {
-        opts.notify?.("hundredfold toolset attachment recovered: the authed smoke test passes again, new sessions get the hundredfold toolset.");
+      const told = outageTold;
+      resetOutage();
+      if (told) {
+        notify("hundredfold toolset attachment recovered: the authed smoke test passes again, new sessions get the hundredfold toolset.");
       }
       return;
     }
-    failures++;
-    const delay = (opts.retryDelayMs ?? defaultSmokeRetryDelayMs)(failures);
-    opts.log?.warn(
+    outageFailures++;
+    const delay = (opts.retryDelayMs ?? defaultSmokeRetryDelayMs)(outageFailures);
+    warn(
       `hundredfold MCP attachment DISABLED despite an active attach path (mcp.gateway on, or a hundredfoldMcp pilot) — ` +
-        `authed smoke test failed (${failures} in a row): ${result.reason}. Sessions will spawn WITHOUT the hundredfold toolset ` +
-        `until a probe passes; retrying in ${Math.round(delay / 1000)}s (a config/org reload re-checks immediately).`,
+        `authed smoke test failed (${outageFailures} in a row): ${result.reason}. Sessions will spawn WITHOUT the hundredfold toolset ` +
+        `until a probe passes; retrying in ${Math.ceil(delay / 1000)}s (a config/org reload re-checks immediately).`,
     );
-    if (!operatorTold && failures >= SMOKE_NOTIFY_AFTER_FAILURES) {
-      operatorTold = true;
-      opts.notify?.(
-        `hundredfold toolset attachment is DISABLED: the authed smoke test has failed ${failures} times (${result.reason}). ` +
-          `New sessions spawn without the hundredfold toolset and Todo dispatch is refused. The gateway keeps retrying automatically; ` +
+    if (!outageTold && outageFailures >= SMOKE_NOTIFY_AFTER_FAILURES) {
+      // Latch only once the alert reached the channel, so one lost alert is
+      // tried again on the next failure instead of silencing the outage.
+      outageTold = true;
+      notify(
+        `hundredfold toolset attachment is DISABLED: the authed smoke test has failed ${outageFailures} times (${result.reason}). ` +
+          `New sessions spawn without the hundredfold toolset. The gateway keeps retrying automatically; ` +
           `touch config.yaml or restart the gateway to re-check now.`,
+        (sent) => {
+          if (!sent && outageFailures > 0) outageTold = false;
+        },
       );
     }
     retryTimer = setTimeout(() => {
       retryTimer = null;
       void (async () => {
-        const next = await runHundredfoldAuthedSmokeTest(opts);
+        let next: HundredfoldSmokeResult;
+        try {
+          next = await runHundredfoldAuthedSmokeTest(opts);
+        } catch (err) {
+          next = { ok: false, reason: `probe threw: ${err instanceof Error ? err.message : String(err)}` };
+        }
         if (epoch !== armEpoch) return; // superseded while the probe was out
         attachGate = next;
         settle(next);
