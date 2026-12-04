@@ -408,6 +408,11 @@ export function prepareLateralSend(opts: {
    *  is a reply or follow-up inside one request, not a relay, so it uses the
    *  pair budget instead of the lateral hop budget and does not tag the receiver. */
   parentLink?: boolean;
+  /** The send is already queued (a retry, or the same words again), so it will
+   *  be answered as a duplicate and queue nothing: it is not refused for a spent
+   *  budget. The plan then carries the budget at its cap, and the caller must not
+   *  charge it. */
+  alreadyQueued?: boolean;
 }): LateralSendPlan {
   const { caller, targetSessionId, message, guards } = opts;
   if (caller.id === targetSessionId) {
@@ -424,30 +429,38 @@ export function prepareLateralSend(opts: {
   const verdict: SendVerdict = opts.parentLink
     ? guards.checkPairSend(caller.id, targetSessionId, routeOpts)
     : guards.checkLateralSend(caller.id, targetSessionId, routeOpts);
-  if (!verdict.ok) return verdict;
-  const budget = verdict.budget;
+  let budget: SendBudget;
+  let hops: number;
+  if (verdict.ok) {
+    ({ budget, hops } = verdict);
+  } else if (opts.alreadyQueued) {
+    budget = opts.parentLink || guards.hasMessaged(targetSessionId, caller.id) ? "pair" : "relay";
+    hops = budget === "pair" ? guards.pairMaxMessages() : guards.maxHops();
+  } else {
+    return verdict;
+  }
 
   const senderLabel = caller.employee || caller.source || "session";
   // Relayed messages (hop > 1) carry the hop tag in the human banner too, so an
   // operator watching a chain sees how deep it runs; first-hop banners stay clean.
   const hopCap = budget === "pair" ? guards.pairMaxMessages() : guards.maxHops();
-  const hopTag = ` [hop ${verdict.hops}/${hopCap}]`;
+  const hopTag = ` [hop ${hops}/${hopCap}]`;
   const prompt =
     `📨 Message from session ${caller.id} (${senderLabel})${hopTag}:\n\n` +
     `${message}\n\n` +
     `To reply: send_to_session { sessionId: "${caller.id}" }. ` +
     `If this exchange is going in circles, stop and report to your parent session or the operator instead of forwarding.`;
-  const displayMessage = `📨 From ${senderLabel}${verdict.hops > 1 ? hopTag : ""}: ${clipSessionMessage(message)}`;
+  const displayMessage = `📨 From ${senderLabel}${hops > 1 ? hopTag : ""}: ${clipSessionMessage(message)}`;
   const meta: AgentRelayMeta = {
     kind: "agent-relay",
     fromSessionId: caller.id,
     fromLabel: senderLabel,
     ...(caller.employee ? { fromEmployee: caller.employee } : {}),
-    hops: verdict.hops,
+    hops,
     maxHops: hopCap,
     ...fullMessageMeta(message),
   };
-  return { ok: true, prompt, displayMessage, hops: verdict.hops, budget, meta, parentLink: opts.parentLink === true };
+  return { ok: true, prompt, displayMessage, hops, budget, meta, parentLink: opts.parentLink === true };
 }
 
 /**

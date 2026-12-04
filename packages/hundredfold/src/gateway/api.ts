@@ -87,7 +87,7 @@ import {
   recordChildReportedToParent,
   RESTART_ACK_META_KEY,
 } from "../sessions/registry.js";
-import { claimIncomingTurn, IDEMPOTENCY_KEY_WINDOW_MS, lateralSendDedupeKey, lateralSendKeyedDedupeKey } from "../sessions/incoming-turn.js";
+import { claimIncomingTurn, IDEMPOTENCY_KEY_WINDOW_MS, isDuplicateSend, lateralSendDedupeKey, lateralSendKeyedDedupeKey } from "../sessions/incoming-turn.js";
 import { sendReceipt, supersedeRequestError, type SupersedeOutcome } from "../sessions/queued-send-supersede.js";
 import { blockFallbackText, validateBlockEnvelope } from "../shared/blocks.js";
 import { USER_MESSAGE_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
@@ -4100,6 +4100,7 @@ export async function handleApiRequest(
       let lateralDedupeWindowMs: number | undefined;
       let supersedes: { callerSessionId: string; queueItemId: string } | undefined;
       let lateralInterrupt = false;
+      let chargeLateralSend: (() => void) | undefined;
       if (msgCaller.kind === "unidentified-tool") {
         res.writeHead(403, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: UNIDENTIFIED_TOOL_CALL_ERROR }));
@@ -4131,11 +4132,27 @@ export async function handleApiRequest(
         if (isStoppedByUser(session) && !sessionIsWithinReach(session, caller.id) && refuseStoppedSession(res, session)) return;
         const callerIsAboveTarget = isAboveSession(session, caller.id);
         const targetSessionId = params.id;
+        // A caller-named key outranks the content identity: a retry after a timeout is
+        // often re-worded, and the first attempt may well have been accepted already.
+        const keyed = body.idempotencyKey;
+        if (keyed !== undefined) {
+          if (typeof keyed !== "string" || !keyed.trim()) return badRequest(res, "idempotencyKey must be a non-empty string");
+          if (keyed.length > 256) return badRequest(res, "idempotencyKey is too long (max 256 characters)");
+          if (/[\x00-\x1f\x7f]/.test(keyed)) return badRequest(res, "idempotencyKey contains invalid characters");
+          lateralDedupeKey = lateralSendKeyedDedupeKey(caller.id, targetSessionId, keyed.trim());
+          lateralDedupeWindowMs = IDEMPOTENCY_KEY_WINDOW_MS;
+        } else {
+          lateralDedupeKey = lateralSendDedupeKey(caller.id, targetSessionId, String(rawMessage));
+        }
         const plan = prepareLateralSend({
           caller,
           targetSessionId: params.id,
           message: String(rawMessage),
           guards: sessionCommGuards,
+          // A send that is already queued (a retry, or the same words again) queues
+          // nothing and is never charged, so a spent budget does not refuse it: the
+          // caller is told it landed. Nothing awaits between this and the claim below.
+          alreadyQueued: isDuplicateSend(lateralDedupeKey!, lateralDedupeWindowMs),
           callerParentSessionId: callerParentId,
           // Named only in a refusal, so worked out only then: a live session
           // above the caller, other than the peer, whose pair with the caller
@@ -4154,18 +4171,6 @@ export async function handleApiRequest(
           res.end(JSON.stringify({ error: plan.error }));
           return;
         }
-        // A caller-named key outranks the content identity: a retry after a timeout is
-        // often re-worded, and the first attempt may well have been accepted already.
-        const keyed = body.idempotencyKey;
-        if (keyed !== undefined) {
-          if (typeof keyed !== "string" || !keyed.trim()) return badRequest(res, "idempotencyKey must be a non-empty string");
-          if (keyed.length > 256) return badRequest(res, "idempotencyKey is too long (max 256 characters)");
-          if (/[\x00-\x1f\x7f]/.test(keyed)) return badRequest(res, "idempotencyKey contains invalid characters");
-          lateralDedupeKey = lateralSendKeyedDedupeKey(caller.id, params.id, keyed.trim());
-          lateralDedupeWindowMs = IDEMPOTENCY_KEY_WINDOW_MS;
-        } else {
-          lateralDedupeKey = lateralSendDedupeKey(caller.id, params.id, String(rawMessage));
-        }
         body.role = "notification";
         body.message = plan.prompt;
         body.displayMessage = plan.displayMessage;
@@ -4181,25 +4186,32 @@ export async function handleApiRequest(
           // attempt so notifyParentSession suppresses that redundant callback.
           recordChildReportedToParent(caller.id, caller.attemptToken);
         }
-        // A message from a session above the target (its parent, its delegator
-        // or further up) is an instruction from whoever owns the work: it resets
-        // the target's chain and its pair counts with every session not above
-        // it, so a coordinator can let a long review carry on. Pairs with the
-        // sessions above the target are kept, so coordinators cannot reset each
-        // other's pairs and every reset is paid for. Applied before the delivery
-        // is recorded, so this message still counts in its own pair.
-        if (callerIsAboveTarget) {
-          const target = session;
-          sessionCommGuards.resetFromCoordinator(params.id, (otherId) => isAboveSession(target, otherId));
-        }
-        // A message to or from a session above, or a reply, is not a relay hop:
-        // it counts against the pair budget and never takes the receiver's chain
-        // deeper than the deeper of the two, so a spawned session starts at hop 1
-        // and a producer and reviewer can go round after round. Conservative on
-        // later failure (e.g. engine unavailable): the tag may be recorded for an
-        // undelivered message, which only ever tightens the budget.
-        if (plan.parentLink) sessionCommGuards.recordPairDelivery(caller.id, params.id, plan.hops);
-        else sessionCommGuards.recordLateralDelivery(caller.id, params.id, plan);
+        // Charged once the message is actually queued, never before: a duplicate
+        // (the same text, or a retry carrying the same key) queues nothing, so it
+        // costs no budget and a retry of a send that landed is never refused for it.
+        // Nothing awaits between the budget check above and this charge, so the
+        // check still reads the counts the charge then adds to.
+        const chargedTarget = session;
+        const targetId = params.id;
+        chargeLateralSend = () => {
+          // A message from a session above the target (its parent, its delegator
+          // or further up) is an instruction from whoever owns the work: it resets
+          // the target's chain and its pair counts with every session not above
+          // it, so a coordinator can let a long review carry on. Pairs with the
+          // sessions above the target are kept, so coordinators cannot reset each
+          // other's pairs and every reset is paid for. Applied before the delivery
+          // is recorded, so this message still counts in its own pair. A duplicate
+          // resets nothing: the send it repeats already did.
+          if (callerIsAboveTarget) {
+            sessionCommGuards.resetFromCoordinator(targetId, (otherId) => isAboveSession(chargedTarget, otherId));
+          }
+          // A message to or from a session above, or a reply, is not a relay hop:
+          // it counts against the pair budget and never takes the receiver's chain
+          // deeper than the deeper of the two, so a spawned session starts at hop 1
+          // and a producer and reviewer can go round after round.
+          if (plan.parentLink) sessionCommGuards.recordPairDelivery(caller.id, targetId, plan.hops);
+          else sessionCommGuards.recordLateralDelivery(caller.id, targetId, plan);
+        };
       } else if (body.role === "notification" && isStoppedByUser(session)) {
         // No session sent it (a compaction turn, an operator relay): never a deliberate start.
         return void refuseStoppedSession(res, session);
@@ -4440,6 +4452,8 @@ export async function handleApiRequest(
         queueItemId = claim.queueItemId;
         incomingMessageId = claim.messageId;
       }
+      // Every duplicate answer has returned above, so what reaches here is queued.
+      chargeLateralSend?.();
       if (parentFollowUp) {
         const preview = clipSessionMessage(parentFollowUp.message, 220);
         const employee = session.employee || session.engine;
