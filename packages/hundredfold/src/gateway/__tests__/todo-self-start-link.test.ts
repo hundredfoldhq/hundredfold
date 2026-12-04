@@ -81,7 +81,7 @@ describe("a Todo its own session starts", () => {
     expect(listWorkItemRuns(id)).toEqual([]);
   });
 
-  it("leaves a session on the open Todo it is already executing", async () => {
+  it("leaves a session on the open Todo it is already executing, and records its run on the new one", async () => {
     const session = workerSession();
     const first = store.createWorkItem({ title: `Already working ${++n}`, status: "executing", assignee: "solo-worker" });
     store.linkSession(first.id, session.id, null, "execute");
@@ -90,6 +90,9 @@ describe("a Todo its own session starts", () => {
     expect((await move(id, "executing", session.id)).status).toBe(200);
     expect(reg.getSession(session.id)?.workItemId).toBe(first.id);
     expect(linkEvents(id)).toHaveLength(0);
+    // Not linked, but the session is working it, so the ledger says so.
+    expect(listWorkItemRuns(id)).toMatchObject([{ sessionId: session.id, endedAt: null, outcome: null }]);
+    expect(listWorkItemRuns(first.id)).toEqual([]);
   });
 
   it("moves on from a Todo it has already handed to review", async () => {
