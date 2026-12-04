@@ -183,6 +183,34 @@ describe("Dispatch on a Todo whose session is not linked to it", () => {
     }
   });
 
+  it("starts the Dispatcher when the session that started it was archived or stopped on purpose", async () => {
+    const archived = busyElsewhere("first-worker", "worker:archived");
+    const first = assignedTodo("Started by an archived session");
+    moveToExecuting(first.id, archived.id);
+    registry.updateSession(archived.id, { status: "idle", archivedAt: new Date().toISOString() });
+    expect((await dispatch(first.id)).status).toBe(201);
+
+    const stopped = busyElsewhere("first-worker", "worker:stopped");
+    const second = assignedTodo("Started by a stopped session");
+    moveToExecuting(second.id, stopped.id);
+    registry.updateSession(stopped.id, { status: "idle" });
+    const { markSessionStopped } = await import("../../sessions/stopped-marker.js");
+    markSessionStopped(stopped.id);
+    expect((await dispatch(second.id)).status).toBe(201);
+  });
+
+  it("leaves a session linked to the Todo itself to the link scan, whatever its status moves say", async () => {
+    // A reviewer's link is not an attempt, so its own move to executing refuses nothing.
+    const reviewer = employeeSession("first-worker", "worker:reviewer");
+    const item = assignedTodo("Moved by its reviewer");
+    workItems.linkSession(item.id, reviewer.id, null, "review");
+    registry.updateSession(reviewer.id, { status: "running" });
+    moveToExecuting(item.id, reviewer.id);
+    openWorkItemRun({ workItemId: item.id, sessionId: reviewer.id });
+
+    expect((await dispatch(item.id)).status).toBe(201);
+  });
+
   it("does not count a session of somebody else, or a run that has ended", async () => {
     const stranger = busyElsewhere("second-worker", "worker:stranger");
     const item = assignedTodo("Started by a stranger");
