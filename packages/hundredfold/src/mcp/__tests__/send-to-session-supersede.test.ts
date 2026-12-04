@@ -75,3 +75,34 @@ describe("send_to_session supersedes", () => {
     );
   });
 });
+
+describe("send_to_session idempotencyKey", () => {
+  it("forwards the key only when given", async () => {
+    const plain = gateway({ status: 200, body: { status: "queued" } });
+    await sendTool().handler({ sessionId: "b", message: "hi" }, plain.ctx);
+    expect(plain.bodies[0]).toEqual({ message: "hi" });
+
+    const keyed = gateway({ status: 200, body: { status: "queued" } });
+    await sendTool().handler({ sessionId: "b", message: "hi", idempotencyKey: "k-1" }, keyed.ctx);
+    expect(keyed.bodies[0]).toEqual({ message: "hi", idempotencyKey: "k-1" });
+  });
+
+  it("tells a caller whose send timed out that it may have landed, and how to retry it safely", async () => {
+    const hang = { ...gateway({ status: 200, body: {} }).ctx, timeoutMs: 20, fetchFn: (() => new Promise(() => {})) as unknown as typeof fetch };
+
+    const keyed = sendTool().handler({ sessionId: "b", message: "hi", idempotencyKey: "k-9" }, hang);
+    await expect(keyed).rejects.toThrow(/timed out after 20ms/);
+    await expect(sendTool().handler({ sessionId: "b", message: "hi", idempotencyKey: "k-9" }, hang)).rejects.toThrow(
+      /may already be queued.*same idempotencyKey \("k-9"\)/s,
+    );
+    await expect(sendTool().handler({ sessionId: "b", message: "hi" }, hang)).rejects.toThrow(
+      /may already be queued.*read_session.*Pass an idempotencyKey/s,
+    );
+  });
+
+  it("does not add that advice to a refusal the gateway answered", async () => {
+    const { ctx } = gateway({ status: 409, body: { error: "session is stopped" } });
+    await expect(sendTool().handler({ sessionId: "b", message: "m", idempotencyKey: "k" }, ctx)).rejects.not.toThrow(/may already be queued/);
+  });
+});
+

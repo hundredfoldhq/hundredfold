@@ -87,7 +87,7 @@ import {
   recordChildReportedToParent,
   RESTART_ACK_META_KEY,
 } from "../sessions/registry.js";
-import { claimIncomingTurn, lateralSendDedupeKey } from "../sessions/incoming-turn.js";
+import { claimIncomingTurn, IDEMPOTENCY_KEY_WINDOW_MS, lateralSendDedupeKey, lateralSendKeyedDedupeKey } from "../sessions/incoming-turn.js";
 import { sendReceipt, supersedeRequestError, type SupersedeOutcome } from "../sessions/queued-send-supersede.js";
 import { blockFallbackText, validateBlockEnvelope } from "../shared/blocks.js";
 import { USER_MESSAGE_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
@@ -4097,6 +4097,7 @@ export async function handleApiRequest(
       const msgCaller = resolveScopedWriteCallerIdentity(req, context);
       let parentFollowUp: { caller: Session; message: string } | undefined;
       let lateralDedupeKey: string | undefined;
+      let lateralDedupeWindowMs: number | undefined;
       let supersedes: { callerSessionId: string; queueItemId: string } | undefined;
       let lateralInterrupt = false;
       if (msgCaller.kind === "unidentified-tool") {
@@ -4153,7 +4154,18 @@ export async function handleApiRequest(
           res.end(JSON.stringify({ error: plan.error }));
           return;
         }
-        lateralDedupeKey = lateralSendDedupeKey(caller.id, params.id, String(rawMessage));
+        // A caller-named key outranks the content identity: a retry after a timeout is
+        // often re-worded, and the first attempt may well have been accepted already.
+        const keyed = body.idempotencyKey;
+        if (keyed !== undefined) {
+          if (typeof keyed !== "string" || !keyed.trim()) return badRequest(res, "idempotencyKey must be a non-empty string");
+          if (keyed.length > 256) return badRequest(res, "idempotencyKey is too long (max 256 characters)");
+          if (/[\x00-\x1f\x7f]/.test(keyed)) return badRequest(res, "idempotencyKey contains invalid characters");
+          lateralDedupeKey = lateralSendKeyedDedupeKey(caller.id, params.id, keyed.trim());
+          lateralDedupeWindowMs = IDEMPOTENCY_KEY_WINDOW_MS;
+        } else {
+          lateralDedupeKey = lateralSendDedupeKey(caller.id, params.id, String(rawMessage));
+        }
         body.role = "notification";
         body.message = plan.prompt;
         body.displayMessage = plan.displayMessage;
@@ -4410,7 +4422,7 @@ export async function handleApiRequest(
         if (runningAction === "promote" || runningAction === "steer") movePendingQueueItemToHead(sessionKey, queueItemId);
       } else {
         const claim = claimIncomingTurn({
-          sessionId: session.id, sessionKey, prompt, isNotification, role: messageRole, dedupeKey: lateralDedupeKey,
+          sessionId: session.id, sessionKey, prompt, isNotification, role: messageRole, dedupeKey: lateralDedupeKey, dedupeWindowMs: lateralDedupeWindowMs,
           content: isNotification ? displayMessage : prompt, media: userMedia, meta: notificationMeta, supersedes,
         });
         supersededSend = claim.superseded;

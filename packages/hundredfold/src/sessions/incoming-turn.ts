@@ -23,6 +23,22 @@ export function lateralSendDedupeKey(callerSessionId: string, targetSessionId: s
   return `${lateralSendPrefix(callerSessionId, targetSessionId)}${digest}`;
 }
 
+/**
+ * The durable identity of a send the CALLER named with an idempotency key.
+ *
+ * Unlike the content identity above, it survives a retry whose words changed
+ * (an agent that timed out re-types its message rather than copying it), so the
+ * retry still lands on the send it repeats. It keeps the lateral prefix, which is
+ * how a sender's own parked sends are recognised for supersede and fold.
+ */
+export function lateralSendKeyedDedupeKey(callerSessionId: string, targetSessionId: string, idempotencyKey: string): string {
+  const digest = createHash('sha256').update(idempotencyKey).digest('hex');
+  return `${lateralSendPrefix(callerSessionId, targetSessionId)}key:${digest}`;
+}
+
+/** How long a caller-named idempotency key keeps binding after its send was accepted, settled or not. */
+export const IDEMPOTENCY_KEY_WINDOW_MS = 10 * 60_000;
+
 export type IncomingTurnClaim =
   | { deduplicated: true; queueItemId: string; messageId?: string; superseded?: SupersedeOutcome }
   | { deduplicated: false; queueItemId?: string; messageId: string; superseded?: SupersedeOutcome };
@@ -43,6 +59,11 @@ export interface IncomingTurn {
   /** Set only for tool-origin lateral sends; absent means no dedupe at all, so
    *  the operator/UI path is unchanged. */
   dedupeKey?: string;
+  /** With a `dedupeKey` the caller named itself: a row of that key accepted within
+   *  this many ms is the same send even once it has settled, so a retry that comes
+   *  after the first was already read is still collapsed. Absent: identity binds
+   *  only while the row is unsettled. */
+  dedupeWindowMs?: number;
   /** An earlier parked send of the same sender that this turn replaces, taken
    *  back in the same transaction that accepts this one. Only meaningful beside
    *  a lateral `dedupeKey`, which is what names the sender. */
@@ -102,6 +123,22 @@ export function claimIncomingTurn(turn: IncomingTurn): IncomingTurnClaim {
   const claim = db.transaction((): IncomingTurnClaim => {
     let queueItemId: string | undefined;
     if (turn.isNotification) {
+      if (turn.dedupeKey && turn.dedupeWindowMs !== undefined) {
+        // Accepted means the target has it or will read it. A row cancelled unread (withdrawn by its
+        // sender, taken back by a stop) never will, so a retry of that key is a new send. A row
+        // cancelled because it was folded into another row of the lane is read with that one.
+        const earlier = db.prepare(
+          `SELECT q.id FROM queue_items q
+            WHERE q.dedupe_key = ? AND q.created_at >= ?
+              AND (q.status IN ('pending', 'running', 'completed')
+                OR (q.status = 'cancelled' AND q.message_id IS NOT NULL AND EXISTS (
+                      SELECT 1 FROM queue_items m, json_each(CASE WHEN json_valid(m.dispatch_payload) THEN m.dispatch_payload ELSE '{}' END, '$.foldedMessageIds') f
+                       WHERE m.session_id = q.session_id AND m.status IN ('pending', 'running', 'completed')
+                         AND f.value = q.message_id)))
+            ORDER BY q.created_at DESC, q.rowid DESC LIMIT 1`,
+        ).get(turn.dedupeKey, new Date(Date.now() - turn.dedupeWindowMs).toISOString()) as { id: string } | undefined;
+        if (earlier) return duplicateClaim(db, turn, earlier.id);
+      }
       queueItemId = randomUUID();
       const position = (db.prepare(
         "SELECT COALESCE(MAX(position), 0) + 1 as pos FROM queue_items WHERE session_key = ? AND status = 'pending'",

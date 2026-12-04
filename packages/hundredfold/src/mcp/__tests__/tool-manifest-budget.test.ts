@@ -334,9 +334,13 @@ const ATTESTED = {
   // design gate, and no tool is added, so the count stays 52. "for the new session" came off delegate_task's `fallbackMode`
   // (the tool only ever starts one) and bought 4 back. Measured with this tokenizer: +44 on every wrapper (rpc 4099 -> 4143,
   // Pi 4494 -> 4538, OpenAI 4242 -> 4286), so the ceiling moves by exactly the Pi 44, and Pi sits ON it again.
-  rpc: { tokens: 4143, sha256: "bd1509c92971653f47909fdda1eb2bfec141bb1b53d12b3c9f1c3fef8d7c17c0" },
-  pi: { tokens: 4538, sha256: "bedd6f35fcc0b45a51753d82d972a23901f6f765061bcc57f032db4da56d4d40" },
-  openai: { tokens: 4286, sha256: "f14a2187795400f7403c40dd4f51fb617ccdf896e208eba4369c2ff645a929bf" },
+  // Rebased for `idempotencyKey` on send_to_session (a bare string, the error text and result hint teach the rest). It cost
+  // 11 tokens and was bought back by cutting three dead clauses: "without deleting its record" on stop_session, "in full" on
+  // read_session, and "or if no employee fits" on spawn_session's `employee`. Net -1 on every wrapper (rpc 4143 -> 4142,
+  // Pi 4538 -> 4537, OpenAI 4286 -> 4285); the ceiling stays, and Pi sits 1 under it.
+  rpc: { tokens: 4142, sha256: "58448c3522046c28b6893a507307726adcfc970048d128b9d5d9da0dd946a603" },
+  pi: { tokens: 4537, sha256: "b2f84795d12ac8da6215bda51d7f83872be8f67406de876f362a8d4068739602" },
+  openai: { tokens: 4285, sha256: "c6660d3ce61121a86ccf396324b40ec7a2acac59aabbcaccb945f55ee2c14498" },
 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;

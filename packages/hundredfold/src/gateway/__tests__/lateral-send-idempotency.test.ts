@@ -161,6 +161,185 @@ describe("a replayed lateral send lands once", () => {
   });
 });
 
+describe("a send named with an idempotency key lands once", () => {
+  it("collapses a re-worded retry of the same key into the first send", async () => {
+    const { engine, prompts, release } = blockingEngine();
+    const queue = new queueModule.SessionQueue();
+    const context = makeContext(engine, queue);
+    const target = createParent("keyed-reword-target");
+    const caller = createParent("keyed-reword-caller");
+
+    const first = await post(context, target.id, { message: "please review the branch", idempotencyKey: "k-1" }, toolHeaders(caller.id));
+    const retry = await post(context, target.id, { message: "Please review the branch.", idempotencyKey: "k-1" }, toolHeaders(caller.id));
+    const other = await post(context, target.id, { message: "a different request", idempotencyKey: "k-2" }, toolHeaders(caller.id));
+
+    expect(first.body).toMatchObject({ status: "queued" });
+    expect(retry.body).toEqual({ status: "duplicate", sessionId: target.id, queueItemId: first.body.queueItemId });
+    expect(other.body).toMatchObject({ status: "queued" });
+    expect(queueRows(target.id)).toHaveLength(2);
+    expect(notifications(target.id)).toHaveLength(2);
+
+    release();
+    await eventually(() => {
+      expect(queue.isRunning(target.sessionKey)).toBe(false);
+      expect(prompts).toHaveLength(2);
+    });
+  });
+
+  it("still collapses a retry that arrives after the first send was already read", async () => {
+    const { engine, prompts, release } = blockingEngine();
+    const queue = new queueModule.SessionQueue();
+    const context = makeContext(engine, queue);
+    const target = createParent("keyed-settled-target");
+    const caller = createParent("keyed-settled-caller");
+
+    const first = await post(context, target.id, { message: "run the checks", idempotencyKey: "settled" }, toolHeaders(caller.id));
+    release();
+    await eventually(() => {
+      expect(queue.isRunning(target.sessionKey)).toBe(false);
+      expect(queueRows(target.id)[0].status).toBe("completed");
+    });
+    const retry = await post(context, target.id, { message: "run the checks", idempotencyKey: "settled" }, toolHeaders(caller.id));
+
+    expect(retry.body).toMatchObject({ status: "duplicate", queueItemId: first.body.queueItemId });
+    expect(queueRows(target.id)).toHaveLength(1);
+    expect(notifications(target.id)).toHaveLength(1);
+    expect(prompts).toHaveLength(1);
+  });
+
+  /** A target parked behind a long turn, so what is sent to it stays `pending`. */
+  function parkedTarget(name: string) {
+    const { engine, release } = blockingEngine();
+    const queue = new queueModule.SessionQueue();
+    const context = makeContext(engine, queue);
+    const target = createParent(`${name}-target`);
+    const caller = createParent(`${name}-caller`);
+    let releaseBlocker!: () => void;
+    const blocked = new Promise<void>((resolve) => { releaseBlocker = resolve; });
+    void queue.enqueue(target.sessionKey, () => blocked);
+    return { context, target, caller, finish: () => { releaseBlocker(); release(); } };
+  }
+
+  it("sends again under a key whose first send was cancelled unread", async () => {
+    const { context, target, caller, finish } = parkedTarget("keyed-cancelled");
+    const first = await post(context, target.id, { message: "do X", idempotencyKey: "kc" }, toolHeaders(caller.id));
+    dbModule.initDb().prepare("UPDATE queue_items SET status = 'cancelled' WHERE id = ?").run(first.body.queueItemId);
+
+    const again = await post(context, target.id, { message: "do X", idempotencyKey: "kc" }, toolHeaders(caller.id));
+
+    expect(again.body).toMatchObject({ status: "queued" });
+    expect(again.body.queueItemId).not.toBe(first.body.queueItemId);
+    expect(queueRows(target.id).filter((row) => row.status === "pending")).toHaveLength(1);
+    finish();
+  });
+
+  it("sends again under the key of a send its sender replaced", async () => {
+    const { context, target, caller, finish } = parkedTarget("keyed-withdrawn");
+    const a = await post(context, target.id, { message: "version A", idempotencyKey: "ka" }, toolHeaders(caller.id));
+    const b = await post(context, target.id, { message: "version B", idempotencyKey: "kb", supersedes: a.body.queueItemId }, toolHeaders(caller.id));
+    expect(b.body).toMatchObject({ status: "queued", superseded: "withdrawn" });
+
+    const again = await post(context, target.id, { message: "version A", idempotencyKey: "ka" }, toolHeaders(caller.id));
+
+    expect(again.body).toMatchObject({ status: "queued" });
+    expect(again.body.queueItemId).not.toBe(a.body.queueItemId);
+    expect(queueRows(target.id).filter((row) => row.status === "pending")).toHaveLength(2);
+    finish();
+  });
+
+  it("still collapses a retry of a send that was folded into the turn that reads it", async () => {
+    const { context, target, caller, finish } = parkedTarget("keyed-folded");
+    const a = await post(context, target.id, { message: "first part", idempotencyKey: "kf1" }, toolHeaders(caller.id));
+    const b = await post(context, target.id, { message: "second part", idempotencyKey: "kf2" }, toolHeaders(caller.id));
+    const { foldParkedLateralSends } = await import("../../sessions/queued-send-supersede.js");
+    expect(foldParkedLateralSends(target.sessionKey, b.body.queueItemId)).toEqual([a.body.queueItemId]);
+
+    const retry = await post(context, target.id, { message: "first part", idempotencyKey: "kf1" }, toolHeaders(caller.id));
+
+    expect(retry.body).toMatchObject({ status: "duplicate", queueItemId: a.body.queueItemId });
+    expect(queueRows(target.id).filter((row) => row.status === "pending")).toHaveLength(1);
+    finish();
+  });
+
+  it("scopes a key to its sender and its target", async () => {
+    const { engine, release } = blockingEngine();
+    const queue = new queueModule.SessionQueue();
+    const context = makeContext(engine, queue);
+    const target = createParent("keyed-scope-target");
+    const otherTarget = createParent("keyed-scope-other-target");
+    const caller = createParent("keyed-scope-caller");
+    const otherCaller = createParent("keyed-scope-other-caller");
+
+    const sends = [
+      await post(context, target.id, { message: "m", idempotencyKey: "shared" }, toolHeaders(caller.id)),
+      await post(context, target.id, { message: "m", idempotencyKey: "shared" }, toolHeaders(otherCaller.id)),
+      await post(context, otherTarget.id, { message: "m", idempotencyKey: "shared" }, toolHeaders(caller.id)),
+    ];
+
+    expect(sends.map((send) => send.body.status)).toEqual(["queued", "queued", "queued"]);
+    release();
+  });
+
+  it("refuses a key that is not a plain non-empty string, queuing nothing", async () => {
+    const { engine, release } = blockingEngine();
+    const context = makeContext(engine, new queueModule.SessionQueue());
+    const target = createParent("keyed-invalid-target");
+    const caller = createParent("keyed-invalid-caller");
+
+    for (const idempotencyKey of ["", "   ", 7, "x".repeat(257), "bad\nkey"]) {
+      const res = await post(context, target.id, { message: "m", idempotencyKey }, toolHeaders(caller.id));
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/idempotencyKey/);
+    }
+    expect(queueRows(target.id)).toHaveLength(0);
+    expect(notifications(target.id)).toHaveLength(0);
+    release();
+  });
+
+  it("leaves one message when the response is lost to the client's timeout and the tool call is retried", async () => {
+    const { engine, prompts, release } = blockingEngine();
+    const queue = new queueModule.SessionQueue();
+    const context = makeContext(engine, queue);
+    const target = createParent("keyed-timeout-target");
+    const caller = createParent("keyed-timeout-caller");
+    const { buildSessionTools } = await import("../../mcp/session-tools.js");
+    const sendTool = buildSessionTools().find((tool) => tool.name === "send_to_session")!;
+    // The gateway queues the send, then its answer never reaches the client in time.
+    let slowFirst = true;
+    const ctx = {
+      gatewayUrl: "http://gateway.test",
+      callerSessionId: caller.id,
+      sessionCapability: ensureSessionCapability(caller.id),
+      timeoutMs: 25,
+      fetchFn: (async (_url: string, init: RequestInit) => {
+        const sent = JSON.parse(String(init.body));
+        const reply = await post(context, target.id, sent, toolHeaders(caller.id));
+        if (slowFirst) {
+          slowFirst = false;
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+        return { status: reply.status, text: async () => JSON.stringify(reply.body) } as unknown as Response;
+      }) as unknown as typeof fetch,
+    };
+
+    const args = { sessionId: target.id, message: "please review the branch", idempotencyKey: "retry-me" };
+    await expect(sendTool.handler(args, ctx)).rejects.toThrow(/timed out after 25ms.*may already be queued.*same idempotencyKey \("retry-me"\)/s);
+    expect(notifications(target.id)).toHaveLength(1);
+
+    // The retry the error asked for, re-worded as an agent would.
+    const retried = (await sendTool.handler({ ...args, message: "Please review the branch" }, ctx)) as Record<string, unknown>;
+
+    expect(retried).toMatchObject({ status: "duplicate" });
+    expect(queueRows(target.id)).toHaveLength(1);
+    expect(notifications(target.id)).toHaveLength(1);
+    release();
+    await eventually(() => {
+      expect(queue.isRunning(target.sessionKey)).toBe(false);
+      expect(prompts).toHaveLength(1);
+    });
+  });
+});
+
 describe("the pending-queue resume sweep", () => {
   it("does not re-dispatch an item this process is already holding", async () => {
     const { engine, prompts, release } = blockingEngine();
