@@ -1,8 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { listWorkItemRuns, openWorkItemRun } from "../../work-items/runs.js";
+import { transition } from "../../work-items/transitions.js";
 import {
   assignedTodo,
+  callAs,
   delegate,
   dispatch,
+  employeeSession,
   linkedAttempt,
   registry,
   sessionsOf,
@@ -103,5 +107,122 @@ describe("Dispatch on a Todo that is already executing", () => {
     const twice = await delegate(dispatcherId, item.id, "second-worker");
     expect(twice.status).toBe(403);
     expect(sessionsOf(item.id, "second-worker")).toHaveLength(0);
+  });
+});
+
+// A session carries one Todo link. One busy on another Todo that starts a second
+// by setting its status is linked to the second by nothing, so the link scan
+// cannot see it: its run, or failing that the status move, is what is left.
+describe("Dispatch on a Todo whose session is not linked to it", () => {
+  // The status move alone, as the status route records it for a session actor.
+  function moveToExecuting(id: string, sessionId: string) {
+    transition(id, "executing", `session:${sessionId}`, { manual: true, agent: true, callerSessionId: sessionId });
+  }
+
+  function busyElsewhere(employee: string, ref: string) {
+    const session = employeeSession(employee, ref);
+    const other = workItems.createWorkItem({ title: `Busy ${ref}`, source: "human", status: "executing", assignee: employee, department: "platform" });
+    workItems.linkSession(other.id, session.id);
+    registry.updateSession(session.id, { status: "running" });
+    return session;
+  }
+
+  it("refuses a Todo that session started itself through the routes, naming the session", async () => {
+    const session = busyElsewhere("first-worker", "worker:busy-route");
+    const created = await callAs(session.id, "POST", "/api/work-items", { title: "Started from a busy session", autoStart: false });
+    const id = created.body.workItem.id as string;
+    expect((await callAs(session.id, "POST", `/api/work-items/${id}/assign`, { assignee: "first-worker" })).status).toBe(200);
+    expect((await callAs(session.id, "POST", `/api/work-items/${id}/status`, { status: "executing" })).status).toBe(200);
+    expect(registry.getSession(session.id)?.workItemId).not.toBe(id);
+    expect(listWorkItemRuns(id).map((run) => run.sessionId)).toEqual([session.id]);
+    const sessionsBefore = registry.countSessions();
+
+    const response = await dispatch(id);
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({ code: "TODO_ALREADY_EXECUTING", workItemId: id, sessionId: session.id });
+    expect(response.body.error).toContain(session.id);
+    expect(registry.countSessions()).toBe(sessionsBefore);
+    expect(sessionsOf(id, "todo-dispatcher")).toHaveLength(0);
+  });
+
+  it("refuses on the run alone when the status move left no event naming the session", async () => {
+    const session = busyElsewhere("first-worker", "worker:busy-run");
+    const item = workItems.createWorkItem({ title: "Run only", source: "human", status: "executing", assignee: "first-worker", department: "platform" });
+    openWorkItemRun({ workItemId: item.id, sessionId: session.id });
+
+    const response = await dispatch(item.id);
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({ code: "TODO_ALREADY_EXECUTING", sessionId: session.id });
+  });
+
+  it("refuses on the status move alone for a Todo started before runs were kept for such starts", async () => {
+    const session = busyElsewhere("first-worker", "worker:busy-event");
+    const item = assignedTodo("Event only");
+    moveToExecuting(item.id, session.id);
+    expect(listWorkItemRuns(item.id)).toEqual([]);
+
+    const response = await dispatch(item.id);
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({ code: "TODO_ALREADY_EXECUTING", sessionId: session.id });
+  });
+
+  it("starts the Dispatcher when the session that started it has stopped, failed or settled", async () => {
+    for (const status of ["error", "interrupted"] as const) {
+      const session = busyElsewhere("first-worker", `worker:gone-${status}`);
+      const item = assignedTodo(`Started by a ${status} session`);
+      moveToExecuting(item.id, session.id);
+      openWorkItemRun({ workItemId: item.id, sessionId: session.id });
+      registry.updateSession(session.id, { status });
+
+      const response = await dispatch(item.id);
+
+      expect(response.status, status).toBe(201);
+    }
+  });
+
+  it("starts the Dispatcher when the session that started it was archived or stopped on purpose", async () => {
+    const archived = busyElsewhere("first-worker", "worker:archived");
+    const first = assignedTodo("Started by an archived session");
+    moveToExecuting(first.id, archived.id);
+    registry.updateSession(archived.id, { status: "idle", archivedAt: new Date().toISOString() });
+    expect((await dispatch(first.id)).status).toBe(201);
+
+    const stopped = busyElsewhere("first-worker", "worker:stopped");
+    const second = assignedTodo("Started by a stopped session");
+    moveToExecuting(second.id, stopped.id);
+    registry.updateSession(stopped.id, { status: "idle" });
+    const { markSessionStopped } = await import("../../sessions/stopped-marker.js");
+    markSessionStopped(stopped.id);
+    expect((await dispatch(second.id)).status).toBe(201);
+  });
+
+  it("leaves a session linked to the Todo itself to the link scan, whatever its status moves say", async () => {
+    // A reviewer's link is not an attempt, so its own move to executing refuses nothing.
+    const reviewer = employeeSession("first-worker", "worker:reviewer");
+    const item = assignedTodo("Moved by its reviewer");
+    workItems.linkSession(item.id, reviewer.id, null, "review");
+    registry.updateSession(reviewer.id, { status: "running" });
+    moveToExecuting(item.id, reviewer.id);
+    openWorkItemRun({ workItemId: item.id, sessionId: reviewer.id });
+
+    expect((await dispatch(item.id)).status).toBe(201);
+  });
+
+  it("does not count a session of somebody else, or a run that has ended", async () => {
+    const stranger = busyElsewhere("second-worker", "worker:stranger");
+    const item = assignedTodo("Started by a stranger");
+    moveToExecuting(item.id, stranger.id);
+    openWorkItemRun({ workItemId: item.id, sessionId: stranger.id });
+    expect((await dispatch(item.id)).status).toBe(201);
+
+    const own = busyElsewhere("first-worker", "worker:ended");
+    const second = workItems.createWorkItem({ title: "Run ended", source: "human", status: "executing", assignee: "first-worker", department: "platform" });
+    const run = openWorkItemRun({ workItemId: second.id, sessionId: own.id });
+    const { closeWorkItemRun } = await import("../../work-items/runs.js");
+    closeWorkItemRun(run.id, { outcome: "completed" });
+    expect((await dispatch(second.id)).status).toBe(201);
   });
 });

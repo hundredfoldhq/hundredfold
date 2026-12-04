@@ -180,6 +180,11 @@ function toolCallHeaders(callerSessionId: string): Record<string, string> {
   };
 }
 
+/** Any route call, as the given session. */
+export function callAs(callerSessionId: string, method: string, url: string, body?: unknown) {
+  return call(method, url, body, toolCallHeaders(callerSessionId));
+}
+
 /** `send_to_session`, as the given session. */
 export function messageAs(callerSessionId: string, targetSessionId: string, message: string) {
   return call("POST", `/api/sessions/${targetSessionId}/message`, { message }, toolCallHeaders(callerSessionId));
