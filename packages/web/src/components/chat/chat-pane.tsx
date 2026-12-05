@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo, type ReactNode } from 'react'
+import { lazy, Suspense, useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo, type CSSProperties, type ReactNode } from 'react'
 import { api, type DelegatedActivity } from '@/lib/api'
 import { useOrg } from '@/hooks/use-employees'
 import { ChatMessages } from '@/components/chat/chat-messages'
@@ -43,7 +43,7 @@ const CliTerminal = lazy(() => import('@/components/cli-terminal').then(m => ({ 
 import type { CliTerminalHandle } from '@/components/cli-terminal'
 import { buildNewSessionParams, composeSessionEngine, resolveNewSessionSelector, sessionProfileValue, sessionChoseOwnLogin, shouldPersistNewSessionSelector } from '@/components/chat/new-chat-helpers'
 import { readNewSessionSelector, writeNewSessionSelector } from '@/components/chat/new-session-selector'
-import { SessionDetachPanel } from '@/components/chat/session-detach-panel'
+import { ParentDetachedNotice, useSessionChildren } from '@/components/chat/session-detach-panel'
 import { Slot } from '@/contrib/slot'
 import { AREAS } from '@/contrib/types'
 import type { EnginesResponse } from '@/lib/api'
@@ -556,6 +556,12 @@ export function ChatPane({
   const paneTabId = usePaneTabId(sessionId)
   const shownFile = usePaneShownDoc(titleBar ? paneTabId : null)
   const closable = usePaneClosable(sessionId)
+  const parentDetached = useSessionChildren(sessionId && !terminalPane ? sessionId : null).parentDetached
+  // A lone chat's page header floats over the pane's top; the transcript clears it with a padded band.
+  // The notice takes that band's place (it starts below the header, the transcript below it), so the band
+  // is zeroed for the transcript and the notice reads the page's value from `--pane-header-band`.
+  const floatingHeader = !titleBar
+  const noticeUnderHeader = Boolean(parentDetached) && floatingHeader
 
   return (
     <div
@@ -566,7 +572,8 @@ export function ChatPane({
         overflow: 'hidden',
         background: 'var(--bg)',
         position: 'relative',
-      }}
+        ...(noticeUnderHeader ? { '--pane-header-band': 'var(--chat-header-band)' } : {}),
+      } as CSSProperties}
       data-chat-pane-session={sessionId ?? 'new'} data-chat-pane-active={String(isActive)} data-chat-multi-pane={multiPane ? '' : undefined}
       onClick={(event) => { if (!(event.target as Element).closest('[data-pane-focus-preserving]')) onFocus() }} onFocusCapture={(event) => { if (!(event.target as Element).closest('[data-pane-focus-preserving]')) onFocus() }}
       className="group/chat-pane"
@@ -580,7 +587,7 @@ export function ChatPane({
       {showSessionHydration && !shownFile && <ChatHydrationOverlay />}
 
       <div style={PANE_REGION}>
-      <div data-chat-pane-body data-composer-float={!multiPane && !terminalPane && !(viewMode === 'cli' && sessionId) ? '' : undefined} inert={shownFile ? true : undefined} style={CHAT_BODY_REGION}>
+      <div data-chat-pane-body data-composer-float={!multiPane && !terminalPane && !(viewMode === 'cli' && sessionId) ? '' : undefined} inert={shownFile ? true : undefined} style={noticeUnderHeader ? { ...CHAT_BODY_REGION, '--chat-header-band': '0px' } as CSSProperties : CHAT_BODY_REGION}>
 
       {/* Messages / CLI transcript — CliTerminal is display-only; ChatInput below
           sends. The transcript mounts on a blank composer too, with the employee
@@ -590,7 +597,7 @@ export function ChatPane({
       {loadError && sessionId && !terminalPane && (
         <SessionLoadNotice retrying={Boolean(loadRetrying)} onRetry={() => void reloadSession(sessionId)} />
       )}
-      {sessionId && !terminalPane ? <SessionDetachPanel sessionId={sessionId} /> : null}
+      {parentDetached ? <ParentDetachedNotice at={parentDetached.createdAt} belowFloatingHeader={floatingHeader} /> : null}
       {terminalPane ? <TerminalPaneBody sessionId={terminalPane} /> : viewMode === 'cli' && sessionId ? (
         // Reserve flex space during lazy-chunk load so the ChatInput below stays
         // pinned to the bottom instead of flashing to the top for a frame.
