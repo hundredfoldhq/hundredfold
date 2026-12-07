@@ -7,9 +7,9 @@ import { validateNewSessionSelection, type NewSessionSelectionResult } from "../
 import { chargeAccountStart, metaWithAccountPick } from "../sessions/account-pin.js";
 import { reroutedSessionMeta, type SessionReroute } from "../sessions/engine-override-window.js";
 import { resolveTodoDispatch } from "../work-items/dispatch-config.js";
-import { isConsult, liveEmployeeSession, resolveEmployeeSession, ROOT_SESSION_SLOT, rootTodoSessionKey } from "../work-items/employee-sessions.js";
+import { liveEmployeeSession, resolveEmployeeSession, ROOT_SESSION_SLOT, rootTodoSessionKey } from "../work-items/employee-sessions.js";
 import { getWorkItem, linkSession } from "../work-items/store.js";
-import { unlinkedExecutor } from "../work-items/unlinked-executor.js";
+import { executorOverConsult } from "../work-items/unlinked-executor.js";
 import { dispatchWebSessionRun } from "./web-session-dispatch.js";
 import type { ApiContext } from "./api.js";
 
@@ -183,10 +183,9 @@ function startFirstTurn(context: ApiContext, session: Session, spawn: Spawn): vo
  *  Todo: the mention reaches the work. The org root has no such session. */
 function existingSession(input: WakeOnTodoInput, employee: Employee | null): Session | undefined {
   const live = liveEmployeeSession(input.workItemId, employee?.name ?? ROOT_SESSION_SLOT);
-  if (!employee || (live && !isConsult(live))) return live;
+  if (!employee) return live;
   const item = getWorkItem(input.workItemId);
-  const unlinked = item ? unlinkedExecutor(item)?.session : undefined;
-  return unlinked?.employee === employee.name ? unlinked : live;
+  return (item ? executorOverConsult(item, employee.name, live)?.session : undefined) ?? live;
 }
 
 function wakeOnTodo(context: ApiContext, input: WakeOnTodoInput, employee: Employee | null): WakeEmployeeResult {
