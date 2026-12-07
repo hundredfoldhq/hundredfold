@@ -52,7 +52,7 @@ function liveSession(overrides: Partial<LiveSessionMockState> = {}): LiveSession
 const orgData = { employees: [] }
 const featuresData = { notesEnabled: false, staleChat: { enabled: false } }
 
-vi.mock('@/components/chat/session-detach-panel', () => ({ SessionDetachPanel: () => null }))
+vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, ChildSessionsList: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, byId: new Map(), hasChildren: false }) }))
 vi.mock('@/hooks/use-live-session', () => ({ useLiveSession: () => liveSessionState }))
 vi.mock('@/lib/api', () => ({ api: { updateSession: vi.fn(() => Promise.resolve({})) } }))
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => ({ data: orgData }) }))

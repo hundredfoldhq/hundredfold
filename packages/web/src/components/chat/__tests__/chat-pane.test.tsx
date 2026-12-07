@@ -14,7 +14,12 @@ const apiMocks = vi.hoisted(() => ({
   sendMessage: vi.fn(() => Promise.resolve({})),
 }))
 
-vi.mock('@/components/chat/session-detach-panel', () => ({ SessionDetachPanel: ({ sessionId }: { sessionId: string }) => <div data-testid="detach-panel-stub">{sessionId}</div> }))
+const detachState = vi.hoisted(() => ({ parentDetached: null as { createdAt: string } | null, lastArg: undefined as string | null | undefined }))
+vi.mock('@/components/chat/session-detach-panel', () => ({
+  ParentDetachedNotice: ({ at, belowFloatingHeader }: { at: string; belowFloatingHeader?: boolean }) => <div data-testid="detached-notice-stub" data-below-header={String(Boolean(belowFloatingHeader))}>{at}</div>,
+  ChildSessionsList: () => null,
+  useSessionChildren: (sessionId: string | null) => { detachState.lastArg = sessionId; return { detachments: [], parentDetached: detachState.parentDetached, byId: new Map(), hasChildren: false } },
+}))
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
 
 // One object for every render: a new chat's selector pre-fill depends on the org, so a fresh one each time never settles.
@@ -135,6 +140,7 @@ function renderPane(props: Partial<React.ComponentProps<typeof ChatPane>> = {}) 
 
 describe('ChatPane', () => {
   beforeEach(() => {
+    detachState.parentDetached = null
     liveSessionState = { ...liveSessionDefaults }
     featuresState = {
       notesEnabled: false,
@@ -174,14 +180,27 @@ describe('ChatPane', () => {
     })
   })
 
-  it('mounts the detach panel for an existing session only', () => {
+  it('shows no floating child panel, and no notice, for a session whose parent still listens', () => {
+    detachState.parentDetached = null
     renderPane({ sessionId: 's1' })
-    expect(screen.getByTestId('detach-panel-stub').textContent).toBe('s1')
+    expect(screen.queryByTestId('detached-notice-stub')).toBeNull()
+    expect(screen.queryByTestId('session-detach-panel')).toBeNull()
   })
 
-  it('shows no detach panel on a new chat', () => {
+  it('puts the parent-detached notice in the pane, below the floating header of a lone chat', () => {
+    detachState.parentDetached = { createdAt: '2026-01-02T03:04:05Z' }
+    const { container } = renderPane({ sessionId: 's1' })
+    expect(screen.getByTestId('detached-notice-stub').getAttribute('data-below-header')).toBe('true')
+    const body = container.querySelector<HTMLElement>('[data-chat-pane-body]')!
+    // The transcript's own header band gives way to the notice, which starts below the page header.
+    expect(body.style.getPropertyValue('--chat-header-band')).toBe('0px')
+  })
+
+  it('asks for no detach state on a new chat', () => {
+    detachState.parentDetached = null
     renderPane({ sessionId: undefined })
-    expect(screen.queryByTestId('detach-panel-stub')).toBeNull()
+    expect(detachState.lastArg).toBeNull()
+    expect(screen.queryByTestId('detached-notice-stub')).toBeNull()
   })
 
   it('makes focus state real at the pane and composer boundaries', () => {
