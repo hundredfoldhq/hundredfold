@@ -146,6 +146,37 @@ describe("Dispatch on a Todo whose session is not linked to it", () => {
     expect(sessionsOf(id, "todo-dispatcher")).toHaveLength(0);
   });
 
+  // An operator chat has no employee at all. It creates a Todo, hands it to an
+  // employee and moves it to executing itself, then keeps working it.
+  it("refuses a Todo a running chat session with no employee started and assigned to someone else", async () => {
+    const chat = registry.createSession({ engine: "codex", source: "web", sourceRef: "chat:operator-run", connector: "web", prompt: "build it" });
+    registry.updateSession(chat.id, { status: "running" });
+    const created = await callAs(chat.id, "POST", "/api/work-items", { title: "Chat-run Todo", autoStart: false });
+    const id = created.body.workItem.id as string;
+    expect((await callAs(chat.id, "POST", `/api/work-items/${id}/assign`, { assignee: "first-worker" })).status).toBe(200);
+    expect((await callAs(chat.id, "POST", `/api/work-items/${id}/status`, { status: "executing" })).status).toBe(200);
+    const sessionsBefore = registry.countSessions();
+
+    const response = await dispatch(id);
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({ code: "TODO_ALREADY_EXECUTING", workItemId: id, sessionId: chat.id });
+    expect(response.body.error).toContain(chat.id);
+    expect(registry.countSessions()).toBe(sessionsBefore);
+    expect(sessionsOf(id, "todo-dispatcher")).toHaveLength(0);
+  });
+
+  it("starts the Dispatcher when the chat that started the Todo is idle between turns or has failed", async () => {
+    for (const status of ["idle", "error"] as const) {
+      const chat = registry.createSession({ engine: "codex", source: "web", sourceRef: `chat:operator-${status}`, connector: "web", prompt: "build it" });
+      const item = assignedTodo(`Started by a chat that is ${status}`);
+      moveToExecuting(item.id, chat.id);
+      registry.updateSession(chat.id, { status });
+
+      expect((await dispatch(item.id)).status, status).toBe(201);
+    }
+  });
+
   it("refuses on the run alone when the status move left no event naming the session", async () => {
     const session = busyElsewhere("first-worker", "worker:busy-run");
     const item = workItems.createWorkItem({ title: "Run only", source: "human", status: "executing", assignee: "first-worker", department: "platform" });

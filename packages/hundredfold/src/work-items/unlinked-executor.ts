@@ -8,8 +8,8 @@ import type { WorkItem } from './store.js';
 const IN_FLIGHT: ReadonlySet<Session['status']> = new Set(['running', 'waiting']);
 
 /**
- * The employee's session that is working an `executing` Todo without being
- * linked to it.
+ * The session that is working an `executing` Todo without being linked to it:
+ * the assignee's own, or a chat with no employee behind it.
  *
  * A session carries one Todo link, so one that is busy on another Todo and
  * starts this one by setting its status is linked to this one by nothing: a
@@ -18,6 +18,14 @@ const IN_FLIGHT: ReadonlySet<Session['status']> = new Set(['running', 'waiting']
  * `executing` naming the session is the only one a Todo started before that
  * has. Either counts while the session is the assignee's and can still be
  * messaged.
+ *
+ * A chat that has no employee (an operator's own session) is not the assignee's,
+ * yet it can create a Todo, hand it to an employee, move it to `executing` itself
+ * and keep implementing it: that move is the only trace, and the assignee's
+ * dispatch would start a second producer in the same work tree. Such a session
+ * counts through the status move alone, and only while a turn is in flight: one
+ * idle between turns has no producer to protect. A session of another employee
+ * still does not: it has its own standing and its own Todo.
  *
  * Dispatch, delegation and a wake onto the Todo (a mention) all start or reach
  * work on a Todo, so each asks this before spawning a session beside the one
@@ -31,10 +39,12 @@ export function unlinkedExecutor(item: WorkItem): { session: Session; idle: bool
   const sessions = [...candidates]
     .map((id) => getSession(id))
     .filter((session): session is Session => !!session
-      && session.employee === item.assignee
       && session.workItemId !== item.id // a link to this Todo is judged by the linked-session scan, review and consult links included
       && canMessageSession(session)
-      && (IN_FLIGHT.has(session.status) || session.status === 'idle'));
+      && (session.employee
+        ? session.employee === item.assignee && (IN_FLIGHT.has(session.status) || session.status === 'idle')
+        // A chat between turns is the operator thinking, not a producer waiting on a review.
+        : IN_FLIGHT.has(session.status)));
   const live = sessions.find((session) => IN_FLIGHT.has(session.status));
   if (live) return { session: live, idle: false };
   return sessions[0] ? { session: sessions[0], idle: true } : undefined;
