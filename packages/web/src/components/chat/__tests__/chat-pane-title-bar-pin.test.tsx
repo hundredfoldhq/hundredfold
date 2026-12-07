@@ -4,6 +4,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { PaneTabsContext, type PaneTabActions, type PaneTabsBinding } from '@/components/chat/pane-tabs-context'
 import { ChatPaneTitleBar } from '../chat-pane-title-bar'
 
+// The child list needs a query client and the gateway; these tests are about the menu around it.
+vi.mock('@/components/chat/child-sessions-menu', () => ({ useChildSessionsMenu: () => ({ item: null, dialog: null }) }))
+
 function actions(overrides: Partial<PaneTabActions> = {}): PaneTabActions {
   return { pinned: false, canClose: true, pin: vi.fn(), unpin: vi.fn(), close: vi.fn(), ...overrides }
 }
