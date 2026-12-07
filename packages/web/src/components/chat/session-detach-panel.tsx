@@ -18,10 +18,14 @@ function childLabel(child: Record<string, unknown> | undefined, id: string): str
   return title ?? employee ?? id
 }
 
-/** Shown on a child's page when the parent that spawned it stopped listening. */
-export function ParentDetachedNotice({ at }: { at: string }) {
+/**
+ * Shown on a child's page when the parent that spawned it stopped listening. It sits in the pane's flow,
+ * under the title bar, so it moves the transcript down rather than covering it. With `belowFloatingHeader`
+ * (a lone chat, whose page header floats over the top of the pane) it starts below that header instead of under it.
+ */
+export function ParentDetachedNotice({ at, belowFloatingHeader = false }: { at: string; belowFloatingHeader?: boolean }) {
   return (
-    <div role="status" data-testid="parent-detached-notice" style={NOTICE}>
+    <div role="status" data-testid="parent-detached-notice" style={belowFloatingHeader ? { ...NOTICE, marginTop: 'var(--pane-header-band)' } : NOTICE}>
       Parent stopped listening at {when(at)}
     </div>
   )
@@ -86,38 +90,45 @@ function ChildRows({ detachments, byId, actions }: {
 }
 
 /**
- * Detach state for one session: a marker per child it stopped listening to, a
- * detach control on every other child, and the notice when this session is the
- * detached child. Acts as the operator through the session routes.
+ * Detach state for one session: the children it spawned, a marker per child it
+ * stopped listening to, and whether this session is itself the detached child.
+ * Pass null for a chat with no session yet.
  */
-function useDetachState(sessionId: string) {
+export function useSessionChildren(sessionId: string | null) {
+  const enabled = sessionId !== null
+  const id = sessionId ?? ''
   const view = useQuery({
-    queryKey: queryKeys.sessionDetach(sessionId),
-    queryFn: () => getSessionDetachView(sessionId),
+    queryKey: queryKeys.sessionDetach(id),
+    queryFn: () => getSessionDetachView(id),
     refetchInterval: REFRESH_MS,
+    enabled,
   })
   const children = useQuery({
-    queryKey: [...queryKeys.sessionDetach(sessionId), 'children'],
-    queryFn: () => listSessionChildren(sessionId),
+    queryKey: [...queryKeys.sessionDetach(id), 'children'],
+    queryFn: () => listSessionChildren(id),
     refetchInterval: REFRESH_MS,
+    enabled,
   })
+  const detachments = view.data?.detachments ?? []
+  const byId = new Map((children.data ?? []).map((c) => [String(c.id), c]))
   return {
-    detachments: view.data?.detachments ?? [],
+    detachments,
     parentDetached: view.data?.parentDetached ?? null,
-    byId: new Map((children.data ?? []).map((c) => [String(c.id), c])),
+    byId,
+    /** Whether the session has any child to list, attached or detached. */
+    hasChildren: byId.size > 0 || detachments.length > 0,
   }
 }
 
-export function SessionDetachPanel({ sessionId }: { sessionId: string }) {
-  const { detachments, parentDetached, byId } = useDetachState(sessionId)
+/** The child list with Detach / Re-attach, and a refused detach's message above it. */
+export function ChildSessionsList({ sessionId, state }: { sessionId: string; state: ReturnType<typeof useSessionChildren> }) {
+  const { detachments, byId } = state
   const actions = useDetachActions(sessionId)
-  if (!parentDetached && byId.size === 0 && detachments.length === 0) return null
   const { refusal } = actions
   // The server's refusal already names its blocking Todos; list only any it left out.
   const unnamed = refusal ? refusal.blocking.filter((id) => !names(refusal.message, id)) : []
   return (
     <div data-testid="session-detach-panel" style={PANEL}>
-      {parentDetached && <ParentDetachedNotice at={parentDetached.createdAt} />}
       {/* Above the scrolling rows, so a refusal is in view whichever row was clicked. */}
       {refusal && (
         <div role="alert" data-testid="detach-refusal" style={ALERT}>
@@ -125,7 +136,7 @@ export function SessionDetachPanel({ sessionId }: { sessionId: string }) {
             {refusal.message}
             {unnamed.length > 0 && <> Blocking Todos: {unnamed.join(', ')}</>}
           </span>
-          <button type="button" style={BTN} aria-label="Dismiss" onClick={actions.dismiss}>×</button>
+          <button type="button" style={BTN} aria-label="Dismiss message" onClick={actions.dismiss}>×</button>
         </div>
       )}
       <div data-testid="detach-child-list" style={LIST}>
@@ -135,17 +146,13 @@ export function SessionDetachPanel({ sessionId }: { sessionId: string }) {
   )
 }
 
-/** Floats under the pane's title bar so it is visible over the transcript without moving it. */
-const PANEL = {
-  position: 'absolute', top: 64, left: 12, right: 12, zIndex: 20, maxHeight: '35%', overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 6,
-  padding: '8px 12px', fontSize: 12, borderRadius: 12, border: '1px solid var(--separator)',
-  background: 'var(--bg-secondary, var(--bg))', boxShadow: '0 4px 16px rgba(0,0,0,.25)',
-} as const
-/** Only the rows scroll; the notice and any refusal stay pinned above them. */
-const LIST = { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 } as const
+const PANEL = { display: 'flex', flexDirection: 'column', gap: 8, minHeight: 0, fontSize: 13 } as const
+/** Only the rows scroll; any refusal stays pinned above them. */
+const LIST = { flex: '1 1 auto', minHeight: 0, maxHeight: '50vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 } as const
 const ROW = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 } as const
-const NOTICE = { flexShrink: 0, color: 'var(--text-secondary)' } as const
+/** In flow, one line under the title bar: it moves the transcript down rather than covering it. */
+const NOTICE = { flexShrink: 0, padding: '4px 12px', fontSize: 12, color: 'var(--text-secondary)', borderBottom: '1px solid var(--separator)' } as const
 const ALERT = { ...ROW, flexShrink: 0, color: 'var(--system-red)' } as const
 /** A long refusal scrolls inside about three lines, leaving room for the rows. */
 const ALERT_TEXT = { maxHeight: '4.5em', overflowY: 'auto' } as const
-const BTN = { color: 'var(--accent)', background: 'none', border: 'none', cursor: 'pointer', fontSize: 12 } as const
+const BTN = { color: 'var(--accent)', background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 } as const
