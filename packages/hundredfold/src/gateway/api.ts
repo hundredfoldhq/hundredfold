@@ -293,7 +293,7 @@ import {
 } from "./work-item-query.js";
 import { announceDelegation, claimHeldBy, DELEGATOR_NOT_LISTENING_NOTICE, landInLiveSession, reusedDelegationBody, reusedDelegationReceipt, delegationLoopError, delegationReplayBody, SPAWNER_NOT_LISTENING_NOTICE, withNotListeningNotice } from "./delegation-handoff.js";
 import { liveEmployeeSession } from "../work-items/employee-sessions.js";
-import { unlinkedExecutor } from "../work-items/unlinked-executor.js";
+import { executorOverConsult } from "../work-items/unlinked-executor.js";
 import { recordNewDelegateSession, reportingParentSessionId } from "../work-items/employee-session-delegation.js";
 import { noticeTargetSessionId } from "../sessions/turn-requester.js";
 import { NOTE_FILE_MAX_BYTES, createNote, listNotes, readKnowledgeFile, readNote, searchKnowledge, updateNote, type NoteStoreResult } from "../notes/store.js";
@@ -3732,7 +3732,8 @@ export async function handleApiRequest(
       // status while busy on another) cannot take the brief: a session carries one Todo link. Spawning beside it would run the
       // Todo twice, so the delegation is refused, naming that session, whether or not it asked for a fresh one. Only while the
       // delegate is still the Todo's assignee: once the Todo has been handed to somebody else, that session's trace is stale.
-      const unlinked = requestedWorkItemId && employeeName && !live && workItem.assignee === employeeName ? unlinkedExecutor(workItem) : undefined;
+      // A linked session that only consults gives way to it, as it does for a mention.
+      const unlinked = requestedWorkItemId && employeeName && workItem.assignee === employeeName ? executorOverConsult(workItem, employeeName, live) : undefined;
       if (unlinked) {
         const where = `session ${unlinked.session.id}`;
         return json(res, {

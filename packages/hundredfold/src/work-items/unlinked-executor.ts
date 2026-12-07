@@ -1,6 +1,6 @@
 import type { Session } from '../shared/types.js';
 import { getSession } from '../sessions/registry.js';
-import { canMessageSession } from './employee-sessions.js';
+import { canMessageSession, isConsult } from './employee-sessions.js';
 import { latestExecutingMoveSessionId } from './event-log.js';
 import { listWorkItemRuns } from './runs.js';
 import type { WorkItem } from './store.js';
@@ -38,4 +38,24 @@ export function unlinkedExecutor(item: WorkItem): { session: Session; idle: bool
   const live = sessions.find((session) => IN_FLIGHT.has(session.status));
   if (live) return { session: live, idle: false };
   return sessions[0] ? { session: sessions[0], idle: true } : undefined;
+}
+
+/**
+ * The unlinked executor a linked session of `employee` on the Todo gives way to.
+ *
+ * A session linked to the Todo that works it (or no linked session at all)
+ * decides on its own. One that only consults does not: it gives way to the
+ * employee's session that is working the Todo without being linked, so a
+ * mention reaches the work and a delegation is refused rather than handing the
+ * brief and the claim to the consultation beside it. `live` is the employee's
+ * live linked session, if any.
+ */
+export function executorOverConsult(
+  item: WorkItem,
+  employee: string,
+  live: Session | undefined,
+): { session: Session; idle: boolean } | undefined {
+  if (live && !isConsult(live)) return undefined;
+  const unlinked = unlinkedExecutor(item);
+  return unlinked?.session.employee === employee ? unlinked : undefined;
 }
