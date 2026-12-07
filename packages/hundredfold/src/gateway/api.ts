@@ -270,7 +270,7 @@ import { resolveOrgRoot } from "./work-item-owner.js";
 import { orgRegistry } from "./org-registry.js";
 import { isRemoteTarget, sshDestination } from "../shared/remote-target.js";
 import { cachedRemoteFacts } from "../engines/remote-stage.js";
-import { claimTodoForDelegation } from "./todo-claim.js";
+import { claimTodoForDelegation, TODO_ALREADY_EXECUTING } from "./todo-claim.js";
 import { claimBeforeReplacing, freshSessionRefusal, parseFreshSession, REPLACED_SESSION_META_KEY, replaceLiveSession } from "./delegation-fresh-session.js";
 import { startTodoDispatcher } from "./todo-dispatch.js";
 import { linkSelfStartedTodo } from "./todo-self-start.js";
@@ -293,6 +293,7 @@ import {
 } from "./work-item-query.js";
 import { announceDelegation, claimHeldBy, DELEGATOR_NOT_LISTENING_NOTICE, landInLiveSession, reusedDelegationBody, reusedDelegationReceipt, delegationLoopError, delegationReplayBody, SPAWNER_NOT_LISTENING_NOTICE, withNotListeningNotice } from "./delegation-handoff.js";
 import { liveEmployeeSession } from "../work-items/employee-sessions.js";
+import { unlinkedExecutor } from "../work-items/unlinked-executor.js";
 import { recordNewDelegateSession, reportingParentSessionId } from "../work-items/employee-session-delegation.js";
 import { noticeTargetSessionId } from "../sessions/turn-requester.js";
 import { NOTE_FILE_MAX_BYTES, createNote, listNotes, readKnowledgeFile, readNote, searchKnowledge, updateNote, type NoteStoreResult } from "../notes/store.js";
@@ -3727,6 +3728,19 @@ export async function handleApiRequest(
       // (or keeps the one it holds) instead of a second session being spawned.
       // `freshSession` asks for the opposite: that session is ended and a new one is spawned and linked in its place.
       const live = requestedWorkItemId && employeeName ? liveEmployeeSession(workItem.id, employeeName) : undefined;
+      // A session of the delegate's that is working the Todo without being linked to it (it started the Todo by setting its
+      // status while busy on another) cannot take the brief: a session carries one Todo link. Spawning beside it would run the
+      // Todo twice, so the delegation is refused, naming that session, whether or not it asked for a fresh one.
+      const unlinked = requestedWorkItemId && employeeName && !live ? unlinkedExecutor(workItem, employeeName) : undefined;
+      if (unlinked) {
+        return json(res, {
+          error: `Todo ${workItem.id} is already being worked by ${employeeName} in session ${unlinked.session.id}, which is busy on another Todo and cannot be linked to this one. `
+            + "Message that session or stop it instead of delegating a second attempt.",
+          code: TODO_ALREADY_EXECUTING,
+          workItemId: workItem.id,
+          sessionId: unlinked.session.id,
+        }, 409);
+      }
       const replaced = fresh.fresh ? live : undefined;
       const reused = replaced ? undefined : live;
       const loop = reused && delegationLoopError(workItem.id, reused, parentSessionId);

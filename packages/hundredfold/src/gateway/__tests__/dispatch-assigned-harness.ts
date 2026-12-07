@@ -226,3 +226,8 @@ export function linkedAttempt(workItemId: string, employee: string, status: "run
 export function sessionsOf(workItemId: string, employee: string) {
   return registry.listSessionsByWorkItem(workItemId).filter((session) => session.employee === employee);
 }
+
+/** `POST /api/delegations` onto an existing Todo as the operator (no caller session). */
+export function delegateAsOperator(workItemId: string, employee: string, extra: Record<string, unknown> = {}) {
+  return call("POST", "/api/delegations", { workItemId, employee, task: "Complete the Todo acceptance criteria and report evidence.", ...extra });
+}

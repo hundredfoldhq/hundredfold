@@ -1,7 +1,5 @@
-import { createSession, getSession, insertMessage, listSessionsByWorkItem, updateSession } from "../sessions/registry.js";
-import { canMessageSession } from "../work-items/employee-sessions.js";
-import { latestExecutingMoveSessionId } from "../work-items/event-log.js";
-import { listWorkItemRuns } from "../work-items/runs.js";
+import { createSession, insertMessage, listSessionsByWorkItem, updateSession } from "../sessions/registry.js";
+import { unlinkedExecutor } from "../work-items/unlinked-executor.js";
 import { chargeAccountStart, metaWithAccountPick, pinAccountAtCreation } from "../sessions/account-pin.js";
 import { todoHoldRefusal } from "../work-items/todo-hold.js";
 import { startDateHold } from "../work-items/start-date.js";
@@ -115,34 +113,6 @@ function existingExecution(item: WorkItem): { session: Session; idle: boolean } 
     return { session: newest, idle: true };
   }
   return unlinkedExecutor(item);
-}
-
-/**
- * The assignee's session that is working an `executing` Todo without being
- * linked to it.
- *
- * A session carries one Todo link, so one that is busy on another Todo and
- * starts this one by setting its status is linked to this one by nothing: the
- * link scan above cannot see it. Two traces remain. Its run on the Todo's
- * ledger is the record a start now leaves; the newest move into `executing`
- * naming the session is the only one a Todo started before that has. Either
- * counts while the session is the assignee's and can still be messaged.
- */
-function unlinkedExecutor(item: WorkItem): { session: Session; idle: boolean } | undefined {
-  if (item.status !== "executing" || !item.assignee) return undefined;
-  const candidates = new Set(listWorkItemRuns(item.id).filter((run) => run.endedAt === null).map((run) => run.sessionId));
-  const mover = latestExecutingMoveSessionId(item.id);
-  if (mover) candidates.add(mover);
-  const sessions = [...candidates]
-    .map((id) => getSession(id))
-    .filter((session): session is Session => !!session
-      && session.employee === item.assignee
-      && session.workItemId !== item.id // a link to this Todo was judged above, review and consult links included
-      && canMessageSession(session)
-      && (IN_FLIGHT.has(session.status) || session.status === "idle"));
-  const live = sessions.find((session) => IN_FLIGHT.has(session.status));
-  if (live) return { session: live, idle: false };
-  return sessions[0] ? { session: sessions[0], idle: true } : undefined;
 }
 
 function alreadyExecuting(item: WorkItem, existing: { session: Session; idle: boolean }): StartTodoDispatcherResult {

@@ -1,0 +1,149 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { claimWorkItem } from "../../work-items/claims.js";
+import { openWorkItemRun } from "../../work-items/runs.js";
+import { todoDispatcherSessionKey } from "../work-item-authority.js";
+import { markSessionStopped } from "../../sessions/stopped-marker.js";
+import {
+  assignedTodo,
+  callAs,
+  delegate,
+  delegateAsOperator,
+  employeeSession,
+  registry,
+  sessionsOf,
+  startDispatchHarness,
+  stopDispatchHarness,
+  workItems,
+} from "./dispatch-assigned-harness.js";
+
+/**
+ * Delegating onto an executing Todo the delegate is already working from
+ * another Todo.
+ *
+ * A session carries one Todo link, so a session busy on Todo P that creates Todo
+ * T and sets it executing is linked to T by nothing. A delegation of T to that
+ * employee used to see no live session and spawn a second one beside it. It now
+ * refuses, naming the session that is doing the work.
+ */
+
+beforeAll(startDispatchHarness);
+afterAll(stopDispatchHarness);
+
+/** A running session of `employee` linked to an open Todo P. */
+function busyOnAnotherTodo(employee: string, ref: string) {
+  const session = employeeSession(employee, ref);
+  const parent = workItems.createWorkItem({ title: `Busy ${ref}`, source: "human", status: "executing", assignee: employee, department: "platform" });
+  workItems.linkSession(parent.id, session.id);
+  registry.updateSession(session.id, { status: "running" });
+  return session;
+}
+
+/** The session creates T, assigns it to its own employee and starts it, through the routes. */
+async function startsOwnTodo(session: { id: string }, employee: string): Promise<string> {
+  const created = await callAs(session.id, "POST", "/api/work-items", { title: "Started from a busy session", autoStart: false });
+  const id = created.body.workItem.id as string;
+  expect((await callAs(session.id, "POST", `/api/work-items/${id}/assign`, { assignee: employee })).status).toBe(200);
+  expect((await callAs(session.id, "POST", `/api/work-items/${id}/status`, { status: "executing" })).status).toBe(200);
+  return id;
+}
+
+describe("delegation onto an executing Todo its assignee works from another Todo", () => {
+  it("refuses an operator delegation without spawning a second session, naming the working session", async () => {
+    const session = busyOnAnotherTodo("first-worker", "worker:deleg-operator");
+    const id = await startsOwnTodo(session, "first-worker");
+    expect(registry.getSession(session.id)?.workItemId).not.toBe(id);
+    const sessionsBefore = registry.countSessions();
+
+    const response = await delegateAsOperator(id, "first-worker");
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({ code: "TODO_ALREADY_EXECUTING", workItemId: id, sessionId: session.id });
+    expect(response.body.error).toContain(session.id);
+    expect(registry.countSessions()).toBe(sessionsBefore);
+    expect(sessionsOf(id, "first-worker")).toHaveLength(0);
+  });
+
+  it("refuses the Dispatcher's hand-off when the assignee started the Todo just before the Dispatcher linked", async () => {
+    const session = busyOnAnotherTodo("first-worker", "worker:deleg-race");
+    const item = assignedTodo("Started as the Dispatcher starts");
+    expect((await callAs(session.id, "POST", `/api/work-items/${item.id}/status`, { status: "executing" })).status).toBe(200);
+    // The Dispatcher's start, as `startTodoDispatcher` leaves it: a linked session holding the dispatch claim.
+    const sessionKey = todoDispatcherSessionKey(item.id);
+    const dispatcher = registry.createSession({ engine: "codex", source: "web", sourceRef: sessionKey, sessionKey, employee: "todo-dispatcher", connector: "web" });
+    workItems.linkSession(item.id, dispatcher.id);
+    registry.updateSession(dispatcher.id, { status: "running" });
+    claimWorkItem({ workItemId: item.id, owner: `dispatch:${crypto.randomUUID()}`, sessionId: dispatcher.id });
+    expect(registry.getSession(session.id)?.workItemId).not.toBe(item.id);
+    const sessionsBefore = registry.countSessions();
+
+    const response = await delegate(dispatcher.id, item.id, "first-worker");
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({ code: "TODO_ALREADY_EXECUTING", workItemId: item.id, sessionId: session.id });
+    expect(registry.countSessions()).toBe(sessionsBefore);
+    expect(sessionsOf(item.id, "first-worker")).toHaveLength(0);
+  });
+
+  it("refuses a fresh-session delegation too, and leaves the busy session running", async () => {
+    const session = busyOnAnotherTodo("first-worker", "worker:deleg-fresh");
+    const id = await startsOwnTodo(session, "first-worker");
+    const sessionsBefore = registry.countSessions();
+
+    const response = await delegateAsOperator(id, "first-worker", { freshSession: true });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({ sessionId: session.id });
+    expect(registry.countSessions()).toBe(sessionsBefore);
+    expect(registry.getSession(session.id)?.status).toBe("running");
+  });
+
+  it("refuses on the status move alone for a Todo started before runs were kept for such starts", async () => {
+    const session = busyOnAnotherTodo("first-worker", "worker:deleg-event");
+    const id = await startsOwnTodo(session, "first-worker");
+    const { closeWorkItemRun, listWorkItemRuns } = await import("../../work-items/runs.js");
+    for (const run of listWorkItemRuns(id)) closeWorkItemRun(run.id, { outcome: "completed" });
+
+    const response = await delegateAsOperator(id, "first-worker");
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({ sessionId: session.id });
+  });
+
+  it("refuses on an open run alone", async () => {
+    const session = busyOnAnotherTodo("first-worker", "worker:deleg-run");
+    const item = workItems.createWorkItem({ title: "Run only", source: "human", status: "executing", assignee: "first-worker", department: "platform" });
+    openWorkItemRun({ workItemId: item.id, sessionId: session.id });
+
+    const response = await delegateAsOperator(item.id, "first-worker");
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({ sessionId: session.id });
+  });
+
+  it("spawns the delegate when the session that started the Todo has stopped, failed or been archived", async () => {
+    for (const variant of ["error", "archived", "stopped"] as const) {
+      const session = busyOnAnotherTodo("first-worker", `worker:deleg-gone-${variant}`);
+      const id = await startsOwnTodo(session, "first-worker");
+      if (variant === "error") registry.updateSession(session.id, { status: "error" });
+      else if (variant === "archived") registry.updateSession(session.id, { status: "idle", archivedAt: new Date().toISOString() });
+      else { registry.updateSession(session.id, { status: "idle" }); markSessionStopped(session.id); }
+
+      const response = await delegateAsOperator(id, "first-worker");
+
+      expect(response.status, variant).toBe(201);
+      expect(sessionsOf(id, "first-worker"), variant).toHaveLength(1);
+    }
+  });
+
+  it("does not hold back a delegation to somebody else, nor onto a Todo that is not executing", async () => {
+    const session = busyOnAnotherTodo("first-worker", "worker:deleg-other");
+    const id = await startsOwnTodo(session, "first-worker");
+    const otherEmployee = await delegateAsOperator(id, "second-worker");
+    expect(otherEmployee.status).toBe(201);
+
+    const backlog = workItems.createWorkItem({ title: "Not started", source: "human", status: "backlog", assignee: "first-worker", department: "platform" });
+    openWorkItemRun({ workItemId: backlog.id, sessionId: session.id });
+    const fresh = await delegateAsOperator(backlog.id, "first-worker");
+    expect(fresh.status).toBe(201);
+  });
+});
