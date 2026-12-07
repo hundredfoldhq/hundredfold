@@ -136,6 +136,24 @@ describe("a mention when the employee also has a consultation linked to the Todo
     expect(h.sessionsOf(id, "worker").map((s) => s.id)).toEqual([consult.id]);
   });
 
+  it("lands in the employee's session even while a chat that restarted the Todo is running", async () => {
+    const { session } = busyWorker();
+    const { id, consult } = await consultedThenStarted(session.id);
+    h.registry.updateSession(session.id, { status: "idle" });
+    // A chat with no employee takes the Todo out of executing and back in, so the newest move is the chat's.
+    const chat = h.registry.createSession({ engine: "claude", source: "web", sourceRef: "chat:restart", connector: "web", prompt: "look" });
+    h.registry.updateSession(chat.id, { status: "running" });
+    expect((await post(`/api/work-items/${id}/status`, { status: "blocked", note: "checking" }, chat.id)).status).toBe(200);
+    expect((await post(`/api/work-items/${id}/status`, { status: "executing" }, chat.id)).status).toBe(200);
+    expect(listWorkItemRuns(id)).toMatchObject([{ sessionId: session.id, endedAt: null }]);
+    const deliveredToConsult = h.deliveriesTo(consult.id, "todo-mention").length;
+
+    await h.comment(id, "@worker how is it going?");
+
+    expect(h.deliveriesTo(session.id, "todo-mention")).toHaveLength(1);
+    expect(h.deliveriesTo(consult.id, "todo-mention")).toHaveLength(deliveredToConsult);
+  });
+
   it("still lands in the consultation while nothing is working the Todo", async () => {
     const item = h.store.createWorkItem({ title: "consulted only", assignee: "worker" });
     await h.comment(item.id, "@worker first");

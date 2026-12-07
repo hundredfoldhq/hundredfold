@@ -1,15 +1,15 @@
 import type { Session } from '../shared/types.js';
 import { getSession } from '../sessions/registry.js';
 import { canMessageSession, isConsult } from './employee-sessions.js';
-import { latestExecutingMoveSessionId } from './event-log.js';
+import { latestExecutingMove } from './event-log.js';
 import { listWorkItemRuns } from './runs.js';
 import type { WorkItem } from './store.js';
 
 const IN_FLIGHT: ReadonlySet<Session['status']> = new Set(['running', 'waiting']);
 
 /**
- * The employee's session that is working an `executing` Todo without being
- * linked to it.
+ * The session that is working an `executing` Todo without being linked to it:
+ * the assignee's own, or a chat with no employee behind it.
  *
  * A session carries one Todo link, so one that is busy on another Todo and
  * starts this one by setting its status is linked to this one by nothing: a
@@ -19,22 +19,45 @@ const IN_FLIGHT: ReadonlySet<Session['status']> = new Set(['running', 'waiting']
  * has. Either counts while the session is the assignee's and can still be
  * messaged.
  *
- * Dispatch, delegation and a wake onto the Todo (a mention) all start or reach
- * work on a Todo, so each asks this before spawning a session beside the one
- * already doing it.
+ * A chat that has no employee (an operator's own session) is not the assignee's,
+ * yet it can create a Todo, hand it to an employee, move it to `executing` itself
+ * and keep implementing it, in either order: that move is the only trace, and
+ * the assignee's dispatch would start a second producer in the same work tree.
+ * Such a session counts through the status move alone, whether or not the Todo
+ * has an assignee yet, only while a turn is in flight (one idle between turns
+ * has no producer to protect) and only until
+ * somebody else changes the assignee: the operator or a manager handing the Todo
+ * on releases it, the chat's own assignments do not. A session of another
+ * employee still does not count: it has its own standing and its own Todo.
+ *
+ * Dispatch asks this before starting a Dispatcher beside the session already
+ * doing the work. Delegation and a wake onto the Todo (a mention) ask through
+ * {@link executorOverConsult}, for the employee's own session only.
  */
 export function unlinkedExecutor(item: WorkItem): { session: Session; idle: boolean } | undefined {
-  if (item.status !== 'executing' || !item.assignee) return undefined;
+  return liveFirst(unlinkedExecutors(item));
+}
+
+/** Every session that counts as working the Todo unlinked; see {@link unlinkedExecutor}. */
+function unlinkedExecutors(item: WorkItem): Session[] {
+  if (item.status !== 'executing') return [];
   const candidates = new Set(listWorkItemRuns(item.id).filter((run) => run.endedAt === null).map((run) => run.sessionId));
-  const mover = latestExecutingMoveSessionId(item.id);
-  if (mover) candidates.add(mover);
-  const sessions = [...candidates]
+  const move = latestExecutingMove(item.id);
+  if (move) candidates.add(move.sessionId);
+  // A chat is the executor until somebody else hands the Todo on, assigned or not.
+  const chatId = move && !move.handedOnByOther ? move.sessionId : undefined;
+  return [...candidates]
     .map((id) => getSession(id))
     .filter((session): session is Session => !!session
-      && session.employee === item.assignee
       && session.workItemId !== item.id // a link to this Todo is judged by the linked-session scan, review and consult links included
       && canMessageSession(session)
-      && (IN_FLIGHT.has(session.status) || session.status === 'idle'));
+      && (session.employee
+        ? !!item.assignee && session.employee === item.assignee && (IN_FLIGHT.has(session.status) || session.status === 'idle')
+        // A chat between turns is the operator thinking, not a producer waiting on a review.
+        : session.id === chatId && IN_FLIGHT.has(session.status)));
+}
+
+function liveFirst(sessions: Session[]): { session: Session; idle: boolean } | undefined {
   const live = sessions.find((session) => IN_FLIGHT.has(session.status));
   if (live) return { session: live, idle: false };
   return sessions[0] ? { session: sessions[0], idle: true } : undefined;
@@ -56,6 +79,6 @@ export function executorOverConsult(
   live: Session | undefined,
 ): { session: Session; idle: boolean } | undefined {
   if (live && !isConsult(live)) return undefined;
-  const unlinked = unlinkedExecutor(item);
-  return unlinked?.session.employee === employee ? unlinked : undefined;
+  // The employee's own session, even beside a chat that also holds the Todo.
+  return liveFirst(unlinkedExecutors(item).filter((session) => session.employee === employee));
 }
