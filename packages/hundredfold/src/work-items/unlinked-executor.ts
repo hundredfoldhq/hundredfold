@@ -21,12 +21,13 @@ const IN_FLIGHT: ReadonlySet<Session['status']> = new Set(['running', 'waiting']
  *
  * A chat that has no employee (an operator's own session) is not the assignee's,
  * yet it can create a Todo, hand it to an employee, move it to `executing` itself
- * and keep implementing it: that move is the only trace, and the assignee's
- * dispatch would start a second producer in the same work tree. Such a session
- * counts through the status move alone, only while a turn is in flight (one idle
- * between turns has no producer to protect) and only for the assignee it moved
- * the Todo under: handing the Todo to somebody else releases it. A session of another employee
- * still does not: it has its own standing and its own Todo.
+ * and keep implementing it, in either order: that move is the only trace, and
+ * the assignee's dispatch would start a second producer in the same work tree.
+ * Such a session counts through the status move alone, only while a turn is in
+ * flight (one idle between turns has no producer to protect) and only until
+ * somebody else changes the assignee: the operator or a manager handing the Todo
+ * on releases it, the chat's own assignments do not. A session of another
+ * employee still does not count: it has its own standing and its own Todo.
  *
  * Dispatch, delegation and a wake onto the Todo (a mention) all start or reach
  * work on a Todo, so each asks this before spawning a session beside the one
@@ -37,8 +38,8 @@ export function unlinkedExecutor(item: WorkItem): { session: Session; idle: bool
   const candidates = new Set(listWorkItemRuns(item.id).filter((run) => run.endedAt === null).map((run) => run.sessionId));
   const move = latestExecutingMove(item.id);
   if (move) candidates.add(move.sessionId);
-  // A chat is the executor only for the assignee it moved the Todo under.
-  const chatId = move && move.assignee === item.assignee ? move.sessionId : undefined;
+  // A chat is the executor until somebody else hands the Todo on.
+  const chatId = move && !move.handedOnByOther ? move.sessionId : undefined;
   const sessions = [...candidates]
     .map((id) => getSession(id))
     .filter((session): session is Session => !!session

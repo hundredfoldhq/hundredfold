@@ -169,17 +169,51 @@ export function latestExecutingMoveSessionId(workItemId: string): string | undef
 }
 
 /**
- * The session that made the newest move into `executing`, with the assignee the
- * Todo had when it did. A session with no employee behind it is held to that
- * assignee: handing the Todo to somebody else afterwards ends its claim on it,
- * as it ends an employee session's.
+ * The session that made the newest move into `executing`, and whether anybody
+ * else has changed the Todo's assignee since.
+ *
+ * A session with no employee behind it is held to the Todo by that move until
+ * somebody else hands the Todo on: its own assignments are part of the work it
+ * started (it may move the Todo to `executing` before it names an assignee),
+ * while an assignment by the operator, a manager or any other session ends its
+ * claim. Only the actor is compared, never the assignee the move recorded, so a
+ * move made while the Todo was unassigned holds for whoever the session assigns
+ * it to afterwards.
  */
-export function latestExecutingMove(workItemId: string): { sessionId: string; assignee: string | undefined } | undefined {
-  const move = latestStatusTransition(workItemId, 'executing');
+export function latestExecutingMove(workItemId: string): { sessionId: string; handedOnByOther: boolean } | undefined {
+  const db = initDb();
+  const id = parseTodoId(workItemId);
+  const move = db
+    .prepare(
+      `SELECT rowid AS seq, actor, created_at FROM work_item_events
+       WHERE work_item_id = ? AND to_status = 'executing'
+       ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+    )
+    .get(id) as { seq: number; actor: string | null; created_at: string } | undefined;
   const sessionId = sessionIdOf(move?.actor ?? null);
   if (!move || !sessionId) return undefined;
-  const detail = parseDetail(move.detail);
-  return { sessionId, assignee: detail ? recordedAssignee(detail) : undefined };
+  const later = db
+    .prepare(
+      `SELECT kind, detail FROM work_item_events
+       WHERE work_item_id = ? AND kind IN ('note', 'metadata_edited', 'person_changed')
+         AND (created_at > ? OR (created_at = ? AND rowid > ?))
+         AND actor IS NOT ?`,
+    )
+    .all(id, move.created_at, move.created_at, move.seq, move.actor) as Array<{ kind: WorkItemEventKind; detail: string | null }>;
+  return { sessionId, handedOnByOther: later.some(changesAssignee) };
+}
+
+/**
+ * Whether an event records a change of the Todo's assignee: an assignment
+ * (`detail.assignee`), an edit naming the field (`detail.updatedFields`), or the
+ * person slot taking the operator out of it (`detail.assigneeCleared`).
+ */
+function changesAssignee(event: { kind: WorkItemEventKind; detail: string | null }): boolean {
+  const detail = parseDetail(event.detail);
+  if (!detail) return false;
+  if (event.kind === 'person_changed') return detail.assigneeCleared === true;
+  if (Array.isArray(detail.updatedFields) && detail.updatedFields.includes('assignee')) return true;
+  return event.kind === 'note' && Object.prototype.hasOwnProperty.call(detail, 'assignee');
 }
 
 /** The employee the status route stamped on the event as its mover, if any. */
