@@ -156,19 +156,6 @@ export function latestAssigneeExecutingDeclaredAt(
 }
 
 /**
- * The session that made the newest move into `executing`, when a session made
- * it. Moves by the reconciler, the operator and the park sweep name no session.
- *
- * A session that starts a Todo by setting the status itself may be linked to
- * another Todo and so have no link or run here (a Todo recorded before runs were
- * kept for those starts has neither); this event is then the only trace that the
- * session is working it.
- */
-export function latestExecutingMoveSessionId(workItemId: string): string | undefined {
-  return sessionIdOf(latestStatusTransition(workItemId, 'executing')?.actor ?? null);
-}
-
-/**
  * The session that made the newest move into `executing`, and whether anybody
  * else has changed the Todo's assignee since.
  *

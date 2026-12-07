@@ -121,7 +121,11 @@ function alreadyExecuting(item: WorkItem, existing: { session: Session; idle: bo
     ? `Todo ${item.id} is executing: ${who} is working it in session ${existing.session.id}, idle between turns. `
       + "Message that session to resume it rather than dispatching a second attempt, or reassign the Todo first if someone else should take it over."
     : `Todo ${item.id} is already being worked by ${who} in session ${existing.session.id}. `
-      + "Dispatching would start a second attempt; message that session or stop it, or reassign the Todo if someone else should take it over.";
+      + "Dispatching would start a second attempt; message that session or stop it"
+      // A chat's own reassignments are part of its work and do not release it; only somebody else's do.
+      + (existing.session.employee
+        ? ", or reassign the Todo if someone else should take it over."
+        : ", or move the Todo out of executing. Reassigning it releases the chat's hold only when somebody other than that chat does it.");
   return { ok: false, status: 409, body: { error, code: TODO_ALREADY_EXECUTING, workItemId: item.id, sessionId: existing.session.id } };
 }
 

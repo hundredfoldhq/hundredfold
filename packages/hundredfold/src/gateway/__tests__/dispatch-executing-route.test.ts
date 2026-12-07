@@ -208,6 +208,44 @@ describe("Dispatch on a Todo whose session is not linked to it", () => {
     expect((await dispatch(id)).status).toBe(201);
   });
 
+  it("refuses a Todo a running chat moved to executing and never assigned, until the operator assigns it", async () => {
+    const chat = registry.createSession({ engine: "codex", source: "web", sourceRef: "chat:operator-unassigned", connector: "web", prompt: "build it" });
+    registry.updateSession(chat.id, { status: "running" });
+    const created = await callAs(chat.id, "POST", "/api/work-items", { title: "Chat-run Todo, never assigned", autoStart: false });
+    const id = created.body.workItem.id as string;
+    expect((await callAs(chat.id, "POST", `/api/work-items/${id}/status`, { status: "executing" })).status).toBe(200);
+    expect(workItems.getWorkItem(id)?.assignee).toBeNull();
+    const sessionsBefore = registry.countSessions();
+
+    const response = await dispatch(id);
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({ code: "TODO_ALREADY_EXECUTING", workItemId: id, sessionId: chat.id });
+    // The way past it names matches what releases a chat: somebody else's reassignment, not its own.
+    expect(response.body.error).toMatch(/only when somebody other than that chat does it/);
+    expect(registry.countSessions()).toBe(sessionsBefore);
+    expect(sessionsOf(id, "todo-dispatcher")).toHaveLength(0);
+
+    expect((await assignAsOperator(id, "first-worker")).status).toBe(200);
+    expect((await dispatch(id)).status).toBe(201);
+  });
+
+  it("lets Dispatch start a chat-run Todo once the operator names a person over the chat's @operator assignee", async () => {
+    const chat = registry.createSession({ engine: "codex", source: "web", sourceRef: "chat:operator-person", connector: "web", prompt: "build it" });
+    registry.updateSession(chat.id, { status: "running" });
+    const created = await callAs(chat.id, "POST", "/api/work-items", { title: "Chat-run Todo, waiting on the operator", autoStart: false });
+    const id = created.body.workItem.id as string;
+    expect((await callAs(chat.id, "POST", `/api/work-items/${id}/status`, { status: "executing" })).status).toBe(200);
+    expect((await callAs(chat.id, "POST", `/api/work-items/${id}/assign`, { assignee: "@operator" })).status).toBe(200);
+    expect((await dispatch(id)).status).toBe(409);
+
+    const item = workItems.getWorkItem(id)!;
+    workItems.updateWorkItemConditional(id, { humanAssignee: "user:reviewer" }, { expectedVersion: item.version, actor: "operator" });
+    expect(workItems.getWorkItem(id)?.assignee).toBeNull();
+
+    expect((await dispatch(id)).status).toBe(201);
+  });
+
   it("lets Dispatch start a chat-run Todo once another session or the operator's edit has handed it on", async () => {
     const other = registry.createSession({ engine: "codex", source: "web", sourceRef: "chat:operator-other", connector: "web", prompt: "triage" });
     for (const handOn of ["another session", "the operator's edit"] as const) {
