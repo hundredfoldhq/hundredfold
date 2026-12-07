@@ -167,6 +167,11 @@ export function dispatch(workItemId: string) {
   return call("POST", `/api/work-items/${workItemId}/dispatch`, {});
 }
 
+/** `POST /assign` as the operator (no caller session). */
+export function assignAsOperator(workItemId: string, assignee: string) {
+  return call("POST", `/api/work-items/${workItemId}/assign`, { assignee });
+}
+
 /** `dispatch_work_item`, as the given session. */
 export function dispatchAs(callerSessionId: string, workItemId: string) {
   return call("POST", `/api/work-items/${workItemId}/dispatch`, {}, toolCallHeaders(callerSessionId));

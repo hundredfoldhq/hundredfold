@@ -116,12 +116,12 @@ function existingExecution(item: WorkItem): { session: Session; idle: boolean } 
 }
 
 function alreadyExecuting(item: WorkItem, existing: { session: Session; idle: boolean }): StartTodoDispatcherResult {
-  const who = existing.session.employee ?? "a session";
+  const who = existing.session.employee ?? "a chat session";
   const error = existing.idle
     ? `Todo ${item.id} is executing: ${who} is working it in session ${existing.session.id}, idle between turns. `
       + "Message that session to resume it rather than dispatching a second attempt, or reassign the Todo first if someone else should take it over."
     : `Todo ${item.id} is already being worked by ${who} in session ${existing.session.id}. `
-      + "Dispatching would start a second attempt; message that session or stop it instead.";
+      + "Dispatching would start a second attempt; message that session or stop it, or reassign the Todo if someone else should take it over.";
   return { ok: false, status: 409, body: { error, code: TODO_ALREADY_EXECUTING, workItemId: item.id, sessionId: existing.session.id } };
 }
 

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { listWorkItemRuns, openWorkItemRun } from "../../work-items/runs.js";
 import { transition } from "../../work-items/transitions.js";
 import {
+  assignAsOperator,
   assignedTodo,
   callAs,
   delegate,
@@ -162,8 +163,23 @@ describe("Dispatch on a Todo whose session is not linked to it", () => {
     expect(response.status).toBe(409);
     expect(response.body).toMatchObject({ code: "TODO_ALREADY_EXECUTING", workItemId: id, sessionId: chat.id });
     expect(response.body.error).toContain(chat.id);
+    expect(response.body.error).toMatch(/already being worked by a chat session/);
     expect(registry.countSessions()).toBe(sessionsBefore);
     expect(sessionsOf(id, "todo-dispatcher")).toHaveLength(0);
+  });
+
+  it("starts the Dispatcher once the Todo a running chat started is reassigned to somebody else", async () => {
+    const chat = registry.createSession({ engine: "codex", source: "web", sourceRef: "chat:operator-reassign", connector: "web", prompt: "build it" });
+    registry.updateSession(chat.id, { status: "running" });
+    const created = await callAs(chat.id, "POST", "/api/work-items", { title: "Chat-run Todo, then handed on", autoStart: false });
+    const id = created.body.workItem.id as string;
+    expect((await callAs(chat.id, "POST", `/api/work-items/${id}/assign`, { assignee: "first-worker" })).status).toBe(200);
+    expect((await callAs(chat.id, "POST", `/api/work-items/${id}/status`, { status: "executing" })).status).toBe(200);
+    expect((await dispatch(id)).status).toBe(409);
+
+    expect((await assignAsOperator(id, "second-worker")).status).toBe(200);
+
+    expect((await dispatch(id)).status).toBe(201);
   });
 
   it("starts the Dispatcher when the chat that started the Todo is idle between turns or has failed", async () => {

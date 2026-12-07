@@ -1,7 +1,7 @@
 import type { Session } from '../shared/types.js';
 import { getSession } from '../sessions/registry.js';
 import { canMessageSession, isConsult } from './employee-sessions.js';
-import { latestExecutingMoveSessionId } from './event-log.js';
+import { latestExecutingMove } from './event-log.js';
 import { listWorkItemRuns } from './runs.js';
 import type { WorkItem } from './store.js';
 
@@ -23,8 +23,9 @@ const IN_FLIGHT: ReadonlySet<Session['status']> = new Set(['running', 'waiting']
  * yet it can create a Todo, hand it to an employee, move it to `executing` itself
  * and keep implementing it: that move is the only trace, and the assignee's
  * dispatch would start a second producer in the same work tree. Such a session
- * counts through the status move alone, and only while a turn is in flight: one
- * idle between turns has no producer to protect. A session of another employee
+ * counts through the status move alone, only while a turn is in flight (one idle
+ * between turns has no producer to protect) and only for the assignee it moved
+ * the Todo under: handing the Todo to somebody else releases it. A session of another employee
  * still does not: it has its own standing and its own Todo.
  *
  * Dispatch, delegation and a wake onto the Todo (a mention) all start or reach
@@ -34,8 +35,10 @@ const IN_FLIGHT: ReadonlySet<Session['status']> = new Set(['running', 'waiting']
 export function unlinkedExecutor(item: WorkItem): { session: Session; idle: boolean } | undefined {
   if (item.status !== 'executing' || !item.assignee) return undefined;
   const candidates = new Set(listWorkItemRuns(item.id).filter((run) => run.endedAt === null).map((run) => run.sessionId));
-  const mover = latestExecutingMoveSessionId(item.id);
-  if (mover) candidates.add(mover);
+  const move = latestExecutingMove(item.id);
+  if (move) candidates.add(move.sessionId);
+  // A chat is the executor only for the assignee it moved the Todo under.
+  const chatId = move && move.assignee === item.assignee ? move.sessionId : undefined;
   const sessions = [...candidates]
     .map((id) => getSession(id))
     .filter((session): session is Session => !!session
@@ -44,7 +47,7 @@ export function unlinkedExecutor(item: WorkItem): { session: Session; idle: bool
       && (session.employee
         ? session.employee === item.assignee && (IN_FLIGHT.has(session.status) || session.status === 'idle')
         // A chat between turns is the operator thinking, not a producer waiting on a review.
-        : IN_FLIGHT.has(session.status)));
+        : session.id === chatId && IN_FLIGHT.has(session.status)));
   const live = sessions.find((session) => IN_FLIGHT.has(session.status));
   if (live) return { session: live, idle: false };
   return sessions[0] ? { session: sessions[0], idle: true } : undefined;

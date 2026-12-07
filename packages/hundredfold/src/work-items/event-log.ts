@@ -168,6 +168,20 @@ export function latestExecutingMoveSessionId(workItemId: string): string | undef
   return sessionIdOf(latestStatusTransition(workItemId, 'executing')?.actor ?? null);
 }
 
+/**
+ * The session that made the newest move into `executing`, with the assignee the
+ * Todo had when it did. A session with no employee behind it is held to that
+ * assignee: handing the Todo to somebody else afterwards ends its claim on it,
+ * as it ends an employee session's.
+ */
+export function latestExecutingMove(workItemId: string): { sessionId: string; assignee: string | undefined } | undefined {
+  const move = latestStatusTransition(workItemId, 'executing');
+  const sessionId = sessionIdOf(move?.actor ?? null);
+  if (!move || !sessionId) return undefined;
+  const detail = parseDetail(move.detail);
+  return { sessionId, assignee: detail ? recordedAssignee(detail) : undefined };
+}
+
 /** The employee the status route stamped on the event as its mover, if any. */
 function recordedMover(detail: Record<string, unknown> | undefined): string | undefined {
   return typeof detail?.actorEmployee === 'string' ? detail.actorEmployee : undefined;
