@@ -8,7 +8,8 @@ import { chargeAccountStart, metaWithAccountPick } from "../sessions/account-pin
 import { reroutedSessionMeta, type SessionReroute } from "../sessions/engine-override-window.js";
 import { resolveTodoDispatch } from "../work-items/dispatch-config.js";
 import { liveEmployeeSession, resolveEmployeeSession, ROOT_SESSION_SLOT, rootTodoSessionKey } from "../work-items/employee-sessions.js";
-import { linkSession } from "../work-items/store.js";
+import { getWorkItem, linkSession } from "../work-items/store.js";
+import { unlinkedExecutor } from "../work-items/unlinked-executor.js";
 import { dispatchWebSessionRun } from "./web-session-dispatch.js";
 import type { ApiContext } from "./api.js";
 
@@ -173,10 +174,23 @@ function startFirstTurn(context: ApiContext, session: Session, spawn: Spawn): vo
   dispatchWebSessionRun(session, spawn.prompt, engine, context, { queueItemId });
 }
 
+/** The session a wake on the Todo reaches: the employee's live session linked
+ *  to it, else their session that is working it without being linked. A session
+ *  carries one Todo link, so one busy on another Todo that started this one by
+ *  setting its status cannot be relinked: the message lands in it where it is,
+ *  and no second session starts beside it. The org root has no such session. */
+function existingSession(input: WakeOnTodoInput, employee: Employee | null): Session | undefined {
+  const live = liveEmployeeSession(input.workItemId, employee?.name ?? ROOT_SESSION_SLOT);
+  if (live || !employee) return live;
+  const item = getWorkItem(input.workItemId);
+  const unlinked = item ? unlinkedExecutor(item)?.session : undefined;
+  return unlinked?.employee === employee.name ? unlinked : undefined;
+}
+
 function wakeOnTodo(context: ApiContext, input: WakeOnTodoInput, employee: Employee | null): WakeEmployeeResult {
   const slot = employee?.name ?? ROOT_SESSION_SLOT;
   // Delivering needs no engine: only a start is refused for want of one.
-  const live = liveEmployeeSession(input.workItemId, slot);
+  const live = existingSession(input, employee);
   if (live) {
     if (input.silencedFor?.(live)) return { ok: true, session: live, started: false, silenced: true };
     deliverIntoSession(live, input);

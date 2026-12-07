@@ -16,11 +16,12 @@ const IN_FLIGHT: ReadonlySet<Session['status']> = new Set(['running', 'waiting']
  * scan of the Todo's linked sessions cannot see it. Two traces remain. Its run
  * on the Todo's ledger is the record a start now leaves; the newest move into
  * `executing` naming the session is the only one a Todo started before that
- * has. Either counts while the session is the employee's (the assignee's,
- * unless the caller names another) and can still be messaged.
+ * has. Either counts while the session is the assignee's and can still be
+ * messaged.
  *
- * Dispatch and delegation both start work on a Todo, so both ask this before
- * spawning a session beside the one already doing it.
+ * Dispatch, delegation and a wake onto the Todo (a mention) all start or reach
+ * work on a Todo, so each asks this before spawning a session beside the one
+ * already doing it.
  */
 export function unlinkedExecutor(item: WorkItem): { session: Session; idle: boolean } | undefined {
   if (item.status !== 'executing' || !item.assignee) return undefined;
