@@ -148,7 +148,7 @@ export function swapEmployeeSession(workItemId: string, employee: string, expect
   ).run({ workItemId, employee, sessionId, expected, now: new Date().toISOString() }).changes === 1;
 }
 
-const isConsult = (session: Session): boolean => toWorkItemLinkRole(session.workItemRole) === 'consult';
+export const isConsult = (session: Session): boolean => toWorkItemLinkRole(session.workItemRole) === 'consult';
 
 /** The live linked session to adopt: one working the Todo first, else the
  *  recorded consultation, else the newest live one. */

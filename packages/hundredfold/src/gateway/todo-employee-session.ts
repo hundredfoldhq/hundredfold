@@ -7,7 +7,7 @@ import { validateNewSessionSelection, type NewSessionSelectionResult } from "../
 import { chargeAccountStart, metaWithAccountPick } from "../sessions/account-pin.js";
 import { reroutedSessionMeta, type SessionReroute } from "../sessions/engine-override-window.js";
 import { resolveTodoDispatch } from "../work-items/dispatch-config.js";
-import { liveEmployeeSession, resolveEmployeeSession, ROOT_SESSION_SLOT, rootTodoSessionKey } from "../work-items/employee-sessions.js";
+import { isConsult, liveEmployeeSession, resolveEmployeeSession, ROOT_SESSION_SLOT, rootTodoSessionKey } from "../work-items/employee-sessions.js";
 import { getWorkItem, linkSession } from "../work-items/store.js";
 import { unlinkedExecutor } from "../work-items/unlinked-executor.js";
 import { dispatchWebSessionRun } from "./web-session-dispatch.js";
@@ -178,13 +178,15 @@ function startFirstTurn(context: ApiContext, session: Session, spawn: Spawn): vo
  *  to it, else their session that is working it without being linked. A session
  *  carries one Todo link, so one busy on another Todo that started this one by
  *  setting its status cannot be relinked: the message lands in it where it is,
- *  and no second session starts beside it. The org root has no such session. */
+ *  and no second session starts beside it. A linked session that only consults
+ *  gives way to that working session, as it does to a linked one that works the
+ *  Todo: the mention reaches the work. The org root has no such session. */
 function existingSession(input: WakeOnTodoInput, employee: Employee | null): Session | undefined {
   const live = liveEmployeeSession(input.workItemId, employee?.name ?? ROOT_SESSION_SLOT);
-  if (live || !employee) return live;
+  if (!employee || (live && !isConsult(live))) return live;
   const item = getWorkItem(input.workItemId);
   const unlinked = item ? unlinkedExecutor(item)?.session : undefined;
-  return unlinked?.employee === employee.name ? unlinked : undefined;
+  return unlinked?.employee === employee.name ? unlinked : live;
 }
 
 function wakeOnTodo(context: ApiContext, input: WakeOnTodoInput, employee: Employee | null): WakeEmployeeResult {
