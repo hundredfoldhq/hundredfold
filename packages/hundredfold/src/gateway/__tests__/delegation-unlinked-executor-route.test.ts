@@ -9,6 +9,7 @@ import {
   delegate,
   delegateAsOperator,
   employeeSession,
+  linkedAttempt,
   registry,
   sessionsOf,
   startDispatchHarness,
@@ -231,6 +232,18 @@ describe("delegation onto an executing Todo whose delegate also has a consultati
 
     expect(response.status, JSON.stringify(response.body)).toBe(200);
     expect(response.body).toMatchObject({ reused: true, sessionId: consult.id });
+  });
+
+  it("keeps a linked session that works the Todo ahead of the unlinked executor", async () => {
+    const busy = busyOnAnotherTodo("first-worker", "worker:deleg-linked-first");
+    const item = workItems.createWorkItem({ title: "Linked and unlinked", source: "human", status: "executing", assignee: "first-worker", department: "platform" });
+    openWorkItemRun({ workItemId: item.id, sessionId: busy.id });
+    const linked = linkedAttempt(item.id, "first-worker", "idle", "worker:deleg-linked-first-attempt");
+
+    const response = await delegateAsOperator(item.id, "first-worker");
+
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    expect(response.body).toMatchObject({ reused: true, sessionId: linked.id });
   });
 
   it("lands the brief in the consultation when no session is working the Todo beside it", async () => {
