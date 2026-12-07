@@ -85,6 +85,17 @@ describe("a mention of the employee whose busy session started the Todo", () => 
     expect(h.deliveriesTo(session.id, "todo-mention")).toHaveLength(2);
   });
 
+  it("leaves a mention of a different employee to a consultation of their own", async () => {
+    const { session } = busyWorker();
+    const id = await startAs(session.id, "worker", "somebody else is tagged");
+
+    await h.comment(id, "@alpha can you look at this?");
+
+    expect(h.deliveriesTo(session.id, "todo-mention")).toEqual([]);
+    expect(h.sessionsOf(id, "alpha")).toHaveLength(1);
+    expect(h.sessionsOf(id, "worker")).toEqual([]);
+  });
+
   it("starts a session as before once the Todo has moved on to somebody else", async () => {
     const { session } = busyWorker();
     const item = h.store.createWorkItem({ title: "reassigned after the start", assignee: "worker" });
