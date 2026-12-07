@@ -3730,12 +3730,17 @@ export async function handleApiRequest(
       const live = requestedWorkItemId && employeeName ? liveEmployeeSession(workItem.id, employeeName) : undefined;
       // A session of the delegate's that is working the Todo without being linked to it (it started the Todo by setting its
       // status while busy on another) cannot take the brief: a session carries one Todo link. Spawning beside it would run the
-      // Todo twice, so the delegation is refused, naming that session, whether or not it asked for a fresh one.
-      const unlinked = requestedWorkItemId && employeeName && !live ? unlinkedExecutor(workItem, employeeName) : undefined;
+      // Todo twice, so the delegation is refused, naming that session, whether or not it asked for a fresh one. Only while the
+      // delegate is still the Todo's assignee: once the Todo has been handed to somebody else, that session's trace is stale.
+      const unlinked = requestedWorkItemId && employeeName && !live && workItem.assignee === employeeName ? unlinkedExecutor(workItem) : undefined;
       if (unlinked) {
+        const where = `session ${unlinked.session.id}`;
         return json(res, {
-          error: `Todo ${workItem.id} is already being worked by ${employeeName} in session ${unlinked.session.id}, which is busy on another Todo and cannot be linked to this one. `
-            + "Message that session or stop it instead of delegating a second attempt.",
+          error: unlinked.idle
+            ? `Todo ${workItem.id} is executing: ${employeeName} is working it in ${where}, idle between turns, and that session is linked to another Todo so it cannot take this one. `
+              + "Message that session to resume the work rather than delegating a second attempt, or reassign the Todo first if someone else should take it over."
+            : `Todo ${workItem.id} is already being worked by ${employeeName} in ${where}, which is busy on another Todo and cannot be linked to this one. `
+              + "Message that session or stop it instead of delegating a second attempt.",
           code: TODO_ALREADY_EXECUTING,
           workItemId: workItem.id,
           sessionId: unlinked.session.id,

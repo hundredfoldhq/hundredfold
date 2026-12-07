@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { claimWorkItem } from "../../work-items/claims.js";
-import { openWorkItemRun } from "../../work-items/runs.js";
+import { claimWorkItem, releaseWorkItemClaimForSession } from "../../work-items/claims.js";
+import { closeWorkItemRun, listWorkItemRuns, openWorkItemRun } from "../../work-items/runs.js";
 import { todoDispatcherSessionKey } from "../work-item-authority.js";
 import { markSessionStopped } from "../../sessions/stopped-marker.js";
 import {
@@ -100,7 +100,6 @@ describe("delegation onto an executing Todo its assignee works from another Todo
   it("refuses on the status move alone for a Todo started before runs were kept for such starts", async () => {
     const session = busyOnAnotherTodo("first-worker", "worker:deleg-event");
     const id = await startsOwnTodo(session, "first-worker");
-    const { closeWorkItemRun, listWorkItemRuns } = await import("../../work-items/runs.js");
     for (const run of listWorkItemRuns(id)) closeWorkItemRun(run.id, { outcome: "completed" });
 
     const response = await delegateAsOperator(id, "first-worker");
@@ -132,6 +131,42 @@ describe("delegation onto an executing Todo its assignee works from another Todo
 
       expect(response.status, variant).toBe(201);
       expect(sessionsOf(id, "first-worker"), variant).toHaveLength(1);
+    }
+  });
+
+  it("says the session is idle, and still refuses, when it is between turns", async () => {
+    const session = busyOnAnotherTodo("first-worker", "worker:deleg-idle");
+    const id = await startsOwnTodo(session, "first-worker");
+    registry.updateSession(session.id, { status: "idle" });
+    const sessionsBefore = registry.countSessions();
+
+    for (const extra of [{}, { freshSession: true }]) {
+      const response = await delegateAsOperator(id, "first-worker", extra);
+
+      expect(response.status).toBe(409);
+      expect(response.body).toMatchObject({ code: "TODO_ALREADY_EXECUTING", workItemId: id, sessionId: session.id });
+      expect(response.body.error).toMatch(/idle between turns/);
+      expect(response.body.error).not.toMatch(/busy on another/);
+    }
+    expect(registry.countSessions()).toBe(sessionsBefore);
+  });
+
+  it("delegates the Todo back to the starter once it has been handed to somebody else", async () => {
+    for (const extra of [{}, { freshSession: true }]) {
+      const session = busyOnAnotherTodo("first-worker", `worker:deleg-back-${Object.keys(extra).length}`);
+      const id = await startsOwnTodo(session, "first-worker");
+      const handed = await delegateAsOperator(id, "second-worker");
+      expect(handed.status).toBe(201);
+      expect(workItems.getWorkItem(id)?.assignee).toBe("second-worker");
+      // The new assignee has finished its turn and let go of the Todo, so only the starter's old trace is left.
+      registry.updateSession(handed.body.sessionId, { status: "idle" });
+      releaseWorkItemClaimForSession(handed.body.sessionId);
+
+      const back = await delegateAsOperator(id, "first-worker", extra);
+
+      expect(back.status, JSON.stringify([extra, back.body])).toBe(201);
+      expect(workItems.getWorkItem(id)?.assignee).toBe("first-worker");
+      expect(sessionsOf(id, "first-worker")).toHaveLength(1);
     }
   });
 

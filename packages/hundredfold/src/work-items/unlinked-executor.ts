@@ -22,18 +22,15 @@ const IN_FLIGHT: ReadonlySet<Session['status']> = new Set(['running', 'waiting']
  * Dispatch and delegation both start work on a Todo, so both ask this before
  * spawning a session beside the one already doing it.
  */
-export function unlinkedExecutor(
-  item: WorkItem,
-  employee: string | null | undefined = item.assignee,
-): { session: Session; idle: boolean } | undefined {
-  if (item.status !== 'executing' || !employee) return undefined;
+export function unlinkedExecutor(item: WorkItem): { session: Session; idle: boolean } | undefined {
+  if (item.status !== 'executing' || !item.assignee) return undefined;
   const candidates = new Set(listWorkItemRuns(item.id).filter((run) => run.endedAt === null).map((run) => run.sessionId));
   const mover = latestExecutingMoveSessionId(item.id);
   if (mover) candidates.add(mover);
   const sessions = [...candidates]
     .map((id) => getSession(id))
     .filter((session): session is Session => !!session
-      && session.employee === employee
+      && session.employee === item.assignee
       && session.workItemId !== item.id // a link to this Todo is judged by the linked-session scan, review and consult links included
       && canMessageSession(session)
       && (IN_FLIGHT.has(session.status) || session.status === 'idle'));
