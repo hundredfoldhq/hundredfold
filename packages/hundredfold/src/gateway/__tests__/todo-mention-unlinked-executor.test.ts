@@ -108,3 +108,56 @@ describe("a mention of the employee whose busy session started the Todo", () => 
     expect(h.sessionsOf(item.id, "worker")).toHaveLength(1);
   });
 });
+
+describe("a mention when the employee also has a consultation linked to the Todo", () => {
+  /** The Todo is mentioned while still in the backlog, which starts a consultation linked to it. */
+  async function consultedThenStarted(sessionId: string) {
+    const item = h.store.createWorkItem({ title: "consulted, then started", assignee: "worker" });
+    await h.comment(item.id, "@worker what do you make of this?");
+    const [consult] = h.sessionsOf(item.id, "worker");
+    expect(consult).toBeTruthy();
+    expect(h.store.getWorkItem(item.id)?.status).toBe("backlog");
+    expect((await post(`/api/work-items/${item.id}/status`, { status: "executing" }, sessionId)).status).toBe(200);
+    return { id: item.id, consult: consult! };
+  }
+
+  it("lands in the session doing the work, not the consultation, and spawns no second one", async () => {
+    const { open, session } = busyWorker();
+    const { id, consult } = await consultedThenStarted(session.id);
+    // The precondition: the consultation is the only session linked here; the worker stays on its own Todo.
+    expect(h.registry.getSession(session.id)?.workItemId).toBe(open.id);
+    expect(h.sessionsOf(id, "worker").map((s) => s.id)).toEqual([consult.id]);
+    const deliveredToConsult = h.deliveriesTo(consult.id, "todo-mention").length;
+
+    await h.comment(id, "@worker how is it going?");
+
+    expect(h.deliveriesTo(session.id, "todo-mention")).toHaveLength(1);
+    expect(h.deliveriesTo(consult.id, "todo-mention")).toHaveLength(deliveredToConsult);
+    expect(h.sessionsOf(id, "worker").map((s) => s.id)).toEqual([consult.id]);
+  });
+
+  it("still lands in the consultation while nothing is working the Todo", async () => {
+    const item = h.store.createWorkItem({ title: "consulted only", assignee: "worker" });
+    await h.comment(item.id, "@worker first");
+    const [consult] = h.sessionsOf(item.id, "worker");
+
+    await h.comment(item.id, "@worker second");
+
+    expect(h.sessionsOf(item.id, "worker").map((s) => s.id)).toEqual([consult!.id]);
+    expect(h.deliveriesTo(consult!.id, "todo-mention")).toHaveLength(1);
+  });
+
+  it("keeps a linked session that works the Todo ahead of everything else", async () => {
+    const { session } = busyWorker();
+    const item = h.store.createWorkItem({ title: "linked worker", assignee: "worker", status: "executing" });
+    const linked = h.employeeSession("worker", "linked");
+    h.store.linkSession(item.id, linked.id, null, "execute");
+    h.registry.updateSession(linked.id, { status: "idle" });
+    expect((await post(`/api/work-items/${item.id}/status`, { status: "executing" }, session.id)).status).toBe(200);
+
+    await h.comment(item.id, "@worker hello");
+
+    expect(h.deliveriesTo(linked.id, "todo-mention")).toHaveLength(1);
+    expect(h.deliveriesTo(session.id, "todo-mention")).toEqual([]);
+  });
+});
