@@ -42,7 +42,8 @@ for the provider endpoint.
    `…/go/openai/v1`, `…/go/anthropic/v1` and `…/go/google/v1beta`. An alias
    needs the per-model SDK and endpoint:
    - **2.x** honours a per-model `"provider": {"npm": "@ai-sdk/<sdk>", "api": "<url>"}`.
-     `@ai-sdk/*` names map onto 2.x's built-in `@opencode/ai/providers/*`.
+     `@ai-sdk/*` names map onto 2.x's built-in `@opencode/ai/providers/*` for the SDKs 2.x
+     ships under that name; any other SDK is staged by its catalogue name (see Staging).
    - **1.x** honours the per-model `npm` but **ignores** a per-model `api` or
      `options.baseURL`. Every model is sent to the provider-level `baseURL`.
      On 1.x an alias can therefore serve only the models on its provider-level
@@ -158,11 +159,12 @@ same on 1.x and 2.x:
 - **The provider-level endpoint** is the endpoint the most base models use;
   on a tie, the openai-compatible one. A model on another endpoint or SDK
   carries a per-model `provider: {npm, api}`. A 2.x package name
-  `@opencode/ai/providers/<sdk>` is written as `@ai-sdk/<sdk>` when 2.x ships that
+  `@opencode/ai/providers/<sdk>` is written as `@ai-sdk/<sdk>` when staging for 2.x and it ships that
   name with the CLI (`alibaba`, `amazon-bedrock`, `anthropic`, `azure`, `cerebras`,
   `cohere`, `deepinfra`, `google`, `google-vertex`, `groq`, `mistral`, `openai`,
   `openai-compatible`, `togetherai`, `xai`) and kept as the catalogue name for any
-  other SDK, because 2.x would fetch `@ai-sdk/<sdk>` from npm and it may not exist.
+  other SDK, because 2.x would fetch `@ai-sdk/<sdk>` from npm and it may not exist. Staging for
+  1.x (a remote 1.x host) always writes `@ai-sdk/<sdk>`: 1.x cannot load a catalogue name.
 - **On a 1.x host**, by finding 5, a model whose endpoint differs from the
   provider-level one is left out of the block. When the local binary is 1.x the
   model registry leaves it out too, so a chain link to it is skipped as

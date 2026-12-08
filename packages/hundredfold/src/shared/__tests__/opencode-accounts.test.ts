@@ -186,6 +186,45 @@ describe("planAccountProvider", () => {
     expect(block.models.kimi?.provider).toEqual({ npm: "@opencode/ai/providers/moonshot", api: ANTHROPIC_URL });
   });
 
+  it("names the block itself by the catalogue name when every model is on an unshipped SDK", () => {
+    const models: OpencodeCloneModel[] = [
+      { id: "kimi", npm: "@opencode/ai/providers/moonshot", endpoint: ANTHROPIC_URL },
+      { id: "kimi-2", npm: "@opencode/ai/providers/moonshot", endpoint: ANTHROPIC_URL },
+    ];
+    const { block } = planAccountProvider(account(), models, 2);
+    expect(block.npm).toBe("@opencode/ai/providers/moonshot");
+    expect(block.models.kimi?.provider).toBeUndefined();
+    expect(JSON.stringify(block)).not.toContain("@ai-sdk/moonshot");
+  });
+
+  it("keeps an unshipped SDK on its catalogue name beside openai-compatible, at block level and per model", () => {
+    const models: OpencodeCloneModel[] = [
+      ...go,
+      { id: "kimi", npm: "@opencode/ai/providers/moonshot", endpoint: OPENAI_URL },
+      { id: "kimi-other", npm: "@opencode/ai/providers/moonshot", endpoint: ANTHROPIC_URL },
+    ];
+    const { block } = planAccountProvider(account(), models, 2);
+    expect(block.npm).toBe("@ai-sdk/openai-compatible");
+    expect(block.models.kimi?.provider).toEqual({ npm: "@opencode/ai/providers/moonshot", api: OPENAI_URL });
+    expect(block.models["kimi-other"]?.provider).toEqual({ npm: "@opencode/ai/providers/moonshot", api: ANTHROPIC_URL });
+    expect(JSON.stringify(block)).not.toContain("@ai-sdk/moonshot");
+  });
+
+  it("stages every bare SDK as @ai-sdk/<sdk> for a 1.x target, which cannot load a catalogue name", () => {
+    expect(configNpmName("@opencode/ai/providers/deepseek", 1)).toBe("@ai-sdk/deepseek");
+    expect(configNpmName("@opencode/ai/providers/moonshot", 1)).toBe("@ai-sdk/moonshot");
+    expect(configNpmName("@opencode/ai/providers/openai", 1)).toBe("@ai-sdk/openai");
+    const models: OpencodeCloneModel[] = [
+      { id: "ds", npm: "@opencode/ai/providers/deepseek", endpoint: OPENAI_URL },
+      { id: "ds-2", npm: "@opencode/ai/providers/deepseek", endpoint: OPENAI_URL },
+      { id: "kimi", npm: "@opencode/ai/providers/moonshot", endpoint: OPENAI_URL },
+    ];
+    const { block } = planAccountProvider(account(), models, 1);
+    expect(block.npm).toBe("@ai-sdk/deepseek");
+    expect(block.models.kimi?.provider).toEqual({ npm: "@ai-sdk/moonshot", api: OPENAI_URL });
+    expect(JSON.stringify(block)).not.toContain("@opencode/ai/providers");
+  });
+
   it("stages an SDK variant as the @ai-sdk name that serves the same API", () => {
     for (const [npm, staged] of [
       ["@opencode/ai/providers/openai/responses", "@ai-sdk/openai"],

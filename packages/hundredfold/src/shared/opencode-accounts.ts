@@ -59,7 +59,8 @@ const VARIANT_CONFIG_NAMES: Readonly<Record<string, string>> = {
 };
 
 /**
- * The SDKs whose `@ai-sdk/<sdk>` name OpenCode 2 ships with the CLI. Any other `@ai-sdk/<sdk>` is installed from npm
+ * The SDKs whose `@ai-sdk/<sdk>` name OpenCode 2 ships with the CLI (checked against 2.0.32; revisit when a later
+ * 2.x adds or drops one). Any other `@ai-sdk/<sdk>` is installed from npm
  * when the model loads: it fails with a 404 where the package does not exist (moonshot, zai-coding-plan, meta,
  * amazon-bedrock-mantle, ...) and needs the network where it does (zai, minimax, deepseek, fireworks, baseten). An SDK
  * outside this list keeps its catalogue name, which OpenCode 2 loads from its own bundle.
@@ -70,19 +71,20 @@ const SHIPPED_AI_SDKS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * `@opencode/ai/providers/<sdk>` (OpenCode 2's own package names) as the name a config takes: `@ai-sdk/<sdk>` for an SDK
- * OpenCode 2 ships under that name, and the catalogue name unchanged for any other bare SDK, since `@ai-sdk/<sdk>` would
- * be fetched from npm and may not exist.
+ * `@opencode/ai/providers/<sdk>` (OpenCode 2's own package names) as the name a config takes. For a 2.x target that is
+ * `@ai-sdk/<sdk>` for an SDK OpenCode 2 ships under that name, and the catalogue name unchanged for any other bare SDK,
+ * since `@ai-sdk/<sdk>` would be fetched from npm and may not exist. A 1.x target cannot load a catalogue name (a 2.x
+ * gateway can stage for a 1.x host) and installs `@ai-sdk/<sdk>` from npm, so it always gets `@ai-sdk/<sdk>`.
  * OpenCode 2 also names an API variant of an SDK as a subpath. `@ai-sdk/<sdk>/<variant>` is not a package OpenCode can
  * install (it resolves as a path under the working directory and the model never loads), so a variant becomes the
  * `@ai-sdk` name that serves the same API when there is one. A variant with no such name keeps its catalogue name,
  * which OpenCode 2 accepts as it is. Any other name is left alone.
  */
-export function configNpmName(npm: string): string {
+export function configNpmName(npm: string, api: OpencodeStageApi = 2): string {
   if (!npm.startsWith(CATALOGUE_PREFIX)) return npm;
   const rest = npm.slice(CATALOGUE_PREFIX.length);
   if (rest === "") return npm;
-  if (!rest.includes("/")) return SHIPPED_AI_SDKS.has(rest) ? `@ai-sdk/${rest}` : npm;
+  if (!rest.includes("/")) return api === 1 || SHIPPED_AI_SDKS.has(rest) ? `@ai-sdk/${rest}` : npm;
   return VARIANT_CONFIG_NAMES[rest] ?? npm;
 }
 
@@ -110,22 +112,22 @@ export function mainEndpoint(models: readonly OpencodeCloneModel[]): string | un
 }
 
 /** The SDK the block itself names: openai-compatible when a model on the main endpoint uses it, else the most used one there. */
-function mainNpm(models: readonly OpencodeCloneModel[], endpoint: string | undefined): string | undefined {
-  const onMain = models.filter((m) => m.endpoint === endpoint && m.npm !== undefined).map((m) => configNpmName(m.npm!));
+function mainNpm(models: readonly OpencodeCloneModel[], endpoint: string | undefined, api: OpencodeStageApi): string | undefined {
+  const onMain = models.filter((m) => m.endpoint === endpoint && m.npm !== undefined).map((m) => configNpmName(m.npm!, api));
   if (onMain.includes(OPENAI_COMPATIBLE)) return OPENAI_COMPATIBLE;
   return mostCommon(onMain, (a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 /** The per-model `provider: {npm, api}` for a model served from another SDK or endpoint than the block's own, or none. */
-function providerOverride(model: OpencodeCloneModel, endpoint: string | undefined, npm: string | undefined): OpencodeProviderModel["provider"] {
-  const ownNpm = model.npm === undefined ? undefined : configNpmName(model.npm);
+function providerOverride(model: OpencodeCloneModel, endpoint: string | undefined, npm: string | undefined, api: OpencodeStageApi): OpencodeProviderModel["provider"] {
+  const ownNpm = model.npm === undefined ? undefined : configNpmName(model.npm, api);
   const elsewhere = model.endpoint !== endpoint || ownNpm !== npm;
   if (!elsewhere || (ownNpm === undefined && model.endpoint === undefined)) return undefined;
   return { ...(ownNpm === undefined ? {} : { npm: ownNpm }), ...(model.endpoint === undefined ? {} : { api: model.endpoint }) };
 }
 
-function providerModel(model: OpencodeCloneModel, endpoint: string | undefined, npm: string | undefined): OpencodeProviderModel {
-  const override = providerOverride(model, endpoint, npm);
+function providerModel(model: OpencodeCloneModel, endpoint: string | undefined, npm: string | undefined, api: OpencodeStageApi): OpencodeProviderModel {
+  const override = providerOverride(model, endpoint, npm, api);
   return {
     ...(model.name === undefined ? {} : { name: model.name }),
     ...(model.limit ? { limit: { ...model.limit } } : {}),
@@ -145,14 +147,14 @@ function providerModel(model: OpencodeCloneModel, endpoint: string | undefined, 
  */
 export function planAccountProvider(account: OpencodeAccount, models: readonly OpencodeCloneModel[], api: OpencodeStageApi): PlannedProvider {
   const endpoint = mainEndpoint(models);
-  const npm = mainNpm(models, endpoint);
+  const npm = mainNpm(models, endpoint, api);
   const kept = api === 1 ? models.filter((m) => m.endpoint === endpoint) : models;
   const dropped = api === 1 ? models.filter((m) => m.endpoint !== endpoint).map((m) => m.id) : [];
   const block: OpencodeProviderBlock = {
     name: account.label,
     ...(npm === undefined ? {} : { npm }),
     options: { ...(endpoint === undefined ? {} : { baseURL: endpoint }), apiKey: keyEnvReference(account.keyEnv ?? "") },
-    models: Object.fromEntries(kept.map((m) => [m.id, providerModel(m, endpoint, npm)])),
+    models: Object.fromEntries(kept.map((m) => [m.id, providerModel(m, endpoint, npm, api)])),
   };
   return { block, dropped };
 }
