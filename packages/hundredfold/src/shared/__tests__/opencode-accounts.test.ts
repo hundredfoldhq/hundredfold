@@ -158,6 +158,34 @@ describe("planAccountProvider", () => {
     expect(configNpmName("some-other-provider-package")).toBe("some-other-provider-package");
   });
 
+  it("stages a bare SDK as @ai-sdk/<sdk> only where OpenCode 2 ships that name", () => {
+    for (const sdk of [
+      "alibaba", "amazon-bedrock", "anthropic", "azure", "cerebras", "cohere", "deepinfra", "google", "google-vertex",
+      "groq", "mistral", "openai", "openai-compatible", "togetherai", "xai",
+    ]) {
+      expect(configNpmName(`@opencode/ai/providers/${sdk}`)).toBe(`@ai-sdk/${sdk}`);
+    }
+  });
+
+  it("keeps the catalogue name of a bare SDK OpenCode 2 does not ship under @ai-sdk, which would 404 on install", () => {
+    for (const sdk of [
+      "moonshot", "zai", "zai-coding-plan", "meta", "minimax", "amazon-bedrock-mantle", "anthropic-compatible",
+      "baseten", "deepseek", "fireworks", "digitalocean", "openrouter", "venice", "vercel-ai-gateway",
+      "cloudflare-ai-gateway", "cloudflare-workers-ai",
+    ]) {
+      expect(configNpmName(`@opencode/ai/providers/${sdk}`)).toBe(`@opencode/ai/providers/${sdk}`);
+    }
+  });
+
+  it("stages a model on an unshipped SDK with its catalogue npm and its own endpoint", () => {
+    const models: OpencodeCloneModel[] = [
+      ...go,
+      { id: "kimi", name: "Kimi", npm: "@opencode/ai/providers/moonshot", endpoint: ANTHROPIC_URL },
+    ];
+    const { block } = planAccountProvider(account(), models, 2);
+    expect(block.models.kimi?.provider).toEqual({ npm: "@opencode/ai/providers/moonshot", api: ANTHROPIC_URL });
+  });
+
   it("stages an SDK variant as the @ai-sdk name that serves the same API", () => {
     for (const [npm, staged] of [
       ["@opencode/ai/providers/openai/responses", "@ai-sdk/openai"],

@@ -158,7 +158,11 @@ same on 1.x and 2.x:
 - **The provider-level endpoint** is the endpoint the most base models use;
   on a tie, the openai-compatible one. A model on another endpoint or SDK
   carries a per-model `provider: {npm, api}`. A 2.x package name
-  `@opencode/ai/providers/<sdk>` is written as `@ai-sdk/<sdk>`.
+  `@opencode/ai/providers/<sdk>` is written as `@ai-sdk/<sdk>` when 2.x ships that
+  name with the CLI (`alibaba`, `amazon-bedrock`, `anthropic`, `azure`, `cerebras`,
+  `cohere`, `deepinfra`, `google`, `google-vertex`, `groq`, `mistral`, `openai`,
+  `openai-compatible`, `togetherai`, `xai`) and kept as the catalogue name for any
+  other SDK, because 2.x would fetch `@ai-sdk/<sdk>` from npm and it may not exist.
 - **On a 1.x host**, by finding 5, a model whose endpoint differs from the
   provider-level one is left out of the block. When the local binary is 1.x the
   model registry leaves it out too, so a chain link to it is skipped as

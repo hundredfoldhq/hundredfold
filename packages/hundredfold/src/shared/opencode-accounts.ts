@@ -59,7 +59,20 @@ const VARIANT_CONFIG_NAMES: Readonly<Record<string, string>> = {
 };
 
 /**
- * `@opencode/ai/providers/<sdk>` (OpenCode 2's own package names) as `@ai-sdk/<sdk>`, the form a config takes.
+ * The SDKs whose `@ai-sdk/<sdk>` name OpenCode 2 ships with the CLI. Any other `@ai-sdk/<sdk>` is installed from npm
+ * when the model loads: it fails with a 404 where the package does not exist (moonshot, zai-coding-plan, meta,
+ * amazon-bedrock-mantle, ...) and needs the network where it does (zai, minimax, deepseek, fireworks, baseten). An SDK
+ * outside this list keeps its catalogue name, which OpenCode 2 loads from its own bundle.
+ */
+const SHIPPED_AI_SDKS: ReadonlySet<string> = new Set([
+  "alibaba", "amazon-bedrock", "anthropic", "azure", "cerebras", "cohere", "deepinfra", "google", "google-vertex",
+  "groq", "mistral", "openai", "openai-compatible", "togetherai", "xai",
+]);
+
+/**
+ * `@opencode/ai/providers/<sdk>` (OpenCode 2's own package names) as the name a config takes: `@ai-sdk/<sdk>` for an SDK
+ * OpenCode 2 ships under that name, and the catalogue name unchanged for any other bare SDK, since `@ai-sdk/<sdk>` would
+ * be fetched from npm and may not exist.
  * OpenCode 2 also names an API variant of an SDK as a subpath. `@ai-sdk/<sdk>/<variant>` is not a package OpenCode can
  * install (it resolves as a path under the working directory and the model never loads), so a variant becomes the
  * `@ai-sdk` name that serves the same API when there is one. A variant with no such name keeps its catalogue name,
@@ -69,7 +82,7 @@ export function configNpmName(npm: string): string {
   if (!npm.startsWith(CATALOGUE_PREFIX)) return npm;
   const rest = npm.slice(CATALOGUE_PREFIX.length);
   if (rest === "") return npm;
-  if (!rest.includes("/")) return `@ai-sdk/${rest}`;
+  if (!rest.includes("/")) return SHIPPED_AI_SDKS.has(rest) ? `@ai-sdk/${rest}` : npm;
   return VARIANT_CONFIG_NAMES[rest] ?? npm;
 }
 
