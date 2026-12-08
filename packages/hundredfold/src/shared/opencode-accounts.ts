@@ -43,16 +43,34 @@ export interface PlannedProvider {
   dropped: string[];
 }
 
+const CATALOGUE_PREFIX = "@opencode/ai/providers/";
+
+/**
+ * OpenCode 2's API-variant subpaths that have an installable config name: the SDK package that serves the same API.
+ * `@ai-sdk/openai` and `@ai-sdk/azure` speak the Responses API, `@ai-sdk/google-vertex/anthropic` is Anthropic on
+ * Vertex, `@ai-sdk/alibaba` is chat completions. Any other variant (`openai/chat`, `azure/chat`, `bedrock-mantle`
+ * flavours) has no `@ai-sdk` equivalent, so mapping it to the base SDK would serve it over a different API.
+ */
+const VARIANT_CONFIG_NAMES: Readonly<Record<string, string>> = {
+  "openai/responses": "@ai-sdk/openai",
+  "azure/responses": "@ai-sdk/azure",
+  "google-vertex/messages": "@ai-sdk/google-vertex/anthropic",
+  "alibaba/chat": "@ai-sdk/alibaba",
+};
+
 /**
  * `@opencode/ai/providers/<sdk>` (OpenCode 2's own package names) as `@ai-sdk/<sdk>`, the form a config takes.
- * OpenCode 2 also names an API variant of an SDK as a subpath (`openai/responses`, `azure/chat`,
- * `google-vertex/messages`); `@ai-sdk/<sdk>/<variant>` is not a package OpenCode can install, so it resolves as a
- * path relative to the working directory and the model never loads. Only the SDK is a package: the variant is dropped
- * and the base package serves the model (`@ai-sdk/openai` already speaks the Responses API). Any other name is left alone.
+ * OpenCode 2 also names an API variant of an SDK as a subpath. `@ai-sdk/<sdk>/<variant>` is not a package OpenCode can
+ * install (it resolves as a path under the working directory and the model never loads), so a variant becomes the
+ * `@ai-sdk` name that serves the same API when there is one. A variant with no such name keeps its catalogue name,
+ * which OpenCode 2 accepts as it is. Any other name is left alone.
  */
 export function configNpmName(npm: string): string {
-  const match = /^@opencode\/ai\/providers\/([^/]+)(?:\/.*)?$/.exec(npm);
-  return match ? `@ai-sdk/${match[1]}` : npm;
+  if (!npm.startsWith(CATALOGUE_PREFIX)) return npm;
+  const rest = npm.slice(CATALOGUE_PREFIX.length);
+  if (rest === "") return npm;
+  if (!rest.includes("/")) return `@ai-sdk/${rest}`;
+  return VARIANT_CONFIG_NAMES[rest] ?? npm;
 }
 
 /** The environment reference a staged block carries instead of a key. */
