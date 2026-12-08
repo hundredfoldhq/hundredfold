@@ -158,6 +158,33 @@ describe("planAccountProvider", () => {
     expect(configNpmName("some-other-provider-package")).toBe("some-other-provider-package");
   });
 
+  it("stages the base package for an SDK variant subpath, which is not a package OpenCode can load", () => {
+    expect(configNpmName("@opencode/ai/providers/openai/responses")).toBe("@ai-sdk/openai");
+    for (const [npm, staged] of [
+      ["@opencode/ai/providers/azure/chat", "@ai-sdk/azure"],
+      ["@opencode/ai/providers/azure/responses", "@ai-sdk/azure"],
+      ["@opencode/ai/providers/google/interactions", "@ai-sdk/google"],
+      ["@opencode/ai/providers/google-vertex/messages", "@ai-sdk/google-vertex"],
+      ["@opencode/ai/providers/amazon-bedrock/mantle/responses", "@ai-sdk/amazon-bedrock"],
+      ["@opencode/ai/providers/zai-coding-plan/chat", "@ai-sdk/zai-coding-plan"],
+      ["@opencode/ai/providers/openai-compatible/responses", "@ai-sdk/openai-compatible"],
+    ] as const) {
+      expect(configNpmName(npm)).toBe(staged);
+      expect(configNpmName(npm)).not.toMatch(/^@ai-sdk\/[^/]+\//);
+    }
+    expect(configNpmName("@opencode/ai/providers/")).toBe("@opencode/ai/providers/");
+  });
+
+  it("stages a model on the Responses SDK with a loadable npm and its own endpoint", () => {
+    const models: OpencodeCloneModel[] = [
+      ...go,
+      { id: "flash", name: "Flash", npm: "@opencode/ai/providers/openai/responses", endpoint: OPENAI_URL },
+    ];
+    const { block } = planAccountProvider(account(), models, 2);
+    expect(block.models.flash?.provider).toEqual({ npm: "@ai-sdk/openai", api: OPENAI_URL });
+    expect(JSON.stringify(block)).not.toContain("/responses");
+  });
+
   it("writes cost as {input, output, cache_read, cache_write}, with limit, variants and name", () => {
     const { block } = planAccountProvider(account(), go, 2);
     expect(block.models.alpha).toEqual({
