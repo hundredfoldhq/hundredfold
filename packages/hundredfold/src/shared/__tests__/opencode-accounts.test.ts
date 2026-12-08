@@ -158,6 +158,55 @@ describe("planAccountProvider", () => {
     expect(configNpmName("some-other-provider-package")).toBe("some-other-provider-package");
   });
 
+  it("stages an SDK variant as the @ai-sdk name that serves the same API", () => {
+    for (const [npm, staged] of [
+      ["@opencode/ai/providers/openai/responses", "@ai-sdk/openai"],
+      ["@opencode/ai/providers/azure/responses", "@ai-sdk/azure"],
+      ["@opencode/ai/providers/google-vertex/messages", "@ai-sdk/google-vertex/anthropic"],
+      ["@opencode/ai/providers/alibaba/chat", "@ai-sdk/alibaba"],
+    ] as const) {
+      expect(configNpmName(npm)).toBe(staged);
+    }
+  });
+
+  it("keeps the catalogue name of a variant that has no @ai-sdk equivalent, rather than serve it over another API", () => {
+    for (const npm of [
+      "@opencode/ai/providers/openai/chat",
+      "@opencode/ai/providers/azure/chat",
+      "@opencode/ai/providers/google/interactions",
+      "@opencode/ai/providers/amazon-bedrock/mantle/responses",
+      "@opencode/ai/providers/openai-compatible/responses",
+    ]) {
+      expect(configNpmName(npm)).toBe(npm);
+    }
+    expect(configNpmName("@opencode/ai/providers/")).toBe("@opencode/ai/providers/");
+  });
+
+  it("stages a model on the Responses SDK with a loadable npm and its own endpoint", () => {
+    const models: OpencodeCloneModel[] = [
+      ...go,
+      { id: "flash", name: "Flash", npm: "@opencode/ai/providers/openai/responses", endpoint: OPENAI_URL },
+    ];
+    const { block } = planAccountProvider(account(), models, 2);
+    expect(block.models.flash?.provider).toEqual({ npm: "@ai-sdk/openai", api: OPENAI_URL });
+    expect(JSON.stringify(block)).not.toContain("/responses");
+  });
+
+  it("keeps models on different variants of one SDK and endpoint on their own provider npm", () => {
+    const models: OpencodeCloneModel[] = [
+      { id: "base", npm: "@opencode/ai/providers/openai", endpoint: OPENAI_URL },
+      { id: "responses", npm: "@opencode/ai/providers/openai/responses", endpoint: OPENAI_URL },
+      { id: "chat", npm: "@opencode/ai/providers/openai/chat", endpoint: OPENAI_URL },
+      { id: "vertex", npm: "@opencode/ai/providers/google-vertex", endpoint: OPENAI_URL },
+      { id: "vertex-claude", npm: "@opencode/ai/providers/google-vertex/messages", endpoint: OPENAI_URL },
+    ];
+    const { block } = planAccountProvider(account(), models, 2);
+    expect(block.models.base?.provider).toBeUndefined();
+    expect(block.models.responses?.provider).toBeUndefined();
+    expect(block.models.chat?.provider).toEqual({ npm: "@opencode/ai/providers/openai/chat", api: OPENAI_URL });
+    expect(block.models["vertex-claude"]?.provider).toEqual({ npm: "@ai-sdk/google-vertex/anthropic", api: OPENAI_URL });
+  });
+
   it("writes cost as {input, output, cache_read, cache_write}, with limit, variants and name", () => {
     const { block } = planAccountProvider(account(), go, 2);
     expect(block.models.alpha).toEqual({
