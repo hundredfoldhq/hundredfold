@@ -1,43 +1,67 @@
 # Tasks: Detach a Session from a Todo
 
-Three parts, each its own branch and pull request, reviewed on its own. Part 1 goes first;
-parts 2 and 3 start once part 1's routes and tree response are on its branch (part 3 can start
-earlier against `contracts/http.md` with mocked responses).
+Three parts, each on its own branch with its own pull request and review. They land on `main`
+together. Without the Part 2 gates, a detached session still receives owner wakes and can
+still write to the Todo.
 
-Every part: red test first where a task fixes or gates an existing path (Principle III: revert
-the line, watch the test fail); run only the touched test files while iterating, the package
-suite once at the end; a live sandbox run per `quickstart.md` for the steps the part owns.
+- **Part 1** branches from `main` and opens the feature PR, titled "todos: detach a session
+  from a Todo".
+- **Part 2** branches from Part 1's branch, and its PR targets Part 1's branch.
+- **Part 3** may start at once against `contracts/http.md` with mocked responses. It rebases
+  onto Part 1's branch once T009 lands there, and its PR targets Part 1's branch.
+- The feature PR is marked ready only after Parts 2 and 3 are merged into it and the whole
+  is reviewed once more.
 
-## Part 1: store, detach/re-attach, Dispatch truth (server)
+Every part:
+- write the red test first wherever a task fixes or gates an existing path (Principle III:
+  revert the line and watch the test fail);
+- run only the touched test files while iterating, and the package suite once at the end;
+- do a live sandbox run per `quickstart.md` for the steps the part owns.
 
-- [ ] T001 `work-items/todo-detachments-schema.ts` + registration in `work-items/migrate.ts` (required + additive, as `session_detachments`). Migration test on an existing database.
-- [ ] T002 `work-items/todo-detachments.ts`: the D1 reads and the D2 transaction (steps 1–9), D4 re-attach. Unit tests: every step's row effect; already-detached and already-attached no-ops; `NOT_A_ROOT`, `REATTACH_CONFLICT`, `SESSION_LINKED_ELSEWHERE`, `NOT_DETACHED`.
-- [ ] T003 Concurrency: detach vs delegation to the same employee, in both orders (a delegation that commits first has its queued brief withdrawn; one that commits after starts a new session). Detach vs `resolveEmployeeSession`.
-- [ ] T004 D3: spend includes detached sessions whose link is NULL, and moves with a relink to another Todo; `deleteSession(s)` refuses a session with a detachment row.
-- [ ] T005 D4: `assertSessionMayLink` refuses relinking a session to the Todo it is detached from; linking it to another Todo succeeds.
-- [ ] T006 D8 (FR-010): `existingExecution` idle branch requires `canMessageSession`. Red test: stop the assignee's idle session, then Dispatch → 201. Keep the idle-not-stopped refusal test green.
-- [ ] T007 D9: `gateway/todo-session-detach-api.ts`, both routes per `contracts/http.md`, Dispatch's authority, `department-scope/rules.ts` rows (the enumeration test), board members refused. Route tests for every status in the contract.
-- [ ] T008 D5: `STOP_CHOICE_REQUIRED`; stop-and-detach commits the detach before `stopSession`; a running S stopped this way leaves the Todo `executing` (test the reconcile outcome); a stop failure is reported and the detach stands.
-- [ ] T009 D6: `readTodoSessionTree` adds `detached` (expanded subtrees, excluded from totals) and `dispatch` (read-only use of the same checks Dispatch makes). Export the read-only check from `todo-dispatch.ts`; test that `dispatch.allowed` agrees with a real Dispatch call in each state of the spec's reproduction table.
-- [ ] T010 Events `session_detached` / `session_reattached`: `event-log.ts` union, `member-serialise.ts` (visible to members), `board-hooks/events.ts` names. Session payload `todoDetachment` (FR-014).
-- [ ] T011 Live sandbox: quickstart steps 3–8 over HTTP.
+## Part 1: store, detach/re-attach, floor, tree, Dispatch truth (server)
+
+- [ ] T001 `work-items/todo-detachments-schema.ts`, registered in `work-items/migrate.ts` as a required, additive table (as `session_detachments` is). Migration test on an existing database.
+- [ ] T002 `work-items/todo-detachments.ts`: the D1 reads, the D2 transaction (steps 1–9, the already-detached check first), and D4 re-attach (holder slot, including the root slot). Unit tests:
+  - each step's effect on its rows;
+  - the no-op cases;
+  - `NOT_A_ROOT`, `REATTACH_CONFLICT`, `SESSION_LINKED_ELSEWHERE`, `NOT_DETACHED`;
+  - step 5 (brief rows) and step 7b (S's own delegates: `delegator_session_id` cleared, spec 010 rows written, and both undone on re-attach).
+- [ ] T003 Concurrency: detach against a delegation to the same employee, in both orders (a brief queued first is withdrawn; a delegation that comes after starts a new session), and against `resolveEmployeeSession`.
+- [ ] T004 D2a evidence floor: `latestEvidenceFloorAt` counts `session_detached`; recovery applies the floor. Required test: detach an idle S that has an open run and an older failed attempt, run reconcile and recovery, and T stays `executing` with no incident. Mutate the floor and watch it fail.
+- [ ] T005 D3 spend (Todo, tree, department) moves with a relink and is never counted twice. `deleteSession(s)` refuses a session with a detachment row; `/new` treats a detached S like a linked one; `todosWorkedSince` ignores runs closed by a detach.
+- [ ] T006 D4: `assertSessionMayLink` refuses relinking S to the Todo it is detached from; linking it to another Todo succeeds.
+- [ ] T007 D8 (FR-010) and T1 (A3). Red tests:
+  - stop the assignee's idle session, then Dispatch → 201;
+  - detach the session that last moved T to `executing`, then Dispatch → 201.
+
+  The idle-but-not-stopped refusal stays green.
+- [ ] T008 D9 routes per `contracts/http.md`: operator and scoped-human authority; session callers 403 (including S re-attaching itself); board members 403; `department-scope/rules.ts` rows (the enumeration test passes). A route test for every status in the contract.
+- [ ] T009 D5 and D6:
+  - **D5:** effective status for `STOP_CHOICE_REQUIRED` (idle with background work, interrupted with a resume pending); detach commits before the stop; `stopped` is written after the stop; a failed stop leaves the detach in place.
+  - **D6:** the live walk prunes detached sessions (S under a live Dispatcher leaves the live tree; nothing appears twice); `detached` and `totals`; `dispatch` agrees with a real Dispatch call in every state of the spec's reproduction table; `boundTree` bounds `detached` and `dispatch.sessionId` (test with a session from outside the department).
+- [ ] T010 Events `session_detached` / `session_reattached`: `event-log.ts` union, internal in `member-serialise.ts`, `board-hooks/events.ts` names. The session payload's `todoDetachment` (FR-014).
+- [ ] T011 Live sandbox: quickstart steps 3, 4, 6, 7, 8 over HTTP, with S delegated by a Dispatcher.
 
 ## Part 2: delivery and authority gates (server)
 
-- [ ] T012 T1: `unlinkedExecutors` skips sessions with an open detachment from the Todo. Red test: detach the assignee's session that last moved the Todo to `executing`, then Dispatch → 201.
-- [ ] T013 T2: owner-session resolution never returns a session detached from that Todo. Test: a child Todo settles under a parent whose delegator session was detached → no wake reaches it; the parent's current owner session (if any) gets it.
-- [ ] T014 T3: `deliverIntoSession` refuses a target detached from `delivery.workItemId`. Tests for each kind: `todo-mention`, `todo-reply` (a reply to the detached session's own comment), `todo-agent-reply`, `todo-quiet-escalation`, `todo-child-settled`.
-- [ ] T015 T4: the message route's callback branch dead-letters a claimed `work-item` delivery to a detached target as `todo-detached` (retry and boot replay).
-- [ ] T016 T5 (FR-007): a session caller detached from the Todo gets 403 `SESSION_DETACHED_FROM_TODO` on status, assign, dispatch-config, labels and delegations; its comments succeed. Mutate each gate once and confirm its test fails.
-- [ ] T017 A deliberate `send_to_session` to a detached session is still delivered.
-- [ ] T018 Live sandbox: quickstart step 5 (mention, reply, delegation) with the fake engine.
+- [ ] T012 A2: `dispatcherHasHandedOff` counts detachment rows of sessions the Dispatcher parented. Test: Dispatch; D1 delegates to S; detach-only S; S replies. D1 is not woken, and its `delegate_task` is refused.
+- [ ] T013 T2: owner-session resolution and quiet-watch's `reporting` target skip sessions detached from the Todo or any ancestor. Tests:
+  - T's child Todo settles, and S was its delegator → S is not woken;
+  - a child Todo S created goes quiet → S gets no escalation.
+- [ ] T014 T3 at `claimSessionDelivery(WithinSourceLimit)` for `source_kind work-item`, by Todo or ancestor. One test per kind: `todo-mention`, `todo-reply` (a reply to S's own comment), `todo-agent-reply`, `todo-quiet-escalation`, `todo-child-settled`.
+- [ ] T015 T4: the callback branch dead-letters a claimed `work-item` delivery to a detached target as `todo-detached`, on retry and on boot replay.
+- [ ] T016 T5 (FR-007) and A4: a session caller detached from the Todo (or an ancestor) gets 403 `SESSION_DETACHED_FROM_TODO` on status, assign, dispatch-config, labels and delegations, and its comments still succeed. The structural self-review ban reads execute-role detachment rows: test S → `done` with T5 mutated out. Mutate each gate once and confirm its test fails.
+- [ ] T017 T6: child-watch `openChildrenOf(S)` excludes sub-Todos of a Todo S is detached from. Test that the hourly wake stops.
+- [ ] T018 Re-attach replays nothing (FR-008, US3-A3): a mention while S is detached does not reach S after re-attach. A detached reviewer root's verdict is not routed to the Todo. A deliberate `send_to_session` to S is still delivered.
+- [ ] T019 US1-A5: with the only worker detached, the stall check, quiet watch and recovery treat T as a Todo with no worker (no wake to S; the operator's desk as today).
+- [ ] T020 Live sandbox: quickstart steps 5 and 6a with the fake engine.
 
 ## Part 3: Todo page and chat (web)
 
-- [ ] T019 `lib/todo-session-detach-api.ts` and the wire types in `lib/session-tree-api.ts` (mirror `sessions/session-tree.ts`).
-- [ ] T020 Tree row action (operator controls only); dialog for running/waiting with "Stop and detach" default, "Detach only", Cancel; inline refusal text from the server.
-- [ ] T021 Detached group: collapsed "Detached (n)", when/by whom, Re-attach; `REATTACH_CONFLICT` shown inline.
-- [ ] T022 Rail: Dispatch iff `dispatch.allowed`; otherwise name the holder with Open and Detach. Remove the client-side liveness guess for the button.
-- [ ] T023 Comment marker for comments whose `sessionId` is a detached root; `whisper.tsx` wording for the two events.
-- [ ] T024 Chat: `TodoDetachedNotice` beside `ParentDetachedNotice` when the session payload has `todoDetachment`.
-- [ ] T025 Tests on the real router, not only MemoryRouter, for the dialog and the rail. Screenshots before and after (rail, dialog, Detached group, marker, notice) at desktop and phone width, attached to the PR.
+- [ ] T021 `lib/todo-session-detach-api.ts` and the wire types in `lib/session-tree-api.ts` (mirroring `sessions/session-tree.ts`).
+- [ ] T022 Tree row action (operator controls only). For a session whose effective status requires it, a dialog offers "Stop and detach" (the default), "Detach only" and Cancel. Server refusal text is shown inline.
+- [ ] T023 Detached group: collapsed "Detached (n)", when and by whom, Re-attach; `REATTACH_CONFLICT` shown inline.
+- [ ] T024 Rail: Dispatch is shown only if `dispatch.allowed`; otherwise it names the holder, with Open and Detach. Remove the client-side liveness guess for the button.
+- [ ] T025 Comment marker on comments whose `sessionId` is a detached root; `whisper.tsx` wording for the two events.
+- [ ] T026 Chat: `TodoDetachedNotice` beside `ParentDetachedNotice` when the session payload has `todoDetachment`.
+- [ ] T027 Tests on the real router, not only MemoryRouter, for the dialog and the rail. Screenshots before and after (rail, dialog, Detached group, marker, notice) at desktop and phone width, attached to the PR.

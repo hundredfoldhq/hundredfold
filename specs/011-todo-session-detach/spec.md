@@ -176,7 +176,8 @@ by whom, with a link to the Todo, the way a detached child session shows its not
   committed.
 - **Deleted or archived sessions.** A linked session cannot be deleted today; an archived one
   can still be detached and re-attached.
-- **Department-scoped members.** May detach or re-attach only on Todos they may dispatch.
+- **Department-scoped humans.** May detach or re-attach only on Todos they may dispatch. Agent
+  sessions may not detach or re-attach at all in this version.
 
 ## Requirements *(mandatory)*
 
@@ -184,9 +185,10 @@ by whom, with a link to the Todo, the way a detached child session shows its not
 
 - **FR-001**: The operator MUST be able to detach any root session from a Todo, from the Todo
   page and over HTTP.
-- **FR-002**: Detaching MUST keep the link for cost and history: the Todo's spend still
-  includes the session, its link and audit events remain, and the self-review ban reads the
-  session's employee exactly as before.
+- **FR-002**: Detaching MUST keep what the link meant for cost and history: the Todo's spend
+  still includes the session, the record of the link (who, which role, when) and its audit
+  events remain, and the self-review ban treats the session's employee exactly as before. The
+  live link itself is cleared (amended at the plan gate; see plan.md).
 - **FR-003**: A detached session MUST NOT count as the Todo's worker anywhere that question is
   asked: Dispatch's "already being worked" check, the "unlinked executor" check, the claim on
   the Todo (released on detach), the employee's session on the Todo (cleared on detach), the
@@ -226,9 +228,10 @@ by whom, with a link to the Todo, the way a detached child session shows its not
 
 ### Key Entities
 
-- **Todo detachment**: Todo, session, detached at, detached by, whether it was stopped,
-  re-attached at, re-attached by. At most one open detachment per (Todo, session). History is
-  kept.
+- **Todo detachment**: Todo, session, the link role it had, detached at, detached by, whether a
+  stop was asked for and whether it happened, re-attached at, re-attached by. It holds the link
+  while detached: the session's own live link is cleared. At most one open detachment per
+  (Todo, session). History is kept.
 
 ## Success Criteria *(mandatory)*
 

@@ -1,8 +1,8 @@
 # HTTP contract: Todo session detach
 
-All bodies JSON. Authority is the same as `POST /api/work-items/:id/dispatch`: the operator, a
-session with standing (owner, manager or root), and a scoped session per the department scope.
-Board members are refused.
+All bodies JSON. Authority: the operator, and a department-scoped human per `dispatchInDepartment`.
+Session callers are refused (403): agents cannot detach in this version, and a detached session
+must not re-attach itself. Board members are refused.
 
 ## `POST /api/work-items/:id/sessions/:sessionId/detach`
 
@@ -10,13 +10,13 @@ Body: `{ "stop"?: boolean }`
 
 | Status | When | Body |
 | --- | --- | --- |
-| 200 | Detached | `{ workItemId, sessionId, detached: true, alreadyDetached: false, stopped: boolean, stopError?: string, withdrawnQueueItems: number }` |
-| 200 | Already detached | `{ workItemId, sessionId, detached: true, alreadyDetached: true, stopped: false, withdrawnQueueItems: 0 }` |
+| 200 | Detached | `{ workItemId, sessionId, detached: true, alreadyDetached: false, stopRequested: boolean, stopped: boolean, stopError?: string, withdrawnQueueItems: number }` |
+| 200 | Already detached (checked before the root check) | `{ workItemId, sessionId, detached: true, alreadyDetached: true, stopRequested: false, stopped: false, withdrawnQueueItems: 0 }` |
 | 400 | Bad id, or `stop` not a boolean | `{ error }` |
 | 403 | Caller may not dispatch the Todo | `{ error }` |
 | 404 | Todo or session not found | `{ error }` |
 | 409 `NOT_A_ROOT` | The session is not linked to this Todo | `{ error, code }` |
-| 409 `STOP_CHOICE_REQUIRED` | The session is running or waiting and `stop` was omitted | `{ error, code, sessionId, status }` |
+| 409 `STOP_CHOICE_REQUIRED` | `stop` omitted and the session's effective status is running, waiting, idle with background work, or interrupted with a restart resume pending | `{ error, code, sessionId, status }` |
 
 ## `POST /api/work-items/:id/sessions/:sessionId/reattach`
 
@@ -24,7 +24,7 @@ Body: `{ "stop"?: boolean }`
 | --- | --- | --- |
 | 200 | Re-attached | `{ workItemId, sessionId, reattached: true, alreadyAttached: false, employeeSession: boolean }` |
 | 200 | Already attached | `{ workItemId, sessionId, reattached: true, alreadyAttached: true, employeeSession: boolean }` |
-| 403, 404 | As above | `{ error }` |
+| 403, 404 | As above (session callers 403) | `{ error }` |
 | 409 `NOT_DETACHED` | No detachment (open or closed) of this session from this Todo | `{ error, code }` |
 | 409 `REATTACH_CONFLICT` | Another live session of the same employee works the Todo | `{ error, code, sessionId: <the other> }` |
 | 409 `SESSION_LINKED_ELSEWHERE` | The session now carries another Todo | `{ error, code, workItemId: <the other> }` |
@@ -40,19 +40,22 @@ detached: Array<{
 }>
 dispatch:
   | { allowed: true }
-  | { allowed: false; code: "TODO_ALREADY_EXECUTING" | "TODO_CLAIMED" | string; sessionId?: string; reason: string }
+  | { allowed: false; code: string; sessionId?: string; reason: string }
 ```
 
-`totals` count live roots only.
+`dispatch` runs the refusals Dispatch makes before spawning (sticky status, hold, start date,
+existing execution, claim holder), read-only; not the Dispatcher employee preflight. Codes are
+the ones `POST /dispatch` answers with. `totals` count live nodes only. Department-scoped callers
+get `detached` bounded like `roots`, with out-of-department session ids removed.
 
 ## Changed: session payload (`GET /api/sessions/:id`)
 
-Adds `todoDetachment: { workItemId, createdAt, createdBy } | null` (the open one, if any).
+Adds `todoDetachment: { workItemId, createdAt, createdBy } | null`: the newest open one, if any.
 
 ## Changed: refusals for a detached session caller
 
 Status, assign, dispatch-config, labels and delegation writes on a Todo the calling session is
-detached from: 403 `{ error, code: "SESSION_DETACHED_FROM_TODO", workItemId }`. Comments are
+detached from (or on a descendant of one): 403 `{ error, code: "SESSION_DETACHED_FROM_TODO", workItemId }`. Comments are
 accepted.
 
 ## Changed: Dispatch

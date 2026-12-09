@@ -11,7 +11,8 @@
 | `employee` | TEXT NULL | Stamped at detach, as `session_linked` stamps it |
 | `created_at` | TEXT NOT NULL | ISO time |
 | `created_by` | TEXT NOT NULL | `operator`, `user:<id>` or `session:<id>` |
-| `stopped` | INTEGER NOT NULL DEFAULT 0 | 1 when the detach also stopped the session |
+| `stop_requested` | INTEGER NOT NULL DEFAULT 0 | 1 when the caller asked to stop the session too |
+| `stopped` | INTEGER NOT NULL DEFAULT 0 | 1 once the stop actually succeeded (written after `stopSession`) |
 | `reattached_at` | TEXT NULL | NULL while open |
 | `reattached_by` | TEXT NULL | |
 
@@ -25,13 +26,15 @@ Registered as a required, additive table in `work-items/migrate.ts`, as `session
 
 - `sessions.work_item_id`, `sessions.work_item_role`: set NULL (and the self-started meta key removed).
 - `work_item_employee_sessions`: the (T, employee) row naming S is deleted.
+- `work_item_delegation_briefs`: the (T, S) rows are deleted.
 - `work_item_claims`: released when held by S.
-- `work_item_runs`: S's open run on T closed with outcome `detached`.
-- Queue rows and outbox deliveries: unstarted rows carrying only T's deliveries are withdrawn; deliveries dead-lettered `todo-detached`.
+- `work_item_runs`: S's open run on T closed `abandoned` with `error = 'detached'` (the outcome CHECK is frozen); the `session_detached` event is an evidence floor, so neither the reconciler nor recovery reads it as a failure.
+- Queue rows and outbox deliveries: unstarted rows carrying only deliveries from T or its descendants are withdrawn, and their deliveries dead-lettered `todo-detached`.
+- S's own delegates on T's work: `delegator_session_id = S` cleared on T's employee-session rows, plus a spec 010 `session_detachments` row S→X each (removed again on re-attach).
 
 ## Events (`work_item_events.kind`, free text)
 
-- `session_detached`: `{ sessionId, employee, role, stopped }`
+- `session_detached`: `{ sessionId, employee, role, stopRequested, stopped }`. Also an evidence floor for `latestEvidenceFloorAt`.
 - `session_reattached`: `{ sessionId, employee, role }`
 
-Both are visible to board members' activity (not internal) and are named for board hooks.
+Both are internal to members (like `session_linked`, they name sessions) and are named for board hooks.
