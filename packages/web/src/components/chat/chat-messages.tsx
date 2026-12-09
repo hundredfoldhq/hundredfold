@@ -12,7 +12,7 @@ import { isToolDone, ToolGroup, type OpenSubagentCard } from './tool-group'
 import { parseTeammateReply, TeammateReply } from './teammate-reply'
 import { parseAgentRelay, AgentRelay } from './agent-relay'
 import { FallbackHopCard, parseFallbackHop } from './fallback-hop'
-import { DispatchRow } from './dispatch-row'
+import { DispatchRow, SessionMessagedRow, dispatchTargetOf } from './dispatch-row'
 import { BURST_WINDOW_MS, CallbackBurst, type BurstEntry } from './callback-burst'
 import { FoldRegion } from './fold-region'
 import { openTurnIds, turnIdByIndex } from './turn-ids'
@@ -75,6 +75,13 @@ function isDelegationToolCall(msg: Message): boolean {
 function isDispatchToolCall(msg: Message): boolean {
   const name = msg.toolCall || ''
   return name === 'send_to_session' || name.endsWith('__send_to_session')
+}
+
+/** A send into another session: the linked row when the call's input names the target, the generic line when it does not. */
+function DispatchCallRow({ msg }: { msg: Message }) {
+  const target = dispatchTargetOf(msg)
+  if (!target) return <DispatchRow />
+  return <SessionMessagedRow sessionId={target.sessionId} message={target.message} failed={target.failed} />
 }
 
 /** A tool call that joins the run of calls it sits in (a follow-up to another session stands apart). */
@@ -395,6 +402,9 @@ export function partitionForFold(
     const msg = itemFirstMsg(item)
     if (msg.role === 'user') return false
     if (item.kind === 'message' && isSystemBanner(item.msg)) return false
+    // What another session said, and where this one sent a message, are read in the
+    // thread, not filed away behind the turn's fold.
+    if (item.kind === 'dispatch-call' || (item.kind === 'message' && parseAgentRelay(item.msg))) return false
     if (itemHasAssistantMedia(item)) return false
     if (itemHasActiveDelegation(item)) return false
     if (incompleteTurnIds.has(turnIds[itemFirstRawIndex(item)])) return false
@@ -712,7 +722,6 @@ const MessageRow = React.memo(function MessageRow({ msg, index: i, showTimestamp
             data={relay}
             timestamp={msg.timestamp}
             messageId={msg.id || `idx-${i}`}
-            onPeek={onPeek}
             arriving={arrival != null}
             arrivalDelayMs={arrival != null ? commsArrivalDelayMs(arrival) : undefined}
           />
@@ -1106,7 +1115,7 @@ export function ChatMessages({
           )}
           {item.kind === 'dispatch-call' && (
             <div className="assistant-msg-row mb-[var(--space-1)] min-w-0">
-              <DispatchRow />
+              <DispatchCallRow msg={item.msg} />
             </div>
           )}
           {item.kind === 'callback-burst' && (

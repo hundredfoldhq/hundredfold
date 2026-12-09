@@ -4,6 +4,9 @@ import { EmployeeChip } from '@/components/ui/employee-chip'
 import { stripMarkdown } from '@/lib/strip-markdown'
 import type { ChatBlock, JsonValue, LiveBlockArrival } from '@/lib/blocks'
 import type { CommsPeekData } from './thread-peek'
+import { SessionLink } from './session-link'
+import { toolDetailOf } from '@/lib/tool-summary'
+import type { Message } from '@/lib/conversations'
 
 /**
  * Parent→child dispatch affordance: when the parent sends a follow-up INTO an
@@ -13,9 +16,43 @@ import type { CommsPeekData } from './thread-peek'
  * follow-up is smaller news than the original delegation.
  *
  * Full form renders from a `dispatch` chat block (gateway contract, flagged).
- * Until the gateway emits it, bare `send_to_session` tool calls render the
- * generic form — the transcript carries no target or text for those.
+ * Until the gateway emits it, a bare `send_to_session` tool call renders the
+ * generic form: "Messaged session" and the target's name as a link that opens
+ * it, read from the call's own input. A call whose input did not survive (an
+ * older row) keeps the plain "Messaged another session" line.
  */
+
+/** Where a `send_to_session` call went and what it said, read from the tool row's stored input. */
+export function dispatchTargetOf(msg: Pick<Message, 'meta'>): { sessionId: string; message?: string; failed: boolean } | null {
+  const detail = toolDetailOf(msg)
+  const sessionId = typeof detail?.input?.sessionId === 'string' ? detail.input.sessionId.trim() : ''
+  if (!sessionId) return null
+  const message = typeof detail?.input?.message === 'string' ? detail.input.message : undefined
+  return { sessionId, message, failed: detail?.isError === true }
+}
+
+/** The compact outgoing row: Messaged session <name link> “first words”. */
+export function SessionMessagedRow({ sessionId, message, failed }: { sessionId: string; message?: string; failed?: boolean }) {
+  return (
+    <div
+      className="-ml-1.5 flex min-h-9 w-fit max-w-full items-center gap-[var(--space-2)] rounded-[var(--radius-md)] py-1 pl-1.5 pr-2.5"
+      data-dispatch="session-link"
+    >
+      <Redo2 size={13} aria-hidden="true" className="shrink-0 text-[var(--text-tertiary)]" />
+      <span className="shrink-0 text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-secondary)]">
+        {failed ? 'Could not message session' : 'Messaged session'}
+      </span>
+      <span className="min-w-0 max-w-[16rem] shrink text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-secondary)]">
+        <SessionLink sessionId={sessionId} />
+      </span>
+      {message && (
+        <span className="min-w-0 flex-1 truncate text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
+          {`“${stripMarkdown(message)}”`}
+        </span>
+      )}
+    </div>
+  )
+}
 
 function text(value: JsonValue | undefined, fallback = ''): string {
   return typeof value === 'string' ? value : fallback
