@@ -35,7 +35,8 @@ export function useShowSubTodos(): [boolean, (on: boolean) => void] {
   return [on, choose]
 }
 
-/** The toolbar's switch. `compact` is the desktop filter row's chip; otherwise the phone's taller button. */
+/** The toolbar's switch. `compact` is the desktop filter row's chip, with a track that slides. The phone's is narrower, since the
+ *  Filters button and the Board | List switch share its row: no track, the accent fill is the state, as it is on a set filter. */
 export function ShowSubTodosToggle({ on, onChange, compact = false }: { on: boolean; onChange: (on: boolean) => void; compact?: boolean }) {
   return (
     <button
@@ -47,20 +48,21 @@ export function ShowSubTodosToggle({ on, onChange, compact = false }: { on: bool
       onClick={() => onChange(!on)}
       className={cn(
         "focus-outline flex flex-none items-center gap-2 font-medium outline-none transition-colors",
-        compact ? "h-[30px] rounded-[15px] px-3 text-[13px]" : "h-10 rounded-[20px] px-3.5 text-[length:var(--text-subheadline)]",
+        compact ? "h-[30px] rounded-[15px] px-3 text-[13px]" : "h-10 rounded-[20px] px-2.5 text-[length:var(--text-footnote)]",
         on
           ? "bg-[var(--accent-fill)] text-[var(--accent)]"
           : "bg-[var(--fill-tertiary)] text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)]",
       )}
     >
-      <span
-        aria-hidden
-        className={cn("relative h-3.5 w-6 flex-none rounded-full transition-colors", on ? "bg-[var(--accent)]" : "bg-[var(--fill-primary)]")}
-      >
-        <span className={cn("absolute top-0.5 size-2.5 rounded-full bg-white transition-all", on ? "left-[12px]" : "left-0.5")} />
-      </span>
-      <span className="max-[420px]:hidden">Show sub-Todos</span>
-      <span className="min-[421px]:hidden">Sub-Todos</span>
+      {compact && (
+        <span
+          aria-hidden
+          className={cn("relative h-3.5 w-6 flex-none rounded-full transition-colors", on ? "bg-[var(--accent)]" : "bg-[var(--fill-primary)]")}
+        >
+          <span className={cn("absolute top-0.5 size-2.5 rounded-full bg-white transition-all", on ? "left-[12px]" : "left-0.5")} />
+        </span>
+      )}
+      {compact ? "Show sub-Todos" : "Sub-Todos"}
     </button>
   )
 }
