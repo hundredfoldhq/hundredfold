@@ -24,7 +24,7 @@ Every part:
 - [x] T002 `work-items/todo-detachments.ts`: the D1 reads, the D2 transaction (steps 1–9, the already-detached check first), and D4 re-attach (holder slot, including the root slot). Unit tests:
   - each step's effect on its rows;
   - the no-op cases;
-  - `NOT_A_ROOT`, `REATTACH_CONFLICT`, `SESSION_LINKED_ELSEWHERE`, `NOT_DETACHED`;
+  - `NOT_A_ROOT`, `REATTACH_CONFLICT`, `ANCESTOR_DETACHED`, `SESSION_LINKED_ELSEWHERE`, `NOT_DETACHED`;
   - step 5 (brief rows) and step 7b (the X set computed before `delegator_session_id` is cleared; spec 010 rows written with actor `todo-detachment:<wid>`; an already-open operator S→X row is skipped and survives re-attach; re-attach removes only rows with this actor).
 - [x] T003 Concurrency: detach against a delegation to the same employee, in both orders (a brief queued first is withdrawn; a delegation that comes after starts a new session), and against `resolveEmployeeSession`.
 - [x] T004 D2a evidence floor: execute-role detaches only, at S's last activity; `latestEvidenceFloorAt` gets its `session_detached` clause; `runsSinceOperatorResume` / `latestOperatorResumeAt` take the same floor; both floor functions return the maximum across their clauses; recovery drops runs with `error = 'detached'`. Required tests:
@@ -65,14 +65,14 @@ Every part:
 - [x] T017 T6: child-watch `openChildrenOf(S)` excludes sub-Todos of a Todo S is detached from. Test that the hourly wake stops.
 - [x] T018 Re-attach replays nothing (FR-008, US3-A3): a mention while S is detached does not reach S after re-attach. A detached reviewer root's verdict is not routed to the Todo. A deliberate `send_to_session` to S is still delivered.
 - [x] T019 US1-A5: with the only worker detached, the stall check, quiet watch and recovery treat T as a Todo with no worker (no wake to S; the operator's desk as today).
-- [ ] T020 Live sandbox: quickstart steps 5 and 6a with the fake engine.
+- [x] T020 Live sandbox: quickstart steps 5 and 6a with the fake engine.
 
 ## Part 3: Todo page and chat (web)
 
-- [ ] T021 `lib/todo-session-detach-api.ts` and the wire types in `lib/session-tree-api.ts` (mirroring `sessions/session-tree.ts`).
-- [ ] T022 Tree row action (operator controls only). For a session whose effective status requires it, a dialog offers "Stop and detach" (the default), "Detach only" and Cancel. Server refusal text is shown inline.
-- [ ] T023 Detached group: collapsed "Detached (n)", when and by whom, Re-attach; `REATTACH_CONFLICT` shown inline.
-- [ ] T024 Rail: Dispatch is shown only if `dispatch.allowed`; otherwise it names the holder, with Open and Detach. Remove the client-side liveness guess for the button.
-- [ ] T025 Comment marker on comments whose `sessionId` is a detached root; `whisper.tsx` wording for the two events.
-- [ ] T026 Chat: `TodoDetachedNotice` beside `ParentDetachedNotice` when the session payload has `todoDetachment`.
-- [ ] T027 Tests on the real router, not only MemoryRouter, for the dialog and the rail. Screenshots before and after (rail, dialog, Detached group, marker, notice) at desktop and phone width, attached to the PR.
+- [x] T021 `lib/todo-session-detach-api.ts` and the wire types in `lib/session-tree-api.ts` (mirroring `sessions/session-tree.ts`).
+- [x] T022 Tree row action (operator controls only). For a session whose effective status requires it, a dialog offers "Stop and detach" (the default), "Detach only" and Cancel. Server refusal text is shown inline.
+- [x] T023 Detached group: collapsed "Detached (n)", when and by whom, Re-attach; `REATTACH_CONFLICT` and `ANCESTOR_DETACHED` shown inline.
+- [x] T024 Rail: Dispatch is shown only if `dispatch.allowed`; otherwise it names the holder, with Open and Detach. Remove the client-side liveness guess for the button.
+- [x] T025 Comment marker on comments whose `sessionId` is a detached root; `whisper.tsx` wording for the two events.
+- [x] T026 Chat: `TodoDetachedNotice` beside `ParentDetachedNotice` when the session payload has `todoDetachment`.
+- [x] T027 Tests on the real router, not only MemoryRouter, for the dialog and the rail. Screenshots before and after (rail, dialog, Detached group, marker, notice) at desktop and phone width, attached to the PR.

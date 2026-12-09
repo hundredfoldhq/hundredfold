@@ -140,11 +140,18 @@ The delegation route is synchronous from its `liveEmployeeSession` read to the l
        detachment row's id); an S→X detachment that is already open is kept as it is, so the
        operator's own decision is never overwritten or later undone (built: spec 010's
        `detach()` keeps an open row's actor, so there is no separate skip step);
-     - clear `delegator_session_id = S` on T's employee-session rows, and `delegated_at` with
-       it (a build departure: left set, the recorded hop would read "reports to nobody" instead
-       of "its own session parent"). The rows are not
-       restored on re-attach: a landed X keeps reporting to its own session parent (S, for a
-       delegate S spawned), which the re-attach of the S→X row makes audible again.
+     - clear `delegator_session_id = S` on T's employee-session rows and keep `delegated_at`: a
+       record with a delegation time and no delegator reads "reports to nobody" (`recordedHop`),
+       where clearing the time as well would fall back to the delegate's session parent. A reused
+       delegate whose session parent is some other session X therefore reports to neither X nor S
+       once S is detached. The record is not restored on re-attach: S delegates again if it needs
+       to. (An earlier draft cleared `delegated_at` too; that departure is reversed.) Readers
+       checked: `recordedHop`, `reportsToNow`, `recordedDelegators`, `recordedDelegateSessionId`,
+       `reportingChildrenOf` and the employee-session upsert all read `delegator_session_id` or
+       the pair, so a null delegator with a set time drops out of each. One reader read the raw
+       session parent instead: the owner-session candidates (`todo-owner-session`) now use
+       `reportingParentSessionId`, so a cut-off delegate's session parent is not read as who
+       started it, and the child-settle wake does not reach it.
 
      S hears nothing automatic from them; their Todos keep their own routing (spec 010 US3).
 8. Append `session_detached` to T's event log: `{ sessionId, employee, role, stopRequested,
@@ -163,7 +170,8 @@ and still counts.
 Mechanism:
 
 - the `session_detached` event carries `detail.evidenceFloorAt = S.lastActivity` (execute role
-  only);
+  only); a floor whose detachment a later re-attach closed no longer counts (S works the Todo
+  again, so its own existing receipt speaks; a re-detach lays a fresh floor);
 - `latestEvidenceFloorAt` (`event-log.ts:246-256`) gains a clause, `kind = 'session_detached'`,
   that reads `detail.evidenceFloorAt`, whatever the actor. The detach event has no `to_status`,
   and a scoped human's actor is `user:<id>`, so the existing clause would not count it;
@@ -200,7 +208,8 @@ Required tests:
   `work_item_id` is still NULL**. A detached session later linked to another Todo moves its
   spend there, as any relinked session does today; nothing is counted twice.
 - **Deletion**: `deleteSession(s)` also requires no detachment row for the session (open or
-  closed). `/new` (`manager.ts:399-416`) treats a detached S as it treats a linked one.
+  closed), and the delete routes check it **before** any teardown (engine kill, queue clear), so a
+  refused delete leaves a running detached session running (single: 409; bulk: listed in `preserved`). `/new` (`manager.ts:399-416`) treats a detached S as it treats a linked one.
 - **Self-review ban** (A4): `transitions.ts:180-187` reads detachment rows with role `execute`
   alongside linked attempts. `workedBy` already reads `session_linked` history and is
   unchanged.
@@ -218,6 +227,12 @@ Required tests:
     session of the same employee is not a rival of an execute or review S (a build departure,
     matching `liveEmployeeSession`); a consult S being restored does count other consults;
   - refuse `SESSION_LINKED_ELSEWHERE` when S now carries another Todo;
+  - re-attach is a link, so it runs `assertSessionMayLink` less its own open row: refuse
+    `ANCESTOR_DETACHED` (`sessionId` is S's own, `workItemId` the ancestor, the message names it)
+    when S is still detached from a Todo above T. A department or scope refusal, or any other
+    refusal of `assertSessionMayLink`, is not re-coded: it answers as the link rule answers it
+    (`department-boundary` 409). `REATTACH_CONFLICT` stays the rival-session answer, whose
+    `sessionId` names the other live session;
   - otherwise: restore `work_item_id` and the original role, close the row (`reattached_at`,
     `reattached_by`), take the employee-session row when S can take a message, re-attach only
     the spec 010 rows whose actor is `todo-detachment:<this wid>`, and append
@@ -225,6 +240,10 @@ Required tests:
 
   Nothing suppressed while detached is replayed (test: a mention while detached does not arrive
   after re-attach).
+- **Reparent**: `PUT /api/work-items/:id/parent` refuses, for every caller, moving a Todo whose
+  subtree has a linked session detached from the new parent or a Todo above it:
+  `REPARENT_SESSION_DETACHED`. Without it the move would put a session under a Todo it can no
+  longer hear from, past the relink refusal above.
 
 ### D5. Stop-and-detach
 
@@ -274,7 +293,8 @@ event detail (`stopRequested` and `stopped` both recorded). A failed stop is rep
   The kind is internal to members, named for board hooks, and rendered neutrally in the activity
   feed ("delivered a brief to a session"); `work_item_events.kind` is free text, so no migration.
   This is a change beyond detach: a Dispatcher becomes spent once any of its delegation records
-  exists, including after the Todo is reassigned or a fresh-session replace, where today it
+  exists, including a delegation that was not an execute one (by design: the legacy floor already
+  spent it on any recorded delegation), and including after the Todo is reassigned or a fresh-session replace, where today it
   could route again. That matches "only a fresh Dispatch starts a new route". The existing
   `work-item-authority` tests stay green; the one that seeded a brief row by hand
   ("treats a brief the Dispatcher landed in an existing session as its hand-off") now drives a

@@ -29,7 +29,9 @@ Body: `{ "stop"?: boolean }`
 | 200 | Already attached | `{ workItemId, sessionId, reattached: true, alreadyAttached: true, employeeSession: boolean }` |
 | 403, 404 | As above (session callers 403) | `{ error }` |
 | 409 `NOT_DETACHED` | No detachment (open or closed) of this session from this Todo | `{ error, code }` |
-| 409 `REATTACH_CONFLICT` | Another live session of the same employee works the Todo | `{ error, code, sessionId: <the other> }` |
+| 409 `REATTACH_CONFLICT` | Another live session of the same employee works the Todo (`sessionId`: the other) | `{ error, code, sessionId }` |
+| 409 `ANCESTOR_DETACHED` | The session is still detached from a Todo above this one (`sessionId`: this session; `workItemId`: that ancestor; `error` names it) | `{ error, code, sessionId, workItemId }` |
+| 409 `department-boundary` (or any other refusal of the link rule) | A department or scope rule refuses the link: answered exactly as linking answers it, unchanged | as the link rule answers |
 | 409 `SESSION_LINKED_ELSEWHERE` | The session now carries another Todo | `{ error, code, workItemId: <the other> }` |
 
 ## Changed: `GET /api/work-items/:id/sessions?tree=1`
@@ -64,6 +66,23 @@ Placing work under it is refused the same way (an extension of FR-007: starting 
 moved Todo or the new parent is T or below it. Comments are accepted. Left open, because they change neither a
 Todo's status nor its tree: attachments, relations, sprint moves; the rest (archive, department move, keep) are the
 operator's alone.
+
+## Changed: `PUT /api/work-items/:id/parent`
+
+Besides the refusals above, a move is refused for every caller, the operator included, when a session linked to the
+moved Todo or to any Todo in its subtree is detached from the new parent or a Todo above it. It is a data-consistency
+rule, not an authority one: the session would otherwise work under a Todo it was told to stop hearing about.
+
+| Status | When | Body |
+| --- | --- | --- |
+| 409 `REPARENT_SESSION_DETACHED` | A linked session in the moved subtree has an open detachment from the new parent or one of its ancestors | `{ error, code, workItemId: <the Todo it is detached from>, sessionId }` |
+
+## Changed: `DELETE /api/sessions/:id` and `POST /api/sessions/bulk-delete`
+
+A session with a Todo detachment row (open or closed) is preserved, checked before anything is torn down: its turn is not
+interrupted, its queue is not cleared and no `session:deleted` event is emitted for it. The single delete answers 409
+`{ error, preserved: true, sessionId, workItemId: null }`; the bulk delete lists it in `preserved` as
+`{ sessionId, workItemId: null }`, and deletes the rest.
 
 ## Changed: Dispatch
 

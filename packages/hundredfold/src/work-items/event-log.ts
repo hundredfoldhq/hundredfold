@@ -269,12 +269,18 @@ export function latestEvidenceFloorAt(workItemId: string): string | undefined {
  * `to_status`, and a scoped human's actor is `user:<id>`, so the status clause above cannot see
  * it: whatever the actor, the detail carries the floor. The MAXIMUM, not the newest row's: a
  * later detach carries an earlier floor than its own time and must not lower one already raised.
+ * A detachment a later re-attach closed no longer counts: its session is working the Todo again, so its own
+ * existing receipt must speak (a re-detach lays a fresh floor from the session's then-last activity).
  */
 function latestDetachEvidenceFloorAt(workItemId: string): string | undefined {
   const row = initDb()
     .prepare(
-      `SELECT MAX(CASE WHEN json_valid(detail) THEN json_extract(detail, '$.evidenceFloorAt') END) AS floor
-       FROM work_item_events WHERE work_item_id = ? AND kind = 'session_detached'`,
+      `SELECT MAX(CASE WHEN json_valid(e.detail) THEN json_extract(e.detail, '$.evidenceFloorAt') END) AS floor
+       FROM work_item_events e WHERE e.work_item_id = ? AND e.kind = 'session_detached'
+         AND NOT EXISTS (
+           SELECT 1 FROM work_item_session_detachments d
+            WHERE d.reattached_at IS NOT NULL
+              AND d.id = CASE WHEN json_valid(e.detail) THEN json_extract(e.detail, '$.detachmentId') END)`,
     )
     .get(workItemId) as { floor: string | null } | undefined;
   return typeof row?.floor === 'string' && row.floor ? row.floor : undefined;

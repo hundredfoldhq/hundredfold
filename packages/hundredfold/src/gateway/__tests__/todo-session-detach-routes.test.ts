@@ -584,3 +584,38 @@ describe("detach racing a delegation to the same employee", () => {
     expect(registry.getSession(session.id)?.workItemId ?? null).toBeNull();
   });
 });
+
+describe("POST .../reattach is a link", () => {
+  it("409s ANCESTOR_DETACHED, naming the Todo above, while the session is still detached from it", async () => {
+    const parent = executingTodo("reattach above");
+    const child = workItems.createWorkItem({ title: "reattach below", source: "human", status: "executing", assignee: "first-worker", department: "platform", parentId: parent.id });
+    const session = linkedAttempt(child.id, "first-worker", "idle", "reattach-above");
+    expect((await operator(detachUrl(child.id, session.id))).status).toBe(200);
+    workItems.linkSession(parent.id, session.id);
+    expect((await operator(detachUrl(parent.id, session.id))).status).toBe(200);
+
+    const response = await operator(reattachUrl(child.id, session.id));
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({ code: "ANCESTOR_DETACHED", sessionId: session.id, workItemId: parent.id });
+    expect(response.body.error).toContain(parent.id);
+    expect(registry.getSession(session.id)?.workItemId ?? null).toBeNull();
+    expect(detachments.isDetachedFromTodo(session.id, child.id)).toBe(true);
+  });
+
+  it("passes a department refusal through as the link rule answers it, not as a re-attach code", async () => {
+    const item = executingTodo("reattach scoped");
+    const session = linkedAttempt(item.id, "first-worker", "idle", "reattach-scoped");
+    expect((await operator(detachUrl(item.id, session.id))).status).toBe(200);
+    const { initDb } = await import("../../shared/db.js");
+    initDb().prepare("UPDATE sessions SET scope_department = ? WHERE id = ?").run("elsewhere", session.id);
+
+    const response = await operator(reattachUrl(item.id, session.id));
+
+    expect(response.status).toBe(409);
+    expect(response.body.code).toBe("department-boundary");
+    expect(response.body.error).toContain("elsewhere");
+    expect(response.body).not.toHaveProperty("sessionId");
+    expect(detachments.isDetachedFromTodo(session.id, item.id)).toBe(true);
+  });
+});

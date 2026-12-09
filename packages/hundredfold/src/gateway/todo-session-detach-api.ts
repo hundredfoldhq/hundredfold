@@ -31,6 +31,7 @@ export const NOT_A_ROOT = "NOT_A_ROOT";
 export const STOP_CHOICE_REQUIRED = "STOP_CHOICE_REQUIRED";
 export const NOT_DETACHED = "NOT_DETACHED";
 export const REATTACH_CONFLICT = "REATTACH_CONFLICT";
+export const ANCESTOR_DETACHED = "ANCESTOR_DETACHED";
 export const SESSION_LINKED_ELSEWHERE = "SESSION_LINKED_ELSEWHERE";
 
 export interface TodoSessionDetachOptions {
@@ -156,6 +157,7 @@ function reattachRoute(res: ServerResponse, todoId: string, sessionId: string, o
     switch (result.code) {
       case "NOT_DETACHED": return json(res, { error: result.message, code: NOT_DETACHED }, 409);
       case "REATTACH_CONFLICT": return json(res, { error: result.message, code: REATTACH_CONFLICT, sessionId: result.sessionId }, 409);
+      case "ANCESTOR_DETACHED": return json(res, { error: result.message, code: ANCESTOR_DETACHED, sessionId: result.sessionId, workItemId: result.workItemId }, 409);
       case "SESSION_LINKED_ELSEWHERE": return json(res, { error: result.message, code: SESSION_LINKED_ELSEWHERE, workItemId: result.workItemId }, 409);
       default: return json(res, { error: result.message }, 404);
     }

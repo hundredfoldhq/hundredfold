@@ -52,6 +52,18 @@ export class SessionDetachedFromTodoError extends Error {
   }
 }
 
+/** The refusal code for moving a Todo that has a linked session under a Todo that session is detached from. */
+export const REPARENT_SESSION_DETACHED = "REPARENT_SESSION_DETACHED";
+
+/** A re-parent that would put a linked session's Todo under one it is detached from. `workItemId` is that Todo. */
+export class ReparentSessionDetachedError extends Error {
+  readonly code = REPARENT_SESSION_DETACHED;
+  constructor(readonly sessionId: string, readonly workItemId: string, movedTodo: string, newParent: string) {
+    super(`${movedTodo} cannot become a sub-task of ${newParent}: session ${sessionId}, which works it, is detached from ${workItemId}, at or above that parent; detach it from the Todo it works (${movedTodo} or below) first`);
+    this.name = "ReparentSessionDetachedError";
+  }
+}
+
 /**
  * The Todo and every Todo above it, as a recursive CTE named `todo_ancestry(id)`
  * over a bound Todo id (`?`). Bounded so a corrupt parent cycle cannot spin.
