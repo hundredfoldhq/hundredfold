@@ -57,9 +57,13 @@ Adds `todoDetachment: { workItemId, createdAt, createdBy } | null`: the newest o
 
 ## Changed: refusals for a detached session caller
 
-Status, assign, dispatch-config, labels and delegation writes on a Todo the calling session is
-detached from (or on a descendant of one): 403 `{ error, code: "SESSION_DETACHED_FROM_TODO", workItemId }`. Comments are
-accepted.
+Status, assign, dispatch, dispatch-config, labels, delegation and edit (`PATCH`) writes on a Todo the calling
+session is detached from (or on a descendant of one): 403 `{ error, code: "SESSION_DETACHED_FROM_TODO", workItemId }`.
+Placing work under it is refused the same way (an extension of FR-007: starting children under T is working T):
+`POST /api/work-items` with a `parentId` that is T or below it, and `PUT /api/work-items/:id/parent` when either the
+moved Todo or the new parent is T or below it. Comments are accepted. Left open, because they change neither a
+Todo's status nor its tree: attachments, relations, sprint moves; the rest (archive, department move, keep) are the
+operator's alone.
 
 ## Changed: Dispatch
 

@@ -516,3 +516,45 @@ describe("heartbeats.purpose migration", () => {
     old.close();
   });
 });
+
+describe("T6: work below a Todo the operator detached the session from", () => {
+  /** A session working a parent Todo, which created an open child of it (the child's source ref names the session). */
+  function workerWithChild() {
+    const parent = workItems.createWorkItem({ title: "parent", source: "human", status: "executing", assignee: "orchestrator" });
+    const s = registry.createSession({ engine: "claude", source: "web", sourceRef: `cw-${++seq}`, employee: "orchestrator" });
+    workItems.linkSession(parent.id, s.id);
+    const child = workItems.createWorkItem({
+      title: "child", source: "session", sourceRef: `session:${s.id}:${++seq}`, parentId: parent.id, status: "backlog", assignee: "worker",
+    });
+    return { parent, s, child };
+  }
+
+  it("is open work while the session is attached", () => {
+    const { s, child } = workerWithChild();
+    expect(watch.openChildrenOf(s.id).todoIds).toEqual([child.id]);
+  });
+
+  it("stops being open work once the session is detached from the parent, and the hourly wake disarms", async () => {
+    const { parent, s, child } = workerWithChild();
+    watch.armChildWatch(s.id);
+    expect(watch.openChildrenOf(s.id).todoIds).toEqual([child.id]);
+    expect(watch.childWatchSettledReason(armed(s.id)[0]!)).toBeNull();
+    const { detachSessionFromTodo } = await import("../../work-items/todo-detachments.js");
+
+    expect(detachSessionFromTodo({ todoId: parent.id, sessionId: s.id, by: "operator" }).ok).toBe(true);
+
+    expect(watch.openChildrenOf(s.id).todoIds).toEqual([]);
+    expect(watch.childWatchSettledReason(armed(s.id)[0]!)).not.toBeNull();
+  });
+
+  it("is open again after the session is re-attached", async () => {
+    const { parent, s, child } = workerWithChild();
+    const { detachSessionFromTodo, reattachSessionToTodo } = await import("../../work-items/todo-detachments.js");
+    detachSessionFromTodo({ todoId: parent.id, sessionId: s.id, by: "operator" });
+    expect(watch.openChildrenOf(s.id).todoIds).toEqual([]);
+
+    expect(reattachSessionToTodo({ todoId: parent.id, sessionId: s.id, by: "operator" }).ok).toBe(true);
+
+    expect(watch.openChildrenOf(s.id).todoIds).toEqual([child.id]);
+  });
+});

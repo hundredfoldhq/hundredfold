@@ -355,7 +355,8 @@ import { handleSelfCompactionApi } from "./self-compaction-api.js";
 import { handleSessionDetachApi } from "./session-detach-api.js";
 import { handleTodoSessionDetachApi } from "./todo-session-detach-api.js";
 import { SessionDetachedFromTodoError } from "../work-items/todo-detachments-schema.js";
-import { openTodoDetachmentIndex, openTodoDetachmentOfSession, type TodoDetachment } from "../work-items/todo-detachments.js";
+import { refuseDetachedCaller } from "./detached-caller.js";
+import { openTodoDetachmentIndex, openTodoDetachmentOfSession, suppressTodoDetachedDelivery, TODO_DETACHED_DELIVERY_REASON, type TodoDetachment } from "../work-items/todo-detachments.js";
 import { activeDetachmentIndex, DETACHED_DELIVERY_REASON, sessionDetachmentView, suppressDetachedDelivery, type DetachmentIndex } from "../sessions/detachments.js";
 import { handleSessionContextApi } from "./session-context-api.js";
 import { interruptsAtToolBoundary, messageDeliveryError, resolveMessageDelivery, runningTurnAction } from "./message-interrupt.js";
@@ -2435,6 +2436,8 @@ export async function handleApiRequest(
       const title = typeof body.title === "string" ? stripControlChars(body.title).trim() : "";
       if (!title) return badRequest(res, "title is required");
       const parentId = typeof body.parentId === 'string' && body.parentId.trim() ? body.parentId.trim() : null;
+      // Placing work under a Todo is working it: a session detached from that Todo, or one above it, may not (T5).
+      if (parentId && refuseDetachedCaller(res, caller, parentId)) return;
       let dueAt = typeof body.dueAt === 'string' && body.dueAt.trim() ? body.dueAt.trim() : null;
       if (dueAt !== null) {
         if (!ISO_DATE_OR_INSTANT.test(dueAt) || Number.isNaN(Date.parse(dueAt))) {
@@ -2593,6 +2596,8 @@ export async function handleApiRequest(
       const caller = resolveWorkItemCaller(req, res, context);
       if (!caller) return;
       if (!requireTodoRouteId(res, params.id)) return;
+      // An edit can hand the Todo to someone else, as assign does: a detached session may not make one (T5).
+      if (refuseDetachedCaller(res, caller, params.id)) return;
       const invalidJsonResponse = { error: "Todo edit request must be valid JSON.", code: "todo_invalid_patch" } as const;
       const tooLargeResponse = { error: "Todo edit request exceeds the 64 KiB limit.", code: "todo_edit_too_large" } as const;
       const contentLength = todoEditContentLength(req.headers["content-length"]);
@@ -2768,6 +2773,7 @@ export async function handleApiRequest(
       const { note, blockKind, cascade, stopCause } = fields;
       const item = getWorkItem(params.id);
       if (!item) return notFound(res);
+      if (refuseDetachedCaller(res, caller, item.id)) return;
       const resolved = resolveStatusLane(caller, item, target as WorkItemStatus, fields);
       if (!resolved.ok) return json(res, { error: resolved.error }, resolved.status);
       const lane = resolved.lane;
@@ -2896,6 +2902,7 @@ export async function handleApiRequest(
       }
       const current = getWorkItem(params.id);
       if (!current) return notFound(res);
+      if (refuseDetachedCaller(res, caller, current.id)) return;
       if (STICKY_STATUSES.has(current.status)) {
         return json(res, { error: `cannot assign Todo ${current.id} while it is in terminal state ${current.status}` }, 409);
       }
@@ -3008,6 +3015,8 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       const item = getWorkItem(params.id);
       if (!item) return json(res, { error: `Todo ${params.id} not found` }, 404);
+      // Starting a Dispatcher on the Todo is acting on it: a detached session may not (T5).
+      if (refuseDetachedCaller(res, caller, item.id)) return;
       const sticky = stickyDispatchRefusal(item);
       if (sticky) return json(res, { error: sticky, code: TODO_NOT_DISPATCHABLE, workItemId: item.id }, 409);
       if (caller.kind === "session") {
@@ -3396,6 +3405,7 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       const item = getWorkItem(params.id);
       if (!item) return notFound(res);
+      if (refuseDetachedCaller(res, caller, item.id)) return;
       const employee = caller.kind === "session" ? caller.session.employee ?? null : null;
       const allowed =
         caller.kind === "operator" ||
@@ -3475,6 +3485,7 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       const item = getWorkItem(params.id);
       if (!item) return notFound(res);
+      if (refuseDetachedCaller(res, caller, item.id)) return;
       if (!mayRetagTodo(caller, item)) {
         return json(res, { error: "changing a Todo's labels requires the operator, the item creator, or the assignee" }, 403);
       }
@@ -3748,6 +3759,7 @@ export async function handleApiRequest(
         const existingWorkItem = getWorkItem(requestedWorkItemId);
         if (!existingWorkItem) return json(res, { error: `Todo ${requestedWorkItemId} not found` }, 404);
         workItem = existingWorkItem;
+        if (refuseDetachedCaller(res, delegationCaller, workItem.id)) return;
         if (STICKY_STATUSES.has(workItem.status)) {
           return json(res, { error: `Todo ${requestedWorkItemId} is ${workItem.status} and cannot accept a new delegation` }, 409);
         }
@@ -4161,6 +4173,13 @@ export async function handleApiRequest(
       if (callbackDelivery && suppressDetachedDelivery(callbackDelivery)) {
         res.writeHead(409, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ status: "not_delivered", sessionId: session.id, reason: DETACHED_DELIVERY_REASON }));
+        return;
+      }
+      // The same for a Todo delivery to a session the operator detached from that Todo (or one above it): claimed before the
+      // detach, retried or replayed after it, it is given up on and never delivered.
+      if (callbackDelivery && suppressTodoDetachedDelivery(callbackDelivery)) {
+        res.writeHead(409, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ status: "not_delivered", sessionId: session.id, reason: TODO_DETACHED_DELIVERY_REASON }));
         return;
       }
       if (callbackDelivery) {

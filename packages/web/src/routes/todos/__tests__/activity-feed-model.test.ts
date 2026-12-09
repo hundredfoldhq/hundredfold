@@ -101,6 +101,8 @@ describe("the merged feed model", () => {
     // as plain lines; they carry no decision and render without one.
     expect(whisperOf(event("e", "approval_requested", "t", { detail: { request: "ship it?" } })).text).toBe("approval requested")
     expect(whisperOf(event("e", "approval_decided", "t", { detail: { decision: "approve" } })).text).toBe("approval decided")
+    // A brief that landed in a session already linked to the Todo reads neutrally, not as the raw kind.
+    expect(whisperOf(event("e", "delegation_landed" as never, "t", { detail: { sessionId: "s1", via: "delegation" } })).text).toBe("delivered a brief to a session")
     // A suppressed dispatch has to name the guard, or the operator re-arms blind.
     expect(whisperOf(event("e", "respawn_guard_held", "t", { detail: { guard: "active_pr" } })).text).toContain("active_pr")
     // A clock-driven resume has to read as the wait ending, not as the raw kind

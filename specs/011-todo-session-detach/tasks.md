@@ -51,20 +51,20 @@ Every part:
 
 ## Part 2: delivery and authority gates (server)
 
-- [ ] T012 A2: `dispatcherHasHandedOff` is judged from `session_linked` history (`via: delegation`, actor = the Dispatcher). Tests:
+- [x] T012 A2: `dispatcherHasHandedOff` is judged from the Todo's delegation history: `session_linked` (`via: delegation`) or `delegation_landed` (a brief landed where no link changed), actor = the Dispatcher. Tests:
   - Dispatch; D1 spawns S; detach-only S; S replies → D1 is not woken, and its `delegate_task` is refused;
   - Dispatch on a `blocked` Todo lands the brief in an idle S; detach S → D1 stays spent.
-- [ ] T013 T2: owner-session resolution and quiet-watch's `reporting` target skip sessions detached from the Todo or any ancestor. Tests:
+- [x] T013 T2: owner-session resolution and quiet-watch's `reporting` target skip sessions detached from the Todo or any ancestor. Tests:
   - T's child Todo settles, and S was its delegator → S is not woken;
   - a child Todo S created goes quiet → S gets no escalation.
-- [ ] T014 T3 at `claimSessionDelivery(WithinSourceLimit)` for `source_kind work-item`, by Todo or ancestor. A refused claim writes the row dead-lettered `todo-detached` and returns `claimed: false`. Tests:
+- [x] T014 T3 at `claimSessionDelivery(WithinSourceLimit)` for `source_kind work-item`, by Todo or ancestor. A refused claim writes the row dead-lettered `todo-detached` and returns `claimed: false`. Tests:
   - one per kind: `todo-mention`, `todo-reply` (a reply to S's own comment), `todo-agent-reply`, `todo-quiet-escalation`, `todo-child-settled`;
   - one per caller, each treating the refusal as not delivered: the delegation landing, the quiet-watch nudge record, child-settle, comment routing, `deliverIntoSession`.
-- [ ] T015 T4: the callback branch dead-letters a claimed `work-item` delivery to a detached target as `todo-detached`, on retry and on boot replay.
-- [ ] T016 T5 (FR-007) and A4: a session caller detached from the Todo (or an ancestor) gets 403 `SESSION_DETACHED_FROM_TODO` on status, assign, dispatch-config, labels and delegations, and its comments still succeed. The structural self-review ban reads execute-role detachment rows: test S → `done` with T5 mutated out. Mutate each gate once and confirm its test fails.
-- [ ] T017 T6: child-watch `openChildrenOf(S)` excludes sub-Todos of a Todo S is detached from. Test that the hourly wake stops.
-- [ ] T018 Re-attach replays nothing (FR-008, US3-A3): a mention while S is detached does not reach S after re-attach. A detached reviewer root's verdict is not routed to the Todo. A deliberate `send_to_session` to S is still delivered.
-- [ ] T019 US1-A5: with the only worker detached, the stall check, quiet watch and recovery treat T as a Todo with no worker (no wake to S; the operator's desk as today).
+- [x] T015 T4: the callback branch dead-letters a claimed `work-item` delivery to a detached target as `todo-detached`, on retry and on boot replay.
+- [x] T016 T5 (FR-007) and A4: a session caller detached from the Todo (or an ancestor) gets 403 `SESSION_DETACHED_FROM_TODO` on status, assign, dispatch, dispatch-config, labels, delegations, edit, create-under and reparent-into-or-out-of, and its comments still succeed. The structural self-review ban reads execute-role detachment rows: test S → `done` with T5 mutated out. Mutate each gate once and confirm its test fails.
+- [x] T017 T6: child-watch `openChildrenOf(S)` excludes sub-Todos of a Todo S is detached from. Test that the hourly wake stops.
+- [x] T018 Re-attach replays nothing (FR-008, US3-A3): a mention while S is detached does not reach S after re-attach. A detached reviewer root's verdict is not routed to the Todo. A deliberate `send_to_session` to S is still delivered.
+- [x] T019 US1-A5: with the only worker detached, the stall check, quiet watch and recovery treat T as a Todo with no worker (no wake to S; the operator's desk as today).
 - [ ] T020 Live sandbox: quickstart steps 5 and 6a with the fake engine.
 
 ## Part 3: Todo page and chat (web)

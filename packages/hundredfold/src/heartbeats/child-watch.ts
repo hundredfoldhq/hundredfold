@@ -6,6 +6,7 @@ import { TODO_DISPATCHER_NAME } from "../gateway/system-employees.js";
 import { isSessionInFlight } from "../work-items/open-delegations.js";
 import { walkWillStart } from "../work-items/quiet-children.js";
 import { employeeSessionsTable } from "../work-items/employee-sessions.js";
+import { isDetachedFromTodoOrAncestor } from "../work-items/todo-detachments.js";
 import { detachedSourceFor, detachedTodoSourceFor, reportingChildrenOf } from "../sessions/detachments.js";
 import { disarmHeartbeat, getHeartbeat } from "./store.js";
 import { HEARTBEAT_NO_CHANGE_REPLY } from "./turn-origin.js";
@@ -111,7 +112,8 @@ function isWatchersOwnWork(child: ChildRow, watcherId: string, watcherEmployee: 
  * else, or `in_review`) is not open either: its settling already woke the parent.
  * A child the session is working itself ({@link isWatchersOwnWork}) is looked
  * through: its own children are judged in its place. Work below a child the
- * session has detached from is not open either: the session asked not to hear of it.
+ * session has detached from is not open either: the session asked not to hear of it. The
+ * same goes for a Todo the operator detached the session from, or any Todo below one.
  */
 export function openChildrenOf(sessionId: string): OpenChildren {
   const db = initDb();
@@ -146,7 +148,9 @@ export function openChildrenOf(sessionId: string): OpenChildren {
   const sessionIds = reportingChildrenOf(sessionId)
     .filter((id) => !detachedSourceFor(sessionId, id))
     .filter((id) => { const child = getSession(id); return !!child && isSessionInFlight(child); });
-  return { todoIds: [...todoIds].filter((id) => !detachedTodoSourceFor(sessionId, id)).sort(), sessionIds };
+  // Gate T6: nor is work below a Todo the operator detached the session from (a child it created keeps naming it in its source ref).
+  const heard = [...todoIds].filter((id) => !detachedTodoSourceFor(sessionId, id) && !isDetachedFromTodoOrAncestor(sessionId, id));
+  return { todoIds: heard.sort(), sessionIds };
 }
 
 /** Why a due heartbeat is a child-watch with nothing left to watch, else null. */

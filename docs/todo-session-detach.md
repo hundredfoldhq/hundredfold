@@ -38,6 +38,30 @@ raises the evidence floor to that session's own last activity (the event carries
 still counts. Both floors the reconciler and recovery read take the highest value across their sources,
 and recovery drops runs a detach closed.
 
+## What a detached session no longer hears or does
+
+Detaching also closes every other way the Todo could reach the session or let it act:
+
+- **Deliveries.** A delivery from the Todo (a mention, a reply, a quiet-child nudge, a child-settled
+  wake, a delegation brief) to a session detached from that Todo, or from any Todo above it, is
+  refused where it is claimed: its row is written dead-lettered `todo-detached`, and nothing is
+  sent. A delivery claimed before the detach and tried afterwards is dead-lettered at the message
+  route the same way. Refused rows do not count against a Todo's agent-reply cap. A deliberate
+  `send_to_session` to the session is never refused.
+- **Owner resolution.** A detached session is never the owner session of the Todo or of anything
+  below it, so child-settle wakes, quiet-watch escalations and mentions go to the next owner, or to
+  nobody; and the hourly child watch no longer counts work below the Todo as its open work.
+- **Writes.** A detached session that calls status, assign, dispatch, dispatch-config, labels, delegations
+  or edit on the Todo, or on a Todo below it, gets a 403 `SESSION_DETACHED_FROM_TODO`. So does creating a
+  Todo under it, or moving a Todo into or out of its subtree. Comments, attachments, relations and sprint
+  moves are still accepted. The self-review ban still treats a detached executor as having produced the Todo.
+- **The Dispatcher.** A Dispatcher stays spent after the session it delegated to is detached: the
+  hand-off is judged from the Todo's history (`session_linked` via delegation, or `delegation_landed`
+  when a brief landed in a session already linked to the Todo), not from the delegate's live rows.
+
+With the only worker of an `executing` Todo detached, the stall check, recovery and the quiet watch
+treat it as a Todo with no worker: nobody is woken, and the operator's desk is as it is today.
+
 ## HTTP
 
 Both routes are the operator's. A session caller (a detached session re-attaching itself included) is

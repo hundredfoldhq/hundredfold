@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Database as DatabaseType } from "better-sqlite3";
 import { initDb } from "../shared/db.js";
 import type { Session, WorkItemLinkRole } from "../shared/types.js";
-import { getSession, listSessionsByWorkItem } from "../sessions/registry.js";
+import { deadLetterSessionDelivery, getSession, listSessionsByWorkItem } from "../sessions/registry.js";
 import { parseDispatchPayload } from "../sessions/queue-dispatch.js";
 import { detach as detachSessionFromSession, type DetachmentActor } from "../sessions/detachments.js";
 import { toWorkItemLinkRole } from "./link-role.js";
@@ -13,7 +13,7 @@ import { forgetBriefsOfSession, reportingParentSessionId } from "./employee-sess
 import {
   canMessageSession, employeeSessionsTable, getEmployeeSessionRecord, holderOf, isConsult, isLiveEmployeeSession, swapEmployeeSession,
 } from "./employee-sessions.js";
-import { DETACHED_RUN_ERROR, TODO_ANCESTRY_CTE_SQL, TODO_SUBTREE_CTE_SQL } from "./todo-detachments-schema.js";
+import { DETACHED_RUN_ERROR, TODO_ANCESTRY_CTE_SQL, TODO_DETACHED_DELIVERY_REASON, TODO_SUBTREE_CTE_SQL } from "./todo-detachments-schema.js";
 
 /**
  * A session the operator detached from a Todo (`work_item_session_detachments`).
@@ -74,8 +74,7 @@ function toDetachment(row: DetachmentRow): TodoDetachment {
 /** The actor stamped on a gateway-to-session detachment a Todo detach wrote for the session's delegates. */
 export const todoDetachmentActor = (detachmentId: string): DetachmentActor => `todo-detachment:${detachmentId}`;
 
-/** The dead-letter reason of a Todo delivery a Todo detachment withdrew. */
-export const TODO_DETACHED_DELIVERY_REASON = "todo-detached";
+export { TODO_DETACHED_DELIVERY_REASON };
 
 /* ── Reads ─────────────────────────────────────────────────────────────────── */
 
@@ -118,6 +117,20 @@ export function openTodoDetachmentByAncestor(sessionId: string, todoId: string):
 /** Whether this session is detached from the Todo or any Todo above it. */
 export function isDetachedFromTodoOrAncestor(sessionId: string, todoId: string): boolean {
   return openTodoDetachmentByAncestor(sessionId, todoId) !== undefined;
+}
+
+/**
+ * Gate T4, the message route's callback branch: a claimed `work-item` delivery whose target is
+ * detached from the Todo it comes from (or any Todo above it) is given up on, dead-lettered
+ * `todo-detached`, so no retry or boot replay can deliver it later. This covers rows claimed
+ * before the detach, which the claim gate (T3) never saw. Returns whether it was given up on.
+ * Anything else, and a deliberate `send_to_session` (which has no delivery row), passes.
+ */
+export function suppressTodoDetachedDelivery(delivery: { id: string; targetSessionId: string; sourceKind: string; sourceId: string }): boolean {
+  if (delivery.sourceKind !== "work-item") return false;
+  if (!isDetachedFromTodoOrAncestor(delivery.targetSessionId, delivery.sourceId)) return false;
+  deadLetterSessionDelivery(delivery.id, TODO_DETACHED_DELIVERY_REASON);
+  return true;
 }
 
 /** The sessions with an open detachment from this Todo. */

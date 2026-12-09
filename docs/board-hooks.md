@@ -78,7 +78,7 @@ hooks down: it is skipped, logged once as a warning, and listed in the `problems
 | `todo.session_detached` | the operator detaches a session from it | `session_detached` |
 | `todo.session_reattached` | the operator re-attaches it | `session_reattached` |
 
-`session_linked` rows without `detail.via` (older rows, other link paths) fire nothing.
+`session_linked` rows without `detail.via` (older rows, other link paths) fire nothing, and so do `delegation_landed` rows (a brief that landed in a session already linked to the Todo, where no link changed).
 
 ### Templates
 

@@ -2,7 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import type { Session } from "../shared/types.js";
-import { getSession, claimSessionDelivery, listSessionsByWorkItem } from "../sessions/registry.js";
+import { getSession, claimSessionDelivery, isTodoDetachedRefusal, listSessionsByWorkItem } from "../sessions/registry.js";
 import { deliverClaimedSessionDelivery } from "../sessions/callbacks.js";
 import { withReportingParent } from "./employee-session-delegation.js";
 import { isExecutionAttempt } from "./link-role.js";
@@ -119,8 +119,9 @@ type FlushAfterCommit =
   | { kind: "none" };
 
 /** The wake for these rows, claimed in the outbox. `accepted` when the same rows
- *  were already claimed and taken, so there is nothing left to deliver. */
-function claimWake(parent: WorkItem, target: Session, rows: readonly ChildSettleRow[]): { id: string; accepted: boolean } {
+ *  were already claimed and taken, so there is nothing left to deliver; `refused` when the
+ *  session detached from the Todo before the claim, so nothing is delivered and nobody is woken. */
+function claimWake(parent: WorkItem, target: Session, rows: readonly ChildSettleRow[]): { id: string; accepted: boolean; refused: boolean } {
   const { delivery } = claimSessionDelivery({
     targetSessionId: target.id,
     sourceKind: "work-item",
@@ -131,7 +132,7 @@ function claimWake(parent: WorkItem, target: Session, rows: readonly ChildSettle
     deliveryKind: "todo-child-settled",
     payload: childSettlePayload(parent, rows),
   });
-  return { id: delivery.id, accepted: delivery.status === "accepted" };
+  return { id: delivery.id, accepted: delivery.status === "accepted", refused: isTodoDetachedRefusal(delivery) };
 }
 
 /** What the flush does for a parent whose owner has no session to take the wake. */
@@ -184,8 +185,17 @@ function decideFlush(db: DatabaseType, parentId: string, isEmployee: (name: stri
   markChildSettles(db, ids(deduped), "deduped");
   const remaining = live.filter((row) => !deduped.includes(row));
   if (remaining.length === 0) return { kind: "release", target };
-  const claim = claimWake(parent, target, remaining);
-  markChildSettles(db, ids(remaining), "woken", { deliveryId: claim.id });
+  return wakeTarget(db, parent, target, remaining);
+}
+
+/** Claim the wake for these rows and mark them. A session that detached from the Todo before the claim is told nothing. */
+function wakeTarget(db: DatabaseType, parent: WorkItem, target: Session, rows: ChildSettleRow[]): FlushAfterCommit {
+  const claim = claimWake(parent, target, rows);
+  if (claim.refused) {
+    markChildSettles(db, ids(rows), "detached");
+    return { kind: "none" };
+  }
+  markChildSettles(db, ids(rows), "woken", { deliveryId: claim.id });
   return { kind: "wake", parent, target, deliveryId: claim.accepted ? undefined : claim.id };
 }
 

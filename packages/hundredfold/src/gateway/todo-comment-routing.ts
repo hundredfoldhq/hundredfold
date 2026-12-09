@@ -13,7 +13,7 @@ import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { isMemberIdentity, memberLabel } from "../work-items/member-identity.js";
 import { owningEmployeeSession } from "../work-items/todo-owner-session.js";
 import { orgRegistry } from "./org-registry.js";
-import { deliverIntoSession, wakeEmployeeOnTodo, wakeRootOnTodo, type WakeEmployeeResult } from "./todo-employee-session.js";
+import { deliverIntoSessionOutcome, wakeEmployeeOnTodo, wakeRootOnTodo, type WakeEmployeeResult } from "./todo-employee-session.js";
 import { virtualRootMention, type RootMention } from "./work-item-owner.js";
 import type { ApiContext } from "./api.js";
 
@@ -171,7 +171,7 @@ function wakeTarget(context: ApiContext, item: WorkItem, comment: WorkItemCommen
   const owner = owningEmployeeSession(item, employee.name);
   if (!owner || !scopedReplyAllowed(comment, owner)) return wakeEmployeeOnTodo(context, { ...input, employee });
   if (silencedByDetachment(comment, owner)) return { ok: true, session: owner, started: false, silenced: true };
-  deliverIntoSession(owner, input);
+  if (deliverIntoSessionOutcome(owner, input) === "detached") return { ok: true, session: owner, started: false, silenced: true };
   return { ok: true, session: owner, started: false };
 }
 
@@ -230,14 +230,15 @@ function wakeMentioned(context: ApiContext, item: WorkItem, comment: WorkItemCom
 /** Deliver a reply into the session it answers. An agent's reply counts toward
  *  the Todo's cap; past it the thread says so instead of waking anyone. */
 function deliverReply(item: WorkItem, comment: WorkItemComment, session: Session): boolean {
-  const delivered = deliverIntoSession(session, {
+  const outcome = deliverIntoSessionOutcome(session, {
     workItemId: item.id,
     sourceAttempt: `reply:${comment.id}`,
     deliveryKind: comment.authorKind === "employee" ? "todo-agent-reply" : "todo-reply",
     message: replyPrompt(item, comment),
     displayMessage: `💬 ${item.id} · ${authorLabel(comment)}\n${comment.body}`,
   }, comment.authorKind === "employee" ? MAX_AGENT_REPLIES_PER_TODO : undefined);
-  if (!delivered) {
+  // A session detached from the Todo hears nothing, and the thread does not say the cap was reached.
+  if (outcome === "capped") {
     addComment({
       workItemId: item.id,
       parentCommentId: comment.id,
@@ -248,7 +249,7 @@ function deliverReply(item: WorkItem, comment: WorkItemComment, session: Session
       idempotencyKey: `reply-capped:${comment.id}`,
     });
   }
-  return delivered;
+  return outcome === "delivered";
 }
 
 export function routeTodoComment(context: ApiContext, comment: WorkItemComment): CommentWake[] {

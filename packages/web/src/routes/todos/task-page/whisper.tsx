@@ -98,6 +98,7 @@ const WHISPERS: Record<string, WhisperRule> = {
     text: `detached ${sessionOwner(detail)}${detail.stopped === true ? " and stopped it" : ""}`,
   }),
   session_reattached: (detail) => ({ Icon: Link2, text: `re-attached ${sessionOwner(detail)}` }),
+  delegation_landed: { Icon: Link2, text: "delivered a brief to a session" },
 }
 
 /** "dev-a's session", or "a session" when the event names no employee. */

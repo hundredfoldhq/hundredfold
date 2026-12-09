@@ -38,7 +38,7 @@ function prUrlFor(item: WorkItem, text: string | null): string | null {
 }
 
 function linkedSessionId(event: WorkItemEvent): string | null {
-  const names = event.kind === "session_linked" || event.kind === "session_detached" || event.kind === "session_reattached";
+  const names = event.kind === "session_linked" || event.kind === "session_detached" || event.kind === "session_reattached" || event.kind === "delegation_landed";
   const id = names ? event.detail?.sessionId : undefined;
   return typeof id === "string" ? id : null;
 }

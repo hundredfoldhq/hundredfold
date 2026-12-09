@@ -35,7 +35,7 @@ unless prefixed `web/` (`packages/web/src/`).
 | `work-items/recovery-controller.ts:72-76` | `runsSinceOperatorResume` / `latestOperatorResumeAt`: recovery's own floor | Takes the same floor (D2a) |
 | `work-items/attempt-evidence.ts:139`, `reconcile.ts:113-117`, `:149` | `attemptsAfterDecision`; newest attempt decides; floor + no attempts → unchanged | Why the floor stops an older failed attempt flipping T to `blocked` |
 | `work-items/recovery.ts:153`, `recovery-controller.ts:130-169` | `classifyFromFailure`; `applyCodeRepair` re-dispatches | Recovery must apply the same floor (D2a) |
-| `gateway/work-item-authority.ts:197` | `dispatcherHasHandedOff`: linked attempts parented by the Dispatcher, or its recorded delegate | **Absence reader A2**: judged from `session_linked` history instead |
+| `gateway/work-item-authority.ts:197` | `dispatcherHasHandedOff`: linked attempts parented by the Dispatcher, or its recorded delegate | **Absence reader A2**: judged from the Todo's delegation history (`session_linked` via delegation, or `delegation_landed`) instead |
 | `work-items/employee-session-delegation.ts:26`, `:132` | `work_item_delegation_briefs`; `reportsToNow` | D2 deletes the (T, S) brief rows; S's own delegates on T are cut off (D2 step 7b) |
 | `sessions/registry.ts:2982`, `:3049` | `claimSessionDelivery(WithinSourceLimit)`: every outbox claim | **Gate T3** moves here for `source_kind work-item`: quiet-watch (`quiet-watch.ts:118`) and child-settle (`child-settle-wake.ts:123`) claim directly, not through `deliverIntoSession` |
 | `heartbeats/child-watch.ts:110-121` | `openChildrenOf`: matches `source_ref session:S:` / `delegate:S:` | Gate T6: sub-Todos of a Todo S is detached from are not S's open children |
@@ -44,7 +44,7 @@ unless prefixed `web/` (`packages/web/src/`).
 | `gateway/department-scope/todo-reads.ts:47` | `boundTree`: spreads the tree, bounds roots/directory/totals only | D6 bounds `detached` and `dispatch.sessionId` too |
 | `sessions/pause-notice.ts:129` | `todosWorkedSince`: linked execute Todo + open runs | Excludes runs closed by a detach |
 | `sessions/manager.ts:399-416` | `/new` keeps a linked attempt as evidence instead of deleting it | Treats a detached S like a linked one |
-| `gateway/api.ts:568` | `resolveWorkItemCaller` | **Gate T5** (FR-007): a session caller detached from the target Todo is refused status, assign, dispatch-config, labels and delegation writes |
+| `gateway/api.ts:568` | `resolveWorkItemCaller` | **Gate T5** (FR-007): a session caller detached from the target Todo is refused status, assign, dispatch, dispatch-config, labels and delegation writes |
 | `gateway/api.ts:2942-2963` | `POST /api/work-items/:id/dispatch` and its authority | The new routes reuse it (FR-012) |
 | `gateway/department-scope/rules.ts:59-77`, `gate.ts:191` | Scoped route table, `dispatchInDepartment` | New routes registered as scoped rows |
 | `gateway/session-stop.ts:80` | `stopSession` | Stop-and-detach |
@@ -81,7 +81,7 @@ kinds of reader do need changes:
 | Id | Reader | What goes wrong without a change | Fix |
 | --- | --- | --- | --- |
 | A1 | `deriveWorkItemStatus` via `collectAttemptEvidence`; recovery classification | The next-older attempt becomes newest; a failed or interrupted one flips T to `blocked`, or recovery re-dispatches | D2a evidence floor |
-| A2 | `dispatcherHasHandedOff` | The Dispatcher looks un-spent: S's replies wake it, it regains delegate authority, and it can start a second run | Judge from T's `session_linked` history (`via: delegation`, actor = the Dispatcher) |
+| A2 | `dispatcherHasHandedOff` | The Dispatcher looks un-spent: S's replies wake it, it regains delegate authority, and it can start a second run | Judge from T's delegation history (`session_linked` via delegation, or `delegation_landed`; actor = the Dispatcher) |
 | A3 | `unlinkedExecutors` (T1) | The detached S is picked up again through `latestExecutingMove` or its run | Skip sessions with an open detachment from T |
 | A4 | Structural self-review ban (`transitions.ts:180`) | A detached S is no longer seen as T's producer | Read detachment rows of execute role |
 | A5 | `buildSessionTree` parent walk | S hangs under its delegator (a live Dispatcher) and stays in the live tree | Prune detached sessions from the live walk |
@@ -258,23 +258,48 @@ event detail (`stopRequested` and `stopped` both recorded). A failed stop is rep
 
 - **T1** (A3): `unlinkedExecutors` drops candidates with an open detachment from T.
 - **A2**: `dispatcherHasHandedOff` is judged from history: true when T's event log has a
-  `session_linked` event `via: delegation` whose actor is `session:<D1>`. One rule covers both
-  shapes: a spawned delegate, and a brief that landed in an existing idle S (Dispatch on a
-  `blocked` or `backlog` Todo), whose employee-session and brief rows D2 deletes.
-  This is a change beyond detach: a Dispatcher becomes spent once any of its delegation links
+  `session_linked` event `via: delegation`, **or** a `delegation_landed` event, whose actor is
+  `session:<D1>`. Two shapes, two records. A spawned delegate is linked by the delegation, which
+  writes `session_linked`. A brief that lands in a session already linked to T in that role
+  (Dispatch on a `blocked` or `backlog` Todo, whose employee-session and brief rows D2 deletes)
+  changes no link, so `linkSession` writes no event: the hand-off is recorded at landing as
+  `delegation_landed { sessionId, via: "delegation" }`, actor `session:<D1>`, whenever no link
+  changed. A distinct kind, not a second `session_linked`: readers and the activity feed read
+  that kind as "a link changed". When the landing does change the link (an unlinked session, or
+  consult to execute) `session_linked` is already the record and no second event is written.
+  The live signals (an execution attempt parented by D1, a brief or employee-session record naming
+  D1) stay as a floor: `dispatcherHasHandedOff` is the union, so it is never laxer than before, and
+  it still reads a hand-off written before the history carried `via`. Only the history half survives
+  a detach, which is what the detach tests rest on.
+  The kind is internal to members, named for board hooks, and rendered neutrally in the activity
+  feed ("delivered a brief to a session"); `work_item_events.kind` is free text, so no migration.
+  This is a change beyond detach: a Dispatcher becomes spent once any of its delegation records
   exists, including after the Todo is reassigned or a fresh-session replace, where today it
   could route again. That matches "only a fresh Dispatch starts a new route". The existing
-  `work-item-authority` tests must stay green, and any that encoded the old re-routing are
-  called out in the PR. Test: Dispatch, D1 delegates to S, detach-only S, S
-  replies → D1 is not woken, and its `delegate_task` is refused.
+  `work-item-authority` tests stay green; the one that seeded a brief row by hand
+  ("treats a brief the Dispatcher landed in an existing session as its hand-off") now drives a
+  real landing, because the brief row is no longer what is read. Tests: Dispatch, D1 delegates
+  to S, detach-only S, S replies, D1 is not woken and its `delegate_task` is refused; Dispatch on
+  a `blocked` Todo lands the brief in an idle S, detach S, D1 stays spent.
 - **T2**: owner-session resolution (`candidateIds`, `owningEmployeeSession`,
   `parentOwnerSession`, and quiet-watch's `reporting` target) drops sessions detached from the
-  Todo **or any ancestor** (spec 010's `todoWalkUpToAny` pattern).
+  Todo **or any ancestor** (spec 010's `todoWalkUpToAny` pattern). The gate is on `candidateIds`
+  only: `parentOwnerSession`'s `working` branch reads sessions linked to the Todo, and a detached
+  session carries no link and cannot be linked to the Todo or anything below it, so that branch
+  cannot reach it. A Todo whose only worker was detached behaves as one that never had a worker,
+  and that is not a pause: with no owner session left to tell, a quiet-child escalation and a
+  child-settle wake for an `executing` parent re-dispatch it (a `blocked` parent only gets a
+  comment, as today). Spec 010's no-re-dispatch rule is for an owner the operator stopped, which is
+  a different act; an operator who wants the Todo held moves it to `blocked`. Both paths are pinned
+  by tests. Quiet-watch's `reporting` target needs its own check: a producer started
+  under S after the detach is not covered by the delegate cut-off.
 - **T3**: `claimSessionDelivery` / `…WithinSourceLimit` refuse a `source_kind work-item` claim
   whose target is detached from `source_id` or any ancestor of it. "Refuse" keeps the return
   contract `{ delivery, claimed }`: the row is written already dead-lettered `todo-detached`
   (so the once-only dedupe still holds), and the call returns `claimed: false`. Every caller
-  must treat that as not delivered; T014 tests each one (the delegation landing in
+  must treat that as not delivered (a refusal row is told apart by `isTodoDetachedRefusal`, and
+  does not count against `claimSessionDeliveryWithinSourceLimit`'s cap nor stand for the same
+  attempt claimed for another target); T014 tests each one (the delegation landing in
   `delegation-handoff.ts:198-214`, quiet-watch's nudge record, child-settle, comment
   routing, `deliverIntoSession`). This covers mention, reply,
   agent reply, quiet escalation and child-settle, whichever resolver chose S. It is the one
@@ -283,8 +308,15 @@ event detail (`stopRequested` and `stopped` both recorded). A failed stop is rep
   detached from `source_id` (or an ancestor) is dead-lettered `todo-detached`. This covers rows
   claimed before the detach.
 - **T5** (FR-007): a session caller detached from the target Todo (or an ancestor) gets 403
-  `SESSION_DETACHED_FROM_TODO` on status, assign, dispatch-config, labels and delegations.
-  Comments are allowed.
+  `SESSION_DETACHED_FROM_TODO` on status, assign, dispatch, dispatch-config, labels, delegations and
+  edit (`PATCH`, which can set the assignee as assign does). Placing work under the Todo is gated
+  too, as an extension of FR-007 (detach means S no longer works T, and starting children under T is
+  working T): `POST /api/work-items` with a `parentId` at or below T, and `PUT /api/work-items/:id/parent`
+  when the moved Todo or the new parent is at or below T (`refuseDetachedCaller` is shared in
+  `gateway/detached-caller.ts`). Comments are allowed. Left open on purpose, since they change neither
+  status nor tree: attachments, relations and sprint moves. Archive, department move and keep are the
+  operator's alone. The MCP tools call these routes, so the gates cover them; `capture-landing` is
+  refused by the link rule (`SESSION_DETACHED_FROM_TODO`, 409).
 - **T6**: child-watch `openChildrenOf(S)` excludes sub-Todos of any Todo S is detached from.
   Otherwise S keeps its hourly wake about T's children.
 
