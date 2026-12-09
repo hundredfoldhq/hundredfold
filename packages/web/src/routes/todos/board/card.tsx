@@ -43,10 +43,12 @@ export function rollupOf(tree: WorkItemTreeWire | undefined, rootStatus: string)
   return { closed, total }
 }
 
-/** The one-line why on blocked cards: the latest transition note. The
- *  card face has no row for it since Variant A; the Needs-you view still does. */
+/** The one-line why on blocked cards: the gateway's `blockReason` (the comment posted before the move, or a note an
+ *  older Todo stored on it). An older payload without the field falls back to the note on the move. The card face has
+ *  no row for it since Variant A; the Needs-you view still does. */
 export function reasonOf(item: WorkItemCompactWire, detail: WorkItemOpenDetailWire | undefined): string | null {
   if (item.status !== "blocked") return null
+  if (detail?.blockReason !== undefined) return detail.blockReason?.text.trim() || null
   return stopReasonOf(detail?.events ?? [], item.status).note
 }
 

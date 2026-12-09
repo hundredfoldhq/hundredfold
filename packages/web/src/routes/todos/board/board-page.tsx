@@ -306,12 +306,10 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
           onSuccess: (result) => {
             // A tick later: setting the callout inside this callback took the card off the board for a frame.
             if (announceMove) window.setTimeout(() => announce(`${item.id} moved to ${STATUS_LABEL[to]}`), 0)
-            // A drop into Blocked commits immediately, then opens the
-            // task page with the banner's reason field focused (design-doc §5 —
-            // the reason is asked for, never demanded by a modal). Review F6:
-            // an exception item must never silently sit reason-less.
+            // A drop into Blocked commits immediately, with no reason: the blocker is a
+            // comment, so the task page opens with its composer focused for it.
             if (to === "blocked") {
-              openTodo(item.id, { fromBoard: key, focusBannerReason: true })
+              openTodo(item.id, { fromBoard: key, focusComposer: true })
             }
             const version = result.workItem?.version
             if (rank === null) return
@@ -459,13 +457,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
   // Opening a card carries the board context so the task page's crumb knows
   // its way back (the board name is the back affordance).
   const onOpen = useCallback(
-    (id: string, item?: WorkItemCompactWire) =>
-      openTodo(id, {
-        fromBoard: key,
-        bannerExpected: item
-          ? item.status === "blocked"
-          : undefined,
-      }),
+    (id: string) => openTodo(id, { fromBoard: key }),
     [openTodo, key],
   )
 

@@ -126,12 +126,12 @@ beforeEach(() => {
   })
 })
 
-describe("the task page blocked banner", () => {
+describe("a legacy blocked reason in the task page thread", () => {
   it("shows an attachment ref in the blocked reason as a thumbnail, not a token", async () => {
     getWorkItem.mockResolvedValue(blockedDetail("Ship this? attachment:TSK-12:wia_ab12cd34ef56:image/png"))
     renderTask()
 
-    const banner = await screen.findByTestId("task-banner-blocked")
+    const banner = await screen.findByTestId("activity-blocked-note-e1")
     expect(banner.textContent).toContain("Ship this?")
     expect(banner.textContent).not.toContain("wia_ab12cd34ef56:image/png")
     expect(within(banner).getByTestId("attachment-ref-thumb-wia_ab12cd34ef56")).toBeTruthy()
@@ -141,7 +141,7 @@ describe("the task page blocked banner", () => {
     getWorkItem.mockResolvedValue(blockedDetail("Sign off? attachment:TSK-12:wia_00112233aabb:application/pdf"))
     renderTask()
 
-    const banner = await screen.findByTestId("task-banner-blocked")
+    const banner = await screen.findByTestId("activity-blocked-note-e1")
     expect(within(banner).getByTestId("attachment-ref-file-wia_00112233aabb").textContent).toContain("PDF")
     expect(within(banner).queryByTestId("attachment-ref-thumb-wia_00112233aabb")).toBeNull()
   })

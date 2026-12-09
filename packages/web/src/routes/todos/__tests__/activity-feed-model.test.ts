@@ -139,3 +139,32 @@ describe("the person lines", () => {
     ])).toEqual(["p1", "n1", "p2", "p3"])
   })
 })
+
+describe("a reason stored on a move into Blocked", () => {
+  const move = (id: string, detail: Record<string, unknown> | null, extra = {}) =>
+    event(id, "status_change", "2026-07-20T09:00:00.000Z", { fromStatus: "executing", toStatus: "blocked", actor: "mason", detail, ...extra })
+
+  it("is one comment-shaped entry ahead of the move's own whisper, at the move's time", () => {
+    const blocks = buildFeed([move("m1", { note: "Waiting on keys" })], [], [])
+    expect(blocks.map((b) => b.kind)).toEqual(["blocked-note", "event"])
+    expect(blocks[0]).toMatchObject({ at: "2026-07-20T09:00:00.000Z", note: "Waiting on keys" })
+  })
+
+  it("covers a same-status annotate note, and nothing for a blank or absent note", () => {
+    const annotate = event("a1", "note", "2026-07-21T09:00:00.000Z", { fromStatus: "blocked", toStatus: "blocked", detail: { note: " Chased " } })
+    const kinds = (events: ReturnType<typeof event>[]) => buildFeed(events, [], []).map((b) => b.kind)
+    expect(buildFeed([annotate], [], [])[0]).toMatchObject({ kind: "blocked-note", note: "Chased" })
+    expect(kinds([move("m2", { note: "   " })])).toEqual(["event"])
+    expect(kinds([move("m3", null)])).toEqual(["event"])
+    expect(kinds([event("m4", "status_change", "2026-07-20T09:00:00.000Z", { fromStatus: "executing", toStatus: "in_review", detail: { note: "Ready" } })])).toEqual(["event"])
+  })
+
+  it("adds nothing when the move names its blocker comment", () => {
+    const blocks = buildFeed(
+      [move("m5", { blockerCommentId: "wic_aaaaaaaaaaaa", note: "Waiting on keys" })],
+      [comment("wic_aaaaaaaaaaaa", "Waiting on keys", "2026-07-20T08:59:00.000Z")],
+      [],
+    )
+    expect(blocks.map((b) => b.kind)).toEqual(["comment", "event"])
+  })
+})

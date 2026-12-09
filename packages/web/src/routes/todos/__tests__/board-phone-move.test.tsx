@@ -223,7 +223,7 @@ describe("moving a card on a phone", () => {
     expect(commits).not.toContain("")
   })
 
-  it("a move into Blocked opens the task page on its reason field, as a drop does", async () => {
+  it("a move into Blocked sends no reason and opens the task page on its comment composer, as a drop does", async () => {
     setViewport(true)
     setWorkItemStatus.mockResolvedValue({ workItem: { ...compact("TSK-3", "blocked"), version: 4 }, escalated: false })
     updateWorkItem.mockResolvedValue({ workItem: { ...compact("TSK-3", "blocked"), version: 5 } })
@@ -235,8 +235,9 @@ describe("moving a card on a phone", () => {
     tap(screen.getByRole("menuitemradio", { name: "Blocked" }))
 
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-3", "blocked"))
+    expect(setWorkItemStatus.mock.calls[0]).toHaveLength(2)
     const probe = await screen.findByTestId("task-probe")
-    expect(JSON.parse(probe.dataset.state!)).toMatchObject({ focusBannerReason: true, fromBoard: "platform" })
+    expect(JSON.parse(probe.dataset.state!)).toMatchObject({ focusComposer: true, fromBoard: "platform" })
   })
 
   it("lands a card moved to Done on top of the closed column and writes no manual rank", async () => {

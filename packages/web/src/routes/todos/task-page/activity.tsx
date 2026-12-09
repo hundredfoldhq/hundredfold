@@ -18,6 +18,7 @@ import { CommentAuthor, CommentAvatar, useViewer, withCreatorActor } from "../at
 import { AttachmentChips } from "./comment-attachments"
 import { CommentSessionLink } from "./session-ref"
 import { WhisperLine } from "./whisper"
+import { LegacyBlockedNote } from "./legacy-note"
 import { buildFeed, stripCommentMarkers } from "./activity-feed"
 import { RunEndLine, RunStartLine } from "./runs"
 import { commentPowers } from "@/lib/todo-capabilities"
@@ -265,6 +266,7 @@ export function ActivitySection({
   announce,
   visibleToMembers = false,
   creatorReader = null,
+  focusComposer = false,
 }: {
   detail: WorkItemDetailWire
   byName: Map<string, Employee>
@@ -275,6 +277,8 @@ export function ActivitySection({
   visibleToMembers?: boolean
   /** An open Todo a board member created: they read what is written here, wherever the Todo now sits. */
   creatorReader?: string | null
+  /** Arrived from a move to Blocked: the blocker is a comment, so the composer takes focus. */
+  focusComposer?: boolean
 }) {
   const qc = useQueryClient()
   const id = detail.workItem.id
@@ -365,6 +369,10 @@ export function ActivitySection({
       onError: (error) => announce(operatorSafeTodoError(error, "Couldn't post the comment")),
     })
   }
+  // Once, on arrival: the textarea is absent for a reader who cannot comment.
+  useEffect(() => {
+    if (focusComposer) composerRef.current?.focus()
+  }, [focusComposer, caps.comment])
   useEffect(() => {
     const textarea = composerRef.current
     if (!textarea) return
@@ -539,6 +547,9 @@ export function ActivitySection({
                 ))}
               </div>
             )
+          }
+          if (block.kind === "blocked-note") {
+            return <LegacyBlockedNote key={`blocked-note-${block.event.id}`} event={block.event} note={block.note} byName={byName} />
           }
           if (block.kind === "event") return <WhisperLine key={`event-${block.event.id}`} event={block.event} byName={byName} />
           if (block.kind === "run-start") return <RunStartLine key={`run-start-${block.run.id}`} run={block.run} />

@@ -4,6 +4,7 @@ import { useOpenSession } from "@/components/chat/file-open-context"
 import { STATUS_LABEL, priorityLabel } from "@/lib/todos"
 import { EmployeeAvatar, OPERATOR_DEFAULT_EMOJI } from "@/components/ui/employee-avatar"
 import { StatusCircle } from "../state-glyph"
+import { StopCauseLead } from "../board/stop-cause"
 import { sessionIdFromActor, type SessionTreeWire } from "@/lib/session-tree-api"
 import { isSessionWaiting, SESSION_WAITING_COLOR } from "@/lib/session-waiting"
 import { SessionRef } from "./session-ref"
@@ -99,6 +100,14 @@ export function PropsRail({
           {STATUS_LABEL[item.status]}
         </RailRow>
         {statusPick?.picker}
+        {/* What a blocked Todo waits on and whose move it is, quiet under the status. The reason is a comment in the thread. */}
+        {item.status === "blocked" && (
+          <StopCauseLead
+            item={{ id: item.id, parkedUntil: detail.parkedUntil, unblockHint: detail.unblockHint }}
+            className="mb-1 ml-[27px]"
+            wrapHint
+          />
+        )}
       </div>
       <div className="relative">
         <RailRow testId="rail-priority" label="Priority" onOpen={prioPick?.onOpen} open={prioPick?.open}>

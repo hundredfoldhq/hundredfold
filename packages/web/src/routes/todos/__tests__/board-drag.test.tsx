@@ -198,7 +198,7 @@ describe("board drag legality", () => {
     )
   })
 
-  it("a drop into Blocked opens the task page with the banner reason focused (F6 hand-off)", async () => {
+  it("a drop into Blocked sends no reason and opens the task page with the comment composer focused", async () => {
     rows.blocked = [compact("TSK-9", "blocked")] // materialize the Blocked column
     setWorkItemStatus.mockResolvedValue({ workItem: { ...compact("TSK-3", "blocked"), version: 4 }, escalated: false })
     updateWorkItem.mockResolvedValue({ workItem: { ...compact("TSK-3", "blocked"), version: 5 } })
@@ -219,9 +219,12 @@ describe("board drag legality", () => {
     })
 
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-3", "blocked"))
+    // The move carries no note: the blocker is a comment, written on the task page.
+    expect(setWorkItemStatus.mock.calls[0]).toHaveLength(2)
     const probe = await screen.findByTestId("task-probe")
     expect(probe.dataset.todo).toBe("TSK-3")
-    expect(JSON.parse(probe.dataset.state!)).toMatchObject({ focusBannerReason: true, fromBoard: "platform" })
+    expect(JSON.parse(probe.dataset.state!)).toMatchObject({ focusComposer: true, fromBoard: "platform" })
+    expect(JSON.parse(probe.dataset.state!)).not.toHaveProperty("focusBannerReason")
   })
 
   it("does not commit anything when dropped over dead space", async () => {

@@ -17,6 +17,7 @@ const FEED_HIDDEN_KINDS = new Set(["comment_added", "comment_edited", "comment_d
  * only the start — the stream has no outcome to show and must not invent one. */
 type FeedEntry =
   | { kind: "comment"; at: string; node: CommentThreadNode }
+  | { kind: "blocked-note"; at: string; event: WorkItemEventWire; note: string }
   | { kind: "event"; at: string; event: WorkItemEventWire }
   | { kind: "run-start"; at: string; run: WorkItemRunWire }
   | { kind: "run-end"; at: string; run: WorkItemRunWire; outcome: WorkItemRunOutcomeWire }
@@ -48,12 +49,30 @@ function isMove(event: WorkItemEventWire): boolean {
   return event.kind === "note" && (event.detail?.reparented != null || event.detail?.childReparented != null)
 }
 
+/** The reason a move into Blocked stored on the move itself, from before the blocker was a comment: a legacy agent note or a
+ *  stop reason the gateway wrote. A move that names its blocker comment has nothing extra to show: the comment is the reason. */
+export function blockedMoveNote(event: WorkItemEventWire): string | null {
+  if (event.toStatus !== "blocked" || (event.kind !== "status_change" && event.kind !== "note")) return null
+  if (typeof event.detail?.blockerCommentId === "string" && event.detail.blockerCommentId) return null
+  const note = typeof event.detail?.note === "string" ? event.detail.note.trim() : ""
+  return note || null
+}
+
+function blockedNoteEntries(events: WorkItemEventWire[]): FeedEntry[] {
+  return events.flatMap((event): FeedEntry[] => {
+    const note = blockedMoveNote(event)
+    return note ? [{ kind: "blocked-note", at: event.createdAt, event, note }] : []
+  })
+}
+
 export function buildFeed(
   events: WorkItemEventWire[],
   comments: WorkItemCommentWire[],
   runs: WorkItemRunWire[],
 ): FeedBlock[] {
+  // Ahead of the audit lines: at one instant the reason reads before the move that it explains, as a comment then a status move does.
   const entries: FeedEntry[] = [
+    ...blockedNoteEntries(events),
     ...events
       .filter((event) => !FEED_HIDDEN_KINDS.has(event.kind) && !impliedByAssignment(event))
       .map((event): FeedEntry => ({ kind: "event", at: event.createdAt, event })),

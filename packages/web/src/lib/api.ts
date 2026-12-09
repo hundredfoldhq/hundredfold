@@ -542,6 +542,16 @@ export interface DepartmentSummaryWire {
   archivedAt?: string | null
 }
 
+/** Why a Todo is blocked, read once by the gateway: a legacy note stored on the move, or the comment the agent posted before blocking. */
+export interface WorkItemBlockReasonWire {
+  text: string
+  /** `note`: stored on the blocked move (older Todos). `comment`: the comment posted before the move. */
+  source: "note" | "comment"
+  commentId?: string
+  actor: string | null
+  at: string
+}
+
 /** The GET /api/work-items/:id payload: full row + live-derived spend + audit.
  *  The stop cause and attention lane sit beside the row, as `kept` does, and
  *  match what the compact row carries for the same Todo. */
@@ -563,10 +573,12 @@ export interface WorkItemDetailWire extends TodoStopCauseWire {
   sprint?: WorkItemSprintRefWire | null
   /** The run ledger, oldest first (optional: older gateways omit it). */
   runs?: WorkItemRunWire[]
+  /** Why it is blocked; null unless the Todo is blocked (optional: older gateways omit it). */
+  blockReason?: WorkItemBlockReasonWire | null
 }
 
 /** Lightweight batch enrichment used by board/attention rows. */
-export type WorkItemOpenDetailWire = Pick<WorkItemDetailWire, "workItem" | "events">
+export type WorkItemOpenDetailWire = Pick<WorkItemDetailWire, "workItem" | "events" | "blockReason">
 
 /** A serialized session linked to a Todo (the sheet's "Executing session" link
  *  only needs the id + a status glance; the rest is passthrough). */
