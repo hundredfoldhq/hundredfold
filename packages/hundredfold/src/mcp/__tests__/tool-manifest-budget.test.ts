@@ -8,7 +8,7 @@ import { EXPECTED_ENUMS, EXPECTED_REQUIRED, EXPECTED_TOOL_NAMES } from "./tool-m
 // concise rather than growing into this ceiling. Rebased down when the
 // Experiments and Workflow tools were removed, so the ceiling again sits ON
 // the largest wrapper (Pi).
-const MAX_MANIFEST_TOKENS = 4538;
+const MAX_MANIFEST_TOKENS = 4635;
 // Exact gate: js-tiktoken 1.0.21 with its local o200k_base ranks. The provider
 // projection is the OpenAI Responses API function-tool request shape pinned on 2026-07-12.
 const ATTESTED = {
@@ -338,9 +338,14 @@ const ATTESTED = {
   // 11 tokens and was bought back by cutting three dead clauses: "without deleting its record" on stop_session, "in full" on
   // read_session, and "or if no employee fits" on spawn_session's `employee`. Net -1 on every wrapper (rpc 4143 -> 4142,
   // Pi 4538 -> 4537, OpenAI 4286 -> 4285); the ceiling stays, and Pi sits 1 under it.
-  rpc: { tokens: 4142, sha256: "58448c3522046c28b6893a507307726adcfc970048d128b9d5d9da0dd946a603" },
-  pi: { tokens: 4537, sha256: "b2f84795d12ac8da6215bda51d7f83872be8f67406de876f362a8d4068739602" },
-  openai: { tokens: 4285, sha256: "c6660d3ce61121a86ccf396324b40ec7a2acac59aabbcaccb945f55ee2c14498" },
+  // Rebased for `move_work_item_department`, the operator's department move: a new public capability, not prose growth,
+  // and the web pen's edit had no tool at all (edit_work_item cannot carry it, since the operator's chat alone may make
+  // it). One description line (what it moves, that `includeSubtasks` takes the tree, who may ask) and three bare properties;
+  // the gateway's refusal and the result's own fields teach the rest. Measured: +89 rpc, +98 Pi, +92 OpenAI (rpc 4142 -> 4231,
+  // Pi 4537 -> 4635, OpenAI 4285 -> 4377), so the ceiling moves by the Pi 97 and Pi sits 0 under it. The tool count is now 53.
+  rpc: { tokens: 4231, sha256: "8fdf9a5de234bbdb93448d03bcd71a81d79d3be470bb5878eb7b5d63bce8184f" },
+  pi: { tokens: 4635, sha256: "3283a9f8bfdbfb9c0cc4852d4a5c936c3990b3348176aae2d03bfc5d2d8a0291" },
+  openai: { tokens: 4377, sha256: "fb03f4dd24c3aface0c5b85e137c8916ecd6ec56a7de59dfd132ec88f810aea2" },
 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;
@@ -407,7 +412,7 @@ describe("tool manifest budget", () => {
   it("keeps tool names, required arrays, and enum arrays stable", () => {
     const tools = buildTools();
     expect(tools.map((t) => t.name).sort()).toEqual([...EXPECTED_TOOL_NAMES].sort());
-    expect(tools).toHaveLength(52);
+    expect(tools).toHaveLength(53);
 
     const required = Object.fromEntries(tools.map((t) => [t.name, t.inputSchema.required ?? []]));
     expect(required).toEqual(EXPECTED_REQUIRED);

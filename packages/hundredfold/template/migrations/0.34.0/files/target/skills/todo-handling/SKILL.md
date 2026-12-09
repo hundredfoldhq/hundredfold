@@ -108,6 +108,8 @@ Example:
 
 Archiving (`archive_work_item`) and cancelling are the operator's decisions: an agent that finds obsolete clutter says so in a comment instead.
 
+Moving a Todo to another department is the operator's too. `edit_work_item` cannot do it and `assign_work_item` never crosses departments. When the operator asks in their own chat to move Todos, call `move_work_item_department { id, department, includeSubtasks? }`: `includeSubtasks: true` takes the whole tree, otherwise only the Todo asked about moves (its sub-tasks stay unless a scoped department's boundary takes them along). The answer lists what moved, what was already there and what was refused and why. IDs keep their prefix when a Todo moves. From any session the operator is not talking through, the tool is refused: ask the operator instead.
+
 Delegating onto a Todo that already exists asks for standing over it: its owner, that owner's manager, or the org root. The top-level orchestrator session holds that standing over any Todo despite having no employee identity. A session spawned beneath it does not inherit it.
 
 ## Review loop
