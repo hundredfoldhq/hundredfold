@@ -1,5 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, renderHook, screen, waitFor } from "@testing-library/react"
+import type { ReactNode } from "react"
+import { useHumanMentions } from "@/hooks/use-human-mentions"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Employee } from "@/lib/api"
@@ -76,5 +78,14 @@ describe("person chips by viewer", () => {
     renderBody("@build-lead nothing to decide here")
     expect(screen.getByTestId("employee-mention").textContent).toBe("Build Lead")
     expect(accounts.listPeople).not.toHaveBeenCalled()
+  })
+  it("hands the markdown the same mentions across re-renders when no directory is asked", () => {
+    auth.value = { principal: { kind: "operator" }, authState: { accountsEnabled: false, hasAccounts: false } }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    const { result, rerender } = renderHook(() => useHumanMentions(), { wrapper })
+    const first = result.current
+    rerender()
+    expect(result.current).toBe(first)
   })
 })
