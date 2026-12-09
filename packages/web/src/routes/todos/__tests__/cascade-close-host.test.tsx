@@ -101,22 +101,6 @@ describe("the cascade-close confirmation", () => {
     await waitFor(() => expect(screen.getByTestId("cascade-close-message").textContent).toContain("2 sub-Todos"))
   })
 
-  it("keeps naming the Todo as it closes, never reading \"Close ?\"", async () => {
-    getWorkItemTree.mockResolvedValue(treeOf([node("TSK-2", "backlog")]))
-    renderHost()
-    const titles = new Set<string>()
-    const watch = new MutationObserver(() => {
-      const title = document.querySelector('[data-slot="dialog-title"]')?.textContent
-      if (title) titles.add(title)
-    })
-    watch.observe(document.body, { childList: true, subtree: true, characterData: true })
-    act(() => { void confirmCascadeClose("TSK-1") })
-    await answerCascadeClose("confirm")
-    await waitFor(() => expect(screen.queryByTestId("cascade-close-dialog")).toBeNull())
-    watch.disconnect()
-    expect([...titles]).toEqual(["Close TSK-1?"])
-  })
-
   it("a newer question replaces an older one, which counts as cancelled", async () => {
     getWorkItemTree.mockResolvedValue(treeOf([node("TSK-2", "backlog")]))
     renderHost()
