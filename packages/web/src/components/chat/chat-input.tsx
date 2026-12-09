@@ -7,6 +7,8 @@ import { EmployeeAvatar } from '@/components/ui/employee-avatar'
 import { composerCardPresentation } from './chat-composer-presentation'
 import { useChatDraft } from './use-chat-draft'
 import { isCoarsePointer } from '@/lib/terminal-input'
+import { Clock, Send, X } from '@/components/ui/icon'
+import { SEND_BUTTON_HINT, SEND_BUTTON_LABEL, sendButtonMode, type SendButtonMode } from './send-button-mode'
 import { deliveryForSend, readSendDelivery, writeSendDelivery, type SendDelivery } from './send-delivery'
 
 interface Employee {
@@ -717,56 +719,80 @@ export function ChatInput({
               Send; absent (no box, no gap) unless voice is on. */}
           {voiceSlot}
 
-          {/* Send ↔ Stop — one persistent circular button with three states:
-                • stop  — a turn is streaming + interruptible (red square)
-                • ready — the field has content (solid accent arrow)
-                • idle  — empty field (muted, inert)
-              Background + arrow/stop crossfade keyed on the mode. */}
+          {/* One persistent circular button whose icon states what pressing it does:
+                • idle      — empty field, nothing running (muted, inert)
+                • send      — a draft, nothing running (solid accent arrow)
+                • queue     — a draft while a turn runs, delivery `queue`
+                              (accent-tinted clock: waits, never red)
+                • interrupt — a draft while a turn runs, delivery `now`
+                              (red-ringed plane with a cross: cancels the turn)
+                • stop      — no draft, a turn running (solid red square)
+              The mode comes from sendButtonMode(), fed by the same sendDelivery
+              sendText() reads. Glyphs crossfade keyed on the mode. */}
           {(() => {
-            const showStop = loading && !!onInterrupt
-            const mode: 'stop' | 'ready' | 'idle' =
-              showStop ? 'stop'
-              : hasContent ? 'ready'
-              : 'idle'
+            const mode = sendButtonMode({ running: loading, canInterrupt: !!onInterrupt, hasContent, delivery: sendDelivery })
             // Disabled only when there's genuinely nothing to do: an empty idle
-            // field, or the parent is blocking sends (waiting for a response) and
-            // we're not in stop mode.
+            // field, or the parent is blocking sends and there is no stop to offer.
             const isDisabled =
               mode === 'idle' ? true
               : mode === 'stop' ? false
               : disabled
-            const label = mode === 'stop' ? 'Stop' : 'Send message'
+            const glyph = (name: string, modes: SendButtonMode[]) => {
+              const on = modes.includes(mode)
+              return {
+                className: `absolute inset-0 flex items-center justify-center transition-all duration-200 ease-in-out ${on ? 'opacity-100 scale-100' : 'opacity-0 scale-50'}`,
+                'data-glyph': name,
+                'data-active': on ? 'true' : 'false',
+              }
+            }
             return (
               <button
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={() => {
-                  if (showStop) onInterrupt?.()
-                  else if (hasContent) handleSubmit()
-                  // empty field → nothing to do
+                  if (mode === 'stop') onInterrupt?.()
+                  else if (mode !== 'idle') handleSubmit()
                 }}
                 disabled={isDisabled}
-                aria-label={label}
-                title={label}
-                className={`relative w-[40px] h-[40px] md:w-[38px] md:h-[38px] rounded-full border-none flex items-center justify-center shrink-0 transition-[background-color,color,opacity] duration-200 ease-in-out ${
+                aria-label={SEND_BUTTON_LABEL[mode]}
+                title={SEND_BUTTON_HINT[mode]}
+                data-send-mode={mode}
+                className={`relative w-[40px] h-[40px] md:w-[38px] md:h-[38px] rounded-full border-none flex items-center justify-center shrink-0 transition-[background-color,color,opacity,box-shadow] duration-200 ease-in-out ${
                   mode === 'stop'
                     ? 'bg-[var(--system-red)] text-white cursor-pointer'
-                    : mode === 'ready'
-                      ? 'bg-[var(--accent)] text-[var(--accent-contrast)] cursor-pointer'
-                      : 'bg-[var(--fill-tertiary)] text-[var(--text-quaternary)] cursor-default'
+                    : mode === 'interrupt'
+                      ? 'bg-[color-mix(in_srgb,var(--system-red)_16%,transparent)] text-[var(--system-red)] shadow-[inset_0_0_0_1.5px_var(--system-red)] cursor-pointer'
+                      : mode === 'queue'
+                        ? 'bg-[var(--accent-fill)] text-[var(--accent)] shadow-[inset_0_0_0_1.5px_var(--accent)] cursor-pointer'
+                        : mode === 'send'
+                          ? 'bg-[var(--accent)] text-[var(--accent-contrast)] cursor-pointer'
+                          : 'bg-[var(--fill-tertiary)] text-[var(--text-quaternary)] cursor-default'
                 }`}
               >
                 {/* Send arrow */}
-                <span className={`absolute inset-0 flex items-center justify-center transition-all duration-200 ease-in-out ${mode === 'stop' ? 'opacity-0 scale-50' : 'opacity-100 scale-100'}`}>
+                <span {...glyph('arrow', ['idle', 'send'])}>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                     <line x1="12" y1="19" x2="12" y2="5" />
                     <polyline points="5 12 12 5 19 12" />
                   </svg>
                 </span>
                 {/* Stop square */}
-                <span className={`absolute inset-0 flex items-center justify-center transition-all duration-200 ease-in-out ${mode === 'stop' ? 'opacity-100 scale-100' : 'opacity-0 scale-50'}`}>
+                <span {...glyph('stop', ['stop'])}>
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
                     <rect x="4" y="4" width="16" height="16" rx="2" />
                   </svg>
+                </span>
+                {/* Queue: a clock, "this goes after the running turn" */}
+                <span {...glyph('queue', ['queue'])}>
+                  <Clock size={24} />
+                </span>
+                {/* Interrupt: the send plane with a cross badge, "cancel, then send" */}
+                <span {...glyph('interrupt', ['interrupt'])}>
+                  <span className="relative flex">
+                    <Send size={22} />
+                    <span className="absolute -bottom-1 -right-1.5 flex h-[14px] w-[14px] items-center justify-center rounded-full bg-[var(--system-red)] text-white">
+                      <X size={11} />
+                    </span>
+                  </span>
                 </span>
               </button>
             )
