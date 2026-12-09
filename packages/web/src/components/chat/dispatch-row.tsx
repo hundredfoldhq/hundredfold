@@ -42,7 +42,7 @@ export function SessionMessagedRow({ sessionId, message, failed }: { sessionId: 
       <span className="shrink-0 text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-secondary)]">
         {failed ? 'Could not message session' : 'Messaged session'}
       </span>
-      <span className="min-w-0 max-w-[16rem] shrink text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-secondary)]">
+      <span className="flex min-w-0 max-w-[16rem] shrink overflow-hidden text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-secondary)]">
         <SessionLink sessionId={sessionId} />
       </span>
       {message && (

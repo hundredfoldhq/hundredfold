@@ -1,6 +1,4 @@
-import { stripMarkdown } from '@/lib/strip-markdown'
-import { clockTime, CommsLedgerRow } from './comms-callout'
-import type { CommsPeekData } from './thread-peek'
+import { InlineSessionMessage } from './inline-session-message'
 import type { Message } from '@/lib/conversations'
 
 export interface TeammateReplyData {
@@ -92,47 +90,28 @@ interface TeammateReplyProps {
   data: TeammateReplyData
   timestamp: number
   messageId: string
-  /** Open the read-only report panel (peek). */
-  onPeek?: (peek: CommsPeekData) => void
-  dense?: boolean
   arriving?: boolean
   arrivalDelayMs?: number
 }
 
-export function TeammateReply({ data, timestamp, messageId, onPeek, dense, arriving, arrivalDelayMs }: TeammateReplyProps) {
+/** A child session's reply or failure, inline in the thread: its name (a link to the child),
+ *  then what it said. The child's full final message when the gateway persisted it, else the banner's preview. */
+export function TeammateReply({ data, timestamp, messageId, arriving, arrivalDelayMs }: TeammateReplyProps) {
   const error = data.kind === 'error'
-  const hint = stripMarkdown(data.preview.split('\n')[0]) || (error ? "Couldn't finish" : '')
-  const time = clockTime(timestamp)
-
-  const open = () => {
-    if (onPeek) {
-      onPeek({
-        kind: data.kind,
-        employee: data.employee,
-        displayName: data.employeeDisplay,
-        sessionId: data.childSessionId,
-        messageId,
-        timestamp,
-        preview: data.preview,
-        fullMessage: data.fullMessage,
-      })
-    }
-  }
-
+  const text = data.fullMessage || data.preview || (error ? "Couldn't finish" : '')
   return (
-    <CommsLedgerRow
-      employee={data.employee}
+    <InlineSessionMessage
+      sessionId={data.childSessionId}
       displayName={data.employeeDisplay}
-      hint={hint}
-      time={time}
+      employee={data.employee}
+      text={text}
+      timestamp={timestamp}
+      messageId={messageId}
+      state={data.kind}
       error={error}
-      dense={dense}
+      ariaLabel={(name, time) => `${name} ${error ? "couldn't finish" : 'replied'}, ${time}`}
       arriving={arriving}
       arrivalDelayMs={arrivalDelayMs}
-      ariaLabel={`${data.employeeDisplay} ${error ? "couldn't finish" : 'replied'}, ${time}. Open report.`}
-      stateAttr={data.kind}
-      sourceId={messageId}
-      onOpen={data.childSessionId && onPeek ? open : undefined}
     />
   )
 }

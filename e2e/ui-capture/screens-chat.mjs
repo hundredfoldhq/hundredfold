@@ -36,7 +36,7 @@ export const CHAT_SCREENS = [
     prepare: async (page) => {
       // A build before the inline rows has no Show more: the screen is then the click-through it always was.
       const more = page.getByRole('button', { name: 'Show more' })
-      if (await more.count()) await more.first().click()
+      while (await more.count()) await more.first().click()
       await page.waitForTimeout(500)
     },
   },
@@ -48,10 +48,12 @@ export const CHAT_SCREENS = [
     url: (f) => `/?session=${f.sessionMessagesSession}`,
     ready: 'Ask the changelog reviewer for a wording pass',
     prepare: async (page) => {
-      const link = page.getByRole('link', { name: 'Review the changelog wording' })
+      const link = page.getByRole('link', { name: 'Review the changelog wording', exact: true })
       if (!(await link.count())) return // before the inline rows there is no link to follow
+      const target = await link.first().getAttribute('data-session-id')
       await link.first().click()
-      await page.getByRole('heading', { name: 'Review the changelog wording' }).or(page.getByText('Review the changelog wording', { exact: true }).first()).waitFor({ timeout: 10_000 })
+      // The address, not the visible text: the link itself carries the same words.
+      await page.waitForURL((url) => url.searchParams.get('session') === target, { timeout: 10_000 })
       await page.waitForTimeout(600)
     },
   },

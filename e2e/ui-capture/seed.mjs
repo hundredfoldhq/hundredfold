@@ -111,6 +111,10 @@ function seedSessionMessagesChat(db) {
   const peerId = crypto.randomUUID()
   insertSession.run(chatId, 'sandbox:4', 'web:sandbox:4', 'Session messages', 'Session messages', stamp, stamp)
   insertSession.run(peerId, 'sandbox:5', 'web:sandbox:5', 'Review the changelog wording', 'Review the changelog wording', stamp, stamp)
+  // A title as long as a pasted prompt makes one: the outgoing row has to keep its own width for it.
+  const longTitle = 'Review the changelog wording against the style notes and the release checklist before the candidate ships to everyone'
+  const longPeerId = crypto.randomUUID()
+  insertSession.run(longPeerId, 'sandbox:6', 'web:sandbox:6', longTitle, longTitle, stamp, stamp)
   const insert = db.prepare('INSERT INTO messages (id, session_id, role, content, timestamp, seq, tool_call, tool_id, meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
   const longReport = [
     'I read through the changelog and found three places to tighten:',
@@ -128,6 +132,9 @@ function seedSessionMessagesChat(db) {
     ['assistant', 'Used mcp__hundredfold__send_to_session', 'mcp__hundredfold__send_to_session', 'tool-1', JSON.stringify({ tool: { input: { sessionId: peerId, message: 'Could you review the changelog wording against the style notes?' }, output: 'queued' } })],
     ['notification', '📨 From reviewer: Looking now.', null, null, relay('Looking now.')],
     ['notification', '📨 From reviewer: I read through the changelog…', null, null, relay(longReport)],
+    ['assistant', 'Used mcp__hundredfold__send_to_session', 'mcp__hundredfold__send_to_session', 'tool-2', JSON.stringify({ tool: { input: { sessionId: longPeerId, message: 'Please also check the release checklist.' }, output: 'queued' } })],
+    ['notification', '📩 Reviewer replied\nThe checklist is complete.', null, null, JSON.stringify({ kind: 'child-reply', employee: 'reviewer', employeeDisplay: 'Reviewer', childSessionId: peerId, fullMessage: 'The checklist is complete; nothing is missing.' })],
+    ['notification', '📩 Reviewer replied\n' + longReport.slice(0, 200), null, null, JSON.stringify({ kind: 'child-reply', employee: 'reviewer', employeeDisplay: 'Reviewer', childSessionId: peerId, fullMessage: longReport })],
     ['assistant', 'The reviewer found three places to tighten and says nothing else blocks the release candidate.', null, null, JSON.stringify({ assistantPhase: 'final' })],
   ]
   rows.forEach(([role, content, toolCall, toolId, meta], i) => insert.run(crypto.randomUUID(), chatId, role, content, now - (rows.length - i) * 60_000, i + 1, toolCall, toolId, meta))

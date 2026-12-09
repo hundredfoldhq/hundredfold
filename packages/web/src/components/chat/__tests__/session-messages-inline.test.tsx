@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { render } from './session-providers'
 import { ChatMessages, groupMessages, partitionForFold } from '../chat-messages'
-import { RELAY_COLLAPSE_CHARS } from '../agent-relay'
 import { dispatchTargetOf } from '../dispatch-row'
 import type { Message } from '@/lib/conversations'
 
@@ -77,6 +76,20 @@ describe('outgoing session messages', () => {
     expect(openSession).not.toHaveBeenCalled()
   })
 
+  it('keeps a long title to its own width so it cannot run over the quoted text', async () => {
+    const title = 'Review the changelog wording against the style notes and the release checklist before the candidate ships to everyone'
+    getSessions.mockResolvedValue({ sessions: [{ id: 'sess-long', title, employee: 'dev-one' }], counts: {}, perGroup: 50 })
+    render(<ChatMessages messages={[sendCall({ sessionId: 'sess-long', message: 'Please check.' })]} loading={false} />)
+    const link = await screen.findByRole('link', { name: title })
+    // jsdom cannot lay out; pin the class contract that does: the link truncates inside a clipped, width-capped flex wrapper.
+    expect(link.className).toContain('truncate')
+    expect(link.title).toBe(title)
+    const wrapper = link.parentElement!
+    expect(wrapper.className).toMatch(/\bflex\b/)
+    expect(wrapper.className).toContain('overflow-hidden')
+    expect(wrapper.className).toContain('max-w-[16rem]')
+  })
+
   it('names an untitled session by its employee', async () => {
     render(<ChatMessages messages={[sendCall({ sessionId: 'sess-untitled', message: 'hi' })]} loading={false} />)
     expect(await screen.findByRole('link', { name: 'Developer Two' })).toBeTruthy()
@@ -142,8 +155,16 @@ describe('incoming session messages', () => {
     expect(onPeek).not.toHaveBeenCalled()
   })
 
+  it('clips at exactly 480 characters: 480 stays whole, 481 collapses', () => {
+    const { unmount } = render(<ChatMessages messages={[relay('x'.repeat(480))]} loading={false} />)
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
+    unmount()
+    render(<ChatMessages messages={[relay('x'.repeat(481))]} loading={false} />)
+    expect(screen.getByRole('button', { name: 'Show more' })).toBeTruthy()
+  })
+
   it('collapses a long body behind Show more and expands it in place', () => {
-    const long = `${'A long status report line. '.repeat(Math.ceil(RELAY_COLLAPSE_CHARS / 20))}END`
+    const long = `${'A long status report line. '.repeat(30)}END`
     const { container } = render(<ChatMessages messages={[relay(long)]} loading={false} />)
     expect(container.querySelector('[data-relay-body="clipped"]')).toBeTruthy()
     const toggle = screen.getByRole('button', { name: 'Show more' })
@@ -197,5 +218,39 @@ describe('session messages stay in the thread', () => {
     expect(container.querySelector('[data-comms-state="relay"]')).toBeTruthy()
     expect(container.querySelector('[data-comms-state="relay"]')!.closest('[data-fold-region]')).toBeNull()
     await waitFor(() => expect(screen.getAllByRole('link', { name: 'Fix the checkout flow' }).length).toBe(2))
+  })
+})
+
+describe('callbacks from child sessions', () => {
+  const reply = (id: string, ts: number): Message => ({
+    id,
+    role: 'notification',
+    content: '📩 Dev One replied\nDone.',
+    timestamp: ts,
+    meta: { kind: 'child-reply', employee: 'dev-one', employeeDisplay: 'Dev One', childSessionId: 'sess-titled', fullMessage: 'Done, all green.' },
+  })
+
+  it('stays in the thread, outside the fold, when a turn closes', () => {
+    const messages: Message[] = [
+      { id: 'u', role: 'user', content: 'Go.', timestamp: T0 },
+      { id: 't', role: 'assistant', content: 'Used file_read', timestamp: T0 + 1_000, toolCall: 'file_read' },
+      reply('c', T0 + 2_000),
+      { id: 'a', role: 'assistant', content: 'All done.', timestamp: T0 + 3_000 },
+    ]
+    const { container } = render(<ChatMessages messages={messages} loading={false} />)
+    const card = container.querySelector('[data-comms-state="reply"]')!
+    expect(card.closest('[data-fold-region]')).toBeNull()
+    expect(screen.getByText('Done, all green.')).toBeTruthy()
+  })
+
+  it('does not fold a callback burst either', () => {
+    const messages: Message[] = [
+      { id: 'u', role: 'user', content: 'Go.', timestamp: T0 },
+      reply('c1', T0 + 1_000),
+      reply('c2', T0 + 2_000),
+      { id: 'a', role: 'assistant', content: 'All done.', timestamp: T0 + 3_000 },
+    ]
+    const { container } = render(<ChatMessages messages={messages} loading={false} />)
+    expect(container.querySelector('[data-comms-burst="2"]')!.closest('[data-fold-region]')).toBeNull()
   })
 })

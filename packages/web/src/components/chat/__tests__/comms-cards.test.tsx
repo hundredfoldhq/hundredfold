@@ -116,7 +116,7 @@ describe('agent relays', () => {
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.getByText('Growth Ops')).toBeTruthy()
     expect(screen.getByText('A legacy relay with no meta.')).toBeTruthy()
-    expect(container.querySelector('[data-comms-interactive="false"]')).toBeTruthy()
+    expect(container.querySelector('[data-comms-state="relay"]')).toBeTruthy()
   })
 
   it('renders the relay inline with a hop badge and no meta verb', () => {

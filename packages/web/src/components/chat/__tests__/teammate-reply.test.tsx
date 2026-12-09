@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { render } from './session-providers'
 import { ChatMessages, formatMessage } from '../chat-messages'
 import { cleanLikeGateway, parseTeammateReply } from '../teammate-reply'
 import { ThreadPeek, type CommsPeekData } from '../thread-peek'
@@ -96,61 +97,47 @@ describe('teammate replies', () => {
     }))).toMatchObject({ kind: 'reply', childSessionId: 'child-123', fullMessage: 'The whole reply.' })
   })
 
-  it('renders the T1 ledger line: chip + name + gist, no meta verb, no expand-in-place', () => {
-    const { container } = render(<ChatMessages messages={[replyMessage()]} loading={false} onPeek={vi.fn()} />)
+  it('renders the reply inline: the child\'s name as a link, then what it said', () => {
+    const openSession = vi.fn()
+    const { container } = render(<ChatMessages messages={[replyMessage()]} loading={false} onPeek={vi.fn()} />, { openSession })
 
-    // One line: name + stripped-markdown gist. The "replied" verb is cut —
-    // an employee voice appearing in the thread IS a reply.
-    expect(screen.getByText('Design Lead')).toBeTruthy()
-    expect(screen.getByText('Canvas direction is ready.')).toBeTruthy()
-    expect(screen.queryByText('replied')).toBeNull()
+    // The message is in the thread; nothing to click to read it.
+    expect(container.textContent).toContain('Canvas direction is ready.')
     expect(screen.queryByText(/📩/)).toBeNull()
     expect(container.querySelector('.notification-msg-bubble')).toBeNull()
-
-    // The row is a drill-in, not a disclosure: no aria-expanded anywhere.
-    const row = screen.getByRole('button', { name: /Design Lead replied.*Open report/ })
-    expect(row.getAttribute('aria-expanded')).toBeNull()
-    expect(container.querySelector('[data-comms-state="reply"]')).toBeTruthy()
-  })
-
-  it('opens the report peek with the callback payload on click', () => {
-    const onPeek = vi.fn()
-    const message = replyMessage({ id: 'reply-1' })
-    render(<ChatMessages messages={[message]} loading={false} onPeek={onPeek} />)
-
-    fireEvent.click(screen.getByRole('button', { name: /Open report/ }))
-    expect(onPeek).toHaveBeenCalledWith({
-      kind: 'reply',
-      employee: 'design-lead',
-      displayName: 'Design Lead',
-      sessionId: 'child-123',
-      messageId: 'reply-1',
-      timestamp: message.timestamp,
-      preview: 'Canvas **direction** is ready.',
-      fullMessage: undefined,
-    })
-  })
-
-  it('never bypasses the preview controller when it is absent', () => {
-    const { container } = render(<ChatMessages messages={[replyMessage()]} loading={false} />)
     expect(screen.queryByRole('button', { name: /Open report/ })).toBeNull()
-    expect(container.querySelector('[data-comms-interactive="false"]')).toBeTruthy()
+    expect(container.querySelector('[data-comms-state="reply"]')?.closest('.assistant-msg-row')).toBeTruthy()
+    expect(screen.getByRole('group', { name: /Design Lead replied/ })).toBeTruthy()
+
+    // The name opens the child's session in the app's tab system, not the report panel.
+    fireEvent.click(screen.getByRole('link', { name: 'Design Lead' }))
+    expect(openSession).toHaveBeenCalledWith('child-123')
   })
 
-  it('keeps a legacy callback without a child id non-interactive', () => {
-    const onPeek = vi.fn()
+  it('shows the child\'s full message when the gateway persisted it, clipped behind Show more when long', () => {
+    const long = Array.from({ length: 9 }, (_, i) => `Finding ${i}.`).join('\n\n')
+    const { container } = render(<ChatMessages messages={[replyMessage({ meta: { kind: 'child-reply', employee: 'design-lead', employeeDisplay: 'Design Lead', childSessionId: 'child-123', fullMessage: long } })]} loading={false} />)
+    expect(screen.getByText('Finding 0.')).toBeTruthy()
+    expect(container.querySelector('[data-relay-body="clipped"]')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    expect(container.querySelector('[data-relay-body="full"]')).toBeTruthy()
+    expect(screen.getByText('Finding 8.')).toBeTruthy()
+  })
+
+  it('renders a legacy callback without a child id inline, with the name as plain text', () => {
     const message: Message = {
       id: 'legacy-no-target',
       role: 'notification',
       content: '📩 Design Lead replied\nLegacy preview',
       timestamp: 1,
     }
-    const { container } = render(<ChatMessages messages={[message]} loading={false} onPeek={onPeek} />)
-    expect(screen.queryByRole('button', { name: /Open report/ })).toBeNull()
-    expect(container.querySelector('[data-comms-interactive="false"]')).toBeTruthy()
+    render(<ChatMessages messages={[message]} loading={false} />)
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.getByText('Design Lead')).toBeTruthy()
+    expect(screen.getByText('Legacy preview')).toBeTruthy()
   })
 
-  it('renders errors as a tinted ledger line while ordinary notifications keep the banner', () => {
+  it('renders errors inline, tinted, while ordinary notifications keep the banner', () => {
     const messages: Message[] = [
       {
         id: 'error',

@@ -51,7 +51,7 @@ function useSessionRow(sessionId: string | undefined): { row: SessionRow; gone: 
   const sessions = useSessions()
   const listed = sessionId ? sessions.data?.find((session) => session.id === sessionId) : undefined
   const byId = useQuery({
-    queryKey: [...queryKeys.sessions.detail(sessionId ?? ''), 'name'] as const,
+    queryKey: queryKeys.sessionLinkName(sessionId ?? ''),
     queryFn: () => api.getSession(sessionId as string, { messages: false }),
     enabled: Boolean(sessionId) && !listed && sessions.isSuccess,
     retry: false,
@@ -103,6 +103,7 @@ export function SessionLink({ sessionId, fallbackLabel, className = '' }: Sessio
       data-testid={`session-link-${sessionId}`}
       data-session-id={sessionId}
       data-pane-focus-preserving
+      title={label}
       className={`${LINK_CLASS} ${className}`}
     >
       {label}

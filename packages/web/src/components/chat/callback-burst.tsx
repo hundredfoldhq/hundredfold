@@ -3,7 +3,6 @@ import { EmployeeAvatar } from '@/components/ui/employee-avatar'
 import { clockTime } from './comms-callout'
 import { commsArrivalDelayMs } from './message-arrival'
 import { TeammateReply, type TeammateReplyData } from './teammate-reply'
-import type { CommsPeekData } from './thread-peek'
 import type { Message } from '@/lib/conversations'
 
 /**
@@ -34,12 +33,11 @@ export function formatBurstRange(first: number, last: number): string {
 
 interface CallbackBurstProps {
   entries: BurstEntry[]
-  onPeek?: (peek: CommsPeekData) => void
   /** Message ids that just arrived live, with their stagger index (+90ms each). */
   arrivals?: Map<string, number>
 }
 
-export function CallbackBurst({ entries, onPeek, arrivals }: CallbackBurstProps) {
+export function CallbackBurst({ entries, arrivals }: CallbackBurstProps) {
   const first = entries[0].msg.timestamp
   const last = entries[entries.length - 1].msg.timestamp
   const range = formatBurstRange(first, last)
@@ -70,7 +68,7 @@ export function CallbackBurst({ entries, onPeek, arrivals }: CallbackBurstProps)
               {index > 0 && (
                 <span aria-hidden="true" className="size-[2.5px] shrink-0 rounded-full bg-[var(--text-quaternary)] opacity-45" />
               )}
-              <span className="truncate text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-quaternary)] [font-variant-numeric:tabular-nums]">
+              <span className="truncate text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] [font-variant-numeric:tabular-nums]">
                 {word}
               </span>
             </Fragment>
@@ -86,8 +84,6 @@ export function CallbackBurst({ entries, onPeek, arrivals }: CallbackBurstProps)
               data={entry.data}
               timestamp={entry.msg.timestamp}
               messageId={entry.messageId}
-              onPeek={onPeek}
-              dense
               arriving={arrivalIndex !== undefined}
               arrivalDelayMs={arrivalIndex !== undefined ? commsArrivalDelayMs(arrivalIndex) : undefined}
             />
