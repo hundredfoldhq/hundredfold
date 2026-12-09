@@ -10,7 +10,7 @@ import { TODO_DISPATCHER_NAME, isSystemEmployeeName } from "./system-employees.j
 import type { Employee, Session } from "../shared/types.js";
 import { STICKY_STATUSES, getWorkItem, getWorkItemTree, type WorkItem } from "../work-items/store.js";
 import { isExecutionAttempt } from "../work-items/link-role.js";
-import { recordedDelegateSessionId } from "../work-items/employee-session-delegation.js";
+import { hasDelegationEventBy } from "../work-items/event-log.js";
 import { neverReachedEngine } from "../sessions/engine-reach.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 
@@ -191,13 +191,12 @@ function newerDispatcher(session: Session, item: WorkItem): Session | undefined 
     && (other.createdAt.localeCompare(session.createdAt) || other.id.localeCompare(session.id)) > 0);
 }
 
-/** Whether this Dispatcher has already handed the Todo on: one of its own
- *  delegates is linked to the Todo as an execution attempt, or its brief
- *  landed in a session somebody else started (which spawns no child). */
+/** Whether this Dispatcher has already handed the Todo on, judged from the Todo's history: a delegation
+ *  link it made (`session_linked`, `via: delegation`), or a brief it landed in a session that was already
+ *  linked (`delegation_landed`). Neither the delegate's live rows nor its briefs are read, so detaching or
+ *  deleting the delegate cannot make the Dispatcher look un-spent. */
 function dispatcherHasHandedOff(callerId: string, item: WorkItem): boolean {
-  return listSessionsByWorkItem(item.id)
-    .some((attempt) => isExecutionAttempt(attempt) && attempt.parentSessionId === callerId)
-    || recordedDelegateSessionId(item.id, callerId) !== undefined;
+  return hasDelegationEventBy(item.id, `session:${callerId}`);
 }
 
 /** A Dispatcher the gateway started on THIS Todo, whether or not it has handed it on since. */

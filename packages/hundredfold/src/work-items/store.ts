@@ -956,6 +956,7 @@ export function getWorkItemSpend(id: string): number {
  * does not churn `work_items.updated_at` or the event log.
  *
  * `via` (`delegation` | `dispatch`) is recorded on the event: board hooks key on it.
+ * Returns whether the link was written (false for a redundant re-link, which records nothing).
  *
  * `selfStarted` marks the link as one a session made by starting its own Todo
  * with no dispatch (`gateway/todo-self-start.ts`); any other link clears the
@@ -968,11 +969,11 @@ export function linkSession(
   actor?: string | null,
   role: WorkItemLinkRole = 'execute',
   opts: { selfStarted?: boolean; via?: 'delegation' | 'dispatch' } = {},
-): void {
+): boolean {
   const db = initDb();
   const todoId = parseTodoId(workItemId);
   const now = new Date().toISOString();
-  const txn = db.transaction(() => {
+  const txn = db.transaction((): boolean => {
     const session = db
       .prepare('SELECT work_item_id, work_item_role, employee FROM sessions WHERE id = ?')
       .get(sessionId) as { work_item_id: string | null; work_item_role: string | null; employee: string | null } | undefined;
@@ -983,7 +984,7 @@ export function linkSession(
     // Already linked to this exact item, for the same reason → no write, no
     // `updated_at` bump. A re-link that CHANGES the role still writes: the role
     // is what the self-review ban reads, and a stale one is not a detail.
-    if (session.work_item_id === todoId && toWorkItemLinkRole(session.work_item_role) === role) return;
+    if (session.work_item_id === todoId && toWorkItemLinkRole(session.work_item_role) === role) return false;
     const meta = opts.selfStarted
       ? `json_set(COALESCE(transport_meta, '{}'), '$.${SELF_STARTED_META_KEY}', ?)`
       : `json_remove(transport_meta, '$.${SELF_STARTED_META_KEY}')`;
@@ -998,8 +999,9 @@ export function linkSession(
       actor,
       detail: { sessionId, role, ...(session.employee ? { employee: session.employee } : {}), ...(opts.selfStarted ? { selfStarted: true } : {}), ...(opts.via ? { via: opts.via } : {}) },
     });
+    return true;
   });
-  txn();
+  return txn();
 }
 
 /** The session meta key naming the Todo a session linked itself to by starting it. */

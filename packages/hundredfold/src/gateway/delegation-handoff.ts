@@ -15,7 +15,7 @@ import { recordLandedBrief, reportsUpTo, startBriefTurn } from "../work-items/em
 import { toWorkItemLinkRole } from "../work-items/link-role.js";
 import { reconcileWorkItem } from "../work-items/reconcile.js";
 import { openWorkItemRun } from "../work-items/runs.js";
-import { getWorkItem, linkSession, type WorkItem } from "../work-items/store.js";
+import { appendWorkItemEvent, getWorkItem, linkSession, type WorkItem } from "../work-items/store.js";
 import { persistAndEmitActivityBlock, type ChatActivityContext } from "./chat-activity.js";
 import { rehomeAttachmentsToSession } from "./files.js";
 import { surfaceManagerVisibility } from "./manager-visibility.js";
@@ -183,7 +183,12 @@ export function relinkRole(session: Session, role: WorkItemLinkRole): WorkItemLi
 export function landInLiveSession(input: LandInLiveSessionInput): void {
   const { workItem, session } = input;
   rehomeAttachmentsToSession(input.attachments, session.id);
-  linkSession(workItem.id, session.id, input.actor, relinkRole(session, input.role), { via: "delegation" });
+  const linked = linkSession(workItem.id, session.id, input.actor, relinkRole(session, input.role), { via: "delegation" });
+  // A brief landing in a session already linked in that role changes no link, so `linkSession` writes nothing.
+  // The hand-off is still recorded, as its own kind: a duplicate `session_linked` would read as a changed link.
+  if (!linked) {
+    appendWorkItemEvent({ workItemId: workItem.id, kind: "delegation_landed", actor: input.actor, detail: { sessionId: session.id, via: "delegation" } });
+  }
   input.claim.bind(session.id);
   if (input.delegateEmployee?.displayName) {
     updateSession(session.id, { transportMeta: { ...(session.transportMeta ?? {}), delegationEmployeeDisplay: input.delegateEmployee.displayName } });

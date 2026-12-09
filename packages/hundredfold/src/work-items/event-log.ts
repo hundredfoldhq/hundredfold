@@ -36,6 +36,8 @@ export type WorkItemEventKind =
   | 'session_linked'
   | 'session_detached'
   | 'session_reattached'
+  // A delegation's brief landed in a session already linked to the Todo in that role, so no link changed.
+  | 'delegation_landed'
   // History only: Todo approvals are gone, but an older gateway's rows remain.
   | 'approval_requested'
   | 'approval_decided'
@@ -276,6 +278,24 @@ function latestDetachEvidenceFloorAt(workItemId: string): string | undefined {
     )
     .get(workItemId) as { floor: string | null } | undefined;
   return typeof row?.floor === 'string' && row.floor ? row.floor : undefined;
+}
+
+/**
+ * Whether `actor` has handed this Todo on: it linked a delegate (`session_linked`, `via: delegation`),
+ * or its brief landed in a session that was already linked (`delegation_landed`). History only, so a
+ * detach that deletes the delegate's rows, or a brief that was consumed, cannot un-spend the delegator.
+ */
+export function hasDelegationEventBy(workItemId: string, actor: string): boolean {
+  const row = initDb()
+    .prepare(
+      `SELECT 1 FROM work_item_events
+       WHERE work_item_id = ? AND actor = ?
+         AND (kind = 'delegation_landed'
+              OR (kind = 'session_linked' AND CASE WHEN json_valid(detail) THEN json_extract(detail, '$.via') END = 'delegation'))
+       LIMIT 1`,
+    )
+    .get(workItemId, actor);
+  return row !== undefined;
 }
 
 /** The later of two instants, either of which may be absent. ISO-8601 strings sort as time does. */

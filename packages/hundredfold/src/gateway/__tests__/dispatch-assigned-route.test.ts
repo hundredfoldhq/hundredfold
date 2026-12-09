@@ -7,6 +7,7 @@ import {
   dispatch,
   dispatchAs,
   employeeSession,
+  linkedAttempt,
   registry,
   sessionsOf,
   startDispatchHarness,
@@ -431,18 +432,14 @@ describe("a Dispatcher whose claim expired before it handed off", () => {
   });
 
   // A delegation that lands in a session somebody else started spawns no
-  // child of the Dispatcher; its brief record is the only trace of the hand-off.
+  // child of the Dispatcher; the landing event is the only durable trace of the hand-off.
   it("treats a brief the Dispatcher landed in an existing session as its hand-off", async () => {
     const { item, dispatcherId } = await blockedThenExpired("Brief landed in a live session, claim expired");
-    const { recordLandedBrief } = await import("../../work-items/employee-session-delegation.js");
-    const live = employeeSession("first-worker", "live:1");
-    recordLandedBrief({
-      briefKey: `queue:${live.id}`,
-      workItemId: item.id,
-      employee: "first-worker",
-      sessionId: live.id,
-      delegatorSessionId: dispatcherId,
-    });
+    const live = linkedAttempt(item.id, "first-worker", "idle", "live:1");
+
+    const landed = await delegate(dispatcherId, item.id, "first-worker");
+    expect(landed.status).toBe(200);
+    expect(landed.body.sessionId).toBe(live.id);
 
     const again = await delegate(dispatcherId, item.id, "second-worker");
 
