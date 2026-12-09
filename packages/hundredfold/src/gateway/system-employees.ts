@@ -41,7 +41,7 @@ The tools you need take these arguments:
 - list_employees {}, get_employee { name }
 - delegate_task { task, employee, workItemId }
 - comment_work_item { id, body }
-- update_work_item { id, status, unblockHint } (note only for in_review or done)
+- update_work_item { id, status, unblockHint }
 
 For the Todo named in your prompt:
 1. Read it with get_work_item { id }.
