@@ -16,7 +16,7 @@ import type { Employee } from "@/lib/api"
 import { activeFilterCount, type TodoFilters } from "@/lib/todos"
 import { DATE_OPTIONS, DUE_OPTIONS, SOURCE_OPTIONS, STATUS_OPTIONS } from "./filter-options"
 import { useLabelRegistry } from "./use-todos"
-import { sprintFilterLabel, useSprints } from "./sprints/use-sprints"
+import { sprintFilterLabel, toggleSprintFilter, useSprints } from "./sprints/use-sprints"
 import { SprintFilterItems } from "./sprints/sprint-filter-items"
 import { SearchLauncher } from "./search-launcher"
 import { LazyTodoFilterSheet } from "./todo-filter-sheet-lazy"
@@ -199,7 +199,7 @@ export function FilterBar({
     ? (labelRegistry.data ?? []).find((l) => l.name === filters.label || l.id === filters.label) ?? { name: filters.label, color: null }
     : null
 
-  const sprintLabel = sprintFilterLabel(filters.sprint, sprints.data)
+  const sprintLabel = sprintFilterLabel(filters.sprints, sprints.data)
 
   if (board && !mobile) {
     return (
@@ -239,11 +239,11 @@ export function FilterBar({
           )}
         </ValueChip>
 
-        <ValueChip label="Sprint" set={!!filters.sprint} display={sprintLabel} testId="filter-chip-sprint">
+        <ValueChip label="Sprint" set={!!filters.sprints?.length} display={sprintLabel} testId="filter-chip-sprint">
           <SprintFilterItems
-            value={filters.sprint}
+            value={filters.sprints}
             sprints={sprints.data}
-            onChoose={(sprint) => onChange({ ...filters, sprint })}
+            onChoose={(sprint) => onChange({ ...filters, sprints: sprint === undefined ? undefined : toggleSprintFilter(filters.sprints, sprint, sprints.data) })}
             onManage={onManageSprints}
             itemClassName={ITEM_CLASS}
           />

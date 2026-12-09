@@ -38,8 +38,23 @@ describe("useBoardFilters — URL and storage reconcile", () => {
 
   it("a URL that names a filter wins, and is remembered for next time", () => {
     const { result } = renderFilters("/todos/b/home?sprint=active&person=%40operator&agent=scout")
-    expect(result.current.filters).toEqual({ status: "open", sprint: "active", person: "@operator", agent: "scout" })
+    expect(result.current.filters).toEqual({ status: "open", sprints: ["active"], person: "@operator", agent: "scout" })
     expect(localStorage.getItem(BOARD_FILTERS_STORAGE_KEY)).toBe("person=%40operator&agent=scout&sprint=active")
+  })
+
+  it("several sprints round-trip through the URL and storage, and a reload keeps them", () => {
+    const first = renderFilters("/todos/b/home")
+    act(() => first.result.current.setFilters({ status: "open", sprints: ["none", "active"] }))
+    expect(first.result.current.search).toBe("sprint=none&sprint=active")
+    expect(localStorage.getItem(BOARD_FILTERS_STORAGE_KEY)).toBe("sprint=none&sprint=active")
+    first.unmount()
+    // A fresh tab with nothing in the URL restores both; a shared link carries both.
+    const tab = renderFilters("/todos/b/home")
+    expect(tab.result.current.filters).toEqual({ status: "open", sprints: ["none", "active"] })
+    tab.unmount()
+    localStorage.clear()
+    const link = renderFilters("/todos/b/home?sprint=none&sprint=active")
+    expect(link.result.current.filters).toEqual({ status: "open", sprints: ["none", "active"] })
   })
 
   it("an old link with the single Assignee filter opens as the matching filter, and is remembered in the new form", () => {
@@ -65,13 +80,13 @@ describe("useBoardFilters — URL and storage reconcile", () => {
     const { result } = renderFilters("/todos/b/home")
     // A fresh mount (a new tab / a board switch that dropped the query) restores
     // the operator's view rather than resetting it.
-    expect(result.current.filters).toEqual({ status: "open", sprint: "active" })
+    expect(result.current.filters).toEqual({ status: "open", sprints: ["active"] })
     expect(result.current.search).toBe("sprint=active")
   })
 
   it("a set writes both the URL and storage, and a clear sticks", () => {
     const { result } = renderFilters("/todos/b/home")
-    act(() => result.current.setFilters({ status: "open", sprint: "active" }))
+    act(() => result.current.setFilters({ status: "open", sprints: ["active"] }))
     expect(result.current.search).toBe("sprint=active")
     expect(localStorage.getItem(BOARD_FILTERS_STORAGE_KEY)).toBe("sprint=active")
 
@@ -94,7 +109,7 @@ describe("useBoardFilters — URL and storage reconcile", () => {
       source: "cron",
       date: "week",
       label: "infra",
-      sprint: "active",
+      sprints: ["active"],
       due: "overdue",
     })
   })

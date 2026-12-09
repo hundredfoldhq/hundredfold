@@ -248,3 +248,15 @@ describe("schema", () => {
     }
   });
 });
+
+describe("sprintFilterCondition", () => {
+  it("is a no-op for an empty list and ORs a list of entries", async () => {
+    const { sprintFilterCondition } = await import("../sprints-schema.js");
+    expect(sprintFilterCondition([])).toEqual({ sql: "1 = 1", values: [] });
+    const one = sprintFilterCondition("none");
+    expect(sprintFilterCondition(["none"])).toEqual(one);
+    const both = sprintFilterCondition(["none", "Alpha"]);
+    expect(both.sql.startsWith("(") && both.sql.includes(" OR ")).toBe(true);
+    expect(both.values).toEqual(["Alpha", "Alpha"]);
+  });
+});
