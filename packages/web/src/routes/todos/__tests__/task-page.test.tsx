@@ -518,6 +518,20 @@ describe("the task page", () => {
       expect(within(entry).getByTestId("activity-preview-e1")).toBeTruthy()
     })
 
+    it("folds a long legacy note that carries an attachment ref, which a line clamp cannot reach", async () => {
+      const note = `${"Blocked on vendor keys. ".repeat(30)} see attachment:TSK-12:wia_ab12cd34ef56:image/png ${"x".repeat(300)}`
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), { events: [legacyMove({ note })] }))
+      renderTask()
+
+      const entry = await screen.findByTestId("activity-blocked-note-e1")
+      const preview = within(entry).getByTestId("activity-preview-e1")
+      expect(preview.className).toContain("max-h-[4.5em]")
+      expect(preview.className).toContain("overflow-hidden")
+      expect(preview.className).not.toContain("line-clamp-3")
+      fireEvent.click(within(entry).getByRole("button", { name: /show more/i }))
+      expect(within(entry).queryByTestId("activity-preview-e1")).toBeNull()
+    })
+
     it("names a guard's escalation reason in the thread, since it writes no comment", async () => {
       getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), {
         events: [event("e1", "escalated", "2026-07-23T07:00:00.000Z", { toStatus: "blocked", actor: "system", detail: { reason: "block_loop_detected" } })],

@@ -13,7 +13,8 @@ export function isCollapsible(body: string): boolean {
 }
 
 /** A comment's text: Markdown, folded to a three-line preview when long, with a toggle. A stored
- *  reason (`inlineRefs`) that carries attachment refs shows them in place instead of as Markdown. Any token wraps, so a long unbroken string cannot push past the column. */
+ *  reason (`inlineRefs`) that carries attachment refs shows them in place instead of as Markdown, and
+ *  folds by height, since a line clamp does not reach the flex row the refs sit in. Any token wraps, so a long unbroken string cannot push past the column. */
 export function CommentBody({
   body,
   byName,
@@ -43,7 +44,7 @@ export function CommentBody({
       {collapsible && !expanded ? (
         <div
           data-testid={previewTestId}
-          className="line-clamp-3 text-[var(--text-tertiary)] [&_.hundredfold-markdown]:text-[var(--text-tertiary)] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
+          className={`${withRefs ? "max-h-[4.5em] overflow-hidden" : "line-clamp-3"} text-[var(--text-tertiary)] [&_.hundredfold-markdown]:text-[var(--text-tertiary)] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0`}
         >
           {content}
         </div>
