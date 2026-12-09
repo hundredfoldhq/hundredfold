@@ -272,7 +272,7 @@ import { isRemoteTarget, sshDestination } from "../shared/remote-target.js";
 import { cachedRemoteFacts } from "../engines/remote-stage.js";
 import { claimTodoForDelegation, TODO_ALREADY_EXECUTING } from "./todo-claim.js";
 import { claimBeforeReplacing, freshSessionRefusal, parseFreshSession, REPLACED_SESSION_META_KEY, replaceLiveSession } from "./delegation-fresh-session.js";
-import { startTodoDispatcher } from "./todo-dispatch.js";
+import { startTodoDispatcher, stickyDispatchRefusal, TODO_NOT_DISPATCHABLE, todoDispatchVerdict } from "./todo-dispatch.js";
 import { linkSelfStartedTodo } from "./todo-self-start.js";
 import {
   hasSupportedTodoEditContentEncoding,
@@ -352,6 +352,8 @@ import { blockingTodosForCreation, notifyParentRefusal, parseNotifyParent, refus
 import { activeDetachment, detach as detachSession } from "../sessions/detachments.js";
 import { handleSelfCompactionApi } from "./self-compaction-api.js";
 import { handleSessionDetachApi } from "./session-detach-api.js";
+import { handleTodoSessionDetachApi } from "./todo-session-detach-api.js";
+import { openTodoDetachmentIndex, openTodoDetachmentOfSession, type TodoDetachment } from "../work-items/todo-detachments.js";
 import { activeDetachmentIndex, DETACHED_DELIVERY_REASON, sessionDetachmentView, suppressDetachedDelivery, type DetachmentIndex } from "../sessions/detachments.js";
 import { handleSessionContextApi } from "./session-context-api.js";
 import { interruptsAtToolBoundary, messageDeliveryError, resolveMessageDelivery, runningTurnAction } from "./message-interrupt.js";
@@ -638,12 +640,21 @@ function terminalApiOptions(req: HttpRequest, context: ApiContext): TerminalApiO
   };
 }
 
+/** The Todo's session tree with its runtime activity and the Dispatch answer the Todo page renders. */
+function readSessionTreeOf(todoId: string, context: ApiContext) {
+  return readTodoSessionTree(
+    todoId,
+    (all) => sessionTreeActivity(buildSessionDelegatedActivityIndex(all, context), (session) => currentRuntimeActivity(session, context)),
+    (item) => todoDispatchVerdict(item),
+  );
+}
+
 function scopedGateDeps(context: ApiContext): ScopedGateDeps {
   return {
     context,
     serializeSessions: (sessions) => serializeSessionList(sessions, context),
     compactSessionSummary,
-    readSessionTree: (todoId) => readTodoSessionTree(todoId, (all) => sessionTreeActivity(buildSessionDelegatedActivityIndex(all, context), (session) => currentRuntimeActivity(session, context))),
+    readSessionTree: (todoId) => readSessionTreeOf(todoId, context),
   };
 }
 
@@ -1142,6 +1153,7 @@ export function serializeSession(
   delegatedActivityIndex?: ReadonlyMap<string, DelegatedActivity>,
   pendingQueueItems?: ReadonlyMap<string, number>,
   detachmentIndex?: DetachmentIndex,
+  todoDetachments?: ReadonlyMap<string, TodoDetachment>,
 ): Session {
   // The badge counts the durable pending rows the chat's queued bar lists, not
   // the in-process chain, which keeps a cancelled row until its slot is skipped;
@@ -1163,6 +1175,7 @@ export function serializeSession(
       : session.lastActivity,
     queueDepth,
     ...sessionDetachmentView(session, detachmentIndex),
+    todoDetachment: todoDetachmentView(todoDetachments ? todoDetachments.get(session.id) : openTodoDetachmentOfSession(session.id)),
     transportState,
     turnProgress: computeLiveTurnProgress(session, context),
     backgroundActivity: bg ? serializeRuntimeActivity(bg) : null,
@@ -1180,11 +1193,17 @@ function sessionClaudeProfileWire(session: Session, context: ApiContext): Sessio
   return { name: declaredAccountByKey(context.getConfig(), key)?.name ?? null, key };
 }
 
+/** What a session read says about the Todo it was detached from (FR-014); null when it was not. */
+function todoDetachmentView(detachment: TodoDetachment | undefined): Session["todoDetachment"] {
+  return detachment ? { workItemId: detachment.workItemId, createdAt: detachment.createdAt, createdBy: detachment.createdBy } : null;
+}
+
 function serializeSessionList(sessions: readonly Session[], context: ApiContext): Session[] {
   const delegatedActivityIndex = buildSessionDelegatedActivityIndex(listSessions(), context);
   const pendingQueueItems = countPendingQueueItemsByKey();
   const detachmentIndex = activeDetachmentIndex();
-  return sessions.map((session) => serializeSession(session, context, delegatedActivityIndex, pendingQueueItems, detachmentIndex));
+  const todoDetachments = openTodoDetachmentIndex();
+  return sessions.map((session) => serializeSession(session, context, delegatedActivityIndex, pendingQueueItems, detachmentIndex, todoDetachments));
 }
 
 function serializeSessionResponse(session: Session, context: ApiContext): Session {
@@ -2931,10 +2950,19 @@ export async function handleApiRequest(
     if (method === "GET" && params) {
       if (!requireTodoRouteId(res, params.id)) return;
       // Opt-in: the flat shape stays the default so its existing callers keep parsing.
-      if (url.searchParams.get("tree") === "1") return json(res, readTodoSessionTree(params.id, (all) => sessionTreeActivity(buildSessionDelegatedActivityIndex(all, context), (session) => currentRuntimeActivity(session, context))));
+      if (url.searchParams.get("tree") === "1") return json(res, readSessionTreeOf(params.id, context));
       const linked = listSessionsByWorkItem(params.id);
       return json(res, serializeSessionList(linked, context));
     }
+
+    // POST /api/work-items/:id/sessions/:sessionId/detach and /reattach — the operator takes a session off a Todo, or puts it back.
+    if (await handleTodoSessionDetachApi(req, res, { method, pathname }, {
+      context,
+      resolveCaller: () => resolveWorkItemCaller(req, res, context),
+      userId: requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader),
+      effectiveStatus: (session) => effectiveSessionStatus(session, currentRuntimeActivity(session, context)),
+      emitProjection: (id, action) => emitTodoProjectionEvent(context, id, action),
+    })) return;
 
     // POST /api/work-items/:id/dispatch — start the built-in Todo Dispatcher.
     // The dispatcher is itself the durable thread for this Todo, so a live one
@@ -2946,9 +2974,8 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       const item = getWorkItem(params.id);
       if (!item) return json(res, { error: `Todo ${params.id} not found` }, 404);
-      if (STICKY_STATUSES.has(item.status)) {
-        return json(res, { error: `Todo ${item.id} is ${item.status} and cannot be dispatched` }, 409);
-      }
+      const sticky = stickyDispatchRefusal(item);
+      if (sticky) return json(res, { error: sticky, code: TODO_NOT_DISPATCHABLE, workItemId: item.id }, 409);
       if (caller.kind === "session") {
         const authorized = authorizeWorkItemOwnerManagerOrRoot(caller, item, "dispatch");
         if (!authorized.ok) return json(res, { error: authorized.error }, authorized.status);

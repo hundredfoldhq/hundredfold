@@ -89,8 +89,12 @@ function config(): HundredfoldConfig {
   } as unknown as HundredfoldConfig;
 }
 
+/** Post-settle background work per session, as the gateway keeps it: a test sets an entry to make an idle session read running. */
+export const backgroundActivity = new Map<string, import("../../sessions/background-work.js").RuntimeActivityInfo>();
+
 const context = {
   getConfig: config,
+  backgroundActivity,
   connectors: new Map(),
   startTime: Date.now(),
   gatewayAuthToken: "test-token",
@@ -123,7 +127,7 @@ function makeResponse() {
   };
 }
 
-async function call(method: string, url: string, body?: unknown, headers: Record<string, string> = {}) {
+export async function call(method: string, url: string, body?: unknown, headers: Record<string, string> = {}) {
   const request = Object.assign(
     Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]),
     {

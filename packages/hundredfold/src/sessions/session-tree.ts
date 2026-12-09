@@ -2,7 +2,8 @@ import type { DelegatedActivity, Session, WorkItemLinkRole } from '../shared/typ
 import { listComments } from '../work-items/comments.js';
 import { listWorkItemEvents } from '../work-items/event-log.js';
 import { toWorkItemLinkRole } from '../work-items/link-role.js';
-import { getWorkItem } from '../work-items/store.js';
+import { getWorkItem, type WorkItem } from '../work-items/store.js';
+import { openTodoDetachments, type TodoDetachment } from '../work-items/todo-detachments.js';
 import { listSessions } from './registry.js';
 import { reportedSessionStatus } from './background-work.js';
 import { isProbingLimit } from './limit-probe.js';
@@ -31,6 +32,12 @@ import { isProbingLimit } from './limit-probe.js';
  * this Todo any more, so grafting them onto a placeholder root would attach
  * unrelated work rather than preserve provenance. A named-but-absent id is
  * still reported, in `directory`, where the Todo itself supplies the id.
+ *
+ * A session the operator detached from the Todo is not a root and not part of the
+ * live tree wherever it hangs (under a live Dispatcher, say): the live walk prunes
+ * it, and the `detached` group lists it with its own subtree, walked after the
+ * live tree with the same `visited` set so no session appears twice. `totals`
+ * count the live tree only.
  */
 
 /** Deeper than a dispatcher → delegate → sub-delegate → reviewer chain with
@@ -87,8 +94,23 @@ export interface SessionDirectoryEntry {
   missing: boolean;
 }
 
+/** What the Todo page may offer for Dispatch: allowed, or the refusal the server would answer with. */
+export type SessionTreeDispatch =
+  | { allowed: true }
+  | { allowed: false; code: string; sessionId?: string; reason: string };
+
+/** A detached root and its subtree, with when and by whom it was detached. */
+export interface DetachedSessionNode {
+  node: SessionTreeNode;
+  detachment: { createdAt: string; createdBy: string; stopped: boolean; role: WorkItemLinkRole };
+}
+
 export interface SessionTreeResponse {
   roots: SessionTreeNode[];
+  /** Sessions the operator detached from this Todo, each expanded like a root; they are not in `roots` or `totals`. */
+  detached: DetachedSessionNode[];
+  /** Whether Dispatch would start now: the rail renders this rather than guessing from session liveness. */
+  dispatch: SessionTreeDispatch;
   /** Identity for every session id the Todo mentions, tree or not: a session
    *  that MINTED this Todo need not be linked to it, and the Todo page still
    *  has to render its name instead of a raw id. */
@@ -103,6 +125,10 @@ export interface SessionTreeInput {
   sessions: readonly Session[];
   /** Runtime activity per session; omitted, every node reports none. */
   activity?: SessionTreeActivity;
+  /** The Todo's open detachments (see `openTodoDetachments`); none by default. */
+  detachments?: readonly Pick<TodoDetachment, 'sessionId' | 'role' | 'createdAt' | 'createdBy' | 'stopped'>[];
+  /** The Dispatch answer to carry; the pure builder has no opinion and says allowed. */
+  dispatch?: SessionTreeDispatch;
   /** Extra ids the Todo names elsewhere: its `created_by`, its comment authors,
    *  its audit actors. Bare ids, `session:` prefix already stripped. */
   referencedSessionIds?: readonly string[];
@@ -192,13 +218,14 @@ function expand(
   todoId: string,
   state: WalkState,
   activity: SessionTreeActivity | undefined,
+  pruned: ReadonlySet<string> = new Set(),
 ): SessionTreeNode[] {
   const next: SessionTreeNode[] = [];
   for (const node of frontier) {
     for (const child of children.get(node.id) ?? []) {
       // A cycle, or a session reachable by two paths: counting it twice would
       // let a node become its own descendant and the walk never finish.
-      if (state.visited.has(child.id)) continue;
+      if (state.visited.has(child.id) || pruned.has(child.id)) continue;
       if (state.nodes >= SESSION_TREE_MAX_NODES) {
         state.truncated.count = true;
         node.truncated = { reason: 'count' };
@@ -222,24 +249,61 @@ function markDepthBound(frontier: readonly SessionTreeNode[], children: Readonly
   }
 }
 
-export function buildSessionTree(input: SessionTreeInput): SessionTreeResponse {
-  const { todoId, sessions, activity } = input;
-  const byId = new Map(sessions.map((session) => [session.id, session]));
-  const children = childIndex(sessions);
-
-  const roots = sessions
-    .filter((session) => session.workItemId === todoId)
-    .sort((a, b) => String(b.lastActivity ?? '').localeCompare(String(a.lastActivity ?? '')))
-    .map((session) => nodeFor(session, todoId, activity));
-
-  const state: WalkState = { visited: new Set(roots.map((node) => node.id)), truncated: { depth: false, count: false }, nodes: roots.length };
-  let frontier: SessionTreeNode[] = roots;
+/** Walk down from `frontier` to the depth bound, marking what the bounds withhold. */
+function walkDown(
+  frontier: SessionTreeNode[],
+  children: ReadonlyMap<string, Session[]>,
+  todoId: string,
+  state: WalkState,
+  activity: SessionTreeActivity | undefined,
+  pruned: ReadonlySet<string>,
+): void {
   for (let depth = 1; frontier.length > 0; depth += 1) {
     if (depth > SESSION_TREE_MAX_DEPTH) {
       markDepthBound(frontier, children, state);
       break;
     }
-    frontier = expand(frontier, children, todoId, state, activity);
+    frontier = expand(frontier, children, todoId, state, activity, pruned);
+  }
+}
+
+export function buildSessionTree(input: SessionTreeInput): SessionTreeResponse {
+  const { todoId, sessions, activity } = input;
+  const byId = new Map(sessions.map((session) => [session.id, session]));
+  const children = childIndex(sessions);
+  const detachments = input.detachments ?? [];
+  const pruned = new Set(detachments.map((entry) => entry.sessionId));
+
+  const roots = sessions
+    .filter((session) => session.workItemId === todoId && !pruned.has(session.id))
+    .sort((a, b) => String(b.lastActivity ?? '').localeCompare(String(a.lastActivity ?? '')))
+    .map((session) => nodeFor(session, todoId, activity));
+
+  const state: WalkState = { visited: new Set(roots.map((node) => node.id)), truncated: { depth: false, count: false }, nodes: roots.length };
+  walkDown(roots, children, todoId, state, activity, pruned);
+  // The live tree is complete: its totals are fixed here, before the detached group is walked.
+  const totals = {
+    nodes: state.nodes,
+    live: [...state.visited].filter((id) => {
+      const session = byId.get(id);
+      return session ? LIVE_STATUSES.has(reportedSessionStatus(session)) : false;
+    }).length,
+  };
+
+  const detached: DetachedSessionNode[] = [];
+  for (const entry of detachments) {
+    const session = byId.get(entry.sessionId);
+    if (!session || state.visited.has(session.id)) continue;
+    if (state.nodes >= SESSION_TREE_MAX_NODES) {
+      state.truncated.count = true;
+      break;
+    }
+    state.visited.add(session.id);
+    state.nodes += 1;
+    // Its own link is cleared: the role it had comes from the detachment, and it is no root link of the Todo.
+    const node = { ...nodeFor(session, todoId, activity), role: entry.role, isRootLink: false };
+    detached.push({ node, detachment: { createdAt: entry.createdAt, createdBy: entry.createdBy, stopped: entry.stopped, role: entry.role } });
+    walkDown([node], children, todoId, state, activity, pruned);
   }
   const { visited, truncated } = state;
 
@@ -250,12 +314,7 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeResponse {
     directory[id] = session ? directoryEntry(session) : missingDirectoryEntry(id);
   }
 
-  const live = [...visited].filter((id) => {
-    const session = byId.get(id);
-    return session ? LIVE_STATUSES.has(reportedSessionStatus(session)) : false;
-  }).length;
-
-  return { roots, directory, truncated, totals: { nodes: state.nodes, live } };
+  return { roots, detached, dispatch: input.dispatch ?? { allowed: true }, directory, truncated, totals };
 }
 
 /** Strip the `session:` actor prefix the Todo's comments and audit events carry.
@@ -278,7 +337,8 @@ export function sessionIdFromActor(actor: string | null | undefined): string | n
  */
 export function readTodoSessionTree(
   todoId: string,
-  activityFor?: (sessions: readonly Session[]) => SessionTreeActivity,
+  activityFor: ((sessions: readonly Session[]) => SessionTreeActivity) | undefined,
+  dispatchFor: (item: WorkItem) => SessionTreeDispatch,
 ): SessionTreeResponse {
   const item = getWorkItem(todoId);
   const referenced = new Set<string>();
@@ -293,5 +353,10 @@ export function readTodoSessionTree(
   }
   for (const event of listWorkItemEvents(todoId)) add(event.actor);
   const sessions = listSessions({ includeArchived: true });
-  return buildSessionTree({ todoId, sessions, activity: activityFor?.(sessions), referencedSessionIds: [...referenced] });
+  const detachments = openTodoDetachments(todoId);
+  for (const detachment of detachments) referenced.add(detachment.sessionId);
+  return buildSessionTree({
+    todoId, sessions, activity: activityFor?.(sessions), detachments, referencedSessionIds: [...referenced],
+    ...(item ? { dispatch: dispatchFor(item) } : {}),
+  });
 }
