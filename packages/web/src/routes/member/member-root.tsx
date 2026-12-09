@@ -3,6 +3,7 @@ import { SettingsProvider, DocumentTitle } from "@/routes/settings-provider"
 import { GatewayProvider } from "@/hooks/use-gateway"
 import { QueryInvalidationBridge, TodoMentionPrefixes } from "@/routes/client-providers"
 import { Notices } from "@/components/ui/notices"
+import { CascadeCloseHost } from "@/routes/todos/cascade-close-host"
 import { RouteLoading } from "@/components/route-loading"
 import { MemberRoutes } from "./member-routes"
 
@@ -21,6 +22,7 @@ export default function MemberRoot() {
         <DocumentTitle />
         <QueryInvalidationBridge />
         <Notices />
+        <CascadeCloseHost />
       </GatewayProvider>
     </SettingsProvider>
   )

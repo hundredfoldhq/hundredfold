@@ -34,6 +34,7 @@ import { FilteredEmptyCard } from "./board-empty"
 import { BoardColumn, DragSlot } from "./column"
 import { ClosedColumnGroup, ClosedColumnHeader, ClosedRail } from "./closed-rail"
 import { departmentTitle } from "./board-switcher"
+import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
 import { boardDetailIds, useBoardData, useBoardRank, useBoardTransition, useBoardTrees, useCreateSubTask, useDispatchWorkItem, useKeepWorkItem } from "./use-board"
 import {
   BOARD_STATUS_ORDER, CLOSED_STATUSES, EXCEPTION_STATUSES, isClosedStatus, isColumnInStatusFilter, OPEN_COLUMN_ORDER, PIPELINE_STATUSES, visibleItemCount,
@@ -402,7 +403,8 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
   const moveCard = useCallback(
     (item: WorkItemCompactWire, to: WorkItemStatusWire, options?: MoveOptions) => {
       // Said once the gateway has agreed: a refused move says only why.
-      commitTransitionRef.current(item, to, 0, { announceMove: true, cascade: options?.cascade === true })
+      runConfirmingCascade(options?.cascade, item.id, to, () =>
+        commitTransitionRef.current(item, to, 0, { announceMove: true, cascade: options?.cascade === true }))
     },
     [],
   )

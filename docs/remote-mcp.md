@@ -32,6 +32,12 @@ cron, cost, managed files), **ledger writes**, and **session control**:
   Both `delegate_task` and `spawn_session` take `notifyParent: false` to create the child
   already detached from the caller, and `stop_session` takes `detach` to detach from a child or
   re-attach to it (see [Detaching a session from its children](session-detach.md)).
+- move a Todo to any status (`update_work_item`) and archive one (`archive_work_item`).
+  `cascade` closes (`done`) or cancels (archive) the open sub-Todos with it. The connector
+  has no confirmation dialog, so a cascade over open sub-Todos is refused first, with
+  nothing changed, and the answer says how many would close and which. Repeat the call with
+  `acceptOverride: true` if that is what you mean. A close with no open sub-Todos needs no
+  extra field.
 
 What still holds for the connector's principal, enforced by the gateway and not just the
 tool list:

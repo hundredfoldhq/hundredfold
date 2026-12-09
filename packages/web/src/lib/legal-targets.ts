@@ -66,6 +66,12 @@ export function closeGateCounts(node: WorkItemTreeNodeWire | undefined): CloseGa
   return { openChildren: children.filter(isOpen).length, openDescendants }
 }
 
+/** The open items under `node`, top-down: what a cascade close would close, for a
+ *  surface that names them rather than only counting. */
+export function openDescendantsOf(node: WorkItemTreeNodeWire | undefined): WorkItemTreeNodeWire[] {
+  return (node?.children ?? []).flatMap((child) => [...(isOpen(child) ? [child] : []), ...openDescendantsOf(child)])
+}
+
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`
 
 /** The close targets when children are still open. Done is one cascade close:

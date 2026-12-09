@@ -233,6 +233,10 @@ async function seedApi(baseUrl, repo) {
       })
     }
   }
+  // Two open sub-Todos under the first, so closing it asks before it takes them along.
+  for (const title of ['Collect the changelog entries', 'Run the smoke suite']) {
+    await call('POST', '/api/work-items', { title, priority: 2, parentId: created[0], body: 'Neutral fixture used for interface captures.' })
+  }
   await seedAttachments(baseUrl, token, created[0])
   await seedSprints(call, created).catch((err) => console.warn(`sprints skipped: ${err.message}`))
   const sessions = await call('GET', '/api/sessions')
