@@ -57,7 +57,7 @@ Adds `todoDetachment: { workItemId, createdAt, createdBy } | null`: the newest o
 
 ## Changed: refusals for a detached session caller
 
-Status, assign, dispatch-config, labels and delegation writes on a Todo the calling session is
+Status, assign, dispatch, dispatch-config, labels and delegation writes on a Todo the calling session is
 detached from (or on a descendant of one): 403 `{ error, code: "SESSION_DETACHED_FROM_TODO", workItemId }`. Comments are
 accepted.
 

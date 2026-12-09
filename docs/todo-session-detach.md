@@ -51,7 +51,7 @@ Detaching also closes every other way the Todo could reach the session or let it
 - **Owner resolution.** A detached session is never the owner session of the Todo or of anything
   below it, so child-settle wakes, quiet-watch escalations and mentions go to the next owner, or to
   nobody; and the hourly child watch no longer counts work below the Todo as its open work.
-- **Writes.** A detached session that calls status, assign, dispatch-config, labels or delegations
+- **Writes.** A detached session that calls status, assign, dispatch, dispatch-config, labels or delegations
   on the Todo, or on a Todo below it, gets a 403 `SESSION_DETACHED_FROM_TODO`. Comments are still
   accepted. The self-review ban still treats a detached executor as having produced the Todo.
 - **The Dispatcher.** A Dispatcher stays spent after the session it delegated to is detached: the

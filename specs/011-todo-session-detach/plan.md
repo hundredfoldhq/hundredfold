@@ -44,7 +44,7 @@ unless prefixed `web/` (`packages/web/src/`).
 | `gateway/department-scope/todo-reads.ts:47` | `boundTree`: spreads the tree, bounds roots/directory/totals only | D6 bounds `detached` and `dispatch.sessionId` too |
 | `sessions/pause-notice.ts:129` | `todosWorkedSince`: linked execute Todo + open runs | Excludes runs closed by a detach |
 | `sessions/manager.ts:399-416` | `/new` keeps a linked attempt as evidence instead of deleting it | Treats a detached S like a linked one |
-| `gateway/api.ts:568` | `resolveWorkItemCaller` | **Gate T5** (FR-007): a session caller detached from the target Todo is refused status, assign, dispatch-config, labels and delegation writes |
+| `gateway/api.ts:568` | `resolveWorkItemCaller` | **Gate T5** (FR-007): a session caller detached from the target Todo is refused status, assign, dispatch, dispatch-config, labels and delegation writes |
 | `gateway/api.ts:2942-2963` | `POST /api/work-items/:id/dispatch` and its authority | The new routes reuse it (FR-012) |
 | `gateway/department-scope/rules.ts:59-77`, `gate.ts:191` | Scoped route table, `dispatchInDepartment` | New routes registered as scoped rows |
 | `gateway/session-stop.ts:80` | `stopSession` | Stop-and-detach |
@@ -308,7 +308,7 @@ event detail (`stopRequested` and `stopped` both recorded). A failed stop is rep
   detached from `source_id` (or an ancestor) is dead-lettered `todo-detached`. This covers rows
   claimed before the detach.
 - **T5** (FR-007): a session caller detached from the target Todo (or an ancestor) gets 403
-  `SESSION_DETACHED_FROM_TODO` on status, assign, dispatch-config, labels and delegations.
+  `SESSION_DETACHED_FROM_TODO` on status, assign, dispatch, dispatch-config, labels and delegations.
   Comments are allowed.
 - **T6**: child-watch `openChildrenOf(S)` excludes sub-Todos of any Todo S is detached from.
   Otherwise S keeps its hourly wake about T's children.
