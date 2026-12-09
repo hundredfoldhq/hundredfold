@@ -263,12 +263,17 @@ export function todoDispatchVerdict(item: WorkItem, now = Date.now()): TodoDispa
   if (refusal) {
     return { allowed: false, code: refusal.body.code ?? TODO_ALREADY_EXECUTING, ...(refusal.body.sessionId ? { sessionId: refusal.body.sessionId } : {}), reason: refusal.body.error };
   }
+  return claimRefusal(item, now) ?? { allowed: true };
+}
+
+/** The claim a start would be refused by: a live one held by anything but a Dispatcher, which is the idempotency receipt. */
+function claimRefusal(item: WorkItem, now: number): TodoDispatchVerdict | undefined {
   const claim = liveWorkItemClaim(item.id, new Date(now));
-  if (claim && (!claim.sessionId || getSession(claim.sessionId)?.employee !== TODO_DISPATCHER_NAME)) {
-    const holder = claim.sessionId ?? claim.owner;
-    return { allowed: false, code: TODO_ALREADY_EXECUTING, ...(claim.sessionId ? { sessionId: claim.sessionId } : {}), reason: `Todo ${item.id} is already being worked by ${holder}` };
-  }
-  return { allowed: true };
+  if (!claim || (claim.sessionId && getSession(claim.sessionId)?.employee === TODO_DISPATCHER_NAME)) return undefined;
+  return {
+    allowed: false, code: TODO_ALREADY_EXECUTING, ...(claim.sessionId ? { sessionId: claim.sessionId } : {}),
+    reason: `Todo ${item.id} is already being worked by ${claim.sessionId ?? claim.owner}`,
+  };
 }
 
 export function startTodoDispatcher(

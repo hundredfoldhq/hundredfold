@@ -209,22 +209,26 @@ interface WalkState {
   nodes: number;
 }
 
+/** What one walk down the tree reads: who hangs under whom, the Todo, the shared state, and the sessions pruned from it. */
+interface WalkContext {
+  children: ReadonlyMap<string, Session[]>;
+  todoId: string;
+  state: WalkState;
+  activity: SessionTreeActivity | undefined;
+  pruned: ReadonlySet<string>;
+}
+
 /** One level down from `frontier`, returning the level it produced. Bounded by
  *  the node budget, which is reported on the parent whose children it withheld
  *  rather than applied as a silent slice. */
-function expand(
-  frontier: readonly SessionTreeNode[],
-  children: ReadonlyMap<string, Session[]>,
-  todoId: string,
-  state: WalkState,
-  activity: SessionTreeActivity | undefined,
-  pruned: ReadonlySet<string> = new Set(),
-): SessionTreeNode[] {
+function expand(frontier: readonly SessionTreeNode[], walk: WalkContext): SessionTreeNode[] {
+  const { children, todoId, state, activity, pruned } = walk;
   const next: SessionTreeNode[] = [];
   for (const node of frontier) {
     for (const child of children.get(node.id) ?? []) {
       // A cycle, or a session reachable by two paths: counting it twice would
-      // let a node become its own descendant and the walk never finish.
+      // let a node become its own descendant and the walk never finish. A
+      // session the operator detached is not part of the live walk, wherever it hangs.
       if (state.visited.has(child.id) || pruned.has(child.id)) continue;
       if (state.nodes >= SESSION_TREE_MAX_NODES) {
         state.truncated.count = true;
@@ -250,46 +254,35 @@ function markDepthBound(frontier: readonly SessionTreeNode[], children: Readonly
 }
 
 /** Walk down from `frontier` to the depth bound, marking what the bounds withhold. */
-function walkDown(
-  frontier: SessionTreeNode[],
-  children: ReadonlyMap<string, Session[]>,
-  todoId: string,
-  state: WalkState,
-  activity: SessionTreeActivity | undefined,
-  pruned: ReadonlySet<string>,
-): void {
+function walkDown(frontier: SessionTreeNode[], walk: WalkContext): void {
   for (let depth = 1; frontier.length > 0; depth += 1) {
     if (depth > SESSION_TREE_MAX_DEPTH) {
-      markDepthBound(frontier, children, state);
+      markDepthBound(frontier, walk.children, walk.state);
       break;
     }
-    frontier = expand(frontier, children, todoId, state, activity, pruned);
+    frontier = expand(frontier, walk);
   }
 }
 
-export function buildSessionTree(input: SessionTreeInput): SessionTreeResponse {
-  const { todoId, sessions, activity } = input;
-  const byId = new Map(sessions.map((session) => [session.id, session]));
-  const children = childIndex(sessions);
-  const detachments = input.detachments ?? [];
-  const pruned = new Set(detachments.map((entry) => entry.sessionId));
+/** The live tree's totals, fixed before the detached group is walked. */
+function liveTotals(visited: ReadonlySet<string>, byId: ReadonlyMap<string, Session>): SessionTreeResponse['totals'] {
+  const live = [...visited].filter((id) => {
+    const session = byId.get(id);
+    return session ? LIVE_STATUSES.has(reportedSessionStatus(session)) : false;
+  }).length;
+  return { nodes: visited.size, live };
+}
 
-  const roots = sessions
-    .filter((session) => session.workItemId === todoId && !pruned.has(session.id))
-    .sort((a, b) => String(b.lastActivity ?? '').localeCompare(String(a.lastActivity ?? '')))
-    .map((session) => nodeFor(session, todoId, activity));
-
-  const state: WalkState = { visited: new Set(roots.map((node) => node.id)), truncated: { depth: false, count: false }, nodes: roots.length };
-  walkDown(roots, children, todoId, state, activity, pruned);
-  // The live tree is complete: its totals are fixed here, before the detached group is walked.
-  const totals = {
-    nodes: state.nodes,
-    live: [...state.visited].filter((id) => {
-      const session = byId.get(id);
-      return session ? LIVE_STATUSES.has(reportedSessionStatus(session)) : false;
-    }).length,
-  };
-
+/**
+ * The `detached` group: each detached root expanded like a root, after the live walk and with the same
+ * `visited` set, so a session reached both ways appears once (in the live tree).
+ */
+function expandDetached(
+  detachments: NonNullable<SessionTreeInput['detachments']>,
+  byId: ReadonlyMap<string, Session>,
+  walk: WalkContext,
+): DetachedSessionNode[] {
+  const { state, todoId, activity } = walk;
   const detached: DetachedSessionNode[] = [];
   for (const entry of detachments) {
     const session = byId.get(entry.sessionId);
@@ -303,18 +296,36 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeResponse {
     // Its own link is cleared: the role it had comes from the detachment, and it is no root link of the Todo.
     const node = { ...nodeFor(session, todoId, activity), role: entry.role, isRootLink: false };
     detached.push({ node, detachment: { createdAt: entry.createdAt, createdBy: entry.createdBy, stopped: entry.stopped, role: entry.role } });
-    walkDown([node], children, todoId, state, activity, pruned);
+    walkDown([node], walk);
   }
-  const { visited, truncated } = state;
+  return detached;
+}
+
+export function buildSessionTree(input: SessionTreeInput): SessionTreeResponse {
+  const { todoId, sessions, activity } = input;
+  const byId = new Map(sessions.map((session) => [session.id, session]));
+  const detachments = input.detachments ?? [];
+  const pruned = new Set(detachments.map((entry) => entry.sessionId));
+
+  const roots = sessions
+    .filter((session) => session.workItemId === todoId && !pruned.has(session.id))
+    .sort((a, b) => String(b.lastActivity ?? '').localeCompare(String(a.lastActivity ?? '')))
+    .map((session) => nodeFor(session, todoId, activity));
+
+  const state: WalkState = { visited: new Set(roots.map((node) => node.id)), truncated: { depth: false, count: false }, nodes: roots.length };
+  const walk: WalkContext = { children: childIndex(sessions), todoId, state, activity, pruned };
+  walkDown(roots, walk);
+  const totals = liveTotals(state.visited, byId);
+  const detached = expandDetached(detachments, byId, walk);
 
   const directory: Record<string, SessionDirectoryEntry> = {};
-  for (const id of [...visited, ...(input.referencedSessionIds ?? [])]) {
+  for (const id of [...state.visited, ...(input.referencedSessionIds ?? [])]) {
     if (directory[id]) continue;
     const session = byId.get(id);
     directory[id] = session ? directoryEntry(session) : missingDirectoryEntry(id);
   }
 
-  return { roots, detached, dispatch: input.dispatch ?? { allowed: true }, directory, truncated, totals };
+  return { roots, detached, dispatch: input.dispatch ?? { allowed: true }, directory, truncated: state.truncated, totals };
 }
 
 /** Strip the `session:` actor prefix the Todo's comments and audit events carry.

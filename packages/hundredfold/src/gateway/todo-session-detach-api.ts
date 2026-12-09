@@ -6,6 +6,7 @@ import { isTodoId } from "../work-items/id.js";
 import { getWorkItem } from "../work-items/store.js";
 import {
   detachSessionFromTodo,
+  type DetachResult,
   openTodoDetachment,
   recordDetachmentStop,
   reattachSessionToTodo,
@@ -69,6 +70,44 @@ function announce(options: TodoSessionDetachOptions, todoId: string, sessionId: 
   options.context.emit("session:updated", { sessionId });
 }
 
+/** The 200 a repeat gets: it changed nothing, so it asked for no stop and withdrew nothing. */
+function alreadyDetachedBody(todoId: string, sessionId: string) {
+  return { workItemId: todoId, sessionId, detached: true, alreadyDetached: true, stopRequested: false, stopped: false, withdrawnQueueItems: 0 };
+}
+
+/**
+ * What answers a detach before it writes: an unknown session, a repeat (answered first, because a detached
+ * session's link is already cleared and the root check would refuse it), a session that is not a root of the Todo,
+ * and a running session whose stop choice was not made. `undefined` means go on.
+ */
+function detachRefusal(todoId: string, session: Session, stop: boolean | undefined, effective: Session["status"]): { status: number; body: object } | undefined {
+  if (openTodoDetachment(todoId, session.id)) return { status: 200, body: alreadyDetachedBody(todoId, session.id) };
+  if (session.workItemId !== todoId) {
+    return { status: 409, body: { error: `Session ${session.id} is not linked to Todo ${todoId}, so there is nothing to detach it from`, code: NOT_A_ROOT } };
+  }
+  if (stop !== undefined || !stopChoiceRequired(session, effective)) return undefined;
+  return {
+    status: 409,
+    body: {
+      error: `Session ${session.id} is ${effective === "idle" ? "still working in the background" : effective}: say whether to stop it too (stop: true) or to leave it running (stop: false)`,
+      code: STOP_CHOICE_REQUIRED, sessionId: session.id, status: effective,
+    },
+  };
+}
+
+/** Stop the detached session, and record how it went. The detach is already committed: stopping first would have the session's interrupted settle reconciled against the Todo. */
+function stopAfterDetach(options: TodoSessionDetachOptions, session: Session, effective: Session["status"], detachmentId: string): { stopped: boolean; stopError?: string } {
+  let outcome: { stopped: boolean; stopError?: string };
+  try {
+    stopSession(options.context, getSession(session.id) ?? session, effective);
+    outcome = { stopped: true };
+  } catch (error) {
+    outcome = { stopped: false, stopError: error instanceof Error ? error.message : String(error) };
+  }
+  recordDetachmentStop(detachmentId, outcome.stopped);
+  return outcome;
+}
+
 async function detachRoute(
   req: HttpRequest,
   res: ServerResponse,
@@ -80,53 +119,34 @@ async function detachRoute(
   if (!body.ok) return;
   const session = getSession(sessionId);
   if (!session) return json(res, { error: `Session ${sessionId} not found` }, 404);
-
-  // Already detached is answered first: a detached session's link is already cleared, so the root check below would refuse it.
-  const existing = openTodoDetachment(todoId, sessionId);
-  if (existing) {
-    return json(res, { workItemId: todoId, sessionId, detached: true, alreadyDetached: true, stopRequested: false, stopped: false, withdrawnQueueItems: 0 });
-  }
-  if (session.workItemId !== todoId) {
-    return json(res, { error: `Session ${sessionId} is not linked to Todo ${todoId}, so there is nothing to detach it from`, code: NOT_A_ROOT }, 409);
-  }
   const effective = options.effectiveStatus(session);
-  if (body.stop === undefined && stopChoiceRequired(session, effective)) {
-    return json(res, {
-      error: `Session ${sessionId} is ${effective === "idle" ? "still working in the background" : effective}: say whether to stop it too (stop: true) or to leave it running (stop: false)`,
-      code: STOP_CHOICE_REQUIRED, sessionId, status: effective,
-    }, 409);
-  }
+  const refusal = detachRefusal(todoId, session, body.stop, effective);
+  if (refusal) return json(res, refusal.body, refusal.status);
 
   const stopRequested = body.stop === true;
   const result = detachSessionFromTodo({ todoId, sessionId, by: actorOf(options), stopRequested });
-  if (!result.ok) {
-    const status = result.code === "NOT_A_ROOT" ? 409 : 404;
-    return json(res, { error: result.message, ...(result.code === "NOT_A_ROOT" ? { code: NOT_A_ROOT } : {}) }, status);
-  }
-  if (result.alreadyDetached) {
-    return json(res, { workItemId: todoId, sessionId, detached: true, alreadyDetached: true, stopRequested: false, stopped: false, withdrawnQueueItems: 0 });
-  }
+  const answer = detachAnswer(options, { result, session, effective, stopRequested });
+  return json(res, answer.body, answer.status);
+}
 
-  // The detach is committed before the stop: stopping first would have the session's interrupted settle reconciled against the Todo.
-  let stopped = false;
-  let stopError: string | undefined;
-  if (stopRequested) {
-    try {
-      stopSession(options.context, getSession(sessionId) ?? session, effective);
-      stopped = true;
-    } catch (error) {
-      stopError = error instanceof Error ? error.message : String(error);
-    }
-    recordDetachmentStop(result.detachment.id, stopped);
-  }
+/** After the detach transaction: its refusal, a repeat that raced in, or the committed detach with its stop and the announcements. */
+function detachAnswer(
+  options: TodoSessionDetachOptions,
+  input: { result: DetachResult; session: Session; effective: Session["status"]; stopRequested: boolean },
+): { status: number; body: object } {
+  const { result, session, effective, stopRequested } = input;
+  if (!result.ok) return { status: result.code === "NOT_A_ROOT" ? 409 : 404, body: { error: result.message, ...(result.code === "NOT_A_ROOT" ? { code: NOT_A_ROOT } : {}) } };
+  const todoId = result.detachment.workItemId;
+  if (result.alreadyDetached) return { status: 200, body: alreadyDetachedBody(todoId, session.id) };
+  const stop = stopRequested ? stopAfterDetach(options, session, effective, result.detachment.id) : { stopped: false };
   if (result.withdrawnQueueItems > 0) {
-    options.context.emit("queue:updated", { sessionId, sessionKey: session.sessionKey || session.sourceRef || session.id });
+    options.context.emit("queue:updated", { sessionId: session.id, sessionKey: session.sessionKey || session.sourceRef || session.id });
   }
-  announce(options, todoId, sessionId, "session-detached");
-  return json(res, {
-    workItemId: todoId, sessionId, detached: true, alreadyDetached: false, stopRequested, stopped,
-    ...(stopError ? { stopError } : {}), withdrawnQueueItems: result.withdrawnQueueItems,
-  });
+  announce(options, todoId, session.id, "session-detached");
+  return {
+    status: 200,
+    body: { workItemId: todoId, sessionId: session.id, detached: true, alreadyDetached: false, stopRequested, ...stop, withdrawnQueueItems: result.withdrawnQueueItems },
+  };
 }
 
 function reattachRoute(res: ServerResponse, todoId: string, sessionId: string, options: TodoSessionDetachOptions): void {

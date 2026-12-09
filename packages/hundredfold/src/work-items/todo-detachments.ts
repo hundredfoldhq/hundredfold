@@ -229,6 +229,68 @@ function delegatesOf(db: DatabaseType, sessionId: string, todoIds: readonly stri
   });
 }
 
+/** Steps 3 to 6: the session's own link is cleared, and what it held on the Todo is let go. */
+function releaseTodoHolds(db: DatabaseType, todoId: string, sessionId: string, now: string): void {
+  // 3. The session's own link is cleared, and the self-started mark with it.
+  db.prepare(`UPDATE sessions SET work_item_id = NULL, work_item_role = NULL, transport_meta = json_remove(transport_meta, '$.${SELF_STARTED_META_KEY}') WHERE id = ?`).run(sessionId);
+  // 4. It is no longer the employee's session on the Todo.
+  employeeSessionsTable().prepare("DELETE FROM work_item_employee_sessions WHERE work_item_id = ? AND session_id = ?").run(todoId, sessionId);
+  // 5. The briefs that landed in it will not run for this Todo.
+  forgetBriefsOfSession(todoId, sessionId);
+  // 6. The claim it held, and its open run, close at the detach.
+  releaseWorkItemClaimHeldBySession(todoId, sessionId);
+  for (const run of listWorkItemRuns(todoId)) {
+    if (run.sessionId !== sessionId || run.endedAt !== null) continue;
+    closeWorkItemRun(run.id, { outcome: "abandoned", error: DETACHED_RUN_ERROR, endedAt: now >= run.startedAt ? now : run.startedAt });
+  }
+}
+
+/**
+ * Step 7b: the session's delegates stop reporting to it, and it stops hearing from them. A pair the operator (or the
+ * session itself) already detached is left exactly as it is: `detach` keeps an open row's actor, so that decision is
+ * never overwritten here and never undone by this detachment's re-attach. `delegates` was computed before this runs.
+ */
+function cutOffDelegates(db: DatabaseType, input: { sessionId: string; detachmentId: string; delegates: readonly string[]; subtree: readonly string[]; now: string }): void {
+  const { sessionId, detachmentId, delegates, subtree, now } = input;
+  for (const delegate of delegates) detachSessionFromSession(sessionId, delegate, todoDetachmentActor(detachmentId), now);
+  if (subtree.length === 0) return;
+  db.prepare(`UPDATE work_item_employee_sessions SET delegator_session_id = NULL, delegated_at = NULL, updated_at = ?
+    WHERE delegator_session_id = ? AND work_item_id IN (${subtree.map(() => "?").join(", ")})`).run(now, sessionId, ...subtree);
+}
+
+/** Step 8: the audit event; the evidence floor is the session's own last activity, for the execute role only (D2a). */
+function appendDetachedEvent(input: { todoId: string; session: Session; role: WorkItemLinkRole; detachmentId: string; by: string; stopRequested: boolean }): void {
+  const { session, role } = input;
+  appendWorkItemEvent({
+    workItemId: input.todoId,
+    kind: "session_detached",
+    actor: input.by,
+    detail: {
+      sessionId: session.id,
+      ...(session.employee ? { employee: session.employee } : {}),
+      role,
+      detachmentId: input.detachmentId,
+      stopRequested: input.stopRequested,
+      stopped: false,
+      ...(role === "execute" && session.lastActivity ? { evidenceFloorAt: session.lastActivity } : {}),
+    },
+    versionEffect: "state",
+  });
+}
+
+/** What stops a detach before it writes: an open one (a repeat succeeds), an unknown Todo or session, or a session that is not a root of the Todo. */
+function detachPrecheck(todoId: string, sessionId: string): DetachResult | { session: Session } {
+  const existing = openTodoDetachment(todoId, sessionId);
+  if (existing) return { ok: true, alreadyDetached: true, detachment: existing, withdrawnQueueItems: 0 };
+  if (!getWorkItem(todoId)) return { ok: false, code: "TODO_NOT_FOUND", message: `Todo ${todoId} not found` };
+  const session = getSession(sessionId);
+  if (!session) return { ok: false, code: "SESSION_NOT_FOUND", message: `session ${sessionId} not found` };
+  if (session.workItemId !== todoId) {
+    return { ok: false, code: "NOT_A_ROOT", message: `session ${sessionId} is not linked to Todo ${todoId}, so there is nothing to detach it from` };
+  }
+  return { session };
+}
+
 /**
  * Detach a session from a Todo (D2): one immediate transaction, so it serialises with
  * `resolveEmployeeSession`. The already-detached check comes first, because a detached
@@ -238,61 +300,24 @@ export function detachSessionFromTodo(input: DetachSessionInput): DetachResult {
   const db = initDb();
   const { todoId, sessionId } = input;
   return db.transaction((): DetachResult => {
-    const existing = openTodoDetachment(todoId, sessionId);
-    if (existing) return { ok: true, alreadyDetached: true, detachment: existing, withdrawnQueueItems: 0 };
-    if (!getWorkItem(todoId)) return { ok: false, code: "TODO_NOT_FOUND", message: `Todo ${todoId} not found` };
-    const session = getSession(sessionId);
-    if (!session) return { ok: false, code: "SESSION_NOT_FOUND", message: `session ${sessionId} not found` };
-    if (session.workItemId !== todoId) {
-      return { ok: false, code: "NOT_A_ROOT", message: `session ${sessionId} is not linked to Todo ${todoId}, so there is nothing to detach it from` };
-    }
+    const checked = detachPrecheck(todoId, sessionId);
+    if (!("session" in checked)) return checked;
+    const { session } = checked;
     const now = input.now ?? new Date().toISOString();
     const role = toWorkItemLinkRole(session.workItemRole);
     const id = `wid_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
     const subtree = subtreeIds(db, todoId);
     const delegates = delegatesOf(db, sessionId, subtree);
+    const stopRequested = input.stopRequested === true;
 
     // 2. The row that holds the link now.
     db.prepare(`INSERT INTO work_item_session_detachments (id, work_item_id, session_id, role, employee, created_at, created_by, stop_requested)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(id, todoId, sessionId, role, session.employee ?? null, now, input.by, input.stopRequested ? 1 : 0);
-    // 3. The session's own link is cleared, and the self-started mark with it.
-    db.prepare(`UPDATE sessions SET work_item_id = NULL, work_item_role = NULL, transport_meta = json_remove(transport_meta, '$.${SELF_STARTED_META_KEY}') WHERE id = ?`).run(sessionId);
-    // 4. It is no longer the employee's session on the Todo.
-    employeeSessionsTable().prepare("DELETE FROM work_item_employee_sessions WHERE work_item_id = ? AND session_id = ?").run(todoId, sessionId);
-    // 5. The briefs that landed in it will not run for this Todo.
-    forgetBriefsOfSession(todoId, sessionId);
-    // 6. The claim it held, and its open run, close at the detach.
-    releaseWorkItemClaimHeldBySession(todoId, sessionId);
-    for (const run of listWorkItemRuns(todoId)) {
-      if (run.sessionId !== sessionId || run.endedAt !== null) continue;
-      closeWorkItemRun(run.id, { outcome: "abandoned", error: DETACHED_RUN_ERROR, endedAt: now >= run.startedAt ? now : run.startedAt });
-    }
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(id, todoId, sessionId, role, session.employee ?? null, now, input.by, stopRequested ? 1 : 0);
+    releaseTodoHolds(db, todoId, sessionId, now);
     // 7a. Nothing the Todo's work queued for it will run.
     const withdrawn = withdrawTodoQueueItems(db, sessionId, new Set(subtree));
-    // 7b. Its delegates stop reporting to it, and it stops hearing from them.
-    // A pair the operator (or the session itself) already detached is left exactly as it is: `detach` keeps an open row's actor,
-    // so that decision is never overwritten here and never undone by this detachment's re-attach.
-    for (const delegate of delegates) detachSessionFromSession(sessionId, delegate, todoDetachmentActor(id), now);
-    if (subtree.length > 0) {
-      db.prepare(`UPDATE work_item_employee_sessions SET delegator_session_id = NULL, delegated_at = NULL, updated_at = ?
-        WHERE delegator_session_id = ? AND work_item_id IN (${subtree.map(() => "?").join(", ")})`).run(now, sessionId, ...subtree);
-    }
-    // 8. The audit event; the evidence floor is the session's own last activity, for the execute role only (D2a).
-    appendWorkItemEvent({
-      workItemId: todoId,
-      kind: "session_detached",
-      actor: input.by,
-      detail: {
-        sessionId,
-        ...(session.employee ? { employee: session.employee } : {}),
-        role,
-        detachmentId: id,
-        stopRequested: input.stopRequested === true,
-        stopped: false,
-        ...(role === "execute" && session.lastActivity ? { evidenceFloorAt: session.lastActivity } : {}),
-      },
-      versionEffect: "state",
-    });
+    cutOffDelegates(db, { sessionId, detachmentId: id, delegates, subtree, now });
+    appendDetachedEvent({ todoId, session, role, detachmentId: id, by: input.by, stopRequested });
     const row = db.prepare("SELECT * FROM work_item_session_detachments WHERE id = ?").get(id) as DetachmentRow;
     return { ok: true, alreadyDetached: false, detachment: toDetachment(row), withdrawnQueueItems: withdrawn };
   }).immediate();
@@ -343,10 +368,51 @@ function conflictingSession(todoId: string, session: Session, role: WorkItemLink
   return listSessionsByWorkItem(todoId).find(rival);
 }
 
+/** What stops a re-attach before it writes; the open detachment when none does. */
+function reattachPrecheck(todoId: string, sessionId: string): ReattachResult | { session: Session; open: TodoDetachment } {
+  if (!getWorkItem(todoId)) return { ok: false, code: "TODO_NOT_FOUND", message: `Todo ${todoId} not found` };
+  const session = getSession(sessionId);
+  if (!session) return { ok: false, code: "SESSION_NOT_FOUND", message: `session ${sessionId} not found` };
+  const open = openTodoDetachment(todoId, sessionId);
+  if (!open) {
+    const ever = initDb().prepare("SELECT 1 FROM work_item_session_detachments WHERE work_item_id = ? AND session_id = ? LIMIT 1").get(todoId, sessionId);
+    if (!ever) return { ok: false, code: "NOT_DETACHED", message: `session ${sessionId} was never detached from Todo ${todoId}` };
+    const holder = holderOf(session);
+    return { ok: true, alreadyAttached: true, employeeSession: !!holder && getEmployeeSessionRecord(todoId, holder)?.sessionId === sessionId };
+  }
+  if (session.workItemId) {
+    return { ok: false, code: "SESSION_LINKED_ELSEWHERE", workItemId: session.workItemId,
+      message: `session ${sessionId} now carries Todo ${session.workItemId}; it cannot be re-attached to ${todoId} while it does` };
+  }
+  const rival = conflictingSession(todoId, session, open.role);
+  if (rival) {
+    return { ok: false, code: "REATTACH_CONFLICT", sessionId: rival.id,
+      message: `${rival.employee ?? "another session"} already has a live session working Todo ${todoId} (${rival.id}); detach it first to re-attach this one` };
+  }
+  return { session, open };
+}
+
+/** Take the employee-session row for the restored session when it can take a message; false when it cannot or another holds it. */
+function takeEmployeeSession(todoId: string, session: Session): boolean {
+  const holder = holderOf({ ...session, workItemId: todoId });
+  if (!holder || !canMessageSession(session)) return false;
+  return swapEmployeeSession(todoId, holder, getEmployeeSessionRecord(todoId, holder)?.sessionId ?? null, session.id);
+}
+
+/** Re-attach only the delegates this detachment cut off, by the actor it stamped; the operator's own rows are not its to close. */
+function reattachCutOffDelegates(db: DatabaseType, sessionId: string, detachmentId: string, by: string, now: string): void {
+  const cutOff = db.prepare("SELECT child_session_id FROM session_detachments WHERE parent_session_id = ? AND created_by = ? AND reattached_at IS NULL")
+    .pluck().all(sessionId, todoDetachmentActor(detachmentId)) as string[];
+  for (const child of cutOff) {
+    db.prepare("UPDATE session_detachments SET reattached_at = ?, reattached_by = ? WHERE parent_session_id = ? AND child_session_id = ? AND reattached_at IS NULL")
+      .run(now, by, sessionId, child);
+  }
+}
+
 /**
- * Re-attach (D4), one immediate transaction. Refused while another live session of the
- * same holder slot works the Todo, and while the session carries another Todo. Restores the
- * link and role, closes the row, takes the employee-session row when the session can take a
+ * Re-attach (D4), one immediate transaction. Refused while another live session of the same
+ * holder slot works the Todo, and while the session carries another Todo. Restores the link
+ * and role, closes the row, takes the employee-session row when the session can take a
  * message, and re-attaches only the delegates this detach cut off. Nothing suppressed while
  * detached is replayed.
  */
@@ -354,40 +420,14 @@ export function reattachSessionToTodo(input: ReattachSessionInput): ReattachResu
   const db = initDb();
   const { todoId, sessionId } = input;
   return db.transaction((): ReattachResult => {
-    if (!getWorkItem(todoId)) return { ok: false, code: "TODO_NOT_FOUND", message: `Todo ${todoId} not found` };
-    const session = getSession(sessionId);
-    if (!session) return { ok: false, code: "SESSION_NOT_FOUND", message: `session ${sessionId} not found` };
-    const open = openTodoDetachment(todoId, sessionId);
-    if (!open) {
-      const ever = db.prepare("SELECT 1 FROM work_item_session_detachments WHERE work_item_id = ? AND session_id = ? LIMIT 1").get(todoId, sessionId);
-      if (!ever) return { ok: false, code: "NOT_DETACHED", message: `session ${sessionId} was never detached from Todo ${todoId}` };
-      const holder = holderOf(session);
-      return { ok: true, alreadyAttached: true, employeeSession: !!holder && getEmployeeSessionRecord(todoId, holder)?.sessionId === sessionId };
-    }
-    if (session.workItemId) {
-      return { ok: false, code: "SESSION_LINKED_ELSEWHERE", workItemId: session.workItemId,
-        message: `session ${sessionId} now carries Todo ${session.workItemId}; it cannot be re-attached to ${todoId} while it does` };
-    }
-    const rival = conflictingSession(todoId, session, open.role);
-    if (rival) {
-      return { ok: false, code: "REATTACH_CONFLICT", sessionId: rival.id,
-        message: `${rival.employee ?? "another session"} already has a live session working Todo ${todoId} (${rival.id}); detach it first to re-attach this one` };
-    }
+    const checked = reattachPrecheck(todoId, sessionId);
+    if (!("open" in checked)) return checked;
+    const { session, open } = checked;
     const now = input.now ?? new Date().toISOString();
     db.prepare("UPDATE sessions SET work_item_id = ?, work_item_role = ? WHERE id = ?").run(todoId, open.role, sessionId);
     db.prepare("UPDATE work_item_session_detachments SET reattached_at = ?, reattached_by = ? WHERE id = ?").run(now, input.by, open.id);
-    let employeeSession = false;
-    const holder = holderOf({ ...session, workItemId: todoId });
-    if (holder && canMessageSession(session)) {
-      const expected = getEmployeeSessionRecord(todoId, holder)?.sessionId ?? null;
-      employeeSession = swapEmployeeSession(todoId, holder, expected, sessionId);
-    }
-    const cutOff = db.prepare("SELECT child_session_id FROM session_detachments WHERE parent_session_id = ? AND created_by = ? AND reattached_at IS NULL")
-      .pluck().all(sessionId, todoDetachmentActor(open.id)) as string[];
-    for (const child of cutOff) {
-      db.prepare("UPDATE session_detachments SET reattached_at = ?, reattached_by = ? WHERE parent_session_id = ? AND child_session_id = ? AND reattached_at IS NULL")
-        .run(now, input.by, sessionId, child);
-    }
+    const employeeSession = takeEmployeeSession(todoId, session);
+    reattachCutOffDelegates(db, sessionId, open.id, input.by, now);
     appendWorkItemEvent({
       workItemId: todoId,
       kind: "session_reattached",
