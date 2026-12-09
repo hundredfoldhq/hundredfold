@@ -181,11 +181,12 @@ export async function handleDepartmentMoveApi(
   const caller = options.resolveCaller();
   if (!caller) return true;
   if (!isTodoId(params.id)) return badRequest(res, "Invalid Todo ID; expected <AAA>-N with a positive safe-integer suffix"), true;
+  // An unknown Todo answers 404 to everyone, ahead of the refusal, so the 403 never tells a Todo that exists from one that does not.
+  const requested = getWorkItem(params.id);
+  if (!requested) return notFound(res), true;
   if (!operatorIsAsking(caller)) return json(res, { error: refusalFor(caller, params.id) }, 403), true;
   const request = await readRequest(req, res);
   if (!request) return true;
-  const requested = getWorkItem(params.id);
-  if (!requested) return notFound(res), true;
 
   const tree = treeOf(requested);
   const before = new Map(tree.map((id) => [id, getWorkItem(id)?.department ?? null]));

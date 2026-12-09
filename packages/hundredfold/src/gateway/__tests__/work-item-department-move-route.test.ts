@@ -202,5 +202,7 @@ describe("moving a Todo's department", () => {
   it("answers 400 for a malformed id and 404 for an unknown Todo", async () => {
     expect((await move("nope", { department: "labs" })).status).toBe(400);
     expect((await move("ZZZ-99999", { department: "labs" })).status).toBe(404);
+    // Ahead of the refusal, so a non-operator cannot tell a Todo that exists from one that does not.
+    expect((await as((await sessionOf("plain-dev")).id)("POST", "/api/work-items/ZZZ-99999/department", { department: "labs" })).status).toBe(404);
   });
 });
