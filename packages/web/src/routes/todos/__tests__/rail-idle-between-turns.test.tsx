@@ -102,6 +102,11 @@ describe("idleBetweenTurnsSession mirrors the gateway's Dispatch check", () => {
     expect(idleBetweenTurnsSession(executing, [session("a", { employee: "todo-dispatcher" })])).toBeUndefined()
   })
 
+  it("looks past a newer Dispatcher to the assignee's idle session, the way the gateway does", () => {
+    const list = [session("dispatcher", { employee: "todo-dispatcher" }), session("worker")]
+    expect(idleBetweenTurnsSession(executing, list)?.id).toBe("worker")
+  })
+
   it("does not read a review or consult link as the producer, and leaves a live worker to the existing rule", () => {
     expect(idleBetweenTurnsSession(executing, [session("a", { workItemRole: "review" })])).toBeUndefined()
     expect(idleBetweenTurnsSession(executing, [session("a", { workItemRole: "consult" })])).toBeUndefined()

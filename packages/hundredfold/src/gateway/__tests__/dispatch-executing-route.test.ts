@@ -5,8 +5,10 @@ import {
   assignAsOperator,
   assignedTodo,
   callAs,
+  callAsOperator,
   delegate,
   dispatch,
+  emitted,
   employeeSession,
   linkedAttempt,
   registry,
@@ -88,6 +90,43 @@ describe("Dispatch on a Todo that is already executing", () => {
     expect(refused.status).toBe(409);
     expect(refused.body).toMatchObject({ code: "TODO_ALREADY_EXECUTING", sessionId: idle.id });
     expect(sessionsOf(waiting.id, "todo-dispatcher")).toHaveLength(0);
+  });
+
+  it("tells open pages when the operator stops an idle session, so a Todo page can swap Resume for Dispatch", async () => {
+    const item = workItems.createWorkItem({
+      title: "Producer stopped from the chat", source: "human", status: "executing", assignee: "first-worker", department: "platform",
+    });
+    const producer = linkedAttempt(item.id, "first-worker", "idle", "worker:stop-route");
+    const updates = () => emitted.filter((e) => e.event === "session:updated" && (e.payload as { sessionId?: string }).sessionId === producer.id);
+    expect(updates()).toHaveLength(0);
+
+    const stop = await callAsOperator("POST", `/api/sessions/${producer.id}/stop`);
+
+    expect(stop.status).toBe(200);
+    expect(stop.body).toMatchObject({ status: "stopped", noop: false, wasRunning: false });
+    expect(registry.getSession(producer.id)?.status).toBe("idle");
+    expect(updates()).toHaveLength(1);
+
+    // Stopping again changes nothing, so nothing is announced.
+    expect((await callAsOperator("POST", `/api/sessions/${producer.id}/stop`)).body).toMatchObject({ noop: true });
+    expect(updates()).toHaveLength(1);
+  });
+
+  it("reports on the Todo's session list which linked sessions were stopped on purpose", async () => {
+    const { markSessionStopped } = await import("../../sessions/stopped-marker.js");
+    const item = workItems.createWorkItem({
+      title: "One stopped, one waiting", source: "human", status: "executing", assignee: "first-worker", department: "platform",
+    });
+    const stopped = linkedAttempt(item.id, "first-worker", "idle", "worker:list-stopped");
+    const waiting = linkedAttempt(item.id, "first-worker", "idle", "worker:list-waiting");
+    markSessionStopped(stopped.id);
+
+    const list = await callAsOperator("GET", `/api/work-items/${item.id}/sessions`);
+
+    expect(list.status).toBe(200);
+    const byId = new Map<string, { stopped?: boolean }>(list.body.map((s: { id: string; stopped?: boolean }) => [s.id, s]));
+    expect(byId.get(stopped.id)?.stopped).toBe(true);
+    expect(byId.get(waiting.id)?.stopped).toBe(false);
   });
 
   // The stranded shape the bug report came from: the only execute link is an
