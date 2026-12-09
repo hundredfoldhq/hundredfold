@@ -200,14 +200,19 @@ function existingSession(input: WakeOnTodoInput, employee: Employee | null): Ses
   return (item ? executorOverConsult(item, employee.name, live)?.session : undefined) ?? live;
 }
 
+/** The wake delivered into a live session: silenced when the session detached from the Todo, so nothing reached it. */
+function deliveredTo(session: Session, input: WakeOnTodoInput, started: boolean): WakeEmployeeResult {
+  const silenced = deliverIntoSessionOutcome(session, input) === "detached";
+  return { ok: true, session, started, ...(silenced ? { silenced: true as const } : {}) };
+}
+
 function wakeOnTodo(context: ApiContext, input: WakeOnTodoInput, employee: Employee | null): WakeEmployeeResult {
   const slot = employee?.name ?? ROOT_SESSION_SLOT;
   // Delivering needs no engine: only a start is refused for want of one.
   const live = existingSession(input, employee);
   if (live) {
     if (input.silencedFor?.(live)) return { ok: true, session: live, started: false, silenced: true };
-    if (deliverIntoSessionOutcome(live, input) === "detached") return { ok: true, session: live, started: false, silenced: true };
-    return { ok: true, session: live, started: false };
+    return deliveredTo(live, input, false);
   }
   const planned = planSpawn(context, input, employee);
   if (!planned.ok) return planned;
@@ -219,7 +224,7 @@ function wakeOnTodo(context: ApiContext, input: WakeOnTodoInput, employee: Emplo
     startFirstTurn(context, resolved.session, spawn);
   }
   else if (input.silencedFor?.(resolved.session)) return { ok: true, ...resolved, silenced: true };
-  else if (deliverIntoSessionOutcome(resolved.session, input) === "detached") return { ok: true, ...resolved, silenced: true };
+  else return deliveredTo(resolved.session, input, resolved.started);
   return { ok: true, ...resolved };
 }
 

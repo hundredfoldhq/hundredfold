@@ -183,12 +183,7 @@ export function relinkRole(session: Session, role: WorkItemLinkRole): WorkItemLi
 export function landInLiveSession(input: LandInLiveSessionInput): void {
   const { workItem, session } = input;
   rehomeAttachmentsToSession(input.attachments, session.id);
-  const linked = linkSession(workItem.id, session.id, input.actor, relinkRole(session, input.role), { via: "delegation" });
-  // A brief landing in a session already linked in that role changes no link, so `linkSession` writes nothing.
-  // The hand-off is still recorded, as its own kind: a duplicate `session_linked` would read as a changed link.
-  if (!linked) {
-    appendWorkItemEvent({ workItemId: workItem.id, kind: "delegation_landed", actor: input.actor, detail: { sessionId: session.id, via: "delegation" } });
-  }
+  linkLandedSession(input);
   input.claim.bind(session.id);
   if (input.delegateEmployee?.displayName) {
     updateSession(session.id, { transportMeta: { ...(session.transportMeta ?? {}), delegationEmployeeDisplay: input.delegateEmployee.displayName } });
@@ -200,6 +195,22 @@ export function landInLiveSession(input: LandInLiveSessionInput): void {
   } catch (runErr) {
     logger.warn(`Delegation ${workItem.id} run ledger open failed: ${runErr instanceof Error ? runErr.message : runErr}`);
   }
+  deliverLandedBrief(input, briefKey);
+}
+
+/** Link the session to the Todo for the delegation. A brief landing in a session already linked in that role changes no
+ *  link, so `linkSession` writes nothing; the hand-off is still recorded, as its own kind. A duplicate `session_linked`
+ *  would read as a changed link. */
+function linkLandedSession(input: LandInLiveSessionInput): void {
+  const { workItem, session } = input;
+  const linked = linkSession(workItem.id, session.id, input.actor, relinkRole(session, input.role), { via: "delegation" });
+  if (linked) return;
+  appendWorkItemEvent({ workItemId: workItem.id, kind: "delegation_landed", actor: input.actor, detail: { sessionId: session.id, via: "delegation" } });
+}
+
+/** Put the brief into the session's outbox and deliver it, unless the session detached from the Todo before the claim. */
+function deliverLandedBrief(input: LandInLiveSessionInput, briefKey: string): void {
+  const { workItem, session } = input;
   const { delivery } = claimSessionDelivery({
     targetSessionId: session.id,
     sourceKind: "work-item",

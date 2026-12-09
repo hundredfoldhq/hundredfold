@@ -185,12 +185,17 @@ function decideFlush(db: DatabaseType, parentId: string, isEmployee: (name: stri
   markChildSettles(db, ids(deduped), "deduped");
   const remaining = live.filter((row) => !deduped.includes(row));
   if (remaining.length === 0) return { kind: "release", target };
-  const claim = claimWake(parent, target, remaining);
+  return wakeTarget(db, parent, target, remaining);
+}
+
+/** Claim the wake for these rows and mark them. A session that detached from the Todo before the claim is told nothing. */
+function wakeTarget(db: DatabaseType, parent: WorkItem, target: Session, rows: ChildSettleRow[]): FlushAfterCommit {
+  const claim = claimWake(parent, target, rows);
   if (claim.refused) {
-    markChildSettles(db, ids(remaining), "detached");
+    markChildSettles(db, ids(rows), "detached");
     return { kind: "none" };
   }
-  markChildSettles(db, ids(remaining), "woken", { deliveryId: claim.id });
+  markChildSettles(db, ids(rows), "woken", { deliveryId: claim.id });
   return { kind: "wake", parent, target, deliveryId: claim.accepted ? undefined : claim.id };
 }
 
