@@ -9,7 +9,6 @@ import {
   type WorkItemDetailWire,
 } from "@/lib/api"
 import { operatorSafeTodoError } from "@/lib/todos"
-import { MarkdownView } from "@/components/markdown-view"
 import { useMentionPicker } from "@/components/mention-picker"
 import { invalidateTodoComments, useAddTodoComment } from "../use-todo-comment"
 import { commentHeadRequest, mergeCommentPages } from "./comment-window"
@@ -19,7 +18,9 @@ import { AttachmentChips } from "./comment-attachments"
 import { CommentSessionLink } from "./session-ref"
 import { WhisperLine } from "./whisper"
 import { LegacyBlockedNote } from "./legacy-note"
-import { buildFeed, stripCommentMarkers } from "./activity-feed"
+import { COMMENT_COLLAPSE_THRESHOLD, CommentBody } from "./comment-body"
+import { onComposerFocusRequest, takeComposerFocus } from "./composer-focus"
+import { buildFeed } from "./activity-feed"
 import { RunEndLine, RunStartLine } from "./runs"
 import { commentPowers } from "@/lib/todo-capabilities"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
@@ -32,7 +33,7 @@ import { useMember } from "@/hooks/use-principal"
  * clickable while collapsed. The same multiline composer docks at the thread
  * edge on desktop and mobile. */
 
-export const COMMENT_COLLAPSE_THRESHOLD = 320
+export { COMMENT_COLLAPSE_THRESHOLD }
 
 function CommentBlock({
   comment,
@@ -64,7 +65,6 @@ function CommentBlock({
   busy?: boolean
 }) {
   const tombstoned = comment.deletedAt !== null
-  const collapsible = !tombstoned && comment.body.length > COMMENT_COLLAPSE_THRESHOLD
   const [expanded, setExpanded] = useState(false)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState("")
@@ -144,30 +144,15 @@ function CommentBlock({
           />
           {tombstoned ? (
             <span className="italic text-[var(--text-quaternary)]">[deleted]</span>
-          ) : collapsible && !expanded ? (
-            <div
-              data-testid={`activity-preview-${comment.id}`}
-              className="line-clamp-3 break-words text-[var(--text-tertiary)] [&_.hundredfold-markdown]:text-[var(--text-tertiary)] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
-            >
-              <MarkdownView content={stripCommentMarkers(comment.body)} isDark={isDark} density="compact" mentions employees={byName} />
-            </div>
           ) : (
-            <MarkdownView content={stripCommentMarkers(comment.body)} isDark={isDark} density="compact" mentions employees={byName} />
-          )}
-          {collapsible && (
-            <button
-              type="button"
-              aria-expanded={expanded}
-              onClick={() => setExpanded((open) => !open)}
-              className="focus-outline mt-1 flex min-h-[34px] items-center gap-1.5 rounded-full px-2 text-[12px] font-semibold text-[var(--text-tertiary)] outline-none hover:bg-[var(--fill-quaternary)] hover:text-[var(--text-secondary)]"
-            >
-              {expanded ? "Show less" : "Show more"}
-              <ChevronRight
-                size={11}
-                aria-hidden
-                className={`transition-transform duration-150 ${expanded ? "-rotate-90" : "rotate-90"}`}
-              />
-            </button>
+            <CommentBody
+              body={comment.body}
+              byName={byName}
+              isDark={isDark}
+              expanded={expanded}
+              onToggle={() => setExpanded((open) => !open)}
+              previewTestId={`activity-preview-${comment.id}`}
+            />
           )}
         </div>
       )}
@@ -266,7 +251,6 @@ export function ActivitySection({
   announce,
   visibleToMembers = false,
   creatorReader = null,
-  focusComposer = false,
 }: {
   detail: WorkItemDetailWire
   byName: Map<string, Employee>
@@ -277,8 +261,6 @@ export function ActivitySection({
   visibleToMembers?: boolean
   /** An open Todo a board member created: they read what is written here, wherever the Todo now sits. */
   creatorReader?: string | null
-  /** Arrived from a move to Blocked: the blocker is a comment, so the composer takes focus. */
-  focusComposer?: boolean
 }) {
   const qc = useQueryClient()
   const id = detail.workItem.id
@@ -369,10 +351,13 @@ export function ActivitySection({
       onError: (error) => announce(operatorSafeTodoError(error, "Couldn't post the comment")),
     })
   }
-  // Once, on arrival: the textarea is absent for a reader who cannot comment.
+  // A move into Blocked asks for the composer, whether this thread mounts after the ask or was
+  // already on screen; the textarea is absent for a reader who cannot comment, so the ask waits.
   useEffect(() => {
-    if (focusComposer) composerRef.current?.focus()
-  }, [focusComposer, caps.comment])
+    const take = () => { if (composerRef.current && takeComposerFocus(id)) composerRef.current.focus() }
+    take()
+    return onComposerFocusRequest((requested) => { if (requested === id) take() })
+  }, [id, caps.comment])
   useEffect(() => {
     const textarea = composerRef.current
     if (!textarea) return
@@ -549,7 +534,7 @@ export function ActivitySection({
             )
           }
           if (block.kind === "blocked-note") {
-            return <LegacyBlockedNote key={`blocked-note-${block.event.id}`} event={block.event} note={block.note} byName={byName} />
+            return <LegacyBlockedNote key={`blocked-note-${block.event.id}`} event={block.event} note={block.note} byName={byName} isDark={isDark} />
           }
           if (block.kind === "event") return <WhisperLine key={`event-${block.event.id}`} event={block.event} byName={byName} />
           if (block.kind === "run-start") return <RunStartLine key={`run-start-${block.run.id}`} run={block.run} />

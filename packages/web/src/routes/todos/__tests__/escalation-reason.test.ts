@@ -57,13 +57,20 @@ describe("the escalation why-line", () => {
     expect(reasonOf({ id: "TSK-12", status: "blocked" } as WorkItemCompactWire, { events: migrated.events } as WorkItemOpenDetailWire)).toBe("which vendor?")
   })
 
-  it("reads the gateway's blockReason when the payload carries one, and nothing when it is null", () => {
+  it("keeps the escalation's own reason when the gateway's blockReason is null: a guard writes no comment", () => {
+    const item = { id: "TSK-12", status: "blocked" } as WorkItemCompactWire
+    const events = [escalation("block_loop_detected")]
+    expect(reasonOf(item, { events, blockReason: null } as WorkItemOpenDetailWire)).toBe("Blocked again for the same reason")
+  })
+
+  it("reads the gateway's blockReason when the payload carries one, and nothing when a plain move has none", () => {
     const item = { id: "TSK-12", status: "blocked" } as WorkItemCompactWire
     const events = [escalation("block_loop_detected")]
     const reason = { text: "Need the vendor keys", source: "comment" as const, commentId: "wic_aaaaaaaaaaaa", actor: "mason", at: "2026-08-13T08:00:00.000Z" }
     expect(reasonOf(item, { events, blockReason: reason } as WorkItemOpenDetailWire)).toBe("Need the vendor keys")
     expect(reasonOf(item, { events, blockReason: { ...reason, source: "note", text: "  Legacy note  " } } as WorkItemOpenDetailWire)).toBe("Legacy note")
-    expect(reasonOf(item, { events, blockReason: null } as WorkItemOpenDetailWire)).toBeNull()
+    const plainMove = [event("e1", "status_change", "2026-08-13T08:00:00.000Z", { toStatus: "blocked", detail: {} })]
+    expect(reasonOf(item, { events: plainMove, blockReason: null } as WorkItemOpenDetailWire)).toBeNull()
   })
 
   it("reads no reason for a Todo that is not blocked", () => {

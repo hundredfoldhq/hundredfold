@@ -56,6 +56,7 @@ import type { MoveOptions } from "./move-menu"
 import { useCardSubBoard } from "./use-card-sub-board"
 import { LazySubBoardDialog } from "./sub-board-dialog-lazy"
 import { GroupSkeleton } from "./group-skeleton"
+import { requestComposerFocus } from "../task-page/composer-focus"
 
 /* Todos v2 slice 6 — the board surface (design contract:
  * docs/superpowers/design/todos-v2-board — board.html is the visual truth).
@@ -307,9 +308,10 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
             // A tick later: setting the callout inside this callback took the card off the board for a frame.
             if (announceMove) window.setTimeout(() => announce(`${item.id} moved to ${STATUS_LABEL[to]}`), 0)
             // A drop into Blocked commits immediately, with no reason: the blocker is a
-            // comment, so the task page opens with its composer focused for it.
+            // comment, so the Todo opens with its composer focused for it.
             if (to === "blocked") {
-              openTodo(item.id, { fromBoard: key, focusComposer: true })
+              requestComposerFocus(item.id)
+              openTodo(item.id, { fromBoard: key })
             }
             const version = result.workItem?.version
             if (rank === null) return

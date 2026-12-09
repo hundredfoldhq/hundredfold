@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemDetailWire, WorkItemFullWire, WorkItemTreeNodeWire } from "@/lib/api"
 import TaskPage from "../task-page/task-page"
+import { clearComposerFocusRequests, requestComposerFocus } from "../task-page/composer-focus"
 import { event } from "./fixtures/task-wire"
 import "@/test/preload-menus"
 /* Todos v2 slice 6 stage B — the task page (design-doc §7, task-detail.html).
@@ -120,6 +121,7 @@ function stubMobileViewport() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  clearComposerFocusRequests()
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
     value: { writeText: writeClipboardText },
@@ -466,11 +468,64 @@ describe("the task page", () => {
 
     it("lands with the comment composer focused after a move to Blocked, and sends no status write", async () => {
       getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), { events: [legacyMove({})] }))
-      renderTask("/todos/TSK-12", { focusComposer: true })
+      requestComposerFocus("TSK-12")
+      renderTask()
 
       const composer = await screen.findByTestId("composer-input")
       await waitFor(() => expect(document.activeElement).toBe(composer))
       expect(setWorkItemStatus).not.toHaveBeenCalled()
+    })
+
+    it("focuses the composer of a thread already on screen when a move into Blocked asks for it", async () => {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), { events: [legacyMove({})] }))
+      renderTask()
+
+      const composer = await screen.findByTestId("composer-input")
+      expect(document.activeElement).not.toBe(composer)
+      act(() => requestComposerFocus("TSK-12"))
+      await waitFor(() => expect(document.activeElement).toBe(composer))
+    })
+
+    it("ignores a request for another Todo, and one nobody took in time", async () => {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), { events: [legacyMove({})] }))
+      requestComposerFocus("TSK-99")
+      vi.useFakeTimers({ toFake: ["Date"] })
+      try {
+        requestComposerFocus("TSK-12")
+        vi.setSystemTime(Date.now() + 60_000)
+        renderTask()
+
+        const composer = await screen.findByTestId("composer-input")
+        expect(document.activeElement).not.toBe(composer)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("folds a long legacy note to a preview with Show more, as a comment does, and wraps any token in it", async () => {
+      const note = `${"Blocked on vendor keys. ".repeat(30)}${"x".repeat(300)}`
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), { events: [legacyMove({ note })] }))
+      renderTask()
+
+      const entry = await screen.findByTestId("activity-blocked-note-e1")
+      const preview = within(entry).getByTestId("activity-preview-e1")
+      expect(preview.className).toContain("line-clamp-3")
+      expect(preview.parentElement?.className).toContain("[overflow-wrap:anywhere]")
+      fireEvent.click(within(entry).getByRole("button", { name: /show more/i }))
+      expect(within(entry).queryByTestId("activity-preview-e1")).toBeNull()
+      expect(entry.textContent).toContain("x".repeat(300))
+      fireEvent.click(within(entry).getByRole("button", { name: /show less/i }))
+      expect(within(entry).getByTestId("activity-preview-e1")).toBeTruthy()
+    })
+
+    it("names a guard's escalation reason in the thread, since it writes no comment", async () => {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), {
+        events: [event("e1", "escalated", "2026-07-23T07:00:00.000Z", { toStatus: "blocked", actor: "system", detail: { reason: "block_loop_detected" } })],
+      }))
+      renderTask()
+
+      const whisper = await screen.findByTestId("whisper-e1")
+      expect(whisper.textContent).toContain("blocked again for the same reason")
     })
 
     it("leaves the composer unfocused on an ordinary visit", async () => {

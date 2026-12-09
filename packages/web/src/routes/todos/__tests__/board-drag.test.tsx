@@ -3,8 +3,11 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes, useLocation, useParams } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemCompactWire, WorkItemListWire, WorkItemStatusWire } from "@/lib/api"
-import TodoBoardPage from "../board/board-page"
+import TodoBoardPage, { TodoBoard } from "../board/board-page"
+import { TodosTabLocationProvider } from "../board/todos-tab-location"
 import { clearBoardScrollCache } from "../board/board-route"
+import { clearComposerFocusRequests, takeComposerFocus } from "../task-page/composer-focus"
+import { TodoOpenContext, type OpenTodo } from "@/components/chat/file-open-context"
 
 /* Slice 6 — drag legality applied to the DOM (states mock specimen 4): on
  * lift, illegal target columns recede to 38% and render no slot; a drop on a
@@ -96,22 +99,45 @@ function TaskProbe() {
   )
 }
 
-function renderBoard() {
+/** `openTab` set renders the board as the chat layout's Todos tab does, with its hand-off. */
+function renderBoard(openTab: OpenTodo | null = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/todos/b/platform"]}>
-        <Routes>
-          <Route path="/todos/b/:board" element={<TodoBoardPage />} />
-          <Route path="/todos/:todoId" element={<TaskProbe />} />
-        </Routes>
-      </MemoryRouter>
+      <TodoOpenContext.Provider value={openTab}>
+        <MemoryRouter initialEntries={["/todos/b/platform"]}>
+          <Routes>
+            <Route
+              path="/todos/b/:board"
+              element={openTab ? <TodosTabLocationProvider><TodoBoard embedded /></TodosTabLocationProvider> : <TodoBoardPage />}
+            />
+            <Route path="/todos/:todoId" element={<TaskProbe />} />
+          </Routes>
+        </MemoryRouter>
+      </TodoOpenContext.Provider>
     </QueryClientProvider>,
   )
 }
 
+async function dragToBlocked() {
+  const card = await screen.findByTestId("board-card-TSK-3")
+  const order = stubColumnGeometry()
+  const blockedX = order.indexOf("blocked") * 100 + 50
+  fireEvent.pointerDown(card, { button: 0, clientX: 210, clientY: 40, pointerType: "mouse" })
+  await act(async () => {
+    window.dispatchEvent(pointer("pointermove", 220, 50))
+  })
+  await act(async () => {
+    window.dispatchEvent(pointer("pointermove", blockedX, 50))
+  })
+  await act(async () => {
+    window.dispatchEvent(pointer("pointerup", blockedX, 50))
+  })
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
+  clearComposerFocusRequests()
   clearBoardScrollCache()
   sessionStorage.clear()
   rows = {
@@ -198,33 +224,48 @@ describe("board drag legality", () => {
     )
   })
 
-  it("a drop into Blocked sends no reason and opens the task page with the comment composer focused", async () => {
+  it("a drop into Blocked sends no reason and opens the task page, asking for its comment composer", async () => {
     rows.blocked = [compact("TSK-9", "blocked")] // materialize the Blocked column
     setWorkItemStatus.mockResolvedValue({ workItem: { ...compact("TSK-3", "blocked"), version: 4 }, escalated: false })
     updateWorkItem.mockResolvedValue({ workItem: { ...compact("TSK-3", "blocked"), version: 5 } })
     renderBoard()
-    const card = await screen.findByTestId("board-card-TSK-3")
-    const order = stubColumnGeometry()
-    const blockedX = order.indexOf("blocked") * 100 + 50
-
-    fireEvent.pointerDown(card, { button: 0, clientX: 210, clientY: 40, pointerType: "mouse" })
-    await act(async () => {
-      window.dispatchEvent(pointer("pointermove", 220, 50))
-    })
-    await act(async () => {
-      window.dispatchEvent(pointer("pointermove", blockedX, 50))
-    })
-    await act(async () => {
-      window.dispatchEvent(pointer("pointerup", blockedX, 50))
-    })
+    await dragToBlocked()
 
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-3", "blocked"))
     // The move carries no note: the blocker is a comment, written on the task page.
     expect(setWorkItemStatus.mock.calls[0]).toHaveLength(2)
     const probe = await screen.findByTestId("task-probe")
     expect(probe.dataset.todo).toBe("TSK-3")
-    expect(JSON.parse(probe.dataset.state!)).toMatchObject({ focusComposer: true, fromBoard: "platform" })
-    expect(JSON.parse(probe.dataset.state!)).not.toHaveProperty("focusBannerReason")
+    expect(JSON.parse(probe.dataset.state!)).toEqual({ fromBoard: "platform" })
+    expect(takeComposerFocus("TSK-3")).toBe(true)
+  })
+
+  it("a drop into Blocked still asks for the composer when the Todo opens as a chat tab, which drops route state", async () => {
+    rows.blocked = [compact("TSK-9", "blocked")]
+    setWorkItemStatus.mockResolvedValue({ workItem: { ...compact("TSK-3", "blocked"), version: 4 }, escalated: false })
+    updateWorkItem.mockResolvedValue({ workItem: { ...compact("TSK-3", "blocked"), version: 5 } })
+    const openTab = vi.fn<OpenTodo>(() => true)
+    renderBoard(openTab)
+    await dragToBlocked()
+
+    await waitFor(() => expect(openTab).toHaveBeenCalledWith("TSK-3", null))
+    expect(screen.queryByTestId("task-probe")).toBeNull()
+    expect(takeComposerFocus("TSK-3")).toBe(true)
+  })
+
+  it("an ordinary drop asks for nothing", async () => {
+    setWorkItemStatus.mockResolvedValue({ workItem: { ...compact("TSK-3", "in_review") }, escalated: false })
+    renderBoard()
+    const card = await screen.findByTestId("board-card-TSK-3")
+    const order = stubColumnGeometry()
+    const x = order.indexOf("in_review") * 100 + 50
+    fireEvent.pointerDown(card, { button: 0, clientX: 210, clientY: 40, pointerType: "mouse" })
+    await act(async () => { window.dispatchEvent(pointer("pointermove", 220, 50)) })
+    await act(async () => { window.dispatchEvent(pointer("pointermove", x, 50)) })
+    await act(async () => { window.dispatchEvent(pointer("pointerup", x, 50)) })
+
+    await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-3", "in_review"))
+    expect(takeComposerFocus("TSK-3")).toBe(false)
   })
 
   it("does not commit anything when dropped over dead space", async () => {

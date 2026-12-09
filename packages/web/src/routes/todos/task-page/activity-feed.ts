@@ -50,7 +50,8 @@ function isMove(event: WorkItemEventWire): boolean {
 }
 
 /** The reason a move into Blocked stored on the move itself, from before the blocker was a comment: a legacy agent note or a
- *  stop reason the gateway wrote. A move that names its blocker comment has nothing extra to show: the comment is the reason. */
+ *  stop reason the gateway wrote. A move that names its blocker comment has nothing extra to show: the comment is the reason,
+ *  even where the move also carries a note (the gateway's `blockReason` may name the note; the thread has the comment). */
 export function blockedMoveNote(event: WorkItemEventWire): string | null {
   if (event.toStatus !== "blocked" || (event.kind !== "status_change" && event.kind !== "note")) return null
   if (typeof event.detail?.blockerCommentId === "string" && event.detail.blockerCommentId) return null

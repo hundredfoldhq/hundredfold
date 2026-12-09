@@ -55,8 +55,6 @@ interface TaskRouteState {
   fromBoard?: string
   /** Opened from a mention: on a phone, the back chevron returns there rather than to a board. */
   returnBack?: boolean
-  /** Moved to Blocked from a board: the blocker is a comment, so land with the composer ready for it. */
-  focusComposer?: boolean
 }
 
 export default function TaskPage() {
@@ -411,7 +409,6 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                   announce={announce}
                   visibleToMembers={visibleToMembers}
                   creatorReader={creatorReader}
-                  focusComposer={!!routeState.focusComposer}
                 />
               )}
             </main>

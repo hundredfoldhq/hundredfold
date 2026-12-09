@@ -23,6 +23,11 @@ type WhisperRule = Whisper | ((detail: Record<string, unknown>, event: WorkItemE
 const RETIRED_STATUS_LABEL: Record<string, string> = { assigned: "Assigned", escalated: "Escalated" }
 const statusLabel = (status: string): string => STATUS_LABEL[status as keyof typeof STATUS_LABEL] ?? RETIRED_STATUS_LABEL[status] ?? status
 
+const ESCALATED_TEXT: Record<string, string> = {
+  "max-rounds-exhausted": "escalated it — review rounds exhausted",
+  block_loop_detected: "escalated it — blocked again for the same reason",
+}
+
 const WHISPERS: Record<string, WhisperRule> = {
   created: { Icon: Plus, text: "created this todo" },
   child_created: (detail) => ({
@@ -38,7 +43,7 @@ const WHISPERS: Record<string, WhisperRule> = {
   // `max-rounds-exhausted` is retired with the round ceiling; older events still carry it.
   escalated: (detail) => ({
     Icon: CornerDownRight,
-    text: detail.reason === "max-rounds-exhausted" ? "escalated it — review rounds exhausted" : "escalated it",
+    text: ESCALATED_TEXT[String(detail.reason)] ?? "escalated it",
     tinted: true,
   }),
   // Naming the guard is the point: an unnamed hold reads as silence, and the
