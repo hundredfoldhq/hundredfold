@@ -9,7 +9,7 @@ import type { ChatBlockEnvelope, Employee, HundredfoldConfig, JsonObject, Sessio
 import { effectiveFallbackMode } from "../sessions/session-fallback.js";
 import { clearDelegationCompletionContract, DELEGATION_COMPLETION_TRACKED_META_KEY } from "../sessions/delegation-completion-contract.js";
 import { deliverClaimedSessionDelivery } from "../sessions/callbacks.js";
-import { applyBlockEnvelope, claimSessionDelivery, getSession, getSessionDeliveryByQueueItemId, updateSession } from "../sessions/registry.js";
+import { applyBlockEnvelope, claimSessionDelivery, getSession, isTodoDetachedRefusal, getSessionDeliveryByQueueItemId, updateSession } from "../sessions/registry.js";
 import { getWorkItemClaim } from "../work-items/claims.js";
 import { recordLandedBrief, reportsUpTo, startBriefTurn } from "../work-items/employee-session-delegation.js";
 import { toWorkItemLinkRole } from "../work-items/link-role.js";
@@ -210,6 +210,10 @@ export function landInLiveSession(input: LandInLiveSessionInput): void {
     deliveryKind: "todo-delegation",
     payload: { message: delegatedBrief(input), displayMessage: `📋 ${workItem.id} · delegated to you\n${input.title}` },
   });
+  if (isTodoDetachedRefusal(delivery)) {
+    logger.info(`Delegation ${workItem.id}: brief not delivered, session ${session.id} is detached from the Todo`);
+    return;
+  }
   logger.info(`Delegation ${workItem.id}: brief delivered into ${input.employeeName}'s live session ${session.id}`);
   if (delivery.status === "accepted") return;
   deliverClaimedSessionDelivery(delivery.id).catch((error) => {

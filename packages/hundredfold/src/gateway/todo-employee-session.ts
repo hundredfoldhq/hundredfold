@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { logger } from "../shared/logger.js";
 import type { Employee, Session, WorkItemLinkRole } from "../shared/types.js";
 import { deliverClaimedSessionDelivery } from "../sessions/callbacks.js";
-import { claimSessionDelivery, claimSessionDeliveryWithinSourceLimit, createSession, enqueueQueueItem, insertMessage, updateSession } from "../sessions/registry.js";
+import { claimSessionDelivery, claimSessionDeliveryWithinSourceLimit, createSession, isTodoDetachedRefusal, enqueueQueueItem, insertMessage, updateSession } from "../sessions/registry.js";
 import { validateNewSessionSelection, type NewSessionSelectionResult } from "../sessions/session-patch.js";
 import { chargeAccountStart, metaWithAccountPick } from "../sessions/account-pin.js";
 import { reroutedSessionMeta, type SessionReroute } from "../sessions/engine-override-window.js";
@@ -43,11 +43,21 @@ export interface TodoSessionDelivery {
   reachRunningTurn?: true;
 }
 
+/** What a delivery into a live session came to: sent (or already taken), past the cap, or refused because the
+ *  session is detached from the Todo. Only the first reached the session. */
+export type SessionDeliveryOutcome = "delivered" | "capped" | "detached";
+
 /** Deliver into a live session through the outbox. A repeat of the same
  *  `sourceAttempt` to the same session is accepted once and never re-sent.
  *  With `cap`, at most that many deliveries of this kind leave this Todo; past
- *  it nothing is sent and the answer is false. */
+ *  it nothing is sent and the answer is false. A session detached from the Todo
+ *  is sent nothing either: the answer is false and the row is dead-lettered. */
 export function deliverIntoSession(session: Session, delivery: TodoSessionDelivery, cap?: number): boolean {
+  return deliverIntoSessionOutcome(session, delivery, cap) === "delivered";
+}
+
+/** {@link deliverIntoSession}, saying why nothing was sent when nothing was. */
+export function deliverIntoSessionOutcome(session: Session, delivery: TodoSessionDelivery, cap?: number): SessionDeliveryOutcome {
   const identity = {
     targetSessionId: session.id,
     sourceKind: "work-item" as const,
@@ -64,13 +74,15 @@ export function deliverIntoSession(session: Session, delivery: TodoSessionDelive
   };
   const claim = cap === undefined ? claimSessionDelivery(identity) : claimSessionDeliveryWithinSourceLimit(identity, cap);
   const claimed = claim.delivery;
-  if (!claimed) return false;
-  if (claimed.status === "accepted") return true;
+  if (!claimed) return "capped";
+  // The session detached from the Todo: the claim was refused and nothing is sent.
+  if (isTodoDetachedRefusal(claimed)) return "detached";
+  if (claimed.status === "accepted") return "delivered";
   deliverClaimedSessionDelivery(claimed.id).catch((error) => {
     logger.warn(`Todo ${delivery.workItemId} could not deliver ${delivery.deliveryKind} to session ${session.id}: `
       + `${error instanceof Error ? error.message : String(error)}`);
   });
-  return true;
+  return "delivered";
 }
 
 export interface WakeOnTodoInput extends TodoSessionDelivery {
@@ -194,7 +206,7 @@ function wakeOnTodo(context: ApiContext, input: WakeOnTodoInput, employee: Emplo
   const live = existingSession(input, employee);
   if (live) {
     if (input.silencedFor?.(live)) return { ok: true, session: live, started: false, silenced: true };
-    deliverIntoSession(live, input);
+    if (deliverIntoSessionOutcome(live, input) === "detached") return { ok: true, session: live, started: false, silenced: true };
     return { ok: true, session: live, started: false };
   }
   const planned = planSpawn(context, input, employee);
@@ -207,7 +219,7 @@ function wakeOnTodo(context: ApiContext, input: WakeOnTodoInput, employee: Emplo
     startFirstTurn(context, resolved.session, spawn);
   }
   else if (input.silencedFor?.(resolved.session)) return { ok: true, ...resolved, silenced: true };
-  else deliverIntoSession(resolved.session, input);
+  else if (deliverIntoSessionOutcome(resolved.session, input) === "detached") return { ok: true, ...resolved, silenced: true };
   return { ok: true, ...resolved };
 }
 

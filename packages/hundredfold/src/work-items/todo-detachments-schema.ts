@@ -35,6 +35,9 @@ CREATE INDEX IF NOT EXISTS idx_wi_session_detachments_session
 /** The `error` text of a run a detach closed (outcome `abandoned`: the outcome CHECK admits no new word). */
 export const DETACHED_RUN_ERROR = "detached";
 
+/** The dead-letter reason of a Todo delivery a Todo detachment withdrew or refused. */
+export const TODO_DETACHED_DELIVERY_REASON = "todo-detached";
+
 /** The refusal code for linking, or acting as, a session the operator detached from a Todo. */
 export const SESSION_DETACHED_FROM_TODO = "SESSION_DETACHED_FROM_TODO";
 

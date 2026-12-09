@@ -1,7 +1,7 @@
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import type { Session, SessionDeliveryPayload } from "../shared/types.js";
-import { claimSessionDelivery, getSession, listSessionsByWorkItem } from "../sessions/registry.js";
+import { claimSessionDelivery, isTodoDetachedRefusal, getSession, listSessionsByWorkItem } from "../sessions/registry.js";
 import { deliverClaimedSessionDelivery } from "../sessions/callbacks.js";
 import { detachedTodoSourceFor } from "../sessions/detachments.js";
 import { isAwaitingOwnBackgroundTask, runtimeActivity } from "../sessions/background-work.js";
@@ -117,8 +117,9 @@ export function quietTodo(item: WorkItem, now: number, windows: QuietWindows): Q
   return { item, stint, producer, assigneeSessionId, quietSince, awaitingBackgroundTask, children, row };
 }
 
-/** Claim one keyed outbox delivery; the id to deliver, or undefined when it was already taken. */
-function claim(target: Session, quiet: QuietTodo, step: "nudge" | "escalation", payload: SessionDeliveryPayload): string | undefined {
+/** Claim one keyed outbox delivery. `id` is the delivery to send, or undefined when it was already taken; `refused`
+ *  when the session detached from the Todo before the claim, so nothing is delivered and nobody was told. */
+function claim(target: Session, quiet: QuietTodo, step: "nudge" | "escalation", payload: SessionDeliveryPayload): { id?: string; refused: boolean } {
   const { delivery } = claimSessionDelivery({
     targetSessionId: target.id,
     sourceKind: "work-item",
@@ -129,7 +130,8 @@ function claim(target: Session, quiet: QuietTodo, step: "nudge" | "escalation", 
     deliveryKind: `todo-quiet-${step}`,
     payload,
   });
-  return delivery.status === "accepted" ? undefined : delivery.id;
+  if (isTodoDetachedRefusal(delivery)) return { refused: true };
+  return { id: delivery.status === "accepted" ? undefined : delivery.id, refused: false };
 }
 
 function deliver(deliveryId: string | undefined, quiet: QuietTodo, target: Session): void {
@@ -155,9 +157,10 @@ function nudge(quiet: QuietTodo, producer: Session, now: number): void {
   });
   const db = initDb();
   const deliveryId = db.transaction(() => {
-    const id = claim(producer, quiet, "nudge", payload);
+    const { id, refused } = claim(producer, quiet, "nudge", payload);
     recordQuietNudge(quiet.item.id, quiet.stint, producer.id, new Date(now).toISOString());
-    audit(quiet, "quiet_nudged", { sessionId: producer.id, awaitingBackgroundTask: quiet.awaitingBackgroundTask });
+    // A refused nudge is recorded as the step taken, with nobody told, so the ladder moves on to the escalation.
+    audit(quiet, "quiet_nudged", { sessionId: producer.id, awaitingBackgroundTask: quiet.awaitingBackgroundTask, ...(refused ? { delivered: false, reason: "detached" } : {}) });
     return id;
   })();
   deliver(deliveryId, quiet, producer);
@@ -324,16 +327,19 @@ function escalate(quiet: QuietTodo, deps: QuietWatchDeps, now: number): void {
   const input = escalationInput(quiet, now);
   const target = escalationTarget(quiet, deps);
   const db = initDb();
-  const deliveryId = db.transaction(() => {
-    const id = target.kind === "session" ? claim(target.session, quiet, "escalation", quietEscalationPayload(input)) : undefined;
+  const claimed = db.transaction(() => {
+    const result = target.kind === "session" ? claim(target.session, quiet, "escalation", quietEscalationPayload(input)) : { id: undefined, refused: false };
+    // A session that detached before the claim is nobody to tell: the escalation is recorded as told to nobody.
+    const told: EscalationTarget = result.refused ? { kind: "none" } : target;
     recordQuietEscalation(quiet.item.id, quiet.stint, new Date(now).toISOString());
-    audit(quiet, "quiet_escalated", target.kind === "session"
-      ? { to: "session", sessionId: target.session.id }
-      : target.kind === "redispatch" ? { to: "redispatch", parentId: target.parent.id } : { to: "none" });
-    return id;
+    audit(quiet, "quiet_escalated", told.kind === "session"
+      ? { to: "session", sessionId: told.session.id }
+      : told.kind === "redispatch" ? { to: "redispatch", parentId: told.parent.id } : { to: "none" });
+    return { id: result.id, told };
   })();
-  if (target.kind === "session") deliver(deliveryId, quiet, target.session);
-  else if (target.kind === "redispatch") redispatchParent(target.parent, quiet, input, deps);
+  const { told } = claimed;
+  if (told.kind === "session") deliver(claimed.id, quiet, told.session);
+  else if (told.kind === "redispatch") redispatchParent(told.parent, quiet, input, deps);
   else commentOnTodo(quiet, input);
 }
 

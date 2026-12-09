@@ -13,7 +13,7 @@ import { forgetBriefsOfSession, reportingParentSessionId } from "./employee-sess
 import {
   canMessageSession, employeeSessionsTable, getEmployeeSessionRecord, holderOf, isConsult, isLiveEmployeeSession, swapEmployeeSession,
 } from "./employee-sessions.js";
-import { DETACHED_RUN_ERROR, TODO_ANCESTRY_CTE_SQL, TODO_SUBTREE_CTE_SQL } from "./todo-detachments-schema.js";
+import { DETACHED_RUN_ERROR, TODO_ANCESTRY_CTE_SQL, TODO_DETACHED_DELIVERY_REASON, TODO_SUBTREE_CTE_SQL } from "./todo-detachments-schema.js";
 
 /**
  * A session the operator detached from a Todo (`work_item_session_detachments`).
@@ -74,8 +74,7 @@ function toDetachment(row: DetachmentRow): TodoDetachment {
 /** The actor stamped on a gateway-to-session detachment a Todo detach wrote for the session's delegates. */
 export const todoDetachmentActor = (detachmentId: string): DetachmentActor => `todo-detachment:${detachmentId}`;
 
-/** The dead-letter reason of a Todo delivery a Todo detachment withdrew. */
-export const TODO_DETACHED_DELIVERY_REASON = "todo-detached";
+export { TODO_DETACHED_DELIVERY_REASON };
 
 /* ── Reads ─────────────────────────────────────────────────────────────────── */
 

@@ -23,6 +23,7 @@ import { DROP_RELAY_FTS, getMeta, setMeta, runImmediateMigrationWithRetry, canon
 import { parseTodoId } from '../work-items/id.js';
 import { toWorkItemLinkRole } from '../work-items/link-role.js';
 import { scopedDepartmentOf } from '../work-items/department-scope.js';
+import { TODO_ANCESTRY_CTE_SQL, TODO_DETACHED_DELIVERY_REASON } from '../work-items/todo-detachments-schema.js';
 import { storedFallbackMode, storedFallbackTarget, type SessionFallbackMode, type StoredFallbackTarget } from '../shared/session-fallback-config.js';
 import type { ChatBlock, ChatBlockEnvelope, EngineSessionRef, EngineSessionRefs, JsonObject, ReplyContext, Session, SessionAttemptOutcome, SessionDelivery, SessionDeliveryIdentity, SessionDeliveryPayload, SessionAttemptInterruptionCause } from '../shared/types.js';
 import { blockFallbackText, mergeBlock, validateBlockEnvelope } from '../shared/blocks.js';
@@ -2980,8 +2981,28 @@ export function requeueDeadLetterSessionDelivery(deliveryId: string): SessionDel
   return requeue.immediate();
 }
 
+/** Whether `sessionId` has an open Todo detachment from the Todo `todoId` or any Todo above it. */
+function isDetachedFromTodoOrAncestorRow(database: ReturnType<typeof initDb>, sessionId: string, todoId: string): boolean {
+  return database.prepare(
+    `${TODO_ANCESTRY_CTE_SQL}
+     SELECT 1 FROM work_item_session_detachments d
+      WHERE d.session_id = ? AND d.reattached_at IS NULL AND d.work_item_id IN (SELECT id FROM todo_ancestry) LIMIT 1`,
+  ).get(todoId, sessionId) !== undefined;
+}
+
+/** A claim the Todo-detachment gate refused: its row was written dead-lettered, and nothing is to be delivered.
+ *  Every caller that claims a `work-item` delivery treats this as not delivered. */
+export function isTodoDetachedRefusal(delivery: SessionDelivery | undefined): boolean {
+  return delivery?.status === 'dead_letter' && delivery.lastError === TODO_DETACHED_DELIVERY_REASON;
+}
+
 /** Persist the callback intent before any HTTP enqueue/send. The composite
- * unique index is the concurrency arbiter; losers reuse the winning outbox id. */
+ * unique index is the concurrency arbiter; losers reuse the winning outbox id.
+ *
+ * A `work-item` delivery to a session the operator detached from the Todo (or any Todo above it)
+ * is refused here, the one place every Todo-sourced claim passes: the row is written already
+ * dead-lettered `todo-detached`, so the once-only dedupe still holds, and the answer is
+ * `claimed: false`. See {@link isTodoDetachedRefusal}. */
 export function claimSessionDelivery(
   input: SessionDeliveryIdentity & { payload: SessionDeliveryPayload },
 ): { delivery: SessionDelivery; claimed: boolean } {
@@ -2993,6 +3014,9 @@ export function claimSessionDelivery(
   const database = initDb();
   const id = randomUUID();
   const createdAt = new Date().toISOString();
+  const refused = identity.sourceKind === 'work-item'
+    && isDetachedFromTodoOrAncestorRow(database, identity.targetSessionId, identity.sourceId);
+  const nowMs = Date.now();
   const result = database.prepare(`
     INSERT INTO callback_deliveries (
       id,
@@ -3005,8 +3029,12 @@ export function claimSessionDelivery(
       delivery_kind,
       payload,
       status,
-      created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+      created_at,
+      attempt_count,
+      last_attempt_at,
+      last_error,
+      dead_lettered_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT DO NOTHING
   `).run(
     id,
@@ -3018,7 +3046,12 @@ export function claimSessionDelivery(
     identity.sourceVersion,
     identity.deliveryKind,
     JSON.stringify(input.payload),
+    refused ? 'dead_letter' : 'pending',
     createdAt,
+    refused ? 1 : 0,
+    refused ? nowMs : null,
+    refused ? TODO_DETACHED_DELIVERY_REASON : null,
+    refused ? nowMs : null,
   );
   const delivery = result.changes === 1
     ? getSessionDelivery(id)
@@ -3041,7 +3074,7 @@ export function claimSessionDelivery(
         identity.deliveryKind,
       ) as SessionDeliveryRow);
   if (!delivery) throw new Error('Callback delivery claim was not persisted');
-  return { delivery, claimed: result.changes === 1 };
+  return { delivery, claimed: result.changes === 1 && !refused };
 }
 
 /**
@@ -3071,6 +3104,7 @@ export function claimSessionDeliveryWithinSourceLimit(
         AND source_outcome = ?
         AND source_version = ?
         AND delivery_kind = ?
+        AND NOT (status = 'dead_letter' AND last_error = '${TODO_DETACHED_DELIVERY_REASON}')
       ORDER BY created_at, id
       LIMIT 1
     `).get(
@@ -3091,6 +3125,7 @@ export function claimSessionDeliveryWithinSourceLimit(
         AND source_id = ?
         AND source_outcome = ?
         AND delivery_kind = ?
+        AND NOT (status = 'dead_letter' AND last_error = '${TODO_DETACHED_DELIVERY_REASON}')
     `).pluck().get(
       identity.sourceKind,
       identity.sourceId,
