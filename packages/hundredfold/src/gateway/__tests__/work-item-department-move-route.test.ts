@@ -19,8 +19,9 @@ beforeAll(async () => {
   ({ workItems } = await startScopedHarness());
   ({ listWorkItemEvents } = await import("../../work-items/event-log.js"));
   reg = await import("../../sessions/registry.js");
-  const file = path.join(home, "org", "engineering", "plain-dev.yaml");
-  fs.writeFileSync(file, "name: plain-dev\ndisplayName: plain-dev\ndepartment: engineering\nrank: employee\nengine: claude\nmodel: opus\npersona: Works on engineering.\n");
+  for (const [name, extra] of [["plain-dev", ""], ["closer-dev", "closeTodos: true\n"]]) {
+    fs.writeFileSync(path.join(home, "org", "engineering", `${name}.yaml`), `name: ${name}\ndisplayName: ${name}\ndepartment: engineering\nrank: employee\nengine: claude\nmodel: opus\npersona: Works on engineering.\n${extra}`);
+  }
   (await import("../org-registry.js") as unknown as { refreshOrg: (config?: unknown) => unknown }).refreshOrg(context.getConfig());
 });
 
@@ -105,12 +106,43 @@ describe("moving a Todo's department", () => {
     expect([deptOf(root.id), deptOf(child.id)]).toEqual(["engineering", "engineering"]);
   });
 
-  it("works for an employee in a web chat the operator opened with it, on the operator's turn", async () => {
+  it("works for an employee holding closeTodos, in a web chat the operator opened with it, on the operator's turn", async () => {
     const { root } = tree("Employee chat");
-    const chat = await operatorSays(await sessionOf("eng-dev"));
+    const chat = await operatorSays(await sessionOf("closer-dev"));
     const res = await moveIn(chat, root.id, { department: "labs" });
     expect([res.status, deptOf(root.id)]).toEqual([200, "labs"]);
-    expect(listWorkItemEvents(root.id).find((event) => (event.detail as { movedAsOperator?: boolean } | null)?.movedAsOperator)?.detail).toMatchObject({ actorEmployee: "eng-dev" });
+    expect(listWorkItemEvents(root.id).find((event) => (event.detail as { movedAsOperator?: boolean } | null)?.movedAsOperator)?.detail).toMatchObject({ actorEmployee: "closer-dev" });
+  });
+
+  it("refuses an employee without closeTodos in an operator-opened chat on the operator's turn, and says the grant is missing", async () => {
+    const { root } = tree("No grant");
+    const chat = await operatorSays(await sessionOf("plain-dev"));
+    const res = await moveIn(chat, root.id, { department: "labs" });
+    expect([res.status, deptOf(root.id)]).toEqual([403, "engineering"]);
+    expect(res.body.error).toMatch(/does not hold the closeTodos grant/);
+  });
+
+  it("refuses a scoped department's employee without the grant, so it cannot export its own Todos", async () => {
+    const root = workItems.createWorkItem({ title: "Scoped export", department: "side-project" });
+    const chat = await operatorSays(await sessionOf("side-dev"));
+    const res = await moveIn(chat, root.id, { department: "engineering" });
+    expect([res.status, deptOf(root.id)]).toEqual([403, "side-project"]);
+  });
+
+  it("stops at the next call once the grant is revoked", async () => {
+    const { root } = tree("Revoked grant");
+    const chat = await operatorSays(await sessionOf("closer-dev"));
+    const file = path.join(home, "org", "engineering", "closer-dev.yaml");
+    const granted = fs.readFileSync(file, "utf8");
+    fs.writeFileSync(file, granted.replace("closeTodos: true\n", ""));
+    (await import("../org-registry.js") as unknown as { refreshOrg: (config?: unknown) => unknown }).refreshOrg(context.getConfig());
+    try {
+      expect((await moveIn(chat, root.id, { department: "labs" })).status).toBe(403);
+      expect(deptOf(root.id)).toBe("engineering");
+    } finally {
+      fs.writeFileSync(file, granted);
+      (await import("../org-registry.js") as unknown as { refreshOrg: (config?: unknown) => unknown }).refreshOrg(context.getConfig());
+    }
   });
 
   describe("refuses whoever is not the operator talking", () => {

@@ -2,7 +2,7 @@ import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
 import { readJsonBody } from "./http-helpers.js";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
 import { workItemActor, workItemActorEmployee, type WorkItemCaller } from "./work-item-arming.js";
-import { hasOperatorLane } from "./work-item-status-lane.js";
+import { closerOf, hasOperatorLane } from "./work-item-status-lane.js";
 import { isOperatorCoordinatorTurn, isOperatorEmployeeTurn } from "../sessions/registry.js";
 import { initDb } from "../shared/db.js";
 import { isTodoId } from "../work-items/id.js";
@@ -21,8 +21,11 @@ import type { WriteOrigin } from "../work-items/origin.js";
  *
  * Authority is the operator's alone, as the pen has it: the operator's own
  * surface and remote connector, or a session the operator is talking through
- * right now — the coordinator chat, or an employee in a web chat the operator
- * opened with it — on a turn the operator's own message started. A cron run, a
+ * right now — the coordinator chat, or an employee the operator has granted
+ * `closeTodos` in a web chat the operator opened with it — on a turn the
+ * operator's own message started, the standard of `update_work_item
+ * { asOperator: true }`. An employee without the grant is refused, scoped ones
+ * included, so no employee can export Todos across a scope boundary on its own. A cron run, a
  * delegated or spawned session, a mention, a send from another session and a
  * brief or report landing in the chat are never the operator, whatever the
  * assignee, the Todo's body or a quoted message says.
@@ -51,17 +54,25 @@ export interface DepartmentMoveOptions {
   ) => { ok: true } | { ok: false; status: number; body: Record<string, unknown> };
 }
 
-/** Whether the operator is the one asking: their own surface, or a chat turn their message started. */
+/** Whether the operator is the one asking: their own surface, or a chat turn their message started
+ *  (an employee's only when the operator has granted it `closeTodos`, read from the live roster). */
 export function operatorIsAsking(caller: WorkItemCaller): boolean {
   if (hasOperatorLane(caller)) return true;
-  return caller.kind === "session" && (isOperatorCoordinatorTurn(caller.session) || isOperatorEmployeeTurn(caller.session));
+  if (caller.kind !== "session") return false;
+  return isOperatorCoordinatorTurn(caller.session) || (closerOf(caller) !== undefined && isOperatorEmployeeTurn(caller.session));
 }
 
 function refusalFor(caller: WorkItemCaller, id: string): string {
-  const who = caller.kind === "session" && caller.session.employee ? `employee "${caller.session.employee}"` : `session ${caller.callerId ?? "unknown"}`;
-  return `moving Todo ${id} to another department is the operator's decision: it works only in a chat the operator opened, on a turn the operator's own message started `
-    + `(the coordinator, or an employee in a web chat opened with it). ${who} is not that: this turn was started by something else (a cron run, a delegation or spawn, a message from another session, `
-    + `a brief or a sub-task's report), so ask the operator to move it, or to say so in a chat of their own`;
+  const employee = caller.kind === "session" ? caller.session.employee : undefined;
+  const who = employee ? `employee "${employee}"` : `session ${caller.callerId ?? "unknown"}`;
+  const standard = `moving Todo ${id} to another department is the operator's decision: it works only in a chat the operator opened, on a turn the operator's own message started `
+    + `(the coordinator, or an employee the operator has granted closeTodos, in a web chat opened with it)`;
+  if (employee && caller.kind === "session" && closerOf(caller) === undefined && isOperatorEmployeeTurn(caller.session)) {
+    return `${standard}. ${who} is in such a chat, but it does not hold the closeTodos grant, which is what lets an employee act for the operator: `
+      + `the operator grants it with \`closeTodos: true\` on the employee, or can move the Todo themselves`;
+  }
+  return `${standard}. ${who} is not that: this turn was started by something else (a cron run, a delegation or spawn, a message from another session, `
+    + `a brief or a sub-task's report), or the employee has no closeTodos grant, so ask the operator to move it, or to say so in a chat of their own`;
 }
 
 interface TreeNode { id: string; parent_id: string | null }

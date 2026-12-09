@@ -117,7 +117,7 @@ function notTheOperatorTalking(
 /** The employee a session acts as when the operator has granted it `closeTodos`.
  *  Read from the live roster at call time, so a revoked grant stops the next
  *  call and a session spawned before the grant is covered by it. */
-function closerOf(caller: Extract<WorkItemCaller, { kind: "session" }>): string | undefined {
+export function closerOf(caller: Extract<WorkItemCaller, { kind: "session" }>): string | undefined {
   const name = caller.session.employee;
   return name && orgRegistry().get(name)?.closeTodos === true ? name : undefined;
 }

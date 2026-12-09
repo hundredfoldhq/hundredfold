@@ -13,7 +13,7 @@ import { handleDepartmentMoveApi } from "../work-item-department-move-api.js";
 beforeAll(() => {
   fs.writeFileSync(
     path.join(process.env.HUNDREDFOLD_HOME!, "config.yaml"),
-    "engines:\n  default: claude\n  claude: {}\ngateway:\n  port: 7777\n  host: 127.0.0.1\n  todoDepartments:\n    allowed: [labs, hundredfold, general]\n    default: general\n",
+    "engines:\n  default: claude\n  claude: {}\ngateway:\n  port: 8123\n  host: 127.0.0.1\n  todoDepartments:\n    allowed: [labs, hundredfold, general]\n    default: general\n",
     "utf8",
   );
 });
