@@ -3028,6 +3028,8 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       const item = getWorkItem(params.id);
       if (!item) return json(res, { error: `Todo ${params.id} not found` }, 404);
+      // Starting a Dispatcher on the Todo is acting on it: a detached session may not (T5).
+      if (refuseDetachedCaller(res, caller, item.id)) return;
       const sticky = stickyDispatchRefusal(item);
       if (sticky) return json(res, { error: sticky, code: TODO_NOT_DISPATCHABLE, workItemId: item.id }, 409);
       if (caller.kind === "session") {

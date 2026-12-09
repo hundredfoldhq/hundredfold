@@ -213,6 +213,31 @@ describe("T5: a session detached from a Todo (or one above it) does not act on i
     expect(workItems.getWorkItem(fresh.id)).toMatchObject({ status: "executing", assignee: "first-worker" });
   });
 
+  it("refuses Dispatch on the Todo and on one below it, and starts nothing", async () => {
+    const dispatchUrl = (todoId: string) => `/api/work-items/${todoId}/dispatch`;
+    // Before the detach the same session may Dispatch a blocked Todo it is assigned.
+    const control = workItems.createWorkItem({ title: "T5 dispatch control", source: "human", status: "blocked", assignee: "first-worker", department: "platform" });
+    const attached = linkedAttempt(control.id, "first-worker", "idle", `t5-dispatch-c:${Math.random()}`);
+    expect((await callAs(attached.id, "POST", dispatchUrl(control.id), {})).status).toBe(201);
+
+    const parent = workItems.createWorkItem({ title: "T5 dispatch parent", source: "human", status: "blocked", assignee: "first-worker", department: "platform" });
+    const s = linkedAttempt(parent.id, "first-worker", "idle", `t5-dispatch:${Math.random()}`);
+    const child = workItems.createWorkItem({ title: "T5 dispatch child", source: "human", status: "backlog", assignee: "first-worker", department: "platform", parentId: parent.id });
+    expect((await detachOnly(parent.id, s.id)).status).toBe(200);
+    const sessionsBefore = registry.listSessionsByWorkItem(parent.id).length + registry.listSessionsByWorkItem(child.id).length;
+
+    for (const todo of [parent, child]) {
+      const refused = await callAs(s.id, "POST", dispatchUrl(todo.id), {});
+      expect(refused.status).toBe(403);
+      expect(refused.body).toMatchObject({ code: "SESSION_DETACHED_FROM_TODO", workItemId: parent.id });
+    }
+    expect(workItems.getWorkItem(child.id)?.status).toBe("backlog");
+    expect(workItems.getWorkItem(parent.id)?.status).toBe("blocked");
+    expect(registry.listSessionsByWorkItem(parent.id).length + registry.listSessionsByWorkItem(child.id).length).toBe(sessionsBefore);
+    // The operator still may.
+    expect((await dispatch(child.id)).status).toBe(201);
+  });
+
   it("refuses a write on a Todo below the one the session detached from, naming the one it detached from", async () => {
     const parent = executing("T5 parent");
     const s = linkedAttempt(parent.id, "first-worker", "idle", `t5-parent:${Math.random()}`);
