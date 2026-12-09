@@ -1,5 +1,6 @@
 import { listSessionsByWorkItem } from '../sessions/registry.js';
 import { isExecutionAttempt } from './link-role.js';
+import { openTodoDetachments } from './todo-detachments.js';
 import { initDb } from '../shared/db.js';
 import { clearWorkItemRecovery } from './recovery-rows.js';
 import { isChildSettle, recordChildSettle } from './child-settles.js';
@@ -179,7 +180,9 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
     }
     if (to === 'done' && opts.callerSessionId && !opts.ancestorOwnerClose) {
       const linked = listSessionsByWorkItem(id);
-      if (linked.some((s) => s.id === opts.callerSessionId && isExecutionAttempt(s))) {
+      // A session the operator detached from the Todo is no longer linked, but it executed it all the same (A4).
+      const detachedExecutor = openTodoDetachments(id).some((d) => d.sessionId === opts.callerSessionId && d.role === 'execute');
+      if (detachedExecutor || linked.some((s) => s.id === opts.callerSessionId && isExecutionAttempt(s))) {
         throw new TransitionError(
           'self-review-banned',
           `session ${opts.callerSessionId} executed work item ${id} and cannot mark it done — a reviewer does (self-review ban)`,

@@ -3,6 +3,7 @@ import {
   assignedTodo,
   backgroundActivity,
   call,
+  callAs,
   delegate,
   dispatch,
   linkedAttempt,
@@ -105,5 +106,99 @@ describe("A2: a detach does not un-spend the Dispatcher", () => {
     expect(eventsOf(relinkItem.id, "delegation_landed")).toHaveLength(0);
     expect(eventsOf(relinkItem.id, "session_linked").filter((event) => event.actor === `session:${d2}` && event.detail?.via === "delegation")).toHaveLength(1);
     expect(authority.isSpentDispatcher(dispatcherSession(d2))).toBe(true);
+  });
+});
+
+describe("T5: a session detached from a Todo (or one above it) does not act on it", () => {
+  const executing = (title: string) => workItems.createWorkItem({ title, source: "human", status: "executing", assignee: "first-worker", department: "platform" });
+
+  type Writer = { name: string; run: (caller: string, todoId: string) => Promise<{ status: number; body: any }> };
+  const writers: Writer[] = [
+    { name: "status", run: (caller, todoId) => callAs(caller, "POST", `/api/work-items/${todoId}/status`, { status: "blocked", note: "waiting on an answer" }) },
+    { name: "assign", run: (caller, todoId) => callAs(caller, "POST", `/api/work-items/${todoId}/assign`, { assignee: "second-worker" }) },
+    { name: "dispatch-config", run: (caller, todoId) => callAs(caller, "PUT", `/api/work-items/${todoId}/dispatch-config`, { autoStart: false }) },
+    { name: "labels", run: (caller, todoId) => callAs(caller, "PUT", `/api/work-items/${todoId}/labels`, { labels: [] }) },
+    { name: "delegations", run: (caller, todoId) => callAs(caller, "POST", "/api/delegations", { workItemId: todoId, employee: "second-worker", task: "Take it from here." }) },
+  ];
+
+  it.each(writers)("answers 403 SESSION_DETACHED_FROM_TODO on $name once detached, and works before", async ({ run }) => {
+    const item = executing(`T5 writer`);
+    const s = linkedAttempt(item.id, "first-worker", "idle", `t5:${Math.random()}`);
+
+    const before = await run(s.id, item.id);
+    expect(before.status).toBeLessThan(400);
+
+    // Re-open the Todo for the next write: the assigned and blocked ones above changed it.
+    const fresh = executing(`T5 writer, detached`);
+    const detached = linkedAttempt(fresh.id, "first-worker", "idle", `t5d:${Math.random()}`);
+    expect((await detachOnly(fresh.id, detached.id)).status).toBe(200);
+
+    const refused = await run(detached.id, fresh.id);
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({ code: "SESSION_DETACHED_FROM_TODO", workItemId: fresh.id });
+    expect(workItems.getWorkItem(fresh.id)).toMatchObject({ status: "executing", assignee: "first-worker" });
+  });
+
+  it("refuses a write on a Todo below the one the session detached from, naming the one it detached from", async () => {
+    const parent = executing("T5 parent");
+    const s = linkedAttempt(parent.id, "first-worker", "idle", `t5-parent:${Math.random()}`);
+    const child = workItems.createWorkItem({ title: "T5 child", source: "human", status: "executing", assignee: "first-worker", department: "platform", parentId: parent.id });
+    expect((await detachOnly(parent.id, s.id)).status).toBe(200);
+
+    const refused = await callAs(s.id, "POST", `/api/work-items/${child.id}/status`, { status: "blocked", note: "x" });
+
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({ code: "SESSION_DETACHED_FROM_TODO", workItemId: parent.id });
+    expect(workItems.getWorkItem(child.id)?.status).toBe("executing");
+  });
+
+  it("leaves comments, the operator and an unrelated Todo alone", async () => {
+    const item = executing("T5 allowed");
+    const other = executing("T5 other");
+    const s = linkedAttempt(item.id, "first-worker", "idle", `t5-allowed:${Math.random()}`);
+    expect((await detachOnly(item.id, s.id)).status).toBe(200);
+
+    const comment = await callAs(s.id, "POST", `/api/work-items/${item.id}/comments`, { body: "what I found before I was detached" });
+    expect(comment.status).toBeLessThan(300);
+    expect((await call("POST", `/api/work-items/${item.id}/status`, { status: "blocked", note: "operator" })).status).toBeLessThan(300);
+    const elsewhere = await callAs(s.id, "PUT", `/api/work-items/${other.id}/labels`, { labels: [] });
+    expect(elsewhere.status).toBeLessThan(400);
+  });
+
+  it("allows the writes again once the operator re-attaches it", async () => {
+    const item = executing("T5 reattach");
+    const s = linkedAttempt(item.id, "first-worker", "idle", `t5-re:${Math.random()}`);
+    await detachOnly(item.id, s.id);
+    expect((await callAs(s.id, "PUT", `/api/work-items/${item.id}/labels`, { labels: [] })).status).toBe(403);
+
+    expect((await call("POST", `/api/work-items/${item.id}/sessions/${s.id}/reattach`, {})).status).toBe(200);
+
+    expect((await callAs(s.id, "PUT", `/api/work-items/${item.id}/labels`, { labels: [] })).status).toBeLessThan(400);
+  });
+});
+
+describe("A4: the structural self-review ban reads detachment rows", () => {
+  it("still refuses a detached executor closing its own Todo", async () => {
+    const { transition } = await import("../../work-items/transitions.js");
+    const item = workItems.createWorkItem({ title: "A4 self review", source: "human", status: "executing", assignee: "first-worker", department: "platform" });
+    const s = linkedAttempt(item.id, "first-worker", "idle", `a4:${Math.random()}`);
+    transition(item.id, "in_review", `session:${s.id}`, { agent: true, callerSessionId: s.id });
+    expect((await detachOnly(item.id, s.id)).status).toBe(200);
+    expect(registry.getSession(s.id)?.workItemId ?? null).toBeNull();
+
+    expect(() => transition(item.id, "done", `session:${s.id}`, { agent: true, callerSessionId: s.id }))
+      .toThrowError(/self-review/);
+    expect(workItems.getWorkItem(item.id)?.status).toBe("in_review");
+  });
+
+  it("does not ban a detached reviewer", async () => {
+    const { transition } = await import("../../work-items/transitions.js");
+    const item = workItems.createWorkItem({ title: "A4 reviewer", source: "human", status: "in_review", assignee: "first-worker", department: "platform" });
+    const reviewer = registry.createSession({ engine: "codex", source: "web", sourceRef: `a4r:${Math.random()}`, connector: "web", employee: "second-worker", prompt: "review" });
+    workItems.linkSession(item.id, reviewer.id, null, "review");
+    registry.updateSession(reviewer.id, { status: "idle" });
+    expect((await detachOnly(item.id, reviewer.id)).status).toBe(200);
+
+    expect(() => transition(item.id, "done", `session:${reviewer.id}`, { agent: true, callerSessionId: reviewer.id })).not.toThrowError(/self-review/);
   });
 });

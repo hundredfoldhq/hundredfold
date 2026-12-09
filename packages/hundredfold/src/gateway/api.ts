@@ -354,8 +354,8 @@ import { activeDetachment, detach as detachSession } from "../sessions/detachmen
 import { handleSelfCompactionApi } from "./self-compaction-api.js";
 import { handleSessionDetachApi } from "./session-detach-api.js";
 import { handleTodoSessionDetachApi } from "./todo-session-detach-api.js";
-import { SessionDetachedFromTodoError } from "../work-items/todo-detachments-schema.js";
-import { openTodoDetachmentIndex, openTodoDetachmentOfSession, suppressTodoDetachedDelivery, TODO_DETACHED_DELIVERY_REASON, type TodoDetachment } from "../work-items/todo-detachments.js";
+import { SESSION_DETACHED_FROM_TODO, SessionDetachedFromTodoError } from "../work-items/todo-detachments-schema.js";
+import { openTodoDetachmentByAncestor, openTodoDetachmentIndex, openTodoDetachmentOfSession, suppressTodoDetachedDelivery, TODO_DETACHED_DELIVERY_REASON, type TodoDetachment } from "../work-items/todo-detachments.js";
 import { activeDetachmentIndex, DETACHED_DELIVERY_REASON, sessionDetachmentView, suppressDetachedDelivery, type DetachmentIndex } from "../sessions/detachments.js";
 import { handleSessionContextApi } from "./session-context-api.js";
 import { interruptsAtToolBoundary, messageDeliveryError, resolveMessageDelivery, runningTurnAction } from "./message-interrupt.js";
@@ -583,6 +583,24 @@ function resolveWorkItemCaller(req: HttpRequest, res: ServerResponse, context: A
     return undefined;
   }
   return { kind: 'session', callerId: identity.callerId, session, origin: readWriteOrigin(req.headers[WRITE_ORIGIN_HEADER]) };
+}
+
+/**
+ * Gate T5 (FR-007): a session the operator detached from a Todo, or from any Todo above it, no longer acts on it.
+ * Answers 403 `SESSION_DETACHED_FROM_TODO` and returns true when `caller` is such a session. Comments are not
+ * gated: a detached session may still say what it knows. The operator is never refused.
+ */
+function refuseDetachedCaller(res: ServerResponse, caller: { kind: string; callerId?: string }, workItemId: string): boolean {
+  if (caller.kind !== "session" || !caller.callerId) return false;
+  const detachment = openTodoDetachmentByAncestor(caller.callerId, workItemId);
+  if (!detachment) return false;
+  json(res, {
+    error: `this session is detached from Todo ${detachment.workItemId}, so it can no longer change Todo ${workItemId}. `
+      + "Leave a comment instead, or ask the operator to re-attach it.",
+    code: SESSION_DETACHED_FROM_TODO,
+    workItemId: detachment.workItemId,
+  }, 403);
+  return true;
 }
 
 function resolveNeedsAttentionTarget(req: HttpRequest, res: ServerResponse, requested: string, context: ApiContext): NeedsAttentionTarget | undefined {
@@ -2768,6 +2786,7 @@ export async function handleApiRequest(
       const { note, blockKind, cascade, stopCause } = fields;
       const item = getWorkItem(params.id);
       if (!item) return notFound(res);
+      if (refuseDetachedCaller(res, caller, item.id)) return;
       const resolved = resolveStatusLane(caller, item, target as WorkItemStatus, fields);
       if (!resolved.ok) return json(res, { error: resolved.error }, resolved.status);
       const lane = resolved.lane;
@@ -2896,6 +2915,7 @@ export async function handleApiRequest(
       }
       const current = getWorkItem(params.id);
       if (!current) return notFound(res);
+      if (refuseDetachedCaller(res, caller, current.id)) return;
       if (STICKY_STATUSES.has(current.status)) {
         return json(res, { error: `cannot assign Todo ${current.id} while it is in terminal state ${current.status}` }, 409);
       }
@@ -3396,6 +3416,7 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       const item = getWorkItem(params.id);
       if (!item) return notFound(res);
+      if (refuseDetachedCaller(res, caller, item.id)) return;
       const employee = caller.kind === "session" ? caller.session.employee ?? null : null;
       const allowed =
         caller.kind === "operator" ||
@@ -3475,6 +3496,7 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       const item = getWorkItem(params.id);
       if (!item) return notFound(res);
+      if (refuseDetachedCaller(res, caller, item.id)) return;
       if (!mayRetagTodo(caller, item)) {
         return json(res, { error: "changing a Todo's labels requires the operator, the item creator, or the assignee" }, 403);
       }
@@ -3748,6 +3770,7 @@ export async function handleApiRequest(
         const existingWorkItem = getWorkItem(requestedWorkItemId);
         if (!existingWorkItem) return json(res, { error: `Todo ${requestedWorkItemId} not found` }, 404);
         workItem = existingWorkItem;
+        if (refuseDetachedCaller(res, delegationCaller, workItem.id)) return;
         if (STICKY_STATUSES.has(workItem.status)) {
           return json(res, { error: `Todo ${requestedWorkItemId} is ${workItem.status} and cannot accept a new delegation` }, 409);
         }
