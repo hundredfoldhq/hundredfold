@@ -8,7 +8,7 @@ import { EXPECTED_ENUMS, EXPECTED_REQUIRED, EXPECTED_TOOL_NAMES } from "./tool-m
 // concise rather than growing into this ceiling. Rebased down when the
 // Experiments and Workflow tools were removed, so the ceiling again sits ON
 // the largest wrapper (Pi).
-const MAX_MANIFEST_TOKENS = 4635;
+const MAX_MANIFEST_TOKENS = 4658;
 // Exact gate: js-tiktoken 1.0.21 with its local o200k_base ranks. The provider
 // projection is the OpenAI Responses API function-tool request shape pinned on 2026-07-12.
 const ATTESTED = {
@@ -343,9 +343,13 @@ const ATTESTED = {
   // it). One description line (what it moves, that `includeSubtasks` takes the tree, who may ask) and three bare properties;
   // the gateway's refusal and the result's own fields teach the rest. Measured: +89 rpc, +98 Pi, +92 OpenAI (rpc 4142 -> 4231,
   // Pi 4537 -> 4635, OpenAI 4285 -> 4377), so the ceiling moves by the Pi 97 and Pi sits 0 under it. The tool count is now 53.
-  rpc: { tokens: 4231, sha256: "8fdf9a5de234bbdb93448d03bcd71a81d79d3be470bb5878eb7b5d63bce8184f" },
-  pi: { tokens: 4635, sha256: "3283a9f8bfdbfb9c0cc4852d4a5c936c3990b3348176aae2d03bfc5d2d8a0291" },
-  openai: { tokens: 4377, sha256: "fb03f4dd24c3aface0c5b85e137c8916ecd6ec56a7de59dfd132ec88f810aea2" },
+  // Rebased for `sprint` on create_work_item: a new top-level Todo now joins the active sprint unless told otherwise, so the
+  // property takes null (the opt-out, a type array like edit_work_item's) and a one-line description, the only place an agent
+  // learns the default. Measured: +23 on every wrapper (rpc 4231 -> 4254, Pi 4635 -> 4658, OpenAI 4377 -> 4400); the ceiling
+  // moves by exactly the Pi 23 and Pi sits 0 under it.
+  rpc: { tokens: 4254, sha256: "7a846f3a04e77f051e201b7b1ddc0a9cf50ef68edd78bcba26271feb10256649" },
+  pi: { tokens: 4658, sha256: "5a56920fd7d49a8ef5447f181b6af1d6d6f092ebb52978bb0f6d211196108d51" },
+  openai: { tokens: 4400, sha256: "58835b8cb61e2e07f5d3b61e6c8eac4a64912444b7803d70a0b51153b2a9c7e6" },
 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;

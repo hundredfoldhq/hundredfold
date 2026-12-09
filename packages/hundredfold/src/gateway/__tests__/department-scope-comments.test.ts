@@ -144,6 +144,19 @@ describe("a scoped create naming a sprint", () => {
     expect(workItems.listWorkItems({}).length).toBe(before);
   });
 
+  it("is not refused for leaving it out, and then takes the default: the active sprint, since it never placed it", async () => {
+    const sprints = await import("../../work-items/sprints.js");
+    const running = sprints.createSprint({ name: "Scoped Default" });
+    sprints.startSprint(running.id);
+    try {
+      const created = await scoped()("POST", "/api/work-items", { title: "scoped default" });
+      expect(created.status).toBe(201);
+      expect(created.body.sprint).toMatchObject({ id: running.id });
+    } finally {
+      sprints.completeSprint(running.id, { carryTo: null, startNext: false }, "operator");
+    }
+  });
+
   it("is not refused for leaving it out, and an unscoped session's sprint is not the gate's to refuse", async () => {
     expect((await scoped()("POST", "/api/work-items", { title: "no sprint" })).status).toBe(201);
     const unscoped = await as(eng.id)("POST", "/api/work-items", { title: "sprinted", sprint: "active" });

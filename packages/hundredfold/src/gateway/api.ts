@@ -374,8 +374,8 @@ import { handleSubagentTranscriptApi } from "./subagent-transcript-api.js";
 import { resolveScopedCaller } from "./department-scope/caller.js";
 import { choosesAccount, namesClaudeProfile, namesOwnLogin, resolvePrimaryEngine } from "../sessions/primary-profile.js";
 import { handleDepartmentsApi } from "./departments-api.js";
-import { setWorkItemSprint, type Sprint } from "../work-items/sprints.js";
-import { readCreateSprint, sprintRow } from "./work-item-create-sprint.js";
+import { getWorkItemSprint } from "../work-items/sprints.js";
+import { readCreateSprint } from "./work-item-create-sprint.js";
 import { mayOrganiseTags, mayRetagTodo } from "./work-item-standing.js";
 import { handleBoardWalkApi } from "./board-walk-api.js";
 import { handleBoardHooksApi } from "./board-hooks-api.js";
@@ -2491,6 +2491,9 @@ export async function handleApiRequest(
         // only for employee-less raw sessions.
         createdBy: workItemCommentAuthor(caller).author,
         origin: caller.origin,
+        // Not said: createWorkItem defaults a top-level Todo to the active sprint. null is "none", kept distinct.
+        ...(sprintRef !== undefined ? { sprint: sprintRef } : {}),
+        sprintActor: workItemActor(caller),
       };
       try {
         // Tagging runs inside the create transaction: an unknown label must fail
@@ -2500,11 +2503,9 @@ export async function handleApiRequest(
           ? createWorkItemIdempotent(input, idempotencyKey, {
             labels: labelRefs,
             ...(autoStartOptOut ? { autoStart: false } : {}),
-            ...(sprintRef ? { sprint: sprintRef } : {}),
           })
           : { item: createWorkItem(input), replayed: false };
-        const placed: { sprint: Sprint | null } = { sprint: null };
-        const created = labelRefs === undefined && !autoStartOptOut && sprintRef === undefined
+        const created = labelRefs === undefined && !autoStartOptOut
           ? create()
           : initDb().transaction(() => {
             const result = create();
@@ -2514,17 +2515,14 @@ export async function handleApiRequest(
               labels = setWorkItemLabels(result.item.id, labelRefs, workItemActor(caller), caller.origin);
             }
             if (!result.replayed && autoStartOptOut) writeAutoStartRow(initDb(), result.item.id, false, result.item.createdAt);
-            // Placed in the same transaction, so a sprint that cannot take the
-            // Todo (unknown, closed, none active) leaves no Todo behind.
-            if (!result.replayed && sprintRef !== undefined) {
-              placed.sprint = setWorkItemSprint(result.item.id, sprintRef, workItemActor(caller), caller.origin).sprint;
-            }
             return result;
           })();
         if (created.replayed) return json(res, { workItem: created.item, replayed: true }, 200);
         if (parentId && caller.kind === "session") armChildWatch(caller.callerId);
         const activityReceiptId = persistTodoMutationActivity(req, context, created.item, "created");
-        const sprint = sprintRow(placed.sprint);
+        // Placed inside the create transaction (named, or the default), so a sprint that cannot take the
+        // Todo (unknown, closed, none active when named) leaves no Todo behind.
+        const sprint = parentId ? undefined : getWorkItemSprint(created.item.id) ?? undefined;
         if (sprint) {
           emitTodoProjectionEvent(context, created.item.id, "sprint-updated");
           context.emit("company:changed", { entity: "sprint", action: "moved", id: created.item.id });

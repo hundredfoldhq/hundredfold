@@ -87,6 +87,8 @@ describe("the merged feed model", () => {
     // History written before the retired statuses were migrated still names them.
     expect(whisperOf(event("e", "status_change", "t", { toStatus: "escalated" as never })).text).toBe("moved it to Escalated")
     expect(whisperOf(event("e", "note", "t", { detail: { assignee: "@operator" } })).text).toBe("assigned it to the operator")
+    expect(whisperOf(event("e", "sprint_changed", "t", { detail: { sprint: "Sprint 4", from: null, reason: "default" } })).text).toBe("added it to the active sprint, Sprint 4")
+    expect(whisperOf(event("e", "sprint_changed", "t", { detail: { sprint: "Sprint 4", from: null } })).text).toBe("moved it to Sprint 4")
     expect(whisperOf(event("e", "person_changed" as never, "t", { detail: { from: "user:a", to: "user:b" } })).text).toBe("changed the person")
     expect(whisperOf(event("e", "person_changed" as never, "t", { detail: { from: "user:a", to: "user:b", assigneeCleared: true } })).text).toBe("handed it on to another person")
     expect(whisperOf(event("e", "person_changed" as never, "t", { detail: { from: "@operator", to: null, assigneeCleared: true } })).text).toBe("cleared the person")

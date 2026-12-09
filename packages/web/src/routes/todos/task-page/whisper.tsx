@@ -87,6 +87,7 @@ const WHISPERS: Record<string, WhisperRule> = {
     const to = typeof detail.sprint === "string" ? detail.sprint : null
     const from = typeof detail.from === "string" ? detail.from : null
     if (detail.reason === "carried" && to) return { Icon: Flag, text: `carried it over to ${to}` }
+    if (detail.reason === "default" && to) return { Icon: Flag, text: `added it to the active sprint, ${to}` }
     if (to) return { Icon: Flag, text: `moved it to ${to}` }
     return { Icon: Flag, text: from ? `took it out of ${from}` : "took it out of its sprint" }
   },

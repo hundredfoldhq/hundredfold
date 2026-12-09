@@ -73,6 +73,20 @@ describe("host.todos", () => {
     expect(persisted?.sourceRef).toMatch(/^plugin:mailbox:/);
   });
 
+  it("takes no sprint, nor who the sprint move is attributed to, from a plugin: the default is the gateway's", async () => {
+    const sprints = await import("../../work-items/sprints.js");
+    const running = sprints.createSprint({ name: "Plugin Default" });
+    sprints.startSprint(running.id);
+    try {
+      const spoof = { title: "sprint spoof", sprint: null, sprintActor: "operator" } as unknown as import("../host/todos.js").PluginTodoDraft;
+      const created = host.createPluginHost("mailbox").todos.create(spoof);
+      expect(sprints.getWorkItemSprint(created.id)).toMatchObject({ id: running.id });
+      expect(store.listWorkItemEvents(created.id).find((e) => e.kind === "sprint_changed")).toMatchObject({ actor: "plugin:mailbox" });
+    } finally {
+      sprints.completeSprint(running.id, { carryTo: null, startNext: false }, "operator");
+    }
+  });
+
   /* `createWorkItem` is idempotent on (source, sourceRef), so a plugin minting
    * twice under one constant ref would silently get the first Todo back both
    * times and never know it had lost the second. */

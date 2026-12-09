@@ -230,7 +230,10 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
         labels: { type: "array", items: { type: "string" } },
         idempotencyKey: { type: "string" },
         autoStart: { type: "boolean", description: "false: the board walk never starts it." },
-        sprint: { type: "string" },
+        sprint: {
+          type: ["string", "null"],
+          description: "Omitted: the active sprint, if any. null or none: no sprint.",
+        },
       },
       required: ["title"],
     },
@@ -260,9 +263,11 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
         if (typeof args.autoStart !== "boolean") throw new HundredfoldMcpToolError("autoStart must be a boolean");
         body.autoStart = args.autoStart;
       }
-      // Same values as edit_work_item (a sprint name or id, `active`); a sub-task takes none.
+      // Same values as edit_work_item (a sprint name or id, `active`, null for none). Not passed and
+      // null stay apart on the wire: absent is the active-sprint default, null opts out. A sub-task
+      // takes none, and the gateway reads null on one as absent.
       const sprint = optionalSprintRef(args);
-      if (sprint !== undefined && sprint !== null) body.sprint = sprint;
+      if (sprint !== undefined) body.sprint = sprint;
       // Repeating the same key returns the Todo the first call made,
       // so a retried cron or connector fire cannot mint a duplicate.
       const idempotencyKey = optionalString(args, "idempotencyKey");

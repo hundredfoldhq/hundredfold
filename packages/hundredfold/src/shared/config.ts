@@ -84,6 +84,9 @@ export function validateConfigShape(config: unknown, options: { tolerateDuplicat
       if (c.gateway.resumeInterruptedSessions !== undefined && typeof c.gateway.resumeInterruptedSessions !== "boolean") {
         problems.push(`gateway.resumeInterruptedSessions must be a boolean (got ${typeof c.gateway.resumeInterruptedSessions})`);
       }
+      if (c.gateway.todoDefaultSprint !== undefined && typeof c.gateway.todoDefaultSprint !== "boolean") {
+        problems.push(`gateway.todoDefaultSprint must be a boolean (got ${typeof c.gateway.todoDefaultSprint})`);
+      }
       problems.push(...proxyTrustProblems(c.gateway));
       problems.push(...todoRecoveryProblems(c.gateway.todoRecovery));
       problems.push(...todoDepartmentsProblems(c.gateway.todoDepartments));

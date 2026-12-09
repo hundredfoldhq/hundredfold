@@ -306,6 +306,19 @@ beforeAll(async () => {
 }, 60_000);
 
 describe("delegate_task — integration against the real route + stores", () => {
+  it("a delegation that mints a new Todo puts it in the active sprint, like any other new top-level Todo", async () => {
+    const sprints = await import("../../work-items/sprints.js");
+    const running = sprints.createSprint({ name: "Delegation Default" });
+    sprints.startSprint(running.id);
+    try {
+      const cooId = await createOperatorSession("I delegate into the sprint");
+      const out = (await delegateTool().handler({ task: "Count the files.", engine: "codex", title: "Sprint default" }, ctxFor(cooId))) as { workItemId: string };
+      expect(sprints.getWorkItemSprint(out.workItemId)).toMatchObject({ id: running.id });
+    } finally {
+      sprints.completeSprint(running.id, { carryTo: null, startNext: false }, "operator");
+    }
+  });
+
   it("the delegate-and-collect loop: one call mints + spawns + links + parents; the poll fallback reads the result", async () => {
     const cooId = await createOperatorSession("I am the COO");
     const ctx = ctxFor(cooId);
