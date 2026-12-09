@@ -12,7 +12,7 @@ import { isToolDone, ToolGroup, type OpenSubagentCard } from './tool-group'
 import { parseTeammateReply, TeammateReply } from './teammate-reply'
 import { parseAgentRelay, AgentRelay } from './agent-relay'
 import { FallbackHopCard, parseFallbackHop } from './fallback-hop'
-import { DispatchRow } from './dispatch-row'
+import { DispatchRow, SessionMessagedRow, dispatchTargetOf } from './dispatch-row'
 import { BURST_WINDOW_MS, CallbackBurst, type BurstEntry } from './callback-burst'
 import { FoldRegion } from './fold-region'
 import { openTurnIds, turnIdByIndex } from './turn-ids'
@@ -75,6 +75,13 @@ function isDelegationToolCall(msg: Message): boolean {
 function isDispatchToolCall(msg: Message): boolean {
   const name = msg.toolCall || ''
   return name === 'send_to_session' || name.endsWith('__send_to_session')
+}
+
+/** A send into another session: the linked row when the call's input names the target, the generic line when it does not. */
+function DispatchCallRow({ msg }: { msg: Message }) {
+  const target = dispatchTargetOf(msg)
+  if (!target) return <DispatchRow />
+  return <SessionMessagedRow sessionId={target.sessionId} message={target.message} failed={target.failed} timestamp={msg.timestamp} messageId={msg.id || `dispatch-${msg.timestamp}`} />
 }
 
 /** A tool call that joins the run of calls it sits in (a follow-up to another session stands apart). */
@@ -322,30 +329,10 @@ export function buildFoldSummary(run: MessageItem[], messages: Message[], answer
       tools += item.msgs.length
       continue
     }
-    if (item.kind === 'dispatch-call') {
-      tools += 1
-      continue
-    }
-    if (item.kind === 'callback-burst') {
-      for (const entry of item.entries) {
-        teammates.add(entry.data.employee)
-      }
-      continue
-    }
-    if (item.kind === 'todo-burst') continue
+    // Dispatch rows, relays and callbacks are never inside a fold: they are read in the thread.
+    if (item.kind === 'dispatch-call' || item.kind === 'callback-burst' || item.kind === 'todo-burst') continue
     const msg = item.msg
-    if (msg.role === 'notification') {
-      const callback = parseTeammateReply(msg)
-      if (callback) {
-        teammates.add(callback.employee)
-        continue
-      }
-      const relay = parseAgentRelay(msg)
-      if (relay) {
-        teammates.add(relay.fromLabel)
-      }
-      continue
-    }
+    if (msg.role === 'notification') continue
     // Interim prose the model wrote on the way to the answer.
     if (isAnswerMessage(msg) && messageMedia(msg).length === 0) updates += 1
     for (const block of msg.blocks || []) {
@@ -385,8 +372,7 @@ export function partitionForFold(
   const turnIds = turnIdByIndex(messages)
 
   // A fold wraps the work leading up to each visible answer: tool calls,
-  // interim prose, the triggering callbacks/relays, delegation and dispatch
-  // rows BEFORE that segment's answer. The answer stays outside, and the work
+  // interim prose and delegation rows BEFORE that segment's answer. The answer stays outside, and the work
   // after it opens a NEW fold — so one logical turn can hold several
   // (fold → visible reply) segments (reply, child re-invoke, reply again).
   // System banners and media-bearing assistant rows stay outside too; either
@@ -395,6 +381,10 @@ export function partitionForFold(
     const msg = itemFirstMsg(item)
     if (msg.role === 'user') return false
     if (item.kind === 'message' && isSystemBanner(item.msg)) return false
+    // What another session said, and where this one sent a message, are read in the
+    // thread, not filed away behind the turn's fold.
+    if (item.kind === 'dispatch-call' || item.kind === 'callback-burst') return false
+    if (item.kind === 'message' && (parseAgentRelay(item.msg) || parseTeammateReply(item.msg))) return false
     if (itemHasAssistantMedia(item)) return false
     if (itemHasActiveDelegation(item)) return false
     if (incompleteTurnIds.has(turnIds[itemFirstRawIndex(item)])) return false
@@ -699,7 +689,6 @@ const MessageRow = React.memo(function MessageRow({ msg, index: i, showTimestamp
             data={teammate}
             timestamp={msg.timestamp}
             messageId={msg.id || `idx-${i}`}
-            onPeek={onPeek}
             arriving={arrival != null}
             arrivalDelayMs={arrival != null ? commsArrivalDelayMs(arrival) : undefined}
           />
@@ -712,7 +701,6 @@ const MessageRow = React.memo(function MessageRow({ msg, index: i, showTimestamp
             data={relay}
             timestamp={msg.timestamp}
             messageId={msg.id || `idx-${i}`}
-            onPeek={onPeek}
             arriving={arrival != null}
             arrivalDelayMs={arrival != null ? commsArrivalDelayMs(arrival) : undefined}
           />
@@ -1106,14 +1094,13 @@ export function ChatMessages({
           )}
           {item.kind === 'dispatch-call' && (
             <div className="assistant-msg-row mb-[var(--space-1)] min-w-0">
-              <DispatchRow />
+              <DispatchCallRow msg={item.msg} />
             </div>
           )}
           {item.kind === 'callback-burst' && (
             <div className="assistant-msg-row mb-[var(--space-1)] min-w-0">
               <CallbackBurst
                 entries={item.entries}
-                onPeek={onPeek}
                 arrivals={commsArrivals}
               />
             </div>

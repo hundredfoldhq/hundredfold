@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
+import { render } from './session-providers'
 import { ChatMessages, finalAnswerIndices, groupMessages, partitionForFold } from '../chat-messages'
 import type { Message } from '@/lib/conversations'
 vi.mock('@/lib/api', () => ({ api: { getSession: vi.fn().mockResolvedValue({ messages: [] }) } }))
@@ -51,8 +52,10 @@ describe('completed answers with a callback queued during work', () => {
         kind: 'native-agents', items: [{ id: 'research', text: 'research: Completed', status: 'completed' }],
       },
     }] }
-    const history = [messages[0], messages[2], native, messages[5]]
+    // Relays and callback replies read in the thread; only native agents are counted in the fold.
+    const reply: Message = { id: 'reply', role: 'notification', content: '📩 Coordinator replied\nacknowledged.', timestamp: T0 + 2_000 }
+    const history = [messages[0], reply, native, messages[5]]
     render(<ChatMessages messages={history} loading={false} />)
-    expect(screen.getByRole('button', { name: /1 teammate, 1 native agent/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /1 native agent/ })).toBeTruthy()
   })
 })

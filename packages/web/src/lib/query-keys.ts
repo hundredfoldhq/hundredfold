@@ -15,6 +15,8 @@ export const queryKeys = {
     queue: (id: string) => ['sessions', id, 'queue'] as const,
     contextUsage: (id: string) => ['sessions', id, 'context-usage'] as const,
   },
+  /** A session's name for a link in a transcript; its own root so a sessions invalidation does not refetch every link. */
+  sessionLinkName: (id: string) => ['session-link-name', id] as const,
   sessionDetach: (id: string) => ['session-detach', id] as const,
   /** What a session's status is waiting on; only fetched while its popup is open. */
   sessionWaitsAll: ['session-waits'] as const,

@@ -1,12 +1,9 @@
-import { stripMarkdown } from '@/lib/strip-markdown'
-import { clockTime, CommsLedgerRow } from './comms-callout'
-import type { CommsPeekData } from './thread-peek'
+import { InlineSessionMessage } from './inline-session-message'
 import type { Message } from '@/lib/conversations'
 
 /**
- * Agent-to-agent relay (send_to_session), rendered as the inbound sibling of
- * the child-callback ledger line — same T1 anatomy, hop badge when the chain
- * runs deeper than one hop. Clicking opens the read-only report panel.
+ * Agent-to-agent relay (send_to_session), rendered inline in the transcript as an
+ * InlineSessionMessage, with a hop badge when the chain runs deeper than one hop.
  *
  * Preferred source is the structured gateway contract
  * (meta.kind === "agent-relay": fromSessionId/fromLabel/fromEmployee/hops/
@@ -83,44 +80,28 @@ interface AgentRelayProps {
   data: AgentRelayData
   timestamp: number
   messageId: string
-  onPeek?: (peek: CommsPeekData) => void
   arriving?: boolean
   arrivalDelayMs?: number
 }
 
-export function AgentRelay({ data, timestamp, messageId, onPeek, arriving, arrivalDelayMs }: AgentRelayProps) {
-  const time = clockTime(timestamp)
-  const open = () => {
-    if (onPeek) {
-      onPeek({
-        kind: 'relay',
-        employee: data.fromLabel,
-        displayName: data.fromDisplay,
-        sessionId: data.fromSessionId,
-        messageId,
-        timestamp,
-        preview: data.text,
-        // A relay's body is never clipped by the meta contract path; the text
-        // parse forms carry whatever the transcript persisted. Either way the
-        // panel renders it without fetching.
-        fullMessage: data.text,
-      })
-    }
-  }
-
+export function AgentRelay({ data, timestamp, messageId, arriving, arrivalDelayMs }: AgentRelayProps) {
   return (
-    <CommsLedgerRow
-      employee={data.fromLabel}
+    <InlineSessionMessage
+      sessionId={data.fromSessionId}
       displayName={data.fromDisplay}
-      hint={stripMarkdown(data.text.split('\n')[0])}
-      time={time}
-      hopBadge={data.hops && data.hops > 1 ? `hop ${data.hops}` : undefined}
+      employee={data.fromLabel}
+      text={data.text}
+      timestamp={timestamp}
+      messageId={messageId}
+      state="relay"
+      ariaLabel={(name, time) => `Message from ${name}, ${time}`}
+      badge={data.hops && data.hops > 1 ? (
+        <span className="shrink-0 rounded-[var(--radius-sm)] bg-[var(--fill-secondary)] px-1.5 py-px text-[length:var(--text-caption2)] font-[var(--weight-medium)] text-[var(--text-tertiary)]">
+          {`hop ${data.hops}`}
+        </span>
+      ) : undefined}
       arriving={arriving}
       arrivalDelayMs={arrivalDelayMs}
-      ariaLabel={`${data.fromDisplay} messaged, ${time}. Open message.`}
-      stateAttr="relay"
-      sourceId={messageId}
-      onOpen={data.fromSessionId && onPeek ? open : undefined}
     />
   )
 }
