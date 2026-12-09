@@ -9,17 +9,17 @@ import { toolDetailOf } from '@/lib/tool-summary'
 import type { Message } from '@/lib/conversations'
 
 /**
- * Parent→child dispatch affordance: when the parent sends a follow-up INTO an
- * existing delegated session, the thread shows a quiet outbound one-liner —
- * curved arrow, "Followed up", the child's chip, the message's first line —
- * that opens the child thread. Deliberately smaller than the HandoffCard: a
- * follow-up is smaller news than the original delegation.
+ * A follow-up sent into another session, drawn like a message coming back: the
+ * outgoing row says "Messaged session", names the target as a link that opens
+ * it in the app tabs, and shows the message below it, clipped behind Show more
+ * when long.
  *
- * Full form renders from a `dispatch` chat block (gateway contract, flagged).
- * Until the gateway emits it, a bare `send_to_session` tool call renders the
- * generic form: "Messaged session" and the target's name as a link that opens
- * it, read from the call's own input. A call whose input did not survive (an
- * older row) keeps the plain "Messaged another session" line.
+ * It renders from the gateway's `dispatch` block, which carries the whole
+ * message (older blocks, only a one-line preview), and from a bare
+ * `send_to_session` tool call, read from the call's own input. A call whose
+ * input did not survive (an older row) keeps the plain "Messaged another
+ * session" line. The old "Followed up" one-liner that opened a side panel
+ * remains only for a block with no target.
  */
 
 /** Where a `send_to_session` call went and what it said, read from the tool row's stored input. */

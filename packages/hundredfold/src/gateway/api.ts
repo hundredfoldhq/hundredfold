@@ -390,6 +390,16 @@ const HOOK_BODY_MAX_BYTES = 8 * 1024 * 1024;
 const AUTH_BODY_MAX_BYTES = 16 * 1024;
 /** Longest follow-up text carried whole on a dispatch block, well inside the block size cap. */
 const DISPATCH_MESSAGE_MAX_CHARS = 6000;
+/** The block cap counts JSON-escaped characters (a control character is six), so the text is dropped past this. */
+const DISPATCH_BLOCK_BUDGET_CHARS = 30_000;
+
+function clipDispatchMessage(text: string): string {
+  if (text.length <= DISPATCH_MESSAGE_MAX_CHARS) return text;
+  let cut = text.slice(0, DISPATCH_MESSAGE_MAX_CHARS);
+  // Never end on half of a surrogate pair.
+  if (/[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
+  return `${cut.trimEnd()}…`;
+}
 /** Operator Todo PATCH cap, measured as raw UTF-8 request bytes including JSON overhead. */
 export const TODO_EDIT_BODY_MAX_BYTES = 64 * 1024;
 const BACKGROUND_ACTIVITY_STALE_MS = 5 * 60 * 1000;
@@ -4544,11 +4554,14 @@ export async function handleApiRequest(
               employeeDisplay,
               preview,
               // The words themselves, for the inline card; the one-line preview stays for fallbacks and older clients.
-              ...(fullMessage ? { message: fullMessage.length > DISPATCH_MESSAGE_MAX_CHARS ? `${fullMessage.slice(0, DISPATCH_MESSAGE_MAX_CHARS).trimEnd()}…` : fullMessage } : {}),
+              ...(fullMessage ? { message: clipDispatchMessage(fullMessage) } : {}),
               sentAt: Date.now(),
             },
           },
         };
+        // The block is a display extra on a send that is already queued: it must never fail the send, so a
+        // message whose escaped form would overflow the block cap goes without its text and keeps the preview.
+        if (JSON.stringify(dispatchBlock).length > DISPATCH_BLOCK_BUDGET_CHARS) delete dispatchBlock.block.payload.message;
         const fallbackContent = blockFallbackText(dispatchBlock.block);
         applyBlockEnvelope(parentFollowUp.caller.id, dispatchBlock, fallbackContent);
         context.emit("session:delta", {

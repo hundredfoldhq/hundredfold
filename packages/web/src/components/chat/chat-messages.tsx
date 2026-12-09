@@ -223,7 +223,8 @@ export function groupMessages(messages: Message[]): MessageItem[] {
     if (messages[i].role === 'assistant' && messages[i].toolCall && isDispatchToolCall(messages[i])) {
       const target = dispatchTargetOf(messages[i])
       // A call whose input did not survive cannot be matched to a block, so any block is taken to cover it.
-      const covered = target ? dispatchBlockTargets.has(target.sessionId) : dispatchBlockTargets.size > 0
+      // A failed call made no block, so it keeps its own row (the sender must see it failed).
+      const covered = target ? !target.failed && dispatchBlockTargets.has(target.sessionId) : dispatchBlockTargets.size > 0
       if (!covered) items.push({ kind: 'dispatch-call', msg: messages[i], index: i })
       i++
       continue

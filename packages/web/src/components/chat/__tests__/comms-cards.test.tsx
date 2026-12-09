@@ -231,6 +231,26 @@ describe('dispatch rows', () => {
   })
 })
 
+describe('a failed send beside a covering dispatch block', () => {
+  it('keeps the failed call\'s own row, since it made no block', () => {
+    const call = (id: string, isError: boolean): Message => ({
+      id, role: 'assistant', content: 'Used send_to_session', timestamp: 100, toolCall: 'send_to_session', meta: { tool: { input: { sessionId: 'child-9', message: 'hi' }, ...(isError ? { isError: true } : {}) } },
+    })
+    const messages: Message[] = [
+      call('t-ok', false),
+      call('t-failed', true),
+      {
+        id: 'b1', role: 'assistant', content: 'Followed up', timestamp: 101,
+        blocks: [{ id: 'dp-1', type: 'dispatch', version: 1, status: 'done', payload: { targetSessionId: 'child-9', employee: 'dev', employeeDisplay: 'Dev', preview: 'hi', sentAt: 101 } }],
+      },
+    ]
+    const { container } = render(<ChatMessages messages={messages} loading={false} />)
+    expect(container.querySelector('[data-source-message-id="t-ok"]')).toBeNull()
+    const failed = container.querySelector('[data-source-message-id="t-failed"]')!
+    expect(failed.textContent).toContain('Could not message session')
+  })
+})
+
 describe('dispatch block inline', () => {
   it('renders a dispatch block as the message itself under a linked name, long ones behind Show more', () => {
     const onPeek = vi.fn()

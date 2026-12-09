@@ -593,6 +593,20 @@ describe("POST /api/delegations — the transaction (happy paths)", () => {
     expect(payloads[1].message).toBe(`${"y".repeat(6000)}…`);
   });
 
+  it("answers a follow-up whose escaped text overflows the block cap, keeping the preview only", async () => {
+    const parentId = await createOperatorSession("follow up with control characters");
+    const headers = { [CALLER_SESSION_HEADER]: parentId, [CALLER_SESSION_CAPABILITY_HEADER]: ensureSessionCapability(parentId) };
+    const delegated = await call("POST", "/api/delegations", { employee: "qa-emp", task: "Check the escapes", title: "Escapes" }, headers);
+    // Six thousand control characters are 36,000 characters once JSON-escaped: over the block cap.
+    const followUp = await call("POST", `/api/sessions/${delegated.body.sessionId}/message`, { message: `a${"\u0001".repeat(6000)}` }, headers);
+
+    expect(followUp.status).toBe(200);
+    const dispatch = reg.getMessages(parentId).flatMap((candidate) => candidate.blocks ?? []).find((block) => block.type === "dispatch");
+    expect(dispatch).toBeTruthy();
+    expect(dispatch?.payload.message).toBeUndefined();
+    expect(typeof dispatch?.payload.preview).toBe("string");
+  });
+
   it("does not record dispatch blocks for lateral sends outside a parent-child pair", async () => {
     const callerId = createEmployeeSession("qa-manager", "lateral-caller");
     const targetId = createEmployeeSession("qa-emp", "lateral-target");
