@@ -322,7 +322,7 @@ function dispatcherAssigneeBinding(
     error: `this Dispatcher was started by the operator's Dispatch on Todo ${item.id}, whose assignee is employee "${current}": `
       + `that assignment is binding, so it cannot hand the Todo to ${target} — `
       + `hand it to its assignee with delegate_task { task, employee: "${current}", workItemId: "${item.id}" }. `
-      + `If that delegation is refused, block the Todo for the operator with the refusal and options rather than choosing someone else.`,
+      + `If that delegation is refused, comment the refusal and the options tagging the person it waits on (the person responsible, else @operator), then move the Todo to blocked, rather than choosing someone else.`,
   };
 }
 
@@ -345,7 +345,7 @@ function changedHandsRefusal(
       error: `this Dispatcher was started on Todo ${item.id} when its assignee was ${describeAssignee(pressed)}, `
         + `and it has since been assigned to ${describeAssignee(current)}, so it may hand the Todo only to them: `
         + `delegate_task { task, employee: "${current}", workItemId: "${item.id}" }. `
-        + `If that delegation is refused, block the Todo for the operator with the refusal and options rather than choosing someone else.`,
+        + `If that delegation is refused, comment the refusal and the options tagging the person it waits on (the person responsible, else @operator), then move the Todo to blocked, rather than choosing someone else.`,
     };
   }
   return {
@@ -353,7 +353,7 @@ function changedHandsRefusal(
     status: 403,
     error: `this Dispatcher was started on Todo ${item.id} when its assignee was ${describeAssignee(pressed)}, `
       + `and it has since been reassigned to ${describeAssignee(current)}: the Dispatch it acts on no longer describes the Todo, `
-      + `so it cannot hand the Todo on to anyone. Block the Todo for the operator with this refusal; `
+      + `so it cannot hand the Todo on to anyone. Comment this refusal tagging the person it waits on (the person responsible, else @operator), then move the Todo to blocked; `
       + `a fresh start on the new assignment is their call (they press Dispatch on Todo ${item.id} once this Dispatcher has stopped).`,
   };
 }
