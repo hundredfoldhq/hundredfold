@@ -16,6 +16,10 @@ vi.mock("@/routes/providers", () => ({ useTheme: () => ({ theme: "dark" }) }))
 
 const getWorkItem = vi.fn()
 const getWorkItemTree = vi.fn()
+vi.mock("@/lib/session-tree-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/session-tree-api")>()),
+  getWorkItemSessionTree: () => Promise.resolve({ roots: [], detached: [], dispatch: { allowed: true }, directory: {}, truncated: { depth: false, count: false }, totals: { nodes: 0, live: 0 } }),
+}))
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
   return {
