@@ -1122,7 +1122,7 @@ function spawnAsPortalRefusal(caller: CallerIdentity, requested: unknown, portal
   if ([...orgRegistry().keys()].some((employee) => employee.toLowerCase() === name)) return undefined;
   return `"${portalName.trim()}" is the operator's coordinator, not an employee, and a session cannot spawn it: its standing over Todos `
     + "belongs to the operator's own chat, so a child under its name would have none. Spawn an employee by name, "
-    + "omit employee for a plain session (which has no standing over Todos either), or block the Todo for the operator";
+    + "omit employee for a plain session (which has no standing over Todos either), or comment why tagging the person it waits on (the person responsible get_work_item shows, else @operator), then move the Todo to blocked";
 }
 
 /**
@@ -1145,7 +1145,7 @@ function spawnAsRootRefusal(caller: CallerIdentity, employeeName: string | null 
   if (!employeeName || caller.kind !== "session") return undefined;
   const root = resolveOrgRoot();
   if (root?.kind !== "employee" || employeeName !== root.name) return undefined;
-  return `a session cannot run work as "${root.name}", the employee-hierarchy root, because that identity carries operator-delegated authority; block the Todo for the operator instead of running as it`;
+  return `a session cannot run work as "${root.name}", the employee-hierarchy root, because that identity carries operator-delegated authority; comment why tagging the person it waits on (the person responsible get_work_item shows, else @operator), then move the Todo to blocked, instead of running as it`;
 }
 
 

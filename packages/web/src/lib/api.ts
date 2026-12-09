@@ -441,7 +441,7 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
 export interface WorkItemListWire {
   workItems: WorkItemCompactWire[]
   /** Names of the board members the rows name as their person, by `user:<id>`. Absent when none. */
-  members?: Record<string, { kind: "member"; displayName: string }>
+  members?: Record<string, { kind: "member"; displayName: string; owner?: true }>
   total?: number
   totals?: Partial<Record<WorkItemStatusWire, number>>
   limit?: number

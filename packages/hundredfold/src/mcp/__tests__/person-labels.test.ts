@@ -8,6 +8,10 @@ describe("personLabel", () => {
     expect(personLabel(ALICE, { [ALICE]: { displayName: "Alice" } })).toBe("Alice (board member, tag @usr_0123456789ab)");
   });
 
+  it("tells an agent to tag an instance owner as @operator, never by their user id", () => {
+    expect(personLabel(ALICE, { [ALICE]: { displayName: "Alice", owner: true } })).toBe("Alice (instance owner, tag @operator)");
+  });
+
   it("reads the operator as operator, with no tag to copy", () => {
     expect(personLabel("@operator", {})).toBe("operator");
   });

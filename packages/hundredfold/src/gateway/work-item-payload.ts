@@ -137,13 +137,26 @@ export function outwardCommentPage<T extends CommentPage>(page: T): Omit<T, "com
   return { ...page, comments: page.comments.map((comment) => outwardComment(comment)) };
 }
 
-/** The board members a Todo names (its creator, its person responsible, comment authors, event actors), by identity, so a reader can say who they are. */
-function membersNamed(identities: ReadonlyArray<string | null | undefined>): Record<string, { kind: "member"; displayName: string }> {
-  const named: Record<string, { kind: "member"; displayName: string }> = {};
+type NamedMember = { kind: "member"; displayName: string; owner?: true };
+
+/** The board members a Todo names (its creator, its person responsible, comment authors, event actors), by identity, so
+ *  a reader can say who they are. An instance owner is marked: they stand in the operator's place, so a blocker
+ *  comment reaches them as `@operator`, never by their user id. */
+function membersNamed(identities: ReadonlyArray<string | null | undefined>): Record<string, NamedMember> {
+  const named: Record<string, NamedMember> = {};
   for (const identity of identities) {
-    if (isMemberIdentity(identity) && !named[identity]) named[identity] = { kind: "member", displayName: memberDisplayName(identity) };
+    if (!isMemberIdentity(identity) || named[identity]) continue;
+    named[identity] = { kind: "member", displayName: memberDisplayName(identity), ...(isInstanceOwner(identity) ? { owner: true as const } : {}) };
   }
   return named;
+}
+
+function isInstanceOwner(identity: string): boolean {
+  try {
+    return initDb().prepare("SELECT instance_role FROM users WHERE id = ?").pluck().get(identity.slice("user:".length)) === "owner";
+  } catch {
+    return false;
+  }
 }
 
 export function fullWorkItemPayload(item: WorkItem): Record<string, unknown> {

@@ -99,9 +99,11 @@ describe("scanOrg system employees", () => {
       expect(persona).not.toMatch(/"blocked", note/);
       expect(persona).toMatch(/update_work_item \{ id, status: "blocked", unblockHint \}/);
       expect(persona.indexOf(anchor)).toBeLessThan(persona.indexOf('status: "blocked", unblockHint'));
-      // The route refuses a blocker that does not tag who the Todo waits on: for these, the operator.
-      expect(persona).toContain("tagging @operator");
     }
+    // The route refuses a blocker that does not tag who the Todo waits on. The Dispatcher stops a Todo someone else
+    // made, which may name a board member as its person; the Shaper stops one it just created, which names nobody.
+    expect(scanOrg(config).get("todo-dispatcher")!.persona).toContain("tagging the person it waits on (the person responsible get_work_item shows, else @operator)");
+    expect(scanOrg(config).get("todo-shaper")!.persona).toContain("tagging @operator");
   });
 
   // search_knowledge only walks SEARCH_ROOTS. If the Shaper prompt claims it

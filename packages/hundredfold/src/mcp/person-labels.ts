@@ -5,7 +5,8 @@ import { humanTagOf } from "../work-items/blocker-addressee.js";
  * blocker comment mentions to reach them, so an agent reads it here, beside the name. */
 
 /**
- * The person responsible for a Todo as an agent reads it: "operator", or "<name> (board member, tag @usr_<id>)", never a
+ * The person responsible for a Todo as an agent reads it: "operator", "<name> (board member, tag @usr_<id>)", or
+ * "<name> (instance owner, tag @operator)" for an owner the `members` map marks, never a
  * bare `user:` id in the person field and never a user as the operator (a board member's words and standing are not the
  * operator's). The tag is the member's user id, which a comment mentions to reach them. The gateway sends the names it
  * knows in a `members` map beside the Todos; a user it no longer knows reads "Former member", with no tag to use.
@@ -14,8 +15,11 @@ export function personLabel(person: unknown, members: unknown): string | null {
   if (typeof person !== "string") return null;
   if (person === "@operator") return "operator";
   if (!person.startsWith("user:")) return null;
-  const named = (members as Record<string, { displayName?: unknown }> | undefined)?.[person]?.displayName;
-  return typeof named === "string" && named !== "Former member" ? `${named} (board member, tag ${humanTagOf(person)})` : "Former member";
+  const entry = (members as Record<string, { displayName?: unknown; owner?: unknown }> | undefined)?.[person];
+  const named = entry?.displayName;
+  if (typeof named !== "string" || named === "Former member") return "Former member";
+  // An instance owner stands in the operator's place: a blocker reaches them as @operator, never by their user id.
+  return entry?.owner === true ? `${named} (instance owner, tag @operator)` : `${named} (board member, tag ${humanTagOf(person)})`;
 }
 
 /**

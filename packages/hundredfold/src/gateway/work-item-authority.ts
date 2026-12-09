@@ -456,7 +456,7 @@ function dispatcherHandOn(session: Session, item: WorkItem): { ok: true } | { ok
     ok: false,
     status: 403,
     error: `this Dispatcher was started by session ${pressedBy}'s Dispatch and hands Todo ${item.id} on with that session's standing: ${handOn.error}. `
-      + `Hand it to its current assignee, or block it for the operator with this refusal`,
+      + `Hand it to its current assignee, or comment this refusal tagging the person it waits on (the person responsible get_work_item shows, else @operator), then move the Todo to blocked`,
   };
 }
 

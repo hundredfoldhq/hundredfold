@@ -73,11 +73,13 @@ describe("blockerAddressee", () => {
     expect(addressee.blockerAddressee(db, item).person).toBe("@operator");
   });
 
-  it("is an instance owner who holds no grant", () => {
+  it("is the operator when the person is an instance owner, with or without a grant, so no owner id is required in text members read", () => {
     const erin = user("Erin", "owner");
     const item = todo();
     setPerson(item.id, `user:${erin.id}`);
-    expect(addressee.blockerAddressee(db, item)).toMatchObject({ person: `user:${erin.id}`, tag: `@${erin.id}` });
+    expect(addressee.blockerAddressee(db, item)).toMatchObject({ person: "@operator", tag: "@operator" });
+    grant(erin.id);
+    expect(addressee.blockerAddressee(db, item)).toMatchObject({ person: "@operator", tag: "@operator" });
   });
 
   it("is the operator when the stored person is the operator, and when it names a user that does not exist", () => {

@@ -10,9 +10,12 @@ import { storedTodoPerson } from "./todo-people.js";
  * Who a Todo's blocker comment must tag: the person the Todo waits on.
  *
  * It is the stored person responsible when that person is a board member who can
- * still be named for the Todo (active, with a grant on its board or an instance
- * owner, see `personChoiceProblem`). In every other case it is the operator: no
- * person, a disabled user, a revoked grant, or the operator named outright.
+ * still be named for the Todo (active, with a grant on its board, see
+ * `personChoiceProblem`). In every other case it is the operator: no person, a
+ * disabled user, a revoked grant, the operator named outright, or an instance
+ * owner. An owner stands in the operator's place, and their user id is one the
+ * board's members are not shown, so a tag naming it would put that id in text
+ * members read; `@operator` reaches them instead.
  *
  * A member's tag is their user id, `@usr_<12 hex>`. Users have no handle, and the
  * id fits the `@mention` grammar (`parseMentions`).
@@ -45,6 +48,8 @@ export function blockerAddressee(db: DatabaseType, item: Pick<WorkItem, "id" | "
   const stored = storedTodoPerson(db, item.id);
   if (!isMemberIdentity(stored) || personChoiceProblem(db, item, stored) !== undefined) return OPERATOR;
   const id = memberIdOf(stored)!;
-  const name = getUserById(db, id)?.displayName;
+  const user = getUserById(db, id);
+  if (user?.instanceRole === "owner") return OPERATOR;
+  const name = user?.displayName;
   return { person: stored as `user:${string}`, tag: humanTagOf(stored), label: `${name ?? "a board member"}, the person responsible` };
 }

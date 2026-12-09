@@ -9,6 +9,7 @@ import {
   mentionRoster,
   withMentionRoot,
   withMentionRootByName,
+  withPersonNames,
 } from "../mentions"
 
 const names = (text: string) => scanMentions(text).map((t) => t.name)
@@ -132,5 +133,18 @@ describe("humanTag", () => {
     const [operator, member] = scanMentions("@Operator and @USR_0123456789AB")
     expect(humanTag(operator!.name)).toEqual({ kind: "operator" })
     expect(humanTag(member!.name)).toEqual({ kind: "member", id: "usr_0123456789ab" })
+  })
+})
+
+describe("withPersonNames", () => {
+  const humans = { operatorLabel: "Operator", people: new Map([["usr_0123456789ab", "Ada Lovelace"]]) }
+
+  it("reads @operator and a known member tag as names, in any case", () => {
+    expect(withPersonNames("Need @USR_0123456789ab and @Operator.", humans)).toBe("Need @Ada Lovelace and @Operator.")
+  })
+
+  it("leaves an unknown member id, an employee and an email address as written", () => {
+    const text = "@usr_ffffffffffff @build-lead ops@operator.example"
+    expect(withPersonNames(text, humans)).toBe(text)
   })
 })
