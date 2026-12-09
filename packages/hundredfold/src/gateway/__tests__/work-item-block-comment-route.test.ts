@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { BLOCKED_NEEDS_COMMENT, BLOCKED_NOTE_RETIRED } from "../../work-items/blocker-comment.js";
 import { listComments, tombstoneComment } from "../../work-items/comments.js";
+import { transition } from "../../work-items/transitions.js";
 import { api, ctx, makeReq, makeRes, operatorHeaders, postBlockerComment, reg, store, toolHeaders } from "./helpers/work-items-route-harness.js";
 
 /* A move to blocked rests on a comment its mover posted first, not on a note
@@ -158,5 +159,25 @@ describe("the Todo detail's blockReason", () => {
     tombstoneComment(posted.id, { author: "platform-worker", authorKind: "employee", operator: false });
     const read = await call("GET", `/api/work-items/${item.id}`, undefined, operatorHeaders);
     expect(read.body.blockReason).toBeNull();
+  });
+});
+
+describe("the batch read's blockReason (board cards and the needs-you view)", () => {
+  it("carries the blocker comment for a blocked Todo, the stored note for a legacy stop, and null for the rest", async () => {
+    const mover = session();
+    const onComment = todo();
+    const posted = postBlockerComment(onComment.id, mover.id, "Need the vendor key; asked ops.");
+    await status(onComment.id, { status: "blocked" }, toolHeaders(mover.id));
+
+    const legacy = store.createWorkItem({ title: "legacy block", status: "executing", assignee: "platform-worker" });
+    transition(legacy.id, "blocked", "operator", { human: true, detail: { note: "Waiting on the old process." } });
+    const open = todo();
+
+    const read = await call("GET", `/api/work-items?ids=${onComment.id},${legacy.id},${open.id}`, undefined, operatorHeaders);
+    expect(read.status).toBe(200);
+    const byId = Object.fromEntries((read.body.workItems as Array<{ workItem: { id: string }; blockReason: unknown }>).map((row) => [row.workItem.id, row.blockReason]));
+    expect(byId[onComment.id]).toMatchObject({ text: posted.body, source: "comment", commentId: posted.id, actor: "platform-worker" });
+    expect(byId[legacy.id]).toMatchObject({ text: "Waiting on the old process.", source: "note" });
+    expect(byId[open.id]).toBeNull();
   });
 });

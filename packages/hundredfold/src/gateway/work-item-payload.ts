@@ -179,14 +179,17 @@ export function fullWorkItemPayload(item: WorkItem): Record<string, unknown> {
   };
 }
 
-/** The board/attention enrichment contract: only the two projections those
+/** The board/attention enrichment contract: only the projections those
  * surfaces read. Heavy comments, relations and labels stay
- * behind the single-item detail route. */
+ * behind the single-item detail route. `blockReason` rides along because cards and the
+ * needs-you view show why a Todo stopped; the events are already in hand, so a Todo
+ * that is not blocked costs nothing and a blocked one costs one comment read. */
 export function openWorkItemPayload(item: WorkItem, events = listWorkItemEvents(item.id)): Record<string, unknown> {
   return {
     workItem: item,
     events,
     reviewAddressee: reviewAddressee(item),
+    blockReason: blockReasonOf(item, events),
   };
 }
 
