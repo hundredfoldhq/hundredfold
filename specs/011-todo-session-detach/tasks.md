@@ -20,14 +20,14 @@ Every part:
 
 ## Part 1: store, detach/re-attach, floor, tree, Dispatch truth (server)
 
-- [ ] T001 `work-items/todo-detachments-schema.ts`, registered in `work-items/migrate.ts` as a required, additive table (as `session_detachments` is). Migration test on an existing database.
-- [ ] T002 `work-items/todo-detachments.ts`: the D1 reads, the D2 transaction (steps 1–9, the already-detached check first), and D4 re-attach (holder slot, including the root slot). Unit tests:
+- [x] T001 `work-items/todo-detachments-schema.ts`, registered in `work-items/migrate.ts` as a required, additive table (as `session_detachments` is). Migration test on an existing database.
+- [x] T002 `work-items/todo-detachments.ts`: the D1 reads, the D2 transaction (steps 1–9, the already-detached check first), and D4 re-attach (holder slot, including the root slot). Unit tests:
   - each step's effect on its rows;
   - the no-op cases;
   - `NOT_A_ROOT`, `REATTACH_CONFLICT`, `SESSION_LINKED_ELSEWHERE`, `NOT_DETACHED`;
   - step 5 (brief rows) and step 7b (the X set computed before `delegator_session_id` is cleared; spec 010 rows written with actor `todo-detachment:<wid>`; an already-open operator S→X row is skipped and survives re-attach; re-attach removes only rows with this actor).
-- [ ] T003 Concurrency: detach against a delegation to the same employee, in both orders (a brief queued first is withdrawn; a delegation that comes after starts a new session), and against `resolveEmployeeSession`.
-- [ ] T004 D2a evidence floor: execute-role detaches only, at S's last activity; `latestEvidenceFloorAt` gets its `session_detached` clause; `runsSinceOperatorResume` / `latestOperatorResumeAt` take the same floor; both floor functions return the maximum across their clauses; recovery drops runs with `error = 'detached'`. Required tests:
+- [x] T003 Concurrency: detach against a delegation to the same employee, in both orders (a brief queued first is withdrawn; a delegation that comes after starts a new session), and against `resolveEmployeeSession`.
+- [x] T004 D2a evidence floor: execute-role detaches only, at S's last activity; `latestEvidenceFloorAt` gets its `session_detached` clause; `runsSinceOperatorResume` / `latestOperatorResumeAt` take the same floor; both floor functions return the maximum across their clauses; recovery drops runs with `error = 'detached'`. Required tests:
   - detach an idle S that has an open run and an older failed attempt E (a separate session), run reconcile and recovery: T stays `executing` with no incident;
   - detach S after a newer S2 failed: S2's failure still classifies;
   - detach a review root: no floor;
@@ -35,19 +35,19 @@ Every part:
   - a brief lands in S (opening a run), then S is detached (T003's ordering): recovery drops the run, and there is no incident.
 
   Mutate the floor and watch it fail.
-- [ ] T005 D3 spend (Todo, tree, department) moves with a relink and is never counted twice. `deleteSession(s)` refuses a session with a detachment row; `/new` treats a detached S like a linked one; `todosWorkedSince` ignores runs closed by a detach.
-- [ ] T006 D4: `assertSessionMayLink` refuses linking S to the Todo it is detached from **or any descendant** (including `land_on_work_item` on a child Todo); linking it to a Todo outside that tree succeeds.
-- [ ] T007 D8 (FR-010) and T1 (A3). Red tests:
+- [x] T005 D3 spend (Todo, tree, department) moves with a relink and is never counted twice. `deleteSession(s)` refuses a session with a detachment row; `/new` treats a detached S like a linked one; `todosWorkedSince` ignores runs closed by a detach.
+- [x] T006 D4: `assertSessionMayLink` refuses linking S to the Todo it is detached from **or any descendant** (including `land_on_work_item` on a child Todo); linking it to a Todo outside that tree succeeds.
+- [x] T007 D8 (FR-010) and T1 (A3). Red tests:
   - stop the assignee's idle session, then Dispatch → 201;
   - detach the session that last moved T to `executing`, then Dispatch → 201.
 
   The idle-but-not-stopped refusal stays green.
-- [ ] T008 D9 routes per `contracts/http.md`: operator and scoped-human authority; session callers 403 (including S re-attaching itself); board members 403; `department-scope/rules.ts` rows (the enumeration test passes). A route test for every status in the contract.
-- [ ] T009 D5 and D6:
+- [x] T008 D9 routes per `contracts/http.md`: operator and scoped-human authority; session callers 403 (including S re-attaching itself); board members 403; `department-scope/rules.ts` rows (the enumeration test passes). A route test for every status in the contract.
+- [x] T009 D5 and D6:
   - **D5:** effective status for `STOP_CHOICE_REQUIRED` (idle with background work, interrupted with a resume pending); detach commits before the stop; `stopped` is written after the stop; a failed stop leaves the detach in place.
   - **D6:** the live walk prunes detached sessions (S under a live Dispatcher leaves the live tree; nothing appears twice); `detached` and `totals`; `dispatch` agrees with a real Dispatch call in every state of the spec's reproduction table; `boundTree` bounds `detached` and `dispatch.sessionId` (test with a session from outside the department).
-- [ ] T010 Events `session_detached` / `session_reattached`: `event-log.ts` union, internal in `member-serialise.ts`, `board-hooks/events.ts` names. The session payload's `todoDetachment` (FR-014).
-- [ ] T011 Live sandbox: quickstart steps 3, 4, 6, 7, 8 over HTTP, with S delegated by a Dispatcher.
+- [x] T010 Events `session_detached` / `session_reattached`: `event-log.ts` union, internal in `member-serialise.ts`, `board-hooks/events.ts` names. The session payload's `todoDetachment` (FR-014).
+- [x] T011 Live sandbox: quickstart steps 3, 4, 6, 7, 8 over HTTP, with S delegated by a Dispatcher.
 
 ## Part 2: delivery and authority gates (server)
 
