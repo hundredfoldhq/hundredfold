@@ -354,8 +354,9 @@ import { activeDetachment, detach as detachSession } from "../sessions/detachmen
 import { handleSelfCompactionApi } from "./self-compaction-api.js";
 import { handleSessionDetachApi } from "./session-detach-api.js";
 import { handleTodoSessionDetachApi } from "./todo-session-detach-api.js";
-import { SESSION_DETACHED_FROM_TODO, SessionDetachedFromTodoError } from "../work-items/todo-detachments-schema.js";
-import { openTodoDetachmentByAncestor, openTodoDetachmentIndex, openTodoDetachmentOfSession, suppressTodoDetachedDelivery, TODO_DETACHED_DELIVERY_REASON, type TodoDetachment } from "../work-items/todo-detachments.js";
+import { SessionDetachedFromTodoError } from "../work-items/todo-detachments-schema.js";
+import { refuseDetachedCaller } from "./detached-caller.js";
+import { openTodoDetachmentIndex, openTodoDetachmentOfSession, suppressTodoDetachedDelivery, TODO_DETACHED_DELIVERY_REASON, type TodoDetachment } from "../work-items/todo-detachments.js";
 import { activeDetachmentIndex, DETACHED_DELIVERY_REASON, sessionDetachmentView, suppressDetachedDelivery, type DetachmentIndex } from "../sessions/detachments.js";
 import { handleSessionContextApi } from "./session-context-api.js";
 import { interruptsAtToolBoundary, messageDeliveryError, resolveMessageDelivery, runningTurnAction } from "./message-interrupt.js";
@@ -583,24 +584,6 @@ function resolveWorkItemCaller(req: HttpRequest, res: ServerResponse, context: A
     return undefined;
   }
   return { kind: 'session', callerId: identity.callerId, session, origin: readWriteOrigin(req.headers[WRITE_ORIGIN_HEADER]) };
-}
-
-/**
- * Gate T5 (FR-007): a session the operator detached from a Todo, or from any Todo above it, no longer acts on it.
- * Answers 403 `SESSION_DETACHED_FROM_TODO` and returns true when `caller` is such a session. Comments are not
- * gated: a detached session may still say what it knows. The operator is never refused.
- */
-function refuseDetachedCaller(res: ServerResponse, caller: { kind: string; callerId?: string }, workItemId: string): boolean {
-  if (caller.kind !== "session" || !caller.callerId) return false;
-  const detachment = openTodoDetachmentByAncestor(caller.callerId, workItemId);
-  if (!detachment) return false;
-  json(res, {
-    error: `this session is detached from Todo ${detachment.workItemId}, so it can no longer change Todo ${workItemId}. `
-      + "Leave a comment instead, or ask the operator to re-attach it.",
-    code: SESSION_DETACHED_FROM_TODO,
-    workItemId: detachment.workItemId,
-  }, 403);
-  return true;
 }
 
 function resolveNeedsAttentionTarget(req: HttpRequest, res: ServerResponse, requested: string, context: ApiContext): NeedsAttentionTarget | undefined {
@@ -2453,6 +2436,8 @@ export async function handleApiRequest(
       const title = typeof body.title === "string" ? stripControlChars(body.title).trim() : "";
       if (!title) return badRequest(res, "title is required");
       const parentId = typeof body.parentId === 'string' && body.parentId.trim() ? body.parentId.trim() : null;
+      // Placing work under a Todo is working it: a session detached from that Todo, or one above it, may not (T5).
+      if (parentId && refuseDetachedCaller(res, caller, parentId)) return;
       let dueAt = typeof body.dueAt === 'string' && body.dueAt.trim() ? body.dueAt.trim() : null;
       if (dueAt !== null) {
         if (!ISO_DATE_OR_INSTANT.test(dueAt) || Number.isNaN(Date.parse(dueAt))) {
@@ -2611,6 +2596,8 @@ export async function handleApiRequest(
       const caller = resolveWorkItemCaller(req, res, context);
       if (!caller) return;
       if (!requireTodoRouteId(res, params.id)) return;
+      // An edit can hand the Todo to someone else, as assign does: a detached session may not make one (T5).
+      if (refuseDetachedCaller(res, caller, params.id)) return;
       const invalidJsonResponse = { error: "Todo edit request must be valid JSON.", code: "todo_invalid_patch" } as const;
       const tooLargeResponse = { error: "Todo edit request exceeds the 64 KiB limit.", code: "todo_edit_too_large" } as const;
       const contentLength = todoEditContentLength(req.headers["content-length"]);

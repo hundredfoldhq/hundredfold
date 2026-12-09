@@ -464,11 +464,14 @@ describe("a Dispatcher whose claim expired before it handed off", () => {
     expect(sessionsOf(item.id, "second-worker")).toHaveLength(0);
   });
 
-  it("keeps a Dispatcher spent whose only delegate is an execution attempt linked with no delegation event", async () => {
+  it("keeps a Dispatcher spent whose only delegate is an execution attempt, its session_linked carrying no via and no delegation event", async () => {
     const { item, dispatcherId } = await blockedThenExpired("Legacy attempt, no delegation event");
     const attempt = registry.createSession({ engine: "codex", source: "web", sourceRef: "legacy-attempt:1", connector: "web", employee: "first-worker", parentSessionId: dispatcherId, prompt: "work it" });
     workItems.linkSession(item.id, attempt.id);
-    expect(workItems.listWorkItemEvents(item.id).some((event) => event.detail?.via === "delegation")).toBe(false);
+    const linked = workItems.listWorkItemEvents(item.id).filter((event) => event.kind === "session_linked" && event.detail?.sessionId === attempt.id);
+    expect(linked).toHaveLength(1);
+    expect(linked[0]!.detail?.via).toBeUndefined();
+    expect(workItems.listWorkItemEvents(item.id).some((event) => event.kind === "delegation_landed" || event.detail?.via === "delegation")).toBe(false);
 
     const again = await delegate(dispatcherId, item.id, "second-worker");
 

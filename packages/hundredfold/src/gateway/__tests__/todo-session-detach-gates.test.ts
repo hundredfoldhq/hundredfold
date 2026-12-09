@@ -238,6 +238,51 @@ describe("T5: a session detached from a Todo (or one above it) does not act on i
     expect((await dispatch(child.id)).status).toBe(201);
   });
 
+  it("refuses placing work under the Todo or one below it: create with a parent, and reparent into or out of the subtree", async () => {
+    const parent = executing("T5 tree parent");
+    const s = linkedAttempt(parent.id, "first-worker", "idle", `t5-tree:${Math.random()}`);
+    const child = workItems.createWorkItem({ title: "T5 tree child", source: "human", status: "executing", assignee: "first-worker", department: "platform", parentId: parent.id });
+    const outsider = workItems.createWorkItem({ title: "T5 tree outsider", source: "human", status: "backlog", department: "platform" });
+    // Attached, the same session may place a sub-task and move one.
+    expect((await callAs(s.id, "POST", "/api/work-items", { title: "T5 attached sub-task", parentId: parent.id })).status).toBe(201);
+    expect((await detachOnly(parent.id, s.id)).status).toBe(200);
+    const countBefore = workItems.listWorkItems({ parentId: parent.id }).length;
+
+    for (const under of [parent.id, child.id]) {
+      const created = await callAs(s.id, "POST", "/api/work-items", { title: "T5 refused sub-task", parentId: under });
+      expect(created.status).toBe(403);
+      expect(created.body).toMatchObject({ code: "SESSION_DETACHED_FROM_TODO", workItemId: parent.id });
+    }
+    expect(workItems.listWorkItems({ parentId: parent.id }).length).toBe(countBefore);
+
+    const into = await callAs(s.id, "PUT", `/api/work-items/${outsider.id}/parent`, { parentId: parent.id });
+    expect(into.status).toBe(403);
+    expect(into.body).toMatchObject({ code: "SESSION_DETACHED_FROM_TODO", workItemId: parent.id });
+    expect(workItems.getWorkItem(outsider.id)?.parentId).toBeNull();
+    const out = await callAs(s.id, "PUT", `/api/work-items/${child.id}/parent`, { parentId: null });
+    expect(out.status).toBe(403);
+    expect(workItems.getWorkItem(child.id)?.parentId).toBe(parent.id);
+    // A top-level Todo it was never detached from is its own to place.
+    const free = await callAs(s.id, "POST", "/api/work-items", { title: "T5 free" });
+    expect(free.status).toBe(201);
+    // The operator still may.
+    expect((await call("PUT", `/api/work-items/${outsider.id}/parent`, { parentId: parent.id })).status).toBe(200);
+  });
+
+  it("refuses an edit of the Todo, which could hand it to someone else", async () => {
+    const item = executing("T5 edit");
+    const s = linkedAttempt(item.id, "first-worker", "idle", `t5-edit:${Math.random()}`);
+    const version = workItems.getWorkItem(item.id)!.version;
+    await detachOnly(item.id, s.id);
+
+    const refused = await callAs(s.id, "PATCH", `/api/work-items/${item.id}`, { assignee: "second-worker", expectedVersion: workItems.getWorkItem(item.id)!.version });
+
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({ code: "SESSION_DETACHED_FROM_TODO", workItemId: item.id });
+    expect(workItems.getWorkItem(item.id)?.assignee).toBe("first-worker");
+    expect(version).toBeGreaterThan(0);
+  });
+
   it("refuses a write on a Todo below the one the session detached from, naming the one it detached from", async () => {
     const parent = executing("T5 parent");
     const s = linkedAttempt(parent.id, "first-worker", "idle", `t5-parent:${Math.random()}`);

@@ -2,6 +2,7 @@ import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
 import { readJsonBody } from "./http-helpers.js";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
 import { workItemActor, type WorkItemCaller } from "./work-item-arming.js";
+import { refuseDetachedCaller } from "./detached-caller.js";
 import { authorizeAssignOverSubTasks, authorizeWorkItemOwnerManagerOrRoot } from "./work-item-authority.js";
 import { isTodoId } from "../work-items/id.js";
 import { DepartmentBoundaryError } from "../work-items/department-scope.js";
@@ -126,6 +127,8 @@ async function resolveReparent(
   if (!body) return undefined;
   const parent = body.parentId === null ? undefined : getWorkItem(body.parentId);
   if (body.parentId !== null && !parent) return json(res, { error: `parent Todo ${body.parentId} not found` }, 404), undefined;
+  // Moving a Todo, or moving one into a subtree, is working that Todo: a session detached from either end may not (T5).
+  if (refuseDetachedCaller(res, caller, item.id) || (parent && refuseDetachedCaller(res, caller, parent.id))) return undefined;
   return mayReparent(res, caller, item, parent) ? { item, parentId: body.parentId } : undefined;
 }
 
