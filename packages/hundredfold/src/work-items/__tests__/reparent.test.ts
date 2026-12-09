@@ -212,6 +212,42 @@ describe("reparentWorkItem", () => {
     expect(events(child.id).find((e) => (e.detail as { reparented?: unknown } | null)?.reparented)?.detail).toMatchObject({ sprint: { from: "open sprint a", to: "open sprint b" } });
   });
 
+  it("keeps the open sprint a sub-task was following when it is detached to a root", () => {
+    const sprint = sprints.createSprint({ name: "detach keeps sprint" });
+    const root = make("sprinted root");
+    const child = make("child to detach", root.id);
+    const grandchild = make("grandchild", child.id);
+    const sibling = make("sibling", root.id);
+    sprints.setWorkItemSprint(root.id, sprint.id, "operator");
+
+    reparentWorkItem(child.id, null);
+
+    expect(get(child.id)).toMatchObject({ parentId: null, rootId: child.id });
+    expect(sprints.getWorkItemSprint(child.id)?.name).toBe("detach keeps sprint");
+    expect(sprints.getWorkItemSprint(grandchild.id)?.name).toBe("detach keeps sprint");
+    // The old tree is untouched, and the sprint lists the detached Todo as its own member.
+    expect(sprints.getWorkItemSprint(root.id)?.name).toBe("detach keeps sprint");
+    expect(sprints.getWorkItemSprint(sibling.id)?.name).toBe("detach keeps sprint");
+    expect(workItems.listWorkItems({ sprint: sprint.id }).map((i) => i.id).sort())
+      .toEqual([root.id, sibling.id, child.id, grandchild.id].sort());
+    const detail = events(child.id).find((e) => (e.detail as { reparented?: unknown } | null)?.reparented)?.detail as Record<string, unknown>;
+    expect(detail).toMatchObject({ sprintKept: "detach keeps sprint" });
+    expect(detail.sprint).toBeUndefined();
+    expect(events(child.id).filter((e) => e.kind === "sprint_changed")).toHaveLength(0);
+
+    // The detached Todo is a normal top-level member now: it can be moved on its own.
+    sprints.setWorkItemSprint(child.id, null, "operator");
+    expect(sprints.getWorkItemSprint(child.id)).toBeNull();
+    expect(sprints.getWorkItemSprint(root.id)?.name).toBe("detach keeps sprint");
+  });
+
+  it("detaches a sub-task of an unsprinted root without giving it a sprint", () => {
+    const root = make("plain root");
+    const child = make("plain child", root.id);
+    reparentWorkItem(child.id, null);
+    expect(sprints.getWorkItemSprint(child.id)).toBeNull();
+  });
+
   it("refuses to move a Todo into an archived department's scope, as create does", async () => {
     const { setDepartmentArchived } = await import("../department-archive.js");
     const { initDb } = await import("../../shared/db.js");

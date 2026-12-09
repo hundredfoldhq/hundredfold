@@ -5,7 +5,7 @@ import { holdLiveSignalsUntilCommit } from './live-events.js';
 import type { WriteOrigin } from './origin.js';
 import { addresseeOfParent } from './review-addressee.js';
 import { assertDepartmentTakesNewTodos } from './department-archive.js';
-import { getWorkItemSprint } from './sprint-membership.js';
+import { getWorkItemSprint, holdSprintInTxn } from './sprint-membership.js';
 import type { SprintRef } from './sprint-model.js';
 import { appendWorkItemEvent, getWorkItem, MAX_SUBTASK_DEPTH, type WorkItem } from './store.js';
 
@@ -24,6 +24,8 @@ import { appendWorkItemEvent, getWorkItem, MAX_SUBTASK_DEPTH, type WorkItem } fr
  *   - a finished Todo leaving a closed sprint's root, which keeps it as its
  *     record, and anything joining a root whose sprint is closed. Open work moving
  *     between sprinted roots follows its new root's sprint, and the event says so;
+ *     work detached to a root keeps the open (planned or active) sprint it was
+ *     following, so becoming top-level never drops it out of its sprint;
  *   - joining, or detaching into, an archived department, which takes no new Todos;
  *   - a move that would put part of the subtree across a non-open department's
  *     boundary, or strand an assignee in a department they may not hold Todos in
@@ -169,13 +171,23 @@ function assertMayJoinSprint(item: WorkItem, parent: WorkItem | undefined, to: S
 const sprintIdOf = (ref: SprintRef | null): string | null => (ref ? ref.id : null);
 
 /** The sprint the tree follows before and after, checked and read before the write moves the root. */
-function planSprint(item: WorkItem, subtree: readonly TreeRow[], parent: WorkItem | undefined): Plan['sprint'] {
+function planSprint(item: WorkItem, subtree: readonly TreeRow[], parent: WorkItem | undefined): SprintPlan {
   const from = getWorkItemSprint(item.id);
+  // A sub-task detached to a root takes the open sprint it was following, so it
+  // does not silently fall out of it. A closed sprint is history: nothing new joins it.
+  if (!parent && from && from.status !== 'closed') return { keep: from };
   const to = parent ? getWorkItemSprint(parent.id) : null;
-  if (sprintIdOf(from) === sprintIdOf(to)) return undefined;
+  if (sprintIdOf(from) === sprintIdOf(to)) return {};
   assertMayLeaveSprint(item, subtree, from);
   assertMayJoinSprint(item, parent, to);
-  return { from: from ? from.name : null, to: to ? to.name : null };
+  return { change: { from: from ? from.name : null, to: to ? to.name : null } };
+}
+
+interface SprintPlan {
+  /** The sprint the tree follows before and after, when they differ. */
+  change?: { from: string | null; to: string | null };
+  /** The open sprint a detached Todo carries with it as its own membership. */
+  keep?: SprintRef;
 }
 
 /** An archived department takes no new Todos, so a Todo cannot move into its scope either. */
@@ -193,6 +205,8 @@ interface Plan {
   shift: number;
   /** The sprint the tree follows before and after, when they differ. Read before the write moves the root. */
   sprint?: { from: string | null; to: string | null };
+  /** An open sprint the detached Todo keeps, written once it is a root. */
+  keepSprint?: SprintRef;
 }
 
 /** Every refusal that depends on where the Todo lands, before anything is written. */
@@ -217,7 +231,11 @@ function planReparent(db: ReturnType<typeof initDb>, item: WorkItem, parent: Wor
   if (parent) assertParentAccepts(db, item, subtree, parent, shift);
   else assertScopeTakesWork(db, item, parent, null);
   const sprint = planSprint(item, subtree, parent);
-  return { subtree, parent, newRootId: parent ? parent.rootId : item.id, newDepth, shift, ...(sprint ? { sprint } : {}) };
+  return {
+    subtree, parent, newRootId: parent ? parent.rootId : item.id, newDepth, shift,
+    ...(sprint.change ? { sprint: sprint.change } : {}),
+    ...(sprint.keep ? { keepSprint: sprint.keep } : {}),
+  };
 }
 
 /** The audit trail: the Todo, each Todo that moved with it, and both parents. */
@@ -233,6 +251,7 @@ function recordReparent(item: WorkItem, plan: Plan, options: ReparentOptions): s
       reparented: { from: item.parentId, to: newParentId, rootFrom: item.rootId, rootTo: plan.newRootId, depth: plan.newDepth },
       ...(moved.length > 0 ? { movedWith: moved } : {}),
       ...(plan.sprint ? { sprint: plan.sprint } : {}),
+      ...(plan.keepSprint ? { sprintKept: plan.keepSprint.name } : {}),
       ...(options.origin ? { origin: options.origin } : {}),
     },
     versionEffect: 'companion',
@@ -275,6 +294,7 @@ export function reparentWorkItem(workItemId: string, parentId: string | null, op
     for (const row of plan.subtree) {
       update.run(row.id === id ? newParentId : row.parent_id, plan.newRootId, row.depth + plan.shift, now, row.id);
     }
+    if (plan.keepSprint) holdSprintInTxn(db, id, plan.keepSprint.id);
     const parents = recordReparent(item, plan, options);
     return { item: getWorkItem(id)!, changed: true, moved: plan.subtree.map((row) => row.id), parents };
   });

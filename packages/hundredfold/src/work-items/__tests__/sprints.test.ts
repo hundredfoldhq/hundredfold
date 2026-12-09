@@ -103,6 +103,26 @@ describe("creating and moving between sprints", () => {
     expect(() => sprints.setWorkItemSprint(child.id, sprint.id, "operator")).toThrow(new RegExp(`set the sprint on ${root.id}`));
   });
 
+  it("gives a sub-task created under a sprinted root that sprint, follows later moves, and leaves roots alone", () => {
+    const a = sprints.createSprint({ name: "Inherit A" });
+    const b = sprints.createSprint({ name: "Inherit B" });
+    const root = store.createWorkItem({ title: "inherit root" });
+    const bystander = store.createWorkItem({ title: "inherit bystander" });
+    sprints.setWorkItemSprint(root.id, a.id, "operator");
+    const child = store.createWorkItem({ title: "inherit child", parentId: root.id });
+    const grandchild = store.createWorkItem({ title: "inherit grandchild", parentId: child.id });
+
+    expect(sprints.getWorkItemSprint(child.id)?.id).toBe(a.id);
+    expect(sprints.getWorkItemSprint(grandchild.id)?.id).toBe(a.id);
+
+    sprints.setWorkItemSprint(root.id, b.id, "operator");
+    expect(sprints.getWorkItemSprint(child.id)?.id).toBe(b.id);
+    expect(sprints.getWorkItemSprint(grandchild.id)?.id).toBe(b.id);
+
+    // A root outside the tree is unaffected by any of it.
+    expect(sprints.getWorkItemSprint(bystander.id)).toBeNull();
+  });
+
   it("names the open sprints when a reference matches nothing", () => {
     const todo = store.createWorkItem({ title: "lost" });
     expect(() => sprints.setWorkItemSprint(todo.id, "No Such Sprint", "operator")).toThrow(/unknown sprint "No Such Sprint"; open sprints: .*Unique Sprint/);
