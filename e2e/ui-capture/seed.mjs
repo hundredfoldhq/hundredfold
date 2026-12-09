@@ -115,7 +115,20 @@ function seedSessionMessagesChat(db) {
   const longTitle = 'Review the changelog wording against the style notes and the release checklist before the candidate ships to everyone'
   const longPeerId = crypto.randomUUID()
   insertSession.run(longPeerId, 'sandbox:6', 'web:sandbox:6', longTitle, longTitle, stamp, stamp)
-  const insert = db.prepare('INSERT INTO messages (id, session_id, role, content, timestamp, seq, tool_call, tool_id, meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+  const insert = db.prepare('INSERT INTO messages (id, session_id, role, content, timestamp, seq, tool_call, tool_id, meta, blocks) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+  // A delegated session this chat follows up with: the gateway records each follow-up as a dispatch block.
+  const workerId = crypto.randomUUID()
+  insertSession.run(workerId, 'sandbox:7', 'web:sandbox:7', 'Check the print stylesheet', 'Check the print stylesheet', stamp, stamp)
+  const followUp = ['Round 2. Thanks for the first pass; two things before you start:', '', '1. Check the print stylesheet at A4 and Letter.', '2. Make sure the footer does not overlap the last table row.', '3. Compare the headings with the screen version.', '4. Note anything that looks different in dark mode.', '', 'Send me what you find when you have it.'].join('\n')
+  // The gateway's one-line preview (word-boundary trim at 220), which is also the block's fallback text.
+  const oneLine = (message) => {
+    const line = message.replace(/\s+/g, ' ').trim()
+    if (line.length <= 220) return line
+    const cut = line.slice(0, 220)
+    const space = cut.lastIndexOf(' ')
+    return `${(space > 132 ? cut.slice(0, space) : cut).trimEnd()}…`
+  }
+  const dispatch = (id, message) => JSON.stringify([{ id, type: 'dispatch', version: 1, status: 'done', payload: { targetSessionId: workerId, employee: 'reviewer', employeeDisplay: 'Reviewer', preview: oneLine(message), message, sentAt: Date.now() } }])
   const longReport = [
     'I read through the changelog and found three places to tighten:',
     '',
@@ -135,9 +148,12 @@ function seedSessionMessagesChat(db) {
     ['assistant', 'Used mcp__hundredfold__send_to_session', 'mcp__hundredfold__send_to_session', 'tool-2', JSON.stringify({ tool: { input: { sessionId: longPeerId, message: 'Please also check the release checklist.' }, output: 'queued' } })],
     ['notification', '📩 Reviewer replied\nThe checklist is complete.', null, null, JSON.stringify({ kind: 'child-reply', employee: 'reviewer', employeeDisplay: 'Reviewer', childSessionId: peerId, fullMessage: 'The checklist is complete; nothing is missing.' })],
     ['notification', '📩 Reviewer replied\n' + longReport.slice(0, 200), null, null, JSON.stringify({ kind: 'child-reply', employee: 'reviewer', employeeDisplay: 'Reviewer', childSessionId: peerId, fullMessage: longReport })],
+    ['assistant', 'Used mcp__hundredfold__send_to_session', 'mcp__hundredfold__send_to_session', 'tool-3', JSON.stringify({ tool: { input: { sessionId: workerId, message: followUp }, output: 'queued' } })],
+    ['assistant', `Followed up: ${oneLine(followUp)}`, null, null, null, dispatch('dp-seed-1', followUp)],
+    ['assistant', 'Followed up: Also the cover page.', null, null, null, dispatch('dp-seed-2', 'Also the cover page.')],
     ['assistant', 'The reviewer found three places to tighten and says nothing else blocks the release candidate.', null, null, JSON.stringify({ assistantPhase: 'final' })],
   ]
-  rows.forEach(([role, content, toolCall, toolId, meta], i) => insert.run(crypto.randomUUID(), chatId, role, content, now - (rows.length - i) * 60_000, i + 1, toolCall, toolId, meta))
+  rows.forEach(([role, content, toolCall, toolId, meta, blocks], i) => insert.run(crypto.randomUUID(), chatId, role, content, now - (rows.length - i) * 60_000, i + 1, toolCall, toolId, meta, blocks ?? null))
 }
 
 function openDb(repo) {
