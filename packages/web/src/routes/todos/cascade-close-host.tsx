@@ -1,8 +1,8 @@
-import { useQuery } from "@tanstack/react-query"
+import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { api, type WorkItemTreeNodeWire } from "@/lib/api"
-import { usePendingCascadeClose } from "@/lib/cascade-close-confirm"
+import { usePendingCascadeClose, type CascadeCloseRequest } from "@/lib/cascade-close-confirm"
 import { openDescendantsOf } from "@/lib/legal-targets"
 
 const LISTED = 8
@@ -27,18 +27,36 @@ function OpenList({ open }: { open: WorkItemTreeNodeWire[] }) {
   )
 }
 
+interface Counted {
+  request: CascadeCloseRequest
+  /** The open sub-Todos, or `undefined` when the tree could not be read. */
+  open: WorkItemTreeNodeWire[] | undefined
+}
+
 /** The one confirmation for a close that takes a Todo's open sub-Todos with it,
- *  mounted once per app. It reads the tree itself (the same cache key the
- *  pickers use), so the count it states is the gateway's, not a card's roll-up. */
+ *  mounted once per app. It reads the tree afresh for every question, so the
+ *  count it states is the gateway's now, never a card's roll-up or a cached tree
+ *  from the last time the same Todo was asked about. */
 export function CascadeCloseHost() {
   const request = usePendingCascadeClose()
-  const tree = useQuery({
-    queryKey: ["work-item-tree", request?.id ?? ""],
-    queryFn: () => api.getWorkItemTree(request!.id),
-    enabled: !!request,
-    staleTime: 0,
-  })
-  const open = openDescendantsOf(tree.data?.tree.root)
+  const [counted, setCounted] = useState<Counted | null>(null)
+  useEffect(() => {
+    if (!request) return
+    let live = true
+    api.getWorkItemTree(request.id).then(
+      (result) => { if (live) setCounted({ request, open: openDescendantsOf(result.tree.root) }) },
+      () => { if (live) setCounted({ request, open: undefined }) },
+    )
+    return () => { live = false }
+  }, [request])
+  // The host unmounting with a question unanswered is a Cancel: nobody is left to answer it.
+  const latest = useRef(request)
+  useEffect(() => { latest.current = request }, [request])
+  useEffect(() => () => latest.current?.settle(false), [])
+  // While the dialog fades out the request is already gone: keep naming the Todo it was about, not "Close ?".
+  const shown = request ?? counted?.request
+  const counting = !!request && counted?.request !== request
+  const open = counting ? undefined : counted?.open
   const settle = (confirmed: boolean) => request?.settle(confirmed)
 
   return (
@@ -51,16 +69,16 @@ export function CascadeCloseHost() {
         dismissable={false}
         data-testid="cascade-close-dialog"
       >
-        <DialogTitle>Close {request?.id}?</DialogTitle>
+        <DialogTitle>Close {shown?.id}?</DialogTitle>
         <DialogDescription data-testid="cascade-close-message">
-          {messageOf(tree.isPending, tree.isSuccess ? open.length : undefined)}
+          {messageOf(counting, open?.length)}
         </DialogDescription>
-        <OpenList open={tree.isSuccess ? open : []} />
+        <OpenList open={open ?? []} />
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={() => settle(false)} data-testid="cascade-close-cancel">
             Cancel
           </Button>
-          <Button size="sm" autoFocus disabled={tree.isPending} onClick={() => settle(true)} data-testid="cascade-close-confirm">
+          <Button size="sm" autoFocus disabled={counting} onClick={() => settle(true)} data-testid="cascade-close-confirm">
             Confirm
           </Button>
         </div>
