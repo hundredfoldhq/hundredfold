@@ -355,7 +355,7 @@ import { handleSelfCompactionApi } from "./self-compaction-api.js";
 import { handleSessionDetachApi } from "./session-detach-api.js";
 import { handleTodoSessionDetachApi } from "./todo-session-detach-api.js";
 import { SessionDetachedFromTodoError } from "../work-items/todo-detachments-schema.js";
-import { openTodoDetachmentIndex, openTodoDetachmentOfSession, type TodoDetachment } from "../work-items/todo-detachments.js";
+import { openTodoDetachmentIndex, openTodoDetachmentOfSession, suppressTodoDetachedDelivery, TODO_DETACHED_DELIVERY_REASON, type TodoDetachment } from "../work-items/todo-detachments.js";
 import { activeDetachmentIndex, DETACHED_DELIVERY_REASON, sessionDetachmentView, suppressDetachedDelivery, type DetachmentIndex } from "../sessions/detachments.js";
 import { handleSessionContextApi } from "./session-context-api.js";
 import { interruptsAtToolBoundary, messageDeliveryError, resolveMessageDelivery, runningTurnAction } from "./message-interrupt.js";
@@ -4161,6 +4161,13 @@ export async function handleApiRequest(
       if (callbackDelivery && suppressDetachedDelivery(callbackDelivery)) {
         res.writeHead(409, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ status: "not_delivered", sessionId: session.id, reason: DETACHED_DELIVERY_REASON }));
+        return;
+      }
+      // The same for a Todo delivery to a session the operator detached from that Todo (or one above it): claimed before the
+      // detach, retried or replayed after it, it is given up on and never delivered.
+      if (callbackDelivery && suppressTodoDetachedDelivery(callbackDelivery)) {
+        res.writeHead(409, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ status: "not_delivered", sessionId: session.id, reason: TODO_DETACHED_DELIVERY_REASON }));
         return;
       }
       if (callbackDelivery) {
