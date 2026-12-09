@@ -139,14 +139,16 @@ function assertDepthFits(item: WorkItem, subtree: readonly TreeRow[], parent: Wo
 }
 
 /** A root that holds its own sprint may only become a sub-task of a Todo whose tree
- *  is in that same sprint (the undo of a detach); any other sprint has to be
- *  cleared first rather than dropped silently. Returns whether the root's own
- *  membership is to be dropped, since the sub-task follows its new root's. */
+ *  is in that same open sprint (the undo of a detach); any other sprint has to be
+ *  cleared first rather than dropped silently, and a closed sprint keeps its
+ *  members as its record. Returns whether the root's own membership is to be
+ *  dropped, since the sub-task follows its new root's. */
 function ownSprintToDrop(db: ReturnType<typeof initDb>, item: WorkItem, parent: WorkItem): boolean {
   if (item.parentId !== null) return false;
   const own = db.prepare('SELECT sprint_id FROM work_item_sprints WHERE work_item_id = ?').get(item.id) as { sprint_id: string } | undefined;
   if (!own) return false;
-  if (getWorkItemSprint(parent.id)?.id === own.sprint_id) return true;
+  const target = getWorkItemSprint(parent.id);
+  if (target?.id === own.sprint_id && target.status !== 'closed') return true;
   throw new ReparentError(`${item.id} is in a sprint, and sub-tasks follow their top-level Todo; take it out of its sprint first`, 'invalid');
 }
 

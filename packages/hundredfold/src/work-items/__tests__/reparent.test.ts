@@ -264,6 +264,27 @@ describe("reparentWorkItem", () => {
     expect(events(child.id).filter((e) => e.kind === "sprint_changed")).toHaveLength(0);
   });
 
+  it("refuses to nest a finished root under another root of the same closed sprint", async () => {
+    const { initDb } = await import("../../shared/db.js");
+    const sprint = sprints.createSprint({ name: "closed same sprint" });
+    const finished = make("finished root");
+    const reopened = make("reopened root");
+    sprints.setWorkItemSprint(finished.id, sprint.id, "operator");
+    sprints.setWorkItemSprint(reopened.id, sprint.id, "operator");
+    sprints.startSprint(sprint.id);
+    transition(finished.id, "done", "operator", { human: true });
+    transition(reopened.id, "done", "operator", { human: true });
+    sprints.completeSprint(sprint.id, { carryTo: null }, "operator");
+    transition(reopened.id, "backlog", "operator", { human: true });
+    const before = sprints.listSprints().find((s) => s.id === sprint.id)!;
+
+    expect(() => reparentWorkItem(finished.id, reopened.id)).toThrow(/take it out of its sprint first/);
+
+    expect(get(finished.id)).toMatchObject({ parentId: null, rootId: finished.id });
+    expect(initDb().prepare("SELECT sprint_id FROM work_item_sprints WHERE work_item_id = ?").get(finished.id)).toEqual({ sprint_id: sprint.id });
+    expect(sprints.listSprints().find((s) => s.id === sprint.id)).toMatchObject({ total: before.total, open: before.open });
+  });
+
   it("detaches a sub-task of an unsprinted root without giving it a sprint", () => {
     const root = make("plain root");
     const child = make("plain child", root.id);
