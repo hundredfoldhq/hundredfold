@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
@@ -9,12 +10,11 @@ import { CascadeCloseHost } from "../cascade-close-host"
  * title has to survive. */
 
 vi.mock("@/components/ui/dialog", async () => {
-  const React = await import("react")
   return {
-    Dialog: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    DialogContent: ({ children }: { children: React.ReactNode }) => <section>{children}</section>,
-    DialogTitle: ({ children }: { children: React.ReactNode }) => <h2 data-testid="title">{children}</h2>,
-    DialogDescription: ({ children }: { children: React.ReactNode }) => <p>{children}</p>,
+    Dialog: ({ children }: { children: ReactNode }) => <>{children}</>,
+    DialogContent: ({ children }: { children: ReactNode }) => <section>{children}</section>,
+    DialogTitle: ({ children }: { children: ReactNode }) => <h2 data-testid="title">{children}</h2>,
+    DialogDescription: ({ children }: { children: ReactNode }) => <p>{children}</p>,
   }
 })
 vi.mock("@/lib/api", async (importOriginal) => {
