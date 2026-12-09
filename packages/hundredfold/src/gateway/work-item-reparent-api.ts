@@ -113,6 +113,11 @@ function mayReparent(res: ServerResponse, caller: WorkItemCaller, item: WorkItem
   return standing.ok;
 }
 
+/** Moving a Todo, or moving one into a subtree, is working that Todo: a session detached from either end may not (T5). */
+function refuseDetachedEnd(res: ServerResponse, caller: WorkItemCaller, item: WorkItem, parent: WorkItem | undefined): boolean {
+  return refuseDetachedCaller(res, caller, item.id) || (parent !== undefined && refuseDetachedCaller(res, caller, parent.id));
+}
+
 /** The Todo and its new parent (if any), both standing-checked. Answers every refusal itself. */
 async function resolveReparent(
   req: HttpRequest,
@@ -127,8 +132,7 @@ async function resolveReparent(
   if (!body) return undefined;
   const parent = body.parentId === null ? undefined : getWorkItem(body.parentId);
   if (body.parentId !== null && !parent) return json(res, { error: `parent Todo ${body.parentId} not found` }, 404), undefined;
-  // Moving a Todo, or moving one into a subtree, is working that Todo: a session detached from either end may not (T5).
-  if (refuseDetachedCaller(res, caller, item.id) || (parent && refuseDetachedCaller(res, caller, parent.id))) return undefined;
+  if (refuseDetachedEnd(res, caller, item, parent)) return undefined;
   return mayReparent(res, caller, item, parent) ? { item, parentId: body.parentId } : undefined;
 }
 
