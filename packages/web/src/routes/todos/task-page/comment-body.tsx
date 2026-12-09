@@ -3,6 +3,7 @@ import type { Employee } from "@/lib/api"
 import { AttachmentRefText } from "@/components/attachment-ref-preview"
 import { MarkdownView } from "@/components/markdown-view"
 import { splitAttachmentRefs } from "@/lib/attachment-ref"
+import { humanTag, scanMentions } from "@/lib/mentions"
 import { useHumanMentions } from "@/hooks/use-human-mentions"
 import { stripCommentMarkers } from "./activity-feed"
 
@@ -13,8 +14,16 @@ export function isCollapsible(body: string): boolean {
   return body.length > COMMENT_COLLAPSE_THRESHOLD
 }
 
-/** A comment's Markdown, with its `@` tags drawn as chips: employees, and people as this viewer reads them. */
+/** A comment's Markdown, with its `@` tags drawn as chips: employees, and people as this viewer reads them. The people
+ *  are looked up only for a comment that carries a person tag, so every other comment asks the directory nothing. */
 function CommentMarkdown({ text, byName, isDark }: { text: string; byName: Map<string, Employee>; isDark: boolean }) {
+  const hasPersonTag = scanMentions(text).some((token) => humanTag(token.name))
+  return hasPersonTag
+    ? <PersonTaggedMarkdown text={text} byName={byName} isDark={isDark} />
+    : <MarkdownView content={text} isDark={isDark} density="compact" mentions employees={byName} />
+}
+
+function PersonTaggedMarkdown({ text, byName, isDark }: { text: string; byName: Map<string, Employee>; isDark: boolean }) {
   const humans = useHumanMentions()
   return <MarkdownView content={text} isDark={isDark} density="compact" mentions employees={byName} humans={humans} />
 }

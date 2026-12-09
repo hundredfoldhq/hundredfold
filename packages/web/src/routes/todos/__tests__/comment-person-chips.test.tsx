@@ -70,4 +70,11 @@ describe("person chips by viewer", () => {
     await waitFor(() => expect(accounts.listPeople).toHaveBeenCalled())
     expect(screen.queryByTestId("person-mention")).toBeNull()
   })
+
+  it("asks the directory nothing for a comment with no person tag", async () => {
+    auth.value = { principal: { kind: "operator", user: { id: "own1", displayName: "Olive Owner" } }, authState: { accountsEnabled: true, hasAccounts: true } }
+    renderBody("@build-lead nothing to decide here")
+    expect(screen.getByTestId("employee-mention").textContent).toBe("Build Lead")
+    expect(accounts.listPeople).not.toHaveBeenCalled()
+  })
 })
