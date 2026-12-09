@@ -302,8 +302,8 @@ describe('stripAttachedFilesBlock', () => {
 
 describe('MessageMedia (native shell)', () => {
   it('loads a gateway image through the transport instead of a bare relative src', async () => {
-    const created = vi.fn(() => 'blob:shell/image-a')
-    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: created, revokeObjectURL: vi.fn() }))
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:shell/image-a')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
     ;(window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {}
     const request = vi.fn(async () => new Response(new Blob(['png'], { type: 'image/png' }), { status: 200 }))
     const restore = installGatewayTransport({
@@ -322,7 +322,7 @@ describe('MessageMedia (native shell)', () => {
     } finally {
       restore()
       delete (window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__
-      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
     }
   })
 })

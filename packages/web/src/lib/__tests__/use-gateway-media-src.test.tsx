@@ -3,9 +3,9 @@ import { renderHook, waitFor } from "@testing-library/react"
 import { useGatewayMediaSrc } from "../use-gateway-media-src"
 import { installGatewayTransport, type GatewayTransport } from "../gateway-transport"
 
-function nativeTransport(request: GatewayTransport["request"]): GatewayTransport {
+function nativeTransport(request: GatewayTransport["request"], profileId = "native:https://gw.example"): GatewayTransport {
   return {
-    profile: { id: "native:https://gw.example", origin: "https://gw.example" },
+    profile: { id: profileId, origin: "https://gw.example" },
     httpUrl: (path) => `https://gw.example${path}`,
     socketUrl: (path) => `wss://gw.example${path}`,
     openSocket: vi.fn(),
@@ -13,6 +13,9 @@ function nativeTransport(request: GatewayTransport["request"]): GatewayTransport
     navigate: vi.fn(),
   }
 }
+
+const png = () => new Response(new Blob(["png"], { type: "image/png" }), { status: 200 })
+const setNative = () => { (window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {} }
 
 describe("useGatewayMediaSrc", () => {
   let restore: (() => void) | null = null
@@ -22,17 +25,19 @@ describe("useGatewayMediaSrc", () => {
   beforeEach(() => {
     created.length = 0
     revoked.length = 0
-    vi.stubGlobal("URL", Object.assign(URL, {
-      createObjectURL: vi.fn(() => { const u = `blob:test/${created.length}`; created.push(u); return u }),
-      revokeObjectURL: vi.fn((u: string) => { revoked.push(u) }),
-    }))
+    vi.spyOn(URL, "createObjectURL").mockImplementation(() => {
+      const u = `blob:test/${created.length}`
+      created.push(u)
+      return u
+    })
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation((u: string) => { revoked.push(u) })
   })
 
   afterEach(() => {
     restore?.()
     restore = null
     delete (window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__
-    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   it("keeps the plain URL in a browser", () => {
@@ -41,8 +46,8 @@ describe("useGatewayMediaSrc", () => {
   })
 
   it("fetches a gateway path through the transport in the native shell and yields a blob URL", async () => {
-    ;(window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {}
-    const request = vi.fn(async () => new Response(new Blob(["png"], { type: "image/png" }), { status: 200 }))
+    setNative()
+    const request = vi.fn(async () => png())
     restore = installGatewayTransport(nativeTransport(request))
 
     const { result, unmount } = renderHook(() => useGatewayMediaSrc("/api/files/native-a"))
@@ -54,7 +59,7 @@ describe("useGatewayMediaSrc", () => {
   })
 
   it("reports failure when the gateway answers an error status", async () => {
-    ;(window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {}
+    setNative()
     restore = installGatewayTransport(nativeTransport(async () => new Response("nope", { status: 404 })))
     const { result } = renderHook(() => useGatewayMediaSrc("/api/files/native-missing"))
     await waitFor(() => expect(result.current.failed).toBe(true))
@@ -62,8 +67,88 @@ describe("useGatewayMediaSrc", () => {
   })
 
   it("leaves non-gateway URLs alone in the native shell", () => {
-    ;(window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {}
+    setNative()
     const { result } = renderHook(() => useGatewayMediaSrc("data:image/png;base64,AAAA"))
     expect(result.current).toEqual({ src: "data:image/png;base64,AAAA", failed: false })
+  })
+
+  it("serves a second mount from the cache without another request", async () => {
+    setNative()
+    const request = vi.fn(async () => png())
+    restore = installGatewayTransport(nativeTransport(request))
+
+    const first = renderHook(() => useGatewayMediaSrc("/api/files/cache-hit"))
+    await waitFor(() => expect(first.result.current.src).toBeDefined())
+    first.unmount()
+    const second = renderHook(() => useGatewayMediaSrc("/api/files/cache-hit"))
+    await waitFor(() => expect(second.result.current.src).toBeDefined())
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it("keys the cache by gateway profile", async () => {
+    setNative()
+    const request = vi.fn(async () => png())
+    restore = installGatewayTransport(nativeTransport(request, "native:https://one.example"))
+    const one = renderHook(() => useGatewayMediaSrc("/api/files/profile-keyed"))
+    await waitFor(() => expect(one.result.current.src).toBeDefined())
+    one.unmount()
+    restore()
+
+    restore = installGatewayTransport(nativeTransport(request, "native:https://two.example"))
+    const two = renderHook(() => useGatewayMediaSrc("/api/files/profile-keyed"))
+    await waitFor(() => expect(two.result.current.src).toBeDefined())
+    expect(request).toHaveBeenCalledTimes(2)
+  })
+
+  it("evicts the oldest blob once the cache holds 32", async () => {
+    setNative()
+    const request = vi.fn(async () => png())
+    restore = installGatewayTransport(nativeTransport(request))
+    for (let i = 0; i < 33; i += 1) {
+      const view = renderHook(() => useGatewayMediaSrc(`/api/files/evict-${i}`))
+      await waitFor(() => expect(view.result.current.src).toBeDefined())
+      view.unmount()
+    }
+    expect(request).toHaveBeenCalledTimes(33)
+    const newest = renderHook(() => useGatewayMediaSrc("/api/files/evict-32"))
+    await waitFor(() => expect(newest.result.current.src).toBeDefined())
+    expect(request).toHaveBeenCalledTimes(33)
+    newest.unmount()
+    const oldest = renderHook(() => useGatewayMediaSrc("/api/files/evict-0"))
+    await waitFor(() => expect(oldest.result.current.src).toBeDefined())
+    expect(request).toHaveBeenCalledTimes(34)
+  })
+
+  it("revokes the object URL and sets no state when unmounted before the fetch resolves", async () => {
+    setNative()
+    let release: (r: Response) => void = () => {}
+    const request = vi.fn(() => new Promise<Response>((resolve) => { release = resolve }))
+    restore = installGatewayTransport(nativeTransport(request))
+    const { result, unmount } = renderHook(() => useGatewayMediaSrc("/api/files/late"))
+    unmount()
+    release(png())
+    await waitFor(() => expect(created).toHaveLength(1))
+    expect(revoked).toContain(created[0])
+    expect(result.current.src).toBeUndefined()
+  })
+
+  it("never hands back a revoked blob URL when the url goes A, B (in flight), A", async () => {
+    setNative()
+    const request = vi.fn((path: string) => (path.endsWith("/race-a") ? Promise.resolve(png()) : new Promise<Response>(() => {})))
+    restore = installGatewayTransport(nativeTransport(request as GatewayTransport["request"]))
+    const seen: Array<string | undefined> = []
+    const { result, rerender } = renderHook(({ url }) => {
+      const value = useGatewayMediaSrc(url)
+      seen.push(value.src)
+      return value
+    }, { initialProps: { url: "/api/files/race-a" } })
+
+    await waitFor(() => expect(result.current.src).toBe("blob:test/0"))
+    rerender({ url: "/api/files/race-b" })
+    rerender({ url: "/api/files/race-a" })
+    await waitFor(() => expect(result.current.src).toBe("blob:test/1"))
+
+    const live = seen.slice(seen.indexOf("blob:test/0") + 1).filter((s) => s !== undefined)
+    for (const src of live) expect(revoked.includes(src!) && src === "blob:test/0").toBe(false)
   })
 })

@@ -69,6 +69,9 @@ export function useGatewayMediaSrc(url: string | undefined): GatewayMediaSrc {
     return () => {
       cancelled = true
       if (objectUrl) URL.revokeObjectURL(objectUrl)
+      // The state may still hold the url just revoked; leaving it would hand a dead
+      // blob URL back if this url returns before the next fetch lands.
+      setState({ failed: false })
     }
   }, [url, viaTransport])
 
