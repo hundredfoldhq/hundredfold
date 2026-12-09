@@ -119,7 +119,7 @@ async function spawnInDepartment(g: GateRequest): Promise<boolean> {
   return false;
 }
 
-/** An employee row with everyone outside `members` taken out of its reporting edges: a manager outside D is not named. */
+/** An employee row with everyone outside `members` taken out of its reporting edges (including who a fallback change would reach): a manager or report outside D is not named. */
 function narrowEmployee(view: Record<string, unknown>, members: ReadonlySet<string>): Record<string, unknown> {
   const inside = (name: unknown) => typeof name === "string" && members.has(name);
   const names = (value: unknown) => (Array.isArray(value) ? value.filter(inside) : value);
@@ -129,6 +129,7 @@ function narrowEmployee(view: Record<string, unknown>, members: ReadonlySet<stri
     reportsTo: Array.isArray(reportsTo) && reportsTo.length === 0 ? undefined : reportsTo,
     parentName: inside(view.parentName) ? view.parentName : null,
     directReports: names(view.directReports),
+    fallbackReports: names(view.fallbackReports),
     chain: names(view.chain),
   };
 }

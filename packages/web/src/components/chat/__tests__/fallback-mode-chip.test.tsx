@@ -133,3 +133,85 @@ describe('FallbackModeChip menu', () => {
     await waitFor(() => expect(screen.getByTestId('fallback-mode-chip').textContent).toContain('off (auto-resume)'))
   })
 })
+
+describe('FallbackModeChip with child sessions', () => {
+  const parent = (over: Partial<SessionFallbackView> = {}) => view({ childSessions: 3, ...over })
+  const pickAutoResume = async () => {
+    open()
+    await act(async () => { fireEvent.click(screen.getByRole('menuitemradio', { name: /Auto-resume/ })) })
+  }
+
+  it('asks before a mode change, naming how many sessions are beneath', async () => {
+    render(<FallbackModeChip sessionId="s1" view={parent()} />)
+    await pickAutoResume()
+    expect((await screen.findByTestId('fallback-children-question')).textContent).toContain('just this session, or to all 3 child sessions')
+    expect(await screen.findByRole('alertdialog')).toBeTruthy()
+    expect(apiMocks.updateSession).not.toHaveBeenCalled()
+  })
+  it('"This one and all" sends applyToChildren with the change', async () => {
+    apiMocks.updateSession.mockResolvedValue({ fallback: parent({ mode: 'auto-resume' }), cascade: { changed: [], failed: [] } })
+    render(<FallbackModeChip sessionId="s1" view={parent()} />)
+    await pickAutoResume()
+    const btn = await screen.findByRole('button', { name: 'This one and all 3' })
+    await act(async () => { fireEvent.click(btn) })
+    expect(apiMocks.updateSession).toHaveBeenCalledWith('s1', { fallbackMode: 'auto-resume', applyToChildren: true })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+  it('"Just this one" sends the change without the flag', async () => {
+    apiMocks.updateSession.mockResolvedValue({ fallback: parent({ mode: 'auto-resume' }) })
+    render(<FallbackModeChip sessionId="s1" view={parent()} />)
+    await pickAutoResume()
+    const btn = await screen.findByRole('button', { name: 'Just this one' })
+    await act(async () => { fireEvent.click(btn) })
+    expect(apiMocks.updateSession).toHaveBeenCalledWith('s1', { fallbackMode: 'auto-resume' })
+  })
+  it('Cancel sends nothing and leaves the chip as it was', async () => {
+    render(<FallbackModeChip sessionId="s1" view={parent()} />)
+    await pickAutoResume()
+    const btn = await screen.findByRole('button', { name: 'Cancel' })
+    await act(async () => { fireEvent.click(btn) })
+    expect(apiMocks.updateSession).not.toHaveBeenCalled()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.getByTestId('fallback-mode-chip').textContent).toContain('Fallback: Claude backup')
+  })
+  it('says "1 child session" for a single child', async () => {
+    render(<FallbackModeChip sessionId="s1" view={parent({ childSessions: 1 })} />)
+    await pickAutoResume()
+    expect((await screen.findByTestId('fallback-children-question')).textContent).toContain('all 1 child session beneath')
+  })
+  it('asks for a target change too, and sends the target with the flag', async () => {
+    apiMocks.updateSession.mockResolvedValue({ fallback: parent({ targetSource: 'config' }), cascade: { changed: [], failed: [] } })
+    render(<FallbackModeChip sessionId="s1" view={parent({ targetSource: 'session' })} />)
+    open()
+    await act(async () => { fireEvent.click(screen.getByText('Use config fallback')) })
+    expect(apiMocks.updateSession).not.toHaveBeenCalled()
+    const btn = await screen.findByRole('button', { name: 'This one and all 3' })
+    await act(async () => { fireEvent.click(btn) })
+    expect(apiMocks.updateSession).toHaveBeenCalledWith('s1', { fallbackTarget: null, applyToChildren: true })
+  })
+  it('names a child that could not be written, in the reopened menu', async () => {
+    apiMocks.updateSession.mockResolvedValue({
+      fallback: parent({ mode: 'auto-resume' }),
+      cascade: { changed: [], failed: [{ sessionId: 'c1', error: 'row is locked' }, { sessionId: 'c2', error: 'gone' }] },
+    })
+    render(<FallbackModeChip sessionId="s1" view={parent()} />)
+    await pickAutoResume()
+    const btn = await screen.findByRole('button', { name: 'This one and all 3' })
+    await act(async () => { fireEvent.click(btn) })
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Saved here, but not applied to 2 child sessions: row is locked (and 1 more).'))
+    expect(screen.getByTestId('fallback-mode-chip').textContent).toContain('off (auto-resume)')
+  })
+  it('does not ask on a session with no children, or on the new-chat screen', async () => {
+    apiMocks.updateSession.mockResolvedValue({ fallback: view({ mode: 'auto-resume' }) })
+    const { unmount } = render(<FallbackModeChip sessionId="s1" view={view({ childSessions: 0 })} />)
+    await pickAutoResume()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(apiMocks.updateSession).toHaveBeenCalledWith('s1', { fallbackMode: 'auto-resume' })
+    unmount()
+    const save = vi.fn().mockResolvedValue({})
+    render(<FallbackModeChip sessionId="new" view={parent()} save={save} />)
+    await pickAutoResume()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(save).toHaveBeenCalledWith({ fallbackMode: 'auto-resume' })
+  })
+})

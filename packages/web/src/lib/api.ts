@@ -113,6 +113,12 @@ export interface EmployeeUpdate {
 }
 
 /** What `applyToReports` did: the reports written, and those whose file could not be (the status is 207 then). */
+/** What `applyToChildren` on a session update did to the sessions beneath it. */
+export interface SessionFallbackCascade {
+  changed: { sessionId: string; employee: string | null; title: string | null }[]
+  failed: { sessionId: string; error: string }[]
+}
+
 export interface FallbackCascadeResult {
   changed: string[];
   failed: { name: string; error: string }[];
@@ -671,8 +677,8 @@ export const api = {
   getSessionWaits: (id: string, signal?: AbortSignal) =>
     get<SessionWaitsResponse>(`/api/sessions/${encodeURIComponent(id)}/waits`, signal ? { signal } : undefined),
   getSessionChildren: (id: string) => get<Record<string, unknown>[]>(`/api/sessions/${id}/children`),
-  updateSession: (id: string, data: { title?: string; engine?: string; profile?: string | null; model?: string; effortLevel?: string; fallbackMode?: 'fallback' | 'fallback-children' | 'auto-resume'; fallbackTarget?: { engine: string; model: string } | null }) =>
-    put<Record<string, unknown>>(`/api/sessions/${id}`, data),
+  updateSession: (id: string, data: { title?: string; engine?: string; profile?: string | null; model?: string; effortLevel?: string; fallbackMode?: 'fallback' | 'fallback-children' | 'auto-resume'; fallbackTarget?: { engine: string; model: string } | null; applyToChildren?: boolean }) =>
+    put<Record<string, unknown> & { cascade?: SessionFallbackCascade }>(`/api/sessions/${id}`, data),
   archiveSession: (id: string) => post<Record<string, unknown>>(`/api/sessions/${id}/archive`, {}),
   unarchiveSession: (id: string) => post<Record<string, unknown>>(`/api/sessions/${id}/unarchive`, {}),
   deleteSession: (id: string) => del<Record<string, unknown>>(`/api/sessions/${id}`),

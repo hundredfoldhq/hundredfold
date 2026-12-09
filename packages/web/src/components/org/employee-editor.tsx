@@ -356,7 +356,7 @@ export function EmployeeEditor({
             <div className="mt-1 flex flex-wrap justify-end gap-2">
               <button type="button" onClick={() => setAskScope(false)} className={DIALOG_CANCEL_CLASS}>Cancel</button>
               <button type="button" onClick={() => void save(false)} className={DIALOG_CANCEL_CLASS + " border border-[var(--separator)]"}>Just this one</button>
-              <button type="button" onClick={() => void save(true)} className={DIALOG_ACTION_CLASS}>This one and all {reports.length}</button>
+              <button type="button" onClick={() => void save(true)} className={DIALOG_ACTION_CLASS}>{reports.length === 1 ? "This one and its child" : `This one and all ${reports.length}`}</button>
             </div>
           </DialogContent>
         </Dialog>

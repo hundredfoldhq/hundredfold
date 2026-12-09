@@ -304,6 +304,25 @@ describe("EmployeeEditor department scope", () => {
       expect(saveBtn().disabled).toBe(false) // the edit is still there
     })
 
+    it("says \"its child\" for a single report, in the question and on the button", async () => {
+      render(<EmployeeEditor employee={{ ...EMP, fallbackReports: ["writer-a"] } as Employee} onCancel={() => {}} onSaved={() => {}} />)
+      setChainAndSave()
+      expect((await screen.findByTestId("fallback-scope-question")).textContent).toBe("Apply to just this employee, or to all 1 child as well?")
+      expect(screen.getByRole("button", { name: "This one and its child" })).toBeTruthy()
+    })
+
+    it("Escape dismisses the prompt like Cancel: nothing is sent, the edit and the editor stay", async () => {
+      const onCancel = vi.fn()
+      render(<EmployeeEditor employee={LEAD} onCancel={onCancel} onSaved={() => {}} />)
+      setChainAndSave()
+      const question = await screen.findByTestId("fallback-scope-question")
+      fireEvent.keyDown(question, { key: "Escape" })
+      await waitFor(() => expect(screen.queryByTestId("fallback-scope-question")).toBeNull())
+      expect(updateEmployee).not.toHaveBeenCalled()
+      expect(onCancel).not.toHaveBeenCalled()
+      expect(saveBtn().disabled).toBe(false)
+    })
+
     it("Just this one sends the plain patch", async () => {
       updateEmployee.mockResolvedValue({ status: "ok", employee: LEAD })
       const onSaved = vi.fn()

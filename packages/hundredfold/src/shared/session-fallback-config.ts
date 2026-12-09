@@ -43,6 +43,8 @@ export interface SessionFallbackView {
   allowedEngines: string[];
   /** The session's resolved chain, where it is on it and what happened (docs/fallback-chains.md). */
   chain: SessionFallbackChainView;
+  /** How many live sessions beneath this one a change can be applied to (`applyToChildren`). Absent on an older gateway and on a preview. */
+  childSessions?: number;
 }
 
 export function isSessionFallbackMode(value: unknown): value is SessionFallbackMode {
