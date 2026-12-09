@@ -1,0 +1,37 @@
+# Data Model: Detach a Session from a Todo
+
+## `work_item_session_detachments` (new, additive)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | TEXT PK | `wid_<12 hex>` |
+| `work_item_id` | TEXT NOT NULL | The Todo |
+| `session_id` | TEXT NOT NULL | The detached root |
+| `role` | TEXT NOT NULL | The link role at detach (`execute`, `review`, `consult`), restored on re-attach |
+| `employee` | TEXT NULL | Stamped at detach, as `session_linked` stamps it |
+| `created_at` | TEXT NOT NULL | ISO time |
+| `created_by` | TEXT NOT NULL | `operator`, `user:<id>` or `session:<id>` |
+| `stopped` | INTEGER NOT NULL DEFAULT 0 | 1 when the detach also stopped the session |
+| `reattached_at` | TEXT NULL | NULL while open |
+| `reattached_by` | TEXT NULL | |
+
+Indexes:
+- `UNIQUE (work_item_id, session_id) WHERE reattached_at IS NULL`: at most one open row per pair.
+- `(session_id, reattached_at)`: "is this session detached, and from what" in one read.
+
+Registered as a required, additive table in `work-items/migrate.ts`, as `session_detachments` is.
+
+## Changes to existing rows at detach
+
+- `sessions.work_item_id`, `sessions.work_item_role`: set NULL (and the self-started meta key removed).
+- `work_item_employee_sessions`: the (T, employee) row naming S is deleted.
+- `work_item_claims`: released when held by S.
+- `work_item_runs`: S's open run on T closed with outcome `detached`.
+- Queue rows and outbox deliveries: unstarted rows carrying only T's deliveries are withdrawn; deliveries dead-lettered `todo-detached`.
+
+## Events (`work_item_events.kind`, free text)
+
+- `session_detached`: `{ sessionId, employee, role, stopped }`
+- `session_reattached`: `{ sessionId, employee, role }`
+
+Both are visible to board members' activity (not internal) and are named for board hooks.
