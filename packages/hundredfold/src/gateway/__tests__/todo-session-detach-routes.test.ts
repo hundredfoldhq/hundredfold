@@ -5,6 +5,7 @@ import {
   call,
   callAs,
   delegate,
+  delegateAsOperator,
   dispatch,
   employeeSession,
   linkedAttempt,
@@ -73,6 +74,9 @@ describe("authority", () => {
     const self = await callAs(session.id, "POST", reattachUrl(item.id, session.id));
     expect(self.status).toBe(403);
     expect(detachments.isDetachedFromTodo(session.id, item.id)).toBe(true);
+
+    // An unknown Todo is a 404 for a session too, so a refusal never tells a scoped caller which ids exist.
+    expect((await callAs(session.id, "POST", detachUrl("ZZZ-9999", session.id), {})).status).toBe(404);
   });
 });
 
@@ -510,5 +514,62 @@ describe("the session payload", () => {
 
     await operator(reattachUrl(item.id, session.id));
     expect((await call("GET", `/api/sessions/${session.id}`)).body.todoDetachment).toBeNull();
+  });
+});
+
+describe("relinking a detached session over HTTP", () => {
+  it("land_on_work_item on a Todo below the one it is detached from is a 409 with the code, and a Todo outside the tree lands", async () => {
+    const { item, session } = heldTodo("relink over http");
+    const child = workItems.createWorkItem({ title: "below", source: "human", parentId: item.id, department: "platform" });
+    const outside = executingTodo("outside the tree");
+    await operator(detachUrl(item.id, session.id));
+
+    const refused = await callAs(session.id, "POST", `/api/work-items/${child.id}/capture-landing`, {});
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ code: "SESSION_DETACHED_FROM_TODO", workItemId: item.id });
+    expect(registry.getSession(session.id)?.workItemId ?? null).toBeNull();
+
+    expect((await callAs(session.id, "POST", `/api/work-items/${outside.id}/capture-landing`, {})).status).toBe(200);
+    expect(registry.getSession(session.id)?.workItemId).toBe(outside.id);
+  });
+});
+
+describe("detach racing a delegation to the same employee", () => {
+  it("a delegation that lands first is withdrawn by the detach, and the next one starts a new session", async () => {
+    const { item, session } = heldTodo("delegation first");
+    const landed = await delegateAsOperator(item.id, "first-worker");
+    expect(landed.status).toBe(200);
+    expect(landed.body.sessionId).toBe(session.id);
+    expect(landed.body.reused).toBe(true);
+    const { initDb } = await import("../../shared/db.js");
+    const db = initDb();
+    const pendingBefore = db.prepare("SELECT COUNT(*) FROM callback_deliveries WHERE target_session_id = ? AND delivery_kind = 'todo-delegation'").pluck().get(session.id) as number;
+    expect(pendingBefore).toBe(1);
+
+    const detached = await operator(detachUrl(item.id, session.id), { stop: false });
+    expect(detached.status).toBe(200);
+    // The landed brief will not run for this Todo, whichever state it had reached: a queued one is withdrawn, one already
+    // started has its record dropped. Either way nothing about the Todo is left waiting on the detached session.
+    expect(db.prepare("SELECT COUNT(*) FROM work_item_delegation_briefs WHERE session_id = ?").pluck().get(session.id)).toBe(0);
+    expect(db.prepare("SELECT COUNT(*) FROM queue_items WHERE session_id = ? AND status = 'pending' AND id IN (SELECT queue_item_id FROM callback_deliveries WHERE source_kind = 'work-item' AND source_id = ?)").pluck().get(session.id, item.id)).toBe(0);
+
+    const next = await delegateAsOperator(item.id, "first-worker");
+    expect(next.status).toBe(201);
+    expect(next.body.sessionId).not.toBe(session.id);
+    expect(next.body.reused).not.toBe(true);
+  });
+
+  it("a delegation that comes after the detach starts a new session and delivers nothing to the detached one", async () => {
+    const { item, session } = heldTodo("detach first");
+    await operator(detachUrl(item.id, session.id), { stop: false });
+    const { initDb } = await import("../../shared/db.js");
+    const before = initDb().prepare("SELECT COUNT(*) FROM callback_deliveries WHERE target_session_id = ?").pluck().get(session.id);
+
+    const delegated = await delegateAsOperator(item.id, "first-worker");
+
+    expect(delegated.status).toBe(201);
+    expect(delegated.body.sessionId).not.toBe(session.id);
+    expect(initDb().prepare("SELECT COUNT(*) FROM callback_deliveries WHERE target_session_id = ?").pluck().get(session.id)).toBe(before);
+    expect(registry.getSession(session.id)?.workItemId ?? null).toBeNull();
   });
 });

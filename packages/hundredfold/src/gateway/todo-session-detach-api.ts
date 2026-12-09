@@ -78,8 +78,6 @@ async function detachRoute(
 ): Promise<void> {
   const body = await readStop(req, res);
   if (!body.ok) return;
-  const item = getWorkItem(todoId);
-  if (!item) return json(res, { error: `Todo ${todoId} not found` }, 404);
   const session = getSession(sessionId);
   if (!session) return json(res, { error: `Session ${sessionId} not found` }, 404);
 
@@ -132,7 +130,6 @@ async function detachRoute(
 }
 
 function reattachRoute(res: ServerResponse, todoId: string, sessionId: string, options: TodoSessionDetachOptions): void {
-  if (!getWorkItem(todoId)) return json(res, { error: `Todo ${todoId} not found` }, 404);
   if (!getSession(sessionId)) return json(res, { error: `Session ${sessionId} not found` }, 404);
   const result = reattachSessionToTodo({ todoId, sessionId, by: actorOf(options) });
   if (!result.ok) {
@@ -162,6 +159,8 @@ export async function handleTodoSessionDetachApi(
   const caller = options.resolveCaller();
   if (!caller) return true;
   if (!isTodoId(params.id)) return badRequest(res, "Invalid Todo ID; expected <AAA>-N with a positive safe-integer suffix"), true;
+  // An unknown Todo answers 404 whoever asks, as the Dispatch route does: a refusal first would tell a scoped caller which ids exist.
+  if (!getWorkItem(params.id)) return json(res, { error: `Todo ${params.id} not found` }, 404), true;
   if (caller.kind !== "operator") {
     json(res, { error: "Only the operator can detach a session from a Todo or re-attach it. Agents do not: a detached session must not be able to re-attach itself." }, 403);
     return true;

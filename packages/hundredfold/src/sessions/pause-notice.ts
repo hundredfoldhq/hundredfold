@@ -136,7 +136,7 @@ function todosWorkedSince(sessionId: string, at: string): string[] {
        UNION
        SELECT work_item_id FROM work_item_runs
         WHERE session_id = ? AND (ended_at IS NULL OR ended_at >= ?)
-          AND NOT (outcome = 'abandoned' AND error = '${DETACHED_RUN_ERROR}')
+          AND NOT COALESCE(outcome = 'abandoned' AND error = '${DETACHED_RUN_ERROR}', 0)
        ORDER BY work_item_id`,
     )
     .all(sessionId, sessionId, at) as Array<{ work_item_id: string }>;

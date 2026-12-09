@@ -353,6 +353,7 @@ import { activeDetachment, detach as detachSession } from "../sessions/detachmen
 import { handleSelfCompactionApi } from "./self-compaction-api.js";
 import { handleSessionDetachApi } from "./session-detach-api.js";
 import { handleTodoSessionDetachApi } from "./todo-session-detach-api.js";
+import { SessionDetachedFromTodoError } from "../work-items/todo-detachments-schema.js";
 import { openTodoDetachmentIndex, openTodoDetachmentOfSession, type TodoDetachment } from "../work-items/todo-detachments.js";
 import { activeDetachmentIndex, DETACHED_DELIVERY_REASON, sessionDetachmentView, suppressDetachedDelivery, type DetachmentIndex } from "../sessions/detachments.js";
 import { handleSessionContextApi } from "./session-context-api.js";
@@ -5099,6 +5100,8 @@ export async function handleApiRequest(
     }
     // FR-015: a write a department's boundary refuses, from whichever store writer the route reached.
     if (err instanceof DepartmentBoundaryError) return json(res, { error: err.message, code: err.code, holders: err.holders }, 409);
+    // A link a Todo detachment forbids: the session was detached from this Todo (or one above it) and must be re-attached first.
+    if (err instanceof SessionDetachedFromTodoError) return json(res, { error: err.message, code: err.code, workItemId: err.workItemId }, 409);
     logger.error(`API error: ${msg}`);
     return serverError(res, msg);
   }

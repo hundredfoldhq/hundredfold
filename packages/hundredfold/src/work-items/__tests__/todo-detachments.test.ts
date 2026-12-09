@@ -210,6 +210,23 @@ describe("detachSessionFromTodo", () => {
       expect(records.getEmployeeSessionRecord(child.id, "bravo")).toMatchObject({ delegatorSessionId: null, delegatedAt: null });
     });
 
+    it("finds a delegate that reports to the session only through the delegation record, before that record is cleared", () => {
+      const item = store.createWorkItem({ title: "recorded delegator", assignee: "alpha" });
+      const s = worker(item.id, "alpha");
+      const elsewhere = registry.createSession({ engine: "claude", source: "web", sourceRef: `t:${crypto.randomUUID()}`, connector: "web" });
+      // Spawned by somebody else; a delegation from S landed in it, so S is who it reports to.
+      const x = worker(item.id, "bravo", "execute", elsewhere.id);
+      records.swapEmployeeSession(item.id, "bravo", null, x.id);
+      delegation.recordLandedBrief({ briefKey: "k-rec", workItemId: item.id, employee: "bravo", sessionId: x.id, delegatorSessionId: s.id });
+      delegation.startBriefTurn(x.id, ["k-rec"]);
+      expect(delegation.reportingParentSessionId(readSession(x.id))).toBe(s.id);
+
+      detachments.detachSessionFromTodo({ todoId: item.id, sessionId: s.id, by: "operator" });
+
+      expect(sessionDetachments.activeDetachment(s.id, x.id)).toBeDefined();
+      expect(delegation.reportingParentSessionId(readSession(x.id))).toBe(elsewhere.id);
+    });
+
     it("skips a delegate the operator already detached the session from, and leaves that row through re-attach", () => {
       const item = store.createWorkItem({ title: "own decision", assignee: "alpha" });
       const s = worker(item.id, "alpha");
@@ -441,5 +458,21 @@ describe("the predicates Part 2 reads", () => {
     expect(detachments.openTodoDetachmentOfSession(s.id)?.workItemId).toBe(root.id);
     detachments.reattachSessionToTodo({ todoId: root.id, sessionId: s.id, by: "operator" });
     expect(detachments.isDetachedFromTodoOrAncestor(s.id, child.id)).toBe(false);
+  });
+});
+
+describe("resolveEmployeeSession after a detach", () => {
+  it("never adopts the detached session: the employee's next start is a new session", () => {
+    const item = store.createWorkItem({ title: "no adoption", assignee: "alpha" });
+    const s = worker(item.id, "alpha");
+    records.swapEmployeeSession(item.id, "alpha", null, s.id);
+    detachments.detachSessionFromTodo({ todoId: item.id, sessionId: s.id, by: "operator" });
+
+    const next = records.resolveEmployeeSession(item.id, "alpha", () => worker(item.id, "alpha"));
+
+    expect(next.started).toBe(true);
+    expect(next.session.id).not.toBe(s.id);
+    expect(records.getEmployeeSessionRecord(item.id, "alpha")?.sessionId).toBe(next.session.id);
+    expect(records.liveEmployeeSession(item.id, "alpha")?.id).toBe(next.session.id);
   });
 });

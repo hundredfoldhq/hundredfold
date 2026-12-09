@@ -164,6 +164,20 @@ describe("takePauseNotice", () => {
     expect(notice.takePauseNotice(session)).toContain(`${todo} moved executing → blocked`);
   });
 
+  it("leaves out a Todo the operator detached the session from, whose run the detach closed after the pause began", async () => {
+    const session = fx.newSession();
+    const todo = await fx.workedTodo(session);
+    const { linkSession } = await import("../../work-items/store.js");
+    const { detachSessionFromTodo } = await import("../../work-items/todo-detachments.js");
+    linkSession(todo, session);
+    notice.stampSessionPause(session, "restart");
+    await fx.tick();
+    detachSessionFromTodo({ todoId: todo, sessionId: session, by: "operator" });
+    fx.move(todo, "blocked", "reconciler");
+
+    expect(notice.takePauseNotice(session)).toBeUndefined();
+  });
+
   it("leaves out a Todo whose run closed before the pause when the session is not linked to it", async () => {
     const session = fx.newSession();
     const todo = await fx.workedTodo(session);

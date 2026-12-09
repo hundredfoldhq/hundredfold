@@ -270,11 +270,9 @@ export function detachSessionFromTodo(input: DetachSessionInput): DetachResult {
     // 7a. Nothing the Todo's work queued for it will run.
     const withdrawn = withdrawTodoQueueItems(db, sessionId, new Set(subtree));
     // 7b. Its delegates stop reporting to it, and it stops hearing from them.
-    for (const delegate of delegates) {
-      const open = db.prepare("SELECT 1 FROM session_detachments WHERE parent_session_id = ? AND child_session_id = ? AND reattached_at IS NULL")
-        .get(sessionId, delegate);
-      if (!open) detachSessionFromSession(sessionId, delegate, todoDetachmentActor(id), now);
-    }
+    // A pair the operator (or the session itself) already detached is left exactly as it is: `detach` keeps an open row's actor,
+    // so that decision is never overwritten here and never undone by this detachment's re-attach.
+    for (const delegate of delegates) detachSessionFromSession(sessionId, delegate, todoDetachmentActor(id), now);
     if (subtree.length > 0) {
       db.prepare(`UPDATE work_item_employee_sessions SET delegator_session_id = NULL, delegated_at = NULL, updated_at = ?
         WHERE delegator_session_id = ? AND work_item_id IN (${subtree.map(() => "?").join(", ")})`).run(now, sessionId, ...subtree);

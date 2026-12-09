@@ -91,6 +91,25 @@ const dispatch: CaseBuilder = (fx) => {
   };
 };
 
+/**
+ * Detach and re-attach are the operator's: the gate holds a scoped session to its department (the Todo's assignee
+ * must be a member, an outside Todo reads as unknown), and the route then refuses every session caller. So a
+ * request inside D is let through the gate and answered 403 by the route itself.
+ */
+const sessionDetach = (verb: "detach" | "reattach"): CaseBuilder => (fx) => {
+  const [mine, theirs] = [fx.mine(), fx.theirs()];
+  const at = (id: string): [string, string, unknown] => ["POST", `/api/work-items/${id}/sessions/${fx.self.id}/${verb}`, {}];
+  const unknown = unknownOf(theirs.id);
+  return {
+    allow: at(mine.id),
+    allowStatus: 403,
+    refuse: [
+      { kind: "unknown", req: at(theirs.id), like: at(unknown), ids: [theirs.id, unknown] },
+      { kind: "forbidden", req: at(fx.mine("eng-dev").id), reason: /eng-dev is not a member of department "side-project"/ },
+    ],
+  };
+};
+
 const config = (method: "GET" | "PUT"): CaseBuilder => (fx) => {
   const [mine, theirs] = [fx.mine(), fx.theirs()];
   const body = (skills: string[]) => (method === "PUT" ? { skills } : undefined);
@@ -147,6 +166,8 @@ export const TODO_CASES: Record<string, CaseBuilder> = {
   "POST /api/work-items/:id/assign": assign,
   "PUT /api/work-items/:id/parent": reparent,
   "POST /api/work-items/:id/dispatch": dispatch,
+  "POST /api/work-items/:id/sessions/:sessionId/detach": sessionDetach("detach"),
+  "POST /api/work-items/:id/sessions/:sessionId/reattach": sessionDetach("reattach"),
   "POST /api/work-items/:id/capture-landing": todoRoute("POST", "/capture-landing", 200, {}),
   "PUT /api/work-items/:id/dispatch-config": config("PUT"),
 };
