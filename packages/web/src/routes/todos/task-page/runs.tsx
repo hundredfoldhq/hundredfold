@@ -70,6 +70,8 @@ export function RunEndLine({
    *  line never has to fall back to a time that is not the one it shows. */
   at: string
 }) {
+  // A detach closes the run `abandoned` with the error `detached`: the operator's own choice, not a failure.
+  const detachedRun = outcome === "abandoned" && run.error === "detached"
   return (
     <div>
       <RunLine
@@ -77,10 +79,10 @@ export function RunEndLine({
         at={at}
         disc={<span className="size-1.5 rounded-full" style={{ background: OUTCOME_TINT[outcome] }} />}
       >
-        <span className="font-semibold text-[var(--text-secondary)]">{OUTCOME_LABEL[outcome]}</span>
+        <span className="font-semibold text-[var(--text-secondary)]">{detachedRun ? "Detached" : OUTCOME_LABEL[outcome]}</span>
         {run.summary ? ` ${run.summary}` : null}
       </RunLine>
-      <RunHandoff id={run.id} handoff={run.handoff} error={run.error} />
+      <RunHandoff id={run.id} handoff={run.handoff} error={detachedRun ? null : run.error} />
     </div>
   )
 }

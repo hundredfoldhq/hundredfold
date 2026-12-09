@@ -28,7 +28,18 @@ const listWorkItemComments = vi.fn()
 const listWorkItemSessions = vi.fn()
 const dispatchTodo = vi.fn()
 const getOrg = vi.fn()
+const getSessionTree = vi.fn()
 const writeClipboardText = vi.fn()
+
+vi.mock("@/lib/session-tree-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/session-tree-api")>()),
+  getWorkItemSessionTree: (...args: unknown[]) => getSessionTree(...args),
+}))
+
+const emptyTree = (dispatch: unknown = { allowed: true }) => ({
+  roots: [], detached: [], dispatch, directory: {}, truncated: { depth: false, count: false }, totals: { nodes: 0, live: 0 },
+})
+const HELD = { allowed: false, code: "EXISTING_EXECUTION", reason: "A session is already working this Todo" }
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
@@ -131,6 +142,7 @@ beforeEach(() => {
   listWorkItemAttachments.mockResolvedValue({ attachments: [] })
   listWorkItemComments.mockResolvedValue({ comments: [], total: 0 })
   listWorkItemSessions.mockResolvedValue([])
+  getSessionTree.mockResolvedValue(emptyTree())
   dispatchTodo.mockResolvedValue({ workItemId: "TSK-12", sessionId: "dispatcher-session", status: "running", reused: false })
   getOrg.mockResolvedValue({
     departments: ["platform"],
@@ -340,6 +352,7 @@ describe("the task page", () => {
     listWorkItemSessions
       .mockResolvedValueOnce([])
       .mockResolvedValue([{ id: "dispatcher-session", employee: "todo-dispatcher", status: "running", title: "Dispatch TSK-12" }])
+    getSessionTree.mockResolvedValueOnce(emptyTree()).mockResolvedValue(emptyTree(HELD))
     renderTask()
 
     fireEvent.click(await screen.findByTestId("rail-dispatch"))
@@ -356,6 +369,7 @@ describe("the task page", () => {
     listWorkItemSessions.mockResolvedValue([
       { id: "paused-session", employee: "todo-dispatcher", status: "waiting", title: "Dispatch TSK-12" },
     ])
+    getSessionTree.mockResolvedValue(emptyTree(HELD))
     renderTask()
 
     const linked = await screen.findByTestId("rail-dispatch-session")
@@ -378,6 +392,7 @@ describe("the task page", () => {
     listWorkItemSessions.mockResolvedValue([
       { id: "running-session", employee: "todo-dispatcher", status: "running", title: "Dispatch TSK-12" },
     ])
+    getSessionTree.mockResolvedValue(emptyTree(HELD))
     renderTask()
 
     const linked = await screen.findByTestId("rail-dispatch-session")

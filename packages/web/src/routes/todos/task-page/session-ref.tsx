@@ -1,9 +1,9 @@
-import { createContext, useContext } from "react"
+import { createContext, useContext, useMemo } from "react"
 import { ArrowUpRight } from "@/components/ui/icon"
 import type { Employee } from "@/lib/api"
 import { useOpenSession } from "@/components/chat/file-open-context"
 import { EmployeeAvatar } from "@/components/ui/employee-avatar"
-import { sessionIdFromActor, type SessionDirectoryEntryWire } from "@/lib/session-tree-api"
+import { sessionIdFromActor, type DetachedRootWire, type SessionDirectoryEntryWire } from "@/lib/session-tree-api"
 import {
   SESSION_WAITING_COLOR,
   SESSION_WAITING_LABEL,
@@ -29,15 +29,24 @@ import { displayNameOf } from "../util"
  */
 
 const SessionDirectory = createContext<Record<string, SessionDirectoryEntryWire> | undefined>(undefined)
+/** The roots detached from this Todo, so a comment one of them wrote can say so. */
+const DetachedRoots = createContext<ReadonlySet<string>>(new Set())
 
 export function SessionDirectoryProvider({
   directory,
+  detached,
   children,
 }: {
   directory: Record<string, SessionDirectoryEntryWire> | undefined
+  detached?: readonly DetachedRootWire[]
   children: React.ReactNode
 }) {
-  return <SessionDirectory.Provider value={directory}>{children}</SessionDirectory.Provider>
+  const ids = useMemo(() => new Set((detached ?? []).map((d) => d.node.id)), [detached])
+  return (
+    <SessionDirectory.Provider value={directory}>
+      <DetachedRoots.Provider value={ids}>{children}</DetachedRoots.Provider>
+    </SessionDirectory.Provider>
+  )
 }
 
 export function useSessionDirectory(): Record<string, SessionDirectoryEntryWire> | undefined {
@@ -97,10 +106,16 @@ export function SessionActor({
  *  Absent when the gateway did not record one (older comments, and comments
  *  written from the browser). */
 export function CommentSessionLink({ sessionId, byName }: { sessionId: string | undefined; byName: Map<string, Employee> }) {
+  const detached = useContext(DetachedRoots)
   if (!sessionId) return null
   return (
     <span className="text-[10.5px] text-[var(--text-quaternary)]">
       <SessionRef sessionId={sessionId} byName={byName} inline label="session" />
+      {detached.has(sessionId) && (
+        <span data-testid={`comment-detached-${sessionId}`} title="This session has been detached from the Todo" className="ml-1.5 rounded-[9px] bg-[var(--fill-tertiary)] px-[6px] py-[1px] font-medium">
+          detached
+        </span>
+      )}
     </span>
   )
 }

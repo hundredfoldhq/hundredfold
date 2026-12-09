@@ -40,6 +40,8 @@ function node(over: Partial<SessionTreeNodeWire> & { id: string }): SessionTreeN
 function tree(over: Partial<SessionTreeWire> = {}): SessionTreeWire {
   return {
     roots: [],
+    detached: [],
+    dispatch: { allowed: true },
     directory: {},
     truncated: { depth: false, count: false },
     totals: { nodes: 0, live: 0 },

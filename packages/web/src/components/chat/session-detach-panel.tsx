@@ -31,6 +31,15 @@ export function ParentDetachedNotice({ at, belowFloatingHeader = false }: { at: 
   )
 }
 
+/** Shown when the operator took this session off a Todo: it still runs, but the Todo no longer counts it. */
+export function TodoDetachedNotice({ workItemId, at, belowFloatingHeader = false }: { workItemId: string; at: string; belowFloatingHeader?: boolean }) {
+  return (
+    <div role="status" data-testid="todo-detached-notice" style={belowFloatingHeader ? { ...NOTICE, marginTop: 'var(--pane-header-band)' } : NOTICE}>
+      Detached from {workItemId} at {when(at)}
+    </div>
+  )
+}
+
 /** Whether `text` names `id` as a whole token, so `T-1` is not found inside `T-10`. */
 function names(text: string, id: string): boolean {
   const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -114,6 +123,7 @@ export function useSessionChildren(sessionId: string | null) {
   return {
     detachments,
     parentDetached: view.data?.parentDetached ?? null,
+    todoDetachment: view.data?.todoDetachment ?? null,
     byId,
     /** Whether the session has any child to list, attached or detached. */
     hasChildren: byId.size > 0 || detachments.length > 0,
