@@ -91,6 +91,15 @@ describe("scanOrg system employees", () => {
     expect(persona).toMatch(/do not set an assignee/i);
   });
 
+  it("tells the dispatcher and the Shaper to comment first and block with no note", () => {
+    for (const name of ["todo-dispatcher", "todo-shaper"]) {
+      const persona = scanOrg(config).get(name)!.persona;
+      expect(persona).not.toMatch(/"blocked", note/);
+      expect(persona).toMatch(/update_work_item \{ id, status: "blocked", unblockHint \}/);
+      expect(persona.indexOf("comment")).toBeLessThan(persona.indexOf('status: "blocked"'));
+    }
+  });
+
   // search_knowledge only walks SEARCH_ROOTS. If the Shaper prompt claims it
   // covers a root outside that list (it once said "skills"), an agent can
   // conclude a skill does not exist from an empty search.
