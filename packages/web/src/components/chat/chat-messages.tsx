@@ -206,9 +206,14 @@ export function groupMessages(messages: Message[]): MessageItem[] {
   const hasDelegationBlock = messages.some((message) =>
     message.blocks?.some((block) => block.type === 'delegation'),
   )
-  const hasDispatchBlock = messages.some((message) =>
-    message.blocks?.some((block) => block.type === 'dispatch'),
-  )
+  // A send the gateway also drew as a `dispatch` block is skipped here, or it would show twice. The
+  // block names its target, so a send into any other session (no block) keeps its own row.
+  const dispatchBlockTargets = new Set<string>()
+  for (const message of messages) {
+    for (const block of message.blocks ?? []) {
+      if (block.type === 'dispatch' && typeof block.payload.targetSessionId === 'string') dispatchBlockTargets.add(block.payload.targetSessionId)
+    }
+  }
   let i = 0
   while (i < messages.length) {
     if (hasDelegationBlock && messages[i].role === 'assistant' && messages[i].toolCall && isDelegationToolCall(messages[i])) {
@@ -216,7 +221,11 @@ export function groupMessages(messages: Message[]): MessageItem[] {
       continue
     }
     if (messages[i].role === 'assistant' && messages[i].toolCall && isDispatchToolCall(messages[i])) {
-      if (!hasDispatchBlock) items.push({ kind: 'dispatch-call', msg: messages[i], index: i })
+      const target = dispatchTargetOf(messages[i])
+      // A call whose input did not survive cannot be matched to a block, so any block is taken to cover it.
+      // A failed call made no block, so it keeps its own row (the sender must see it failed).
+      const covered = target ? !target.failed && dispatchBlockTargets.has(target.sessionId) : dispatchBlockTargets.size > 0
+      if (!covered) items.push({ kind: 'dispatch-call', msg: messages[i], index: i })
       i++
       continue
     }
@@ -384,6 +393,7 @@ export function partitionForFold(
     // What another session said, and where this one sent a message, are read in the
     // thread, not filed away behind the turn's fold.
     if (item.kind === 'dispatch-call' || item.kind === 'callback-burst') return false
+    if (item.kind === 'message' && item.msg.blocks?.some((block) => block.type === 'dispatch')) return false
     if (item.kind === 'message' && (parseAgentRelay(item.msg) || parseTeammateReply(item.msg))) return false
     if (itemHasAssistantMedia(item)) return false
     if (itemHasActiveDelegation(item)) return false

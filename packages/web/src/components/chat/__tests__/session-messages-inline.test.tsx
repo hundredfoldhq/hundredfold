@@ -240,6 +240,18 @@ describe('session messages stay in the thread', () => {
     expect(folded.some((item) => item.kind === 'message' && item.msg.id === 'relay')).toBe(false)
   })
 
+  it('keeps a follow-up the gateway drew as a dispatch block outside the fold too', () => {
+    const withBlock: Message[] = [
+      messages[0],
+      messages[1],
+      { id: 'dp', role: 'assistant', content: 'Followed up: Please rebase.', timestamp: T0 + 1, blocks: [{ id: 'dp-1', type: 'dispatch', version: 1, status: 'done', payload: { targetSessionId: 'sess-titled', employee: 'dev-one', employeeDisplay: 'Dev One', preview: 'Please rebase.', message: 'Please rebase.', sentAt: T0 + 1 } }] },
+      messages[4],
+    ]
+    const groups = partitionForFold(groupMessages(withBlock), withBlock, new Set(), null, new Set())
+    const folded = groups.flatMap((group) => group.kind === 'fold' ? group.items : [])
+    expect(folded.some((item) => item.kind === 'message' && item.msg.id === 'dp')).toBe(false)
+  })
+
   it('reads both rows in the rendered transcript', async () => {
     const { container } = render(<ChatMessages messages={messages} loading={false} />)
     expect(container.querySelector('[data-dispatch="session-link"]')).toBeTruthy()
