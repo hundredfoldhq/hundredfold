@@ -3,6 +3,7 @@ import type { Employee } from "@/lib/api"
 import { AttachmentRefText } from "@/components/attachment-ref-preview"
 import { MarkdownView } from "@/components/markdown-view"
 import { splitAttachmentRefs } from "@/lib/attachment-ref"
+import { useHumanMentions } from "@/hooks/use-human-mentions"
 import { stripCommentMarkers } from "./activity-feed"
 
 export const COMMENT_COLLAPSE_THRESHOLD = 320
@@ -10,6 +11,12 @@ export const COMMENT_COLLAPSE_THRESHOLD = 320
 /** Whether a body is long enough to fold to a preview. */
 export function isCollapsible(body: string): boolean {
   return body.length > COMMENT_COLLAPSE_THRESHOLD
+}
+
+/** A comment's Markdown, with its `@` tags drawn as chips: employees, and people as this viewer reads them. */
+function CommentMarkdown({ text, byName, isDark }: { text: string; byName: Map<string, Employee>; isDark: boolean }) {
+  const humans = useHumanMentions()
+  return <MarkdownView content={text} isDark={isDark} density="compact" mentions employees={byName} humans={humans} />
 }
 
 /** A comment's text: Markdown, folded to a three-line preview when long, with a toggle. A stored
@@ -38,7 +45,7 @@ export function CommentBody({
   const withRefs = inlineRefs && splitAttachmentRefs(text).some((segment) => segment.kind === "ref")
   const content = withRefs
     ? <div className="whitespace-pre-wrap"><AttachmentRefText text={text} /></div>
-    : <MarkdownView content={text} isDark={isDark} density="compact" mentions employees={byName} />
+    : <CommentMarkdown text={text} byName={byName} isDark={isDark} />
   return (
     <div className="min-w-0 [overflow-wrap:anywhere]">
       {collapsible && !expanded ? (

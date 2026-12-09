@@ -1,4 +1,4 @@
-import { scanMentions } from "@/lib/mentions"
+import { humanTag, scanMentions } from "@/lib/mentions"
 
 /* Turning `@build-lead` in a comment into a chip is a rewrite of the tree
  * react-markdown builds, like the Todo-id one beside it: only text nodes are
@@ -23,17 +23,25 @@ type HastNode = HastText | HastElement | { type: string; children?: HastNode[] }
 /** The element the split emits. MarkdownView maps it to the chip. */
 export const EMPLOYEE_MENTION_TAG = "employee-mention"
 
+/** The element a person tag (`@operator`, `@usr_…`) becomes. */
+export const PERSON_MENTION_TAG = "person-mention"
+
+/** Which kind of chip a tag is: `employee` for a roster name (which wins), `person` for a
+ *  human tag the page can name, null when it stays text. */
+export type MentionKind = (name: string) => "employee" | "person" | null
+
 const ALREADY_SPOKEN_FOR = new Set(["code", "pre", "a"])
 
 /** rehype plugin: rewrite each `@name` in prose that names a roster employee.
  *  Used as `[rehypeEmployeeMentions, { isRoster }]`. */
-export function rehypeEmployeeMentions({ isRoster }: { isRoster: (name: string) => boolean }) {
+export function rehypeEmployeeMentions({ isRoster, isPerson }: { isRoster: (name: string) => boolean; isPerson?: (name: string) => boolean }) {
+  const kind: MentionKind = (name) => (isRoster(name) ? "employee" : humanTag(name) && isPerson?.(name) ? "person" : null)
   return (tree: HastNode): void => {
-    splitChildren(tree, isRoster)
+    splitChildren(tree, kind)
   }
 }
 
-function splitChildren(node: HastNode, isRoster: (name: string) => boolean): void {
+function splitChildren(node: HastNode, kind: MentionKind): void {
   if (node.type === "element" && ALREADY_SPOKEN_FOR.has((node as HastElement).tagName)) return
   const children = (node as { children?: HastNode[] }).children
   if (!children) return
@@ -41,22 +49,23 @@ function splitChildren(node: HastNode, isRoster: (name: string) => boolean): voi
   const rewritten: HastNode[] = []
   for (const child of children) {
     if (child.type === "text") {
-      rewritten.push(...splitText((child as HastText).value, isRoster))
+      rewritten.push(...splitText((child as HastText).value, kind))
     } else {
-      splitChildren(child, isRoster)
+      splitChildren(child, kind)
       rewritten.push(child)
     }
   }
   ;(node as { children: HastNode[] }).children = rewritten
 }
 
-function splitText(value: string, isRoster: (name: string) => boolean): HastNode[] {
+function splitText(value: string, kind: MentionKind): HastNode[] {
   const parts: HastNode[] = []
   let last = 0
   for (const token of scanMentions(value)) {
-    if (!isRoster(token.name)) continue
+    const chip = kind(token.name)
+    if (!chip) continue
     if (token.start > last) parts.push({ type: "text", value: value.slice(last, token.start) })
-    parts.push({ type: "element", tagName: EMPLOYEE_MENTION_TAG, properties: { name: token.name }, children: [] })
+    parts.push({ type: "element", tagName: chip === "employee" ? EMPLOYEE_MENTION_TAG : PERSON_MENTION_TAG, properties: { name: token.name }, children: [] })
     last = token.end
   }
   if (parts.length === 0) return [{ type: "text", value }]

@@ -3,8 +3,8 @@ import type ReactMarkdown from "react-markdown";
 import type { Components } from "react-markdown";
 import { TodoMention } from "./todo-mention";
 import { rehypeTodoMentions, TODO_MENTION_TAG } from "@/lib/markdown-todo-mentions";
-import { EMPLOYEE_MENTION_TAG, rehypeEmployeeMentions } from "@/lib/markdown-employee-mentions";
-import { mentionRoster } from "@/lib/mentions";
+import { EMPLOYEE_MENTION_TAG, PERSON_MENTION_TAG, rehypeEmployeeMentions } from "@/lib/markdown-employee-mentions";
+import { mentionRoster, OPERATOR_TAG } from "@/lib/mentions";
 import type { Employee } from "@/lib/api";
 
 /* The two kinds of mention MarkdownView can render — a Todo id and an `@name` —
@@ -35,11 +35,35 @@ function employeeMentionComponent(roster: Map<string, Employee>): Components {
   } as Components;
 }
 
+/** How the person tags read: what `@operator` shows, and the display name of each
+ *  member by their lowercased user id. A member id not in `people` stays text. */
+export interface HumanMentions {
+  operatorLabel: string;
+  people: Map<string, string>;
+}
+
+/** The chip a person tag becomes: like the employee chip but neutral, so a person
+ *  and an employee never read alike. */
+function personMentionComponent(humans: HumanMentions): Components {
+  return {
+    [PERSON_MENTION_TAG]: ({ name }: { name?: string }) => (
+      <span
+        data-testid="person-mention"
+        title={`@${name ?? ""}`}
+        className="whitespace-nowrap rounded-full bg-[var(--fill-tertiary)] px-1.5 font-medium text-[var(--text-primary)]"
+      >
+        {name === OPERATOR_TAG ? humans.operatorLabel : humans.people.get(name ?? "") ?? name}
+      </span>
+    ),
+  } as Components;
+}
+
 /** Plugins and components for the mentions a document asks for: Todo ids when
  *  `todoIds`, `@name` chips when `employees` is given. */
 export function useMarkdownMentions(
   todoIds: boolean,
   employees: Map<string, Employee> | undefined,
+  humans?: HumanMentions,
 ): { rehypePlugins: RehypePlugins; components: Components } {
   const roster = useMemo(
     () => (employees ? new Map(mentionRoster(employees.values()).map((e) => [e.name.toLowerCase(), e])) : null),
@@ -48,15 +72,24 @@ export function useMarkdownMentions(
   const rehypePlugins = useMemo(() => {
     const plugins: RehypePlugins = [];
     if (todoIds) plugins.push(rehypeTodoMentions);
-    if (roster) plugins.push([rehypeEmployeeMentions, { isRoster: (name: string) => roster.has(name) }]);
+    if (roster || humans) {
+      plugins.push([
+        rehypeEmployeeMentions,
+        {
+          isRoster: (name: string) => roster?.has(name) ?? false,
+          isPerson: (name: string) => !!humans && (name === OPERATOR_TAG || humans.people.has(name)),
+        },
+      ]);
+    }
     return plugins;
-  }, [todoIds, roster]);
+  }, [todoIds, roster, humans]);
   const components = useMemo(
     (): Components => ({
       ...(todoIds ? TODO_MENTION_COMPONENT : {}),
       ...(roster ? employeeMentionComponent(roster) : {}),
+      ...(humans ? personMentionComponent(humans) : {}),
     }),
-    [todoIds, roster],
+    [todoIds, roster, humans],
   );
   return { rehypePlugins, components };
 }
