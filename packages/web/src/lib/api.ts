@@ -580,7 +580,7 @@ export interface LinkedSessionWire {
 }
 
 /** Todo list params that pass straight through as a same-named query param. */
-const TODO_LIST_PARAMS = ["status", "assignee", "humanAssignee", "department", "source", "needsAttentionFor", "since", "until", "q", "createdBy", "label", "sprint", "order", "offset", "parent", "descendantOf"] as const
+const TODO_LIST_PARAMS = ["status", "assignee", "humanAssignee", "department", "source", "needsAttentionFor", "since", "until", "q", "createdBy", "label", "order", "offset", "parent", "descendantOf"] as const
 
 export const api = {
   listWorkspaces: () => get<WorkspaceInfo[]>('/api/instances'),
@@ -748,14 +748,16 @@ export const api = {
     /** Every Todo strictly below this one, the Todo itself left out. */
     descendantOf?: string
     label?: string
-    /** A sprint id or name, `active`, or `none`. */
-    sprint?: string
+    /** A sprint id or name, `active`, or `none`; a list shows the Todos in any of them. */
+    sprint?: string | readonly string[]
     kept?: boolean
     /** `closed`: newest-closed first (done and cancelled lists). */
     order?: "closed"
   }, signal?: AbortSignal) => {
     const q = new URLSearchParams()
     for (const key of TODO_LIST_PARAMS) if (params?.[key]) q.set(key, String(params[key]))
+    // `sprint` repeats, one param per entry (names may hold commas).
+    for (const sprint of typeof params?.sprint === "string" ? [params.sprint] : params?.sprint ?? []) q.append("sprint", sprint)
     for (const flag of ["rootsOnly", "kept"] as const) if (params?.[flag]) q.set(flag, "true")
     q.set("limit", String(params?.limit ?? 20))
     return get<WorkItemListWire>(`/api/work-items?${q.toString()}`, signal ? { signal } : undefined)

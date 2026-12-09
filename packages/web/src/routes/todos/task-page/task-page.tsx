@@ -5,6 +5,7 @@ import { api, ApiError } from "@/lib/api"
 import { operatorSafeTodoError } from "@/lib/todos"
 import { isTodoId, todoPath } from "@/lib/todo-id"
 import { closeGateCounts } from "@/lib/legal-targets"
+import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
 import { withMentionRootByName } from "@/lib/mentions"
 import { copyText } from "@/platform"
 import { useDepartments } from "@/hooks/use-departments"
@@ -417,7 +418,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                     byName={byName}
                     mobile={mobile}
                     onOpenChild={openTodo}
-                    onChildStatus={(childId, status, cascade) => childStatus.mutate({ childId, status, cascade })}
+                    onChildStatus={(childId, status, cascade) => runConfirmingCascade(cascade, childId, status, () => childStatus.mutate({ childId, status, cascade }))}
                     onChildAssign={(childId, assignee) => childAssign.mutate({ childId, assignee })}
                     onAddSubTask={(nextTitle) => addSubTask.mutate(nextTitle)}
                     onViewBoard={subBoard.show}

@@ -168,8 +168,9 @@ export interface ListWorkItemsFilter {
   /** Items carrying this label, matched by exact label id (`lbl_…`) or stored
    *  (normalized kebab-case) name — callers normalize display names first. */
   label?: string;
-  /** Items in this sprint (a sub-task reads its root's): id, name, `active` or `none`. */
-  sprint?: string;
+  /** Items in this sprint (a sub-task reads its root's): id, name, `active` or `none`. A list matches
+   *  an item in any of them (OR); an empty list is no filter. */
+  sprint?: string | readonly string[];
   /** Free text, matched by the FTS5 indexes over title, body and comments. Relevance-ordered, exact Todo id first. */
   text?: string;
   /** Inclusive ISO timestamp bounds over `updated_at`. */
@@ -577,7 +578,7 @@ function workItemWhere(filter: ListWorkItemsFilter, textIds?: readonly string[])
     );
     values.push(filter.label, filter.label);
   }
-  if (filter.sprint) {
+  if (filter.sprint && filter.sprint.length > 0) {
     const sprint = sprintFilterCondition(filter.sprint);
     conditions.push(sprint.sql);
     values.push(...sprint.values);

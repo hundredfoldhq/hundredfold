@@ -46,8 +46,8 @@ const PROFILE = new Set<string>([
  * runs a turn, so on this door they say where the answer will be read instead.
  */
 const REMOTE_MCP_DESCRIPTIONS: Record<string, string> = {
-  update_work_item: "Move a Todo to any status, as the operator: close, cancel, reopen. cascade with done closes open sub-tasks.",
-  archive_work_item: "Archive a Todo, as the operator; its audit is kept. cascade also cancels open sub-tasks.",
+  update_work_item: "Move a Todo to any status, as the operator: close, cancel, reopen. cascade with done closes open sub-tasks, and is refused (nothing changes) until repeated with acceptOverride: true.",
+  archive_work_item: "Archive a Todo, as the operator; its audit is kept. cascade also cancels open sub-tasks, and is refused (nothing changes) until repeated with acceptOverride: true.",
   delegate_task:
     "Hand a named employee TRACKED work: a new Todo, or an existing one by workItemId. Starts their session; " +
     "read progress with read_session or get_work_item. Use idempotencyKey for retries. Choose employee by role/persona fit.",
@@ -63,6 +63,9 @@ const REMOTE_MCP_HINTS: Partial<Record<string, (result: Record<string, unknown>)
     "Metadata only: attachment bytes are not readable over this connector. Open the Todo in the Hundredfold web UI to view or download them.",
 };
 
+/** A cascade from this door has no confirmation dialog, so the first call is refused with what would close; this is the repeat that means it. */
+const CASCADE_OVERRIDE_SCHEMA = { type: "boolean", description: "With cascade: confirm the open sub-Todos it names should close too." } as const;
+
 /** The agent-lane schemas speak to an engine session (`asOperator` is the
  *  coordinator's). On this door the caller already has the operator lane, so
  *  the status enum is every status and the coordinator flag is gone. */
@@ -71,8 +74,12 @@ function remoteInputSchema(tool: HundredfoldMcpTool): HundredfoldMcpTool["inputS
   if (tool.name === "update_work_item") {
     delete properties.asOperator;
     properties.status = { type: "string", enum: [...STATUSES] };
+    properties.acceptOverride = CASCADE_OVERRIDE_SCHEMA;
   }
-  if (tool.name === "archive_work_item") properties.cascade = { type: "boolean" };
+  if (tool.name === "archive_work_item") {
+    properties.cascade = { type: "boolean" };
+    properties.acceptOverride = CASCADE_OVERRIDE_SCHEMA;
+  }
   return { ...tool.inputSchema, properties };
 }
 

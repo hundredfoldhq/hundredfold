@@ -13,6 +13,7 @@ import { EmployeeChip } from "@/components/ui/employee-chip"
 import { isMemberIdentity, MemberProvenance } from "./attribution"
 import { STATUS_LABEL, operatorSafeTodoError, provenanceLabel, publicWorkItemReference } from "@/lib/todos"
 import { legalTargets } from "@/lib/legal-targets"
+import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
 import { ATTENTION_COPY, ATTENTION_GROUPS, attentionKind, stopCauseQuote, type AttentionKind } from "./needs-you-support"
 import { ProvenanceIcon, StatusCircle } from "./state-glyph"
 import { reasonOf, rollupOf } from "./board/card"
@@ -285,7 +286,7 @@ export function NeedsYouView({
   const [callout, setCallout] = useState<string | null>(null)
   const onTransition = (id: string, status: WorkItemStatusWire, cascade?: boolean) => {
     setCallout(null)
-    setStatus.mutate(
+    runConfirmingCascade(cascade, id, status, () => setStatus.mutate(
       { id, status, cascade },
       {
         onError: (error) => {
@@ -293,7 +294,7 @@ export function NeedsYouView({
           window.setTimeout(() => setCallout(null), 6000)
         },
       },
-    )
+    ))
   }
 
   if (items.length === 0) return <NeedsYouEmpty />
