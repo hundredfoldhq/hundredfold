@@ -2933,7 +2933,8 @@ export async function handleApiRequest(
       // Opt-in: the flat shape stays the default so its existing callers keep parsing.
       if (url.searchParams.get("tree") === "1") return json(res, readTodoSessionTree(params.id, (all) => sessionTreeActivity(buildSessionDelegatedActivityIndex(all, context), (session) => currentRuntimeActivity(session, context))));
       const linked = listSessionsByWorkItem(params.id);
-      return json(res, serializeSessionList(linked, context));
+      // `stopped` lets the Todo page tell an idle session that is waiting between turns from one stopped on purpose, which takes no message.
+      return json(res, serializeSessionList(linked, context).map((session) => ({ ...session, stopped: isStoppedByUser(session) })));
     }
 
     // POST /api/work-items/:id/dispatch — start the built-in Todo Dispatcher.

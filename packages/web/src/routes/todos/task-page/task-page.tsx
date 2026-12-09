@@ -116,7 +116,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const departments = useDepartments()
 
   // `treeQuery` above is the Todo relations tree; this one is the sessions working it.
-  const { tree: sessionTree, hasLiveSession, railSession, sessions } = useTodoSessions(id)
+  const { tree: sessionTree, hasLiveSession, railSession, idleSession, sessions } = useTodoSessions(id, item)
 
   // ── Transient refusal callout — always the gateway's words; renders above the picker sheet, which is where the refusals it reports come from ──
   const [callout, setCallout] = useState<string | null>(null)
@@ -439,6 +439,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                     departments={departments.data}
                     rowFor={rowFor}
                     railSession={railSession}
+                    idleSession={idleSession}
                     sessionTree={sessionTree}
                     dispatchPending={dispatchTodo.isPending}
                     onDispatch={caps.operatorControls ? () => dispatchTodo.mutate() : undefined}
@@ -467,6 +468,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                   departments={departments.data}
                   rowFor={rowFor}
                   railSession={railSession}
+                  idleSession={idleSession}
                   sessionTree={sessionTree}
                   dispatchPending={dispatchTodo.isPending}
                   onDispatch={caps.operatorControls ? () => dispatchTodo.mutate() : undefined}

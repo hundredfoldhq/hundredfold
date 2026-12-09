@@ -60,6 +60,36 @@ describe("Dispatch on a Todo that is already executing", () => {
     expect(registry.countSessions()).toBe(sessionsBefore);
   });
 
+  it("lets Dispatch start a Todo whose idle assignee session the operator stopped, and keeps refusing the same session unstopped", async () => {
+    const { markSessionStopped, clearSessionStopped } = await import("../../sessions/stopped-marker.js");
+    const item = workItems.createWorkItem({
+      title: "Producer stopped between turns", source: "human", status: "executing", assignee: "first-worker", department: "platform",
+    });
+    const producer = linkedAttempt(item.id, "first-worker", "idle", "worker:stopped-idle");
+
+    // Stopping an idle session leaves it idle and records the stop.
+    markSessionStopped(producer.id);
+    expect(registry.getSession(producer.id)?.status).toBe("idle");
+    const started = await dispatch(item.id);
+
+    expect(started.status).toBe(201);
+    expect(started.body.sessionId).not.toBe(producer.id);
+    expect(registry.getSession(started.body.sessionId)?.employee).toBe("todo-dispatcher");
+    expect(sessionsOf(item.id, "todo-dispatcher")).toHaveLength(1);
+
+    // The same shape without the stop still holds: that session can take a message.
+    const waiting = workItems.createWorkItem({
+      title: "Producer idle, not stopped", source: "human", status: "executing", assignee: "first-worker", department: "platform",
+    });
+    const idle = linkedAttempt(waiting.id, "first-worker", "idle", "worker:idle-not-stopped");
+    clearSessionStopped(idle.id);
+    const refused = await dispatch(waiting.id);
+
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ code: "TODO_ALREADY_EXECUTING", sessionId: idle.id });
+    expect(sessionsOf(waiting.id, "todo-dispatcher")).toHaveLength(0);
+  });
+
   // The stranded shape the bug report came from: the only execute link is an
   // earlier Dispatcher's, which routes and never works. Dispatch is the way out.
   it("restarts a Todo whose only linked attempt is an earlier Dispatcher, and the new one can delegate", async () => {

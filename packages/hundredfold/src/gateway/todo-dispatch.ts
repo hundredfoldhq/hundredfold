@@ -4,6 +4,7 @@ import { chargeAccountStart, metaWithAccountPick, pinAccountAtCreation } from ".
 import { todoHoldRefusal } from "../work-items/todo-hold.js";
 import { startDateHold } from "../work-items/start-date.js";
 import { enqueueQueueItem } from "../sessions/queue-item-registry.js";
+import { canMessageSession } from "../work-items/employee-sessions.js";
 import { linkSession, type WorkItem } from "../work-items/store.js";
 import { isExecutionAttempt } from "../work-items/link-role.js";
 import { reconcileWorkItem } from "../work-items/reconcile.js";
@@ -93,6 +94,9 @@ const IN_FLIGHT: ReadonlySet<Session["status"]> = new Set(["running", "waiting"]
  *   - an `executing` Todo whose newest attempt is its assignee's, idle between
  *     turns. That is a producer waiting on a review or a reply, not a dead one,
  *     and a fresh delegation would start the same work over in a second session.
+ *     One that can no longer be messaged (stopped on purpose, errored, archived)
+ *     is not waiting on anything: nothing can resume it, so Dispatch is the way
+ *     to start the Todo again, as a delegation does.
  *
  * Earlier Dispatchers do not count: a Dispatcher routes and never executes, and
  * one that stopped after linking is the stranded state the button must be
@@ -109,7 +113,7 @@ function existingExecution(item: WorkItem): { session: Session; idle: boolean } 
   const live = attempts.find((session) => IN_FLIGHT.has(session.status));
   if (live) return { session: live, idle: false };
   const newest = attempts[0];
-  if (item.status === "executing" && newest?.status === "idle" && !!newest.employee && newest.employee === item.assignee) {
+  if (item.status === "executing" && newest?.status === "idle" && canMessageSession(newest) && !!newest.employee && newest.employee === item.assignee) {
     return { session: newest, idle: true };
   }
   return unlinkedExecutor(item);
