@@ -5,6 +5,9 @@ import { ApiError, type Employee, type WorkItemDetailWire, type WorkItemStatusWi
 import { TODO_WRITE_KEY } from "@/lib/query-keys"
 import { STATUS_LABEL } from "@/lib/todos"
 import { useTodoById } from "../../use-todos"
+import { CascadeCloseHost } from "../../cascade-close-host"
+import "@/test/preload-dialogs"
+import { answerCascadeClose } from "@/test/cascade-close"
 import { useTodoQuickPickers, type TodoQuickPickerKey } from "../use-todo-quick-pickers"
 
 /* The quick-picker lane's own behaviour, below any surface that hosts it: the
@@ -94,7 +97,7 @@ function Surface() {
 
 function renderSurface(): QueryClient {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-  render(<QueryClientProvider client={client}><Surface /></QueryClientProvider>)
+  render(<QueryClientProvider client={client}><CascadeCloseHost /><Surface /></QueryClientProvider>)
   return client
 }
 
@@ -123,6 +126,7 @@ describe("quick status picker", () => {
     expect(done.textContent).toContain("also closes 2 open sub-tasks")
 
     fireEvent.click(done)
+    await answerCascadeClose("confirm")
     await waitFor(() =>
       expect(setWorkItemStatus).toHaveBeenCalledWith("ISS-1", "done", undefined, { cascade: true }),
     )

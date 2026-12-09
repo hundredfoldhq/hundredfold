@@ -258,6 +258,7 @@ import { TodoDepartmentNotAllowedError } from "../shared/todo-departments-config
 import { DepartmentArchivedError, isDepartmentArchived } from "../work-items/department-archive.js";
 import { DepartmentBoundaryError, scopedDepartmentOf } from "../work-items/department-scope.js";
 import { parseStatusUpdateFields } from "./work-item-status-fields.js";
+import { cascadeOverrideRefusal, cascadeOverrideShapeError } from "./work-item-cascade-guard.js";
 import { ancestorOwnerStanding, parentOwnerEventDetail, parentOwnerMoveOptions } from "./work-item-ancestor-close.js";
 import { employeeCloseComment, hasOperatorLane, resolveStatusLane, WORK_ITEM_STATUSES } from "./work-item-status-lane.js";
 import { assignWorkItem, changedStopCause, transition, TransitionError } from "../work-items/transitions.js";
@@ -2748,6 +2749,10 @@ export async function handleApiRequest(
       const resolved = resolveStatusLane(caller, item, target as WorkItemStatus, fields);
       if (!resolved.ok) return json(res, { error: resolved.error }, resolved.status);
       const lane = resolved.lane;
+      const overrideShape = cascadeOverrideShapeError(body);
+      if (overrideShape) return badRequest(res, overrideShape);
+      const unconfirmed = cascade ? cascadeOverrideRefusal(caller, item, body, "close") : undefined;
+      if (unconfirmed) return json(res, { error: unconfirmed.error }, unconfirmed.status);
       const actingAsOperator = lane.kind === "coordinator" ? lane.actingAs : undefined;
       const actor = actingAsOperator ? "operator" : workItemActor(caller);
       const actorEmployee = actingAsOperator ? undefined : workItemActorEmployee(caller);
@@ -2928,6 +2933,10 @@ export async function handleApiRequest(
       if (!hasOperatorLane(caller)) {
         return json(res, { error: `archiving Todo ${item.id} is the operator's decision; agents do not archive Todos` }, 403);
       }
+      const overrideShape = cascadeOverrideShapeError(body);
+      if (overrideShape) return badRequest(res, overrideShape);
+      const unconfirmed = cascade ? cascadeOverrideRefusal(caller, item, body, "cancel") : undefined;
+      if (unconfirmed) return json(res, { error: unconfirmed.error }, unconfirmed.status);
       try {
         const archived = archiveWorkItem(params.id, workItemActor(caller), {
           human: true, ...(cascade ? { cascade: true } : {}),

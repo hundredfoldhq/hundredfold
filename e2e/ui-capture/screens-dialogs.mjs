@@ -37,6 +37,21 @@ export const DIALOG_SCREENS = [
     },
   },
   {
+    // Closing a Todo that has open sub-Todos asks first: the board card's Move to Done, before anything moves.
+    name: 'cascade-close-dialog',
+    viewports: ['desktop'],
+    title: 'Close a Todo with open sub-Todos, the confirmation',
+    url: () => '/todos',
+    ready: BOARD_READY,
+    prepare: async (page) => {
+      await page.locator('[data-board-card]', { hasText: BOARD_READY }).first().click({ button: 'right' })
+      await page.getByRole('menuitem', { name: /Move to Done/ }).click()
+      await page.getByTestId('cascade-close-dialog').waitFor({ state: 'visible', timeout: 10_000 })
+      await page.getByTestId('cascade-close-list').waitFor({ state: 'visible', timeout: 10_000 })
+      await page.waitForTimeout(500)
+    },
+  },
+  {
     // The create dialog over the board: a sheet from the bottom on a phone, centred from `sm` up.
     name: 'new-todo-dialog',
     title: 'New Todo dialog',

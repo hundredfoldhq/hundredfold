@@ -177,13 +177,21 @@ const readLabelFilter: FilterReader = (url, filter) => {
 };
 
 /** `sprint` is a sprint id, a sprint name, `active` (the running sprint) or
- *  `none` (in no sprint). Names are matched case-insensitively at the query. */
+ *  `none` (in no sprint). Names are matched case-insensitively at the query.
+ *  Repeat it to list several (`sprint=none&sprint=active`): a Todo matches any of them. */
 const readSprintFilter: FilterReader = (url, filter) => {
-  const sprint = readCleanSearchParam(url, 'sprint');
-  if (!sprint) return undefined;
-  if (sprint.length > 200) return 'sprint must be a sprint ID, a sprint name, active or none';
-  const word = sprint.toLowerCase();
-  filter.sprint = word === 'active' || word === 'none' ? word : sprint;
+  const sprints: string[] = [];
+  for (const raw of url.searchParams.getAll('sprint')) {
+    const sprint = stripControlChars(raw).trim();
+    if (!sprint) continue;
+    if (sprint.length > 200) return 'sprint must be a sprint ID, a sprint name, active or none';
+    const word = sprint.toLowerCase();
+    const entry = word === 'active' || word === 'none' ? word : sprint;
+    if (!sprints.includes(entry)) sprints.push(entry);
+  }
+  if (sprints.length > 20) return 'sprint lists at most 20 sprints';
+  if (sprints.length === 1) filter.sprint = sprints[0];
+  else if (sprints.length > 1) filter.sprint = sprints;
   return undefined;
 };
 

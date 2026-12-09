@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo } from "react"
-import { ChevronRight, CornerDownRight } from "@/components/ui/icon"
+import { ChevronRight, CornerDownRight, Flag } from "@/components/ui/icon"
 import type { Employee, WorkItemCompactWire, WorkItemOpenDetailWire, WorkItemStatusWire, WorkItemTreeWire } from "@/lib/api"
 import { stateKeyOf } from "@/lib/todos"
 import { StateCircle } from "../state-glyph"
@@ -217,7 +217,7 @@ export const BoardCard = memo(function BoardCard({
         </div>
       </div>
 
-      {/* Row 3 — priority, labels, roll-up. Fixed height so a chip arriving with
+      {/* Row 3 — priority, labels, roll-up, sprint. Fixed height so a chip arriving with
        *  enrichment fills the row instead of growing it.
        *
        *  The labels are what yield when the row runs out of width, never the
@@ -265,6 +265,19 @@ export const BoardCard = memo(function BoardCard({
             />
             {rollup.closed}/{rollup.total}
           </button>
+        )}
+        {/* The sprint, beside the roll-up. Absent without a sprint (no "No sprint" chip). It is ornament, like the
+         *  labels: it shrinks to an ellipsis, the full name on hover, and the roll-up keeps its width. */}
+        {item.sprint && (
+          <span
+            data-testid={`board-sprint-${item.id}`}
+            title={`Sprint: ${item.sprint.name}`}
+            aria-label={`Sprint ${item.sprint.name}`}
+            className="flex h-5 min-w-0 items-center gap-1 rounded-[10px] bg-[var(--fill-quaternary)] px-2 text-[calc(11px*var(--text-scale))] font-medium text-[var(--text-tertiary)]"
+          >
+            <Flag size={10} aria-hidden className="flex-none text-[var(--text-quaternary)]" />
+            <span className="truncate">{item.sprint.name}</span>
+          </span>
         )}
       </div>
 

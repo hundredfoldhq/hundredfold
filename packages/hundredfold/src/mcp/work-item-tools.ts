@@ -320,7 +320,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
       const refusedPark = parkRefusal(args.parkedUntil, rawStatus, blockKind); if (refusedPark) throw new HundredfoldMcpToolError(refusedPark);
       const note = optionalString(args, "note", WORK_ITEM_NOTE_CHAR_CAP);
       rejectRetiredFields(args);
-      const payload: Record<string, unknown> = { status: rawStatus, ...(blockKind ? { blockKind } : {}), ...(note !== undefined ? { note } : {}), ...Object.fromEntries((["asOperator", "cascade", "parkedUntil", "unblockHint"] as const).filter((key) => args[key] !== undefined).map((key) => [key, args[key]])) };
+      const payload: Record<string, unknown> = { status: rawStatus, ...(blockKind ? { blockKind } : {}), ...(note !== undefined ? { note } : {}), ...Object.fromEntries((["asOperator", "cascade", "acceptOverride", "parkedUntil", "unblockHint"] as const).filter((key) => args[key] !== undefined).map((key) => [key, args[key]])) };
       const { status, body } = await gatewayRequest(ctx, "POST", `/api/work-items/${encodeURIComponent(id)}/status`, payload);
       if (status >= 400) throw gatewayFailure(`updating work item "${id}"`, status, body);
       return mutationResult(body, "Todo status updated.");
@@ -431,7 +431,8 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
       const id = requireTodoId(args);
       const note = optionalString(args, "note", WORK_ITEM_NOTE_CHAR_CAP);
       if (args.cascade !== undefined && typeof args.cascade !== "boolean") throw new HundredfoldMcpToolError("cascade must be a boolean");
-      const payload: Record<string, unknown> = { ...(note !== undefined ? { note } : {}), ...(args.cascade !== undefined ? { cascade: args.cascade } : {}) };
+      if (args.acceptOverride !== undefined && typeof args.acceptOverride !== "boolean") throw new HundredfoldMcpToolError("acceptOverride must be a boolean");
+      const payload: Record<string, unknown> = { ...(note !== undefined ? { note } : {}), ...(args.cascade !== undefined ? { cascade: args.cascade } : {}), ...(args.acceptOverride !== undefined ? { acceptOverride: args.acceptOverride } : {}) };
       const { status, body } = await gatewayRequest(ctx, "POST", `/api/work-items/${encodeURIComponent(id)}/archive`, payload);
       if (status >= 400) throw gatewayFailure(`archiving work item "${id}"`, status, body);
       return mutationResult(body, "Todo archived.");

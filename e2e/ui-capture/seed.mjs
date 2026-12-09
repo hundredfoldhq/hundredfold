@@ -193,6 +193,13 @@ async function seedSprints(call, todoIds) {
   await call('POST', '/api/sprints', { name: 'Sprint 2', goal: 'Polish the board' })
   await call('PUT', `/api/work-items/${todoIds[0]}/sprint`, { sprint: active.sprint.id }).catch(() => {})
   await call('POST', `/api/sprints/${active.sprint.id}/start`).catch((err) => console.warn(`sprint start skipped: ${err.message}`))
+  // A second card in a sprint whose name is too long for the card, and one with sub-Todos but no sprint, so a board
+  // capture shows the sprint badge with a count beside it, truncated, and a card with neither.
+  const long = await call('POST', '/api/sprints', { name: 'Quarterly platform hardening and observability sprint, second half' })
+  await call('PUT', `/api/work-items/${todoIds[1]}/sprint`, { sprint: long.sprint.id }).catch(() => {})
+  for (const [parent, titles] of [[todoIds[0], ['Collect the open issues', 'Cut the release candidate', 'Run the smoke suite']], [todoIds[1], ['Proofread the first page']], [todoIds[2], ['Compare the spacing']]]) {
+    for (const title of titles) await call('POST', '/api/work-items', { title, parentId: parent, autoStart: false }).catch((err) => console.warn(`sub-task skipped: ${err.message}`))
+  }
 }
 
 const sandboxSession = (list, n, title) => list.find((s) => s.sourceRef === `sandbox:${n}` || s.title === `#${n} - ${title}`)
@@ -232,6 +239,10 @@ async function seedApi(baseUrl, repo) {
         console.warn(`status ${todo.status} for ${workItem.id} skipped: ${err.message}`)
       })
     }
+  }
+  // Two open sub-Todos under the first, so closing it asks before it takes them along.
+  for (const title of ['Collect the changelog entries', 'Run the smoke suite']) {
+    await call('POST', '/api/work-items', { title, priority: 2, parentId: created[0], body: 'Neutral fixture used for interface captures.' })
   }
   await seedAttachments(baseUrl, token, created[0])
   await seedSprints(call, created).catch((err) => console.warn(`sprints skipped: ${err.message}`))
