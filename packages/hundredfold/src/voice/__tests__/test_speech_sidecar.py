@@ -393,6 +393,27 @@ class ServerTests(unittest.TestCase):
         self.assertFalse([f for f, _ in h.outbound.frames() if f["op"] == "stt.text"])
         h.finish()
 
+    def test_a_decode_cancelled_while_queued_behind_a_running_one_is_never_run(self):
+        # The gateway sends a slow utterance again behind its own still-running decode, and cancels the copy when the
+        # first answers: the copy must cost the one decoder nothing.
+        h = Harness()
+        h.send(HELLO)
+        h.stt.gate = threading.Event()
+        h.send({"op": "stt.final", "stream": "a", "utterance": "first"}, bytes(10))
+        while not h.stt.calls:
+            time.sleep(0.01)
+        h.send({"op": "stt.final", "stream": "b", "utterance": "copy"}, bytes(20))
+        h.send({"op": "cancel", "id": "copy"})
+        h.send({"op": "ping", "n": 1})
+        h.wait_for(lambda f: f["op"] == "pong")
+        h.stt.gate.set()
+        h.wait_for(lambda f: f["op"] == "stt.text" and f["utterance"] == "first")
+        h.send({"op": "stt.final", "stream": "c", "utterance": "next"}, bytes(30))
+        h.wait_for(lambda f: f["op"] == "stt.text" and f["utterance"] == "next")
+        self.assertEqual(h.stt.calls, [10, 30])
+        self.assertFalse([f for f, _ in h.outbound.frames() if f.get("utterance") == "copy" or f.get("ref") == "copy"])
+        h.finish()
+
     def test_a_failing_synthesis_answers_error_for_that_request_only(self):
         h = Harness()
         h.send(HELLO)

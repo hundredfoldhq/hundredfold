@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { UtteranceCapture, vadLagFor, type FinishedUtterance } from "../utterance-capture.js";
+import { MAX_FINAL_ATTEMPTS, MAX_FINAL_WAIT_MS, UtteranceCapture, vadLagFor, type FinishedUtterance } from "../utterance-capture.js";
+import { END_REQUEST_TTL_MS } from "../attachment.js";
 import { VAD_HOLD_MS } from "../sidecar/client.js";
 import { localFinalTimeoutMs } from "../providers/local.js";
-import { FakeClock, FakeStt, FakeVad } from "./fakes.js";
+import { FakeClock, FakeStt, FakeSttStream, FakeVad } from "./fakes.js";
 
 /** 20 ms of 16 kHz PCM16 mono. */
 const FRAME = Buffer.alloc(640, 3);
@@ -110,34 +111,81 @@ describe("UtteranceCapture, hands-free", () => {
     expect(stt.last().aborted).toBe(true);
   });
 
-  it("a final that never comes is asked for again, and given up on once every attempt has run out", () => {
+  it("a final that never comes is sent to another stream as well, and given up on once every attempt has run out its wait", () => {
     const { vad, stt, clock, log, feed } = make({ prerollMs: 0 });
     vad.start(0); feed(3); vad.end();
-    clock.advance(15_000); // the first wait has run out
-    expect(log).not.toContain("failed:u1");
-    expect(stt.last().aborted).toBe(true);
-    clock.advance(1_000 + 15_000 + 1_000 + 14_000); // the second attempt, then the third, still short of its end
+    clock.advance(15_000); // the first wait has run out: a second stream is asked, and the first is kept
+    expect(stt.streams).toHaveLength(2);
+    expect(stt.streams[0].aborted).toBe(false);
+    expect(stt.streams[1].ended).toBe(true);
+    clock.advance(15_000 + 14_000); // the third attempt, still short of its end
     expect(stt.streams).toHaveLength(3);
     expect(log).not.toContain("failed:u1");
     clock.advance(1_000);
     expect(log.filter((l) => l.startsWith("failed"))).toEqual(["failed:u1"]);
-    stt.last().final("too late");
+    expect(stt.streams.every((s) => s.aborted)).toBe(true);
+    stt.streams[0].final("too late");
     expect(log.filter((l) => l.startsWith("final"))).toEqual([]);
   });
 
-  it("a retry sends the whole utterance to a fresh stream, and its final is the one heard", () => {
+  it("a slow attempt that answers after its wait is still used, and the copy sent behind it is dropped", () => {
+    const { vad, stt, clock, log, finals, feed } = make({ prerollMs: 0 });
+    vad.start(0); feed(5); vad.end();
+    clock.advance(15_000);
+    const [slow, copy] = stt.streams;
+    expect(copy.bytes()).toBe(slow.bytes());
+    clock.advance(4_000);
+    slow.final("slow but whole");
+    expect(finals.map((f) => f.text)).toEqual(["slow but whole"]);
+    expect(finals[0].sttMs).toBe(19_000);
+    expect(copy.aborted).toBe(true); // a local copy still queued is then never decoded
+    expect(slow.aborted).toBe(false);
+    copy.final("the copy");
+    clock.advance(60_000);
+    expect(finals).toHaveLength(1);
+    expect(log.filter((l) => l.startsWith("failed"))).toEqual([]);
+    expect(clock.pending()).toBe(0);
+  });
+
+  it("whichever attempt answers first is used, and the one still working is dropped", () => {
+    const { vad, stt, clock, finals, feed } = make({ prerollMs: 0 });
+    vad.start(0); feed(5); vad.end();
+    clock.advance(15_000);
+    const [lost, copy] = stt.streams;
+    copy.final("from the copy");
+    expect(finals.map((f) => f.text)).toEqual(["from the copy"]);
+    expect(lost.aborted).toBe(true);
+    expect(copy.aborted).toBe(false);
+  });
+
+  it("an attempt that fails while another is still working changes nothing: that one is waited on", () => {
+    const { vad, stt, clock, log, finals, feed } = make({ prerollMs: 0 });
+    vad.start(0); feed(5); vad.end();
+    clock.advance(15_000);
+    stt.streams[1].emit({ type: "error", message: "the copy could not start" });
+    clock.advance(5_000);
+    expect(stt.streams).toHaveLength(2); // no retry: the first is still working, inside the second's wait
+    expect(log).not.toContain("failed:u1");
+    stt.streams[0].final("the first, late");
+    expect(finals.map((f) => f.text)).toEqual(["the first, late"]);
+  });
+
+  it("a retry after a failure sends the whole utterance to a fresh stream, and its final is the one heard", () => {
     const { vad, stt, clock, log, finals, feed } = make({ prerollMs: 0 });
     vad.start(0); feed(5); vad.end();
     const first = stt.last();
     first.emit({ type: "error", message: "the sidecar went away" });
+    expect(first.aborted).toBe(true);
     expect(log).not.toContain("failed:u1");
     expect(stt.streams).toHaveLength(1); // not hit again in the same instant
+    first.final("from the dropped stream, during the pause");
+    expect(finals).toEqual([]);
     clock.advance(1_000);
     expect(stt.streams).toHaveLength(2);
     const second = stt.last();
     expect(second.bytes()).toBe(first.bytes());
     expect(second.ended).toBe(true);
-    first.final("from the dropped stream"); // heard only from the stream now being waited on
+    first.final("from the dropped stream"); // heard only from a stream still working
     expect(finals).toEqual([]);
     second.final("recovered");
     expect(finals.map((f) => f.text)).toEqual(["recovered"]);
@@ -153,6 +201,21 @@ describe("UtteranceCapture, hands-free", () => {
     }
     expect(stt.streams).toHaveLength(3);
     expect(log.filter((l) => l.startsWith("failed"))).toEqual(["failed:u1"]);
+    expect(clock.pending()).toBe(0);
+  });
+
+  it("a provider that is restarting says how long to wait before the utterance is sent again", () => {
+    const { vad, stt, clock, log, feed } = make({ prerollMs: 0 });
+    let hold = 29_000;
+    stt.retryDelayMs = () => hold;
+    vad.start(0); feed(5); vad.end();
+    stt.last().emit({ type: "error", message: "the speech sidecar is restarting" });
+    clock.advance(28_000);
+    expect(stt.streams).toHaveLength(1);
+    hold = 0;
+    clock.advance(1_000);
+    expect(stt.streams).toHaveLength(2);
+    expect(log).not.toContain("failed:u1");
   });
 
   it("closing while a retry is pending opens nothing", () => {
@@ -162,6 +225,7 @@ describe("UtteranceCapture, hands-free", () => {
     capture.close();
     clock.advance(5_000);
     expect(stt.streams).toHaveLength(1);
+    expect(clock.pending()).toBe(0);
   });
 
   it("an utterance still being spoken is not retried when its stream errors", () => {
@@ -170,6 +234,49 @@ describe("UtteranceCapture, hands-free", () => {
     stt.last().emit({ type: "error", message: "the sidecar went away" });
     expect(log).toContain("failed:u1");
     expect(stt.streams).toHaveLength(1);
+  });
+
+  it("a stream that errors again as it is aborted is not heard: the utterance is retried once, not without end", () => {
+    const { vad, stt, clock, log, feed } = make({ prerollMs: 0 });
+    vad.start(0); feed(3); vad.end();
+    const first = stt.last();
+    first.abort = () => { first.aborted = true; first.emit({ type: "error", message: "aborted" }); };
+    first.emit({ type: "error", message: "the sidecar went away" });
+    expect(log).not.toContain("failed:u1");
+    clock.advance(1_000);
+    expect(stt.streams).toHaveLength(2);
+  });
+
+  it("a stream that fails as the utterance is written to it leaves one timer, and the next attempt follows", () => {
+    const { vad, stt, clock, log, feed } = make({ prerollMs: 0 });
+    vad.start(0); feed(3); vad.end();
+    const open = stt.open.bind(stt);
+    stt.open = (options) => {
+      const stream = open(options) as FakeSttStream;
+      if (stt.streams.length === 2) stream.write = () => stream.emit({ type: "error", message: "refused" });
+      return stream;
+    };
+    stt.streams[0].emit({ type: "error", message: "the sidecar went away" });
+    clock.advance(1_000); // the second stream fails as it is written to
+    expect(stt.streams).toHaveLength(2);
+    expect(stt.streams[1].ended).toBe(false);
+    expect(clock.pending()).toBe(1); // only the pause before the third
+    clock.advance(1_000);
+    expect(stt.streams).toHaveLength(3);
+    stt.streams[2].final("third time");
+    expect(log).toContain("final:u1");
+    expect(clock.pending()).toBe(0);
+  });
+
+  it("a final from an earlier utterance that had to be sent again arrives after a later one's: each is passed on as it comes", () => {
+    const { vad, stt, clock, finals, feed } = make({ prerollMs: 0 });
+    vad.start(0); feed(5); vad.end();
+    vad.start(200); feed(5); vad.end();
+    stt.streams[0].emit({ type: "error", message: "the sidecar went away" });
+    stt.streams[1].final("second");
+    clock.advance(1_000);
+    stt.last().final("first");
+    expect(finals.map((f) => `${f.id}:${f.text}`)).toEqual(["u2:second", "u1:first"]);
   });
 
   it("a provider that names its own wait is given that long, not the default", () => {
@@ -182,31 +289,41 @@ describe("UtteranceCapture, hands-free", () => {
     expect(log.filter((l) => l.startsWith("failed"))).toEqual([]);
   });
 
-  it("a local final is retried only once its wait has run out", () => {
+  it("a local final is sent again only once its wait has run out", () => {
     const { vad, stt, clock, feed } = make({ prerollMs: 0, finalTimeoutMs: localFinalTimeoutMs });
     vad.start(0); feed(3); vad.end();
-    clock.advance(29_000);
-    expect(stt.last().aborted).toBe(false);
-    clock.advance(1_500); // past the wait
-    expect(stt.streams[0].aborted).toBe(true);
-    clock.advance(1_000); // past the pause before the retry
+    clock.advance(30_000);
+    expect(stt.streams).toHaveLength(1);
+    clock.advance(500); // past the wait
     expect(stt.streams).toHaveLength(2);
+    expect(stt.streams[0].aborted).toBe(false);
   });
 
   it("a longer local utterance is given longer to be recognized, up to a ceiling", () => {
     const long = make({ prerollMs: 0, finalTimeoutMs: localFinalTimeoutMs });
     long.vad.start(0); long.feed(1500); long.vad.end(); // 30 s of speech
     long.clock.advance(89_000);
-    expect(long.stt.streams[0].aborted).toBe(false);
+    expect(long.stt.streams).toHaveLength(1);
     long.clock.advance(2_000);
-    expect(long.stt.streams[0].aborted).toBe(true);
+    expect(long.stt.streams).toHaveLength(2);
 
     const longest = make({ prerollMs: 0, finalTimeoutMs: localFinalTimeoutMs });
     longest.vad.start(0); longest.feed(3000); longest.vad.end(); // 60 s, the most make() lets an utterance last
     longest.clock.advance(119_000);
-    expect(longest.stt.streams[0].aborted).toBe(false);
+    expect(longest.stt.streams).toHaveLength(1);
     longest.clock.advance(2_000);
-    expect(longest.stt.streams[0].aborted).toBe(true);
+    expect(longest.stt.streams).toHaveLength(2);
+  });
+
+  it("all attempts together are waited on no longer than the overall ceiling, under the hang-up's own expiry", () => {
+    const { vad, stt, clock, log, feed } = make({ prerollMs: 0, finalTimeoutMs: localFinalTimeoutMs });
+    vad.start(0); feed(3000); vad.end(); // 60 s: 120 s an attempt, so all three would be 360 s
+    clock.advance(MAX_FINAL_WAIT_MS - 1);
+    expect(stt.streams.length).toBeLessThan(MAX_FINAL_ATTEMPTS); // only two waits fit under the ceiling
+    expect(log).not.toContain("failed:u1");
+    clock.advance(1);
+    expect(log).toContain("failed:u1");
+    expect(MAX_FINAL_WAIT_MS).toBeLessThan(END_REQUEST_TTL_MS);
   });
 
   it("close drops everything in flight: no event after it", () => {

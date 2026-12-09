@@ -54,10 +54,15 @@ export interface SttProvider {
   readonly partials: boolean;
   open(options: SttStreamOptions): SttStream;
   /**
-   * How long, in ms, the final transcript of an utterance of `audioMs` may take after the utterance ends before the
-   * capture drops that attempt and asks again on a new stream (or, on the last attempt, gives up). Absent: the capture's default.
+   * How long, in ms, one stream may take to give the final transcript of an utterance of `audioMs` once asked, before the
+   * capture sends the utterance to another stream as well (or, on the last attempt, gives up). Absent: the capture's default.
    */
   finalTimeoutMs?(audioMs: number): number;
+  /**
+   * How long, in ms, to wait before sending an utterance again after its streams failed, for a service that is
+   * restarting. Absent: the capture's default.
+   */
+  retryDelayMs?(): number;
   status(): VoiceProviderStatus;
   /** Release long-lived resources (sockets, sidecars). */
   close?(): void;

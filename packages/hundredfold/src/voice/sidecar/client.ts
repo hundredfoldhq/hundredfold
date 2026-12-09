@@ -152,7 +152,8 @@ export class SpeechSidecarClient {
     return { available: true };
   }
 
-  private respawnHoldMs(): number {
+  /** How long, in ms, a recent failure still holds the next start off; 0 or less when the next use may start it. */
+  respawnHoldMs(): number {
     return this.holdUntil - Date.now();
   }
 

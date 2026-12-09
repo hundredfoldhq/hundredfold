@@ -54,6 +54,15 @@ describe("local STT", () => {
     expect(provider.finalTimeoutMs(30_000)).toBeGreaterThan(provider.finalTimeoutMs(1_000));
   });
 
+  it("sends an utterance again only once the sidecar's respawn hold is over, so the retry starts a new process", () => {
+    let hold = 12_000;
+    const speech = { client: { respawnHoldMs: () => hold }, installer: {} } as unknown as LocalSpeech;
+    const provider = new LocalSttProvider(speech);
+    expect(provider.retryDelayMs()).toBeGreaterThan(12_000);
+    hold = Number.NEGATIVE_INFINITY; // never failed, or the hold has passed
+    expect(provider.retryDelayMs()).toBeLessThan(1_000);
+  });
+
   it("emits partials while speech continues and one final at end()", async () => {
     const speech = local();
     await speech.client.ensureReady(); // a cold process start under load would eat the partial ticks
