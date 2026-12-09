@@ -92,11 +92,13 @@ describe("scanOrg system employees", () => {
   });
 
   it("tells the dispatcher and the Shaper to comment first and block with no note", () => {
-    for (const name of ["todo-dispatcher", "todo-shaper"]) {
+    const commentFirst = { "todo-dispatcher": "first comment_work_item { id, body }", "todo-shaper": "First comment on the Todo you just created" };
+    for (const [name, anchor] of Object.entries(commentFirst)) {
       const persona = scanOrg(config).get(name)!.persona;
+      expect(persona).toContain(anchor);
       expect(persona).not.toMatch(/"blocked", note/);
       expect(persona).toMatch(/update_work_item \{ id, status: "blocked", unblockHint \}/);
-      expect(persona.indexOf("comment")).toBeLessThan(persona.indexOf('status: "blocked"'));
+      expect(persona.indexOf(anchor)).toBeLessThan(persona.indexOf('status: "blocked", unblockHint'));
     }
   });
 
