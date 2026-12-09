@@ -13,6 +13,7 @@ import { allocateWorkItemId, useWorkItemAllocationClaim } from './migrate.js';
 import { createdEventDetail, type WriteOrigin } from './origin.js';
 import { HOME_SCOPE_SQL, KEPT_EXISTS_SQL } from './kept.js';
 import { sprintFilterCondition } from './sprints-schema.js';
+import { isNoSprint, placeNewTodoInTxn, subTaskSprintRefusal } from './sprint-membership.js';
 import { HUMAN_ASSIGNEE_COLUMN_SQL, HUMAN_ASSIGNEE_EXPR_SQL, storedTodoPerson } from './todo-people.js';
 import { planOwnership, writeOwnership } from './person-write.js';
 import { applyStartAtEdit, assertTodoDateOrder, START_AT_COLUMN_SQL, startAtInstant, writeWorkItemStartAt } from './start-date.js';
@@ -131,6 +132,16 @@ export interface CreateWorkItemInput {
    */
   sourceRef?: string | null;
   budgetUsd?: number | null;
+  /**
+   * The sprint a top-level Todo is placed in, in the create's own transaction. Left out it is
+   * the active sprint (unless `gateway.todoDefaultSprint` is false, or none is running: then no
+   * sprint, no error). A sprint id, name or `active` names one; `null` or `none` is no sprint.
+   * Not applied when the create returns an existing Todo (an idempotent replay). A sub-task
+   * follows its root and takes none: the default skips it and naming one is refused.
+   */
+  sprint?: string | null;
+  /** Who the `sprint_changed` event is attributed to; defaults to the creator. */
+  sprintActor?: string;
   origin?: WriteOrigin;
   /** The board a board member filed a root Todo on, kept on its `created` event: where a board member's creator access is anchored. */
   createdOnBoard?: string;
@@ -360,6 +371,9 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
     if (parent.depth >= MAX_SUBTASK_DEPTH) {
       throw new Error(`parent Todo ${parent.id} is at depth ${parent.depth} — the sub-task tree is capped at depth ${MAX_SUBTASK_DEPTH}`);
     }
+    if (typeof input.sprint === 'string' && !isNoSprint(input.sprint)) {
+      throw new Error(subTaskSprintRefusal('a new sub-task cannot take its own sprint', parent.rootId));
+    }
   }
   const companyPrefix = resolveCompanyPrefix();
   const departmentPolicy = resolveTodoDepartments();
@@ -433,6 +447,8 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
     }
     if (startAt) writeWorkItemStartAt(db, id, startAt);
     appendWorkItemEvent({ workItemId: id, kind: 'created', toStatus: status, actor: source, detail: createdEventDetail(sourceRef, input.origin, input.createdOnBoard) });
+    // Only a Todo this call inserted is placed: the early returns above hand back an existing one untouched.
+    if (!parent) placeNewTodoInTxn(db, id, input.sprint, todoDefaultSprintEnabled, { actor: input.sprintActor ?? input.createdBy ?? source, origin: input.origin });
     if (parent) {
       // Re-verify the parent under the write lock before auditing the link.
       const liveParent = db.prepare('SELECT depth FROM work_items WHERE id = ?').get(parent.id) as { depth: number } | undefined;
@@ -455,6 +471,11 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
 export function resolveCompanyPrefix(): string {
   const portal = fs.existsSync(CONFIG_PATH) ? loadConfig().portal : undefined;
   return resolveTodoIdPrefix(portal?.companyName ?? LEGACY_PORTAL_NAME, portal?.companyPrefix);
+}
+
+/** `gateway.todoDefaultSprint`: on unless the config says false (and always on in a configless home). */
+function todoDefaultSprintEnabled(): boolean {
+  return !fs.existsSync(CONFIG_PATH) || loadConfig().gateway?.todoDefaultSprint !== false;
 }
 
 /** The closed-department policy (`gateway.todoDepartments`, JIN-1), or null

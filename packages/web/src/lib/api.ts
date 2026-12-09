@@ -834,6 +834,8 @@ export const api = {
     priority?: number
     dueAt?: string
     labels?: string[]
+    /** A sprint id or name. Left out, a top-level Todo joins the active sprint; `null` creates it in none. */
+    sprint?: string | null
   }) =>
     post<{ workItem: WorkItemFullWire }>("/api/work-items", input),
   /** A board member names or clears the person responsible (`@operator`, `user:<id>`, null); the member source maps it to

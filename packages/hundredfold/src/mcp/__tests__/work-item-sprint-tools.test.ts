@@ -116,7 +116,7 @@ describe("sprints through the Todo tools", () => {
     expect(calls).toEqual(["PUT /api/work-items/TST-1/sprint", "GET /api/work-items/TST-1", "PATCH /api/work-items/TST-1"]);
   });
 
-  it("create_work_item { sprint } places the Todo at creation by name or `active`, and omitted means no sprint", async () => {
+  it("create_work_item { sprint } places the Todo at creation by name or `active`, and omitted means the active sprint", async () => {
     const dev = registry.createSession({ engine: "codex", source: "web", sourceRef: "mcp-sprint-create", title: "dev", employee: "platform-dev" });
     const devCtx = ctxFor(dev.id);
     const { createSprint, startSprint, listSprints, completeSprint } = await import("../../work-items/sprints.js");
@@ -133,19 +133,44 @@ describe("sprints through the Todo tools", () => {
       workItem: { id: string }; sprint: { name: string };
     };
     expect(inActive.sprint.name).toBe("Create Running");
-    const bare = (await tool("create_work_item").handler({ title: "born with no sprint" }, devCtx)) as { workItem: { id: string }; sprint?: unknown };
-    expect(bare.sprint).toBeUndefined();
+    const bare = (await tool("create_work_item").handler({ title: "born with no sprint named" }, devCtx)) as { workItem: { id: string }; sprint?: { name: string } };
+    expect(bare.sprint?.name).toBe("Create Running"); // not passed: the default
+    const optedOut = (await tool("create_work_item").handler({ title: "born with no sprint", sprint: null }, devCtx)) as { workItem: { id: string }; sprint?: unknown };
+    expect(optedOut.sprint).toBeUndefined(); // null survives the schema, the handler and the route
+    const none = (await tool("create_work_item").handler({ title: "born with sprint none", sprint: "none" }, devCtx)) as { workItem: { id: string }; sprint?: unknown };
+    expect(none.sprint).toBeUndefined();
 
     const detail = async (id: string) => (await tool("get_work_item").handler({ id }, devCtx)) as { sprint: { name: string } | null };
     expect((await detail(named.workItem.id)).sprint?.name).toBe("Create Planned");
     expect((await detail(inActive.workItem.id)).sprint?.name).toBe("Create Running");
-    expect((await detail(bare.workItem.id)).sprint).toBeNull();
+    expect((await detail(bare.workItem.id)).sprint?.name).toBe("Create Running");
+    expect((await detail(optedOut.workItem.id)).sprint).toBeNull();
+    expect((await detail(none.workItem.id)).sprint).toBeNull();
 
     // The same `sprint_changed` event a move appends, attributed as a move is.
     const events = store.listWorkItemEvents(named.workItem.id).filter((e) => e.kind === "sprint_changed");
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ actor: `session:${dev.id}`, detail: { sprint: "Create Planned", from: null } });
-    expect(store.listWorkItemEvents(bare.workItem.id).some((e) => e.kind === "sprint_changed")).toBe(false);
+    expect(store.listWorkItemEvents(optedOut.workItem.id).some((e) => e.kind === "sprint_changed")).toBe(false);
+    expect(store.listWorkItemEvents(bare.workItem.id).find((e) => e.kind === "sprint_changed")?.detail).toMatchObject({ sprint: "Create Running", reason: "default" });
+  });
+
+  it("create_work_item with no sprint passed and none active creates with no sprint, and sends sprint null on the wire only when passed", async () => {
+    const dev = registry.createSession({ engine: "codex", source: "web", sourceRef: "mcp-sprint-create-wire", title: "dev", employee: "platform-dev" });
+    const { listSprints, completeSprint } = await import("../../work-items/sprints.js");
+    for (const s of listSprints().filter((x) => x.status === "active")) completeSprint(s.id, { carryTo: null, startNext: false }, "operator");
+    const bodies: Array<Record<string, unknown>> = [];
+    const real = inProcessGatewayFetch(api);
+    const ctx: HundredfoldMcpContext = { ...ctxFor(dev.id), fetchFn: ((url: string, init?: { body?: string }) => {
+      if (init?.body) bodies.push(JSON.parse(init.body));
+      return real(url as never, init as never);
+    }) as HundredfoldMcpContext["fetchFn"] };
+    const bare = (await tool("create_work_item").handler({ title: "wire bare" }, ctx)) as { sprint?: unknown };
+    const nulled = (await tool("create_work_item").handler({ title: "wire null", sprint: null }, ctx)) as { sprint?: unknown };
+    expect(bare.sprint).toBeUndefined();
+    expect(nulled.sprint).toBeUndefined();
+    expect(bodies[0]).not.toHaveProperty("sprint");
+    expect(bodies[1]).toHaveProperty("sprint", null);
   });
 
   it("create_work_item with an unknown sprint, or `active` with none running, is refused and creates nothing", async () => {
@@ -173,7 +198,8 @@ describe("sprints through the Todo tools", () => {
       .rejects.toThrow(new RegExp(`sub-tasks follow their top-level Todo, so set the sprint on ${parent.workItem.id}`));
     expect(store.queryWorkItems({ limit: 1 }).total).toBe(before);
 
-    // Without a sprint the sub-task is created and follows its root.
+    // null on a sub-task is no opinion; without a sprint the sub-task is created and follows its root.
+    await tool("create_work_item").handler({ title: "child null", parentId: parent.workItem.id, sprint: null }, devCtx);
     const child = (await tool("create_work_item").handler({ title: "child", parentId: parent.workItem.id }, devCtx)) as { workItem: { id: string } };
     const detail = (await tool("get_work_item").handler({ id: child.workItem.id }, devCtx)) as { sprint: { name: string } | null };
     expect(detail.sprint?.name).toBe("Create Sub Sprint");

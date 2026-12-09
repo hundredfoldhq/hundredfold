@@ -303,3 +303,17 @@ persona: |
   You are {{portalName}}, the executive AI assistant and gateway administrator.
   You manage the organization, delegate tasks, and handle direct requests.
 ```
+
+### New Todos and the active sprint
+
+A new top-level Todo that names no sprint joins the active sprint, since new work is usually wanted right away and moving it out afterwards is one step. It applies to every way a Todo is made: the web New Todo form (which pre-selects the active sprint in its Sprint chip, where it can be changed or cleared), `create_work_item`, `POST /api/work-items`, and the Todos the gateway makes itself (a cron run, a delegation, a plugin, a Todo a member files). The Todo's activity shows it was placed by default.
+
+- **No active sprint:** the Todo is created with no sprint, and no error.
+- **A sprint named wins.** `sprint` takes an id, a name, or `active`, as it does on edit.
+- **Opting out:** send `sprint: null` (or the filter word `none`) to create the Todo in no sprint. Leaving `sprint` out is "use the default", and `null` is "none": the two are kept apart through the HTTP API, the MCP tool and the web form. A department-scoped session cannot name a sprint (sprints are the operator's), so it cannot opt out and always takes the default.
+- **Sub-Todos get no default.** A sub-Todo follows its top-level Todo's sprint, whatever that is, and naming a sprint on one is refused.
+- **Retries:** a create replayed under the same `idempotencyKey` returns the Todo the first call made, as it is now, and never places or moves it. A retry that opts out where the first did not (or the reverse) is a conflict.
+- **Create, then make it a sub-task:** a root in a sprint cannot be re-parented (take it out of its sprint first), so a Todo created only to be moved under another one needs `sprint: null` on the create, or is better created under its parent directly.
+- **Nothing changes retroactively:** existing Todos stay where they are.
+
+To turn the default off for the whole gateway, set `gateway.todoDefaultSprint: false` in `config.yaml` (unset means on). A Todo that names a sprint, including the web form's pre-selected one, is still placed there.

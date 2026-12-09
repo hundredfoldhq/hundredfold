@@ -92,6 +92,10 @@ export interface HundredfoldConfig {
     todoQuietWatch?: { enabled?: boolean; afterMinutes?: number; backgroundTaskMinutes?: number };
     /** Closed Todo departments (JIN-1): unset = open; see shared/todo-departments-config.ts. */
     todoDepartments?: TodoDepartmentsConfig;
+    /** A new top-level Todo that names no sprint joins the active one, whichever way it is created
+     *  (web, API, MCP, cron, delegation). Default true; false leaves such a Todo in no sprint.
+     *  Naming a sprint, or null/`none`, always wins. */
+    todoDefaultSprint?: boolean;
     /** Remote MCP connector at `/mcp`: off unless enabled; see shared/remote-mcp-config.ts. */
     remoteMcp?: RemoteMcpConfig;
     /** Opt-in: when set, the routes that start a session read the forwarded SSO

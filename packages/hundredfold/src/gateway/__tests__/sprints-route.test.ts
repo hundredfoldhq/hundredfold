@@ -173,7 +173,7 @@ describe("moving Todos between sprints", () => {
     const two = (await call("POST", "/api/sprints", { name: "Board Sprint 2" }, operatorHeaders)).body.sprint;
     const todo = store.createWorkItem({ title: "board mover" });
     const child = store.createWorkItem({ title: "board mover child", parentId: todo.id });
-    const bystander = store.createWorkItem({ title: "never sprinted" });
+    const bystander = store.createWorkItem({ title: "never sprinted", sprint: null });
 
     emittedEvents.length = 0;
     const into = await call("PUT", `/api/work-items/${todo.id}/sprint`, { sprint: one.id }, operatorHeaders);
@@ -220,7 +220,7 @@ describe("moving Todos between sprints", () => {
     const inAlpha = store.createWorkItem({ title: "multi in alpha" });
     const inBeta = store.createWorkItem({ title: "multi in beta" });
     const inGamma = store.createWorkItem({ title: "multi in gamma" });
-    const loose = store.createWorkItem({ title: "multi in none" });
+    const loose = store.createWorkItem({ title: "multi in none", sprint: null }); // a new Todo would otherwise join the running sprint
     const subtask = store.createWorkItem({ title: "multi alpha sub", parentId: inAlpha.id });
     for (const [todo, sprint] of [[inAlpha, alpha], [inBeta, beta], [inGamma, gamma]] as const) {
       await call("PUT", `/api/work-items/${todo.id}/sprint`, { sprint: sprint.id }, operatorHeaders);
@@ -261,6 +261,10 @@ describe("moving Todos between sprints", () => {
   });
 
   it("completes the active sprint over HTTP, carrying unfinished work into the next and starting it", async () => {
+    // Earlier cases leave a sprint running, and only one may be.
+    for (const running of (await call("GET", "/api/sprints")).body.sprints.filter((x: { status: string }) => x.status === "active")) {
+      expect((await call("POST", `/api/sprints/${running.id}/complete`, { carryTo: null }, operatorHeaders)).status).toBe(200);
+    }
     const current = (await call("POST", "/api/sprints", { name: "HTTP Carry From" }, operatorHeaders)).body.sprint;
     const next = (await call("POST", "/api/sprints", { name: "HTTP Carry To" }, operatorHeaders)).body.sprint;
     expect((await call("POST", `/api/sprints/${current.id}/start`, undefined, operatorHeaders)).status).toBe(200);

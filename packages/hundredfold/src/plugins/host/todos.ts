@@ -29,7 +29,12 @@ export function todoVerbs(pluginId: string, author: string): PluginHostTodos {
     create(draft) {
       assertVerbAllowed(pluginId, "todos.create");
       return createWorkItem({
-        ...draft,
+        title: draft.title,
+        body: draft.body,
+        assignee: draft.assignee,
+        department: draft.department,
+        parentId: draft.parentId,
+        priority: draft.priority,
         // A plugin is third-party code the operator mounted, which is what a
         // connector is; the enum has no truer member, and widening a persisted
         // one for the sake of a label would be the wrong trade.

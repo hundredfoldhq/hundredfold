@@ -29,9 +29,11 @@ import {
 } from "./pickers/picker-contents"
 import { PersonPickerContent } from "./pickers/person-picker-content"
 import { PickerPopover, PickerSheet } from "./pickers/picker-shell"
+import { SprintPickerContent } from "./pickers/sprint-picker-content"
+import { useSprints } from "./sprints/use-sprints"
 import { creatableDepartment, offeredDepartments } from "./pickers/department-filters"
 
-type CreatePicker = "assignee" | "person" | "department" | "priority" | "due" | "labels"
+type CreatePicker = "assignee" | "person" | "department" | "priority" | "due" | "labels" | "sprint"
 
 export function NewTodoDialog({
   onClose,
@@ -68,6 +70,8 @@ export function NewTodoDialog({
   const [priority, setPriority] = useState(0)
   const [dueAt, setDueAt] = useState<string | null>(null)
   const [labelIds, setLabelIds] = useState<string[]>([])
+  // The sprint choice: undefined is untouched (the active sprint, pre-selected), null is "No sprint", a string is a sprint id.
+  const [sprintChoice, setSprintChoice] = useState<string | null | undefined>(undefined)
   const [picker, setPicker] = useState<CreatePicker | null>(null)
   const [showParent, setShowParent] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -75,6 +79,14 @@ export function NewTodoDialog({
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   // The exit plays before the board is told, so which ending it was has to survive the animation.
   const [leaving, setLeaving] = useState<"closed" | "created" | null>(null)
+
+  // A sub-Todo follows its top-level Todo's sprint and takes none of its own, so under a parent there is no sprint choice.
+  const hasParent = parentId.trim() !== ""
+  const sprintList = useSprints(!hasParent)
+  const sprints = sprintList.data
+  const activeSprint = sprints?.find((sprint) => sprint.status === "active")
+  const sprintId = sprintChoice === undefined ? activeSprint?.id ?? null : sprintChoice
+  const sprintName = sprintId === null ? null : sprints?.find((sprint) => sprint.id === sprintId)?.name ?? null
 
   const selectedLabels = useMemo(
     () => labelIds.map((id) => ({ id, name: id, color: null, department: null, createdAt: "" })),
@@ -92,7 +104,7 @@ export function NewTodoDialog({
   }), [title, department, assignee, person, priority, dueAt, selectedLabels])
   const dirty = Boolean(
     title.trim() || body.trim() || parentId.trim() !== seededParent || assignee || person
-    || priority || dueAt || labelIds.length || department !== seededDepartment,
+    || priority || dueAt || labelIds.length || department !== seededDepartment || sprintChoice !== undefined,
   )
 
   const reset = useCallback(() => {
@@ -105,6 +117,7 @@ export function NewTodoDialog({
     setPriority(0)
     setDueAt(null)
     setLabelIds([])
+    setSprintChoice(undefined)
     setPicker(null)
     setShowParent(false)
     setError(null)
@@ -135,6 +148,9 @@ export function NewTodoDialog({
         ...(priority ? { priority } : {}),
         ...(dueAt ? { dueAt } : {}),
         ...(labelIds.length ? { labels: labelIds } : {}),
+        // What the chip shows is what is sent, so a cleared sprint (null) is told apart from one left alone.
+        // With no active sprint and nothing chosen there is nothing to say, and the gateway applies its default.
+        ...(hasParent ? {} : sprintChoice !== undefined || sprintId !== null ? { sprint: sprintId } : {}),
       })
       try {
         await assignOnCreate(created.workItem, { assignee, person })
@@ -156,7 +172,7 @@ export function NewTodoDialog({
       setBusy(false)
       setError(operatorSafeTodoError(caught, "Failed to create"))
     }
-  }, [assignee, person, body, busy, department, dueAt, labelIds, parentId, priority, reset, title, defaults?.askAssignee])
+  }, [assignee, person, body, busy, department, dueAt, labelIds, parentId, priority, reset, title, defaults?.askAssignee, hasParent, sprintChoice, sprintId])
 
   const closePicker = () => setPicker(null)
   const togglePicker = (next: CreatePicker) => setPicker((current) => current === next ? null : next)
@@ -167,6 +183,7 @@ export function NewTodoDialog({
     priority: "Priority",
     due: "Due date",
     labels: "Labels",
+    sprint: "Sprint",
   }
   const pickerContent = (kind: CreatePicker, sheet: boolean) => {
     const common = { detail, sheet, onDone: closePicker }
@@ -183,6 +200,8 @@ export function NewTodoDialog({
         return <DuePickerContent {...common} commit={setDueAt} />
       case "labels":
         return <LabelsPickerContent {...common} commit={setLabelIds} />
+      case "sprint":
+        return <SprintPickerContent sprints={sprints ?? []} selectedId={sprintId} commit={setSprintChoice} sheet={sheet} onDone={closePicker} />
     }
   }
   const desktopPicker = (kind: CreatePicker, currentIndex = 0) =>
@@ -300,6 +319,15 @@ export function NewTodoDialog({
           >
             {desktopPicker("labels")}
           </PropertyChip>
+          {!hasParent && <PropertyChip
+            icon={<Flag size={13} aria-hidden />}
+            label={sprintName ?? (sprintChoice === undefined && !sprintList.isSuccess ? "Sprint" : "No sprint")}
+            testId="todo-new-sprint-chip"
+            active={picker === "sprint"}
+            onClick={() => togglePicker("sprint")}
+          >
+            {desktopPicker("sprint", Math.max(0, (sprints ?? []).filter((sprint) => sprint.status !== "closed").findIndex((sprint) => sprint.id === sprintId)))}
+          </PropertyChip>}
           <PropertyChip
             icon={<GitBranch size={13} aria-hidden />}
             label={parentId || "Parent"}

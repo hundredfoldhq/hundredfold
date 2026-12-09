@@ -179,6 +179,8 @@ describe("runCronJob — work-item dogfood (GRS-002)", () => {
     // Todos v2 slice 5 (decision 7): cron-created items stamp `cron:<jobId>`.
     expect(arg).toMatchObject({ title: "WI Job", source: "cron", status: "backlog", body: "do work", createdBy: "cron:wi-job" });
     // GRS-003b-1: the source_ref is a deterministic per-fire id (ISO), not Date.now().
+    // No `sprint`: the store defaults a cron-minted Todo to the active sprint (the store's own tests cover that).
+    expect(arg).not.toHaveProperty("sprint");
     expect(arg.sourceRef).toMatch(/^cron:wi-job:\d{4}-\d{2}-\d{2}T[0-9:.]+Z$/);
     expect(linkSession).toHaveBeenCalledWith("wi_test", "sess-123");
     expect(reconcileWorkItem).toHaveBeenCalledWith("wi_test");

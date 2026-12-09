@@ -35,7 +35,7 @@ export interface SprintMove {
   to: Sprint | null;
   actor: string;
   origin?: WriteOrigin;
-  reason?: 'carried';
+  reason?: 'carried' | 'default';
 }
 
 export function moveInTxn(db: Db, { id, from, to, actor, origin, reason }: SprintMove): void {
@@ -108,6 +108,39 @@ function openSprintOrNull(db: Db, sprintRef: string | null): Sprint | null {
     return running;
   }
   return requireSprint(db, sprintRef);
+}
+
+/** What a create says about its sprint. Absent is "not said": the active sprint, if
+ *  there is one and the default is on. `null` (or `none`) is "no sprint", and a
+ *  string names one (id, name, or `active`). */
+export type CreateSprintRef = string | null | undefined;
+
+/** True when a create's `sprint` is the explicit "no sprint": `null`, or the filter word `none`. */
+export function isNoSprint(ref: CreateSprintRef): boolean {
+  return ref === null || (typeof ref === 'string' && ref.trim().toLowerCase() === SPRINT_FILTER_NONE);
+}
+
+/**
+ * Place a Todo just inserted by `createWorkItem` (inside its transaction), top-level only.
+ * Not said: the active sprint when one is running and `useDefault()` holds, else no sprint and no
+ * error. Said: that sprint, refused as a move would be (unknown, closed, none active).
+ * Said as none: nothing. A sub-task never lands here, it follows its root.
+ */
+export function placeNewTodoInTxn(
+  db: Db, id: string, ref: CreateSprintRef, useDefault: () => boolean, by: { actor: string; origin?: WriteOrigin },
+): Sprint | null {
+  const { actor, origin } = by;
+  if (isNoSprint(ref)) return null;
+  if (ref === undefined) {
+    const running = activeSprint(db);
+    if (!running || !useDefault()) return null;
+    moveInTxn(db, { id, from: null, to: running, actor, origin, reason: 'default' });
+    return running;
+  }
+  const target = openSprintOrNull(db, ref);
+  assertMayEnter(target);
+  if (target) moveInTxn(db, { id, from: null, to: target, actor, origin });
+  return target;
 }
 
 /** Nothing new moves into a closed sprint. Checked after the no-op test, so a
