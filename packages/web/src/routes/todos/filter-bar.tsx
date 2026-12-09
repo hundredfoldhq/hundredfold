@@ -25,6 +25,7 @@ import { personFilterLabel, usePersonFilterChoices, type PersonFilterChoices } f
 import { HumanAvatar } from "@/components/ui/human-avatar"
 import { memberIdentity } from "@/lib/accounts-api"
 import { OPERATOR_ASSIGNEE } from "./util"
+import { ShowSubTodosToggle } from "./board/show-sub-todos"
 import { ActiveChip, BoardActiveChip, MenuCheck, SUBMENU_CLASS, ValueChip } from "./filter-chips"
 
 const MENU_CLASS =
@@ -107,6 +108,8 @@ export function FilterBar({
   board,
   personBoard,
   onManageSprints,
+  showSubTodos,
+  onShowSubTodos,
 }: {
   filters: TodoFilters
   onChange: (next: TodoFilters) => void
@@ -125,6 +128,9 @@ export function FilterBar({
   personBoard?: string | null
   /** Opens the sprint planner; the Sprint chip's last row. */
   onManageSprints?: () => void
+  /** The board's "Show sub-Todos" switch: both absent where the board has none (a sub-board, the list). */
+  showSubTodos?: boolean
+  onShowSubTodos?: (on: boolean) => void
 }) {
   const mobile = useIsTodoMobile()
   const labelRegistry = useLabelRegistry(!!board)
@@ -309,6 +315,8 @@ export function FilterBar({
             )}
           </DropdownMenuContent>
         </DropdownMenu>
+
+        {onShowSubTodos && <ShowSubTodosToggle compact on={showSubTodos === true} onChange={onShowSubTodos} />}
 
         {/* Dimensions living behind ⋯ surface their SET state inline. */}
         {sourceLabel && <BoardActiveChip label={sourceLabel} onRemove={() => onChange({ ...filters, source: undefined })} />}
