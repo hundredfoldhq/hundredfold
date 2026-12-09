@@ -111,10 +111,38 @@ describe("UtteranceCapture, hands-free", () => {
   it("a final that never comes is given up on", () => {
     const { vad, stt, clock, log, feed } = make({ prerollMs: 0 });
     vad.start(0); feed(3); vad.end();
-    clock.advance(16_000);
+    clock.advance(29_000);
+    expect(log).not.toContain("failed:u1");
+    clock.advance(2_000);
     expect(log).toContain("failed:u1");
     stt.last().final("too late");
     expect(log.filter((l) => l.startsWith("final"))).toEqual([]);
+  });
+
+  it("a final that is only slow is still delivered, as a recognizer on a busy host is", () => {
+    const { vad, stt, clock, log, finals, feed } = make({ prerollMs: 0 });
+    vad.start(0); feed(50); vad.end();
+    clock.advance(25_000); // far past what a healthy recognizer takes
+    expect(log).not.toContain("failed:u1");
+    stt.last().final("slow but whole");
+    expect(finals.map((f) => f.text)).toEqual(["slow but whole"]);
+    expect(log.filter((l) => l.startsWith("failed"))).toEqual([]);
+  });
+
+  it("a longer utterance is given longer to be recognized, up to a ceiling", () => {
+    const long = make({ prerollMs: 0 });
+    long.vad.start(0); long.feed(1500); long.vad.end(); // 30 s of speech
+    long.clock.advance(80_000);
+    expect(long.log).not.toContain("failed:u1");
+    long.clock.advance(11_000);
+    expect(long.log).toContain("failed:u1");
+
+    const longest = make({ prerollMs: 0 });
+    longest.vad.start(0); longest.feed(3000); longest.vad.end(); // the 60 s an utterance may last
+    longest.clock.advance(119_000);
+    expect(longest.log).not.toContain("failed:u1");
+    longest.clock.advance(2_000);
+    expect(longest.log).toContain("failed:u1");
   });
 
   it("close drops everything in flight: no event after it", () => {

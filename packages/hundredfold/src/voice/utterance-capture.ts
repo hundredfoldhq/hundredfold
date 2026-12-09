@@ -35,8 +35,21 @@ export function vadLagFor(minSpeechMs: number): number {
 }
 /** Audio after the end of speech that a catch-up utterance is given when the options name no trailing silence. */
 const DEFAULT_TAIL_MS = 700;
-/** A provider that never answers the end of an utterance is given up on after this. */
-const FINAL_TIMEOUT_MS = 15_000;
+const FINAL_TIMEOUT_BASE_MS = 30_000;
+const FINAL_TIMEOUT_PER_AUDIO = 2;
+const FINAL_TIMEOUT_MAX_MS = 120_000;
+/**
+ * How long a finished utterance waits for its final transcript before it is given up on: a fixed allowance, plus
+ * twice the utterance's own length, up to a ceiling.
+ *
+ * A sidecar that has died is caught elsewhere (its pings go unanswered, and every decode in flight fails at once), so
+ * this only has to catch a decode that is alive but not finishing. On a host with no CPU to spare, local recognition
+ * takes many times its normal time, and its single decoder works through the queue in order: a shorter wait threw the
+ * person's speech away and failed the utterances queued behind it too, a run of `stt_failed` for what was a stall.
+ */
+export function finalTimeoutMs(audioMs: number): number {
+  return Math.min(FINAL_TIMEOUT_BASE_MS + FINAL_TIMEOUT_PER_AUDIO * Math.max(audioMs, 0), FINAL_TIMEOUT_MAX_MS);
+}
 
 export interface FinishedUtterance {
   id: string;
@@ -385,7 +398,7 @@ export class UtteranceCapture {
       live_ms: open.endedAt - open.startedAt, partial_chars: open.partial.length, catch_up: open.catchUp !== null,
     });
     this.awaiting.add(open);
-    open.cancelTimeout = this.options.clock.setTimeout(() => this.fail(open), FINAL_TIMEOUT_MS);
+    open.cancelTimeout = this.options.clock.setTimeout(() => this.fail(open), finalTimeoutMs(open.audioMs));
     open.stream.end();
   }
 
@@ -428,7 +441,7 @@ export class UtteranceCapture {
 
   private fail(open: Open): void {
     if (open.settled) return;
-    this.trace.warn("stt_gave_up", { utterance: open.id, audio_ms: Math.round(open.audioMs), waited_ms: open.endedAt === null ? undefined : this.options.clock.now() - open.endedAt });
+    this.trace.warn("stt_gave_up", { utterance: open.id, audio_ms: Math.round(open.audioMs), waited_ms: open.endedAt === null ? undefined : this.options.clock.now() - open.endedAt, budget_ms: open.endedAt === null ? undefined : finalTimeoutMs(open.audioMs) });
     this.discard(open);
     if (this.capturing === open) this.capturing = null;
     this.options.events.onFailed(open.id);
