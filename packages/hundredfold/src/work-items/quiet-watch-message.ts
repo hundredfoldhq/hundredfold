@@ -63,8 +63,8 @@ export function quietNudgePayload(input: QuietNudgeInput): SessionDeliveryPayloa
     `[Gateway] Todo ${item.id} (${clip(item.title, DISPLAY_TITLE_MAX_CHARS)}) is still \`executing\`, `
       + `but nothing has run in this session for ${minutes}.`,
     waited,
-    "Then carry on with the work. If you are waiting on a person, move the Todo to `blocked` with a note saying who "
-      + "and what. If the work is finished, hand it in the way your brief says. Do not end another turn waiting on "
+    "Then carry on with the work. If you are waiting on a person, comment who and what, then move the Todo to "
+      + "`blocked` (no note). If the work is finished, hand it in the way your brief says. Do not end another turn waiting on "
       + "something that cannot wake you.",
   ].join("\n\n");
   return {
@@ -104,7 +104,7 @@ function actionLine(input: QuietEscalationInput): string {
   const act = !input.reachable
     ? "re-dispatch it with dispatch_work_item, or take the work back or reassign it"
     : "message it with send_to_session, or take the work back or reassign it";
-  return `Look at it now: ${read}${act}. If it is waiting on a person, it should be \`blocked\` with a note.`;
+  return `Look at it now: ${read}${act}. If it is waiting on a person, it should be \`blocked\`, with a comment saying who and what.`;
 }
 
 export function quietEscalationPayload(input: QuietEscalationInput): SessionDeliveryPayload {
