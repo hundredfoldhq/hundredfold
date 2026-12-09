@@ -16,7 +16,19 @@ import { loadShowSubTodos } from "../board/show-sub-todos"
 vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
 vi.mock("@/routes/settings-provider", () => ({ useSettings: () => ({ settings: { employeeOverrides: {} } }) }))
 
+// A member's session (the restricted board view) is switched on per test.
+let memberSession = false
+vi.mock("@/hooks/use-principal", async (importActual) => {
+  const actual = await importActual<typeof import("@/hooks/use-principal")>()
+  return {
+    ...actual,
+    useMember: () => (memberSession ? { user: { id: "usr_me", email: "me@example.test", displayName: "Me" }, boards: [{ department: "platform", role: "collaborator" }] } : null),
+    useBoardAbilities: () => (memberSession ? actual.abilitiesFor("collaborator") : null),
+  }
+})
+
 const listWorkItems = vi.fn()
+const setWorkItemStatus = vi.fn()
 const getWorkItemTrees = vi.fn()
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
@@ -30,7 +42,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getOrg: vi.fn().mockResolvedValue({ departments: ["platform"], employees: [] }),
       createWorkItem: vi.fn(),
       assignWorkItem: vi.fn(),
-      setWorkItemStatus: vi.fn(),
+      setWorkItemStatus: (...args: unknown[]) => setWorkItemStatus(...args),
       updateWorkItem: vi.fn(),
     },
   }
@@ -100,6 +112,7 @@ const callsFor = (status: WorkItemStatusWire) =>
 beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
+  memberSession = false
   sessionStorage.clear()
   clearBoardScrollCache()
   setViewport(false)
@@ -286,5 +299,72 @@ describe("the Show sub-Todos switch on the main board", () => {
     await screen.findByTestId("board-card-TSK-4")
     expect(toggle().getAttribute("aria-checked")).toBe("true")
     expect(screen.getByTestId("board-parent-TSK-4")).toBeTruthy()
+  })
+
+  it("draws no sub-Todo card on the roots-only board when the switch goes off while its move is in flight", async () => {
+    let finish: (value: unknown) => void = () => {}
+    setWorkItemStatus.mockReturnValue(new Promise((resolve) => { finish = resolve }))
+    renderBoard()
+    await screen.findByTestId("board-card-TSK-1")
+    fireEvent.click(toggle())
+
+    fireEvent.contextMenu(await screen.findByTestId("board-card-TSK-3"), { clientX: 120, clientY: 90 })
+    await screen.findByTestId("board-card-menu")
+    fireEvent.click(screen.getByTestId("board-card-move-in_review"))
+    await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-3", "in_review"))
+    await waitFor(() => expect(screen.getByTestId("board-column-in_review").contains(screen.getByTestId("board-card-TSK-3"))).toBe(true))
+
+    fireEvent.click(toggle())
+    await waitFor(() => expect(cardIds().sort()).toEqual(["TSK-1", "TSK-5"]))
+    await act(async () => { finish({ workItem: { ...SIBLING, status: "in_review", version: 2 }, escalated: false }) })
+    await waitFor(() => expect(cardIds().sort()).toEqual(["TSK-1", "TSK-5"]))
+    expect(screen.queryByTestId("board-card-TSK-3")).toBeNull()
+  })
+
+  it("keeps the sub-Todo move drawn while the switch stays on", async () => {
+    setWorkItemStatus.mockReturnValue(new Promise(() => {}))
+    renderBoard()
+    await screen.findByTestId("board-card-TSK-1")
+    fireEvent.click(toggle())
+
+    fireEvent.contextMenu(await screen.findByTestId("board-card-TSK-3"), { clientX: 120, clientY: 90 })
+    await screen.findByTestId("board-card-menu")
+    fireEvent.click(screen.getByTestId("board-card-move-in_review"))
+    await waitFor(() => expect(screen.getByTestId("board-column-in_review").contains(screen.getByTestId("board-card-TSK-3"))).toBe(true))
+  })
+
+  it("is a board preference: the phone's List view has no switch and lists roots only", async () => {
+    localStorage.setItem("hundredfold-board-show-sub-todos", "1")
+    setViewport(true)
+    renderBoard()
+    await screen.findByTestId("board-card-TSK-4")
+
+    fireEvent.click(screen.getByRole("radio", { name: /list/i }))
+    await waitFor(() => expect(screen.queryByTestId("show-sub-todos")).toBeNull())
+    await waitFor(() => expect(within(screen.getByTestId("todo-list-scroll")).queryByText("Pick the column types")).toBeNull())
+    expect(within(screen.getByTestId("todo-list-scroll")).getByText("Ship the importer")).toBeTruthy()
+
+    fireEvent.click(screen.getByRole("radio", { name: /board/i }))
+    await screen.findByTestId("board-card-TSK-4")
+    expect(toggle().getAttribute("aria-checked")).toBe("true")
+  })
+
+  it("is off the member's board, whatever the device remembers", async () => {
+    memberSession = true
+    localStorage.setItem("hundredfold-board-show-sub-todos", "1")
+    renderBoard("/todos/b/platform")
+    await screen.findByTestId("board-card-TSK-1")
+
+    expect(screen.queryByTestId("show-sub-todos")).toBeNull()
+    expect(cardIds().sort()).toEqual(["TSK-1", "TSK-5"])
+    expect(callsFor("executing").every((params) => params.rootsOnly === true)).toBe(true)
+  })
+
+  it("is off the member's phone toolbar too", async () => {
+    memberSession = true
+    setViewport(true)
+    renderBoard("/todos/b/platform")
+    await screen.findByTestId("board-card-TSK-1")
+    expect(screen.queryByTestId("show-sub-todos")).toBeNull()
   })
 })
