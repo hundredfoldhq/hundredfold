@@ -315,7 +315,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
       // Who may set what is the gateway's lane to decide; this only refuses what is not a status at all.
       if (!(STATUSES as readonly string[]).includes(rawStatus)) throw new HundredfoldMcpToolError(`status must be one of ${STATUSES.join(", ")}.`);
       // The route's refusal, verbatim, before any gateway call, and first like the route's own parse: the blocker is a comment, not a note.
-      if (rawStatus === "blocked" && args.note !== undefined) throw new HundredfoldMcpToolError(BLOCKED_NOTE_RETIRED);
+      if (rawStatus === "blocked" && typeof args.note === "string" && args.note.trim()) throw new HundredfoldMcpToolError(BLOCKED_NOTE_RETIRED);
       const blockKind = parseBlockKind(args.blockKind);
       if (blockKind === null) throw new HundredfoldMcpToolError(`${BLOCK_KIND_ERROR}.`);
       // The route's validator AND its words verbatim: a trailing full stop is enough to make them unequal.

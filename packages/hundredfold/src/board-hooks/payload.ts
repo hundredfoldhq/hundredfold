@@ -30,7 +30,7 @@ function textOf(event: WorkItemEvent, comment: WorkItemComment | undefined): str
   if (comment) return comment.body;
   const note = event.detail?.note;
   if (typeof note === "string" && note) return note;
-  return event.kind === "status_change" && event.toStatus === "blocked" ? moveBlockerText(event.workItemId, event.detail) ?? null : null;
+  return (event.kind === "status_change" || event.kind === "escalated") && event.toStatus === "blocked" ? moveBlockerText(event.workItemId, event.detail) ?? null : null;
 }
 
 /** The first pull-request URL in the event's text, the latest comments (newest first), then the Todo body. */

@@ -126,6 +126,16 @@ describe("payloads", () => {
     expect(build(lastOf("status_change", item.id)).text).toBeNull();
   });
 
+  it("todo.status_changed from a block-loop escalation: the blocker comment is still the text", () => {
+    const item = store.createWorkItem({ title: "Loops", assignee: "senior-developer" });
+    const posted = comments.addComment({ workItemId: item.id, body: "Same blocker again; needs the operator.", author: "senior-developer", authorKind: "employee" });
+    store.appendWorkItemEvent({
+      workItemId: item.id, kind: "escalated", fromStatus: "executing", toStatus: "blocked", actor: "operator",
+      detail: { blockerCommentId: posted.id, reason: "block_loop_detected", declared: true },
+    });
+    expect(build(lastOf("escalated", item.id))).toMatchObject({ event: "todo.status_changed", to: "blocked", text: posted.body });
+  });
+
   it("actor: an employee by session, by actorEmployee, the operator, and system", () => {
     const item = store.createWorkItem({ title: "Actors" });
     const session = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:actor", employee: "merger" });

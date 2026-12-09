@@ -109,6 +109,21 @@ describe("the agent lane moving to blocked", () => {
     expect(store.getWorkItem(item.id)?.status).toBe("executing");
   });
 
+  it("does not count the summary its own move to review was posted as, even though it lands just after that move", async () => {
+    const item = todo();
+    const mover = session();
+    const handoff = await status(item.id, { status: "in_review", note: "Summary of the work, see the pull request." }, toolHeaders(mover.id));
+    expect(handoff.status).toBe(200);
+    expect(listComments(item.id).comments.map((c) => c.body)).toContain("Summary of the work, see the pull request.");
+
+    const cap = await status(item.id, { status: "blocked", blockKind: "needs_input" }, toolHeaders(mover.id));
+    expect([cap.status, cap.body.error]).toEqual([400, BLOCKED_NEEDS_COMMENT]);
+    expect(store.getWorkItem(item.id)?.status).toBe("in_review");
+
+    postBlockerComment(item.id, mover.id, "A real blocker, written after the hand-off.");
+    expect((await status(item.id, { status: "blocked" }, toolHeaders(mover.id))).status).toBe(200);
+  });
+
   it("does not count a deleted comment", async () => {
     const item = todo();
     const mover = session();

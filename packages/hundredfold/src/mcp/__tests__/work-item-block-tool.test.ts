@@ -45,9 +45,18 @@ describe("update_work_item — blocking is a comment first", () => {
     expect(note).not.toMatch(/blocked/);
   });
 
+  it("does not call an empty note the retired blocker note: the tool's own non-empty rule answers it, as for every status", async () => {
+    const { calls, ctx } = stub();
+    for (const note of ["", "   "]) {
+      const mcp = await update().handler({ id: "JIN-1", status: "blocked", note }, ctx).catch((err: Error) => err);
+      expect((mcp as Error).message).toMatch(/note must be a non-empty string when provided/);
+    }
+    expect(calls).toEqual([]);
+  });
+
   it.each([
     ["a note", "waiting on the vendor"],
-    ["an empty note", ""],
+    ["a note padded with whitespace", "  waiting  "],
   ])("refuses %s on a move to blocked with the route's own words, before any gateway call", async (_label, note) => {
     const { calls, ctx } = stub();
     const mcp = await update().handler({ id: "JIN-1", status: "blocked", note }, ctx).catch((err: Error) => err);

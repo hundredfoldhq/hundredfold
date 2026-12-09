@@ -61,6 +61,14 @@ describe("blockerCommentFor", () => {
     expect(blocker.blockerCommentFor(item.id, mine)).toBeUndefined();
   });
 
+  it("counts an escalation as a status change too: a comment from before it is not the reason for a later stop", () => {
+    const item = todo();
+    say(item.id, { body: "before the escalation" });
+    db.prepare("INSERT INTO work_item_events (id, work_item_id, kind, from_status, to_status, actor, detail, created_at) VALUES (?, ?, 'escalated', 'executing', 'blocked', 'x', NULL, ?)")
+      .run(`wie_${Math.random().toString(16).slice(2, 14).padEnd(12, "0")}`, item.id, new Date(Date.now() + 60_000).toISOString());
+    expect(blocker.blockerCommentFor(item.id, mine)).toBeUndefined();
+  });
+
   it("does not count a deleted comment", () => {
     const item = todo();
     const said = say(item.id);

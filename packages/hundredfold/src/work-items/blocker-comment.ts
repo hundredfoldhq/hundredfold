@@ -1,5 +1,6 @@
 import { initDb } from '../shared/db.js';
 import type { WorkItemComment } from './comments.js';
+import { reviewHandoffCommentId } from './review-handoff.js';
 import { withCommentMeta } from './comment-meta.js';
 
 /**
@@ -34,15 +35,17 @@ function rowToComment(row: Record<string, unknown>): WorkItemComment {
   };
 }
 
-/** When the Todo last changed status, or when it was created if it never has. */
-function windowStart(workItemId: string): string {
+/** The Todo's status moves, newest last: when it last changed status (or was created) and the comments the moves
+ *  themselves posted, which are summaries handed over with a move and not a reason to stop. */
+function movesOf(workItemId: string): { since: string; ownComments: Set<string> } {
   const db = initDb();
-  const move = db
-    .prepare("SELECT created_at FROM work_item_events WHERE work_item_id = ? AND kind = 'status_change' ORDER BY created_at DESC, rowid DESC LIMIT 1")
-    .pluck()
-    .get(workItemId) as string | undefined;
-  if (move) return move;
-  return (db.prepare('SELECT created_at FROM work_items WHERE id = ?').pluck().get(workItemId) as string | undefined) ?? '';
+  const moves = db
+    .prepare("SELECT id, created_at FROM work_item_events WHERE work_item_id = ? AND kind IN ('status_change', 'escalated') ORDER BY created_at, rowid")
+    .all(workItemId) as Array<{ id: string; created_at: string }>;
+  const ownComments = new Set(moves.map((move) => reviewHandoffCommentId(move.id)));
+  const last = moves.at(-1)?.created_at;
+  if (last) return { since: last, ownComments };
+  return { since: (db.prepare('SELECT created_at FROM work_items WHERE id = ?').pluck().get(workItemId) as string | undefined) ?? '', ownComments };
 }
 
 function isMover(comment: WorkItemComment, mover: BlockerMover): boolean {
@@ -55,13 +58,16 @@ function isMover(comment: WorkItemComment, mover: BlockerMover): boolean {
  * The newest live comment the mover wrote on the Todo since its last status
  * change: the blocker a move to `blocked` rests on. Identity is the
  * (kind, author) pair or the verified session, never a bare author string, so
- * an employee whose slug is "operator" is not the operator.
+ * an employee whose slug is "operator" is not the operator. The summary a move
+ * to review posted as a comment is not a blocker, even though it lands just after
+ * that move.
  */
 export function blockerCommentFor(workItemId: string, mover: BlockerMover): WorkItemComment | undefined {
   const db = initDb();
+  const { since, ownComments } = movesOf(workItemId);
   const rows = db
     .prepare('SELECT * FROM work_item_comments WHERE work_item_id = ? AND deleted_at IS NULL AND created_at >= ? ORDER BY created_at DESC, rowid DESC')
-    .all(workItemId, windowStart(workItemId)) as Record<string, unknown>[];
+    .all(workItemId, since) as Record<string, unknown>[];
   const comments = withCommentMeta(db, rows.map(rowToComment));
-  return comments.find((comment) => isMover(comment, mover));
+  return comments.find((comment) => !ownComments.has(comment.id) && isMover(comment, mover));
 }

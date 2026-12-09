@@ -29,7 +29,7 @@ function getComment(db: ReturnType<typeof initDb>, id: string): WorkItemComment 
   return row ? withCommentMeta(db, [rowToComment(row)])[0] : undefined;
 }
 
-function operationCommentId(key: string): string {
+export function operationCommentId(key: string): string {
   if (!key || key.length > 256) throw new Error('comment idempotency key must be between 1 and 256 characters');
   return `wic_${createHash('sha256').update(key).digest('hex').slice(0, 12)}`;
 }
