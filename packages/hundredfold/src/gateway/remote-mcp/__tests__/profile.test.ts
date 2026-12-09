@@ -91,6 +91,9 @@ describe("remote MCP tool profile", () => {
 
     const archive = (byName.get("archive_work_item")!.inputSchema.properties ?? {}) as Record<string, Record<string, unknown>>;
     expect(archive.cascade).toMatchObject({ type: "boolean" });
+    // The cascade has no dialog on this door; the override field is what the refusal tells the caller to send.
+    expect(archive.acceptOverride).toMatchObject({ type: "boolean" });
+    expect(update.acceptOverride).toMatchObject({ type: "boolean" });
   });
 
   it("tells the connector where to read an answer, not to wait for a wake", async () => {

@@ -11,6 +11,7 @@ import {
 import { TODO_WRITE_KEY } from '@/lib/query-keys'
 import { operatorSafeTodoError } from '@/lib/todos'
 import { closeGateCounts, type CloseGateCounts } from '@/lib/legal-targets'
+import { runConfirmingCascade } from '@/lib/cascade-close-confirm'
 import { PickerInline, PickerNote } from './picker-shell'
 import { AssigneePickerContent } from './picker-contents'
 import { isMemberIdentity } from '../attribution'
@@ -89,9 +90,9 @@ function useStatusLane(id: string | undefined, refusal: Refusal) {
     refusal.clear()
     // The shared lane patches every cache that holds this Todo — whichever one
     // the calling surface reads — so its row moves before the request resolves.
-    setStatus.mutate({ id, status, cascade: options?.cascade }, {
+    runConfirmingCascade(options?.cascade, id, status, () => setStatus.mutate({ id, status, cascade: options?.cascade }, {
       onError: (cause) => refusal.fromGateway(cause, 'The gateway refused the move'),
-    })
+    }))
   }, [id, setStatus, refusal])
 }
 
