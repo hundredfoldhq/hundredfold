@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
-  callbacks, createParent, dbModule, makeContext, makeEngine, queueModule, registry, resetCallbackState, workItems,
+  callbacks, createParent, dbModule, eventually, makeContext, makeEngine, queueModule, registry, resetCallbackState, workItems,
 } from "./helpers/callback-harness.js";
-import { withRouteBackedFetch } from "./helpers/callback-requests.js";
+import { postUserMessage, withRouteBackedFetch } from "./helpers/callback-requests.js";
 import { detachSessionFromTodo, reattachSessionToTodo } from "../../work-items/todo-detachments.js";
 
 /**
@@ -93,5 +93,23 @@ describe("T4: a Todo delivery claimed before the detach, tried after it", () => 
     expect(rowOf(delivery.id)).toEqual({ status: "dead_letter", reason: "todo-detached" });
     expect(notificationsOf(s.id)).toEqual([]);
     expect(prompts).toEqual([]);
+  });
+});
+
+describe("FR-015: a deliberate send_to_session to a detached session is still delivered", () => {
+  it("runs a turn on the message, and dead-letters nothing", async () => {
+    const todo = workItems.createWorkItem({ title: "Work deliberate", status: "executing", source: "delegation" });
+    const s = createParent("t4-deliberate");
+    workItems.linkSession(todo.id, s.id);
+    detachSessionFromTodo({ todoId: todo.id, sessionId: s.id, by: "operator" });
+    const seenPrompts: string[] = [];
+    const queue = new queueModule.SessionQueue();
+    const context = makeContext(makeEngine(seenPrompts), queue);
+
+    const sent = await postUserMessage(context, s.id, "a word from the operator");
+
+    expect(sent.status).not.toBe("not_delivered");
+    await eventually(() => expect(seenPrompts.filter((prompt) => prompt.includes("a word from the operator"))).toHaveLength(1));
+    expect(dbModule.initDb().prepare("SELECT COUNT(*) FROM callback_deliveries WHERE status = 'dead_letter'").pluck().get()).toBe(0);
   });
 });
