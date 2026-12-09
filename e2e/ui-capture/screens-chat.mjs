@@ -21,6 +21,41 @@ async function openFromList(page, title) {
 
 export const CHAT_SCREENS = [
   {
+    // A message sent into another session, and what came back: a short reply and a long one.
+    name: 'chat-session-messages',
+    title: 'Chat with session-to-session messages',
+    url: (f) => `/?session=${f.sessionMessagesSession}`,
+    ready: 'Ask the changelog reviewer for a wording pass',
+  },
+  {
+    // The long reply opened in place with Show more; the row stays where it is.
+    name: 'chat-session-messages-expanded',
+    title: 'Chat with session-to-session messages, long reply expanded',
+    url: (f) => `/?session=${f.sessionMessagesSession}`,
+    ready: 'Ask the changelog reviewer for a wording pass',
+    prepare: async (page) => {
+      // A build before the inline rows has no Show more: the screen is then the click-through it always was.
+      const more = page.getByRole('button', { name: 'Show more' })
+      if (await more.count()) await more.first().click()
+      await page.waitForTimeout(500)
+    },
+  },
+  {
+    // The sender's name clicked: the session opens in the app's own tabs, not a browser window.
+    name: 'chat-session-messages-opened',
+    viewports: ['desktop'],
+    title: 'Session-to-session message link, opened',
+    url: (f) => `/?session=${f.sessionMessagesSession}`,
+    ready: 'Ask the changelog reviewer for a wording pass',
+    prepare: async (page) => {
+      const link = page.getByRole('link', { name: 'Review the changelog wording' })
+      if (!(await link.count())) return // before the inline rows there is no link to follow
+      await link.first().click()
+      await page.getByRole('heading', { name: 'Review the changelog wording' }).or(page.getByText('Review the changelog wording', { exact: true }).first()).waitFor({ timeout: 10_000 })
+      await page.waitForTimeout(600)
+    },
+  },
+  {
     // Delegation cards in each state (replied, working) in a thread.
     name: 'chat-delegation',
     title: 'Chat with delegation cards',

@@ -167,7 +167,7 @@ export function AgentRelay({ data, timestamp, messageId, arriving, arrivalDelayM
               {`hop ${data.hops}`}
             </span>
           )}
-          <span aria-hidden="true" className="ml-auto shrink-0 text-[length:var(--text-caption2)] text-[var(--text-quaternary)] opacity-70 [font-variant-numeric:tabular-nums]">
+          <span aria-hidden="true" className="ml-auto shrink-0 text-[length:var(--text-caption2)] text-[var(--text-tertiary)] [font-variant-numeric:tabular-nums]">
             {time}
           </span>
         </div>
