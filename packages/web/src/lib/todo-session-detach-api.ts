@@ -53,9 +53,11 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 
 const e = encodeURIComponent
 
-/** `stop` is always sent: the gateway refuses to guess for a session that is still doing something. */
-export function detachTodoSession(todoId: string, sessionId: string, stop: boolean): Promise<TodoDetachResult> {
-  return post(`/api/work-items/${e(todoId)}/sessions/${e(sessionId)}/detach`, { stop })
+/** `stop` is sent only once the operator has chosen. Left out, the gateway answers 409 STOP_CHOICE_REQUIRED for a session
+ *  that is still doing something the client cannot see (an interrupted one awaiting a restart resume); an explicit
+ *  `stop: false` would detach it without asking. */
+export function detachTodoSession(todoId: string, sessionId: string, stop?: boolean): Promise<TodoDetachResult> {
+  return post(`/api/work-items/${e(todoId)}/sessions/${e(sessionId)}/detach`, stop === undefined ? {} : { stop })
 }
 
 export function reattachTodoSession(todoId: string, sessionId: string): Promise<TodoReattachResult> {

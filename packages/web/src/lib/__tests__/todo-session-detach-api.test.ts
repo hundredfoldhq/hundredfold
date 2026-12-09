@@ -14,6 +14,15 @@ describe("todo session detach wire", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/work-items/TSK-1/sessions/s%2F1/detach", expect.objectContaining({ method: "POST", body: '{"stop":true}' }))
   })
 
+  it("leaves stop out when no choice was made, so the gateway can ask", async () => {
+    fetchMock.mockResolvedValue(json(200, { detached: true }))
+    await detachTodoSession("TSK-1", "s1")
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({})
+    fetchMock.mockClear()
+    await detachTodoSession("TSK-1", "s1", false)
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({ stop: false })
+  })
+
   it("posts the re-attach", async () => {
     fetchMock.mockResolvedValue(json(200, { reattached: true }))
     await reattachTodoSession("TSK-1", "s1")

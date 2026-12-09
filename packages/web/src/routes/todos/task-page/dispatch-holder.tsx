@@ -47,7 +47,7 @@ function HolderRow({
   const directory = useSessionDirectory()
   const entry = directory?.[holder]
   const node = tree?.roots.find((root) => root.id === holder)
-  const summary = holderSummary(entry?.employee, node?.status ?? entry?.status, byName)
+  const summary = holderSummary(entry?.employee, byName)
   const label = sessionRefLabel(holder, directory, byName)
   return (
     <div data-testid="rail-dispatch-held" data-code={dispatch.code} data-session-id={holder} title={dispatch.reason} className="flex min-h-[34px] items-center gap-2 text-[13px]">
@@ -86,8 +86,7 @@ function DetachHolder({ holder, label, needsChoice }: { holder: string; label: s
   )
 }
 
-/** "Held by Mason's idle session". */
-function holderSummary(employee: string | null | undefined, status: string | null | undefined, byName: Map<string, Employee>): string {
-  const owner = employee ? `${displayNameOf(employee, byName)}'s` : "a"
-  return `Held by ${owner} ${status ? `${status} ` : ""}session`
+/** "Held by Mason's session". The state is left to the tree row below, so the two never disagree. */
+function holderSummary(employee: string | null | undefined, byName: Map<string, Employee>): string {
+  return `Held by ${employee ? `${displayNameOf(employee, byName)}'s` : "a"} session`
 }

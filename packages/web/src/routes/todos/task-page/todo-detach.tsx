@@ -28,7 +28,8 @@ export interface DetachTarget {
 }
 
 /** A session needs the stop choice while it is running, paused, or has background work the turn left behind.
- *  The gateway has the last word (an interrupted session awaiting a restart resume also needs it); its refusal reopens the dialog. */
+ *  The gateway has the last word (an interrupted session awaiting a restart resume also needs it): with no choice made
+ *  the request carries no `stop`, and its 409 STOP_CHOICE_REQUIRED reopens the dialog. */
 export function needsStopChoice(node: Pick<SessionTreeNodeWire, "status" | "backgroundActivity" | "delegatedActivity">): boolean {
   if (node.status === "running" || isSessionWaiting(node.status)) return true
   return pendingWork(node.backgroundActivity, node.delegatedActivity, Date.now()) !== null
@@ -56,7 +57,7 @@ export function useTodoDetach(): TodoDetachController | null {
   return useContext(Controller)
 }
 
-type Call = { kind: "detach"; sessionId: string; stop: boolean; target: DetachTarget } | { kind: "reattach"; sessionId: string }
+type Call = { kind: "detach"; sessionId: string; stop?: boolean; target: DetachTarget } | { kind: "reattach"; sessionId: string }
 
 export function TodoDetachProvider({ todoId, children }: { todoId: string; children: ReactNode }) {
   const qc = useQueryClient()
@@ -87,7 +88,7 @@ export function TodoDetachProvider({ todoId, children }: { todoId: string; child
   const request = useCallback((target: DetachTarget) => {
     setRefusal(null)
     if (target.needsChoice) setDialog(target)
-    else act.mutate({ kind: "detach", sessionId: target.sessionId, stop: false, target })
+    else act.mutate({ kind: "detach", sessionId: target.sessionId, target })
   }, [act])
 
   const value: TodoDetachController = {

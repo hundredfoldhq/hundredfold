@@ -96,7 +96,7 @@ beforeEach(() => {
 })
 
 describe("tree row Detach", () => {
-  it("asks for the stop choice on a running session, with Stop and detach focused, and always sends an explicit stop", async () => {
+  it("asks for the stop choice on a running session, with Stop and detach focused, and sends the choice made", async () => {
     getTree.mockResolvedValue(tree({ roots: [node({ id: "s1", status: "running" })], dispatch: { allowed: false, code: "EXISTING_EXECUTION", sessionId: "s1", reason: "held" } }))
     renderTask()
     fireEvent.click(await screen.findByTestId("session-tree-detach-s1"))
@@ -119,11 +119,11 @@ describe("tree row Detach", () => {
     await waitFor(() => expect(detach).toHaveBeenCalledWith("TSK-12", "s1", false))
   })
 
-  it("detaches a finished session at once, with an explicit stop false", async () => {
+  it("detaches a finished session at once, leaving the stop choice out for the gateway to judge", async () => {
     getTree.mockResolvedValue(tree({ roots: [node({ id: "s1", status: "idle" })] }))
     renderTask()
     fireEvent.click(await screen.findByTestId("session-tree-detach-s1"))
-    await waitFor(() => expect(detach).toHaveBeenCalledWith("TSK-12", "s1", false))
+    await waitFor(() => expect(detach).toHaveBeenCalledWith("TSK-12", "s1", undefined))
     expect(screen.queryByTestId("detach-dialog")).toBeNull()
   })
 
@@ -189,9 +189,9 @@ describe("rail Dispatch", () => {
     renderTask()
     const line = await screen.findByTestId("rail-dispatch-held")
     expect(screen.queryByTestId("rail-dispatch")).toBeNull()
-    expect(line.textContent).toContain("Held by Mason's idle session")
+    expect(line.textContent).toContain("Held by Mason's session")
     fireEvent.click(within(line).getByTestId("rail-dispatch-held-detach"))
-    await waitFor(() => expect(detach).toHaveBeenCalledWith("TSK-12", "s1", false))
+    await waitFor(() => expect(detach).toHaveBeenCalledWith("TSK-12", "s1", undefined))
     expect(within(line).getByTestId("rail-dispatch-held-open")).toBeTruthy()
   })
 
