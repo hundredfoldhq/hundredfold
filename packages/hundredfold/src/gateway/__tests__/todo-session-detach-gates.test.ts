@@ -1,5 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
+  assignAsOperator,
   assignedTodo,
   backgroundActivity,
   call,
@@ -106,6 +110,76 @@ describe("A2: a detach does not un-spend the Dispatcher", () => {
     expect(eventsOf(relinkItem.id, "delegation_landed")).toHaveLength(0);
     expect(eventsOf(relinkItem.id, "session_linked").filter((event) => event.actor === `session:${d2}` && event.detail?.via === "delegation")).toHaveLength(1);
     expect(authority.isSpentDispatcher(dispatcherSession(d2))).toBe(true);
+  });
+});
+
+describe("A2: what does and does not spend the Dispatcher", () => {
+  it("leaves D1 un-spent when S is detached and re-attached before any brief has landed", async () => {
+    const item = assignedTodo("Detach and re-attach before a hand-off");
+    const dispatcherId = (await dispatch(item.id)).body.sessionId as string;
+    const idle = linkedAttempt(item.id, "first-worker", "idle", "unspent:1");
+
+    expect((await detachOnly(item.id, idle.id)).status).toBe(200);
+    expect((await call("POST", `${detachUrl(item.id, idle.id)}`.replace("/detach", "/reattach"), {})).status).toBe(200);
+
+    expect(eventsOf(item.id, "delegation_landed")).toHaveLength(0);
+    expect(authority.isSpentDispatcher(dispatcherSession(dispatcherId))).toBe(false);
+    // Nothing was handed off, so D1 can still route: its delegation lands in the re-attached session.
+    const landed = await delegate(dispatcherId, item.id, "first-worker");
+    expect(landed.status).toBe(200);
+    expect(landed.body.sessionId).toBe(idle.id);
+    expect(authority.isSpentDispatcher(dispatcherSession(dispatcherId))).toBe(true);
+  });
+
+  it("keeps D1 spent when the Todo is reassigned after its hand-off", async () => {
+    const item = assignedTodo("Reassigned after the hand-off");
+    const dispatcherId = (await dispatch(item.id)).body.sessionId as string;
+    expect((await delegate(dispatcherId, item.id, "first-worker")).status).toBe(201);
+
+    expect((await assignAsOperator(item.id, "second-worker")).status).toBe(200);
+
+    expect(authority.isSpentDispatcher(dispatcherSession(dispatcherId))).toBe(true);
+    const again = await delegate(dispatcherId, item.id, "second-worker");
+    expect(again.status).toBe(403);
+    expect(sessionsOf(item.id, "second-worker")).toHaveLength(0);
+  });
+
+  it("writes delegation_landed only from a real landing, as the authenticated delegator, whatever the body says", async () => {
+    const item = assignedTodo("Spoofed landing");
+    const dispatcherId = (await dispatch(item.id)).body.sessionId as string;
+    const idle = linkedAttempt(item.id, "first-worker", "idle", "spoof:1");
+    const spoof = await callAs(dispatcherId, "POST", "/api/delegations", {
+      workItemId: item.id, employee: "first-worker", task: "Carry on.",
+      actor: "session:someone-else", kind: "delegation_landed", via: "delegation",
+    });
+    expect(spoof.status).toBe(200);
+    expect(spoof.body.sessionId).toBe(idle.id);
+
+    const landed = eventsOf(item.id, "delegation_landed");
+    expect(landed).toHaveLength(1);
+    expect(landed[0]).toMatchObject({ actor: `session:${dispatcherId}`, detail: { sessionId: idle.id, via: "delegation" } });
+
+    // Nothing else a caller can do on the Todo writes one.
+    const before = eventsOf(item.id, "delegation_landed").length;
+    await callAs(idle.id, "POST", `/api/work-items/${item.id}/comments`, { body: "delegation_landed", kind: "delegation_landed" });
+    await call("POST", `/api/work-items/${item.id}/comments`, { body: "operator note", kind: "delegation_landed", actor: `session:${dispatcherId}` });
+    await call("POST", `/api/work-items/${item.id}/status`, { status: "blocked", note: "kind delegation_landed", kind: "delegation_landed" });
+    expect(eventsOf(item.id, "delegation_landed")).toHaveLength(before);
+  });
+
+  it("has exactly one writer of the event in the source: the landing helper", () => {
+    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+    const writers: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name === "__tests__" || entry.name === "node_modules") continue;
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (/\.tsx?$/.test(entry.name) && /kind:\s*["']delegation_landed["']/.test(fs.readFileSync(full, "utf8"))) writers.push(path.relative(root, full));
+      }
+    };
+    walk(root);
+    expect(writers).toEqual([path.join("gateway", "delegation-handoff.ts")]);
   });
 });
 
