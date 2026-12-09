@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-09
 
-**Status**: Draft, awaiting the spec gate
+**Status**: Approved at the spec gate on 2026-12-09, as written (see Gate decisions)
 
 **Input**: The operator can remove the association between a Todo and a session that worked
 it, so the Todo stops showing that session's tree and a fresh run can be started and shown
@@ -259,6 +259,15 @@ session from a Todo in this version.
 - Tagging a specific session in a Todo comment (a separate Todo).
 - An MCP tool for agents to detach sessions from Todos.
 - Preventing sessions from using `spawn_session` where a tracked delegation was meant.
+
+## Gate decisions (2026-12-09)
+
+The operator approved the spec as written, including the three defaults put to the gate:
+
+1. A detached session left running may comment but may not change the Todo's status,
+   assignee or dispatch settings (FR-007).
+2. Re-attach is refused while a newer live session of the same employee works the Todo (FR-008).
+3. Detaching the only worker leaves the Todo `executing`; no automatic status move.
 
 ## Assumptions
 
