@@ -31,9 +31,26 @@ export function localStatus(local: LocalSpeech): VoiceProviderStatus {
   return local.client.status();
 }
 
+const FINAL_TIMEOUT_BASE_MS = 30_000;
+const FINAL_TIMEOUT_MS_PER_AUDIO_MS = 2;
+const FINAL_TIMEOUT_MAX_MS = 120_000;
+
+/**
+ * How long a local final transcript may take: a fixed allowance, plus twice the utterance's own length, up to a ceiling.
+ *
+ * The sidecar's one decoder works through its queue in order, and on a host with no CPU to spare recognition takes many
+ * times its normal time, so the utterance behind a stalled one waits too. A sidecar that has exited fails every decode in
+ * flight at once, and one that hangs is caught by its ping watchdog within about 45 s, so this only has to cover a decode
+ * that is alive and slow. Giving up sooner threw the person's speech away and failed everything queued behind it.
+ */
+export function localFinalTimeoutMs(audioMs: number): number {
+  return Math.min(FINAL_TIMEOUT_BASE_MS + FINAL_TIMEOUT_MS_PER_AUDIO_MS * Math.max(audioMs, 0), FINAL_TIMEOUT_MAX_MS);
+}
+
 export class LocalSttProvider implements SttProvider {
   readonly id = "local";
   readonly partials = true;
+  readonly finalTimeoutMs = localFinalTimeoutMs;
 
   constructor(private readonly local: LocalSpeech) {}
 

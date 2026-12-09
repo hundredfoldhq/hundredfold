@@ -53,6 +53,11 @@ export interface SttProvider {
   /** Whether `partial` events arrive while the user speaks (false for batch providers). */
   readonly partials: boolean;
   open(options: SttStreamOptions): SttStream;
+  /**
+   * How long, in ms, the final transcript of an utterance of `audioMs` may take after the utterance ends before the
+   * capture gives up on it. Absent: the capture's default.
+   */
+  finalTimeoutMs?(audioMs: number): number;
   status(): VoiceProviderStatus;
   /** Release long-lived resources (sockets, sidecars). */
   close?(): void;

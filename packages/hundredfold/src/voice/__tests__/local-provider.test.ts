@@ -48,6 +48,12 @@ function collect(stream: { on(handler: (event: SttEvent) => void): void }): SttE
 }
 
 describe("local STT", () => {
+  it("allows a final more than the default wait, and longer for a longer utterance, because a busy host slows its one decoder", () => {
+    const provider = new LocalSttProvider(local());
+    expect(provider.finalTimeoutMs(1_000)).toBeGreaterThan(15_000);
+    expect(provider.finalTimeoutMs(30_000)).toBeGreaterThan(provider.finalTimeoutMs(1_000));
+  });
+
   it("emits partials while speech continues and one final at end()", async () => {
     const speech = local();
     await speech.client.ensureReady(); // a cold process start under load would eat the partial ticks

@@ -105,6 +105,7 @@ export class FakeStt implements SttProvider {
   partials = true;
   available = true;
   reason: string | undefined;
+  finalTimeoutMs?: (audioMs: number) => number;
   streams: FakeSttStream[] = [];
   open(options: SttStreamOptions): SttStream {
     const stream = new FakeSttStream(options);

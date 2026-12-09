@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { UtteranceCapture, vadLagFor, type FinishedUtterance } from "../utterance-capture.js";
 import { VAD_HOLD_MS } from "../sidecar/client.js";
+import { localFinalTimeoutMs } from "../providers/local.js";
 import { FakeClock, FakeStt, FakeVad } from "./fakes.js";
 
 /** 20 ms of 16 kHz PCM16 mono. */
 const FRAME = Buffer.alloc(640, 3);
 
-function make(over: { pushToTalk?: boolean; prerollMs?: number; maxUtteranceMs?: number; tailMs?: number; vadLagMs?: number; unfinishedHoldMs?: number; interrupted?: { silenceMs: number; resumeLagMs?: number; active: () => boolean } } = {}) {
+function make(over: { pushToTalk?: boolean; prerollMs?: number; maxUtteranceMs?: number; tailMs?: number; vadLagMs?: number; unfinishedHoldMs?: number; finalTimeoutMs?: (audioMs: number) => number; interrupted?: { silenceMs: number; resumeLagMs?: number; active: () => boolean } } = {}) {
   const clock = new FakeClock();
   const stt = new FakeStt();
+  stt.finalTimeoutMs = over.finalTimeoutMs;
   const vad = new FakeVad();
   const log: string[] = [];
   const finals: FinishedUtterance[] = [];
@@ -111,16 +113,14 @@ describe("UtteranceCapture, hands-free", () => {
   it("a final that never comes is given up on", () => {
     const { vad, stt, clock, log, feed } = make({ prerollMs: 0 });
     vad.start(0); feed(3); vad.end();
-    clock.advance(29_000);
-    expect(log).not.toContain("failed:u1");
-    clock.advance(2_000);
+    clock.advance(16_000);
     expect(log).toContain("failed:u1");
     stt.last().final("too late");
     expect(log.filter((l) => l.startsWith("final"))).toEqual([]);
   });
 
-  it("a final that is only slow is still delivered, as a recognizer on a busy host is", () => {
-    const { vad, stt, clock, log, finals, feed } = make({ prerollMs: 0 });
+  it("a provider that names its own wait is given that long, not the default", () => {
+    const { vad, stt, clock, log, finals, feed } = make({ prerollMs: 0, finalTimeoutMs: localFinalTimeoutMs });
     vad.start(0); feed(50); vad.end();
     clock.advance(25_000); // far past what a healthy recognizer takes
     expect(log).not.toContain("failed:u1");
@@ -129,16 +129,34 @@ describe("UtteranceCapture, hands-free", () => {
     expect(log.filter((l) => l.startsWith("failed"))).toEqual([]);
   });
 
-  it("a longer utterance is given longer to be recognized, up to a ceiling", () => {
-    const long = make({ prerollMs: 0 });
+  it("a provider error fails the utterance at once whatever wait the provider names", () => {
+    const { vad, stt, log, feed } = make({ prerollMs: 0, finalTimeoutMs: localFinalTimeoutMs });
+    vad.start(0); feed(50); vad.end();
+    stt.last().emit({ type: "error", message: "the sidecar went away" });
+    expect(log).toContain("failed:u1");
+  });
+
+  it("a local final that never comes is given up on once its wait has run out", () => {
+    const { vad, stt, clock, log, feed } = make({ prerollMs: 0, finalTimeoutMs: localFinalTimeoutMs });
+    vad.start(0); feed(3); vad.end();
+    clock.advance(29_000);
+    expect(log).not.toContain("failed:u1");
+    clock.advance(2_000);
+    expect(log).toContain("failed:u1");
+    stt.last().final("too late");
+    expect(log.filter((l) => l.startsWith("final"))).toEqual([]);
+  });
+
+  it("a longer local utterance is given longer to be recognized, up to a ceiling", () => {
+    const long = make({ prerollMs: 0, finalTimeoutMs: localFinalTimeoutMs });
     long.vad.start(0); long.feed(1500); long.vad.end(); // 30 s of speech
     long.clock.advance(80_000);
     expect(long.log).not.toContain("failed:u1");
     long.clock.advance(11_000);
     expect(long.log).toContain("failed:u1");
 
-    const longest = make({ prerollMs: 0 });
-    longest.vad.start(0); longest.feed(3000); longest.vad.end(); // the 60 s an utterance may last
+    const longest = make({ prerollMs: 0, finalTimeoutMs: localFinalTimeoutMs });
+    longest.vad.start(0); longest.feed(3000); longest.vad.end(); // 60 s, the most make() lets an utterance last
     longest.clock.advance(119_000);
     expect(longest.log).not.toContain("failed:u1");
     longest.clock.advance(2_000);
