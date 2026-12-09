@@ -5,12 +5,14 @@ import { compactEmployeeRole } from "../shared/employee-role.js";
 import { readJsonBody } from "./http-helpers.js";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
 import type { Employee, OrgNode } from "../shared/types.js";
+import type { EmployeeUpdate } from "./org.js";
 import type { RemoteExecutionConfig } from "../shared/config-types.js";
 import { claudeProfileWire } from "../shared/claude-profile.js";
 import type { ApiContext } from "./api.js";
 import { departmentScopeOf } from "./department-registry.js";
 import { departmentChangeRefusal, scopedEmployeeRefusal } from "./org-department-check.js";
 import { strandedByEmployeeMove, strandingMessage } from "./department-scope/stranding.js";
+import { fallbackCascadeReports, planFallbackCascade, splitApplyToReports, writeFallbackCascade, type FallbackCascadeOutcome, type FallbackCascadeUpdates } from "./org-fallback-cascade.js";
 
 /** Wire shape for the org list: the persona is replaced by its compact role. */
 function employeeView(node: OrgNode): Record<string, unknown> {
@@ -73,6 +75,8 @@ export async function employeePayload(name: string, context: ApiContext): Promis
   return {
     ...emp,
     claudeProfile: claudeProfileWire(emp),
+    // Who `applyToReports` would write a changed fallback to.
+    fallbackReports: fallbackCascadeReports(roster, name),
     ...(node
       ? { parentName: node.parentName, directReports: node.directReports, depth: node.depth, chain: node.chain }
       : { parentName: null, directReports: [], depth: 0, chain: [name] }),
@@ -105,6 +109,36 @@ function employeeUpdateRefusal(name: string, current: Employee, updates: { depar
   return confined ? { error: `${name} cannot be updated: ${confined}` } : null;
 }
 
+type PatchPlan =
+  | { ok: false; status: number; body: Record<string, unknown> }
+  | { ok: true; updates: EmployeeUpdate; cascade: FallbackCascadeUpdates | undefined };
+
+const refusal = (status: number, error: string): PatchPlan => ({ ok: false, status, body: { error } });
+
+/** Everything a PATCH checks before it writes a file: the body, the update, the department rules and, with `applyToReports`, each report's chain. */
+async function planEmployeePatch(context: ApiContext, name: string, body: Record<string, unknown>): Promise<PatchPlan | "unknown"> {
+  // `applyToReports` is a request flag, not an employee field: it writes the new
+  // `fallback` to everyone below the employee too, and nothing else.
+  const split = splitApplyToReports(body);
+  if (!split.ok) return refusal(400, split.error);
+
+  const { validateEmployeeUpdate } = await import("./org.js");
+  const { orgRegistry } = await import("./org-registry.js");
+  const registry = orgRegistry(context.getConfig());
+  const current = registry.get(name);
+  if (!current) return "unknown";
+
+  const result = validateEmployeeUpdate(context.getConfig(), current, split.fields);
+  if (!result.ok) return refusal(400, result.error || "invalid update");
+
+  const refused = employeeUpdateRefusal(name, current, result.updates!, context.getConfig().remote);
+  if (refused) return { ok: false, status: 409, body: refused };
+
+  if (!split.apply) return { ok: true, updates: result.updates!, cascade: undefined };
+  const cascade = planFallbackCascade(context.getConfig(), registry, name, result.updates!.fallback ?? null);
+  return cascade.ok ? { ok: true, updates: result.updates!, cascade: cascade.updates } : { ok: false, status: 400, body: cascade.body };
+}
+
 // Fields are whitelisted and validated by org.ts; this route only wires it up.
 async function patchEmployee(
   req: HttpRequest,
@@ -117,29 +151,34 @@ async function patchEmployee(
   const body = _parsed.body;
   if (!isJsonObject(body)) return badRequest(res, "update body must be a JSON object");
 
-  const { updateEmployeeYaml, validateEmployeeUpdate } = await import("./org.js");
-  const { orgRegistry, refreshOrg } = await import("./org-registry.js");
-  const current = orgRegistry(context.getConfig()).get(name);
-  if (!current) return notFound(res);
+  const plan = await planEmployeePatch(context, name, body);
+  if (plan === "unknown") return notFound(res);
+  if (!plan.ok) return json(res, plan.body, plan.status);
 
-  const result = validateEmployeeUpdate(context.getConfig(), current, body);
-  if (!result.ok) return badRequest(res, result.error || "invalid update");
-
-  const refused = employeeUpdateRefusal(name, current, result.updates!, context.getConfig().remote);
-  if (refused) return json(res, refused, 409);
-
-  const wrote = updateEmployeeYaml(name, result.updates!);
+  const { updateEmployeeYaml } = await import("./org.js");
+  const wrote = updateEmployeeYaml(name, plan.updates);
   if (!wrote) return notFound(res);
+  const outcome = plan.cascade ? writeFallbackCascade(plan.cascade) : undefined;
 
   // G1: synchronously refresh the in-memory registry (and drop warm PTYs) so an
   // immediate session spawn sees the new persona/model — don't wait for the watcher.
   context.reloadOrg?.();
 
+  await respondUpdated(res, context, name, outcome);
+}
+
+/** The PATCH answer: the employee as the roster now holds it, and what a cascade did (207 when a report's file could not be written). */
+async function respondUpdated(res: ServerResponse, context: ApiContext, name: string, outcome: FallbackCascadeOutcome | undefined): Promise<void> {
+  const { refreshOrg } = await import("./org-registry.js");
   // The write announces itself to the read owner rather than trusting the
   // optional reloadOrg hook to have done it — otherwise the response echoes the
   // pre-write cache back to whoever just made the change.
-  const updated = refreshOrg(context.getConfig()).registry.get(name);
-  json(res, { status: "ok", employee: updated ?? null });
+  const registry = refreshOrg(context.getConfig()).registry;
+  const updated = registry.get(name);
+  const employee = updated ? { ...updated, fallbackReports: fallbackCascadeReports(registry, name) } : null;
+  if (!outcome) return json(res, { status: "ok", employee });
+  const partial = outcome.failed.length > 0;
+  json(res, { status: partial ? "partial" : "ok", employee, cascade: outcome }, partial ? 207 : 200);
 }
 
 async function handleOrgReads(res: ServerResponse, route: ParsedRoute, context: ApiContext): Promise<boolean> {

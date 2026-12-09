@@ -12,6 +12,7 @@ import type { Session } from "../shared/types.js";
 import type { UpdateSessionFields } from "../sessions/registry.js";
 import { fallbackTargetRefusal, parseFallbackTargetPatch, prospectiveSession } from "../sessions/fallback-target.js";
 import { sessionFallbackView } from "../sessions/session-fallback.js";
+import { fallbackDescendantCount } from "./session-fallback-cascade.js";
 import type { ApiContext } from "./api.js";
 
 /**
@@ -64,7 +65,8 @@ export function fallbackViewFor(session: Session, context: ApiContext, scopedCal
   const health = engineHealthForTarget(readEngineHealth(), isRemoteTarget(employee) ? employee : undefined);
   const limits = latestLimitReadings(config, employeeLimitAccounts(employee, session.engine));
   const view = sessionFallbackView(config, getModelRegistry(config), session, employee, { health, limits });
-  return scopedCaller ? withoutUsage(view) : view;
+  const shown = session.id ? { ...view, childSessions: fallbackDescendantCount(session.id) } : view;
+  return scopedCaller ? withoutUsage(shown) : shown;
 }
 
 /**

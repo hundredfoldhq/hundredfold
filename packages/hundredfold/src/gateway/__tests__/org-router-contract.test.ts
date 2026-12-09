@@ -58,7 +58,8 @@ describe("org routes still answer identically through handleOrgApi", () => {
   it("GET /api/org/employees/:name returns the employee with its hierarchy edges, 404 for unknown", async () => {
     const r = await call("GET", "/api/org/employees/worker");
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ ...WORKER, persona: PERSONA, ...EDGES, claudeProfile: null });
+    // fallbackReports: who a fallback saved with applyToReports reaches (nobody reports to the worker here).
+    expect(r.body).toEqual({ ...WORKER, persona: PERSONA, ...EDGES, claudeProfile: null, fallbackReports: [] });
 
     const missing = await call("GET", "/api/org/employees/ghost");
     expect(missing.status).toBe(404);
@@ -69,7 +70,7 @@ describe("org routes still answer identically through handleOrgApi", () => {
     const ok = await call("PATCH", "/api/org/employees/worker", { model: "gpt-5.5" });
     expect(ok.status).toBe(200);
     // The persisted employee comes back whole; the compact role is list-only.
-    expect(ok.body).toEqual({ status: "ok", employee: { ...WORKER, model: "gpt-5.5", persona: PERSONA } });
+    expect(ok.body).toEqual({ status: "ok", employee: { ...WORKER, model: "gpt-5.5", persona: PERSONA, fallbackReports: [] } });
 
     const bad = await call("PATCH", "/api/org/employees/worker", { rank: "boss" });
     expect(bad.status).toBe(400);

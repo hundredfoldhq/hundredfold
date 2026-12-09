@@ -3,6 +3,7 @@ import { ArrowRightLeftIcon } from '@/components/ui/icon'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent } from '@/components/ui/dropdown-menu'
 import { FallbackTargetPicker } from './fallback-target-picker'
 import { FallbackModeMenu } from './fallback-mode-menu'
+import { FallbackChildrenDialog } from './fallback-children-dialog'
 import { useFallbackMode, type FallbackSave, type FallbackSubscribe } from './use-fallback-view'
 import {
   fallbackChipText,
@@ -57,6 +58,38 @@ function ChipButton({ local, disabled }: { local: SessionFallbackView; disabled?
   )
 }
 
+type Asked = { kind: 'mode'; value: string } | { kind: 'target'; choice: FallbackTargetChoice | null }
+
+/**
+ * The question a change on a session with child sessions asks first. `askMode` / `askTarget` take over a
+ * change (closing the menu) and return true when there are children to ask about; `answer` then sends it to
+ * this session alone or to the ones beneath it too. A refusal, or a child that could not be written, reopens
+ * the menu, where the reason is shown.
+ */
+function useChildrenAsk(
+  children: number,
+  mode: string | undefined,
+  send: { pick: (value: string, applyToChildren?: boolean) => Promise<boolean>; pickTarget: (choice: FallbackTargetChoice | null, applyToChildren?: boolean) => Promise<boolean> },
+  menu: { close: () => void; reopen: () => void },
+) {
+  const [ask, setAsk] = useState<Asked | null>(null)
+  const take = (asked: Asked) => { menu.close(); setAsk(asked); return true }
+  const answer = (applyToChildren: boolean) => {
+    const asked = ask
+    setAsk(null)
+    if (!asked) return
+    const sent = asked.kind === 'mode' ? send.pick(asked.value, applyToChildren) : send.pickTarget(asked.choice, applyToChildren)
+    void sent.then((ok) => { if (!ok) menu.reopen() })
+  }
+  return {
+    ask,
+    answer,
+    cancel: () => setAsk(null),
+    askMode: (value: string) => children > 0 && value !== mode && take({ kind: 'mode', value }),
+    askTarget: (choice: FallbackTargetChoice | null) => children > 0 && take({ kind: 'target', choice }),
+  }
+}
+
 /**
  * Chip beside the model selector showing what happens when the session hits a
  * usage limit, with a menu to change the mode and to choose the model it falls
@@ -64,16 +97,22 @@ function ChipButton({ local, disabled }: { local: SessionFallbackView; disabled?
  */
 export function FallbackModeChip({ sessionId, view, disabled, subscribe, save }: FallbackModeChipProps) {
   const { local, error, pick, pickTarget } = useFallbackMode(sessionId, view, subscribe, save)
+  // A change made on a session that already has child sessions asks whether they take it too (none of them
+  // inherit it once spawned). The new-chat screen has no session yet, so nothing beneath it.
+  const children = save ? 0 : local?.childSessions ?? 0
   // The menu is the mode list, or the model picker the "Choose fallback model…" row opens in its place.
   const [open, setOpen] = useState(false)
   const [panel, setPanel] = useState<'mode' | 'pick'>('mode')
   // A target change closes the menu once the server has taken it; a refusal goes back to the list, which shows why.
+  const childAsk = useChildrenAsk(children, local?.mode, { pick, pickTarget }, { close: () => setOpen(false), reopen: () => { setPanel('mode'); setOpen(true) } })
   const applyTarget = (choice: FallbackTargetChoice | null) => {
+    if (childAsk.askTarget(choice)) return
     void pickTarget(choice).then((ok) => { if (ok) setOpen(false); else setPanel('mode') })
   }
   if (!local) return null
 
   return (
+    <>
     <DropdownMenu open={open} onOpenChange={(next) => { setOpen(next); if (next) setPanel('mode') }}>
       <ChipButton local={local} disabled={disabled} />
       <DropdownMenuContent
@@ -86,9 +125,11 @@ export function FallbackModeChip({ sessionId, view, disabled, subscribe, save }:
         {panel === 'pick' ? (
           <FallbackTargetPicker view={local} onBack={() => setPanel('mode')} onChoose={applyTarget} />
         ) : (
-          <FallbackModeMenu local={local} error={error} onPick={pick} onChooseModel={() => setPanel('pick')} onUseConfig={() => applyTarget(null)} />
+          <FallbackModeMenu local={local} error={error} onPick={(value) => { if (!childAsk.askMode(value)) void pick(value) }} onChooseModel={() => setPanel('pick')} onUseConfig={() => applyTarget(null)} />
         )}
       </DropdownMenuContent>
     </DropdownMenu>
+    {childAsk.ask && <FallbackChildrenDialog count={children} onChoose={childAsk.answer} onCancel={childAsk.cancel} />}
+    </>
   )
 }

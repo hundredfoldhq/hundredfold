@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { PageLayout } from "@/components/page-layout";
 import { useSettings } from "@/routes/settings-provider";
 import { PRODUCT_NAME, LEGACY_PORTAL_NAME } from "@/lib/brand"
+import { useEscapeToClose } from "./use-escape-to-close";
 
 const OrgMap = lazy(() =>
   import("@/components/org/org-map").then((m) => ({ default: m.OrgMap })),
@@ -104,16 +105,7 @@ export default function OrgPage() {
     }
   }, [panelOpen]);
 
-  // ESC closes panel
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape" && panelOpen) {
-        openPanel(null);
-      }
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [panelOpen, openPanel]);
+  useEscapeToClose(panelOpen, () => openPanel(null));
 
   const handleSelectEmployee = useCallback((emp: Employee) => {
     setSelected(emp);

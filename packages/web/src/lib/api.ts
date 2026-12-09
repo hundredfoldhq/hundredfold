@@ -92,6 +92,7 @@ export interface Employee {
   remoteUser?: string;
   remoteClaudeConfigDir?: string; // the employee's Claude profile directory on that host
   fallback?: import("@hundredfold/fallback-chain-wire").FallbackWrittenEntry[]; // chain override; absent inherits, [] is none
+  fallbackReports?: string[]; // who a fallback saved with applyToReports reaches: the employee's reports, by the gateway's rules
 }
 
 /** Editable employee fields accepted by PATCH /api/org/employees/:name; `name` is immutable and omitted. */
@@ -107,6 +108,20 @@ export interface EmployeeUpdate {
   cliFlags?: string[];
   alwaysNotify?: boolean;
   fallback?: import("@hundredfold/fallback-chain-wire").FallbackWrittenEntry[] | null; // null removes the override (inherit)
+  /** Not a field: with `fallback`, writes that chain to the employee's reports too. */
+  applyToReports?: boolean;
+}
+
+/** What `applyToReports` did: the reports written, and those whose file could not be (the status is 207 then). */
+/** What `applyToChildren` on a session update did to the sessions beneath it. */
+export interface SessionFallbackCascade {
+  changed: { sessionId: string; employee: string | null; title: string | null }[]
+  failed: { sessionId: string; error: string }[]
+}
+
+export interface FallbackCascadeResult {
+  changed: string[];
+  failed: { name: string; error: string }[];
 }
 
 export interface OrgWarning {
@@ -664,8 +679,8 @@ export const api = {
   getSessionWaits: (id: string, signal?: AbortSignal) =>
     get<SessionWaitsResponse>(`/api/sessions/${encodeURIComponent(id)}/waits`, signal ? { signal } : undefined),
   getSessionChildren: (id: string) => get<Record<string, unknown>[]>(`/api/sessions/${id}/children`),
-  updateSession: (id: string, data: { title?: string; engine?: string; profile?: string | null; model?: string; effortLevel?: string; fallbackMode?: 'fallback' | 'fallback-children' | 'auto-resume'; fallbackTarget?: { engine: string; model: string } | null }) =>
-    put<Record<string, unknown>>(`/api/sessions/${id}`, data),
+  updateSession: (id: string, data: { title?: string; engine?: string; profile?: string | null; model?: string; effortLevel?: string; fallbackMode?: 'fallback' | 'fallback-children' | 'auto-resume'; fallbackTarget?: { engine: string; model: string } | null; applyToChildren?: boolean }) =>
+    put<Record<string, unknown> & { cascade?: SessionFallbackCascade }>(`/api/sessions/${id}`, data),
   archiveSession: (id: string) => post<Record<string, unknown>>(`/api/sessions/${id}/archive`, {}),
   unarchiveSession: (id: string) => post<Record<string, unknown>>(`/api/sessions/${id}/unarchive`, {}),
   deleteSession: (id: string) => del<Record<string, unknown>>(`/api/sessions/${id}`),
@@ -692,7 +707,7 @@ export const api = {
   /** PATCH an employee's editable fields. `name` is immutable and must not be sent.
    *  Returns the updated employee as re-scanned from disk. */
   updateEmployee: (name: string, data: EmployeeUpdate) =>
-    patch<{ status: string; employee: Employee | null }>(
+    patch<{ status: string; employee: Employee | null; cascade?: FallbackCascadeResult }>(
       `/api/org/employees/${name}`,
       data,
     ),

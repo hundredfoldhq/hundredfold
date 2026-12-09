@@ -32,6 +32,7 @@ import { fallbackPreviewFor, parseFallbackModeParam, parseFallbackModePatch, wit
 import { childFallbackMode } from "../sessions/session-fallback.js";
 import { childFallbackTarget } from "../sessions/fallback-target.js";
 import { applyFallbackTargetPatch } from "./session-fallback-api.js";
+import { planSessionCascade } from "./session-fallback-cascade.js";
 import { buildDelegatedActivityIndex } from "../sessions/delegated-activity.js";
 import { effectiveSessionStatus, isBackgroundWorkLive, runtimeTransportRunning, serializeRuntimeActivity, type RuntimeActivityInfo } from "../sessions/background-work.js";
 import { readTodoSessionTree } from "../sessions/session-tree.js";
@@ -2058,6 +2059,9 @@ export async function handleApiRequest(
       if (fallbackPatch.mode !== undefined) updates.fallbackMode = fallbackPatch.mode;
       const targetPatch = applyFallbackTargetPatch(body.fallbackTarget, session, context, updates);
       if (!targetPatch.ok) return badRequest(res, targetPatch.error);
+      // `applyToChildren`: the fallback change goes to the sessions beneath this one too, checked for all of them first.
+      const cascadePlan = planSessionCascade(body, session.id, updates, context);
+      if (!cascadePlan.ok) return json(res, cascadePlan.body, 400);
       const configForPatch = context.getConfig();
       let requestedEngine: string | undefined;
       if (body.engine !== undefined) {
@@ -2115,7 +2119,9 @@ export async function handleApiRequest(
       const updated = updateSession(params.id, updates);
       if (!updated) return notFound(res);
       context.emit("session:updated", { sessionId: params.id });
-      return json(res, withFallbackView(serializeSessionResponse(updated, context), updated, context));
+      const cascade = cascadePlan.run?.();
+      const answer = withFallbackView(serializeSessionResponse(updated, context), updated, context);
+      return cascade ? json(res, { ...answer, cascade }, cascade.failed.length > 0 ? 207 : 200) : json(res, answer);
     }
 
     // DELETE /api/sessions/:id
