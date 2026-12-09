@@ -14,8 +14,8 @@ export const DEFAULT_BOARD_REMINDER =
   "Todo board: check status with get_work_item before changing it. "
   + "`executing` means you are working the Todo right now (feedback on in_review too). "
   + "While child Todos, delegations or QA you started are running, stay `executing` and end your turn; results wake you. "
-  + "Any other wait, or a question or decision for the operator: first move it to `blocked`, "
-  + "keep the assignee, note who, what and your recommendation, and @mention the operator for a decision. "
+  + "Any other wait, or a question or decision for the operator: first comment who, what and your recommendation "
+  + "(@mention the operator for a decision), then move it to `blocked` with no note, keeping the assignee. "
   + "Unblocked: executing. "
   + "Finished: in_review + note.";
 

@@ -25,7 +25,7 @@ A Todo's department is its top-level Todo's. In a `scoped` or `dedicated` depart
 
 ## Who may move a Todo where
 
-Agent sessions work inside the open statuses: pick work up or put it down (backlog ↔ executing), hand it to review and take it back (executing ↔ in_review), and stop or resume it (any open status ↔ blocked, with a note saying why). Closing a Todo (`done`), cancelling it, reopening closed work and archiving are the operator's. The gateway refuses them to every agent session, reviewers included, with two exceptions below: the owner of a Todo above it, and the coordinator.
+Agent sessions work inside the open statuses: pick work up or put it down (backlog ↔ executing), hand it to review and take it back (executing ↔ in_review), and stop or resume it (any open status ↔ blocked; comment why first, then move it with no note). Closing a Todo (`done`), cancelling it, reopening closed work and archiving are the operator's. The gateway refuses them to every agent session, reviewers included, with two exceptions below: the owner of a Todo above it, and the coordinator.
 
 The first exception is the owner of the tree. If you are the assignee of a Todo that is executing or blocked, you may move any Todo below it (a child, a grandchild, any depth) from in_review to `done` with `update_work_item` and a `note` saying what landed and where, including work you produced yourself. You may also close one below it from backlog, executing or blocked, whoever created it, when it is a duplicate or no longer needed: the `note` gives the reason and, for a duplicate, the Todo that carries the work, and the close is recorded as without review. The same standing lets you turn off a duplicate's auto-start with `set_work_item_dispatch { autoStart: false }`. Close bottom-up, since a Todo with open sub-tasks cannot be closed, and let any other session still working a Todo stop first. A root Todo has nothing above it, so its review is always the operator's: move it to in_review and wait.
 
@@ -87,13 +87,13 @@ Who a comment wakes:
 
 One employee has one session per Todo. A delegation or dispatch to an employee who already has a session on the Todo lands in that session, which takes the Todo's claim and reports to whoever delegated it. To run the next phase of a long Todo with a clean context, delegate it with `freshSession: true`: that session is ended and a new one is started and linked in its place, so the Todo keeps a live run behind it. Never stop the session and `spawn_session` a replacement: an unlinked session does not count as the Todo's run, and the Todo is blocked.
 
-There is no separate approval step. When work needs a person's decision, stop it in blocked and comment with what is needed and the options; when it is finished, hand it to the operator in in_review.
+There is no separate approval step. When work needs a person's decision, comment what is needed and the options, then stop it in blocked; when it is finished, hand it to the operator in in_review.
 
 ## Keep status honest
 
 - Worker finished and ready for review: `update_work_item` to in_review with a note naming artifacts, checks, and remaining risks. The note is required: it is the review handoff, and the gateway posts it on the Todo as a comment.
-- Cannot proceed without an external change: move to `blocked` and state the concrete blocker plus what would unblock it.
-- A manager/operator decision is required: move to `blocked` and say in the note what is needed, then comment with the options and your recommendation.
+- Cannot proceed without an external change: comment the concrete blocker, what would unblock it and from whom (and your recommendation), then move to `blocked` with `update_work_item`, keeping the assignee. Comment first, status second: the gateway refuses a note on a move to `blocked`, and refuses an agent's move to `blocked` when it has posted no comment since the Todo's last status change. `blockKind`, `unblockHint` and `parkedUntil` stay valid on the move.
+- A manager/operator decision is required: the same, with the options in the comment and an @mention of the operator or manager who decides.
 - Finished work waits in in_review for its reviewer: the operator, who closes it, or for a sub-Todo the owner of a Todo above it, who closes it with `done` and a note. A root Todo always waits for the operator. No one else marks a Todo `done`.
 
 Example:

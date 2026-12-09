@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { api, ctx, makeReq, makeRes, operatorHeaders, reg, store, toolHeaders } from "./helpers/work-items-route-harness.js";
+import { api, ctx, makeReq, makeRes, operatorHeaders, postBlockerComment, reg, store, toolHeaders } from "./helpers/work-items-route-harness.js";
 import { listComments } from "../../work-items/comments.js";
 import { listWorkItemEvents } from "../../work-items/event-log.js";
 import { reconcileActiveWorkItems } from "../../work-items/reconcile.js";
@@ -50,7 +50,10 @@ describe("the agent lane", () => {
     ["blocked", "in_review"],
   ] as const)("lets any employee session move %s → %s", async (from, to) => {
     const item = todo(from);
-    const cap = await post(item.id, { status: to, note: "agent lane" }, toolHeaders(employeeSession().id));
+    const mover = employeeSession();
+    // A block rests on a comment its mover posted; every other move takes a note.
+    if (to === "blocked") postBlockerComment(item.id, mover.id);
+    const cap = await post(item.id, to === "blocked" ? { status: to } : { status: to, note: "agent lane" }, toolHeaders(mover.id));
     expect([cap.status, cap.body.workItem?.status]).toEqual([200, to]);
   });
 

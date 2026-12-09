@@ -6,6 +6,7 @@ import { getWorkItemLabels, labelSets, type Label } from "../work-items/labels.j
 import { getWorkItemSprint, sprintRefs, type SprintRef } from "../work-items/sprints.js";
 import { listWorkItemRuns } from "../work-items/runs.js";
 import { getTodoDispatchConfig } from "../work-items/dispatch-config.js";
+import { blockReasonOf } from "../work-items/block-reason.js";
 import { readStopCause, type TodoStopCause } from "../work-items/stop-cause.js";
 import { isWorkItemKept, keptSet } from "../work-items/kept.js";
 import { getWorkItemRecovery, recoveryByItem } from "../work-items/recovery-rows.js";
@@ -166,6 +167,9 @@ export function fullWorkItemPayload(item: WorkItem): Record<string, unknown> {
     // Additive: who this Todo's review is addressed to, as the compact row carries it.
     reviewAddressee: reviewAddressee(item),
     ...stopCause(item),
+    // Additive: the reason a blocked Todo states, from the blocker comment its move rested on
+    // (or the note an earlier move carried); null while it is not blocked.
+    blockReason: blockReasonOf(item, events),
     // Additive: the attempt ledger, oldest first. Status says where the
     // Todo is; runs say what each attempt at it actually did.
     runs: listWorkItemRuns(item.id),
@@ -175,14 +179,17 @@ export function fullWorkItemPayload(item: WorkItem): Record<string, unknown> {
   };
 }
 
-/** The board/attention enrichment contract: only the two projections those
+/** The board/attention enrichment contract: only the projections those
  * surfaces read. Heavy comments, relations and labels stay
- * behind the single-item detail route. */
+ * behind the single-item detail route. `blockReason` rides along because cards and the
+ * needs-you view show why a Todo stopped; the events are already in hand, so a Todo
+ * that is not blocked costs nothing and a blocked one costs one comment read. */
 export function openWorkItemPayload(item: WorkItem, events = listWorkItemEvents(item.id)): Record<string, unknown> {
   return {
     workItem: item,
     events,
     reviewAddressee: reviewAddressee(item),
+    blockReason: blockReasonOf(item, events),
   };
 }
 

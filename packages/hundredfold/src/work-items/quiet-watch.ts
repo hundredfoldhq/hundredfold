@@ -311,7 +311,7 @@ function holdFinished(quiet: QuietTodo, now: number): void {
       authorKind: "system",
       body: `Quiet for ${minutesSince(quiet.quietSince, now)} after the gateway nudged its session, which then ran a turn. `
         + "Automatic start is off for this Todo, so it is held as finished and following its parent's lifecycle, "
-        + "and nobody was told. If it is stalled, nudge or reassign it, or move it to `blocked`.",
+        + "and nobody was told. If it is stalled, nudge or reassign it, or comment why and move it to `blocked`.",
       idempotencyKey: `quiet-hold:${quiet.item.id}:${quiet.stint}`,
     });
   } catch (error) {

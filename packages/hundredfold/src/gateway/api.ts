@@ -260,7 +260,8 @@ import { DepartmentBoundaryError, scopedDepartmentOf } from "../work-items/depar
 import { parseStatusUpdateFields } from "./work-item-status-fields.js";
 import { ancestorOwnerStanding, parentOwnerEventDetail, parentOwnerMoveOptions } from "./work-item-ancestor-close.js";
 import { employeeCloseComment, hasOperatorLane, resolveStatusLane, WORK_ITEM_STATUSES } from "./work-item-status-lane.js";
-import { assignWorkItem, changedStopCause, transition, TransitionError } from "../work-items/transitions.js";
+import { BLOCKED_NEEDS_COMMENT, blockerCommentFor } from "../work-items/blocker-comment.js";
+import { assignWorkItem, transition, TransitionError } from "../work-items/transitions.js";
 import { checkAssignee } from "./todo-assignee.js";
 import { reconcileWorkItem } from "../work-items/reconcile.js";
 import { openWorkItemRun } from "../work-items/runs.js";
@@ -2744,22 +2745,17 @@ export async function handleApiRequest(
         // The parent's owner accepting or sending back a child's review: the actor stays its own session.
         ...(lane.kind === "parent-owner" ? parentOwnerEventDetail(lane) : {}),
       }, caller.origin);
-      // The banner's asked-for-after reason (design-doc §5): a same-status
-      // operator move with a note annotates the CURRENT stop instead of
-      // vanishing in transition()'s same-status no-op. The note event carries
-      // toStatus so the reason surfaces read it like a transition note.
-      if (operatorLane && note && target === item.status && target === "blocked" && !(stopCause && changedStopCause(initDb(), item.id, stopCause))) {
-        appendWorkItemEvent({
-          workItemId: params.id,
-          kind: "note",
-          toStatus: target as WorkItemStatus,
-          actor,
-          detail: writeDetail({ note }, caller.origin),
-          versionEffect: "state",
-        });
-        const annotated = getWorkItem(params.id)!;
-        const activityReceiptId = persistTodoMutationActivity(req, context, annotated, "status-transitioned", true, item.status);
-        return json(res, withActivityReceipt({ workItem: annotated, escalated: false }, activityReceiptId));
+      // A move into blocked rests on a comment the mover posted first, so the
+      // reason is in the thread before the transition fires its wakes. The agent
+      // lane must have one; the operator's own is recorded when there is one.
+      // A re-statement of a stop already in place needs none.
+      let blockerCommentId: string | undefined;
+      if (target === "blocked" && item.status !== "blocked") {
+        const blocker = blockerCommentFor(item.id, operatorLane
+          ? { operator: true }
+          : { ...(caller.kind === "session" ? { sessionId: caller.callerId } : {}), ...(actorEmployee ? { employee: actorEmployee } : {}) });
+        if (!blocker && !operatorLane) return json(res, { error: BLOCKED_NEEDS_COMMENT }, 400);
+        blockerCommentId = blocker?.id;
       }
       try {
         const result = operatorLane && target === "cancelled"
@@ -2779,7 +2775,7 @@ export async function handleApiRequest(
               ...parentOwnerMoveOptions(lane, target as WorkItemStatus),
               callerSessionId: caller.kind === "session" ? caller.callerId : undefined, ...(blockKind ? { blockKind } : {}),
               ...(cascade ? { cascade: true } : {}), ...(stopCause ? { stopCause } : {}),
-              detail,
+              detail: blockerCommentId ? { ...detail, blockerCommentId } : detail,
             });
         // The coordinator's reason is the record of why the operator's decision
         // was taken for them: it goes on the Todo, under the coordinator's session.

@@ -13,8 +13,8 @@ import { call, startRouteHarness, stopRouteHarness, type Registry, type WorkItem
  * The way out when a system employee can place nobody.
  *
  * A Todo that matches no Workflow and fits no employee must not dead-end at a
- * comment: the Dispatcher and the Shaper move it to blocked with a note and a
- * comment saying why, which puts it on the operator's queue. Neither employee
+ * comment: the Dispatcher and the Shaper comment on it, saying why, and move
+ * it to blocked, which puts it on the operator's queue. Neither employee
  * manages anyone and neither is the org root, so what lets them through is the
  * agent status lane: open to any authenticated session, bounded to the open
  * statuses. Pinned here because a persona naming a verb the route refuses is
@@ -46,8 +46,8 @@ function systemSession(employee: string, sourceRef: string) {
 const WHY = "No Workflow covers this and no employee is a credible fit; the operator must name the owner.";
 
 async function blockForOperator(itemId: string, sessionId: string) {
-  const blocked = await call("POST", `/api/work-items/${itemId}/status`, { status: "blocked", note: WHY }, callerHeaders(sessionId));
   const commented = await call("POST", `/api/work-items/${itemId}/comments`, { body: WHY }, callerHeaders(sessionId));
+  const blocked = await call("POST", `/api/work-items/${itemId}/status`, { status: "blocked" }, callerHeaders(sessionId));
   return { blocked, commented };
 }
 

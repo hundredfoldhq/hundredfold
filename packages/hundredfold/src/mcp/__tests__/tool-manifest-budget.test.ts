@@ -338,9 +338,13 @@ const ATTESTED = {
   // 11 tokens and was bought back by cutting three dead clauses: "without deleting its record" on stop_session, "in full" on
   // read_session, and "or if no employee fits" on spawn_session's `employee`. Net -1 on every wrapper (rpc 4143 -> 4142,
   // Pi 4538 -> 4537, OpenAI 4286 -> 4285); the ceiling stays, and Pi sits 1 under it.
-  rpc: { tokens: 4142, sha256: "58448c3522046c28b6893a507307726adcfc970048d128b9d5d9da0dd946a603" },
-  pi: { tokens: 4537, sha256: "b2f84795d12ac8da6215bda51d7f83872be8f67406de876f362a8d4068739602" },
-  openai: { tokens: 4285, sha256: "c6660d3ce61121a86ccf396324b40ec7a2acac59aabbcaccb945f55ee2c14498" },
+  // Reattested for blocking by comment: update_work_item no longer takes a note for `blocked`, and its description says
+  // to post the blocker with comment_work_item first. The note's description lost "Required for ... and blocked" and the
+  // tool's lost "reason in note" (said again by the note's own description). Net +1 on every wrapper (rpc 4142 -> 4143,
+  // Pi 4537 -> 4538, OpenAI 4285 -> 4286); the ceiling stays and Pi sits ON it again.
+  rpc: { tokens: 4143, sha256: "949e2d9923327337c6f9347bcd6c65f5ccb69735938c7bd374d8c29b3340ab44" },
+  pi: { tokens: 4538, sha256: "922a27bf2c700aef43b2000cb4535a807e6947bceba6081f75ab9f06e2e29c5c" },
+  openai: { tokens: 4286, sha256: "b30deeab05f95eb78cceeb9512f66be3c8f1c0ec3b9f0a8d037b1ff0a2fabb18" },
 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;

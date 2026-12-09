@@ -41,7 +41,16 @@ fs.writeFileSync(
 export const api = await import("../../api.js");
 export const reg = await import("../../../sessions/registry.js");
 export const store = await import("../../../work-items/store.js");
+const commentsModule = await import("../../../work-items/comments.js");
 dbModule.initDb();
+
+/** The comment an agent posts before a move to blocked, written as the session itself (the route reads it back by session and employee). */
+export function postBlockerComment(todoId: string, sessionId: string, body = "Blocked: a decision is needed before this can go on.") {
+  const employee = reg.getSession(sessionId)?.employee;
+  return commentsModule.addComment({
+    workItemId: todoId, body, author: employee ?? `session:${sessionId}`, authorKind: "employee", sessionId,
+  });
+}
 
 type ApiRequest = Parameters<typeof api.handleApiRequest>[0];
 

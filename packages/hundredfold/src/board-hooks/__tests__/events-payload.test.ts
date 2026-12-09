@@ -114,6 +114,28 @@ describe("payloads", () => {
     });
   });
 
+  it("todo.status_changed to blocked: the blocker comment the move names is the text, and a deleted one leaves none", () => {
+    const item = store.createWorkItem({ title: "Blocks on a comment", assignee: "senior-developer" });
+    transitions.transition(item.id, "executing", "operator", { human: true, manual: true });
+    const posted = comments.addComment({ workItemId: item.id, body: "Need the vendor key, see https://github.com/o/r/pull/12", author: "senior-developer", authorKind: "employee" });
+    transitions.transition(item.id, "blocked", "operator", { human: true, detail: { blockerCommentId: posted.id } });
+    const moved = build(lastOf("status_change", item.id));
+    expect(moved).toMatchObject({ event: "todo.status_changed", to: "blocked", text: posted.body, prUrl: "https://github.com/o/r/pull/12" });
+
+    comments.tombstoneComment(posted.id, { author: "senior-developer", authorKind: "employee", operator: false });
+    expect(build(lastOf("status_change", item.id)).text).toBeNull();
+  });
+
+  it("todo.status_changed from a block-loop escalation: the blocker comment is still the text", () => {
+    const item = store.createWorkItem({ title: "Loops", assignee: "senior-developer" });
+    const posted = comments.addComment({ workItemId: item.id, body: "Same blocker again; needs the operator.", author: "senior-developer", authorKind: "employee" });
+    store.appendWorkItemEvent({
+      workItemId: item.id, kind: "escalated", fromStatus: "executing", toStatus: "blocked", actor: "operator",
+      detail: { blockerCommentId: posted.id, reason: "block_loop_detected", declared: true },
+    });
+    expect(build(lastOf("escalated", item.id))).toMatchObject({ event: "todo.status_changed", to: "blocked", text: posted.body });
+  });
+
   it("actor: an employee by session, by actorEmployee, the operator, and system", () => {
     const item = store.createWorkItem({ title: "Actors" });
     const session = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:actor", employee: "merger" });

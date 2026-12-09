@@ -84,7 +84,7 @@ describe("update_work_item — stop cause", () => {
     ["a dependency block", { status: "blocked", blockKind: "dependency" }],
   ])("refuses a park on %s locally, in the route's own words", async (_label, move) => {
     const { calls, ctx } = stub();
-    const args = { id: "JIN-1", note: "date-gated", parkedUntil: "2026-10-01T00:00:00.000Z", ...move };
+    const args = { id: "JIN-1", parkedUntil: "2026-10-01T00:00:00.000Z", ...move };
 
     const route = parseStatusUpdateFields(args, move.status, false);
     const mcp = await tool("update_work_item").handler(args, ctx).catch((err: Error) => err);
@@ -98,7 +98,7 @@ describe("update_work_item — stop cause", () => {
     const { ctx } = stub();
     const bad = { ...hint, when: "soon" };
 
-    const route = parseStatusUpdateFields({ status: "blocked", note: "n", unblockHint: bad }, "blocked", false);
+    const route = parseStatusUpdateFields({ status: "blocked", unblockHint: bad }, "blocked", false);
     const mcp = await tool("update_work_item").handler({ id: "JIN-1", status: "blocked", unblockHint: bad }, ctx).catch((err: Error) => err);
 
     expect(route).toMatchObject({ ok: false, status: 400 });
