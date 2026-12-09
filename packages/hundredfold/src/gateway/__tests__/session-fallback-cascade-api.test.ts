@@ -200,6 +200,62 @@ describe("a write that fails part way is reported, never silent", () => {
   });
 });
 
+describe("the size cap and loops in the session tree", () => {
+  const spawnMany = (parentId: string, count: number) => Array.from({ length: count }, () => child(parentId));
+
+  it("applies to exactly 500 sessions beneath the root", async () => {
+    const boss = makeParent(null);
+    const kids = spawnMany(boss.id, 500);
+    const put = await call("PUT", `/api/sessions/${boss.id}`, { fallbackMode: "auto-resume", applyToChildren: true });
+    expect(put.status).toBe(200);
+    expect(put.body.cascade.changed).toHaveLength(500);
+    expect(put.body.cascade.failed).toEqual([]);
+    expect(stored(kids[0].id).fallbackMode).toBe("auto-resume");
+    expect(stored(kids[499].id).fallbackMode).toBe("auto-resume");
+  });
+
+  it("refuses a tree of 501 and writes nothing, the requested session included", async () => {
+    const boss = makeParent(null);
+    const kids = spawnMany(boss.id, 501);
+    const put = await call("PUT", `/api/sessions/${boss.id}`, { fallbackMode: "auto-resume", applyToChildren: true });
+    expect(put.status).toBe(400);
+    expect(put.body.error).toContain("more than 500");
+    expect(stored(boss.id)).toEqual(untouched);
+    expect(stored(kids[0].id)).toEqual(untouched);
+    expect(stored(kids[500].id)).toEqual(untouched);
+  });
+
+  it("counts the cap across levels, not only within one", async () => {
+    const boss = makeParent(null);
+    const mid = spawnMany(boss.id, 6);
+    for (const m of mid) spawnMany(m.id, 100);
+    const put = await call("PUT", `/api/sessions/${boss.id}`, { fallbackMode: "auto-resume", applyToChildren: true });
+    expect(put.status).toBe(400);
+    expect(put.body.error).toContain("more than 500");
+    expect(stored(boss.id)).toEqual(untouched);
+  });
+
+  it("walks a parent loop once: each session written and reported a single time", async () => {
+    const x = makeParent(null);
+    const y = child(x.id);
+    dbModule.initDb().prepare("UPDATE sessions SET parent_session_id = ? WHERE id = ?").run(y.id, x.id);
+    const put = await call("PUT", `/api/sessions/${x.id}`, { fallbackMode: "auto-resume", applyToChildren: true });
+    expect(put.status).toBe(200);
+    expect(put.body.cascade.changed.map((c: { sessionId: string }) => c.sessionId)).toEqual([y.id]);
+    expect(stored(x.id).fallbackMode).toBe("auto-resume");
+    expect(stored(y.id).fallbackMode).toBe("auto-resume");
+  });
+
+  it("treats a session that is its own parent as having no children", async () => {
+    const x = makeParent(null);
+    dbModule.initDb().prepare("UPDATE sessions SET parent_session_id = ? WHERE id = ?").run(x.id, x.id);
+    const put = await call("PUT", `/api/sessions/${x.id}`, { fallbackMode: "auto-resume", applyToChildren: true });
+    expect(put.status).toBe(200);
+    expect(put.body.cascade.changed).toEqual([]);
+    expect(stored(x.id).fallbackMode).toBe("auto-resume");
+  });
+});
+
 describe("the fallback view's child count", () => {
   it("counts live descendants at any depth, for a single-session read", async () => {
     const { boss, a } = tree();

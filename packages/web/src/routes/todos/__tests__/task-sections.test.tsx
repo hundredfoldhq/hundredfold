@@ -13,6 +13,8 @@ import type {
 import { ActivitySection } from "../task-page/activity"
 import { RelationsSection } from "../task-page/relations"
 import TaskPage from "../task-page/task-page"
+import { CascadeCloseHost } from "../cascade-close-host"
+import { answerCascadeClose } from "@/test/cascade-close"
 import { comment, event } from "./fixtures/task-wire"
 
 /* Todos v2 slice 6 — the task page sections (design-doc §7.2.8–11): sub-tasks
@@ -130,6 +132,7 @@ function renderTask(path = "/todos/TSK-12") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
+      <CascadeCloseHost />
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/todos/:todoId" element={<TaskPage />} />
@@ -190,6 +193,47 @@ describe("sub-tasks", () => {
     // backlog's legal manual targets include executing (a manual start).
     fireEvent.click(await screen.findByTestId("subtask-status-option-executing"))
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-16", "executing"))
+  })
+
+  describe("closing a sub-task that has open sub-tasks of its own", () => {
+    function withOpenGrandchild() {
+      const item = full("TSK-12")
+      getWorkItem.mockResolvedValue(detailOf(item))
+      getWorkItemTree.mockResolvedValue({
+        tree: {
+          root: treeNode(item, [
+            treeNode(full("TSK-14", { status: "executing", parentId: "TSK-12", depth: 1 }), [
+              treeNode(full("TSK-15", { status: "backlog", parentId: "TSK-14", depth: 2, title: "Grandchild still open" })),
+            ]),
+          ]),
+          totals: {},
+          spendUsd: 0,
+        },
+      })
+      setWorkItemStatus.mockResolvedValue({ workItem: full("TSK-14", { status: "done" }), escalated: false })
+      renderTask()
+    }
+    async function chooseDone() {
+      withOpenGrandchild()
+      fireEvent.click(await screen.findByTestId("subtask-status-TSK-14"))
+      fireEvent.click(await screen.findByTestId("subtask-status-option-done"))
+    }
+
+    it("asks first, and a Cancel changes nothing", async () => {
+      await chooseDone()
+      await answerCascadeClose("cancel")
+      await waitFor(() => expect(screen.queryByTestId("cascade-close-dialog")).toBeNull())
+      expect(setWorkItemStatus).not.toHaveBeenCalled()
+    })
+
+    it("sends the cascade once, and only after Confirm", async () => {
+      await chooseDone()
+      await screen.findByTestId("cascade-close-dialog")
+      expect(setWorkItemStatus).not.toHaveBeenCalled()
+      await answerCascadeClose("confirm")
+      await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledTimes(1))
+      expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-14", "done", undefined, { cascade: true })
+    })
   })
 
   it("assigns a child through the quick action's roster picker", async () => {

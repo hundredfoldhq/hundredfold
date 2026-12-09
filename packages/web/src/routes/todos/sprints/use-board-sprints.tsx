@@ -58,8 +58,10 @@ export function useBoardSprints({ filters, setFilters, mobile, announce }: {
   const openPlanner = useCallback(() => setPlanner({ open: true }), [])
   const closePlanner = useCallback(() => setPlanner((current) => (current ? { ...current, open: false } : current)), [])
 
-  const strip = filters.sprint
-    ? <SprintStrip filter={filters.sprint} onManage={openPlanner} onComplete={(id) => setPlanner({ open: true, completing: id })} />
+  // The strip summarises one sprint; with several chosen there is no single one to describe.
+  const stripFilter = filters.sprints?.length === 1 ? filters.sprints[0] : undefined
+  const strip = stripFilter
+    ? <SprintStrip filter={stripFilter} onManage={openPlanner} onComplete={(id) => setPlanner({ open: true, completing: id })} />
     : null
   const overlays = (
     <>
@@ -70,7 +72,7 @@ export function useBoardSprints({ filters, setFilters, mobile, announce }: {
           drop={() => setPlanner(null)}
           onShowOnBoard={(sprintId) => {
             closePlanner()
-            setFilters({ ...filters, sprint: sprintId })
+            setFilters({ ...filters, sprints: [sprintId] })
           }}
         />
       )}

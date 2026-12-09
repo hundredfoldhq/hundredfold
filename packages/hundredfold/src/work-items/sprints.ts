@@ -44,7 +44,10 @@ export { getWorkItemSprint, setWorkItemSprint, sprintRefs, subTaskSprintRefusal 
  *   starting one while another runs is refused, naming the one to complete.
  * - A Todo belongs to at most one sprint. Membership is held by TOP-LEVEL Todos
  *   only: a sub-task travels with its root, and every sprint filter reads the
- *   root's membership, so a tree is never split across two sprints.
+ *   root's membership, so a tree is never split across two sprints. A sub-task
+ *   therefore inherits its root's sprint at creation and follows every later
+ *   change to it, and a sub-task moved under another root follows that root.
+ *   A sub-task detached to a top-level Todo keeps the open sprint it was following.
  * - A closed sprint is history. Nothing new moves into it, its finished Todos
  *   cannot leave it, and it cannot be deleted; only a planned sprint can,
  *   which returns its Todos to no sprint.

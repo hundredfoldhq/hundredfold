@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ApiError, type WorkItemCompactWire, type WorkItemListWire, type WorkItemStatusWire } from "@/lib/api"
 import type { SprintWire } from "@/lib/sprint-api"
 import TodoBoardPage from "../board/board-page"
+import { CascadeCloseHost } from "../cascade-close-host"
+import "@/test/preload-dialogs"
+import { answerCascadeClose } from "@/test/cascade-close"
 import { cardDispatchRow } from "../board/dispatch-row"
 import { useDispatchWorkItem } from "../board/use-board"
 import { clearBoardScrollCache } from "../board/board-route"
@@ -121,6 +124,7 @@ function renderBoard() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   const view = render(
     <QueryClientProvider client={client}>
+      <CascadeCloseHost />
       <MemoryRouter initialEntries={["/todos/b/platform"]}>
         <HistoryProbe />
         <Routes>
@@ -279,6 +283,10 @@ describe("right-clicking a card on the board", () => {
     expect(done.getAttribute("aria-disabled")).toBeNull()
     expect(done.textContent).toContain("also closes 1 open sub-task")
     fireEvent.click(done)
+    // Nothing moves until the dialog is answered.
+    await screen.findByTestId("cascade-close-dialog")
+    expect(setWorkItemStatus).not.toHaveBeenCalled()
+    await answerCascadeClose("confirm")
 
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-3", "done", undefined, { cascade: true }))
     await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toBe("TSK-3 moved to Done"))
@@ -296,12 +304,25 @@ describe("right-clicking a card on the board", () => {
     expect(screen.getByTestId("board-column-executing").contains(screen.getByTestId("board-card-TSK-3"))).toBe(true)
   })
 
+  it("leaves the card and its sub-Todos untouched when the confirmation is cancelled", async () => {
+    withOpenSubTask()
+    await openMenuOnTreeCard()
+
+    fireEvent.click(screen.getByRole("menuitem", { name: /Move to Done/ }))
+    await answerCascadeClose("cancel")
+
+    await waitFor(() => expect(screen.queryByTestId("cascade-close-dialog")).toBeNull())
+    expect(setWorkItemStatus).not.toHaveBeenCalled()
+    expect(screen.getByTestId("board-column-executing").contains(screen.getByTestId("board-card-TSK-3"))).toBe(true)
+  })
+
   it("puts the card back and says why when the gateway refuses the cascade close", async () => {
     withOpenSubTask()
     setWorkItemStatus.mockRejectedValue(new ApiError(409, "Todo changed since you opened it"))
     await openMenuOnTreeCard()
 
     fireEvent.click(screen.getByRole("menuitem", { name: /Move to Done/ }))
+    await answerCascadeClose("confirm")
 
     await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toMatch(/Todo changed since you opened it/))
     expect(screen.getByTestId("board-column-executing").contains(screen.getByTestId("board-card-TSK-3"))).toBe(true)

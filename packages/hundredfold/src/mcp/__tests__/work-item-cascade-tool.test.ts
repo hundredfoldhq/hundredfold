@@ -73,6 +73,21 @@ describe("update_work_item — cascade close", () => {
     expect(calls).toHaveLength(2);
   });
 
+  it("forwards acceptOverride on both tools, refuses a non-boolean, and hands the gateway's count-and-list refusal back whole", async () => {
+    const { calls, ctx } = stub();
+    await tool("update_work_item").handler({ id: "JIN-1", status: "done", cascade: true, acceptOverride: true }, ctx);
+    await tool("archive_work_item").handler({ id: "JIN-1", cascade: true, acceptOverride: true }, ctx);
+    expect(calls.map((c) => c.body)).toEqual([
+      { status: "done", cascade: true, acceptOverride: true },
+      { cascade: true, acceptOverride: true },
+    ]);
+    await expect(tool("archive_work_item").handler({ id: "JIN-1", cascade: true, acceptOverride: "yes" }, ctx)).rejects.toThrow(/acceptOverride must be a boolean/);
+
+    const refused = stub(409, { error: "closing Todo JIN-1 would also close 2 open sub-Todos (JIN-2, JIN-3). Nothing was changed. If that is really intended, repeat the call with acceptOverride: true." });
+    await expect(tool("update_work_item").handler({ id: "JIN-1", status: "done", cascade: true }, refused.ctx))
+      .rejects.toThrow(/2 open sub-Todos \(JIN-2, JIN-3\).*acceptOverride: true/);
+  });
+
   it("surfaces the route's refusal to a session that may not cascade", async () => {
     const { ctx } = stub(403, { error: "closing a Todo's open descendants with it is an operator-surface decision" });
 

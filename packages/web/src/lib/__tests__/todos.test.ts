@@ -276,7 +276,7 @@ describe("filter persistence (board survives a return, a board switch and a new 
 
   it("round-trips the whole set, sprint included, through storage", () => {
     const storage = memoryStorage()
-    const f: TodoFilters = { status: "executing", person: "user:u1", agent: "scout", department: "platform", source: "cron", date: "week", label: "infra", sprint: "active", due: "overdue" }
+    const f: TodoFilters = { status: "executing", person: "user:u1", agent: "scout", department: "platform", source: "cron", date: "week", label: "infra", sprints: ["active"], due: "overdue" }
     writePersistedFilters(f, storage)
     expect(readPersistedFilters(storage)).toEqual(f)
     expect(storage.dump()[BOARD_FILTERS_STORAGE_KEY]).toBe(filtersToSearchParams(f).toString())

@@ -80,14 +80,47 @@ export function useSetWorkItemSprint() {
   return useSprintWrite(({ id, sprint }: { id: string; sprint: string | null }) => api.setWorkItemSprint(id, sprint))
 }
 
-/** What the Sprint chip reads when set. A sprint the registry no longer lists
+/** What the Sprint chip reads for one chosen entry. A sprint the registry no longer lists
  *  still reads as set, so the operator can see why the board is empty. */
-export function sprintFilterLabel(value: string | undefined, sprints: SprintWire[] | undefined): string | undefined {
-  if (!value) return undefined
+export function sprintEntryLabel(value: string, sprints: SprintWire[] | undefined): string {
   if (value === "none") return "No sprint"
   const sprint = resolveSprintFilter(sprints, value)
   if (value === "active") return sprint ? `${sprint.name} (active)` : "Active sprint"
   return sprint?.name ?? "Sprint"
+}
+
+/** What the Sprint chip reads when set: the one entry, two joined, or the first and a count. */
+export function sprintFilterLabel(values: readonly string[] | undefined, sprints: SprintWire[] | undefined): string | undefined {
+  if (!values || values.length === 0) return undefined
+  const labels = values.map((value) => sprintEntryLabel(value, sprints))
+  return labels.length <= 2 ? labels.join(", ") : `${labels[0]} +${labels.length - 1}`
+}
+
+/** Chosen entries the menu has no row for (a closed sprint past the newest five, a deleted sprint, a stale link), so each
+ *  can still be unticked. */
+export function unlistedSprintEntries(selected: readonly string[] | undefined, sprints: SprintWire[] | undefined): string[] {
+  const offered = sprintChoices(sprints)
+  return (selected ?? []).filter((entry) =>
+    entry !== "active" && entry !== "none" && !offered.some((s) => s.id === entry || s.name.toLowerCase() === entry.toLowerCase()))
+}
+
+/** Whether a chosen entry names the sprint `value` (an id, `active` or `none`): the same word, or the sprint's id or name. */
+function entryMatches(entry: string, value: string, sprints: SprintWire[] | undefined): boolean {
+  if (entry === value) return true
+  const sprint = sprints?.find((s) => s.id === value)
+  return !!sprint && (entry === sprint.id || entry.toLowerCase() === sprint.name.toLowerCase())
+}
+
+/** Whether the selection holds `value`, however a link spelled it (an id or a sprint's name). */
+export function sprintSelected(selected: readonly string[] | undefined, value: string, sprints: SprintWire[] | undefined): boolean {
+  return (selected ?? []).some((entry) => entryMatches(entry, value, sprints))
+}
+
+/** The selection with `value` added, or taken out when it is already in. Empty reads as no filter. */
+export function toggleSprintFilter(selected: readonly string[] | undefined, value: string, sprints?: SprintWire[]): string[] | undefined {
+  const current = selected ?? []
+  const next = sprintSelected(current, value, sprints) ? current.filter((entry) => !entryMatches(entry, value, sprints)) : [...current, value]
+  return next.length > 0 ? next : undefined
 }
 
 /** The sprints a filter offers: every open one, then the five most recently
