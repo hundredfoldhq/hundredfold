@@ -29,7 +29,9 @@ Body: `{ "stop"?: boolean }`
 | 200 | Already attached | `{ workItemId, sessionId, reattached: true, alreadyAttached: true, employeeSession: boolean }` |
 | 403, 404 | As above (session callers 403) | `{ error }` |
 | 409 `NOT_DETACHED` | No detachment (open or closed) of this session from this Todo | `{ error, code }` |
-| 409 `REATTACH_CONFLICT` | Another live session of the same employee works the Todo (`sessionId`: the other); or re-attaching would not be an allowed link: the session is still detached from a Todo above this one, or a department rule refuses it (`sessionId`: this session; `error` names the reason) | `{ error, code, sessionId }` |
+| 409 `REATTACH_CONFLICT` | Another live session of the same employee works the Todo (`sessionId`: the other) | `{ error, code, sessionId }` |
+| 409 `ANCESTOR_DETACHED` | The session is still detached from a Todo above this one (`sessionId`: this session; `workItemId`: that ancestor; `error` names it) | `{ error, code, sessionId, workItemId }` |
+| 409 `department-boundary` (or any other refusal of the link rule) | A department or scope rule refuses the link: answered exactly as linking answers it, unchanged | as the link rule answers |
 | 409 `SESSION_LINKED_ELSEWHERE` | The session now carries another Todo | `{ error, code, workItemId: <the other> }` |
 
 ## Changed: `GET /api/work-items/:id/sessions?tree=1`

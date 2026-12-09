@@ -228,8 +228,11 @@ Required tests:
     matching `liveEmployeeSession`); a consult S being restored does count other consults;
   - refuse `SESSION_LINKED_ELSEWHERE` when S now carries another Todo;
   - re-attach is a link, so it runs `assertSessionMayLink` less its own open row: refuse
-    `REATTACH_CONFLICT` (`sessionId` is S's own, the message names the reason) when S is still
-    detached from a Todo above T, or a department rule refuses the link;
+    `ANCESTOR_DETACHED` (`sessionId` is S's own, `workItemId` the ancestor, the message names it)
+    when S is still detached from a Todo above T. A department or scope refusal, or any other
+    refusal of `assertSessionMayLink`, is not re-coded: it answers as the link rule answers it
+    (`department-boundary` 409). `REATTACH_CONFLICT` stays the rival-session answer, whose
+    `sessionId` names the other live session;
   - otherwise: restore `work_item_id` and the original role, close the row (`reattached_at`,
     `reattached_by`), take the employee-session row when S can take a message, re-attach only
     the spec 010 rows whose actor is `todo-detachment:<this wid>`, and append

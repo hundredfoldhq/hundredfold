@@ -24,7 +24,7 @@ Every part:
 - [x] T002 `work-items/todo-detachments.ts`: the D1 reads, the D2 transaction (steps 1–9, the already-detached check first), and D4 re-attach (holder slot, including the root slot). Unit tests:
   - each step's effect on its rows;
   - the no-op cases;
-  - `NOT_A_ROOT`, `REATTACH_CONFLICT`, `SESSION_LINKED_ELSEWHERE`, `NOT_DETACHED`;
+  - `NOT_A_ROOT`, `REATTACH_CONFLICT`, `ANCESTOR_DETACHED`, `SESSION_LINKED_ELSEWHERE`, `NOT_DETACHED`;
   - step 5 (brief rows) and step 7b (the X set computed before `delegator_session_id` is cleared; spec 010 rows written with actor `todo-detachment:<wid>`; an already-open operator S→X row is skipped and survives re-attach; re-attach removes only rows with this actor).
 - [x] T003 Concurrency: detach against a delegation to the same employee, in both orders (a brief queued first is withdrawn; a delegation that comes after starts a new session), and against `resolveEmployeeSession`.
 - [x] T004 D2a evidence floor: execute-role detaches only, at S's last activity; `latestEvidenceFloorAt` gets its `session_detached` clause; `runsSinceOperatorResume` / `latestOperatorResumeAt` take the same floor; both floor functions return the maximum across their clauses; recovery drops runs with `error = 'detached'`. Required tests:
@@ -71,7 +71,7 @@ Every part:
 
 - [x] T021 `lib/todo-session-detach-api.ts` and the wire types in `lib/session-tree-api.ts` (mirroring `sessions/session-tree.ts`).
 - [x] T022 Tree row action (operator controls only). For a session whose effective status requires it, a dialog offers "Stop and detach" (the default), "Detach only" and Cancel. Server refusal text is shown inline.
-- [x] T023 Detached group: collapsed "Detached (n)", when and by whom, Re-attach; `REATTACH_CONFLICT` shown inline.
+- [x] T023 Detached group: collapsed "Detached (n)", when and by whom, Re-attach; `REATTACH_CONFLICT` and `ANCESTOR_DETACHED` shown inline.
 - [x] T024 Rail: Dispatch is shown only if `dispatch.allowed`; otherwise it names the holder, with Open and Detach. Remove the client-side liveness guess for the button.
 - [x] T025 Comment marker on comments whose `sessionId` is a detached root; `whisper.tsx` wording for the two events.
 - [x] T026 Chat: `TodoDetachedNotice` beside `ParentDetachedNotice` when the session payload has `todoDetachment`.

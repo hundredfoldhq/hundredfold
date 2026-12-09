@@ -406,7 +406,7 @@ describe("reattachSessionToTodo", () => {
 
     const result = detachments.reattachSessionToTodo({ todoId: child.id, sessionId: s.id, by: "operator" });
 
-    expect(result).toMatchObject({ ok: false, code: "REATTACH_CONFLICT", sessionId: s.id });
+    expect(result).toMatchObject({ ok: false, code: "ANCESTOR_DETACHED", sessionId: s.id, workItemId: parent.id });
     expect(!result.ok && result.message).toContain(parent.id);
     expect(readSession(s.id).workItemId ?? null).toBeNull();
     expect(detachments.openTodoDetachment(child.id, s.id)).toBeDefined();
@@ -424,11 +424,13 @@ describe("reattachSessionToTodo", () => {
     detachments.detachSessionFromTodo({ todoId: item.id, sessionId: s.id, by: "operator" });
     db.prepare("UPDATE sessions SET scope_department = ? WHERE id = ?").run("elsewhere", s.id);
 
-    const result = detachments.reattachSessionToTodo({ todoId: item.id, sessionId: s.id, by: "operator" });
-
-    expect(result).toMatchObject({ ok: false, code: "REATTACH_CONFLICT", sessionId: s.id });
-    expect(!result.ok && result.message).toContain("elsewhere");
+    // The link rule's own refusal, unchanged: thrown, not mapped to a re-attach code.
+    let thrown: unknown;
+    try { detachments.reattachSessionToTodo({ todoId: item.id, sessionId: s.id, by: "operator" }); } catch (err) { thrown = err; }
+    expect(thrown).toMatchObject({ name: "DepartmentBoundaryError", code: "department-boundary" });
+    expect((thrown as Error).message).toContain("elsewhere");
     expect(readSession(s.id).workItemId ?? null).toBeNull();
+    expect(detachments.openTodoDetachment(item.id, s.id)).toBeDefined();
   });
 
   it("replays nothing: the withdrawn delivery stays dead-lettered", () => {

@@ -175,6 +175,15 @@ describe("Detached group", () => {
     fireEvent.click(screen.getByTestId("session-tree-reattach-d1"))
     expect((await screen.findByTestId("todo-detach-refusal-message")).textContent).toContain("Another session of mason")
   })
+
+  it("shows ANCESTOR_DETACHED text inline", async () => {
+    getTree.mockResolvedValue(tree({ detached: [detachedRoot("d1")] }))
+    reattach.mockRejectedValueOnce(new TodoDetachError(409, "session d1 is still detached from Todo TSK-3, above TSK-12; re-attach it there first", "ANCESTOR_DETACHED"))
+    renderTask()
+    fireEvent.click(await screen.findByTestId("session-tree-detached-toggle"))
+    fireEvent.click(screen.getByTestId("session-tree-reattach-d1"))
+    expect((await screen.findByTestId("todo-detach-refusal-message")).textContent).toContain("still detached from Todo TSK-3")
+  })
 })
 
 describe("rail Dispatch", () => {

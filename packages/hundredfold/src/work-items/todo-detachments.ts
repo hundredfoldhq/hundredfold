@@ -7,7 +7,6 @@ import { parseDispatchPayload } from "../sessions/queue-dispatch.js";
 import { detach as detachSessionFromSession, type DetachmentActor } from "../sessions/detachments.js";
 import { toWorkItemLinkRole } from "./link-role.js";
 import { assertSessionMayLink } from "./department-guard.js";
-import { DepartmentBoundaryError } from "./department-scope.js";
 import { appendWorkItemEvent, getWorkItem, SELF_STARTED_META_KEY } from "./store.js";
 import { releaseWorkItemClaimHeldBySession } from "./claims.js";
 import { closeWorkItemRun, listWorkItemRuns } from "./runs.js";
@@ -363,6 +362,7 @@ export type ReattachResult =
   | { ok: true; alreadyAttached: boolean; employeeSession: boolean }
   | { ok: false; code: "TODO_NOT_FOUND" | "SESSION_NOT_FOUND" | "NOT_DETACHED"; message: string }
   | { ok: false; code: "REATTACH_CONFLICT"; message: string; sessionId: string }
+  | { ok: false; code: "ANCESTOR_DETACHED"; message: string; sessionId: string; workItemId: string }
   | { ok: false; code: "SESSION_LINKED_ELSEWHERE"; message: string; workItemId: string };
 
 export interface ReattachSessionInput {
@@ -404,32 +404,32 @@ function reattachPrecheck(todoId: string, sessionId: string): ReattachResult | {
   return reattachConflict(session, todoId, open) ?? { session, open };
 }
 
-/** The 409 for a re-attach that cannot go ahead: a rival session on the Todo, or a link the checks refuse. */
+/**
+ * The 409 for a re-attach that cannot go ahead: a rival session on the Todo, or the session still detached from a
+ * Todo above. Any other refusal of the link checks (a department or scope rule) is thrown as the link rule throws it.
+ */
 function reattachConflict(session: Session, todoId: string, open: TodoDetachment): ReattachResult | undefined {
   const rival = conflictingSession(todoId, session, open.role);
   if (rival) {
     return { ok: false, code: "REATTACH_CONFLICT", sessionId: rival.id,
       message: `${rival.employee ?? "another session"} already has a live session working Todo ${todoId} (${rival.id}); detach it first to re-attach this one` };
   }
-  const refused = linkRefusal(session, todoId, open);
-  return refused ? { ok: false, code: "REATTACH_CONFLICT", sessionId: session.id, message: refused } : undefined;
+  return ancestorDetachedRefusal(session, todoId, open);
 }
 
 /**
  * Re-attaching is linking: the checks every link makes apply, less this detachment's own open row. The session
- * may still be detached from a Todo above this one (it was linked higher up and detached there since), or the
- * department rules may no longer admit it. The reason, or undefined when the link is allowed.
+ * may still be detached from a Todo above this one (it was linked higher up and detached there since): that is
+ * answered here, naming the Todo. Every other refusal (a department or scope rule) propagates unchanged.
  */
-function linkRefusal(session: Session, todoId: string, open: TodoDetachment): string | undefined {
+function ancestorDetachedRefusal(session: Session, todoId: string, open: TodoDetachment): ReattachResult | undefined {
   try {
     assertSessionMayLink(initDb(), session.id, todoId, open.role, { exceptDetachmentId: open.id });
     return undefined;
   } catch (err) {
-    if (err instanceof SessionDetachedFromTodoError) {
-      return `session ${session.id} is still detached from Todo ${err.workItemId}, above ${todoId}; re-attach it there first`;
-    }
-    if (err instanceof DepartmentBoundaryError) return err.message;
-    throw err;
+    if (!(err instanceof SessionDetachedFromTodoError)) throw err;
+    return { ok: false, code: "ANCESTOR_DETACHED", sessionId: session.id, workItemId: err.workItemId,
+      message: `session ${session.id} is still detached from Todo ${err.workItemId}, above ${todoId}; re-attach it there first` };
   }
 }
 

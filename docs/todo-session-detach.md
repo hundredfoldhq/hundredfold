@@ -87,7 +87,9 @@ refused with a 403, and members of a board cannot reach them. An unknown Todo is
 | --- | --- |
 | 200 | Re-attached, or already attached (`alreadyAttached: true`) |
 | 409 `NOT_DETACHED` | The session was never detached from this Todo |
-| 409 `REATTACH_CONFLICT` | Another live session of the same employee works the Todo (`sessionId` names it), or the link is not allowed: the session is still detached from a Todo above, or a department rule refuses it (the message says which) |
+| 409 `REATTACH_CONFLICT` | Another live session of the same employee works the Todo (`sessionId` names it) |
+| 409 `ANCESTOR_DETACHED` | The session is still detached from a Todo above (`workItemId` names it; `sessionId` is this session): re-attach it there first |
+| 409 `department-boundary` | A department or scope rule refuses the link; the answer is the link rule's own |
 | 409 `SESSION_LINKED_ELSEWHERE` | The session carries another Todo now (`workItemId` names it) |
 
 Re-attach is a link: it runs the checks any link runs. It restores the link and role, closes the row (which also ends the detachment's evidence floor), and makes the session the employee's session
