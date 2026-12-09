@@ -9,6 +9,7 @@ import {
   pointDistance,
   type Point,
 } from "@/lib/zoom-pan"
+import { useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
 
 export interface ImageLightboxItem {
   id: string
@@ -54,6 +55,15 @@ export function ImageLightbox({
   const pointers = useRef(new Map<number, Point>())
   const gesture = useRef<Gesture | null>(null)
   const pressedBackdrop = useRef(false)
+  const media = useGatewayMediaSrc(image.url)
+  const failureReported = useRef<string | null>(null)
+
+  // A native fetch that fails is the same event as the picture failing to load.
+  useEffect(() => {
+    if (!media.failed || failureReported.current === image.url) return
+    failureReported.current = image.url
+    onError?.()
+  }, [media.failed, image.url, onError])
 
   const resetView = useCallback(() => {
     setZoom(1)
@@ -152,7 +162,7 @@ export function ImageLightbox({
           ref={imageRef}
           data-testid="attachment-lightbox-image"
           data-zoom={String(zoom)}
-          src={image.url}
+          src={media.src}
           alt={image.name}
           decoding="async"
           draggable={false}
@@ -302,7 +312,7 @@ export function ImageLightbox({
             <ZoomIn size={16} aria-hidden />
           </button>
           <a
-            href={image.url}
+            href={media.src ?? image.url}
             download={image.name}
             aria-label={downloadLabel ?? `Download ${image.name}`}
             className="focus-outline grid size-10 flex-none place-items-center rounded-full text-[var(--text-secondary)] outline-none transition-transform duration-150 ease-out hover:bg-[var(--fill-secondary)] active:scale-[0.96]"
