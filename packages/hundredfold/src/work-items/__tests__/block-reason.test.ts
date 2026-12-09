@@ -24,7 +24,10 @@ const finder = (...known: WorkItemComment[]) => (id: string) => known.find((c) =
 
 describe("blockReasonOf", () => {
   it("is null while the Todo is not blocked, whatever its history says", () => {
-    const events = [event({ detail: { note: "old reason" } })];
+    const events = [
+      event({ detail: { note: "old reason" } }),
+      event({ fromStatus: "blocked", toStatus: "executing", detail: { note: "send-back reason" } }),
+    ];
     expect(blockReasonOf({ id: "TST-1", status: "executing" }, events, finder())).toBeNull();
   });
 
@@ -48,7 +51,7 @@ describe("blockReasonOf", () => {
   });
 
   it.each([
-    ["a deleted comment", comment({ deletedAt: "2026-01-02T00:00:00.000Z", body: "" })],
+    ["a deleted comment", comment({ deletedAt: "2026-01-02T00:00:00.000Z" })],
     ["a comment on another Todo", comment({ workItemId: "TST-2" })],
   ])("is null when the named comment is %s", (_label, blocker) => {
     const move = event({ detail: { blockerCommentId: blocker.id } });

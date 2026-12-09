@@ -135,18 +135,18 @@ describe("the operator surface still emits once, not twice", () => {
     expect(events[0]).toMatchObject({ entity: "todo", id: item.id, version: written.version });
   });
 
-  it("a same-status operator restatement of a stop still emits its one event", async () => {
-    const item = store.createWorkItem({ title: "blocked, restated", status: "blocked" });
+  it("a same-status operator PUT that changes nothing emits no todo event", async () => {
+    const item = store.createWorkItem({ title: "blocked, unchanged", status: "blocked" });
 
     const cap = makeRes();
     await api.handleApiRequest(
-      makeReq("PUT", `/api/work-items/${item.id}/status`, { status: "blocked", unblockHint: { what: "pick a vendor", who: "the operator" } }, operatorHeaders),
+      makeReq("PUT", `/api/work-items/${item.id}/status`, { status: "blocked" }, operatorHeaders),
       cap.res,
       ctx,
     );
 
     expect(cap.status).toBe(200);
-    expect(todoEvents()).toHaveLength(1);
+    expect(todoEvents()).toHaveLength(0);
   });
 
   it("POST /assign emits one todo event when the assignment leaves the Todo in backlog", async () => {
