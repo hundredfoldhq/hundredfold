@@ -111,17 +111,20 @@ describe("UtteranceCapture, hands-free", () => {
     expect(stt.last().aborted).toBe(true);
   });
 
-  it("a final that never comes is sent to another stream as well, and given up on once every attempt has run out its wait", () => {
+  it("a final that never comes is sent to another stream as well, and given up on only at the overall ceiling", () => {
     const { vad, stt, clock, log, feed } = make({ prerollMs: 0 });
     vad.start(0); feed(3); vad.end();
     clock.advance(15_000); // the first wait has run out: a second stream is asked, and the first is kept
     expect(stt.streams).toHaveLength(2);
     expect(stt.streams[0].aborted).toBe(false);
     expect(stt.streams[1].ended).toBe(true);
-    clock.advance(15_000 + 14_000); // the third attempt, still short of its end
-    expect(stt.streams).toHaveLength(3);
+    clock.advance(15_000); // the third attempt
+    expect(stt.streams).toHaveLength(MAX_FINAL_ATTEMPTS);
+    clock.advance(MAX_FINAL_WAIT_MS - 30_000 - 1); // no more attempts: those working are waited on
+    expect(stt.streams).toHaveLength(MAX_FINAL_ATTEMPTS);
+    expect(stt.streams.some((s) => s.aborted)).toBe(false);
     expect(log).not.toContain("failed:u1");
-    clock.advance(1_000);
+    clock.advance(1);
     expect(log.filter((l) => l.startsWith("failed"))).toEqual(["failed:u1"]);
     expect(stt.streams.every((s) => s.aborted)).toBe(true);
     stt.streams[0].final("too late");
@@ -134,6 +137,8 @@ describe("UtteranceCapture, hands-free", () => {
     clock.advance(15_000);
     const [slow, copy] = stt.streams;
     expect(copy.bytes()).toBe(slow.bytes());
+    expect(copy.options.group).toBe("u1"); // one group for every stream of the utterance: the sidecar skips the copy by it
+    expect(slow.options.group).toBe("u1");
     clock.advance(4_000);
     slow.final("slow but whole");
     expect(finals.map((f) => f.text)).toEqual(["slow but whole"]);
@@ -268,6 +273,19 @@ describe("UtteranceCapture, hands-free", () => {
     expect(clock.pending()).toBe(0);
   });
 
+  it("once every attempt is out, the slow first one is still waited on and used when it answers inside the ceiling", () => {
+    const { vad, stt, clock, log, finals, feed } = make({ prerollMs: 0, finalTimeoutMs: localFinalTimeoutMs });
+    vad.start(0); feed(150); vad.end(); // 3 s: 36 s an attempt, so the third is sent at 72 s
+    clock.advance(72_000);
+    expect(stt.streams).toHaveLength(MAX_FINAL_ATTEMPTS);
+    clock.advance(48_000); // 120 s: past every attempt's own wait
+    expect(log).not.toContain("failed:u1");
+    stt.streams[0].final("slow first");
+    expect(finals.map((f) => f.text)).toEqual(["slow first"]);
+    expect(stt.streams.slice(1).every((s) => s.aborted)).toBe(true);
+    expect(clock.pending()).toBe(0);
+  });
+
   it("a copy that fails as it is written to, while the slow attempt is still working, leaves that one a wait of its own", () => {
     const { vad, stt, clock, log, feed } = make({ prerollMs: 0 });
     vad.start(0); feed(3); vad.end();
@@ -283,7 +301,7 @@ describe("UtteranceCapture, hands-free", () => {
     expect(clock.pending()).toBe(1);
     clock.advance(15_000); // that wait runs out too: a third attempt
     expect(stt.streams).toHaveLength(3);
-    clock.advance(15_000);
+    clock.advance(MAX_FINAL_WAIT_MS - 30_000);
     expect(log.filter((l) => l.startsWith("failed"))).toEqual(["failed:u1"]);
     expect(clock.pending()).toBe(0);
   });

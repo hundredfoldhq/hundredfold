@@ -618,6 +618,8 @@ class Server:
         self._loader = loader
         self._write_lock = threading.Lock()
         self._cancelled: dict[str, None] = {}  # ids are unique; an ordered set, capped
+        # Groups (one utterance sent to several streams) that have had a final; only the stt worker touches it.
+        self._answered: dict[str, None] = {}
         self._models: Models | None = None
         self._vads: dict[str, VadStream] = {}
         self._unknown_vad: dict[str, None] = {}  # streams already reported, so a flood of audio gets one error
@@ -725,16 +727,25 @@ class Server:
             return
         utterance = str(header.get("utterance"))
         stream = header.get("stream")
-        self._stt_pool.submit(self._decode, models, utterance, stream, body, final)
+        group = header.get("group")
+        self._stt_pool.submit(self._decode, models, utterance, stream, body, final, None if group is None else str(group))
 
-    def _decode(self, models: Models, utterance: str, stream: Any, pcm: bytes, final: bool) -> None:
+    def _decode(self, models: Models, utterance: str, stream: Any, pcm: bytes, final: bool, group: str | None = None) -> None:
         if utterance in self._cancelled:
+            return
+        # Another stream of the same utterance has already been answered: the gateway has its final, and drops this one.
+        if final and group is not None and group in self._answered:
+            models.stt.forget(utterance)
             return
         try:
             text = models.stt.transcribe(utterance, pcm, final)
         except Exception as error:
             sys.stderr.write(traceback.format_exc())
             return self._reply_error(utterance, f"stt failed: {error}", final=final)
+        if final and group is not None:
+            self._answered[group] = None
+            while len(self._answered) > MAX_REMEMBERED_CANCELS:
+                del self._answered[next(iter(self._answered))]
         self.send({"op": "stt.text", "stream": stream, "utterance": utterance, "text": text, "final": final}, key=utterance)
 
     def _reply_error(self, key: str, message: str, **extra: Any) -> None:

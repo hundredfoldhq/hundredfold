@@ -38,9 +38,9 @@ const DEFAULT_TAIL_MS = 700;
 /** How long a finished utterance waits for its final transcript when its provider names no budget of its own. */
 const DEFAULT_FINAL_TIMEOUT_MS = 15_000;
 /**
- * How many streams a finished utterance is put to before it is given up on. The audio the capture still holds is sent to a
- * new stream when the newest one runs out its wait (the slower ones are kept: whichever final comes first is used) or when
- * every stream so far has failed. A transient fault (the sidecar restarting, a hosted request dropped or hung) then costs
+ * The most streams a finished utterance is put to. The audio the capture still holds is sent to a new stream when the
+ * newest one runs out its wait (the slower ones are kept: whichever final comes first is used) or when every stream so far
+ * has failed; once all are sent, those still working are waited on to `MAX_FINAL_WAIT_MS`. A transient fault (the sidecar restarting, a hosted request dropped or hung) then costs
  * the person a delay instead of their speech.
  */
 export const MAX_FINAL_ATTEMPTS = 3;
@@ -350,7 +350,7 @@ export class UtteranceCapture {
   /** Open a stream for the utterance and listen to it. */
   private openAttempt(open: Open): Attempt {
     const abort = new AbortController();
-    const stream = this.options.stt.open({ language: this.options.language, sampleRate: VOICE_INPUT_SAMPLE_RATE, signal: abort.signal });
+    const stream = this.options.stt.open({ language: this.options.language, sampleRate: VOICE_INPUT_SAMPLE_RATE, signal: abort.signal, group: open.id });
     const attempt: Attempt = { n: ++open.attempts, stream, abort };
     open.live.push(attempt);
     attempt.stream.on((event) => this.onStt(open, attempt, event));
@@ -446,11 +446,14 @@ export class UtteranceCapture {
     attempt.stream.end();
   }
 
-  /** Start a wait of one attempt's budget (no longer than the overall ceiling leaves), after which `timedOut` decides. */
-  private armWait(open: Open): void {
+  /**
+   * Start a wait, after which `timedOut` decides: one attempt's budget, or with `toCeiling` all the overall ceiling
+   * leaves; never past the ceiling.
+   */
+  private armWait(open: Open, toCeiling = false): void {
     const ownBudget = this.options.stt.finalTimeoutMs?.(open.audioMs) ?? DEFAULT_FINAL_TIMEOUT_MS;
     const left = (open.endedAt ?? this.options.clock.now()) + MAX_FINAL_WAIT_MS - this.options.clock.now();
-    const budget = Math.max(0, Math.min(ownBudget, left));
+    const budget = Math.max(0, toCeiling ? left : Math.min(ownBudget, left));
     open.finalBudgetMs = budget;
     this.setTimer(open, () => this.timedOut(open), budget);
   }
@@ -530,13 +533,18 @@ export class UtteranceCapture {
   }
 
   /**
-   * The newest attempt ran out its wait. It, and any older one, keep going; a new one joins them while attempts and time
-   * are left.
+   * The newest attempt ran out its wait. It, and any older one, keep going; a new one joins them while attempts are
+   * left, and once they are not, those still working are waited on to the overall ceiling.
    */
   private timedOut(open: Open): void {
     if (open.settled) return;
     const waited = this.options.clock.now() - (open.endedAt ?? this.options.clock.now());
-    if (open.attempts >= MAX_FINAL_ATTEMPTS || waited >= MAX_FINAL_WAIT_MS) return this.giveUp(open, "timeout");
+    if (waited >= MAX_FINAL_WAIT_MS) return this.giveUp(open, "timeout");
+    if (open.attempts >= MAX_FINAL_ATTEMPTS) {
+      this.armWait(open, true);
+      this.trace.warn("stt_waiting", this.retryFields(open, "timeout"));
+      return;
+    }
     this.trace.warn("stt_retry", this.retryFields(open, "timeout"));
     this.retry(open);
   }

@@ -18,6 +18,11 @@ export interface SttStreamOptions {
   sampleRate: number;
   /** Aborts the recognition and its upstream connection. */
   signal: AbortSignal;
+  /**
+   * The same for every stream one utterance is sent to (the capture sends a slow or failed utterance again): a provider
+   * may skip a final whose utterance another of its streams has already answered. Absent: the stream stands alone.
+   */
+  group?: string;
 }
 
 /**

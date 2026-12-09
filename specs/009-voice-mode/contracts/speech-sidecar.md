@@ -18,7 +18,7 @@ Each message both ways: `u32 BE headerLength`, `u32 BE bodyLength`, `header` (UT
 | `vad.audio` | `stream` | PCM16LE 16 kHz | zero or more `vad.event {stream, kind: "start"\|"end", atMs}`; an `end` also carries `speechMs` |
 | `vad.close` | `stream` | — | — |
 | `stt.partial` | `stream`, `utterance` | PCM16LE 16 kHz (the whole utterance so far) | `stt.text {utterance, text, final: false}` |
-| `stt.final` | `stream`, `utterance` | PCM16LE 16 kHz (whole utterance) | `stt.text {utterance, text, final: true}` |
+| `stt.final` | `stream`, `utterance`, optional `group` | PCM16LE 16 kHz (whole utterance) | `stt.text {utterance, text, final: true}` |
 | `tts` | `id`, `text`, `voice`, `speed`, `lang` | — | one or more `tts.audio {id, sampleRate}` + PCM16LE body, then `tts.done {id}` |
 | `cancel` | `id` (a `tts` id or an `utterance`) | — | the matching op stops; no further replies for it |
 | `ping` | `n` | — | `pong {n}` |
@@ -26,6 +26,8 @@ Each message both ways: `u32 BE headerLength`, `u32 BE bodyLength`, `header` (UT
 Every reply can instead be `error {ref, message}`. A request is answered in the order the
 sidecar finishes it, not the order sent: replies carry the request's id, stream or
 utterance.
+
+**Groups**: the gateway may send one spoken utterance to several `utterance` ids (it sends a slow or failed one again), all with the same `group`. Once a `stt.final` of a group has been answered with text, a `stt.final` of that group still queued for the decoder is skipped without a reply: the gateway already has the group's final and drops the others. A final that failed does not answer its group. Without `group` every final is decoded.
 
 **Speech-to-text state**: the audio of one `utterance` id only ever grows (each `stt.partial` and the `stt.final` carry everything so far), so the sidecar may keep state per utterance id. A streaming model (`hello.models.stt.streaming: true`) uses this to decode only the audio it has not yet stepped through and to carry its decoder state to the next request; a model that is not streaming decodes the whole buffer each time. The state is dropped by the `stt.final`, by `cancel`, by an error on that utterance, and (for abandoned ids) by a cap of 8 utterances kept. A request whose audio is shorter than one already decoded for the id starts that utterance over. The wire format is the same either way; a gateway that knows nothing of streaming works unchanged.
 
@@ -38,8 +40,10 @@ utterance.
 - Spawned on the first attachment, not at boot. Kept warm for 10 minutes after the last
   attachment ends, then sent EOF and reaped.
 - `ping` every 15 s while attachments exist. Two missed pongs, or an exit, mark the
-  provider unavailable, fail in-flight utterances with `stt_failed` / `tts_failed`, and
-  respawn on the next need (at most once per 30 s).
+  provider unavailable, fail in-flight requests, and respawn on the next need (at most
+  once per 30 s). A failed final is sent again once the respawn hold has passed (see the
+  hub's retry: up to three attempts, at most four minutes); `stt_failed` follows only
+  when that runs out. A failed sentence of speech ends with `tts_failed`.
 - Killed on gateway shutdown.
 
 ## Bootstrap (first use, `voice/sidecar/bootstrap.ts`)

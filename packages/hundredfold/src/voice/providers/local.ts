@@ -84,8 +84,10 @@ class LocalSttStream implements SttStream {
   private done = false;
   private settled = false;
   private timer: NodeJS.Timeout | null = null;
+  private readonly group: string | undefined;
 
   constructor(private readonly local: LocalSpeech, options: SttStreamOptions, status: VoiceProviderStatus) {
+    this.group = options.group;
     if (!status.available) {
       queueMicrotask(() => this.finish({ type: "error", message: status.reason ?? "local speech is not available" }));
       return;
@@ -115,7 +117,7 @@ class LocalSttStream implements SttStream {
     this.stopTimer();
     this.done = true; // no partial may follow the final
     void this.local.client
-      .transcribe("final", this.ids(), Buffer.concat(this.chunks))
+      .transcribe("final", { ...this.ids(), ...(this.group === undefined ? {} : { group: this.group }) }, Buffer.concat(this.chunks))
       .then((text) => this.settle({ type: "final", text }), (error: unknown) => this.settle({ type: "error", message: errorText(error) }));
   }
 

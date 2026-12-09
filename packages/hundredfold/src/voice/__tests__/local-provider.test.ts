@@ -63,6 +63,18 @@ describe("local STT", () => {
     expect(provider.retryDelayMs()).toBeLessThan(1_000);
   });
 
+  it("names the utterance's group on its final, so the sidecar can skip a copy once another stream has answered", async () => {
+    const speech = local();
+    const provider = new LocalSttProvider(speech);
+    const stream = provider.open({ ...opts(), group: "g1" });
+    const events = collect(stream);
+    stream.write(Buffer.alloc(3200));
+    stream.end();
+    await until(() => events.length > 0);
+    expect(events).toEqual([{ type: "final", text: "stt.final:3200" }]);
+    expect(logged().filter((line) => line.startsWith("stt."))).toEqual(["stt.final@g1"]);
+  });
+
   it("emits partials while speech continues and one final at end()", async () => {
     const speech = local();
     await speech.client.ensureReady(); // a cold process start under load would eat the partial ticks

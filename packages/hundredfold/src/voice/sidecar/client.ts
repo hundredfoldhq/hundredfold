@@ -338,7 +338,7 @@ export class SpeechSidecarClient {
   }
 
   /** A transcript of the utterance so far (or the whole of it), or a rejection. */
-  async transcribe(kind: "partial" | "final", ids: { stream: string; utterance: string }, pcm: Buffer): Promise<string> {
+  async transcribe(kind: "partial" | "final", ids: { stream: string; utterance: string; group?: string }, pcm: Buffer): Promise<string> {
     const release = this.lease();
     try {
       await this.ensureReady();
