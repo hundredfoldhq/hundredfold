@@ -285,4 +285,79 @@ describe("EmployeeEditor department scope", () => {
     expect((await departmentOptions()).every((option) => !option.disabled)).toBe(true)
     expect(screen.queryByTestId("department-file-move-hint")).toBeNull()
   })
+
+  describe("changing the fallback of an employee with children", () => {
+    const LEAD = { ...EMP, fallbackReports: ["writer-a", "writer-b"] } as Employee
+    const setChainAndSave = () => {
+      fireEvent.click(screen.getByRole("button", { name: "Set custom chain" }))
+      fireEvent.click(saveBtn())
+    }
+
+    it("asks instead of saving, and writes nothing on Cancel", async () => {
+      render(<EmployeeEditor employee={LEAD} onCancel={() => {}} onSaved={() => {}} />)
+      setChainAndSave()
+      expect((await screen.findByTestId("fallback-scope-question")).textContent).toBe("Apply to just this employee, or to all 2 children as well?")
+      expect(screen.getByRole("list", { name: "Children" }).textContent).toBe("writer-awriter-b")
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+      await waitFor(() => expect(screen.queryByTestId("fallback-scope-question")).toBeNull())
+      expect(updateEmployee).not.toHaveBeenCalled()
+      expect(saveBtn().disabled).toBe(false) // the edit is still there
+    })
+
+    it("Just this one sends the plain patch", async () => {
+      updateEmployee.mockResolvedValue({ status: "ok", employee: LEAD })
+      const onSaved = vi.fn()
+      render(<EmployeeEditor employee={LEAD} onCancel={() => {}} onSaved={onSaved} />)
+      setChainAndSave()
+      fireEvent.click(await screen.findByRole("button", { name: "Just this one" }))
+      await waitFor(() => expect(onSaved).toHaveBeenCalled())
+      expect(updateEmployee).toHaveBeenCalledWith("content-writer", { fallback: [{ engine: "codex" }] })
+    })
+
+    it("This one and all children sends applyToReports", async () => {
+      updateEmployee.mockResolvedValue({ status: "ok", employee: LEAD, cascade: { changed: ["writer-a", "writer-b"], failed: [] } })
+      const onSaved = vi.fn()
+      render(<EmployeeEditor employee={LEAD} onCancel={() => {}} onSaved={onSaved} />)
+      setChainAndSave()
+      fireEvent.click(await screen.findByRole("button", { name: "This one and all 2" }))
+      await waitFor(() => expect(onSaved).toHaveBeenCalled())
+      expect(updateEmployee).toHaveBeenCalledWith("content-writer", { fallback: [{ engine: "codex" }], applyToReports: true })
+    })
+
+    it("names the children that were not written and stays open to retry", async () => {
+      updateEmployee.mockResolvedValue({ status: "partial", employee: LEAD, cascade: { changed: ["writer-a"], failed: [{ name: "writer-b", error: "the employee file could not be written" }] } })
+      const onSaved = vi.fn()
+      render(<EmployeeEditor employee={LEAD} onCancel={() => {}} onSaved={onSaved} />)
+      setChainAndSave()
+      fireEvent.click(await screen.findByRole("button", { name: "This one and all 2" }))
+      expect((await screen.findByText(/but not writer-b \(the employee file could not be written\)/))).toBeTruthy()
+      expect(onSaved).not.toHaveBeenCalled()
+    })
+
+    it("shows the gateway's refusal when a child cannot take the chain", async () => {
+      updateEmployee.mockRejectedValue(new Error("the fallback cannot be applied to every report, so nothing was changed (writer-b: names its own target)"))
+      const onSaved = vi.fn()
+      render(<EmployeeEditor employee={LEAD} onCancel={() => {}} onSaved={onSaved} />)
+      setChainAndSave()
+      fireEvent.click(await screen.findByRole("button", { name: "This one and all 2" }))
+      expect(await screen.findByText(/nothing was changed \(writer-b/)).toBeTruthy()
+      expect(onSaved).not.toHaveBeenCalled()
+    })
+
+    it("does not ask when another field changes, or when there are no children", async () => {
+      updateEmployee.mockResolvedValue({ status: "ok", employee: LEAD })
+      const { unmount } = render(<EmployeeEditor employee={LEAD} onCancel={() => {}} onSaved={() => {}} />)
+      fireEvent.change(screen.getByDisplayValue("You write blog posts."), { target: { value: "New persona." } })
+      fireEvent.click(saveBtn())
+      await waitFor(() => expect(updateEmployee).toHaveBeenCalledWith("content-writer", { persona: "New persona." }))
+      expect(screen.queryByTestId("fallback-scope-question")).toBeNull()
+      unmount()
+
+      updateEmployee.mockClear()
+      render(<EmployeeEditor employee={EMP} onCancel={() => {}} onSaved={() => {}} />)
+      setChainAndSave()
+      await waitFor(() => expect(updateEmployee).toHaveBeenCalledWith("content-writer", { fallback: [{ engine: "codex" }] }))
+      expect(screen.queryByTestId("fallback-scope-question")).toBeNull()
+    })
+  })
 })

@@ -4,6 +4,8 @@ import type { Employee, EmployeeUpdate } from "@/lib/api"
 import { EmployeeFallbackRow, employeeChainOf, refreshFallbackChains, sameChain } from "./employee-fallback-field"
 import { isConfined, type DepartmentScopeWire } from "@/lib/department-api"
 import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { DIALOG_ACTION_CLASS, DIALOG_CANCEL_CLASS } from "@/components/ui/dialog-actions"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
@@ -101,6 +103,9 @@ export function EmployeeEditor({
   const [employeeNames, setEmployeeNames] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Open while a changed fallback waits for "just this one" or "this one and its reports".
+  const [askScope, setAskScope] = useState(false)
+  const reports = employee.fallbackReports ?? []
 
   useEffect(() => {
     api.getOrg().then((o) => {
@@ -135,13 +140,28 @@ export function EmployeeEditor({
 
   const dirty = Object.keys(patch).length > 0
 
-  async function save() {
+  // A changed fallback on an employee with reports asks first; anything else saves as it always did.
+  function requestSave() {
     if (!canSave) return
+    if (patch.fallback !== undefined && reports.length > 0) setAskScope(true)
+    else void save()
+  }
+
+  async function save(applyToReports = false) {
+    if (!canSave) return
+    setAskScope(false)
     setSaving(true)
     setError(null)
     try {
-      const res = await api.updateEmployee(employee.name, patch)
+      const res = await api.updateEmployee(employee.name, applyToReports ? { ...patch, applyToReports: true } : patch)
       refreshFallbackChains()
+      const failed = res.cascade?.failed ?? []
+      if (failed.length > 0) {
+        // The employee is written; name the reports that are not rather than closing over it.
+        setError(`Saved ${employee.name}, but not ${failed.map((f) => `${f.name} (${f.error})`).join(", ")}. Save again to retry.`)
+        setSaving(false)
+        return
+      }
       if (res.employee) onSaved(res.employee)
       else onSaved({ ...employee, ...patch } as Employee)
     } catch (e) {
@@ -153,7 +173,7 @@ export function EmployeeEditor({
   function onKeyDown(e: React.KeyboardEvent) {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault()
-      void save()
+      requestSave()
     }
   }
 
@@ -318,10 +338,29 @@ export function EmployeeEditor({
 
       <div className="sticky bottom-[calc(49px+var(--safe-bottom))] flex items-center justify-end gap-[var(--space-2)] bg-[var(--glass-float-opaque)] pt-[var(--space-2)] lg:bottom-0">
         <Button variant="ghost" onClick={onCancel} disabled={saving}>Cancel</Button>
-        <Button onClick={() => void save()} disabled={!canSave || !dirty}>
+        <Button onClick={requestSave} disabled={!canSave || !dirty}>
           {saving ? "Saving…" : "Save"}
         </Button>
       </div>
+
+      {askScope && (
+        <Dialog open onOpenChange={(open) => { if (!open) setAskScope(false) }}>
+          <DialogContent className="max-w-[420px] border-0" overlayClassName="bg-[var(--scrim)]" showCloseButton={false} role="alertdialog">
+            <DialogTitle>Apply the fallback to children?</DialogTitle>
+            <DialogDescription data-testid="fallback-scope-question">
+              Apply to just this employee, or to all {reports.length} {reports.length === 1 ? "child" : "children"} as well?
+            </DialogDescription>
+            <ul className="m-0 max-h-40 list-none overflow-y-auto p-0 text-[length:var(--text-caption1)] font-[family-name:var(--font-mono)] text-[var(--text-tertiary)]" aria-label="Children">
+              {reports.map((name) => <li key={name}>{name}</li>)}
+            </ul>
+            <div className="mt-1 flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => setAskScope(false)} className={DIALOG_CANCEL_CLASS}>Cancel</button>
+              <button type="button" onClick={() => void save(false)} className={DIALOG_CANCEL_CLASS + " border border-[var(--separator)]"}>Just this one</button>
+              <button type="button" onClick={() => void save(true)} className={DIALOG_ACTION_CLASS}>This one and all {reports.length}</button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   )
 }

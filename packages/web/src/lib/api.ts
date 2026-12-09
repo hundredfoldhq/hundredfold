@@ -92,6 +92,7 @@ export interface Employee {
   remoteUser?: string;
   remoteClaudeConfigDir?: string; // the employee's Claude profile directory on that host
   fallback?: import("@hundredfold/fallback-chain-wire").FallbackWrittenEntry[]; // chain override; absent inherits, [] is none
+  fallbackReports?: string[]; // who a fallback saved with applyToReports reaches: the employee's reports, by the gateway's rules
 }
 
 /** Editable employee fields accepted by PATCH /api/org/employees/:name; `name` is immutable and omitted. */
@@ -107,6 +108,14 @@ export interface EmployeeUpdate {
   cliFlags?: string[];
   alwaysNotify?: boolean;
   fallback?: import("@hundredfold/fallback-chain-wire").FallbackWrittenEntry[] | null; // null removes the override (inherit)
+  /** Not a field: with `fallback`, writes that chain to the employee's reports too. */
+  applyToReports?: boolean;
+}
+
+/** What `applyToReports` did: the reports written, and those whose file could not be (the status is 207 then). */
+export interface FallbackCascadeResult {
+  changed: string[];
+  failed: { name: string; error: string }[];
 }
 
 export interface OrgWarning {
@@ -690,7 +699,7 @@ export const api = {
   /** PATCH an employee's editable fields. `name` is immutable and must not be sent.
    *  Returns the updated employee as re-scanned from disk. */
   updateEmployee: (name: string, data: EmployeeUpdate) =>
-    patch<{ status: string; employee: Employee | null }>(
+    patch<{ status: string; employee: Employee | null; cascade?: FallbackCascadeResult }>(
       `/api/org/employees/${name}`,
       data,
     ),
