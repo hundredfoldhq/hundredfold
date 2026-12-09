@@ -356,7 +356,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
         throw new HundredfoldMcpToolError("assignee is not editable here — use assign_work_item");
       }
       if (args.department !== undefined || args.rank !== undefined) {
-        throw new HundredfoldMcpToolError("department and rank are operator-only edits (web/HTTP surface) — edit_work_item cannot change them");
+        throw new HundredfoldMcpToolError("rank is an operator-only edit (web/HTTP surface), and a department move has its own tool: move_work_item_department");
       }
       rejectRetiredFields(args);
       const patch: Record<string, unknown> = {};
@@ -436,6 +436,31 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
       const { status, body } = await gatewayRequest(ctx, "POST", `/api/work-items/${encodeURIComponent(id)}/archive`, payload);
       if (status >= 400) throw gatewayFailure(`archiving work item "${id}"`, status, body);
       return mutationResult(body, "Todo archived.");
+    },
+  };
+
+  const moveDepartment: HundredfoldMcpTool = {
+    name: "move_work_item_department",
+    description: "Move a Todo to another department; includeSubtasks takes its sub-tasks too. Operator chat only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: TODO_ID_SCHEMA,
+        department: { type: "string" },
+        includeSubtasks: { type: "boolean" },
+      },
+      required: ["id", "department"],
+    },
+    handler: async (args, ctx) => {
+      assertIdentity(ctx);
+      const id = requireTodoId(args);
+      const department = requireString(args, "department");
+      if (args.includeSubtasks !== undefined && typeof args.includeSubtasks !== "boolean") throw new HundredfoldMcpToolError("includeSubtasks must be a boolean");
+      const payload = { department, ...(args.includeSubtasks !== undefined ? { includeSubtasks: args.includeSubtasks } : {}) };
+      const { status, body } = await gatewayRequest(ctx, "POST", `/api/work-items/${encodeURIComponent(id)}/department`, payload);
+      if (status >= 400) throw gatewayFailure(`moving work item "${id}" to department "${department}"`, status, body);
+      const refused = Array.isArray((body as { refused?: unknown })?.refused) ? (body as { refused: unknown[] }).refused.length : 0;
+      return { ...(body as Record<string, unknown>), hint: refused > 0 ? "Some sub-tasks were refused: see refused, fix the cause and call again; the rest stay moved." : "Done." };
     },
   };
 
@@ -628,6 +653,6 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
   };
 
   const { dispatch, dispatchConfig, landOn } = workItemDispatchTools();
-  const tools = [list, get, tree, search, create, update, edit, assign, archive, dispatch, landOn, comment, listComments, attach, listAttachments, link, unlink, ...labelTools(), dispatchConfig, departments];
+  const tools = [list, get, tree, search, create, update, edit, assign, archive, moveDepartment, dispatch, landOn, comment, listComments, attach, listAttachments, link, unlink, ...labelTools(), dispatchConfig, departments];
   return tools.map((tool) => ({ ...tool, handler: async (args, ctx) => neutralisePeople(await tool.handler(args, ctx)) }));
 }
