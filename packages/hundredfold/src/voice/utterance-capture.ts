@@ -37,6 +37,14 @@ export function vadLagFor(minSpeechMs: number): number {
 const DEFAULT_TAIL_MS = 700;
 /** How long a finished utterance waits for its final transcript when its provider names no budget of its own. */
 const DEFAULT_FINAL_TIMEOUT_MS = 15_000;
+/**
+ * How many times a finished utterance is put to speech recognition before it is given up on: a final that errors or runs
+ * out its wait is sent again, as the audio the capture still holds, to a fresh stream. A transient fault (the sidecar
+ * restarting, a hosted request dropped, a decode cancelled) then costs the person a delay instead of their speech.
+ */
+const MAX_FINAL_ATTEMPTS = 3;
+/** Pause before a retry, so a sidecar that has just failed or restarted is not hit again in the same instant. */
+const RETRY_DELAY_MS = 1000;
 
 export interface FinishedUtterance {
   id: string;
@@ -96,6 +104,10 @@ interface Open {
   id: string;
   stream: SttStream;
   abort: AbortController;
+  /** Every chunk the stream was given, kept so a failed final can be sent again to a new stream. */
+  audio: Buffer[];
+  /** Times the final has been asked for so far (1 once the utterance has ended). */
+  attempts: number;
   startedAt: number;
   endedAt: number | null;
   audioMs: number;
@@ -160,8 +172,7 @@ export class UtteranceCapture {
     if (open.catchUp) return this.checkCatchUpLength(open);
     // An utterance the VAD opened on this very frame was already given it, in its pre-roll.
     if (open === before) {
-      open.stream.write(pcm);
-      open.audioMs += pcm.length / BYTES_PER_MS;
+      this.give(open, pcm);
     }
     if (open.audioMs < this.options.maxUtteranceMs) return;
     // Silence counted during a hold is not speech running long: the utterance has already ended, so it ends normally.
@@ -288,11 +299,11 @@ export class UtteranceCapture {
     const abort = new AbortController();
     const stream = this.options.stt.open({ language: this.options.language, sampleRate: VOICE_INPUT_SAMPLE_RATE, signal: abort.signal });
     const open: Open = {
-      id: this.options.newId(), stream, abort, startedAt: this.options.clock.now(),
+      id: this.options.newId(), stream, abort, audio: [], attempts: 0, startedAt: this.options.clock.now(),
       endedAt: null, audioMs: 0, speechMs: null, resumedOpen: false, partial: "", settled: false, cancelTimeout: null, finalBudgetMs: null,
       catchUp: catchUp ? { fromByte } : null,
     };
-    stream.on((event) => this.onStt(open, event));
+    stream.on((event) => this.onStt(open, stream, event));
     this.capturing = open;
     this.trace.info("utterance_open", {
       utterance: open.id, catch_up: catchUp, from_ms: Math.round(fromByte / BYTES_PER_MS), written_ms: Math.round(this.written / BYTES_PER_MS),
@@ -306,8 +317,13 @@ export class UtteranceCapture {
   private feed(open: Open, fromByte: number, toByte: number): void {
     const audio = this.slice(fromByte, toByte);
     if (audio.length === 0) return;
-    open.stream.write(audio);
-    open.audioMs += audio.length / BYTES_PER_MS;
+    this.give(open, audio);
+  }
+
+  private give(open: Open, pcm: Buffer): void {
+    open.audio.push(pcm);
+    open.stream.write(pcm);
+    open.audioMs += pcm.length / BYTES_PER_MS;
   }
 
   /** A copy of the buffered audio from absolute byte `fromByte` to `toByte`: only the chunks that cut touches. */
@@ -387,10 +403,27 @@ export class UtteranceCapture {
       live_ms: open.endedAt - open.startedAt, partial_chars: open.partial.length, catch_up: open.catchUp !== null,
     });
     this.awaiting.add(open);
+    this.askFinal(open);
+  }
+
+  /** Ask the open stream for its final and start the wait for it; the stream already holds all of the utterance's audio. */
+  private askFinal(open: Open): void {
     const budget = this.options.stt.finalTimeoutMs?.(open.audioMs) ?? DEFAULT_FINAL_TIMEOUT_MS;
+    open.attempts++;
     open.finalBudgetMs = budget;
     open.cancelTimeout = this.options.clock.setTimeout(() => this.fail(open, "timeout"), budget);
     open.stream.end();
+  }
+
+  /** Send the utterance's audio to a new stream and ask it for the final, after the failed one has been dropped. */
+  private reopen(open: Open): void {
+    if (open.settled || this.closed) return;
+    open.abort = new AbortController();
+    const stream = this.options.stt.open({ language: this.options.language, sampleRate: VOICE_INPUT_SAMPLE_RATE, signal: open.abort.signal });
+    open.stream = stream;
+    stream.on((event) => this.onStt(open, stream, event));
+    if (open.audio.length > 0) stream.write(Buffer.concat(open.audio));
+    this.askFinal(open);
   }
 
   private cutForLength(open: Open): void {
@@ -402,8 +435,9 @@ export class UtteranceCapture {
     this.finish(open);
   }
 
-  private onStt(open: Open, event: { type: "partial" | "final" | "error"; text?: string; message?: string; quality?: SttQuality }): void {
-    if (open.settled || this.closed) return;
+  private onStt(open: Open, stream: SttStream, event: { type: "partial" | "final" | "error"; text?: string; message?: string; quality?: SttQuality }): void {
+    // A stream that was dropped for a retry may still say something as it goes: only the current one is heard.
+    if (open.settled || this.closed || open.stream !== stream) return;
     this.traceStt(open, event);
     if (event.type === "partial") {
       open.partial = event.text ?? "";
@@ -432,7 +466,17 @@ export class UtteranceCapture {
 
   private fail(open: Open, reason: "timeout" | "error"): void {
     if (open.settled) return;
-    this.trace.warn("stt_gave_up", { utterance: open.id, reason, audio_ms: Math.round(open.audioMs), waited_ms: open.endedAt === null ? undefined : this.options.clock.now() - open.endedAt, budget_ms: reason === "timeout" ? open.finalBudgetMs ?? undefined : undefined });
+    const fields = { utterance: open.id, reason, attempts: open.attempts, audio_ms: Math.round(open.audioMs), waited_ms: open.endedAt === null ? undefined : this.options.clock.now() - open.endedAt, budget_ms: reason === "timeout" ? open.finalBudgetMs ?? undefined : undefined };
+    // Only an utterance that has ended has a final to ask for again; one still being spoken just fails.
+    if (open.endedAt !== null && open.attempts < MAX_FINAL_ATTEMPTS) {
+      this.trace.warn("stt_retry", fields);
+      open.cancelTimeout?.();
+      open.abort.abort();
+      open.stream.abort();
+      open.cancelTimeout = this.options.clock.setTimeout(() => this.reopen(open), RETRY_DELAY_MS);
+      return;
+    }
+    this.trace.warn("stt_gave_up", fields);
     this.discard(open);
     if (this.capturing === open) this.capturing = null;
     this.options.events.onFailed(open.id);

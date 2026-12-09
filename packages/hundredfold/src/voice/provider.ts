@@ -55,7 +55,7 @@ export interface SttProvider {
   open(options: SttStreamOptions): SttStream;
   /**
    * How long, in ms, the final transcript of an utterance of `audioMs` may take after the utterance ends before the
-   * capture gives up on it. Absent: the capture's default.
+   * capture drops that attempt and asks again on a new stream (or, on the last attempt, gives up). Absent: the capture's default.
    */
   finalTimeoutMs?(audioMs: number): number;
   status(): VoiceProviderStatus;

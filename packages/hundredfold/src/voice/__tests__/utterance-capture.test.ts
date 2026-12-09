@@ -110,57 +110,103 @@ describe("UtteranceCapture, hands-free", () => {
     expect(stt.last().aborted).toBe(true);
   });
 
-  it("a final that never comes is given up on", () => {
+  it("a final that never comes is asked for again, and given up on once every attempt has run out", () => {
     const { vad, stt, clock, log, feed } = make({ prerollMs: 0 });
     vad.start(0); feed(3); vad.end();
-    clock.advance(16_000);
-    expect(log).toContain("failed:u1");
+    clock.advance(15_000); // the first wait has run out
+    expect(log).not.toContain("failed:u1");
+    expect(stt.last().aborted).toBe(true);
+    clock.advance(1_000 + 15_000 + 1_000 + 14_000); // the second attempt, then the third, still short of its end
+    expect(stt.streams).toHaveLength(3);
+    expect(log).not.toContain("failed:u1");
+    clock.advance(1_000);
+    expect(log.filter((l) => l.startsWith("failed"))).toEqual(["failed:u1"]);
     stt.last().final("too late");
     expect(log.filter((l) => l.startsWith("final"))).toEqual([]);
+  });
+
+  it("a retry sends the whole utterance to a fresh stream, and its final is the one heard", () => {
+    const { vad, stt, clock, log, finals, feed } = make({ prerollMs: 0 });
+    vad.start(0); feed(5); vad.end();
+    const first = stt.last();
+    first.emit({ type: "error", message: "the sidecar went away" });
+    expect(log).not.toContain("failed:u1");
+    expect(stt.streams).toHaveLength(1); // not hit again in the same instant
+    clock.advance(1_000);
+    expect(stt.streams).toHaveLength(2);
+    const second = stt.last();
+    expect(second.bytes()).toBe(first.bytes());
+    expect(second.ended).toBe(true);
+    first.final("from the dropped stream"); // heard only from the stream now being waited on
+    expect(finals).toEqual([]);
+    second.final("recovered");
+    expect(finals.map((f) => f.text)).toEqual(["recovered"]);
+    expect(log.filter((l) => l.startsWith("failed"))).toEqual([]);
+  });
+
+  it("an error on every attempt fails the utterance once", () => {
+    const { vad, stt, clock, log, feed } = make({ prerollMs: 0 });
+    vad.start(0); feed(5); vad.end();
+    for (let attempt = 0; attempt < 3; attempt++) {
+      stt.last().emit({ type: "error", message: "the sidecar went away" });
+      clock.advance(1_000);
+    }
+    expect(stt.streams).toHaveLength(3);
+    expect(log.filter((l) => l.startsWith("failed"))).toEqual(["failed:u1"]);
+  });
+
+  it("closing while a retry is pending opens nothing", () => {
+    const { vad, stt, clock, capture, feed } = make({ prerollMs: 0 });
+    vad.start(0); feed(5); vad.end();
+    stt.last().emit({ type: "error", message: "the sidecar went away" });
+    capture.close();
+    clock.advance(5_000);
+    expect(stt.streams).toHaveLength(1);
+  });
+
+  it("an utterance still being spoken is not retried when its stream errors", () => {
+    const { vad, stt, log, feed } = make({ prerollMs: 0 });
+    vad.start(0); feed(3);
+    stt.last().emit({ type: "error", message: "the sidecar went away" });
+    expect(log).toContain("failed:u1");
+    expect(stt.streams).toHaveLength(1);
   });
 
   it("a provider that names its own wait is given that long, not the default", () => {
     const { vad, stt, clock, log, finals, feed } = make({ prerollMs: 0, finalTimeoutMs: localFinalTimeoutMs });
     vad.start(0); feed(50); vad.end();
     clock.advance(25_000); // far past what a healthy recognizer takes
-    expect(log).not.toContain("failed:u1");
+    expect(stt.streams).toHaveLength(1); // still waiting on the first attempt
     stt.last().final("slow but whole");
     expect(finals.map((f) => f.text)).toEqual(["slow but whole"]);
     expect(log.filter((l) => l.startsWith("failed"))).toEqual([]);
   });
 
-  it("a provider error fails the utterance at once whatever wait the provider names", () => {
-    const { vad, stt, log, feed } = make({ prerollMs: 0, finalTimeoutMs: localFinalTimeoutMs });
-    vad.start(0); feed(50); vad.end();
-    stt.last().emit({ type: "error", message: "the sidecar went away" });
-    expect(log).toContain("failed:u1");
-  });
-
-  it("a local final that never comes is given up on once its wait has run out", () => {
-    const { vad, stt, clock, log, feed } = make({ prerollMs: 0, finalTimeoutMs: localFinalTimeoutMs });
+  it("a local final is retried only once its wait has run out", () => {
+    const { vad, stt, clock, feed } = make({ prerollMs: 0, finalTimeoutMs: localFinalTimeoutMs });
     vad.start(0); feed(3); vad.end();
     clock.advance(29_000);
-    expect(log).not.toContain("failed:u1");
-    clock.advance(2_000);
-    expect(log).toContain("failed:u1");
-    stt.last().final("too late");
-    expect(log.filter((l) => l.startsWith("final"))).toEqual([]);
+    expect(stt.last().aborted).toBe(false);
+    clock.advance(1_500); // past the wait
+    expect(stt.streams[0].aborted).toBe(true);
+    clock.advance(1_000); // past the pause before the retry
+    expect(stt.streams).toHaveLength(2);
   });
 
   it("a longer local utterance is given longer to be recognized, up to a ceiling", () => {
     const long = make({ prerollMs: 0, finalTimeoutMs: localFinalTimeoutMs });
     long.vad.start(0); long.feed(1500); long.vad.end(); // 30 s of speech
-    long.clock.advance(80_000);
-    expect(long.log).not.toContain("failed:u1");
-    long.clock.advance(11_000);
-    expect(long.log).toContain("failed:u1");
+    long.clock.advance(89_000);
+    expect(long.stt.streams[0].aborted).toBe(false);
+    long.clock.advance(2_000);
+    expect(long.stt.streams[0].aborted).toBe(true);
 
     const longest = make({ prerollMs: 0, finalTimeoutMs: localFinalTimeoutMs });
     longest.vad.start(0); longest.feed(3000); longest.vad.end(); // 60 s, the most make() lets an utterance last
     longest.clock.advance(119_000);
-    expect(longest.log).not.toContain("failed:u1");
+    expect(longest.stt.streams[0].aborted).toBe(false);
     longest.clock.advance(2_000);
-    expect(longest.log).toContain("failed:u1");
+    expect(longest.stt.streams[0].aborted).toBe(true);
   });
 
   it("close drops everything in flight: no event after it", () => {

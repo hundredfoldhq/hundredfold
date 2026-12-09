@@ -36,7 +36,7 @@ const FINAL_TIMEOUT_MS_PER_AUDIO_MS = 2;
 const FINAL_TIMEOUT_MAX_MS = 120_000;
 
 /**
- * How long a local final transcript may take: a fixed allowance, plus twice the utterance's own length, up to a ceiling.
+ * How long one attempt at a local final transcript may take: a fixed allowance, plus twice the utterance's own length, up to a ceiling.
  *
  * The sidecar's one decoder works through its queue in order, and on a host with no CPU to spare recognition takes many
  * times its normal time, so the utterance behind a stalled one waits too. A sidecar that has exited fails every decode in
