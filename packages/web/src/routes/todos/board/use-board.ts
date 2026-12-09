@@ -75,7 +75,7 @@ async function fetchBoardPage(
     humanAssignee: personMatch ?? filters.person,
     source: filters.source,
     label: filters.label,
-    sprint: filters.sprint,
+    sprint: filters.sprints,
     q: filters.q,
     since,
     until,
@@ -93,7 +93,7 @@ export function boardColumnQueryKey(board: BoardId, status: WorkItemStatusWire, 
   return [
     "work-items", "board", boardKey(board), status,
     filters.agent ?? "", filters.person ?? "", filters.department ?? "", filters.source ?? "", filters.date ?? "",
-    filters.label ?? "", filters.sprint ?? "", filters.q ?? "",
+    filters.label ?? "", [...(filters.sprints ?? [])].sort().join("\u0000"), filters.q ?? "",
     ...widerPersonMatch(filters.person, personMatch),
   ]
 }

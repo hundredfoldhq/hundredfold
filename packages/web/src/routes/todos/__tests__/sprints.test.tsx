@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { SprintWire } from "@/lib/sprint-api"
-import { filtersFromSearchParams, filtersToSearchParams, activeFilterCount } from "@/lib/todos"
+import { filtersFromSearchParams, filtersToSearchParams, activeFilterCount, MAX_SPRINT_FILTERS } from "@/lib/todos"
 
 /* Sprints on the web: the `sprint` filter's URL round trip and chip label, and
  * the planner dialog's create and complete flows against a mocked gateway. */
@@ -23,7 +23,7 @@ vi.mock("@/lib/sprint-api", async (importOriginal) => {
 })
 
 const { SprintsDialog } = await import("../sprints/sprints-dialog")
-const { resolveSprintFilter, sprintFilterLabel } = await import("../sprints/use-sprints")
+const { resolveSprintFilter, sprintFilterLabel, toggleSprintFilter } = await import("../sprints/use-sprints")
 const { SprintRailRow } = await import("../sprints/sprint-rail-row")
 
 function sprint(over: Partial<SprintWire> & { id: string; name: string }): SprintWire {
@@ -64,21 +64,57 @@ beforeEach(() => {
 describe("the sprint filter", () => {
   it("round-trips through the URL and counts as a set filter", () => {
     const filters = filtersFromSearchParams(new URLSearchParams("sprint=spr_aaaaaaaaaaaa&label=bug"))
-    expect(filters).toMatchObject({ status: "open", sprint: "spr_aaaaaaaaaaaa", label: "bug" })
+    expect(filters).toMatchObject({ status: "open", sprints: ["spr_aaaaaaaaaaaa"], label: "bug" })
     expect(activeFilterCount(filters)).toBe(2)
-    expect(filtersToSearchParams(filters).get("sprint")).toBe("spr_aaaaaaaaaaaa")
+    expect(filtersToSearchParams(filters).getAll("sprint")).toEqual(["spr_aaaaaaaaaaaa"])
     expect(filtersToSearchParams({ status: "open" }).has("sprint")).toBe(false)
+  })
+
+  it("holds several sprints, including no sprint, through the URL and storage form", () => {
+    const filters = filtersFromSearchParams(new URLSearchParams("sprint=none&sprint=active&sprint=Sprint%2C%202"))
+    expect(filters.sprints).toEqual(["none", "active", "Sprint, 2"])
+    // One param per entry, so a name holding a comma survives; it counts as one filter.
+    expect(filtersToSearchParams(filters).toString()).toBe("sprint=none&sprint=active&sprint=Sprint%2C+2")
+    expect(filtersFromSearchParams(filtersToSearchParams(filters))).toEqual(filters)
+    expect(activeFilterCount(filters)).toBe(1)
+  })
+
+  it("reads blank and repeated entries as nothing, and an empty selection as no filter", () => {
+    expect(filtersFromSearchParams(new URLSearchParams("sprint=&sprint=%20")).sprints).toBeUndefined()
+    expect(filtersFromSearchParams(new URLSearchParams("sprint=active&sprint=active")).sprints).toEqual(["active"])
+    const none = filtersToSearchParams({ status: "open", sprints: [] })
+    expect(none.has("sprint")).toBe(false)
+    expect(activeFilterCount({ status: "open", sprints: [] })).toBe(0)
+  })
+
+  it("caps a hand-built link at the list the gateway accepts", () => {
+    const link = new URLSearchParams(Array.from({ length: 30 }, (_, i) => `sprint=s${i}`).join("&"))
+    expect(filtersFromSearchParams(link).sprints).toHaveLength(MAX_SPRINT_FILTERS)
   })
 
   it("names the sprint it scopes to, and still reads as set when the sprint is gone", () => {
     const all = [ACTIVE, NEXT, OLD]
     expect(sprintFilterLabel(undefined, all)).toBeUndefined()
-    expect(sprintFilterLabel("none", all)).toBe("No sprint")
-    expect(sprintFilterLabel("active", all)).toBe("Sprint 1 (active)")
-    expect(sprintFilterLabel("active", [NEXT])).toBe("Active sprint")
-    expect(sprintFilterLabel(NEXT.id, all)).toBe("Sprint 2")
-    expect(sprintFilterLabel("spr_dddddddddddd", all)).toBe("Sprint")
+    expect(sprintFilterLabel([], all)).toBeUndefined()
+    expect(sprintFilterLabel(["none"], all)).toBe("No sprint")
+    expect(sprintFilterLabel(["active"], all)).toBe("Sprint 1 (active)")
+    expect(sprintFilterLabel(["active"], [NEXT])).toBe("Active sprint")
+    expect(sprintFilterLabel([NEXT.id], all)).toBe("Sprint 2")
+    expect(sprintFilterLabel(["spr_dddddddddddd"], all)).toBe("Sprint")
     expect(resolveSprintFilter(all, "sprint 2")?.id).toBe(NEXT.id)
+  })
+
+  it("reads several sprints as a short list on the chip", () => {
+    const all = [ACTIVE, NEXT, OLD]
+    expect(sprintFilterLabel(["none", ACTIVE.id], all)).toBe("No sprint, Sprint 1")
+    expect(sprintFilterLabel(["none", "active", NEXT.id], all)).toBe("No sprint +2")
+  })
+
+  it("ticks an entry in and out, and an emptied selection is no filter", () => {
+    expect(toggleSprintFilter(undefined, "none")).toEqual(["none"])
+    expect(toggleSprintFilter(["none"], "active")).toEqual(["none", "active"])
+    expect(toggleSprintFilter(["none", "active"], "none")).toEqual(["active"])
+    expect(toggleSprintFilter(["active"], "active")).toBeUndefined()
   })
 })
 

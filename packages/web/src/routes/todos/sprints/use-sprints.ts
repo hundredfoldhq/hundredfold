@@ -80,14 +80,27 @@ export function useSetWorkItemSprint() {
   return useSprintWrite(({ id, sprint }: { id: string; sprint: string | null }) => api.setWorkItemSprint(id, sprint))
 }
 
-/** What the Sprint chip reads when set. A sprint the registry no longer lists
+/** What the Sprint chip reads for one chosen entry. A sprint the registry no longer lists
  *  still reads as set, so the operator can see why the board is empty. */
-export function sprintFilterLabel(value: string | undefined, sprints: SprintWire[] | undefined): string | undefined {
-  if (!value) return undefined
+function sprintEntryLabel(value: string, sprints: SprintWire[] | undefined): string {
   if (value === "none") return "No sprint"
   const sprint = resolveSprintFilter(sprints, value)
   if (value === "active") return sprint ? `${sprint.name} (active)` : "Active sprint"
   return sprint?.name ?? "Sprint"
+}
+
+/** What the Sprint chip reads when set: the one entry, two joined, or the first and a count. */
+export function sprintFilterLabel(values: readonly string[] | undefined, sprints: SprintWire[] | undefined): string | undefined {
+  if (!values || values.length === 0) return undefined
+  const labels = values.map((value) => sprintEntryLabel(value, sprints))
+  return labels.length <= 2 ? labels.join(", ") : `${labels[0]} +${labels.length - 1}`
+}
+
+/** The selection with `value` added, or taken out when it is already in. Empty reads as no filter. */
+export function toggleSprintFilter(selected: readonly string[] | undefined, value: string): string[] | undefined {
+  const current = selected ?? []
+  const next = current.includes(value) ? current.filter((entry) => entry !== value) : [...current, value]
+  return next.length > 0 ? next : undefined
 }
 
 /** The sprints a filter offers: every open one, then the five most recently
