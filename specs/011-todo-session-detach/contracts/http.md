@@ -1,8 +1,11 @@
 # HTTP contract: Todo session detach
 
-All bodies JSON. Authority: the operator, and a department-scoped human per `dispatchInDepartment`.
-Session callers are refused (403): agents cannot detach in this version, and a detached session
-must not re-attach itself. Board members are refused.
+All bodies JSON. Authority: the operator only. The department scope gate only ever sees session
+callers, so there is no department-scoped human caller to admit. Session callers are refused
+(403): agents cannot detach in this version, and a detached session must not re-attach itself.
+Board members are closed by construction (the member router has no route for these paths). An
+unknown Todo answers 404 before the authority check, so a scoped caller cannot tell which Todo
+ids exist.
 
 ## `POST /api/work-items/:id/sessions/:sessionId/detach`
 

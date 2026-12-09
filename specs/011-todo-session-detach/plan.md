@@ -137,9 +137,12 @@ The delegation route is synchronous from its `liveEmployeeSession` read to the l
      or to a descendant of T whose reporting parent (`reportingParentSessionId`, which reads
      `delegator_session_id`) is S. Then, for each X:
      - record a spec 010 detachment S→X with actor `todo-detachment:<wid>` (`wid` is this
-       detachment row's id); **skip** X when an S→X detachment is already open, so the
-       operator's own decision is never overwritten or later undone;
-     - clear `delegator_session_id = S` on T's employee-session rows. The rows are not
+       detachment row's id); an S→X detachment that is already open is kept as it is, so the
+       operator's own decision is never overwritten or later undone (built: spec 010's
+       `detach()` keeps an open row's actor, so there is no separate skip step);
+     - clear `delegator_session_id = S` on T's employee-session rows, and `delegated_at` with
+       it (a build departure: left set, the recorded hop would read "reports to nobody" instead
+       of "its own session parent"). The rows are not
        restored on re-attach: a landed X keeps reporting to its own session parent (S, for a
        delegate S spawned), which the re-attach of the S→X row makes audible again.
 
@@ -211,7 +214,9 @@ Required tests:
   Linking S to a Todo outside T's tree is allowed (spec edge case).
 - **Re-attach** (one `immediate` transaction):
   - refuse `REATTACH_CONFLICT` when the holder slot (S's employee, or the root slot for a root
-    session, as `holderOf` reads it) has another live session on T (FR-008);
+    session, as `holderOf` reads it) has another live session on T (FR-008). A live **consult**
+    session of the same employee is not a rival of an execute or review S (a build departure,
+    matching `liveEmployeeSession`); a consult S being restored does count other consults;
   - refuse `SESSION_LINKED_ELSEWHERE` when S now carries another Todo;
   - otherwise: restore `work_item_id` and the original role, close the row (`reattached_at`,
     `reattached_by`), take the employee-session row when S can take a message, re-attach only
@@ -293,11 +298,12 @@ event detail (`stopRequested` and `stopped` both recorded). A failed stop is rep
 `POST /api/work-items/:id/sessions/:sessionId/detach` `{ stop?: boolean }` and
 `POST /api/work-items/:id/sessions/:sessionId/reattach`.
 
-- **Authority**: the operator only, plus a department-scoped human per `dispatchInDepartment`.
-  Session callers are refused (403): the spec keeps agents out of this version, and a detached
+- **Authority**: the operator only. The scope gate only ever sees session callers, so there is
+  no department-scoped human caller to admit (a build finding). Session callers are refused (403): the spec keeps agents out of this version, and a detached
   S must not be able to re-attach itself.
-- Both routes are listed in `department-scope/rules.ts`. Board members are refused, as they
-  are for Dispatch.
+- Both routes are listed in `department-scope/rules.ts`. Board members are closed by
+  construction (the member router has no route for these paths), as they are for Dispatch. An
+  unknown Todo answers 404 before the authority check, so the answer is no existence oracle.
 
 ### D10. Web
 

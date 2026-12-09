@@ -263,6 +263,24 @@ describe("reattachSessionToTodo", () => {
     expect(store.listWorkItemEvents(item.id).at(-1)).toMatchObject({ kind: "session_reattached", actor: "user:u9", detail: { sessionId: s.id, role: "consult" } });
   });
 
+  it("keeps a queue row that folded in a message of its own, whatever else it holds", () => {
+    const item = store.createWorkItem({ title: "folded", assignee: "alpha" });
+    const s = worker(item.id, "alpha");
+    const itemId = queueItems.enqueueQueueItem(s.id, `key-${s.id}`, "wake", { internal: true });
+    const { delivery } = registry.claimSessionDelivery({
+      targetSessionId: s.id, sourceKind: "work-item", sourceId: item.id, sourceAttempt: `a-${itemId}`, sourceOutcome: "x", sourceVersion: 1,
+      deliveryKind: "todo-mention", payload: { message: "m", displayMessage: "m" },
+    });
+    db.prepare("UPDATE callback_deliveries SET queue_item_id = ?, status = 'accepted' WHERE id = ?").run(itemId, delivery.id);
+    db.prepare("UPDATE queue_items SET dispatch_payload = ? WHERE id = ?").run(JSON.stringify({ foldedMessageIds: ["operator-message"] }), itemId);
+
+    const result = detachments.detachSessionFromTodo({ todoId: item.id, sessionId: s.id, by: "operator" });
+
+    expect(result.ok && result.withdrawnQueueItems).toBe(0);
+    expect(db.prepare("SELECT status FROM queue_items WHERE id = ?").pluck().get(itemId)).toBe("pending");
+    expect(db.prepare("SELECT status, last_error FROM callback_deliveries WHERE id = ?").get(delivery.id)).toEqual({ status: "accepted", last_error: null });
+  });
+
   it("is a no-op success when already attached, and refuses a session that was never detached", () => {
     const item = store.createWorkItem({ title: "idempotent", assignee: "alpha" });
     const s = worker(item.id, "alpha");
@@ -286,6 +304,32 @@ describe("reattachSessionToTodo", () => {
 
     detachments.detachSessionFromTodo({ todoId: item.id, sessionId: s2.id, by: "operator" });
     expect(detachments.reattachSessionToTodo({ todoId: item.id, sessionId: s.id, by: "operator" })).toMatchObject({ ok: true, employeeSession: true });
+  });
+
+  it("re-attaches beside a live consult of the same employee, and refuses beside a live execute or review one", () => {
+    const item = store.createWorkItem({ title: "consult beside", assignee: "alpha" });
+    const s = worker(item.id, "alpha");
+    detachments.detachSessionFromTodo({ todoId: item.id, sessionId: s.id, by: "operator" });
+    const consult = worker(item.id, "alpha", "consult");
+    expect(detachments.reattachSessionToTodo({ todoId: item.id, sessionId: s.id, by: "operator" })).toMatchObject({ ok: true });
+    expect(readSession(consult.id).workItemId).toBe(item.id);
+
+    // A consult S being restored is held to the same slot as any other consult of that employee.
+    const spare = store.createWorkItem({ title: "consult against consult", assignee: "alpha" });
+    const consultS = worker(spare.id, "alpha", "consult");
+    detachments.detachSessionFromTodo({ todoId: spare.id, sessionId: consultS.id, by: "operator" });
+    const otherConsult = worker(spare.id, "alpha", "consult");
+    expect(detachments.reattachSessionToTodo({ todoId: spare.id, sessionId: consultS.id, by: "operator" }))
+      .toMatchObject({ ok: false, code: "REATTACH_CONFLICT", sessionId: otherConsult.id });
+
+    for (const role of ["execute", "review"] as const) {
+      const again = store.createWorkItem({ title: `rival ${role}`, assignee: "alpha" });
+      const first = worker(again.id, "alpha", role);
+      detachments.detachSessionFromTodo({ todoId: again.id, sessionId: first.id, by: "operator" });
+      const rival = worker(again.id, "alpha", role);
+      expect(detachments.reattachSessionToTodo({ todoId: again.id, sessionId: first.id, by: "operator" }))
+        .toMatchObject({ ok: false, code: "REATTACH_CONFLICT", sessionId: rival.id });
+    }
   });
 
   it("does not count a dead or another employee's session as a conflict", () => {

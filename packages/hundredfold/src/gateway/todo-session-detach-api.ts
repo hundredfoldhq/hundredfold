@@ -89,7 +89,7 @@ function detachRefusal(todoId: string, session: Session, stop: boolean | undefin
   return {
     status: 409,
     body: {
-      error: `Session ${session.id} is ${effective === "idle" ? "still working in the background" : effective}: say whether to stop it too (stop: true) or to leave it running (stop: false)`,
+      error: `Session ${session.id} is ${session.status === "idle" ? "idle but still working in the background" : effective}: say whether to stop it too (stop: true) or to leave it running (stop: false)`,
       code: STOP_CHOICE_REQUIRED, sessionId: session.id, status: effective,
     },
   };

@@ -42,7 +42,7 @@ Every part:
   - detach the session that last moved T to `executing`, then Dispatch → 201.
 
   The idle-but-not-stopped refusal stays green.
-- [x] T008 D9 routes per `contracts/http.md`: operator and scoped-human authority; session callers 403 (including S re-attaching itself); board members 403; `department-scope/rules.ts` rows (the enumeration test passes). A route test for every status in the contract.
+- [x] T008 D9 routes per `contracts/http.md`: operator-only authority (no scoped-human caller exists); session callers 403 (including S re-attaching itself); board members closed by construction; `department-scope/rules.ts` rows (the enumeration test passes). A route test for every status in the contract.
 - [x] T009 D5 and D6:
   - **D5:** effective status for `STOP_CHOICE_REQUIRED` (idle with background work, interrupted with a resume pending); detach commits before the stop; `stopped` is written after the stop; a failed stop leaves the detach in place.
   - **D6:** the live walk prunes detached sessions (S under a live Dispatcher leaves the live tree; nothing appears twice); `detached` and `totals`; `dispatch` agrees with a real Dispatch call in every state of the spec's reproduction table; `boundTree` bounds `detached` and `dispatch.sessionId` (test with a session from outside the department).

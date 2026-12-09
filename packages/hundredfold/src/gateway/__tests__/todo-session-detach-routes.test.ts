@@ -36,7 +36,7 @@ beforeAll(async () => {
   detachments = await import("../../work-items/todo-detachments.js");
   stopModule = await import("../session-stop.js");
   stoppedMarker = await import("../../sessions/stopped-marker.js");
-});
+}, 60_000);
 afterAll(stopDispatchHarness);
 
 beforeEach(() => {
@@ -437,6 +437,17 @@ describe("GET /api/work-items/:id/sessions?tree=1", () => {
       const { item, session } = heldTodo("agree idle");
       await agrees(item.id, { allowed: false, code: "TODO_ALREADY_EXECUTING" });
       expect((await tree(item.id)).dispatch.sessionId).toBe(session.id);
+    });
+
+    it("claim held by a Dispatcher: allowed, and Dispatch answers with it", async () => {
+      const item = executingTodo("agree dispatcher claim");
+      const first = await dispatch(item.id);
+      expect(first.status).toBe(201);
+      const read = (await tree(item.id)).dispatch;
+      expect(read.allowed, JSON.stringify(read)).toBe(true);
+      const second = await dispatch(item.id);
+      expect(second.status).toBe(200);
+      expect(second.body.sessionId).toBe(first.body.sessionId);
     });
 
     it("running holder: refused", async () => {
