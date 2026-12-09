@@ -126,9 +126,9 @@ The delegation route is synchronous from its `liveEmployeeSession` read to the l
    meta key as `releaseSelfStartedLinks` does.
 4. `DELETE FROM work_item_employee_sessions WHERE work_item_id = T AND session_id = S`.
 5. `DELETE FROM work_item_delegation_briefs WHERE work_item_id = T AND session_id = S`.
-6. Release the claim on T when S holds it. Close S's open run on T with outcome `abandoned`,
-   `error = 'detached'` and `ended_at` = the D2a floor (the CHECK admits no new word; D2a keeps
-   this from reading as a failure).
+6. Release the claim on T when S holds it. Close S's open run on T at the detach time with
+   outcome `abandoned` and `error = 'detached'` (the CHECK admits no new word; recovery drops
+   such runs, per D2a).
 7. Cut S off from the rest of T's work:
    - a. withdraw S's unstarted queue rows whose every delivery is `source_kind work-item` from T
      or one of T's descendants, and dead-letter them `todo-detached` (the spec 010 pattern; a
@@ -144,7 +144,9 @@ The delegation route is synchronous from its `liveEmployeeSession` read to the l
        delegate S spawned), which the re-attach of the S→X row makes audible again.
 
      S hears nothing automatic from them; their Todos keep their own routing (spec 010 US3).
-8. Append `session_detached` to T's event log: `{ sessionId, employee, role, stopRequested }`.
+8. Append `session_detached` to T's event log: `{ sessionId, employee, role, stopRequested,
+   stopped, evidenceFloorAt? }` (`stopped` is written after the stop, per D5; `evidenceFloorAt`
+   for the execute role only, per D2a).
 9. Bump T's version; emit the projection and session-tree change events.
 
 ### D2a. Detaching an execute attempt raises the evidence floor to where it stood
@@ -164,9 +166,13 @@ Mechanism:
   and a scoped human's actor is `user:<id>`, so the existing clause would not count it;
 - recovery reads its own floor through `runsSinceOperatorResume` / `latestOperatorResumeAt`
   (`recovery-controller.ts:72-76`), and that function takes the same `session_detached` floor;
-- step 6 closes the run with `ended_at = max(started_at, floorAt)`, so recovery, which keeps runs with
-  `endedAt > floor`, drops it. It is the same instant as the event's floor, and is not the
-  wall-clock time of the detach.
+- **both functions return the maximum floor value across their clauses**, not the value of the
+  newest row. A detach event carries an earlier `evidenceFloorAt` than its own time, so "newest
+  row wins" would let a later detach lower a floor an operator move had already raised;
+- recovery **drops runs closed by a detach** (`outcome = 'abandoned'` and `error = 'detached'`)
+  from its run list, whatever the floor. A run can start after S's last activity (a brief that
+  landed in S and opened a run before S's turn began), so it cannot rely on the floor to hide
+  it. Step 6 therefore closes the run at the detach time.
 
 With that floor:
 
@@ -179,7 +185,10 @@ Required tests:
 
 - detach an idle S that has an open run and an older failed attempt E, then run both sweeps: T
   stays `executing`, with no recovery incident;
-- detach S after a newer S2 failed: S2's failure still classifies.
+- detach S after a newer S2 failed: S2's failure still classifies;
+- an operator floor first, then a detach whose S.lastActivity is earlier: the floor stays at the
+  operator's;
+- a brief lands in S (opening a run), then S is detached: recovery opens no incident.
 
 ### D3. History readers
 
@@ -246,7 +255,12 @@ event detail (`stopRequested` and `stopped` both recorded). A failed stop is rep
 - **A2**: `dispatcherHasHandedOff` is judged from history: true when T's event log has a
   `session_linked` event `via: delegation` whose actor is `session:<D1>`. One rule covers both
   shapes: a spawned delegate, and a brief that landed in an existing idle S (Dispatch on a
-  `blocked` or `backlog` Todo), whose employee-session and brief rows D2 deletes. Test: Dispatch, D1 delegates to S, detach-only S, S
+  `blocked` or `backlog` Todo), whose employee-session and brief rows D2 deletes.
+  This is a change beyond detach: a Dispatcher becomes spent once any of its delegation links
+  exists, including after the Todo is reassigned or a fresh-session replace, where today it
+  could route again. That matches "only a fresh Dispatch starts a new route". The existing
+  `work-item-authority` tests must stay green, and any that encoded the old re-routing are
+  called out in the PR. Test: Dispatch, D1 delegates to S, detach-only S, S
   replies → D1 is not woken, and its `delegate_task` is refused.
 - **T2**: owner-session resolution (`candidateIds`, `owningEmployeeSession`,
   `parentOwnerSession`, and quiet-watch's `reporting` target) drops sessions detached from the
