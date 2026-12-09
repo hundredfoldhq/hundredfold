@@ -4,6 +4,7 @@ import { isLegacyWorkflowPhaseSession } from '../sessions/legacy-workflow-phase.
 import { canMessageSession, employeeSessionsTable, isLiveEmployeeSession } from './employee-sessions.js';
 import { isExecutionAttempt, toWorkItemLinkRole } from './link-role.js';
 import type { WorkItem } from './store.js';
+import { isDetachedFromTodoOrAncestor } from './todo-detachments.js';
 
 /**
  * The session through which an employee owns a Todo from outside it.
@@ -40,9 +41,14 @@ function creatorSessionId(item: WorkItem): string | undefined {
   return /^(?:session|delegate):([^:]+):/.exec(item.sourceRef ?? '')?.[1];
 }
 
+/** The sessions that may own `item` from outside it. A session the operator detached from the Todo,
+ *  or from any Todo above it, is never its owner session: it was told to stop hearing about it (gate T2).
+ *  Only the delegating and creating candidates need the check: a session linked to the Todo is not
+ *  detached from it, and one detached from a Todo cannot be linked to the Todo or anything below it. */
 function candidateIds(item: WorkItem): string[] {
   const parents = listSessionsByWorkItem(item.id).map((session) => session.parentSessionId);
-  return [...recordedDelegators(item.id), ...parents, creatorSessionId(item)].filter((id): id is string => !!id);
+  return [...recordedDelegators(item.id), ...parents, creatorSessionId(item)]
+    .filter((id): id is string => !!id && !isDetachedFromTodoOrAncestor(id, item.id));
 }
 
 /** Whether `employee` has a live session linked to work the Todo, not just consulted on it. */

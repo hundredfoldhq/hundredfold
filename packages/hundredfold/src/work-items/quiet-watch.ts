@@ -8,6 +8,7 @@ import { isAwaitingOwnBackgroundTask, runtimeActivity } from "../sessions/backgr
 import { addComment } from "./comment-add.js";
 import { parentOwnerSession } from "./child-settle-wake.js";
 import { owningEmployeeSession } from "./todo-owner-session.js";
+import { isDetachedFromTodoOrAncestor } from "./todo-detachments.js";
 import { withReportingParent } from "./employee-session-delegation.js";
 import { canMessageSession } from "./employee-sessions.js";
 import { isExecutionAttempt } from "./link-role.js";
@@ -192,7 +193,7 @@ function reportingSession(producer: Session | undefined, isSystemEmployee: (name
  * target below, and the Todo's own routing (a comment, the stall check) carries on.
  */
 function detachedFromTodo(quiet: QuietTodo, session: Session | undefined): boolean {
-  return !!session && !!detachedTodoSourceFor(session.id, quiet.item.id);
+  return !!session && (!!detachedTodoSourceFor(session.id, quiet.item.id) || isDetachedFromTodoOrAncestor(session.id, quiet.item.id));
 }
 
 function listeningTo(quiet: QuietTodo, session: Session | undefined): Session | undefined {
