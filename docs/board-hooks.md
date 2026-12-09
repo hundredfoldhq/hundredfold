@@ -75,6 +75,8 @@ hooks down: it is skipped, logged once as a warning, and listed in the `problems
 | `todo.delegated` | a session is delegated onto it | `session_linked` with `detail.via: "delegation"` |
 | `todo.dispatched` | the dispatcher or board walk starts it | `session_linked` with `detail.via: "dispatch"` |
 | `todo.commented` | a comment is added | `comment_added` |
+| `todo.session_detached` | the operator detaches a session from it | `session_detached` |
+| `todo.session_reattached` | the operator re-attaches it | `session_reattached` |
 
 `session_linked` rows without `detail.via` (older rows, other link paths) fire nothing.
 

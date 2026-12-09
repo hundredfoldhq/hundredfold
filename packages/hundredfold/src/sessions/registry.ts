@@ -2326,6 +2326,8 @@ export function deleteSession(id: string): boolean {
   const txn = db.transaction(() => {
     const session = db.prepare('SELECT work_item_id FROM sessions WHERE id = ?').get(id) as { work_item_id: string | null } | undefined;
     if (!session || session.work_item_id) return false;
+    // A detachment is the link of record for spend and history: a session that has one is not deletable.
+    if (db.prepare('SELECT 1 FROM work_item_session_detachments WHERE session_id = ? LIMIT 1').get(id)) return false;
     db.prepare('DELETE FROM messages WHERE session_id = ?').run(id);
     db.prepare('DELETE FROM tool_details WHERE session_id = ?').run(id);
     db.prepare('DELETE FROM queue_items WHERE session_id = ?').run(id);
@@ -2345,7 +2347,8 @@ export function deleteSessions(ids: string[]): number {
   const txn = db.transaction((): { changes: number; deletedIds: string[] } => {
     const requestedPlaceholders = ids.map(() => '?').join(',');
     const deletable = (db.prepare(
-      `SELECT id FROM sessions WHERE id IN (${requestedPlaceholders}) AND work_item_id IS NULL`,
+      `SELECT id FROM sessions WHERE id IN (${requestedPlaceholders}) AND work_item_id IS NULL
+         AND id NOT IN (SELECT session_id FROM work_item_session_detachments)`,
     ).all(...ids) as Array<{ id: string }>).map((row) => row.id);
     if (deletable.length === 0) return { changes: 0, deletedIds: [] };
     const placeholders = deletable.map(() => '?').join(',');

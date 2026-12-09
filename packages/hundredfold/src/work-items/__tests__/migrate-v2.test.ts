@@ -297,3 +297,47 @@ describe("work_item_approvals self-heal + verifier", () => {
     db.close();
   });
 });
+
+describe("work_item_session_detachments self-heal + verifier", () => {
+  it("boots a v2 DB missing the Todo detachment table additively, with its indexes", () => {
+    const file = path.join(tmp, "registry-heal-todo-detachments.db");
+    const db = freshV2(file);
+    seedItem(db);
+    db.exec("DROP TABLE work_item_session_detachments");
+    db.close();
+
+    expect(migrate.preflightWorkItemsDatabase(file)).toBe("current");
+
+    const reopened = new Database(file);
+    migrate.registerWorkItemIdentityFunctions(reopened);
+    expect(migrate.migrateWorkItemsSchema(reopened).rebuilt).toBe(false);
+    migrate.verifyCurrentWorkItemSchema(reopened);
+    expect(reopened.prepare("SELECT count(*) AS n FROM work_item_session_detachments").get()).toEqual({ n: 0 });
+    const indexes = reopened.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'work_item_session_detachments' AND name LIKE 'idx_%' ORDER BY name").pluck().all();
+    expect(indexes).toEqual(["idx_wi_session_detachments_open", "idx_wi_session_detachments_session"]);
+    reopened.close();
+  });
+
+  it("allows one open detachment per (Todo, session) and any number of closed ones", () => {
+    const file = path.join(tmp, "registry-todo-detachments-unique.db");
+    const db = freshV2(file);
+    const insert = db.prepare(
+      `INSERT INTO work_item_session_detachments (id, work_item_id, session_id, role, created_at, created_by, reattached_at)
+       VALUES (?, 'ACM-1', 's1', 'execute', '2026-07-01T00:00:00.000Z', 'operator', ?)`,
+    );
+    insert.run("wid_000000000001", "2026-07-02T00:00:00.000Z");
+    insert.run("wid_000000000002", "2026-07-03T00:00:00.000Z");
+    insert.run("wid_000000000003", null);
+    expect(() => insert.run("wid_000000000004", null)).toThrow(/UNIQUE/);
+    db.close();
+  });
+
+  it("verifier refuses a Todo detachment table whose shape drifted", () => {
+    const file = path.join(tmp, "registry-verify-todo-detachments-drift.db");
+    const db = freshV2(file);
+    db.exec("DROP TABLE work_item_session_detachments");
+    db.exec("CREATE TABLE work_item_session_detachments (id TEXT PRIMARY KEY, work_item_id TEXT)");
+    expect(() => migrate.verifyCurrentWorkItemSchema(db)).toThrow(/Unsupported prerelease/);
+    db.close();
+  });
+});

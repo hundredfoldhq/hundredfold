@@ -22,6 +22,7 @@ import type { WorkItemEventKind } from './event-log.js';
 import { OPERATOR_ASSIGNEE, UNASSIGNED_FILTER } from './operator-assignee.js';
 import { tapBoardEvent } from './board-event-tap.js';
 import { REVIEW_ADDRESSEE_REASON_PREFIX } from './recovery.js';
+import { DETACHED_SPEND_ROWS_SQL } from './todo-detachments-schema.js';
 import { LEGACY_PORTAL_NAME } from "../shared/brand.js";
 
 /**
@@ -709,11 +710,12 @@ export function getWorkItemTrees(ids: readonly string[]): Record<string, WorkIte
 
   const spendRows = db
     .prepare(
-      `SELECT sessions.work_item_id AS work_item_id, COALESCE(SUM(sessions.total_cost), 0) AS spend
-       FROM sessions
-       JOIN work_items ON work_items.id = sessions.work_item_id
+      `SELECT spent.work_item_id AS work_item_id, COALESCE(SUM(spent.total_cost), 0) AS spend
+       FROM (SELECT work_item_id, total_cost FROM sessions WHERE work_item_id IS NOT NULL
+             UNION ALL ${DETACHED_SPEND_ROWS_SQL}) spent
+       JOIN work_items ON work_items.id = spent.work_item_id
        WHERE work_items.root_id IN (${requestedRoots})
-       GROUP BY sessions.work_item_id`,
+       GROUP BY spent.work_item_id`,
     )
     .all(...requestedIds) as Array<{ work_item_id: string; spend: number }>;
   const spendByItem = new Map(spendRows.map((row) => [row.work_item_id, row.spend]));
@@ -926,13 +928,15 @@ export function updateWorkItem(id: string, input: UpdateWorkItemInput, actor?: s
 }
 
 /** Live spend over an item's execution attempts: `SUM(total_cost)` across linked
- *  sessions. Never stored (design §1.6) — always derived, never stale. */
+ *  sessions, and the sessions an open detachment still holds to it. Never stored (design §1.6) — always derived, never stale. */
 export function getWorkItemSpend(id: string): number {
   const db = initDb();
   const workItemId = parseTodoId(id);
   const row = db
-    .prepare('SELECT COALESCE(SUM(total_cost), 0) AS spend FROM sessions WHERE work_item_id = ?')
-    .get(workItemId) as { spend: number };
+    .prepare(`SELECT COALESCE(SUM(total_cost), 0) AS spend FROM (
+      SELECT total_cost FROM sessions WHERE work_item_id = ?
+      UNION ALL SELECT total_cost FROM (${DETACHED_SPEND_ROWS_SQL}) WHERE work_item_id = ?)`)
+    .get(workItemId, workItemId) as { spend: number };
   return row.spend;
 }
 
