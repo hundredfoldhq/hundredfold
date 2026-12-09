@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { initDb } from "../../shared/db.js";
-import { BLOCKED_NEEDS_COMMENT, BLOCKED_NOTE_RETIRED, BLOCKER_COMMENT_WINDOW_MS } from "../../work-items/blocker-comment.js";
+import { createUser, updateUser } from "../../accounts/users.js";
+import { removeGrant, upsertGrant } from "../../accounts/board-members.js";
+import { BLOCKED_NEEDS_COMMENT, BLOCKED_NOTE_RETIRED, BLOCKER_COMMENT_WINDOW_MS, blockedNeedsTag } from "../../work-items/blocker-comment.js";
+import { writeTodoPerson } from "../../work-items/todo-people.js";
 import { listComments, tombstoneComment } from "../../work-items/comments.js";
 import { transition } from "../../work-items/transitions.js";
 import { api, ctx, makeReq, makeRes, operatorHeaders, postBlockerComment, reg, store, toolHeaders } from "./helpers/work-items-route-harness.js";
@@ -20,6 +23,15 @@ async function call(method: string, path: string, body: unknown, headers: Record
 }
 const status = (id: string, body: unknown, headers: Record<string, string>, method = "POST") => call(method, `/api/work-items/${id}/status`, body, headers);
 const lastMove = (id: string) => store.listWorkItemEvents(id).filter((e) => e.kind === "status_change").at(-1)!;
+
+describe("the refusal texts", () => {
+  it("tell the agent to tag the person it waits on, not only to @mention the operator", () => {
+    for (const text of [BLOCKED_NOTE_RETIRED, BLOCKED_NEEDS_COMMENT]) {
+      expect(text).toContain("tag the person it waits on: the person responsible get_work_item shows, else @operator");
+      expect(text).not.toContain("@mention the operator");
+    }
+  });
+});
 
 describe("a note on a move to blocked", () => {
   it.each([
@@ -60,7 +72,7 @@ describe("the agent lane moving to blocked", () => {
   it("goes through with a comment of its own, and the move records which comment it stood on", async () => {
     const item = todo();
     const mover = session();
-    postBlockerComment(item.id, mover.id, "Need the vendor key from ops; recommend asking them today.");
+    postBlockerComment(item.id, mover.id, "Need the vendor key from ops; recommend asking them today. @operator");
     const posted = listComments(item.id).comments.at(-1)!;
 
     const cap = await status(item.id, { status: "blocked" }, toolHeaders(mover.id));
@@ -78,7 +90,7 @@ describe("the agent lane moving to blocked", () => {
     const earlier = session();
     const mover = session();
     postBlockerComment(item.id, earlier.id, "first draft of the blocker");
-    postBlockerComment(item.id, earlier.id, "final blocker text");
+    postBlockerComment(item.id, earlier.id, "final blocker text @operator");
     const newest = listComments(item.id).comments.at(-1)!;
     const cap = await status(item.id, { status: "blocked" }, toolHeaders(mover.id));
     expect(cap.status).toBe(200);
@@ -102,7 +114,7 @@ describe("the agent lane moving to blocked", () => {
   it("does not count a comment written before the Todo's last status change", async () => {
     const item = todo("backlog");
     const mover = session();
-    postBlockerComment(item.id, mover.id, "a blocker from an earlier stop");
+    postBlockerComment(item.id, mover.id, "a blocker from an earlier stop @operator");
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect((await status(item.id, { status: "executing" }, toolHeaders(mover.id))).status).toBe(200);
     const cap = await status(item.id, { status: "blocked" }, toolHeaders(mover.id));
@@ -121,7 +133,7 @@ describe("the agent lane moving to blocked", () => {
     expect([cap.status, cap.body.error]).toEqual([400, BLOCKED_NEEDS_COMMENT]);
     expect(store.getWorkItem(item.id)?.status).toBe("in_review");
 
-    postBlockerComment(item.id, mover.id, "A real blocker, written after the hand-off.");
+    postBlockerComment(item.id, mover.id, "A real blocker, written after the hand-off. @operator");
     expect((await status(item.id, { status: "blocked" }, toolHeaders(mover.id))).status).toBe(200);
   });
 
@@ -138,6 +150,120 @@ describe("the agent lane moving to blocked", () => {
     const item = store.createWorkItem({ title: "already blocked", status: "blocked", assignee: "platform-worker" });
     const cap = await status(item.id, { status: "blocked" }, toolHeaders(session().id));
     expect(cap.status).toBe(200);
+  });
+});
+
+describe("the blocker comment must tag who the Todo waits on", () => {
+  let tagged = 0;
+  const member = (name: string) => {
+    const user = createUser(initDb(), { email: `tag-${++tagged}@example.test`, displayName: name, passwordHash: null, createdBy: "operator" });
+    upsertGrant(initDb(), { userId: user.id, department: "ops", role: "collaborator", grantedBy: "operator" });
+    return user;
+  };
+  /** A Todo on the ops board, with `person` (when given) set as the person responsible. */
+  const opsTodo = (person?: string) => {
+    const item = store.createWorkItem({ title: `tagged ${++n}`, status: "executing", assignee: "platform-worker", department: "ops" });
+    if (person) writeTodoPerson(initDb(), item.id, person, "operator", new Date().toISOString());
+    return item;
+  };
+  const block = async (item: { id: string }, body: string, extra: Record<string, unknown> = {}) => {
+    const mover = session();
+    postBlockerComment(item.id, mover.id, body);
+    return status(item.id, { status: "blocked", ...extra }, toolHeaders(mover.id));
+  };
+
+  describe("when nobody is set, the operator", () => {
+    it("refuses a blocker with no tag, and names @operator", async () => {
+      const item = todo();
+      const cap = await block(item, "Need the vendor key from ops.");
+      expect([cap.status, cap.body.error]).toEqual([400, blockedNeedsTag({ tag: "@operator", label: "the operator" })]);
+      expect(cap.body.error).toContain("@operator (the operator)");
+      expect(store.getWorkItem(item.id)?.status).toBe("executing");
+    });
+
+    it("accepts it with @operator, in any case and beside punctuation", async () => {
+      expect((await block(todo(), "Need the vendor key. @operator")).status).toBe(200);
+      expect((await block(todo(), "Need the vendor key, @Operator: please decide.")).status).toBe(200);
+    });
+
+    it("does not count a tag of someone else, or one only quoted in a code span or block", async () => {
+      expect((await block(todo(), "Need a decision, asking @platform-worker.")).status).toBe(400);
+      expect((await block(todo(), "Need a decision from `@operator`.")).status).toBe(400);
+      expect((await block(todo(), "Need a decision:\n```\n@operator\n```\n")).status).toBe(400);
+      expect((await block(todo(), "Mail me at ops@operator.example.")).status).toBe(400);
+    });
+
+    it("leaves a dependency block alone, tag or no tag", async () => {
+      const item = todo();
+      expect((await block(item, "Waiting on the schema change to land.", { blockKind: "dependency" })).status).toBe(200);
+      // A dependency block requeues the Todo until what it waits on lands, instead of resting it on a person.
+      expect(store.getWorkItem(item.id)?.status).toBe("backlog");
+    });
+
+    it("holds every other kind to the tag", async () => {
+      for (const blockKind of ["needs_input", "capability", "transient"]) {
+        const cap = await block(todo(), "No tag here.", { blockKind });
+        expect([blockKind, cap.status]).toEqual([blockKind, 400]);
+      }
+    });
+
+    it("leaves the operator lane alone: no comment and no tag needed", async () => {
+      const item = todo();
+      const cap = await status(item.id, { status: "blocked" }, operatorHeaders, "PUT");
+      expect([cap.status, cap.body.workItem?.status]).toEqual([200, "blocked"]);
+    });
+
+    it("does not apply to restating a stop already in place", async () => {
+      const item = store.createWorkItem({ title: "already blocked", status: "blocked", assignee: "platform-worker" });
+      expect((await status(item.id, { status: "blocked" }, toolHeaders(session().id))).status).toBe(200);
+    });
+  });
+
+  describe("when a board member is the person responsible", () => {
+    it("refuses @operator alone, and names the member's tag and who they are", async () => {
+      const alice = member("Alice");
+      const item = opsTodo(`user:${alice.id}`);
+      const cap = await block(item, "Need your sign-off. @operator");
+      expect([cap.status, cap.body.error]).toEqual([400, blockedNeedsTag({ tag: `@${alice.id}`, label: "Alice, the person responsible" })]);
+      expect(cap.body.error).toContain(`@${alice.id} (Alice, the person responsible)`);
+      expect(store.getWorkItem(item.id)?.status).toBe("executing");
+    });
+
+    it("accepts the member's tag, in any case, and both tags together", async () => {
+      const alice = member("Alice");
+      expect((await block(opsTodo(`user:${alice.id}`), `Need your sign-off, @${alice.id}.`)).status).toBe(200);
+      expect((await block(opsTodo(`user:${alice.id}`), `Need your sign-off, @${alice.id.toUpperCase()}.`)).status).toBe(200);
+      expect((await block(opsTodo(`user:${alice.id}`), `@operator and @${alice.id} both need to see this.`)).status).toBe(200);
+    });
+
+    it("refuses a tag that is only in a code span", async () => {
+      const alice = member("Alice");
+      expect((await block(opsTodo(`user:${alice.id}`), `Need your sign-off, \`@${alice.id}\`. @operator`)).status).toBe(400);
+    });
+
+    it("tags the operator again once the member is disabled or loses the board", async () => {
+      const gone = member("Gone");
+      const disabled = opsTodo(`user:${gone.id}`);
+      updateUser(initDb(), gone.id, { status: "disabled" });
+      expect((await block(disabled, `Need a decision, @${gone.id}.`)).status).toBe(400);
+      expect((await block(disabled, "Need a decision. @operator")).status).toBe(200);
+
+      const moved = member("Moved");
+      const revoked = opsTodo(`user:${moved.id}`);
+      removeGrant(initDb(), moved.id, "ops");
+      expect((await block(revoked, "Need a decision. @operator")).status).toBe(200);
+    });
+
+    it("still leaves a dependency block alone", async () => {
+      const alice = member("Alice");
+      expect((await block(opsTodo(`user:${alice.id}`), "Waiting on the schema change.", { blockKind: "dependency" })).status).toBe(200);
+    });
+  });
+
+  it("an @operator person set on the Todo is the operator's tag", async () => {
+    const item = opsTodo("@operator");
+    expect((await block(item, "No tag.")).status).toBe(400);
+    expect((await block(opsTodo("@operator"), "Need a decision. @operator")).status).toBe(200);
   });
 });
 
@@ -227,7 +353,7 @@ describe("a remote connector with the operator's standing moving to blocked", ()
   it("links its own comment, written as its session, and does not wait for a later one", async () => {
     const item = todo();
     const remote = connector();
-    postBlockerComment(item.id, remote.id, "Waiting on the signed contract.");
+    postBlockerComment(item.id, remote.id, "Waiting on the signed contract. @operator");
     const own = listComments(item.id).comments.at(-1)!;
     expect((await status(item.id, { status: "blocked" }, toolHeaders(remote.id))).status).toBe(200);
     expect(lastMove(item.id).detail?.blockerCommentId).toBe(own.id);
@@ -257,7 +383,7 @@ describe("the batch read's blockReason (board cards and the needs-you view)", ()
   it("carries the blocker comment for a blocked Todo, the stored note for a legacy stop, and null for the rest", async () => {
     const mover = session();
     const onComment = todo();
-    const posted = postBlockerComment(onComment.id, mover.id, "Need the vendor key; asked ops.");
+    const posted = postBlockerComment(onComment.id, mover.id, "Need the vendor key; asked ops. @operator");
     await status(onComment.id, { status: "blocked" }, toolHeaders(mover.id));
 
     const legacy = store.createWorkItem({ title: "legacy block", status: "executing", assignee: "platform-worker" });

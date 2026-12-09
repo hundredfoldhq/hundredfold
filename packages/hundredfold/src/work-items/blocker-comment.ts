@@ -9,10 +9,19 @@ import { withCommentMeta } from './comment-meta.js';
  * share, so an agent reads the same instruction wherever it is stopped.
  */
 export const BLOCKED_NOTE_RETIRED =
-  'a move to blocked takes no note: post the blocker first with comment_work_item { id, body } (what is needed, from whom, your recommendation; @mention the operator when the decision is theirs), then move the Todo to blocked';
+  'a move to blocked takes no note: post the blocker first with comment_work_item { id, body } (what is needed, from whom, your recommendation; tag the person it waits on: the person responsible get_work_item shows, else @operator), then move the Todo to blocked';
 
 export const BLOCKED_NEEDS_COMMENT =
-  'post the blocker before moving to blocked: comment_work_item { id, body } saying what is needed, from whom and your recommendation (@mention the operator when the decision is theirs), then retry this move';
+  'post the blocker before moving to blocked: comment_work_item { id, body } saying what is needed, from whom and your recommendation (tag the person it waits on: the person responsible get_work_item shows, else @operator), then retry this move';
+
+/**
+ * The refusal for a blocker comment that does not tag the person the Todo waits on.
+ * It names the exact tag, so the agent can repost the blocker with it and retry.
+ */
+export function blockedNeedsTag(addressee: { tag: string; label: string }): string {
+  return `the blocker comment must tag who the Todo waits on: ${addressee.tag} (${addressee.label}). `
+    + `Post the blocker again with ${addressee.tag} in it (outside a code span), then retry this move`;
+}
 
 /**
  * How recent the comment a move to `blocked` rests on must be. A comment older

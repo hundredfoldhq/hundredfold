@@ -179,7 +179,7 @@
       "path": "skills/todo-handling/SKILL.md",
       "operation": "modify",
       "baseSha256": "07f721103523c7a5cf33489338ccb0afd4756d44905ba575119f575612b59456",
-      "targetSha256": "9276d33eda48737672bfc9faf311ee2b7b910a99ec6d870e793fbc914a3274dd",
+      "targetSha256": "b597c6da47caeaa84193967a83922a884fcb34cfbd742311312ad6c311ff37dc",
       "basePayload": "files/base/skills/todo-handling/SKILL.md",
       "targetPayload": "files/target/skills/todo-handling/SKILL.md"
     },

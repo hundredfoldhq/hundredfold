@@ -96,6 +96,8 @@ describe("an @mention of the virtual org root", () => {
     const [reply] = systemReplies(item.id, asked.id);
     expect(reply.body).toContain("@coo was not woken.");
     expect(reply.body).toContain("Only the operator can tag the org root, COO.");
+    expect(reply.body).toContain("tag the person it waits on");
+    expect(reply.body).not.toContain("@mention the operator");
   });
 
   it("counts the operator's remote MCP connector as the operator", async () => {
@@ -146,6 +148,25 @@ describe("a mention of a name that is nobody's", () => {
     const asked = await h.comment(item.id, "@alhpa can you check?");
     expect(systemReplies(item.id, asked.id).map((c) => c.body)).toEqual([
       '**@alhpa was not woken.** No employee or org root is named "alhpa".',
+    ]);
+  });
+
+  it("stays quiet for the operator's own tag and for an existing user's id, which are people and not employees", async () => {
+    const { initDb } = await import("../../shared/db.js");
+    const users = await import("../../accounts/users.js");
+    const member = users.createUser(initDb(), { email: "tagged@example.test", displayName: "Tagged Member", passwordHash: null, createdBy: "operator" });
+    const item = h.store.createWorkItem({ title: "tags a person" });
+    const asked = await h.comment(item.id, `Over to you, @operator, and @${member.id} (also @${member.id.toUpperCase()}).`);
+    expect(systemReplies(item.id, asked.id)).toEqual([]);
+    expect(rootSessions(item.id)).toEqual([]);
+  });
+
+  it("still replies for a user id that names nobody, and for a malformed one", async () => {
+    const item = h.store.createWorkItem({ title: "tags nobody" });
+    const asked = await h.comment(item.id, "Over to @usr_0123456789ab and @usr_short.");
+    expect(systemReplies(item.id, asked.id).map((c) => c.body)).toEqual([
+      '**@usr_0123456789ab was not woken.** No employee or org root is named "usr_0123456789ab".',
+      '**@usr_short was not woken.** No employee or org root is named "usr_short".',
     ]);
   });
 

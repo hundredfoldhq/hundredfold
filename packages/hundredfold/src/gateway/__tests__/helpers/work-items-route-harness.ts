@@ -45,7 +45,7 @@ const commentsModule = await import("../../../work-items/comments.js");
 dbModule.initDb();
 
 /** The comment an agent posts before a move to blocked, written as the session itself (the route reads it back by session and employee). */
-export function postBlockerComment(todoId: string, sessionId: string, body = "Blocked: a decision is needed before this can go on.") {
+export function postBlockerComment(todoId: string, sessionId: string, body = "Blocked: a decision is needed before this can go on. @operator") {
   const employee = reg.getSession(sessionId)?.employee;
   return commentsModule.addComment({
     workItemId: todoId, body, author: employee ?? `session:${sessionId}`, authorKind: "employee", sessionId,

@@ -262,7 +262,9 @@ import { parseStatusUpdateFields } from "./work-item-status-fields.js";
 import { cascadeOverrideRefusal, cascadeOverrideShapeError } from "./work-item-cascade-guard.js";
 import { ancestorOwnerStanding, parentOwnerEventDetail, parentOwnerMoveOptions } from "./work-item-ancestor-close.js";
 import { employeeCloseComment, hasOperatorLane, resolveStatusLane, WORK_ITEM_STATUSES } from "./work-item-status-lane.js";
-import { BLOCKED_NEEDS_COMMENT, blockerCommentFor } from "../work-items/blocker-comment.js";
+import { BLOCKED_NEEDS_COMMENT, blockedNeedsTag, blockerCommentFor } from "../work-items/blocker-comment.js";
+import { blockerAddressee } from "../work-items/blocker-addressee.js";
+import { parseMentions } from "../work-items/mentions.js";
 import { assignWorkItem, transition, TransitionError } from "../work-items/transitions.js";
 import { checkAssignee } from "./todo-assignee.js";
 import { reconcileWorkItem } from "../work-items/reconcile.js";
@@ -2791,6 +2793,13 @@ export async function handleApiRequest(
           ? { operator: true, ...sessionId }
           : { ...sessionId, ...(actorEmployee ? { employee: actorEmployee } : {}) });
         if (!blocker && !operatorLane) return json(res, { error: BLOCKED_NEEDS_COMMENT }, 400);
+        // The comment must also tag the person the Todo waits on (the person responsible when a board
+        // member can still be named, else the operator), so the decision reaches someone. A dependency
+        // wait is on other work, not a person.
+        if (blocker && !operatorLane && blockKind !== "dependency") {
+          const addressee = blockerAddressee(initDb(), item);
+          if (!parseMentions(blocker.body).includes(addressee.tag.slice(1))) return json(res, { error: blockedNeedsTag(addressee) }, 400);
+        }
         blockerDetail = {
           ...(blocker ? { blockerCommentId: blocker.id } : {}),
           ...(caller.kind === "operator" ? { blockerFollows: true as const } : {}),

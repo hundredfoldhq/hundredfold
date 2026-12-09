@@ -104,7 +104,7 @@ describe("board reminder text", () => {
     expect(DEFAULT_BOARD_REMINDER).toContain("`executing` means you are working the Todo right now");
     expect(DEFAULT_BOARD_REMINDER).toContain("Any other wait, or a question or decision for the operator: first comment who, what and your recommendation");
     expect(DEFAULT_BOARD_REMINDER).toContain("then move it to `blocked` with no note, keeping the assignee");
-    expect(DEFAULT_BOARD_REMINDER).toContain("@mention the operator");
+    expect(DEFAULT_BOARD_REMINDER).toContain("tag the person responsible or @operator");
     expect(DEFAULT_BOARD_REMINDER).toContain("Unblocked: executing.");
     expect(DEFAULT_BOARD_REMINDER).not.toMatch(/assign @operator/i);
   });

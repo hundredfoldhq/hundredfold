@@ -11,7 +11,7 @@ describe("POST /api/work-items/:id/status — blockKind", () => {
     const cap = makeRes();
     const body = { status: "blocked", ...(blockKind ? { blockKind } : {}) };
     const mover = session();
-    postBlockerComment(itemId, mover.id, "Waiting on the other thing.");
+    postBlockerComment(itemId, mover.id, "Waiting on the other thing. @operator");
     await api.handleApiRequest(
       makeReq("POST", `/api/work-items/${itemId}/status`, body, toolHeaders(mover.id)),
       cap.res,
