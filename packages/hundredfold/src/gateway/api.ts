@@ -2150,6 +2150,8 @@ export async function handleApiRequest(
         instead: "Ask the operator or the session's parent instead.",
       })) return;
       const stopped = stopSession(context, session, effectiveSessionStatus(session, currentRuntimeActivity(session, context)));
+      // A stop on an idle session changes no status, so nothing else tells open pages (the Todo rail reads the stop mark).
+      if (stopped.changed) context.emit("session:updated", { sessionId: params.id });
       return json(res, {
         status: "stopped", sessionId: params.id, noop: !stopped.changed, wasRunning: stopped.wasRunning, cancelledMessages: stopped.cancelled,
       });
@@ -2942,7 +2944,8 @@ export async function handleApiRequest(
       // Opt-in: the flat shape stays the default so its existing callers keep parsing.
       if (url.searchParams.get("tree") === "1") return json(res, readTodoSessionTree(params.id, (all) => sessionTreeActivity(buildSessionDelegatedActivityIndex(all, context), (session) => currentRuntimeActivity(session, context))));
       const linked = listSessionsByWorkItem(params.id);
-      return json(res, serializeSessionList(linked, context));
+      // `stopped` lets the Todo page tell an idle session that is waiting between turns from one stopped on purpose, which takes no message.
+      return json(res, serializeSessionList(linked, context).map((session) => ({ ...session, stopped: isStoppedByUser(session) })));
     }
 
     // POST /api/work-items/:id/dispatch — start the built-in Todo Dispatcher.

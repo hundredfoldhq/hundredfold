@@ -1,4 +1,4 @@
-import { ArrowUpRight, Calendar, CalendarClock, LoaderCircle, Send, UserRound } from "@/components/ui/icon"
+import { ArrowUpRight, Calendar, CalendarClock, LoaderCircle, MessageSquare, Send, UserRound } from "@/components/ui/icon"
 import type { DepartmentSummaryWire, Employee, LinkedSessionWire, WorkItemDetailWire } from "@/lib/api"
 import { useOpenSession } from "@/components/chat/file-open-context"
 import { STATUS_LABEL, priorityLabel } from "@/lib/todos"
@@ -49,6 +49,7 @@ export function PropsRail({
   departments,
   rowFor,
   railSession,
+  idleSession,
   dispatchPending,
   onDispatch,
   sessionTree,
@@ -58,6 +59,8 @@ export function PropsRail({
   departments: DepartmentSummaryWire[] | undefined
   rowFor?: RailPickers["rowFor"]
   railSession?: LinkedSessionWire
+  /** The assignee's session idle between turns on an executing Todo: Dispatch would be refused, so the rail offers to resume it. */
+  idleSession?: LinkedSessionWire
   dispatchPending?: boolean
   onDispatch?: () => void
   sessionTree?: SessionTreeWire
@@ -181,7 +184,23 @@ export function PropsRail({
           <ArrowUpRight size={12} aria-hidden className="ml-auto text-[var(--text-quaternary)] opacity-0 transition-opacity group-hover/dispatch:opacity-100" />
         </button>
       )}
-      {!railSessionLive && onDispatch && (
+      {!railSessionLive && onDispatch && idleSession && (
+        <button
+          type="button"
+          data-testid="rail-resume"
+          data-session-id={idleSession.id}
+          title="This Todo's session is idle between turns. Dispatch would start a second attempt, so message that session to resume it."
+          onClick={() => openSession(idleSession.id)}
+          className="focus-outline relative -mx-2.5 flex min-h-[34px] w-[calc(100%+20px)] items-center gap-[9px] rounded-[9px] px-2.5 text-left text-[13.5px] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--fill-quaternary)]"
+        >
+          <MessageSquare size={14} aria-hidden className="text-[var(--text-tertiary)]" />
+          <span className="min-w-0 truncate">
+            Resume
+            <span className="font-normal text-[var(--text-tertiary)]"> · idle between turns</span>
+          </span>
+        </button>
+      )}
+      {!railSessionLive && onDispatch && !idleSession && (
         <button
           type="button"
           data-testid="rail-dispatch"
