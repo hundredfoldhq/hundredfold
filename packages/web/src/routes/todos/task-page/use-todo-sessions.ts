@@ -23,6 +23,10 @@ export interface TodoSessions {
    *  is the durable thread for the Todo, but any linked session is reachable —
    *  a Todo worked by another employee used to offer nothing to click. */
   railSession: LinkedSessionWire | undefined
+  /** The assignee's session when it is idle between turns on an executing Todo:
+   *  the case the gateway refuses Dispatch for, so the rail offers a way to
+   *  resume it instead. */
+  idleSession: LinkedSessionWire | undefined
 }
 
 /** A session a mention started to answer a question: it is not working the Todo.
@@ -49,6 +53,32 @@ export function pickRailSession(sessions: readonly LinkedSessionWire[]): LinkedS
   return live.find((s) => s.employee === "todo-dispatcher") ?? live[0] ?? pool[0]
 }
 
+/**
+ * The assignee's session that is working an `executing` Todo between turns, as
+ * the gateway's Dispatch check sees it: the newest execution attempt (the
+ * Dispatcher routes and never works, a review or consult is not the producer),
+ * idle, the assignee's own, and still able to take a message. One the operator
+ * stopped keeps `idle` but takes no message, so it does not count and Dispatch
+ * is the way to start the Todo again. A live worker means Dispatch is already
+ * hidden, so there is nothing to offer instead.
+ */
+export function idleBetweenTurnsSession(
+  item: { status: string; assignee?: string | null },
+  sessions: readonly LinkedSessionWire[],
+): LinkedSessionWire | undefined {
+  if (item.status !== "executing" || !item.assignee) return undefined
+  const attempts = sessions.filter((s) => (s.workItemRole ?? "execute") === "execute" && s.source !== "workflow" && s.employee !== "todo-dispatcher")
+  if (attempts.some((s) => LIVE_SESSION_STATES.has(s.status ?? ""))) return undefined
+  const newest = attempts[0]
+  return newest?.employee === item.assignee && takesMessage(newest) ? newest : undefined
+}
+
+/** An idle session that can still be messaged: not stopped on purpose, not archived. */
+function takesMessage(session: LinkedSessionWire): boolean {
+  return session.status === "idle" && !session.stopped && !session.archivedAt
+    && !String(session.sessionKey ?? "").startsWith("archived:")
+}
+
 /** Whether the rail's session is still doing something — the flag that decides
  *  if Dispatch stays on offer. */
 export function isLiveSession(session: LinkedSessionWire | undefined): boolean {
@@ -70,7 +100,7 @@ export function hasOnlyWaitingWorkers(sessions: readonly LinkedSessionWire[]): b
   return hasLiveWorker(sessions) && !workers.some((s) => s.status === "running") && workers.some((s) => isSessionWaiting(s.status))
 }
 
-export function useTodoSessions(id: string | null | undefined): TodoSessions {
+export function useTodoSessions(id: string | null | undefined, item?: { status: string; assignee?: string | null }): TodoSessions {
   const { data: sessions } = useQuery({
     queryKey: ["work-item-sessions", id ?? ""],
     queryFn: () => api.listWorkItemSessions(id!),
@@ -89,5 +119,6 @@ export function useTodoSessions(id: string | null | undefined): TodoSessions {
     tree,
     hasLiveSession: hasLiveWorker(all),
     railSession: pickRailSession(all),
+    idleSession: item ? idleBetweenTurnsSession(item, all) : undefined,
   }
 }

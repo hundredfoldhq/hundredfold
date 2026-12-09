@@ -165,6 +165,7 @@ export const TODO_CASES: Record<string, CaseBuilder> = {
   "GET /api/work-items/:id/sessions": todoRoute("GET", "/sessions", 200, undefined, 200),
   "POST /api/work-items/:id/assign": assign,
   "PUT /api/work-items/:id/parent": reparent,
+  "POST /api/work-items/:id/department": todoRoute("POST", "/department", 403, { department: "engineering" }),
   "POST /api/work-items/:id/dispatch": dispatch,
   "POST /api/work-items/:id/sessions/:sessionId/detach": sessionDetach("detach"),
   "POST /api/work-items/:id/sessions/:sessionId/reattach": sessionDetach("reattach"),

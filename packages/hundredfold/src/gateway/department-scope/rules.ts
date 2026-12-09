@@ -71,6 +71,7 @@ export const SCOPED_ROUTES: readonly ScopedRoute[] = [
   ...rows("todo-sessions", ["GET"], "/api/work-items/:id/sessions"),
   ...rows("todo-assign", ["POST"], "/api/work-items/:id/assign"),
   ...rows("todo-reparent", ["PUT"], "/api/work-items/:id/parent"),
+  ...rows("todo", ["POST"], "/api/work-items/:id/department"),
   { method: "POST", route: "/api/work-items/:id/dispatch", kind: "todo-dispatch", namedNotFound: true },
   { method: "POST", route: "/api/work-items/:id/sessions/:sessionId/detach", kind: "todo-dispatch", namedNotFound: true },
   { method: "POST", route: "/api/work-items/:id/sessions/:sessionId/reattach", kind: "todo-dispatch", namedNotFound: true },

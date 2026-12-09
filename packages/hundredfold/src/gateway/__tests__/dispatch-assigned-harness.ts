@@ -92,13 +92,16 @@ function config(): HundredfoldConfig {
 /** Post-settle background work per session, as the gateway keeps it: a test sets an entry to make an idle session read running. */
 export const backgroundActivity = new Map<string, import("../../sessions/background-work.js").RuntimeActivityInfo>();
 
+/** Every event the gateway context emitted, oldest first. */
+export const emitted: Array<{ event: string; payload: unknown }> = [];
+
 const context = {
   getConfig: config,
   backgroundActivity,
   connectors: new Map(),
   startTime: Date.now(),
   gatewayAuthToken: "test-token",
-  emit: () => {},
+  emit: (event: string, payload: unknown) => { emitted.push({ event, payload }); },
   reloadOrg: () => {},
   sessionManager: {
     getEngine: () => engineStub,
@@ -169,6 +172,11 @@ export function unassignedTodo(title: string) {
 /** The operator presses Dispatch. */
 export function dispatch(workItemId: string) {
   return call("POST", `/api/work-items/${workItemId}/dispatch`, {});
+}
+
+/** Any route call, as the operator (no caller session). */
+export function callAsOperator(method: string, url: string, body?: unknown) {
+  return call(method, url, body);
 }
 
 /** `POST /assign` as the operator (no caller session). */

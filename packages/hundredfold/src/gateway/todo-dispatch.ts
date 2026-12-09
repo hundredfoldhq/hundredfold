@@ -97,10 +97,11 @@ const IN_FLIGHT: ReadonlySet<Session["status"]> = new Set(["running", "waiting"]
  *     refused by the claim as well, but cron links sessions without
  *     claiming, and the claim alone would let a Dispatcher in beside them;
  *   - an `executing` Todo whose newest attempt is its assignee's, idle between
- *     turns and still able to take a message. That is a producer waiting on a
- *     review or a reply, not a dead one, and a fresh delegation would start the
- *     same work over in a second session. A session stopped on purpose takes no
- *     message until someone starts it, so it does not hold the Todo.
+ *     turns. That is a producer waiting on a review or a reply, not a dead one,
+ *     and a fresh delegation would start the same work over in a second session.
+ *     One that can no longer be messaged (stopped on purpose, errored, archived)
+ *     is not waiting on anything: nothing can resume it, so Dispatch is the way
+ *     to start the Todo again, as a delegation does.
  *
  * Earlier Dispatchers do not count: a Dispatcher routes and never executes, and
  * one that stopped after linking is the stranded state the button must be
@@ -117,7 +118,7 @@ export function existingExecution(item: WorkItem): { session: Session; idle: boo
   const live = attempts.find((session) => IN_FLIGHT.has(session.status));
   if (live) return { session: live, idle: false };
   const newest = attempts[0];
-  if (item.status === "executing" && newest?.status === "idle" && !!newest.employee && newest.employee === item.assignee && canMessageSession(newest)) {
+  if (item.status === "executing" && newest?.status === "idle" && canMessageSession(newest) && !!newest.employee && newest.employee === item.assignee) {
     return { session: newest, idle: true };
   }
   return unlinkedExecutor(item);

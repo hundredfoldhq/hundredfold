@@ -576,6 +576,8 @@ export interface LinkedSessionWire {
   status?: string
   title?: string | null
   lastActivity?: string | null
+  /** Stopped on purpose and not started since: still `idle`, but it takes no message. */
+  stopped?: boolean
   [key: string]: unknown
 }
 

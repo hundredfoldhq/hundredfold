@@ -248,7 +248,7 @@ import {
 } from "../work-items/attachments.js";
 import { NAMES, currentInstanceName } from "../shared/codename.js";
 import { isToolCallMarker, readHookSessionId, wireHeader } from "../shared/wire-names.js";
-import { readWriteOrigin, writeDetail, WRITE_ORIGIN_HEADER } from "../work-items/origin.js";
+import { readWriteOrigin, writeDetail, WRITE_ORIGIN_HEADER, type WriteOrigin } from "../work-items/origin.js";
 import { workItemActor, workItemActorEmployee, type WorkItemCaller } from "./work-item-arming.js";
 import { DISPATCH_PRESSED_BY_META_KEY, authorizeAssignOverSubTasks, authorizeWorkItemDelegation, authorizeWorkItemOwnerManagerOrRoot, isSpentDispatcher, SPENT_DISPATCHER_MESSAGE_REFUSAL } from "./work-item-authority.js";
 import { fullWorkItemPayload, openWorkItemPayload, outwardCommentPage, workItemPagePayload, workItemTreePayload, workItemTreesPayload } from "./work-item-payload.js";
@@ -369,6 +369,7 @@ import { isTerminalSession, TERMINAL_HAS_NO_TURN, TERMINAL_REFUSES_MESSAGES } fr
 import { handleWorkItemKeptApi } from "./work-item-kept-api.js";
 import { handleSprintsApi } from "./sprints-api.js";
 import { handleReparentApi } from "./work-item-reparent-api.js";
+import { handleDepartmentMoveApi } from "./work-item-department-move-api.js";
 import { handleSessionsListApi } from "./sessions-list-api.js";
 import { handleSessionWaitsApi } from "./session-waits-api.js";
 import { handleToolDetailsApi } from "./tool-details-api.js";
@@ -781,6 +782,56 @@ function persistTodoMutationActivity(
       },
     } : {}),
   });
+}
+
+/** What the metadata pen's write came to: the stored Todo, or the typed refusal it answers with. */
+type TodoPatchOutcome =
+  | { ok: true; item: WorkItem; replayed: boolean; activityReceiptId: string | undefined }
+  | { ok: false; status: number; body: Record<string, unknown> };
+
+/**
+ * The metadata pen's write, shared by `PATCH /api/work-items/:id` and the
+ * operator's department move: the ownership check, the guarded conditional
+ * update (department policy, archived departments, scope boundaries and
+ * stranded holders are all enforced by the store inside it), the activity
+ * record with the department the board left, and the typed refusal for each.
+ * Who may make the edit is the caller's to decide before this runs.
+ */
+function commitTodoMetadataPatch(
+  req: HttpRequest,
+  context: ApiContext,
+  item: WorkItem,
+  patch: UpdateWorkItemInput,
+  opts: { expectedVersion: number; idempotencyKey?: string; actor: string; origin?: WriteOrigin },
+): TodoPatchOutcome {
+  const ownership = ownershipEditProblem(initDb(), item, patch);
+  if (ownership) return { ok: false, status: 422, body: ownership };
+  try {
+    const result = updateWorkItemConditional(item.id, patch, {
+      expectedVersion: opts.expectedVersion,
+      ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
+      actor: opts.actor,
+      ...(opts.origin ? { origin: opts.origin } : {}),
+    });
+    if (!result) return { ok: false, status: 404, body: { error: "Not found" } };
+    const activityReceiptId = persistTodoMutationActivity(
+      req, context, result.item, "metadata-updated", !result.replayed, undefined,
+      patch.department !== undefined ? departmentBefore(item) : undefined,
+    );
+    return { ok: true, item: result.item, replayed: result.replayed, activityReceiptId };
+  } catch (err) {
+    if (err instanceof WorkItemVersionConflictError) {
+      return { ok: false, status: 409, body: { error: "Todo changed since it was loaded.", code: "todo_version_conflict", currentVersion: err.currentVersion } };
+    }
+    if (err instanceof WorkItemIdempotencyConflictError) {
+      return { ok: false, status: 409, body: { error: "This Todo edit key was already used for a different request.", code: "todo_idempotency_conflict", currentVersion: err.currentVersion } };
+    }
+    if (err instanceof TodoDepartmentNotAllowedError) return { ok: false, status: 400, body: { error: err.message, code: "todo_invalid_department" } };
+    if (err instanceof TodoDateOrderError) return { ok: false, status: 400, body: { error: err.message, code: "todo_invalid_patch" } };
+    if (err instanceof DepartmentArchivedError) return { ok: false, status: 409, body: { error: err.message, code: "todo_department_archived", department: err.department } };
+    if (err instanceof DepartmentBoundaryError) return { ok: false, status: 409, body: { error: err.message, code: err.code, holders: err.holders } };
+    throw err;
+  }
 }
 
 /** A write that would put a Todo into an archived department: a conflict with the
@@ -2170,6 +2221,8 @@ export async function handleApiRequest(
         instead: "Ask the operator or the session's parent instead.",
       })) return;
       const stopped = stopSession(context, session, effectiveSessionStatus(session, currentRuntimeActivity(session, context)));
+      // A stop on an idle session changes no status, so nothing else tells open pages (the Todo rail reads the stop mark).
+      if (stopped.changed) context.emit("session:updated", { sessionId: params.id });
       return json(res, {
         status: "stopped", sessionId: params.id, noop: !stopped.changed, wasRunning: stopped.wasRunning, cancelledMessages: stopped.cancelled,
       });
@@ -2677,43 +2730,13 @@ export async function handleApiRequest(
         }
       }
 
-      const ownership = ownershipEditProblem(initDb(), item, patch);
-      if (ownership) return json(res, ownership, 422);
-
-      try {
-        const result = updateWorkItemConditional(params.id, patch, {
-          expectedVersion: precondition.expectedVersion,
-          ...(idempotencyKey ? { idempotencyKey } : {}),
-          actor: authority.actor,
-        });
-        if (!result) return notFound(res);
-        const activityReceiptId = persistTodoMutationActivity(
-          req, context, result.item, "metadata-updated", !result.replayed, undefined,
-          patch.department !== undefined ? departmentBefore(item) : undefined,
-        );
-        return json(res, withActivityReceipt({ workItem: result.item, replayed: result.replayed }, activityReceiptId));
-      } catch (err) {
-        if (err instanceof WorkItemVersionConflictError) {
-          return json(res, {
-            error: "Todo changed since it was loaded.",
-            code: "todo_version_conflict",
-            currentVersion: err.currentVersion,
-          }, 409);
-        }
-        if (err instanceof WorkItemIdempotencyConflictError) {
-          return json(res, {
-            error: "This Todo edit key was already used for a different request.",
-            code: "todo_idempotency_conflict",
-            currentVersion: err.currentVersion,
-          }, 409);
-        }
-        if (err instanceof TodoDepartmentNotAllowedError) {
-          return todoEditValidationError(res, err.message, "todo_invalid_department");
-        }
-        if (err instanceof TodoDateOrderError) return todoEditValidationError(res, err.message);
-        if (err instanceof DepartmentArchivedError) return departmentArchivedRefusal(res, err);
-        throw err;
-      }
+      const committed = commitTodoMetadataPatch(req, context, item, patch, {
+        expectedVersion: precondition.expectedVersion,
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+        actor: authority.actor,
+      });
+      if (!committed.ok) return json(res, committed.body, committed.status);
+      return json(res, withActivityReceipt({ workItem: committed.item, replayed: committed.replayed }, committed.activityReceiptId));
     }
 
     // POST|PUT /api/work-items/:id/status — GRS-021c guarded status update.
@@ -2962,7 +2985,8 @@ export async function handleApiRequest(
       // Opt-in: the flat shape stays the default so its existing callers keep parsing.
       if (url.searchParams.get("tree") === "1") return json(res, readSessionTreeOf(params.id, context));
       const linked = listSessionsByWorkItem(params.id);
-      return json(res, serializeSessionList(linked, context));
+      // `stopped` lets the Todo page tell an idle session that is waiting between turns from one stopped on purpose, which takes no message.
+      return json(res, serializeSessionList(linked, context).map((session) => ({ ...session, stopped: isStoppedByUser(session) })));
     }
 
     // POST /api/work-items/:id/sessions/:sessionId/detach and /reattach — the operator takes a session off a Todo, or puts it back.
@@ -3427,6 +3451,12 @@ export async function handleApiRequest(
       getConfig: context.getConfig,
       emitProjection: (id) => emitTodoProjectionEvent(context, id, "sprint-updated"),
       emitSprintChange: (action, id) => context.emit("company:changed", { entity: "sprint", action, id }),
+    })) return;
+
+    // POST /api/work-items/:id/department — the operator's department move, for one Todo or its whole tree.
+    if (await handleDepartmentMoveApi(req, res, { method, pathname, url }, {
+      resolveCaller: () => resolveWorkItemCaller(req, res, context),
+      commit: (item, patch, opts) => commitTodoMetadataPatch(req, context, item, patch, opts),
     })) return;
 
     // PUT /api/work-items/:id/parent — make a Todo a sub-task of another, or detach it to a root.
