@@ -4,8 +4,8 @@
    provider on PATH. Two employees, `dev-a` and `dev-b`.
 2. Create a Todo assigned to `dev-a` and press Dispatch, so the Dispatcher D1 delegates it and
    `dev-a`'s session S is linked **under D1** (the real shape). From S, spawn two sessions and a
-   grandchild (or seed them with `parent_session_id = S`). Give S an older failed attempt on the
-   same Todo for step 6.
+   grandchild (or seed them with `parent_session_id = S`). Seed an earlier, separate session E
+   of `dev-a` on the same Todo that failed (an older failed attempt) for step 6.
 3. Before the change: Dispatch answers 409 with S idle, and the rail still offers it.
 4. Detach S (`POST /api/work-items/:id/sessions/S/detach`). The tree shows S, C1, C2 and C3
    under `detached`; `dispatch.allowed` is true.

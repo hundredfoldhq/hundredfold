@@ -31,10 +31,11 @@ unless prefixed `web/` (`packages/web/src/`).
 | `sessions/delegation-completion-contract.ts:74` | Nudges a session about its open `workItemId` | Stops by itself once the link is NULL |
 | `work-items/reconcile.ts:94` | `deriveWorkItemStatus`: no attempts → status unchanged | Why the Todo stays `executing` (spec edge case) and why the detach must commit before the stop (D5) |
 | `work-items/runs-schema.ts:34` | `work_item_runs.outcome` CHECK: six frozen words | No `detached` outcome; the run is closed `abandoned`, and the evidence floor (D2a) keeps it from counting as a failure |
-| `work-items/event-log.ts:246` | `latestEvidenceFloorAt`: events with a `to_status` by operator lanes | Learns `session_detached` (D2a) |
+| `work-items/event-log.ts:246` | `latestEvidenceFloorAt`: events with a `to_status` by operator lanes | Learns `session_detached` via `detail.evidenceFloorAt` (D2a) |
+| `work-items/recovery-controller.ts:72-76` | `runsSinceOperatorResume` / `latestOperatorResumeAt`: recovery's own floor | Takes the same floor (D2a) |
 | `work-items/attempt-evidence.ts:139`, `reconcile.ts:113-117`, `:149` | `attemptsAfterDecision`; newest attempt decides; floor + no attempts → unchanged | Why the floor stops an older failed attempt flipping T to `blocked` |
 | `work-items/recovery.ts:153`, `recovery-controller.ts:130-169` | `classifyFromFailure`; `applyCodeRepair` re-dispatches | Recovery must apply the same floor (D2a) |
-| `gateway/work-item-authority.ts:197` | `dispatcherHasHandedOff`: linked attempts parented by the Dispatcher, or its recorded delegate | **Absence reader A2**: also counts detachment rows of sessions the Dispatcher parented |
+| `gateway/work-item-authority.ts:197` | `dispatcherHasHandedOff`: linked attempts parented by the Dispatcher, or its recorded delegate | **Absence reader A2**: judged from `session_linked` history instead |
 | `work-items/employee-session-delegation.ts:26`, `:132` | `work_item_delegation_briefs`; `reportsToNow` | D2 deletes the (T, S) brief rows; S's own delegates on T are cut off (D2 step 7b) |
 | `sessions/registry.ts:2982`, `:3049` | `claimSessionDelivery(WithinSourceLimit)`: every outbox claim | **Gate T3** moves here for `source_kind work-item`: quiet-watch (`quiet-watch.ts:118`) and child-settle (`child-settle-wake.ts:123`) claim directly, not through `deliverIntoSession` |
 | `heartbeats/child-watch.ts:110-121` | `openChildrenOf`: matches `source_ref session:S:` / `delegate:S:` | Gate T6: sub-Todos of a Todo S is detached from are not S's open children |
@@ -80,7 +81,7 @@ kinds of reader do need changes:
 | Id | Reader | What goes wrong without a change | Fix |
 | --- | --- | --- | --- |
 | A1 | `deriveWorkItemStatus` via `collectAttemptEvidence`; recovery classification | The next-older attempt becomes newest; a failed or interrupted one flips T to `blocked`, or recovery re-dispatches | D2a evidence floor |
-| A2 | `dispatcherHasHandedOff` | The Dispatcher looks un-spent: S's replies wake it, it regains delegate authority, and it can start a second run | Count detachment rows of sessions it parented on T |
+| A2 | `dispatcherHasHandedOff` | The Dispatcher looks un-spent: S's replies wake it, it regains delegate authority, and it can start a second run | Judge from T's `session_linked` history (`via: delegation`, actor = the Dispatcher) |
 | A3 | `unlinkedExecutors` (T1) | The detached S is picked up again through `latestExecutingMove` or its run | Skip sessions with an open detachment from T |
 | A4 | Structural self-review ban (`transitions.ts:180`) | A detached S is no longer seen as T's producer | Read detachment rows of execute role |
 | A5 | `buildSessionTree` parent walk | S hangs under its delegator (a live Dispatcher) and stays in the live tree | Prune detached sessions from the live walk |
@@ -125,32 +126,60 @@ The delegation route is synchronous from its `liveEmployeeSession` read to the l
    meta key as `releaseSelfStartedLinks` does.
 4. `DELETE FROM work_item_employee_sessions WHERE work_item_id = T AND session_id = S`.
 5. `DELETE FROM work_item_delegation_briefs WHERE work_item_id = T AND session_id = S`.
-6. Release the claim on T when S holds it; close S's open run on T with outcome `abandoned` and
-   `error = 'detached'` (the CHECK admits no new word; D2a keeps this from reading as a failure).
+6. Release the claim on T when S holds it. Close S's open run on T with outcome `abandoned`,
+   `error = 'detached'` and `ended_at` = the D2a floor (the CHECK admits no new word; D2a keeps
+   this from reading as a failure).
 7. Cut S off from the rest of T's work:
    - a. withdraw S's unstarted queue rows whose every delivery is `source_kind work-item` from T
      or one of T's descendants, and dead-letter them `todo-detached` (the spec 010 pattern; a
      mixed row stays);
-   - b. for every session X linked to T, or to a descendant of T, whose reporting parent is S
-     (S's own delegates on T's work): clear `delegator_session_id = S` on T's employee-session
-     rows, and record a spec 010 detachment S→X (actor `operator`). S hears nothing automatic
-     from them; their Todos keep their own routing (spec 010 US3).
+   - b. S's own delegates on T's work. **First**, compute the set: every session X linked to T
+     or to a descendant of T whose reporting parent (`reportingParentSessionId`, which reads
+     `delegator_session_id`) is S. Then, for each X:
+     - record a spec 010 detachment S→X with actor `todo-detachment:<wid>` (`wid` is this
+       detachment row's id); **skip** X when an S→X detachment is already open, so the
+       operator's own decision is never overwritten or later undone;
+     - clear `delegator_session_id = S` on T's employee-session rows. The rows are not
+       restored on re-attach: a landed X keeps reporting to its own session parent (S, for a
+       delegate S spawned), which the re-attach of the S→X row makes audible again.
+
+     S hears nothing automatic from them; their Todos keep their own routing (spec 010 US3).
 8. Append `session_detached` to T's event log: `{ sessionId, employee, role, stopRequested }`.
 9. Bump T's version; emit the projection and session-tree change events.
 
-### D2a. A detach is an evidence floor
+### D2a. Detaching an execute attempt raises the evidence floor to where it stood
 
-`latestEvidenceFloorAt` also counts `session_detached` events. The reconciler already ignores
-attempts older than the floor, and with no attempts after it leaves the status alone
-(`reconcile.ts:149`). Recovery (`recovery.ts` classification, `recovery-controller.ts`) applies
-the same floor: runs and attempts that ended before the latest floor are not evidence. So:
+The problem is narrow: taking S out of the attempts unmasks the next-older attempt. So the floor
+moves only for **execute-role** detaches, and only to the point up to which S masked older
+attempts, which is **S's own last activity** (`floorAt = S.lastActivity`), not the time of the
+detach. A newer attempt that already ended (S2 failed after S last ran) stays above the floor
+and still counts.
+
+Mechanism:
+
+- the `session_detached` event carries `detail.evidenceFloorAt = S.lastActivity` (execute role
+  only);
+- `latestEvidenceFloorAt` (`event-log.ts:246-256`) gains a clause, `kind = 'session_detached'`,
+  that reads `detail.evidenceFloorAt`, whatever the actor. The detach event has no `to_status`,
+  and a scoped human's actor is `user:<id>`, so the existing clause would not count it;
+- recovery reads its own floor through `runsSinceOperatorResume` / `latestOperatorResumeAt`
+  (`recovery-controller.ts:72-76`), and that function takes the same `session_detached` floor;
+- step 6 closes the run with `ended_at = floorAt`, so recovery, which keeps runs with
+  `endedAt > floor`, drops it. It is the same instant as the event's floor, and is not the
+  wall-clock time of the detach.
+
+With that floor:
 
 - the run closed in step 6 is not a failure;
 - an older failed attempt cannot become "newest";
-- `applyCodeRepair` cannot re-dispatch a Todo the operator just detached.
+- a newer failure is still seen;
+- `applyCodeRepair` cannot re-dispatch a Todo because of what the detach unmasked.
 
-Required test: detach an idle S that has an open run and an older failed attempt, run both
-sweeps, and assert T stays `executing` with no recovery incident.
+Required tests:
+
+- detach an idle S that has an open run and an older failed attempt E, then run both sweeps: T
+  stays `executing`, with no recovery incident;
+- detach S after a newer S2 failed: S2's failure still classifies.
 
 ### D3. History readers
 
@@ -167,15 +196,18 @@ sweeps, and assert T stays `executing` with no recovery incident.
 
 ### D4. Relink and re-attach
 
-- `assertSessionMayLink` refuses linking S to T while S has an open detachment from T:
-  `SESSION_DETACHED_FROM_TODO`. Linking S to another Todo is allowed (spec edge case).
+- `assertSessionMayLink` refuses linking S to T **or any descendant of T** while S has an open
+  detachment from T: `SESSION_DETACHED_FROM_TODO`. That keeps the ancestor gates (T2–T6)
+  coherent, since no detached S can become the worker of a Todo it can no longer hear from.
+  Linking S to a Todo outside T's tree is allowed (spec edge case).
 - **Re-attach** (one `immediate` transaction):
   - refuse `REATTACH_CONFLICT` when the holder slot (S's employee, or the root slot for a root
     session, as `holderOf` reads it) has another live session on T (FR-008);
   - refuse `SESSION_LINKED_ELSEWHERE` when S now carries another Todo;
   - otherwise: restore `work_item_id` and the original role, close the row (`reattached_at`,
-    `reattached_by`), take the employee-session row when S can take a message, remove the
-    spec 010 detachments D2 step 7b recorded, and append `session_reattached`.
+    `reattached_by`), take the employee-session row when S can take a message, re-attach only
+    the spec 010 rows whose actor is `todo-detachment:<this wid>`, and append
+    `session_reattached`.
 
   Nothing suppressed while detached is replayed (test: a mention while detached does not arrive
   after re-attach).
@@ -211,14 +243,21 @@ event detail (`stopRequested` and `stopped` both recorded). A failed stop is rep
 ### D7. Gates
 
 - **T1** (A3): `unlinkedExecutors` drops candidates with an open detachment from T.
-- **A2**: `dispatcherHasHandedOff` is also true when a session the Dispatcher parented has a
-  detachment row (open or closed) for T. Test: Dispatch, D1 delegates to S, detach-only S, S
+- **A2**: `dispatcherHasHandedOff` is judged from history: true when T's event log has a
+  `session_linked` event `via: delegation` whose actor is `session:<D1>`. One rule covers both
+  shapes: a spawned delegate, and a brief that landed in an existing idle S (Dispatch on a
+  `blocked` or `backlog` Todo), whose employee-session and brief rows D2 deletes. Test: Dispatch, D1 delegates to S, detach-only S, S
   replies → D1 is not woken, and its `delegate_task` is refused.
 - **T2**: owner-session resolution (`candidateIds`, `owningEmployeeSession`,
   `parentOwnerSession`, and quiet-watch's `reporting` target) drops sessions detached from the
   Todo **or any ancestor** (spec 010's `todoWalkUpToAny` pattern).
 - **T3**: `claimSessionDelivery` / `…WithinSourceLimit` refuse a `source_kind work-item` claim
-  whose target is detached from `source_id` or any ancestor of it. This covers mention, reply,
+  whose target is detached from `source_id` or any ancestor of it. "Refuse" keeps the return
+  contract `{ delivery, claimed }`: the row is written already dead-lettered `todo-detached`
+  (so the once-only dedupe still holds), and the call returns `claimed: false`. Every caller
+  must treat that as not delivered; T014 tests each one (the delegation landing in
+  `delegation-handoff.ts:198-214`, quiet-watch's nudge record, child-settle, comment
+  routing, `deliverIntoSession`). This covers mention, reply,
   agent reply, quiet escalation and child-settle, whichever resolver chose S. It is the one
   place every Todo-sourced claim passes.
 - **T4**: at the message route's callback branch, a `work-item` delivery whose target is
@@ -257,8 +296,7 @@ event detail (`stopRequested` and `stopped` both recorded). A failed stop is rep
   dev-a's idle session") with Open and Detach.
 - **Comments**: a comment whose `sessionId` is a detached root shows a "detached" marker.
 - **Chat**: `TodoDetachedNotice` beside `ParentDetachedNotice` when the session payload carries
-  `todoDetachment` (the newest open one; a session can carry only one at a time, since it has
-  one link, but history may hold several).
+  `todoDetachment` (the newest open one).
 
 ## Project Structure
 

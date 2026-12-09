@@ -25,11 +25,16 @@ Every part:
   - each step's effect on its rows;
   - the no-op cases;
   - `NOT_A_ROOT`, `REATTACH_CONFLICT`, `SESSION_LINKED_ELSEWHERE`, `NOT_DETACHED`;
-  - step 5 (brief rows) and step 7b (S's own delegates: `delegator_session_id` cleared, spec 010 rows written, and both undone on re-attach).
+  - step 5 (brief rows) and step 7b (the X set computed before `delegator_session_id` is cleared; spec 010 rows written with actor `todo-detachment:<wid>`; an already-open operator S→X row is skipped and survives re-attach; re-attach removes only rows with this actor).
 - [ ] T003 Concurrency: detach against a delegation to the same employee, in both orders (a brief queued first is withdrawn; a delegation that comes after starts a new session), and against `resolveEmployeeSession`.
-- [ ] T004 D2a evidence floor: `latestEvidenceFloorAt` counts `session_detached`; recovery applies the floor. Required test: detach an idle S that has an open run and an older failed attempt, run reconcile and recovery, and T stays `executing` with no incident. Mutate the floor and watch it fail.
+- [ ] T004 D2a evidence floor: execute-role detaches only, at S's last activity; `latestEvidenceFloorAt` gets its `session_detached` clause; `runsSinceOperatorResume` / `latestOperatorResumeAt` take the same floor; the run's `ended_at` equals the floor. Required tests:
+  - detach an idle S that has an open run and an older failed attempt E (a separate session), run reconcile and recovery: T stays `executing` with no incident;
+  - detach S after a newer S2 failed: S2's failure still classifies;
+  - detach a review root: no floor.
+
+  Mutate the floor and watch it fail.
 - [ ] T005 D3 spend (Todo, tree, department) moves with a relink and is never counted twice. `deleteSession(s)` refuses a session with a detachment row; `/new` treats a detached S like a linked one; `todosWorkedSince` ignores runs closed by a detach.
-- [ ] T006 D4: `assertSessionMayLink` refuses relinking S to the Todo it is detached from; linking it to another Todo succeeds.
+- [ ] T006 D4: `assertSessionMayLink` refuses linking S to the Todo it is detached from **or any descendant** (including `land_on_work_item` on a child Todo); linking it to a Todo outside that tree succeeds.
 - [ ] T007 D8 (FR-010) and T1 (A3). Red tests:
   - stop the assignee's idle session, then Dispatch → 201;
   - detach the session that last moved T to `executing`, then Dispatch → 201.
@@ -44,11 +49,15 @@ Every part:
 
 ## Part 2: delivery and authority gates (server)
 
-- [ ] T012 A2: `dispatcherHasHandedOff` counts detachment rows of sessions the Dispatcher parented. Test: Dispatch; D1 delegates to S; detach-only S; S replies. D1 is not woken, and its `delegate_task` is refused.
+- [ ] T012 A2: `dispatcherHasHandedOff` is judged from `session_linked` history (`via: delegation`, actor = the Dispatcher). Tests:
+  - Dispatch; D1 spawns S; detach-only S; S replies → D1 is not woken, and its `delegate_task` is refused;
+  - Dispatch on a `blocked` Todo lands the brief in an idle S; detach S → D1 stays spent.
 - [ ] T013 T2: owner-session resolution and quiet-watch's `reporting` target skip sessions detached from the Todo or any ancestor. Tests:
   - T's child Todo settles, and S was its delegator → S is not woken;
   - a child Todo S created goes quiet → S gets no escalation.
-- [ ] T014 T3 at `claimSessionDelivery(WithinSourceLimit)` for `source_kind work-item`, by Todo or ancestor. One test per kind: `todo-mention`, `todo-reply` (a reply to S's own comment), `todo-agent-reply`, `todo-quiet-escalation`, `todo-child-settled`.
+- [ ] T014 T3 at `claimSessionDelivery(WithinSourceLimit)` for `source_kind work-item`, by Todo or ancestor. A refused claim writes the row dead-lettered `todo-detached` and returns `claimed: false`. Tests:
+  - one per kind: `todo-mention`, `todo-reply` (a reply to S's own comment), `todo-agent-reply`, `todo-quiet-escalation`, `todo-child-settled`;
+  - one per caller, each treating the refusal as not delivered: the delegation landing, the quiet-watch nudge record, child-settle, comment routing, `deliverIntoSession`.
 - [ ] T015 T4: the callback branch dead-letters a claimed `work-item` delivery to a detached target as `todo-detached`, on retry and on boot replay.
 - [ ] T016 T5 (FR-007) and A4: a session caller detached from the Todo (or an ancestor) gets 403 `SESSION_DETACHED_FROM_TODO` on status, assign, dispatch-config, labels and delegations, and its comments still succeed. The structural self-review ban reads execute-role detachment rows: test S → `done` with T5 mutated out. Mutate each gate once and confirm its test fails.
 - [ ] T017 T6: child-watch `openChildrenOf(S)` excludes sub-Todos of a Todo S is detached from. Test that the hourly wake stops.

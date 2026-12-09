@@ -10,7 +10,7 @@
 | `role` | TEXT NOT NULL | The link role at detach (`execute`, `review`, `consult`), restored on re-attach |
 | `employee` | TEXT NULL | Stamped at detach, as `session_linked` stamps it |
 | `created_at` | TEXT NOT NULL | ISO time |
-| `created_by` | TEXT NOT NULL | `operator`, `user:<id>` or `session:<id>` |
+| `created_by` | TEXT NOT NULL | `operator` or `user:<id>` (session callers are refused) |
 | `stop_requested` | INTEGER NOT NULL DEFAULT 0 | 1 when the caller asked to stop the session too |
 | `stopped` | INTEGER NOT NULL DEFAULT 0 | 1 once the stop actually succeeded (written after `stopSession`) |
 | `reattached_at` | TEXT NULL | NULL while open |
@@ -30,11 +30,11 @@ Registered as a required, additive table in `work-items/migrate.ts`, as `session
 - `work_item_claims`: released when held by S.
 - `work_item_runs`: S's open run on T closed `abandoned` with `error = 'detached'` (the outcome CHECK is frozen); the `session_detached` event is an evidence floor, so neither the reconciler nor recovery reads it as a failure.
 - Queue rows and outbox deliveries: unstarted rows carrying only deliveries from T or its descendants are withdrawn, and their deliveries dead-lettered `todo-detached`.
-- S's own delegates on T's work: `delegator_session_id = S` cleared on T's employee-session rows, plus a spec 010 `session_detachments` row S→X each (removed again on re-attach).
+- S's own delegates on T's work: `delegator_session_id = S` cleared on T's employee-session rows, plus a spec 010 `session_detachments` row S→X each, with actor `todo-detachment:<wid>`, skipped where S→X is already open, and re-attached only by actor on re-attach.
 
 ## Events (`work_item_events.kind`, free text)
 
-- `session_detached`: `{ sessionId, employee, role, stopRequested, stopped }`. Also an evidence floor for `latestEvidenceFloorAt`.
+- `session_detached`: `{ sessionId, employee, role, stopRequested, stopped, evidenceFloorAt? }`. `evidenceFloorAt` (= the session's last activity) is present for execute-role detaches only, and is what `latestEvidenceFloorAt` and recovery read.
 - `session_reattached`: `{ sessionId, employee, role }`
 
 Both are internal to members (like `session_linked`, they name sessions) and are named for board hooks.
