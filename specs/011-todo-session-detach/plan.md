@@ -308,8 +308,15 @@ event detail (`stopRequested` and `stopped` both recorded). A failed stop is rep
   detached from `source_id` (or an ancestor) is dead-lettered `todo-detached`. This covers rows
   claimed before the detach.
 - **T5** (FR-007): a session caller detached from the target Todo (or an ancestor) gets 403
-  `SESSION_DETACHED_FROM_TODO` on status, assign, dispatch, dispatch-config, labels and delegations.
-  Comments are allowed.
+  `SESSION_DETACHED_FROM_TODO` on status, assign, dispatch, dispatch-config, labels, delegations and
+  edit (`PATCH`, which can set the assignee as assign does). Placing work under the Todo is gated
+  too, as an extension of FR-007 (detach means S no longer works T, and starting children under T is
+  working T): `POST /api/work-items` with a `parentId` at or below T, and `PUT /api/work-items/:id/parent`
+  when the moved Todo or the new parent is at or below T (`refuseDetachedCaller` is shared in
+  `gateway/detached-caller.ts`). Comments are allowed. Left open on purpose, since they change neither
+  status nor tree: attachments, relations and sprint moves. Archive, department move and keep are the
+  operator's alone. The MCP tools call these routes, so the gates cover them; `capture-landing` is
+  refused by the link rule (`SESSION_DETACHED_FROM_TODO`, 409).
 - **T6**: child-watch `openChildrenOf(S)` excludes sub-Todos of any Todo S is detached from.
   Otherwise S keeps its hourly wake about T's children.
 
