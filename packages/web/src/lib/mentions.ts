@@ -42,6 +42,20 @@ export function scanMentions(prose: string): MentionToken[] {
   return found
 }
 
+/** The tags that name a person rather than an employee: `@operator`, and a board
+ *  member by their user id (`@usr_` and twelve hex digits; users have no handle).
+ *  `name` is a lowercased token name from `scanMentions`. */
+export type HumanTag = { kind: "operator" } | { kind: "member"; id: string }
+
+const MEMBER_TAG = /^usr_[0-9a-f]{12}$/
+
+export const OPERATOR_TAG = "operator"
+
+export function humanTag(name: string): HumanTag | null {
+  if (name === OPERATOR_TAG) return { kind: "operator" }
+  return MEMBER_TAG.test(name) ? { kind: "member", id: name } : null
+}
+
 /** The people a mention can name: the org's employees, system ones left out. */
 export function mentionRoster(employees: Iterable<Employee>): Employee[] {
   return [...employees].filter((e) => !e.system)
