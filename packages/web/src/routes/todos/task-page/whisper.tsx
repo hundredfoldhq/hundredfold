@@ -93,6 +93,16 @@ const WHISPERS: Record<string, WhisperRule> = {
   relation_added: { Icon: Link2, text: "linked a related todo" },
   relation_removed: { Icon: Link2, text: "removed a relation" },
   session_linked: { Icon: Link2, text: "linked a session" },
+  session_detached: (detail) => ({
+    Icon: Link2,
+    text: `detached ${sessionOwner(detail)}${detail.stopped === true ? " and stopped it" : ""}`,
+  }),
+  session_reattached: (detail) => ({ Icon: Link2, text: `re-attached ${sessionOwner(detail)}` }),
+}
+
+/** "dev-a's session", or "a session" when the event names no employee. */
+function sessionOwner(detail: Record<string, unknown>): string {
+  return typeof detail.employee === "string" && detail.employee ? `${detail.employee}'s session` : "a session"
 }
 
 /** A move between top level and sub-task level, read from the `note` the gateway writes for it: on the Todo that moved,

@@ -79,22 +79,16 @@ function takesMessage(session: LinkedSessionWire): boolean {
     && !String(session.sessionKey ?? "").startsWith("archived:")
 }
 
-/** Whether the rail's session is still doing something — the flag that decides
- *  if Dispatch stays on offer. */
-export function isLiveSession(session: LinkedSessionWire | undefined): boolean {
-  return LIVE_SESSION_STATES.has(session?.status ?? "")
-}
-
-/** Whether anything is working the Todo right now — what decides if Dispatch
- *  stays on offer. A consulted session answering a question does not count. */
+/** Whether anything is working the Todo right now, for the elapsed-time clock.
+ *  Dispatch does not read this: the gateway answers that (`tree.dispatch`). A
+ *  consulted session answering a question does not count. */
 export function hasLiveWorker(sessions: readonly LinkedSessionWire[]): boolean {
   return sessions.some((s) => !isConsult(s) && LIVE_SESSION_STATES.has(s.status ?? ""))
 }
 
 /** Whether the only work in flight is paused. Every non-consult worker is
  *  `waiting` and none is `running` (a consulted session answering a question
- *  never counts either way). Such a Todo has a live worker, so Dispatch stays
- *  hidden, but the elapsed time is time spent waiting. */
+ *  never counts either way). Such a Todo has a live worker, but the elapsed time is time spent waiting. */
 export function hasOnlyWaitingWorkers(sessions: readonly LinkedSessionWire[]): boolean {
   const workers = sessions.filter((s) => !isConsult(s))
   return hasLiveWorker(sessions) && !workers.some((s) => s.status === "running") && workers.some((s) => isSessionWaiting(s.status))

@@ -43,7 +43,7 @@ const CliTerminal = lazy(() => import('@/components/cli-terminal').then(m => ({ 
 import type { CliTerminalHandle } from '@/components/cli-terminal'
 import { buildNewSessionParams, composeSessionEngine, resolveNewSessionSelector, sessionProfileValue, sessionChoseOwnLogin, shouldPersistNewSessionSelector } from '@/components/chat/new-chat-helpers'
 import { readNewSessionSelector, writeNewSessionSelector } from '@/components/chat/new-session-selector'
-import { ParentDetachedNotice, useSessionChildren } from '@/components/chat/session-detach-panel'
+import { ParentDetachedNotice, TodoDetachedNotice, useSessionChildren } from '@/components/chat/session-detach-panel'
 import { Slot } from '@/contrib/slot'
 import { AREAS } from '@/contrib/types'
 import type { EnginesResponse } from '@/lib/api'
@@ -556,12 +556,13 @@ export function ChatPane({
   const paneTabId = usePaneTabId(sessionId)
   const shownFile = usePaneShownDoc(titleBar ? paneTabId : null)
   const closable = usePaneClosable(sessionId)
-  const parentDetached = useSessionChildren(sessionId && !terminalPane ? sessionId : null).parentDetached
+  const detachState = useSessionChildren(sessionId && !terminalPane ? sessionId : null)
+  const { parentDetached, todoDetachment } = detachState
   // A lone chat's page header floats over the pane's top; the transcript clears it with a padded band.
   // The notice takes that band's place (it starts below the header, the transcript below it), so the band
   // is zeroed for the transcript and the notice reads the page's value from `--pane-header-band`.
   const floatingHeader = !titleBar
-  const noticeUnderHeader = Boolean(parentDetached) && floatingHeader
+  const noticeUnderHeader = Boolean(parentDetached || todoDetachment) && floatingHeader
 
   return (
     <div
@@ -598,6 +599,7 @@ export function ChatPane({
         <SessionLoadNotice retrying={Boolean(loadRetrying)} onRetry={() => void reloadSession(sessionId)} />
       )}
       {parentDetached ? <ParentDetachedNotice at={parentDetached.createdAt} belowFloatingHeader={floatingHeader} /> : null}
+      {todoDetachment ? <TodoDetachedNotice workItemId={todoDetachment.workItemId} at={todoDetachment.createdAt} belowFloatingHeader={floatingHeader && !parentDetached} /> : null}
       {terminalPane ? <TerminalPaneBody sessionId={terminalPane} /> : viewMode === 'cli' && sessionId ? (
         // Reserve flex space during lazy-chunk load so the ChatInput below stays
         // pinned to the bottom instead of flashing to the top for a frame.

@@ -46,8 +46,23 @@ export interface SessionDirectoryEntryWire {
   missing: boolean
 }
 
+/** Why Dispatch would refuse right now, or that it would not. `code` is one `POST /dispatch` answers with. */
+export type TodoDispatchWire =
+  | { allowed: true }
+  | { allowed: false; code: string; sessionId?: string; reason: string }
+
+/** A root the operator detached from the Todo: expanded like any root, plus who and when. */
+export interface DetachedRootWire {
+  node: SessionTreeNodeWire
+  detachment: { createdAt: string; createdBy: string; stopped: boolean; role: "execute" | "review" | "consult" }
+}
+
 export interface SessionTreeWire {
   roots: SessionTreeNodeWire[]
+  /** Roots with an open detachment from this Todo. Not in `roots`, not in `totals`. */
+  detached: DetachedRootWire[]
+  /** The gateway's own answer to "would Dispatch start now"; the rail renders this, not a guess. */
+  dispatch: TodoDispatchWire
   directory: Record<string, SessionDirectoryEntryWire>
   truncated: { depth: boolean; count: boolean }
   totals: { nodes: number; live: number }
