@@ -161,6 +161,25 @@ describe("a mention of a name that is nobody's", () => {
     expect(rootSessions(item.id)).toEqual([]);
   });
 
+  it("stays quiet for a known person's tag whoever writes it: an agent, a board member or the operator", async () => {
+    const { initDb } = await import("../../shared/db.js");
+    const users = await import("../../accounts/users.js");
+    const { memberIdentity } = await import("../../work-items/member-identity.js");
+    const member = users.createUser(initDb(), { email: "tagged-by-all@example.test", displayName: "Tagged By All", passwordHash: null, createdBy: "operator" });
+    const item = h.store.createWorkItem({ title: "everyone tags a person" });
+    const body = `Blocked: waiting on @${member.id} and @operator.`;
+
+    const byAgent = await h.comment(item.id, body, { as: h.employeeSession("alpha").id });
+    expect(systemReplies(item.id, byAgent.id)).toEqual([]);
+
+    const byMember = comments.addComment({ workItemId: item.id, author: memberIdentity(member.id), authorKind: "operator", body });
+    const byOperator = await h.comment(item.id, body);
+    expect(systemReplies(item.id, byMember.id)).toEqual([]);
+    expect(systemReplies(item.id, byOperator.id)).toEqual([]);
+    expect(comments.listComments(item.id).comments.filter((c) => c.authorKind === "system")).toEqual([]);
+    expect(rootSessions(item.id)).toEqual([]);
+  });
+
   it("still replies for a user id that names nobody, and for a malformed one", async () => {
     const item = h.store.createWorkItem({ title: "tags nobody" });
     const asked = await h.comment(item.id, "Over to @usr_0123456789ab and @usr_short.");
