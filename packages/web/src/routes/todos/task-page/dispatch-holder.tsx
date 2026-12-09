@@ -86,7 +86,7 @@ function DetachHolder({ holder, label, needsChoice }: { holder: string; label: s
   )
 }
 
-/** "Held by Mason's session". The state is left to the tree row below, so the two never disagree. */
+/** "Held by Mason": short enough to sit beside Resume and Detach on the narrow rail. The state is left to the tree row below. */
 function holderSummary(employee: string | null | undefined, byName: Map<string, Employee>): string {
-  return `Held by ${employee ? `${displayNameOf(employee, byName)}'s` : "a"} session`
+  return `Held by ${employee ? displayNameOf(employee, byName) : "a session"}`
 }

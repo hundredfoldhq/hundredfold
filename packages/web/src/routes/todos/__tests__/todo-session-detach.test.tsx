@@ -189,7 +189,7 @@ describe("rail Dispatch", () => {
     renderTask()
     const line = await screen.findByTestId("rail-dispatch-held")
     expect(screen.queryByTestId("rail-dispatch")).toBeNull()
-    expect(line.textContent).toContain("Held by Mason's session")
+    expect(line.textContent).toContain("Held by Mason")
     fireEvent.click(within(line).getByTestId("rail-dispatch-held-detach"))
     await waitFor(() => expect(detach).toHaveBeenCalledWith("TSK-12", "s1", undefined))
     expect(within(line).getByTestId("rail-dispatch-held-open")).toBeTruthy()
