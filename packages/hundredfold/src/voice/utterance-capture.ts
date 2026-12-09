@@ -442,12 +442,17 @@ export class UtteranceCapture {
 
   /** Ask an attempt that holds all of the utterance's audio for its final, and start its wait. */
   private askFinal(open: Open, attempt: Attempt): void {
+    this.armWait(open);
+    attempt.stream.end();
+  }
+
+  /** Start a wait of one attempt's budget (no longer than the overall ceiling leaves), after which `timedOut` decides. */
+  private armWait(open: Open): void {
     const ownBudget = this.options.stt.finalTimeoutMs?.(open.audioMs) ?? DEFAULT_FINAL_TIMEOUT_MS;
     const left = (open.endedAt ?? this.options.clock.now()) + MAX_FINAL_WAIT_MS - this.options.clock.now();
     const budget = Math.max(0, Math.min(ownBudget, left));
     open.finalBudgetMs = budget;
     this.setTimer(open, () => this.timedOut(open), budget);
-    attempt.stream.end();
   }
 
   /** Send the utterance's audio to a new stream and ask it for the final. The attempts already working are left to it. */
@@ -541,13 +546,22 @@ export class UtteranceCapture {
    * after a pause, or failed.
    */
   private attemptFailed(open: Open): void {
-    if (open.settled || open.live.length > 0) return;
+    if (open.settled) return;
+    if (open.live.length > 0) return this.keepWaiting(open);
     // Only an utterance that has ended has a final to ask for again; one still being spoken just fails.
     const waited = open.endedAt === null ? 0 : this.options.clock.now() - open.endedAt;
     const delay = Math.max(RETRY_DELAY_MS, this.options.stt.retryDelayMs?.() ?? 0);
     if (open.endedAt === null || open.attempts >= MAX_FINAL_ATTEMPTS || waited + delay >= MAX_FINAL_WAIT_MS) return this.giveUp(open, "error");
     this.trace.warn("stt_retry", { ...this.retryFields(open, "error"), retry_in_ms: delay });
     this.setTimer(open, () => this.retry(open), delay);
+  }
+
+  /**
+   * Others are still working after one failed. The one that failed may have been the newest, opened as a wait ran out,
+   * before its own wait began: those still working are then given one, or nothing would ever end the utterance.
+   */
+  private keepWaiting(open: Open): void {
+    if (open.cancelTimer === null && open.endedAt !== null) this.armWait(open);
   }
 
   private giveUp(open: Open, reason: "timeout" | "error"): void {

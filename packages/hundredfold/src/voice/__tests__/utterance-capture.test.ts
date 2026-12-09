@@ -268,6 +268,26 @@ describe("UtteranceCapture, hands-free", () => {
     expect(clock.pending()).toBe(0);
   });
 
+  it("a copy that fails as it is written to, while the slow attempt is still working, leaves that one a wait of its own", () => {
+    const { vad, stt, clock, log, feed } = make({ prerollMs: 0 });
+    vad.start(0); feed(3); vad.end();
+    const open = stt.open.bind(stt);
+    stt.open = (options) => {
+      const stream = open(options) as FakeSttStream;
+      if (stt.streams.length === 2) stream.write = () => stream.emit({ type: "error", message: "refused" });
+      return stream;
+    };
+    clock.advance(15_000); // the first wait runs out; the copy fails at once
+    expect(stt.streams).toHaveLength(2);
+    expect(stt.streams[0].aborted).toBe(false);
+    expect(clock.pending()).toBe(1);
+    clock.advance(15_000); // that wait runs out too: a third attempt
+    expect(stt.streams).toHaveLength(3);
+    clock.advance(15_000);
+    expect(log.filter((l) => l.startsWith("failed"))).toEqual(["failed:u1"]);
+    expect(clock.pending()).toBe(0);
+  });
+
   it("a final from an earlier utterance that had to be sent again arrives after a later one's: each is passed on as it comes", () => {
     const { vad, stt, clock, finals, feed } = make({ prerollMs: 0 });
     vad.start(0); feed(5); vad.end();
