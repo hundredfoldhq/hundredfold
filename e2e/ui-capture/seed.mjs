@@ -129,7 +129,7 @@ function seedSessionMessagesChat(db) {
   const relay = (text) => JSON.stringify({ kind: 'agent-relay', fromSessionId: peerId, fromLabel: 'reviewer', hops: 1, maxHops: 12, fullMessage: text })
   const rows = [
     ['user', 'Ask the changelog reviewer for a wording pass, then tell me what they said.', null, null, null],
-    ['assistant', 'Used mcp__hundredfold__send_to_session', 'mcp__hundredfold__send_to_session', 'tool-1', JSON.stringify({ tool: { input: { sessionId: peerId, message: 'Could you review the changelog wording against the style notes?' }, output: 'queued' } })],
+    ['assistant', 'Used mcp__hundredfold__send_to_session', 'mcp__hundredfold__send_to_session', 'tool-1', JSON.stringify({ tool: { input: { sessionId: peerId, message: ['Could you review the changelog wording against the style notes?', '', 'Things to check:', '1. Every entry starts with a verb.', '2. Headings are sentence case.', '3. The migration note comes first.', '4. No two entries describe the same change.'].join('\n') }, output: 'queued' } })],
     ['notification', '📨 From reviewer: Looking now.', null, null, relay('Looking now.')],
     ['notification', '📨 From reviewer: I read through the changelog…', null, null, relay(longReport)],
     ['assistant', 'Used mcp__hundredfold__send_to_session', 'mcp__hundredfold__send_to_session', 'tool-2', JSON.stringify({ tool: { input: { sessionId: longPeerId, message: 'Please also check the release checklist.' }, output: 'queued' } })],

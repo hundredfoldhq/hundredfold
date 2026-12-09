@@ -74,6 +74,10 @@ export interface InlineSessionMessageProps {
   messageId: string
   /** `data-comms-state` and the key the expansion is remembered under. */
   state: string
+  /** A leading mark in place of the sender's chip (the outgoing row's arrow). */
+  icon?: ReactNode
+  /** Words before the name: "Messaged session" on the outgoing row. */
+  verb?: string
   /** Aria verb: "Message from X" for a relay, "X replied" for a callback. */
   ariaLabel: (name: string, time: string) => string
   badge?: ReactNode
@@ -82,13 +86,32 @@ export interface InlineSessionMessageProps {
   arrivalDelayMs?: number
 }
 
+type HeaderProps = Pick<InlineSessionMessageProps, 'sessionId' | 'displayName' | 'employee' | 'icon' | 'verb' | 'badge' | 'error'> & { time: string }
+
+function SessionHeader({ sessionId, displayName, employee, icon, verb, badge, error, time }: HeaderProps) {
+  const nameClass = `${NAME_CLASS} ${error ? 'text-[var(--system-red)]' : 'text-[var(--text-secondary)]'}`
+  return (
+    <div className="flex min-h-6 min-w-0 items-center gap-[var(--space-2)]">
+      {icon ?? <EmployeeChip employee={employee} displayName={displayName} size={18} showName={false} className="comm-chip shrink-0" />}
+      {verb && <span className={`shrink-0 ${nameClass}`}>{verb}</span>}
+      {sessionId
+        ? <SessionLink sessionId={sessionId} fallbackLabel={displayName} className={nameClass} />
+        : <span className={`shrink-0 ${nameClass}`}>{displayName}</span>}
+      {error && <AlertTriangle size={12} aria-hidden="true" className="shrink-0 text-[var(--system-red)]" />}
+      {badge}
+      <span aria-hidden="true" className="ml-auto shrink-0 text-[length:var(--text-caption2)] text-[var(--text-tertiary)] [font-variant-numeric:tabular-nums]">
+        {time}
+      </span>
+    </div>
+  )
+}
+
 export function InlineSessionMessage({
-  sessionId, displayName, employee, text, timestamp, messageId, state, ariaLabel, badge, error, arriving, arrivalDelayMs,
+  sessionId, displayName, employee, text, timestamp, messageId, state, ariaLabel, icon, verb, badge, error, arriving, arrivalDelayMs,
 }: InlineSessionMessageProps) {
   const time = clockTime(timestamp)
   const [expanded, setExpanded] = usePersistentExpansion(`${state}:${messageId}`, false)
   const sender = useSessionName(sessionId, displayName)
-  const nameClass = `${NAME_CLASS} ${error ? 'text-[var(--system-red)]' : 'text-[var(--text-secondary)]'}`
   const wrapStyle = arriving && arrivalDelayMs
     ? ({ '--arrive-delay': `${arrivalDelayMs}ms` } as CSSProperties)
     : undefined
@@ -101,18 +124,8 @@ export function InlineSessionMessage({
       data-source-message-id={messageId}
     >
       <div className="comm-row -ml-1.5 flex flex-col gap-[var(--space-1)] rounded-[8px] py-[var(--space-1)] pl-1.5 pr-2" role="group" aria-label={ariaLabel(sessionId ? sender.label : displayName, time)}>
-        <div className="flex min-h-6 min-w-0 items-center gap-[var(--space-2)]">
-          <EmployeeChip employee={sender.employee || employee} displayName={displayName} size={18} showName={false} className="comm-chip shrink-0" />
-          {sessionId
-            ? <SessionLink sessionId={sessionId} fallbackLabel={displayName} className={nameClass} />
-            : <span className={`shrink-0 ${nameClass}`}>{displayName}</span>}
-          {error && <AlertTriangle size={12} aria-hidden="true" className="shrink-0 text-[var(--system-red)]" />}
-          {badge}
-          <span aria-hidden="true" className="ml-auto shrink-0 text-[length:var(--text-caption2)] text-[var(--text-tertiary)] [font-variant-numeric:tabular-nums]">
-            {time}
-          </span>
-        </div>
-        <SessionBody id={`${state}-body-${messageId}`} text={text} expanded={expanded} onToggle={() => setExpanded(!expanded)} error={error} />
+        <SessionHeader sessionId={sessionId} displayName={displayName} employee={sender.employee || employee} icon={icon} verb={verb} badge={badge} error={error} time={time} />
+        {text && <SessionBody id={`${state}-body-${messageId}`} text={text} expanded={expanded} onToggle={() => setExpanded(!expanded)} error={error} />}
       </div>
     </div>
   )

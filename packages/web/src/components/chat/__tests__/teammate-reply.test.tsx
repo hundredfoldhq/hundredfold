@@ -162,6 +162,8 @@ describe('teammate replies', () => {
     const { container } = render(<ChatMessages messages={messages} loading={false} onPeek={vi.fn()} />)
 
     expect(container.querySelector('[data-comms-state="error"]')).toBeTruthy()
+    // The failure reads as one: the sender's name is tinted.
+    expect(screen.getByRole('link', { name: 'Platform Engineer' }).className).toContain('text-[var(--system-red)]')
     expect(screen.getByText('The build failed.')).toBeTruthy()
     expect(getSession).not.toHaveBeenCalled()
     expect(screen.getByText('Usage limit reached; retrying later.').closest('.notification-msg-bubble')).toBeTruthy()

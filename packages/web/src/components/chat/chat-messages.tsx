@@ -81,7 +81,7 @@ function isDispatchToolCall(msg: Message): boolean {
 function DispatchCallRow({ msg }: { msg: Message }) {
   const target = dispatchTargetOf(msg)
   if (!target) return <DispatchRow />
-  return <SessionMessagedRow sessionId={target.sessionId} message={target.message} failed={target.failed} />
+  return <SessionMessagedRow sessionId={target.sessionId} message={target.message} failed={target.failed} timestamp={msg.timestamp} messageId={msg.id || `dispatch-${msg.timestamp}`} />
 }
 
 /** A tool call that joins the run of calls it sits in (a follow-up to another session stands apart). */

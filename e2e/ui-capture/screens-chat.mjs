@@ -28,6 +28,18 @@ export const CHAT_SCREENS = [
     ready: 'Ask the changelog reviewer for a wording pass',
   },
   {
+    // The message this session sent, scrolled into view: its text under "Messaged session", long ones clipped.
+    name: 'chat-session-messages-sent',
+    title: 'Chat with a session-to-session message sent, long text clipped',
+    url: (f) => `/?session=${f.sessionMessagesSession}`,
+    ready: 'Ask the changelog reviewer for a wording pass',
+    prepare: async (page) => {
+      // A build before the named row has only the generic line.
+      await page.getByText('Messaged session').or(page.getByText(/another session/)).first().scrollIntoViewIfNeeded()
+      await page.waitForTimeout(500)
+    },
+  },
+  {
     // The long reply opened in place with Show more; the row stays where it is.
     name: 'chat-session-messages-expanded',
     title: 'Chat with session-to-session messages, long reply expanded',

@@ -76,18 +76,46 @@ describe('outgoing session messages', () => {
     expect(openSession).not.toHaveBeenCalled()
   })
 
-  it('keeps a long title to its own width so it cannot run over the quoted text', async () => {
+  it('keeps a long title to the header line so it cannot run over the message below', async () => {
     const title = 'Review the changelog wording against the style notes and the release checklist before the candidate ships to everyone'
     getSessions.mockResolvedValue({ sessions: [{ id: 'sess-long', title, employee: 'dev-one' }], counts: {}, perGroup: 50 })
-    render(<ChatMessages messages={[sendCall({ sessionId: 'sess-long', message: 'Please check.' })]} loading={false} />)
+    const { container } = render(<ChatMessages messages={[sendCall({ sessionId: 'sess-long', message: 'Please check.' })]} loading={false} />)
     const link = await screen.findByRole('link', { name: title })
-    // jsdom cannot lay out; pin the class contract that does: the link truncates inside a clipped, width-capped flex wrapper.
+    // jsdom cannot lay out; pin the class contract that does: the link truncates as a flex item beside the fixed verb and time.
     expect(link.className).toContain('truncate')
+    expect(link.className).toContain('min-w-0')
     expect(link.title).toBe(title)
-    const wrapper = link.parentElement!
-    expect(wrapper.className).toMatch(/\bflex\b/)
-    expect(wrapper.className).toContain('overflow-hidden')
-    expect(wrapper.className).toContain('max-w-[16rem]')
+    expect(link.parentElement!.className).toMatch(/\bflex\b/)
+    // The message is its own block under the header, not squeezed in beside it.
+    expect(container.querySelector('[data-relay-body]')!.contains(link)).toBe(false)
+    expect(screen.getByText('Please check.')).toBeTruthy()
+  })
+
+  it('shows a short message in full, with no control', async () => {
+    const { container } = render(<ChatMessages messages={[sendCall({ sessionId: 'sess-titled', message: 'Please rebase.' })]} loading={false} />)
+    await screen.findByRole('link', { name: 'Fix the checkout flow' })
+    expect(screen.getByText('Please rebase.')).toBeTruthy()
+    expect(container.querySelector('[data-relay-body="full"]')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Show/ })).toBeNull()
+  })
+
+  it('clips a long message behind Show more and opens it in place, as incoming ones do', async () => {
+    const long = `${'A long request line. '.repeat(30)}END`
+    const { container } = render(<ChatMessages messages={[sendCall({ sessionId: 'sess-titled', message: long })]} loading={false} />)
+    await screen.findByRole('link', { name: 'Fix the checkout flow' })
+    expect(container.querySelector('[data-relay-body="clipped"]')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    expect(container.querySelector('[data-relay-body="full"]')).toBeTruthy()
+    expect(container.querySelector('[data-comms-state="sent"]')!.textContent).toContain('END')
+    fireEvent.click(screen.getByRole('button', { name: 'Show less' }))
+    expect(container.querySelector('[data-relay-body="clipped"]')).toBeTruthy()
+  })
+
+  it('draws a call with no message text as the header alone', async () => {
+    const { container } = render(<ChatMessages messages={[sendCall({ sessionId: 'sess-titled' })]} loading={false} />)
+    await screen.findByRole('link', { name: 'Fix the checkout flow' })
+    expect(container.querySelector('[data-dispatch="session-link"]')!.textContent).toContain('Messaged session')
+    expect(container.querySelector('[data-relay-body]')).toBeNull()
   })
 
   it('names an untitled session by its employee', async () => {

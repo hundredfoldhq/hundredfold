@@ -4,7 +4,7 @@ import { EmployeeChip } from '@/components/ui/employee-chip'
 import { stripMarkdown } from '@/lib/strip-markdown'
 import type { ChatBlock, JsonValue, LiveBlockArrival } from '@/lib/blocks'
 import type { CommsPeekData } from './thread-peek'
-import { SessionLink } from './session-link'
+import { InlineSessionMessage } from './inline-session-message'
 import { toolDetailOf } from '@/lib/tool-summary'
 import type { Message } from '@/lib/conversations'
 
@@ -31,25 +31,24 @@ export function dispatchTargetOf(msg: Pick<Message, 'meta'>): { sessionId: strin
   return { sessionId, message, failed: detail?.isError === true }
 }
 
-/** The compact outgoing row: Messaged session <name link> “first words”. */
-export function SessionMessagedRow({ sessionId, message, failed }: { sessionId: string; message?: string; failed?: boolean }) {
+/** The outgoing row, drawn like what comes back: "Messaged session", the target's name as a link, then
+ *  the message itself, with a long one clipped behind Show more. */
+export function SessionMessagedRow({ sessionId, message, failed, timestamp, messageId }: { sessionId: string; message?: string; failed?: boolean; timestamp: number; messageId: string }) {
   return (
-    <div
-      className="-ml-1.5 flex min-h-9 w-fit max-w-full items-center gap-[var(--space-2)] rounded-[var(--radius-md)] py-1 pl-1.5 pr-2.5"
-      data-dispatch="session-link"
-    >
-      <Redo2 size={13} aria-hidden="true" className="shrink-0 text-[var(--text-tertiary)]" />
-      <span className="shrink-0 text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-secondary)]">
-        {failed ? 'Could not message session' : 'Messaged session'}
-      </span>
-      <span className="flex min-w-0 max-w-[16rem] shrink overflow-hidden text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-secondary)]">
-        <SessionLink sessionId={sessionId} />
-      </span>
-      {message && (
-        <span className="min-w-0 flex-1 truncate text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
-          {`“${stripMarkdown(message)}”`}
-        </span>
-      )}
+    <div className="min-w-0" data-dispatch="session-link">
+      <InlineSessionMessage
+        sessionId={sessionId}
+        displayName=""
+        employee=""
+        icon={<Redo2 size={13} aria-hidden="true" className="shrink-0 text-[var(--text-tertiary)]" />}
+        verb={failed ? 'Could not message session' : 'Messaged session'}
+        text={message?.trim() ?? ''}
+        timestamp={timestamp}
+        messageId={messageId}
+        state="sent"
+        error={failed}
+        ariaLabel={(name, time) => `${failed ? 'Could not message' : 'Messaged'} ${name}, ${time}`}
+      />
     </div>
   )
 }
