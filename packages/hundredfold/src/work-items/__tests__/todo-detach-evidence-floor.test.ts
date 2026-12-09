@@ -100,6 +100,35 @@ describe("detaching an execute attempt raises the evidence floor to its last act
     expect(controller.classifyWorkItem(store.getWorkItem(item.id)!)).toMatchObject({ class: "code" });
   });
 
+  it("a re-attach closes the detachment's floor: the session's own existing receipt speaks again, and a re-detach lays a fresh one", () => {
+    const item = executing("reattached floor");
+    const e = attempt(item.id, { status: "error", lastActivity: T0, failed: true });
+    failedRun(item.id, e.id, T0_END);
+    const s = attempt(item.id, { status: "idle", lastActivity: T1 });
+    detachments.detachSessionFromTodo({ todoId: item.id, sessionId: s.id, by: "operator" });
+    expect(eventLog.latestEvidenceFloorAt(item.id)).toBe(T1);
+
+    expect(detachments.reattachSessionToTodo({ todoId: item.id, sessionId: s.id, by: "operator" })).toMatchObject({ ok: true });
+
+    expect(eventLog.latestEvidenceFloorAt(item.id)).toBeUndefined();
+    expect(eventLog.latestOperatorResumeAt(item.id)).toBeUndefined();
+
+    detachments.detachSessionFromTodo({ todoId: item.id, sessionId: s.id, by: "operator" });
+    expect(eventLog.latestEvidenceFloorAt(item.id)).toBe(T1);
+  });
+
+  it("closing one session's detachment leaves another session's floor in place", () => {
+    const item = executing("two floors");
+    const a = attempt(item.id, { status: "idle", lastActivity: T0 });
+    const b = attempt(item.id, { status: "idle", lastActivity: T1 });
+    detachments.detachSessionFromTodo({ todoId: item.id, sessionId: a.id, by: "operator" });
+    detachments.detachSessionFromTodo({ todoId: item.id, sessionId: b.id, by: "operator" });
+
+    detachments.reattachSessionToTodo({ todoId: item.id, sessionId: b.id, by: "operator" });
+
+    expect(eventLog.latestEvidenceFloorAt(item.id)).toBe(T0);
+  });
+
   it("a review root raises no floor", () => {
     const item = executing("review root");
     const review = attempt(item.id, { status: "idle", lastActivity: T1, role: "review" });

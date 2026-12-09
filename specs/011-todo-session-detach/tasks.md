@@ -65,14 +65,14 @@ Every part:
 - [x] T017 T6: child-watch `openChildrenOf(S)` excludes sub-Todos of a Todo S is detached from. Test that the hourly wake stops.
 - [x] T018 Re-attach replays nothing (FR-008, US3-A3): a mention while S is detached does not reach S after re-attach. A detached reviewer root's verdict is not routed to the Todo. A deliberate `send_to_session` to S is still delivered.
 - [x] T019 US1-A5: with the only worker detached, the stall check, quiet watch and recovery treat T as a Todo with no worker (no wake to S; the operator's desk as today).
-- [ ] T020 Live sandbox: quickstart steps 5 and 6a with the fake engine.
+- [x] T020 Live sandbox: quickstart steps 5 and 6a with the fake engine.
 
 ## Part 3: Todo page and chat (web)
 
-- [ ] T021 `lib/todo-session-detach-api.ts` and the wire types in `lib/session-tree-api.ts` (mirroring `sessions/session-tree.ts`).
-- [ ] T022 Tree row action (operator controls only). For a session whose effective status requires it, a dialog offers "Stop and detach" (the default), "Detach only" and Cancel. Server refusal text is shown inline.
-- [ ] T023 Detached group: collapsed "Detached (n)", when and by whom, Re-attach; `REATTACH_CONFLICT` shown inline.
-- [ ] T024 Rail: Dispatch is shown only if `dispatch.allowed`; otherwise it names the holder, with Open and Detach. Remove the client-side liveness guess for the button.
-- [ ] T025 Comment marker on comments whose `sessionId` is a detached root; `whisper.tsx` wording for the two events.
-- [ ] T026 Chat: `TodoDetachedNotice` beside `ParentDetachedNotice` when the session payload has `todoDetachment`.
-- [ ] T027 Tests on the real router, not only MemoryRouter, for the dialog and the rail. Screenshots before and after (rail, dialog, Detached group, marker, notice) at desktop and phone width, attached to the PR.
+- [x] T021 `lib/todo-session-detach-api.ts` and the wire types in `lib/session-tree-api.ts` (mirroring `sessions/session-tree.ts`).
+- [x] T022 Tree row action (operator controls only). For a session whose effective status requires it, a dialog offers "Stop and detach" (the default), "Detach only" and Cancel. Server refusal text is shown inline.
+- [x] T023 Detached group: collapsed "Detached (n)", when and by whom, Re-attach; `REATTACH_CONFLICT` shown inline.
+- [x] T024 Rail: Dispatch is shown only if `dispatch.allowed`; otherwise it names the holder, with Open and Detach. Remove the client-side liveness guess for the button.
+- [x] T025 Comment marker on comments whose `sessionId` is a detached root; `whisper.tsx` wording for the two events.
+- [x] T026 Chat: `TodoDetachedNotice` beside `ParentDetachedNotice` when the session payload has `todoDetachment`.
+- [x] T027 Tests on the real router, not only MemoryRouter, for the dialog and the rail. Screenshots before and after (rail, dialog, Detached group, marker, notice) at desktop and phone width, attached to the PR.

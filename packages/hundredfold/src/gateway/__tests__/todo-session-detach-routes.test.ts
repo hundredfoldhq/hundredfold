@@ -584,3 +584,22 @@ describe("detach racing a delegation to the same employee", () => {
     expect(registry.getSession(session.id)?.workItemId ?? null).toBeNull();
   });
 });
+
+describe("POST .../reattach is a link", () => {
+  it("409s REATTACH_CONFLICT, naming the Todo above, while the session is still detached from it", async () => {
+    const parent = executingTodo("reattach above");
+    const child = workItems.createWorkItem({ title: "reattach below", source: "human", status: "executing", assignee: "first-worker", department: "platform", parentId: parent.id });
+    const session = linkedAttempt(child.id, "first-worker", "idle", "reattach-above");
+    expect((await operator(detachUrl(child.id, session.id))).status).toBe(200);
+    workItems.linkSession(parent.id, session.id);
+    expect((await operator(detachUrl(parent.id, session.id))).status).toBe(200);
+
+    const response = await operator(reattachUrl(child.id, session.id));
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({ code: "REATTACH_CONFLICT", sessionId: session.id });
+    expect(response.body.error).toContain(parent.id);
+    expect(registry.getSession(session.id)?.workItemId ?? null).toBeNull();
+    expect(detachments.isDetachedFromTodo(session.id, child.id)).toBe(true);
+  });
+});

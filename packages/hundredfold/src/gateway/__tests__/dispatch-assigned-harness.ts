@@ -58,10 +58,13 @@ const engineStub = {
   killAll: () => {},
 };
 
+/** The session keys whose queue a route cleared, oldest first. */
+export const clearedQueues: string[] = [];
+
 const queueStub = {
   enqueue: async (_key: string, fn: () => Promise<void>) => fn(),
   clearCancelled: () => {},
-  clearQueue: () => {},
+  clearQueue: (key: string) => { clearedQueues.push(key); },
   pauseQueue: () => {},
   resumeQueue: () => {},
   getPendingCount: () => 0, getRowlessWaitingCount: () => 0,

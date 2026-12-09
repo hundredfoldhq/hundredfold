@@ -6,6 +6,8 @@ import { deadLetterSessionDelivery, getSession, listSessionsByWorkItem } from ".
 import { parseDispatchPayload } from "../sessions/queue-dispatch.js";
 import { detach as detachSessionFromSession, type DetachmentActor } from "../sessions/detachments.js";
 import { toWorkItemLinkRole } from "./link-role.js";
+import { assertSessionMayLink } from "./department-guard.js";
+import { DepartmentBoundaryError } from "./department-scope.js";
 import { appendWorkItemEvent, getWorkItem, SELF_STARTED_META_KEY } from "./store.js";
 import { releaseWorkItemClaimHeldBySession } from "./claims.js";
 import { closeWorkItemRun, listWorkItemRuns } from "./runs.js";
@@ -13,7 +15,7 @@ import { forgetBriefsOfSession, reportingParentSessionId } from "./employee-sess
 import {
   canMessageSession, employeeSessionsTable, getEmployeeSessionRecord, holderOf, isConsult, isLiveEmployeeSession, swapEmployeeSession,
 } from "./employee-sessions.js";
-import { DETACHED_RUN_ERROR, TODO_ANCESTRY_CTE_SQL, TODO_DETACHED_DELIVERY_REASON, TODO_SUBTREE_CTE_SQL } from "./todo-detachments-schema.js";
+import { DETACHED_RUN_ERROR, SessionDetachedFromTodoError, TODO_ANCESTRY_CTE_SQL, TODO_DETACHED_DELIVERY_REASON, TODO_SUBTREE_CTE_SQL } from "./todo-detachments-schema.js";
 
 /**
  * A session the operator detached from a Todo (`work_item_session_detachments`).
@@ -267,7 +269,9 @@ function cutOffDelegates(db: DatabaseType, input: { sessionId: string; detachmen
   const { sessionId, detachmentId, delegates, subtree, now } = input;
   for (const delegate of delegates) detachSessionFromSession(sessionId, delegate, todoDetachmentActor(detachmentId), now);
   if (subtree.length === 0) return;
-  db.prepare(`UPDATE work_item_employee_sessions SET delegator_session_id = NULL, delegated_at = NULL, updated_at = ?
+  // `delegated_at` stays: a record with a delegation time and no delegator is a hop recorded as going to nobody,
+  // so the delegate does not fall back to reporting to its session parent. Re-attach does not restore the record.
+  db.prepare(`UPDATE work_item_employee_sessions SET delegator_session_id = NULL, updated_at = ?
     WHERE delegator_session_id = ? AND work_item_id IN (${subtree.map(() => "?").join(", ")})`).run(now, sessionId, ...subtree);
 }
 
@@ -397,12 +401,36 @@ function reattachPrecheck(todoId: string, sessionId: string): ReattachResult | {
     return { ok: false, code: "SESSION_LINKED_ELSEWHERE", workItemId: session.workItemId,
       message: `session ${sessionId} now carries Todo ${session.workItemId}; it cannot be re-attached to ${todoId} while it does` };
   }
+  return reattachConflict(session, todoId, open) ?? { session, open };
+}
+
+/** The 409 for a re-attach that cannot go ahead: a rival session on the Todo, or a link the checks refuse. */
+function reattachConflict(session: Session, todoId: string, open: TodoDetachment): ReattachResult | undefined {
   const rival = conflictingSession(todoId, session, open.role);
   if (rival) {
     return { ok: false, code: "REATTACH_CONFLICT", sessionId: rival.id,
       message: `${rival.employee ?? "another session"} already has a live session working Todo ${todoId} (${rival.id}); detach it first to re-attach this one` };
   }
-  return { session, open };
+  const refused = linkRefusal(session, todoId, open);
+  return refused ? { ok: false, code: "REATTACH_CONFLICT", sessionId: session.id, message: refused } : undefined;
+}
+
+/**
+ * Re-attaching is linking: the checks every link makes apply, less this detachment's own open row. The session
+ * may still be detached from a Todo above this one (it was linked higher up and detached there since), or the
+ * department rules may no longer admit it. The reason, or undefined when the link is allowed.
+ */
+function linkRefusal(session: Session, todoId: string, open: TodoDetachment): string | undefined {
+  try {
+    assertSessionMayLink(initDb(), session.id, todoId, open.role, { exceptDetachmentId: open.id });
+    return undefined;
+  } catch (err) {
+    if (err instanceof SessionDetachedFromTodoError) {
+      return `session ${session.id} is still detached from Todo ${err.workItemId}, above ${todoId}; re-attach it there first`;
+    }
+    if (err instanceof DepartmentBoundaryError) return err.message;
+    throw err;
+  }
 }
 
 /** Take the employee-session row for the restored session when it can take a message; false when it cannot or another holds it. */

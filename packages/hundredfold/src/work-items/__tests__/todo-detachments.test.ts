@@ -207,7 +207,8 @@ describe("detachSessionFromTodo", () => {
       expect(rows.map((row) => row.childSessionId).sort()).toEqual([x1.id, x2.id].sort());
       expect(rows.every((row) => row.createdBy === `todo-detachment:${wid}`)).toBe(true);
       expect(sessionDetachments.activeDetachment(s.id, unrelated.id)).toBeUndefined();
-      expect(records.getEmployeeSessionRecord(child.id, "bravo")).toMatchObject({ delegatorSessionId: null, delegatedAt: null });
+      // The delegation time stays: a record with no delegator is a hop recorded as going to nobody.
+      expect(records.getEmployeeSessionRecord(child.id, "bravo")).toMatchObject({ delegatorSessionId: null, delegatedAt: expect.any(String) });
     });
 
     it("finds a delegate that reports to the session only through the delegation record, before that record is cleared", () => {
@@ -224,7 +225,35 @@ describe("detachSessionFromTodo", () => {
       detachments.detachSessionFromTodo({ todoId: item.id, sessionId: s.id, by: "operator" });
 
       expect(sessionDetachments.activeDetachment(s.id, x.id)).toBeDefined();
-      expect(delegation.reportingParentSessionId(readSession(x.id))).toBe(elsewhere.id);
+      // Neither S nor the session that spawned it: the hop is recorded as going to nobody.
+      expect(delegation.reportingParentSessionId(readSession(x.id))).toBeNull();
+    });
+
+    it("a reused delegate whose session parent is X, delegated by S, reports to neither once S is detached", async () => {
+      const owner = "owner-bravo";
+      const item = store.createWorkItem({ title: "reused delegate", assignee: owner });
+      const s = worker(item.id, "alpha");
+      // X owns the Todo from outside (it spawned the delegate); S delegated to the delegate afterwards.
+      const x = registry.createSession({ engine: "claude", source: "web", sourceRef: `t:${crypto.randomUUID()}`, connector: "web", employee: owner });
+      const d = worker(item.id, "charlie", "execute", x.id);
+      records.swapEmployeeSession(item.id, "charlie", null, d.id);
+      delegation.recordLandedBrief({ briefKey: "k-reuse", workItemId: item.id, employee: "charlie", sessionId: d.id, delegatorSessionId: s.id });
+      delegation.startBriefTurn(d.id, ["k-reuse"]);
+      const { noticeTargetSessionId } = await import("../../sessions/turn-requester.js");
+      const { owningEmployeeSession } = await import("../todo-owner-session.js");
+      expect(noticeTargetSessionId(readSession(d.id))).toBe(s.id);
+      detachments.detachSessionFromTodo({ todoId: item.id, sessionId: s.id, by: "operator" });
+
+      // The delegate's completion notice goes nowhere, and X is not read as who started it (the child-settle wake's owner session).
+      expect(noticeTargetSessionId(readSession(d.id))).toBeNull();
+      expect(delegation.reportsToASession(readSession(d.id))).toBe(false);
+      expect(delegation.reportsToNow(d.id)).toEqual([]);
+      expect(sessionDetachments.reportingChildrenOf(s.id)).toEqual([]);
+      expect(sessionDetachments.reportingChildrenOf(x.id)).toEqual([]);
+      expect(owningEmployeeSession(store.getWorkItem(item.id)!, owner)).toBeUndefined();
+      // Re-attach does not restore the record: S delegates again if it needs to.
+      detachments.reattachSessionToTodo({ todoId: item.id, sessionId: s.id, by: "operator" });
+      expect(noticeTargetSessionId(readSession(d.id))).toBeNull();
     });
 
     it("skips a delegate the operator already detached the session from, and leaves that row through re-attach", () => {
@@ -365,6 +394,41 @@ describe("reattachSessionToTodo", () => {
     store.linkSession(next.id, s.id);
     expect(detachments.reattachSessionToTodo({ todoId: item.id, sessionId: s.id, by: "operator" }))
       .toMatchObject({ ok: false, code: "SESSION_LINKED_ELSEWHERE", workItemId: next.id });
+  });
+
+  it("refuses while the session is still detached from a Todo above, naming it, and writes nothing", () => {
+    const parent = store.createWorkItem({ title: "above", assignee: "alpha" });
+    const child = store.createWorkItem({ title: "below", parentId: parent.id, assignee: "alpha" });
+    const s = worker(child.id, "alpha");
+    detachments.detachSessionFromTodo({ todoId: child.id, sessionId: s.id, by: "operator" });
+    store.linkSession(parent.id, s.id);
+    detachments.detachSessionFromTodo({ todoId: parent.id, sessionId: s.id, by: "operator" });
+
+    const result = detachments.reattachSessionToTodo({ todoId: child.id, sessionId: s.id, by: "operator" });
+
+    expect(result).toMatchObject({ ok: false, code: "REATTACH_CONFLICT", sessionId: s.id });
+    expect(!result.ok && result.message).toContain(parent.id);
+    expect(readSession(s.id).workItemId ?? null).toBeNull();
+    expect(detachments.openTodoDetachment(child.id, s.id)).toBeDefined();
+    expect(store.listWorkItemEvents(child.id).some((event) => event.kind === "session_reattached")).toBe(false);
+
+    // Re-attached above first, the same call goes through.
+    expect(detachments.reattachSessionToTodo({ todoId: parent.id, sessionId: s.id, by: "operator" })).toMatchObject({ ok: true });
+    db.prepare("UPDATE sessions SET work_item_id = NULL, work_item_role = NULL WHERE id = ?").run(s.id);
+    expect(detachments.reattachSessionToTodo({ todoId: child.id, sessionId: s.id, by: "operator" })).toMatchObject({ ok: true });
+  });
+
+  it("runs the department checks the link makes: a session bound to another department is refused", () => {
+    const item = store.createWorkItem({ title: "scoped", assignee: "alpha", department: "platform" });
+    const s = worker(item.id, "alpha");
+    detachments.detachSessionFromTodo({ todoId: item.id, sessionId: s.id, by: "operator" });
+    db.prepare("UPDATE sessions SET scope_department = ? WHERE id = ?").run("elsewhere", s.id);
+
+    const result = detachments.reattachSessionToTodo({ todoId: item.id, sessionId: s.id, by: "operator" });
+
+    expect(result).toMatchObject({ ok: false, code: "REATTACH_CONFLICT", sessionId: s.id });
+    expect(!result.ok && result.message).toContain("elsewhere");
+    expect(readSession(s.id).workItemId ?? null).toBeNull();
   });
 
   it("replays nothing: the withdrawn delivery stays dead-lettered", () => {

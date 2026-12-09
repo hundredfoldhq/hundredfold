@@ -172,6 +172,8 @@ export function todoStatusMutationOptions(queryClient: QueryClient, mutationFn: 
     onSettled: (_data: unknown, _error: unknown, variables: TodoStatusMutationArgs) => {
       void queryClient.invalidateQueries({ queryKey: ["work-items"] })
       void queryClient.invalidateQueries({ queryKey: ["work-item"] })
+      // The rail's Dispatch offer is read from this Todo's sessions tree, which a status move changes.
+      void queryClient.invalidateQueries({ queryKey: ["work-item-sessions", variables.id] })
       // Only this Todo's preview: the transcript around it may hold dozens of
       // other mentions, and none of them changed.
       refetchTodoPreview(queryClient, variables.id)

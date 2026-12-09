@@ -356,7 +356,7 @@ import { handleSessionDetachApi } from "./session-detach-api.js";
 import { handleTodoSessionDetachApi } from "./todo-session-detach-api.js";
 import { SessionDetachedFromTodoError } from "../work-items/todo-detachments-schema.js";
 import { refuseDetachedCaller } from "./detached-caller.js";
-import { openTodoDetachmentIndex, openTodoDetachmentOfSession, suppressTodoDetachedDelivery, TODO_DETACHED_DELIVERY_REASON, type TodoDetachment } from "../work-items/todo-detachments.js";
+import { hasTodoDetachmentRow, openTodoDetachmentIndex, openTodoDetachmentOfSession, suppressTodoDetachedDelivery, TODO_DETACHED_DELIVERY_REASON, type TodoDetachment } from "../work-items/todo-detachments.js";
 import { activeDetachmentIndex, DETACHED_DELIVERY_REASON, sessionDetachmentView, suppressDetachedDelivery, type DetachmentIndex } from "../sessions/detachments.js";
 import { handleSessionContextApi } from "./session-context-api.js";
 import { interruptsAtToolBoundary, messageDeliveryError, resolveMessageDelivery, runningTurnAction } from "./message-interrupt.js";
@@ -2155,6 +2155,17 @@ export async function handleApiRequest(
         }, 409);
       }
 
+      // A detachment row is the link of record for spend and history, so the session is
+      // preserved before anything is torn down: its turn keeps running and its queue stays.
+      if (hasTodoDetachmentRow(session.id)) {
+        return json(res, {
+          error: "Sessions detached from a Todo are durable Todo history and cannot be deleted",
+          preserved: true,
+          sessionId: session.id,
+          workItemId: null,
+        }, 409);
+      }
+
       // Tear down any live/warm engine processes for this session before deleting it.
       // kill() is safe to call unconditionally — it's a no-op when nothing is running.
       logger.info(`Killing engine process for deleted session ${params.id}`);
@@ -2326,11 +2337,14 @@ export async function handleApiRequest(
         const session = getSession(id);
         return session ? [session] : [];
       });
-      const preserved = sessions.filter((session) => session.workItemId);
-      const deletable = sessions.filter((session) => !session.workItemId);
+      const preserved = sessions.filter((session) => session.workItemId || hasTodoDetachmentRow(session.id));
+      const deletable = sessions.filter((session) => !preserved.includes(session));
 
       for (const session of preserved) {
-        preserveLinkedAttempt(context, session, "Interrupted: bulk deletion refused for linked execution attempt");
+        // A detached session keeps running: only a linked attempt is interrupted.
+        if (session.workItemId) {
+          preserveLinkedAttempt(context, session, "Interrupted: bulk deletion refused for linked execution attempt");
+        }
       }
       // Tear down any live/warm engine processes before deleting. kill() is safe
       // to call unconditionally — it's a no-op when nothing is running.

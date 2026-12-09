@@ -21,12 +21,13 @@ holds the link of record: the Todo, the role it had, who detached it and when. I
   `todo-detached`;
 - the sessions it delegated to on the Todo's work stop reporting to it, and it stops hearing from them
   (a session-to-session detachment per delegate, stamped `todo-detachment:<id>`, which re-attach
-  undoes and nothing else does);
+  undoes and nothing else does; the delegate's recorded hop stays and goes to nobody, so it reports to neither the
+  session nor its session parent, and re-attach does not restore it: the session delegates again if it needs to);
 - a `session_detached` event goes on the Todo's trail, and the Todo's version advances.
 
 What does **not** change: the Todo's status, the session's spend (the Todo's, the tree's and the
 department's spend all keep counting it), and its history. A session with a detachment row can no
-longer be deleted. A detached session cannot be linked again to the Todo or to a Todo below it until
+longer be deleted (the delete is refused before anything is stopped, so a running detached session keeps running). A detached session cannot be linked again to the Todo or to a Todo below it until
 it is re-attached; linking it to a Todo outside that tree moves it there.
 
 ### The evidence floor
@@ -86,11 +87,15 @@ refused with a 403, and members of a board cannot reach them. An unknown Todo is
 | --- | --- |
 | 200 | Re-attached, or already attached (`alreadyAttached: true`) |
 | 409 `NOT_DETACHED` | The session was never detached from this Todo |
-| 409 `REATTACH_CONFLICT` | Another live session of the same employee works the Todo (`sessionId` names it) |
+| 409 `REATTACH_CONFLICT` | Another live session of the same employee works the Todo (`sessionId` names it), or the link is not allowed: the session is still detached from a Todo above, or a department rule refuses it (the message says which) |
 | 409 `SESSION_LINKED_ELSEWHERE` | The session carries another Todo now (`workItemId` names it) |
 
-Re-attach restores the link and role, closes the row, and makes the session the employee's session
+Re-attach is a link: it runs the checks any link runs. It restores the link and role, closes the row (which also ends the detachment's evidence floor), and makes the session the employee's session
 again when it can take a message. Nothing suppressed while it was detached is replayed.
+
+Moving a Todo (`PUT /api/work-items/:id/parent`) is refused with 409 `REPARENT_SESSION_DETACHED` when a session
+linked to it, or to a Todo below it, is detached from the new parent or a Todo above it. Every caller meets it,
+the operator included: it keeps a session from ending up under work it was told to stop hearing about.
 
 ## What the Todo page reads
 

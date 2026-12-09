@@ -7,6 +7,7 @@ import { authorizeAssignOverSubTasks, authorizeWorkItemOwnerManagerOrRoot } from
 import { isTodoId } from "../work-items/id.js";
 import { DepartmentBoundaryError } from "../work-items/department-scope.js";
 import { DepartmentArchivedError } from "../work-items/department-archive.js";
+import { ReparentSessionDetachedError } from "../work-items/todo-detachments-schema.js";
 import { ReparentError, reparentWorkItem } from "../work-items/reparent.js";
 import { boardOfTodo } from "../work-items/board-of.js";
 import { getSession } from "../sessions/registry.js";
@@ -51,6 +52,7 @@ async function readParentId(req: HttpRequest, res: ServerResponse): Promise<{ pa
 
 function refuse(res: ServerResponse, err: unknown): void {
   if (err instanceof ReparentError) return json(res, { error: err.message }, err.code === "not_found" ? 404 : err.code === "conflict" ? 409 : 400);
+  if (err instanceof ReparentSessionDetachedError) return json(res, { error: err.message, code: err.code, workItemId: err.workItemId, sessionId: err.sessionId }, 409);
   if (err instanceof DepartmentBoundaryError) return json(res, { error: err.message, code: err.code, holders: err.holders }, 409);
   if (err instanceof DepartmentArchivedError) return json(res, { error: err.message, code: "todo_department_archived", department: err.department }, 409);
   throw err;
