@@ -1,5 +1,8 @@
 import { getComment, type WorkItemComment } from './comments.js';
 import type { WorkItem, WorkItemEvent } from './store.js';
+import { operatorCommentAfter } from './blocker-comment.js';
+
+type CommentAfter = (workItemId: string, after: string) => WorkItemComment | undefined;
 
 /**
  * Why a blocked Todo is blocked, as the Todo detail carries it. `null` unless
@@ -33,12 +36,23 @@ function noteReason(event: WorkItemEvent): TodoBlockReason | null {
   return text ? { text, source: 'note', actor: event.actor, at: event.createdAt } : null;
 }
 
-/** What the move into `blocked` itself states: its note, else the live comment it names, else nothing. */
-function moveReason(workItemId: string, event: WorkItemEvent, find: (id: string) => WorkItemComment | undefined): TodoBlockReason | null {
+function commentReason(comment: WorkItemComment): TodoBlockReason {
+  return { text: comment.body, source: 'comment', commentId: comment.id, actor: comment.author, at: comment.createdAt };
+}
+
+/**
+ * What the move into `blocked` itself states: its note, else (for an
+ * operator's move from the web, which blocks first and then opens the comment
+ * box) the first comment the operator wrote after it, else the live comment it
+ * names, else nothing.
+ */
+function moveReason(workItemId: string, event: WorkItemEvent, find: (id: string) => WorkItemComment | undefined, after: CommentAfter): TodoBlockReason | null {
   const fromNote = noteReason(event);
   if (fromNote) return fromNote;
+  const followed = event.detail?.blockerFollows === true ? after(workItemId, event.createdAt) : undefined;
+  if (followed) return commentReason(followed);
   const comment = liveComment(workItemId, event.detail?.blockerCommentId, find);
-  return comment ? { text: comment.body, source: 'comment', commentId: comment.id, actor: comment.author, at: comment.createdAt } : null;
+  return comment ? commentReason(comment) : null;
 }
 
 function isMove(event: WorkItemEvent): boolean {
@@ -61,6 +75,7 @@ export function blockReasonOf(
   item: Pick<WorkItem, 'id' | 'status'>,
   events: readonly WorkItemEvent[],
   find: (id: string) => WorkItemComment | undefined = getComment,
+  after: CommentAfter = operatorCommentAfter,
 ): TodoBlockReason | null {
   if (item.status !== 'blocked') return null;
   let status: string = item.status;
@@ -78,7 +93,7 @@ export function blockReasonOf(
       status = retired;
       continue;
     }
-    return moveReason(item.id, event, find);
+    return moveReason(item.id, event, find, after);
   }
   return null;
 }

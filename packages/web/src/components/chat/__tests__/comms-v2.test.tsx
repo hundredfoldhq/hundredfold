@@ -1,7 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
+import { render } from './session-providers'
 import userEvent from '@testing-library/user-event'
 import {
   buildFoldSummary,
@@ -53,8 +54,9 @@ describe('T3 burst grouping', () => {
     const burst = container.querySelector('[data-comms-burst="3"]')
     expect(burst).toBeTruthy()
     expect(burst!.textContent).toContain('3 reports')
-    // The individual ledger lines stay individually openable inside the rail.
-    expect(screen.getAllByRole('button', { name: /Open report/ })).toHaveLength(3)
+    // Each report reads inline inside the rail, its sender a link to its session.
+    expect(screen.getAllByRole('link')).toHaveLength(3)
+    expect(screen.queryByRole('button', { name: /Open report/ })).toBeNull()
   })
 
   it('does not group callbacks separated by more than the burst window', () => {
@@ -64,7 +66,7 @@ describe('T3 burst grouping', () => {
     ]
     const { container } = render(<ChatMessages messages={messages} loading={false} onPeek={vi.fn()} />)
     expect(container.querySelector('[data-comms-burst]')).toBeNull()
-    expect(screen.getAllByRole('button', { name: /Open report/ })).toHaveLength(2)
+    expect(screen.getAllByRole('link')).toHaveLength(2)
   })
 
   it('breaks the burst run at a non-callback message', () => {
@@ -77,17 +79,15 @@ describe('T3 burst grouping', () => {
     expect(container.querySelector('[data-comms-burst]')).toBeNull()
   })
 
-  it('routes a burst row click through the peek payload', () => {
+  it('opens the sender\'s session, not a report panel, from a burst row', () => {
     const onPeek = vi.fn()
+    const openSession = vi.fn()
     const messages = [callback('c1', 'dev', T0), callback('c2', 'analyst', T0 + 5_000)]
-    render(<ChatMessages messages={messages} loading={false} onPeek={onPeek} />)
+    render(<ChatMessages messages={messages} loading={false} onPeek={onPeek} />, { openSession })
 
-    fireEvent.click(screen.getByRole('button', { name: /analyst replied.*Open report/ }))
-    expect(onPeek).toHaveBeenCalledWith(expect.objectContaining({
-      kind: 'reply',
-      employee: 'analyst',
-      sessionId: 'child-analyst',
-    }))
+    fireEvent.click(screen.getByRole('link', { name: 'analyst' }))
+    expect(openSession).toHaveBeenCalledWith('child-analyst')
+    expect(onPeek).not.toHaveBeenCalled()
   })
 
   it('formats the burst time range with a shared meridiem and collapses equal times', () => {
@@ -110,7 +110,7 @@ describe('the post-turn fold', () => {
   it('rests answered turns folded behind a work-summary ledger line', () => {
     const { container } = render(<ChatMessages messages={foldedTurn} loading={false} />)
 
-    const summary = screen.getByRole('button', { name: /Worked for 7m, 2 tools, 1 teammate\. Show the work\./ })
+    const summary = screen.getByRole('button', { name: /Worked for 7m, 2 tools\. Show the work\./ })
     expect(summary.getAttribute('aria-expanded')).toBe('false')
     // Rendered dot separators, never glyph middots.
     expect(summary.textContent).not.toContain('·')
@@ -222,7 +222,7 @@ describe('the post-turn fold', () => {
     expect(container.querySelector('[data-fold-summary]')).toBeNull()
     expect(screen.getByText('I found the first issue.')).toBeTruthy()
     expect(screen.getByRole('button', { name: /^1 tool$/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /dev replied.*Open report/ })).toBeTruthy()
+    expect(screen.getByRole('group', { name: /dev replied/ })).toBeTruthy()
   })
 
   it('never folds a region with a still-running tool', () => {
@@ -468,16 +468,16 @@ describe('fold region boundary (turn structure)', () => {
     // Both replies stay visible; neither is swallowed by the other's fold.
     expect(screen.getByText('Dispatched dev; will report back.')).toBeTruthy()
     expect(screen.getByText('Panel redesigned end to end.')).toBeTruthy()
-    // The first fold is just the first turn's work; the child callback belongs
-    // to the SECOND fold (the engine turn it re-invoked).
+    // The first fold is just the first turn's work; the second is the re-invoked engine turn's.
+    // The callback that started it is read in the thread, between them, in neither fold.
     expect(regions[0].textContent).toContain('1 tool')
-    expect(regions[0].textContent).not.toContain('dev')
     expect(regions[1].textContent).toContain('1 tool')
-    expect(regions[1].textContent).toContain('dev')
+    const card = container.querySelector('[data-comms-state="reply"]')!
+    expect(card.closest('[data-fold-region]')).toBeNull()
+    expect(regions[0].contains(card) || regions[1].contains(card)).toBe(false)
     // Each engine segment owns its own persisted interval. The child callback,
     // not the original user row, starts the second 10-second segment.
-    expect(screen.getAllByRole('button', { name: /Worked for 10s/ })).toHaveLength(2)
-    expect(screen.getByRole('button', { name: /Worked for 10s, 1 tool, 1 teammate\. Show the work\./ })).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: /Worked for 10s, 1 tool\. Show the work\./ })).toHaveLength(2)
   })
 
   it('keeps system banners outside the fold and splits the region around them', () => {
@@ -594,15 +594,16 @@ describe('fold region boundary (turn structure)', () => {
     ], 2)).toBe(true)
   })
 
-  it('counts delegated wait as worked time: a lone callback spans from the turn start', () => {
+  it('does not fold a lone callback: it is read in the thread', () => {
     const messages: Message[] = [
       { id: 'u1', role: 'user', content: 'Ask dev to audit.', timestamp: T0 },
       callback('c1', 'dev', T0 + 300_000),
       { id: 'a1', role: 'assistant', content: 'Audit relayed.', timestamp: T0 + 370_000 },
     ]
-    render(<ChatMessages messages={messages} loading={false} />)
-    // The callback is middle evidence, not the settlement boundary.
-    expect(screen.getByRole('button', { name: /Worked for 6m, 1 teammate\. Show the work\./ })).toBeTruthy()
+    const { container } = render(<ChatMessages messages={messages} loading={false} />)
+    // The callback is read in the thread, so there is no work left to fold behind a summary.
+    expect(container.querySelector('[data-fold]')).toBeNull()
+    expect(screen.getByRole('group', { name: /dev replied/ })).toBeTruthy()
   })
 
   it('gives the summary row its own after-user inset outside the folding region', () => {
@@ -646,7 +647,7 @@ describe('fold region boundary (turn structure)', () => {
     rerender(<ChatMessages messages={middle} loading onPeek={onPeek} />)
     expect(container.querySelector('[data-fold]')).toBeNull()
     expect(screen.getByText('On it, delegating now.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: /dev replied.*Open report/ })).toBeTruthy()
+    expect(screen.getByRole('group', { name: /dev replied/ })).toBeTruthy()
 
     // A waiting/idle status rerender is not a final-response event either.
     rerender(<ChatMessages messages={middle} loading={false} turnPending onPeek={onPeek} />)
@@ -671,9 +672,10 @@ describe('fold region boundary (turn structure)', () => {
     )
     const region = container.querySelector('[data-fold-region]')!
     expect(region).toBeTruthy()
-    // The folded region holds the tool work and the dev callback…
-    expect(region.textContent).toContain('dev')
-    // …not the two visible replies.
+    // The folded region holds the tool work, not the dev callback, which stays in the thread,
+    // and not the two visible replies.
+    expect(region.textContent).not.toContain('dev')
+    expect(screen.getByRole('group', { name: /dev replied/ })).toBeTruthy()
     expect(region.textContent).not.toContain('On it, delegating now.')
     expect(region.textContent).not.toContain('All wired up.')
     expect(screen.getByText('On it, delegating now.')).toBeTruthy()
@@ -700,7 +702,7 @@ describe('fold region boundary (turn structure)', () => {
     )
     act(() => vi.advanceTimersByTime(1_200))
     expect(container.querySelector('[data-fold-region]')?.getAttribute('aria-hidden')).toBeNull()
-    expect(screen.getByRole('button', { name: /Worked for 5s, 1 tool, 1 teammate\. Hide the work\./ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Worked for 5s, 1 tool\. Hide the work\./ })).toBeTruthy()
   })
 
   it('keeps the current answered turn open without live-completion provenance', () => {

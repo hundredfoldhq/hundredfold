@@ -89,4 +89,44 @@ describe("blockerCommentFor", () => {
     say(item.id);
     expect(blocker.blockerCommentFor(item.id, {})).toBeUndefined();
   });
+
+  it("does not count the mover's comment once it is older than the window: a plan posted at the start is not a later stop's reason", () => {
+    const item = todo();
+    const said = say(item.id, { body: "Starting: port the exporter first." });
+    const justInside = Date.parse(said.createdAt) + blocker.BLOCKER_COMMENT_WINDOW_MS - 1_000;
+    expect(blocker.blockerCommentFor(item.id, mine, justInside)?.id).toBe(said.id);
+    const past = Date.parse(said.createdAt) + blocker.BLOCKER_COMMENT_WINDOW_MS + 1_000;
+    expect(blocker.blockerCommentFor(item.id, mine, past)).toBeUndefined();
+    expect(blocker.blockerCommentFor(item.id, { operator: true }, past)).toBeUndefined();
+  });
+
+  it("finds a remote connector's own comment on the operator lane by its session, though it is written as an employee", () => {
+    const item = todo();
+    const connector = "55555555-aaaa-4bbb-8ccc-666666666666";
+    const own = comments.addComment({ workItemId: item.id, body: "Waiting on the signed contract.", author: "connector", authorKind: "employee", sessionId: connector });
+    expect(blocker.blockerCommentFor(item.id, { operator: true, sessionId: connector })?.id).toBe(own.id);
+    expect(blocker.blockerCommentFor(item.id, { operator: true })).toBeUndefined();
+  });
+});
+
+describe("operatorCommentAfter", () => {
+  it("answers the operator's first live top-level comment after the move, within the window", () => {
+    const item = todo();
+    const moveAt = new Date(Date.now() - 1_000).toISOString();
+    say(item.id, { body: "an agent's comment" });
+    const deleted = comments.addComment({ workItemId: item.id, body: "typo", author: "operator", authorKind: "operator" });
+    comments.tombstoneComment(deleted.id, { author: "operator", authorKind: "operator", operator: true });
+    const first = comments.addComment({ workItemId: item.id, body: "Waiting on the vendor key.", author: "operator", authorKind: "operator" });
+    comments.addComment({ workItemId: item.id, body: "And the invoice.", author: "operator", authorKind: "operator" });
+    expect(blocker.operatorCommentAfter(item.id, moveAt)?.id).toBe(first.id);
+  });
+
+  it("answers nothing for a comment before the move or past the window", () => {
+    const item = todo();
+    comments.addComment({ workItemId: item.id, body: "looks good, go ahead", author: "operator", authorKind: "operator" });
+    expect(blocker.operatorCommentAfter(item.id, new Date(Date.now() + 1_000).toISOString())).toBeUndefined();
+    const longBefore = new Date(Date.now() - blocker.BLOCKER_COMMENT_WINDOW_MS - 60_000).toISOString();
+    expect(blocker.operatorCommentAfter(item.id, longBefore)).toBeUndefined();
+    expect(blocker.operatorCommentAfter(item.id, "not a time")).toBeUndefined();
+  });
 });

@@ -5,6 +5,9 @@ import { MemoryRouter } from "react-router-dom"
 import type { WorkItemCompactWire, WorkItemOpenDetailWire, WorkItemStatusWire } from "@/lib/api"
 import { createBrowserGatewayTransport, installGatewayTransport } from "@/lib/gateway-transport"
 import { NeedsYouView, attentionIdLine } from "../needs-you-view"
+import { CascadeCloseHost } from "../cascade-close-host"
+import { answerCascadeClose } from "@/test/cascade-close"
+import "@/test/preload-dialogs"
 
 /* Todos v2 slice 6 stage C — the Attention inbox restyled to states.html §1:
  * fixed kicker order, oldest-first within a group, mono ID line, the voice's
@@ -81,6 +84,7 @@ function renderView(items: WorkItemCompactWire[]) {
   const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
+        <CascadeCloseHost />
         <NeedsYouView items={items} byName={new Map()} onOpen={onOpen} />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -170,6 +174,42 @@ describe("NeedsYouView", () => {
     expect(screen.getByTestId("needs-unblock-executing")).toBeTruthy()
     fireEvent.click(backlog)
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("wi_private_blocked", "backlog", undefined))
+  })
+
+  describe("Done over open sub-Todos", () => {
+    const subtree = {
+      root: { ...item("wi_private_blocked", "blocked"), children: [{ ...item("wi_private_child", "executing", { title: "Open child" }), children: [] }] },
+      totals: { blocked: 1, executing: 1 }, // the root counts itself
+      spendUsd: 0,
+    }
+    async function chooseDone() {
+      getWorkItemTrees.mockResolvedValue({ trees: { wi_private_blocked: subtree } })
+      getWorkItemTree.mockResolvedValue({ tree: subtree })
+      setWorkItemStatus.mockResolvedValue({ workItem: {}, escalated: false })
+      renderView([item("wi_private_blocked", "blocked", { title: "Blocked item" })])
+      const trigger = screen.getByTestId("needs-unblock")
+      fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+      fireEvent.click(trigger)
+      // The menu offers Done live, naming what it also closes, once the sub-Todos are counted.
+      await waitFor(() => expect(screen.getByTestId("needs-unblock-done").textContent).toContain("also closes 1 open sub-task"))
+      fireEvent.click(screen.getByTestId("needs-unblock-done"))
+    }
+
+    it("asks first, and a Cancel leaves the Todo untouched", async () => {
+      await chooseDone()
+      await answerCascadeClose("cancel")
+      await waitFor(() => expect(screen.queryByTestId("cascade-close-dialog")).toBeNull())
+      expect(setWorkItemStatus).not.toHaveBeenCalled()
+    })
+
+    it("closes it with its sub-Todos once Confirm is pressed, and not before", async () => {
+      await chooseDone()
+      await screen.findByTestId("cascade-close-dialog")
+      expect(setWorkItemStatus).not.toHaveBeenCalled()
+      await answerCascadeClose("confirm")
+      await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledTimes(1))
+      expect(setWorkItemStatus).toHaveBeenCalledWith("wi_private_blocked", "done", undefined, { cascade: true })
+    })
   })
 
   it("a blocked item whose stop was an escalation event reads as escalated, without a round count", () => {

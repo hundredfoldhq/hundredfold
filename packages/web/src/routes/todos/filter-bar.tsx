@@ -16,7 +16,7 @@ import type { Employee } from "@/lib/api"
 import { activeFilterCount, type TodoFilters } from "@/lib/todos"
 import { DATE_OPTIONS, DUE_OPTIONS, SOURCE_OPTIONS, STATUS_OPTIONS } from "./filter-options"
 import { useLabelRegistry } from "./use-todos"
-import { sprintFilterLabel, useSprints } from "./sprints/use-sprints"
+import { sprintFilterLabel, toggleSprintFilter, useSprints } from "./sprints/use-sprints"
 import { SprintFilterItems } from "./sprints/sprint-filter-items"
 import { SearchLauncher } from "./search-launcher"
 import { LazyTodoFilterSheet } from "./todo-filter-sheet-lazy"
@@ -25,6 +25,7 @@ import { personFilterLabel, usePersonFilterChoices, type PersonFilterChoices } f
 import { HumanAvatar } from "@/components/ui/human-avatar"
 import { memberIdentity } from "@/lib/accounts-api"
 import { OPERATOR_ASSIGNEE } from "./util"
+import { ShowSubTodosToggle } from "./board/show-sub-todos"
 import { ActiveChip, BoardActiveChip, MenuCheck, SUBMENU_CLASS, ValueChip } from "./filter-chips"
 
 const MENU_CLASS =
@@ -107,6 +108,8 @@ export function FilterBar({
   board,
   personBoard,
   onManageSprints,
+  showSubTodos,
+  onShowSubTodos,
 }: {
   filters: TodoFilters
   onChange: (next: TodoFilters) => void
@@ -125,6 +128,9 @@ export function FilterBar({
   personBoard?: string | null
   /** Opens the sprint planner; the Sprint chip's last row. */
   onManageSprints?: () => void
+  /** The board's "Show sub-Todos" switch: both absent where the board has none (a sub-board, the list). */
+  showSubTodos?: boolean
+  onShowSubTodos?: (on: boolean) => void
 }) {
   const mobile = useIsTodoMobile()
   const labelRegistry = useLabelRegistry(!!board)
@@ -193,7 +199,7 @@ export function FilterBar({
     ? (labelRegistry.data ?? []).find((l) => l.name === filters.label || l.id === filters.label) ?? { name: filters.label, color: null }
     : null
 
-  const sprintLabel = sprintFilterLabel(filters.sprint, sprints.data)
+  const sprintLabel = sprintFilterLabel(filters.sprints, sprints.data)
 
   if (board && !mobile) {
     return (
@@ -233,11 +239,11 @@ export function FilterBar({
           )}
         </ValueChip>
 
-        <ValueChip label="Sprint" set={!!filters.sprint} display={sprintLabel} testId="filter-chip-sprint">
+        <ValueChip label="Sprint" set={!!filters.sprints?.length} display={sprintLabel} testId="filter-chip-sprint">
           <SprintFilterItems
-            value={filters.sprint}
+            value={filters.sprints}
             sprints={sprints.data}
-            onChoose={(sprint) => onChange({ ...filters, sprint })}
+            onChoose={(sprint) => onChange({ ...filters, sprints: sprint === undefined ? undefined : toggleSprintFilter(filters.sprints, sprint, sprints.data) })}
             onManage={onManageSprints}
             itemClassName={ITEM_CLASS}
           />
@@ -309,6 +315,8 @@ export function FilterBar({
             )}
           </DropdownMenuContent>
         </DropdownMenu>
+
+        {onShowSubTodos && <ShowSubTodosToggle compact on={showSubTodos === true} onChange={onShowSubTodos} />}
 
         {/* Dimensions living behind ⋯ surface their SET state inline. */}
         {sourceLabel && <BoardActiveChip label={sourceLabel} onRemove={() => onChange({ ...filters, source: undefined })} />}

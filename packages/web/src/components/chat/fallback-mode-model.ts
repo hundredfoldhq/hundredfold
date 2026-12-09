@@ -20,6 +20,8 @@ export interface SessionFallbackView {
   allowedEngines?: string[]
   /** The session's resolved chain, where it is on it and its hops. Absent on an older gateway. */
   chain?: SessionFallbackChainView
+  /** How many live sessions beneath this one a change can be applied to. Absent on an older gateway. */
+  childSessions?: number
 }
 
 /** "claude · B · sonnet": the target that served the session's latest turn, or null when none did or the gateway does not say. */

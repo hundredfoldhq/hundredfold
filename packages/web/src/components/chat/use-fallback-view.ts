@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { GatewayEventListener } from '@hundredfold/gateway-events'
-import { api } from '@/lib/api'
+import { api, type SessionFallbackCascade } from '@/lib/api'
 import {
   parseFallbackView,
   withMode,
@@ -12,10 +12,17 @@ import {
 
 export type FallbackSubscribe = (fn: GatewayEventListener) => () => void
 
-export type FallbackChange = { fallbackMode?: SessionFallbackMode; fallbackTarget?: FallbackTargetChoice | null }
+export type FallbackChange = { fallbackMode?: SessionFallbackMode; fallbackTarget?: FallbackTargetChoice | null; applyToChildren?: boolean }
 
 /** Where a change goes: the session's own PUT by default; a new chat keeps it until the session is created. */
 export type FallbackSave = (change: FallbackChange) => Promise<{ fallback?: unknown } | undefined | void>
+
+/** The refusal text for children a cascade could not write: how many, and the first reason. */
+function cascadeFailureText(failed: SessionFallbackCascade['failed']): string {
+  const first = failed[0]
+  const many = failed.length > 1 ? ` (and ${failed.length - 1} more)` : ''
+  return `Saved here, but not applied to ${failed.length} child ${failed.length === 1 ? 'session' : 'sessions'}: ${first.error}${many}.`
+}
 
 /** Re-read the view when the gateway says this session changed, dropping a read that lands after a session switch. */
 function useFallbackResync(
@@ -83,11 +90,14 @@ export function useFallbackMode(sessionId: string, view: SessionFallbackView | n
     return (save ? save(body) : api.updateSession(sessionId, body))
       .then((res) => {
         if (gen.current !== session) return true
+        const failed = (res as { cascade?: SessionFallbackCascade } | undefined | void)?.cascade?.failed ?? []
         // What the server now holds, even when a newer pick has taken over the chip:
         // a later failure rolls back to it, not to the view before this pick.
         const next = parseFallbackView((res as { fallback?: unknown } | undefined | void)?.fallback) ?? optimistic(confirmed.current ?? local)
         confirmed.current = next
         if (seq.current === mine) setLocal(next)
+        // The session itself took it; a child that could not is named, so the change is never half-applied in silence.
+        if (failed.length > 0) { setError(cascadeFailureText(failed)); return false }
         return true
       })
       .catch((err) => {
@@ -98,11 +108,12 @@ export function useFallbackMode(sessionId: string, view: SessionFallbackView | n
       })
       .finally(() => { if (gen.current === session && --inFlight.current < 0) inFlight.current = 0 })
   }
-  const pick = (value: string) => {
+  const pick = (value: string, applyToChildren = false): Promise<boolean> => {
     const mode = value as SessionFallbackMode
-    if (!local || mode === local.mode) return
-    void change({ fallbackMode: mode }, (v) => withMode(v, mode))
+    if (!local || (mode === local.mode && !applyToChildren)) return Promise.resolve(true)
+    return change({ fallbackMode: mode, ...(applyToChildren ? { applyToChildren } : {}) }, (v) => withMode(v, mode))
   }
-  const pickTarget = (choice: FallbackTargetChoice | null) => change({ fallbackTarget: choice }, (v) => withTarget(v, choice))
+  const pickTarget = (choice: FallbackTargetChoice | null, applyToChildren = false) =>
+    change({ fallbackTarget: choice, ...(applyToChildren ? { applyToChildren } : {}) }, (v) => withTarget(v, choice))
   return { local, error, pick, pickTarget }
 }

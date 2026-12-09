@@ -5,6 +5,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { ApiError, type WorkItemDetailWire, type WorkItemFullWire, type WorkItemTreeNodeWire } from "@/lib/api"
 import TaskPage from "../task-page/task-page"
 import { clearComposerFocusRequests } from "../task-page/composer-focus"
+import { CascadeCloseHost } from "../cascade-close-host"
+import "@/test/preload-dialogs"
+import { answerCascadeClose } from "@/test/cascade-close"
 
 /* Todos v2 slice 6 — the property pickers (design-doc §7.3, polish laws 1–3,
  * 20): ONE legality truth (legalTargets) in the status picker — illegal edges
@@ -79,6 +82,7 @@ function renderTask(path = "/todos/TSK-12") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
+      <CascadeCloseHost />
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/todos/:todoId" element={<TaskPage />} />
@@ -186,6 +190,7 @@ describe("the status picker", () => {
     // The count is the whole open subtree, not the one child directly below it.
     expect(done.textContent).toContain("also closes 2 open sub-tasks")
     fireEvent.click(done)
+    await answerCascadeClose("confirm")
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-12", "done", undefined, { cascade: true }))
   })
 

@@ -8,7 +8,7 @@ import { EXPECTED_ENUMS, EXPECTED_REQUIRED, EXPECTED_TOOL_NAMES } from "./tool-m
 // concise rather than growing into this ceiling. Rebased down when the
 // Experiments and Workflow tools were removed, so the ceiling again sits ON
 // the largest wrapper (Pi).
-const MAX_MANIFEST_TOKENS = 4538;
+const MAX_MANIFEST_TOKENS = 4658;
 // Exact gate: js-tiktoken 1.0.21 with its local o200k_base ranks. The provider
 // projection is the OpenAI Responses API function-tool request shape pinned on 2026-07-12.
 const ATTESTED = {
@@ -338,13 +338,23 @@ const ATTESTED = {
   // 11 tokens and was bought back by cutting three dead clauses: "without deleting its record" on stop_session, "in full" on
   // read_session, and "or if no employee fits" on spawn_session's `employee`. Net -1 on every wrapper (rpc 4143 -> 4142,
   // Pi 4538 -> 4537, OpenAI 4286 -> 4285); the ceiling stays, and Pi sits 1 under it.
+  // Rebased for `move_work_item_department`, the operator's department move: a new public capability, not prose growth,
+  // and the web pen's edit had no tool at all (edit_work_item cannot carry it, since the operator's chat alone may make
+  // it). One description line (what it moves, that `includeSubtasks` takes the tree, who may ask) and three bare properties;
+  // the gateway's refusal and the result's own fields teach the rest. Measured: +89 rpc, +98 Pi, +92 OpenAI (rpc 4142 -> 4231,
+  // Pi 4537 -> 4635, OpenAI 4285 -> 4377), so the ceiling moves by the Pi 97 and Pi sits 0 under it. The tool count is now 53.
+  // Rebased for `sprint` on create_work_item: a new top-level Todo now joins the active sprint unless told otherwise, so the
+  // property takes null (the opt-out, a type array like edit_work_item's) and a one-line description, the only place an agent
+  // learns the default. Measured: +23 on every wrapper (rpc 4231 -> 4254, Pi 4635 -> 4658, OpenAI 4377 -> 4400); the ceiling
+  // moves by exactly the Pi 23 and Pi sits 0 under it.
   // Reattested for blocking by comment: update_work_item no longer takes a note for `blocked`, and its description says
   // to post the blocker with comment_work_item first. The note's description lost "Required for ... and blocked" and the
-  // tool's lost "reason in note" (said again by the note's own description). Net +1 on every wrapper (rpc 4142 -> 4143,
-  // Pi 4537 -> 4538, OpenAI 4285 -> 4286); the ceiling stays and Pi sits ON it again.
-  rpc: { tokens: 4143, sha256: "949e2d9923327337c6f9347bcd6c65f5ccb69735938c7bd374d8c29b3340ab44" },
-  pi: { tokens: 4538, sha256: "922a27bf2c700aef43b2000cb4535a807e6947bceba6081f75ab9f06e2e29c5c" },
-  openai: { tokens: 4286, sha256: "b30deeab05f95eb78cceeb9512f66be3c8f1c0ec3b9f0a8d037b1ff0a2fabb18" },
+  // tool's lost "reason in note" (said again by the note's own description); the note's own text is cut to
+  // "in_review summary (posted as comment); done/send-back reason." to pay for the rest. Net 0 on every wrapper on top of
+  // the sprint rebase above (rpc 4254, Pi 4658, OpenAI 4400); the ceiling stays and Pi sits ON it.
+  rpc: { tokens: 4254, sha256: "bc18b8b910df1db798277424a3fd0ea065220e41cad385d251e1651778394561" },
+  pi: { tokens: 4658, sha256: "6e702927670e77b72767d6e0de60174be6a53f84c3dbab96378db72cf7f223b4" },
+  openai: { tokens: 4400, sha256: "b86baf4c8f70a010851060821ff213e62d67b777df2804aa72783dd74e42844b" },
 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;
@@ -411,7 +421,7 @@ describe("tool manifest budget", () => {
   it("keeps tool names, required arrays, and enum arrays stable", () => {
     const tools = buildTools();
     expect(tools.map((t) => t.name).sort()).toEqual([...EXPECTED_TOOL_NAMES].sort());
-    expect(tools).toHaveLength(52);
+    expect(tools).toHaveLength(53);
 
     const required = Object.fromEntries(tools.map((t) => [t.name, t.inputSchema.required ?? []]));
     expect(required).toEqual(EXPECTED_REQUIRED);

@@ -67,7 +67,7 @@
       "path": "docs/org.md",
       "operation": "modify",
       "baseSha256": "3ed3540abb2997cde6ef0d8cecf61281f4e96c0909807d51040fba1709f3a968",
-      "targetSha256": "d257c0c7cdc32ebbcbcb871fa5e09a9785a7add9e8fe33e5c5112b6f485f5d80",
+      "targetSha256": "78b70d4b502bbd82356b370a36361dd224a27ed9c1c33541fbffd7fdea8e4652",
       "basePayload": "files/base/docs/org.md",
       "targetPayload": "files/target/docs/org.md"
     },
@@ -179,7 +179,7 @@
       "path": "skills/todo-handling/SKILL.md",
       "operation": "modify",
       "baseSha256": "07f721103523c7a5cf33489338ccb0afd4756d44905ba575119f575612b59456",
-      "targetSha256": "8fe624794769be087a9d0a53374902a5be19197e025e99eb6789ee1d121339f2",
+      "targetSha256": "9276d33eda48737672bfc9faf311ee2b7b910a99ec6d870e793fbc914a3274dd",
       "basePayload": "files/base/skills/todo-handling/SKILL.md",
       "targetPayload": "files/target/skills/todo-handling/SKILL.md"
     },

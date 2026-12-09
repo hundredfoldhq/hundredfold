@@ -87,6 +87,8 @@ describe("the merged feed model", () => {
     // History written before the retired statuses were migrated still names them.
     expect(whisperOf(event("e", "status_change", "t", { toStatus: "escalated" as never })).text).toBe("moved it to Escalated")
     expect(whisperOf(event("e", "note", "t", { detail: { assignee: "@operator" } })).text).toBe("assigned it to the operator")
+    expect(whisperOf(event("e", "sprint_changed", "t", { detail: { sprint: "Sprint 4", from: null, reason: "default" } })).text).toBe("added it to the active sprint, Sprint 4")
+    expect(whisperOf(event("e", "sprint_changed", "t", { detail: { sprint: "Sprint 4", from: null } })).text).toBe("moved it to Sprint 4")
     expect(whisperOf(event("e", "person_changed" as never, "t", { detail: { from: "user:a", to: "user:b" } })).text).toBe("changed the person")
     expect(whisperOf(event("e", "person_changed" as never, "t", { detail: { from: "user:a", to: "user:b", assigneeCleared: true } })).text).toBe("handed it on to another person")
     expect(whisperOf(event("e", "person_changed" as never, "t", { detail: { from: "@operator", to: null, assigneeCleared: true } })).text).toBe("cleared the person")
@@ -157,6 +159,14 @@ describe("a reason stored on a move into Blocked", () => {
     expect(kinds([move("m2", { note: "   " })])).toEqual(["event"])
     expect(kinds([move("m3", null)])).toEqual(["event"])
     expect(kinds([event("m4", "status_change", "2026-07-20T09:00:00.000Z", { fromStatus: "executing", toStatus: "in_review", detail: { note: "Ready" } })])).toEqual(["event"])
+  })
+
+  it("covers a stop recorded as an escalation, and a move into the retired escalated status a boot migration later moved on", () => {
+    const loop = event("e1", "escalated", "2026-07-20T09:00:00.000Z", { fromStatus: "executing", toStatus: "blocked", detail: { reason: "block_loop_detected", note: "Need the vendor key" } })
+    const retired = event("e2", "status_change", "2026-07-19T09:00:00.000Z", { fromStatus: "executing", toStatus: "escalated" as never, detail: { note: "Needs a decision on pricing" } })
+    const migrated = event("e3", "status_change", "2026-07-22T09:00:00.000Z", { fromStatus: "escalated" as never, toStatus: "blocked", detail: { reason: "retired-status" } })
+    const notes = buildFeed([retired, loop, migrated], [], []).flatMap((b) => (b.kind === "blocked-note" ? [b.note] : []))
+    expect(notes).toEqual(["Needs a decision on pricing", "Need the vendor key"])
   })
 
   it("adds nothing when the move names its blocker comment", () => {

@@ -192,8 +192,9 @@ export interface TodoFilters {
   date?: DateFilter
   /** Label name (or id) — the gateway's `label` list param accepts either. */
   label?: string
-  /** Sprint id, `active` (the running sprint) or `none` (in no sprint). */
-  sprint?: string
+  /** Sprints to show: each an id, `active` (the running sprint) or `none` (in no sprint). A Todo shows when it is in
+   *  any of them. Absent or empty is no sprint filter. */
+  sprints?: string[]
   due?: DueFilter
   q?: string
 }
@@ -223,7 +224,7 @@ export function activeFilterCount(f: TodoFilters): number {
   if (f.source) n++
   if (f.date) n++
   if (f.label) n++
-  if (f.sprint) n++
+  if (f.sprints?.length) n++
   if (f.due) n++
   return n
 }
@@ -282,7 +283,7 @@ export function filtersToSearchParams(f: TodoFilters): URLSearchParams {
   if (f.source) p.set("source", f.source)
   if (f.date) p.set("date", f.date)
   if (f.label) p.set("label", f.label)
-  if (f.sprint) p.set("sprint", f.sprint)
+  for (const sprint of f.sprints ?? []) p.append("sprint", sprint)
   if (f.due) p.set("due", f.due)
   const safeQuery = publicWorkItemReference(f.q)
   if (safeQuery) p.set("q", safeQuery)
@@ -295,6 +296,10 @@ const STATUS_FILTER_VALUES: ReadonlySet<string> = new Set([
 const SOURCE_VALUES: ReadonlySet<string> = new Set(["human", "delegation", "cron", "workflow", "session", "connector", "goal"])
 const DATE_VALUES: ReadonlySet<string> = new Set(["today", "week", "month"])
 const DUE_VALUES: ReadonlySet<string> = new Set(["overdue", "today", "week", "month"])
+
+/** The gateway refuses a longer list, or an entry past this length, so a hand-built link cannot make every board request fail. */
+export const MAX_SPRINT_FILTERS = 20
+export const MAX_SPRINT_FILTER_LENGTH = 200
 
 export function filtersFromSearchParams(p: URLSearchParams): TodoFilters {
   const f: TodoFilters = { status: "open" }
@@ -315,8 +320,15 @@ export function filtersFromSearchParams(p: URLSearchParams): TodoFilters {
   if (date && DATE_VALUES.has(date)) f.date = date as DateFilter
   const label = p.get("label")?.trim()
   if (label) f.label = label
-  const sprint = p.get("sprint")?.trim()
-  if (sprint) f.sprint = sprint
+  // One `sprint` param per entry; a link written when the filter held a single sprint reads as a list of one.
+  // `active` and `none` are the gateway's words in any case; the menu ticks them by their lower-case form.
+  const sprints = [...new Set(
+    p.getAll("sprint")
+      .map((sprint) => sprint.trim())
+      .filter((sprint) => sprint && sprint.length <= MAX_SPRINT_FILTER_LENGTH)
+      .map((sprint) => (/^(active|none)$/i.test(sprint) ? sprint.toLowerCase() : sprint)),
+  )].slice(0, MAX_SPRINT_FILTERS)
+  if (sprints.length > 0) f.sprints = sprints
   const due = p.get("due")
   if (due && DUE_VALUES.has(due)) f.due = due as DueFilter
   const q = publicWorkItemReference(p.get("q"))

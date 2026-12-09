@@ -173,7 +173,7 @@ describe("moving Todos between sprints", () => {
     const two = (await call("POST", "/api/sprints", { name: "Board Sprint 2" }, operatorHeaders)).body.sprint;
     const todo = store.createWorkItem({ title: "board mover" });
     const child = store.createWorkItem({ title: "board mover child", parentId: todo.id });
-    const bystander = store.createWorkItem({ title: "never sprinted" });
+    const bystander = store.createWorkItem({ title: "never sprinted", sprint: null });
 
     emittedEvents.length = 0;
     const into = await call("PUT", `/api/work-items/${todo.id}/sprint`, { sprint: one.id }, operatorHeaders);
@@ -212,6 +212,45 @@ describe("moving Todos between sprints", () => {
     expect(out.body.sprint).toBeNull();
   });
 
+  it("combines repeated sprint params as OR, with `none`, `active` and names, and keeps the single form", async () => {
+    const alpha = (await call("POST", "/api/sprints", { name: "Multi Alpha" }, operatorHeaders)).body.sprint;
+    const beta = (await call("POST", "/api/sprints", { name: "Multi Beta" }, operatorHeaders)).body.sprint;
+    const gamma = (await call("POST", "/api/sprints", { name: "Multi Gamma" }, operatorHeaders)).body.sprint;
+    expect((await call("POST", `/api/sprints/${beta.id}/start`, undefined, operatorHeaders)).status).toBe(200);
+    const inAlpha = store.createWorkItem({ title: "multi in alpha" });
+    const inBeta = store.createWorkItem({ title: "multi in beta" });
+    const inGamma = store.createWorkItem({ title: "multi in gamma" });
+    const loose = store.createWorkItem({ title: "multi in none", sprint: null }); // a new Todo would otherwise join the running sprint
+    const subtask = store.createWorkItem({ title: "multi alpha sub", parentId: inAlpha.id });
+    for (const [todo, sprint] of [[inAlpha, alpha], [inBeta, beta], [inGamma, gamma]] as const) {
+      await call("PUT", `/api/work-items/${todo.id}/sprint`, { sprint: sprint.id }, operatorHeaders);
+    }
+    const ids = async (query: string) =>
+      ((await call("GET", `/api/work-items?limit=100&${query}`)).body.workItems as Array<{ id: string }>).map((w) => w.id);
+    const mine = new Set([inAlpha.id, inBeta.id, inGamma.id, loose.id, subtask.id]);
+    const only = async (query: string) => (await ids(query)).filter((id) => mine.has(id)).sort();
+
+    // Two named sprints: an id and a (case-insensitive) name.
+    expect(await only(`sprint=${alpha.id}&sprint=${encodeURIComponent("multi gamma")}`)).toEqual([inAlpha.id, subtask.id, inGamma.id].sort());
+    // "No sprint" together with the running one.
+    expect(await only("sprint=none&sprint=active")).toEqual([loose.id, inBeta.id].sort());
+    // The single-value form is unchanged.
+    expect(await only(`sprint=${alpha.id}`)).toEqual([inAlpha.id, subtask.id].sort());
+    expect(await only("sprint=none")).toEqual([loose.id]);
+    // A repeated value, and blank entries, count once / not at all.
+    expect(await only(`sprint=${beta.id}&sprint=${beta.id}&sprint=%20`)).toEqual([inBeta.id]);
+    // An empty sprint param is no filter.
+    expect(await only("sprint=")).toEqual([...mine].sort());
+    // An unknown sprint beside a real one matches only the real one's Todos.
+    expect(await only(`sprint=Nope&sprint=${gamma.id}`)).toEqual([inGamma.id]);
+    // Oversized and over-long lists are refused rather than truncated.
+    expect((await call("GET", `/api/work-items?sprint=${"x".repeat(201)}&sprint=none`)).status).toBe(400);
+    const tooMany = Array.from({ length: 21 }, (_, i) => `sprint=s${i}`).join("&");
+    expect((await call("GET", `/api/work-items?${tooMany}`)).status).toBe(400);
+    // Leave no running sprint behind for the next test.
+    expect((await call("POST", `/api/sprints/${beta.id}/complete`, { carryTo: null }, operatorHeaders)).status).toBe(200);
+  });
+
   it("lets the assignee move a Todo, and refuses a stranger", async () => {
     const sprint = (await call("POST", "/api/sprints", { name: "Standing Sprint" }, operatorHeaders)).body.sprint;
     const todo = store.createWorkItem({ title: "assigned mover", assignee: "platform-worker" });
@@ -222,6 +261,10 @@ describe("moving Todos between sprints", () => {
   });
 
   it("completes the active sprint over HTTP, carrying unfinished work into the next and starting it", async () => {
+    // Earlier cases leave a sprint running, and only one may be.
+    for (const running of (await call("GET", "/api/sprints")).body.sprints.filter((x: { status: string }) => x.status === "active")) {
+      expect((await call("POST", `/api/sprints/${running.id}/complete`, { carryTo: null }, operatorHeaders)).status).toBe(200);
+    }
     const current = (await call("POST", "/api/sprints", { name: "HTTP Carry From" }, operatorHeaders)).body.sprint;
     const next = (await call("POST", "/api/sprints", { name: "HTTP Carry To" }, operatorHeaders)).body.sprint;
     expect((await call("POST", `/api/sprints/${current.id}/start`, undefined, operatorHeaders)).status).toBe(200);

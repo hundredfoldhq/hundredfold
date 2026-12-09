@@ -148,6 +148,25 @@ describe("org and departments", () => {
     expect(JSON.stringify((await scoped("GET", "/api/org/employees/side-dev")).body)).not.toContain("eng-dev");
   });
 
+  it("does not name a report outside D in the fallback reports a member row lists", async () => {
+    const file = path.join(home, "org", "engineering", "eng-sub.yaml");
+    fs.writeFileSync(file, "name: eng-sub\ndisplayName: eng-sub\ndepartment: engineering\nrank: employee\nengine: claude\nmodel: opus\nreportsTo: side-dev\npersona: Works on engineering.\n");
+    try {
+      const { refreshOrg } = await import("../org-registry.js");
+      refreshOrg();
+      // A direct report in another department is always one a fallback change reaches, so the operator sees it...
+      expect((await call("GET", "/api/org/employees/side-dev")).body.fallbackReports).toContain("eng-sub");
+      // ...and D's own session does not.
+      const own = await scoped("GET", "/api/org/employees/side-dev");
+      expect(own.body.directReports ?? []).not.toContain("eng-sub");
+      expect(own.body.fallbackReports ?? []).not.toContain("eng-sub");
+      expect(JSON.stringify(own.body)).not.toContain("eng-sub");
+    } finally {
+      fs.rmSync(file, { force: true });
+      (await import("../org-registry.js")).refreshOrg();
+    }
+  });
+
   it("lists only D, though other departments exist", async () => {
     const operator = await call("GET", "/api/departments");
     expect(operator.body.departments.map((department: { slug: string }) => department.slug)).toEqual(expect.arrayContaining(["side-project", "other-side"]));

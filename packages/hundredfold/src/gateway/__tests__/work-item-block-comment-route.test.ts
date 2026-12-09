@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { BLOCKED_NEEDS_COMMENT, BLOCKED_NOTE_RETIRED } from "../../work-items/blocker-comment.js";
+import { initDb } from "../../shared/db.js";
+import { BLOCKED_NEEDS_COMMENT, BLOCKED_NOTE_RETIRED, BLOCKER_COMMENT_WINDOW_MS } from "../../work-items/blocker-comment.js";
 import { listComments, tombstoneComment } from "../../work-items/comments.js";
 import { transition } from "../../work-items/transitions.js";
 import { api, ctx, makeReq, makeRes, operatorHeaders, postBlockerComment, reg, store, toolHeaders } from "./helpers/work-items-route-harness.js";
@@ -157,6 +158,81 @@ describe("the operator lane moving to blocked", () => {
     const cap = await status(item.id, { status: "blocked" }, operatorHeaders, "PUT");
     expect(cap.status).toBe(200);
     expect(lastMove(item.id).detail?.blockerCommentId).toBe(listComments(item.id).comments.at(-1)!.id);
+  });
+});
+
+describe("how old a blocker comment may be", () => {
+  const age = (commentId: string, ms: number) =>
+    initDb().prepare("UPDATE work_item_comments SET created_at = ? WHERE id = ?").run(new Date(Date.now() - ms).toISOString(), commentId);
+
+  it("refuses an agent whose only comment since the last move is older than the window", async () => {
+    const item = todo();
+    const mover = session();
+    const plan = postBlockerComment(item.id, mover.id, "Starting: port the exporter first.");
+    age(plan.id, BLOCKER_COMMENT_WINDOW_MS + 60_000);
+    const cap = await status(item.id, { status: "blocked" }, toolHeaders(mover.id));
+    expect([cap.status, cap.body.error]).toEqual([400, BLOCKED_NEEDS_COMMENT]);
+  });
+
+  it("does not link the operator's stale comment as the reason for a stop made now", async () => {
+    const item = todo();
+    await call("POST", `/api/work-items/${item.id}/comments`, { body: "@platform-worker looks good, go ahead." }, operatorHeaders);
+    age(listComments(item.id).comments.at(-1)!.id, BLOCKER_COMMENT_WINDOW_MS + 60_000);
+    expect((await status(item.id, { status: "blocked" }, operatorHeaders, "PUT")).status).toBe(200);
+    expect(lastMove(item.id).detail).not.toHaveProperty("blockerCommentId");
+    const read = await call("GET", `/api/work-items/${item.id}`, undefined, operatorHeaders);
+    expect(read.body.blockReason).toBeNull();
+  });
+});
+
+describe("the operator blocking from the web, then writing the reason", () => {
+  it("reads the comment written straight after the move as the reason, on the detail and the batch read", async () => {
+    const item = todo();
+    expect((await status(item.id, { status: "blocked" }, operatorHeaders, "PUT")).status).toBe(200);
+    expect(lastMove(item.id).detail).toMatchObject({ blockerFollows: true });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect((await call("POST", `/api/work-items/${item.id}/comments`, { body: "Waiting on the vendor key." }, operatorHeaders)).status).toBe(201);
+    const posted = listComments(item.id).comments.at(-1)!;
+
+    const read = await call("GET", `/api/work-items/${item.id}`, undefined, operatorHeaders);
+    expect(read.body.blockReason).toMatchObject({ text: "Waiting on the vendor key.", source: "comment", commentId: posted.id, actor: "operator" });
+    const batch = await call("GET", `/api/work-items?ids=${item.id}`, undefined, operatorHeaders);
+    expect(batch.body.workItems[0].blockReason).toMatchObject({ commentId: posted.id });
+  });
+
+  it("prefers that comment over an earlier one the move linked, and falls back to the link when none follows", async () => {
+    const item = todo();
+    await call("POST", `/api/work-items/${item.id}/comments`, { body: "Parking this until legal replies." }, operatorHeaders);
+    const earlier = listComments(item.id).comments.at(-1)!;
+    expect((await status(item.id, { status: "blocked" }, operatorHeaders, "PUT")).status).toBe(200);
+    expect((await call("GET", `/api/work-items/${item.id}`, undefined, operatorHeaders)).body.blockReason).toMatchObject({ commentId: earlier.id });
+
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await call("POST", `/api/work-items/${item.id}/comments`, { body: "Legal replied: need the signed NDA first." }, operatorHeaders);
+    const after = listComments(item.id).comments.at(-1)!;
+    expect((await call("GET", `/api/work-items/${item.id}`, undefined, operatorHeaders)).body.blockReason).toMatchObject({ commentId: after.id });
+  });
+
+  it("does not take an agent's comment written after the operator's move as the operator's reason", async () => {
+    const item = todo();
+    expect((await status(item.id, { status: "blocked" }, operatorHeaders, "PUT")).status).toBe(200);
+    postBlockerComment(item.id, session().id, "Acknowledged, pausing.");
+    expect((await call("GET", `/api/work-items/${item.id}`, undefined, operatorHeaders)).body.blockReason).toBeNull();
+  });
+});
+
+describe("a remote connector with the operator's standing moving to blocked", () => {
+  const connector = () => reg.createSession({ engine: "codex", source: "remote-mcp", sourceRef: `remote-mcp:block-${++n}@example.com` });
+
+  it("links its own comment, written as its session, and does not wait for a later one", async () => {
+    const item = todo();
+    const remote = connector();
+    postBlockerComment(item.id, remote.id, "Waiting on the signed contract.");
+    const own = listComments(item.id).comments.at(-1)!;
+    expect((await status(item.id, { status: "blocked" }, toolHeaders(remote.id))).status).toBe(200);
+    expect(lastMove(item.id).detail?.blockerCommentId).toBe(own.id);
+    expect(lastMove(item.id).detail).not.toHaveProperty("blockerFollows");
+    expect((await call("GET", `/api/work-items/${item.id}`, undefined, operatorHeaders)).body.blockReason).toMatchObject({ commentId: own.id });
   });
 });
 

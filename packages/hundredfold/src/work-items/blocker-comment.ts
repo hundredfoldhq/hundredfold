@@ -14,6 +14,15 @@ export const BLOCKED_NOTE_RETIRED =
 export const BLOCKED_NEEDS_COMMENT =
   'post the blocker before moving to blocked: comment_work_item { id, body } saying what is needed, from whom and your recommendation (@mention the operator when the decision is theirs), then retry this move';
 
+/**
+ * How recent the comment a move to `blocked` rests on must be. A comment older
+ * than this (a plan posted when work started, an approval from yesterday) is
+ * not the reason for a stop made now, so it is neither required nor linked.
+ * The same bound limits how long after an operator's move from the web the
+ * first comment they write is read as its reason (see `blockerFollows`).
+ */
+export const BLOCKER_COMMENT_WINDOW_MS = 15 * 60_000;
+
 /** Who is making the move, as a comment's author identity: the session behind it, the employee it works as, or the operator. */
 export interface BlockerMover {
   sessionId?: string;
@@ -49,25 +58,50 @@ function movesOf(workItemId: string): { since: string; ownComments: Set<string> 
 }
 
 function isMover(comment: WorkItemComment, mover: BlockerMover): boolean {
-  if (mover.operator) return comment.authorKind === 'operator';
+  // A remote connector with the operator's standing moves on the operator lane
+  // but writes its comments as its own session, so it is matched by session too.
   if (mover.sessionId && comment.sessionId === mover.sessionId) return true;
+  if (mover.operator) return comment.authorKind === 'operator';
   return Boolean(mover.employee) && comment.authorKind === 'employee' && comment.author === mover.employee;
+}
+
+function later(a: string, b: string): string {
+  return a > b ? a : b;
 }
 
 /**
  * The newest live comment the mover wrote on the Todo since its last status
- * change: the blocker a move to `blocked` rests on. Identity is the
+ * change, and within {@link BLOCKER_COMMENT_WINDOW_MS} of now: the blocker a
+ * move to `blocked` rests on. Identity is the
  * (kind, author) pair or the verified session, never a bare author string, so
  * an employee whose slug is "operator" is not the operator. The summary a move
  * to review posted as a comment is not a blocker, even though it lands just after
  * that move.
  */
-export function blockerCommentFor(workItemId: string, mover: BlockerMover): WorkItemComment | undefined {
+export function blockerCommentFor(workItemId: string, mover: BlockerMover, now: number = Date.now()): WorkItemComment | undefined {
   const db = initDb();
-  const { since, ownComments } = movesOf(workItemId);
+  const moves = movesOf(workItemId);
+  const since = later(moves.since, new Date(now - BLOCKER_COMMENT_WINDOW_MS).toISOString());
+  const { ownComments } = moves;
   const rows = db
     .prepare('SELECT * FROM work_item_comments WHERE work_item_id = ? AND deleted_at IS NULL AND created_at >= ? ORDER BY created_at DESC, rowid DESC')
     .all(workItemId, since) as Record<string, unknown>[];
   const comments = withCommentMeta(db, rows.map(rowToComment));
   return comments.find((comment) => !ownComments.has(comment.id) && isMover(comment, mover));
+}
+
+/**
+ * The operator's first live comment on the Todo after `after`, within
+ * {@link BLOCKER_COMMENT_WINDOW_MS} of it. The web blocks first and then puts
+ * the operator in the comment box, so for a move recorded with
+ * `blockerFollows` the comment written straight after it is the reason.
+ */
+export function operatorCommentAfter(workItemId: string, after: string): WorkItemComment | undefined {
+  const start = Date.parse(after);
+  if (!Number.isFinite(start)) return undefined;
+  const until = new Date(start + BLOCKER_COMMENT_WINDOW_MS).toISOString();
+  const row = initDb()
+    .prepare("SELECT * FROM work_item_comments WHERE work_item_id = ? AND author_kind = 'operator' AND deleted_at IS NULL AND created_at > ? AND created_at <= ? AND parent_comment_id IS NULL AND trim(body) <> '' ORDER BY created_at, rowid LIMIT 1")
+    .get(workItemId, after, until) as Record<string, unknown> | undefined;
+  return row ? rowToComment(row) : undefined;
 }

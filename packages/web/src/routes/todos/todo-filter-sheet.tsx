@@ -6,7 +6,7 @@ import { EmployeeAvatar } from "@/components/ui/employee-avatar"
 import { TodoDialog } from "./todo-dialog"
 import { DATE_OPTIONS, DUE_OPTIONS, SOURCE_OPTIONS, STATUS_OPTIONS } from "./filter-options"
 import { useLabelRegistry } from "./use-todos"
-import { sprintChoices, sprintFilterLabel, useSprints } from "./sprints/use-sprints"
+import { sprintChoices, sprintEntryLabel, sprintFilterLabel, sprintSelected, toggleSprintFilter, unlistedSprintEntries, useSprints } from "./sprints/use-sprints"
 import { agentFilterLabel, OPERATOR_ASSIGNEE, UNASSIGNED_FILTER } from "./util"
 import { HumanAvatar } from "@/components/ui/human-avatar"
 import { memberIdentity } from "@/lib/accounts-api"
@@ -64,6 +64,8 @@ export function TodoFilterSheet({
     onChange(next)
     setPanel("root")
   }
+  // Sprints combine: a tap ticks or unticks a row and the panel stays open; "Any sprint" clears and returns.
+  const toggleSprint = (entry: string) => onChange({ ...filters, sprints: toggleSprintFilter(filters.sprints, entry, sprints.data) })
 
   return (
     <TodoDialog
@@ -98,7 +100,7 @@ export function TodoFilterSheet({
               ["person", "Person", personFilterLabel(filters.person, personChoices) ?? "Anyone"],
               ["agent", "Agent", agentFilterLabel(filters.agent, byName) ?? "Anyone"],
               ["label", "Label", filters.label ?? "Any"],
-              ["sprint", "Sprint", sprintFilterLabel(filters.sprint, sprints.data) ?? "Any"],
+              ["sprint", "Sprint", sprintFilterLabel(filters.sprints, sprints.data) ?? "Any"],
               ["due", "Due", DUE_OPTIONS.find((option) => option.value === filters.due)?.label ?? "Any"],
               ["department", "Department", filters.department ? filters.department.charAt(0).toUpperCase() + filters.department.slice(1) : "Any"],
               ["source", "Source", SOURCE_OPTIONS.find((option) => option.value === filters.source)?.label ?? "Any"],
@@ -211,21 +213,27 @@ export function TodoFilterSheet({
         )}
         {panel === "sprint" && (
           <>
-            <button type="button" onClick={() => choose({ ...filters, sprint: undefined })} className={ROW_CLASS}>
-              Any sprint<Selection selected={!filters.sprint} />
+            <button type="button" onClick={() => choose({ ...filters, sprints: undefined })} className={ROW_CLASS}>
+              Any sprint<Selection selected={!filters.sprints?.length} />
             </button>
-            <button type="button" onClick={() => choose({ ...filters, sprint: "active" })} className={ROW_CLASS}>
-              Active sprint<Selection selected={filters.sprint === "active"} />
+            <button type="button" onClick={() => toggleSprint("active")} className={ROW_CLASS}>
+              Active sprint<Selection selected={sprintSelected(filters.sprints, "active", sprints.data)} />
             </button>
-            <button type="button" onClick={() => choose({ ...filters, sprint: "none" })} className={ROW_CLASS}>
-              Not in a sprint<Selection selected={filters.sprint === "none"} />
+            <button type="button" onClick={() => toggleSprint("none")} className={ROW_CLASS}>
+              Not in a sprint<Selection selected={sprintSelected(filters.sprints, "none", sprints.data)} />
             </button>
             {/* Open sprints, then the last five closed, as the desktop chip lists them. */}
             {sprintChoices(sprints.data).map((sprint) => (
-              <button key={sprint.id} type="button" onClick={() => choose({ ...filters, sprint: sprint.id })} className={ROW_CLASS}>
+              <button key={sprint.id} type="button" onClick={() => toggleSprint(sprint.id)} className={ROW_CLASS}>
                 <span className="min-w-0 truncate">{sprint.name}</span>
                 <span className="flex-none text-[12px] text-[var(--text-quaternary)]">{sprint.status}</span>
-                <Selection selected={filters.sprint === sprint.id} />
+                <Selection selected={sprintSelected(filters.sprints, sprint.id, sprints.data)} />
+              </button>
+            ))}
+            {unlistedSprintEntries(filters.sprints, sprints.data).map((entry) => (
+              <button key={entry} type="button" onClick={() => toggleSprint(entry)} className={ROW_CLASS}>
+                <span className="min-w-0 truncate text-[var(--text-secondary)]">{sprintEntryLabel(entry, sprints.data)}</span>
+                <Selection selected />
               </button>
             ))}
             {onManageSprints && (

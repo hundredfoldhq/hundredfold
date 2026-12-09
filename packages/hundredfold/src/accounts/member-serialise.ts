@@ -390,7 +390,10 @@ function membersNamed(identities: ReadonlyArray<string | null | undefined>): Rec
 
 function memberBlockReason(item: WorkItem, viewer: Viewer): TodoBlockReason | null {
   const reason = blockReasonOf(item, listWorkItemEvents(item.id));
-  return reason && { ...reason, actor: reason.actor === null ? null : memberWho(reason.actor, viewer) };
+  if (!reason) return null;
+  // The actor goes through the same filter as an event detail value: a session identity is dropped, a member is named.
+  const actor = reason.actor === null ? DROPPED : memberDetailString(reason.actor, viewer, undefined);
+  return { ...reason, actor: actor === DROPPED ? null : actor };
 }
 
 /** `GET /api/member/todos/:id`: the operator's detail shape (comments and events included) minus the session fields. */

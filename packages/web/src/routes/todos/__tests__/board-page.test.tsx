@@ -939,7 +939,16 @@ describe("board filter persistence (survives a return, a board switch and a new 
     localStorage.setItem(BOARD_FILTERS_STORAGE_KEY, "sprint=active")
     renderBoard("/todos/b/home")
     await waitFor(() =>
-      expect(listWorkItems.mock.calls.some(([params]) => params?.sprint === "active")).toBe(true),
+      expect(listWorkItems.mock.calls.some(([params]) => params?.sprint?.[0] === "active")).toBe(true),
+    )
+  })
+
+  it("asks the gateway for every sprint in a multi-sprint link", async () => {
+    renderBoard("/todos/b/home?sprint=none&sprint=active")
+    await waitFor(() =>
+      expect(
+        listWorkItems.mock.calls.some(([params]) => params?.status && JSON.stringify(params?.sprint) === JSON.stringify(["none", "active"])),
+      ).toBe(true),
     )
   })
 
@@ -978,7 +987,7 @@ describe("board filter persistence (survives a return, a board switch and a new 
     // initial request.
     await waitFor(() =>
       expect(
-        listWorkItems.mock.calls.some(([params]) => params?.department === "platform" && params?.sprint === "active"),
+        listWorkItems.mock.calls.some(([params]) => params?.department === "platform" && params?.sprint?.[0] === "active"),
       ).toBe(true),
     )
 
@@ -991,7 +1000,7 @@ describe("board filter persistence (survives a return, a board switch and a new 
     await waitFor(() =>
       expect(
         listWorkItems.mock.calls.some(
-          ([params]) => params?.department === undefined && params?.rootsOnly === true && params?.sprint === "active",
+          ([params]) => params?.department === undefined && params?.rootsOnly === true && params?.sprint?.[0] === "active",
         ),
       ).toBe(true),
     )

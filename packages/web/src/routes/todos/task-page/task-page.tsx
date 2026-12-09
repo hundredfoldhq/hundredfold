@@ -5,6 +5,7 @@ import { api, ApiError } from "@/lib/api"
 import { operatorSafeTodoError } from "@/lib/todos"
 import { isTodoId, todoPath } from "@/lib/todo-id"
 import { closeGateCounts } from "@/lib/legal-targets"
+import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
 import { withMentionRootByName } from "@/lib/mentions"
 import { copyText } from "@/platform"
 import { useDepartments } from "@/hooks/use-departments"
@@ -113,7 +114,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const departments = useDepartments()
 
   // `treeQuery` above is the Todo relations tree; this one is the sessions working it.
-  const { tree: sessionTree, hasLiveSession, railSession, sessions } = useTodoSessions(id)
+  const { tree: sessionTree, hasLiveSession, railSession, idleSession, sessions } = useTodoSessions(id, item)
 
   // ── Transient refusal callout — always the gateway's words; renders above the picker sheet, which is where the refusals it reports come from ──
   const [callout, setCallout] = useState<string | null>(null)
@@ -371,7 +372,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                     byName={byName}
                     mobile={mobile}
                     onOpenChild={openTodo}
-                    onChildStatus={(childId, status, cascade) => childStatus.mutate({ childId, status, cascade })}
+                    onChildStatus={(childId, status, cascade) => runConfirmingCascade(cascade, childId, status, () => childStatus.mutate({ childId, status, cascade }))}
                     onChildAssign={(childId, assignee) => childAssign.mutate({ childId, assignee })}
                     onAddSubTask={(nextTitle) => addSubTask.mutate(nextTitle)}
                     onViewBoard={subBoard.show}
@@ -393,6 +394,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                     departments={departments.data}
                     rowFor={rowFor}
                     railSession={railSession}
+                    idleSession={idleSession}
                     sessionTree={sessionTree}
                     dispatchPending={dispatchTodo.isPending}
                     onDispatch={caps.operatorControls ? () => dispatchTodo.mutate() : undefined}
@@ -421,6 +423,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                   departments={departments.data}
                   rowFor={rowFor}
                   railSession={railSession}
+                  idleSession={idleSession}
                   sessionTree={sessionTree}
                   dispatchPending={dispatchTodo.isPending}
                   onDispatch={caps.operatorControls ? () => dispatchTodo.mutate() : undefined}

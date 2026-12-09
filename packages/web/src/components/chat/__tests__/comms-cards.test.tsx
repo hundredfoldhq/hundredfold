@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, screen } from '@testing-library/react'
+import { render } from './session-providers'
 import { ChatMessages } from '../chat-messages'
 import { parseAgentRelay } from '../agent-relay'
 import { ChatBlockInline } from '../chat-blocks'
@@ -72,7 +73,8 @@ describe('agent relays', () => {
     })
   })
 
-  it('opens the peek with the full meta body and the sender session on click', () => {
+  it('renders the full meta body inline and links the sender to its session', () => {
+    const openSession = vi.fn()
     const onPeek = vi.fn()
     const messages: Message[] = [{
       id: 'relay-meta',
@@ -89,34 +91,35 @@ describe('agent relays', () => {
       },
     }]
 
-    render(<ChatMessages messages={messages} loading={false} onPeek={onPeek} />)
+    const { container } = render(<ChatMessages messages={messages} loading={false} onPeek={onPeek} />, { openSession })
 
     expect(screen.getByText('hop 2')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /Growth Ops messaged.*Open message/ }))
-    expect(onPeek).toHaveBeenCalledWith(expect.objectContaining({
-      kind: 'relay',
-      employee: 'growth-ops',
-      displayName: 'Growth Ops',
-      sessionId: 'session-a',
-      fullMessage: 'Line one of the relay.\n\nSecond paragraph the banner clip dropped.',
-    }))
+    // The whole message is in the transcript: nothing to click to read it.
+    expect(screen.getByText('Line one of the relay.')).toBeTruthy()
+    expect(screen.getByText('Second paragraph the banner clip dropped.')).toBeTruthy()
+    expect(container.querySelector('[data-comms-state="relay"]')).toBeTruthy()
+    // The sender's name opens its session in the app's tab system, not the peek panel.
+    fireEvent.click(screen.getByRole('link', { name: 'Growth Ops' }))
+    expect(openSession).toHaveBeenCalledWith('session-a')
+    expect(onPeek).not.toHaveBeenCalled()
   })
 
-  it('renders legacy banner-only relays as non-interactive when no sender session exists', () => {
-    const onPeek = vi.fn()
+  it('renders legacy banner-only relays inline with the sender as plain text when no session exists', () => {
     const messages: Message[] = [{
       id: 'relay-legacy',
       role: 'notification',
       content: '📨 From growth-ops: A legacy relay with no meta.',
       timestamp: 100,
     }]
-    const { container } = render(<ChatMessages messages={messages} loading={false} onPeek={onPeek} />)
-    expect(screen.queryByRole('button', { name: /Open message/ })).toBeNull()
-    expect(container.querySelector('[data-comms-interactive="false"]')).toBeTruthy()
-    expect(onPeek).not.toHaveBeenCalled()
+    const { container } = render(<ChatMessages messages={messages} loading={false} />)
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getByText('Growth Ops')).toBeTruthy()
+    expect(screen.getByText('A legacy relay with no meta.')).toBeTruthy()
+    expect(container.querySelector('[data-comms-state="relay"]')).toBeTruthy()
   })
 
-  it('renders the T1 ledger line with a hop badge and no meta verb', () => {
+  it('renders the relay inline with a hop badge and no meta verb', () => {
     const messages: Message[] = [{
       id: 'relay',
       role: 'notification',

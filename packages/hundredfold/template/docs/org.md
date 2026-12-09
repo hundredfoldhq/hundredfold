@@ -266,6 +266,12 @@ Then create and the operator's edit pen accept only those slugs, a Todo created 
 
 A department nobody should file into any more can be archived, from the `⋯` menu on its Todos page or with `POST /api/departments/:slug/archive` (operator only). An archived department takes no new Todos: a create into it is refused with an error naming it, whether it comes from the web UI, `create_work_item`, the HTTP API or a cron job, and so are a sub-task under one of its Todos and an edit that moves a Todo into it. Assignment never moves a Todo into it, and a delegation to one of its members files the new Todo in no department (one to a scoped department's member is refused, since that Todo could live nowhere else); a `gateway.todoDepartments.default` archived after the fact counts as no default. It leaves every department list and picker: the Todos page's department menu shows it only under "Show archived", and `list_departments` and `GET /api/departments` return it only with `includeArchived`, as `archived: true, selectable: false` (a scoped session's listing always includes its own department). Nothing in it changes: its Todos keep their IDs and stay readable, searchable and editable, and its ID prefix stays reserved, so no new department can take it. Archiving a department that still has members or open Todos is refused until it is confirmed (`confirm: true`, or the second click in the dialog), and the department `gateway.todoDepartments.default` names cannot be archived. `POST /api/departments/:slug/unarchive` brings it back.
 
+**Moving Todos to another department.** A Todo's department is the operator's to change, in the edit pen on the web or with `move_work_item_department { id, department, includeSubtasks? }` (`POST /api/work-items/:id/department`). The tool works only in a chat the operator opened, on a turn the operator's own message started: the coordinator chat, or an employee holding `closeTodos` in a web chat the operator opened with it, the same standard as the `asOperator` close above. An employee without that grant is refused even in such a chat, a scoped department's employees included, so none can send Todos out of its department on its own. Any other session (an employee's own, a cron run, a delegation or spawn, a message from another session) is refused with an explanation, whatever the Todo's assignee or body says. The move is the pen's own write, so every refusal is the pen's: a department outside `gateway.todoDepartments` is refused, so is an archived one, a sub-task of a scoped or dedicated department stays with its root, and a move that would leave an open Todo with a holder who may not hold it there is refused naming the Todo and the holder.
+
+Sub-tasks are explicit. Without `includeSubtasks` only the Todo asked about moves (a root's sub-tasks stay where they are, except across a scoped or dedicated department's boundary, where the ones in its department go with it to keep the tree whole). With `includeSubtasks: true` the Todo and every sub-task beneath it move, the Todo first and then each sub-task through the same write; a sub-task that cannot move is reported and the rest still move. The tool's answer lists `moved` (id, title, from, to), `unchanged` (already there), `refused` (id and the pen's reason, with `holders` when a holder blocks it), `leftBehind` (sub-tasks still in another department) and the new department's `departmentPrefix`. Each move is recorded on the Todo with the department it left and who carried it out, and the activity log carries the department the Todo left, as for the pen.
+
+A Todo's ID never changes when it moves: it keeps the prefix of the department it was created in, so there is no old ID to redirect and nothing to alias. `departmentPrefix` is the prefix new Todos in that department get. Naming a department that does not exist yet creates it, as the pen does, so check `list_departments` first.
+
 ## Ranks
 
 | Rank | Privileges |
@@ -297,3 +303,17 @@ persona: |
   You are {{portalName}}, the executive AI assistant and gateway administrator.
   You manage the organization, delegate tasks, and handle direct requests.
 ```
+
+### New Todos and the active sprint
+
+A new top-level Todo that names no sprint joins the active sprint, since new work is usually wanted right away and moving it out afterwards is one step. It applies to every way a Todo is made: the web New Todo form (which pre-selects the active sprint in its Sprint chip, where it can be changed or cleared), `create_work_item`, `POST /api/work-items`, and the Todos the gateway makes itself (a cron run, a delegation, a plugin, a Todo a member files). The Todo's activity shows it was placed by default.
+
+- **No active sprint:** the Todo is created with no sprint, and no error.
+- **A sprint named wins.** `sprint` takes an id, a name, or `active`, as it does on edit.
+- **Opting out:** send `sprint: null` (or the filter word `none`) to create the Todo in no sprint. Leaving `sprint` out is "use the default", and `null` is "none": the two are kept apart through the HTTP API, the MCP tool and the web form. A department-scoped session cannot name a sprint (sprints are the operator's), so it cannot opt out and always takes the default.
+- **Sub-Todos get no default.** A sub-Todo follows its top-level Todo's sprint, whatever that is, and naming a sprint on one is refused.
+- **Retries:** a create replayed under the same `idempotencyKey` returns the Todo the first call made, as it is now, and never places or moves it. A retry that opts out where the first did not (or the reverse) is a conflict.
+- **Create, then make it a sub-task:** a root in a sprint cannot be re-parented (take it out of its sprint first), so a Todo created only to be moved under another one needs `sprint: null` on the create, or is better created under its parent directly.
+- **Nothing changes retroactively:** existing Todos stay where they are.
+
+To turn the default off for the whole gateway, set `gateway.todoDefaultSprint: false` in `config.yaml` (unset means on). A Todo that names a sprint, including the web form's pre-selected one, is still placed there.

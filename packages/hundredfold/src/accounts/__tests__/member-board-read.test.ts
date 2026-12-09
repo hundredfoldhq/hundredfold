@@ -151,6 +151,18 @@ describe("reads are scoped to the member's boards, and an unheld board is a 404,
     expect((await h.as(viewer, "GET", `/api/member/todos/${item.id}`)).body.blockReason).toBeNull();
   });
 
+  it("a legacy blocked note whose actor is a session names no one to a member", async () => {
+    const session = sessions.createSession({ engine: "claude", source: "web", sourceRef: "block-reason-legacy", workItemId: rootId } as any);
+    const item = store.getWorkItem(childId)!;
+    transitions.transition(item.id, "blocked", `session:${session.id}`, { detail: { note: "Waiting on the old process." } });
+
+    const member = (await h.as(viewer, "GET", `/api/member/todos/${item.id}`)).body;
+    expect(member.blockReason).toMatchObject({ text: "Waiting on the old process.", source: "note", actor: null });
+    expect(JSON.stringify(member.blockReason)).not.toContain(session.id);
+
+    transitions.transition(item.id, "backlog", "operator", { human: true });
+  });
+
   it("events leave out the operator's machinery and never name a session", async () => {
     const session = sessions.createSession({ engine: "claude", source: "web", sourceRef: "x", employee: "alice", workItemId: rootId } as any);
     store.appendWorkItemEvent({ workItemId: rootId, kind: "session_linked", actor: `session:${session.id}`, detail: { sessionId: session.id, via: "dispatch" } });

@@ -34,6 +34,7 @@ import { FilteredEmptyCard } from "./board-empty"
 import { BoardColumn, DragSlot } from "./column"
 import { ClosedColumnGroup, ClosedColumnHeader, ClosedRail } from "./closed-rail"
 import { departmentTitle } from "./board-switcher"
+import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
 import { boardDetailIds, useBoardData, useBoardRank, useBoardTransition, useBoardTrees, useCreateSubTask, useDispatchWorkItem, useKeepWorkItem } from "./use-board"
 import {
   BOARD_STATUS_ORDER, CLOSED_STATUSES, EXCEPTION_STATUSES, isClosedStatus, isColumnInStatusFilter, OPEN_COLUMN_ORDER, PIPELINE_STATUSES, visibleItemCount,
@@ -48,6 +49,7 @@ import { useBoardScroll } from "./use-board-scroll"
 import { BoardViewSwitch, ColumnDots } from "./board-view-switch"
 import { loadBoardView, PHONE_CARD_MOVE, saveBoardView, useColumnPosition, useIsBoardMobile, type BoardView } from "./phone-board"
 import { useBoardFilters } from "./use-board-filters"
+import { ShowSubTodosToggle, useShowSubTodos } from "./show-sub-todos"
 import { useBoardMemberView } from "./use-board-member-view"
 import { MovedOffBoard } from "./moved-off-board"
 import { useBoardSprints } from "../sprints/use-board-sprints"
@@ -108,7 +110,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
   const isAttention = board.kind === "attention"
   // A sub-board is one Todo's sub-Todos: the same board over a different scope, with its own header and no switcher.
   const subtree = board.kind === "subtree" ? board : null
-  const flat = subtree?.depth === "all"
+  const [showSubTodosChoice, chooseShowSubTodos] = useShowSubTodos()
   const subRoot = useSubBoardRoot(board)
   const gate = useBoardMemberView(board)
   // Columns are the status dimension, so `status` narrows WHICH columns exist
@@ -128,7 +130,13 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
     setMobileView(view)
     saveBoardView(view)
   }, [])
-  const data = useBoardData(board, filters, now, !isAttention)
+  // The choice belongs to the boards that can honour it: Attention has no Todo columns, a sub-board has its own depth
+  // switch, a member's board is the restricted view, and the phone's List view has no parent mark on its rows.
+  const showSubTodos = showSubTodosChoice && !isAttention && !subtree && !gate.member && !(mobile && mobileView === "list")
+  // Sub-Todos beside their roots, like a sub-board's "All levels", mix parents in a column: the card has no tray (its
+  // sub-Todos are cards of their own) and no position in the column is a sibling rank.
+  const flat = subtree?.depth === "all" || showSubTodos
+  const data = useBoardData(board, filters, now, !isAttention, showSubTodos)
   const departments = useDepartments()
   const org = useOrg()
   const byName = useEmployeesByName(org.data?.employees)
@@ -187,6 +195,9 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
     // column until the destination's own refetch landed.
     for (const [id, move] of moves) {
       if (move.board !== key) continue
+      // A sub-Todo's move is drawn only while sub-Todos are on the board: the roots-only query never returns it, so the
+      // move would never settle there and its card would linger.
+      if (move.item.parentId && !showSubTodos) continue
       const list = out[move.status] ?? []
       if (list.some((item) => item.id === id)) continue
       const index = Math.min(Math.max(move.index, 0), list.length)
@@ -198,7 +209,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
       counts[status] = Math.max(0, (column?.total ?? 0) + (out[status]?.length ?? 0) - (column?.items.length ?? 0))
     }
     return { itemsByStatus: out, countByStatus: counts }
-  }, [data.columns, moves, rankOverrides, filters.due, now, key])
+  }, [data.columns, moves, rankOverrides, filters.due, now, key, showSubTodos])
 
   // Drop an optimistic move once the server agrees (poll/refetch landed).
   useEffect(() => {
@@ -402,7 +413,8 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
   const moveCard = useCallback(
     (item: WorkItemCompactWire, to: WorkItemStatusWire, options?: MoveOptions) => {
       // Said once the gateway has agreed: a refused move says only why.
-      commitTransitionRef.current(item, to, 0, { announceMove: true, cascade: options?.cascade === true })
+      runConfirmingCascade(options?.cascade, item.id, to, () =>
+        commitTransitionRef.current(item, to, 0, { announceMove: true, cascade: options?.cascade === true }))
     },
     [],
   )
@@ -544,6 +556,13 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
   // set is persisted and the storage fallback cannot restore it.
   const clearAllFilters = useCallback(() => setFilters({ status: "open" }), [setFilters])
 
+  // A sub-Todo's parent crumb names the parent when its card is on this board, and is the ID alone when it is not.
+  const loadedTitleById = useMemo(() => {
+    const titles = new Map<string, string>()
+    if (showSubTodos) for (const status of BOARD_STATUS_ORDER) for (const item of data.columns[status]?.items ?? []) titles.set(item.id, item.title)
+    return titles
+  }, [showSubTodos, data.columns])
+
   const renderCards = (status: WorkItemStatusWire) => {
     const items = (itemsByStatus[status] ?? []).filter((item) => item.id !== drag?.id)
     // A flat sub-board promises no position: no insertion line is drawn in any column while a card is lifted.
@@ -562,7 +581,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
             expanded={!flat && expandedTrees.has(item.id)}
             flat={flat}
             parentChipId={flat && item.parentId && item.parentId !== subtree?.rootId ? item.parentId : undefined}
-            parentChipTitle={flat && item.parentId ? subRoot.titleById.get(item.parentId) : undefined}
+            parentChipTitle={flat && item.parentId ? subRoot.titleById.get(item.parentId) ?? loadedTitleById.get(item.parentId) : undefined}
             onToggleTree={toggleTree}
             onOpen={onOpen}
             onOpenChild={onOpen}
@@ -662,6 +681,8 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
               board
               personBoard={personBoard}
               onManageSprints={sprintTools.openPlanner}
+              showSubTodos={subtree ? undefined : showSubTodos}
+              onShowSubTodos={subtree ? undefined : chooseShowSubTodos}
             />
             {sprintTools.strip}
           </div>
@@ -688,6 +709,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
                   <span className="text-[12px] font-medium tabular-nums text-[var(--text-quaternary)]">{filterCount}</span>
                 )}
               </Button>}
+              {!subtree && !gate.member && mobileView === "board" && <ShowSubTodosToggle on={showSubTodosChoice} onChange={chooseShowSubTodos} />}
               <BoardViewSwitch value={mobileView} onChange={chooseView} />
             </div>
             {sprintTools.strip}

@@ -12,6 +12,7 @@ import { RouteLoading } from "@/components/route-loading"
 import { TodoPrefixContext } from "@/components/chat/todo-prefix-context"
 import { useTodoPrefixes } from "@/hooks/use-todo-prefixes"
 import { Notices } from "@/components/ui/notices"
+import { CascadeCloseHost } from "@/routes/todos/cascade-close-host"
 import { PluginHostBridge } from "@/plugins/sdk/plugin-host-bridge"
 import { DiskPluginsBridge } from "@/plugins/disk-plugins-bridge"
 
@@ -42,6 +43,7 @@ function OperatorProviders({ children }: { children: ReactNode }) {
         {/* Before the host bridge, so the sink is registered by the
             time a frame can route into it. */}
         <Notices />
+        <CascadeCloseHost />
         <PluginHostBridge />
         {/* After the host bridge: a plugin's module body may read
             host state the moment it evaluates. */}

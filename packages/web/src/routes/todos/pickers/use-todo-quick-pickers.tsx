@@ -11,6 +11,7 @@ import {
 import { TODO_WRITE_KEY } from '@/lib/query-keys'
 import { operatorSafeTodoError } from '@/lib/todos'
 import { closeGateCounts, type CloseGateCounts } from '@/lib/legal-targets'
+import { runConfirmingCascade } from '@/lib/cascade-close-confirm'
 import { PickerInline, PickerNote } from './picker-shell'
 import { AssigneePickerContent } from './picker-contents'
 import { isMemberIdentity } from '../attribution'
@@ -23,6 +24,7 @@ import {
   saveTodoDetailRemote,
 } from '../todo-edit-request'
 import { useSetWorkItemStatus } from '../use-todos'
+import { requestComposerFocus } from '../task-page/composer-focus'
 
 /* Status and owner for the surface that is not the task page — the search
  * workbench. The shells and the picker contents are the task
@@ -89,9 +91,11 @@ function useStatusLane(id: string | undefined, refusal: Refusal) {
     refusal.clear()
     // The shared lane patches every cache that holds this Todo — whichever one
     // the calling surface reads — so its row moves before the request resolves.
-    setStatus.mutate({ id, status, cascade: options?.cascade }, {
+    runConfirmingCascade(options?.cascade, id, status, () => setStatus.mutate({ id, status, cascade: options?.cascade }, {
+      // The blocker is a comment written after the move: a thread of this Todo on screen takes the focus for it.
+      onSuccess: () => { if (status === 'blocked') requestComposerFocus(id) },
       onError: (cause) => refusal.fromGateway(cause, 'The gateway refused the move'),
-    })
+    }))
   }, [id, setStatus, refusal])
 }
 

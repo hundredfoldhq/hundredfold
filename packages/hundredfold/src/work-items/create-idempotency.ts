@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { initDb } from '../shared/db.js';
+import { isNoSprint } from './sprint-membership.js';
 import { createWorkItem, getWorkItem, type CreateWorkItemInput, type WorkItem } from './store.js';
 
 /**
@@ -54,13 +55,11 @@ export interface CreateWorkItemExtras {
    *  `false` is fingerprinted — every receipt minted before the flag existed
    *  stays byte-identical, and a retry that flips it reads as a conflict. */
   autoStart?: boolean;
-  /** The sprint the Todo is placed in at creation, as the caller named it. */
-  sprint?: string;
 }
 
 function canonicalCreateFingerprint(
   input: CreateWorkItemInput,
-  { labels, autoStart, sprint }: CreateWorkItemExtras,
+  { labels, autoStart }: CreateWorkItemExtras,
   legacyRetiredFields = false,
 ): string {
   const payload: Record<string, unknown> = {};
@@ -78,8 +77,12 @@ function canonicalCreateFingerprint(
   // same names is the same request and must not read as a conflict.
   if (labels !== undefined) payload.labels = [...labels].sort();
   if (autoStart === false) payload.autoStart = false;
-  // Appended last and only when named, so receipts minted before sprints existed hash the same.
-  if (sprint !== undefined) payload.sprint = sprint;
+  // Appended last and only when said, so receipts minted before sprints existed hash the same. The
+  // sprint is the caller's words, never the one the default resolved to: a replay keeps the first
+  // call's placement, and a retry that names a different one reads as a conflict. `none` and null
+  // are one request.
+  const { sprint } = input;
+  if (sprint !== undefined) payload.sprint = isNoSprint(sprint) ? null : sprint;
   return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
 

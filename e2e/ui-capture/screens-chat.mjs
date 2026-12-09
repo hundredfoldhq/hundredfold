@@ -21,6 +21,55 @@ async function openFromList(page, title) {
 
 export const CHAT_SCREENS = [
   {
+    // A message sent into another session, and what came back: a short reply and a long one.
+    name: 'chat-session-messages',
+    title: 'Chat with session-to-session messages',
+    url: (f) => `/?session=${f.sessionMessagesSession}`,
+    ready: 'Ask the changelog reviewer for a wording pass',
+  },
+  {
+    // The message this session sent, scrolled into view: its text under "Messaged session", long ones clipped.
+    name: 'chat-session-messages-sent',
+    title: 'Chat with a session-to-session message sent, long text clipped',
+    url: (f) => `/?session=${f.sessionMessagesSession}`,
+    ready: 'Ask the changelog reviewer for a wording pass',
+    prepare: async (page) => {
+      // A build before the named row has only the generic line.
+      await page.getByText('Messaged session').or(page.getByText(/another session/)).first().scrollIntoViewIfNeeded()
+      await page.waitForTimeout(500)
+    },
+  },
+  {
+    // The long reply opened in place with Show more; the row stays where it is.
+    name: 'chat-session-messages-expanded',
+    title: 'Chat with session-to-session messages, long reply expanded',
+    url: (f) => `/?session=${f.sessionMessagesSession}`,
+    ready: 'Ask the changelog reviewer for a wording pass',
+    prepare: async (page) => {
+      // A build before the inline rows has no Show more: the screen is then the click-through it always was.
+      const more = page.getByRole('button', { name: 'Show more' })
+      while (await more.count()) await more.first().click()
+      await page.waitForTimeout(500)
+    },
+  },
+  {
+    // The sender's name clicked: the session opens in the app's own tabs, not a browser window.
+    name: 'chat-session-messages-opened',
+    viewports: ['desktop'],
+    title: 'Session-to-session message link, opened',
+    url: (f) => `/?session=${f.sessionMessagesSession}`,
+    ready: 'Ask the changelog reviewer for a wording pass',
+    prepare: async (page) => {
+      const link = page.getByRole('link', { name: 'Review the changelog wording', exact: true })
+      if (!(await link.count())) return // before the inline rows there is no link to follow
+      const target = await link.first().getAttribute('data-session-id')
+      await link.first().click()
+      // The address, not the visible text: the link itself carries the same words.
+      await page.waitForURL((url) => url.searchParams.get('session') === target, { timeout: 10_000 })
+      await page.waitForTimeout(600)
+    },
+  },
+  {
     // Delegation cards in each state (replied, working) in a thread.
     name: 'chat-delegation',
     title: 'Chat with delegation cards',

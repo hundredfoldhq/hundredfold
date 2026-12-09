@@ -44,6 +44,23 @@ describe("blockReasonOf", () => {
     });
   });
 
+  it("reads the operator's comment written after a move from the web, ahead of the comment the move linked", () => {
+    const linked = comment({ id: "wic_00000000aaaa", authorKind: "operator", author: "operator", body: "looks good, go ahead" });
+    const after = comment({ id: "wic_00000000bbbb", authorKind: "operator", author: "operator", body: "Waiting on the vendor key." });
+    const move = event({ detail: { blockerCommentId: linked.id, blockerFollows: true } });
+    const seen: string[] = [];
+    const reason = blockReasonOf(blocked, [move], finder(linked), (id, at) => { seen.push(`${id}@${at}`); return after; });
+    expect(seen).toEqual([`TST-1@${move.createdAt}`]);
+    expect(reason).toMatchObject({ text: after.body, source: "comment", commentId: after.id });
+    expect(blockReasonOf(blocked, [move], finder(linked), () => undefined)).toMatchObject({ commentId: linked.id });
+  });
+
+  it("does not look for a later comment when the move did not ask for one", () => {
+    const blocker = comment();
+    const move = event({ detail: { blockerCommentId: blocker.id } });
+    expect(blockReasonOf(blocked, [move], finder(blocker), () => { throw new Error("not asked"); })).toMatchObject({ commentId: blocker.id });
+  });
+
   it("prefers a legacy note over a comment id on the same move", () => {
     const blocker = comment();
     const move = event({ detail: { note: "the note", blockerCommentId: blocker.id } });

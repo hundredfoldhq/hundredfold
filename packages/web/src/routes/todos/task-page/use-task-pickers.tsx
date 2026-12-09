@@ -14,6 +14,7 @@ import {
 } from "@/lib/api"
 import { operatorSafeTodoError } from "@/lib/todos"
 import type { CloseGateCounts } from "@/lib/legal-targets"
+import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
 import { newTodoEditRequest, invalidateTodoCaches, saveTodoDetailRemote } from "../todo-edit-request"
 import { useSetWorkItemStatus } from "../use-todos"
 import type { MemberCreator } from "@/hooks/use-member-creator-keeps"
@@ -94,7 +95,9 @@ export function useTaskPickers({
   // ── Commit lanes ──────────────────────────────────────────────────────────
 
   const setStatus = useSetWorkItemStatus()
-  const transitionTo = useCallback(
+  /** The commit, after any confirmation: a cascade close asks first (`runConfirmingCascade`), so
+   *  the optimistic row move below waits for the answer. */
+  const commitStatus = useCallback(
     (status: WorkItemStatusWire, options?: { cascade?: boolean }) => {
       if (!id) return
       // On the gesture, not in onSuccess: the row already moves optimistically,
@@ -119,6 +122,14 @@ export function useTaskPickers({
       )
     },
     [id, qc, setStatus, announce],
+  )
+
+  const transitionTo = useCallback(
+    (status: WorkItemStatusWire, options?: { cascade?: boolean }) => {
+      if (!id) return
+      runConfirmingCascade(options?.cascade, id, status, () => commitStatus(status, options))
+    },
+    [id, commitStatus],
   )
 
   const patchField = useCallback(

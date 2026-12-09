@@ -65,6 +65,28 @@ The same engine may appear several times with another profile or model, so
 chains. Only an exact duplicate (same engine, profile and model) is a problem,
 as is a link equal to the target the chain falls back from.
 
+### Applying an employee's chain to their reports
+
+`PATCH /api/org/employees/:name` takes `applyToReports: true` beside `fallback`
+(a chain, or `null` to inherit) and writes that chain to the employee's reports as well, in
+one request. The web editor asks before it does: when a changed chain is saved on an
+employee with reports, it offers "Just this one", "This one and all N", or Cancel.
+
+- **Who:** everyone below the employee on the org map. A direct report is always
+  included, in any department; a deeper one only when it is in the employee's own
+  department, and the walk goes on only through included employees, so another
+  department's team keeps its own chains. Built-in system employees, whose chain is
+  not writable, are left out. `GET /api/org/employees/:name` lists them as
+  `fallbackReports`.
+- **Validity:** each report's chain is checked as its own update, so a chain naming a
+  report's own target is refused for it. One report that cannot take the chain refuses the
+  whole request with a `400` (`failed` names each one, with the reason) and nothing is
+  written, the employee included.
+- **Writes:** only `fallback` goes to the reports, whatever else the request changes on
+  the employee. The response carries `cascade: { changed, failed }`; a report whose file
+  could not be written comes back in `failed` with a `207`, and the rest are still
+  written. Sending the same request again is safe.
+
 A save (`PUT /api/config`, the employee `PATCH`) refuses a duplicate. A config
 that already repeats a target still loads, so an upgrade never stops a gateway
 starting: the repeat is warned about at startup (naming the config path and the

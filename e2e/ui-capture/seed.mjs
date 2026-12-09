@@ -95,6 +95,51 @@ function seedDelegationChat(db) {
   db.prepare('UPDATE sessions SET total_turns = 2, last_activity = ? WHERE id = ?').run(new Date().toISOString(), session.id)
 }
 
+// The "Session messages" chat: a message this session sent into another one, and what came back (a short
+// reply and a long one), for the capture of how session-to-session messages read in the thread.
+function seedSessionMessagesChat(db) {
+  const now = Date.now()
+  const stamp = new Date(now).toISOString()
+  const insertSession = db.prepare(`
+    INSERT INTO sessions (
+      id, engine, source, source_ref, connector, session_key, model, title,
+      prompt_excerpt, status, total_cost, total_turns, last_context_tokens,
+      created_at, last_activity
+    ) VALUES (?, 'claude', 'web', ?, 'web', ?, 'opus', ?, ?, 'idle', 0, 2, 900, ?, ?)
+  `)
+  const chatId = crypto.randomUUID()
+  const peerId = crypto.randomUUID()
+  insertSession.run(chatId, 'sandbox:4', 'web:sandbox:4', 'Session messages', 'Session messages', stamp, stamp)
+  insertSession.run(peerId, 'sandbox:5', 'web:sandbox:5', 'Review the changelog wording', 'Review the changelog wording', stamp, stamp)
+  // A title as long as a pasted prompt makes one: the outgoing row has to keep its own width for it.
+  const longTitle = 'Review the changelog wording against the style notes and the release checklist before the candidate ships to everyone'
+  const longPeerId = crypto.randomUUID()
+  insertSession.run(longPeerId, 'sandbox:6', 'web:sandbox:6', longTitle, longTitle, stamp, stamp)
+  const insert = db.prepare('INSERT INTO messages (id, session_id, role, content, timestamp, seq, tool_call, tool_id, meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+  const longReport = [
+    'I read through the changelog and found three places to tighten:',
+    '',
+    '1. The summary line says "various fixes" without naming any of them.',
+    '2. The migration note is in the middle of the list; it belongs first.',
+    '3. Two entries describe the same change in different words.',
+    '',
+    'I also checked the style notes: headings should be sentence case, and every entry should start with a verb.',
+    'Nothing else needs to change before the release candidate.',
+  ].join('\n')
+  const relay = (text) => JSON.stringify({ kind: 'agent-relay', fromSessionId: peerId, fromLabel: 'reviewer', hops: 1, maxHops: 12, fullMessage: text })
+  const rows = [
+    ['user', 'Ask the changelog reviewer for a wording pass, then tell me what they said.', null, null, null],
+    ['assistant', 'Used mcp__hundredfold__send_to_session', 'mcp__hundredfold__send_to_session', 'tool-1', JSON.stringify({ tool: { input: { sessionId: peerId, message: ['Could you review the changelog wording against the style notes?', '', 'Things to check:', '1. Every entry starts with a verb.', '2. Headings are sentence case.', '3. The migration note comes first.', '4. No two entries describe the same change.'].join('\n') }, output: 'queued' } })],
+    ['notification', '📨 From reviewer: Looking now.', null, null, relay('Looking now.')],
+    ['notification', '📨 From reviewer: I read through the changelog…', null, null, relay(longReport)],
+    ['assistant', 'Used mcp__hundredfold__send_to_session', 'mcp__hundredfold__send_to_session', 'tool-2', JSON.stringify({ tool: { input: { sessionId: longPeerId, message: 'Please also check the release checklist.' }, output: 'queued' } })],
+    ['notification', '📩 Reviewer replied\nThe checklist is complete.', null, null, JSON.stringify({ kind: 'child-reply', employee: 'reviewer', employeeDisplay: 'Reviewer', childSessionId: peerId, fullMessage: 'The checklist is complete; nothing is missing.' })],
+    ['notification', '📩 Reviewer replied\n' + longReport.slice(0, 200), null, null, JSON.stringify({ kind: 'child-reply', employee: 'reviewer', employeeDisplay: 'Reviewer', childSessionId: peerId, fullMessage: longReport })],
+    ['assistant', 'The reviewer found three places to tighten and says nothing else blocks the release candidate.', null, null, JSON.stringify({ assistantPhase: 'final' })],
+  ]
+  rows.forEach(([role, content, toolCall, toolId, meta], i) => insert.run(crypto.randomUUID(), chatId, role, content, now - (rows.length - i) * 60_000, i + 1, toolCall, toolId, meta))
+}
+
 function openDb(repo) {
   const requireFromHundredfold = createRequire(path.join(repo, 'packages/hundredfold/package.json'))
   const Database = requireFromHundredfold('better-sqlite3')
@@ -114,6 +159,7 @@ function seedDb(repo) {
   })
   db.prepare('UPDATE sessions SET total_turns = ?, last_activity = ? WHERE id = ?').run(conversation().length === CONVERSATION.length ? 2 : Math.ceil(conversation().length / 2), new Date().toISOString(), session.id)
   seedDelegationChat(db)
+  seedSessionMessagesChat(db)
   db.close()
 }
 
@@ -193,6 +239,13 @@ async function seedSprints(call, todoIds) {
   await call('POST', '/api/sprints', { name: 'Sprint 2', goal: 'Polish the board' })
   await call('PUT', `/api/work-items/${todoIds[0]}/sprint`, { sprint: active.sprint.id }).catch(() => {})
   await call('POST', `/api/sprints/${active.sprint.id}/start`).catch((err) => console.warn(`sprint start skipped: ${err.message}`))
+  // A second card in a sprint whose name is too long for the card, and one with sub-Todos but no sprint, so a board
+  // capture shows the sprint badge with a count beside it, truncated, and a card with neither.
+  const long = await call('POST', '/api/sprints', { name: 'Quarterly platform hardening and observability sprint, second half' })
+  await call('PUT', `/api/work-items/${todoIds[1]}/sprint`, { sprint: long.sprint.id }).catch(() => {})
+  for (const [parent, titles] of [[todoIds[0], ['Collect the open issues', 'Cut the release candidate', 'Run the smoke suite']], [todoIds[1], ['Proofread the first page']], [todoIds[2], ['Compare the spacing']]]) {
+    for (const title of titles) await call('POST', '/api/work-items', { title, parentId: parent, autoStart: false }).catch((err) => console.warn(`sub-task skipped: ${err.message}`))
+  }
 }
 
 const sandboxSession = (list, n, title) => list.find((s) => s.sourceRef === `sandbox:${n}` || s.title === `#${n} - ${title}`)
@@ -203,7 +256,8 @@ function writeFixtures(repo, list, todos) {
   const chat = sandboxSession(list, 1, 'Chat layout QA')
   const delegation = sandboxSession(list, 2, 'Delegation flow')
   if (chat && todos[0]) mentionTodo(repo, chat.id, todos[0])
-  const ids = { todos, chatSession: chat?.id ?? null, delegationSession: delegation?.id ?? null }
+  const sessionMessages = sandboxSession(list, 4, 'Session messages')
+  const ids = { todos, chatSession: chat?.id ?? null, delegationSession: delegation?.id ?? null, sessionMessagesSession: sessionMessages?.id ?? null }
   fs.writeFileSync(path.join(sandboxHome, 'ui-capture-fixtures.json'), JSON.stringify(ids, null, 2))
 }
 
@@ -232,6 +286,10 @@ async function seedApi(baseUrl, repo) {
         console.warn(`status ${todo.status} for ${workItem.id} skipped: ${err.message}`)
       })
     }
+  }
+  // Two open sub-Todos under the first, so closing it asks before it takes them along.
+  for (const title of ['Collect the changelog entries', 'Run the smoke suite']) {
+    await call('POST', '/api/work-items', { title, priority: 2, parentId: created[0], body: 'Neutral fixture used for interface captures.' })
   }
   await seedAttachments(baseUrl, token, created[0])
   await seedSprints(call, created).catch((err) => console.warn(`sprints skipped: ${err.message}`))

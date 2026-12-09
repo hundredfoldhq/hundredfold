@@ -29,13 +29,16 @@ const OPEN_STATUSES: readonly WorkItemStatusWire[] = [...PIPELINE_STATUSES, ...E
 export const BOARD_PAGE_SIZE = 20
 
 /** Server params for a board scope (pure — unit-tested). Boards show roots
- *  only (§4): children live in the in-place tree tray, not as cards. A sub-board
+ *  only (§4): children live in the in-place tree tray, not as cards, unless the board
+ *  is told to show sub-Todos. A sub-board
  *  is the one exception: it IS one Todo's children (or every level below it), so
  *  it names no department and is not limited to roots. */
-export function boardScopeParams(board: BoardId): { department?: string; rootsOnly?: true; parent?: string; descendantOf?: string } {
-  if (board.kind === "department") return { department: board.slug, rootsOnly: true }
+export function boardScopeParams(board: BoardId, withSubTodos = false): { department?: string; rootsOnly?: true; parent?: string; descendantOf?: string } {
   if (board.kind === "subtree") return board.depth === "all" ? { descendantOf: board.rootId } : { parent: board.rootId }
-  return { rootsOnly: true }
+  // "Show sub-Todos" is the same query without the roots-only limit: the sub-Todos at every depth come back in the
+  // column their status names, counted in its total, alongside the roots.
+  const roots = withSubTodos ? {} : { rootsOnly: true as const }
+  return board.kind === "department" ? { department: board.slug, ...roots } : roots
 }
 
 export interface BoardColumnData {
@@ -62,8 +65,9 @@ async function fetchBoardPage(
   until: string | undefined,
   offset: number,
   personMatch: string | undefined,
+  withSubTodos: boolean,
 ): Promise<BoardPage> {
-  const scope = boardScopeParams(board)
+  const scope = boardScopeParams(board, withSubTodos)
   const r = await api.listWorkItems({
     status,
     ...scope,
@@ -75,7 +79,7 @@ async function fetchBoardPage(
     humanAssignee: personMatch ?? filters.person,
     source: filters.source,
     label: filters.label,
-    sprint: filters.sprint,
+    sprint: filters.sprints,
     q: filters.q,
     since,
     until,
@@ -89,12 +93,20 @@ async function fetchBoardPage(
 
 /** A column's key. The Person filter's wider match, when it has one, is a last element of its own, so the key the URL's filters
  *  build is a prefix of every column showing them (`visible-objects` reads the cache by that prefix). */
-export function boardColumnQueryKey(board: BoardId, status: WorkItemStatusWire, filters: TodoFilters, personMatch?: string): readonly unknown[] {
+export function boardColumnQueryKey(board: BoardId, status: WorkItemStatusWire, filters: TodoFilters, personMatch?: string, withSubTodos = false): readonly unknown[] {
   return [
     "work-items", "board", boardKey(board), status,
-    filters.agent ?? "", filters.person ?? "", filters.department ?? "", filters.source ?? "", filters.date ?? "",
-    filters.label ?? "", filters.sprint ?? "", filters.q ?? "",
+    ...filterKeyParts(filters),
     ...widerPersonMatch(filters.person, personMatch),
+    // Last, and only when on, so the roots-only board's keys are what they were.
+    ...(withSubTodos ? ["with-sub-todos"] : []),
+  ]
+}
+
+function filterKeyParts(filters: TodoFilters): string[] {
+  return [
+    filters.agent ?? "", filters.person ?? "", filters.department ?? "", filters.source ?? "", filters.date ?? "",
+    filters.label ?? "", [...(filters.sprints ?? [])].sort().join("\u0000"), filters.q ?? "",
   ]
 }
 
@@ -102,11 +114,11 @@ function widerPersonMatch(person: string | undefined, personMatch: string | unde
   return personMatch !== undefined && personMatch !== person ? [personMatch] : []
 }
 
-function useBoardColumn(board: BoardId, status: WorkItemStatusWire, filters: TodoFilters, now: number, enabled: boolean, personMatch: string | undefined) {
+function useBoardColumn(board: BoardId, status: WorkItemStatusWire, filters: TodoFilters, now: number, enabled: boolean, personMatch: string | undefined, withSubTodos: boolean) {
   const { since, until } = dateBounds(filters.date, now)
   return useInfiniteQuery({
-    queryKey: boardColumnQueryKey(board, status, filters, personMatch),
-    queryFn: ({ pageParam }) => fetchBoardPage(board, status, filters, since, until, pageParam, personMatch),
+    queryKey: boardColumnQueryKey(board, status, filters, personMatch, withSubTodos),
+    queryFn: ({ pageParam }) => fetchBoardPage(board, status, filters, since, until, pageParam, personMatch, withSubTodos),
     initialPageParam: 0,
     getNextPageParam: (last) => last.nextOffset ?? undefined,
     enabled,
@@ -155,17 +167,17 @@ export interface BoardData {
   closedTotal: number
 }
 
-export function useBoardData(board: BoardId, filters: TodoFilters, now: number, enabled = true): BoardData {
+export function useBoardData(board: BoardId, filters: TodoFilters, now: number, enabled = true, withSubTodos = false): BoardData {
   // Hooks are unconditional: one query per status in fixed order. A status
   // filter leaves only its own column's query on.
   const on = (status: WorkItemStatusWire) => enabled && isColumnInStatusFilter(filters.status, status)
   const personMatch = usePersonMatch(filters.person)
-  const backlog = useBoardColumn(board, "backlog", filters, now, on("backlog"), personMatch)
-  const executing = useBoardColumn(board, "executing", filters, now, on("executing"), personMatch)
-  const inReview = useBoardColumn(board, "in_review", filters, now, on("in_review"), personMatch)
-  const blocked = useBoardColumn(board, "blocked", filters, now, on("blocked"), personMatch)
-  const done = useBoardColumn(board, "done", filters, now, on("done"), personMatch)
-  const cancelled = useBoardColumn(board, "cancelled", filters, now, on("cancelled"), personMatch)
+  const backlog = useBoardColumn(board, "backlog", filters, now, on("backlog"), personMatch, withSubTodos)
+  const executing = useBoardColumn(board, "executing", filters, now, on("executing"), personMatch, withSubTodos)
+  const inReview = useBoardColumn(board, "in_review", filters, now, on("in_review"), personMatch, withSubTodos)
+  const blocked = useBoardColumn(board, "blocked", filters, now, on("blocked"), personMatch, withSubTodos)
+  const done = useBoardColumn(board, "done", filters, now, on("done"), personMatch, withSubTodos)
+  const cancelled = useBoardColumn(board, "cancelled", filters, now, on("cancelled"), personMatch, withSubTodos)
   const queries = [backlog, executing, inReview, blocked, done, cancelled]
 
   return useMemo((): BoardData => {

@@ -5,7 +5,7 @@ import { holdLiveSignalsUntilCommit } from './live-events.js';
 import type { WriteOrigin } from './origin.js';
 import { addresseeOfParent } from './review-addressee.js';
 import { assertDepartmentTakesNewTodos } from './department-archive.js';
-import { getWorkItemSprint } from './sprint-membership.js';
+import { getWorkItemSprint, holdSprintInTxn } from './sprint-membership.js';
 import type { SprintRef } from './sprint-model.js';
 import { appendWorkItemEvent, getWorkItem, MAX_SUBTASK_DEPTH, type WorkItem } from './store.js';
 
@@ -19,11 +19,14 @@ import { appendWorkItemEvent, getWorkItem, MAX_SUBTASK_DEPTH, type WorkItem } fr
  *   - a parent that is the Todo itself or one of its descendants (a cycle);
  *   - a closed parent, as at create: the roll-up gate must not be violable;
  *   - a subtree that would end deeper than the sub-task cap;
- *   - a root that still holds a sprint (sub-tasks follow their root's sprint, so
- *     the sprint has to be cleared first rather than dropped silently);
+ *   - a root that still holds a sprint, unless the new parent's tree is in that
+ *     same sprint (the undo of a detach): sub-tasks follow their root's sprint, so
+ *     any other sprint has to be cleared first rather than dropped silently;
  *   - a finished Todo leaving a closed sprint's root, which keeps it as its
  *     record, and anything joining a root whose sprint is closed. Open work moving
  *     between sprinted roots follows its new root's sprint, and the event says so;
+ *     work detached to a root keeps the open (planned or active) sprint it was
+ *     following, so becoming top-level never drops it out of its sprint;
  *   - joining, or detaching into, an archived department, which takes no new Todos;
  *   - a move that would put part of the subtree across a non-open department's
  *     boundary, or strand an assignee in a department they may not hold Todos in
@@ -135,11 +138,18 @@ function assertDepthFits(item: WorkItem, subtree: readonly TreeRow[], parent: Wo
   }
 }
 
-function assertNoSprint(db: ReturnType<typeof initDb>, item: WorkItem): void {
-  if (item.parentId !== null) return;
-  if (db.prepare('SELECT 1 FROM work_item_sprints WHERE work_item_id = ?').get(item.id)) {
-    throw new ReparentError(`${item.id} is in a sprint, and sub-tasks follow their top-level Todo; take it out of its sprint first`, 'invalid');
-  }
+/** A root that holds its own sprint may only become a sub-task of a Todo whose tree
+ *  is in that same open sprint (the undo of a detach); any other sprint has to be
+ *  cleared first rather than dropped silently, and a closed sprint keeps its
+ *  members as its record. Returns whether the root's own membership is to be
+ *  dropped, since the sub-task follows its new root's. */
+function ownSprintToDrop(db: ReturnType<typeof initDb>, item: WorkItem, parent: WorkItem): boolean {
+  if (item.parentId !== null) return false;
+  const own = db.prepare('SELECT sprint_id FROM work_item_sprints WHERE work_item_id = ?').get(item.id) as { sprint_id: string } | undefined;
+  if (!own) return false;
+  const target = getWorkItemSprint(parent.id);
+  if (target?.id === own.sprint_id && target.status !== 'closed') return true;
+  throw new ReparentError(`${item.id} is in a sprint, and sub-tasks follow their top-level Todo; take it out of its sprint first`, 'invalid');
 }
 
 function assertReviewReachesOwner(item: WorkItem, parent: WorkItem): void {
@@ -169,13 +179,23 @@ function assertMayJoinSprint(item: WorkItem, parent: WorkItem | undefined, to: S
 const sprintIdOf = (ref: SprintRef | null): string | null => (ref ? ref.id : null);
 
 /** The sprint the tree follows before and after, checked and read before the write moves the root. */
-function planSprint(item: WorkItem, subtree: readonly TreeRow[], parent: WorkItem | undefined): Plan['sprint'] {
+function planSprint(item: WorkItem, subtree: readonly TreeRow[], parent: WorkItem | undefined): SprintPlan {
   const from = getWorkItemSprint(item.id);
+  // A sub-task detached to a root takes the open sprint it was following, so it
+  // does not silently fall out of it. A closed sprint is history: nothing new joins it.
+  if (!parent && from && from.status !== 'closed') return { keep: from };
   const to = parent ? getWorkItemSprint(parent.id) : null;
-  if (sprintIdOf(from) === sprintIdOf(to)) return undefined;
+  if (sprintIdOf(from) === sprintIdOf(to)) return {};
   assertMayLeaveSprint(item, subtree, from);
   assertMayJoinSprint(item, parent, to);
-  return { from: from ? from.name : null, to: to ? to.name : null };
+  return { change: { from: from ? from.name : null, to: to ? to.name : null } };
+}
+
+interface SprintPlan {
+  /** The sprint the tree follows before and after, when they differ. */
+  change?: { from: string | null; to: string | null };
+  /** The open sprint a detached Todo carries with it as its own membership. */
+  keep?: SprintRef;
 }
 
 /** An archived department takes no new Todos, so a Todo cannot move into its scope either. */
@@ -193,18 +213,23 @@ interface Plan {
   shift: number;
   /** The sprint the tree follows before and after, when they differ. Read before the write moves the root. */
   sprint?: { from: string | null; to: string | null };
+  /** An open sprint the detached Todo keeps, written once it is a root. */
+  keepSprint?: SprintRef;
+  /** The Todo's own sprint membership, dropped as it becomes a sub-task of a Todo in that same sprint. */
+  dropOwnSprint?: boolean;
 }
 
 /** Every refusal that depends on where the Todo lands, before anything is written. */
-function assertParentAccepts(db: ReturnType<typeof initDb>, item: WorkItem, subtree: readonly TreeRow[], parent: WorkItem, shift: number): void {
+function assertParentAccepts(db: ReturnType<typeof initDb>, item: WorkItem, subtree: readonly TreeRow[], parent: WorkItem, shift: number): boolean {
   assertNoCycle(item, subtree, parent);
   assertParentOpen(parent);
   assertDepthFits(item, subtree, parent, shift);
-  assertNoSprint(db, item);
+  const dropOwnSprint = ownSprintToDrop(db, item, parent);
   const newRoot = parent.rootId === parent.id ? parent : getWorkItem(parent.rootId) ?? parent;
   assertSubtreeFits(item, subtree, newRoot.department, parent.rootId);
   assertScopeTakesWork(db, item, parent, newRoot.department);
   assertReviewReachesOwner(item, parent);
+  return dropOwnSprint;
 }
 
 /** Every refusal, in one place, before anything is written. */
@@ -214,10 +239,15 @@ function planReparent(db: ReturnType<typeof initDb>, item: WorkItem, parent: Wor
   const subtree = subtreeOf(family, item.id);
   const newDepth = parent ? parent.depth + 1 : 0;
   const shift = newDepth - item.depth;
-  if (parent) assertParentAccepts(db, item, subtree, parent, shift);
-  else assertScopeTakesWork(db, item, parent, null);
+  const dropOwnSprint = parent ? assertParentAccepts(db, item, subtree, parent, shift) : false;
+  if (!parent) assertScopeTakesWork(db, item, parent, null);
   const sprint = planSprint(item, subtree, parent);
-  return { subtree, parent, newRootId: parent ? parent.rootId : item.id, newDepth, shift, ...(sprint ? { sprint } : {}) };
+  return {
+    subtree, parent, newRootId: parent ? parent.rootId : item.id, newDepth, shift,
+    ...(sprint.change ? { sprint: sprint.change } : {}),
+    ...(sprint.keep ? { keepSprint: sprint.keep } : {}),
+    ...(dropOwnSprint ? { dropOwnSprint } : {}),
+  };
 }
 
 /** The audit trail: the Todo, each Todo that moved with it, and both parents. */
@@ -233,6 +263,7 @@ function recordReparent(item: WorkItem, plan: Plan, options: ReparentOptions): s
       reparented: { from: item.parentId, to: newParentId, rootFrom: item.rootId, rootTo: plan.newRootId, depth: plan.newDepth },
       ...(moved.length > 0 ? { movedWith: moved } : {}),
       ...(plan.sprint ? { sprint: plan.sprint } : {}),
+      ...(plan.keepSprint ? { sprintKept: plan.keepSprint.name } : {}),
       ...(options.origin ? { origin: options.origin } : {}),
     },
     versionEffect: 'companion',
@@ -252,6 +283,12 @@ function recordReparent(item: WorkItem, plan: Plan, options: ReparentOptions): s
     });
   }
   return parents;
+}
+
+/** The Todo's own membership once it has moved: kept as a root, or dropped as a sub-task of its sprint's tree. */
+function writeOwnSprint(db: ReturnType<typeof initDb>, id: string, plan: Plan): void {
+  if (plan.keepSprint) holdSprintInTxn(db, id, plan.keepSprint.id);
+  if (plan.dropOwnSprint) db.prepare('DELETE FROM work_item_sprints WHERE work_item_id = ?').run(id);
 }
 
 /**
@@ -275,6 +312,7 @@ export function reparentWorkItem(workItemId: string, parentId: string | null, op
     for (const row of plan.subtree) {
       update.run(row.id === id ? newParentId : row.parent_id, plan.newRootId, row.depth + plan.shift, now, row.id);
     }
+    writeOwnSprint(db, id, plan);
     const parents = recordReparent(item, plan, options);
     return { item: getWorkItem(id)!, changed: true, moved: plan.subtree.map((row) => row.id), parents };
   });

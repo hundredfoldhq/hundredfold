@@ -54,14 +54,23 @@ export function sprintRowsAreSound(db: DatabaseType, isLiveTodo: (id: string) =>
   return pairs.every((pair) => isLiveTodo(pair.work_item_id) && sprintIds.has(pair.sprint_id));
 }
 
-/** The `sprint` list filter as a WHERE condition. Membership is held by the
+/** One entry of the `sprint` list filter as a WHERE condition. Membership is held by the
  *  root, so a sub-task is in its root's sprint. `none` is in no sprint,
  *  `active` the running one, anything else a sprint id or (case-insensitive) name. */
-export function sprintFilterCondition(sprint: string): { sql: string; values: string[] } {
+function sprintTermCondition(sprint: string): { sql: string; values: string[] } {
   if (sprint === "none") {
     return { sql: "NOT EXISTS (SELECT 1 FROM work_item_sprints ws WHERE ws.work_item_id = work_items.root_id)", values: [] };
   }
   const member = "EXISTS (SELECT 1 FROM work_item_sprints ws JOIN sprints s ON s.id = ws.sprint_id WHERE ws.work_item_id = work_items.root_id AND ";
   if (sprint === "active") return { sql: `${member}s.status = 'active')`, values: [] };
   return { sql: `${member}(s.id = ? OR s.name = ? COLLATE NOCASE))`, values: [sprint, sprint] };
+}
+
+/** The `sprint` list filter as a WHERE condition: one entry, or several that combine as OR
+ *  (a Todo matches when it is in any named sprint, or in none when `none` is listed). */
+export function sprintFilterCondition(sprint: string | readonly string[]): { sql: string; values: string[] } {
+  const terms = (typeof sprint === "string" ? [sprint] : sprint).map(sprintTermCondition);
+  if (terms.length === 0) return { sql: "1 = 1", values: [] };
+  if (terms.length === 1) return terms[0];
+  return { sql: `(${terms.map((term) => term.sql).join(" OR ")})`, values: terms.flatMap((term) => term.values) };
 }

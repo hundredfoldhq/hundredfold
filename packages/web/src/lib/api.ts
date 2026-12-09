@@ -92,6 +92,7 @@ export interface Employee {
   remoteUser?: string;
   remoteClaudeConfigDir?: string; // the employee's Claude profile directory on that host
   fallback?: import("@hundredfold/fallback-chain-wire").FallbackWrittenEntry[]; // chain override; absent inherits, [] is none
+  fallbackReports?: string[]; // who a fallback saved with applyToReports reaches: the employee's reports, by the gateway's rules
 }
 
 /** Editable employee fields accepted by PATCH /api/org/employees/:name; `name` is immutable and omitted. */
@@ -107,6 +108,20 @@ export interface EmployeeUpdate {
   cliFlags?: string[];
   alwaysNotify?: boolean;
   fallback?: import("@hundredfold/fallback-chain-wire").FallbackWrittenEntry[] | null; // null removes the override (inherit)
+  /** Not a field: with `fallback`, writes that chain to the employee's reports too. */
+  applyToReports?: boolean;
+}
+
+/** What `applyToReports` did: the reports written, and those whose file could not be (the status is 207 then). */
+/** What `applyToChildren` on a session update did to the sessions beneath it. */
+export interface SessionFallbackCascade {
+  changed: { sessionId: string; employee: string | null; title: string | null }[]
+  failed: { sessionId: string; error: string }[]
+}
+
+export interface FallbackCascadeResult {
+  changed: string[];
+  failed: { name: string; error: string }[];
 }
 
 export interface OrgWarning {
@@ -588,11 +603,13 @@ export interface LinkedSessionWire {
   status?: string
   title?: string | null
   lastActivity?: string | null
+  /** Stopped on purpose and not started since: still `idle`, but it takes no message. */
+  stopped?: boolean
   [key: string]: unknown
 }
 
 /** Todo list params that pass straight through as a same-named query param. */
-const TODO_LIST_PARAMS = ["status", "assignee", "humanAssignee", "department", "source", "needsAttentionFor", "since", "until", "q", "createdBy", "label", "sprint", "order", "offset", "parent", "descendantOf"] as const
+const TODO_LIST_PARAMS = ["status", "assignee", "humanAssignee", "department", "source", "needsAttentionFor", "since", "until", "q", "createdBy", "label", "order", "offset", "parent", "descendantOf"] as const
 
 export const api = {
   listWorkspaces: () => get<WorkspaceInfo[]>('/api/instances'),
@@ -674,8 +691,8 @@ export const api = {
   getSessionWaits: (id: string, signal?: AbortSignal) =>
     get<SessionWaitsResponse>(`/api/sessions/${encodeURIComponent(id)}/waits`, signal ? { signal } : undefined),
   getSessionChildren: (id: string) => get<Record<string, unknown>[]>(`/api/sessions/${id}/children`),
-  updateSession: (id: string, data: { title?: string; engine?: string; profile?: string | null; model?: string; effortLevel?: string; fallbackMode?: 'fallback' | 'fallback-children' | 'auto-resume'; fallbackTarget?: { engine: string; model: string } | null }) =>
-    put<Record<string, unknown>>(`/api/sessions/${id}`, data),
+  updateSession: (id: string, data: { title?: string; engine?: string; profile?: string | null; model?: string; effortLevel?: string; fallbackMode?: 'fallback' | 'fallback-children' | 'auto-resume'; fallbackTarget?: { engine: string; model: string } | null; applyToChildren?: boolean }) =>
+    put<Record<string, unknown> & { cascade?: SessionFallbackCascade }>(`/api/sessions/${id}`, data),
   archiveSession: (id: string) => post<Record<string, unknown>>(`/api/sessions/${id}/archive`, {}),
   unarchiveSession: (id: string) => post<Record<string, unknown>>(`/api/sessions/${id}/unarchive`, {}),
   deleteSession: (id: string) => del<Record<string, unknown>>(`/api/sessions/${id}`),
@@ -702,7 +719,7 @@ export const api = {
   /** PATCH an employee's editable fields. `name` is immutable and must not be sent.
    *  Returns the updated employee as re-scanned from disk. */
   updateEmployee: (name: string, data: EmployeeUpdate) =>
-    patch<{ status: string; employee: Employee | null }>(
+    patch<{ status: string; employee: Employee | null; cascade?: FallbackCascadeResult }>(
       `/api/org/employees/${name}`,
       data,
     ),
@@ -760,14 +777,16 @@ export const api = {
     /** Every Todo strictly below this one, the Todo itself left out. */
     descendantOf?: string
     label?: string
-    /** A sprint id or name, `active`, or `none`. */
-    sprint?: string
+    /** A sprint id or name, `active`, or `none`; a list shows the Todos in any of them. */
+    sprint?: string | readonly string[]
     kept?: boolean
     /** `closed`: newest-closed first (done and cancelled lists). */
     order?: "closed"
   }, signal?: AbortSignal) => {
     const q = new URLSearchParams()
     for (const key of TODO_LIST_PARAMS) if (params?.[key]) q.set(key, String(params[key]))
+    // `sprint` repeats, one param per entry (names may hold commas).
+    for (const sprint of typeof params?.sprint === "string" ? [params.sprint] : params?.sprint ?? []) q.append("sprint", sprint)
     for (const flag of ["rootsOnly", "kept"] as const) if (params?.[flag]) q.set(flag, "true")
     q.set("limit", String(params?.limit ?? 20))
     return get<WorkItemListWire>(`/api/work-items?${q.toString()}`, signal ? { signal } : undefined)
@@ -842,6 +861,8 @@ export const api = {
     priority?: number
     dueAt?: string
     labels?: string[]
+    /** A sprint id or name. Left out, a top-level Todo joins the active sprint; `null` creates it in none. */
+    sprint?: string | null
   }) =>
     post<{ workItem: WorkItemFullWire }>("/api/work-items", input),
   /** A board member names or clears the person responsible (`@operator`, `user:<id>`, null); the member source maps it to
