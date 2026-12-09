@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { BLOCKED_NEEDS_COMMENT, BLOCKED_NOTE_RETIRED } from "../../work-items/blocker-comment.js";
 import { api, ctx, makeReq, makeRes, operatorHeaders, reg, store, toolHeaders } from "./helpers/work-items-route-harness.js";
 
 /* The board's design contract (design-doc §5/§6) requires the human-only
@@ -34,7 +35,7 @@ describe("PUT /api/work-items/:id/status — the operator human-surface lane (To
     expect(cap.body.workItem).toMatchObject(expectedItem);
   });
 
-  it("still records the note when the operator PUT provides one", async () => {
+  it("refuses a note on an operator PUT to blocked: the reason is a comment now", async () => {
     const item = store.createWorkItem({ title: "Block with note", status: "executing" });
     const cap = makeRes();
     await api.handleApiRequest(
@@ -42,11 +43,9 @@ describe("PUT /api/work-items/:id/status — the operator human-surface lane (To
       cap.res,
       ctx,
     );
-    expect(cap.status).toBe(200);
-    expect(store.listWorkItemEvents(item.id).at(-1)).toMatchObject({
-      toStatus: "blocked",
-      detail: { note: "needs owner call" },
-    });
+    expect(cap.status).toBe(400);
+    expect(cap.body.error).toBe(BLOCKED_NOTE_RETIRED);
+    expect(store.getWorkItem(item.id)?.status).toBe("executing");
   });
 
   it.each([
@@ -96,23 +95,23 @@ describe("PUT /api/work-items/:id/status — the operator human-surface lane (To
     expect(store.getWorkItem(closed.id)?.status).toBe("done");
   });
 
-  it("keeps the agent lane demanding a note to block, which the operator PUT lane does not", async () => {
+  it("keeps the agent lane demanding a posted blocker to block, which the operator PUT lane does not", async () => {
     const caller = reg.createSession({
       engine: "codex",
       source: "web",
       sourceRef: "agent-lane-pin",
       employee: "platform-worker",
     });
-    const owned = store.createWorkItem({ title: "Agent block needs a note", status: "executing", assignee: "platform-worker" });
+    const owned = store.createWorkItem({ title: "Agent block needs a comment", status: "executing", assignee: "platform-worker" });
 
-    const noteLess = makeRes();
+    const unexplained = makeRes();
     await api.handleApiRequest(
       makeReq("POST", `/api/work-items/${owned.id}/status`, { status: "blocked" }, toolHeaders(caller.id)),
-      noteLess.res,
+      unexplained.res,
       ctx,
     );
-    expect(noteLess.status).toBe(400);
-    expect(noteLess.body.error).toMatch(/note is required/);
+    expect(unexplained.status).toBe(400);
+    expect(unexplained.body.error).toBe(BLOCKED_NEEDS_COMMENT);
     expect(store.getWorkItem(owned.id)?.status).toBe("executing");
   });
 });

@@ -135,12 +135,12 @@ describe("the operator surface still emits once, not twice", () => {
     expect(events[0]).toMatchObject({ entity: "todo", id: item.id, version: written.version });
   });
 
-  it("a same-status operator note still emits its one event", async () => {
-    const item = store.createWorkItem({ title: "blocked with a reason", status: "blocked" });
+  it("a same-status operator restatement of a stop still emits its one event", async () => {
+    const item = store.createWorkItem({ title: "blocked, restated", status: "blocked" });
 
     const cap = makeRes();
     await api.handleApiRequest(
-      makeReq("PUT", `/api/work-items/${item.id}/status`, { status: "blocked", note: "still waiting" }, operatorHeaders),
+      makeReq("PUT", `/api/work-items/${item.id}/status`, { status: "blocked", unblockHint: { what: "pick a vendor", who: "the operator" } }, operatorHeaders),
       cap.res,
       ctx,
     );

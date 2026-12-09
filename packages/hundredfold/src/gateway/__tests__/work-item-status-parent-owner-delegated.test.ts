@@ -210,7 +210,7 @@ describe("the parent's owner accepting a delegated child", () => {
     /** The owner pauses the delegated child and resumes it: both moves are the owner's. */
     async function pauseAndResume(childId: string) {
       const owner = await sessionOf("owner-dev");
-      expect((await statusPost(owner.id, childId, { status: "blocked", note: "Pausing while the parent re-plans" })).status).toBe(200);
+      expect((await statusPost(owner.id, childId, { status: "blocked" })).status).toBe(200);
       expect((await statusPost(owner.id, childId, { status: "executing" })).status).toBe(200);
       expect(lastMove(childId).detail).toMatchObject({ actorEmployee: "owner-dev" });
       return owner;
@@ -225,7 +225,9 @@ describe("the parent's owner accepting a delegated child", () => {
 
       expect([res.status, statusOf(child.id)]).toEqual([200, "done"]);
       expect(lastMove(child.id).detail).toMatchObject({ parentOwner: true, actorEmployee: "owner-dev" });
+      // The pause's own blocker comment, then the acceptance; the moves themselves post nothing.
       expect(listComments(child.id).comments.map((comment) => comment.body)).toEqual([
+        "Pausing until the plan settles.",
         "Accepted as done by owner-dev, who owns the parent Todo. Reason: Integrated into the parent branch",
       ]);
     });
@@ -313,7 +315,7 @@ describe("the parent's owner accepting a delegated child", () => {
     it("closes from executing a child the producer reworked and paused, though the owner bounced it", async () => {
       const { child, producer } = await delegatedChild("Bounced, producer paused and resumed", "in_review");
       const owner = await bounce(child.id);
-      expect((await statusPost(producer.id, child.id, { status: "blocked", note: "Waiting on a dependency" })).status).toBe(200);
+      expect((await statusPost(producer.id, child.id, { status: "blocked" })).status).toBe(200);
       expect((await statusPost(producer.id, child.id, { status: "executing" })).status).toBe(200);
       const res = await statusPost(owner.id, child.id, accept);
       expect([res.status, statusOf(child.id)]).toEqual([200, "done"]);
@@ -352,7 +354,7 @@ describe("the parent's owner accepting a delegated child", () => {
     it("does not accept for an owner whose pause was resumed by the operator, the producer idle, closing it without review", async () => {
       const { child } = await delegatedChild("Paused, operator resume");
       const owner = await sessionOf("owner-dev");
-      expect((await statusPost(owner.id, child.id, { status: "blocked", note: "Pausing while the parent re-plans" })).status).toBe(200);
+      expect((await statusPost(owner.id, child.id, { status: "blocked" })).status).toBe(200);
       transition(child.id, "executing", "operator", { manual: true });
       closedUnreviewed(await statusPost(owner.id, child.id, accept), child.id);
     });

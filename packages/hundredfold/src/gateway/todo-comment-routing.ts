@@ -198,7 +198,7 @@ function wakeUnrostered(context: ApiContext, item: WorkItem, comment: WorkItemCo
   }
   if (!byOperator) {
     reportFailedWake(comment, name, `Only the operator can tag the org root, ${root.name}. `
-      + `To put something in front of the operator, block the Todo with a note saying what is needed.`);
+      + `To put something in front of the operator, comment on the Todo saying what is needed and @mention the operator, then block the Todo.`);
     return undefined;
   }
   return wakeOne(context, item, comment, null, name);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { api, ctx, makeReq, makeRes, reg, store, toolHeaders } from "./helpers/work-items-route-harness.js";
+import { api, ctx, makeReq, makeRes, postBlockerComment, reg, store, toolHeaders } from "./helpers/work-items-route-harness.js";
 
 /* The kind decides where a block lands, so the route is where an
  * unrecognized one has to stop — a silent fallback would route work somewhere
@@ -9,9 +9,11 @@ describe("POST /api/work-items/:id/status — blockKind", () => {
 
   async function block(itemId: string, blockKind?: string) {
     const cap = makeRes();
-    const body = { status: "blocked", note: "waiting on the other thing", ...(blockKind ? { blockKind } : {}) };
+    const body = { status: "blocked", ...(blockKind ? { blockKind } : {}) };
+    const mover = session();
+    postBlockerComment(itemId, mover.id, "Waiting on the other thing.");
     await api.handleApiRequest(
-      makeReq("POST", `/api/work-items/${itemId}/status`, body, toolHeaders(session().id)),
+      makeReq("POST", `/api/work-items/${itemId}/status`, body, toolHeaders(mover.id)),
       cap.res,
       ctx,
     );

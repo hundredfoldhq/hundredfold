@@ -2,9 +2,10 @@ import type { JsonObject, SessionDeliveryPayload } from "../shared/types.js";
 import { initDb } from "../shared/db.js";
 import { getSession } from "../sessions/registry.js";
 import type { ChildSettleRow } from "./child-settles.js";
+import { moveBlockerText } from "./block-reason.js";
 import { getWorkItem, type WorkItem } from "./store.js";
 
-/** How much of the move's note a wake carries; the child's own comments hold the rest. */
+/** How much of the move's note (a move to blocked: its blocker comment) a wake carries; the child's own comments hold the rest. */
 export const CHILD_SETTLE_NOTE_MAX_CHARS = 500;
 const DISPLAY_TITLE_MAX_CHARS = 120;
 
@@ -53,13 +54,13 @@ function describeMover(row: ChildSettleRow): string {
 
 function settledChild(row: ChildSettleRow): SettledChild {
   const child = getWorkItem(row.childId);
-  const note = eventDetail(row.eventId).note;
+  const note = moveBlockerText(row.childId, eventDetail(row.eventId));
   return {
     row,
     title: child?.title ?? row.childId,
     now: child && child.status !== row.toStatus ? child.status : undefined,
     mover: describeMover(row),
-    note: typeof note === "string" && note.trim() ? clip(note, CHILD_SETTLE_NOTE_MAX_CHARS) : undefined,
+    note: note ? clip(note, CHILD_SETTLE_NOTE_MAX_CHARS) : undefined,
   };
 }
 

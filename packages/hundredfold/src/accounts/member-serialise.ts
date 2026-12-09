@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { compactWorkItem, workItemTreePayload, type WorkItemTreeNodePayload } from "../gateway/work-item-payload.js";
 import { listAttachments, type WorkItemAttachment } from "../work-items/attachments.js";
+import { blockReasonOf, type TodoBlockReason } from "../work-items/block-reason.js";
 import { commentsTail, type WorkItemComment } from "../work-items/comments.js";
 import { recoveryByItem } from "../work-items/recovery-rows.js";
 import { getWorkItemLabels, labelSets, type Label } from "../work-items/labels.js";
@@ -387,6 +388,11 @@ function membersNamed(identities: ReadonlyArray<string | null | undefined>): Rec
   return named;
 }
 
+function memberBlockReason(item: WorkItem, viewer: Viewer): TodoBlockReason | null {
+  const reason = blockReasonOf(item, listWorkItemEvents(item.id));
+  return reason && { ...reason, actor: reason.actor === null ? null : memberWho(reason.actor, viewer) };
+}
+
 /** `GET /api/member/todos/:id`: the operator's detail shape (comments and events included) minus the session fields. */
 export function memberDetailPayload(viewer: Viewer, item: WorkItem): Record<string, unknown> {
   const events = memberEvents(listWorkItemEvents(item.id), item.createdBy, viewer);
@@ -406,6 +412,9 @@ export function memberDetailPayload(viewer: Viewer, item: WorkItem): Record<stri
     kept: false,
     attentionLane: null,
     reviewAddressee: reviewAddressee(item),
+    // The reason a blocked Todo states. A member who reads this Todo reads its comments above, so the blocker comment's
+    // text is theirs too; who stated it goes through the same actor rule as every other author.
+    blockReason: memberBlockReason(item, viewer),
     ...stop,
   };
 }

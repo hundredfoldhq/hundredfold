@@ -143,7 +143,8 @@ describe("unassigning respects the Todo's state", () => {
   it.each(["blocked", "in_review"] as const)("clears a %s Todo and keeps its status", async (status) => {
     const item = workItems.createWorkItem({ title: `unassign ${status}`, assignee: "holder", status: "executing" });
     const session = sessionOf("holder", `state-${status}`);
-    const moved = await call("POST", `/api/work-items/${item.id}/status`, { status, note: "parked" }, callerHeaders(session.id));
+    if (status === "blocked") await call("POST", `/api/work-items/${item.id}/comments`, { body: "Parked until the vendor answers." }, callerHeaders(session.id));
+    const moved = await call("POST", `/api/work-items/${item.id}/status`, status === "blocked" ? { status } : { status, note: "parked" }, callerHeaders(session.id));
     if (moved.status >= 400) throw new Error(`could not move to ${status}: ${JSON.stringify(moved.body)}`);
     const response = await call("POST", `/api/work-items/${item.id}/assign`, { assignee: "@unassigned" }, callerHeaders(session.id));
     expect(response.status).toBe(200);

@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { BLOCKED_NOTE_RETIRED } from "../../work-items/blocker-comment.js";
 import { api, ctx, makeReq, makeRes, operatorHeaders, reg, store, toolHeaders } from "./helpers/work-items-route-harness.js";
 
 describe("PUT/POST /api/work-items/:id/status — the operator authority lane", () => {
@@ -72,36 +73,23 @@ describe("PUT/POST /api/work-items/:id/status — the operator authority lane", 
     expect(store.getWorkItem(item.id)?.status).toBe("done");
   });
 
-  it.each(["blocked"] as const)(
-    "records a same-status %s note through the operator PUT lane (the banner's asked-for-after reason)",
-    async (status) => {
-      // Design-doc §5: a drop into Blocked commits immediately and the
-      // reason is asked for AFTER, in the opened task page's banner. That write
-      // is a same-status PUT with a note — it must land as a reason-carrying
-      // event (toStatus = the current status so the reason line reads it), not
-      // vanish in the transition() same-status no-op.
-      const item = store.createWorkItem({ title: `Reasonless ${status}`, status });
-      const before = store.getWorkItem(item.id)!.version;
-      const cap = makeRes();
+  it("refuses a note on a same-status blocked PUT and writes nothing: the reason is a comment now", async () => {
+    const item = store.createWorkItem({ title: "Reasonless blocked", status: "blocked" });
+    const before = store.getWorkItem(item.id)!.version;
+    const events = store.listWorkItemEvents(item.id).length;
+    const cap = makeRes();
 
-      await api.handleApiRequest(
-        makeReq("PUT", `/api/work-items/${item.id}/status`, { status, note: "Waiting on vendor keys" }, operatorHeaders),
-        cap.res,
-        ctx,
-      );
+    await api.handleApiRequest(
+      makeReq("PUT", `/api/work-items/${item.id}/status`, { status: "blocked", note: "Waiting on vendor keys" }, operatorHeaders),
+      cap.res,
+      ctx,
+    );
 
-      expect(cap.status).toBe(200);
-      expect(cap.body.workItem.status).toBe(status);
-      const event = store.listWorkItemEvents(item.id).at(-1);
-      expect(event).toMatchObject({
-        kind: "note",
-        toStatus: status,
-        actor: "operator",
-      });
-      expect(event?.detail?.note).toBe("Waiting on vendor keys");
-      expect(store.getWorkItem(item.id)!.version).toBeGreaterThan(before);
-    },
-  );
+    expect(cap.status).toBe(400);
+    expect(cap.body.error).toBe(BLOCKED_NOTE_RETIRED);
+    expect(store.listWorkItemEvents(item.id)).toHaveLength(events);
+    expect(store.getWorkItem(item.id)!.version).toBe(before);
+  });
 
   it("keeps a same-status operator PUT WITHOUT a note a plain no-op", async () => {
     const item = store.createWorkItem({ title: "No-op blocked", status: "blocked" });

@@ -560,13 +560,15 @@ describe("work-item tools — integration against the real API + store", () => {
     expect(store.getWorkItem(backlog.id)?.status).toBe("backlog");
 
     const unowned = store.createWorkItem({ title: "Assigned to someone else", status: "backlog", assignee: "platform-dev", source: "session" });
-    const reported = (await tool("update_work_item").handler({ id: unowned.id, status: "blocked", note: "waiting" }, ctxFor(other.id))) as {
+    await tool("comment_work_item").handler({ id: unowned.id, body: "Waiting on a reply." }, ctxFor(other.id));
+    const reported = (await tool("update_work_item").handler({ id: unowned.id, status: "blocked" }, ctxFor(other.id))) as {
       workItem: { status: string };
     };
     expect(reported.workItem.status).toBe("blocked");
 
     const owned = store.createWorkItem({ title: "Owner may report blocked", status: "backlog", assignee: "platform-dev", source: "session" });
-    const blocked = (await tool("update_work_item").handler({ id: owned.id, status: "blocked", note: "waiting on input" }, ctxFor(owner.id))) as {
+    await tool("comment_work_item").handler({ id: owned.id, body: "Waiting on input." }, ctxFor(owner.id));
+    const blocked = (await tool("update_work_item").handler({ id: owned.id, status: "blocked" }, ctxFor(owner.id))) as {
       workItem: { status: string };
     };
     expect(blocked.workItem.status).toBe("blocked");
