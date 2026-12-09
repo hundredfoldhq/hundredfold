@@ -163,6 +163,21 @@ describe("T2: the owner session of a Todo is never one detached from it", () => 
     expect(targets()).not.toContain(s);
   });
 
+  // The detach cuts off the delegates S has at that moment; a producer parented to S afterwards is covered by the gate alone.
+  it("gives S no escalation for a quiet child whose producer was started under S after the detach", () => {
+    const { parent, s } = treeCreatedBy();
+    detach(parent.id, s);
+    const lateChild = executingTodo(WORKER, parent.id);
+    sessionOn(WORKER, lateChild.id, { parent: s });
+
+    offset = 16 * MIN;
+    watch.sweepQuietTodos(deps);
+    offset = 40 * MIN;
+    watch.sweepQuietTodos(deps);
+
+    expect(deliveries().filter((delivery) => delivery.sourceId === lateChild.id).map((delivery) => delivery.targetSessionId)).not.toContain(s);
+  });
+
   it("escalates to S for the same quiet child while it is attached", () => {
     const { s } = treeCreatedBy();
 
