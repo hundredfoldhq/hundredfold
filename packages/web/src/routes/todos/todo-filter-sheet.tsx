@@ -6,7 +6,7 @@ import { EmployeeAvatar } from "@/components/ui/employee-avatar"
 import { TodoDialog } from "./todo-dialog"
 import { DATE_OPTIONS, DUE_OPTIONS, SOURCE_OPTIONS, STATUS_OPTIONS } from "./filter-options"
 import { useLabelRegistry } from "./use-todos"
-import { sprintChoices, sprintFilterLabel, toggleSprintFilter, useSprints } from "./sprints/use-sprints"
+import { sprintChoices, sprintEntryLabel, sprintFilterLabel, sprintSelected, toggleSprintFilter, unlistedSprintEntries, useSprints } from "./sprints/use-sprints"
 import { agentFilterLabel, OPERATOR_ASSIGNEE, UNASSIGNED_FILTER } from "./util"
 import { HumanAvatar } from "@/components/ui/human-avatar"
 import { memberIdentity } from "@/lib/accounts-api"
@@ -65,7 +65,7 @@ export function TodoFilterSheet({
     setPanel("root")
   }
   // Sprints combine: a tap ticks or unticks a row and the panel stays open; "Any sprint" clears and returns.
-  const toggleSprint = (entry: string) => onChange({ ...filters, sprints: toggleSprintFilter(filters.sprints, entry) })
+  const toggleSprint = (entry: string) => onChange({ ...filters, sprints: toggleSprintFilter(filters.sprints, entry, sprints.data) })
 
   return (
     <TodoDialog
@@ -217,17 +217,23 @@ export function TodoFilterSheet({
               Any sprint<Selection selected={!filters.sprints?.length} />
             </button>
             <button type="button" onClick={() => toggleSprint("active")} className={ROW_CLASS}>
-              Active sprint<Selection selected={filters.sprints?.includes("active") ?? false} />
+              Active sprint<Selection selected={sprintSelected(filters.sprints, "active", sprints.data)} />
             </button>
             <button type="button" onClick={() => toggleSprint("none")} className={ROW_CLASS}>
-              Not in a sprint<Selection selected={filters.sprints?.includes("none") ?? false} />
+              Not in a sprint<Selection selected={sprintSelected(filters.sprints, "none", sprints.data)} />
             </button>
             {/* Open sprints, then the last five closed, as the desktop chip lists them. */}
             {sprintChoices(sprints.data).map((sprint) => (
               <button key={sprint.id} type="button" onClick={() => toggleSprint(sprint.id)} className={ROW_CLASS}>
                 <span className="min-w-0 truncate">{sprint.name}</span>
                 <span className="flex-none text-[12px] text-[var(--text-quaternary)]">{sprint.status}</span>
-                <Selection selected={filters.sprints?.includes(sprint.id) ?? false} />
+                <Selection selected={sprintSelected(filters.sprints, sprint.id, sprints.data)} />
+              </button>
+            ))}
+            {unlistedSprintEntries(filters.sprints, sprints.data).map((entry) => (
+              <button key={entry} type="button" onClick={() => toggleSprint(entry)} className={ROW_CLASS}>
+                <span className="min-w-0 truncate text-[var(--text-secondary)]">{sprintEntryLabel(entry, sprints.data)}</span>
+                <Selection selected />
               </button>
             ))}
             {onManageSprints && (

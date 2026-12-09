@@ -82,7 +82,7 @@ export function useSetWorkItemSprint() {
 
 /** What the Sprint chip reads for one chosen entry. A sprint the registry no longer lists
  *  still reads as set, so the operator can see why the board is empty. */
-function sprintEntryLabel(value: string, sprints: SprintWire[] | undefined): string {
+export function sprintEntryLabel(value: string, sprints: SprintWire[] | undefined): string {
   if (value === "none") return "No sprint"
   const sprint = resolveSprintFilter(sprints, value)
   if (value === "active") return sprint ? `${sprint.name} (active)` : "Active sprint"
@@ -96,10 +96,30 @@ export function sprintFilterLabel(values: readonly string[] | undefined, sprints
   return labels.length <= 2 ? labels.join(", ") : `${labels[0]} +${labels.length - 1}`
 }
 
+/** Chosen entries the menu has no row for (a closed sprint past the newest five, a deleted sprint, a stale link), so each
+ *  can still be unticked. */
+export function unlistedSprintEntries(selected: readonly string[] | undefined, sprints: SprintWire[] | undefined): string[] {
+  const offered = sprintChoices(sprints)
+  return (selected ?? []).filter((entry) =>
+    entry !== "active" && entry !== "none" && !offered.some((s) => s.id === entry || s.name.toLowerCase() === entry.toLowerCase()))
+}
+
+/** Whether a chosen entry names the sprint `value` (an id, `active` or `none`): the same word, or the sprint's id or name. */
+function entryMatches(entry: string, value: string, sprints: SprintWire[] | undefined): boolean {
+  if (entry === value) return true
+  const sprint = sprints?.find((s) => s.id === value)
+  return !!sprint && (entry === sprint.id || entry.toLowerCase() === sprint.name.toLowerCase())
+}
+
+/** Whether the selection holds `value`, however a link spelled it (an id or a sprint's name). */
+export function sprintSelected(selected: readonly string[] | undefined, value: string, sprints: SprintWire[] | undefined): boolean {
+  return (selected ?? []).some((entry) => entryMatches(entry, value, sprints))
+}
+
 /** The selection with `value` added, or taken out when it is already in. Empty reads as no filter. */
-export function toggleSprintFilter(selected: readonly string[] | undefined, value: string): string[] | undefined {
+export function toggleSprintFilter(selected: readonly string[] | undefined, value: string, sprints?: SprintWire[]): string[] | undefined {
   const current = selected ?? []
-  const next = current.includes(value) ? current.filter((entry) => entry !== value) : [...current, value]
+  const next = sprintSelected(current, value, sprints) ? current.filter((entry) => !entryMatches(entry, value, sprints)) : [...current, value]
   return next.length > 0 ? next : undefined
 }
 

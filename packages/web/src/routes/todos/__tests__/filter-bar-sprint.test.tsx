@@ -115,6 +115,26 @@ describe("the Sprint chip (desktop)", () => {
   })
 })
 
+describe("an entry the menu does not list", () => {
+  it("gets its own ticked row on the chip, so it can be unticked beside a real sprint", async () => {
+    setMobile(false)
+    mount({ status: "open", sprints: ["spr_gone", NEXT.id] })
+    openChip()
+    fireEvent.click(await screen.findByTestId("filter-sprint-spr_gone"))
+    expect(latest.sprints).toEqual([NEXT.id])
+  })
+
+  it("gets one on the phone sheet too", async () => {
+    setMobile(true)
+    mount({ status: "open", sprints: ["spr_gone", NEXT.id] })
+    fireEvent.click(screen.getByRole("button", { name: "Filter todos" }))
+    const sheet = await screen.findByRole("dialog", { name: "Filter todos" })
+    fireEvent.click(within(sheet).getByRole("button", { name: /^Sprint/ }))
+    fireEvent.click(await within(sheet).findByRole("button", { name: /^Sprint$/ }))
+    expect(latest.sprints).toEqual([NEXT.id])
+  })
+})
+
 describe("the Sprint panel (phone sheet)", () => {
   it("ticks rows in place, then Any sprint clears and returns to the list", async () => {
     setMobile(true)

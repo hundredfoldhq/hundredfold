@@ -1,7 +1,7 @@
 import { DropdownMenuItem, DropdownMenuLabel } from "@/components/ui/dropdown-menu"
 import type { SprintWire } from "@/lib/sprint-api"
 import { MenuCheck } from "../filter-chips"
-import { splitSprintChoices } from "./use-sprints"
+import { sprintEntryLabel, sprintSelected, splitSprintChoices, unlistedSprintEntries } from "./use-sprints"
 
 /* The board's Sprint chip menu: any sprint (clears the choice), then a tick-list of
  * the running one (which follows the sprint as sprints roll over, so it is the one
@@ -19,7 +19,7 @@ export function SprintFilterItems({ value, sprints, onChoose, onManage, itemClas
   itemClassName: string
 }) {
   const { open, closed } = splitSprintChoices(sprints)
-  const on = (entry: string) => value?.includes(entry) ?? false
+  const on = (entry: string) => sprintSelected(value, entry, sprints)
   return (
     <>
       <DropdownMenuItem className={itemClassName} data-testid="filter-sprint-any" onClick={() => onChoose(undefined)}>
@@ -38,6 +38,7 @@ export function SprintFilterItems({ value, sprints, onChoose, onManage, itemClas
           <MenuCheck on={on(sprint.id)} />
         </DropdownMenuItem>
       ))}
+      <UnlistedSprintItems value={value} sprints={sprints} onChoose={onChoose} itemClassName={itemClassName} />
       {closed.length > 0 && (
         <DropdownMenuLabel className="px-3 pb-1 pt-2 text-[length:var(--text-caption1)] font-semibold uppercase tracking-[0.06em] text-[var(--text-tertiary)]">
           Closed
@@ -54,6 +55,25 @@ export function SprintFilterItems({ value, sprints, onChoose, onManage, itemClas
           Manage sprints…
         </DropdownMenuItem>
       )}
+    </>
+  )
+}
+
+/** Chosen entries the list above has no row for, ticked, so each can be unticked. */
+function UnlistedSprintItems({ value, sprints, onChoose, itemClassName }: {
+  value: readonly string[] | undefined
+  sprints: SprintWire[] | undefined
+  onChoose: (sprint: string) => void
+  itemClassName: string
+}) {
+  return (
+    <>
+      {unlistedSprintEntries(value, sprints).map((entry) => (
+        <DropdownMenuItem key={entry} className={itemClassName} data-testid={`filter-sprint-${entry}`} onSelect={keepOpen} onClick={() => onChoose(entry)}>
+          <span className="truncate text-[var(--text-secondary)]">{sprintEntryLabel(entry, sprints)}</span>
+          <MenuCheck on />
+        </DropdownMenuItem>
+      ))}
     </>
   )
 }

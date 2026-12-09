@@ -237,7 +237,7 @@ export function FilterBar({
           <SprintFilterItems
             value={filters.sprints}
             sprints={sprints.data}
-            onChoose={(sprint) => onChange({ ...filters, sprints: sprint === undefined ? undefined : toggleSprintFilter(filters.sprints, sprint) })}
+            onChoose={(sprint) => onChange({ ...filters, sprints: sprint === undefined ? undefined : toggleSprintFilter(filters.sprints, sprint, sprints.data) })}
             onManage={onManageSprints}
             itemClassName={ITEM_CLASS}
           />

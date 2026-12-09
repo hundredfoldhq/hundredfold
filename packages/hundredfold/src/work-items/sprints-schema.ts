@@ -70,6 +70,7 @@ function sprintTermCondition(sprint: string): { sql: string; values: string[] } 
  *  (a Todo matches when it is in any named sprint, or in none when `none` is listed). */
 export function sprintFilterCondition(sprint: string | readonly string[]): { sql: string; values: string[] } {
   const terms = (typeof sprint === "string" ? [sprint] : sprint).map(sprintTermCondition);
+  if (terms.length === 0) return { sql: "1 = 1", values: [] };
   if (terms.length === 1) return terms[0];
   return { sql: `(${terms.map((term) => term.sql).join(" OR ")})`, values: terms.flatMap((term) => term.values) };
 }

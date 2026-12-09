@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { SprintWire } from "@/lib/sprint-api"
-import { filtersFromSearchParams, filtersToSearchParams, activeFilterCount, MAX_SPRINT_FILTERS } from "@/lib/todos"
+import { filtersFromSearchParams, filtersToSearchParams, activeFilterCount, MAX_SPRINT_FILTERS, MAX_SPRINT_FILTER_LENGTH } from "@/lib/todos"
 
 /* Sprints on the web: the `sprint` filter's URL round trip and chip label, and
  * the planner dialog's create and complete flows against a mocked gateway. */
@@ -23,7 +23,7 @@ vi.mock("@/lib/sprint-api", async (importOriginal) => {
 })
 
 const { SprintsDialog } = await import("../sprints/sprints-dialog")
-const { resolveSprintFilter, sprintFilterLabel, toggleSprintFilter } = await import("../sprints/use-sprints")
+const { resolveSprintFilter, sprintFilterLabel, sprintSelected, toggleSprintFilter, unlistedSprintEntries } = await import("../sprints/use-sprints")
 const { SprintRailRow } = await import("../sprints/sprint-rail-row")
 
 function sprint(over: Partial<SprintWire> & { id: string; name: string }): SprintWire {
@@ -90,6 +90,30 @@ describe("the sprint filter", () => {
   it("caps a hand-built link at the list the gateway accepts", () => {
     const link = new URLSearchParams(Array.from({ length: 30 }, (_, i) => `sprint=s${i}`).join("&"))
     expect(filtersFromSearchParams(link).sprints).toHaveLength(MAX_SPRINT_FILTERS)
+  })
+
+  it("reads active and none in any case as the menu's own words, and drops an over-long entry", () => {
+    expect(filtersFromSearchParams(new URLSearchParams("sprint=Active&sprint=NONE&sprint=active")).sprints).toEqual(["active", "none"])
+    const tooLong = "x".repeat(MAX_SPRINT_FILTER_LENGTH + 1)
+    expect(filtersFromSearchParams(new URLSearchParams(`sprint=${tooLong}&sprint=none`)).sprints).toEqual(["none"])
+    expect(filtersFromSearchParams(new URLSearchParams(`sprint=${tooLong}`)).sprints).toBeUndefined()
+  })
+
+  it("lists the chosen entries the menu has no row for, so each can be unticked", () => {
+    const all = [ACTIVE, NEXT, OLD]
+    expect(unlistedSprintEntries(["none", "active", NEXT.id, "sprint 2", "spr_gone"], all)).toEqual(["spr_gone"])
+    expect(unlistedSprintEntries(undefined, all)).toEqual([])
+    // A closed sprint past the newest five has no row either.
+    const old = Array.from({ length: 6 }, (_, i) => sprint({ id: `spr_old${i}`, name: `Old ${i}`, status: "closed" }))
+    expect(unlistedSprintEntries(["spr_old5"], old)).toEqual(["spr_old5"])
+  })
+
+  it("matches a sprint the link spelled by name, and unticks it", () => {
+    const all = [ACTIVE, NEXT, OLD]
+    expect(sprintSelected(["sprint 2"], NEXT.id, all)).toBe(true)
+    expect(sprintSelected(["sprint 2"], ACTIVE.id, all)).toBe(false)
+    expect(toggleSprintFilter(["none", "sprint 2"], NEXT.id, all)).toEqual(["none"])
+    expect(toggleSprintFilter(["none"], NEXT.id, all)).toEqual(["none", NEXT.id])
   })
 
   it("names the sprint it scopes to, and still reads as set when the sprint is gone", () => {

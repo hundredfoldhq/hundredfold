@@ -297,8 +297,9 @@ const SOURCE_VALUES: ReadonlySet<string> = new Set(["human", "delegation", "cron
 const DATE_VALUES: ReadonlySet<string> = new Set(["today", "week", "month"])
 const DUE_VALUES: ReadonlySet<string> = new Set(["overdue", "today", "week", "month"])
 
-/** The gateway refuses a longer list, so a hand-built link cannot make every board request fail. */
+/** The gateway refuses a longer list, or an entry past this length, so a hand-built link cannot make every board request fail. */
 export const MAX_SPRINT_FILTERS = 20
+export const MAX_SPRINT_FILTER_LENGTH = 200
 
 export function filtersFromSearchParams(p: URLSearchParams): TodoFilters {
   const f: TodoFilters = { status: "open" }
@@ -320,7 +321,13 @@ export function filtersFromSearchParams(p: URLSearchParams): TodoFilters {
   const label = p.get("label")?.trim()
   if (label) f.label = label
   // One `sprint` param per entry; a link written when the filter held a single sprint reads as a list of one.
-  const sprints = [...new Set(p.getAll("sprint").map((sprint) => sprint.trim()).filter(Boolean))].slice(0, MAX_SPRINT_FILTERS)
+  // `active` and `none` are the gateway's words in any case; the menu ticks them by their lower-case form.
+  const sprints = [...new Set(
+    p.getAll("sprint")
+      .map((sprint) => sprint.trim())
+      .filter((sprint) => sprint && sprint.length <= MAX_SPRINT_FILTER_LENGTH)
+      .map((sprint) => (/^(active|none)$/i.test(sprint) ? sprint.toLowerCase() : sprint)),
+  )].slice(0, MAX_SPRINT_FILTERS)
   if (sprints.length > 0) f.sprints = sprints
   const due = p.get("due")
   if (due && DUE_VALUES.has(due)) f.due = due as DueFilter
