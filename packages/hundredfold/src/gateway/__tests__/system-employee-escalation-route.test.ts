@@ -43,7 +43,7 @@ function systemSession(employee: string, sourceRef: string) {
   });
 }
 
-const WHY = "No Workflow covers this and no employee is a credible fit; the operator must name the owner.";
+const WHY = "No Workflow covers this and no employee is a credible fit; the operator must name the owner. @operator";
 
 async function blockForOperator(itemId: string, sessionId: string) {
   const commented = await call("POST", `/api/work-items/${itemId}/comments`, { body: WHY }, callerHeaders(sessionId));

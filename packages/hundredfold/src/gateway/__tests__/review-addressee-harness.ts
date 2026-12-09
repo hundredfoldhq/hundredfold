@@ -42,6 +42,6 @@ export function treeInReview(
 
 /** A status move as the session. A move to blocked rests on a comment its mover posted first, so one is posted here. */
 export async function statusPost(sessionId: string, id: string, body: Record<string, unknown>) {
-  if (body.status === "blocked") await as(sessionId)("POST", `/api/work-items/${id}/comments`, { body: "Pausing until the plan settles." });
+  if (body.status === "blocked") await as(sessionId)("POST", `/api/work-items/${id}/comments`, { body: "Pausing until the plan settles. @operator" });
   return as(sessionId)("POST", `/api/work-items/${id}/status`, body);
 }

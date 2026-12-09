@@ -99,6 +99,8 @@ describe("scanOrg system employees", () => {
       expect(persona).not.toMatch(/"blocked", note/);
       expect(persona).toMatch(/update_work_item \{ id, status: "blocked", unblockHint \}/);
       expect(persona.indexOf(anchor)).toBeLessThan(persona.indexOf('status: "blocked", unblockHint'));
+      // The route refuses a blocker that does not tag who the Todo waits on: for these, the operator.
+      expect(persona).toContain("tagging @operator");
     }
   });
 

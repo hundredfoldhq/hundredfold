@@ -104,7 +104,7 @@ function actionLine(input: QuietEscalationInput): string {
   const act = !input.reachable
     ? "re-dispatch it with dispatch_work_item, or take the work back or reassign it"
     : "message it with send_to_session, or take the work back or reassign it";
-  return `Look at it now: ${read}${act}. If it is waiting on a person, it should be \`blocked\`, with a comment saying who and what.`;
+  return `Look at it now: ${read}${act}. If it is waiting on a person, it should be \`blocked\`, with a comment saying who and what, tagging the person it waits on.`;
 }
 
 export function quietEscalationPayload(input: QuietEscalationInput): SessionDeliveryPayload {

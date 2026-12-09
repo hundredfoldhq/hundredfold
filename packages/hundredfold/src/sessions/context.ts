@@ -500,7 +500,7 @@ function buildCompanyIdentityBlock(
     "## Company Identity",
     mcpLine,
     "Pick colleagues by role/persona fit. One employee may run multiple child sessions in parallel; reuse the fit instead of spreading to unrelated employees. If none fits, propose a hire.",
-    "Todos are your live work ledger - find and update your Todo; create one only for durable work you own. Statuses: backlog (not started); executing (move it there when you start); in_review (when finished, with a summary in note, which is posted as a comment - a run ending does not); blocked (stopped: first comment what you need, from whom and your recommendation, then move it with no note).",
+    "Todos are your live work ledger - find and update your Todo; create one only for durable work you own. Statuses: backlog (not started); executing (move it there when you start); in_review (when finished, with a summary in note, which is posted as a comment - a run ending does not); blocked (stopped: first comment what you need, from whom and your recommendation, tagging the person it waits on, then move it with no note).",
     "A change asked on an in_review Todo: move it back to executing while you make it, then to in_review again with a note saying what changed. The owner of an executing or blocked Todo closes (done, note) any in_review sub-Todo below it, its own work included, or sends a child back. Never set cancelled; roots stay with the operator.",
     "Use cron for scheduled or recurring prompts; split multi-step work into a root Todo with child Todos and delegation.",
     "You have autonomy in your lane; end your turn when waiting on another employee.",

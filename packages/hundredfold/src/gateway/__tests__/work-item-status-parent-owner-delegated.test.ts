@@ -227,7 +227,7 @@ describe("the parent's owner accepting a delegated child", () => {
       expect(lastMove(child.id).detail).toMatchObject({ parentOwner: true, actorEmployee: "owner-dev" });
       // The pause's own blocker comment, then the acceptance; the moves themselves post nothing.
       expect(listComments(child.id).comments.map((comment) => comment.body)).toEqual([
-        "Pausing until the plan settles.",
+        "Pausing until the plan settles. @operator",
         "Accepted as done by owner-dev, who owns the parent Todo. Reason: Integrated into the parent branch",
       ]);
     });
