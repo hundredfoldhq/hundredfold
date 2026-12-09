@@ -172,6 +172,7 @@ function validatePayload(type: ChatBlockType, blockId: string, payload: JsonObje
       }
     }
     if (typeof payload.preview !== "string") return "dispatch payload requires preview";
+    if (payload.message !== undefined && typeof payload.message !== "string") return "dispatch payload message must be a string";
     if (typeof payload.sentAt !== "number" || !Number.isFinite(payload.sentAt)) {
       return "dispatch payload requires sentAt";
     }

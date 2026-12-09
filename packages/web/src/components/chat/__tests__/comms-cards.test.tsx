@@ -196,21 +196,46 @@ describe('dispatch rows', () => {
       <ChatMessages messages={messages} loading={false} onPeek={onPeek} />,
     )
 
+    // One row, drawn like a message coming back: the target linked by name, the text below it, no side panel.
     expect(container.querySelector('[data-dispatch="generic"]')).toBeNull()
-    const linked = container.querySelector('[data-dispatch="linked"]')
-    expect(linked).toBeTruthy()
-    expect(linked!.textContent).toContain('Followed up')
-    expect(linked!.textContent).toContain('Hundredfold Dev')
-    expect(linked!.textContent).toContain('Also check the mobile breakpoint.')
-    fireEvent.click(linked as HTMLElement)
-    expect(onPeek).toHaveBeenCalledWith(expect.objectContaining({ kind: 'dispatch', sessionId: 'child-9' }))
+    expect(container.querySelectorAll('[data-dispatch="session-link"]')).toHaveLength(1)
+    expect(container.querySelector('[data-dispatch="linked"]')).toBeNull()
+    const row = container.querySelector('[data-dispatch="session-link"]')!
+    expect(row.textContent).toContain('Messaged session')
+    expect(row.textContent).toContain('Hundredfold Dev')
+    expect(row.textContent).toContain('Also check the mobile breakpoint.')
+    expect(row.querySelector('button[aria-label^="Followed up"]')).toBeNull()
+    const link = screen.getByRole('link', { name: 'Hundredfold Dev' })
+    expect(link.getAttribute('href')).toBe('/?session=child-9')
+    fireEvent.click(link)
+    expect(onPeek).not.toHaveBeenCalled()
+  })
+
+  it('keeps the row of a send into a session no dispatch block covers', () => {
+    const call = (id: string, sessionId: string): Message => ({
+      id, role: 'assistant', content: 'Used send_to_session', timestamp: 100, toolCall: 'send_to_session', meta: { tool: { input: { sessionId, message: 'hi' } } },
+    })
+    const messages: Message[] = [
+      call('t-child', 'child-9'),
+      call('t-other', 'other-4'),
+      {
+        id: 'b1', role: 'assistant', content: 'Followed up', timestamp: 101,
+        blocks: [{ id: 'dp-1', type: 'dispatch', version: 1, status: 'done', payload: { targetSessionId: 'child-9', employee: 'dev', employeeDisplay: 'Dev', preview: 'hi', sentAt: 101 } }],
+      },
+    ]
+    const { container } = render(<ChatMessages messages={messages} loading={false} />)
+    // The child's follow-up shows once (its block), the other send shows once (its call).
+    expect(container.querySelectorAll('[data-dispatch="session-link"]')).toHaveLength(2)
+    expect(container.querySelector('[data-source-message-id="t-child"]')).toBeNull()
+    expect(container.querySelector('[data-source-message-id="t-other"]')).toBeTruthy()
   })
 })
 
 describe('dispatch block inline', () => {
-  it('renders a linked dispatch block row', () => {
+  it('renders a dispatch block as the message itself under a linked name, long ones behind Show more', () => {
     const onPeek = vi.fn()
-    render(
+    const long = `${'Pull the 28-day baseline and compare it with the trailing quarter. '.repeat(10)}\n\nThen report back.`
+    const { container } = render(
       <ChatBlockInline
         onPeek={onPeek}
         block={{
@@ -222,15 +247,32 @@ describe('dispatch block inline', () => {
             targetSessionId: 'child-7',
             employee: 'analyst',
             employeeDisplay: 'Analyst',
-            preview: 'Pull the 28-day baseline.',
+            preview: 'Pull the 28-day baseline and compare it with the trailing quarter. Pull the…',
+            message: long,
             sentAt: 1,
           },
         }}
       />,
     )
-    const row = screen.getByRole('button', { name: /Followed up with Analyst/ })
-    fireEvent.click(row)
-    expect(onPeek).toHaveBeenCalledWith(expect.objectContaining({ kind: 'dispatch', sessionId: 'child-7' }))
+    expect(screen.getByRole('link', { name: 'Analyst' }).getAttribute('href')).toBe('/?session=child-7')
+    expect(container.querySelector('[data-dispatch="session-link"]')!.textContent).toContain('Messaged session')
+    expect(screen.queryByRole('button', { name: /Followed up/ })).toBeNull()
+    expect(container.querySelector('[data-relay-body="clipped"]')!.textContent).toContain('Then report back.')
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    expect(container.querySelector('[data-relay-body="full"]')).toBeTruthy()
+    expect(onPeek).not.toHaveBeenCalled()
+  })
+
+  it('shows a short message whole, and an older block that carries only its preview', () => {
+    const block = (id: string, extra: Record<string, unknown>) => ({
+      id, type: 'dispatch' as const, version: 1, status: 'done' as const,
+      payload: { targetSessionId: 'child-7', employee: 'analyst', employeeDisplay: 'Analyst', preview: 'Pull the baseline.', sentAt: 1, ...extra },
+    })
+    const { container, rerender } = render(<ChatBlockInline block={block('dp-a', { message: 'Pull the baseline.\nThanks.' })} />)
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
+    expect(container.querySelector('[data-relay-body="full"]')!.textContent).toContain('Thanks.')
+    rerender(<ChatBlockInline block={block('dp-b', {})} />)
+    expect(container.querySelector('[data-relay-body="full"]')!.textContent).toBe('Pull the baseline.')
   })
 
   it('applies a capped one-time live arrival without changing the dispatch identity', () => {
@@ -262,7 +304,7 @@ describe('dispatch block inline', () => {
     expect(arrival.querySelector('.dispatch-arrive-inner')?.className).toContain('min-w-0')
     expect(arrival.querySelector('.dispatch-arrive-inner')?.className).toContain('max-w-full')
     expect(arrival.style.getPropertyValue('--arrive-delay')).toBe('120ms')
-    expect(arrival.querySelector('[data-dispatch="linked"]')).toBeTruthy()
+    expect(arrival.querySelector('[data-dispatch="session-link"]')).toBeTruthy()
     expect(container.querySelector('[data-delegation-arrival]')).toBeNull()
   })
 })

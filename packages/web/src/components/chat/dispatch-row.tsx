@@ -33,13 +33,13 @@ export function dispatchTargetOf(msg: Pick<Message, 'meta'>): { sessionId: strin
 
 /** The outgoing row, drawn like what comes back: "Messaged session", the target's name as a link, then
  *  the message itself, with a long one clipped behind Show more. */
-export function SessionMessagedRow({ sessionId, message, failed, timestamp, messageId }: { sessionId: string; message?: string; failed?: boolean; timestamp: number; messageId: string }) {
+export function SessionMessagedRow({ sessionId, message, failed, timestamp, messageId, displayName = '', employee = '' }: { sessionId: string; message?: string; failed?: boolean; timestamp: number; messageId: string; displayName?: string; employee?: string }) {
   return (
     <div className="min-w-0" data-dispatch="session-link">
       <InlineSessionMessage
         sessionId={sessionId}
-        displayName=""
-        employee=""
+        displayName={displayName}
+        employee={employee}
         icon={<Redo2 size={13} aria-hidden="true" className="shrink-0 text-[var(--text-tertiary)]" />}
         verb={failed ? 'Could not message session' : 'Messaged session'}
         text={message?.trim() ?? ''}
@@ -122,6 +122,18 @@ export function DispatchRow({ employee, employeeDisplay, preview, targetSessionI
   )
 }
 
+function dispatchBlockFields(block: ChatBlock) {
+  const employee = text(block.payload.employee)
+  return {
+    targetSessionId: text(block.payload.targetSessionId) || undefined,
+    employee,
+    employeeDisplay: text(block.payload.employeeDisplay, employee),
+    // The whole message when the gateway sent it, else the one-line preview an older block carries.
+    message: text(block.payload.message) || text(block.payload.preview),
+    sentAt: typeof block.payload.sentAt === 'number' ? block.payload.sentAt : Date.now(),
+  }
+}
+
 export function DispatchBlockRow({
   block,
   onPeek,
@@ -132,6 +144,7 @@ export function DispatchBlockRow({
   arrival?: LiveBlockArrival
 }) {
   const delayMs = Math.min(120, Math.max(0, arrival?.delayMs ?? 0))
+  const { targetSessionId, employee, employeeDisplay, message, sentAt } = dispatchBlockFields(block)
   return (
     <div
       className={`min-w-0 w-full max-w-full ${arrival ? 'dispatch-arrive' : ''}`}
@@ -139,15 +152,25 @@ export function DispatchBlockRow({
       style={arrival ? ({ '--arrive-delay': `${delayMs}ms` } as CSSProperties) : undefined}
     >
       <div className={`min-w-0 max-w-full ${arrival ? 'dispatch-arrive-inner' : ''}`}>
-        <DispatchRow
-          employee={text(block.payload.employee)}
-          employeeDisplay={text(block.payload.employeeDisplay, text(block.payload.employee))}
-          preview={text(block.payload.preview)}
-          targetSessionId={text(block.payload.targetSessionId) || undefined}
-          messageId={block.id}
-          timestamp={typeof block.payload.sentAt === 'number' ? block.payload.sentAt : undefined}
-          onPeek={onPeek}
-        />
+        {targetSessionId ? (
+          <SessionMessagedRow
+            sessionId={targetSessionId}
+            displayName={employeeDisplay}
+            employee={employee}
+            message={message}
+            timestamp={sentAt}
+            messageId={block.id}
+          />
+        ) : (
+          <DispatchRow
+            employee={employee}
+            employeeDisplay={employeeDisplay}
+            preview={message}
+            messageId={block.id}
+            timestamp={sentAt}
+            onPeek={onPeek}
+          />
+        )}
       </div>
     </div>
   )

@@ -388,6 +388,8 @@ import { opencodeDiscoveryEnv } from "../engines/opencode-launch.js";
 const HOOK_BODY_MAX_BYTES = 8 * 1024 * 1024;
 /** Max bytes accepted by public auth helpers. Codes/tokens are tiny. */
 const AUTH_BODY_MAX_BYTES = 16 * 1024;
+/** Longest follow-up text carried whole on a dispatch block, well inside the block size cap. */
+const DISPATCH_MESSAGE_MAX_CHARS = 6000;
 /** Operator Todo PATCH cap, measured as raw UTF-8 request bytes including JSON overhead. */
 export const TODO_EDIT_BODY_MAX_BYTES = 64 * 1024;
 const BACKGROUND_ACTIVITY_STALE_MS = 5 * 60 * 1000;
@@ -4519,6 +4521,7 @@ export async function handleApiRequest(
       chargeLateralSend?.();
       if (parentFollowUp) {
         const preview = clipSessionMessage(parentFollowUp.message, 220);
+        const fullMessage = parentFollowUp.message.trim();
         const employee = session.employee || session.engine;
         const storedDisplay = session.transportMeta?.delegationEmployeeDisplay;
         const employeeDisplay = typeof storedDisplay === "string" && storedDisplay.trim()
@@ -4540,6 +4543,8 @@ export async function handleApiRequest(
               employee,
               employeeDisplay,
               preview,
+              // The words themselves, for the inline card; the one-line preview stays for fallbacks and older clients.
+              ...(fullMessage ? { message: fullMessage.length > DISPATCH_MESSAGE_MAX_CHARS ? `${fullMessage.slice(0, DISPATCH_MESSAGE_MAX_CHARS).trimEnd()}…` : fullMessage } : {}),
               sentAt: Date.now(),
             },
           },
