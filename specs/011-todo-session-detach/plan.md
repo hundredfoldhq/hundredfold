@@ -164,7 +164,7 @@ Mechanism:
   and a scoped human's actor is `user:<id>`, so the existing clause would not count it;
 - recovery reads its own floor through `runsSinceOperatorResume` / `latestOperatorResumeAt`
   (`recovery-controller.ts:72-76`), and that function takes the same `session_detached` floor;
-- step 6 closes the run with `ended_at = floorAt`, so recovery, which keeps runs with
+- step 6 closes the run with `ended_at = max(started_at, floorAt)`, so recovery, which keeps runs with
   `endedAt > floor`, drops it. It is the same instant as the event's floor, and is not the
   wall-clock time of the detach.
 
