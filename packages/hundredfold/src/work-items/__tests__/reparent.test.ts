@@ -241,6 +241,29 @@ describe("reparentWorkItem", () => {
     expect(sprints.getWorkItemSprint(root.id)?.name).toBe("detach keeps sprint");
   });
 
+  it("puts a detached Todo back under its old root, leaving no membership of its own behind", async () => {
+    const { initDb } = await import("../../shared/db.js");
+    const sprint = sprints.createSprint({ name: "undo detach sprint" });
+    const other = sprints.createSprint({ name: "undo detach other" });
+    const root = make("undo root");
+    const child = make("undo child", root.id);
+    const otherRoot = make("other root");
+    sprints.setWorkItemSprint(root.id, sprint.id, "operator");
+    sprints.setWorkItemSprint(otherRoot.id, other.id, "operator");
+    const before = sprints.listSprints().find((s) => s.id === sprint.id)!;
+
+    reparentWorkItem(child.id, null);
+    // A different sprint still has to be cleared first.
+    expect(() => reparentWorkItem(child.id, otherRoot.id)).toThrow(/take it out of its sprint first/);
+    reparentWorkItem(child.id, root.id);
+
+    expect(get(child.id)).toMatchObject({ parentId: root.id, rootId: root.id });
+    expect(sprints.getWorkItemSprint(child.id)?.name).toBe("undo detach sprint");
+    expect(initDb().prepare("SELECT 1 FROM work_item_sprints WHERE work_item_id = ?").get(child.id)).toBeUndefined();
+    expect(sprints.listSprints().find((s) => s.id === sprint.id)).toMatchObject({ total: before.total, open: before.open });
+    expect(events(child.id).filter((e) => e.kind === "sprint_changed")).toHaveLength(0);
+  });
+
   it("detaches a sub-task of an unsprinted root without giving it a sprint", () => {
     const root = make("plain root");
     const child = make("plain child", root.id);
