@@ -11,6 +11,7 @@ import type { Employee, Session } from "../shared/types.js";
 import { STICKY_STATUSES, getWorkItem, getWorkItemTree, type WorkItem } from "../work-items/store.js";
 import { isExecutionAttempt } from "../work-items/link-role.js";
 import { hasDelegationEventBy } from "../work-items/event-log.js";
+import { recordedDelegateSessionId } from "../work-items/employee-session-delegation.js";
 import { neverReachedEngine } from "../sessions/engine-reach.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 
@@ -191,12 +192,16 @@ function newerDispatcher(session: Session, item: WorkItem): Session | undefined 
     && (other.createdAt.localeCompare(session.createdAt) || other.id.localeCompare(session.id)) > 0);
 }
 
-/** Whether this Dispatcher has already handed the Todo on, judged from the Todo's history: a delegation
- *  link it made (`session_linked`, `via: delegation`), or a brief it landed in a session that was already
- *  linked (`delegation_landed`). Neither the delegate's live rows nor its briefs are read, so detaching or
- *  deleting the delegate cannot make the Dispatcher look un-spent. */
+/** Whether this Dispatcher has already handed the Todo on. The history decides: a delegation link it made
+ *  (`session_linked`, `via: delegation`), or a brief it landed in a session that was already linked
+ *  (`delegation_landed`). That half survives a detach, which deletes the delegate's live rows. The live signals
+ *  stay as a floor, so this is never laxer than before: one of its delegates is linked to the Todo as an execution
+ *  attempt, or a brief or employee-session record names it. They cover hand-offs written before the history
+ *  carried `via`, and can only add spent-ness. */
 function dispatcherHasHandedOff(callerId: string, item: WorkItem): boolean {
-  return hasDelegationEventBy(item.id, `session:${callerId}`);
+  return hasDelegationEventBy(item.id, `session:${callerId}`)
+    || listSessionsByWorkItem(item.id).some((attempt) => isExecutionAttempt(attempt) && attempt.parentSessionId === callerId)
+    || recordedDelegateSessionId(item.id, callerId) !== undefined;
 }
 
 /** A Dispatcher the gateway started on THIS Todo, whether or not it has handed it on since. */

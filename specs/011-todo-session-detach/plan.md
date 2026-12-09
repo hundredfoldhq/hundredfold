@@ -267,6 +267,10 @@ event detail (`stopRequested` and `stopped` both recorded). A failed stop is rep
   changed. A distinct kind, not a second `session_linked`: readers and the activity feed read
   that kind as "a link changed". When the landing does change the link (an unlinked session, or
   consult to execute) `session_linked` is already the record and no second event is written.
+  The live signals (an execution attempt parented by D1, a brief or employee-session record naming
+  D1) stay as a floor: `dispatcherHasHandedOff` is the union, so it is never laxer than before, and
+  it still reads a hand-off written before the history carried `via`. Only the history half survives
+  a detach, which is what the detach tests rest on.
   The kind is internal to members, named for board hooks, and rendered neutrally in the activity
   feed ("delivered a brief to a session"); `work_item_events.kind` is free text, so no migration.
   This is a change beyond detach: a Dispatcher becomes spent once any of its delegation records
@@ -282,7 +286,12 @@ event detail (`stopRequested` and `stopped` both recorded). A failed stop is rep
   Todo **or any ancestor** (spec 010's `todoWalkUpToAny` pattern). The gate is on `candidateIds`
   only: `parentOwnerSession`'s `working` branch reads sessions linked to the Todo, and a detached
   session carries no link and cannot be linked to the Todo or anything below it, so that branch
-  cannot reach it. Quiet-watch's `reporting` target needs its own check: a producer started
+  cannot reach it. A Todo whose only worker was detached behaves as one that never had a worker,
+  and that is not a pause: with no owner session left to tell, a quiet-child escalation and a
+  child-settle wake for an `executing` parent re-dispatch it (a `blocked` parent only gets a
+  comment, as today). Spec 010's no-re-dispatch rule is for an owner the operator stopped, which is
+  a different act; an operator who wants the Todo held moves it to `blocked`. Both paths are pinned
+  by tests. Quiet-watch's `reporting` target needs its own check: a producer started
   under S after the detach is not covered by the delegate cut-off.
 - **T3**: `claimSessionDelivery` / `…WithinSourceLimit` refuse a `source_kind work-item` claim
   whose target is detached from `source_id` or any ancestor of it. "Refuse" keeps the return

@@ -140,6 +140,9 @@ describe("T2: the owner session of a Todo is never one detached from it", () => 
     wake.flushChildSettles(parent.id, deps);
 
     expect(targets()).not.toContain(s);
+    // The parent's only worker is gone: it behaves as a Todo that never had one, and an executing one is re-dispatched.
+    expect(deps.redispatch).toHaveBeenCalledTimes(1);
+    expect(deps.redispatch.mock.calls[0]![0]).toBe(parent.id);
   });
 
   it("wakes S for the same settle while it is attached", () => {
@@ -161,6 +164,9 @@ describe("T2: the owner session of a Todo is never one detached from it", () => 
     watch.sweepQuietTodos(deps);
 
     expect(targets()).not.toContain(s);
+    // Likewise the quiet-watch escalation: nobody to tell, so the executing parent is re-dispatched, once.
+    expect(deps.redispatch).toHaveBeenCalledTimes(1);
+    expect(deps.redispatch.mock.calls[0]![0]).toBe(parent.id);
   });
 
   // The detach cuts off the delegates S has at that moment; a producer parented to S afterwards is covered by the gate alone.

@@ -448,6 +448,34 @@ describe("a Dispatcher whose claim expired before it handed off", () => {
     expect(sessionsOf(item.id, "second-worker")).toHaveLength(0);
   });
 
+  // Hand-offs written before the history carried `via`, or by a path that wrote no event, are known only by the
+  // live signals: a brief record naming the Dispatcher, or an execution attempt it parented. They keep it spent.
+  it("keeps a Dispatcher spent whose hand-off is recorded only by a brief row, with no event", async () => {
+    const { item, dispatcherId } = await blockedThenExpired("Legacy brief row, no delegation event");
+    const { recordLandedBrief } = await import("../../work-items/employee-session-delegation.js");
+    const live = employeeSession("first-worker", "legacy-brief:1");
+    recordLandedBrief({ briefKey: `queue:${live.id}`, workItemId: item.id, employee: "first-worker", sessionId: live.id, delegatorSessionId: dispatcherId });
+    expect(workItems.listWorkItemEvents(item.id).some((event) => event.kind === "delegation_landed" || event.detail?.via === "delegation")).toBe(false);
+
+    const again = await delegate(dispatcherId, item.id, "second-worker");
+
+    expect(again.status).toBe(403);
+    expect(again.body.error).toMatch(/this Dispatcher's hand-off is spent/);
+    expect(sessionsOf(item.id, "second-worker")).toHaveLength(0);
+  });
+
+  it("keeps a Dispatcher spent whose only delegate is an execution attempt linked with no delegation event", async () => {
+    const { item, dispatcherId } = await blockedThenExpired("Legacy attempt, no delegation event");
+    const attempt = registry.createSession({ engine: "codex", source: "web", sourceRef: "legacy-attempt:1", connector: "web", employee: "first-worker", parentSessionId: dispatcherId, prompt: "work it" });
+    workItems.linkSession(item.id, attempt.id);
+    expect(workItems.listWorkItemEvents(item.id).some((event) => event.detail?.via === "delegation")).toBe(false);
+
+    const again = await delegate(dispatcherId, item.id, "second-worker");
+
+    expect(again.status).toBe(403);
+    expect(again.body.error).toMatch(/this Dispatcher's hand-off is spent/);
+  });
+
   // A re-Dispatch starts a newer Dispatcher beside the first. The first never
   // delegated, but it is superseded: a late answer waking it must not hand the
   // Todo on a second time once the newer Dispatcher's delegate went idle.
