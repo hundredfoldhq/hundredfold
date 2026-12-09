@@ -61,6 +61,15 @@ export function moveInTxn(db: Db, { id, from, to, actor, origin, reason }: Sprin
   });
 }
 
+/** Record a top-level Todo as a member of a sprint without a `sprint_changed`
+ *  event, for a Todo that keeps the sprint it already had when it becomes a root. */
+export function holdSprintInTxn(db: Db, id: string, sprintId: string): void {
+  db.prepare(
+    `INSERT INTO work_item_sprints (work_item_id, sprint_id, added_at) VALUES (?, ?, ?)
+     ON CONFLICT(work_item_id) DO UPDATE SET sprint_id = excluded.sprint_id`,
+  ).run(id, sprintId, new Date().toISOString());
+}
+
 /** The refusal for a sub-task: it follows its root's sprint, never its own. */
 export function subTaskSprintRefusal(subject: string, rootId: string): string {
   return `${subject}; sub-tasks follow their top-level Todo, so set the sprint on ${rootId}`;
