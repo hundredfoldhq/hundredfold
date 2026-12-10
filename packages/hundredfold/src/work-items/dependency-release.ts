@@ -4,8 +4,7 @@ import { DEPENDENCY_RELEASE_ACTOR } from './event-log.js';
 import { dependencyBlockSql } from './dependency-wait.js';
 import { getWorkItem } from './store.js';
 import { transition } from './transitions.js';
-import { listSessionsByWorkItem } from '../sessions/registry.js';
-import { isExecutionAttempt } from './link-role.js';
+import { hasAttemptInFlight } from './attempt-evidence.js';
 
 /**
  * The release half of a dependency block.
@@ -24,7 +23,10 @@ import { isExecutionAttempt } from './link-role.js';
  *   - no sub-task of it is open. A parent that waits on its own sub-tasks as
  *     well as on a blocker is still waiting while one of them is open, and the
  *     sweep does not release it on half of what it waits on;
- *   - no execution attempt linked to it is in flight (`running` or `waiting`).
+ *   - no execution attempt linked to it is in flight, read as the reconciler
+ *     reads it (`hasAttemptInFlight`): `running` or `waiting`, and also a turn
+ *     a gateway restart interrupted that is awaiting its resume, or a failed or
+ *     interrupted attempt the gateway still owes a turn.
  *     A live turn refreshes its session's `last_activity` every few seconds, so
  *     it clears the evidence floor this move sets: released under a running
  *     session, the reconciler derives `executing` at once and the clean settle
@@ -40,12 +42,6 @@ import { isExecutionAttempt } from './link-role.js';
  * so the receipts of the session that declared the block cannot pull the
  * released Todo straight back to `executing` or `in_review`.
  */
-
-/** Whether an execution attempt linked to this Todo is running or waiting: the
- *  same sessions, in the same states, that make the reconciler derive `executing`. */
-function hasAttemptInFlight(id: string): boolean {
-  return listSessionsByWorkItem(id).some((s) => isExecutionAttempt(s) && (s.status === 'running' || s.status === 'waiting'));
-}
 
 /** Put one finished wait back in the queue. False when it moved first, or the move was refused. */
 function releaseOne(id: string): boolean {

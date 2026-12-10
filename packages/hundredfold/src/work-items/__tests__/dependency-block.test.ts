@@ -207,7 +207,7 @@ describe("releaseFinishedDependencies", () => {
     expect(release.releaseFinishedDependencies()).toBe(0);
     expect(statusOf(b.id)).toBe("blocked");
 
-    // A session waiting on its own delegations is in flight too.
+    // A session paused on a rate limit (`waiting`) is in flight too.
     db.prepare("UPDATE sessions SET status = 'waiting' WHERE id = ?").run(sessionId);
     expect(release.releaseFinishedDependencies()).toBe(0);
 
@@ -217,6 +217,56 @@ describe("releaseFinishedDependencies", () => {
     expect(statusOf(b.id)).toBe("blocked");
     expect(release.releaseFinishedDependencies()).toBe(1);
     reconcile.reconcileActiveWorkItems();
+    expect(statusOf(b.id)).toBe("backlog");
+  });
+
+  it("holds a finished wait across a gateway restart while the blocking turn awaits its resume", async () => {
+    const registry = await import("../../sessions/registry.js");
+    const a = mk("backlog");
+    finish(a.id);
+    const b = mk("executing");
+    blockedBy(a.id, b.id);
+    const sessionId = `dispatcher-${b.id}`;
+    executorSession(sessionId, b.id, { status: "running", at: new Date().toISOString() });
+    blockOnDependency(b.id, sessionId);
+
+    // The restart stamps the running turn interrupted, marked for resume; the boot sweep must not read that as settled.
+    registry.recoverStaleSessions();
+    expect(release.releaseFinishedDependencies()).toBe(0);
+    expect(statusOf(b.id)).toBe("blocked");
+
+    // The resumed turn runs on, then settles clean; the next tick releases and the Todo stays in backlog.
+    db.prepare("UPDATE sessions SET status = 'running', attempt_outcome = NULL, last_activity = ? WHERE id = ?").run(new Date(Date.now() + 1_000).toISOString(), sessionId);
+    expect(release.releaseFinishedDependencies()).toBe(0);
+    settle(sessionId, "succeeded", new Date(Date.now() + 2_000).toISOString());
+    expect(release.releaseFinishedDependencies()).toBe(1);
+    reconcile.reconcileActiveWorkItems();
+    expect(statusOf(b.id)).toBe("backlog");
+  });
+
+  it("holds a finished wait while a failed blocking attempt is still owed a queued turn", () => {
+    const a = mk("backlog");
+    finish(a.id);
+    const b = mk("executing");
+    blockedBy(a.id, b.id);
+    const sessionId = `dispatcher-${b.id}`;
+    executorSession(sessionId, b.id, { status: "running", at: long(1) });
+    blockOnDependency(b.id, sessionId);
+    settle(sessionId, "failed", long(0.5));
+    const queueId = `q-${b.id}`;
+    db.prepare("INSERT INTO queue_items (id, session_id, session_key, prompt, status, position, created_at) VALUES (?, ?, ?, 'resume', 'pending', 1, ?)").run(
+      queueId,
+      sessionId,
+      `web:${sessionId}`,
+      new Date().toISOString(),
+    );
+
+    expect(release.releaseFinishedDependencies()).toBe(0);
+    expect(statusOf(b.id)).toBe("blocked");
+
+    // Once the turn is no longer owed, the failed receipt is settled and the wait is released.
+    db.prepare("UPDATE queue_items SET status = 'completed' WHERE id = ?").run(queueId);
+    expect(release.releaseFinishedDependencies()).toBe(1);
     expect(statusOf(b.id)).toBe("backlog");
   });
 
