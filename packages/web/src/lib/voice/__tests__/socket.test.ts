@@ -368,6 +368,7 @@ describe("VoiceSocket resume and ping", () => {
     connection.open()
     socket.ping(1)
     socket.close(1000, "bye")
+    expect(vi.getTimerCount()).toBe(0)
     vi.advanceTimersByTime(60_000)
     expect(handlers.onClose).toHaveBeenCalledTimes(1)
     expect(connection.closeCalls).toEqual([[1000, "bye"]])

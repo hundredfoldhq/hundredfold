@@ -533,6 +533,13 @@ describe("what the user was saying when the connection was lost", () => {
     expect(snapshot(r).notice).toBeNull()
   })
 
+  it("the gateway's voice activity alone counts", async () => {
+    const r = await running()
+    r.sockets[0].serverFrame({ type: "vad", speaking: true })
+    loseConnection(r)
+    expect(snapshot(r).notice).toBe(RECONNECTING_UNSENT_NOTICE)
+  })
+
   it("a partial transcript alone counts", async () => {
     const r = await running()
     r.sockets[0].serverFrame({ type: "transcript", utteranceId: "u1", text: "remind me", final: false })
@@ -640,6 +647,34 @@ describe("coming back from a device suspension", () => {
     expect(r.sockets[0].frames.map((f) => f.type)).toContain("resume")
   })
 
+  it("a socket that closes while the device has suspended the session (muted microphone, page visible) is left for the tap, not reconnected", async () => {
+    const r = await running()
+    r.tracks[0].muted = true
+    r.tracks[0].emit("mute")
+    expect(snapshot(r).status).toBe("suspended")
+    r.sockets[0].drop(1006)
+    await advance(r, 60_000)
+    expect(r.sockets).toHaveLength(1)
+    expect(r.alerts).toEqual([])
+    expect(snapshot(r)).toMatchObject({ status: "suspended", needsTap: true })
+  })
+
+  it("a start that never reached ready is not a running connection: a return after its socket died asks for the tap", async () => {
+    const r = rig()
+    await r.session.start()
+    r.doc.set("hidden")
+    r.tracks[0].muted = true
+    r.tracks[0].emit("mute")
+    r.sockets[0].drop(1006)
+    r.tracks[0].muted = false
+    r.doc.set("visible")
+    r.tracks[0].emit("unmute")
+    await advance(r, 5_000)
+    expect(r.sockets).toHaveLength(1)
+    expect(r.alerts).toEqual([])
+    expect(snapshot(r).needsTap).toBe(true)
+  })
+
   it("a device suspension while reconnecting stops the attempts; the return starts them again without a second lost chime", async () => {
     const r = await running()
     loseConnection(r)
@@ -669,6 +704,7 @@ describe("a tap while reconnecting", () => {
     loseConnection(r)
     await r.session.resumeFromTap()
     expect(r.sockets).toHaveLength(2)
+    expect(r.resumeFlags).toEqual([false, true]) // the attempt, not a new start
     expect(r.alerts).toEqual(["lost@0.3"])
     expect(r.contexts).toHaveLength(1)
   })

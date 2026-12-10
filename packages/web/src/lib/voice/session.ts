@@ -600,10 +600,12 @@ export class BrowserVoiceSession implements VoiceController {
 
   // ── reconnecting ──────────────────────────────────────────────────────────
 
-  /** A running connection closed in a way that is a lost connection, not an ending, and nothing else explains it. */
+  /**
+   * A running connection closed in a way that is a lost connection, not an ending. `on` is what makes it running: a pause,
+   * a hang-up, a take-over or a device suspension each leave another status (or a socket nobody listens to) behind.
+   */
   private wasRunning(close: VoiceSocketClose): boolean {
-    const state = this.store.snapshot
-    return state.status === "on" && state.ready !== null && !state.hungUp && this.pausedAt === null && isLostClose(close.code)
+    return this.store.snapshot.status === "on" && isLostClose(close.code)
   }
 
   /**
@@ -638,7 +640,6 @@ export class BrowserVoiceSession implements VoiceController {
       this.reconnector.attemptFailed()
       return
     }
-    this.reconnector.cancel()
     this.apply({ type: "closed", code: close.code, reason: close.reason, requested: false })
     if (this.store.snapshot.status === "off") this.teardown()
   }
@@ -676,8 +677,7 @@ export class BrowserVoiceSession implements VoiceController {
   }
 
   private networkLost(): void {
-    const state = this.store.snapshot
-    if (this.closing || this.reconnector.active || state.status !== "on" || state.ready === null) return
+    if (this.closing || this.store.snapshot.status !== "on") return
     this.beginReconnect("offline", this.deps.now())
   }
 
@@ -687,7 +687,7 @@ export class BrowserVoiceSession implements VoiceController {
   }
 
   private networkChanged(): void {
-    if (!this.reconnector.active) this.pingSocket("change")
+    this.pingSocket("change")
   }
 
   /** A network change with the socket still looking open: ask the gateway if it is there. */
