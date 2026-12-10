@@ -36,6 +36,11 @@ export interface NativeStateEvent {
   reason?: "user" | "notification" | "interruption" | "error" | "socket_closed" | "reconnecting"
   /** The WebSocket close code, present only with `reason: "socket_closed"`. */
   code?: number
+  /**
+   * With `connecting`, `reconnecting`: the user was being heard when the connection was lost (voice activity,
+   * a live partial transcript, push-to-talk held), so what they were saying was not sent. Absent otherwise.
+   */
+  unsent?: boolean
 }
 export interface NativeVoiceStartInput {
   target: NativeGatewayTarget

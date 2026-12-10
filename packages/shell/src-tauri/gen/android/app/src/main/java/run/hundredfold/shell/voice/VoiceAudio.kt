@@ -293,12 +293,19 @@ class VoiceAudio(private val sink: Sink = NativeSink) {
                 .setBufferSizeInBytes(pcm.size)
                 .setSessionId(rec.audioSessionId)
                 .build()
-            if (cue.state != AudioTrack.STATE_INITIALIZED) {
-                Log.w(TAG, "event=cue_track_failed bytes=${pcm.size}")
+            // A static track reports STATE_NO_STATIC_DATA until its data is written and only then
+            // STATE_INITIALIZED, so the check that it came up has to follow the write.
+            if (cue.state == AudioTrack.STATE_UNINITIALIZED) {
+                Log.w(TAG, "event=cue_track_failed bytes=${pcm.size} stage=create")
                 cue.release()
                 return
             }
             cue.write(pcm, 0, pcm.size)
+            if (cue.state != AudioTrack.STATE_INITIALIZED) {
+                Log.w(TAG, "event=cue_track_failed bytes=${pcm.size} stage=write state=${cue.state}")
+                cue.release()
+                return
+            }
             cue.setLoopPoints(0, frames, -1)
             cue.play()
             cueTrack = cue
