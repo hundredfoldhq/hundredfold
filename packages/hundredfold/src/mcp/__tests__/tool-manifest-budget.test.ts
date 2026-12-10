@@ -354,11 +354,13 @@ const ATTESTED = {
   // the sprint rebase above (rpc 4254, Pi 4658, OpenAI 4400); the ceiling stays and Pi sits ON it.
   // Reattested for `blockKind`'s new wording: `dependency` now waits in blocked and is released when its blockers are done,
   // which takes 5 more tokens than "re-queues it". Bought back by cutting "only" from the search description, "derived"
-  // from the tree's, "storage" from the attachment list's, "local" from attach_to_work_item's and "its" from the move's. Net 0 on every wrapper
+  // from the tree's, "storage" from the attachment list's, "local" from attach_to_work_item's (restored below) and "its" from the move's. Net 0 on every wrapper
   // (rpc 4254, Pi 4658, OpenAI 4400); the ceiling stays and Pi sits ON it.
-  rpc: { tokens: 4254, sha256: "737617ceda80500a499df754b0f3877985c41782fd3d2f9e1321a396e3e42a1b" },
-  pi: { tokens: 4658, sha256: "ebaab3cc372a5aea46341bec2048488f97e634e809186681a48d3b8fb05a6876" },
-  openai: { tokens: 4400, sha256: "fd169f8ea09fa3bc5c07c88b4bb6c7e89c29ffd67756ae07df4789280a7c03f1" },
+  // Reattested to put "local" back on attach_to_work_item (the path it takes is on the session's own machine), paid for by
+  // "the rest" -> "others" in `blockKind`'s description. Net 0 on every wrapper (rpc 4254, Pi 4658, OpenAI 4400).
+  rpc: { tokens: 4254, sha256: "0071dc7dfafde24e2c99239be126820159806a3323bbb5afa4f7069f7b2df768" },
+  pi: { tokens: 4658, sha256: "0a38ba125202422235ea1b216264e7bbad5698b8eeab4c995a9bcba24a7d42b5" },
+  openai: { tokens: 4400, sha256: "ca8cf50bb0c489255df1e09e843289a8f9faa8950658cbceb3e376015ac4c9d7" },
 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;

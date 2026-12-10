@@ -304,7 +304,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
       properties: {
         id: TODO_ID_SCHEMA,
         status: { type: "string", enum: [...AGENT_UPDATE_STATUSES] },
-        blockKind: { type: "string", enum: [...BLOCK_KINDS], description: "`dependency` waits on other work, then returns to backlog; the rest wait on a human." },
+        blockKind: { type: "string", enum: [...BLOCK_KINDS], description: "`dependency` waits on other work, then returns to backlog; others wait on a human." },
         note: { type: "string", description: "in_review summary (posted as comment); done/send-back reason." },
         asOperator: { type: "boolean", description: "In a chat the operator opened: done." },
         cascade: { type: "boolean", description: "With `done`, close open sub-tasks. Operator only." },
@@ -545,7 +545,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
 
   const attach: HundredfoldMcpTool = {
     name: "attach_to_work_item",
-    description: "Attach a file to a Todo or comment.",
+    description: "Attach a local file to a Todo or comment.",
     inputSchema: {
       type: "object",
       properties: {

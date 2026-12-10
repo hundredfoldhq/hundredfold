@@ -166,16 +166,17 @@ describe("re-blocking an already-blocked Todo", () => {
 
 describe("releaseFinishedDependencies", () => {
   it("sends a finished wait to backlog as its own actor, and old receipts cannot pull it back", () => {
-    const { a, b } = waitingTodo("running");
-    // The blocking session ran on and has since gone quiet, still reading as in flight.
+    const { a, b, sessionId } = waitingTodo("running");
     expect(release.releaseFinishedDependencies()).toBe(0);
     expect(statusOf(b.id)).toBe("blocked");
 
+    // The blocking session settled clean a while ago; its receipt predates the release.
+    settle(sessionId, "succeeded", long(1));
     finish(a.id);
     expect(release.releaseFinishedDependencies()).toBe(1);
     expect(statusOf(b.id)).toBe("backlog");
     expect(events(b.id).at(-1)).toMatchObject({ kind: "status_change", fromStatus: "blocked", toStatus: "backlog", actor: RELEASE_ACTOR, detail: { reason: "dependencies-finished" } });
-    expect(JSON.stringify(events(b.id).at(-1)?.detail)).not.toMatch(/MAR-|[A-Z]{3}-\d/);
+    expect(JSON.stringify(events(b.id).at(-1)?.detail)).not.toMatch(/[A-Z]{3}-\d/);
 
     // The session's receipts predate the release: neither executing nor in_review.
     expect(reconcile.reconcileWorkItem(b.id)).toMatchObject({ changed: false, item: { status: "backlog" } });
@@ -183,6 +184,59 @@ describe("releaseFinishedDependencies", () => {
     expect(statusOf(b.id)).toBe("backlog");
     // The same sweep finds nothing more to do.
     expect(release.releaseFinishedDependencies()).toBe(0);
+  });
+
+  it("holds a finished wait while the blocking session is still in flight, and releases it on the first tick after it settles", () => {
+    // The blocker is already done when the running session blocks: the sweep could release at once.
+    const a = mk("backlog");
+    finish(a.id);
+    const b = mk("executing");
+    blockedBy(a.id, b.id);
+    const sessionId = `dispatcher-${b.id}`;
+    executorSession(sessionId, b.id, { status: "running", at: long(1) });
+    blockOnDependency(b.id, sessionId);
+    const heartbeat = (msAhead: number) =>
+      db.prepare("UPDATE sessions SET last_activity = ? WHERE id = ?").run(new Date(Date.now() + msAhead).toISOString(), sessionId);
+
+    // The turn keeps running, and its heartbeat keeps last_activity fresh, past any floor a release would set.
+    heartbeat(1_000);
+    expect(release.releaseFinishedDependencies()).toBe(0);
+    reconcile.reconcileWorkItem(b.id);
+    expect(statusOf(b.id)).toBe("blocked");
+    heartbeat(2_000);
+    expect(release.releaseFinishedDependencies()).toBe(0);
+    expect(statusOf(b.id)).toBe("blocked");
+
+    // A session waiting on its own delegations is in flight too.
+    db.prepare("UPDATE sessions SET status = 'waiting' WHERE id = ?").run(sessionId);
+    expect(release.releaseFinishedDependencies()).toBe(0);
+
+    // It settles clean; the next tick releases, and nothing pulls the Todo back to executing.
+    settle(sessionId, "succeeded", new Date(Date.now() + 3_000).toISOString());
+    reconcile.reconcileWorkItem(b.id);
+    expect(statusOf(b.id)).toBe("blocked");
+    expect(release.releaseFinishedDependencies()).toBe(1);
+    reconcile.reconcileActiveWorkItems();
+    expect(statusOf(b.id)).toBe("backlog");
+  });
+
+  it("does not release while a sub-task is open, and releases once the last one closes", () => {
+    const a = mk("backlog");
+    const p = mk("executing");
+    const child = store.createWorkItem({ title: "sub-task", parentId: p.id });
+    const other = store.createWorkItem({ title: "sub-task 2", parentId: p.id });
+    blockedBy(a.id, p.id);
+    tr.transition(p.id, "blocked", AGENT, { agent: true, blockKind: "dependency" });
+
+    finish(a.id);
+    expect(release.releaseFinishedDependencies()).toBe(0);
+    expect(statusOf(p.id)).toBe("blocked");
+    expect(wait.dependencyWaitOn(p.id)).toEqual([child.id, other.id]);
+
+    finish(child.id);
+    cancel(other.id);
+    expect(release.releaseFinishedDependencies()).toBe(1);
+    expect(statusOf(p.id)).toBe("backlog");
   });
 
   it("an old failed attempt does not re-block a released Todo", () => {
