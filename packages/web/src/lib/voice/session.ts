@@ -227,6 +227,8 @@ export class BrowserVoiceSession implements VoiceController {
   /** The gateway's `ready` said it answers `ping`. */
   private pingSupported = false
   private pingId = 0
+  /** The `lost` chime has sounded for the outage under way: a reconnect restarted by a suspension does not sound it again. */
+  private lostAnnounced = false
   private stopNetwork: (() => void) | null = null
   // Diagnostics only: none of this feeds back into behaviour.
   private runStartedAt = 0
@@ -255,6 +257,7 @@ export class BrowserVoiceSession implements VoiceController {
     this.apply({ type: "connecting", mode: this.options.mode })
     this.closing = false
     this.startCueDone = false
+    this.lostAnnounced = false
     this.uplinkMutedUntil = 0
     const generation = ++this.generation
     // The three calls iOS requires inside the tap, before any await.
@@ -617,7 +620,8 @@ export class BrowserVoiceSession implements VoiceController {
     this.finishTraces("cut", "reconnecting", null)
     this.letGoOfSocket()
     this.apply({ type: "reconnecting", unsent })
-    this.playAlert("lost")
+    if (!this.lostAnnounced) this.playAlert("lost")
+    this.lostAnnounced = true
     this.reconnector.start(lostAt)
   }
 
@@ -642,6 +646,7 @@ export class BrowserVoiceSession implements VoiceController {
   /** An attempt got `ready`: the `reconnected` chime, the microphone held back while it sounds, and the gateway told how long it was gone. */
   private reconnected(): void {
     const lostAt = this.reconnector.succeeded()
+    this.lostAnnounced = false
     this.pendingResumeMs = Math.max(0, this.deps.now() - lostAt)
     voiceLog.info("reconnected", { gap_ms: this.pendingResumeMs, run_ms: this.runMs() })
     this.uplinkMutedUntil = this.deps.now() + this.playAlert("reconnected") + START_CUE_TAIL_MS
@@ -658,9 +663,9 @@ export class BrowserVoiceSession implements VoiceController {
 
   /** Nothing worked for as long as the client is willing to try: say so, with a sound, and end voice mode. */
   private giveUp(): void {
+    const chimeMs = this.playAlert("gave_up")
     this.closing = true
     dropHandoff(this)
-    const chimeMs = this.playAlert("gave_up")
     this.socket?.close(1000, "gave up")
     // The chime is heard before the audio context closes, not before the screen changes.
     this.teardown(chimeMs + ALERT_TAIL_MS)
