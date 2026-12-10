@@ -192,4 +192,19 @@ describe("chat blocks", () => {
       },
     })).toMatchObject({ ok: false, error: "block type is invalid" });
   });
+
+  it("takes a dispatch block's whole message as optional, and only as a string", () => {
+    const dispatch = (extra: Record<string, unknown>) => validateBlockEnvelope({
+      op: "put",
+      block: {
+        id: "dp-1",
+        type: "dispatch",
+        version: 1,
+        payload: { targetSessionId: "s-1", employee: "dev", employeeDisplay: "Dev", preview: "Hi", sentAt: 1, ...extra },
+      },
+    });
+    expect(dispatch({}).ok).toBe(true);
+    expect(dispatch({ message: "Hi there" }).ok).toBe(true);
+    expect(dispatch({ message: 7 })).toMatchObject({ ok: false, error: "dispatch payload message must be a string" });
+  });
 });

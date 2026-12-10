@@ -268,9 +268,12 @@ export class VoiceAttachment {
     this.cancelEndGrace = null;
   }
 
-  /** What was heard had no words (noise, a cough, a failed recognition): the hang-up carries on. */
+  /**
+   * What was heard had no words (noise, a cough, a failed recognition): the hang-up carries on, unless another utterance
+   * is still being heard or recognised (one sent again after a stall can take minutes). Its own final or failure decides.
+   */
   private releaseHangup(): void {
-    if (!this.endHeld) return;
+    if (!this.endHeld || this.capture?.inUtterance === true) return;
     this.endHeld = false;
     this.tryEnd();
   }

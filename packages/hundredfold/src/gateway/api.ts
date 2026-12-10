@@ -277,7 +277,7 @@ import { isRemoteTarget, sshDestination } from "../shared/remote-target.js";
 import { cachedRemoteFacts } from "../engines/remote-stage.js";
 import { claimTodoForDelegation, TODO_ALREADY_EXECUTING } from "./todo-claim.js";
 import { claimBeforeReplacing, freshSessionRefusal, parseFreshSession, REPLACED_SESSION_META_KEY, replaceLiveSession } from "./delegation-fresh-session.js";
-import { startTodoDispatcher } from "./todo-dispatch.js";
+import { startTodoDispatcher, stickyDispatchRefusal, TODO_NOT_DISPATCHABLE, todoDispatchVerdict } from "./todo-dispatch.js";
 import { linkSelfStartedTodo } from "./todo-self-start.js";
 import {
   hasSupportedTodoEditContentEncoding,
@@ -357,6 +357,10 @@ import { blockingTodosForCreation, notifyParentRefusal, parseNotifyParent, refus
 import { activeDetachment, detach as detachSession } from "../sessions/detachments.js";
 import { handleSelfCompactionApi } from "./self-compaction-api.js";
 import { handleSessionDetachApi } from "./session-detach-api.js";
+import { handleTodoSessionDetachApi } from "./todo-session-detach-api.js";
+import { SessionDetachedFromTodoError } from "../work-items/todo-detachments-schema.js";
+import { refuseDetachedCaller } from "./detached-caller.js";
+import { hasTodoDetachmentRow, openTodoDetachmentIndex, openTodoDetachmentOfSession, suppressTodoDetachedDelivery, TODO_DETACHED_DELIVERY_REASON, type TodoDetachment } from "../work-items/todo-detachments.js";
 import { activeDetachmentIndex, DETACHED_DELIVERY_REASON, sessionDetachmentView, suppressDetachedDelivery, type DetachmentIndex } from "../sessions/detachments.js";
 import { handleSessionContextApi } from "./session-context-api.js";
 import { interruptsAtToolBoundary, messageDeliveryError, resolveMessageDelivery, runningTurnAction } from "./message-interrupt.js";
@@ -391,6 +395,18 @@ import { opencodeDiscoveryEnv } from "../engines/opencode-launch.js";
 const HOOK_BODY_MAX_BYTES = 8 * 1024 * 1024;
 /** Max bytes accepted by public auth helpers. Codes/tokens are tiny. */
 const AUTH_BODY_MAX_BYTES = 16 * 1024;
+/** Longest follow-up text carried whole on a dispatch block, well inside the block size cap. */
+const DISPATCH_MESSAGE_MAX_CHARS = 6000;
+/** The block cap counts JSON-escaped characters (a control character is six), so the text is dropped past this. */
+const DISPATCH_BLOCK_BUDGET_CHARS = 30_000;
+
+function clipDispatchMessage(text: string): string {
+  if (text.length <= DISPATCH_MESSAGE_MAX_CHARS) return text;
+  let cut = text.slice(0, DISPATCH_MESSAGE_MAX_CHARS);
+  // Never end on half of a surrogate pair.
+  if (/[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
+  return `${cut.trimEnd()}…`;
+}
 /** Operator Todo PATCH cap, measured as raw UTF-8 request bytes including JSON overhead. */
 export const TODO_EDIT_BODY_MAX_BYTES = 64 * 1024;
 const BACKGROUND_ACTIVITY_STALE_MS = 5 * 60 * 1000;
@@ -644,12 +660,21 @@ function terminalApiOptions(req: HttpRequest, context: ApiContext): TerminalApiO
   };
 }
 
+/** The Todo's session tree with its runtime activity and the Dispatch answer the Todo page renders. */
+function readSessionTreeOf(todoId: string, context: ApiContext) {
+  return readTodoSessionTree(
+    todoId,
+    (all) => sessionTreeActivity(buildSessionDelegatedActivityIndex(all, context), (session) => currentRuntimeActivity(session, context)),
+    (item) => todoDispatchVerdict(item),
+  );
+}
+
 function scopedGateDeps(context: ApiContext): ScopedGateDeps {
   return {
     context,
     serializeSessions: (sessions) => serializeSessionList(sessions, context),
     compactSessionSummary,
-    readSessionTree: (todoId) => readTodoSessionTree(todoId, (all) => sessionTreeActivity(buildSessionDelegatedActivityIndex(all, context), (session) => currentRuntimeActivity(session, context))),
+    readSessionTree: (todoId) => readSessionTreeOf(todoId, context),
   };
 }
 
@@ -1198,6 +1223,7 @@ export function serializeSession(
   delegatedActivityIndex?: ReadonlyMap<string, DelegatedActivity>,
   pendingQueueItems?: ReadonlyMap<string, number>,
   detachmentIndex?: DetachmentIndex,
+  todoDetachments?: ReadonlyMap<string, TodoDetachment>,
 ): Session {
   // The badge counts the durable pending rows the chat's queued bar lists, not
   // the in-process chain, which keeps a cancelled row until its slot is skipped;
@@ -1219,6 +1245,7 @@ export function serializeSession(
       : session.lastActivity,
     queueDepth,
     ...sessionDetachmentView(session, detachmentIndex),
+    todoDetachment: todoDetachmentView(todoDetachments ? todoDetachments.get(session.id) : openTodoDetachmentOfSession(session.id)),
     transportState,
     turnProgress: computeLiveTurnProgress(session, context),
     backgroundActivity: bg ? serializeRuntimeActivity(bg) : null,
@@ -1236,11 +1263,17 @@ function sessionClaudeProfileWire(session: Session, context: ApiContext): Sessio
   return { name: declaredAccountByKey(context.getConfig(), key)?.name ?? null, key };
 }
 
+/** What a session read says about the Todo it was detached from (FR-014); null when it was not. */
+function todoDetachmentView(detachment: TodoDetachment | undefined): Session["todoDetachment"] {
+  return detachment ? { workItemId: detachment.workItemId, createdAt: detachment.createdAt, createdBy: detachment.createdBy } : null;
+}
+
 function serializeSessionList(sessions: readonly Session[], context: ApiContext): Session[] {
   const delegatedActivityIndex = buildSessionDelegatedActivityIndex(listSessions(), context);
   const pendingQueueItems = countPendingQueueItemsByKey();
   const detachmentIndex = activeDetachmentIndex();
-  return sessions.map((session) => serializeSession(session, context, delegatedActivityIndex, pendingQueueItems, detachmentIndex));
+  const todoDetachments = openTodoDetachmentIndex();
+  return sessions.map((session) => serializeSession(session, context, delegatedActivityIndex, pendingQueueItems, detachmentIndex, todoDetachments));
 }
 
 function serializeSessionResponse(session: Session, context: ApiContext): Session {
@@ -2143,6 +2176,17 @@ export async function handleApiRequest(
         }, 409);
       }
 
+      // A detachment row is the link of record for spend and history, so the session is
+      // preserved before anything is torn down: its turn keeps running and its queue stays.
+      if (hasTodoDetachmentRow(session.id)) {
+        return json(res, {
+          error: "Sessions detached from a Todo are durable Todo history and cannot be deleted",
+          preserved: true,
+          sessionId: session.id,
+          workItemId: null,
+        }, 409);
+      }
+
       // Tear down any live/warm engine processes for this session before deleting it.
       // kill() is safe to call unconditionally — it's a no-op when nothing is running.
       logger.info(`Killing engine process for deleted session ${params.id}`);
@@ -2314,11 +2358,14 @@ export async function handleApiRequest(
         const session = getSession(id);
         return session ? [session] : [];
       });
-      const preserved = sessions.filter((session) => session.workItemId);
-      const deletable = sessions.filter((session) => !session.workItemId);
+      const preserved = sessions.filter((session) => session.workItemId || hasTodoDetachmentRow(session.id));
+      const deletable = sessions.filter((session) => !preserved.includes(session));
 
       for (const session of preserved) {
-        preserveLinkedAttempt(context, session, "Interrupted: bulk deletion refused for linked execution attempt");
+        // A detached session keeps running: only a linked attempt is interrupted.
+        if (session.workItemId) {
+          preserveLinkedAttempt(context, session, "Interrupted: bulk deletion refused for linked execution attempt");
+        }
       }
       // Tear down any live/warm engine processes before deleting. kill() is safe
       // to call unconditionally — it's a no-op when nothing is running.
@@ -2424,6 +2471,8 @@ export async function handleApiRequest(
       const title = typeof body.title === "string" ? stripControlChars(body.title).trim() : "";
       if (!title) return badRequest(res, "title is required");
       const parentId = typeof body.parentId === 'string' && body.parentId.trim() ? body.parentId.trim() : null;
+      // Placing work under a Todo is working it: a session detached from that Todo, or one above it, may not (T5).
+      if (parentId && refuseDetachedCaller(res, caller, parentId)) return;
       let dueAt = typeof body.dueAt === 'string' && body.dueAt.trim() ? body.dueAt.trim() : null;
       if (dueAt !== null) {
         if (!ISO_DATE_OR_INSTANT.test(dueAt) || Number.isNaN(Date.parse(dueAt))) {
@@ -2580,6 +2629,8 @@ export async function handleApiRequest(
       const caller = resolveWorkItemCaller(req, res, context);
       if (!caller) return;
       if (!requireTodoRouteId(res, params.id)) return;
+      // An edit can hand the Todo to someone else, as assign does: a detached session may not make one (T5).
+      if (refuseDetachedCaller(res, caller, params.id)) return;
       const invalidJsonResponse = { error: "Todo edit request must be valid JSON.", code: "todo_invalid_patch" } as const;
       const tooLargeResponse = { error: "Todo edit request exceeds the 64 KiB limit.", code: "todo_edit_too_large" } as const;
       const contentLength = todoEditContentLength(req.headers["content-length"]);
@@ -2755,6 +2806,7 @@ export async function handleApiRequest(
       const { note, blockKind, cascade, stopCause } = fields;
       const item = getWorkItem(params.id);
       if (!item) return notFound(res);
+      if (refuseDetachedCaller(res, caller, item.id)) return;
       const resolved = resolveStatusLane(caller, item, target as WorkItemStatus, fields);
       if (!resolved.ok) return json(res, { error: resolved.error }, resolved.status);
       const lane = resolved.lane;
@@ -2892,6 +2944,7 @@ export async function handleApiRequest(
       }
       const current = getWorkItem(params.id);
       if (!current) return notFound(res);
+      if (refuseDetachedCaller(res, caller, current.id)) return;
       if (STICKY_STATUSES.has(current.status)) {
         return json(res, { error: `cannot assign Todo ${current.id} while it is in terminal state ${current.status}` }, 409);
       }
@@ -2979,11 +3032,20 @@ export async function handleApiRequest(
     if (method === "GET" && params) {
       if (!requireTodoRouteId(res, params.id)) return;
       // Opt-in: the flat shape stays the default so its existing callers keep parsing.
-      if (url.searchParams.get("tree") === "1") return json(res, readTodoSessionTree(params.id, (all) => sessionTreeActivity(buildSessionDelegatedActivityIndex(all, context), (session) => currentRuntimeActivity(session, context))));
+      if (url.searchParams.get("tree") === "1") return json(res, readSessionTreeOf(params.id, context));
       const linked = listSessionsByWorkItem(params.id);
       // `stopped` lets the Todo page tell an idle session that is waiting between turns from one stopped on purpose, which takes no message.
       return json(res, serializeSessionList(linked, context).map((session) => ({ ...session, stopped: isStoppedByUser(session) })));
     }
+
+    // POST /api/work-items/:id/sessions/:sessionId/detach and /reattach — the operator takes a session off a Todo, or puts it back.
+    if (await handleTodoSessionDetachApi(req, res, { method, pathname }, {
+      context,
+      resolveCaller: () => resolveWorkItemCaller(req, res, context),
+      userId: requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader),
+      effectiveStatus: (session) => effectiveSessionStatus(session, currentRuntimeActivity(session, context)),
+      emitProjection: (id, action) => emitTodoProjectionEvent(context, id, action),
+    })) return;
 
     // POST /api/work-items/:id/dispatch — start the built-in Todo Dispatcher.
     // The dispatcher is itself the durable thread for this Todo, so a live one
@@ -2995,9 +3057,10 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       const item = getWorkItem(params.id);
       if (!item) return json(res, { error: `Todo ${params.id} not found` }, 404);
-      if (STICKY_STATUSES.has(item.status)) {
-        return json(res, { error: `Todo ${item.id} is ${item.status} and cannot be dispatched` }, 409);
-      }
+      // Starting a Dispatcher on the Todo is acting on it: a detached session may not (T5).
+      if (refuseDetachedCaller(res, caller, item.id)) return;
+      const sticky = stickyDispatchRefusal(item);
+      if (sticky) return json(res, { error: sticky, code: TODO_NOT_DISPATCHABLE, workItemId: item.id }, 409);
       if (caller.kind === "session") {
         const authorized = authorizeWorkItemOwnerManagerOrRoot(caller, item, "dispatch");
         if (!authorized.ok) return json(res, { error: authorized.error }, authorized.status);
@@ -3384,6 +3447,7 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       const item = getWorkItem(params.id);
       if (!item) return notFound(res);
+      if (refuseDetachedCaller(res, caller, item.id)) return;
       const employee = caller.kind === "session" ? caller.session.employee ?? null : null;
       const allowed =
         caller.kind === "operator" ||
@@ -3463,6 +3527,7 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       const item = getWorkItem(params.id);
       if (!item) return notFound(res);
+      if (refuseDetachedCaller(res, caller, item.id)) return;
       if (!mayRetagTodo(caller, item)) {
         return json(res, { error: "changing a Todo's labels requires the operator, the item creator, or the assignee" }, 403);
       }
@@ -3736,6 +3801,7 @@ export async function handleApiRequest(
         const existingWorkItem = getWorkItem(requestedWorkItemId);
         if (!existingWorkItem) return json(res, { error: `Todo ${requestedWorkItemId} not found` }, 404);
         workItem = existingWorkItem;
+        if (refuseDetachedCaller(res, delegationCaller, workItem.id)) return;
         if (STICKY_STATUSES.has(workItem.status)) {
           return json(res, { error: `Todo ${requestedWorkItemId} is ${workItem.status} and cannot accept a new delegation` }, 409);
         }
@@ -4151,6 +4217,13 @@ export async function handleApiRequest(
         res.end(JSON.stringify({ status: "not_delivered", sessionId: session.id, reason: DETACHED_DELIVERY_REASON }));
         return;
       }
+      // The same for a Todo delivery to a session the operator detached from that Todo (or one above it): claimed before the
+      // detach, retried or replayed after it, it is given up on and never delivered.
+      if (callbackDelivery && suppressTodoDetachedDelivery(callbackDelivery)) {
+        res.writeHead(409, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ status: "not_delivered", sessionId: session.id, reason: TODO_DETACHED_DELIVERY_REASON }));
+        return;
+      }
       if (callbackDelivery) {
         body.role = "notification";
         body.message = callbackDelivery.payload.message;
@@ -4531,6 +4604,7 @@ export async function handleApiRequest(
       chargeLateralSend?.();
       if (parentFollowUp) {
         const preview = clipSessionMessage(parentFollowUp.message, 220);
+        const fullMessage = parentFollowUp.message.trim();
         const employee = session.employee || session.engine;
         const storedDisplay = session.transportMeta?.delegationEmployeeDisplay;
         const employeeDisplay = typeof storedDisplay === "string" && storedDisplay.trim()
@@ -4552,10 +4626,15 @@ export async function handleApiRequest(
               employee,
               employeeDisplay,
               preview,
+              // The words themselves, for the inline card; the one-line preview stays for fallbacks and older clients.
+              ...(fullMessage ? { message: clipDispatchMessage(fullMessage) } : {}),
               sentAt: Date.now(),
             },
           },
         };
+        // The block is a display extra on a send that is already queued: it must never fail the send, so a
+        // message whose escaped form would overflow the block cap goes without its text and keeps the preview.
+        if (JSON.stringify(dispatchBlock).length > DISPATCH_BLOCK_BUDGET_CHARS) delete dispatchBlock.block.payload.message;
         const fallbackContent = blockFallbackText(dispatchBlock.block);
         applyBlockEnvelope(parentFollowUp.caller.id, dispatchBlock, fallbackContent);
         context.emit("session:delta", {
@@ -5127,6 +5206,8 @@ export async function handleApiRequest(
     }
     // FR-015: a write a department's boundary refuses, from whichever store writer the route reached.
     if (err instanceof DepartmentBoundaryError) return json(res, { error: err.message, code: err.code, holders: err.holders }, 409);
+    // A link a Todo detachment forbids: the session was detached from this Todo (or one above it) and must be re-attached first.
+    if (err instanceof SessionDetachedFromTodoError) return json(res, { error: err.message, code: err.code, workItemId: err.workItemId }, 409);
     logger.error(`API error: ${msg}`);
     return serverError(res, msg);
   }

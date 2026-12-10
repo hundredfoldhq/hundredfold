@@ -568,6 +568,8 @@ export interface Session {
   /** Serialize-time only (derived, never persisted): the children this session has detached from, and when its own parent did the same to it. */
   detachments?: Array<{ childSessionId: string; createdAt: string; createdBy: string; suppressed: number }>;
   parentDetached?: { parentSessionId: string; createdAt: string } | null;
+  /** Serialize-time only (derived, never persisted): the newest open detachment of this session from a Todo, or null. */
+  todoDetachment?: { workItemId: string; createdAt: string; createdBy: string } | null;
   /** Wire-only, on a single-session read: stopped on purpose and not started since. */
   stopped?: boolean;
   transportState?: "idle" | "queued" | "running" | "error" | "interrupted";

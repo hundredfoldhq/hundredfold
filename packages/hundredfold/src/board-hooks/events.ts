@@ -34,6 +34,10 @@ export function boardEventName(event: WorkItemEvent): BoardHookEvent | null {
       return "todo.commented";
     case "session_linked":
       return linkEvent(event);
+    case "session_detached":
+      return "todo.session_detached";
+    case "session_reattached":
+      return "todo.session_reattached";
     default:
       return isAssignment(event) ? "todo.assigned" : null;
   }

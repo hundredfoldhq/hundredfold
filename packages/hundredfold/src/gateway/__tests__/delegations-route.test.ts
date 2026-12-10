@@ -553,6 +553,7 @@ describe("POST /api/delegations — the transaction (happy paths)", () => {
         employee: "qa-emp",
         employeeDisplay: "QA Employee",
         preview,
+        message,
       },
     });
     expect(targetMessage?.id).toBeTruthy();
@@ -567,6 +568,43 @@ describe("POST /api/delegations — the transaction (happy paths)", () => {
         block: { op: "put", block: dispatch },
       },
     });
+  });
+
+  it("carries a multi-line follow-up whole on the dispatch block, clipped only past the cap", async () => {
+    const parentId = await createOperatorSession("follow up at length");
+    const delegated = await call(
+      "POST",
+      "/api/delegations",
+      { employee: "qa-emp", task: "Check the print layout", title: "Print layout" },
+      { [CALLER_SESSION_HEADER]: parentId, [CALLER_SESSION_CAPABILITY_HEADER]: ensureSessionCapability(parentId) },
+    );
+    const headers = { [CALLER_SESSION_HEADER]: parentId, [CALLER_SESSION_CAPABILITY_HEADER]: ensureSessionCapability(parentId) };
+    const lines = "Round 2.\n\n- first point\n- second point";
+    expect((await call("POST", `/api/sessions/${delegated.body.sessionId}/message`, { message: `  ${lines}\n` }, headers)).status).toBe(200);
+    const huge = "y".repeat(7000);
+    expect((await call("POST", `/api/sessions/${delegated.body.sessionId}/message`, { message: huge }, headers)).status).toBe(200);
+
+    const payloads = reg.getMessages(parentId)
+      .flatMap((candidate) => candidate.blocks ?? [])
+      .filter((block) => block.type === "dispatch")
+      .map((block) => block.payload);
+    expect(payloads).toHaveLength(2);
+    expect(payloads[0]).toMatchObject({ message: lines, preview: "Round 2. - first point - second point" });
+    expect(payloads[1].message).toBe(`${"y".repeat(6000)}…`);
+  });
+
+  it("answers a follow-up whose escaped text overflows the block cap, keeping the preview only", async () => {
+    const parentId = await createOperatorSession("follow up with control characters");
+    const headers = { [CALLER_SESSION_HEADER]: parentId, [CALLER_SESSION_CAPABILITY_HEADER]: ensureSessionCapability(parentId) };
+    const delegated = await call("POST", "/api/delegations", { employee: "qa-emp", task: "Check the escapes", title: "Escapes" }, headers);
+    // Six thousand control characters are 36,000 characters once JSON-escaped: over the block cap.
+    const followUp = await call("POST", `/api/sessions/${delegated.body.sessionId}/message`, { message: `a${"\u0001".repeat(6000)}` }, headers);
+
+    expect(followUp.status).toBe(200);
+    const dispatch = reg.getMessages(parentId).flatMap((candidate) => candidate.blocks ?? []).find((block) => block.type === "dispatch");
+    expect(dispatch).toBeTruthy();
+    expect(dispatch?.payload.message).toBeUndefined();
+    expect(typeof dispatch?.payload.preview).toBe("string");
   });
 
   it("does not record dispatch blocks for lateral sends outside a parent-child pair", async () => {

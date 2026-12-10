@@ -3,6 +3,7 @@ import { getSession } from '../sessions/registry.js';
 import { canMessageSession, isConsult } from './employee-sessions.js';
 import { latestExecutingMove } from './event-log.js';
 import { listWorkItemRuns } from './runs.js';
+import { isDetachedFromTodo } from './todo-detachments.js';
 import type { WorkItem } from './store.js';
 
 const IN_FLIGHT: ReadonlySet<Session['status']> = new Set(['running', 'waiting']);
@@ -50,6 +51,7 @@ function unlinkedExecutors(item: WorkItem): Session[] {
     .map((id) => getSession(id))
     .filter((session): session is Session => !!session
       && session.workItemId !== item.id // a link to this Todo is judged by the linked-session scan, review and consult links included
+      && !isDetachedFromTodo(session.id, item.id) // the operator took it off this Todo: it was its worker, and is not any more
       && canMessageSession(session)
       && (session.employee
         ? !!item.assignee && session.employee === item.assignee && (IN_FLIGHT.has(session.status) || session.status === 'idle')

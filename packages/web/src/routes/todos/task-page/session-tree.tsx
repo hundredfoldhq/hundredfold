@@ -7,7 +7,8 @@ import { SessionDepartmentBadge } from "@/components/session-department-badge"
 import { useOpenTodo } from "@/components/chat/file-open-context"
 import { useFileLinkSession } from "@/components/chat/file-link-session-context"
 import { SESSION_WAITING_LABEL, isSessionWaiting } from "@/lib/session-waiting"
-import { SessionRef } from "./session-ref"
+import { SessionRef, sessionRefLabel, useSessionDirectory } from "./session-ref"
+import { DetachButton, DetachRefusal, DetachedGroup, needsStopChoice, useTodoDetach } from "./todo-detach"
 
 /**
  * The work a Todo caused, as a tree you can walk.
@@ -119,12 +120,16 @@ function TreeRow({
   depth,
   byName,
   todoId,
+  detachable = false,
 }: {
   node: SessionTreeNodeWire
   depth: number
   byName: Map<string, Employee>
   todoId: string
+  /** A live root the operator may detach. Never a child, never a detached root. */
+  detachable?: boolean
 }) {
+  const directory = useSessionDirectory()
   // The Todo a node tracks is worth naming only when it is NOT the one being
   // read — otherwise every row would repeat the page you are already on.
   const otherTodo = node.workItemId && node.workItemId !== todoId ? node.workItemId : null
@@ -143,6 +148,9 @@ function TreeRow({
         <SessionDepartmentBadge department={node.scopeDepartment} />
         <span className="flex-none text-[11.5px] text-[var(--text-quaternary)]"><StateLabel node={node} /></span>
         {otherTodo && <NodeTodo id={node.id} todoId={otherTodo} />}
+        {detachable && (
+          <DetachButton target={{ sessionId: node.id, label: sessionRefLabel(node.id, directory, byName), needsChoice: needsStopChoice(node) }} />
+        )}
       </div>
       {node.truncated && <TruncationNote id={node.id} reason={node.truncated.reason} depth={depth} />}
       {node.children.map((child) => (
@@ -163,18 +171,27 @@ export function SessionTreePanel({
 }) {
   // A Todo nothing has worked reads exactly as it did before this existed: the
   // rail's Dispatch affordance and no empty region above it.
-  if (!tree || tree.roots.length === 0) return null
+  const controller = useTodoDetach()
+  const detached = tree?.detached ?? []
+  if (!tree || (tree.roots.length === 0 && detached.length === 0)) return null
   const working = workingCount(tree.roots)
   return (
     <div data-testid="session-tree" className="flex flex-col gap-[1px]">
+      {/* One place for every refusal (Detach, Re-attach, the rail's Detach), above the rows. */}
+      {controller && <DetachRefusal controller={controller} />}
       {tree.roots.map((node) => (
-        <TreeRow key={node.id} node={node} depth={0} byName={byName} todoId={todoId} />
+        <TreeRow key={node.id} node={node} depth={0} byName={byName} todoId={todoId} detachable />
       ))}
       {tree.totals.nodes > 1 && (
         <div className="pt-1 text-[11.5px] text-[var(--text-quaternary)]" data-testid="session-tree-totals">
           {tree.totals.nodes} sessions{working > 0 ? ` · ${working} working` : ""}
         </div>
       )}
+      <DetachedGroup
+        detached={detached}
+        byName={byName}
+        renderNode={(node) => <TreeRow node={node} depth={0} byName={byName} todoId={todoId} />}
+      />
     </div>
   )
 }

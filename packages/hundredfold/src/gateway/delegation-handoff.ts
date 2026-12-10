@@ -9,13 +9,13 @@ import type { ChatBlockEnvelope, Employee, HundredfoldConfig, JsonObject, Sessio
 import { effectiveFallbackMode } from "../sessions/session-fallback.js";
 import { clearDelegationCompletionContract, DELEGATION_COMPLETION_TRACKED_META_KEY } from "../sessions/delegation-completion-contract.js";
 import { deliverClaimedSessionDelivery } from "../sessions/callbacks.js";
-import { applyBlockEnvelope, claimSessionDelivery, getSession, getSessionDeliveryByQueueItemId, updateSession } from "../sessions/registry.js";
+import { applyBlockEnvelope, claimSessionDelivery, getSession, isTodoDetachedRefusal, getSessionDeliveryByQueueItemId, updateSession } from "../sessions/registry.js";
 import { getWorkItemClaim } from "../work-items/claims.js";
 import { recordLandedBrief, reportsUpTo, startBriefTurn } from "../work-items/employee-session-delegation.js";
 import { toWorkItemLinkRole } from "../work-items/link-role.js";
 import { reconcileWorkItem } from "../work-items/reconcile.js";
 import { openWorkItemRun } from "../work-items/runs.js";
-import { getWorkItem, linkSession, type WorkItem } from "../work-items/store.js";
+import { appendWorkItemEvent, getWorkItem, linkSession, type WorkItem } from "../work-items/store.js";
 import { persistAndEmitActivityBlock, type ChatActivityContext } from "./chat-activity.js";
 import { rehomeAttachmentsToSession } from "./files.js";
 import { surfaceManagerVisibility } from "./manager-visibility.js";
@@ -183,7 +183,7 @@ export function relinkRole(session: Session, role: WorkItemLinkRole): WorkItemLi
 export function landInLiveSession(input: LandInLiveSessionInput): void {
   const { workItem, session } = input;
   rehomeAttachmentsToSession(input.attachments, session.id);
-  linkSession(workItem.id, session.id, input.actor, relinkRole(session, input.role), { via: "delegation" });
+  linkLandedSession(input);
   input.claim.bind(session.id);
   if (input.delegateEmployee?.displayName) {
     updateSession(session.id, { transportMeta: { ...(session.transportMeta ?? {}), delegationEmployeeDisplay: input.delegateEmployee.displayName } });
@@ -195,6 +195,22 @@ export function landInLiveSession(input: LandInLiveSessionInput): void {
   } catch (runErr) {
     logger.warn(`Delegation ${workItem.id} run ledger open failed: ${runErr instanceof Error ? runErr.message : runErr}`);
   }
+  deliverLandedBrief(input, briefKey);
+}
+
+/** Link the session to the Todo for the delegation. A brief landing in a session already linked in that role changes no
+ *  link, so `linkSession` writes nothing; the hand-off is still recorded, as its own kind. A duplicate `session_linked`
+ *  would read as a changed link. */
+function linkLandedSession(input: LandInLiveSessionInput): void {
+  const { workItem, session } = input;
+  const linked = linkSession(workItem.id, session.id, input.actor, relinkRole(session, input.role), { via: "delegation" });
+  if (linked) return;
+  appendWorkItemEvent({ workItemId: workItem.id, kind: "delegation_landed", actor: input.actor, detail: { sessionId: session.id, via: "delegation" } });
+}
+
+/** Put the brief into the session's outbox and deliver it, unless the session detached from the Todo before the claim. */
+function deliverLandedBrief(input: LandInLiveSessionInput, briefKey: string): void {
+  const { workItem, session } = input;
   const { delivery } = claimSessionDelivery({
     targetSessionId: session.id,
     sourceKind: "work-item",
@@ -205,6 +221,10 @@ export function landInLiveSession(input: LandInLiveSessionInput): void {
     deliveryKind: "todo-delegation",
     payload: { message: delegatedBrief(input), displayMessage: `📋 ${workItem.id} · delegated to you\n${input.title}` },
   });
+  if (isTodoDetachedRefusal(delivery)) {
+    logger.info(`Delegation ${workItem.id}: brief not delivered, session ${session.id} is detached from the Todo`);
+    return;
+  }
   logger.info(`Delegation ${workItem.id}: brief delivered into ${input.employeeName}'s live session ${session.id}`);
   if (delivery.status === "accepted") return;
   deliverClaimedSessionDelivery(delivery.id).catch((error) => {

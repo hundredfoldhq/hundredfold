@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react'
 import type { VoicePhase } from '@/lib/voice/state'
 import type { UseVoice } from './use-voice'
 
@@ -49,6 +50,28 @@ function Message({ voice, text }: { voice: UseVoice; text: string }) {
   )
 }
 
+/** The status line wraps instead of truncating, so a long live transcript stays readable on a
+ *  narrow screen. Its height is capped and it follows the end, so the newest words stay in view
+ *  and a long utterance never pushes the thread or the composer off screen. */
+function StatusLine({ phase, text }: { phase: VoicePhase; text: string }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [text])
+  return (
+    <span
+      ref={ref}
+      role="status"
+      aria-live="polite"
+      data-voice-status={phase}
+      className="max-h-[4.5em] min-w-0 max-w-full overflow-y-auto whitespace-normal [overflow-wrap:anywhere]"
+    >
+      {text}
+    </span>
+  )
+}
+
 function captionParts(voice: UseVoice) {
   return { status: voiceStatusText(voice), message: voice.state.error ?? voice.state.notice ?? voice.note, hint: voiceHintText(voice) }
 }
@@ -63,7 +86,7 @@ export function VoiceCaption({ voice }: { voice: UseVoice }) {
           message rows (--chat-measure, space-3 / space-8), so the line starts
           and ends where the thread text does instead of hugging the pane edge. */}
       <div data-voice-caption-measure className="mx-auto flex w-full max-w-[var(--chat-measure)] flex-wrap items-center gap-x-[var(--space-3)] gap-y-[var(--space-1)] px-3 py-[var(--space-2)] lg:px-8">
-        {status && <span role="status" aria-live="polite" data-voice-status={voice.phase} className="min-w-0 truncate">{status}</span>}
+        {status && <StatusLine phase={voice.phase} text={status} />}
         {message && <Message voice={voice} text={message} />}
         {hint && <span data-voice-hint>{hint}</span>}
         {voice.chip && (

@@ -6,6 +6,7 @@ import { VoiceMessage } from './voice-message'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ImageLightbox } from '@/components/ui/image-lightbox'
 import { cn } from '@/lib/utils'
+import { useGatewayMediaSrc } from '@/lib/use-gateway-media-src'
 import { VideoPlayer } from '@/components/ui/video-player'
 
 /**
@@ -34,11 +35,12 @@ function LoadingImage({
 }) {
   const declared = declaredRatio(width, height)
   const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading')
+  const media = useGatewayMediaSrc(src)
   const [ratio, setRatio] = useState(() => declared ?? knownRatio(src) ?? FALLBACK_RATIO)
   const isGrid = variant === 'grid'
   const reserved = isGrid ? undefined : ({ '--media-ratio': String(ratio) } as CSSProperties)
 
-  if (status === 'error') {
+  if (status === 'error' || media.failed) {
     return (
       <div
         role="img"
@@ -65,7 +67,7 @@ function LoadingImage({
       className={cn('relative', !isGrid && 'aspect-[var(--media-ratio)]')}
     >
       <img
-        src={src}
+        src={media.src}
         alt={alt}
         loading="lazy"
         decoding="async"

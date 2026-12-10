@@ -8,7 +8,7 @@ import { answerCaption, pendingWork } from "@/components/chat/pending-work"
 import { SessionTreePanel } from "../task-page/session-tree"
 import { TodoOpenContext, type OpenTodo } from "@/components/chat/file-open-context"
 import { FileLinkSessionContext } from "@/components/chat/file-link-session-context"
-import { hasLiveWorker, isLiveSession, pickRailSession } from "../task-page/use-todo-sessions"
+import { hasLiveWorker, pickRailSession } from "../task-page/use-todo-sessions"
 
 /* The Todo page used to dead-end: `createdBy` printed as `session:<uuid>`, the
  * audit line said "A session", and only a live todo-dispatcher was clickable.
@@ -49,6 +49,8 @@ function node(over: Partial<SessionTreeNodeWire> & { id: string }): SessionTreeN
 function tree(over: Partial<SessionTreeWire> = {}): SessionTreeWire {
   return {
     roots: [],
+    detached: [],
+    dispatch: { allowed: true },
     directory: {},
     truncated: { depth: false, count: false },
     totals: { nodes: 0, live: 0 },
@@ -215,14 +217,11 @@ describe("which session the rail offers", () => {
   it("offers a live non-dispatcher, which used to leave the rail empty", () => {
     const picked = pickRailSession([s("a", { employee: "senior-developer", status: "running" })])
     expect(picked?.id).toBe("a")
-    expect(isLiveSession(picked)).toBe(true)
   })
 
-  it("still reaches a finished attempt, but does not call it live", () => {
+  it("still reaches a finished attempt", () => {
     const picked = pickRailSession([s("a", { employee: "todo-dispatcher", status: "idle" })])
     expect(picked?.id).toBe("a")
-    // Dispatch must stay on offer: a Todo whose only attempt ended still needs it.
-    expect(isLiveSession(picked)).toBe(false)
   })
 
   it("keeps a live consulted session from displacing the executor, so Dispatch stays on offer", () => {
@@ -232,7 +231,6 @@ describe("which session the rail offers", () => {
     ]
     const picked = pickRailSession(sessions)
     expect(picked?.id).toBe("exec")
-    expect(isLiveSession(picked)).toBe(false)
     // A live consult is not a live worker, so Dispatch is not hidden by it.
     expect(hasLiveWorker(sessions)).toBe(false)
     expect(hasLiveWorker([...sessions, s("exec2", { status: "running", workItemRole: "execute" })])).toBe(true)
@@ -245,7 +243,6 @@ describe("which session the rail offers", () => {
 
   it("offers nothing for a Todo no session has touched", () => {
     expect(pickRailSession([])).toBeUndefined()
-    expect(isLiveSession(undefined)).toBe(false)
   })
 })
 

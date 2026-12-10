@@ -89,6 +89,8 @@ export function useQueryInvalidation() {
             qc.invalidateQueries({ queryKey: ['work-item', id] })
             qc.invalidateQueries({ queryKey: ['work-item-comments', id] })
             qc.invalidateQueries({ queryKey: ['work-item-attachments', id] })
+            // The sessions tree and its Dispatch verdict (held, done) follow the Todo's own state.
+            qc.invalidateQueries({ queryKey: ['work-item-sessions', id] })
             // Mention previews are served from a batch cache outside React
             // Query, so the query key alone would refetch straight back out of
             // it. Dropping the id there is what makes the refetch reach the

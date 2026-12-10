@@ -60,6 +60,21 @@ describe("boardEventName", () => {
     expect(events.boardEventName(row({ kind: "comment_added", detail: { commentId: "wic_1" } }))).toBe("todo.commented");
   });
 
+  it("names a session detached from a Todo, and its re-attach, and carries the session id in the payload", async () => {
+    expect(events.boardEventName(row({ kind: "session_detached", detail: { sessionId: "s", role: "execute" } }))).toBe("todo.session_detached");
+    expect(events.boardEventName(row({ kind: "session_reattached", detail: { sessionId: "s" } }))).toBe("todo.session_reattached");
+
+    const item = store.createWorkItem({ title: "detach hook", assignee: "alpha" });
+    const session = registry.createSession({ engine: "claude", source: "web", sourceRef: "detach-hook", connector: "web", employee: "alpha" });
+    store.linkSession(item.id, session.id);
+    const { detachSessionFromTodo, reattachSessionToTodo } = await import("../../work-items/todo-detachments.js");
+    detachSessionFromTodo({ todoId: item.id, sessionId: session.id, by: "operator" });
+    reattachSessionToTodo({ todoId: item.id, sessionId: session.id, by: "operator" });
+
+    expect(build(lastOf("session_detached", item.id))).toMatchObject({ event: "todo.session_detached", sessionId: session.id, actor: expect.anything() });
+    expect(build(lastOf("session_reattached", item.id))).toMatchObject({ event: "todo.session_reattached", sessionId: session.id });
+  });
+
   it("maps everything else to nothing", () => {
     expect(events.boardEventName(row({ kind: "session_linked", detail: { sessionId: "s" } }))).toBeNull();
     expect(events.boardEventName(row({ kind: "session_linked", detail: null }))).toBeNull();

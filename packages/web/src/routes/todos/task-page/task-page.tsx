@@ -276,7 +276,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     // id — rail, audit whisper, comment author — sit at unrelated depths.
     <TodoCapabilitiesProvider value={caps}>
       <MemberCreatorProvider value={memberCreator}>
-    <SessionDirectoryProvider directory={sessionTree?.directory}>
+    <SessionDirectoryProvider directory={sessionTree?.directory} detached={sessionTree?.detached}>
     <TaskFrame embedded={embedded} hideMobileTabBar={mobile}>
       <AttachmentDropSurface className="flex h-full min-h-0 flex-col" onUpload={(files) => caps.attach && attachments.upload.mutate(files)}>
         <div ref={scrollRef} className={scrollClass} data-scrollable data-testid="task-page-scroll">

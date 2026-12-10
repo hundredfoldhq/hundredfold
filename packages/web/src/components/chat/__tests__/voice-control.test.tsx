@@ -189,6 +189,27 @@ describe('VoiceCaption', () => {
     expect(screen.getByRole('status').textContent).toBe('“run the tests”')
   })
 
+  it('wraps a long live transcript within a bounded height and keeps the newest words in view', () => {
+    const long = 'so then I want you to open the settings page and look at the voice section '.repeat(8).trim()
+    const scrollHeight = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(240)
+    try {
+      const frames = (text: string): VoiceServerFrame[] => [{ type: 'vad', speaking: true }, { type: 'transcript', utteranceId: 'u', text, final: false }]
+      const { rerender } = render(<VoiceCaption voice={withPhase(stateAfter(...frames(long)))} />)
+      const status = screen.getByRole('status')
+      expect(status.textContent).toBe(`“${long}”`)
+      expect(status.className).not.toContain('truncate')
+      expect(status.className).toContain('whitespace-normal')
+      expect(status.className).toContain('max-h-')
+      expect(status.className).toContain('overflow-y-auto')
+      expect(status.scrollTop).toBe(240)
+      scrollHeight.mockReturnValue(300)
+      rerender(<VoiceCaption voice={withPhase(stateAfter(...frames(`${long} and one more thing`)))} />)
+      expect(screen.getByRole('status').scrollTop).toBe(300)
+    } finally {
+      scrollHeight.mockRestore()
+    }
+  })
+
   it.each([
     [stateAfter({ type: 'turn', state: 'thinking' }), 'Thinking…'],
     [stateAfter({ type: 'turn', state: 'working', tool: 'Bash' }), 'Working · Bash'],

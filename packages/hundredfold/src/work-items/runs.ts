@@ -3,6 +3,7 @@ import { initDb } from '../shared/db.js';
 import { isRateLimitMessage } from '../shared/rateLimit.js';
 import type { JsonObject, SessionAttemptOutcome } from '../shared/types.js';
 import { TODO_RUN_OUTCOMES, type TodoRunOutcome } from './runs-schema.js';
+import { DETACHED_RUN_ERROR } from './todo-detachments-schema.js';
 import { LEGACY_WORKFLOW_PHASE_SQL } from '../sessions/legacy-workflow-phase.js';
 import { settledOutcomeUnlessTurnOwed } from '../sessions/owed-turns.js';
 
@@ -213,6 +214,12 @@ export function listWorkItemAttemptRuns(workItemId: string): TodoRun[] {
     )
     .all(workItemId) as WorkItemRunRow[];
   return rows.map(toRun);
+}
+
+/** A run a Todo detach closed: `abandoned` with the detach's error text. It records that the
+ *  operator took the session off the Todo, not that the attempt failed. */
+export function isDetachClosedRun(run: Pick<TodoRun, 'outcome' | 'error'>): boolean {
+  return run.outcome === 'abandoned' && run.error === DETACHED_RUN_ERROR;
 }
 
 /** The still-running attempt on this session, if the ledger has one. */

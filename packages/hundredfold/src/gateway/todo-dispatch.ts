@@ -1,11 +1,12 @@
-import { createSession, insertMessage, listSessionsByWorkItem, updateSession } from "../sessions/registry.js";
+import { createSession, getSession, insertMessage, listSessionsByWorkItem, updateSession } from "../sessions/registry.js";
 import { unlinkedExecutor } from "../work-items/unlinked-executor.js";
 import { chargeAccountStart, metaWithAccountPick, pinAccountAtCreation } from "../sessions/account-pin.js";
 import { todoHoldRefusal } from "../work-items/todo-hold.js";
 import { startDateHold } from "../work-items/start-date.js";
 import { enqueueQueueItem } from "../sessions/queue-item-registry.js";
+import { linkSession, STICKY_STATUSES, type WorkItem } from "../work-items/store.js";
 import { canMessageSession } from "../work-items/employee-sessions.js";
-import { linkSession, type WorkItem } from "../work-items/store.js";
+import { liveWorkItemClaim } from "../work-items/claims.js";
 import { isExecutionAttempt } from "../work-items/link-role.js";
 import { reconcileWorkItem } from "../work-items/reconcile.js";
 import { resolveTodoDispatch } from "../work-items/dispatch-config.js";
@@ -40,6 +41,10 @@ export interface TodoDispatchStarted {
 
 /** The refusal code for a Todo whose start date has not come yet. */
 export const TODO_START_DATE_AHEAD = "TODO_START_DATE_AHEAD";
+/** The refusal code for a Todo that is `done` or `cancelled`. */
+export const TODO_NOT_DISPATCHABLE = "TODO_NOT_DISPATCHABLE";
+/** The refusal code for a Todo whose assignee may not hold it (a hand edit left it outside the department rules). */
+export const TODO_HOLD_REFUSED = "TODO_HOLD_REFUSED";
 
 export type StartTodoDispatcherResult =
   | { ok: true; status: 200 | 201; body: TodoDispatchStarted }
@@ -107,7 +112,7 @@ const IN_FLIGHT: ReadonlySet<Session["status"]> = new Set(["running", "waiting"]
  * A read, then a spawn: the claim stays the hard gate between racing pickups,
  * and this check only makes the common refusals happen at click time.
  */
-function existingExecution(item: WorkItem): { session: Session; idle: boolean } | undefined {
+export function existingExecution(item: WorkItem): { session: Session; idle: boolean } | undefined {
   const attempts = listSessionsByWorkItem(item.id)
     .filter((session) => isExecutionAttempt(session) && session.employee !== TODO_DISPATCHER_NAME);
   const live = attempts.find((session) => IN_FLIGHT.has(session.status));
@@ -221,20 +226,64 @@ function runDispatcherSession(item: WorkItem, session: Session, plan: Dispatcher
   dispatchWebSessionRun(session, plan.prompt, plan.engine, context, { queueItemId });
 }
 
+type DispatchRefusal = Extract<StartTodoDispatcherResult, { ok: false }>;
+
+/** The refusals a start makes before it plans or spawns anything: an execution already under way, a holding a hand
+ *  edit left outside the department rules (FR-015), and a start date still ahead. Every start comes through here
+ *  (the button, the board walk), and the tree's `dispatch` answer reads the same checks. Restarts are not held by a date. */
+function preSpawnRefusal(item: WorkItem, now: number): DispatchRefusal | undefined {
+  const existing = existingExecution(item);
+  if (existing) return alreadyExecuting(item, existing) as DispatchRefusal;
+  const held = todoHoldRefusal(item);
+  if (held) return { ok: false, status: 409, body: { error: held, code: TODO_HOLD_REFUSED, workItemId: item.id } };
+  const notYet = startDateHold(item, now);
+  if (notYet) return { ok: false, status: 409, body: { error: notYet, code: TODO_START_DATE_AHEAD, workItemId: item.id } };
+  return undefined;
+}
+
+/** The refusal for a Todo that is `done` or `cancelled`; the route asks before it starts anything. */
+export function stickyDispatchRefusal(item: WorkItem): string | undefined {
+  return STICKY_STATUSES.has(item.status) ? `Todo ${item.id} is ${item.status} and cannot be dispatched` : undefined;
+}
+
+/** What the Todo page may offer: Dispatch, or why the server would refuse it. */
+export type TodoDispatchVerdict =
+  | { allowed: true }
+  | { allowed: false; code: string; sessionId?: string; reason: string };
+
+/**
+ * Whether `POST /dispatch` would start a Dispatcher now, answered without starting or claiming anything: the sticky
+ * status, then the refusals a start makes before it spawns, then the claim holder. The Dispatcher employee's own
+ * preflight (its engine and installed skills) is configuration and answers at click time. A claim held by a
+ * Dispatcher already is the idempotency receipt: Dispatch answers with it, so it is not a refusal.
+ */
+export function todoDispatchVerdict(item: WorkItem, now = Date.now()): TodoDispatchVerdict {
+  const sticky = stickyDispatchRefusal(item);
+  if (sticky) return { allowed: false, code: TODO_NOT_DISPATCHABLE, reason: sticky };
+  const refusal = preSpawnRefusal(item, now);
+  if (refusal) {
+    return { allowed: false, code: refusal.body.code ?? TODO_ALREADY_EXECUTING, ...(refusal.body.sessionId ? { sessionId: refusal.body.sessionId } : {}), reason: refusal.body.error };
+  }
+  return claimRefusal(item, now) ?? { allowed: true };
+}
+
+/** The claim a start would be refused by: a live one held by anything but a Dispatcher, which is the idempotency receipt. */
+function claimRefusal(item: WorkItem, now: number): TodoDispatchVerdict | undefined {
+  const claim = liveWorkItemClaim(item.id, new Date(now));
+  if (!claim || (claim.sessionId && getSession(claim.sessionId)?.employee === TODO_DISPATCHER_NAME)) return undefined;
+  return {
+    allowed: false, code: TODO_ALREADY_EXECUTING, ...(claim.sessionId ? { sessionId: claim.sessionId } : {}),
+    reason: `Todo ${item.id} is already being worked by ${claim.sessionId ?? claim.owner}`,
+  };
+}
+
 export function startTodoDispatcher(
   item: WorkItem,
   context: ApiContext,
   opts: StartTodoDispatcherOptions = {},
 ): StartTodoDispatcherResult {
-  const existing = existingExecution(item);
-  if (existing) return alreadyExecuting(item, existing);
-  // FR-015: a holding a hand edit left outside the department rules starts nothing.
-  const held = todoHoldRefusal(item);
-  if (held) return { ok: false, status: 409, body: { error: held } };
-  // Every start comes through here (the button, the board walk), so a start
-  // date still ahead holds a first start in one place; restarts are not held.
-  const notYet = startDateHold(item, Date.now());
-  if (notYet) return { ok: false, status: 409, body: { error: notYet, code: TODO_START_DATE_AHEAD, workItemId: item.id } };
+  const refused = preSpawnRefusal(item, Date.now());
+  if (refused) return refused;
   const planned = planDispatcher(item, context, opts.promptSuffix);
   if (!planned.ok) return planned.result;
   const { plan } = planned;

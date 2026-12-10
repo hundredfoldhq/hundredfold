@@ -1,8 +1,9 @@
 import "@/test/preload-dialogs"
 import { useState } from "react"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { ImageLightbox, type ImageLightboxItem } from "../image-lightbox"
+import { installGatewayTransport } from "@/lib/gateway-transport"
 
 const gallery: ImageLightboxItem[] = [
   { id: "one", url: "/images/one.png", name: "one.png" },
@@ -159,5 +160,59 @@ describe("ImageLightbox close controls", () => {
     fireEvent.click(backdrop)
 
     expect(screen.getByTestId("attachment-lightbox")).toBeTruthy()
+  })
+})
+
+
+describe("ImageLightbox gateway media", () => {
+  const item: ImageLightboxItem = { id: "lb", url: "/api/files/lightbox-img", name: "shot.png" }
+  const setNative = () => { (window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {} }
+  const transport = (request: (path: string) => Promise<Response>) => installGatewayTransport({
+    profile: { id: "native:https://gw.example", origin: "https://gw.example" },
+    httpUrl: (path: string) => `https://gw.example${path}`,
+    socketUrl: (path: string) => `wss://gw.example${path}`,
+    openSocket: vi.fn(),
+    request,
+    navigate: vi.fn(),
+  })
+
+  afterEach(() => {
+    delete (window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__
+    vi.restoreAllMocks()
+  })
+
+  it("uses the plain url for the image and download link in a browser", () => {
+    render(<ImageLightbox image={item} gallery={[item]} onNavigate={vi.fn()} onClose={vi.fn()} />)
+    expect(previewImage().getAttribute("src")).toBe("/api/files/lightbox-img")
+    expect(screen.getByLabelText("Download shot.png").getAttribute("href")).toBe("/api/files/lightbox-img")
+  })
+
+  it("shows the blob for the image and download link in the native shell", async () => {
+    setNative()
+    vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:shell/lightbox")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+    const restore = transport(async () => new Response(new Blob(["png"]), { status: 200 }))
+    try {
+      render(<ImageLightbox image={item} gallery={[item]} onNavigate={vi.fn()} onClose={vi.fn()} />)
+      await waitFor(() => expect(previewImage().getAttribute("src")).toBe("blob:shell/lightbox"))
+      expect(screen.getByLabelText("Download shot.png").getAttribute("href")).toBe("blob:shell/lightbox")
+    } finally {
+      restore()
+    }
+  })
+
+  it("calls onError exactly once when the native fetch fails", async () => {
+    setNative()
+    const onError = vi.fn()
+    const broken: ImageLightboxItem = { id: "broken", url: "/api/files/lightbox-broken", name: "broken.png" }
+    const restore = transport(async () => new Response("nope", { status: 500 }))
+    try {
+      const { rerender } = render(<ImageLightbox image={broken} gallery={[broken]} onNavigate={vi.fn()} onClose={vi.fn()} onError={onError} />)
+      await waitFor(() => expect(onError).toHaveBeenCalledTimes(1))
+      rerender(<ImageLightbox image={broken} gallery={[broken]} onNavigate={vi.fn()} onClose={vi.fn()} onError={onError} />)
+      expect(onError).toHaveBeenCalledTimes(1)
+    } finally {
+      restore()
+    }
   })
 })

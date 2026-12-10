@@ -14,9 +14,17 @@ export interface ParentDetached {
   createdAt: string
 }
 
+/** The newest open detachment of this session from a Todo. */
+export interface TodoDetachment {
+  workItemId: string
+  createdAt: string
+  createdBy: string
+}
+
 export interface SessionDetachView {
   detachments: SessionDetachment[]
   parentDetached: ParentDetached | null
+  todoDetachment: TodoDetachment | null
 }
 
 /** A refused or failed detach call. A 409 refusal carries the Todos that block it. */
@@ -54,6 +62,7 @@ export async function getSessionDetachView(sessionId: string): Promise<SessionDe
   return {
     detachments: Array.isArray(s.detachments) ? (s.detachments as SessionDetachment[]) : [],
     parentDetached: (s.parentDetached as ParentDetached | null | undefined) ?? null,
+    todoDetachment: (s.todoDetachment as TodoDetachment | null | undefined) ?? null,
   }
 }
 

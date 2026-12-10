@@ -48,6 +48,33 @@ function collect(stream: { on(handler: (event: SttEvent) => void): void }): SttE
 }
 
 describe("local STT", () => {
+  it("allows a final more than the default wait, and longer for a longer utterance, because a busy host slows its one decoder", () => {
+    const provider = new LocalSttProvider(local());
+    expect(provider.finalTimeoutMs(1_000)).toBeGreaterThan(15_000);
+    expect(provider.finalTimeoutMs(30_000)).toBeGreaterThan(provider.finalTimeoutMs(1_000));
+  });
+
+  it("sends an utterance again only once the sidecar's respawn hold is over, so the retry starts a new process", () => {
+    let hold = 12_000;
+    const speech = { client: { respawnHoldMs: () => hold }, installer: {} } as unknown as LocalSpeech;
+    const provider = new LocalSttProvider(speech);
+    expect(provider.retryDelayMs()).toBeGreaterThan(12_000);
+    hold = Number.NEGATIVE_INFINITY; // never failed, or the hold has passed
+    expect(provider.retryDelayMs()).toBeLessThan(1_000);
+  });
+
+  it("names the utterance's group on its final, so the sidecar can skip a copy once another stream has answered", async () => {
+    const speech = local();
+    const provider = new LocalSttProvider(speech);
+    const stream = provider.open({ ...opts(), group: "g1" });
+    const events = collect(stream);
+    stream.write(Buffer.alloc(3200));
+    stream.end();
+    await until(() => events.length > 0);
+    expect(events).toEqual([{ type: "final", text: "stt.final:3200" }]);
+    expect(logged().filter((line) => line.startsWith("stt."))).toEqual(["stt.final@g1"]);
+  });
+
   it("emits partials while speech continues and one final at end()", async () => {
     const speech = local();
     await speech.client.ensureReady(); // a cold process start under load would eat the partial ticks

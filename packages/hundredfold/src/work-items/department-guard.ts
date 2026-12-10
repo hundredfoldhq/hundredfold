@@ -2,6 +2,7 @@ import type { initDb } from '../shared/db.js';
 import { DepartmentBoundaryError, employeeDepartment, holdRefusal, isNonOpenDepartment, LIVE_HOLD_LOOKUPS, scopeDepartmentOfItem } from './department-scope.js';
 import { getWorkItem, type AppendWorkItemEventInput, type UpdateWorkItemInput, type WorkItem } from './store.js';
 import { notifyTodoChanged } from './live-events.js';
+import { SessionDetachedFromTodoError, TODO_ANCESTRY_CTE_SQL } from './todo-detachments-schema.js';
 
 /**
  * FR-004 and FR-015 at the store's writers, so every caller of them is covered: the
@@ -151,7 +152,8 @@ function holdsWhenExecuting(employee: string | null): employee is string {
  * Todo: a session bound to a department links only to Todos in it, and a session
  * linked to execute a Todo must belong to an employee who may hold it.
  */
-export function assertSessionMayLink(db: Db, sessionId: string, todoId: string, role: string): void {
+export function assertSessionMayLink(db: Db, sessionId: string, todoId: string, role: string, opts: { exceptDetachmentId?: string } = {}): void {
+  assertNotDetachedFromTree(db, sessionId, todoId, opts.exceptDetachmentId);
   const session = db.prepare('SELECT employee, scope_department FROM sessions WHERE id = ?').get(sessionId) as
     { employee: string | null; scope_department: string | null } | undefined;
   const item = db.prepare('SELECT id, root_id, department FROM work_items WHERE id = ?').get(todoId) as
@@ -162,4 +164,19 @@ export function assertSessionMayLink(db: Db, sessionId: string, todoId: string, 
     throw new DepartmentBoundaryError(`session ${sessionId} is bound to department "${session.scope_department}" and cannot be linked to ${todoId}, which is in ${where(rootDept)}`);
   }
   if (role === 'execute' && holdsWhenExecuting(session.employee)) assertMayHold(session.employee, todoId, rootDept);
+}
+
+/**
+ * A session the operator detached from a Todo is not linked to it again, nor to any Todo
+ * below it, until it is re-attached: no detached session can become the worker of a Todo it
+ * can no longer hear from. A Todo outside that tree is free to take it.
+ */
+function assertNotDetachedFromTree(db: Db, sessionId: string, todoId: string, exceptDetachmentId?: string): void {
+  const held = db.prepare(
+    `${TODO_ANCESTRY_CTE_SQL}
+     SELECT d.work_item_id FROM work_item_session_detachments d
+      WHERE d.session_id = ? AND d.reattached_at IS NULL AND d.id IS NOT ? AND d.work_item_id IN (SELECT id FROM todo_ancestry)
+      ORDER BY d.created_at DESC LIMIT 1`,
+  ).pluck().get(todoId, sessionId, exceptDetachmentId ?? null) as string | undefined;
+  if (held) throw new SessionDetachedFromTodoError(sessionId, held);
 }

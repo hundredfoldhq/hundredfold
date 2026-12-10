@@ -34,6 +34,10 @@ export type WorkItemEventKind =
   | 'status_change'
   | 'note'
   | 'session_linked'
+  | 'session_detached'
+  | 'session_reattached'
+  // A delegation's brief landed in a session already linked to the Todo in that role, so no link changed.
+  | 'delegation_landed'
   // History only: Todo approvals are gone, but an older gateway's rows remain.
   | 'approval_requested'
   | 'approval_decided'
@@ -260,7 +264,55 @@ export function latestEvidenceFloorAt(workItemId: string): string | undefined {
        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     )
     .get(id, ...EVIDENCE_FLOOR_ACTORS) as { created_at: string } | undefined;
-  return row?.created_at;
+  return maxInstant(row?.created_at, latestDetachEvidenceFloorAt(id));
+}
+
+/**
+ * The highest `evidenceFloorAt` a `session_detached` event carries: the last activity of an
+ * execute-role session the operator took off this Todo. Taking it out of the attempts would
+ * unmask the next-older one, so attempts up to that point stop speaking, while a newer one
+ * (a session that failed after the detached one last ran) still counts. A detach event has no
+ * `to_status`, and a scoped human's actor is `user:<id>`, so the status clause above cannot see
+ * it: whatever the actor, the detail carries the floor. The MAXIMUM, not the newest row's: a
+ * later detach carries an earlier floor than its own time and must not lower one already raised.
+ * A detachment a later re-attach closed no longer counts: its session is working the Todo again, so its own
+ * existing receipt must speak (a re-detach lays a fresh floor from the session's then-last activity).
+ */
+function latestDetachEvidenceFloorAt(workItemId: string): string | undefined {
+  const row = initDb()
+    .prepare(
+      `SELECT MAX(CASE WHEN json_valid(e.detail) THEN json_extract(e.detail, '$.evidenceFloorAt') END) AS floor
+       FROM work_item_events e WHERE e.work_item_id = ? AND e.kind = 'session_detached'
+         AND NOT EXISTS (
+           SELECT 1 FROM work_item_session_detachments d
+            WHERE d.reattached_at IS NOT NULL
+              AND d.id = CASE WHEN json_valid(e.detail) THEN json_extract(e.detail, '$.detachmentId') END)`,
+    )
+    .get(workItemId) as { floor: string | null } | undefined;
+  return typeof row?.floor === 'string' && row.floor ? row.floor : undefined;
+}
+
+/**
+ * Whether `actor` has handed this Todo on: it linked a delegate (`session_linked`, `via: delegation`),
+ * or its brief landed in a session that was already linked (`delegation_landed`). History only, so a
+ * detach that deletes the delegate's rows, or a brief that was consumed, cannot un-spend the delegator.
+ */
+export function hasDelegationEventBy(workItemId: string, actor: string): boolean {
+  const row = initDb()
+    .prepare(
+      `SELECT 1 FROM work_item_events
+       WHERE work_item_id = ? AND actor = ?
+         AND (kind = 'delegation_landed'
+              OR (kind = 'session_linked' AND CASE WHEN json_valid(detail) THEN json_extract(detail, '$.via') END = 'delegation'))
+       LIMIT 1`,
+    )
+    .get(workItemId, actor);
+  return row !== undefined;
+}
+
+/** The later of two instants, either of which may be absent. ISO-8601 strings sort as time does. */
+function maxInstant(a: string | undefined, b: string | undefined): string | undefined {
+  return a && b ? (a >= b ? a : b) : a ?? b;
 }
 
 /**
@@ -271,7 +323,9 @@ export function latestEvidenceFloorAt(workItemId: string): string | undefined {
  * stop, a block, or an agent's own unblock or take-back is no such answer, and
  * recovery keeps reading the runs across it. Same operator test as the floor
  * above: his actor, or a session carrying his lane. A review bounce by the
- * parent's owner (`detail.bounce`) answers the review the same way.
+ * parent's owner (`detail.bounce`) answers the review the same way. A detach of an
+ * execute-role session raises the floor to that session's last activity as well
+ * (`latestDetachEvidenceFloorAt`), and the later of the two wins.
  */
 export function latestOperatorResumeAt(workItemId: string): string | undefined {
   const db = initDb();
@@ -285,7 +339,7 @@ export function latestOperatorResumeAt(workItemId: string): string | undefined {
        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     )
     .get(id, HUMAN_ACTOR) as { created_at: string } | undefined;
-  return row?.created_at;
+  return maxInstant(row?.created_at, latestDetachEvidenceFloorAt(id));
 }
 
 function rowToWorkItemEvent(row: Record<string, unknown>): WorkItemEvent {
