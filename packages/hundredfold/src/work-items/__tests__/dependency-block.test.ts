@@ -260,6 +260,35 @@ describe("releaseFinishedDependencies", () => {
     expect(statusOf(asked.id)).toBe("blocked");
   });
 
+  it("keeps a Todo with an unexpired park blocked until the park ends, then releases it", () => {
+    const until = new Date(Date.now() + 3_600_000).toISOString();
+    const a = mk("backlog");
+    const b = mk("executing");
+    blockedBy(a.id, b.id);
+    tr.transition(b.id, "blocked", AGENT, { agent: true, blockKind: "dependency", stopCause: { parkedUntil: until } });
+    finish(a.id);
+
+    expect(release.releaseFinishedDependencies()).toBe(0);
+    expect(statusOf(b.id)).toBe("blocked");
+    expect(sc.readStopCause(db, b.id)?.parkedUntil).toBe(until);
+
+    // The park ending puts it back, by either sweep: here the dependency one, with the clock past the date.
+    expect(release.releaseFinishedDependencies(new Date(Date.parse(until) + 1_000))).toBe(1);
+    expect(statusOf(b.id)).toBe("backlog");
+  });
+
+  it("an expired park does not hold a finished wait", () => {
+    const a = mk("backlog");
+    const b = mk("executing");
+    blockedBy(a.id, b.id);
+    tr.transition(b.id, "blocked", AGENT, { agent: true, blockKind: "dependency", stopCause: { parkedUntil: new Date(Date.now() + 60_000).toISOString() } });
+    // A park whose date has passed is no park, as the board reads it.
+    db.prepare("UPDATE work_item_stop_cause SET parked_until = ? WHERE work_item_id = ?").run(new Date(Date.now() - 60_000).toISOString(), b.id);
+    finish(a.id);
+    expect(release.releaseFinishedDependencies()).toBe(1);
+    expect(statusOf(b.id)).toBe("backlog");
+  });
+
   it("is wired into the reconciler's periodic tick", () => {
     const a = mk("backlog");
     const b = mk("executing");

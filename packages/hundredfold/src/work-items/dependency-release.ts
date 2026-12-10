@@ -18,7 +18,10 @@ import { transition } from './transitions.js';
  *   - it has at least one incoming `blocks` edge (a parent waiting on its own
  *     sub-tasks has none, and is not released on a guess);
  *   - every source of those edges is `done`. A cancelled blocker keeps it
- *     blocked: that is somebody's decision to make, not the sweep's.
+ *     blocked: that is somebody's decision to make, not the sweep's;
+ *   - it carries no unexpired park. A park is the caller's own "stay stopped until
+ *     this date", so finished blockers do not override it: `park-expiry.ts` puts
+ *     the Todo back when the date passes, and this sweep releases it from then on.
  *
  * It always goes to `backlog`; whether anything starts it is the dispatch's and
  * the board walk's call (`autoStart`). The mover is its own evidence-floor actor,
@@ -42,9 +45,10 @@ function releaseOne(id: string): boolean {
 
 /**
  * One pass: release every dependency wait whose blockers are all done. Returns
- * how many moved. Run by the work-item reconciler at boot and on every tick.
+ * how many moved. Run by the work-item reconciler at boot and on every tick;
+ * `now` is the clock a park is held against.
  */
-export function releaseFinishedDependencies(): number {
+export function releaseFinishedDependencies(now: Date = new Date()): number {
   const ids = initDb()
     .prepare(
       `SELECT w.id FROM work_items w
@@ -52,10 +56,12 @@ export function releaseFinishedDependencies(): number {
          AND EXISTS (SELECT 1 FROM work_item_relations r WHERE r.dst_id = w.id AND r.kind = 'blocks')
          AND NOT EXISTS (SELECT 1 FROM work_item_relations r JOIN work_items s ON s.id = r.src_id
                          WHERE r.dst_id = w.id AND r.kind = 'blocks' AND s.status <> 'done')
+         AND NOT EXISTS (SELECT 1 FROM work_item_stop_cause sc
+                         WHERE sc.work_item_id = w.id AND strftime('%s', sc.parked_until) > strftime('%s', ?))
        ORDER BY w.id`,
     )
     .pluck()
-    .all() as string[];
+    .all(now.toISOString()) as string[];
   let released = 0;
   for (const id of ids) if (releaseOne(id)) released++;
   return released;
