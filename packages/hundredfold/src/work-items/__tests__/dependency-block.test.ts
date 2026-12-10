@@ -74,7 +74,7 @@ const blockedBy = (blocker: string, waiting: string) => relations.addRelation(bl
 function executorSession(id: string, workItemId: string, state: { status: "running" | "idle" | "error"; at: string; outcome?: "succeeded" | "failed" | null }): void {
   db.prepare(
     `INSERT INTO sessions (id, engine, source, source_ref, status, attempt_outcome, work_item_id, work_item_role, employee, created_at, last_activity)
-     VALUES (?, 'claude', 'web', ?, ?, ?, ?, 'execute', 'todo-dispatcher', ?, ?)`,
+     VALUES (?, 'claude', 'web', ?, ?, ?, ?, 'execute', 'platform-worker', ?, ?)`,
   ).run(id, `web:${id}`, state.status, state.outcome ?? null, workItemId, state.at, state.at);
 }
 
