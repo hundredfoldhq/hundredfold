@@ -136,8 +136,13 @@ describe("reads are scoped to the member's boards, and an unheld board is a 404,
     const session = sessions.createSession({ engine: "claude", source: "web", sourceRef: "x", employee: "alice", workItemId: rootId } as any);
     store.appendWorkItemEvent({ workItemId: rootId, kind: "session_linked", actor: `session:${session.id}`, detail: { sessionId: session.id, via: "dispatch" } });
     store.appendWorkItemEvent({ workItemId: rootId, kind: "note", actor: `session:${session.id}`, detail: { note: "agent says hi", sessionId: session.id, actorEmployee: "alice" } });
+    // Detaching a session from a Todo is the operator's machinery too, and names a session.
+    store.appendWorkItemEvent({ workItemId: rootId, kind: "session_detached", actor: "operator", detail: { sessionId: session.id, role: "execute" } });
+    store.appendWorkItemEvent({ workItemId: rootId, kind: "session_reattached", actor: "operator", detail: { sessionId: session.id, role: "execute" } });
     const body = (await h.as(viewer, "GET", `/api/member/todos/${rootId}`)).body;
     expect(body.events.map((e: any) => e.kind)).not.toContain("session_linked");
+    expect(body.events.map((e: any) => e.kind)).not.toContain("session_detached");
+    expect(body.events.map((e: any) => e.kind)).not.toContain("session_reattached");
     const note = body.events.find((e: any) => e.kind === "note" && e.detail?.note === "agent says hi");
     expect(note.actor).toBe("alice");
     // The employee is the actor; the detail keeps only what a note renders.

@@ -4,6 +4,7 @@ import { loadConfig } from "../shared/config.js";
 import { CONFIG_PATH } from "../shared/paths.js";
 import { DepartmentBoundaryError, isNonOpenDepartment } from "./department-scope.js";
 import { deriveTodoIdPrefix, resolveTodoIdPrefix } from "./id.js";
+import { DETACHED_SPEND_ROWS_SQL } from "./todo-detachments-schema.js";
 import type { WorkItem } from "./store.js";
 import { LEGACY_PORTAL_NAME } from "../shared/brand.js";
 
@@ -120,7 +121,8 @@ export function departmentSpend(db: DatabaseType): Map<string, number> {
       `SELECT r.department AS department, COALESCE(SUM(s.total_cost), 0) AS spend
          FROM work_items w
          JOIN work_items r ON r.id = w.root_id
-         JOIN sessions s ON s.work_item_id = w.id
+         JOIN (SELECT work_item_id, total_cost FROM sessions WHERE work_item_id IS NOT NULL
+               UNION ALL ${DETACHED_SPEND_ROWS_SQL}) s ON s.work_item_id = w.id
         WHERE r.department IS NOT NULL
         GROUP BY r.department`,
     )

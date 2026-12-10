@@ -44,13 +44,34 @@ function countNodes(nodes: readonly SessionTreeNode[]): { nodes: number; live: n
   }, { nodes: 0, live: 0 });
 }
 
-function boundTree(tree: SessionTreeResponse, department: string): SessionTreeResponse & { hiddenCount: number } {
+/** Detached roots are bound exactly as roots are: one outside D is replaced by its bound descendants, which keep its detachment. */
+function boundDetached(detached: SessionTreeResponse["detached"], department: string, hidden: { count: number }): SessionTreeResponse["detached"] {
+  return detached.flatMap((entry) => keepBound([entry.node], department, hidden).map((node) => ({
+    node,
+    // Who detached it is the operator or a person, never a session; a session id from outside D is dropped all the same.
+    detachment: { ...entry.detachment, createdBy: hiddenSessionActor(entry.detachment.createdBy, department) },
+  })));
+}
+
+function hiddenSessionActor(actor: string, department: string): string {
+  const id = actor.startsWith("session:") ? actor.slice("session:".length) : undefined;
+  return id !== undefined && getSession(id)?.scopeDepartment !== department ? "session" : actor;
+}
+
+/** The Dispatch answer without a session id (or the words naming one) from outside D. */
+function boundDispatch(dispatch: SessionTreeResponse["dispatch"], department: string): SessionTreeResponse["dispatch"] {
+  if (dispatch.allowed || !dispatch.sessionId || getSession(dispatch.sessionId)?.scopeDepartment === department) return dispatch;
+  return { allowed: false, code: dispatch.code, reason: "The Todo is already being worked in a session outside this department" };
+}
+
+export function boundTree(tree: SessionTreeResponse, department: string): SessionTreeResponse & { hiddenCount: number } {
   const hidden = { count: 0 };
   const roots = keepBound(tree.roots, department, hidden);
+  const detached = boundDetached(tree.detached, department, hidden);
   const directory = Object.fromEntries(
     Object.entries(tree.directory).filter(([id]) => getSession(id)?.scopeDepartment === department),
   );
-  return { ...tree, roots, directory, totals: countNodes(roots), hiddenCount: hidden.count };
+  return { ...tree, roots, detached, dispatch: boundDispatch(tree.dispatch, department), directory, totals: countNodes(roots), hiddenCount: hidden.count };
 }
 
 export function serveTodoSessions(g: GateRequest): boolean {

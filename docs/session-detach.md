@@ -1,5 +1,7 @@
 # Detaching a session from its children
 
+(To take a session off a Todo instead, see [detaching a session from a Todo](todo-session-detach.md).)
+
 A session that hands work off and has nothing left to do with the answer can stop hearing about
 it. **Detaching** tells the gateway that session `P` no longer wants automatic updates from a
 child `C`, or from anything that reports up through `C`. The children keep running. Their

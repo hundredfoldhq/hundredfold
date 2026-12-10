@@ -35,6 +35,12 @@ function briefsTable(): DatabaseType {
   return db;
 }
 
+/** Forget the briefs that landed in a session for a Todo: it is no longer the one that will run them. */
+export function forgetBriefsOfSession(workItemId: string, sessionId: string): number {
+  return briefsTable().prepare('DELETE FROM work_item_delegation_briefs WHERE work_item_id = ? AND session_id = ?')
+    .run(workItemId, sessionId).changes;
+}
+
 /** The session now reports to `delegatorSessionId` (null for the operator, who
  *  has no session to wake), if it is still the employee's session on the Todo. */
 function recordDelegator(workItemId: string, employee: string, sessionId: string, delegatorSessionId: string | null): void {

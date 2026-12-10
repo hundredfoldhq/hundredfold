@@ -13,6 +13,7 @@ import { UNIDENTIFIED_TOOL_CALL_ERROR, verifySessionCapability } from "../mcp/id
 import { isTodoId } from "../work-items/id.js";
 import { orgRegistry } from "./org-registry.js";
 import { json, matchRoute, serverError, type ParsedRoute } from "./route-helpers.js";
+import { SessionDetachedFromTodoError } from "../work-items/todo-detachments-schema.js";
 import { resolveMessageAudiences } from "./speech-context.js";
 import { preflightSystemEmployee } from "./system-employee-spawn.js";
 import { TODO_SHAPER_NAME } from "./system-employees.js";
@@ -189,6 +190,8 @@ function recordCaptureLanding(req: HttpRequest, res: ServerResponse, todoId: str
   try {
     linkSession(item.id, identity.callerId, getSession(identity.callerId)?.employee ?? null);
   } catch (error) {
+    // A session the operator detached from this Todo, or one above it, lands nothing on it until it is re-attached.
+    if (error instanceof SessionDetachedFromTodoError) return json(res, { error: error.message, code: error.code, workItemId: error.workItemId }, 409), true;
     return serverError(res, `capture landing on ${item.id} failed: ${error instanceof Error ? error.message : String(error)}`), true;
   }
   return json(res, { workItemId: item.id, workItemTitle: item.title, sessionId: identity.callerId }), true;

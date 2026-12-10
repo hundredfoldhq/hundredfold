@@ -4,12 +4,14 @@ import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { LinkedSessionWire, WorkItemDetailWire, WorkItemFullWire } from "@/lib/api"
 
-/* The gateway refuses Dispatch (409) on an executing Todo whose assignee has a
+/* The gateway's answer (`tree.dispatch`) decides whether Dispatch shows. When it names the assignee's idle session,
+ * the rail's held-by line offers Resume. `idleBetweenTurnsSession` finds which session that is.
+ * The gateway refuses Dispatch (409) on an executing Todo whose assignee has a
  * session idle between turns, because that session can be messaged. The rail used
  * to offer the button anyway. A session the operator stopped keeps `idle` but takes
  * no message, and for that one the gateway starts the Todo, so Dispatch stays. */
 
-const { sessions, navigate } = vi.hoisted(() => ({ sessions: { value: [] as unknown[] }, navigate: vi.fn() }))
+const { sessions, tree, navigate } = vi.hoisted(() => ({ sessions: { value: [] as unknown[] }, tree: { value: undefined as unknown }, navigate: vi.fn() }))
 
 vi.mock("react-router-dom", async () => {
   const actual = await vi.importActual<typeof import("react-router-dom")>("react-router-dom")
@@ -23,7 +25,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 })
 vi.mock("@/lib/session-tree-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/session-tree-api")>()
-  return { ...actual, getWorkItemSessionTree: () => Promise.resolve(undefined) }
+  return { ...actual, getWorkItemSessionTree: () => Promise.resolve(tree.value) }
 })
 
 import { PropsRail } from "../task-page/props-rail"
@@ -43,16 +45,22 @@ const session = (id: string, over: Partial<LinkedSessionWire> = {}): LinkedSessi
   ({ id, employee: "builder", status: "idle", workItemRole: "execute", ...over })
 
 function Rail({ d, onDispatch }: { d: WorkItemDetailWire; onDispatch: () => void }) {
-  const { railSession, idleSession } = useTodoSessions(d.workItem.id, d.workItem)
-  return <PropsRail detail={d} byName={new Map()} departments={[]} railSession={railSession} idleSession={idleSession} onDispatch={onDispatch} />
+  const { railSession, idleSession, tree: sessionTree } = useTodoSessions(d.workItem.id, d.workItem)
+  return <PropsRail detail={d} byName={new Map()} departments={[]} railSession={railSession} idleSession={idleSession} sessionTree={sessionTree} onDispatch={onDispatch} />
 }
 
-async function mountRail(list: LinkedSessionWire[], d = detail()) {
+/** The gateway's Dispatch answer, as the tree carries it: refused naming the idle session, or allowed. */
+function treeWith(dispatch: unknown) {
+  return { roots: [], detached: [], dispatch, directory: {}, truncated: { depth: false, count: false }, totals: { nodes: 0, live: 0 } }
+}
+
+async function mountRail(list: LinkedSessionWire[], d = detail(), dispatch: unknown = { allowed: false, code: "TODO_ALREADY_EXECUTING", sessionId: "s-idle", reason: "held" }) {
   sessions.value = list
+  tree.value = treeWith(dispatch)
   const onDispatch = vi.fn()
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={client}><MemoryRouter><Rail d={d} onDispatch={onDispatch} /></MemoryRouter></QueryClientProvider>)
-  await screen.findByTestId("rail-dispatch-session")
+  await waitFor(() => expect(screen.queryByTestId("rail-resume") ?? screen.queryByTestId("rail-dispatch")).toBeTruthy())
   return onDispatch
 }
 
@@ -65,7 +73,7 @@ describe("the rail on an executing Todo whose assignee is idle between turns", (
     expect(screen.queryByTestId("rail-dispatch")).toBeNull()
     const resume = screen.getByTestId("rail-resume")
     expect(resume.getAttribute("data-session-id")).toBe("s-idle")
-    expect(resume.textContent).toContain("idle between turns")
+    expect(resume.getAttribute("title")).toContain("idle between turns")
     fireEvent.click(resume)
     await waitFor(() => expect(navigate).toHaveBeenCalled())
     expect(JSON.stringify(navigate.mock.calls[0])).toContain("s-idle")
@@ -73,7 +81,7 @@ describe("the rail on an executing Todo whose assignee is idle between turns", (
   })
 
   it("keeps Dispatch when the operator stopped that session: it takes no message", async () => {
-    const onDispatch = await mountRail([session("s-stopped", { stopped: true })])
+    const onDispatch = await mountRail([session("s-stopped", { stopped: true })], detail(), { allowed: true })
 
     expect(screen.queryByTestId("rail-resume")).toBeNull()
     fireEvent.click(screen.getByTestId("rail-dispatch"))
@@ -81,7 +89,7 @@ describe("the rail on an executing Todo whose assignee is idle between turns", (
   })
 
   it("keeps Dispatch when the Todo is not executing, or the idle session is not the assignee's", async () => {
-    await mountRail([session("s-idle")], detail({ status: "backlog" }))
+    await mountRail([session("s-idle")], detail({ status: "backlog" }), { allowed: true })
     expect(screen.queryByTestId("rail-resume")).toBeNull()
     expect(screen.getByTestId("rail-dispatch")).toBeTruthy()
   })

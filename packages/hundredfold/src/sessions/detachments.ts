@@ -19,8 +19,8 @@ import { getComment } from "../work-items/comments.js";
  * is never gated.
  */
 
-/** Who made the change: the parent itself, the operator, or the spawn that created the child detached. */
-export type DetachmentActor = `session:${string}` | "operator" | "creation";
+/** Who made the change: the parent itself, the operator, the spawn that created the child detached, or the Todo detachment that cut a delegate off its delegator. */
+export type DetachmentActor = `session:${string}` | "operator" | "creation" | `todo-detachment:${string}`;
 
 export interface Detachment {
   parentSessionId: string;
