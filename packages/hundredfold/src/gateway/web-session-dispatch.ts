@@ -31,6 +31,7 @@ import { staleChildWatchWakeReason } from "../heartbeats/child-watch.js";
 import { retireStaleLateralNotice } from "../sessions/lateral-notice-staleness.js";
 import { withdrawDetachedOnlyQueueItems } from "../sessions/detachments.js";
 import { clearTurnOutput, markTurnOutput } from "../sessions/turn/output-clock.js";
+import { placeDeliveredMessages } from "../sessions/delivered-messages.js";
 import type { ApiContext } from "./api.js";
 import { announceRemovedMessages } from "./announce-withdrawn.js";
 
@@ -132,9 +133,11 @@ async function runQueuedTurn(
   startDelegatedTurn(startedAttempt, opts.queueItemId);
   recordTurnRequester(startedAttempt, opts.queueItemId);
   recordTurnStartedByChildReport(startedAttempt, opts.queueItemId);
+  // What this turn reads goes after what the turn ahead of it wrote, in the store and in every live view.
+  const messageIds = placeDeliveredMessages(session.id, opts.queueItemId);
   // Tells a listener (voice) whether a person's message started this turn. A turn that answers a notification
   // must not cut off the reply being spoken to a person: it is spoken after it.
-  context.emit("session:started", { sessionId: session.id, userTurn: opts.userTurn === true });
+  context.emit("session:started", { sessionId: session.id, userTurn: opts.userTurn === true, ...(messageIds.length > 0 ? { messageIds } : {}) });
   // Item moved pending → running: refresh the queue panel.
   if (opts.queueItemId) context.emit("queue:updated", { sessionId: session.id, sessionKey: opts.sessionKey });
   // The turn's progress clock starts with the attempt, not when the runner reaches the engine.

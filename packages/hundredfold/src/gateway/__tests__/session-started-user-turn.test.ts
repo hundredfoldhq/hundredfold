@@ -128,7 +128,9 @@ describe("session:started tells whether a person's message started the turn", ()
   it("a message from the operator, with no turn running, starts a turn at once and is a person's", async () => {
     const id = idleSession();
     expect(await post(id, { message: "Hello there." })).toBeLessThan(300);
-    expect(started()).toEqual([{ sessionId: id, userTurn: true }]);
+    const [message] = registry.getMessages(id);
+    // It also names the message the turn reads, so a live view can place it.
+    expect(started()).toEqual([{ sessionId: id, userTurn: true, messageIds: [message.id] }]);
   });
 
   it("a notification from another session, with no turn running, starts a turn at once and is not a person's", async () => {

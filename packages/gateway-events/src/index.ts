@@ -8,7 +8,8 @@ export * from "./voice-protocol.js"
 export interface GatewayEventMap {
   /** A turn started. `userTurn` is false when it answers a notification (a child's report, a message from
    *  another session, a wake) rather than a person's message; a listener that gets none assumes a person's. */
-  "session:started": { sessionId: string; userTurn?: boolean }
+  /** `messageIds`: the user messages this turn reads, now stored after everything before it. */
+  "session:started": { sessionId: string; userTurn?: boolean; messageIds?: string[] }
   "session:created": { sessionId: string }
   "session:updated": { sessionId: string; title?: string }
   "session:deleted": { sessionId: string }

@@ -51,6 +51,9 @@ export interface Message {
   sendState?: 'pending' | 'failed'
   /** Transport error behind `sendState: 'failed'`, surfaced on hover. */
   sendError?: string
+  /** Client-only: sent while a turn was running, so it waits below that turn
+   *  until the turn that reads it starts (`session:started` names it). */
+  behindTurn?: boolean
 }
 
 /**

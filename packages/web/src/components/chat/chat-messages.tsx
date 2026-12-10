@@ -832,6 +832,8 @@ interface ChatMessagesProps {
   blockArrivals?: ReadonlyMap<string, LiveBlockArrival>
   liveTerminalDelegationIds?: ReadonlySet<string>
   blockAnnouncement?: string
+  /** Messages waiting for the running turn, in the order they will be read: shown below it, not inside it. */
+  parkedMessages?: Message[]
   /** Final in-thread object. It remains inside the transcript scroll owner. */
   footer?: React.ReactNode
   /** Shown in place of the message list while there is nothing to show yet. */
@@ -845,6 +847,33 @@ interface ChatMessagesProps {
   /** Something else is shown over this transcript (a document tab). It stays mounted for its scroll
    *  and stream, but it is not on screen, so it offers no jump to its latest message. */
   covered?: boolean
+}
+
+const NO_PARKED_MESSAGES: Message[] = []
+
+/** Messages waiting for the running turn: below everything that turn has written so far, each as its queue card. */
+function ParkedMessages({ messages, prevRole, onRetry }: {
+  messages: Message[]
+  prevRole: Message['role'] | null
+  onRetry?: (text: string, media?: MediaAttachment[]) => void
+}) {
+  if (messages.length === 0) return null
+  return (
+    <div data-testid="parked-messages">
+      {messages.map((msg, i) => (
+        <MessageRow
+          key={msg.id}
+          msg={msg}
+          index={i}
+          showTimestamp={false}
+          prevRole={i === 0 ? prevRole : 'user'}
+          prevUserText=""
+          isFinalAnswer={false}
+          onRetry={onRetry}
+        />
+      ))}
+    </div>
+  )
 }
 
 /** The latest turn's answer, or -1 when that turn has none to show. */
@@ -880,6 +909,7 @@ export function ChatMessages({
   blockArrivals = new Map(),
   liveTerminalDelegationIds = new Set(),
   blockAnnouncement = '',
+  parkedMessages = NO_PARKED_MESSAGES,
   footer,
   emptyState,
   initialScrollTop,
@@ -1221,6 +1251,8 @@ export function ChatMessages({
           {loading && messages.length > 0 && !streamingText && !liveThinkingId && (
             <ThinkingIndicator prevRole={messages[messages.length - 1].role} />
           )}
+
+          <ParkedMessages messages={parkedMessages} prevRole={streamingText ? 'assistant' : messages.at(-1)?.role ?? null} onRetry={onRetry} />
 
           {footer && (
             <div className="mt-[var(--space-5)] px-[var(--space-3)] lg:px-[var(--space-8)]">

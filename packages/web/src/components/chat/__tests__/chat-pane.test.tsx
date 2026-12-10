@@ -43,6 +43,7 @@ interface LiveSessionMockState {
   backgroundActivity: unknown
   reload: ReturnType<typeof vi.fn>
   beginSend: ReturnType<typeof vi.fn>
+  adoptSent: ReturnType<typeof vi.fn>
   failSend: ReturnType<typeof vi.fn>
   appendLocal: ReturnType<typeof vi.fn>
   reset: ReturnType<typeof vi.fn>
@@ -59,6 +60,7 @@ const liveSessionDefaults: LiveSessionMockState = {
   backgroundActivity: null,
   reload: vi.fn(),
   beginSend: vi.fn(),
+  adoptSent: vi.fn(),
   failSend: vi.fn(),
   appendLocal: vi.fn(),
   reset: vi.fn(),
@@ -307,6 +309,22 @@ describe('ChatPane', () => {
     await vi.waitFor(() => expect(apiMocks.sendMessage).toHaveBeenCalledTimes(2))
     expect(liveSessionState.beginSend).toHaveBeenCalledTimes(2)
     expect(liveSessionState.failSend).toHaveBeenCalledTimes(1)
+  })
+
+  it('a send while a turn runs waits behind it, and is matched to the id the gateway gave it', async () => {
+    liveSessionState = { ...liveSessionDefaults, loading: true, session: { id: 's1', status: 'running', engine: 'claude', model: 'opus' } }
+    apiMocks.sendMessage.mockResolvedValueOnce({ status: 'queued', messageId: 'canonical-1' })
+    renderPane()
+    expect(await composerOnSend?.('Next, the tests.')).toBe(true)
+    expect(liveSessionState.beginSend).toHaveBeenLastCalledWith(expect.objectContaining({ content: 'Next, the tests.' }), { behindTurn: true })
+    const localId = (liveSessionState.beginSend.mock.lastCall![0] as { id: string }).id
+    expect(liveSessionState.adoptSent).toHaveBeenLastCalledWith(localId, { status: 'queued', messageId: 'canonical-1' })
+  })
+
+  it('a send with no turn running starts its own turn', async () => {
+    renderPane()
+    await composerOnSend?.('Hello.')
+    expect(liveSessionState.beginSend).toHaveBeenLastCalledWith(expect.objectContaining({ content: 'Hello.' }), { behindTurn: false })
   })
 
   it('persists existing-chat engine switching on the same session', () => {
