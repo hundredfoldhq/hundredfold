@@ -72,7 +72,8 @@ by itself, with no tap, as above (`4001` on the old socket if it will still take
   engine; if the client was hearing the user at the loss (`vad.speaking`, a partial, push-to-talk held), it says
   on screen that what they were saying was not sent.
 - **Gateway side.** The gateway sends a ws protocol ping every `keepaliveMs` and takes a socket that has answered
-  none for three intervals for dead: it is ended as a lost connection (suspended, keeping what was unheard),
+  none for three intervals for dead (checked on the ping tick, so 30 to 40 s after the last thing it heard at
+  the default 10 s): it is ended as a lost connection (suspended, keeping what was unheard),
   so a client that never comes back starts the resume window rather than holding a live attachment. A client
   that comes back first, with `?resume=1`, takes over its own live attachment as above, never `4409`.
 - Never on a stop the user asked for, a pause (`4000`), a take-over, or a hang-up.
