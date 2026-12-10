@@ -724,6 +724,48 @@ describe("coming back from a device suspension", () => {
   })
 })
 
+describe("the lost chime is per outage", () => {
+  it("loss, a suspension that ends the attempts, a tap that gets the gateway ready, then a second loss: the second outage chimes too", async () => {
+    const r = await running()
+    loseConnection(r)
+    await advance(r, 250)
+    expect(r.alerts).toEqual(["lost@0.3"])
+    r.doc.set("hidden")
+    r.tracks[0].muted = true
+    r.tracks[0].emit("mute")
+    expect(snapshot(r).status).toBe("suspended")
+    // The microphone is gone on return, so reconnecting by itself is not possible: a tap.
+    r.tracks[0].readyState = "ended"
+    r.tracks[0].emit("ended")
+    r.micError.value = new DOMException("needs a gesture", "NotAllowedError")
+    r.doc.set("visible")
+    await advance(r, 5_000)
+    expect(snapshot(r)).toMatchObject({ status: "suspended", needsTap: true })
+    r.micError.value = null
+    await r.session.resumeFromTap()
+    latest(r).serverFrame(READY)
+    expect(snapshot(r).status).toBe("on")
+    expect(r.alerts).toEqual(["lost@0.3"]) // the tap is not a reconnect: no chime for it
+    latest(r).drop(1006)
+    expect(r.alerts).toEqual(["lost@0.3", "lost@0.3"])
+    expect(snapshot(r).status).toBe("connecting")
+  })
+
+  it("a suspension return that restarts an abandoned reconnect does not chime a second time", async () => {
+    const r = await running()
+    loseConnection(r)
+    await advance(r, 250)
+    r.doc.set("hidden")
+    r.tracks[0].muted = true
+    r.tracks[0].emit("mute")
+    r.tracks[0].muted = false
+    r.doc.set("visible")
+    r.tracks[0].emit("unmute")
+    await advance(r, 300)
+    expect(r.alerts).toEqual(["lost@0.3"])
+  })
+})
+
 describe("a tap while reconnecting", () => {
   it("only makes the next attempt now", async () => {
     const r = await running()

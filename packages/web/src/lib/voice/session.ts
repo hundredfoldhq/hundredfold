@@ -227,7 +227,11 @@ export class BrowserVoiceSession implements VoiceController {
   /** The gateway's `ready` said it answers `ping`. */
   private pingSupported = false
   private pingId = 0
-  /** The `lost` chime has sounded for the outage under way: a reconnect restarted by a suspension does not sound it again. */
+  /**
+   * The `lost` chime has sounded for the outage still open: a reconnect restarted by a suspension does not sound it
+   * again. The outage is over when the gateway is `ready` again, by any path (an attempt, or a tap after the attempts
+   * were given up to the suspension).
+   */
   private lostAnnounced = false
   private stopNetwork: (() => void) | null = null
   // Diagnostics only: none of this feeds back into behaviour.
@@ -537,6 +541,7 @@ export class BrowserVoiceSession implements VoiceController {
     this.resumingFrom = null
     this.onset = frame.onset
     this.pingSupported = frame.ping === true
+    this.lostAnnounced = false
     this.logReady(frame)
     this.mediaSession ??= installMediaSession(
       this.deps.mediaSession,
@@ -647,7 +652,6 @@ export class BrowserVoiceSession implements VoiceController {
   /** An attempt got `ready`: the `reconnected` chime, the microphone held back while it sounds, and the gateway told how long it was gone. */
   private reconnected(): void {
     const lostAt = this.reconnector.succeeded()
-    this.lostAnnounced = false
     this.pendingResumeMs = Math.max(0, this.deps.now() - lostAt)
     voiceLog.info("reconnected", { gap_ms: this.pendingResumeMs, run_ms: this.runMs() })
     this.uplinkMutedUntil = this.deps.now() + this.playAlert("reconnected") + START_CUE_TAIL_MS
