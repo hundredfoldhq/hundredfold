@@ -57,7 +57,7 @@ function resolveTag(prefix: string, author: TagAuthor): ResolvedSessionTag | und
   const matches = listSessionsByIdPrefix(prefix, 2);
   if (matches.length === 0) return undefined;
   if (matches.length > 1) {
-    return refusal(prefix, 409, `~${prefix} matches more than one session, so it cannot be delivered; pick the session from the ~ list to get an unambiguous tag.`);
+    return refusal(prefix, 409, `~${prefix} matches more than one session, so it cannot be delivered. Message one of them from its own chat.`);
   }
   if (!authorIsOperator(author)) {
     return refusal(prefix, 403, `Only the operator can tag a session with ~${prefix}. An agent messages a session with send_to_session.`);

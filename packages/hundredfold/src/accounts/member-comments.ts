@@ -76,6 +76,8 @@ export async function addTodoComment(ctx: MemberRouteContext): Promise<void> {
   const parentCommentId = parentCommentOf(ctx, body);
   if (text === undefined || parentCommentId === undefined) return;
   // A `~` tag delivers to a session, which is a message: a member may tag only a session they may message.
+  // Today no member may, so every tag is refused here. A member's comment is stored as `system`, which comment routing
+  // skips, so a member who may one day message sessions needs a delivery path for their tag before this check can pass one.
   const refused = parseSessionTags(text).find((prefix) => listSessionsByIdPrefix(prefix, 2).some((session) => !memberMaySendMessages(ctx.principal, session.id)));
   if (refused) return json(ctx.res, { error: `You cannot tag ~${refused}: board members cannot message that session.`, code: "session_tag_refused" }, 403);
   try {

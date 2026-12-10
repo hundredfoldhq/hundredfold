@@ -62,6 +62,11 @@ describe("a ~ tag reaches the session it names, and only that one", () => {
     await post(item.id, `${tagOf(worker.id)} one more thing`);
     const payload = db.prepare("SELECT payload FROM callback_deliveries WHERE target_session_id = ? AND delivery_kind = 'todo-session-tag'").pluck().get(worker.id) as string;
     expect(JSON.parse(payload).reachRunningTurn).toBe(true);
+    // What the message route does with that row: a running turn is handed it (or it moves to the head of the lane), never cut off.
+    const { runningTurnAction } = await import("../message-interrupt.js");
+    const route = (reachRunningTurn: boolean) => runningTurnAction({ isNotification: true, prompt: "m", interruptOnNewMessage: true, turnRunning: true, reachRunningTurn });
+    expect(route(JSON.parse(payload).reachRunningTurn === true)).toBe("promote");
+    expect(route(false)).toBe("queue");
   });
 
   it("delivers into an idle session", async () => {
@@ -192,6 +197,8 @@ describe("a ~ tag that cannot be delivered refuses the comment, with the reason"
     const res = await post(item.id, `${tagOf(first.id)} which of you?`);
     expect(res.status).toBe(409);
     expect(String(res.body.error)).toContain("more than one session");
+    // The picker writes eight characters and the parser reads exactly eight, so the way out is its own chat.
+    expect(String(res.body.error)).toContain("from its own chat");
     expect(allTagRows()).toEqual([]);
   });
 
