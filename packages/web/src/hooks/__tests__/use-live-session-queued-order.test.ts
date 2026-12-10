@@ -161,4 +161,26 @@ describe("messages queued during a running turn, live", () => {
     expect(rows.filter((r) => r === "assistant: All done.")).toHaveLength(2)
     expect(rows.slice(-2)).toEqual(["user: two", "assistant: All done."])
   })
+
+  it("a direct send whose whole turn arrives in one batch reconciles from its own start: one copy of the answer", async () => {
+    getSession.mockResolvedValue({ status: "idle", messages: [] })
+    const { subscribe, emit } = makeBus()
+    const { result } = renderHook(() => useLiveSession("s1", { subscribe }))
+    await act(async () => { await Promise.resolve() })
+    act(() => {
+      result.current.beginSend(user("u1", "one"))
+      result.current.adoptSent("u1", { messageId: "c1" })
+    })
+    // Started, the streamed text, the tool call that freezes it, and the completion, before React runs any update.
+    await act(async () => {
+      emit("session:started", { sessionId: "s1", userTurn: true, messageIds: ["c1"] })
+      emit("session:delta", { sessionId: "s1", type: "text", content: "All done." })
+      emit("session:delta", { sessionId: "s1", type: "tool_use", content: "Using read", toolName: "read" })
+      emit("session:completed", { sessionId: "s1", result: "All done." })
+      await Promise.resolve()
+    })
+    const rows = result.current.messages.map((m) => (m.toolCall ? `tool: ${m.toolCall}` : `${m.role}: ${m.content}`))
+    expect(rows.filter((r) => r === "assistant: All done.")).toHaveLength(1)
+    expect(rows[0]).toBe("user: one")
+  })
 })
