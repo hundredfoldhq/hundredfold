@@ -2503,21 +2503,33 @@ mod tests {
 
     const READY_PING: &str = r#"{"type":"ready","protocol":1,"input":{"encoding":"pcm16","sampleRate":16000},"output":{"encoding":"pcm16","sampleRate":24000},"keepaliveMs":10000,"ping":true}"#;
 
-    fn cue_started(run: &Run) -> bool {
+    /// How many times the platform was asked to start a cue (the start cue counts: it sounds at the first
+    /// `ready`). A test notes the count once the run is up and compares.
+    fn cues_started(run: &Run) -> usize {
         run.platform
             .calls()
             .iter()
-            .any(|call| call.starts_with("Cue(Some"))
+            .filter(|call| call.starts_with("Cue(Some"))
+            .count()
+    }
+
+    /// The start cue has been handed to the platform; returns the count then.
+    fn after_the_start_cue(run: &Run) -> usize {
+        wait_until("the start cue", || cues_started(run) >= 1);
+        cues_started(run)
     }
 
     #[test]
     fn a_ping_nothing_answers_takes_the_connection_for_lost_and_reopens_it() {
         let _one = one_run_at_a_time();
         let run = start_run(Gateway::Answers);
+        let before = after_the_start_cue(&run);
         // The gateway says it answers pings.
         run.socket
             .send((0, Input::GatewayText(READY_PING.into())))
             .unwrap();
+        // Control inputs are read before socket events: let the `ready` be handled before the hint arrives.
+        std::thread::sleep(Duration::from_millis(200));
         run.control
             .send(Input::NetworkChanged { available: true })
             .unwrap();
@@ -2533,10 +2545,7 @@ mod tests {
             "the connection to be reopened",
             || run.opened() == vec![1],
         );
-        assert!(
-            cue_started(&run),
-            "the lost alert is handed to the platform"
-        );
+        wait_until("the lost alert", || cues_started(&run) == before + 1);
         run.control
             .send(Input::Stop {
                 reason: "user".into(),
@@ -2549,9 +2558,12 @@ mod tests {
     fn a_ping_the_gateway_answers_in_time_keeps_the_connection() {
         let _one = one_run_at_a_time();
         let run = start_run(Gateway::Answers);
+        let before = after_the_start_cue(&run);
         run.socket
             .send((0, Input::GatewayText(READY_PING.into())))
             .unwrap();
+        // Control inputs are read before socket events: let the `ready` be handled before the hint arrives.
+        std::thread::sleep(Duration::from_millis(200));
         run.control
             .send(Input::NetworkChanged { available: true })
             .unwrap();
@@ -2568,7 +2580,11 @@ mod tests {
         );
         assert!(run.opened().is_empty());
         assert_eq!(lock_status(&run.status).state, "running");
-        assert!(!cue_started(&run));
+        assert_eq!(
+            cues_started(&run),
+            before,
+            "no alert for a connection that answered"
+        );
         run.control
             .send(Input::Stop {
                 reason: "user".into(),
@@ -2581,11 +2597,12 @@ mod tests {
     fn the_network_going_reopens_the_connection_at_once() {
         let _one = one_run_at_a_time();
         let run = start_run(Gateway::Answers);
+        let before = after_the_start_cue(&run);
         run.control
             .send(Input::NetworkChanged { available: false })
             .unwrap();
         wait_until("the connection to be reopened", || run.opened() == vec![1]);
-        assert!(cue_started(&run));
+        wait_until("the lost alert", || cues_started(&run) == before + 1);
         run.control
             .send(Input::Stop {
                 reason: "user".into(),

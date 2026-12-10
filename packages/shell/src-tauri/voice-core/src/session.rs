@@ -377,6 +377,9 @@ struct CueState {
     start_ends_ms: u64,
     /// A connection alert (lost, reconnected, gave up) is sounding, until it ends.
     alert: Option<Alert>,
+    /// The reconnected alert, waiting for the lost alert still sounding to finish: a connection that comes
+    /// back within the lost alert's 390 ms must not cut it off mid-note.
+    queued: Option<Cue>,
 }
 
 /// A one-shot connection alert and when it is over (its length plus the platform's start latency).
@@ -399,6 +402,7 @@ impl CueState {
             starting: false,
             start_ends_ms: 0,
             alert: None,
+            queued: None,
         }
     }
 }
@@ -669,6 +673,7 @@ impl Session {
         self.ping_pending = false;
         // A stop the user, the system or a failure asked for makes no sound: whatever alert was playing is cut.
         self.cues.alert = None;
+        self.cues.queued = None;
         self.log_end(was, "stop", reason, now_ms);
         let mut actions = Vec::new();
         if matches!(was, Phase::AwaitingReady | Phase::Running) {
@@ -717,7 +722,8 @@ impl Session {
         self.cues.speech.clear();
         self.cues.vad_speaking = false;
         self.cues.partial = false;
-        // Once, here: a retry never sounds it again.
+        // Once, here: a retry never sounds it again. (A reconnected alert still waiting is stale now.)
+        self.cues.queued = None;
         self.start_alert(Cue::Lost, now_ms);
         vec![
             Action::DropSocket,
@@ -781,6 +787,10 @@ impl Session {
 
     /// Starts a one-shot connection alert, unless a call or the listener's pause holds the audio. Returns
     /// whether it will sound. It does not depend on the cue settings.
+    ///
+    /// A `Reconnected` alert that comes while the `Lost` one still sounds waits for it to finish. The
+    /// microphone stays held back while `Reconnected` sounds and for the start cue's tail after it, as for
+    /// the start cue.
     fn start_alert(&mut self, cue: Cue, now_ms: u64) -> bool {
         let Some(length_ms) = cue.alert_ms() else {
             return false;
@@ -788,10 +798,20 @@ impl Session {
         if self.paused() {
             return false;
         }
-        self.cues.alert = Some(Alert {
-            cue,
-            ends_ms: now_ms.saturating_add(length_ms + START_CUE_LATENCY_MS),
-        });
+        let sounding = self
+            .cues
+            .alert
+            .filter(|alert| alert.cue != cue && now_ms < alert.ends_ms);
+        let from_ms = sounding.map_or(now_ms, |alert| alert.ends_ms);
+        let ends_ms = from_ms.saturating_add(length_ms + START_CUE_LATENCY_MS);
+        if cue == Cue::Reconnected {
+            self.uplink_muted_until_ms = ends_ms.saturating_add(START_CUE_TAIL_MS);
+        }
+        if sounding.is_some() {
+            self.cues.queued = Some(cue);
+        } else {
+            self.cues.alert = Some(Alert { cue, ends_ms });
+        }
         true
     }
 
@@ -806,6 +826,10 @@ impl Session {
         if self.cues.alert.is_some_and(|alert| now_ms >= alert.ends_ms) {
             // The platform loops what it is handed: the alert is over, so stop the loop before it comes round.
             self.cues.alert = None;
+            // A reconnected alert that waited for it sounds now.
+            if let Some(cue) = self.cues.queued.take() {
+                self.start_alert(cue, now_ms);
+            }
         }
         if let Input::SegmentPlayed(id) = &input {
             self.cues.speech.remove(id);
@@ -1429,6 +1453,9 @@ impl Session {
                     // So does a start cue still sounding: a repeated `ready` neither restarts nor cuts it.
                     starting: self.cues.starting,
                     start_ends_ms: self.cues.start_ends_ms,
+                    // And so does a connection alert still sounding (a repeated `ready` does not cut it).
+                    alert: self.cues.alert,
+                    queued: self.cues.queued,
                     ..CueState::new()
                 };
                 if first_ready && ready.cues.enabled && ready.cues.volume > 0.0 {
@@ -1439,11 +1466,9 @@ impl Session {
                     self.uplink_muted_until_ms =
                         self.cues.start_ends_ms.saturating_add(START_CUE_TAIL_MS);
                 }
-                if reconnected && self.start_alert(Cue::Reconnected, now_ms) {
-                    // The connection is back: say so, once. The microphone stays held back while the notes
-                    // sound and for the start cue's tail after them, as for the start cue.
-                    let ends_ms = self.cues.alert.map_or(now_ms, |alert| alert.ends_ms);
-                    self.uplink_muted_until_ms = ends_ms.saturating_add(START_CUE_TAIL_MS);
+                if reconnected {
+                    // The connection is back: say so, once.
+                    self.start_alert(Cue::Reconnected, now_ms);
                 }
                 actions.push(Action::ConfigureOnset(ready.onset));
                 let reason = self.paused().then(|| self.pause_reason().to_owned());
@@ -2070,8 +2095,8 @@ mod tests {
     #[test]
     fn a_reconnected_session_says_hello_again_and_asks_for_what_it_missed() {
         let mut session = running(Mode::HandsFree);
-        lost(&mut session, None, 1_000);
-        let hello = session.handle(Input::SocketOpened, 1_300);
+        lost(&mut session, None, 0);
+        let hello = session.handle(Input::SocketOpened, 300);
         assert_eq!(
             texts(&hello),
             vec![r#"{"type":"hello","protocol":1,"mode":"hands-free","client":"native"}"#]
@@ -2079,7 +2104,7 @@ mod tests {
         let ready = session.handle(Input::GatewayText(READY.into()), 1_500);
         assert_eq!(session.state(), NativeState::Running);
         assert!(!session.is_reconnecting());
-        assert!(texts(&ready).contains(&r#"{"type":"resume","suspendedMs":500}"#.to_owned()));
+        assert!(texts(&ready).contains(&r#"{"type":"resume","suspendedMs":1500}"#.to_owned()));
         assert!(ready.contains(&state(NativeState::Running, None)));
         // Not the start of voice mode: no start beeps, only the reconnected alert, and the microphone
         // comes back once it has sounded (see the alert tests).
@@ -2209,14 +2234,17 @@ mod tests {
     fn a_push_to_talk_button_held_through_a_reconnection_is_still_held_after_it() {
         let mut session = running(Mode::PushToTalk);
         session.handle(Input::Ptt { down: true }, 1);
-        lost(&mut session, None, 10);
+        lost(&mut session, None, 0);
         session.handle(Input::SocketOpened, 300);
         let ready = session.handle(Input::GatewayText(READY.into()), 310);
         assert!(
             texts(&ready).contains(&r#"{"type":"ptt_down"}"#.to_owned()),
             "{ready:?}"
         );
-        let sent = session.handle(Input::Capture(vec![0; UP_FRAME_BYTES]), 311 + 910);
+        // The lost alert is still sounding at 310 ms; the reconnected one follows it (frames keep arriving
+        // every 20 ms, which is what moves the alerts along), and the microphone returns after it.
+        session.handle(Input::Capture(vec![0; UP_FRAME_BYTES]), 690);
+        let sent = session.handle(Input::Capture(vec![0; UP_FRAME_BYTES]), 1_700);
         assert!(sent.iter().any(|a| matches!(a, Action::SendBinary(_))));
     }
 
@@ -3469,7 +3497,7 @@ mod tests {
             let mut session = running_cues(cues);
             let loss = lost(&mut session, None, 1_000);
             assert_eq!(started(&loss), vec![(Cue::Lost, volume)], "{cues}");
-            let ready = back(&mut session, 1_300, &ready_cues(cues));
+            let ready = back(&mut session, 2_000, &ready_cues(cues));
             assert_eq!(started(&ready), vec![(Cue::Reconnected, volume)], "{cues}");
         }
     }
@@ -3486,7 +3514,11 @@ mod tests {
             now += 10;
         }
         chimes.extend(started(&back(&mut session, now + 1_000, READY_PING)));
-        // A second `ready` on the same connection is not another reconnection.
+        // A second `ready` on the same connection is not another reconnection, and while the reconnected
+        // alert still sounds it neither repeats nor cuts it.
+        let after = session.handle(Input::GatewayText(READY_PING.into()), now + 1_100);
+        assert!(cue_actions(&after).is_empty(), "{after:?}");
+        chimes.extend(started(&after));
         chimes.extend(started(
             &session.handle(Input::GatewayText(READY_PING.into()), now + 5_000),
         ));
@@ -3499,19 +3531,59 @@ mod tests {
     #[test]
     fn the_microphone_waits_for_the_reconnected_alert_and_the_start_cue_tail() {
         let mut session = running_ping();
-        lost(&mut session, None, 1_000);
+        lost(&mut session, None, 0);
         session.handle(Input::SocketOpened, 1_300);
         session.handle(Input::GatewayText(READY_PING.into()), 1_500);
         // 360 ms of notes + 300 ms start latency + 250 ms tail after the `ready`.
         assert!(!has_up(
             &session.handle(Input::Capture(vec![0; 640]), 1_500 + 909)
         ));
-        assert!(!has_up(
-            &session.handle(Input::Capture(vec![0; 640]), 1_500 + 909)
-        ));
         assert!(has_up(
             &session.handle(Input::Capture(vec![0; 640]), 1_500 + 910)
         ));
+    }
+
+    /// A connection back within the lost alert's length does not cut it off: the reconnected alert follows
+    /// it, and the microphone waits for that one.
+    #[test]
+    fn a_quick_reconnection_lets_the_lost_alert_finish_first() {
+        let mut session = running_ping();
+        let loss = lost(&mut session, None, 1_000);
+        assert_eq!(started(&loss), vec![(Cue::Lost, 0.3)]);
+        session.handle(Input::SocketOpened, 1_250);
+        let ready = session.handle(Input::GatewayText(READY_PING.into()), 1_300);
+        // Still the lost alert (it sounds until 390 ms + the start latency after the loss): nothing changes.
+        assert!(cue_actions(&ready).is_empty(), "{ready:?}");
+        assert!(texts(&ready).iter().any(|t| t.contains("resume")));
+        assert!(cue_actions(&session.handle(Input::Capture(vec![0; 640]), 1_689)).is_empty());
+        // Then the reconnected alert, starting where the lost one ended.
+        let next = session.handle(Input::Capture(vec![0; 640]), 1_690);
+        assert_eq!(started(&next), vec![(Cue::Reconnected, 0.3)]);
+        // It ends like any alert (1 690 + 360 + 300), and the microphone is held back for the start cue's tail
+        // after that: until 1 690 + 360 + 300 + 250.
+        assert_eq!(
+            cue_actions(&session.handle(Input::Capture(vec![0; 640]), 2_350)),
+            vec![None]
+        );
+        assert!(!has_up(
+            &session.handle(Input::Capture(vec![0; 640]), 2_599)
+        ));
+        assert!(has_up(&session.handle(Input::Capture(vec![0; 640]), 2_600)));
+    }
+
+    /// Losing the connection again while the reconnected alert waits drops it.
+    #[test]
+    fn a_second_loss_drops_a_waiting_reconnected_alert() {
+        let mut session = running_ping();
+        lost(&mut session, None, 1_000);
+        session.handle(Input::SocketOpened, 1_250);
+        session.handle(Input::GatewayText(READY_PING.into()), 1_300);
+        let again = lost(&mut session, None, 1_400);
+        assert!(session.is_reconnecting());
+        assert!(started(&again).is_empty(), "{again:?}");
+        // Nothing sounds the stale reconnected alert later.
+        let later = session.handle(Input::Capture(vec![0; 640]), 1_700);
+        assert!(started(&later).is_empty(), "{later:?}");
     }
 
     #[test]

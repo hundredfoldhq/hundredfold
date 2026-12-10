@@ -97,7 +97,8 @@ Network changes and chimes (the native half of voice-socket.md, "Network changes
   arm the barge-in detector): the loop is the notes followed by silence out to 2 s, and the session stops it
   `length + START_CUE_LATENCY_MS` (300 ms) after asking, so it never repeats. They play whatever `cues.enabled`
   says, at `max(cues.volume, 0.3)`. The microphone stays held back while `reconnected` sounds and for
-  `START_CUE_TAIL_MS` after it. `gave_up` ends the run at once as far as the control goes (`stopped`,
+  `START_CUE_TAIL_MS` after it. A connection that comes back while the `lost` alert still sounds (within its 390 ms
+  and the start latency) does not cut it: `reconnected` follows it, and the microphone waits for that one. `gave_up` ends the run at once as far as the control goes (`stopped`,
   `socket_closed`), but the platform is released only after the chime has played: `StopPlatformAfter` holds the
   host's platform stop for 610 ms + 300 ms (the platform stop cuts the cue track on both Android and iOS). While
   a call or the listener's pause holds the audio, no alert sounds (and the platform stops at once on give-up).
