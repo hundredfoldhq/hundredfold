@@ -658,7 +658,10 @@ export class BrowserVoiceSession implements VoiceController {
     const ctx = this.ctx
     if (!ctx || this.closing) return 0
     this.cuePlayer ??= this.deps.createCuePlayer(ctx)
-    return this.cuePlayer.playAlert(alert, (this.store.snapshot.ready?.cues ?? DEFAULT_CUE_SETTINGS).volume)
+    const volume = (this.store.snapshot.ready?.cues ?? DEFAULT_CUE_SETTINGS).volume
+    const ms = this.cuePlayer.playAlert(alert, volume)
+    voiceLog.info("alert_played", { alert, volume, ms, run_ms: this.runMs() })
+    return ms
   }
 
   /** Nothing worked for as long as the client is willing to try: say so, with a sound, and end voice mode. */
