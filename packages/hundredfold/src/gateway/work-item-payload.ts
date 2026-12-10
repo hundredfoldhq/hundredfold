@@ -25,11 +25,7 @@ import { initDb } from "../shared/db.js";
 function attentionLaneOf(
   item: WorkItem,
   recovery = getWorkItemRecovery(item.id),
-  waitingOn?: readonly string[],
 ): string | null {
-  // Waiting on other work is nobody's desk: the blockers' owners are already on it, and a
-  // recovery row left by the run that declared the block must not put it on one.
-  if (waitingOn && waitingOn.length > 0) return null;
   // the recovery sweep only visits RECOVERY_SWEPT_STATUSES, so a row
   // left behind by a move to backlog (or a terminal) is stale — reading it here
   // kept a lane the Todo no longer had a reason for.
@@ -41,6 +37,22 @@ function attentionLaneOf(
     return "operator";
   }
   return null;
+}
+
+/** Waiting on other work is nobody's desk: the blockers' owners are already on it, and a
+ *  recovery row left by the run that declared the block must not put it on one. */
+function attentionLaneFor(item: WorkItem, recovery: import("../work-items/recovery.js").WorkItemRecovery | undefined, waitingOn: readonly string[] | undefined): string | null {
+  return waitingOn ? null : attentionLaneOf(item, recovery);
+}
+
+/** What a dependency wait waits on: from the page's batch when there is one, else asked of this Todo alone. */
+function waitingOnOf(item: WorkItem, extras: { waitingOn?: Map<string, string[]> } | undefined): string[] | undefined {
+  return extras?.waitingOn ? extras.waitingOn.get(item.id) : dependencyWaitOn(item.id);
+}
+
+/** The wire field, present only for a dependency wait. */
+function waitingOnField(waitingOn: string[] | undefined): { waitingOn?: string[] } {
+  return waitingOn ? { waitingOn } : {};
 }
 
 /** A review waits on the employee it is addressed to, else on whatever the
@@ -64,7 +76,7 @@ export function compactWorkItem(
     waitingOn?: Map<string, string[]>;
   },
 ): Record<string, unknown> {
-  const waitingOn = extras?.waitingOn ? extras.waitingOn.get(item.id) : dependencyWaitOn(item.id);
+  const waitingOn = waitingOnOf(item, extras);
   return {
     id: item.id,
     title: item.title,
@@ -88,10 +100,10 @@ export function compactWorkItem(
     blocked: extras ? extras.blocked.has(item.id) : isBlocked(item.id),
     kept: extras ? extras.kept.has(item.id) : isWorkItemKept(initDb(), item.id),
     sessionRef: sessionRef(item),
-    attentionLane: attentionLaneOf(item, extras?.recovery?.get(item.id), waitingOn),
+    attentionLane: attentionLaneFor(item, extras?.recovery?.get(item.id), waitingOn),
     reviewAddressee: reviewAddressee(item),
     ...stopCause(item),
-    ...(waitingOn ? { waitingOn } : {}),
+    ...waitingOnField(waitingOn),
     updatedAt: item.updatedAt,
   };
 }
@@ -188,13 +200,13 @@ export function fullWorkItemPayload(item: WorkItem): Record<string, unknown> {
     kept: isWorkItemKept(initDb(), item.id),
     // Additive: the same stop cause and attention lane the compact row carries,
     // so the task page can say why a blocked Todo stopped as the card does.
-    attentionLane: attentionLaneOf(item, undefined, waitingOn),
+    attentionLane: attentionLaneFor(item, undefined, waitingOn),
     // Additive: who this Todo's review is addressed to, as the compact row carries it.
     reviewAddressee: reviewAddressee(item),
     ...stopCause(item),
     // Additive: the open blockers, then the open sub-tasks, a dependency wait waits on (at most five);
     // absent for every other Todo.
-    ...(waitingOn ? { waitingOn } : {}),
+    ...waitingOnField(waitingOn),
     // Additive: the reason a blocked Todo states, from the blocker comment its move rested on
     // (or the note an earlier move carried); null while it is not blocked.
     blockReason: blockReasonOf(item, events),
