@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { activeSessionTag, insertSessionTag, parseSessionTags, scanSessionTags, withoutCode } from "./comment-tokens.js"
+import { activeSessionTag, insertSessionTag, parseSessionTags, scanSessionTags, scanTildeIds, withoutCode } from "./comment-tokens.js"
 
 describe("session tags", () => {
   it("reads ~ and eight hex characters, lowercased", () => {
@@ -27,6 +27,14 @@ describe("session tags", () => {
     expect(parseSessionTags("```\n~1f6a1e8b\n```")).toEqual([])
     expect(parseSessionTags("~~~\n~1f6a1e8b\n~~~\nthen ~2a3b4c5d")).toEqual(["2a3b4c5d"])
     expect(withoutCode("a `b` c")).toBe("a   c")
+  })
+})
+
+describe("tag-shaped text", () => {
+  it("is every ~ and eight hex characters, wherever it sits, and a tag is the subset the boundary rules accept", () => {
+    const text = "a~1f6a1e8b _~2a3b4c5d_ ~3a4b5c6d ~~4a5b6c7d"
+    expect(scanTildeIds(text).map((token) => token.prefix)).toEqual(["1f6a1e8b", "2a3b4c5d", "3a4b5c6d", "4a5b6c7d"])
+    expect(scanSessionTags(text).map((token) => token.prefix)).toEqual(["3a4b5c6d"])
   })
 })
 

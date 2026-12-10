@@ -1,4 +1,4 @@
-import { scanSessionTags } from "@hundredfold/gateway-events"
+import { scanSessionTags, scanTildeIds } from "@hundredfold/gateway-events"
 
 /* Turning `~1f6a1e8b` in a comment into a chip is a rewrite of the tree react-markdown builds, like the
  * `@name` and Todo-id ones beside it: only text nodes are split, never inside code, a fenced block or a
@@ -26,15 +26,18 @@ export const SESSION_TAG_ELEMENT = "session-tag"
 
 const ALREADY_SPOKEN_FOR = new Set(["code", "pre", "a"])
 
-/** Where a text node begins in the document's source, when the parser says. */
+/** Where a text node sits in the document's source, when the parser says. */
 interface Positioned {
-  position?: { start?: { offset?: number } }
+  position?: { start?: { offset?: number }; end?: { offset?: number } }
 }
 
 /** rehype plugin: rewrite each `~tag` in prose into a session-tag element, where the gateway would also read
- *  it as a tag. Markdown hands the walk text one node at a time (the text inside `_..._` starts at offset 0),
- *  which is not what the gateway reads, so a tag is judged in the document's own text, `source`, at the place
- *  the node says it came from. A tag that cannot be placed there stays text. It must run before the other mention plugins, which replace text nodes and so lose the positions it reads. Used as `[rehypeSessionTags, { source }]`. */
+ *  it as a tag. Markdown hands the walk text one node at a time and decoded (the text inside `_..._` starts at
+ *  offset 0; a quote's `> ` and an escape's `\` are gone), which is not what the gateway reads. So the gateway's
+ *  rule is applied to the document's own text, `source`, and a node's tag-shaped text is lined up with the
+ *  tag-shaped text in the source the node came from, first with first. A node that does not line up (a different
+ *  count) keeps its text. It must run before the other mention plugins, which replace text nodes and so lose
+ *  the positions it reads. Used as `[rehypeSessionTags, { source }]`. */
 export function rehypeSessionTags({ source }: { source: string }) {
   const accepted = new Set(scanSessionTags(source).map((token) => token.start))
   return (tree: HastNode): void => {
@@ -50,7 +53,7 @@ function splitChildren(node: HastNode, source: string, accepted: ReadonlySet<num
   const rewritten: HastNode[] = []
   for (const child of children) {
     if (child.type === "text") {
-      rewritten.push(...splitText((child as HastText).value, (child as Positioned).position?.start?.offset, source, accepted))
+      rewritten.push(...splitText((child as HastText).value, child as Positioned, source, accepted))
     } else {
       splitChildren(child, source, accepted)
       rewritten.push(child)
@@ -59,18 +62,21 @@ function splitChildren(node: HastNode, source: string, accepted: ReadonlySet<num
   ;(node as { children: HastNode[] }).children = rewritten
 }
 
-/** Whether the tag at `start` in the node's text is the gateway's tag in the source too. */
-function readAsTagBySource(prefix: string, start: number, offset: number | undefined, source: string, accepted: ReadonlySet<number>): boolean {
-  if (offset === undefined) return false
-  const at = offset + start
-  return accepted.has(at) && source.slice(at, at + 1 + prefix.length).toLowerCase() === `~${prefix}`
+/** The tag-shaped text of a node that the gateway reads as a tag in the source, by position in the node's text. */
+function tagsOfNode(value: string, node: Positioned, source: string, accepted: ReadonlySet<number>): Array<{ prefix: string; start: number; end: number }> {
+  const from = node.position?.start?.offset
+  const to = node.position?.end?.offset
+  if (from === undefined || to === undefined) return []
+  const shapes = scanTildeIds(value)
+  const origin = scanTildeIds(source.slice(from, to))
+  if (shapes.length === 0 || shapes.length !== origin.length) return []
+  return shapes.filter((_, index) => accepted.has(from + origin[index].start))
 }
 
-function splitText(value: string, offset: number | undefined, source: string, accepted: ReadonlySet<number>): HastNode[] {
+function splitText(value: string, node: Positioned, source: string, accepted: ReadonlySet<number>): HastNode[] {
   const parts: HastNode[] = []
   let last = 0
-  for (const token of scanSessionTags(value)) {
-    if (!readAsTagBySource(token.prefix, token.start, offset, source, accepted)) continue
+  for (const token of tagsOfNode(value, node, source, accepted)) {
     if (token.start > last) parts.push({ type: "text", value: value.slice(last, token.start) })
     parts.push({ type: "element", tagName: SESSION_TAG_ELEMENT, properties: { prefix: token.prefix }, children: [] })
     last = token.end

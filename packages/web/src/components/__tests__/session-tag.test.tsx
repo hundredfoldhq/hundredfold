@@ -108,6 +108,30 @@ describe("a ~ tag in a rendered comment", () => {
     await waitFor(() => expect(screen.getAllByTestId("session-tag")).toHaveLength(3))
   })
 
+  it.each([
+    ["a quote's continuation line", "> line one\n> ~1f6a1e8b"],
+    ["a list item's continuation line", "- item one\n  ~1f6a1e8b"],
+    ["an escaped tilde", "\\~1f6a1e8b escaped"],
+    ["an escaped character before it", "a \\* ~1f6a1e8b"],
+    ["an entity before it", "a &amp; ~1f6a1e8b"],
+    ["CRLF line ends", "line one\r\n\r\n~1f6a1e8b"],
+  ])("chips a tag the gateway reads after %s", async (_name, content) => {
+    view(content)
+    expect(await screen.findByTestId("session-tag")).toBeTruthy()
+  })
+
+  it("keeps in step with the gateway on every one of these bodies", async () => {
+    const { parseSessionTags } = await import("@hundredfold/gateway-events")
+    for (const content of ["_~1f6a1e8b_ x", "_see ~1f6a1e8b_ end", "> a\n> ~1f6a1e8b", "a ~1f6a1e8b &amp; ~2a3b4c5d", "x~1f6a1e8b ~2a3b4c5d",
+      "1. item\n   ~1f6a1e8b", "- a\n  - b\n    ~1f6a1e8b and ~2a3b4c5d", "> > deep\n> > ~1f6a1e8b", "# head ~1f6a1e8b", "| a | b |\n| - | - |\n| ~1f6a1e8b | x |",
+      "**~1f6a1e8b** and *~2a3b4c5d*", "~~gone ~1f6a1e8b~~", "[link](http://x.test) ~1f6a1e8b", "a &lt; ~1f6a1e8b `~2a3b4c5d`", "line\\\n~1f6a1e8b", "~1f6a1e8b\n~2a3b4c5d"]) {
+      const { unmount } = view(content)
+      const expected = parseSessionTags(content).length
+      await waitFor(() => expect(screen.queryAllByTestId("session-tag")).toHaveLength(expected))
+      unmount()
+    }
+  })
+
   it("still renders ~~strike~~ as strikethrough, beside a tag", async () => {
     const { container } = view("~~gone~~ then ~1f6a1e8b")
     await screen.findByTestId("session-tag")

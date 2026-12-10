@@ -37,19 +37,23 @@ function endsTag(text: string, end: number): boolean {
   return !(text[end] === "-" && end + 1 < text.length && WORD_CHAR.test(text[end + 1]))
 }
 
+/** Every `~` followed by eight hex characters, wherever it sits: the shape of a tag before the boundary rules
+ *  decide whether it is one. For a reader that must line a tag up with the text it came from. */
+export function scanTildeIds(text: string): SessionTagToken[] {
+  const found: SessionTagToken[] = []
+  for (let at = text.indexOf("~"); at !== -1; at = text.indexOf("~", at + 1)) {
+    const end = at + 1 + SESSION_TAG_LENGTH
+    if (end > text.length) break
+    const id = text.slice(at + 1, end)
+    if ([...id].every((c) => TAG_CHAR.test(c))) found.push({ prefix: id.toLowerCase(), start: at, end })
+  }
+  return found
+}
+
 /** Session tags in a run of prose, in order. Code is the caller's business: the markdown
  *  renderer works on the parsed tree, so code never reaches this function. */
 export function scanSessionTags(prose: string): SessionTagToken[] {
-  const found: SessionTagToken[] = []
-  for (let at = prose.indexOf("~"); at !== -1; at = prose.indexOf("~", at + 1)) {
-    if (!atBoundary(prose, at)) continue
-    const end = at + 1 + SESSION_TAG_LENGTH
-    if (end > prose.length) continue
-    const id = prose.slice(at + 1, end)
-    if (![...id].every((c) => TAG_CHAR.test(c)) || !endsTag(prose, end)) continue
-    found.push({ prefix: id.toLowerCase(), start: at, end })
-  }
-  return found
+  return scanTildeIds(prose).filter((token) => atBoundary(prose, token.start) && endsTag(prose, token.end))
 }
 
 /** A fenced code block, as CommonMark reads one: three or more backticks or
