@@ -663,6 +663,10 @@ export const api = {
   /** Search across ALL sessions (title / employee / id), newest first. */
   searchSessions: (query: string) =>
     get<Record<string, unknown>[]>(`/api/sessions?q=${encodeURIComponent(query)}`),
+  /** Sessions whose id starts with `prefix`, by id alone (no message search). With the default limit of 2 this is
+   *  how the gateway resolves a `~` tag: one session delivers, two are ambiguous. */
+  sessionsByIdPrefix: (prefix: string, limit = 2) =>
+    get<Record<string, unknown>[]>(`/api/sessions?idPrefix=${encodeURIComponent(prefix)}&limit=${limit}`),
   getSession: (id: string, options?: { last?: number; messages?: boolean; signal?: AbortSignal }) => {
     const params = new URLSearchParams()
     if (options?.last) params.set("last", String(options.last))

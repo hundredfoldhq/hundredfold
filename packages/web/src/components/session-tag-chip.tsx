@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { api } from "@/lib/api"
+import { queryKeys } from "@/lib/query-keys"
 import { useOpenSession } from "@/components/chat/file-open-context"
 import { useOrg } from "@/hooks/use-employees"
 import { SESSION_WAITING_COLOR, SESSION_WAITING_LABEL, isSessionWaiting } from "@/lib/session-waiting"
@@ -9,21 +10,21 @@ import { SESSION_WAITING_COLOR, SESSION_WAITING_LABEL, isSessionWaiting } from "
  * session's status as the gateway reports changes, and a prefix that names no session (or several) stays
  * the plain text it was written as: the page never highlights a tag the gateway would not deliver. */
 
-interface TaggedSession {
+export interface TaggedSession {
   id: string
   employee: string | null
   title: string | null
   status: string | null
 }
 
-/** Whether the gateway's search saw a session by this prefix. Its key begins with `work-item-sessions`, the prefix the
- *  gateway event handler invalidates when a session changes, so a status here does not go stale. */
+/** The one session this prefix names, as the gateway resolves a tag (by id, two matches are ambiguous), or null. Its key is
+ *  outside the blanket session invalidations: only this session's own events refresh it (see `refreshSessionTag`). */
 function useTaggedSession(prefix: string): TaggedSession | null | undefined {
   const { data, isPending } = useQuery({
-    queryKey: ["work-item-sessions", "tag", prefix],
+    queryKey: queryKeys.sessionTag(prefix),
     queryFn: async () => {
-      const found = (await api.searchSessions(prefix)).filter((record) => typeof record.id === "string" && record.id.toLowerCase().startsWith(prefix))
-      if (found.length !== 1) return null
+      const found = await api.sessionsByIdPrefix(prefix)
+      if (found.length !== 1 || typeof found[0].id !== "string") return null
       const [record] = found
       return {
         id: record.id as string,
@@ -32,7 +33,7 @@ function useTaggedSession(prefix: string): TaggedSession | null | undefined {
         status: typeof record.status === "string" ? record.status : null,
       } satisfies TaggedSession
     },
-    staleTime: 15_000,
+    staleTime: 5 * 60_000,
   })
   return isPending ? undefined : data
 }

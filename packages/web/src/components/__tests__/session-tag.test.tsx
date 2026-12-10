@@ -16,12 +16,13 @@ const WORKER = "1f6a1e8b-0000-4000-8000-000000000001"
 const OLD_RUN = "2a3b4c5d-0000-4000-8000-000000000002"
 const OTHER = "9c8d7e6f-0000-4000-8000-000000000003"
 
+const sessionsByIdPrefix = vi.fn()
 const searchSessions = vi.fn()
 const getTree = vi.fn()
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
-  return { ...actual, api: { ...actual.api, searchSessions: (q: string) => searchSessions(q), getOrg: () => Promise.resolve({ employees: [] }) } }
+  return { ...actual, api: { ...actual.api, sessionsByIdPrefix: (prefix: string, limit?: number) => sessionsByIdPrefix(prefix, limit), searchSessions: (q: string) => searchSessions(q), getOrg: () => Promise.resolve({ employees: [] }) } }
 })
 vi.mock("@/lib/session-tree-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/session-tree-api")>()
@@ -53,13 +54,13 @@ function wrap(children: React.ReactNode) {
 beforeEach(() => {
   vi.clearAllMocks()
   getTree.mockResolvedValue(tree)
-  searchSessions.mockImplementation((query: string) =>
+  sessionsByIdPrefix.mockImplementation((query: string, limit = 2) =>
     Promise.resolve(
       [
         { id: WORKER, employee: "dev-a", status: "running", title: "Fix the build" },
         { id: OLD_RUN, employee: "dev-b", status: "idle", title: "Earlier attempt" },
         { id: OTHER, employee: "dev-a", status: "idle", title: "Unrelated work" },
-      ].filter((s) => s.id.startsWith(query)),
+      ].filter((s) => s.id.startsWith(query)).slice(0, limit),
     ),
   )
 })
@@ -100,7 +101,7 @@ describe("a ~ tag in a rendered comment", () => {
     const { container } = view("_~1f6a1e8b_ x and _see ~1f6a1e8b_ end")
     await waitFor(() => expect(container.querySelectorAll("em").length).toBe(2))
     expect(screen.queryByTestId("session-tag")).toBeNull()
-    expect(searchSessions).not.toHaveBeenCalled()
+    expect(sessionsByIdPrefix).not.toHaveBeenCalled()
   })
 
   it("chips a tag inside bold, a list and a quote, where the gateway reads it", async () => {
@@ -156,16 +157,25 @@ describe("a ~ tag in a rendered comment", () => {
 
   it("leaves a prefix that names no session as the text it was written as", async () => {
     const { container } = view("about ~deadbeef tokens")
-    await waitFor(() => expect(searchSessions).toHaveBeenCalledWith("deadbeef"))
+    await waitFor(() => expect(sessionsByIdPrefix).toHaveBeenCalledWith("deadbeef", undefined))
     expect(screen.queryByTestId("session-tag")).toBeNull()
     expect(container.textContent).toContain("about ~deadbeef tokens")
+  })
+
+  it("leaves a prefix that names two sessions as text, as the gateway refuses it", async () => {
+    sessionsByIdPrefix.mockResolvedValue([{ id: WORKER, employee: "dev-a", status: "idle" }, { id: "1f6a1e8b-ffff-4000-8000-000000000009", employee: "dev-b", status: "idle" }])
+    const { container } = view("ask ~1f6a1e8b now")
+    await waitFor(() => expect(sessionsByIdPrefix).toHaveBeenCalledWith("1f6a1e8b", undefined))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.queryByTestId("session-tag")).toBeNull()
+    expect(container.textContent).toContain("ask ~1f6a1e8b now")
   })
 
   it("leaves a tag inside code alone", () => {
     const { container } = view("run `echo ~1f6a1e8b`")
     expect(screen.queryByTestId("session-tag")).toBeNull()
     expect(container.querySelector("code")?.textContent).toBe("echo ~1f6a1e8b")
-    expect(searchSessions).not.toHaveBeenCalled()
+    expect(sessionsByIdPrefix).not.toHaveBeenCalled()
   })
 
   it("does not apply the tag rules where sessionTags is off (a single ~x~ stays strikethrough)", () => {
@@ -232,6 +242,20 @@ describe("the ~ picker", () => {
     await userEvent.type(screen.getByLabelText("comment"), "~9c8d")
     expect(await screen.findByTestId("session-tag-option-9c8d7e6f")).toBeTruthy()
     expect(screen.getByTestId("session-tag-option-9c8d7e6f").textContent).toContain("Unrelated work")
+  })
+
+  it("looks other sessions up by id prefix alone, once typing settles, and never through the message search", async () => {
+    render(wrap(<Composer />))
+    await userEvent.type(screen.getByLabelText("comment"), "~earlier")
+    await screen.findByTestId("session-tag-option-2a3b4c5d")
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(sessionsByIdPrefix).not.toHaveBeenCalled()
+    await userEvent.clear(screen.getByLabelText("comment"))
+    await userEvent.type(screen.getByLabelText("comment"), "~9c8d7e")
+    await screen.findByTestId("session-tag-option-9c8d7e6f")
+    // One request for what was typed once it settled, not one per keystroke.
+    expect(sessionsByIdPrefix.mock.calls).toEqual([["9c8d7e", 8]])
+    expect(searchSessions).not.toHaveBeenCalled()
   })
 
   it("offers nothing to a commenter who may not tag a session", async () => {

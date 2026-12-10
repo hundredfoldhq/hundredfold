@@ -2,6 +2,7 @@ import {
   getSession,
   listChildSessions,
   listPinnedSessions,
+  listSessionsByIdPrefix,
   listSessions,
   searchMessages,
   searchSessions,
@@ -13,6 +14,7 @@ import { listDepartmentRows } from "../departments-api.js";
 import { employeePayload, orgPayload } from "../org-api.js";
 import { badRequest, json, notFound } from "../route-helpers.js";
 import { messageSearchFilter, sessionSearchFilter } from "../search-api.js";
+import { readIdPrefixQuery } from "../sessions-list-api.js";
 import { readCleanSearchParam } from "../work-item-query.js";
 import { peekJsonObject } from "./body.js";
 import { dropParentOutside, forbid, isMember, type GateRequest } from "./gate.js";
@@ -61,7 +63,10 @@ function groupCounts(sessions: readonly Session[]): Record<string, number> {
 
 function serveSessionList(g: GateRequest): boolean {
   const department = g.caller.department;
-  const selected = selectedList(g.route.url.searchParams, department);
+  const byIdPrefix = readIdPrefixQuery(g.route.url.searchParams);
+  const selected = byIdPrefix
+    ? listSessionsByIdPrefix(byIdPrefix.prefix, byIdPrefix.limit).filter(bound(department))
+    : selectedList(g.route.url.searchParams, department);
   const all = selected ? [] : listSessions({ scopeDepartment: department });
   const perMember = new Map<string, number>();
   const recent = all.filter((session) => {

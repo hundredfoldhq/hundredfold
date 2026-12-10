@@ -3,7 +3,9 @@ import { useQuery } from "@tanstack/react-query"
 import { activeSessionTag, insertSessionTag } from "@hundredfold/gateway-events"
 import { api, type Employee } from "@/lib/api"
 import { getWorkItemSessionTree, sessionTreeQueryKey } from "@/lib/session-tree-api"
+import { useDebouncedQuery } from "@/components/global-search/use-global-search"
 import {
+  SESSION_TAG_PICKER_LIMIT,
   filterSessionTagCandidates,
   mergeSessionTagCandidates,
   searchedSessionCandidates,
@@ -13,12 +15,14 @@ import {
 import { useTokenPicker, type TokenPicker } from "./token-picker"
 
 /* The `~` session picker for a Todo's comment composer. While the caret sits at the end of a `~query` it
- * offers this Todo's sessions (linked, detached, and those they spawned) that match, then any other session
- * a search finds by id, employee or title. Choosing one writes the tag the gateway delivers by: `~` and the
+ * offers this Todo's sessions (linked, detached, and those they spawned) that match by id, employee or title,
+ * then any other session whose id starts with what is typed. Choosing one writes the tag the gateway delivers by: `~` and the
  * first eight characters of its id. */
 
-/** A search is not worth a request until there is something to match. */
-const MIN_SEARCH_CHARS = 3
+/** A typed query worth asking the gateway about: the start of a session id, as much as a tag carries. Sessions
+ *  outside the Todo are found by id alone, an indexed match, never by a search through their messages. */
+const ID_QUERY = /^[0-9a-f]{4,8}$/i
+const SEARCH_DEBOUNCE_MS = 200
 
 function useSessionTagCandidates(todoId: string | undefined, byName: ReadonlyMap<string, Employee>, enabled: boolean) {
   const { data: tree } = useQuery({
@@ -29,16 +33,18 @@ function useSessionTagCandidates(todoId: string | undefined, byName: ReadonlyMap
   })
   const ofTodo = useMemo(() => todoSessionCandidates(tree, byName), [tree, byName])
   return function useCandidates(query: string | null): SessionTagCandidate[] {
-    const search = enabled && query !== null && query.length >= MIN_SEARCH_CHARS ? query : null
+    const settled = useDebouncedQuery(query ?? "", SEARCH_DEBOUNCE_MS)
+    const search = enabled && query !== null && settled === query && ID_QUERY.test(settled) ? settled.toLowerCase() : null
     const { data: found } = useQuery({
-      queryKey: ["work-item-sessions", "tag-search", search ?? ""],
-      queryFn: () => api.searchSessions(search!),
+      queryKey: ["session-tag-search", search ?? ""],
+      queryFn: () => api.sessionsByIdPrefix(search!, SESSION_TAG_PICKER_LIMIT),
       enabled: search !== null,
-      staleTime: 10_000,
+      staleTime: 30_000,
     })
     return useMemo(() => {
       if (!enabled || query === null) return []
-      const searched = searchedSessionCandidates(found ?? [], byName).filter((c) => c.id.toLowerCase().startsWith(query.toLowerCase()) || c.employee?.toLowerCase().includes(query.toLowerCase()) || c.title?.toLowerCase().includes(query.toLowerCase()))
+      const q = query.toLowerCase()
+      const searched = ID_QUERY.test(query) ? searchedSessionCandidates(found ?? [], byName).filter((c) => c.id.toLowerCase().startsWith(q)) : []
       return mergeSessionTagCandidates(filterSessionTagCandidates(ofTodo, query), searched)
     }, [query, found, ofTodo, byName, enabled])
   }
