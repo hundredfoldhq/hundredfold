@@ -2796,6 +2796,11 @@ export async function handleApiRequest(
       if (!(WORK_ITEM_STATUSES as readonly string[]).includes(target)) {
         return badRequest(res, `status must be one of ${WORK_ITEM_STATUSES.join(", ")}`);
       }
+      const item = getWorkItem(params.id);
+      if (!item) return notFound(res);
+      // A detached session is refused before its body is read for shape, so what it sent
+      // (a retired note, a bad kind) cannot answer 400 where the gate answers 403.
+      if (refuseDetachedCaller(res, caller, item.id)) return;
       // The lane (work-item-status-lane.ts) decides who may make this move: the
       // operator's surfaces walk every declared edge with human authority, the
       // coordinator and a `closeTodos` employee may close as done with a reason,
@@ -2804,9 +2809,6 @@ export async function handleApiRequest(
       const fields = parseStatusUpdateFields(body, target, operatorLane);
       if (!fields.ok) return json(res, { error: fields.error }, fields.status);
       const { note, blockKind, cascade, stopCause } = fields;
-      const item = getWorkItem(params.id);
-      if (!item) return notFound(res);
-      if (refuseDetachedCaller(res, caller, item.id)) return;
       const resolved = resolveStatusLane(caller, item, target as WorkItemStatus, fields);
       if (!resolved.ok) return json(res, { error: resolved.error }, resolved.status);
       const lane = resolved.lane;

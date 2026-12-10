@@ -163,7 +163,7 @@ describe("A2: what does and does not spend the Dispatcher", () => {
     const before = eventsOf(item.id, "delegation_landed").length;
     await callAs(idle.id, "POST", `/api/work-items/${item.id}/comments`, { body: "delegation_landed", kind: "delegation_landed" });
     await call("POST", `/api/work-items/${item.id}/comments`, { body: "operator note", kind: "delegation_landed", actor: `session:${dispatcherId}` });
-    await call("POST", `/api/work-items/${item.id}/status`, { status: "blocked", note: "kind delegation_landed", kind: "delegation_landed" });
+    await call("POST", `/api/work-items/${item.id}/status`, { status: "blocked", kind: "delegation_landed" });
     expect(eventsOf(item.id, "delegation_landed")).toHaveLength(before);
   });
 
@@ -188,7 +188,13 @@ describe("T5: a session detached from a Todo (or one above it) does not act on i
 
   type Writer = { name: string; run: (caller: string, todoId: string) => Promise<{ status: number; body: any }> };
   const writers: Writer[] = [
-    { name: "status", run: (caller, todoId) => callAs(caller, "POST", `/api/work-items/${todoId}/status`, { status: "blocked", note: "waiting on an answer" }) },
+    // A move to blocked rests on a tagged blocker comment the mover posted first, so the body is
+    // one the route accepts: the only thing that can refuse the detached caller is the gate.
+    { name: "status", run: async (caller, todoId) => {
+      const blocker = await callAs(caller, "POST", `/api/work-items/${todoId}/comments`, { body: "Waiting on an answer. @operator" });
+      expect(blocker.status).toBeLessThan(300);
+      return callAs(caller, "POST", `/api/work-items/${todoId}/status`, { status: "blocked" });
+    } },
     { name: "assign", run: (caller, todoId) => callAs(caller, "POST", `/api/work-items/${todoId}/assign`, { assignee: "second-worker" }) },
     { name: "dispatch-config", run: (caller, todoId) => callAs(caller, "PUT", `/api/work-items/${todoId}/dispatch-config`, { autoStart: false }) },
     { name: "labels", run: (caller, todoId) => callAs(caller, "PUT", `/api/work-items/${todoId}/labels`, { labels: [] }) },
@@ -289,11 +295,37 @@ describe("T5: a session detached from a Todo (or one above it) does not act on i
     const child = workItems.createWorkItem({ title: "T5 child", source: "human", status: "executing", assignee: "first-worker", department: "platform", parentId: parent.id });
     expect((await detachOnly(parent.id, s.id)).status).toBe(200);
 
-    const refused = await callAs(s.id, "POST", `/api/work-items/${child.id}/status`, { status: "blocked", note: "x" });
+    const blocker = await callAs(s.id, "POST", `/api/work-items/${child.id}/comments`, { body: "Waiting on an answer. @operator" });
+    expect(blocker.status).toBeLessThan(300);
+    const refused = await callAs(s.id, "POST", `/api/work-items/${child.id}/status`, { status: "blocked" });
 
     expect(refused.status).toBe(403);
     expect(refused.body).toMatchObject({ code: "SESSION_DETACHED_FROM_TODO", workItemId: parent.id });
     expect(workItems.getWorkItem(child.id)?.status).toBe("executing");
+  });
+
+  it("refuses a detached session's status move before it reads the body for shape", async () => {
+    const item = executing("T5 malformed status");
+    const s = linkedAttempt(item.id, "first-worker", "idle", `t5-shape:${Math.random()}`);
+    expect((await detachOnly(item.id, s.id)).status).toBe(200);
+
+    // Each body below is a 400 for an attached session; for a detached one the gate answers first.
+    const bodies = [
+      { status: "blocked", note: "a retired note on a block" },
+      { status: "blocked", blockKind: "not-a-kind" },
+      { status: "executing", cascade: "yes" },
+    ];
+    for (const body of bodies) {
+      const refused = await callAs(s.id, "POST", `/api/work-items/${item.id}/status`, body);
+      expect([refused.status, refused.body.code]).toEqual([403, "SESSION_DETACHED_FROM_TODO"]);
+    }
+    expect(workItems.getWorkItem(item.id)?.status).toBe("executing");
+
+    const attached = executing("T5 malformed status, attached");
+    const a = linkedAttempt(attached.id, "first-worker", "idle", `t5-shape-a:${Math.random()}`);
+    for (const body of bodies) {
+      expect((await callAs(a.id, "POST", `/api/work-items/${attached.id}/status`, body)).status).toBe(400);
+    }
   });
 
   it("leaves comments, the operator and an unrelated Todo alone", async () => {
@@ -304,7 +336,7 @@ describe("T5: a session detached from a Todo (or one above it) does not act on i
 
     const comment = await callAs(s.id, "POST", `/api/work-items/${item.id}/comments`, { body: "what I found before I was detached" });
     expect(comment.status).toBeLessThan(300);
-    expect((await call("POST", `/api/work-items/${item.id}/status`, { status: "blocked", note: "operator" })).status).toBeLessThan(300);
+    expect((await call("POST", `/api/work-items/${item.id}/status`, { status: "blocked" })).status).toBeLessThan(300);
     const elsewhere = await callAs(s.id, "PUT", `/api/work-items/${other.id}/labels`, { labels: [] });
     expect(elsewhere.status).toBeLessThan(400);
   });
