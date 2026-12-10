@@ -124,6 +124,43 @@ describe("hanging up a call from the assistant's side", () => {
     expect(socket.ofType("detached")).toEqual([{ type: "detached", reason: "ended" }]);
   });
 
+  it("noise heard while an earlier utterance is still being recognised does not let the hang-up through", async () => {
+    const h = createHarness();
+    const { socket, attachment } = h.connect();
+    h.hub.endCall(SESSION);
+    await goodbye(h);
+    h.vad().start(); h.audio(attachment, 10); h.vad().end(); // "wait, one more thing", its recognition stalled
+    const stalled = h.stt.last();
+    h.vad().start(); h.audio(attachment, 5); h.vad().end(); // a cough
+    h.stt.last().final("");
+    await settle();
+    playedAll(socket, attachment);
+    h.clock.advance(END_GRACE_MS * 2);
+    expect(socket.ofType("detached")).toEqual([]);
+    stalled.final("wait, one more thing");
+    await settle();
+    expect(socket.ofType("detached")).toEqual([]);
+    expect(h.hub.size()).toBe(1);
+  });
+
+  it("the hang-up goes through once the last utterance still being recognised comes to nothing", async () => {
+    const h = createHarness();
+    const { socket, attachment } = h.connect();
+    h.hub.endCall(SESSION);
+    await goodbye(h);
+    h.vad().start(); h.audio(attachment, 10); h.vad().end();
+    const stalled = h.stt.last();
+    h.vad().start(); h.audio(attachment, 5); h.vad().end();
+    h.stt.last().final("");
+    await settle();
+    playedAll(socket, attachment);
+    expect(socket.ofType("detached")).toEqual([]);
+    stalled.final("");
+    await settle();
+    playedAll(socket, attachment);
+    expect(socket.ofType("detached")).toEqual([{ type: "detached", reason: "ended" }]);
+  });
+
   it("asking twice is the same as asking once", async () => {
     const h = createHarness();
     const { socket, attachment } = h.connect();

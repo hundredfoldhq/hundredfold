@@ -18,6 +18,11 @@ export interface SttStreamOptions {
   sampleRate: number;
   /** Aborts the recognition and its upstream connection. */
   signal: AbortSignal;
+  /**
+   * The same for every stream one utterance is sent to (the capture sends a slow or failed utterance again): a provider
+   * may skip a final whose utterance another of its streams has already answered. Absent: the stream stands alone.
+   */
+  group?: string;
 }
 
 /**
@@ -53,6 +58,16 @@ export interface SttProvider {
   /** Whether `partial` events arrive while the user speaks (false for batch providers). */
   readonly partials: boolean;
   open(options: SttStreamOptions): SttStream;
+  /**
+   * How long, in ms, one stream may take to give the final transcript of an utterance of `audioMs` once asked, before the
+   * capture sends the utterance to another stream as well (or, on the last attempt, gives up). Absent: the capture's default.
+   */
+  finalTimeoutMs?(audioMs: number): number;
+  /**
+   * How long, in ms, to wait before sending an utterance again after its streams failed, for a service that is
+   * restarting. Absent: the capture's default.
+   */
+  retryDelayMs?(): number;
   status(): VoiceProviderStatus;
   /** Release long-lived resources (sockets, sidecars). */
   close?(): void;
