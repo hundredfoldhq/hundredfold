@@ -20,7 +20,8 @@ export function splitParkedMessages(
   const thread: Message[] = []
   const parked: Array<{ message: Message; position: number; index: number }> = []
   messages.forEach((message, index) => {
-    const queued = byMessageId.get(message.id)
+    // Its turn has started: a queue read that still lists it as pending is stale.
+    const queued = message.turnStarted ? undefined : byMessageId.get(message.id)
     if (queued) parked.push({ message, position: queued.position, index })
     // Sent from here and not yet acknowledged as a queue row: after the rows that are.
     else if (message.behindTurn) parked.push({ message, position: Number.POSITIVE_INFINITY, index })
@@ -33,14 +34,16 @@ export function splitParkedMessages(
 
 /**
  * A turn started that reads `deliveredIds`: move those messages to the end of
- * the list, before anything the turn writes, and stop holding them below it.
+ * the list, before anything the turn writes, and mark them started so nothing
+ * holds them below a turn again.
  *
  * `localIdFor` maps a canonical id to the optimistic id this view minted for the
  * same send. A send whose request has not answered yet is known by neither, so
- * the oldest message still waiting behind a turn stands in for each id this view
- * cannot find: the gateway reads waiting messages in the order they were sent.
+ * the oldest message still waiting behind a turn, and not yet acknowledged under
+ * another id, stands in for each id this view cannot find: the gateway reads
+ * waiting messages in the order they were sent.
  *
- * Returns the same array when nothing moves.
+ * Returns the same array when nothing changes.
  */
 export function placeStartedTurnMessages(
   messages: Message[],
@@ -52,9 +55,9 @@ export function placeStartedTurnMessages(
   if (wanted.size === 0) return messages
   const kept = messages.filter((m) => !wanted.has(m.id))
   const moved = messages.filter((m) => wanted.has(m.id))
-  const unchanged = moved.every((m, i) => !m.behindTurn && messages[kept.length + i] === m)
+  const unchanged = moved.every((m, i) => !m.behindTurn && m.turnStarted && messages[kept.length + i] === m)
   if (unchanged) return messages
-  return [...kept, ...moved.map(({ behindTurn: _held, ...rest }) => rest)]
+  return [...kept, ...moved.map(({ behindTurn: _held, ...rest }) => ({ ...rest, turnStarted: true }))]
 }
 
 /** The ids in `messages` of the rows a starting turn reads (see placeStartedTurnMessages). */
@@ -68,7 +71,9 @@ function deliveredRows(messages: Message[], deliveredIds: readonly string[], loc
     else if (local && present.has(local)) wanted.add(local)
     else unmatched += 1
   }
-  const standIns = messages.filter((m) => m.behindTurn && !wanted.has(m.id)).slice(0, unmatched)
+  // A send already acknowledged under another id is waiting for that id's turn, not this one.
+  const acknowledged = new Set(localIdFor.values())
+  const standIns = messages.filter((m) => m.behindTurn && !wanted.has(m.id) && !acknowledged.has(m.id)).slice(0, unmatched)
   for (const message of standIns) wanted.add(message.id)
   return wanted
 }

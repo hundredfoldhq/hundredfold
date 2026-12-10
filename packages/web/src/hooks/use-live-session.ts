@@ -840,7 +840,15 @@ export function useLiveSession(
       if (event === 'session:started') {
         // The messages this turn reads go after what the turn before it wrote, as the gateway stores them.
         const delivered = Array.isArray(p.messageIds) ? p.messageIds.filter((id): id is string => typeof id === 'string') : []
-        if (delivered.length > 0) setMessages((prev) => placeStartedTurnMessages(prev, delivered, sentLocalIdsRef.current))
+        // This turn's rows start after them; a turn with nothing named starts at its first row.
+        intermediateStartRef.current = -1
+        if (delivered.length > 0) {
+          setMessages((prev) => {
+            const next = placeStartedTurnMessages(prev, delivered, sentLocalIdsRef.current)
+            intermediateStartRef.current = next.length
+            return next
+          })
+        }
         turnStartsRef.current += 1
         forgetStreamPosition()
         setLoading(true)

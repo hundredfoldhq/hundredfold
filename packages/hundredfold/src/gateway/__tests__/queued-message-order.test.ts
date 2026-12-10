@@ -169,6 +169,8 @@ describe("messages queued during a running turn are stored in delivery order", (
     await post(id, { message: "one" });
     await vi.waitFor(() => expect(gates).toHaveLength(1));
     const parked = await post(id, { message: "two", delivery: "queue" });
+    // The turn being cut writes after "two" was parked, before "three" cuts it off.
+    registry.insertMessage(id, "assistant", "turn one, still working");
     const now = await post(id, { message: "three", delivery: "now" });
 
     // The interrupt kills nothing here (the fake ignores kill); turn one ends and the merged turn runs.
@@ -177,12 +179,17 @@ describe("messages queued during a running turn are stored in delivery order", (
     expect(gates[1].prompt).toContain("two\n\nthree");
     await finishTurn(false);
 
-    // Whatever the cut turn left, both messages come after it, together and in send order, then their one answer.
+    // Both messages come after everything the cut turn wrote, together and in send order, then their one answer.
     const rows = transcript(id);
     expect(rows[0]).toBe("user: one");
+    expect(rows.indexOf("assistant: turn one, still working")).toBeLessThan(rows.indexOf("user: two"));
     expect(rows.slice(-3, -1)).toEqual(["user: two", "user: three"]);
     expect(rows.at(-1)).toMatch(/^assistant: answer to /);
     expect(startedIds()[1]).toEqual([parked.messageId, now.messageId]);
+    const stored = registry.getMessages(id);
+    for (const messageId of [parked.messageId, now.messageId]) {
+      expect(typeof stored.find((m) => m.id === messageId)!.meta?.queuedAt).toBe("number");
+    }
   });
 
   it("a message sent with no turn running stays where it is", async () => {

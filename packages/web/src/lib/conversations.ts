@@ -54,6 +54,10 @@ export interface Message {
   /** Client-only: sent while a turn was running, so it waits below that turn
    *  until the turn that reads it starts (`session:started` names it). */
   behindTurn?: boolean
+  /** Client-only: `session:started` named it, so the turn reading it is running
+   *  or done. It is never held below a turn again, whatever a stale read of the
+   *  queue still says. */
+  turnStarted?: boolean
 }
 
 /**

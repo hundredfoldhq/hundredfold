@@ -18,6 +18,7 @@ vi.mock("@/lib/api", () => ({
 import { __clearLiveSessionSnapshotCacheForTests, useLiveSession } from "../use-live-session"
 import { splitParkedMessages } from "@/components/chat/parked-messages"
 import type { Message } from "@/lib/conversations"
+import type { QueueItem } from "@/lib/api"
 import type { GatewayEvent, GatewayEventListener } from "@hundredfold/gateway-events"
 
 function makeBus() {
@@ -124,5 +125,40 @@ describe("messages queued during a running turn, live", () => {
     expect(failed.behindTurn).toBeUndefined()
     expect(result.current.loading).toBe(true)
     expect(result.current.turnPending).toBe(true)
+  })
+
+  it("a message whose turn started stays in the thread while the queue read still lists it as pending", async () => {
+    const { emit, result } = await runningSession()
+    act(() => {
+      result.current.beginSend(user("u2", "two"), { behindTurn: true })
+      result.current.adoptSent("u2", { messageId: "c2" })
+    })
+    await act(async () => { emit("session:completed", { sessionId: "s1", result: "answer one" }); await Promise.resolve() })
+    act(() => { emit("session:started", { sessionId: "s1", userTurn: true, messageIds: ["c2"] }) })
+    // The queue read failed or has not answered: it still lists "two" (under its local id, via the alias) as pending.
+    const stale = new Map([["u2", { item: { id: "q2" } as QueueItem, position: 1 }]])
+    const { thread, parked } = splitParkedMessages(result.current.messages, stale)
+    expect(thread.map((m) => m.content).slice(-2)).toEqual(["answer one", "two"])
+    expect(parked).toEqual([])
+  })
+
+  it("after a stop, a send-now turn reconciles only its own rows, not the stopped turn's", async () => {
+    const { emit, result } = await runningSession()
+    // The stopped turn froze its interim text into a row.
+    act(() => { emit("session:delta", { sessionId: "s1", type: "text", content: "All done." }) })
+    act(() => { emit("session:delta", { sessionId: "s1", type: "tool_use", content: "Using read", toolName: "read" }) })
+    act(() => { emit("session:stopped", { sessionId: "s1" }) })
+    // turnPending survives the stop, so the next send goes in behind it.
+    act(() => {
+      result.current.beginSend(user("u2", "two"), { behindTurn: true })
+      result.current.adoptSent("u2", { messageId: "c2" })
+    })
+    act(() => { emit("session:started", { sessionId: "s1", userTurn: true, messageIds: ["c2"] }) })
+    await act(async () => { emit("session:completed", { sessionId: "s1", result: "All done." }); await Promise.resolve() })
+
+    const rows = result.current.messages.map((m) => (m.toolCall ? `tool: ${m.toolCall}` : `${m.role}: ${m.content}`))
+    // The stopped turn keeps its own text; the new turn's answer follows the message it answers.
+    expect(rows.filter((r) => r === "assistant: All done.")).toHaveLength(2)
+    expect(rows.slice(-2)).toEqual(["user: two", "assistant: All done."])
   })
 })
