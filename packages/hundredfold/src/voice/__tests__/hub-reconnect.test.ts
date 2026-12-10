@@ -123,6 +123,21 @@ describe("a socket that stops answering ws pings", () => {
     expect(c.socket.terminated).toBe(true);
   });
 
+  it("a gateway that was itself stalled past the limit does not drop a client whose answer it has not yet read", () => {
+    const h = createHarness();
+    const c = h.connect();
+    // The event loop was blocked for a minute: the first tick fires late, with the client's pong still unread.
+    (h.clock as unknown as { time: number }).time += 60_000;
+    h.clock.advance(VOICE_KEEPALIVE_MS);
+    expect(c.socket.terminated).toBe(false);
+    expect(c.attachment.suspended).toBe(false);
+    c.attachment.onPong(c.socket);
+    h.clock.advance(VOICE_KEEPALIVE_MS * 2);
+    c.attachment.onPong(c.socket);
+    h.clock.advance(VOICE_KEEPALIVE_MS);
+    expect(c.socket.terminated).toBe(false);
+  });
+
   it("a late close of the terminated socket does not restart the window or touch a returned client", () => {
     const h = createHarness();
     const c = h.connect();
@@ -255,6 +270,37 @@ describe("a reply cut off by a newer one while the client was, or was not, there
   });
 });
 
+describe("a reply cut off by a newer one, the client heard from at the same instant or by text", () => {
+  it("heard from in the very moment of the cut counts as told, so a later loss does not replay the cut reply", async () => {
+    const h = createHarness();
+    const first = h.connect();
+    await h.reply("Old reply one. Old reply two.");
+    h.clock.advance(2_000);
+    await h.reply("Newer reply.");
+    h.audio(first.attachment, 1);
+    h.hub.socketClosed(first.attachment, first.socket, 1006);
+    const back = h.connect();
+    back.attachment.onText(h.json({ type: "resume", suspendedMs: 5_000 }));
+    await settle();
+    expect(back.socket.ofType("segment_start").map((f) => f.text)).toEqual(["Newer reply."]);
+  });
+
+  it("a text frame from the client counts as hearing from it, as audio does", async () => {
+    const h = createHarness();
+    const first = h.connect();
+    await h.reply("Old reply one. Old reply two.");
+    h.clock.advance(2_000);
+    await h.reply("Newer reply.");
+    h.clock.advance(1_000);
+    first.attachment.onText(h.json({ type: "ping", id: 1 }));
+    h.hub.socketClosed(first.attachment, first.socket, 1006);
+    const back = h.connect();
+    back.attachment.onText(h.json({ type: "resume", suspendedMs: 5_000 }));
+    await settle();
+    expect(back.socket.ofType("segment_start").map((f) => f.text)).toEqual(["Newer reply."]);
+  });
+});
+
 describe("what the user was saying when the connection was lost", () => {
   it("an utterance still open (no end of speech) is discarded, never sent to the engine, even if a final comes", async () => {
     const h = createHarness();
@@ -359,6 +405,37 @@ describe("what the user was saying when the connection was lost", () => {
     ended.final("the finished thing");
     await settle();
     expect(h.delivered.map((d) => d.text)).toEqual(["the finished thing"]);
+  });
+
+  it("an utterance whose end was heard but is still in its end hold is sent once, not discarded as open", async () => {
+    const h = createHarness();
+    const first = h.connect();
+    const vad = h.vad();
+    vad.start();
+    h.audio(first.attachment, 10);
+    const stream = h.stt.last();
+    stream.partial("and then");
+    vad.end();
+    h.hub.socketClosed(first.attachment, first.socket, 1006);
+    stream.final("and then");
+    await settle();
+    expect(h.delivered.map((d) => d.text)).toEqual(["and then"]);
+  });
+
+  it("a pause (4000) after a lost connection and a return drops what the lost connection left awaiting a final", async () => {
+    const h = createHarness();
+    const first = h.connect();
+    const vad = h.vad();
+    vad.start();
+    h.audio(first.attachment, 10);
+    vad.end();
+    const old = h.stt.last();
+    h.hub.socketClosed(first.attachment, first.socket, 1006);
+    const second = h.connect({ resuming: true });
+    h.hub.socketClosed(second.attachment, second.socket, 4000);
+    old.final("run the tests");
+    await settle();
+    expect(h.delivered).toEqual([]);
   });
 
   it("a pause (4000) still drops what was awaiting a final", async () => {

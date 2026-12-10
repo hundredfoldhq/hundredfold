@@ -222,13 +222,15 @@ export class UtteranceCapture {
 
   /**
    * Stop listening but keep what the person had finished saying: the utterance still open (its end of speech not
-   * heard) is discarded and never reaches `onFinal`; those already ended go on awaiting their finals. Close it
+   * heard) is discarded and never reaches `onFinal`; those already ended, a held one among them, go on awaiting their finals. Close it
    * afterwards, once nothing is awaited, or at the end of the attachment.
    */
   endListening(): void {
     if (this.closed || this.stopped) return;
     this.stopped = true;
     this.options.vad.close();
+    // An utterance whose end of speech was heard but is still in its end hold has ended: it is recognised and sent.
+    if (this.cancelHold) this.endSpeech();
     this.clearHold();
     const open = this.capturing;
     this.capturing = null;

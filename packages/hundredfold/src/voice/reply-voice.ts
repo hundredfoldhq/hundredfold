@@ -364,6 +364,8 @@ export class ReplyVoice {
     const cut = this.pipeline.cut(null, 0);
     if (keepUnheard) {
       // Replies cut off after the client was last known to be there: it was never told, so they are kept, oldest first.
+      // Hearing from the client after the cut proves it was alive then, not that it got the stop (it may be answering an earlier ping),
+      // so for about one round trip a cut reply the client never heard of is dropped here. Negligible on a working link.
       for (const entry of this.superseded) {
         if (entry.at <= lastHeardAt) continue;
         this.trace.info("reply_missed", { chars: entry.missed.text.length, superseded: true });
