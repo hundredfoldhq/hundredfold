@@ -393,6 +393,63 @@ class ServerTests(unittest.TestCase):
         self.assertFalse([f for f, _ in h.outbound.frames() if f["op"] == "stt.text"])
         h.finish()
 
+    def _race(self, h, group_of_copy):
+        """The gateway's order: the first stream's final is decoding, its copy is queued behind it, and the gateway cancels
+        the copy only once the first one's text has reached it."""
+        h.stt.gate = threading.Event()
+        h.send({"op": "stt.final", "stream": "a", "utterance": "first", "group": "g1"}, bytes(10))
+        while not h.stt.calls:
+            time.sleep(0.01)
+        copy = {"op": "stt.final", "stream": "b", "utterance": "copy"}
+        if group_of_copy is not None:
+            copy["group"] = group_of_copy
+        h.send(copy, bytes(20))
+        h.send({"op": "ping", "n": 1})
+        h.wait_for(lambda f: f["op"] == "pong")  # the copy is queued
+        h.stt.gate.set()
+        h.wait_for(lambda f: f["op"] == "stt.text" and f["utterance"] == "first")
+        h.send({"op": "cancel", "id": "copy"})
+        h.send({"op": "stt.final", "stream": "c", "utterance": "next"}, bytes(30))
+        h.wait_for(lambda f: f["op"] == "stt.text" and f["utterance"] == "next")
+
+    def test_a_queued_final_of_a_group_already_answered_is_never_decoded(self):
+        # A slow utterance is sent again behind its own still-running decode; when that one answers, the copy must cost
+        # the one decoder nothing, though the gateway's cancel for it comes too late to stop it being taken off the queue.
+        h = Harness()
+        h.send(HELLO)
+        self._race(h, "g1")
+        self.assertEqual(h.stt.calls, [10, 30])
+        self.assertFalse([f for f, _ in h.outbound.frames() if f.get("utterance") == "copy" or f.get("ref") == "copy"])
+        h.finish()
+
+    def test_a_final_of_another_group_or_of_none_is_still_decoded(self):
+        for group in (None, "g2"):
+            with self.subTest(group=group):
+                h = Harness()
+                h.send(HELLO)
+                self._race(h, group)
+                self.assertEqual(h.stt.calls, [10, 20, 30])
+                h.finish()
+
+    def test_a_group_whose_first_final_failed_still_decodes_its_copy(self):
+        h = Harness()
+        h.send(HELLO)
+        failing = [True]
+
+        def flaky(pcm):
+            h.stt.calls.append(len(pcm))
+            if failing.pop(0) if failing else False:
+                raise RuntimeError("decode exploded")
+            return f"heard {len(pcm)} bytes"
+
+        h.stt.recognize = flaky
+        h.send({"op": "stt.final", "stream": "a", "utterance": "first", "group": "g1"}, bytes(10))
+        h.wait_for(lambda f: f["op"] == "error" and f["ref"] == "first")
+        h.send({"op": "stt.final", "stream": "b", "utterance": "copy", "group": "g1"}, bytes(20))
+        (text, _), = h.wait_for(lambda f: f["op"] == "stt.text" and f["utterance"] == "copy")
+        self.assertEqual(text["text"], "heard 20 bytes")
+        h.finish()
+
     def test_a_failing_synthesis_answers_error_for_that_request_only(self):
         h = Harness()
         h.send(HELLO)

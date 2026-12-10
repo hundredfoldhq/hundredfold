@@ -1,4 +1,4 @@
-import { ArrowUpRight, Calendar, CalendarClock, LoaderCircle, MessageSquare, Send, UserRound } from "@/components/ui/icon"
+import { ArrowUpRight, Calendar, CalendarClock, LoaderCircle, Send, UserRound } from "@/components/ui/icon"
 import type { DepartmentSummaryWire, Employee, LinkedSessionWire, WorkItemDetailWire } from "@/lib/api"
 import { useOpenSession } from "@/components/chat/file-open-context"
 import { STATUS_LABEL, priorityLabel } from "@/lib/todos"
@@ -8,6 +8,8 @@ import { StopCauseLead } from "../board/stop-cause"
 import { sessionIdFromActor, type SessionTreeWire } from "@/lib/session-tree-api"
 import { isSessionWaiting, SESSION_WAITING_COLOR } from "@/lib/session-waiting"
 import { SessionRef } from "./session-ref"
+import { TodoDetachProvider } from "./todo-detach"
+import { DetachedHolderLine } from "./dispatch-holder"
 import { SessionTreePanel } from "./session-tree"
 import { LabelChip, RemoveButton } from "./label-chip"
 import { RailKicker, RailRow, RailPriorityBars, formatDueLong } from "./rail-rows"
@@ -39,9 +41,6 @@ export interface RailPickers {
   } | undefined
 }
 
-/** The states that mean a session is still doing something. Dispatch stays
- *  offered unless one of these holds — a Todo whose only attempt has finished
- *  still needs the action, which keying it to "any linked session" removed. */
 const LIVE_RAIL_STATES = new Set(["running", "waiting"])
 
 export function PropsRail({
@@ -78,6 +77,9 @@ export function PropsRail({
     ? (viewer === "member" ? "Operator" : "You")
     : displayNameOf(item.createdBy, byName, viewer)
   const overdue = !!item.dueAt && Date.parse(item.dueAt) < Date.now()
+  // The gateway's answer, not a guess from the rail session's state: Dispatch is on offer only when it would start.
+  const dispatch = sessionTree?.dispatch
+  const holderId = dispatch && !dispatch.allowed ? dispatch.sessionId : undefined
   const railSessionLive = LIVE_RAIL_STATES.has(railSession?.status ?? "")
   const railSessionWaiting = isSessionWaiting(railSession?.status)
 
@@ -95,6 +97,7 @@ export function PropsRail({
   const duePick = pick("due")
 
   return (
+    <TodoDetachProvider todoId={item.id}>
     <aside data-testid="task-props-rail" className="relative pt-2">
       <RailKicker>Properties</RailKicker>
       <div className="relative">
@@ -162,7 +165,7 @@ export function PropsRail({
         )}
         {personPick?.picker}
       </div>
-      {railSession && (
+      {railSession && railSession.id !== holderId && (
         <button
           type="button"
           data-testid="rail-dispatch-session"
@@ -193,23 +196,8 @@ export function PropsRail({
           <ArrowUpRight size={12} aria-hidden className="ml-auto text-[var(--text-quaternary)] opacity-0 transition-opacity group-hover/dispatch:opacity-100" />
         </button>
       )}
-      {!railSessionLive && onDispatch && idleSession && (
-        <button
-          type="button"
-          data-testid="rail-resume"
-          data-session-id={idleSession.id}
-          title="This Todo's session is idle between turns. Dispatch would start a second attempt, so message that session to resume it."
-          onClick={() => openSession(idleSession.id)}
-          className="focus-outline relative -mx-2.5 flex min-h-[34px] w-[calc(100%+20px)] items-center gap-[9px] rounded-[9px] px-2.5 text-left text-[13.5px] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--fill-quaternary)]"
-        >
-          <MessageSquare size={14} aria-hidden className="text-[var(--text-tertiary)]" />
-          <span className="min-w-0 truncate">
-            Resume
-            <span className="font-normal text-[var(--text-tertiary)]"> · idle between turns</span>
-          </span>
-        </button>
-      )}
-      {!railSessionLive && onDispatch && !idleSession && (
+      {dispatch && !dispatch.allowed && <DetachedHolderLine dispatch={dispatch} tree={sessionTree} byName={byName} resumeId={idleSession?.id} />}
+      {dispatch?.allowed && onDispatch && (
         <button
           type="button"
           data-testid="rail-dispatch"
@@ -224,7 +212,7 @@ export function PropsRail({
 
       {operatorControls && <AutoStartRow detail={detail} />}
 
-      {sessionTree && sessionTree.roots.length > 0 && (
+      {sessionTree && (sessionTree.roots.length > 0 || (sessionTree.detached?.length ?? 0) > 0) && (
         <div className="mt-2">
           <SessionTreePanel tree={sessionTree} byName={byName} todoId={item.id} />
         </div>
@@ -314,5 +302,6 @@ export function PropsRail({
         )}
       </RailRow>}
     </aside>
+    </TodoDetachProvider>
   )
 }

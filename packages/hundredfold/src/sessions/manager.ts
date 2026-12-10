@@ -29,6 +29,7 @@ import { AUTO_COMPACT_BUDGET_HOLD_KEY } from "../shared/auto-compact-config.js";
 import { loadJobs } from "../cron/jobs.js";
 import { setCronJobEnabled, triggerCronJob } from "../cron/scheduler.js";
 import { reconcileWorkItem } from "../work-items/reconcile.js";
+import { hasTodoDetachmentRow } from "../work-items/todo-detachments.js";
 // Re-exported because the gateway API reverts an expired override on session reads.
 import { maybeRevertEngineOverride } from "./engine-override.js";
 export { maybeRevertEngineOverride };
@@ -396,7 +397,8 @@ export class SessionManager {
       }
       this.queue.clearQueue(session.sessionKey || session.sourceRef || session.id);
       ptySnapshotStore.deleteSync(session.id);
-      if (session.workItemId) {
+      // A session detached from a Todo is kept like a linked one: its detachment is the link of record.
+      if (session.workItemId || hasTodoDetachmentRow(session.id)) {
         const unresolved = !session.attemptOutcome || session.status === "running" || session.status === "waiting";
         updateSession(session.id, {
           // Detach the retained evidence from the connector thread so /new still
@@ -409,7 +411,7 @@ export class SessionManager {
           } : {}),
           lastActivity: new Date().toISOString(),
         });
-        reconcileWorkItem(session.workItemId);
+        if (session.workItemId) reconcileWorkItem(session.workItemId);
         logger.info(`Preserved linked session ${session.id} as Todo execution evidence`);
         return;
       }

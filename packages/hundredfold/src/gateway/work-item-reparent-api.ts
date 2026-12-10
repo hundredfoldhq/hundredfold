@@ -2,10 +2,12 @@ import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
 import { readJsonBody } from "./http-helpers.js";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
 import { workItemActor, type WorkItemCaller } from "./work-item-arming.js";
+import { refuseDetachedCaller } from "./detached-caller.js";
 import { authorizeAssignOverSubTasks, authorizeWorkItemOwnerManagerOrRoot } from "./work-item-authority.js";
 import { isTodoId } from "../work-items/id.js";
 import { DepartmentBoundaryError } from "../work-items/department-scope.js";
 import { DepartmentArchivedError } from "../work-items/department-archive.js";
+import { ReparentSessionDetachedError } from "../work-items/todo-detachments-schema.js";
 import { ReparentError, reparentWorkItem } from "../work-items/reparent.js";
 import { boardOfTodo } from "../work-items/board-of.js";
 import { getSession } from "../sessions/registry.js";
@@ -50,6 +52,7 @@ async function readParentId(req: HttpRequest, res: ServerResponse): Promise<{ pa
 
 function refuse(res: ServerResponse, err: unknown): void {
   if (err instanceof ReparentError) return json(res, { error: err.message }, err.code === "not_found" ? 404 : err.code === "conflict" ? 409 : 400);
+  if (err instanceof ReparentSessionDetachedError) return json(res, { error: err.message, code: err.code, workItemId: err.workItemId, sessionId: err.sessionId }, 409);
   if (err instanceof DepartmentBoundaryError) return json(res, { error: err.message, code: err.code, holders: err.holders }, 409);
   if (err instanceof DepartmentArchivedError) return json(res, { error: err.message, code: "todo_department_archived", department: err.department }, 409);
   throw err;
@@ -112,6 +115,11 @@ function mayReparent(res: ServerResponse, caller: WorkItemCaller, item: WorkItem
   return standing.ok;
 }
 
+/** Moving a Todo, or moving one into a subtree, is working that Todo: a session detached from either end may not (T5). */
+function refuseDetachedEnd(res: ServerResponse, caller: WorkItemCaller, item: WorkItem, parent: WorkItem | undefined): boolean {
+  return refuseDetachedCaller(res, caller, item.id) || (parent !== undefined && refuseDetachedCaller(res, caller, parent.id));
+}
+
 /** The Todo and its new parent (if any), both standing-checked. Answers every refusal itself. */
 async function resolveReparent(
   req: HttpRequest,
@@ -126,6 +134,7 @@ async function resolveReparent(
   if (!body) return undefined;
   const parent = body.parentId === null ? undefined : getWorkItem(body.parentId);
   if (body.parentId !== null && !parent) return json(res, { error: `parent Todo ${body.parentId} not found` }, 404), undefined;
+  if (refuseDetachedEnd(res, caller, item, parent)) return undefined;
   return mayReparent(res, caller, item, parent) ? { item, parentId: body.parentId } : undefined;
 }
 

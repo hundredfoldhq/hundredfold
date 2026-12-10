@@ -253,7 +253,7 @@ export function memberCommentPage(page: { comments: WorkItemComment[]; total: nu
 
 /** Event kinds that are the operator's own machinery: a member's timeline does not show them. */
 const INTERNAL_EVENT_KINDS: ReadonlySet<string> = new Set([
-  "session_linked", "approval_requested", "approval_decided", "verify_result", "claim_rejected", "claim_expired",
+  "session_linked", "session_detached", "session_reattached", "delegation_landed", "approval_requested", "approval_decided", "verify_result", "claim_rejected", "claim_expired",
   "respawn_guard_held", "availability_resumed", "kept_changed", "recovery_classified", "recovery_attempted",
   "recovery_exhausted", "anomaly_observed", "quiet_nudged", "quiet_escalated",
 ]);

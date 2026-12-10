@@ -19,7 +19,7 @@ import { matchRoute } from "../route-helpers.js";
  *   todo-sessions   the Todo's sessions: only those bound to D, plus a hidden count
  *   todo-reparent   as todo, and a named new parent must be in D too
  *   todo-assign     as todo, and the assignee must be a member of D (or @operator)
- *   todo-dispatch   as todo, and the Todo's assignee must be a member of D
+ *   todo-dispatch   as todo, and the Todo's assignee must be a member of D (also the operator-only detach and re-attach of a session)
  *   dispatch-config as todo, and every skill must be on D's allow-list
  *   delegation      the delegate must be a member of D; a named Todo must be in D
  *   spawn           the employee must be a member of D; a named parent must be bound to D
@@ -73,6 +73,8 @@ export const SCOPED_ROUTES: readonly ScopedRoute[] = [
   ...rows("todo-reparent", ["PUT"], "/api/work-items/:id/parent"),
   ...rows("todo", ["POST"], "/api/work-items/:id/department"),
   { method: "POST", route: "/api/work-items/:id/dispatch", kind: "todo-dispatch", namedNotFound: true },
+  { method: "POST", route: "/api/work-items/:id/sessions/:sessionId/detach", kind: "todo-dispatch", namedNotFound: true },
+  { method: "POST", route: "/api/work-items/:id/sessions/:sessionId/reattach", kind: "todo-dispatch", namedNotFound: true },
   { method: "POST", route: "/api/work-items/:id/capture-landing", kind: "todo", namedNotFound: true },
   ...rows("dispatch-config", ["PUT"], "/api/work-items/:id/dispatch-config"),
   ...rows("delegation", ["POST"], "/api/delegations"),

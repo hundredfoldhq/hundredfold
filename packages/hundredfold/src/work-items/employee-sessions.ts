@@ -98,7 +98,7 @@ export function rootTodoSessionKey(workItemId: string): string {
 
 /** Whose session this is on its Todo: its employee, or the root slot for a
  *  root session the gateway started on it. */
-function holderOf(session: Session): string | undefined {
+export function holderOf(session: Pick<Session, 'employee' | 'workItemId' | 'sessionKey'>): string | undefined {
   if (session.employee) return session.employee;
   return session.workItemId && session.sessionKey?.startsWith(`todo:${session.workItemId}:${ROOT_SESSION_SLOT}:`)
     ? ROOT_SESSION_SLOT

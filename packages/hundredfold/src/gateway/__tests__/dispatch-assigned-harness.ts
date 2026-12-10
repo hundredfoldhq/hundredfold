@@ -58,10 +58,13 @@ const engineStub = {
   killAll: () => {},
 };
 
+/** The session keys whose queue a route cleared, oldest first. */
+export const clearedQueues: string[] = [];
+
 const queueStub = {
   enqueue: async (_key: string, fn: () => Promise<void>) => fn(),
   clearCancelled: () => {},
-  clearQueue: () => {},
+  clearQueue: (key: string) => { clearedQueues.push(key); },
   pauseQueue: () => {},
   resumeQueue: () => {},
   getPendingCount: () => 0, getRowlessWaitingCount: () => 0,
@@ -89,11 +92,15 @@ function config(): HundredfoldConfig {
   } as unknown as HundredfoldConfig;
 }
 
+/** Post-settle background work per session, as the gateway keeps it: a test sets an entry to make an idle session read running. */
+export const backgroundActivity = new Map<string, import("../../sessions/background-work.js").RuntimeActivityInfo>();
+
 /** Every event the gateway context emitted, oldest first. */
 export const emitted: Array<{ event: string; payload: unknown }> = [];
 
 const context = {
   getConfig: config,
+  backgroundActivity,
   connectors: new Map(),
   startTime: Date.now(),
   gatewayAuthToken: "test-token",
@@ -126,7 +133,7 @@ function makeResponse() {
   };
 }
 
-async function call(method: string, url: string, body?: unknown, headers: Record<string, string> = {}) {
+export async function call(method: string, url: string, body?: unknown, headers: Record<string, string> = {}) {
   const request = Object.assign(
     Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]),
     {

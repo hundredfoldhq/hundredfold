@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useChildSessionsMenu } from '../child-sessions-menu'
 import { queryKeys } from '@/lib/query-keys'
-import { ParentDetachedNotice, useSessionChildren } from '../session-detach-panel'
+import { ParentDetachedNotice, TodoDetachedNotice, useSessionChildren } from '../session-detach-panel'
 
 const fetchMock = vi.fn()
 vi.mock('@/lib/auth', async (orig) => ({ ...(await orig<typeof import('@/lib/auth')>()), authFetch: (...a: unknown[]) => fetchMock(...a) }))
@@ -246,5 +246,19 @@ describe('SessionDetachPanel', () => {
     rerender(ui('P'))
     await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(6))
     expect(screen.queryByTestId('session-detach-panel')).toBeNull()
+  })
+})
+
+describe('TodoDetachedNotice', () => {
+  it('is read off the session payload, and null on a gateway that predates it', async () => {
+    function Probe() { return <span data-testid="t">{JSON.stringify(useSessionChildren('P').todoDetachment)}</span> }
+    read = { detachments: [], parentDetached: null, todoDetachment: { workItemId: 'TSK-7', createdAt: '2026-07-23T07:00:00.000Z', createdBy: 'operator' } }
+    wrap(<Probe />)
+    await waitFor(() => expect(screen.getByTestId('t').textContent).toContain('TSK-7'))
+  })
+
+  it('names the Todo and when', () => {
+    render(<TodoDetachedNotice workItemId="TSK-7" at="2026-07-23T07:00:00.000Z" />)
+    expect(screen.getByTestId('todo-detached-notice').textContent).toContain('Detached from TSK-7 at ')
   })
 })

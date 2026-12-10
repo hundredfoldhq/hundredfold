@@ -12,6 +12,8 @@ export const BOARD_HOOK_EVENTS = [
   "todo.delegated",
   "todo.dispatched",
   "todo.commented",
+  "todo.session_detached",
+  "todo.session_reattached",
 ] as const;
 export type BoardHookEvent = (typeof BOARD_HOOK_EVENTS)[number];
 

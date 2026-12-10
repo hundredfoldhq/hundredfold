@@ -40,6 +40,18 @@ export const CHAT_SCREENS = [
     },
   },
   {
+    // A follow-up into a delegated session, recorded by the gateway as a dispatch block: the same inline row as the others.
+    name: 'chat-session-messages-followup',
+    title: 'Chat with a follow-up into a delegated session',
+    url: (f) => `/?session=${f.sessionMessagesSession}`,
+    ready: 'Ask the changelog reviewer for a wording pass',
+    prepare: async (page) => {
+      // A build before the inline row has the "Followed up" one-liner that opens a side panel.
+      await page.getByText('Followed up').or(page.getByText('Round 2.').first()).first().scrollIntoViewIfNeeded()
+      await page.waitForTimeout(500)
+    },
+  },
+  {
     // The long reply opened in place with Show more; the row stays where it is.
     name: 'chat-session-messages-expanded',
     title: 'Chat with session-to-session messages, long reply expanded',

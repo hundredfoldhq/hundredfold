@@ -1,6 +1,7 @@
 import "@/test/preload-dialogs"
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { installGatewayTransport } from '@/lib/gateway-transport'
 import { MessageMedia } from '../message-media'
 import { FALLBACK_RATIO } from '../media-dimensions'
 import { stripAttachedFilesBlock } from '@/lib/conversations'
@@ -296,5 +297,32 @@ describe('stripAttachedFilesBlock', () => {
   })
   it('leaves normal text untouched', () => {
     expect(stripAttachedFilesBlock('just a message')).toBe('just a message')
+  })
+})
+
+describe('MessageMedia (native shell)', () => {
+  it('loads a gateway image through the transport instead of a bare relative src', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:shell/image-a')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    ;(window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {}
+    const request = vi.fn(async () => new Response(new Blob(['png'], { type: 'image/png' }), { status: 200 }))
+    const restore = installGatewayTransport({
+      profile: { id: 'native:https://gw.example', origin: 'https://gw.example' },
+      httpUrl: (path: string) => `https://gw.example${path}`,
+      socketUrl: (path: string) => `wss://gw.example${path}`,
+      openSocket: vi.fn(),
+      request,
+      navigate: vi.fn(),
+    })
+    try {
+      render(<MessageMedia media={[{ type: 'image', url: '/api/files/native-img', name: 'shot.png' }]} isUser={false} />)
+      const img = await screen.findByAltText('shot.png')
+      await waitFor(() => expect(img.getAttribute('src')).toBe('blob:shell/image-a'))
+      expect(request).toHaveBeenCalledWith('/api/files/native-img', {})
+    } finally {
+      restore()
+      delete (window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__
+      vi.restoreAllMocks()
+    }
   })
 })

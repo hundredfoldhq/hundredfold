@@ -1,4 +1,5 @@
 import { initDb } from "../shared/db.js";
+import { DETACHED_RUN_ERROR } from "../work-items/todo-detachments-schema.js";
 
 /**
  * Telling a resumed session that its Todos moved while it was paused.
@@ -124,7 +125,8 @@ function consumeStamp(sessionId: string): PauseStamp | undefined {
  * lasts: a run closes once the session's first turn settles and later turns of
  * the same session open none, so a pause after that (the second compaction of
  * a long session, say) finds its Todo only through the link. A run that ended
- * after the pause began still counts, because a block closes its run.
+ * after the pause began still counts, because a block closes its run. A run a Todo detach
+ * closed does not: the operator took the session off that Todo.
  */
 function todosWorkedSince(sessionId: string, at: string): string[] {
   const rows = initDb()
@@ -134,6 +136,7 @@ function todosWorkedSince(sessionId: string, at: string): string[] {
        UNION
        SELECT work_item_id FROM work_item_runs
         WHERE session_id = ? AND (ended_at IS NULL OR ended_at >= ?)
+          AND NOT COALESCE(outcome = 'abandoned' AND error = '${DETACHED_RUN_ERROR}', 0)
        ORDER BY work_item_id`,
     )
     .all(sessionId, sessionId, at) as Array<{ work_item_id: string }>;

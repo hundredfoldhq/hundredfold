@@ -31,11 +31,39 @@ export function localStatus(local: LocalSpeech): VoiceProviderStatus {
   return local.client.status();
 }
 
+const FINAL_TIMEOUT_BASE_MS = 30_000;
+const FINAL_TIMEOUT_MS_PER_AUDIO_MS = 2;
+const FINAL_TIMEOUT_MAX_MS = 120_000;
+
+/** Margin past the sidecar's respawn hold before an utterance is sent again, so the retry starts a new process. */
+const RETRY_AFTER_HOLD_MS = 500;
+
+/**
+ * How long one attempt at a local final transcript may take before another is sent: a fixed allowance, plus twice the
+ * utterance's own length, up to a ceiling.
+ *
+ * The sidecar's one decoder works through its queue in order, and on a host with no CPU to spare recognition takes many
+ * times its normal time, so the utterance behind a stalled one waits too. A decode that runs past this is not dropped:
+ * the capture keeps it and queues another behind it, which the sidecar skips if the first answers before it is reached.
+ */
+export function localFinalTimeoutMs(audioMs: number): number {
+  return Math.min(FINAL_TIMEOUT_BASE_MS + FINAL_TIMEOUT_MS_PER_AUDIO_MS * Math.max(audioMs, 0), FINAL_TIMEOUT_MAX_MS);
+}
+
 export class LocalSttProvider implements SttProvider {
   readonly id = "local";
   readonly partials = true;
+  readonly finalTimeoutMs = localFinalTimeoutMs;
 
   constructor(private readonly local: LocalSpeech) {}
+
+  /**
+   * After a sidecar failure the client holds a new start off for up to 30 s, and every stream opened meanwhile fails at
+   * once: an utterance is sent again only once that hold is over.
+   */
+  retryDelayMs(): number {
+    return Math.max(0, this.local.client.respawnHoldMs()) + RETRY_AFTER_HOLD_MS;
+  }
 
   status(): VoiceProviderStatus {
     return localStatus(this.local);
@@ -56,8 +84,10 @@ class LocalSttStream implements SttStream {
   private done = false;
   private settled = false;
   private timer: NodeJS.Timeout | null = null;
+  private readonly group: string | undefined;
 
   constructor(private readonly local: LocalSpeech, options: SttStreamOptions, status: VoiceProviderStatus) {
+    this.group = options.group;
     if (!status.available) {
       queueMicrotask(() => this.finish({ type: "error", message: status.reason ?? "local speech is not available" }));
       return;
@@ -87,7 +117,7 @@ class LocalSttStream implements SttStream {
     this.stopTimer();
     this.done = true; // no partial may follow the final
     void this.local.client
-      .transcribe("final", this.ids(), Buffer.concat(this.chunks))
+      .transcribe("final", { ...this.ids(), ...(this.group === undefined ? {} : { group: this.group }) }, Buffer.concat(this.chunks))
       .then((text) => this.settle({ type: "final", text }), (error: unknown) => this.settle({ type: "error", message: errorText(error) }));
   }
 

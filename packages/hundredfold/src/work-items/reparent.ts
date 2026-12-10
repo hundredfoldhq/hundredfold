@@ -7,6 +7,7 @@ import { addresseeOfParent } from './review-addressee.js';
 import { assertDepartmentTakesNewTodos } from './department-archive.js';
 import { getWorkItemSprint, holdSprintInTxn } from './sprint-membership.js';
 import type { SprintRef } from './sprint-model.js';
+import { ReparentSessionDetachedError, TODO_ANCESTRY_CTE_SQL } from './todo-detachments-schema.js';
 import { appendWorkItemEvent, getWorkItem, MAX_SUBTASK_DEPTH, type WorkItem } from './store.js';
 
 /**
@@ -219,9 +220,26 @@ interface Plan {
   dropOwnSprint?: boolean;
 }
 
+/**
+ * A session linked to the Todo, or to a Todo in its subtree, that is detached from the new parent or a Todo above it
+ * would end up working under work it was told to stop hearing about: refused, for every caller, as data consistency.
+ */
+function assertNoDetachedSessionMoves(db: ReturnType<typeof initDb>, item: WorkItem, subtree: readonly TreeRow[], parent: WorkItem): void {
+  const ids = subtree.map((row) => row.id);
+  const held = db.prepare(
+    `${TODO_ANCESTRY_CTE_SQL}
+     SELECT s.id AS sessionId, d.work_item_id AS workItemId
+       FROM sessions s JOIN work_item_session_detachments d ON d.session_id = s.id AND d.reattached_at IS NULL
+      WHERE s.work_item_id IN (${ids.map(() => '?').join(', ')}) AND d.work_item_id IN (SELECT id FROM todo_ancestry)
+      ORDER BY d.created_at DESC, d.rowid DESC LIMIT 1`,
+  ).get(parent.id, ...ids) as { sessionId: string; workItemId: string } | undefined;
+  if (held) throw new ReparentSessionDetachedError(held.sessionId, held.workItemId, item.id, parent.id);
+}
+
 /** Every refusal that depends on where the Todo lands, before anything is written. */
 function assertParentAccepts(db: ReturnType<typeof initDb>, item: WorkItem, subtree: readonly TreeRow[], parent: WorkItem, shift: number): boolean {
   assertNoCycle(item, subtree, parent);
+  assertNoDetachedSessionMoves(db, item, subtree, parent);
   assertParentOpen(parent);
   assertDepthFits(item, subtree, parent, shift);
   const dropOwnSprint = ownSprintToDrop(db, item, parent);

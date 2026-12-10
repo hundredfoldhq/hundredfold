@@ -197,6 +197,28 @@ export function releaseWorkItemClaim(workItemId: string, owner: string): boolean
     .run(workItemId, owner).changes > 0;
 }
 
+/** Give back the claim on this Todo when this session holds it, and only then. */
+export function releaseWorkItemClaimHeldBySession(workItemId: string, sessionId: string): boolean {
+  return ensureClaimsTable()
+    .prepare(`DELETE FROM ${CLAIMS_TABLE} WHERE work_item_id = ? AND session_id = ?`)
+    .run(workItemId, sessionId).changes > 0;
+}
+
+/**
+ * Who holds this Todo right now, judged as the claim's own compare-and-swap would
+ * judge it but without taking or changing anything: a claim whose lease ran out,
+ * or whose session is no longer in flight, holds nothing.
+ */
+export function liveWorkItemClaim(workItemId: string, now: Date = new Date()): WorkItemClaim | undefined {
+  const db = ensureClaimsTable();
+  const row = db.prepare(`SELECT * FROM ${CLAIMS_TABLE} WHERE work_item_id = ?
+      AND claim_expires > ?
+      AND (session_id IS NULL OR session_id IN (SELECT id FROM sessions WHERE status IN ('running', 'waiting'))
+           OR session_id IN (SELECT value FROM json_each(?)))`)
+    .get(workItemId, now.toISOString(), JSON.stringify(liveBackgroundSessionIds())) as WorkItemClaimRow | undefined;
+  return row ? toClaim(row) : undefined;
+}
+
 /** Give back whatever this session was holding — the shape a handoff takes,
  *  where the session that holds the Todo is the one passing it on. */
 export function releaseWorkItemClaimForSession(sessionId: string): boolean {

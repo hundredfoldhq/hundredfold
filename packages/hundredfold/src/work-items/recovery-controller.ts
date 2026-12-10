@@ -11,7 +11,7 @@ import {
   type WorkItemRecovery,
 } from "./recovery.js";
 import { isExecutionAttempt } from "./link-role.js";
-import { listWorkItemAttemptRuns } from "./runs.js";
+import { isDetachClosedRun, listWorkItemAttemptRuns } from "./runs.js";
 import { latestOperatorResumeAt, listWorkItemEvents } from "./event-log.js";
 import { appendWorkItemEvent, listWorkItems, type WorkItem } from "./store.js";
 import { initDb } from "../shared/db.js";
@@ -71,7 +71,10 @@ export function attemptActivity(workItemId: string, now = Date.now()): AttemptAc
  *  auto, re-arm from it. An open run is current by definition. */
 function runsSinceOperatorResume(workItemId: string) {
   const floor = latestOperatorResumeAt(workItemId);
-  const runs = listWorkItemAttemptRuns(workItemId);
+  // A run a detach closed says the operator took the session off the Todo, not that the attempt
+  // failed. A run can start after the session's last activity (a brief that landed and opened its
+  // run before its turn began), so the floor alone would not hide it.
+  const runs = listWorkItemAttemptRuns(workItemId).filter((run) => !isDetachClosedRun(run));
   return floor ? runs.filter((run) => run.endedAt === null || run.endedAt > floor) : runs;
 }
 

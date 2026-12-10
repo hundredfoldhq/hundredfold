@@ -42,7 +42,7 @@ function send(header, body = Buffer.alloc(0)) {
 }
 
 function handle(header, body) {
-  if (log) fs.appendFileSync(log, `${header.op}${header.id ? `:${header.id}` : ""}\n`);
+  if (log) fs.appendFileSync(log, `${header.op}${header.id ? `:${header.id}` : ""}${header.group ? `@${header.group}` : ""}\n`);
   switch (header.op) {
     case "hello":
       if (mode === "nohello") return;

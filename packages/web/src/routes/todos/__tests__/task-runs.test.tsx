@@ -97,6 +97,14 @@ describe("run attempts in the activity stream", () => {
     ])
   })
 
+  it("reads a run closed by a detach as the operator's choice, not a failure", () => {
+    renderActivity([run("wir_000000000009", { outcome: "abandoned", error: "detached" })])
+    const end = screen.getByTestId("run-end-wir_000000000009")
+    expect(end.textContent).toContain("Detached")
+    expect(end.textContent).not.toContain("Abandoned")
+    expect(screen.queryByTestId("run-handoff-wir_000000000009")).toBeNull()
+  })
+
   it("titles the stream Activity, once, and keeps no Runs heading of its own", () => {
     const activity = renderActivity([run("wir_1")])
 
