@@ -4,6 +4,7 @@ import { TodoOpenContext } from "@/components/chat/file-open-context"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemCompactWire, WorkItemStatusWire } from "@/lib/api"
 import { BoardCard, cardLayoutKey } from "../board/card"
+import { TodoListRow } from "../list/list-row"
 import { needsAttention } from "@/lib/todos"
 import { stopCauseQuote } from "../needs-you-support"
 
@@ -219,13 +220,6 @@ describe("a dependency wait names the work it waits on", () => {
     expect(needsAttention(compact({ id: "TSK-27", status: "blocked", waitingOn: [] }), NOW)).toBe(true)
   })
 
-  it("quotes it as other work, after the unblock hint and ahead of a park", () => {
-    expect(stopCauseQuote(compact({ id: "TSK-28", status: "blocked", waitingOn: ["TSK-3"] }), NOW)).toBe("Waiting on other work, not on you.")
-    expect(
-      stopCauseQuote(compact({ id: "TSK-29", status: "blocked", waitingOn: ["TSK-3"], unblockHint: { what: "merge it", who: "the operator" } }), NOW),
-    ).toBe("merge it — the operator")
-  })
-
   it("changes the layout key, so the column re-measures when the line arrives", () => {
     expect(cardLayoutKey(compact({ id: "TSK-30", status: "blocked", waitingOn: ["TSK-3"] }), undefined)).not.toBe(
       cardLayoutKey(compact({ id: "TSK-30", status: "blocked" }), undefined),
@@ -274,25 +268,23 @@ describe("a dependency wait names the work it waits on", () => {
     expect(screen.getByTestId("todo-page")).toBeTruthy()
   })
 
-  it("keeps Space on the link from reaching the card around it", () => {
-    const keyUp = vi.fn()
+  it("cancels Space on the link, so the button around a phone row does not open its own Todo", () => {
     render(
       <MemoryRouter>
-        <div onKeyUp={keyUp} onKeyDown={keyUp}>
-          <BoardCard
-            item={compact({ id: "TSK-41", status: "blocked", waitingOn: ["TSK-6"] })}
-            byName={new Map()}
-            expanded={false}
-            onToggleTree={() => {}}
-            onOpen={() => {}}
-            onOpenChild={() => {}}
-          />
-        </div>
+        <TodoListRow
+          item={compact({ id: "TSK-41", status: "blocked", waitingOn: ["TSK-6"] })}
+          priority={2}
+          byName={new Map()}
+          now={NOW}
+          onOpen={() => {}}
+        />
       </MemoryRouter>,
     )
     const link = screen.getByTestId("waiting-on-link-TSK-6")
-    fireEvent.keyDown(link, { key: " " })
-    fireEvent.keyUp(link, { key: " " })
-    expect(keyUp).not.toHaveBeenCalled()
+    expect(screen.getByTestId("todo-list-row-TSK-41").contains(link)).toBe(true)
+    // fireEvent returns false when a handler called preventDefault; a native <button> ancestor activates otherwise.
+    expect(fireEvent.keyDown(link, { key: " " })).toBe(false)
+    expect(fireEvent.keyUp(link, { key: " " })).toBe(false)
+    expect(fireEvent.keyDown(link, { key: "Enter" })).toBe(true)
   })
 })

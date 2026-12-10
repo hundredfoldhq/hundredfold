@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from "react"
+import { useEffect, useState, type KeyboardEvent, type MouseEvent } from "react"
 import { Link, useInRouterContext } from "react-router-dom"
 import { Pause } from "@/components/ui/icon"
 import type { WorkItemCompactWire } from "@/lib/api"
@@ -40,19 +40,25 @@ function hasWaitingOn(item: TodoStopCauseWire): boolean {
 }
 
 /** One Todo id the lead names, linking to it. The card around it opens its own Todo on click and starts a drag on
- *  pointer-down, so both stop here. Outside a router (a bare render) it is a plain anchor. */
+ *  pointer-down, so both stop here. The phone list row is a <button>, and the browser activates a button on a Space
+ *  pressed anywhere inside it, so Space is cancelled natively as well. Outside a router (a bare render) it is a plain
+ *  anchor. */
 function WaitingOnId({ id }: { id: string }) {
   const inRouter = useInRouterContext()
   // In the chat layout a Todo opens as a tab, as a card click does; the link navigates only where no tab can take it.
   const openTab = useOpenTodo()
   const sessionId = useFileLinkSession()
   const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
+  const stopSpace = (e: KeyboardEvent) => {
+    e.stopPropagation()
+    if (e.key === " ") e.preventDefault()
+  }
   const common = {
     "data-testid": `waiting-on-link-${id}`,
     className: "focus-outline rounded-sm underline decoration-dotted underline-offset-2 hover:text-[var(--text-primary)]",
     onPointerDown: stop,
-    onKeyDown: stop,
-    onKeyUp: stop,
+    onKeyDown: stopSpace,
+    onKeyUp: stopSpace,
     style: { fontFamily: "var(--font-code)" },
   }
   if (inRouter) {
