@@ -1169,6 +1169,10 @@ async fn run_session(
         let silent_at = session.silence_limit_ms().map(|limit| {
             tokio::time::Instant::from_std(last_gateway_rx) + Duration::from_millis(limit)
         });
+        // A lost connection is given up on two minutes after it went, even with an attempt still under way.
+        let give_up_at = session
+            .give_up_at_ms()
+            .map(|at_ms| tokio::time::Instant::from_std(clock) + Duration::from_millis(at_ms));
         let input = tokio::select! {
             biased;
             // Events first: after the loop was not running for a while (the app frozen in the background),
@@ -1202,6 +1206,7 @@ async fn run_session(
                 ping_deadline = None;
                 Input::PingTimeout
             }
+            _ = sleep_until(give_up_at) => Input::GiveUpDue,
             _ = sleep_until(reconnect_at) => {
                 reconnect_at = None;
                 match reopen(connection) {

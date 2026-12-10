@@ -225,6 +225,9 @@ pub enum Input {
     /// Nothing at all came from the gateway for [`PING_TIMEOUT_MS`] after a `ping`. Ignored unless one is
     /// still outstanding.
     PingTimeout,
+    /// The time [`Session::give_up_at_ms`] gave has come. Ignored unless the connection is still being got
+    /// back and has been gone for [`RECONNECT_GIVE_UP_MS`].
+    GiveUpDue,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -476,6 +479,14 @@ impl Session {
     /// The connection was lost and the session is getting it back.
     pub fn is_reconnecting(&self) -> bool {
         self.reconnect.is_some()
+    }
+
+    /// While reconnecting, when (on the session's clock) the session gives up: [`RECONNECT_GIVE_UP_MS`] after
+    /// the connection was lost, whatever attempt is under way then. The host feeds [`Input::GiveUpDue`] at
+    /// that time.
+    pub fn give_up_at_ms(&self) -> Option<u64> {
+        self.reconnect
+            .map(|reconnect| reconnect.lost_ms.saturating_add(RECONNECT_GIVE_UP_MS))
     }
 
     pub fn state(&self) -> NativeState {
@@ -754,35 +765,44 @@ impl Session {
             code.map_or(-1, i32::from)
         );
         if lost_for_ms >= RECONNECT_GIVE_UP_MS {
-            let attempts = reconnect.attempt;
-            self.reconnect = None;
-            let before = self.phase;
-            self.phase = Phase::Stopped;
-            diag_warn!(
-                "event=reconnect_gave_up run={} attempts={attempts} lost_for_ms={lost_for_ms} t_ms={now_ms}",
-                self.run_id
-            );
-            self.log_end(before, "reconnect", "gave_up", now_ms);
-            // The one failure the listener must hear about: play the alert, and let the platform go once it
-            // is over (the host holds the stop for that long). While a call or the listener's pause holds the
-            // audio, nothing sounds and the platform stops at once.
-            let stop = if self.start_alert(Cue::GaveUp, now_ms) {
-                Action::StopPlatformAfter {
-                    after_ms: Cue::GaveUp.alert_ms().unwrap_or(0) + START_CUE_LATENCY_MS,
-                }
-            } else {
-                Action::StopPlatform
-            };
-            return vec![
-                Action::CloseSocket,
-                stop,
-                state(NativeState::Stopped, Some(reason::SOCKET_CLOSED.to_owned())),
-            ];
+            return self.give_up(now_ms);
         }
         reconnect.attempt += 1;
         let after_ms = reconnect_backoff_ms(reconnect.attempt);
         self.phase = Phase::AwaitingSocket;
         vec![Action::DropSocket, Action::Reconnect { after_ms }]
+    }
+
+    /// The connection has been gone for [`RECONNECT_GIVE_UP_MS`]: end the run, dropping any attempt under
+    /// way, with the gave-up alert.
+    fn give_up(&mut self, now_ms: u64) -> Vec<Action> {
+        let Some(reconnect) = self.reconnect.take() else {
+            return Vec::new();
+        };
+        let attempts = reconnect.attempt;
+        let lost_for_ms = now_ms.saturating_sub(reconnect.lost_ms);
+        let before = self.phase;
+        self.phase = Phase::Stopped;
+        diag_warn!(
+            "event=reconnect_gave_up run={} attempts={attempts} lost_for_ms={lost_for_ms} t_ms={now_ms}",
+            self.run_id
+        );
+        self.log_end(before, "reconnect", "gave_up", now_ms);
+        // The one failure the listener must hear about: play the alert, and let the platform go once it
+        // is over (the host holds the stop for that long). While a call or the listener's pause holds the
+        // audio, nothing sounds and the platform stops at once.
+        let stop = if self.start_alert(Cue::GaveUp, now_ms) {
+            Action::StopPlatformAfter {
+                after_ms: Cue::GaveUp.alert_ms().unwrap_or(0) + START_CUE_LATENCY_MS,
+            }
+        } else {
+            Action::StopPlatform
+        };
+        vec![
+            Action::CloseSocket,
+            stop,
+            state(NativeState::Stopped, Some(reason::SOCKET_CLOSED.to_owned())),
+        ]
     }
 
     /// Starts a one-shot connection alert, unless a call or the listener's pause holds the audio. Returns
@@ -1219,6 +1239,10 @@ impl Session {
                 self.begin_reconnect("silent", None, now_ms)
             }
             Input::NetworkChanged { available } => self.network_changed(available, now_ms),
+            Input::GiveUpDue => match self.give_up_at_ms() {
+                Some(at_ms) if now_ms >= at_ms => self.give_up(now_ms),
+                _ => Vec::new(),
+            },
             Input::PingTimeout => {
                 if !self.ping_pending || self.phase != Phase::Running {
                     return Vec::new();
@@ -3740,6 +3764,61 @@ mod tests {
         assert!(gave_up.contains(&state(NativeState::Stopped, Some("socket_closed".into()))));
         // Nothing more once it has ended.
         assert!(lost(&mut session, None, now + 1).is_empty());
+    }
+
+    /// The two minutes are counted from the loss, not from the next failed attempt: an attempt still under way
+    /// then is dropped, and its `ready` coming after that does not bring the connection back.
+    #[test]
+    fn giving_up_happens_two_minutes_after_the_loss_with_an_attempt_under_way() {
+        let mut session = running_ping();
+        lost(&mut session, None, 1_000);
+        assert_eq!(session.give_up_at_ms(), Some(1_000 + RECONNECT_GIVE_UP_MS));
+        // An attempt dialled just before the two minutes are up, its socket open and its `ready` not yet here.
+        session.handle(Input::SocketOpened, 120_500);
+        assert!(session
+            .handle(Input::GiveUpDue, RECONNECT_GIVE_UP_MS)
+            .is_empty());
+        assert!(!session.is_stopped());
+        let gave_up = session.handle(Input::GiveUpDue, 1_000 + RECONNECT_GIVE_UP_MS);
+        assert!(session.is_stopped());
+        assert_eq!(started(&gave_up), vec![(Cue::GaveUp, 0.3)]);
+        assert!(gave_up.contains(&Action::CloseSocket));
+        assert!(gave_up.contains(&Action::StopPlatformAfter { after_ms: 910 }));
+        assert!(gave_up.contains(&state(NativeState::Stopped, Some("socket_closed".into()))));
+        assert_eq!(session.give_up_at_ms(), None);
+        // The attempt's `ready` comes too late: nothing more happens.
+        assert!(session
+            .handle(Input::GatewayText(READY_PING.into()), 125_000)
+            .is_empty());
+        assert!(session.handle(Input::GiveUpDue, 130_000).is_empty());
+    }
+
+    #[test]
+    fn a_give_up_time_left_from_an_outage_that_ended_does_nothing() {
+        let mut session = running_ping();
+        assert_eq!(session.give_up_at_ms(), None);
+        assert!(session.handle(Input::GiveUpDue, 1_000).is_empty());
+        lost(&mut session, None, 1_000);
+        session.handle(Input::SocketOpened, 1_300);
+        session.handle(Input::GatewayText(READY_PING.into()), 1_400);
+        assert!(!session.is_reconnecting());
+        assert_eq!(session.give_up_at_ms(), None);
+        // (Only the reconnected alert, queued behind the lost one, may start here: no gave-up, no stop.)
+        let late = session.handle(Input::GiveUpDue, 1_000 + RECONNECT_GIVE_UP_MS);
+        assert!(
+            !started(&late).iter().any(|(cue, _)| *cue == Cue::GaveUp),
+            "{late:?}"
+        );
+        assert!(!session.is_stopped());
+        // A later outage has its own two minutes.
+        lost(&mut session, None, 50_000);
+        assert_eq!(session.give_up_at_ms(), Some(50_000 + RECONNECT_GIVE_UP_MS));
+        let early = session.handle(Input::GiveUpDue, 1_000 + RECONNECT_GIVE_UP_MS);
+        assert!(
+            !started(&early).iter().any(|(cue, _)| *cue == Cue::GaveUp),
+            "{early:?}"
+        );
+        assert!(!session.is_stopped());
     }
 
     #[test]

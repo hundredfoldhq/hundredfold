@@ -76,7 +76,7 @@ drops what the old connection was playing and sends nothing up. The new connecti
 as usual; on its `ready` the run sends `resume {suspendedMs}` so the gateway, which kept the
 conversation for the client, plays the replies it missed, and reports `running` again (no start
 beeps). Events from an earlier connection are ignored. The run gives up two minutes after the
-connection was lost and ends `stopped` with `socket_closed`. A deliberate ending is never retried:
+connection was lost, dropping any attempt still under way, and ends `stopped` with `socket_closed`. A deliberate ending is never retried:
 a `1000` close (a bye, a take-over by another device), the `44xx` codes, or a lost pairing.
 
 Network changes and chimes (the native half of voice-socket.md, "Network changes" and "Connection alerts").

@@ -616,7 +616,8 @@ export class BrowserVoiceSession implements VoiceController {
   /**
    * The connection is lost (it closed, its watchdog or ping gave up, or the device lost its network): one `lost` chime,
    * "Reconnecting…" on screen, nothing playing and nothing going up, the microphone left running, and the attempts begin.
-   * `lostAt` is when the gateway stopped hearing from the client, for the `resume` frame.
+   * `lostAt` is when the loss was noticed (for a return from suspension, when the suspension began), for the `resume`
+   * frame. After the watchdog or a ping that is later than the gateway last heard from the client; the gateway only logs it.
    */
   private beginReconnect(cause: string, lostAt: number): void {
     const state = this.store.snapshot

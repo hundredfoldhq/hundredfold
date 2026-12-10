@@ -48,7 +48,7 @@ export const VOICE_PING_TIMEOUT_MS = 3_000
  */
 export const VOICE_RECONNECT_BACKOFF_MS = [250, 1_000, 2_000, 4_000, 8_000, 10_000] as const
 export const VOICE_RECONNECT_GIVE_UP_MS = 120_000
-/** How long a reconnect attempt has, after its socket opens, to get `ready`; then it counts as failed. */
+/** How long a reconnect attempt has to get `ready`, counted from the dial; then it counts as failed. */
 export const VOICE_READY_TIMEOUT_MS = 10_000
 
 export type VoiceMode = "hands-free" | "push-to-talk"
