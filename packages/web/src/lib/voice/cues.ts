@@ -202,8 +202,10 @@ export interface VoiceCuePlayerLike {
   /** Plays the start cue (three beeps) once, beside whatever loop is running. Returns how long it sounds, in ms. */
   playStart(volume: number): number
   /**
-   * Plays a connection alert once, beside whatever loop is running, and returns how long it sounds, in ms. It plays
-   * whatever `cues.enabled` says, at `max(volume, DEFAULT_CUE_SETTINGS.volume)`.
+   * Plays a connection alert once, beside whatever loop is running, and returns how long from now until it has
+   * finished, in ms. It plays whatever `cues.enabled` says, at `max(volume, DEFAULT_CUE_SETTINGS.volume)`. An alert
+   * never overlaps or cuts another: one asked for while an earlier one still sounds starts when that one ends (a
+   * reconnect within 250 ms of the loss), and the returned time includes that wait.
    */
   playAlert(alert: VoiceAlert, volume: number): number
   dispose(): void
@@ -223,6 +225,8 @@ export class VoiceCuePlayer implements VoiceCuePlayerLike {
   private running: Running | null = null
   private readonly buffers = new Map<VoiceCue, PlayerBuffer>()
   private readonly startCues = new Set<() => void>()
+  /** On the audio context's clock, in seconds: when the alert that was started last has finished. */
+  private alertsFreeAt = 0
 
   constructor(private readonly ctx: CueAudioContext, private readonly sampleRate = 24_000) {}
 
@@ -236,17 +240,20 @@ export class VoiceCuePlayer implements VoiceCuePlayerLike {
   }
 
   playStart(volume: number): number {
-    this.playOnce(renderStartCue(this.sampleRate), volume)
+    this.playOnce(renderStartCue(this.sampleRate), volume, this.ctx.currentTime)
     return START_CUE_MS
   }
 
   playAlert(alert: VoiceAlert, volume: number): number {
-    this.playOnce(renderAlert(alert, this.sampleRate), Math.max(volume, DEFAULT_CUE_SETTINGS.volume))
-    return ALERT_MS[alert]
+    const now = this.ctx.currentTime
+    const at = Math.max(now, this.alertsFreeAt)
+    this.playOnce(renderAlert(alert, this.sampleRate), Math.max(volume, DEFAULT_CUE_SETTINGS.volume), at)
+    this.alertsFreeAt = at + ALERT_MS[alert] / 1000
+    return Math.round((this.alertsFreeAt - now) * 1000)
   }
 
-  /** One-shot: not a loop, and stopped with the player. */
-  private playOnce(samples: Float32Array, volume: number): void {
+  /** One-shot, starting at `at` on the context's clock: not a loop, and stopped with the player. */
+  private playOnce(samples: Float32Array, volume: number, at: number): void {
     const buffer = this.ctx.createBuffer(1, samples.length, this.sampleRate)
     buffer.getChannelData(0).set(samples)
     const source = this.ctx.createBufferSource()
@@ -263,7 +270,7 @@ export class VoiceCuePlayer implements VoiceCuePlayerLike {
     }
     const stop = () => { try { source.stop() } catch { /* already stopped */ } }
     this.startCues.add(stop)
-    source.start(this.ctx.currentTime)
+    source.start(at)
   }
 
   dispose(): void {

@@ -1,6 +1,6 @@
 import { vi } from "vitest"
 import type { VoiceClientFrame, VoiceServerFrame } from "@hundredfold/gateway-events"
-import { ALERT_MS, START_CUE_MS, type VoiceCuePlayerLike } from "../cues"
+import { ALERT_MS, START_CUE_MS, VoiceCuePlayer, type VoiceCuePlayerLike } from "../cues"
 import { floatToInt16 } from "../pcm"
 import { VoicePlayer } from "../player"
 import type { VoiceSessionStarter } from "../controller"
@@ -110,7 +110,7 @@ export interface Rig {
 
 export interface Gate<T> { open(value: T extends void ? void : T): void; fail(error: unknown): void }
 
-export function rig(options: Partial<{ mode: "hands-free" | "push-to-talk"; bargeIn: boolean; deferMic: boolean; deferCapture: boolean; startBeepsStillSounding: boolean; sessionId: string | VoiceSessionStarter }> = {}): Rig {
+export function rig(options: Partial<{ mode: "hands-free" | "push-to-talk"; bargeIn: boolean; deferMic: boolean; deferCapture: boolean; startBeepsStillSounding: boolean; realCuePlayer: boolean; sessionId: string | VoiceSessionStarter }> = {}): Rig {
   const micGates: Gate<MediaStream>[] = []
   const captureGates: Gate<void>[] = []
   const calls: string[] = []
@@ -152,6 +152,7 @@ export function rig(options: Partial<{ mode: "hands-free" | "push-to-talk"; barg
     set: (cue, volume) => { const call = cue ? `${cue}@${volume}` : "stop"; if (cues.at(-1) !== call && !(call === "stop" && cues.length === 0)) cues.push(call) },
     dispose: () => { if (cues.at(-1) !== "stop") cues.push("stop") },
   }
+  let realPlayer: VoiceCuePlayer | null = null
   const deps: BrowserVoiceDeps = {
     openSocket: (id, handlers, _mode, resume) => { calls.push("socket"); opened.push(id); resumeFlags.push(resume === true); const s = new FakeSocket(handlers); sockets.push(s); return s },
     endSuspended: (id) => { endedSuspended.push(id) },
@@ -171,7 +172,7 @@ export function rig(options: Partial<{ mode: "hands-free" | "push-to-talk"; barg
       return { track, stop: () => { captureStops(); track.stop() } }
     },
     createPlayer: (ctx, onPlayed) => new VoicePlayer(ctx, { onPlayed }),
-    createCuePlayer: () => cuePlayer,
+    createCuePlayer: (ctx) => (options.realCuePlayer ? (realPlayer ??= new VoiceCuePlayer(ctx)) : cuePlayer),
     doc,
     mediaSession,
     wakeLock,

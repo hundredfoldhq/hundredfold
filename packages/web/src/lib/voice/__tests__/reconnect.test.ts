@@ -110,6 +110,32 @@ describe("a lost connection comes back by itself", () => {
     expect(latest(r).audio).toHaveLength(1)
   })
 
+  it("a reconnect within 250 ms of the loss plays both alerts whole and in order, and the microphone waits for the queued one and the start cue's tail", async () => {
+    const r = await running({ realCuePlayer: true })
+    const ctx = r.contexts[0]
+    const alertSources = () => r.contexts[0].sources.filter((s) => (s.buffer as unknown) !== null && !s.loop).slice(1) // the first is the start cue
+    loseConnection(r)
+    r.clock.now += 250
+    ctx.currentTime = 0.25
+    await vi.advanceTimersByTimeAsync(250)
+    latest(r).serverFrame(READY) // ready the moment the first retry connects
+    const [lost, reconnected] = alertSources()
+    expect(lost.startedAt).toBe(0)
+    // `lost` lasts 390 ms: `reconnected` starts when it has ended, not at 250 ms.
+    expect(reconnected.startedAt).toBe(0.39)
+    expect(lost.stoppedAt).toBeNull()
+    expect(snapshot(r).status).toBe("on")
+    // Held until the queued chime (140 ms of wait + 360 ms) and the tail have passed.
+    const holdMs = 390 - 250 + 360 + START_CUE_TAIL_MS
+    r.emitCapture(frameAt(0.1))
+    await advance(r, holdMs - 1)
+    r.emitCapture(frameAt(0.1))
+    expect(latest(r).audio).toHaveLength(0)
+    await advance(r, 1)
+    r.emitCapture(frameAt(0.1))
+    expect(latest(r).audio).toHaveLength(1)
+  })
+
   it("sends no microphone audio while reconnecting, and keeps capturing", async () => {
     const r = await running()
     loseConnection(r)

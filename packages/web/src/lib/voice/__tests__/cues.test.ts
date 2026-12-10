@@ -391,6 +391,44 @@ describe("the connection alerts", () => {
     expect(ctx.sources[0].stoppedAt).not.toBeNull()
   })
 
+  it("an alert asked for while another sounds starts when that one ends, whole and in order, and reports the wait", () => {
+    const ctx = new FakeAudioContext()
+    const player = new VoiceCuePlayer(ctx)
+    expect(player.playAlert("lost", 0.3)).toBe(390)
+    ctx.currentTime = 0.25 // the first retry is 250 ms after the loss
+    expect(player.playAlert("reconnected", 0.3)).toBe(390 - 250 + 360)
+    expect(ctx.sources.map((s) => s.startedAt)).toEqual([0, 0.39])
+    expect(ctx.sources.every((s) => s.stoppedAt === null)).toBe(true)
+  })
+
+  it("a third alert queues behind both", () => {
+    const ctx = new FakeAudioContext()
+    const player = new VoiceCuePlayer(ctx)
+    player.playAlert("lost", 0.3)
+    player.playAlert("reconnected", 0.3)
+    ctx.currentTime = 0.1
+    expect(player.playAlert("gave_up", 0.3)).toBe(Math.round((0.39 + 0.36 + 0.61 - 0.1) * 1000))
+    expect(ctx.sources.map((s) => s.startedAt)).toEqual([0, 0.39, 0.75])
+  })
+
+  it("an alert asked for after the earlier one finished starts at once", () => {
+    const ctx = new FakeAudioContext()
+    const player = new VoiceCuePlayer(ctx)
+    player.playAlert("lost", 0.3)
+    ctx.currentTime = 5
+    expect(player.playAlert("reconnected", 0.3)).toBe(360)
+    expect(ctx.sources[1].startedAt).toBe(5)
+  })
+
+  it("a queued alert is cut with the player when it is disposed", () => {
+    const ctx = new FakeAudioContext()
+    const player = new VoiceCuePlayer(ctx)
+    player.playAlert("lost", 0.3)
+    player.playAlert("reconnected", 0.3)
+    player.dispose()
+    expect(ctx.sources.map((s) => s.stoppedAt !== null)).toEqual([true, true])
+  })
+
   it("the start cue is unchanged: three equal 1760 Hz beeps, 340 ms", () => {
     expect(START_CUE.blips.map((b) => b.hz)).toEqual([1760, 1760, 1760])
     expect(START_CUE_MS).toBe(340)
