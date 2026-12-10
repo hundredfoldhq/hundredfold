@@ -36,5 +36,8 @@ object VoiceNative {
     /** Audio focus was lost to, or returned from, a call or another app. */
     @JvmStatic external fun nativeInterruption(began: Boolean, suspendedMs: Long)
 
+    /** The device's default network came up or changed (`true`), or went away (`false`). */
+    @JvmStatic external fun nativeNetworkChanged(available: Boolean)
+
     @JvmStatic external fun nativePermissionResult(granted: Boolean)
 }

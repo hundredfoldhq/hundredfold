@@ -14,7 +14,9 @@ use hundredfold_voice_core::{
     cues::render_loop,
     diag_debug, diag_info, diag_warn,
     protocol::{Mode, Onset},
-    session::{Action, Input, NativeState, Session, READY_TIMEOUT_MS, USER_PAUSE_HOLD_MS},
+    session::{
+        Action, Input, NativeState, Session, PING_TIMEOUT_MS, READY_TIMEOUT_MS, USER_PAUSE_HOLD_MS,
+    },
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -1024,6 +1026,11 @@ async fn run_session(
     let mut user_pause_deadline: Option<tokio::time::Instant> = None;
     // What the platform was last told about the pause (false: not paused).
     let mut platform_user_paused = false;
+    // Set while a `ping` is out: nothing at all from the gateway by then and the connection is lost.
+    let mut ping_deadline: Option<tokio::time::Instant> = None;
+    // The session ended with a sound still playing (the gave-up alert): the platform is held this long
+    // before it is released, so the sound is heard.
+    let mut stop_platform_after: Option<Duration> = None;
     let mut pending = session.begin();
     loop {
         // The session has decided to end (a stop, a closed socket, an error): from here the platform
@@ -1120,7 +1127,13 @@ async fn run_session(
                         "event=reconnect_scheduled run={id} connection={connection} after_ms={after_ms}"
                     );
                 }
+                Action::StopPlatformAfter { after_ms } => {
+                    diag_info!("event=platform_stop_after run={id} after_ms={after_ms}");
+                    stop_platform_after = Some(Duration::from_millis(after_ms));
+                }
                 Action::StopPlatform => {
+                    // An immediate stop outranks a timed one.
+                    stop_platform_after = None;
                     if platform_stop.is_none() {
                         diag_info!("event=platform_stop run={id}");
                         platform_stop = Some(platform.stop());
@@ -1163,6 +1176,10 @@ async fn run_session(
             _ = sleep_until(user_pause_deadline) => {
                 user_pause_deadline = None;
                 Input::UserPauseTimeout
+            }
+            _ = sleep_until(ping_deadline) => {
+                ping_deadline = None;
+                Input::PingTimeout
             }
             _ = sleep_until(reconnect_at) => {
                 reconnect_at = None;
@@ -1265,6 +1282,14 @@ async fn run_session(
         if session.state() != NativeState::Connecting {
             ready_deadline = None;
         }
+        // A ping is out: its clock starts when it is sent, and a message of any kind ends it.
+        if session.ping_pending() {
+            ping_deadline.get_or_insert_with(|| {
+                tokio::time::Instant::now() + Duration::from_millis(PING_TIMEOUT_MS)
+            });
+        } else {
+            ping_deadline = None;
+        }
         let user_paused = session.user_paused();
         if user_paused && user_pause_deadline.is_none() {
             user_pause_deadline =
@@ -1279,6 +1304,12 @@ async fn run_session(
     }
     if let Some(started) = started.take() {
         let _ = started.send(false);
+    }
+    if let (None, Some(hold)) = (&platform_stop, stop_platform_after) {
+        // The session has ended and the platform is still playing its last sound: let it finish. The state
+        // event is already out, so the control shows the end meanwhile, and the voice slot is held for this
+        // short time like any teardown (a start that comes now waits for it).
+        tokio::time::sleep(hold).await;
     }
     // Bounded: a stop that does not come back must not keep the run (and the voice slot) alive.
     let stopped = platform_stop.unwrap_or_else(|| platform.stop());
@@ -2462,6 +2493,99 @@ mod tests {
         });
         assert!(run.running());
         assert_eq!(lock_status(&run.status).state, "connecting");
+        run.control
+            .send(Input::Stop {
+                reason: "user".into(),
+            })
+            .unwrap();
+        wait_until("the run to end", || !run.running());
+    }
+
+    const READY_PING: &str = r#"{"type":"ready","protocol":1,"input":{"encoding":"pcm16","sampleRate":16000},"output":{"encoding":"pcm16","sampleRate":24000},"keepaliveMs":10000,"ping":true}"#;
+
+    fn cue_started(run: &Run) -> bool {
+        run.platform
+            .calls()
+            .iter()
+            .any(|call| call.starts_with("Cue(Some"))
+    }
+
+    #[test]
+    fn a_ping_nothing_answers_takes_the_connection_for_lost_and_reopens_it() {
+        let _one = one_run_at_a_time();
+        let run = start_run(Gateway::Answers);
+        // The gateway says it answers pings.
+        run.socket
+            .send((0, Input::GatewayText(READY_PING.into())))
+            .unwrap();
+        run.control
+            .send(Input::NetworkChanged { available: true })
+            .unwrap();
+        wait_until("the ping to be sent", || {
+            run.written_to(0)
+                .iter()
+                .any(|t| t == r#"{"type":"ping","id":1}"#)
+        });
+        assert!(run.opened().is_empty());
+        wait_up_to(
+            Duration::from_millis(hundredfold_voice_core::session::PING_TIMEOUT_MS)
+                + Duration::from_secs(3),
+            "the connection to be reopened",
+            || run.opened() == vec![1],
+        );
+        assert!(
+            cue_started(&run),
+            "the lost alert is handed to the platform"
+        );
+        run.control
+            .send(Input::Stop {
+                reason: "user".into(),
+            })
+            .unwrap();
+        wait_until("the run to end", || !run.running());
+    }
+
+    #[test]
+    fn a_ping_the_gateway_answers_in_time_keeps_the_connection() {
+        let _one = one_run_at_a_time();
+        let run = start_run(Gateway::Answers);
+        run.socket
+            .send((0, Input::GatewayText(READY_PING.into())))
+            .unwrap();
+        run.control
+            .send(Input::NetworkChanged { available: true })
+            .unwrap();
+        wait_until("the ping to be sent", || {
+            run.written_to(0).iter().any(|t| t.contains("\"ping\""))
+        });
+        run.socket
+            .send((0, Input::GatewayText(r#"{"type":"pong","id":1}"#.into())))
+            .unwrap();
+        // Well past the ping timeout: still the same connection.
+        std::thread::sleep(
+            Duration::from_millis(hundredfold_voice_core::session::PING_TIMEOUT_MS)
+                + Duration::from_millis(800),
+        );
+        assert!(run.opened().is_empty());
+        assert_eq!(lock_status(&run.status).state, "running");
+        assert!(!cue_started(&run));
+        run.control
+            .send(Input::Stop {
+                reason: "user".into(),
+            })
+            .unwrap();
+        wait_until("the run to end", || !run.running());
+    }
+
+    #[test]
+    fn the_network_going_reopens_the_connection_at_once() {
+        let _one = one_run_at_a_time();
+        let run = start_run(Gateway::Answers);
+        run.control
+            .send(Input::NetworkChanged { available: false })
+            .unwrap();
+        wait_until("the connection to be reopened", || run.opened() == vec![1]);
+        assert!(cue_started(&run));
         run.control
             .send(Input::Stop {
                 reason: "user".into(),

@@ -72,6 +72,10 @@ pub enum ClientFrame {
         pending_ms: u64,
         detail: String,
     },
+    /// Is this connection alive? Only to a gateway whose `ready` had `ping: true`; it answers with a `pong`.
+    Ping {
+        id: u32,
+    },
     Bye,
 }
 
@@ -150,6 +154,9 @@ pub struct Ready {
     /// connection that has gone quiet for several of these can be told from a quiet conversation. `None`
     /// from a gateway that does not send one (or a value out of range): then silence proves nothing.
     pub keepalive_ms: Option<u64>,
+    /// `ready.ping`: the gateway answers a `ping` frame with a `pong`. False from a gateway that predates it:
+    /// never send it one.
+    pub ping: bool,
 }
 
 /// Parameters of the client's playback-stopping onset detector (`ready.onset`).
@@ -230,6 +237,7 @@ impl GatewayFrame {
                         .get("keepaliveMs")
                         .and_then(|k| k.as_u64())
                         .filter(|k| (1_000..=120_000).contains(k)),
+                    ping: value.get("ping").and_then(|p| p.as_bool()) == Some(true),
                 })
             }
             "stop_playback" => Self::StopPlayback {
@@ -295,6 +303,35 @@ mod tests {
         assert!(ready.input_ok && ready.output_ok);
         assert_eq!(ready.onset, Onset::default());
         assert_eq!(ready.keepalive_ms, Some(10_000));
+    }
+
+    #[test]
+    fn ready_says_whether_the_gateway_answers_pings() {
+        let ready = |extra: &str| {
+            let text = format!(
+                r#"{{"type":"ready","protocol":1,"input":{{"encoding":"pcm16","sampleRate":16000}},"output":{{"encoding":"pcm16","sampleRate":24000}}{extra}}}"#
+            );
+            let Some(GatewayFrame::Ready(ready)) = GatewayFrame::parse(&text) else {
+                panic!("ready did not parse: {text}");
+            };
+            ready
+        };
+        assert!(ready(r#","ping":true"#).ping);
+        assert!(!ready("").ping);
+        assert!(!ready(r#","ping":false"#).ping);
+        assert!(!ready(r#","ping":"true""#).ping);
+    }
+
+    #[test]
+    fn a_ping_frame_carries_its_id_and_a_pong_is_an_unknown_type() {
+        assert_eq!(
+            ClientFrame::Ping { id: 3 }.to_json(),
+            r#"{"type":"ping","id":3}"#
+        );
+        assert_eq!(
+            GatewayFrame::parse(r#"{"type":"pong","id":3}"#),
+            Some(GatewayFrame::Other)
+        );
     }
 
     #[test]

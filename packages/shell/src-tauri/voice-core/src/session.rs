@@ -14,8 +14,8 @@ use std::collections::{HashMap, HashSet};
 use crate::{
     audio::{parse_down_frame, FrameChunker},
     cues::{
-        wanted, Cue, CueInputs, CueRequest, CueSettings, Turn, START_CUE_LATENCY_MS, START_CUE_MS,
-        START_CUE_TAIL_MS,
+        alert_volume, wanted, Cue, CueInputs, CueRequest, CueSettings, Turn, START_CUE_LATENCY_MS,
+        START_CUE_MS, START_CUE_TAIL_MS,
     },
     diag_debug, diag_info, diag_warn,
     protocol::{
@@ -42,6 +42,12 @@ pub const SILENT_KEEPALIVES: u64 = 3;
 /// How long after its connection is lost the session keeps trying to get it back before it ends.
 /// Well inside the gateway's resume window, which keeps the conversation waiting for the client.
 pub const RECONNECT_GIVE_UP_MS: u64 = 120_000;
+/// How long after a `ping` (sent when the device's network changed) with nothing at all arriving the
+/// connection is taken for lost. Mirrors `VOICE_PING_TIMEOUT_MS` in gateway-events.
+pub const PING_TIMEOUT_MS: u64 = 3_000;
+/// A "network available" hint skips the reconnect wait at most this often, so a network that flaps (several
+/// callbacks in a second) does not restart the attempt under way every time.
+const NETWORK_HINT_SPACING_MS: u64 = 1_000;
 /// The wait before each attempt to reconnect, by attempt; the last one repeats.
 const RECONNECT_BACKOFF_MS: [u64; 6] = [250, 1_000, 2_000, 4_000, 8_000, 10_000];
 
@@ -94,6 +100,10 @@ pub struct StateEvent {
     /// The WebSocket close code, only with the `socket_closed` reason, so the web
     /// can say why (in use by someone else, attachment limit, access lost, ...).
     pub code: Option<u16>,
+    /// Only with `connecting` / `reconnecting`: the user was being heard when the connection was lost
+    /// (voice activity, a live partial transcript, push-to-talk held), so what they were saying was
+    /// never sent and the web UI says so.
+    pub unsent: bool,
 }
 
 impl StateEvent {
@@ -110,6 +120,9 @@ impl StateEvent {
         }
         if let Some(code) = self.code {
             value["code"] = serde_json::Value::from(code);
+        }
+        if self.unsent {
+            value["unsent"] = serde_json::Value::Bool(true);
         }
         value.to_string()
     }
@@ -203,6 +216,15 @@ pub enum Input {
     UserResume,
     /// A user pause has lasted [`USER_PAUSE_HOLD_MS`]. Ignored unless it still has.
     UserPauseTimeout,
+    /// The device's network changed: `available: false` is the default network lost, `true` is a new or
+    /// changed one coming up. A lost network while running is a lost connection at once; an available one
+    /// while reconnecting skips the wait, and while running checks the connection with a `ping`.
+    NetworkChanged {
+        available: bool,
+    },
+    /// Nothing at all came from the gateway for [`PING_TIMEOUT_MS`] after a `ping`. Ignored unless one is
+    /// still outstanding.
+    PingTimeout,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -235,6 +257,12 @@ pub enum Action {
         after_ms: u64,
     },
     StopPlatform,
+    /// Stop the platform after `after_ms`, not before: the session has ended with a sound still playing (the
+    /// gave-up alert), which the platform's stop would cut. The run is over from the session's side; the
+    /// host holds the platform for that long before it releases it.
+    StopPlatformAfter {
+        after_ms: u64,
+    },
 }
 
 /// Running counts for the diagnostic log; they never influence a decision.
@@ -315,6 +343,11 @@ pub struct Session {
     keepalive_ms: Option<u64>,
     /// Set from a lost connection until a new one is ready (or the session gives up).
     reconnect: Option<Reconnect>,
+    /// `ready.ping` of the current connection: the gateway answers a `ping`.
+    ping_ok: bool,
+    /// A `ping` is out and nothing has arrived since.
+    ping_pending: bool,
+    next_ping_id: u32,
 }
 
 /// Getting a lost connection back.
@@ -324,6 +357,8 @@ struct Reconnect {
     attempt: u32,
     /// When the connection was lost.
     lost_ms: u64,
+    /// When a "network available" hint last skipped the wait.
+    last_hint_ms: Option<u64>,
 }
 
 /// What the cue decision depends on besides the phase, kept from the gateway's frames.
@@ -340,6 +375,15 @@ struct CueState {
     /// The start cue (three beeps) is sounding, until `start_ends_ms`. Once per session, at its first `ready`.
     starting: bool,
     start_ends_ms: u64,
+    /// A connection alert (lost, reconnected, gave up) is sounding, until it ends.
+    alert: Option<Alert>,
+}
+
+/// A one-shot connection alert and when it is over (its length plus the platform's start latency).
+#[derive(Clone, Copy, Debug)]
+struct Alert {
+    cue: Cue,
+    ends_ms: u64,
 }
 
 impl CueState {
@@ -354,6 +398,7 @@ impl CueState {
             playing: None,
             starting: false,
             start_ends_ms: 0,
+            alert: None,
         }
     }
 }
@@ -381,6 +426,9 @@ impl Session {
             totals: Totals::default(),
             keepalive_ms: None,
             reconnect: None,
+            ping_ok: false,
+            ping_pending: false,
+            next_ping_id: 1,
         }
     }
 
@@ -413,6 +461,12 @@ impl Session {
         }
         self.keepalive_ms
             .map(|keepalive| keepalive.saturating_mul(SILENT_KEEPALIVES))
+    }
+
+    /// A `ping` is out and nothing has come from the gateway since: the host starts [`PING_TIMEOUT_MS`] and
+    /// feeds [`Input::PingTimeout`] when it runs out (a message of any kind makes this false again).
+    pub fn ping_pending(&self) -> bool {
+        self.ping_pending
     }
 
     /// The connection was lost and the session is getting it back.
@@ -612,6 +666,9 @@ impl Session {
         let was = self.phase;
         self.phase = Phase::Stopped;
         self.reconnect = None;
+        self.ping_pending = false;
+        // A stop the user, the system or a failure asked for makes no sound: whatever alert was playing is cut.
+        self.cues.alert = None;
         self.log_end(was, "stop", reason, now_ms);
         let mut actions = Vec::new();
         if matches!(was, Phase::AwaitingReady | Phase::Running) {
@@ -627,8 +684,13 @@ impl Session {
     /// going, drop what the old connection was playing, and open a new one. The gateway keeps the
     /// conversation for a client that comes back, and replays replies it missed once told `resume`.
     fn begin_reconnect(&mut self, cause: &str, code: Option<u16>, now_ms: u64) -> Vec<Action> {
+        // What the user was saying when the connection went is never sent: the gateway discards an utterance
+        // whose end it has not heard, and this client sends nothing until the new `ready`.
+        let unsent = self.cues.vad_speaking
+            || self.cues.partial
+            || (self.mode == Mode::PushToTalk && self.ptt_down);
         diag_warn!(
-            "event=connection_lost run={} cause={cause} code={} open_segments={} t_ms={now_ms}",
+            "event=connection_lost run={} cause={cause} code={} open_segments={} unsent={unsent} t_ms={now_ms}",
             self.run_id,
             code.map_or(-1, i32::from),
             self.segments.len()
@@ -638,8 +700,11 @@ impl Session {
         self.reconnect = Some(Reconnect {
             attempt: 1,
             lost_ms: now_ms,
+            last_hint_ms: None,
         });
         self.keepalive_ms = None;
+        self.ping_ok = false;
+        self.ping_pending = false;
         // A push-to-talk button still held stays held: the new connection is told on its `ready`.
         self.chunker.clear();
         self.barge_in = None;
@@ -652,13 +717,17 @@ impl Session {
         self.cues.speech.clear();
         self.cues.vad_speaking = false;
         self.cues.partial = false;
+        // Once, here: a retry never sounds it again.
+        self.start_alert(Cue::Lost, now_ms);
         vec![
             Action::DropSocket,
             Action::FlushPlayback,
-            state(
-                NativeState::Connecting,
-                Some(reason::RECONNECTING.to_owned()),
-            ),
+            Action::State(StateEvent {
+                state: NativeState::Connecting,
+                reason: Some(reason::RECONNECTING.to_owned()),
+                code: None,
+                unsent,
+            }),
             Action::Reconnect {
                 after_ms: reconnect_backoff_ms(1),
             },
@@ -688,9 +757,19 @@ impl Session {
                 self.run_id
             );
             self.log_end(before, "reconnect", "gave_up", now_ms);
+            // The one failure the listener must hear about: play the alert, and let the platform go once it
+            // is over (the host holds the stop for that long). While a call or the listener's pause holds the
+            // audio, nothing sounds and the platform stops at once.
+            let stop = if self.start_alert(Cue::GaveUp, now_ms) {
+                Action::StopPlatformAfter {
+                    after_ms: Cue::GaveUp.alert_ms().unwrap_or(0) + START_CUE_LATENCY_MS,
+                }
+            } else {
+                Action::StopPlatform
+            };
             return vec![
                 Action::CloseSocket,
-                Action::StopPlatform,
+                stop,
                 state(NativeState::Stopped, Some(reason::SOCKET_CLOSED.to_owned())),
             ];
         }
@@ -700,9 +779,33 @@ impl Session {
         vec![Action::DropSocket, Action::Reconnect { after_ms }]
     }
 
+    /// Starts a one-shot connection alert, unless a call or the listener's pause holds the audio. Returns
+    /// whether it will sound. It does not depend on the cue settings.
+    fn start_alert(&mut self, cue: Cue, now_ms: u64) -> bool {
+        let Some(length_ms) = cue.alert_ms() else {
+            return false;
+        };
+        if self.paused() {
+            return false;
+        }
+        self.cues.alert = Some(Alert {
+            cue,
+            ends_ms: now_ms.saturating_add(length_ms + START_CUE_LATENCY_MS),
+        });
+        true
+    }
+
     pub fn handle(&mut self, input: Input, now_ms: u64) -> Vec<Action> {
         if self.phase == Phase::Stopped {
             return Vec::new();
+        }
+        if matches!(input, Input::GatewayText(_) | Input::GatewayBinary(_)) {
+            // Anything at all from the gateway is proof of life, a `pong` or not.
+            self.ping_pending = false;
+        }
+        if self.cues.alert.is_some_and(|alert| now_ms >= alert.ends_ms) {
+            // The platform loops what it is handed: the alert is over, so stop the loop before it comes round.
+            self.cues.alert = None;
         }
         if let Input::SegmentPlayed(id) = &input {
             self.cues.speech.remove(id);
@@ -736,6 +839,15 @@ impl Session {
             speech_audible: !self.cues.speech.is_empty(),
             tool_backgrounded: self.cues.tool_backgrounded,
             starting: self.cues.starting,
+            // Only while the audio is not held, and after the end only the gave-up alert (the platform
+            // stop that follows it is the host's to time).
+            alert: self
+                .cues
+                .alert
+                .filter(|alert| {
+                    !self.paused() && (self.phase != Phase::Stopped || alert.cue == Cue::GaveUp)
+                })
+                .map(|alert| alert.cue),
         });
         if wanted != Some(Cue::Start) {
             // Over, or silenced (off, paused, heard): the beeps are never picked up again partway.
@@ -751,8 +863,16 @@ impl Session {
             self.cues.playing
         );
         self.cues.playing = wanted;
-        let volume = self.cues.settings.volume;
-        Some(wanted.map(|cue| CueRequest { cue, volume }))
+        let settings_volume = self.cues.settings.volume;
+        Some(wanted.map(|cue| CueRequest {
+            cue,
+            // An alert is never quieter than 0.3, whatever the cue settings say.
+            volume: if cue.is_alert() {
+                alert_volume(settings_volume)
+            } else {
+                settings_volume
+            },
+        }))
     }
 
     fn handle_input(&mut self, input: Input, now_ms: u64) -> Vec<Action> {
@@ -814,6 +934,7 @@ impl Session {
                         ),
                         // Only a socket that was open reports why it closed.
                         code: if connected { code } else { None },
+                        unsent: false,
                     }),
                 ]
             }
@@ -1070,6 +1191,18 @@ impl Session {
                 );
                 self.begin_reconnect("silent", None, now_ms)
             }
+            Input::NetworkChanged { available } => self.network_changed(available, now_ms),
+            Input::PingTimeout => {
+                if !self.ping_pending || self.phase != Phase::Running {
+                    return Vec::new();
+                }
+                self.ping_pending = false;
+                diag_warn!(
+                    "event=ping_timeout run={} timeout_ms={PING_TIMEOUT_MS} t_ms={now_ms}",
+                    self.run_id
+                );
+                self.begin_reconnect("ping", None, now_ms)
+            }
             Input::InterruptionBegan => {
                 if !self.live() || self.interrupted {
                     return Vec::new();
@@ -1192,6 +1325,45 @@ impl Session {
         ]
     }
 
+    /// The device's network changed (the platform's "default network lost" / "network available").
+    fn network_changed(&mut self, available: bool, now_ms: u64) -> Vec<Action> {
+        diag_info!(
+            "event=network_changed run={} available={available} phase={:?} reconnecting={} t_ms={now_ms}",
+            self.run_id,
+            self.phase,
+            self.reconnect.is_some()
+        );
+        if !available {
+            // Already getting the connection back, or not connected yet: nothing more to lose.
+            if self.phase == Phase::Running {
+                return self.begin_reconnect("network_lost", None, now_ms);
+            }
+            return Vec::new();
+        }
+        if let Some(reconnect) = self.reconnect.as_mut() {
+            // A network coming back skips the wait. An attempt whose socket is already open is left to its
+            // `ready`: the network is evidently there.
+            if self.phase != Phase::AwaitingSocket
+                || reconnect
+                    .last_hint_ms
+                    .is_some_and(|at| now_ms.saturating_sub(at) < NETWORK_HINT_SPACING_MS)
+            {
+                return Vec::new();
+            }
+            reconnect.last_hint_ms = Some(now_ms);
+            return vec![Action::DropSocket, Action::Reconnect { after_ms: 0 }];
+        }
+        // A new or changed network under a socket that still looks open: ask whether it is alive. Only a
+        // gateway that said it answers; the keepalive watchdog covers the rest.
+        if self.phase == Phase::Running && self.ping_ok && !self.ping_pending {
+            let id = self.next_ping_id;
+            self.next_ping_id = self.next_ping_id.wrapping_add(1).max(1);
+            self.ping_pending = true;
+            return vec![Action::SendText(ClientFrame::Ping { id }.to_json())];
+        }
+        Vec::new()
+    }
+
     fn gateway_text(&mut self, text: String, now_ms: u64) -> Vec<Action> {
         let Some(frame) = GatewayFrame::parse(&text) else {
             diag_debug!(
@@ -1228,6 +1400,9 @@ impl Session {
                 let first_ready = self.phase == Phase::AwaitingReady && self.reconnect.is_none();
                 self.phase = Phase::Running;
                 self.keepalive_ms = ready.keepalive_ms;
+                self.ping_ok = ready.ping;
+                self.ping_pending = false;
+                let reconnected = self.reconnect.is_some();
                 if let Some(reconnect) = self.reconnect.take() {
                     let suspended_ms = now_ms.saturating_sub(reconnect.lost_ms);
                     diag_info!(
@@ -1263,6 +1438,12 @@ impl Session {
                         now_ms.saturating_add(START_CUE_MS + START_CUE_LATENCY_MS);
                     self.uplink_muted_until_ms =
                         self.cues.start_ends_ms.saturating_add(START_CUE_TAIL_MS);
+                }
+                if reconnected && self.start_alert(Cue::Reconnected, now_ms) {
+                    // The connection is back: say so, once. The microphone stays held back while the notes
+                    // sound and for the start cue's tail after them, as for the start cue.
+                    let ends_ms = self.cues.alert.map_or(now_ms, |alert| alert.ends_ms);
+                    self.uplink_muted_until_ms = ends_ms.saturating_add(START_CUE_TAIL_MS);
                 }
                 actions.push(Action::ConfigureOnset(ready.onset));
                 let reason = self.paused().then(|| self.pause_reason().to_owned());
@@ -1402,6 +1583,7 @@ fn state(state: NativeState, reason: Option<String>) -> Action {
         state,
         reason,
         code: None,
+        unsent: false,
     })
 }
 
@@ -1812,6 +1994,7 @@ mod tests {
                         state: NativeState::Stopped,
                         reason: Some("socket_closed".into()),
                         code: Some(code),
+                        unsent: false,
                     })
                 ]
             );
@@ -1898,10 +2081,16 @@ mod tests {
         assert!(!session.is_reconnecting());
         assert!(texts(&ready).contains(&r#"{"type":"resume","suspendedMs":500}"#.to_owned()));
         assert!(ready.contains(&state(NativeState::Running, None)));
-        // Not the start of voice mode: no start beeps, and the microphone is sent up at once.
-        assert!(!ready.iter().any(|a| matches!(a, Action::SetCue(Some(_)))));
-        let sent = session.handle(Input::Capture(vec![0; UP_FRAME_BYTES]), 1_501);
-        assert_eq!(sent.len(), 1);
+        // Not the start of voice mode: no start beeps, only the reconnected alert, and the microphone
+        // comes back once it has sounded (see the alert tests).
+        assert_eq!(cue_actions(&ready), vec![Some(Cue::Reconnected)]);
+        let sent = session.handle(
+            Input::Capture(vec![0; UP_FRAME_BYTES]),
+            1_500 + 360 + 300 + 250,
+        );
+        // The alert is over (the loop is stopped) and the microphone is sent up again.
+        assert!(sent.iter().any(|a| matches!(a, Action::SendBinary(_))));
+        assert_eq!(cue_actions(&sent), vec![None]);
     }
 
     #[test]
@@ -1950,7 +2139,11 @@ mod tests {
             let actions = lost(&mut session, None, now);
             if session.is_stopped() {
                 assert!(now >= RECONNECT_GIVE_UP_MS);
-                assert!(actions.contains(&Action::StopPlatform));
+                // The gave-up alert sounds first; the platform is stopped after its length and the start latency.
+                assert!(actions.contains(&Action::StopPlatformAfter {
+                    after_ms: 610 + 300
+                }));
+                assert!(!actions.contains(&Action::StopPlatform));
                 // A connection that could not be got back reads as lost, not as a start that failed.
                 assert!(
                     actions.contains(&state(NativeState::Stopped, Some("socket_closed".into())))
@@ -1989,6 +2182,7 @@ mod tests {
             state: NativeState::Stopped,
             reason: Some("socket_closed".into()),
             code: Some(4409),
+            unsent: false,
         })));
     }
 
@@ -2007,6 +2201,7 @@ mod tests {
             state: NativeState::Stopped,
             reason: Some("socket_closed".into()),
             code: Some(4401),
+            unsent: false,
         })));
     }
 
@@ -2021,8 +2216,8 @@ mod tests {
             texts(&ready).contains(&r#"{"type":"ptt_down"}"#.to_owned()),
             "{ready:?}"
         );
-        let sent = session.handle(Input::Capture(vec![0; UP_FRAME_BYTES]), 311);
-        assert_eq!(sent.len(), 1);
+        let sent = session.handle(Input::Capture(vec![0; UP_FRAME_BYTES]), 311 + 910);
+        assert!(sent.iter().any(|a| matches!(a, Action::SendBinary(_))));
     }
 
     #[test]
@@ -2070,7 +2265,8 @@ mod tests {
         lost(&mut session, None, 100);
         let paused = session.handle(Input::UserPause, 150);
         // Playback is held, but nothing is sent on the dead socket and the control keeps saying "reconnecting".
-        assert_eq!(paused, vec![Action::PausePlayback]);
+        // The lost alert, still sounding, is cut: the listener's pause holds the audio.
+        assert_eq!(paused, vec![Action::SetCue(None), Action::PausePlayback]);
         assert!(session.user_paused());
         assert_eq!(session.state(), NativeState::Connecting);
         session.handle(Input::SocketOpened, 400);
@@ -2118,11 +2314,13 @@ mod tests {
         lost(&mut session, None, 100);
         assert_eq!(
             session.handle(Input::InterruptionBegan, 150),
-            vec![Action::PausePlayback]
+            vec![Action::SetCue(None), Action::PausePlayback]
         );
         session.handle(Input::SocketOpened, 400);
         let ready = session.handle(Input::GatewayText(READY.into()), 500);
         assert!(ready.contains(&state(NativeState::Paused, Some("interruption".into()))));
+        // Held by the call: no reconnected alert either.
+        assert!(cue_actions(&ready).is_empty());
         assert_eq!(resume_ms(&ready), None);
         let ended = session.handle(Input::InterruptionEnded { suspended_ms: 0 }, 900);
         assert_eq!(resume_ms(&ended), Some(750));
@@ -2226,6 +2424,7 @@ mod tests {
             state: NativeState::Stopped,
             reason: Some("error".into()),
             code: None,
+            unsent: false,
         })));
     }
 
@@ -2248,6 +2447,7 @@ mod tests {
             state: NativeState::Stopped,
             reason: Some("socket_closed".into()),
             code: Some(1000),
+            unsent: false,
         })));
     }
 
@@ -2552,6 +2752,7 @@ mod tests {
             state: NativeState::Stopped,
             reason: Some("socket_closed".into()),
             code: None,
+            unsent: false,
         }
         .to_json();
         assert_eq!(
@@ -2562,6 +2763,7 @@ mod tests {
             state: NativeState::Running,
             reason: None,
             code: None,
+            unsent: false,
         }
         .to_json();
         assert_eq!(bare, r#"{"state":"running","type":"native_state"}"#);
@@ -3183,5 +3385,502 @@ mod tests {
         let cleaned = value["detail"].as_str().unwrap();
         assert!(cleaned.starts_with("a=b quotedxxx"), "{cleaned}");
         assert_eq!(cleaned.len(), 160);
+    }
+
+    // ── connection alerts, ping and network hints ───────────────────────────
+
+    const READY_PING: &str = r#"{"type":"ready","protocol":1,"sessionId":"s","input":{"encoding":"pcm16","sampleRate":16000},"output":{"encoding":"pcm16","sampleRate":24000},"stt":{"provider":"x","partials":true},"tts":{"provider":"y","voice":null},"onset":{"threshold":0.08,"minSpeechMs":240},"backgrounding":"native","limits":{"maxUtteranceSeconds":60},"keepaliveMs":10000,"ping":true}"#;
+
+    fn ready_cues(cues: &str) -> String {
+        READY_PING.replace(
+            r#""keepaliveMs""#,
+            &format!(r#""cues":{cues},"keepaliveMs""#),
+        )
+    }
+
+    /// The cues the platform was asked to start (not stops), with their volumes.
+    fn started(actions: &[Action]) -> Vec<(Cue, f32)> {
+        actions
+            .iter()
+            .filter_map(|a| match a {
+                Action::SetCue(Some(request)) => Some((request.cue, request.volume)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn running_ping() -> Session {
+        let mut session = starting_session(Mode::HandsFree, READY_PING);
+        session.start_cue_over();
+        session
+    }
+
+    fn running_cues(cues: &str) -> Session {
+        let mut session = starting_session(Mode::HandsFree, &ready_cues(cues));
+        session.start_cue_over();
+        session
+    }
+
+    /// Opens the next attempt's socket and hands it `ready`.
+    fn back(session: &mut Session, at: u64, ready: &str) -> Vec<Action> {
+        session.handle(Input::SocketOpened, at);
+        session.handle(Input::GatewayText(ready.into()), at + 50)
+    }
+
+    fn has_up(actions: &[Action]) -> bool {
+        actions.iter().any(|a| matches!(a, Action::SendBinary(_)))
+    }
+
+    #[test]
+    fn a_lost_connection_sounds_the_lost_alert_once_not_per_retry() {
+        let mut session = running_ping();
+        let first = lost(&mut session, None, 1_000);
+        assert_eq!(started(&first), vec![(Cue::Lost, 0.3)]);
+        // Several failed attempts: no second alert.
+        let mut now = 1_000;
+        for _ in 0..5 {
+            now += 3_000;
+            let retry = lost(&mut session, None, now);
+            assert!(started(&retry).is_empty(), "{retry:?}");
+        }
+        assert!(session.is_reconnecting());
+    }
+
+    #[test]
+    fn the_lost_alert_is_stopped_after_its_length_so_it_never_loops() {
+        let mut session = running_ping();
+        lost(&mut session, None, 1_000);
+        // Still sounding just before 390 ms + the start latency, over just after.
+        assert!(cue_actions(&session.handle(Input::Capture(vec![0; 640]), 1_000 + 689)).is_empty());
+        assert_eq!(
+            cue_actions(&session.handle(Input::Capture(vec![0; 640]), 1_000 + 690)),
+            vec![None]
+        );
+    }
+
+    #[test]
+    fn the_alerts_sound_with_cues_off_and_never_quieter_than_a_third() {
+        for (cues, volume) in [
+            (r#"{"enabled":false,"volume":0.8}"#, 0.8),
+            (r#"{"enabled":false,"volume":0.0}"#, 0.3),
+            (r#"{"enabled":true,"volume":0.1}"#, 0.3),
+            (r#"{"enabled":true,"volume":0.5}"#, 0.5),
+        ] {
+            let mut session = running_cues(cues);
+            let loss = lost(&mut session, None, 1_000);
+            assert_eq!(started(&loss), vec![(Cue::Lost, volume)], "{cues}");
+            let ready = back(&mut session, 1_300, &ready_cues(cues));
+            assert_eq!(started(&ready), vec![(Cue::Reconnected, volume)], "{cues}");
+        }
+    }
+
+    #[test]
+    fn one_lost_and_one_reconnected_across_several_failed_attempts() {
+        let mut session = running_ping();
+        let mut chimes = started(&lost(&mut session, None, 1_000));
+        let mut now = 1_000;
+        for _ in 0..4 {
+            now += 4_000;
+            chimes.extend(started(&session.handle(Input::SocketOpened, now)));
+            chimes.extend(started(&lost(&mut session, None, now + 10)));
+            now += 10;
+        }
+        chimes.extend(started(&back(&mut session, now + 1_000, READY_PING)));
+        // A second `ready` on the same connection is not another reconnection.
+        chimes.extend(started(
+            &session.handle(Input::GatewayText(READY_PING.into()), now + 5_000),
+        ));
+        assert_eq!(
+            chimes.iter().map(|(cue, _)| *cue).collect::<Vec<_>>(),
+            vec![Cue::Lost, Cue::Reconnected]
+        );
+    }
+
+    #[test]
+    fn the_microphone_waits_for_the_reconnected_alert_and_the_start_cue_tail() {
+        let mut session = running_ping();
+        lost(&mut session, None, 1_000);
+        session.handle(Input::SocketOpened, 1_300);
+        session.handle(Input::GatewayText(READY_PING.into()), 1_500);
+        // 360 ms of notes + 300 ms start latency + 250 ms tail after the `ready`.
+        assert!(!has_up(
+            &session.handle(Input::Capture(vec![0; 640]), 1_500 + 909)
+        ));
+        assert!(!has_up(
+            &session.handle(Input::Capture(vec![0; 640]), 1_500 + 909)
+        ));
+        assert!(has_up(
+            &session.handle(Input::Capture(vec![0; 640]), 1_500 + 910)
+        ));
+    }
+
+    #[test]
+    fn giving_up_sounds_the_alert_before_the_platform_stops_and_only_once() {
+        let mut session = running_ping();
+        lost(&mut session, None, 0);
+        let mut now = 0;
+        let mut gave_up = Vec::new();
+        while !session.is_stopped() {
+            now += 5_000;
+            let actions = lost(&mut session, None, now);
+            if session.is_stopped() {
+                gave_up = actions;
+            } else {
+                assert!(started(&actions).is_empty());
+            }
+        }
+        assert!(now >= RECONNECT_GIVE_UP_MS);
+        assert_eq!(started(&gave_up), vec![(Cue::GaveUp, 0.3)]);
+        assert!(gave_up.contains(&Action::StopPlatformAfter { after_ms: 910 }));
+        assert!(!gave_up.contains(&Action::StopPlatform), "{gave_up:?}");
+        assert!(gave_up.contains(&state(NativeState::Stopped, Some("socket_closed".into()))));
+        // Nothing more once it has ended.
+        assert!(lost(&mut session, None, now + 1).is_empty());
+    }
+
+    #[test]
+    fn giving_up_while_a_call_holds_the_audio_makes_no_sound_and_stops_at_once() {
+        let mut session = running_ping();
+        lost(&mut session, None, 0);
+        session.handle(Input::InterruptionBegan, 10);
+        let actions = lost(&mut session, None, RECONNECT_GIVE_UP_MS + 1);
+        assert!(started(&actions).is_empty());
+        assert!(actions.contains(&Action::StopPlatform));
+    }
+
+    /// Nothing sounds for a stop, a pause, a take-over or a hang-up, running or reconnecting.
+    #[test]
+    fn deliberate_endings_make_no_alert() {
+        for code in [1000u16, 1005, 4000, 4400, 4401, 4404, 4409, 4429] {
+            let mut session = running_ping();
+            let actions = lost(&mut session, Some(code), 1_000);
+            assert!(session.is_stopped(), "{code}");
+            assert!(started(&actions).is_empty(), "{code}: {actions:?}");
+            // And on a reconnection attempt.
+            let mut session = running_ping();
+            lost(&mut session, None, 1_000);
+            session.handle(Input::SocketOpened, 1_300);
+            let actions = lost(&mut session, Some(code), 1_400);
+            assert!(session.is_stopped(), "{code}");
+            assert!(started(&actions).is_empty(), "{code}: {actions:?}");
+        }
+    }
+
+    #[test]
+    fn a_stop_or_a_hang_up_makes_no_alert_and_cuts_a_sounding_one() {
+        let mut session = running_ping();
+        let actions = session.handle(
+            Input::Stop {
+                reason: "user".into(),
+            },
+            1_000,
+        );
+        assert!(started(&actions).is_empty());
+        assert!(actions.contains(&Action::StopPlatform));
+        // Lost, then the user stops while the lost alert sounds.
+        let mut session = running_ping();
+        lost(&mut session, None, 1_000);
+        let actions = session.handle(
+            Input::Stop {
+                reason: "user".into(),
+            },
+            1_100,
+        );
+        assert!(started(&actions).is_empty());
+        assert!(actions.contains(&Action::StopPlatform));
+        assert_eq!(cue_actions(&actions), vec![None]);
+        // The assistant hangs up: `detached` then the close that follows.
+        let mut session = running_ping();
+        let detached = session.handle(
+            Input::GatewayText(r#"{"type":"detached","reason":"ended"}"#.into()),
+            1_000,
+        );
+        assert!(started(&detached).is_empty());
+        let closed = lost(&mut session, Some(1000), 1_010);
+        assert!(started(&closed).is_empty());
+    }
+
+    #[test]
+    fn a_pause_holds_the_alerts_back_too() {
+        for pause in [Input::UserPause, Input::InterruptionBegan] {
+            let mut session = running_ping();
+            session.handle(pause.clone(), 500);
+            let loss = lost(&mut session, None, 1_000);
+            assert!(started(&loss).is_empty(), "{pause:?}: {loss:?}");
+            let ready = back(&mut session, 1_300, READY_PING);
+            assert!(started(&ready).is_empty(), "{pause:?}: {ready:?}");
+        }
+    }
+
+    #[test]
+    fn a_start_that_never_connected_makes_no_alert() {
+        let mut session = Session::new(Mode::HandsFree);
+        let closed = session.handle(
+            Input::SocketClosed {
+                code: None,
+                reason: String::new(),
+            },
+            10,
+        );
+        assert!(started(&closed).is_empty());
+        let mut session = Session::new(Mode::HandsFree);
+        session.handle(Input::SocketOpened, 5);
+        let timeout = session.handle(Input::ReadyTimeout, 10_005);
+        assert!(started(&timeout).is_empty());
+    }
+
+    fn connecting_state(actions: &[Action]) -> Option<StateEvent> {
+        actions.iter().find_map(|a| match a {
+            Action::State(event) if event.state == NativeState::Connecting => Some(event.clone()),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn a_loss_while_the_user_is_heard_says_what_they_were_saying_was_not_sent() {
+        let heard = [
+            r#"{"type":"vad","speaking":true}"#,
+            r#"{"type":"transcript","utteranceId":1,"text":"turn the","final":false}"#,
+        ];
+        for frame in heard {
+            let mut session = running_ping();
+            session.handle(Input::GatewayText(frame.into()), 100);
+            let event = connecting_state(&lost(&mut session, None, 200)).expect("a state");
+            assert!(event.unsent, "{frame}");
+            assert_eq!(event.reason.as_deref(), Some("reconnecting"));
+            assert_eq!(
+                event.to_json(),
+                r#"{"reason":"reconnecting","state":"connecting","type":"native_state","unsent":true}"#
+            );
+        }
+        let mut session = running(Mode::PushToTalk);
+        session.handle(Input::Ptt { down: true }, 100);
+        assert!(
+            connecting_state(&lost(&mut session, None, 200))
+                .unwrap()
+                .unsent
+        );
+    }
+
+    #[test]
+    fn a_loss_while_nobody_was_heard_carries_no_unsent_flag() {
+        let mut session = running_ping();
+        // A finished utterance is not one the gateway still waits on.
+        session.handle(
+            Input::GatewayText(r#"{"type":"vad","speaking":true}"#.into()),
+            100,
+        );
+        session.handle(
+            Input::GatewayText(r#"{"type":"vad","speaking":false}"#.into()),
+            150,
+        );
+        let event = connecting_state(&lost(&mut session, None, 200)).expect("a state");
+        assert!(!event.unsent);
+        assert_eq!(
+            event.to_json(),
+            r#"{"reason":"reconnecting","state":"connecting","type":"native_state"}"#
+        );
+        // Push-to-talk with the button up.
+        let mut session = running(Mode::PushToTalk);
+        session.handle(Input::Ptt { down: true }, 100);
+        session.handle(Input::Ptt { down: false }, 150);
+        assert!(
+            !connecting_state(&lost(&mut session, None, 200))
+                .unwrap()
+                .unsent
+        );
+    }
+
+    #[test]
+    fn a_network_change_pings_a_connection_that_looks_open() {
+        let mut session = running_ping();
+        let ping = session.handle(Input::NetworkChanged { available: true }, 1_000);
+        assert_eq!(texts(&ping), vec![r#"{"type":"ping","id":1}"#.to_owned()]);
+        assert!(session.ping_pending());
+        // One ping at a time.
+        assert!(session
+            .handle(Input::NetworkChanged { available: true }, 1_200)
+            .is_empty());
+        // The pong (any message) answers it: no timeout later, and the next change pings again, with a new id.
+        session.handle(
+            Input::GatewayText(r#"{"type":"pong","id":1}"#.into()),
+            1_300,
+        );
+        assert!(!session.ping_pending());
+        assert!(session.handle(Input::PingTimeout, 4_000).is_empty());
+        assert!(!session.is_reconnecting());
+        let again = session.handle(Input::NetworkChanged { available: true }, 5_000);
+        assert_eq!(texts(&again), vec![r#"{"type":"ping","id":2}"#.to_owned()]);
+    }
+
+    #[test]
+    fn any_message_clears_a_pending_ping_not_only_the_pong() {
+        for frame in [
+            r#"{"type":"keepalive"}"#,
+            r#"{"type":"vad","speaking":false}"#,
+        ] {
+            let mut session = running_ping();
+            session.handle(Input::NetworkChanged { available: true }, 1_000);
+            session.handle(Input::GatewayText(frame.into()), 1_100);
+            assert!(!session.ping_pending(), "{frame}");
+        }
+        let mut session = running_ping();
+        session.handle(Input::NetworkChanged { available: true }, 1_000);
+        session.handle(Input::GatewayBinary(down(1, &[1, 0])), 1_100);
+        assert!(!session.ping_pending());
+    }
+
+    #[test]
+    fn a_ping_with_nothing_back_in_time_is_a_lost_connection() {
+        let mut session = running_ping();
+        session.handle(Input::NetworkChanged { available: true }, 1_000);
+        let actions = session.handle(Input::PingTimeout, 1_000 + PING_TIMEOUT_MS);
+        assert!(session.is_reconnecting());
+        assert!(!session.ping_pending());
+        assert!(actions.contains(&Action::DropSocket));
+        assert!(actions.contains(&Action::FlushPlayback));
+        assert!(actions.contains(&Action::Reconnect { after_ms: 250 }));
+        assert_eq!(started(&actions), vec![(Cue::Lost, 0.3)]);
+        // A timeout that arrives after the connection went anyway does nothing (the alert's end is only the
+        // loop being stopped).
+        assert!(session
+            .handle(Input::PingTimeout, 5_000)
+            .iter()
+            .all(|a| matches!(a, Action::SetCue(None))));
+    }
+
+    #[test]
+    fn a_gateway_that_does_not_answer_pings_is_never_sent_one() {
+        let mut session = starting_session(Mode::HandsFree, READY_WITH_KEEPALIVE);
+        session.start_cue_over();
+        assert!(session
+            .handle(Input::NetworkChanged { available: true }, 1_000)
+            .is_empty());
+        assert!(!session.ping_pending());
+        let mut older = starting_session(Mode::HandsFree, READY);
+        older.start_cue_over();
+        assert!(older
+            .handle(Input::NetworkChanged { available: true }, 1_000)
+            .is_empty());
+    }
+
+    #[test]
+    fn no_ping_before_ready_or_while_the_connection_is_being_got_back() {
+        let mut session = Session::new(Mode::HandsFree);
+        session.handle(Input::SocketOpened, 0);
+        assert!(session
+            .handle(Input::NetworkChanged { available: true }, 10)
+            .is_empty());
+        let mut session = running_ping();
+        lost(&mut session, None, 1_000);
+        session.handle(Input::SocketOpened, 1_300);
+        assert!(
+            !texts(&session.handle(Input::NetworkChanged { available: true }, 1_400))
+                .iter()
+                .any(|t| t.contains("ping"))
+        );
+    }
+
+    #[test]
+    fn the_network_being_lost_is_a_lost_connection_at_once() {
+        let mut session = running_ping();
+        let actions = session.handle(Input::NetworkChanged { available: false }, 1_000);
+        assert!(session.is_reconnecting());
+        assert!(actions.contains(&Action::DropSocket));
+        assert!(actions.contains(&Action::Reconnect { after_ms: 250 }));
+        assert_eq!(started(&actions), vec![(Cue::Lost, 0.3)]);
+        // Already reconnecting: nothing more, and no second alert.
+        assert!(session
+            .handle(Input::NetworkChanged { available: false }, 1_100)
+            .is_empty());
+        // Nor before the first `ready`.
+        let mut starting = Session::new(Mode::HandsFree);
+        starting.handle(Input::SocketOpened, 0);
+        assert!(starting
+            .handle(Input::NetworkChanged { available: false }, 10)
+            .is_empty());
+        assert!(!starting.is_reconnecting());
+    }
+
+    #[test]
+    fn a_pending_ping_is_dropped_when_the_network_goes() {
+        let mut session = running_ping();
+        session.handle(Input::NetworkChanged { available: true }, 1_000);
+        session.handle(Input::NetworkChanged { available: false }, 1_100);
+        assert!(!session.ping_pending());
+    }
+
+    #[test]
+    fn a_network_coming_back_skips_the_reconnect_wait() {
+        let mut session = running_ping();
+        session.handle(Input::NetworkChanged { available: false }, 1_000);
+        // Several failed attempts later the wait is long; the network comes back and the next attempt is now.
+        for step in 1..=4u64 {
+            lost(&mut session, None, 1_000 + step * 3_000);
+        }
+        let now = 14_000;
+        let actions = session.handle(Input::NetworkChanged { available: true }, now);
+        assert_eq!(
+            actions,
+            vec![Action::DropSocket, Action::Reconnect { after_ms: 0 }]
+        );
+        assert!(session.is_reconnecting());
+        // A flapping network does not restart the attempt every time.
+        assert!(session
+            .handle(Input::NetworkChanged { available: true }, now + 200)
+            .is_empty());
+        assert_eq!(
+            session
+                .handle(Input::NetworkChanged { available: true }, now + 1_000)
+                .len(),
+            2
+        );
+        // The attempt then goes the usual way.
+        let ready = back(&mut session, now + 1_200, READY_PING);
+        assert_eq!(started(&ready), vec![(Cue::Reconnected, 0.3)]);
+        assert!(!session.is_reconnecting());
+    }
+
+    #[test]
+    fn a_network_coming_back_leaves_an_attempt_whose_socket_is_open_alone() {
+        let mut session = running_ping();
+        lost(&mut session, None, 1_000);
+        session.handle(Input::SocketOpened, 1_300);
+        assert!(session
+            .handle(Input::NetworkChanged { available: true }, 1_400)
+            .is_empty());
+    }
+
+    /// `session.rs` mirrors the timings in gateway-events (the source of truth); a change there that
+    /// is not made here is caught.
+    #[test]
+    fn the_timings_match_the_gateway_events_constants() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../gateway-events/src/voice-protocol.ts");
+        let Ok(source) = std::fs::read_to_string(&path) else {
+            // Built outside the monorepo: nothing to compare with.
+            return;
+        };
+        let number = |name: &str| -> u64 {
+            let line = source
+                .lines()
+                .find(|line| line.contains(&format!("export const {name} ")))
+                .unwrap_or_else(|| panic!("{name} not found"));
+            let value = line.split('=').nth(1).unwrap().trim().replace('_', "");
+            value.split_whitespace().next().unwrap().parse().unwrap()
+        };
+        assert_eq!(number("VOICE_RECONNECT_GIVE_UP_MS"), RECONNECT_GIVE_UP_MS);
+        assert_eq!(number("VOICE_PING_TIMEOUT_MS"), PING_TIMEOUT_MS);
+        assert_eq!(number("VOICE_READY_TIMEOUT_MS"), READY_TIMEOUT_MS);
+        let line = source
+            .lines()
+            .find(|line| line.contains("export const VOICE_RECONNECT_BACKOFF_MS"))
+            .expect("backoff");
+        let list = line.split('[').nth(1).unwrap().split(']').next().unwrap();
+        let backoff: Vec<u64> = list
+            .split(',')
+            .map(|n| n.trim().replace('_', "").parse().unwrap())
+            .collect();
+        assert_eq!(backoff, RECONNECT_BACKOFF_MS.to_vec());
     }
 }
