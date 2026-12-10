@@ -124,10 +124,26 @@ describe("a ~ tag in a rendered comment", () => {
     const { parseSessionTags } = await import("@hundredfold/gateway-events")
     for (const content of ["_~1f6a1e8b_ x", "_see ~1f6a1e8b_ end", "> a\n> ~1f6a1e8b", "a ~1f6a1e8b &amp; ~2a3b4c5d", "x~1f6a1e8b ~2a3b4c5d",
       "1. item\n   ~1f6a1e8b", "- a\n  - b\n    ~1f6a1e8b and ~2a3b4c5d", "> > deep\n> > ~1f6a1e8b", "# head ~1f6a1e8b", "| a | b |\n| - | - |\n| ~1f6a1e8b | x |",
-      "**~1f6a1e8b** and *~2a3b4c5d*", "~~gone ~1f6a1e8b~~", "[link](http://x.test) ~1f6a1e8b", "a &lt; ~1f6a1e8b `~2a3b4c5d`", "line\\\n~1f6a1e8b", "~1f6a1e8b\n~2a3b4c5d"]) {
+      "**~1f6a1e8b** and *~2a3b4c5d*", "~~gone ~1f6a1e8b~~", "[link](http://x.test) ~1f6a1e8b", "a &lt; ~1f6a1e8b `~2a3b4c5d`", "line\\\n~1f6a1e8b", "~1f6a1e8b\n~2a3b4c5d",
+      "\\`a ~1f6a1e8b\\` b", "`` ` `` ~1f6a1e8b", "a\\\\~1f6a1e8b", "- [ ] ~1f6a1e8b"]) {
       const { unmount } = view(content)
       const expected = parseSessionTags(content).length
-      await waitFor(() => expect(screen.queryAllByTestId("session-tag")).toHaveLength(expected))
+      // Settle first: a chip appears only once its lookup answers, so an expected 0 would otherwise pass at once.
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      await waitFor(() => expect(screen.queryAllByTestId("session-tag"), content).toHaveLength(expected))
+      unmount()
+    }
+  })
+
+  it("never chips more than the gateway reads where markdown and the gateway part ways", async () => {
+    // Code the gateway reads as prose (or the reverse), link and image text, raw HTML and character references:
+    // the page may show a delivered tag as text, never a chip for one that is not delivered.
+    const { parseSessionTags } = await import("@hundredfold/gateway-events")
+    for (const content of ["\\`a ~1f6a1e8b\\` b", "`a\n~1f6a1e8b` x", "    ~1f6a1e8b", "[~1f6a1e8b](http://x.test)", "![~1f6a1e8b](x.png)",
+      "&#126;1f6a1e8b and ~2a3b4c5d", "~&#49;f6a1e8b ~2a3b4c5d", "<!-- ~1f6a1e8b -->", "``x`~1f6a1e8b``"]) {
+      const { unmount } = view(content)
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      expect(screen.queryAllByTestId("session-tag").length, content).toBeLessThanOrEqual(parseSessionTags(content).length)
       unmount()
     }
   })

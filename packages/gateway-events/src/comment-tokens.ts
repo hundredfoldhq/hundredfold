@@ -67,9 +67,17 @@ export function withoutCode(body: string): string {
   return body.replace(FENCE, " ").replace(/`[^`\n]*`/g, " ")
 }
 
+/** Every session tag the gateway reads in a comment body, code skipped, with its position in the body itself.
+ *  Code is blanked to spaces of the same length (newlines kept), so a tag's boundaries read exactly as they do
+ *  after `withoutCode` and its offsets stay those of the body: a renderer marks these ranges and nothing else. */
+export function sessionTagsInBody(body: string): SessionTagToken[] {
+  const blank = (code: string) => code.replace(/[^\n]/g, " ")
+  return scanSessionTags(body.replace(FENCE, blank).replace(/`[^`\n]*`/g, blank))
+}
+
 /** The session-id prefixes a comment tags, in order of first appearance, lowercased. Code is skipped. */
 export function parseSessionTags(body: string): string[] {
-  return [...new Set(scanSessionTags(withoutCode(body)).map((token) => token.prefix))]
+  return [...new Set(sessionTagsInBody(body).map((token) => token.prefix))]
 }
 
 /** The `~query` being typed at the caret, if any. `start` is the `~`. The query may be empty

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { activeSessionTag, insertSessionTag, parseSessionTags, scanSessionTags, scanTildeIds, withoutCode } from "./comment-tokens.js"
+import { activeSessionTag, insertSessionTag, parseSessionTags, scanSessionTags, scanTildeIds, sessionTagsInBody, withoutCode } from "./comment-tokens.js"
 
 describe("session tags", () => {
   it("reads ~ and eight hex characters, lowercased", () => {
@@ -27,6 +27,21 @@ describe("session tags", () => {
     expect(parseSessionTags("```\n~1f6a1e8b\n```")).toEqual([])
     expect(parseSessionTags("~~~\n~1f6a1e8b\n~~~\nthen ~2a3b4c5d")).toEqual(["2a3b4c5d"])
     expect(withoutCode("a `b` c")).toBe("a   c")
+  })
+})
+
+describe("tags in a body, by position", () => {
+  it("gives each tag's place in the body itself, with code skipped", () => {
+    const body = "```\n~aaaaaaaa\n```\nask `~bbbbbbbb` and ~1f6a1e8b"
+    const [token] = sessionTagsInBody(body)
+    expect(sessionTagsInBody(body)).toHaveLength(1)
+    expect(body.slice(token.start, token.end)).toBe("~1f6a1e8b")
+  })
+
+  it("reads the same tags as the prefix list on bodies where code sits against a tag", () => {
+    for (const body of ["`x`~1f6a1e8b", "~1f6a1e8b`x`", "~1f6a1e8b-`x`", "\\`a ~1f6a1e8b\\` b", "```\nx\n```~1f6a1e8b", "a ~1f6a1e8b\n```\n~2a3b4c5d"]) {
+      expect(sessionTagsInBody(body).map((t) => t.prefix)).toEqual(scanSessionTags(withoutCode(body)).map((t) => t.prefix))
+    }
   })
 })
 

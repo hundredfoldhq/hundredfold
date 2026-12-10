@@ -1,4 +1,4 @@
-import { scanSessionTags, scanTildeIds } from "@hundredfold/gateway-events"
+import { scanTildeIds, sessionTagsInBody } from "@hundredfold/gateway-events"
 
 /* Turning `~1f6a1e8b` in a comment into a chip is a rewrite of the tree react-markdown builds, like the
  * `@name` and Todo-id ones beside it: only text nodes are split, never inside code, a fenced block or a
@@ -31,15 +31,19 @@ interface Positioned {
   position?: { start?: { offset?: number }; end?: { offset?: number } }
 }
 
-/** rehype plugin: rewrite each `~tag` in prose into a session-tag element, where the gateway would also read
- *  it as a tag. Markdown hands the walk text one node at a time and decoded (the text inside `_..._` starts at
- *  offset 0; a quote's `> ` and an escape's `\` are gone), which is not what the gateway reads. So the gateway's
- *  rule is applied to the document's own text, `source`, and a node's tag-shaped text is lined up with the
- *  tag-shaped text in the source the node came from, first with first. A node that does not line up (a different
- *  count) keeps its text. It must run before the other mention plugins, which replace text nodes and so lose
- *  the positions it reads. Used as `[rehypeSessionTags, { source }]`. */
+/** rehype plugin: rewrite each `~tag` in prose into a session-tag element exactly where the gateway reads a tag.
+ *  The gateway reads the raw body (`sessionTagsInBody`, code skipped its own way); markdown hands the walk text one
+ *  node at a time and decoded (the text inside `_..._` starts at offset 0; a quote's `> ` and an escape's `\` are
+ *  gone). So the set of tags is decided once, on `source`, by the gateway's own function, and each node's tag-shaped
+ *  text is lined up with the tag-shaped text of the source span it came from, first with first. That pairing is
+ *  exact when the counts match: decoding never removes a `~` or a hex digit from a node's span, it can only add
+ *  one (a character reference such as `&#126;`), and then the counts differ and the node keeps its text.
+ *  So the page never chips a tag the gateway would not deliver. The other way round, a tag the gateway reads where
+ *  markdown shows code, a link, an image or raw HTML (an indented block, a code span across lines) stays text.
+ *  It must run before the other mention plugins, which replace text nodes and so lose the positions it reads.
+ *  Used as `[rehypeSessionTags, { source }]`. */
 export function rehypeSessionTags({ source }: { source: string }) {
-  const accepted = new Set(scanSessionTags(source).map((token) => token.start))
+  const accepted = new Set(sessionTagsInBody(source).map((token) => token.start))
   return (tree: HastNode): void => {
     splitChildren(tree, source, accepted)
   }
