@@ -19,7 +19,7 @@
       "path": "board-walk.md",
       "operation": "add",
       "baseSha256": null,
-      "targetSha256": "127f292550175a5820d162812e9aff2b5b38c71074ef1d7d6c6e39a0344c3a2a",
+      "targetSha256": "49b47df11509a097e7f09e51db97dac09c793227557e4686e915242d837dcc20",
       "basePayload": null,
       "targetPayload": "files/target/board-walk.md"
     },
@@ -179,7 +179,7 @@
       "path": "skills/todo-handling/SKILL.md",
       "operation": "modify",
       "baseSha256": "07f721103523c7a5cf33489338ccb0afd4756d44905ba575119f575612b59456",
-      "targetSha256": "5bc5ecd690933f01a6230413829191ce73d9704c164c123d662bb7f480390896",
+      "targetSha256": "9186443d463a943570976316e4f7d816c3f3b54642f1bd27f3308f22a75343d5",
       "basePayload": "files/base/skills/todo-handling/SKILL.md",
       "targetPayload": "files/target/skills/todo-handling/SKILL.md"
     },

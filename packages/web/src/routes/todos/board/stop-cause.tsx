@@ -3,6 +3,8 @@ import { Link, useInRouterContext } from "react-router-dom"
 import { Pause } from "@/components/ui/icon"
 import type { WorkItemCompactWire } from "@/lib/api"
 import { isParked, type TodoStopCauseWire } from "@/lib/parked"
+import { useFileLinkSession } from "@/components/chat/file-link-session-context"
+import { useOpenTodo } from "@/components/chat/file-open-context"
 import { todoPath } from "@/lib/todo-id"
 import { formatCountdown } from "../util"
 
@@ -41,17 +43,28 @@ function hasWaitingOn(item: TodoStopCauseWire): boolean {
  *  pointer-down, so both stop here. Outside a router (a bare render) it is a plain anchor. */
 function WaitingOnId({ id }: { id: string }) {
   const inRouter = useInRouterContext()
+  // In the chat layout a Todo opens as a tab, as a card click does; the link navigates only where no tab can take it.
+  const openTab = useOpenTodo()
+  const sessionId = useFileLinkSession()
   const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
   const common = {
     "data-testid": `waiting-on-link-${id}`,
     className: "focus-outline rounded-sm underline decoration-dotted underline-offset-2 hover:text-[var(--text-primary)]",
     onPointerDown: stop,
     onKeyDown: stop,
+    onKeyUp: stop,
     style: { fontFamily: "var(--font-code)" },
   }
   if (inRouter) {
     return (
-      <Link to={todoPath(id)} {...common} onClick={(e: MouseEvent) => e.stopPropagation()}>
+      <Link
+        to={todoPath(id)}
+        {...common}
+        onClick={(e: MouseEvent) => {
+          e.stopPropagation()
+          if (openTab?.(id, sessionId)) e.preventDefault()
+        }}
+      >
         {id}
       </Link>
     )

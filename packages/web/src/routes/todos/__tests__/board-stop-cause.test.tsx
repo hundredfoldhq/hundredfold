@@ -1,4 +1,6 @@
-import { act, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
+import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { TodoOpenContext } from "@/components/chat/file-open-context"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemCompactWire, WorkItemStatusWire } from "@/lib/api"
 import { BoardCard, cardLayoutKey } from "../board/card"
@@ -220,13 +222,77 @@ describe("a dependency wait names the work it waits on", () => {
   it("quotes it as other work, after the unblock hint and ahead of a park", () => {
     expect(stopCauseQuote(compact({ id: "TSK-28", status: "blocked", waitingOn: ["TSK-3"] }), NOW)).toBe("Waiting on other work, not on you.")
     expect(
-      stopCauseQuote(compact({ id: "TSK-29", status: "blocked", waitingOn: ["TSK-3"], unblockHint: { what: "merge it", who: "Harry" } }), NOW),
-    ).toBe("merge it — Harry")
+      stopCauseQuote(compact({ id: "TSK-29", status: "blocked", waitingOn: ["TSK-3"], unblockHint: { what: "merge it", who: "the operator" } }), NOW),
+    ).toBe("merge it — the operator")
   })
 
   it("changes the layout key, so the column re-measures when the line arrives", () => {
     expect(cardLayoutKey(compact({ id: "TSK-30", status: "blocked", waitingOn: ["TSK-3"] }), undefined)).not.toBe(
       cardLayoutKey(compact({ id: "TSK-30", status: "blocked" }), undefined),
     )
+  })
+
+  function renderInRouter(openTodo: ((id: string, session: string | null) => boolean) | null, onOpenCard = vi.fn()) {
+    render(
+      <TodoOpenContext.Provider value={openTodo}>
+        <MemoryRouter initialEntries={["/todos"]}>
+          <Routes>
+            <Route
+              path="/todos"
+              element={
+                <BoardCard
+                  item={compact({ id: "TSK-40", status: "blocked", waitingOn: ["TSK-6"] })}
+                  byName={new Map()}
+                  expanded={false}
+                  onToggleTree={() => {}}
+                  onOpen={onOpenCard}
+                  onOpenChild={() => {}}
+                />
+              }
+            />
+            <Route path="/todos/:id" element={<div data-testid="todo-page" />} />
+          </Routes>
+        </MemoryRouter>
+      </TodoOpenContext.Provider>,
+    )
+    return onOpenCard
+  }
+
+  it("opens the Todo as a tab where the layout takes one, instead of leaving the layout", () => {
+    const openTab = vi.fn(() => true)
+    const onOpenCard = renderInRouter(openTab)
+    act(() => screen.getByTestId("waiting-on-link-TSK-6").click())
+    expect(openTab).toHaveBeenCalledWith("TSK-6", null)
+    expect(screen.queryByTestId("todo-page")).toBeNull()
+    expect(onOpenCard).not.toHaveBeenCalled()
+  })
+
+  it("navigates to the Todo's page where no tab can take it", () => {
+    const openTab = vi.fn(() => false)
+    renderInRouter(openTab)
+    act(() => screen.getByTestId("waiting-on-link-TSK-6").click())
+    expect(screen.getByTestId("todo-page")).toBeTruthy()
+  })
+
+  it("keeps Space on the link from reaching the card around it", () => {
+    const keyUp = vi.fn()
+    render(
+      <MemoryRouter>
+        <div onKeyUp={keyUp} onKeyDown={keyUp}>
+          <BoardCard
+            item={compact({ id: "TSK-41", status: "blocked", waitingOn: ["TSK-6"] })}
+            byName={new Map()}
+            expanded={false}
+            onToggleTree={() => {}}
+            onOpen={() => {}}
+            onOpenChild={() => {}}
+          />
+        </div>
+      </MemoryRouter>,
+    )
+    const link = screen.getByTestId("waiting-on-link-TSK-6")
+    fireEvent.keyDown(link, { key: " " })
+    fireEvent.keyUp(link, { key: " " })
+    expect(keyUp).not.toHaveBeenCalled()
   })
 })
