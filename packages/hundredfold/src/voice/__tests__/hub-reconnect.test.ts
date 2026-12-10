@@ -138,6 +138,20 @@ describe("a socket that stops answering ws pings", () => {
     expect(c.socket.terminated).toBe(false);
   });
 
+  it("the same after a long healthy run: answers already read reset the count, so a late stalled tick waits for the next one", () => {
+    const h = createHarness();
+    const c = h.connect();
+    answerPings(h, c, 6);
+    // Blocked for a minute after six answered intervals: one ping is unanswered, not seven.
+    (h.clock as unknown as { time: number }).time += 60_000;
+    h.clock.advance(VOICE_KEEPALIVE_MS);
+    expect(c.socket.terminated).toBe(false);
+    expect(c.attachment.suspended).toBe(false);
+    c.attachment.onPong(c.socket);
+    h.clock.advance(VOICE_KEEPALIVE_MS * 2);
+    expect(c.socket.terminated).toBe(false);
+  });
+
   it("a late close of the terminated socket does not restart the window or touch a returned client", () => {
     const h = createHarness();
     const c = h.connect();
