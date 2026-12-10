@@ -114,7 +114,7 @@ Tags: **[ran]** verified by running, **[read-code]**, **[read-docs]** (vendor do
 - Headless Chromium on the fresh instance: "Pair This Browser" (`hf-06`); `hundredfold pair` code entered; 5-step wizard captured (`hf-07`, `hf-08-step2..5`).
 - `scripts/hundredfold-sandbox.sh create b-audit --port <p> --build --seed` (25 s) then `start` (4 s): chat, Todos, settings, phone viewport captured (`hf-01..05`).
 - `gh release list -R hundredfoldhq/hundredfold`: no releases.
-- Teardown: `hundredfold stop`, sandbox `stop` + `destroy --yes`, Orca process tree and daemon killed by recorded PID/HOME match, ports 8461/8462/9333/6768 confirmed free, worktree and local branch removed, scratch dirs deleted.
+- Teardown: `hundredfold stop`, sandbox `stop` + `destroy --yes`, Orca process tree and daemon killed by recorded PIDs, ports 8461/8462/9333/6768 confirmed free, worktree and local branch removed, scratch dirs deleted.
 - Redactions: tailnet address, machine name and shell prompt boxed out in `orca-05..10,19`.
 
 ## 9. Cross-area one-liners
