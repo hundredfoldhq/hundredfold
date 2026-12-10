@@ -61,8 +61,9 @@ by itself, with no tap, as above (`4001` on the old socket if it will still take
   `change`, the platform's "network available") with the socket still looking open sends `ping {id}` when
   `ready.ping` is true, and nothing at all arriving within `VOICE_PING_TIMEOUT_MS` (3 s) is a lost connection.
 - **Retrying.** Attempts wait `VOICE_RECONNECT_BACKOFF_MS` (250 ms, 1, 2, 4, 8, then every 10 s); a network
-  coming back skips the wait. An attempt fails when its socket closes before `ready` or `ready` takes more
-  than `VOICE_READY_TIMEOUT_MS`. A deliberate ending on an attempt (`1000`, `1005`, any `44xx`, a `detached`
+  coming back skips the wait. An attempt fails when its socket closes before `ready` or `ready` has not
+  arrived `VOICE_READY_TIMEOUT_MS` after the attempt began (counted from the dial, so a socket that never
+  opens cannot hold an attempt). A deliberate ending on an attempt (`1000`, `1005`, any `44xx`, a `detached`
   frame) ends voice mode with its own reason, as on any connection. `VOICE_RECONNECT_GIVE_UP_MS` (120 s) after
   the loss the client gives up and ends voice mode, saying so on screen and with the gave-up chime.
 - **Around the gap.** On the loss the client drops what it was playing (the gateway keeps what was not
@@ -159,7 +160,10 @@ each: never per retry attempt, never on a stop the user asked for, a pause, a ta
 
 They are distinct from the start cue (three equal 1760 Hz beeps) and the soft thinking and tool loops. They
 play even when `cues.enabled` is false, at `max(cues.volume, 0.3)`: the cue settings quiet the ambient progress
-sounds, and a silent lost connection is the failure these alerts exist to prevent. Microphone audio stays
-held back while `reconnected` sounds and for the start cue's tail after it, as for the start cue. The sounds themselves are synthesised
+sounds, and a silent lost connection is the failure these alerts exist to prevent. Alerts never overlap or cut
+each other: an alert asked for while another is sounding starts when that one ends (a reconnect inside the
+first 250 ms retry plays `lost` whole, then `reconnected`). Microphone audio stays held back until
+`reconnected` has finished, including any wait behind `lost`, and for the start cue's tail after it, as for
+the start cue. The sounds themselves are synthesised
 by the client (web: `packages/web/src/lib/voice/cues.ts`, native: `voice-core/src/cues.rs`), at a
-peak of `0.2 * volume` of full scale, and never go through the speech player.
+peak of `0.16 * volume` of full scale (`CUE_PEAK`), and never go through the speech player.
