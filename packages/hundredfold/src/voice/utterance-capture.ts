@@ -161,6 +161,8 @@ export class UtteranceCapture {
   private ignoringUntilEnd = false;
   private pttHeld = false;
   private closed = false;
+  /** Not listening any more (the connection was lost) while the utterances already heard to their end still await their finals. */
+  private stopped = false;
   /** Set while the VAD said speech ended but the words so far look unfinished, so the end is held. */
   private cancelHold: CancelTimer | null = null;
 
@@ -181,10 +183,14 @@ export class UtteranceCapture {
     return this.capturing !== null || this.awaiting.size > 0;
   }
 
+  /** Closed, or no longer listening (what was heard to its end is still awaited). */
+  private get deaf(): boolean {
+    return this.closed || this.stopped;
+  }
+
   /** One frame of client audio. */
   write(pcm: Buffer): void {
-    if (this.closed) return;
-    if (this.options.pushToTalk && !this.pttHeld) return;
+    if (this.deaf || (this.options.pushToTalk && !this.pttHeld)) return;
     const before = this.capturing;
     this.remember(pcm);
     if (!this.options.pushToTalk) this.options.vad.write(pcm);
@@ -202,7 +208,7 @@ export class UtteranceCapture {
   }
 
   pttDown(): void {
-    if (this.closed || !this.options.pushToTalk || this.pttHeld) return;
+    if (this.closed || this.stopped || !this.options.pushToTalk || this.pttHeld) return;
     this.pttHeld = true;
     this.begin(this.written);
   }
@@ -212,6 +218,21 @@ export class UtteranceCapture {
     this.pttHeld = false;
     this.ignoringUntilEnd = false;
     this.endSpeech();
+  }
+
+  /**
+   * Stop listening but keep what the person had finished saying: the utterance still open (its end of speech not
+   * heard) is discarded and never reaches `onFinal`; those already ended go on awaiting their finals. Close it
+   * afterwards, once nothing is awaited, or at the end of the attachment.
+   */
+  endListening(): void {
+    if (this.closed || this.stopped) return;
+    this.stopped = true;
+    this.options.vad.close();
+    this.clearHold();
+    const open = this.capturing;
+    this.capturing = null;
+    if (open) this.discard(open);
   }
 
   /** Drop everything in flight: no more events. */
@@ -237,7 +258,7 @@ export class UtteranceCapture {
   }
 
   private onVad({ kind, atMs, speechMs }: VadEvent): void {
-    if (this.closed || this.options.pushToTalk) return;
+    if (this.closed || this.stopped || this.options.pushToTalk) return;
     this.trace.debug("vad_event", () => ({ kind, at_ms: Math.round(atMs), speech_ms: speechMs === undefined ? undefined : Math.round(speechMs), written_ms: Math.round(this.written / BYTES_PER_MS) }));
     if (kind === "reset") return this.onReset(atMs);
     if (kind === "end") return this.onVadEnd(atMs, speechMs);
@@ -393,7 +414,7 @@ export class UtteranceCapture {
     this.clearHold();
     this.cancelHold = this.options.clock.setTimeout(() => {
       this.cancelHold = null;
-      if (!this.closed && this.capturing === open) this.endSpeech();
+      if (!this.closed && !this.stopped && this.capturing === open) this.endSpeech();
     }, hold);
     return true;
   }

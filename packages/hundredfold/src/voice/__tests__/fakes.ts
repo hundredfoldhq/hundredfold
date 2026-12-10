@@ -157,12 +157,21 @@ export class FakeSocket implements VoiceSocket {
   readyState = 1;
   sent: Array<string | Buffer> = [];
   closed: { code?: number; reason?: string } | null = null;
+  pings = 0;
+  terminated = false;
   send(data: string | Buffer): void {
     this.sent.push(data);
   }
   close(code?: number, reason?: string): void {
     this.readyState = 3;
     this.closed = { code, reason };
+  }
+  ping(): void {
+    this.pings += 1;
+  }
+  terminate(): void {
+    this.terminated = true;
+    this.readyState = 3;
   }
   frames(): Array<Record<string, unknown>> {
     return this.sent.filter((d): d is string => typeof d === "string").map((d) => JSON.parse(d) as Record<string, unknown>);

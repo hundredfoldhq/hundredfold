@@ -1,3 +1,4 @@
+import { VOICE_KEEPALIVE_MS } from "../../shared/gateway-events.js";
 import { VoiceHub } from "../hub.js";
 import type { VoiceAttachment } from "../attachment.js";
 import type { VoiceDelivery, VoiceHubDeps, VoicePrincipal } from "../hub-types.js";
@@ -148,6 +149,14 @@ export function createHarness(options: HarnessOptions = {}) {
 /** The client plays everything it has been sent to the end and says so: nothing of an earlier reply is left to cut. */
 export function playedAll(socket: FakeSocket, attachment: VoiceAttachment): void {
   for (const start of socket.ofType("segment_start")) attachment.onText(JSON.stringify({ type: "played", segmentId: start.segmentId }));
+}
+
+/** Time passes with the client answering every ws ping, as a live connection does, so a long wait is not read as a dead socket. */
+export function advanceAnswering(h: { clock: { advance(ms: number): void } }, socket: FakeSocket, attachment: VoiceAttachment, ms: number): void {
+  for (let left = ms; left > 0; left -= VOICE_KEEPALIVE_MS) {
+    h.clock.advance(Math.min(VOICE_KEEPALIVE_MS, left));
+    attachment.onPong(socket);
+  }
 }
 
 export type Harness = ReturnType<typeof createHarness>;

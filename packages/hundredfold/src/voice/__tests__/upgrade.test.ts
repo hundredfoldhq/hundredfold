@@ -46,6 +46,28 @@ describe("the /ws/voice/:id upgrade", () => {
     expect(got.text.find((f) => f.type === "ready")).toMatchObject({ type: "ready", protocol: 1, sessionId: session.id });
   });
 
+  it("ready says ping is answered, a ping frame gets its pong, and a ws pong reaches the attachment as proof of life", async () => {
+    const r = await start();
+    const session = newSession();
+    const ws = keep(await open(r.url(session.id)));
+    const got = collect(ws);
+    ws.send(hello());
+    await waitFor(() => got.text.some((f) => f.type === "ready"));
+    expect(got.text.find((f) => f.type === "ready")).toMatchObject({ ping: true });
+    ws.send(JSON.stringify({ type: "ping", id: 12 }));
+    await waitFor(() => got.text.some((f) => f.type === "pong"));
+    expect(got.text.find((f) => f.type === "pong")).toEqual({ type: "pong", id: 12 });
+
+    const attachment = r.runtime.hub.get(session.id)!;
+    const answered: unknown[] = [];
+    const original = attachment.onPong.bind(attachment);
+    attachment.onPong = (socket) => { answered.push(socket); original(socket); };
+    const [serverSide] = [...r.runtime.wss.clients];
+    serverSide.ping();
+    await waitFor(() => answered.length === 1);
+    expect(answered[0]).toBe(serverSide);
+  });
+
   it("voice off at boot: there is no runtime, and no branch is taken; the socket is destroyed", async () => {
     const { createVoiceRuntime } = await import("../runtime.js");
     expect(createVoiceRuntime({ getConfig: () => ({ gateway: {}, engines: {} }) as never, getContext: () => ({}) as never, operatorAuthenticated: () => true })).toBeNull();

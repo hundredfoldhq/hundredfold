@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { VOICE_KEEPALIVE_MS } from "../../shared/gateway-events.js";
-import { createHarness, OPERATOR } from "./hub-harness.js";
+import { advanceAnswering, createHarness, OPERATOR } from "./hub-harness.js";
 
 describe("keepalive frames", () => {
   it("go out every interval while a client is attached, and nothing before the first interval", () => {
     const h = createHarness();
-    const { socket } = h.connect();
+    const { socket, attachment } = h.connect();
     h.clock.advance(VOICE_KEEPALIVE_MS - 1);
     expect(socket.ofType("keepalive")).toHaveLength(0);
     h.clock.advance(1);
     expect(socket.ofType("keepalive")).toEqual([{ type: "keepalive" }]);
-    h.clock.advance(VOICE_KEEPALIVE_MS * 3);
+    advanceAnswering(h, socket, attachment, VOICE_KEEPALIVE_MS * 3);
     expect(socket.ofType("keepalive")).toHaveLength(4);
   });
 
