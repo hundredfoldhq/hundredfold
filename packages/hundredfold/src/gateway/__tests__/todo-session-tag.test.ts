@@ -56,6 +56,14 @@ describe("a ~ tag reaches the session it names, and only that one", () => {
     expect(allTagRows()).toEqual([worker.id]);
   });
 
+  it("reaches a turn already running, as the operator's @mention does", async () => {
+    const item = h.store.createWorkItem({ title: "tag reach", status: "executing", assignee: "alpha" });
+    const worker = h.executing(item.id, "alpha");
+    await post(item.id, `${tagOf(worker.id)} one more thing`);
+    const payload = db.prepare("SELECT payload FROM callback_deliveries WHERE target_session_id = ? AND delivery_kind = 'todo-session-tag'").pluck().get(worker.id) as string;
+    expect(JSON.parse(payload).reachRunningTurn).toBe(true);
+  });
+
   it("delivers into an idle session", async () => {
     const item = h.store.createWorkItem({ title: "tag idle", status: "executing", assignee: "alpha" });
     const idle = oldRun("alpha");

@@ -100,5 +100,7 @@ export function deliverSessionTag(session: Session, item: WorkItem, comment: Wor
     deliveryKind: TODO_SESSION_TAG_DELIVERY_KIND,
     message: tagPrompt(item, comment),
     displayMessage: `🏷️ ${item.id} · ${authorLabel(comment)}\n${comment.body}`,
+    // Only the operator can tag, and the operator's mention reaches a turn already running; so does their tag.
+    reachRunningTurn: true,
   });
 }
