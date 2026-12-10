@@ -69,7 +69,8 @@ A run does not end when its connection is lost. A socket that closes without a c
 nothing at all (not even the gateway's `keepalive`) for three of `ready.keepaliveMs`, is let go
 (closed `4001` `reconnecting`, not an ending code) and opened again as `/ws/voice/:sessionId?resume=1`
 (see voice-socket.md), after 0.25, 1, 2, 4 and 8 seconds and then every 10 seconds; an attempt whose
-socket has not opened within ten seconds counts as failed. Meanwhile the run reports
+socket has not opened within ten seconds, or whose `ready` has not come ten seconds after it was dialled (counted
+from the dial, not from the socket opening), counts as failed. Meanwhile the run reports
 `native_state {state: "connecting", reason: "reconnecting"}`, keeps the platform audio running,
 drops what the old connection was playing and sends nothing up. The new connection says `hello`
 as usual; on its `ready` the run sends `resume {suspendedMs}` so the gateway, which kept the

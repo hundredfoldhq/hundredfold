@@ -987,6 +987,15 @@ async fn sleep_until(deadline: Option<tokio::time::Instant>) {
     }
 }
 
+/// When `ready` is due on a connection that opened at `now`: [`READY_TIMEOUT_MS`] after a reconnection attempt
+/// was dialled (`began`), or after the socket opened for the first connection.
+fn ready_due(
+    began: Option<tokio::time::Instant>,
+    now: tokio::time::Instant,
+) -> tokio::time::Instant {
+    began.unwrap_or(now) + Duration::from_millis(READY_TIMEOUT_MS)
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_session(
     id: u64,
@@ -1014,6 +1023,9 @@ async fn run_session(
     // A reconnection attempt whose socket has not opened by then has failed: a connect to an unreachable
     // gateway can otherwise hang for as long as the network stack allows.
     let mut attempt_deadline: Option<tokio::time::Instant> = None;
+    // When the reconnection attempt under way was dialled: its `ready` is due [`READY_TIMEOUT_MS`] after that,
+    // not after its socket opened, so a slow connect cannot stretch an attempt past the contract's ten seconds.
+    let mut attempt_began: Option<tokio::time::Instant> = None;
     let mut platform_check = tokio::time::interval(PLATFORM_CHECK_EVERY);
     platform_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut platform_reported = false;
@@ -1116,6 +1128,7 @@ async fn run_session(
                 Action::DropSocket => {
                     let _ = sender.send(OutgoingFrame::Abandon);
                     attempt_deadline = None;
+                    attempt_began = None;
                 }
                 Action::Reconnect { after_ms } => {
                     // From here the old connection's events are stale.
@@ -1187,7 +1200,9 @@ async fn run_session(
                     Ok(opened) => {
                         diag_info!("event=reconnect_opening run={id} connection={connection}");
                         sender = opened;
-                        attempt_deadline = Some(tokio::time::Instant::now() + CONNECT_TIMEOUT);
+                        let now = tokio::time::Instant::now();
+                        attempt_began = Some(now);
+                        attempt_deadline = Some(now + CONNECT_TIMEOUT);
                         continue;
                     }
                     Err(error) => {
@@ -1274,8 +1289,7 @@ async fn run_session(
             attempt_deadline = None;
             // A new connection's silence is measured from when it opened.
             last_gateway_rx = Instant::now();
-            ready_deadline =
-                Some(tokio::time::Instant::now() + Duration::from_millis(READY_TIMEOUT_MS));
+            ready_deadline = Some(ready_due(attempt_began.take(), tokio::time::Instant::now()));
         }
         let pause_input = matches!(input, Input::UserPause | Input::UserResume);
         pending = session.handle(input, clock.elapsed().as_millis() as u64);
@@ -2517,6 +2531,19 @@ mod tests {
     fn after_the_start_cue(run: &Run) -> usize {
         wait_until("the start cue", || cues_started(run) >= 1);
         cues_started(run)
+    }
+
+    #[test]
+    fn a_reconnection_attempts_ready_is_due_ten_seconds_after_the_dial() {
+        let now = tokio::time::Instant::now();
+        let ten = Duration::from_millis(super::READY_TIMEOUT_MS);
+        // The socket took four seconds to open: six seconds are left, not ten.
+        assert_eq!(
+            super::ready_due(Some(now - Duration::from_secs(4)), now),
+            now + ten - Duration::from_secs(4)
+        );
+        // The first connection counts from when its socket opened.
+        assert_eq!(super::ready_due(None, now), now + ten);
     }
 
     #[test]
