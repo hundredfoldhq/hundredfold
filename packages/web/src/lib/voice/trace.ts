@@ -186,6 +186,7 @@ function describeReady(frame: FrameOf<"ready">): VoiceLogFields {
     backgrounding: frame.backgrounding,
     max_utterance_s: pick(frame.limits, "maxUtteranceSeconds") as number,
     keepalive_ms: frame.keepaliveMs,
+    ping: frame.ping === true,
   }
 }
 
@@ -204,6 +205,7 @@ const DESCRIBERS: Describers = {
   error: (f) => ({ code: f.code, message_chars: len(f.message), utterance: f.utteranceId }),
   detached: (f) => ({ reason: f.reason }),
   keepalive: () => ({}),
+  pong: (f) => ({ id: f.id }),
 }
 
 /** The loggable facts of a gateway frame: ids, counts and lengths, never the words. */
@@ -214,7 +216,7 @@ export function describeServerFrame(frame: VoiceServerFrame): VoiceLogFields {
 
 /** Frame types that arrive many times a second or only prove liveness: debug, not info. */
 export function isChattyFrame(frame: VoiceServerFrame): boolean {
-  return frame.type === "keepalive" || frame.type === "vad" || (frame.type === "transcript" && !frame.final)
+  return frame.type === "keepalive" || frame.type === "pong" || frame.type === "vad" || (frame.type === "transcript" && !frame.final)
 }
 
 /**

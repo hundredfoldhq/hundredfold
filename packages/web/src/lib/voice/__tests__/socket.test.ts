@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { VoiceServerFrame } from "@hundredfold/gateway-events"
 import { GATEWAY_SOCKET_CLOSED, GATEWAY_SOCKET_OPEN, installGatewayTransport, type GatewaySocketConnection, type GatewayTransport } from "@/lib/gateway-transport"
+import { VOICE_PING_TIMEOUT_MS } from "@hundredfold/gateway-events"
 import { parseAudioFrame, parseServerFrame, VoiceSocket } from "../socket"
 
 class FakeConnection implements GatewaySocketConnection {
@@ -274,5 +275,102 @@ describe("VoiceSocket.endSuspended", () => {
 
   it("a transport that cannot open a socket is not an error", () => {
     expect(() => VoiceSocket.endSuspended("s", { open: () => { throw new Error("offline") } })).not.toThrow()
+  })
+})
+
+describe("VoiceSocket resume and ping", () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it("opens with ?resume=1 for a reconnect attempt, and without it otherwise", () => {
+    const paths: string[] = []
+    const open = (path: string) => { paths.push(path); return new FakeConnection() }
+    VoiceSocket.open("s/1", { onFrame() {}, onAudio() {}, onClose() {} }, { mode: "hands-free", resume: true, open })
+    VoiceSocket.open("s/1", { onFrame() {}, onAudio() {}, onClose() {} }, { mode: "hands-free", open })
+    VoiceSocket.open("s/1", { onFrame() {}, onAudio() {}, onClose() {} }, { mode: "hands-free", resume: false, open })
+    expect(paths).toEqual(["/ws/voice/s%2F1?resume=1", "/ws/voice/s%2F1", "/ws/voice/s%2F1"])
+  })
+
+  it("accepts pong without passing it on", () => {
+    expect(parseServerFrame('{"type":"pong","id":3}')?.type).toBe("pong")
+    const { connection, handlers } = setup()
+    connection.open()
+    connection.receive(JSON.stringify({ type: "pong", id: 3 }))
+    expect(handlers.onFrame).not.toHaveBeenCalled()
+  })
+
+  it("sends the ping frame with its id", () => {
+    const { connection, socket } = setup()
+    connection.open()
+    expect(socket.ping(7)).toBe(true)
+    expect(JSON.parse(connection.sent[1] as string)).toEqual({ type: "ping", id: 7 })
+  })
+
+  it("does not ping a socket that is not open, and arms no deadline", () => {
+    vi.useFakeTimers()
+    const connection = new FakeConnection()
+    const handlers = { onFrame: vi.fn(), onAudio: vi.fn(), onClose: vi.fn() }
+    const socket = VoiceSocket.open("s", handlers, { mode: "hands-free", open: () => connection })
+    expect(socket.ping(1)).toBe(false)
+    vi.advanceTimersByTime(VOICE_PING_TIMEOUT_MS * 2)
+    expect(handlers.onClose).not.toHaveBeenCalled()
+  })
+
+  it("nothing at all within the ping timeout is a lost connection (1006, ping timeout), and the raw socket is let go with 4001", () => {
+    vi.useFakeTimers()
+    const connection = new HalfOpenConnection()
+    const handlers = { onFrame: vi.fn(), onAudio: vi.fn(), onClose: vi.fn() }
+    const socket = VoiceSocket.open("s", handlers, { mode: "hands-free", open: () => connection })
+    connection.open()
+    socket.ping(1)
+    vi.advanceTimersByTime(VOICE_PING_TIMEOUT_MS - 1)
+    expect(handlers.onClose).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(handlers.onClose).toHaveBeenCalledWith({ code: 1006, reason: "ping timeout" })
+    expect(connection.closeCalls).toEqual([[4001, "reconnecting"]])
+  })
+
+  it("any inbound message clears the deadline: a pong, a keepalive, a frame, audio", () => {
+    for (const message of [
+      JSON.stringify({ type: "pong", id: 1 }), JSON.stringify({ type: "keepalive" }), JSON.stringify({ type: "vad", speaking: true }), audioFrame(1, 0, [1, 2, 3]),
+    ]) {
+      vi.useFakeTimers()
+      const connection = new HalfOpenConnection()
+      const handlers = { onFrame: vi.fn(), onAudio: vi.fn(), onClose: vi.fn() }
+      const socket = VoiceSocket.open("s", handlers, { mode: "hands-free", open: () => connection })
+      connection.open()
+      socket.ping(1)
+      vi.advanceTimersByTime(VOICE_PING_TIMEOUT_MS - 1)
+      connection.receive(message)
+      vi.advanceTimersByTime(10 * 60_000)
+      expect(handlers.onClose).not.toHaveBeenCalled()
+      vi.useRealTimers()
+    }
+  })
+
+  it("a second ping while one waits keeps the first deadline", () => {
+    vi.useFakeTimers()
+    const connection = new HalfOpenConnection()
+    const handlers = { onFrame: vi.fn(), onAudio: vi.fn(), onClose: vi.fn() }
+    const socket = VoiceSocket.open("s", handlers, { mode: "hands-free", open: () => connection })
+    connection.open()
+    socket.ping(1)
+    vi.advanceTimersByTime(2_000)
+    socket.ping(2)
+    vi.advanceTimersByTime(VOICE_PING_TIMEOUT_MS - 2_000)
+    expect(handlers.onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it("a closed socket has no deadline left", () => {
+    vi.useFakeTimers()
+    const connection = new HalfOpenConnection()
+    const handlers = { onFrame: vi.fn(), onAudio: vi.fn(), onClose: vi.fn() }
+    const socket = VoiceSocket.open("s", handlers, { mode: "hands-free", open: () => connection })
+    connection.open()
+    socket.ping(1)
+    socket.close(1000, "bye")
+    expect(vi.getTimerCount()).toBe(0)
+    vi.advanceTimersByTime(60_000)
+    expect(handlers.onClose).toHaveBeenCalledTimes(1)
+    expect(connection.closeCalls).toEqual([[1000, "bye"]])
   })
 })

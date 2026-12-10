@@ -1,182 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { VoiceClientFrame, VoiceServerFrame } from "@hundredfold/gateway-events"
-import { START_CUE_MS, START_CUE_TAIL_MS, type VoiceCuePlayerLike } from "../cues"
-import { floatToInt16 } from "../pcm"
+import type { VoiceServerFrame } from "@hundredfold/gateway-events"
+import { START_CUE_MS, START_CUE_TAIL_MS } from "../cues"
 import { MUTED_RETURN_WAIT_MS } from "../suspend"
-import { VoicePlayer } from "../player"
 import type { VoiceSessionStarter } from "../controller"
-import { BrowserVoiceSession, PAUSE_HOLD_MS, RESUME_CUT_GRACE_MS, USER_PAUSE_CLOSE, type BrowserVoiceDeps, type VoiceAudioContext, type VoiceSocketLike } from "../session"
-import { VoiceSocket, type VoiceSocketHandlers } from "../socket"
+import { PAUSE_HOLD_MS, RESUME_CUT_GRACE_MS, USER_PAUSE_CLOSE, type BrowserVoiceDeps } from "../session"
+import { VoiceSocket } from "../socket"
 import { voicePhase } from "../state"
 import { clearDebugLog, getDebugLog } from "@/lib/debug-log"
 import { GATEWAY_SOCKET_OPEN, type GatewaySocketConnection } from "@/lib/gateway-transport"
 import { resetVoiceLog, setVoiceDebug } from "@/lib/voice-log"
-import { FakeAudioContext, pcm } from "./fakes"
-
-class Emitter {
-  private listeners = new Map<string, Set<() => void>>()
-  addEventListener(type: string, l: () => void) { (this.listeners.get(type) ?? this.listeners.set(type, new Set()).get(type)!).add(l) }
-  removeEventListener(type: string, l: () => void) { this.listeners.get(type)?.delete(l) }
-  emit(type: string) { for (const l of [...(this.listeners.get(type) ?? [])]) l() }
-  listenerCount() { let n = 0; for (const set of this.listeners.values()) n += set.size; return n }
-}
-
-class FakeTrack extends Emitter {
-  readyState = "live"
-  muted = false
-  stopped = false
-  stop() { this.stopped = true; this.readyState = "ended" }
-}
-
-class FakeSessionContext extends FakeAudioContext implements VoiceAudioContext {
-  private emitter = new Emitter()
-  state = "running"
-  resume = vi.fn(async () => { this.state = "running" })
-  close = vi.fn(async () => { this.state = "closed" })
-  addEventListener(type: "statechange", l: () => void) { this.emitter.addEventListener(type, l) }
-  removeEventListener(type: "statechange", l: () => void) { this.emitter.removeEventListener(type, l) }
-  setState(state: string) { this.state = state; this.emitter.emit("statechange") }
-}
-
-class FakeSocket implements VoiceSocketLike {
-  isOpen = true
-  frames: VoiceClientFrame[] = []
-  audio: Int16Array[] = []
-  closed: { code?: number; reason?: string } | null = null
-  constructor(readonly handlers: VoiceSocketHandlers) {}
-  send(frame: VoiceClientFrame) { if (!this.isOpen) return false; this.frames.push(frame); return true }
-  sendAudio(p: Int16Array) { if (!this.isOpen) return false; this.audio.push(p); return true }
-  close(code?: number, reason?: string) { if (!this.isOpen) return; this.isOpen = false; this.closed = { code, reason }; this.handlers.onClose({ code: code ?? 1000, reason: reason ?? "" }) }
-  serverFrame(frame: VoiceServerFrame) { this.handlers.onFrame(frame) }
-  serverAudio(segmentId: number, samples = 480) { this.handlers.onAudio({ seq: 0, segmentId, pcm: pcm(samples) }) }
-  drop(code: number) { this.isOpen = false; this.handlers.onClose({ code, reason: "" }) }
-  types() { return this.frames.map((f) => f.type) }
-}
-
-const READY: VoiceServerFrame = {
-  type: "ready", protocol: 1, sessionId: "s",
-  input: { encoding: "pcm16", sampleRate: 16000 }, output: { encoding: "pcm16", sampleRate: 24000 },
-  stt: { provider: "local", partials: true }, tts: { provider: "local", voice: null },
-  onset: { threshold: 0.02, minSpeechMs: 250 }, backgrounding: "native", limits: { maxUtteranceSeconds: 60 },
-}
-
-/** One 20 ms frame at an RMS level. */
-function frameAt(level: number): Int16Array {
-  const out = new Int16Array(320)
-  for (let i = 0; i < 320; i++) out[i] = floatToInt16(level * Math.SQRT2 * Math.sin((2 * Math.PI * 200 * i) / 16000))
-  return out
-}
-
-class FakeDocument extends Emitter {
-  visibilityState = "visible"
-  set(state: "visible" | "hidden") { this.visibilityState = state; this.emit("visibilitychange") }
-}
-
-interface Rig {
-  session: BrowserVoiceSession
-  calls: string[]
-  /** The session id of each socket opened. */
-  opened: string[]
-  sockets: FakeSocket[]
-  contexts: FakeSessionContext[]
-  tracks: FakeTrack[]
-  doc: FakeDocument
-  mediaSession: { metadata: unknown; playbackState: string; setActionHandler: ReturnType<typeof vi.fn> }
-  emitCapture: (pcmFrame: Int16Array) => void
-  micError: { value: unknown }
-  clock: { now: number }
-  captureStops: ReturnType<typeof vi.fn>
-  /** What the cue player was told, in order: `thinking@0.3`, `tool@0.3`, `stop`. */
-  cues: string[]
-  /** Each start cue (three beeps) the cue player was asked for, as `start@<volume>`. */
-  startBeeps: string[]
-  /** Pending prompts and worklet loads, when the rig was built to defer them. */
-  micGates: Gate<MediaStream>[]
-  captureGates: Gate<void>[]
-  wakeLock: { request: ReturnType<typeof vi.fn>; sentinels: Array<{ released: boolean; drop(): void }> }
-  /** What the silent keep-alive element was told, in order. */
-  keepAlive: string[]
-  /** The sessions a goodbye for a paused conversation was sent for. */
-  endedSuspended: string[]
-}
-
-interface Gate<T> { open(value: T extends void ? void : T): void; fail(error: unknown): void }
-
-function rig(options: Partial<{ mode: "hands-free" | "push-to-talk"; bargeIn: boolean; deferMic: boolean; deferCapture: boolean; startBeepsStillSounding: boolean; sessionId: string | VoiceSessionStarter }> = {}): Rig {
-  const micGates: Gate<MediaStream>[] = []
-  const captureGates: Gate<void>[] = []
-  const calls: string[] = []
-  const opened: string[] = []
-  const sockets: FakeSocket[] = []
-  const contexts: FakeSessionContext[] = []
-  const tracks: FakeTrack[] = []
-  const doc = new FakeDocument()
-  const micError = { value: null as unknown }
-  const clock = { now: 1_000_000 }
-  const captureStops = vi.fn()
-  let sink: (p: Int16Array) => void = () => {}
-  const wakeLock = {
-    sentinels: [] as Array<{ released: boolean; drop(): void }>,
-    request: vi.fn(async (_type: "screen") => {
-      const listeners: Array<() => void> = []
-      const sentinel = {
-        released: false,
-        release: async () => { sentinel.released = true },
-        addEventListener: (_t: "release", l: () => void) => { listeners.push(l) },
-        drop: () => { sentinel.released = true; for (const l of listeners) l() },
-      }
-      wakeLock.sentinels.push(sentinel)
-      return sentinel
-    }),
-  }
-  const mediaSession = { metadata: null as unknown, playbackState: "none", setActionHandler: vi.fn() }
-  const keepAlive: string[] = []
-  const endedSuspended: string[] = []
-  const cues: string[] = []
-  const startBeeps: string[] = []
-  const cuePlayer: VoiceCuePlayerLike = {
-    // The beeps are over a moment later unless a test is looking at the time they sound.
-    playStart: (volume) => { startBeeps.push(`start@${volume}`); if (!options.startBeepsStillSounding) clock.now += 5_000; return START_CUE_MS },
-    set: (cue, volume) => { const call = cue ? `${cue}@${volume}` : "stop"; if (cues.at(-1) !== call && !(call === "stop" && cues.length === 0)) cues.push(call) },
-    dispose: () => { if (cues.at(-1) !== "stop") cues.push("stop") },
-  }
-  const deps: BrowserVoiceDeps = {
-    openSocket: (id, handlers) => { calls.push("socket"); opened.push(id); const s = new FakeSocket(handlers); sockets.push(s); return s },
-    endSuspended: (id) => { endedSuspended.push(id) },
-    createContext: () => { calls.push("context"); const c = new FakeSessionContext(); contexts.push(c); const resume = c.resume; c.resume = vi.fn(async () => { calls.push("resume"); return resume() }); return c },
-    requestMicrophone: () => {
-      calls.push("microphone")
-      if (micError.value) return Promise.reject(micError.value)
-      const track = new FakeTrack(); tracks.push(track)
-      const stream = { getTracks: () => [track], getAudioTracks: () => [track] } as unknown as MediaStream
-      if (!options.deferMic) return Promise.resolve(stream)
-      return new Promise<MediaStream>((resolve, reject) => { micGates.push({ open: () => resolve(stream), fail: reject }) })
-    },
-    startCapture: async (_ctx, stream, onFrame) => {
-      if (options.deferCapture) await new Promise<void>((resolve, reject) => { captureGates.push({ open: resolve, fail: reject }) })
-      sink = onFrame
-      const track = (stream as unknown as { getAudioTracks(): FakeTrack[] }).getAudioTracks()[0]
-      return { track, stop: () => { captureStops(); track.stop() } }
-    },
-    createPlayer: (ctx, onPlayed) => new VoicePlayer(ctx, { onPlayed }),
-    createCuePlayer: () => cuePlayer,
-    doc,
-    mediaSession,
-    wakeLock,
-    createMediaMetadata: () => ({ title: "Voice mode is on" }),
-    createKeepAlive: () => ({ play: () => { keepAlive.push("play") }, pause: () => { keepAlive.push("pause") }, dispose: () => { keepAlive.push("dispose") } }),
-    now: () => clock.now,
-  }
-  const session = new BrowserVoiceSession({ sessionId: options.sessionId ?? "s1", mode: options.mode ?? "hands-free", bargeIn: options.bargeIn ?? true }, deps)
-  return { session, calls, opened, sockets, contexts, tracks, doc, mediaSession, emitCapture: (f) => sink(f), micError, clock, captureStops, cues, startBeeps, micGates, captureGates, wakeLock, keepAlive, endedSuspended }
-}
-
-async function started(options?: Parameters<typeof rig>[0]) {
-  const r = rig(options)
-  await r.session.start()
-  r.sockets[0].serverFrame(READY)
-  return r
-}
+import { pcm } from "./fakes"
+import { FakeSocket, FakeTrack, READY, frameAt, rig, started, type Rig } from "./session-rig"
 
 beforeEach(() => { vi.useRealTimers(); resetVoiceLog() })
 
@@ -552,12 +386,12 @@ describe("stopping", () => {
     expect(r.contexts[0].close).toHaveBeenCalled()
   })
 
-  it("a plain socket drop on a visible page, no suspension and no resume: it ends with a message, and a tap gets back in", async () => {
+  it("a deliberate close on a visible page, no suspension and no resume: it ends with a message, and a tap gets back in", async () => {
     const r = await started()
     expect(r.doc.visibilityState).toBe("visible")
-    r.sockets[0].drop(1006)
+    r.sockets[0].drop(4404)
     // Not left showing "on": the mode is off, the person is told, and nothing keeps capturing.
-    expect(r.session.getSnapshot()).toMatchObject({ status: "off", error: "Voice connection lost." })
+    expect(r.session.getSnapshot()).toMatchObject({ status: "off", error: "This chat no longer exists." })
     expect(r.tracks[0].stopped).toBe(true)
     expect(r.contexts[0].close).toHaveBeenCalled()
     r.emitCapture(frameAt(0.1))
@@ -1126,21 +960,27 @@ describe("suspension and return", () => {
     expect(r.sockets[0].types()).not.toContain("resume")
   })
 
-  it("a socket lost while hidden is not reopened by itself; a tap reopens it and resume follows ready", async () => {
+  it("a socket lost while hidden is not reopened while hidden; with the microphone gone a tap reopens it and resume follows ready", async () => {
     vi.useFakeTimers()
     const r = await started()
     r.doc.set("hidden")
+    r.tracks[0].readyState = "ended"
+    r.tracks[0].emit("ended")
+    r.micError.value = new DOMException("needs a gesture", "NotAllowedError")
     r.clock.now += 90_000
     r.sockets[0].drop(1006)
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(r.sockets).toHaveLength(1) // not while the page is away
     r.doc.set("visible")
     await vi.advanceTimersByTimeAsync(10 * 60_000)
-    expect(r.sockets).toHaveLength(1) // no reconnect without a gesture
+    expect(r.sockets).toHaveLength(1) // no microphone: a tap, not a reconnect
     expect(r.session.getSnapshot()).toMatchObject({ status: "suspended", needsTap: true })
+    r.micError.value = null
 
     r.calls.length = 0
     const tapped = r.session.resumeFromTap()
-    // Inside the tap, before any await: the context is resumed and the socket reopened.
-    expect(r.calls).toEqual(["resume", "socket"])
+    // Inside the tap, before any await: the context is resumed, the microphone asked for again and the socket reopened.
+    expect(r.calls).toEqual(["resume", "microphone", "socket"])
     await tapped
     expect(r.sockets).toHaveLength(2)
     expect(r.session.getSnapshot().status).toBe("connecting")
@@ -1157,11 +997,15 @@ describe("suspension and return", () => {
     vi.useFakeTimers()
     const r = await started()
     r.doc.set("hidden")
+    r.tracks[0].readyState = "ended"
+    r.tracks[0].emit("ended")
+    r.micError.value = new DOMException("needs a gesture", "NotAllowedError")
     r.clock.now += 90_000
     r.sockets[0].drop(1006)
     r.doc.set("visible")
     await vi.advanceTimersByTimeAsync(100)
     expect(r.session.getSnapshot()).toMatchObject({ status: "suspended", needsTap: true })
+    r.micError.value = null
     const tapped = r.session.resumeFromTap()
     r.clock.now += 500 // still inside the return grace
     await tapped
@@ -1452,18 +1296,19 @@ describe("paused state and resume without a reload", () => {
 })
 
 describe("reconnecting", () => {
-  it("never opens a second socket without a user gesture, whatever the close", async () => {
+  it.each([1000, 1005, 4400, 4401, 4404, 4409, 4429])("never opens a second socket after a deliberate close (%i)", async (code) => {
     vi.useFakeTimers()
     const r = await started()
-    r.sockets[0].drop(1006)
+    r.sockets[0].drop(code)
     await vi.advanceTimersByTimeAsync(60 * 60_000)
     expect(r.sockets).toHaveLength(1)
     expect(r.session.getSnapshot().status).toBe("off")
+    expect(r.alerts).toEqual([])
   })
 
   it("starting again after a close is a fresh run", async () => {
     const r = await started()
-    r.sockets[0].drop(1006)
+    r.sockets[0].drop(4404)
     await r.session.start()
     expect(r.sockets).toHaveLength(2)
     expect(r.contexts).toHaveLength(2)
@@ -1765,9 +1610,10 @@ class HalfOpenConnection implements GatewaySocketConnection {
   onclose: ((e: CloseEvent) => void) | null = null
   onerror: ((e: Event) => void) | null = null
   closeCalls = 0
+  closeCodes: number[] = []
   addEventListener() {}
   send() {}
-  close() { this.closeCalls++ }
+  close(code?: number) { this.closeCalls++; if (code !== undefined) this.closeCodes.push(code) }
   receive(data: unknown) { this.onmessage?.(new MessageEvent("message", { data })) }
 }
 
@@ -1790,7 +1636,7 @@ describe("a connection that dies silently (keepalive)", () => {
     return { ...r, connection: connections[0] }
   }
 
-  it("ends voice with 'Voice connection lost.' after the timeout and releases the microphone and audio", async () => {
+  it("takes silence for a lost connection after the timeout and starts getting it back, with the microphone left running", async () => {
     const r = await silent(10_000)
     expect(r.session.getSnapshot().status).toBe("on")
     vi.advanceTimersByTime(20_000)
@@ -1798,12 +1644,12 @@ describe("a connection that dies silently (keepalive)", () => {
     expect(r.tracks[0].stopped).toBe(false)
     vi.advanceTimersByTime(10_000)
     const state = r.session.getSnapshot()
-    expect(state.status).toBe("off")
-    expect(state.error).toBe("Voice connection lost.")
-    expect(r.tracks[0].stopped).toBe(true)
-    expect(r.captureStops).toHaveBeenCalledTimes(1)
-    expect(r.contexts[0].close).toHaveBeenCalled()
-    expect(r.connection.closeCalls).toBeGreaterThanOrEqual(1)
+    expect(state).toMatchObject({ status: "connecting", error: null, notice: "Connection lost. Reconnecting…" })
+    expect(r.tracks[0].stopped).toBe(false)
+    expect(r.captureStops).not.toHaveBeenCalled()
+    expect(r.contexts[0].close).not.toHaveBeenCalled()
+    // The dead raw socket is let go with the reconnecting code, never as the client ending the conversation.
+    expect(r.connection.closeCodes).toEqual([4001])
   })
 
   it("keeps voice on while keepalive frames arrive", async () => {
@@ -1889,12 +1735,12 @@ describe("start, stop and start again", () => {
     expect(live(r)).toHaveLength(0)
   })
 
-  it("after an error ends a run (a lost connection, a detach, a refused microphone) a tap starts the next", async () => {
+  it("after an error ends a run (a refused connection, a detach, a refused microphone) a tap starts the next", async () => {
     const r = rig()
     await r.session.start()
     r.sockets[0].serverFrame(READY)
-    r.sockets[0].drop(1006)
-    expect(r.session.getSnapshot()).toMatchObject({ status: "off", error: "Voice connection lost." })
+    r.sockets[0].drop(4429)
+    expect(r.session.getSnapshot()).toMatchObject({ status: "off", error: "Too many voice connections are open on this gateway." })
     await r.session.start()
     r.sockets[1].serverFrame(READY)
     r.sockets[1].serverFrame({ type: "detached", reason: "taken_over" })

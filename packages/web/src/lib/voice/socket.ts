@@ -2,6 +2,7 @@ import {
   VOICE_AUDIO_HEADER_BYTES,
   VOICE_AUDIO_KIND,
   VOICE_MAX_INPUT_FRAME_BYTES,
+  VOICE_PING_TIMEOUT_MS,
   VOICE_PROTOCOL_VERSION,
   type VoiceClientFrame,
   type VoiceMode,
@@ -30,6 +31,8 @@ export interface VoiceSocketHandlers {
 
 export interface VoiceSocketOptions {
   mode: VoiceMode
+  /** Open with `?resume=1`: this connection takes back a conversation whose connection was lost (a reconnect attempt). */
+  resume?: boolean
   /** Opens the underlying socket; defaults to the active gateway transport, so the native shell works. */
   open?: (path: string) => GatewaySocketConnection
 }
@@ -37,7 +40,7 @@ export interface VoiceSocketOptions {
 /** The `type` of every frame the gateway may send; anything else is ignored rather than trusted. */
 const SERVER_FRAME_TYPES: ReadonlySet<string> = new Set([
   "ready", "vad", "transcript", "stop_playback", "turn", "segment_start", "segment_end",
-  "holding", "background", "missed", "metrics", "error", "detached", "keepalive",
+  "holding", "background", "missed", "metrics", "error", "detached", "keepalive", "pong",
 ])
 
 /** The connection is lost after this many keepalive intervals with no inbound message of any kind. */
@@ -50,6 +53,11 @@ const MIN_KEEPALIVE_MS = 1000
 const END_SUSPENDED_WAIT_MS = 5_000
 /** A close code for a connection the client gave up on; the browser never reports this one itself. */
 const KEEPALIVE_LOST_CODE = 1006
+/**
+ * The close code of a connection the client lets go of because it is getting a new one: the gateway treats it as a
+ * lost connection (it keeps what was not heard) and not as an ending. Not a code the browser reports itself.
+ */
+export const VOICE_RECONNECTING_CLOSE = 4001
 
 export function parseServerFrame(text: string): VoiceServerFrame | null {
   let value: unknown
@@ -80,6 +88,7 @@ export class VoiceSocket {
   private closed = false
   private lastInbound = Date.now()
   private watchdog: ReturnType<typeof setInterval> | null = null
+  private pingDeadline: ReturnType<typeof setTimeout> | null = null
   private keepaliveMs: number | null = null
   // Diagnostics only: none of this feeds back into behaviour.
   private readonly createdAt = voiceNow()
@@ -98,11 +107,11 @@ export class VoiceSocket {
   ) {}
 
   static open(sessionId: string, handlers: VoiceSocketHandlers, options: VoiceSocketOptions): VoiceSocket {
-    const path = `/ws/voice/${encodeURIComponent(sessionId)}`
+    const path = `/ws/voice/${encodeURIComponent(sessionId)}${options.resume ? "?resume=1" : ""}`
     const raw = options.open ? options.open(path) : gatewayTransport().openSocket(path)
     raw.binaryType = "arraybuffer"
     const voice = new VoiceSocket(raw, handlers, sessionId)
-    voiceLog.info("socket_connecting", { session: sessionId, mode: options.mode })
+    voiceLog.info("socket_connecting", { session: sessionId, mode: options.mode, resume: options.resume === true })
     raw.onopen = () => {
       voice.openedAt = voiceNow()
       voiceLog.info("socket_open", { session: sessionId, connect_ms: voice.openedAt - voice.createdAt })
@@ -148,6 +157,22 @@ export class VoiceSocket {
     return true
   }
 
+  /**
+   * Asks the gateway whether this connection is alive, for a client that has a reason to doubt it. Nothing at all
+   * arriving within `VOICE_PING_TIMEOUT_MS` takes the connection for lost, as the watchdog does. A ping already
+   * waiting keeps its deadline: a second one never extends it. Only for a gateway whose `ready` said `ping: true`.
+   */
+  ping(id: number): boolean {
+    if (!this.send({ type: "ping", id })) return false
+    if (this.pingDeadline === null) {
+      this.pingDeadline = setTimeout(() => {
+        this.pingDeadline = null
+        this.lose("ping timeout")
+      }, VOICE_PING_TIMEOUT_MS)
+    }
+    return true
+  }
+
   /** One 20 ms PCM16 frame. Oversized frames are refused here rather than closing the socket. */
   sendAudio(pcm: Int16Array): boolean {
     if (!this.isOpen || pcm.byteLength > VOICE_MAX_INPUT_FRAME_BYTES) {
@@ -173,15 +198,9 @@ export class VoiceSocket {
 
   private receive(data: unknown): void {
     if (this.closed) return
-    this.lastInbound = Date.now()
-    this.noteInbound()
+    this.heard()
     if (typeof data === "string") {
-      const frame = parseServerFrame(data)
-      if (!frame) this.logIgnoredText(data)
-      else this.logFrame(frame)
-      if (frame?.type === "ready") this.armWatchdog(frame.keepaliveMs)
-      // A keepalive only proves the connection is alive, which recording the arrival above has done.
-      if (frame && frame.type !== "keepalive") this.handlers.onFrame(frame)
+      this.receiveText(data)
     } else if (data instanceof ArrayBuffer) {
       const chunk = parseAudioFrame(data)
       if (chunk) {
@@ -193,6 +212,22 @@ export class VoiceSocket {
     } else {
       voiceLog.warn("frame_ignored", { kind: Object.prototype.toString.call(data) })
     }
+  }
+
+  private receiveText(data: string): void {
+    const frame = parseServerFrame(data)
+    if (!frame) this.logIgnoredText(data)
+    else this.logFrame(frame)
+    if (frame?.type === "ready") this.armWatchdog(frame.keepaliveMs)
+    // A keepalive or a pong only proves the connection is alive, which recording the arrival has done.
+    if (frame && frame.type !== "keepalive" && frame.type !== "pong") this.handlers.onFrame(frame)
+  }
+
+  /** Any message at all proves the connection alive: the watchdog's clock starts again and a ping is answered. */
+  private heard(): void {
+    this.lastInbound = Date.now()
+    this.clearPingDeadline()
+    this.noteInbound()
   }
 
   // ── diagnostics ───────────────────────────────────────────────────────────
@@ -208,6 +243,10 @@ export class VoiceSocket {
 
   private logFrame(frame: VoiceServerFrame): void {
     this.jsonIn += 1
+    if (frame.type === "pong") {
+      voiceLog.debug("pong_in", { id: frame.id })
+      return
+    }
     if (frame.type === "keepalive") {
       const now = voiceNow()
       const gap = this.lastKeepaliveAt === null ? null : now - this.lastKeepaliveAt
@@ -315,7 +354,7 @@ export class VoiceSocket {
         this.lastInbound = now
         return
       }
-      if (now - this.lastInbound >= limit) this.lose()
+      if (now - this.lastInbound >= limit) this.lose("keepalive timeout")
     }, every)
   }
 
@@ -325,19 +364,26 @@ export class VoiceSocket {
   }
 
   /** No message for too long: close the raw socket if it will still listen, and end through the ordinary close path. */
-  private lose(): void {
+  private lose(reason: "keepalive timeout" | "ping timeout"): void {
     this.stopWatchdog()
     if (this.closed) return
-    voiceLog.warn("watchdog_lost", { silent_ms: Date.now() - this.lastInbound, keepalive_ms: this.keepaliveMs })
+    voiceLog.warn("watchdog_lost", { reason, silent_ms: Date.now() - this.lastInbound, keepalive_ms: this.keepaliveMs })
     // Finish first: a real socket's own `close` event arrives later (or never) and must not change the reason.
-    this.finish(KEEPALIVE_LOST_CODE, "keepalive timeout")
-    try { this.socket.close(1000, "keepalive timeout") } catch { /* already gone */ }
+    this.finish(KEEPALIVE_LOST_CODE, reason)
+    // Not 1000: the gateway reads that as the client ending the conversation, and a lost connection must keep it.
+    try { this.socket.close(VOICE_RECONNECTING_CLOSE, "reconnecting") } catch { /* already gone */ }
+  }
+
+  private clearPingDeadline(): void {
+    if (this.pingDeadline !== null) clearTimeout(this.pingDeadline)
+    this.pingDeadline = null
   }
 
   private finish(code: number, reason: string): void {
     if (this.closed) return
     this.closed = true
     this.stopWatchdog()
+    this.clearPingDeadline()
     this.logClose(code, reason)
     this.handlers.onClose({ code, reason })
   }
@@ -350,6 +396,7 @@ function describeClientFrame(frame: VoiceClientFrame): Record<string, string | n
     case "barge_in": return { segment: frame.segmentId, played_ms: frame.playedMs }
     case "played": return { segment: frame.segmentId }
     case "resume": return { suspended_ms: frame.suspendedMs }
+    case "ping": return { id: frame.id }
     default: return {}
   }
 }

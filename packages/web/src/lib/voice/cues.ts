@@ -19,6 +19,13 @@ import type { PlayerAudioContext, PlayerBuffer, PlayerSource } from "./player"
  * A third sound, the start cue, is not one of these loops: three short high beeps played once, the moment voice
  * mode is live and listening (see `START_CUE`). It is the same synthesis, played on the same cue path.
  *
+ * Three more sounds are alerts about the connection itself, one-shots like the start cue: `lost` (two falling notes) the
+ * moment a running connection is taken for lost and the client starts getting it back, `reconnected` (three rising
+ * notes) when it is back, `gave_up` (two low, long falling notes) when the client stops trying (see `ALERT_PATTERNS`).
+ * They are not ambient progress sounds, so they ignore `cues.enabled` and play at no less than the default volume:
+ * a silent lost connection is the failure they exist to prevent. They sound beside the loops, never through the
+ * speech player, and the contract (specs/009-voice-mode/contracts/voice-socket.md) says when each plays.
+ *
  * Echo: a cue never goes through `VoicePlayer`, so it never arms the barge-in
  * detector (which only listens while speech is playing); it is silenced the
  * moment speech is audible or the user is heard; and it is quiet and made of
@@ -73,6 +80,25 @@ export const START_CUE: CuePattern = {
   blips: [0, 1, 2].map((n) => ({ atMs: 40 + n * 120, durMs: 60, hz: 1760 })),
 }
 
+export type VoiceAlert = "lost" | "reconnected" | "gave_up"
+
+/** How long each alert sounds: where its last note ends. */
+export const ALERT_MS: Record<VoiceAlert, number> = { lost: 390, reconnected: 360, gave_up: 610 }
+
+/**
+ * The connection alerts, the same envelope and synthesis as the cues. `lost`: two falling notes (988 Hz, then 659 Hz).
+ * `reconnected`: three rising notes (659, 880, 1319 Hz). `gave_up`: two low, long falling notes (440 Hz, then 330 Hz).
+ * All distinct from the start cue's three equal 1760 Hz beeps. The same recipes are in `cues.rs`.
+ */
+export const ALERT_PATTERNS: Record<VoiceAlert, CuePattern> = {
+  lost: { loopMs: ALERT_MS.lost, blips: [{ atMs: 30, durMs: 140, hz: 988 }, { atMs: 210, durMs: 180, hz: 659 }] },
+  reconnected: {
+    loopMs: ALERT_MS.reconnected,
+    blips: [{ atMs: 30, durMs: 80, hz: 659 }, { atMs: 140, durMs: 80, hz: 880 }, { atMs: 250, durMs: 110, hz: 1319 }],
+  },
+  gave_up: { loopMs: ALERT_MS.gave_up, blips: [{ atMs: 30, durMs: 200, hz: 440 }, { atMs: 290, durMs: 320, hz: 330 }] },
+}
+
 /** Share of a note's length spent rising; the rest is a slower, gentler fall, so a note swells and fades like a soft bell. */
 const ATTACK = 0.3
 
@@ -89,6 +115,11 @@ export function renderCueLoop(cue: VoiceCue, sampleRate: number): Float32Array {
 /** The start cue: three beeps, once, as mono floats with a peak of at most 1. */
 export function renderStartCue(sampleRate: number): Float32Array {
   return renderPattern(START_CUE, sampleRate)
+}
+
+/** A connection alert, once, as mono floats with a peak of at most 1. */
+export function renderAlert(alert: VoiceAlert, sampleRate: number): Float32Array {
+  return renderPattern(ALERT_PATTERNS[alert], sampleRate)
 }
 
 function renderPattern(pattern: CuePattern, sampleRate: number): Float32Array {
@@ -170,6 +201,13 @@ export interface VoiceCuePlayerLike {
   set(cue: VoiceCue | null, volume: number): void
   /** Plays the start cue (three beeps) once, beside whatever loop is running. Returns how long it sounds, in ms. */
   playStart(volume: number): number
+  /**
+   * Plays a connection alert once, beside whatever loop is running, and returns how long from now until it has
+   * finished, in ms. It plays whatever `cues.enabled` says, at `max(volume, DEFAULT_CUE_SETTINGS.volume)`. An alert
+   * never overlaps or cuts another: one asked for while an earlier one still sounds starts when that one ends (a
+   * reconnect within 250 ms of the loss), and the returned time includes that wait.
+   */
+  playAlert(alert: VoiceAlert, volume: number): number
   dispose(): void
 }
 
@@ -187,6 +225,8 @@ export class VoiceCuePlayer implements VoiceCuePlayerLike {
   private running: Running | null = null
   private readonly buffers = new Map<VoiceCue, PlayerBuffer>()
   private readonly startCues = new Set<() => void>()
+  /** On the audio context's clock, in seconds: when the alert that was started last has finished. */
+  private alertsFreeAt = 0
 
   constructor(private readonly ctx: CueAudioContext, private readonly sampleRate = 24_000) {}
 
@@ -200,7 +240,20 @@ export class VoiceCuePlayer implements VoiceCuePlayerLike {
   }
 
   playStart(volume: number): number {
-    const samples = renderStartCue(this.sampleRate)
+    this.playOnce(renderStartCue(this.sampleRate), volume, this.ctx.currentTime)
+    return START_CUE_MS
+  }
+
+  playAlert(alert: VoiceAlert, volume: number): number {
+    const now = this.ctx.currentTime
+    const at = Math.max(now, this.alertsFreeAt)
+    this.playOnce(renderAlert(alert, this.sampleRate), Math.max(volume, DEFAULT_CUE_SETTINGS.volume), at)
+    this.alertsFreeAt = at + ALERT_MS[alert] / 1000
+    return Math.round((this.alertsFreeAt - now) * 1000)
+  }
+
+  /** One-shot, starting at `at` on the context's clock: not a loop, and stopped with the player. */
+  private playOnce(samples: Float32Array, volume: number, at: number): void {
     const buffer = this.ctx.createBuffer(1, samples.length, this.sampleRate)
     buffer.getChannelData(0).set(samples)
     const source = this.ctx.createBufferSource()
@@ -217,8 +270,7 @@ export class VoiceCuePlayer implements VoiceCuePlayerLike {
     }
     const stop = () => { try { source.stop() } catch { /* already stopped */ } }
     this.startCues.add(stop)
-    source.start(this.ctx.currentTime)
-    return START_CUE_MS
+    source.start(at)
   }
 
   dispose(): void {
