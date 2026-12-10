@@ -20,6 +20,7 @@ import {
 } from '@/lib/tool-summary'
 import { copyText } from '@/platform'
 import { newTabHref, useGatewayMediaSrc } from '@/lib/use-gateway-media-src'
+import { ImageLightbox } from '@/components/ui/image-lightbox'
 import { cn } from '@/lib/utils'
 import '../code-block-chrome.css'
 import './tool-call-card.css'
@@ -434,8 +435,30 @@ function ResultPanel({ toolCall, kind, head, output, input }: { toolCall: string
   )
 }
 
+const TILE_FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]'
+
+/** A picture that opens in the app's own viewer: where the shell has no tab to open. */
+function ViewerTile({ image, children }: { image: ToolImageView; children: ReactNode }) {
+  const [viewing, setViewing] = useState(false)
+  const item = { id: image.url, url: image.url, name: image.name }
+  return (
+    <>
+      <button
+        type="button"
+        data-testid="tool-image-viewer-button"
+        aria-label={`Open ${image.name}`}
+        onClick={() => setViewing(true)}
+        className={cn('block max-w-full cursor-zoom-in rounded-[var(--radius-md)] border-none bg-transparent p-0', TILE_FOCUS)}
+      >
+        {children}
+      </button>
+      {viewing && <ImageLightbox image={item} gallery={[item]} onNavigate={() => {}} onClose={() => setViewing(false)} />}
+    </>
+  )
+}
+
 /**
- * One picture a call returned. The thumbnail is a link that opens the picture itself, full size, in a
+ * One picture a call returned. In a browser the thumbnail is a link that opens the picture itself, full size, in a
  * new tab: the gateway serves it to a signed-in reader, so the tab needs nothing the page has not got.
  */
 function ToolImageTile({ image }: { image: ToolImageView }) {
@@ -460,7 +483,7 @@ function ToolImageTile({ image }: { image: ToolImageView }) {
       className="block max-h-[320px] max-w-full rounded-[var(--radius-md)] object-contain"
     />
   )
-  if (!href) return picture
+  if (!href) return media.src ? <ViewerTile image={image}>{picture}</ViewerTile> : picture
   return (
     <a
       data-testid="tool-image-link"
@@ -469,7 +492,7 @@ function ToolImageTile({ image }: { image: ToolImageView }) {
       rel="noopener noreferrer"
       title="Open in a new tab"
       aria-label={`Open ${image.name} in a new tab`}
-      className="group relative inline-block max-w-full cursor-zoom-in rounded-[var(--radius-md)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+      className={cn('group relative inline-block max-w-full cursor-zoom-in rounded-[var(--radius-md)]', TILE_FOCUS)}
     >
       {picture}
       <span

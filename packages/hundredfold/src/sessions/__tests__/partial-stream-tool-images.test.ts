@@ -117,6 +117,8 @@ describe("GET /api/files/:id for a stored picture", () => {
     expect(inline.headers.get("content-type")).toBe("image/png");
     expect(inline.headers.get("content-disposition")).toMatch(/^inline/);
     expect(inline.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(inline.headers.get("cache-control")).toMatch(/^private/);
+    expect((await fetch(`${base}${url}`)).headers.get("cache-control")).toMatch(/^public/);
     expect(inline.headers.get("content-security-policy")).toContain("sandbox");
     expect(Buffer.from(await inline.arrayBuffer()).equals(PNG)).toBe(true);
   });

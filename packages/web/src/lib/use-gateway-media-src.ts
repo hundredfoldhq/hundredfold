@@ -40,14 +40,15 @@ export interface GatewayMediaSrc {
 }
 
 /**
- * Where "open in a new tab" points for a gateway file. A browser asks the gateway for the picture shown in the tab
- * (`?inline=1`: without it the file route answers as a download); the native shell has no gateway origin to open, so it
- * opens the blob it already fetched. Undefined while that fetch is in flight, or for an address that is not a gateway file.
+ * Where "open in a new tab" points for a gateway file: the address a browser asks the gateway for, with `?inline=1`
+ * (without it the file route answers as a download). Undefined where there is no such tab: the native shell serves its
+ * pages from its own origin and keeps the gateway credential, and it refuses `blob:` and new windows, so the picture
+ * opens in the app's own viewer there. Also undefined for an address that is not a gateway file (only the file route
+ * answers `?inline=1`) and while a native fetch is in flight.
  */
 export function newTabHref(url: string, media: GatewayMediaSrc): string | undefined {
-  // Only the file route knows to answer `?inline=1`; another route's picture may answer as a download.
   if (!url.startsWith("/api/files/")) return undefined
-  if (media.src !== url) return media.src
+  if (media.src !== url) return undefined
   return `${url}${url.includes("?") ? "&" : "?"}inline=1`
 }
 

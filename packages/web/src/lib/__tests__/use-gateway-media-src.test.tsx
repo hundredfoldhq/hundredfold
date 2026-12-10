@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { renderHook, waitFor } from "@testing-library/react"
-import { useGatewayMediaSrc } from "../use-gateway-media-src"
+import { newTabHref, useGatewayMediaSrc } from "../use-gateway-media-src"
 import { installGatewayTransport, type GatewayTransport } from "../gateway-transport"
 
 function nativeTransport(request: GatewayTransport["request"], profileId = "native:https://gw.example"): GatewayTransport {
@@ -43,6 +43,18 @@ describe("useGatewayMediaSrc", () => {
   it("keeps the plain URL in a browser", () => {
     const { result } = renderHook(() => useGatewayMediaSrc("/api/files/a"))
     expect(result.current).toEqual({ src: "/api/files/a", failed: false })
+  })
+
+  it("points a new tab at the inline picture in a browser, and nowhere in the native shell (which refuses blob: and new windows)", async () => {
+    const browser = renderHook(() => useGatewayMediaSrc("/api/files/a"))
+    expect(newTabHref("/api/files/a", browser.result.current)).toBe("/api/files/a?inline=1")
+    expect(newTabHref("/api/work-items/x/attachments/y", { src: "/api/work-items/x/attachments/y", failed: false })).toBeUndefined()
+
+    setNative()
+    restore = installGatewayTransport(nativeTransport(vi.fn(async () => png())))
+    const native = renderHook(() => useGatewayMediaSrc("/api/files/native-b"))
+    await waitFor(() => expect(native.result.current.src).toBe("blob:test/0"))
+    expect(newTabHref("/api/files/native-b", native.result.current)).toBeUndefined()
   })
 
   it("fetches a gateway path through the transport in the native shell and yields a blob URL", async () => {

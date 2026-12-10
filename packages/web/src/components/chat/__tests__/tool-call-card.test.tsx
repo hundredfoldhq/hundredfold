@@ -1,3 +1,4 @@
+import "@/test/preload-dialogs"
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
@@ -8,6 +9,7 @@ import { api } from '@/lib/api'
 import { FileLinkSessionContext } from '../file-link-session-context'
 import { ToolCallCard } from '../tool-call-card'
 import { toolDetailFromWire } from '@/lib/tool-summary'
+import { installGatewayTransport } from '@/lib/gateway-transport'
 
 /** The tool chip's card: what the call was about at a glance, and its input and result once opened. */
 
@@ -310,6 +312,35 @@ describe('a tool call that returned pictures', () => {
     fireEvent.error(screen.getByTestId('tool-image'))
     expect(screen.getByTestId('tool-image-failed').textContent).toContain('tool-image.png')
     expect(screen.queryByTestId('tool-image-link')).toBeNull()
+  })
+
+  it('opens the picture in the app viewer, not a dead new-tab link, where the shell has no tab to open', async () => {
+    ;(window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {}
+    const request = vi.fn(async () => new Response(new Blob(['png'], { type: 'image/png' }), { status: 200 }))
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test/shot')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const restore = installGatewayTransport({
+      profile: { id: 'native:https://gw.example', origin: 'https://gw.example' },
+      httpUrl: (path) => `https://gw.example${path}`,
+      socketUrl: (path) => `wss://gw.example${path}`,
+      openSocket: vi.fn(),
+      request,
+      navigate: vi.fn(),
+    })
+    try {
+      render(<ToolCallCard toolCall="mcp__browser__screenshot" detail={{ images: [{ url: '/api/files/native-shot', name: 'tool-image.png' }] }} running={false} />)
+      const open = await screen.findByTestId('tool-image-viewer-button')
+      expect(screen.queryByTestId('tool-image-link')).toBeNull()
+      expect(document.querySelector('a[target="_blank"]')).toBeNull()
+      fireEvent.click(open)
+      expect(screen.getByTestId('attachment-lightbox')).toBeTruthy()
+      // The viewer offers no tab either: it would be as dead as the tile's link.
+      expect(screen.queryByTestId('attachment-lightbox-new-tab')).toBeNull()
+    } finally {
+      restore()
+      delete (window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__
+      vi.restoreAllMocks()
+    }
   })
 
   it('shows no picture for a failed call', () => {

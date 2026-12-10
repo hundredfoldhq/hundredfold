@@ -1309,7 +1309,10 @@ export async function handleFilesRequest(
             ETag: etag,
             "Last-Modified": stat.mtime.toUTCString(),
           }),
-      ...(inlineImage ? { "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox" } : {}),
+      // A picture shown in a tab can be a screenshot of anything: a shared cache must not keep it.
+      ...(inlineImage
+        ? { "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox", ...(lowFallback ? {} : { "Cache-Control": "private, max-age=31536000, immutable" }) }
+        : {}),
     };
     // Conditional GET → 304 with no body (validators only). Cheaper than re-streaming.
     if (!lowFallback && isFileNotModified(req.headers, etag, stat.mtimeMs)) {

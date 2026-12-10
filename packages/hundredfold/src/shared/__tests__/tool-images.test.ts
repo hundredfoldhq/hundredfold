@@ -89,6 +89,11 @@ describe("a picture's result as a card's output", () => {
     expect(JSON.stringify(parts)).not.toContain(b64(PNG));
   });
 
+  it("keeps the text of an image record that carries no bytes to show (a remote URL, a description)", () => {
+    const parts = toolEndParts({ input: {}, output: { type: "image", url: "https://example.com/a.png", description: "chart" }, isError: false });
+    expect(parts.toolDetail?.output).toContain("chart");
+  });
+
   it("keeps a screenshot tool's text and drops its picture from the text", () => {
     const shot = [{ type: "text", text: "Captured" }, { type: "image", source: { type: "base64", media_type: "image/png", data: b64(PNG) } }];
     expect(toolOutputText(shot)).toBe("Captured");
