@@ -157,10 +157,29 @@ describe("endings", () => {
     // A notice of its own (replies missed while away) is not cleared by a later ready.
     const missed = run([frame({ type: "missed", messageIds: ["m"] }), frame(READY)], reconnecting)
     expect(missed.notice).toMatch(/while you were away/)
-    // One that gives up ends as a lost connection.
+    // One that gives up (it stops with no close code while still reconnecting) says it could not reconnect.
     const lost = run([{ type: "native-state", state: "stopped", reason: "socket_closed" }], reconnecting)
     expect(lost.status).toBe("off")
-    expect(lost.error).toBe("Voice connection lost.")
+    expect(lost.error).toBe(GAVE_UP_MESSAGE)
+    // A deliberate ending while reconnecting keeps its own reason.
+    const taken = run([{ type: "native-state", state: "stopped", reason: "socket_closed", code: 4409 }], reconnecting)
+    expect(taken.error).toMatch(/in use/)
+    const closed = run([{ type: "native-state", state: "stopped", reason: "socket_closed", code: 1000 }], reconnecting)
+    expect(closed.error).toBe("Voice connection lost.")
+  })
+
+  it("the shell's lost connection while the user was being heard says what they said was not sent, and keeps saying so once back", () => {
+    const reconnecting = run([{ type: "native-state", state: "connecting", reason: "reconnecting", unsent: true }], on())
+    expect(reconnecting.notice).toBe(RECONNECTING_UNSENT_NOTICE)
+    const back = run([frame(READY)], reconnecting)
+    expect(back.status).toBe("on")
+    expect(back.notice).toBe(UNSENT_NOTICE)
+    const gaveUp = run([{ type: "native-state", state: "stopped", reason: "socket_closed" }], reconnecting)
+    expect(gaveUp.error).toBe(GAVE_UP_MESSAGE)
+  })
+
+  it("a stop with no close code that is not a give-up is still a lost connection", () => {
+    expect(run([{ type: "native-state", state: "stopped", reason: "socket_closed" }], on()).error).toBe("Voice connection lost.")
   })
 
   it("a listener's pause held through a reconnection is still the listener's pause once the gateway is ready again", () => {

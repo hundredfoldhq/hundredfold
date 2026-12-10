@@ -353,7 +353,7 @@ export class NativeVoiceSession implements VoiceController {
     const native = asNativeState(raw)
     const frame = native ? null : parseServerFrame(typeof raw === "string" ? raw : JSON.stringify(raw))
     this.logForwarded(raw, native, frame)
-    if (native) this.store.dispatch({ type: "native-state", state: native.state, reason: native.reason, code: native.code })
+    if (native) this.store.dispatch({ type: "native-state", state: native.state, reason: native.reason, code: native.code, unsent: native.unsent === true })
     else if (frame) this.store.dispatch({ type: "frame", frame, now: this.now() })
     // A run the shell or gateway ended while the button was held leaves nothing held.
     if (this.store.snapshot.status === "off") this.talking = false

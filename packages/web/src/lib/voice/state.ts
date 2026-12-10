@@ -82,7 +82,7 @@ export type VoiceAction =
   | { type: "closed"; code: number; reason: string; requested: boolean }
   | { type: "suspended" }
   | { type: "user-paused" }
-  | { type: "native-state"; state: NativeStateEvent["state"]; reason?: NativeStateEvent["reason"]; code?: number }
+  | { type: "native-state"; state: NativeStateEvent["state"]; reason?: NativeStateEvent["reason"]; code?: number; unsent?: boolean }
   | { type: "reconnecting"; unsent: boolean }
   | { type: "resumed" }
   | { type: "needs-tap" }
@@ -114,8 +114,10 @@ const NATIVE_CLOSE_MESSAGES: Record<number, string> = {
   [VOICE_CLOSE.sessionGone]: "This chat no longer exists.",
 }
 
-function nativeStopError(a: ActionOf<"native-state">): string | null {
+function nativeStopError(state: VoiceUiState, a: ActionOf<"native-state">): string | null {
   if (a.reason === "socket_closed" && a.code !== undefined && NATIVE_CLOSE_MESSAGES[a.code]) return NATIVE_CLOSE_MESSAGES[a.code]
+  // The shell ran out of time getting a lost connection back: it stops with no close code while still reconnecting.
+  if (a.reason === "socket_closed" && a.code === undefined && isReconnectingNotice(state.notice)) return GAVE_UP_MESSAGE
   return a.reason ? (NATIVE_STOP_ERRORS[a.reason] ?? null) : null
 }
 
@@ -157,6 +159,10 @@ const DETACH_MESSAGES: Record<VoiceDetachReason, string | null> = {
   access_lost: "You no longer have access to this chat.",
   shutdown: "The gateway is restarting.",
   ended: null,
+}
+
+function isReconnectingNotice(notice: string | null): boolean {
+  return notice === RECONNECTING_NOTICE || notice === RECONNECTING_UNSENT_NOTICE
 }
 
 /** The notice once the gateway is ready again: "Reconnecting…" is over, that the user was not heard is not. */
@@ -243,7 +249,7 @@ function nativeState(state: VoiceUiState, a: ActionOf<"native-state">): VoiceUiS
   switch (a.state) {
     case "paused": return nativePaused(state, a)
     case "running": return state.status === "paused" || state.status === "user-paused" ? { ...state, status: state.ready ? "on" : "connecting", notice: null } : state
-    case "stopped": return state.hungUp ? ended(state, { hungUp: true }) : ended(state, { error: nativeStopError(a) })
+    case "stopped": return state.hungUp ? ended(state, { hungUp: true }) : ended(state, { error: nativeStopError(state, a) })
     case "connecting": return nativeReconnecting(state, a)
   }
 }
@@ -251,7 +257,8 @@ function nativeState(state: VoiceUiState, a: ActionOf<"native-state">): VoiceUiS
 /** The shell lost its connection and is getting it back on its own: say so until the gateway is ready again. */
 function nativeReconnecting(state: VoiceUiState, a: ActionOf<"native-state">): VoiceUiState {
   if (a.reason !== "reconnecting" || state.status === "off") return state
-  return { ...state, status: "connecting", turn: "idle", tool: null, holding: null, vadSpeaking: false, partial: "", notice: RECONNECTING_NOTICE }
+  const notice = a.unsent ? RECONNECTING_UNSENT_NOTICE : RECONNECTING_NOTICE
+  return { ...state, status: "connecting", turn: "idle", tool: null, holding: null, vadSpeaking: false, partial: "", notice }
 }
 
 /** The browser lost its connection and is getting it back on its own; `unsent`: the user was being heard when it went. */

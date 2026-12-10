@@ -142,7 +142,8 @@ by a system interruption:
 `reason` is optional. `code` is present only with `reason: "socket_closed"` and carries the
 WebSocket close code, so the web can say why: `4409` voice in use by someone else, `4429`
 attachment limit, `4401` access lost, `4404` session gone (see voice-socket.md). `unsent` is present (true) only
-with `connecting` / `reconnecting`, when the user was being heard at the loss. Error codes
+with `connecting` / `reconnecting`, when the user was being heard at the loss. A `stopped` / `socket_closed` with no
+`code` while the web is showing a reconnection is the run giving up, and the web says it could not reconnect. Error codes
 follow the shell's existing kebab-case convention for native errors. A gateway never emits `native_state`, so it lives in the web's
 shell types, not in `voice-protocol.ts`.
 
