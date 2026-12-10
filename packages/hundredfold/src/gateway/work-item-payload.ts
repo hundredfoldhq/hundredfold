@@ -12,6 +12,7 @@ import { isWorkItemKept, keptSet } from "../work-items/kept.js";
 import { getWorkItemRecovery, recoveryByItem } from "../work-items/recovery-rows.js";
 import { isRecoverySweptStatus, isReviewAddresseeReason } from "../work-items/recovery.js";
 import { addresseeOfParent, reviewAddressee, type ReviewAddressee } from "../work-items/review-addressee.js";
+import { dependencyWaitOn, dependencyWaitsFor } from "../work-items/dependency-wait.js";
 import { initDb } from "../shared/db.js";
 
 /** The wire projections of a Todo the API routes return: one compact shape for
@@ -24,7 +25,11 @@ import { initDb } from "../shared/db.js";
 function attentionLaneOf(
   item: WorkItem,
   recovery = getWorkItemRecovery(item.id),
+  waitingOn?: readonly string[],
 ): string | null {
+  // Waiting on other work is nobody's desk: the blockers' owners are already on it, and a
+  // recovery row left by the run that declared the block must not put it on one.
+  if (waitingOn && waitingOn.length > 0) return null;
   // the recovery sweep only visits RECOVERY_SWEPT_STATUSES, so a row
   // left behind by a move to backlog (or a terminal) is stale — reading it here
   // kept a lane the Todo no longer had a reason for.
@@ -55,8 +60,11 @@ export function compactWorkItem(
     sprints?: Map<string, SprintRef | null>;
     kept: Set<string>;
     recovery?: Map<string, import("../work-items/recovery.js").WorkItemRecovery>;
+    /** What each dependency wait on the page waits on (`dependencyWaitsFor`). */
+    waitingOn?: Map<string, string[]>;
   },
 ): Record<string, unknown> {
+  const waitingOn = extras?.waitingOn ? extras.waitingOn.get(item.id) : dependencyWaitOn(item.id);
   return {
     id: item.id,
     title: item.title,
@@ -80,9 +88,10 @@ export function compactWorkItem(
     blocked: extras ? extras.blocked.has(item.id) : isBlocked(item.id),
     kept: extras ? extras.kept.has(item.id) : isWorkItemKept(initDb(), item.id),
     sessionRef: sessionRef(item),
-    attentionLane: attentionLaneOf(item, extras?.recovery?.get(item.id)),
+    attentionLane: attentionLaneOf(item, extras?.recovery?.get(item.id), waitingOn),
     reviewAddressee: reviewAddressee(item),
     ...stopCause(item),
+    ...(waitingOn ? { waitingOn } : {}),
     updatedAt: item.updatedAt,
   };
 }
@@ -97,6 +106,8 @@ export function workItemPagePayload(page: ReturnType<typeof queryWorkItems>): Re
     sprints: sprintRefs(ids),
     kept: keptSet(initDb(), ids),
     recovery: recoveryByItem(ids),
+    // Only a blocked Todo can be a dependency wait, so a page with none asks nothing.
+    waitingOn: dependencyWaitsFor(page.workItems.filter((item) => item.status === "blocked").map((item) => item.id)),
   };
   const members = membersNamed(page.workItems.map((item) => item.humanAssignee));
   return {
@@ -160,6 +171,7 @@ function isInstanceOwner(identity: string): boolean {
 }
 
 export function fullWorkItemPayload(item: WorkItem): Record<string, unknown> {
+  const waitingOn = dependencyWaitOn(item.id);
   const events = listWorkItemEvents(item.id);
   const comments = commentsTail(item.id);
   const members = membersNamed([item.createdBy, item.humanAssignee, ...events.map((event) => event.actor), ...comments.comments.map((comment) => comment.author)]);
@@ -176,10 +188,13 @@ export function fullWorkItemPayload(item: WorkItem): Record<string, unknown> {
     kept: isWorkItemKept(initDb(), item.id),
     // Additive: the same stop cause and attention lane the compact row carries,
     // so the task page can say why a blocked Todo stopped as the card does.
-    attentionLane: attentionLaneOf(item),
+    attentionLane: attentionLaneOf(item, undefined, waitingOn),
     // Additive: who this Todo's review is addressed to, as the compact row carries it.
     reviewAddressee: reviewAddressee(item),
     ...stopCause(item),
+    // Additive: the open blockers, then the open sub-tasks, a dependency wait waits on (at most five);
+    // absent for every other Todo.
+    ...(waitingOn ? { waitingOn } : {}),
     // Additive: the reason a blocked Todo states, from the blocker comment its move rested on
     // (or the note an earlier move carried); null while it is not blocked.
     blockReason: blockReasonOf(item, events),

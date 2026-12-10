@@ -196,8 +196,8 @@ describe("the blocker comment must tag who the Todo waits on", () => {
     it("leaves a dependency block alone, tag or no tag", async () => {
       const item = todo();
       expect((await block(item, "Waiting on the schema change to land.", { blockKind: "dependency" })).status).toBe(200);
-      // A dependency block requeues the Todo until what it waits on lands, instead of resting it on a person.
-      expect(store.getWorkItem(item.id)?.status).toBe("backlog");
+      // A dependency block rests the Todo in blocked, waiting on other work rather than on a person.
+      expect(store.getWorkItem(item.id)?.status).toBe("blocked");
     });
 
     it("holds every other kind to the tag", async () => {

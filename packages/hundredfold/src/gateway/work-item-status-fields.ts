@@ -67,10 +67,9 @@ function parseAuthorityFlags(
 /** The park, if the move can hold one. A park only survives a move that stops
  *  the Todo: everywhere else transition() deletes it with the write,
  *  so it is refused rather than reported as a park that is gone before the
- *  response is sent. `dependency` routes a block back to the queue, so it
- *  cannot carry one either. */
-function parsePark(body: Record<string, unknown>, target: string, blockKind: BlockKind | undefined): string | undefined | Refusal {
-  const refused = parkRefusal(body.parkedUntil, target, blockKind);
+ *  response is sent. Any kind of block stops the Todo, `dependency` included. */
+function parsePark(body: Record<string, unknown>, target: string): string | undefined | Refusal {
+  const refused = parkRefusal(body.parkedUntil, target);
   return refused ? refuse(400, refused) : parseParkedUntil(body.parkedUntil) ?? undefined;
 }
 
@@ -80,11 +79,10 @@ function parsePark(body: Record<string, unknown>, target: string, blockKind: Blo
 function parseStopCause(
   body: Record<string, unknown>,
   target: string,
-  blockKind: BlockKind | undefined,
 ): { stopCause: TodoStopCause | undefined } | Refusal {
   const unblockHint = parseUnblockHint(body.unblockHint);
   if (unblockHint === null) return refuse(400, UNBLOCK_HINT_ERROR);
-  const parkedUntil = parsePark(body, target, blockKind);
+  const parkedUntil = parsePark(body, target);
   if (typeof parkedUntil === "object") return parkedUntil;
   if (!unblockHint && !parkedUntil) return { stopCause: undefined };
   return { stopCause: { ...(parkedUntil ? { parkedUntil } : {}), ...(unblockHint ? { unblockHint } : {}) } };
@@ -102,7 +100,7 @@ export function parseStatusUpdateFields(
   // The kind decides where a block lands, so an unknown one refuses rather than falling back to a default nobody meant.
   const blockKind = parseBlockKind(body.blockKind);
   if (blockKind === null) return refuse(400, BLOCK_KIND_ERROR);
-  const cause = parseStopCause(body, target, blockKind);
+  const cause = parseStopCause(body, target);
   if ("ok" in cause) return cause;
   const flags = parseAuthorityFlags(body, target, operatorLane);
   if ("ok" in flags) return flags;

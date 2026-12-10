@@ -426,6 +426,8 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   kept?: boolean
   /** Optional: older gateways omit it, which reads as the operator. */
   reviewAddressee?: ReviewAddresseeWire
+  /** A dependency wait only (blocked on other work): the open blockers, then the open sub-tasks, at most five Todo ids. Absent otherwise, and on a member's read when they may read none of them. */
+  waitingOn?: string[]
   /** A board member's read only: the Todo left the board they filed it on and they read it as its creator. Never says where it went. */
   movedToAnotherBoard?: boolean
   /** With `movedToAnotherBoard`: whether their role on the board they filed it on lets them comment. */
@@ -575,6 +577,8 @@ export interface WorkItemDetailWire extends TodoStopCauseWire {
   kept?: boolean
   /** Who this Todo's review is addressed to (optional: older gateways omit it). */
   reviewAddressee?: ReviewAddresseeWire
+  /** As on the compact row: what a dependency wait waits on; absent for any other Todo. */
+  waitingOn?: string[]
   /** Null for a board member: cost is not theirs to see. */
   spendUsd: number | null
   events: WorkItemEventWire[]

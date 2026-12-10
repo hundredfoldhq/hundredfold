@@ -81,7 +81,6 @@ describe("update_work_item — stop cause", () => {
   it.each([
     ["a backlog move", { status: "backlog" }],
     ["an executing move", { status: "executing" }],
-    ["a dependency block", { status: "blocked", blockKind: "dependency" }],
   ])("refuses a park on %s locally, in the route's own words", async (_label, move) => {
     const { calls, ctx } = stub();
     const args = { id: "JIN-1", parkedUntil: "2026-10-01T00:00:00.000Z", ...move };
@@ -92,6 +91,15 @@ describe("update_work_item — stop cause", () => {
     expect(route).toMatchObject({ ok: false, status: 400, error: PARKED_UNTIL_NEEDS_STOP });
     expect((mcp as Error).message).toBe(PARKED_UNTIL_NEEDS_STOP);
     expect(calls).toEqual([]);
+  });
+
+  it("sends a park on a dependency block to the gateway, which accepts it", async () => {
+    const { calls, ctx } = stub();
+    const args = { id: "JIN-1", status: "blocked", blockKind: "dependency", parkedUntil: "2026-10-01T00:00:00.000Z" };
+
+    expect(parseStatusUpdateFields(args, "blocked", false)).toMatchObject({ ok: true, blockKind: "dependency", stopCause: { parkedUntil: "2026-10-01T00:00:00.000Z" } });
+    await tool("update_work_item").handler(args, ctx);
+    expect(calls).toHaveLength(1);
   });
 
   it("gives the unknown key the same message the HTTP route gives it", async () => {

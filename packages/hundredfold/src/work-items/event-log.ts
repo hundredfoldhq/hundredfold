@@ -61,6 +61,11 @@ export const HUMAN_ACTOR = 'operator';
  *  back in the queue. A clock decided the move, on a date somebody
  *  chose when they parked it, so it is neither derived nor an agent's word. */
 export const PARK_EXPIRY_ACTOR = 'park-expiry';
+/** Actor recorded when the sweep sends a `dependency`-blocked Todo back to the
+ *  queue because everything blocking it is done. The blocking session's own
+ *  receipts predate that decision, so it raises an evidence floor like a
+ *  park's expiry does. */
+export const DEPENDENCY_RELEASE_ACTOR = 'policy:dependency-release';
 /** Actor recorded when a Workflow run reflects its own lifecycle onto its bound
  *  Todo. Derived, not declared: a status a phase set on purpose outranks it. */
 export const WORKFLOW_RUN_ACTOR = 'workflow:run';
@@ -227,15 +232,16 @@ function parseDetail(raw: string | null): Record<string, unknown> | undefined {
 }
 
 /** Actors whose status moves raise the reconciler's evidence floor. */
-const EVIDENCE_FLOOR_ACTORS: readonly string[] = [HUMAN_ACTOR, PARK_EXPIRY_ACTOR];
+const EVIDENCE_FLOOR_ACTORS: readonly string[] = [HUMAN_ACTOR, PARK_EXPIRY_ACTOR, DEPENDENCY_RELEASE_ACTOR];
 
 /**
  * When this Todo was last put somewhere by a decision the attempt receipts must
  * not overrule, or undefined if it never was. Two kinds count: the operator
  * moving it himself — on his own surface, or through a session that
  * carries his lane (the remote connector), whose event is marked
- * `detail.operatorLane` because its actor stays that session — and an expired
- * park putting it back in the queue. Any event carrying a `to_status` counts — a status change and an
+ * `detail.operatorLane` because its actor stays that session — and the sweeps
+ * that put it back in the queue on their own: an expired park, and a dependency
+ * wait whose blockers are all done. Any event carrying a `to_status` counts — a status change and an
  * escalation are both a decision about where the item belongs.
  *
  * The reconciler reads this as an evidence floor: attempt receipts older than

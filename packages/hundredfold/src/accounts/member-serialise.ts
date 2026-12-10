@@ -4,6 +4,7 @@ import { listAttachments, type WorkItemAttachment } from "../work-items/attachme
 import { blockReasonOf, type TodoBlockReason } from "../work-items/block-reason.js";
 import { commentsTail, type WorkItemComment } from "../work-items/comments.js";
 import { recoveryByItem } from "../work-items/recovery-rows.js";
+import { dependencyWaitOn, dependencyWaitsFor } from "../work-items/dependency-wait.js";
 import { getWorkItemLabels, labelSets, type Label } from "../work-items/labels.js";
 import { memberDisplayName, memberIdOf, outwardComment, isMemberIdentity } from "../work-items/member-identity.js";
 import { listRelations, blockedSet } from "../work-items/relations.js";
@@ -189,12 +190,20 @@ function movedMarker(item: Pick<WorkItem, "id" | "rootId" | "department">, viewe
 
 type CompactExtras = Parameters<typeof compactWorkItem>[1];
 
+/** The Todos a dependency wait waits on, kept only where the reader may read them (the rule relations follow); the
+ *  field is absent when none is left, so a member never learns a Todo they cannot open exists. */
+function memberWaitingOn(waitingOn: readonly string[] | undefined, viewer: Viewer): { waitingOn?: string[] } {
+  const readable = (waitingOn ?? []).filter((id) => viewer.holdsTodo(id));
+  return readable.length > 0 ? { waitingOn: readable } : {};
+}
+
 /** One compact board row for a member. */
 function memberCompact(item: WorkItem, extras: CompactExtras, viewer: Viewer): Record<string, unknown> {
   // `sessionRef` is a session field: removed, not nulled.
-  const { sessionRef: _sessionRef, ...row } = compactWorkItem(item, extras);
+  const { sessionRef: _sessionRef, waitingOn, ...row } = compactWorkItem(item, extras);
   return {
     ...row,
+    ...memberWaitingOn(waitingOn as string[] | undefined, viewer),
     labels: memberLabels(row.labels as Label[], viewer),
     createdBy: memberWho(item.createdBy, viewer),
     humanAssignee: memberHuman(item.humanAssignee, viewer),
@@ -216,6 +225,7 @@ export function memberPagePayload(page: ReturnType<typeof queryWorkItems>, viewe
     kept: new Set<string>(),
     // One query for the page, as the operator's list reads it, rather than one per row (the lane itself is not shown to members).
     recovery: recoveryByItem(ids),
+    waitingOn: dependencyWaitsFor(page.workItems.filter((item) => item.status === "blocked").map((item) => item.id)),
   };
   const workItems = page.workItems.map((item) => memberCompact(item, extras, viewer));
   // As the operator's list does: the names of the people the rows name, so a reader can say who they are.
@@ -419,6 +429,7 @@ export function memberDetailPayload(viewer: Viewer, item: WorkItem): Record<stri
     // text is theirs too; who stated it goes through the same actor rule as every other author.
     blockReason: memberBlockReason(item, viewer),
     ...stop,
+    ...memberWaitingOn(dependencyWaitOn(item.id), viewer),
   };
 }
 

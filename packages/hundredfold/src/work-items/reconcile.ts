@@ -15,6 +15,7 @@ import { expireWorkItemClaims } from './claims.js';
 import { collectAttemptEvidence, type SessionStatus, type WorkItemAttemptEvidence } from './attempt-evidence.js';
 import { closeOrphanedWorkItemRuns, closeRunsForSettledSessions } from './runs.js';
 import { releaseExpiredParks } from './park-expiry.js';
+import { releaseFinishedDependencies } from './dependency-release.js';
 import { logger } from '../shared/logger.js';
 
 export type { WorkItemAttemptEvidence } from './attempt-evidence.js';
@@ -251,6 +252,11 @@ export function reconcileWorkItemsOnStartup(): number {
     if (unparked > 0) {
       logger.info(`Re-queued ${unparked} Todo(s) whose park had run out`);
     }
+    // Same reason: a dependency wait whose blockers finished while the gateway was down.
+    const finished = releaseFinishedDependencies();
+    if (finished > 0) {
+      logger.info(`Re-queued ${finished} Todo(s) whose blockers are all done`);
+    }
     const { checked, changed } = reconcileActiveWorkItems();
     if (changed > 0) {
       logger.info(`Reconciled ${changed} work item(s) from linked session state (of ${checked} non-sticky)`);
@@ -279,6 +285,9 @@ export function startWorkItemReconciler(intervalMs: number = DEFAULT_RECONCILE_I
       // else ends one, so without this it sits in `blocked` until a human looks.
       const unparked = releaseExpiredParks();
       if (unparked > 0) logger.info(`Re-queued ${unparked} Todo(s) whose park had run out`);
+      // A dependency wait ends when its blockers are done; nothing else tells the Todo.
+      const finished = releaseFinishedDependencies();
+      if (finished > 0) logger.info(`Re-queued ${finished} Todo(s) whose blockers are all done`);
       reconcileActiveWorkItems();
       // Sticky Todos are outside the sweep above, so their rows are closed here
       // or never — a cancel mid-delegation must not strand an open attempt.

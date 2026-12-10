@@ -15,9 +15,9 @@ import { transition } from './transitions.js';
  * to come back and move it, and forgetting was silent.
  *
  * So the sweep does the move the park promised: once `parkedUntil` has passed,
- * the Todo goes back to the work queue the same way a `dependency` block does
- * (`blocks.ts`): `backlog`, keeping its assignee, where a dispatch, the
- * board walk and the operator can see it. The transition deletes the
+ * the Todo goes back to the work queue the same way a finished `dependency`
+ * wait does (`dependency-release.ts`): `backlog`, keeping its assignee, where a
+ * dispatch, the board walk and the operator can see it. The transition deletes the
  * stop cause, as leaving `blocked` always does, so a released park cannot be
  * released twice.
  */

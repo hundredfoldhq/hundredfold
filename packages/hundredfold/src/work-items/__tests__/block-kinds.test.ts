@@ -37,13 +37,13 @@ const unblock = (id: string) => tr.transition(id, "executing", AGENT, { agent: t
 const record = (id: string) => blocks.readBlockRecord(db, id);
 
 describe("typed block kinds — routing", () => {
-  it("routes a dependency block back to the queue, not in front of a human", () => {
-    // Always the backlog, owned or not: an owned Todo waits there with its assignee.
+  it("rests a dependency block in blocked like any other kind, owned or not", () => {
     const owned = mk("executing", { assignee: "platform-worker" });
-    expect(block(owned.id, "dependency").item).toMatchObject({ status: "backlog", assignee: "platform-worker" });
+    expect(block(owned.id, "dependency").item).toMatchObject({ status: "blocked", assignee: "platform-worker" });
+    expect(record(owned.id)).toMatchObject({ kind: "dependency", recurrences: 0 });
 
     const unassigned = mk("executing");
-    expect(block(unassigned.id, "dependency").item.status).toBe("backlog");
+    expect(block(unassigned.id, "dependency").item.status).toBe("blocked");
   });
 
   it.each(["needs_input", "capability", "transient"] as const)("parks a %s block in blocked", (kind) => {
@@ -113,38 +113,39 @@ describe("the unblock-loop breaker", () => {
     expect(store.listWorkItemEvents(wi.id).some((e) => e.kind === "escalated")).toBe(false);
   });
 
-  // transition()'s same-status shortcut returns before writing anything, and it
-  // compares the REQUESTED status. A dependency block on an already-blocked Todo
-  // requests `blocked` while routing to `backlog`, so the shortcut would swallow
-  // both the move and the count — the breaker installed, and silent.
-  it("does not let the same-status shortcut swallow a dependency block", () => {
+  // transition()'s same-status shortcut returns before writing anything: a re-block of a Todo that is
+  // already blocked is a no-op for every kind, apart from restating a kind that differs from the record.
+  it("a re-block of an already-blocked Todo counts nothing and writes no event", () => {
     const wi = mk("executing", { assignee: "platform-worker" });
-    tr.transition(wi.id, "blocked", AGENT, { agent: true, blockKind: "needs_input" });
+    block(wi.id, "dependency");
     const events = store.listWorkItemEvents(wi.id).length;
 
-    const routed = tr.transition(wi.id, "blocked", AGENT, { agent: true, blockKind: "dependency" });
+    const again = block(wi.id, "dependency");
 
-    expect(routed.item.status).toBe("backlog");
-    expect(store.listWorkItemEvents(wi.id)).toHaveLength(events + 1);
+    expect(again.item.status).toBe("blocked");
+    expect(again.escalated).toBe(false);
+    expect(store.listWorkItemEvents(wi.id)).toHaveLength(events);
     expect(record(wi.id)).toMatchObject({ kind: "dependency", recurrences: 0 });
   });
 
-  it("counts a block whose routed target is the status the Todo is already in", () => {
+  it("counts a dependency block that comes back after an unblock, and escalates the third", () => {
     const wi = mk("backlog", { assignee: "platform-worker" });
 
     const first = block(wi.id, "dependency");
-    expect(first.item.status).toBe("backlog");
+    expect(first.item.status).toBe("blocked");
     expect(record(wi.id)).toMatchObject({ kind: "dependency", recurrences: 0 });
     expect(store.listWorkItemEvents(wi.id).at(-1)).toMatchObject({
       kind: "status_change",
       fromStatus: "backlog",
-      toStatus: "backlog",
+      toStatus: "blocked",
       actor: AGENT,
     });
 
-    expect(block(wi.id, "dependency").item.status).toBe("backlog");
+    unblock(wi.id);
+    expect(block(wi.id, "dependency").item.status).toBe("blocked");
     expect(record(wi.id)).toMatchObject({ kind: "dependency", recurrences: 1 });
 
+    unblock(wi.id);
     const third = block(wi.id, "dependency");
     expect(third.item.status).toBe("blocked");
     expect(third.escalated).toBe(true);

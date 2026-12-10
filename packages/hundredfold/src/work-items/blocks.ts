@@ -8,8 +8,8 @@ export const BLOCK_KINDS = ["dependency", "needs_input", "capability", "transien
 export type BlockKind = (typeof BLOCK_KINDS)[number];
 
 /** What a block means when its caller did not say. Surfacing to a human is the
- *  safe default; defaulting to `dependency` would put work back in a queue
- *  nobody asked to have it back in. */
+ *  safe default; defaulting to `dependency` would tell the board the Todo is
+ *  waiting on other work nobody named. */
 export const DEFAULT_BLOCK_KIND: BlockKind = "needs_input";
 
 /** Same-kind recurrences a Todo may accumulate before the block routes to
@@ -44,7 +44,7 @@ export interface WorkItemBlock {
 }
 
 export interface ResolvedBlock extends WorkItemBlock {
-  /** Where this block actually lands, which is not always `blocked`. */
+  /** Where this block lands: always `blocked`. */
   target: WorkItemStatus;
   /** The loop breaker fired: this kind has come back once too often. */
   escalated: boolean;
@@ -72,9 +72,11 @@ export function readBlockRecord(db: DatabaseType, workItemId: string): WorkItemB
 /**
  * Decide what a block does to the Todo. The count is 0 for a first block or a
  * change of kind — a different problem is a new problem, not a repeat — and one
- * higher otherwise. A repeat too many ends at the operator; a `dependency` goes
- * back to the work queue, because waiting on other work is not a question for a
- * human; every other kind parks in `blocked`.
+ * higher otherwise. A repeat too many ends at the operator as an escalation;
+ * every kind, `dependency` included, lands in `blocked`. A `dependency` wait is
+ * on other work rather than a person, which the board reads from the kind and
+ * `dependency-wait.ts`, and `dependency-release.ts` sends it back to the queue
+ * once its blockers are done.
  *
  * Reads inside the caller's transaction and writes nothing: `recordBlock`
  * commits the decision once the status write has succeeded.
@@ -83,8 +85,7 @@ export function resolveBlock(db: DatabaseType, item: WorkItem, kind: BlockKind):
   const previous = readBlockRecord(db, item.id);
   const recurrences = previous?.kind === kind ? previous.recurrences + 1 : 0;
   if (recurrences >= BLOCK_RECURRENCE_LIMIT) return { kind, recurrences, target: "blocked", escalated: true };
-  const target = kind === "dependency" ? "backlog" : "blocked";
-  return { kind, recurrences, target, escalated: false };
+  return { kind, recurrences, target: "blocked", escalated: false };
 }
 
 /** Record the block attempt. `first_blocked_at` survives both an unblock and a
@@ -96,6 +97,18 @@ export function recordBlock(db: DatabaseType, workItemId: string, block: WorkIte
      ON CONFLICT(work_item_id) DO UPDATE SET
        kind = excluded.kind, recurrences = excluded.recurrences, last_blocked_at = excluded.last_blocked_at`,
   ).run(workItemId, block.kind, block.recurrences, at, at);
+}
+
+/** Re-block of a Todo that is already blocked, naming a kind other than the one
+ *  on record: the same stop, understood differently, so the record follows it
+ *  and the count starts again (a different problem is a new problem). Writes the
+ *  record only; the Todo does not move and no event is appended. Returns whether
+ *  it wrote. */
+export function restateBlockKind(db: DatabaseType, workItemId: string, kind: BlockKind, at: string): boolean {
+  const previous = readBlockRecord(db, workItemId);
+  if (previous?.kind === kind) return false;
+  recordBlock(db, workItemId, { kind, recurrences: 0 }, at);
+  return true;
 }
 
 /** Clear on successful completion only — the one outcome that says the blocks
