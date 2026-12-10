@@ -1,3 +1,4 @@
+# Output of `orca-ide --help` from Orca v1.4.304 (Orca is MIT-licensed, (c) Lovecast Inc.), kept as evidence.
 orca-ide
 
 Usage: orca-ide <command> [options]
