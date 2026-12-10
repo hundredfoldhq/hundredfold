@@ -144,6 +144,7 @@ function acceptSocket(req: IncomingMessage, socket: Duplex, head: Buffer, deps: 
       if (isBinary) attachment.onBinary(toBuffer(data));
       else attachment.onText(toBuffer(data).toString("utf8"));
     });
+    ws.on("pong", () => attachment.onPong(ws as unknown as VoiceSocket));
     const gone = (code: number): void => deps.hub.socketClosed(attachment, ws as unknown as VoiceSocket, code);
     // ws raises `error` first and then `close`, and on the server side that close reports 1006 even when ws itself ended the
     // connection with 1009 (a frame over the size limit). The error is the only place the real code shows: keep it, and

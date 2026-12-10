@@ -332,6 +332,10 @@ A network change (walking out of wifi range, switching between wifi and mobile d
 | iPhone and iPad | Safari suspends the page's microphone and audio when the screen locks. On return you are told voice mode was suspended, replies that finished meanwhile are spoken, and listening resumes (a tap if the browser asks for one). | Keeps listening, speaking and accepting interruptions with the screen locked, with a lock-screen control to stop it. |
 | Android | Varies by browser and version: some keep the page running, some suspend it, and the same recovery applies. | Keeps listening, speaking and accepting interruptions with the screen locked, with a notification that has a Stop action. |
 
+## When the network changes
+
+The gateway keeps a voice conversation for ten minutes after its client vanishes, so a client that lost its connection (a switch from Wi-Fi to mobile data, a dead zone) can reconnect on its own and carry on. The gateway sends a WebSocket ping every ten seconds and ends a connection that answered none for three intervals, as a lost one: the conversation is kept, with the replies the client did not report playing, and the ten minutes start. A client that comes back first (`?resume=1`) takes over its own conversation, never `4409`; a different user still gets `4409`. Replies it did not hear are announced as missed and spoken once on return. What the user was saying when the connection went is not sent unless they had already finished the sentence: speech still being heard is dropped, speech that had ended is recognised and sent as usual. Clients may also send `ping` and are answered with `pong` at once, to check a connection after a network change.
+
 ## Dictation
 
 The dictation microphones in Notes and Todo quick capture, and the voice notes the Telegram connector transcribes, use voice mode's speech-to-text. There is no second speech engine to install or configure: whichever provider `voice.stt` names (the local Parakeet, OpenAI, or an OpenAI-compatible server) transcribes them, in `voice.language`.

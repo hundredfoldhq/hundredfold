@@ -192,6 +192,7 @@ export class VoiceHub {
       providers: this.providersFor(config),
       deps: this.deps,
       onEnd: (ended) => this.remove(ended),
+      onSocketLost: (lost, socket) => this.socketClosed(lost, socket, 1006),
     });
     this.attachments.set(request.sessionId, attachment);
     this.trace.info("hub_created", { session: request.sessionId, att: attachment.id, attachments: this.attachments.size });
@@ -215,9 +216,9 @@ export class VoiceHub {
 
   /** The socket of an attachment closed: it ends or waits for its client. */
   socketClosed(attachment: VoiceAttachment, socket: VoiceSocket, code: number): void {
-    attachment.onSocketClosed(socket, code);
+    const handled = attachment.onSocketClosed(socket, code);
     // Only a client that is still away: a resumed attachment's old socket can close after the new one was adopted.
-    if (attachment.suspendedSince !== null && this.attachments.get(attachment.sessionId) === attachment) {
+    if (handled && attachment.suspendedSince !== null && this.attachments.get(attachment.sessionId) === attachment) {
       this.trace.info("hub_suspend_window", { session: attachment.sessionId, att: attachment.id, window_ms: RESUME_WINDOW_MS });
       this.cancelExpiry(attachment.sessionId);
       this.expiries.set(attachment.sessionId, this.deps.clock.setTimeout(() => attachment.expire(), RESUME_WINDOW_MS));
