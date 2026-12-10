@@ -162,4 +162,4 @@ play even when `cues.enabled` is false, at `max(cues.volume, 0.3)`: the cue sett
 sounds, and a silent lost connection is the failure these alerts exist to prevent. Microphone audio stays
 held back while `reconnected` sounds and for the start cue's tail after it, as for the start cue. The sounds themselves are synthesised
 by the client (web: `packages/web/src/lib/voice/cues.ts`, native: `voice-core/src/cues.rs`), at a
-peak of `0.2 * volume` of full scale, and never go through the speech player.
+peak of `0.16 * volume` of full scale (`CUE_PEAK`), and never go through the speech player.
