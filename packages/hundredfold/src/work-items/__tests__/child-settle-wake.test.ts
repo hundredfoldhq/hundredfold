@@ -159,6 +159,39 @@ describe("a child Todo with no session parent settling", () => {
   });
 });
 
+describe("a child that settles as blocked on a comment", () => {
+  function blockOnComment(childId: string, body: string) {
+    const posted = comments.addComment({ workItemId: childId, body, author: WORKER, authorKind: "employee" });
+    transitions.transition(childId, "blocked", "board-walk", { human: true, detail: { blockerCommentId: posted.id } });
+    return posted;
+  }
+
+  it("quotes the blocker comment on the note line of the wake, clipped to the note cap", () => {
+    const { parent } = parentWithOwner("executing", "error");
+    const child = childOf(parent.id, "blocked on a comment");
+    blockOnComment(child.id, `Need the vendor key. ${"x".repeat(900)}`);
+
+    wake.flushChildSettles(parent.id, deps);
+
+    const reason = deps.redispatch.mock.calls[0]![1];
+    const line = reason.split("\n").find((l: string) => l.startsWith("  note: "))!;
+    expect(line.startsWith("  note: Need the vendor key. xxx")).toBe(true);
+    expect(line.length).toBe("  note: ".length + 500);
+    expect(line.endsWith("…")).toBe(true);
+  });
+
+  it("carries no note line once the comment is deleted", () => {
+    const { parent } = parentWithOwner("executing", "error");
+    const child = childOf(parent.id, "blocked on a deleted comment");
+    const posted = blockOnComment(child.id, "Need the vendor key.");
+    comments.tombstoneComment(posted.id, { author: WORKER, authorKind: "employee", operator: false });
+
+    wake.flushChildSettles(parent.id, deps);
+
+    expect(deps.redispatch.mock.calls[0]![1]).not.toContain("note:");
+  });
+});
+
 describe("the parent's owner has no session to wake", () => {
   it.each([
     ["errored", { status: "error" as const }],

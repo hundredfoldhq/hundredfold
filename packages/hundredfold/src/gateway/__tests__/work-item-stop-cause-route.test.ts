@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { api, ctx, makeReq, makeRes, operatorHeaders, reg, store, toolHeaders } from "./helpers/work-items-route-harness.js";
+import { api, ctx, makeReq, makeRes, operatorHeaders, postBlockerComment, reg, store, toolHeaders } from "./helpers/work-items-route-harness.js";
 import { readStopCause } from "../../work-items/stop-cause.js";
 import { initDb } from "../../shared/db.js";
 
@@ -13,7 +13,10 @@ describe("POST /api/work-items/:id/status — stop cause", () => {
 
   async function post(itemId: string, body: Record<string, unknown>) {
     const cap = makeRes();
-    await api.handleApiRequest(makeReq("POST", `/api/work-items/${itemId}/status`, body, toolHeaders(session().id)), cap.res, ctx);
+    const mover = session();
+    // A move to blocked rests on a comment its mover posted first.
+    if (body.status === "blocked") postBlockerComment(itemId, mover.id);
+    await api.handleApiRequest(makeReq("POST", `/api/work-items/${itemId}/status`, body, toolHeaders(mover.id)), cap.res, ctx);
     return cap;
   }
 
@@ -38,7 +41,7 @@ describe("POST /api/work-items/:id/status — stop cause", () => {
     ["an array", [{ what: "decide", who: "the operator" }]],
   ])("refuses %s without transitioning", async (_label, unblockHint) => {
     const wi = item("bad hint");
-    const cap = await post(wi.id, { status: "blocked", note: "stuck", unblockHint });
+    const cap = await post(wi.id, { status: "blocked", unblockHint });
 
     expect(cap.status).toBe(400);
     expect(cap.body.error).toMatch(/unblockHint must be an object with non-empty what and who strings, and no other keys/);
@@ -48,7 +51,7 @@ describe("POST /api/work-items/:id/status — stop cause", () => {
 
   it("accepts a valid hint, blocks, and stores it", async () => {
     const wi = item("good hint");
-    const cap = await post(wi.id, { status: "blocked", note: "stuck", unblockHint: hint });
+    const cap = await post(wi.id, { status: "blocked", unblockHint: hint });
 
     expect([cap.status, cap.body.workItem?.status]).toEqual([200, "blocked"]);
     expect(cause(wi.id)).toEqual({ unblockHint: hint });
@@ -56,14 +59,14 @@ describe("POST /api/work-items/:id/status — stop cause", () => {
 
   it("trims the hint it stores, so a padded value cannot read as a different one", async () => {
     const wi = item("padded hint");
-    await post(wi.id, { status: "blocked", note: "stuck", unblockHint: { what: "  decide  ", who: " the operator " } });
+    await post(wi.id, { status: "blocked", unblockHint: { what: "  decide  ", who: " the operator " } });
     expect(cause(wi.id)?.unblockHint).toEqual({ what: "decide", who: "the operator" });
   });
 
   it("stores a park on a block and projects it onto the compact wire", async () => {
     const wi = item("parked");
     const parkedUntil = new Date(Date.now() + 3_600_000).toISOString();
-    const cap = await post(wi.id, { status: "blocked", note: "provider quota", parkedUntil });
+    const cap = await post(wi.id, { status: "blocked", parkedUntil });
 
     expect([cap.status, cap.body.workItem?.status]).toEqual([200, "blocked"]);
     expect(cause(wi.id)).toEqual({ parkedUntil });
@@ -89,7 +92,7 @@ describe("POST /api/work-items/:id/status — stop cause", () => {
     it("returns parkedUntil, unblockHint and attentionLane matching the list row", async () => {
       const wi = item("parked with hint");
       const parkedUntil = new Date(Date.now() + 3_600_000).toISOString();
-      await post(wi.id, { status: "blocked", note: "quota", parkedUntil, unblockHint: hint });
+      await post(wi.id, { status: "blocked", parkedUntil, unblockHint: hint });
 
       const detail = await get(`/api/work-items/${wi.id}`);
       const row = await compactRow(wi.id);
@@ -105,7 +108,7 @@ describe("POST /api/work-items/:id/status — stop cause", () => {
 
     it("drops the park once it has passed and keeps the hint, as the list row does", async () => {
       const wi = item("park passed");
-      await post(wi.id, { status: "blocked", note: "quota", parkedUntil: new Date(Date.now() + 3_600_000).toISOString(), unblockHint: hint });
+      await post(wi.id, { status: "blocked", parkedUntil: new Date(Date.now() + 3_600_000).toISOString(), unblockHint: hint });
       initDb()
         .prepare("UPDATE work_item_stop_cause SET parked_until = ? WHERE work_item_id = ?")
         .run(new Date(Date.now() - 3_600_000).toISOString(), wi.id);
@@ -127,7 +130,7 @@ describe("POST /api/work-items/:id/status — stop cause", () => {
 
   it("refuses a parkedUntil that is not a timestamp", async () => {
     const wi = item("bad park");
-    const cap = await post(wi.id, { status: "blocked", note: "quota", parkedUntil: "when the quota resets" });
+    const cap = await post(wi.id, { status: "blocked", parkedUntil: "when the quota resets" });
 
     expect(cap.status).toBe(400);
     expect(cap.body.error).toMatch(/parkedUntil must be an ISO-8601 timestamp/);
@@ -135,7 +138,7 @@ describe("POST /api/work-items/:id/status — stop cause", () => {
   });
 
   it("needs no hint to block, on the agent lane or the operator PUT lane", async () => {
-    const byAgent = await post(item("agent block").id, { status: "blocked", note: "stuck" });
+    const byAgent = await post(item("agent block").id, { status: "blocked" });
     expect([byAgent.status, byAgent.body.workItem?.status]).toEqual([200, "blocked"]);
     expect(cause(byAgent.body.workItem.id)).toBeUndefined();
 
@@ -145,7 +148,7 @@ describe("POST /api/work-items/:id/status — stop cause", () => {
 
   it("deletes the cause when the operator routes a blocked Todo back to the queue", async () => {
     const wi = item("unblocked");
-    await post(wi.id, { status: "blocked", note: "stuck", unblockHint: hint });
+    await post(wi.id, { status: "blocked", unblockHint: hint });
     expect(cause(wi.id)).toEqual({ unblockHint: hint });
 
     const cap = await put(wi.id, { status: "backlog" });
@@ -155,7 +158,7 @@ describe("POST /api/work-items/:id/status — stop cause", () => {
 
   it("deletes the park when the agent puts a blocked Todo back to work", async () => {
     const wi = item("unparked");
-    await post(wi.id, { status: "blocked", note: "quota", parkedUntil: new Date(Date.now() + 3_600_000).toISOString() });
+    await post(wi.id, { status: "blocked", parkedUntil: new Date(Date.now() + 3_600_000).toISOString() });
     expect(cause(wi.id)?.parkedUntil).toBeTypeOf("string");
 
     const cap = await post(wi.id, { status: "executing" });
@@ -188,7 +191,7 @@ describe("POST /api/work-items/:id/status — stop cause", () => {
 
     it("refuses parkedUntil with blockKind dependency, which re-queues rather than parks (attempt 2)", async () => {
       const wi = backlogItem("park via dependency");
-      const cap = await post(wi.id, { status: "blocked", blockKind: "dependency", note: "date-gated", parkedUntil: until() });
+      const cap = await post(wi.id, { status: "blocked", blockKind: "dependency", parkedUntil: until() });
 
       expect(cap.status).toBe(400);
       expect(cap.body.error).toMatch(/without blockKind dependency/);
@@ -198,7 +201,7 @@ describe("POST /api/work-items/:id/status — stop cause", () => {
     it("parks on a plain block, the one that works (attempt 3)", async () => {
       const wi = backlogItem("park via block");
       const parkedUntil = until();
-      const cap = await post(wi.id, { status: "blocked", note: "date-gated", parkedUntil });
+      const cap = await post(wi.id, { status: "blocked", parkedUntil });
 
       expect([cap.status, cap.body.workItem?.status]).toEqual([200, "blocked"]);
       expect(cause(wi.id)).toEqual({ parkedUntil });
@@ -212,38 +215,37 @@ describe("POST /api/work-items/:id/status — stop cause", () => {
 
     it("moves the date when an agent re-parks a Todo that is already parked", async () => {
       const wi = backlogItem("re-park agent");
-      await post(wi.id, { status: "blocked", note: "date-gated", parkedUntil: until() });
+      await post(wi.id, { status: "blocked", parkedUntil: until() });
       const later = new Date(Date.now() + 20 * 86_400_000).toISOString();
 
-      const cap = await post(wi.id, { status: "blocked", note: "pushed out", parkedUntil: later });
+      const cap = await post(wi.id, { status: "blocked", parkedUntil: later });
       expect([cap.status, cap.body.workItem?.status]).toEqual([200, "blocked"]);
       expect(cause(wi.id)).toEqual({ parkedUntil: later });
     });
 
-    it("moves the date when the operator re-parks with a note, rather than only recording the note", async () => {
+    it("moves the date when the operator re-parks, and records it as a stop restated", async () => {
       const wi = backlogItem("re-park operator");
-      await post(wi.id, { status: "blocked", note: "date-gated", parkedUntil: until() });
+      await post(wi.id, { status: "blocked", parkedUntil: until() });
       const later = new Date(Date.now() + 20 * 86_400_000).toISOString();
 
-      const cap = await put(wi.id, { status: "blocked", note: "not before the 20th", parkedUntil: later });
+      const cap = await put(wi.id, { status: "blocked", parkedUntil: later });
       expect([cap.status, cap.body.workItem?.status]).toEqual([200, "blocked"]);
       expect(cause(wi.id)).toEqual({ parkedUntil: later });
-      const note = store.listWorkItemEvents(wi.id).at(-1);
-      expect(note).toMatchObject({ kind: "note", toStatus: "blocked", actor: "operator" });
-      expect(note?.detail).toMatchObject({ note: "not before the 20th", parkedUntil: later });
+      const restated = store.listWorkItemEvents(wi.id).at(-1);
+      expect(restated).toMatchObject({ kind: "note", toStatus: "blocked", actor: "operator" });
+      expect(restated?.detail).toMatchObject({ parkedUntil: later });
     });
 
-    it("still records the operator's note when the park they re-send is the one already stored", async () => {
+    it("leaves the Todo untouched when the operator re-sends the park already stored", async () => {
       const wi = backlogItem("re-park operator same date");
       const parkedUntil = until();
-      await post(wi.id, { status: "blocked", note: "date-gated", parkedUntil });
+      await post(wi.id, { status: "blocked", parkedUntil });
+      const events = store.listWorkItemEvents(wi.id).length;
 
-      const cap = await put(wi.id, { status: "blocked", note: "checked, still the 1st", parkedUntil });
+      const cap = await put(wi.id, { status: "blocked", parkedUntil });
       expect(cap.status).toBe(200);
       expect(cause(wi.id)).toEqual({ parkedUntil });
-      const note = store.listWorkItemEvents(wi.id).at(-1);
-      expect(note).toMatchObject({ kind: "note", toStatus: "blocked", actor: "operator" });
-      expect(note?.detail).toMatchObject({ note: "checked, still the 1st" });
+      expect(store.listWorkItemEvents(wi.id)).toHaveLength(events);
     });
   });
 });

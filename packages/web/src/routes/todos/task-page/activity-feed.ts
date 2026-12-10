@@ -17,6 +17,7 @@ const FEED_HIDDEN_KINDS = new Set(["comment_added", "comment_edited", "comment_d
  * only the start — the stream has no outcome to show and must not invent one. */
 type FeedEntry =
   | { kind: "comment"; at: string; node: CommentThreadNode }
+  | { kind: "blocked-note"; at: string; event: WorkItemEventWire; note: string }
   | { kind: "event"; at: string; event: WorkItemEventWire }
   | { kind: "run-start"; at: string; run: WorkItemRunWire }
   | { kind: "run-end"; at: string; run: WorkItemRunWire; outcome: WorkItemRunOutcomeWire }
@@ -48,12 +49,37 @@ function isMove(event: WorkItemEventWire): boolean {
   return event.kind === "note" && (event.detail?.reparented != null || event.detail?.childReparented != null)
 }
 
+/** Moves that can carry a stop's reason: a status change, an escalation the gateway recorded (a detected block loop keeps the
+ *  agent's own note), and a same-status note that annotated a stop. */
+const STOP_KINDS = new Set(["status_change", "escalated", "note"])
+/** Blocked, and the retired `escalated` status a boot migration later moved into Blocked: the note sits on the move into it. */
+const STOP_STATUSES = new Set(["blocked", "escalated"])
+
+/** The reason a move into Blocked stored on the move itself, from before the blocker was a comment: a legacy agent note or a
+ *  stop reason the gateway wrote. A move that names its blocker comment has nothing extra to show: the comment is the reason,
+ *  even where the move also carries a note (the gateway's `blockReason` may name the note; the thread has the comment). */
+export function blockedMoveNote(event: WorkItemEventWire): string | null {
+  if (!STOP_STATUSES.has(event.toStatus ?? "") || !STOP_KINDS.has(event.kind)) return null
+  if (typeof event.detail?.blockerCommentId === "string" && event.detail.blockerCommentId) return null
+  const note = typeof event.detail?.note === "string" ? event.detail.note.trim() : ""
+  return note || null
+}
+
+function blockedNoteEntries(events: WorkItemEventWire[]): FeedEntry[] {
+  return events.flatMap((event): FeedEntry[] => {
+    const note = blockedMoveNote(event)
+    return note ? [{ kind: "blocked-note", at: event.createdAt, event, note }] : []
+  })
+}
+
 export function buildFeed(
   events: WorkItemEventWire[],
   comments: WorkItemCommentWire[],
   runs: WorkItemRunWire[],
 ): FeedBlock[] {
+  // Ahead of the audit lines: at one instant the reason reads before the move that it explains, as a comment then a status move does.
   const entries: FeedEntry[] = [
+    ...blockedNoteEntries(events),
     ...events
       .filter((event) => !FEED_HIDDEN_KINDS.has(event.kind) && !impliedByAssignment(event))
       .map((event): FeedEntry => ({ kind: "event", at: event.createdAt, event })),

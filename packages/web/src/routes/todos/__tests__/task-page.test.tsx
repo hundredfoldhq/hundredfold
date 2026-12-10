@@ -1,14 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemDetailWire, WorkItemFullWire, WorkItemTreeNodeWire } from "@/lib/api"
 import TaskPage from "../task-page/task-page"
+import { clearComposerFocusRequests, requestComposerFocus } from "../task-page/composer-focus"
+import { event } from "./fixtures/task-wire"
 import "@/test/preload-menus"
 /* Todos v2 slice 6 stage B — the task page (design-doc §7, task-detail.html).
- * Anatomy: breadcrumb trail from the root tree, banner precedence
- * (blocked only), the banner's asked-for-after
- * reason field (review F6), and the chrome-free rail's read rows. Stage C adds
+ * Anatomy: breadcrumb trail from the root tree, the blocked Todo's reason read
+ * in the thread (never a banner), and the chrome-free rail's read rows. Stage C adds
  * the §8 full-screen push: on mobile the tab bar yields the bottom edge to the
  * fixed comment bar. */
 
@@ -131,6 +132,7 @@ function stubMobileViewport() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  clearComposerFocusRequests()
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
     value: { writeText: writeClipboardText },
@@ -157,7 +159,7 @@ afterEach(() => {
 })
 
 describe("the task page", () => {
-  it("holds ordinary task geometry without reserving a banner until the detail resolves", async () => {
+  it("holds ordinary task geometry until the detail resolves", async () => {
     let resolveDetail!: (detail: WorkItemDetailWire) => void
     getWorkItem.mockImplementation(
       () => new Promise<WorkItemDetailWire>((resolve) => {
@@ -167,7 +169,6 @@ describe("the task page", () => {
     renderTask()
 
     expect(screen.getByTestId("task-page-skeleton")).toBeTruthy()
-    expect(screen.queryByTestId("task-banner-skeleton")).toBeNull()
     expect(screen.queryByTestId("task-details-toggle")).toBeNull()
     expect(screen.getByTestId("task-activity")).toBeTruthy()
 
@@ -178,13 +179,6 @@ describe("the task page", () => {
     expect(screen.queryByTestId("task-details-toggle")).toBeNull()
     expect(screen.getByTestId("task-body")).toBeTruthy()
     expect(screen.getByTestId("task-activity")).toBeTruthy()
-  })
-
-  it("reserves the banner when navigation identifies a banner-bearing task", () => {
-    getWorkItem.mockImplementation(() => new Promise(() => {}))
-    renderTask("/todos/TSK-12", { bannerExpected: true })
-
-    expect(screen.getByTestId("task-banner-skeleton")).toBeTruthy()
   })
 
   it("reserves a two-line mobile title while the detail is pending", () => {
@@ -416,58 +410,167 @@ describe("the task page", () => {
     expect(screen.queryByTestId("task-banner-reject")).toBeNull()
   })
 
-  it("a reason-less blocked item grows the banner reason field; Save PUTs the same status with the note (F6)", async () => {
-    const item = full("TSK-12", { status: "blocked" })
-    getWorkItem.mockResolvedValue(detailOf(item))
-    setWorkItemStatus.mockResolvedValue({ workItem: item, escalated: false })
-    renderTask("/todos/TSK-12", { focusBannerReason: true })
+  describe("a blocked Todo has no banner; its reason is in the thread", () => {
+    const legacyMove = (detail: Record<string, unknown> = { note: "Waiting on vendor keys" }) =>
+      event("e1", "status_change", "2026-07-23T07:00:00.000Z", { fromStatus: "executing", toStatus: "blocked", actor: "mason", detail })
+    const blockerComment = {
+      id: "wic_aaaaaaaaaaaa", workItemId: "TSK-12", parentCommentId: null, authorKind: "employee" as const, author: "mason",
+      body: "Need the vendor keys from the operator", createdAt: "2026-07-23T06:59:00.000Z", editedAt: null, deletedAt: null,
+    }
+    const noBanner = () => {
+      expect(screen.queryByTestId("task-banner-blocked")).toBeNull()
+      expect(screen.queryByTestId("task-banner-reason")).toBeNull()
+      expect(screen.queryByTestId("task-banner-reason-save")).toBeNull()
+      expect(screen.queryByTestId("task-banner-unblock")).toBeNull()
+    }
 
-    const input = await screen.findByTestId("task-banner-reason")
-    await waitFor(() => expect(document.activeElement).toBe(input))
-    fireEvent.change(input, { target: { value: "Waiting on vendor keys" } })
-    fireEvent.click(screen.getByTestId("task-banner-reason-save"))
-    await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-12", "blocked", "Waiting on vendor keys"))
-  })
+    it("renders no banner for a legacy note, and the note once as a comment-shaped entry with its author and time", async () => {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), { events: [legacyMove()] }))
+      renderTask()
 
-  it("an unfinished reason survives losing focus — only a submit commits it", async () => {
-    const item = full("TSK-12", { status: "blocked" })
-    getWorkItem.mockResolvedValue(detailOf(item))
-    setWorkItemStatus.mockResolvedValue({ workItem: item, escalated: false })
-    renderTask("/todos/TSK-12", { focusBannerReason: true })
+      const entry = await screen.findByTestId("activity-blocked-note-e1")
+      noBanner()
+      expect(entry.textContent).toContain("Waiting on vendor keys")
+      expect(entry.textContent).toContain("mason")
+      expect(screen.getAllByText("Waiting on vendor keys")).toHaveLength(1)
+      // It is the thread's entry, not a comment row: no reply, edit or delete.
+      expect(within(entry).queryByRole("button")).toBeNull()
+      expect(screen.queryByTestId("activity-reply-e1")).toBeNull()
+      expect(screen.queryByTestId("activity-edit-start-e1")).toBeNull()
+      expect(screen.queryByTestId("activity-delete-e1")).toBeNull()
+      // The move itself keeps its status whisper.
+      expect(screen.getByTestId("whisper-e1").textContent).toContain("moved it to Blocked")
+    })
 
-    const input = await screen.findByTestId("task-banner-reason")
-    fireEvent.change(input, { target: { value: "Waiting on ven" } })
-    // Switching browser tabs blurs the focused field. That is not a decision.
-    fireEvent.blur(input)
-    expect(setWorkItemStatus).not.toHaveBeenCalled()
-    expect((screen.getByTestId("task-banner-reason") as HTMLInputElement).value).toBe("Waiting on ven")
-  })
+    it("renders a legacy note on a same-status annotate event, and none for a move with no note", async () => {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), {
+        events: [
+          legacyMove({}),
+          event("e2", "note", "2026-07-23T08:00:00.000Z", { fromStatus: "blocked", toStatus: "blocked", actor: "operator", detail: { note: "Chased the vendor" } }),
+        ],
+      }))
+      renderTask()
 
-  it("a blocked item WITH a reason renders it rail-quoted instead of the input", async () => {
-    const item = full("TSK-12", { status: "blocked" })
-    getWorkItem.mockResolvedValue(detailOf(item, {
-      events: [{
-        id: "e1", workItemId: "TSK-12", kind: "status_change", fromStatus: "executing",
-        toStatus: "blocked", actor: "mason", detail: { note: "Waiting on vendor keys" },
-        createdAt: "2026-07-23T07:00:00.000Z",
-      }],
-    }))
-    renderTask()
+      const entry = await screen.findByTestId("activity-blocked-note-e2")
+      expect(entry.textContent).toContain("Chased the vendor")
+      expect(entry.textContent).toContain("You")
+      expect(screen.queryByTestId("activity-blocked-note-e1")).toBeNull()
+    })
 
-    const banner = await screen.findByTestId("task-banner-blocked")
-    expect((banner).textContent).toContain("Waiting on vendor keys")
-    expect(screen.queryByTestId("task-banner-reason")).toBeNull()
+    it("adds nothing for a move that names its blocker comment: the comment is the reason, with no banner", async () => {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), {
+        events: [legacyMove({ blockerCommentId: blockerComment.id, note: "Need the vendor keys from the operator" })],
+        comments: { comments: [blockerComment], total: 1 },
+        blockReason: { text: blockerComment.body, source: "comment", commentId: blockerComment.id, actor: "mason", at: blockerComment.createdAt },
+      }))
+      renderTask()
+
+      expect(await screen.findByTestId(`activity-comment-${blockerComment.id}`)).toBeTruthy()
+      noBanner()
+      expect(screen.queryByTestId("activity-blocked-note-e1")).toBeNull()
+      expect(screen.getAllByText(blockerComment.body)).toHaveLength(1)
+      expect(screen.getByTestId("whisper-e1").textContent).toContain("moved it to Blocked")
+    })
+
+    it("renders no banner for a blocked Todo with no recorded reason at all", async () => {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), { events: [legacyMove({})] }))
+      renderTask()
+
+      await screen.findByTestId("task-page-grid")
+      noBanner()
+      expect(screen.queryByTestId("activity-blocked-note-e1")).toBeNull()
+    })
+
+    it("lands with the comment composer focused after a move to Blocked, and sends no status write", async () => {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), { events: [legacyMove({})] }))
+      requestComposerFocus("TSK-12")
+      renderTask()
+
+      const composer = await screen.findByTestId("composer-input")
+      await waitFor(() => expect(document.activeElement).toBe(composer))
+      expect(setWorkItemStatus).not.toHaveBeenCalled()
+    })
+
+    it("focuses the composer of a thread already on screen when a move into Blocked asks for it", async () => {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), { events: [legacyMove({})] }))
+      renderTask()
+
+      const composer = await screen.findByTestId("composer-input")
+      expect(document.activeElement).not.toBe(composer)
+      act(() => requestComposerFocus("TSK-12"))
+      await waitFor(() => expect(document.activeElement).toBe(composer))
+    })
+
+    it("ignores a request for another Todo, and one nobody took in time", async () => {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), { events: [legacyMove({})] }))
+      requestComposerFocus("TSK-99")
+      vi.useFakeTimers({ toFake: ["Date"] })
+      try {
+        requestComposerFocus("TSK-12")
+        vi.setSystemTime(Date.now() + 60_000)
+        renderTask()
+
+        const composer = await screen.findByTestId("composer-input")
+        expect(document.activeElement).not.toBe(composer)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("folds a long legacy note to a preview with Show more, as a comment does, and wraps any token in it", async () => {
+      const note = `${"Blocked on vendor keys. ".repeat(30)}${"x".repeat(300)}`
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), { events: [legacyMove({ note })] }))
+      renderTask()
+
+      const entry = await screen.findByTestId("activity-blocked-note-e1")
+      const preview = within(entry).getByTestId("activity-preview-e1")
+      expect(preview.className).toContain("line-clamp-3")
+      expect(preview.parentElement?.className).toContain("[overflow-wrap:anywhere]")
+      fireEvent.click(within(entry).getByRole("button", { name: /show more/i }))
+      expect(within(entry).queryByTestId("activity-preview-e1")).toBeNull()
+      expect(entry.textContent).toContain("x".repeat(300))
+      fireEvent.click(within(entry).getByRole("button", { name: /show less/i }))
+      expect(within(entry).getByTestId("activity-preview-e1")).toBeTruthy()
+    })
+
+    it("folds a long legacy note that carries an attachment ref, which a line clamp cannot reach", async () => {
+      const note = `${"Blocked on vendor keys. ".repeat(30)} see attachment:TSK-12:wia_ab12cd34ef56:image/png ${"x".repeat(300)}`
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), { events: [legacyMove({ note })] }))
+      renderTask()
+
+      const entry = await screen.findByTestId("activity-blocked-note-e1")
+      const preview = within(entry).getByTestId("activity-preview-e1")
+      expect(preview.className).toContain("max-h-[4.5em]")
+      expect(preview.className).toContain("overflow-hidden")
+      expect(preview.className).not.toContain("line-clamp-3")
+      fireEvent.click(within(entry).getByRole("button", { name: /show more/i }))
+      expect(within(entry).queryByTestId("activity-preview-e1")).toBeNull()
+    })
+
+    it("names a guard's escalation reason in the thread, since it writes no comment", async () => {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), {
+        events: [event("e1", "escalated", "2026-07-23T07:00:00.000Z", { toStatus: "blocked", actor: "system", detail: { reason: "block_loop_detected" } })],
+      }))
+      renderTask()
+
+      const whisper = await screen.findByTestId("whisper-e1")
+      expect(whisper.textContent).toContain("blocked again for the same reason")
+    })
+
+    it("leaves the composer unfocused on an ordinary visit", async () => {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), { events: [legacyMove({})] }))
+      renderTask()
+
+      const composer = await screen.findByTestId("composer-input")
+      expect(document.activeElement).not.toBe(composer)
+    })
   })
 
   describe("a blocked item says why it stopped, as its card does", () => {
     const hint = { what: "approve the vendor invoice", who: "the operator" }
     const blockedWithNote = (extra: Partial<WorkItemDetailWire>) =>
       detailOf(full("TSK-12", { status: "blocked" }), {
-        events: [{
-          id: "e1", workItemId: "TSK-12", kind: "status_change", fromStatus: "executing",
-          toStatus: "blocked", actor: "mason", detail: { note: "Provider quota" },
-          createdAt: "2026-07-23T07:00:00.000Z",
-        }],
+        events: [event("e1", "status_change", "2026-07-23T07:00:00.000Z", { fromStatus: "executing", toStatus: "blocked", actor: "mason", detail: { note: "Provider quota" } })],
         ...extra,
       })
 
@@ -475,20 +578,22 @@ describe("the task page", () => {
       vi.useRealTimers()
     })
 
-    it("renders the parked-until countdown and the unblock hint in the banner, beside the note", async () => {
+    it("renders the parked-until countdown and the unblock hint in the props rail, under Status", async () => {
       getWorkItem.mockResolvedValue(blockedWithNote({
         parkedUntil: new Date(Date.now() + 2 * 3_600_000 + 14 * 60_000).toISOString(),
         unblockHint: hint,
       }))
       renderTask()
 
-      const banner = await screen.findByTestId("task-banner-blocked")
+      const status = await screen.findByTestId("rail-status")
       expect(screen.getByTestId("park-chip-TSK-12").textContent).toContain("2h 14m")
       const lead = screen.getByTestId("stop-lead-TSK-12")
       expect(lead.textContent).toContain(hint.what)
       expect(lead.textContent).toContain(hint.who)
-      expect(banner.contains(lead)).toBe(true)
-      expect(banner.textContent).toContain("Provider quota")
+      expect(screen.getByTestId("task-props-rail").contains(lead)).toBe(true)
+      expect(status.parentElement?.contains(lead)).toBe(true)
+      // The lead is what/who and the clock, never the reason text.
+      expect(lead.textContent).not.toContain("Provider quota")
     })
 
     it("shows a long hint whole instead of clipping it to one line as the card does", async () => {
@@ -496,7 +601,7 @@ describe("the task page", () => {
       getWorkItem.mockResolvedValue(blockedWithNote({ unblockHint: long }))
       renderTask()
 
-      await screen.findByTestId("task-banner-blocked")
+      await screen.findByTestId("stop-lead-TSK-12")
       for (const part of ["what", "who"]) {
         const line = screen.getByTestId(`stop-hint-${part}-TSK-12`)
         expect(line.className).not.toMatch(/\btruncate\b/)
@@ -523,9 +628,17 @@ describe("the task page", () => {
       getWorkItem.mockResolvedValue(blockedWithNote({ parkedUntil: new Date(Date.now() - 3_600_000).toISOString() }))
       renderTask()
 
-      expect((await screen.findByTestId("task-banner-blocked")).textContent).toContain("Provider quota")
+      await screen.findByTestId("rail-status")
       expect(screen.queryByTestId("stop-lead-TSK-12")).toBeNull()
       expect(screen.queryByTestId("park-chip-TSK-12")).toBeNull()
+    })
+
+    it("shows no lead once the Todo is no longer blocked", async () => {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "executing" }), { unblockHint: hint }))
+      renderTask()
+
+      await screen.findByTestId("rail-status")
+      expect(screen.queryByTestId("stop-lead-TSK-12")).toBeNull()
     })
   })
 

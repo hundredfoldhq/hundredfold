@@ -19,6 +19,7 @@ import { newTodoEditRequest, invalidateTodoCaches, saveTodoDetailRemote } from "
 import { useSetWorkItemStatus } from "../use-todos"
 import type { MemberCreator } from "@/hooks/use-member-creator-keeps"
 import { PickerPopover, PickerSheet } from "../pickers/picker-shell"
+import { requestComposerFocus } from "./composer-focus"
 import {
   AssigneePickerContent,
   DepartmentPickerContent,
@@ -102,6 +103,9 @@ export function useTaskPickers({
       // On the gesture, not in onSuccess: the row already moves optimistically,
       // so a tap that waited for the round trip would trail its own animation.
       selectionFeedback()
+      // The blocker is a comment, so the move into Blocked leaves the composer ready for it. A tick
+      // on, since closing the picker hands focus back to its row first.
+      if (status === "blocked") window.setTimeout(() => requestComposerFocus(id), 0)
       // Optimistic: the row shows the new value immediately; useSetWorkItemStatus
       // invalidates on settle so the server's truth reasserts either way.
       qc.setQueryData<WorkItemDetailWire>(["work-item", id], (current) =>

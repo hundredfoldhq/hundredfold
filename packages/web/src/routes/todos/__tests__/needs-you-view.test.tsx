@@ -254,6 +254,24 @@ describe("NeedsYouView", () => {
     await waitFor(() => expect(screen.getByText("Waiting on vendor sandbox keys")).toBeTruthy())
   })
 
+  it("the voice quotes a blocker posted as a comment, from the detail's blockReason", async () => {
+    getWorkItems.mockImplementation((ids: string[]) =>
+      Promise.resolve({
+        workItems: ids.map((id) => ({
+          workItem: { id, version: 3, rounds: 0, source: "cron" },
+          events: [{
+            id: "e1", workItemId: id, kind: "status_change", fromStatus: "executing",
+            toStatus: "blocked", actor: "mason", detail: { blockerCommentId: "wic_aaaaaaaaaaaa" },
+            createdAt: "2026-07-04T09:00:00.000Z",
+          }],
+          blockReason: { text: "Need the sandbox keys from you", source: "comment", commentId: "wic_aaaaaaaaaaaa", actor: "mason", at: "2026-07-04T08:59:00.000Z" },
+        })),
+      }),
+    )
+    renderView([item("wi_private_blocked", "blocked")])
+    await waitFor(() => expect(screen.getByText("Need the sandbox keys from you")).toBeTruthy())
+  })
+
   // QA regression 2026-07-10: the gateway's sessionRef is { sessionId, ref? } —
   // an unassigned session-sourced item must render (it used to crash the
   // whole lens reading `.id` off the real shape).

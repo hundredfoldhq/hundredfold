@@ -42,6 +42,36 @@ export function scanMentions(prose: string): MentionToken[] {
   return found
 }
 
+/** The tags that name a person rather than an employee: `@operator`, and a board
+ *  member by their user id (`@usr_` and twelve hex digits; users have no handle).
+ *  `name` is a lowercased token name from `scanMentions`. */
+export type HumanTag = { kind: "operator" } | { kind: "member"; id: string }
+
+const MEMBER_TAG = /^usr_[0-9a-f]{12}$/
+
+export const OPERATOR_TAG = "operator"
+
+export function humanTag(name: string): HumanTag | null {
+  if (name === OPERATOR_TAG) return { kind: "operator" }
+  return MEMBER_TAG.test(name) ? { kind: "member", id: name } : null
+}
+
+/** Plain text with its person tags read as the comment chips read them: `@operator` as `operatorLabel`, a member's
+ *  `@usr_<id>` as their name. A member id `people` does not know stays as written, as the chip does. For one-line
+ *  reason text shown outside the comment thread (Needs-you), where no markdown is rendered. */
+export function withPersonNames(text: string, humans: { operatorLabel: string; people: Map<string, string> }): string {
+  let out = ""
+  let from = 0
+  for (const token of scanMentions(text)) {
+    const tag = humanTag(token.name)
+    const label = tag?.kind === "operator" ? humans.operatorLabel : tag ? humans.people.get(tag.id) : undefined
+    if (!label) continue
+    out += `${text.slice(from, token.start)}@${label}`
+    from = token.end
+  }
+  return out + text.slice(from)
+}
+
 /** The people a mention can name: the org's employees, system ones left out. */
 export function mentionRoster(employees: Iterable<Employee>): Employee[] {
   return [...employees].filter((e) => !e.system)

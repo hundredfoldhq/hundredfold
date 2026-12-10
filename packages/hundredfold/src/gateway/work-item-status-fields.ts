@@ -1,4 +1,5 @@
 import { BLOCK_KIND_ERROR, parseBlockKind, type BlockKind } from "../work-items/blocks.js";
+import { BLOCKED_NOTE_RETIRED } from "../work-items/blocker-comment.js";
 import {
   UNBLOCK_HINT_ERROR,
   parkRefusal,
@@ -95,9 +96,9 @@ export function parseStatusUpdateFields(
   operatorLane: boolean,
 ): StatusUpdateFieldsResult {
   const note = typeof body.note === "string" ? body.note.trim() : "";
-  // Agents must say WHY up front; the operator surface asks for the reason
-  // in the opened item's banner instead (design-doc §5) — never a modal.
-  if (target === "blocked" && !note && !operatorLane) return refuse(400, `note is required when moving a Todo to ${target}`);
+  // The blocker is a comment posted before the move, so a note on a move to
+  // blocked has nowhere to land; refused rather than dropped, for both lanes.
+  if (target === "blocked" && note) return refuse(400, BLOCKED_NOTE_RETIRED);
   // The kind decides where a block lands, so an unknown one refuses rather than falling back to a default nobody meant.
   const blockKind = parseBlockKind(body.blockKind);
   if (blockKind === null) return refuse(400, BLOCK_KIND_ERROR);

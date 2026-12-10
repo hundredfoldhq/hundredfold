@@ -3,11 +3,13 @@ import type { Employee } from "@/lib/api"
 import {
   activeMention,
   filterMentionCandidates,
+  humanTag,
   scanMentions,
   insertMention,
   mentionRoster,
   withMentionRoot,
   withMentionRootByName,
+  withPersonNames,
 } from "../mentions"
 
 const names = (text: string) => scanMentions(text).map((t) => t.name)
@@ -112,5 +114,37 @@ describe("withMentionRootByName", () => {
   it("leaves the map alone with no root, or when an employee answers to the mention", () => {
     expect(withMentionRootByName(byName, null)).toBe(byName)
     expect(withMentionRootByName(byName, { name: "Build-Lead", mention: "build-lead" })).toBe(byName)
+  })
+})
+
+describe("humanTag", () => {
+  it("reads @operator and a member's user id", () => {
+    expect(humanTag("operator")).toEqual({ kind: "operator" })
+    expect(humanTag("usr_0123456789ab")).toEqual({ kind: "member", id: "usr_0123456789ab" })
+  })
+
+  it("rejects anything else: wrong length, non-hex, other prefixes", () => {
+    for (const name of ["usr_0123456789a", "usr_0123456789abc", "usr_0123456789ag", "user_0123456789ab", "operators", "build-lead"]) {
+      expect(humanTag(name)).toBeNull()
+    }
+  })
+
+  it("matches the lowercased token scanMentions yields, so the tag is case-insensitive", () => {
+    const [operator, member] = scanMentions("@Operator and @USR_0123456789AB")
+    expect(humanTag(operator!.name)).toEqual({ kind: "operator" })
+    expect(humanTag(member!.name)).toEqual({ kind: "member", id: "usr_0123456789ab" })
+  })
+})
+
+describe("withPersonNames", () => {
+  const humans = { operatorLabel: "Operator", people: new Map([["usr_0123456789ab", "Ada Lovelace"]]) }
+
+  it("reads @operator and a known member tag as names, in any case", () => {
+    expect(withPersonNames("Need @USR_0123456789ab and @Operator.", humans)).toBe("Need @Ada Lovelace and @Operator.")
+  })
+
+  it("leaves an unknown member id, an employee and an email address as written", () => {
+    const text = "@usr_ffffffffffff @build-lead ops@operator.example"
+    expect(withPersonNames(text, humans)).toBe(text)
   })
 })

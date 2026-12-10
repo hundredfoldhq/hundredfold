@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { ApiError, type WorkItemDetailWire, type WorkItemFullWire, type WorkItemTreeNodeWire } from "@/lib/api"
 import TaskPage from "../task-page/task-page"
+import { clearComposerFocusRequests } from "../task-page/composer-focus"
 import { CascadeCloseHost } from "../cascade-close-host"
 import "@/test/preload-dialogs"
 import { answerCascadeClose } from "@/test/cascade-close"
@@ -92,6 +93,7 @@ function renderTask(path = "/todos/TSK-12") {
 }
 
 beforeEach(() => {
+  clearComposerFocusRequests()
   vi.clearAllMocks()
   listLabels.mockResolvedValue({ labels: [
     { id: "lab_1", name: "store", color: "#7DBE6A", department: null, createdAt: "2026-07-01T00:00:00.000Z" },
@@ -123,6 +125,19 @@ describe("the status picker", () => {
     expect(picker.textContent).toContain("Only legal moves are listed")
     expect(picker.textContent).toContain("To do isn't reachable from In review")
     expect(picker.textContent).toContain("A Todo in in_review only moves to executing, done, blocked, cancelled")
+  })
+
+  it("a move to Blocked sends no reason and leaves the comment composer focused for the blocker", async () => {
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "executing" })))
+    setWorkItemStatus.mockResolvedValue({ workItem: full("TSK-12", { status: "blocked" }), escalated: false })
+    renderTask()
+    fireEvent.click(await screen.findByTestId("rail-status"))
+    fireEvent.click(await screen.findByTestId("status-option-blocked"))
+
+    await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-12", "blocked", undefined))
+    expect(setWorkItemStatus.mock.calls[0]).toHaveLength(3)
+    const composer = await screen.findByTestId("composer-input")
+    await waitFor(() => expect(document.activeElement).toBe(composer))
   })
 
   it("offers a closed Todo a straight move back to review, and names the reopen rule for the rest", async () => {

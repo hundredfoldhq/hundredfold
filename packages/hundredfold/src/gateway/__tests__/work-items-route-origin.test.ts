@@ -64,11 +64,12 @@ describe("X-Hundredfold-Origin write provenance on work-item events", () => {
     expect(alsoMoved.status).toBe(200);
     expect(lastEvent(clicked.id, "status_change").detail).not.toHaveProperty("origin");
 
-    // The banner's same-status note is the status route's other event path.
-    const stalled = store.createWorkItem({ title: "status note origin", status: "blocked" });
-    const annotated = await call("PUT", `/api/work-items/${stalled.id}/status`, { status: "blocked", note: "still waiting" }, talkHeaders);
-    expect(annotated.status).toBe(200);
-    expect(lastEvent(stalled.id, "note").detail).toEqual({ note: "still waiting", origin: "talk" });
+    // Restating a stop already in place is the status route's other event path.
+    const stalled = store.createWorkItem({ title: "status restate origin", status: "blocked" });
+    const unblockHint = { what: "pick a vendor", who: "the operator" };
+    const restated = await call("PUT", `/api/work-items/${stalled.id}/status`, { status: "blocked", unblockHint }, talkHeaders);
+    expect(restated.status).toBe(200);
+    expect(lastEvent(stalled.id, "note").detail).toEqual({ unblockHint, origin: "talk" });
   });
 
   it("threads the declared origin through create, assign, and label writes", async () => {

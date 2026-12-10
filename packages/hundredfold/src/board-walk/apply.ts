@@ -13,7 +13,7 @@ import { findLinks, type LinkResolver } from "./pr-state.js";
 import { UNROUTED, type WalkAccounts } from "./accounts.js";
 import { namesDate } from "./dates.js";
 import { startDateHold } from "../work-items/start-date.js";
-import { listComments } from "../work-items/comments.js";
+import { listComments, tombstoneComment, type WorkItemComment } from "../work-items/comments.js";
 import { listRelations } from "../work-items/relations.js";
 import { listWorkItemEvents } from "../work-items/event-log.js";
 import { OPEN_STATUSES, noAutoStartReason, statusSince } from "./board.js";
@@ -55,12 +55,13 @@ export function stuckEpisode(item: WorkItem): string {
   return `${item.status}@${statusSince(item)}`;
 }
 
-function comment(settings: BoardWalkSettings, item: WorkItem, body: string): void {
-  if (!settings.actions.comment) return;
+function comment(settings: BoardWalkSettings, item: WorkItem, body: string): WorkItemComment | undefined {
+  if (!settings.actions.comment) return undefined;
   try {
-    addComment({ workItemId: item.id, body: `Board walk: ${body}`, author: BOARD_WALK_ACTOR, authorKind: "system" });
+    return addComment({ workItemId: item.id, body: `Board walk: ${body}`, author: BOARD_WALK_ACTOR, authorKind: "system" });
   } catch (error) {
     logger.warn(`Board walk: comment on ${item.id} failed: ${error instanceof Error ? error.message : String(error)}`);
+    return undefined;
   }
 }
 
@@ -207,16 +208,20 @@ function park(deps: ApplyDeps, item: WorkItem, decision: TodoDecision): TickEntr
   // A Todo already stopped keeps the hint it was stopped with: the park adds a
   // date to that wait, it does not rewrite who the wait is on.
   const hint = item.status === "blocked" ? readStopCause(initDb(), item.id)?.unblockHint : undefined;
+  // The reason is the comment, posted before the move so the stop rests on it like any other block; with comments
+  // switched off there is none, and the reason rides on the move as a note instead.
+  const reason = comment(deps.settings, item, `parked until ${parkedUntil}; it returns to the queue by itself then. ${decision.reason}`);
   try {
     transition(item.id, "blocked", BOARD_WALK_ACTOR, {
       blockKind: "transient",
       stopCause: { parkedUntil, unblockHint: hint ?? { what: decision.reason, who: "the clock" } },
-      detail: { reason: "board-walk-park", note: decision.reason },
+      detail: { reason: "board-walk-park", ...(reason ? { blockerCommentId: reason.id } : { note: decision.reason }) },
     });
   } catch (error) {
+    // A refused park leaves no comment saying it happened.
+    if (reason) tombstoneComment(reason.id, { author: BOARD_WALK_ACTOR, authorKind: "system", operator: false });
     return { ...entry, kind: "refused", outcome: `could not park it: ${errorText(error)}` };
   }
-  comment(deps.settings, item, `parked until ${parkedUntil}; it returns to the queue by itself then. ${decision.reason}`);
   return { ...entry, outcome: `parked until ${parkedUntil}` };
 }
 

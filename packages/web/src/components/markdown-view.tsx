@@ -39,7 +39,7 @@ import graphql from "react-syntax-highlighter/dist/esm/languages/prism/graphql";
 import docker from "react-syntax-highlighter/dist/esm/languages/prism/docker";
 import markdown from "react-syntax-highlighter/dist/esm/languages/prism/markdown";
 import { CodeBlockChrome } from "./code-block-chrome";
-import { useMarkdownMentions } from "./markdown-mentions";
+import { useMarkdownMentions, type HumanMentions } from "./markdown-mentions";
 import type { Employee } from "@/lib/api";
 
 // The languages reachable from file-view's EXT_TO_LANG (plus common fenced-block langs).
@@ -63,6 +63,7 @@ export function MarkdownView({
   density = "comfortable",
   mentions = false,
   employees,
+  humans,
 }: {
   content: string;
   isDark: boolean;
@@ -73,8 +74,10 @@ export function MarkdownView({
   /** The employees an `@name` may name, keyed by name. Given, a mention of one
    *  of them renders as a chip; system employees and unknown names stay text. */
   employees?: Map<string, Employee>;
+  /** How `@operator` and `@usr_<id>` read. Given, they render as person chips. */
+  humans?: HumanMentions;
 }) {
-  const { rehypePlugins, components: mentionComponents } = useMarkdownMentions(mentions, employees);
+  const { rehypePlugins, components: mentionComponents } = useMarkdownMentions(mentions, employees, humans);
   const codeTheme = isDark ? oneDark : oneLight;
   const compact = density === "compact";
   return (

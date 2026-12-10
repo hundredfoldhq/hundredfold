@@ -24,6 +24,7 @@ import {
   saveTodoDetailRemote,
 } from '../todo-edit-request'
 import { useSetWorkItemStatus } from '../use-todos'
+import { requestComposerFocus } from '../task-page/composer-focus'
 
 /* Status and owner for the surface that is not the task page — the search
  * workbench. The shells and the picker contents are the task
@@ -91,6 +92,8 @@ function useStatusLane(id: string | undefined, refusal: Refusal) {
     // The shared lane patches every cache that holds this Todo — whichever one
     // the calling surface reads — so its row moves before the request resolves.
     runConfirmingCascade(options?.cascade, id, status, () => setStatus.mutate({ id, status, cascade: options?.cascade }, {
+      // The blocker is a comment written after the move: a thread of this Todo on screen takes the focus for it.
+      onSuccess: () => { if (status === 'blocked') requestComposerFocus(id) },
       onError: (cause) => refusal.fromGateway(cause, 'The gateway refused the move'),
     }))
   }, [id, setStatus, refusal])

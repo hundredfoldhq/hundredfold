@@ -53,7 +53,7 @@ function useCountdown(parkedUntil: string | undefined): string {
 /** Above the title, on desktop and on the phone: what this card is waiting for.
  *  The caller supplies its own placement, because the board card wants this
  *  hoisted out of its wrapped phone row and a list row does not. The task page's
- *  banner reads the same lead from the detail payload, so it takes only the
+ *  properties rail reads the same lead from the detail payload, so it takes only the
  *  fields it renders, and `wrapHint` lets it show a long hint whole: a card has
  *  a fixed height and the full text a click away, the task page is that click. */
 export function StopCauseLead({

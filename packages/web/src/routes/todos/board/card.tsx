@@ -4,7 +4,7 @@ import type { Employee, WorkItemCompactWire, WorkItemOpenDetailWire, WorkItemSta
 import { stateKeyOf } from "@/lib/todos"
 import { StateCircle } from "../state-glyph"
 import { AssigneeCircles } from "../assignee-circles"
-import { stopReasonOf } from "../util"
+import { escalationStopLabel, stopReasonOf } from "../util"
 import { CardTree } from "./card-tree"
 import { hasStopLead, StopCauseLead, stopLeadKey } from "./stop-cause"
 import { KeepToggle } from "./keep-control"
@@ -43,10 +43,13 @@ export function rollupOf(tree: WorkItemTreeWire | undefined, rootStatus: string)
   return { closed, total }
 }
 
-/** The one-line why on blocked cards: the latest transition note. The
- *  card face has no row for it since Variant A; the Needs-you view still does. */
+/** The one-line why on blocked cards: the gateway's `blockReason` (the comment posted before the move, or a note an
+ *  older Todo stored on it), else the reason a guard escalated with, which has no comment. An older payload without
+ *  the field falls back to the note on the move. The card face has
+ *  no row for it since Variant A; the Needs-you view still does. */
 export function reasonOf(item: WorkItemCompactWire, detail: WorkItemOpenDetailWire | undefined): string | null {
   if (item.status !== "blocked") return null
+  if (detail?.blockReason !== undefined) return detail.blockReason?.text.trim() || escalationStopLabel(detail.events, item.status)
   return stopReasonOf(detail?.events ?? [], item.status).note
 }
 

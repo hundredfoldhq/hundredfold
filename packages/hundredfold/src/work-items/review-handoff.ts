@@ -1,4 +1,5 @@
 import { addComment, type AddCommentInput, type WorkItemComment } from './comments.js';
+import { operationCommentId } from './comment-add.js';
 import { listWorkItemEvents } from './event-log.js';
 import type { WriteOrigin } from './origin.js';
 import { getWorkItem, type WorkItemEvent } from './store.js';
@@ -25,6 +26,14 @@ function pendingReviewNote(workItemId: string, actor: string): { eventId: string
   return note ? { eventId: move.id, note } : undefined;
 }
 
+const reviewHandoffKey = (eventId: string): string => `review-handoff:${eventId}`;
+
+/** The id of the comment a move's note was posted as (`postReviewNote`): derived from the move's event, so it can be
+ *  recognised without a flag on the comment. */
+export function reviewHandoffCommentId(eventId: string): string {
+  return operationCommentId(reviewHandoffKey(eventId));
+}
+
 function isReviewMove(move: WorkItemEvent): boolean {
   return move.toStatus === 'in_review' || (move.fromStatus === 'in_review' && move.detail?.bounce === true);
 }
@@ -49,7 +58,7 @@ export function postReviewNote(workItemId: string, by: ReviewNoteAuthor): WorkIt
   if (!pending) return undefined;
   const { actor: _actor, ...author } = by;
   try {
-    return addComment({ workItemId, body: pending.note, ...author, idempotencyKey: `review-handoff:${pending.eventId}` });
+    return addComment({ workItemId, body: pending.note, ...author, idempotencyKey: reviewHandoffKey(pending.eventId) });
   } catch (err) {
     // The same move's note already posted under other input: it stands.
     if (err instanceof Error && /idempotency key was already used/.test(err.message)) return undefined;

@@ -548,16 +548,16 @@ describe("the board surface", () => {
     fireEvent.click(card)
     const location = await screen.findByTestId("location")
     expect(location.textContent).toBe("/todos/TSK-1")
-    expect(JSON.parse(location.dataset.state!)).toMatchObject({ bannerExpected: false })
+    expect(JSON.parse(location.dataset.state!)).toEqual({ fromBoard: "platform" })
   })
 
-  it("tells the task route when a card will render a banner", async () => {
+  it("opens a blocked card the same way: no banner hint, no composer focus", async () => {
     rows.blocked = [compact({ id: "TSK-9", status: "blocked" })]
     renderBoard("/todos/b/platform")
     fireEvent.click(await screen.findByTestId("board-card-TSK-9"))
 
     const location = await screen.findByTestId("location")
-    expect(JSON.parse(location.dataset.state!)).toMatchObject({ bannerExpected: true })
+    expect(JSON.parse(location.dataset.state!)).toEqual({ fromBoard: "platform" })
   })
 
   it("re-renders only the card whose board row changed", async () => {

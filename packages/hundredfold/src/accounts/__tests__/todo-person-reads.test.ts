@@ -120,7 +120,7 @@ const tool = async (name: string, args: Record<string, unknown>) => {
 };
 
 describe("an agent reads the person as a name, never a user as the operator", () => {
-  it("get_work_item and list_work_items say '<name> (board member)' for a user and 'operator' for the operator", async () => {
+  it("get_work_item and list_work_items say '<name> (board member, tag @usr_…)' for a user and 'operator' for the operator", async () => {
     const mine = opsTodo({ title: "Agent reads the person" });
     await operatorSet(mine.id, `user:${collab.userId}`);
     const ops = opsTodo({ title: "Operator is the person" });
@@ -128,19 +128,31 @@ describe("an agent reads the person as a name, never a user as the operator", ()
     const legacy = opsTodo({ title: "Legacy operator Todo" });
     store.updateWorkItem(legacy.id, { assignee: "@operator" });
 
-    expect((await tool("get_work_item", { id: mine.id })).workItem.humanAssignee).toBe("Casey Collab (board member)");
+    expect((await tool("get_work_item", { id: mine.id })).workItem.humanAssignee).toBe(`Casey Collab (board member, tag @${collab.userId})`);
     expect((await tool("get_work_item", { id: ops.id })).workItem.humanAssignee).toBe("operator");
     expect((await tool("get_work_item", { id: legacy.id })).workItem.humanAssignee).toBe("operator");
     expect((await tool("get_work_item", { id: opsTodo().id })).workItem.humanAssignee).toBeNull();
 
     const listed = await tool("list_work_items", { department: "ops", limit: 200 });
     const byId = new Map<string, any>(listed.workItems.map((row: any) => [row.id, row]));
-    expect(byId.get(mine.id).humanAssignee).toBe("Casey Collab (board member)");
+    expect(byId.get(mine.id).humanAssignee).toBe(`Casey Collab (board member, tag @${collab.userId})`);
     expect(byId.get(ops.id).humanAssignee).toBe("operator");
     expect(JSON.stringify(listed)).not.toContain(`user:${collab.userId}`);
   });
 
-  it("the tree and a mutation's reply carry no raw user id: a person without a name map reads 'a board member', the operator 'operator'", async () => {
+  it("an instance owner as the person reads 'tag @operator', so no owner id goes into a blocker comment members read", async () => {
+    const olga = await h.join("olga@example.test", "collaborator", "ops", "Olga Owner");
+    h.db.prepare("UPDATE users SET instance_role = 'owner' WHERE id = ?").run(olga.userId);
+    const todo = opsTodo({ title: "Owner is the person" });
+    await operatorSet(todo.id, `user:${olga.userId}`);
+    const detail = await h.operator("GET", `/api/work-items/${todo.id}`);
+    expect(detail.body.members[`user:${olga.userId}`]).toEqual({ kind: "member", displayName: "Olga Owner", owner: true });
+    const read = await tool("get_work_item", { id: todo.id });
+    expect(read.workItem.humanAssignee).toBe("Olga Owner (instance owner, tag @operator)");
+    expect(JSON.stringify(read.workItem)).not.toContain(olga.userId);
+  });
+
+  it("the tree and a mutation's reply carry no raw user id: a person without a name map reads 'a board member (tag @usr_…)', the operator 'operator'", async () => {
     const todo = opsTodo({ title: "Tree and mutation replies" });
     const child = store.createWorkItem({ title: "A child", department: "ops", parentId: todo.id });
     await operatorSet(todo.id, `user:${collab.userId}`);
@@ -151,9 +163,9 @@ describe("an agent reads the person as a name, never a user as the operator", ()
     const assigned = await tool("assign_work_item", { id: lone.id, assignee: "alice" });
     const edited = await tool("edit_work_item", { id: lone.id, title: "A Todo with no sub-tasks, edited" });
     for (const reply of [tree, assigned, edited]) expect(JSON.stringify(reply)).not.toContain("user:");
-    expect(tree.tree.root.humanAssignee).toBe("a board member");
+    expect(tree.tree.root.humanAssignee).toBe(`a board member (tag @${collab.userId})`);
     expect(tree.tree.root.children[0].humanAssignee).toBe("operator");
-    expect(assigned.workItem.humanAssignee).toBe("a board member");
+    expect(assigned.workItem.humanAssignee).toBe(`a board member (tag @${collab.userId})`);
   });
 
   it("a deleted user reads Former member, and is never shown as the operator", async () => {

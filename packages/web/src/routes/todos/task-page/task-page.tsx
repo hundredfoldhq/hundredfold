@@ -13,7 +13,7 @@ import { restrictRows, TodoCapabilitiesProvider, useTodoCapabilitiesFor } from "
 import { useMember, useMemberGrants } from "@/hooks/use-principal"
 import { NOT_SHARED } from "@/routes/member/board-not-shared"
 import { useTheme } from "@/routes/providers"
-import { useEmployeesByName, useOrg, useSetWorkItemStatus, useTodoById } from "../use-todos"
+import { useEmployeesByName, useOrg, useTodoById } from "../use-todos"
 import { useKeepWorkItem } from "../board/use-board"
 import { parseBoardParam, boardPath, boardKey, subBoardRootOf } from "../board/board-route"
 import { departmentTitle } from "../board/board-switcher"
@@ -22,7 +22,6 @@ import { ancestorsOf, nodeOf, workingElapsed } from "./task-tree"
 import { useIsTaskMobile } from "./use-task-mobile"
 import { TaskTitle } from "./task-title"
 import { TaskFrame, useOpenTodoInPlace } from "./task-frame"
-import { TaskBanner } from "./banner"
 import { PropsRail } from "./props-rail"
 import { SessionDirectoryProvider } from "./session-ref"
 import { useTodoSessions, hasOnlyWaitingWorkers } from "./use-todo-sessions"
@@ -57,8 +56,6 @@ interface TaskRouteState {
   fromBoard?: string
   /** Opened from a mention: on a phone, the back chevron returns there rather than to a board. */
   returnBack?: boolean
-  focusBannerReason?: boolean
-  bannerExpected?: boolean
 }
 
 export default function TaskPage() {
@@ -137,8 +134,6 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     })
   }, [id, announce])
 
-  const setStatus = useSetWorkItemStatus()
-
   // ── Pickers (one open at a time; §7.3) ────────────────────────────────────
   const itemNode = useMemo(() => (id ? nodeOf(rootNode, id) : undefined), [rootNode, id])
   // Both halves of the close gate: the server weighs this item's DIRECT open
@@ -177,19 +172,6 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const { childStatus, childAssign, addSubTask } = useSubTaskMutations({ id, rootId, item, failWith })
   const attachments = useTaskAttachments({ id, enabled: !!item, onError: failWith, onUploadFailures: (filenames) => announce(`Couldn't attach ${filenames.join(", ")}`) })
 
-  const commitBannerReason = useCallback(
-    (note: string) => {
-      if (!item) return
-      setStatus.mutate(
-        { id: item.id, status: item.status, note },
-        {
-          onError: (error) =>
-            announce(operatorSafeTodoError(error, error instanceof ApiError ? error.message : "Couldn't save the reason")),
-        },
-      )
-    },
-    [item, setStatus, announce],
-  )
   // ── Board context (the crumb's back affordance) ───────────────────────────
   const keep = useKeepWorkItem(announce)
   // A member's Todo that left their boards has no board of theirs to name: its crumb leads back to one they hold, not to "Everything".
@@ -279,10 +261,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                   : "mx-auto w-full max-w-[1080px] px-6 pb-8 pt-2 @2xl:px-10"
               }
             >
-              <TaskPageSkeleton
-                mobile={mobile}
-                bannerExpected={routeState.bannerExpected ?? routeState.focusBannerReason ?? false}
-              />
+              <TaskPageSkeleton mobile={mobile} />
             </div>
           </div>
         </div>
@@ -323,31 +302,6 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                 : "mx-auto grid w-full max-w-[1080px] grid-cols-1 gap-x-9 px-6 pb-8 pt-2 @2xl:px-10 @4xl:grid-cols-[minmax(0,1fr)_260px]"
             }
           >
-            {detail && (
-              <div className={mobile ? "" : "@4xl:col-span-2"}>
-                <TaskBanner
-                    detail={detail}
-                    byName={byName}
-                    focusReason={!!routeState.focusBannerReason}
-                    busy={setStatus.isPending}
-                    onCommitReason={commitBannerReason}
-                    actions={
-                      caps.operatorControls && detail.workItem.status === "blocked" ? (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          data-testid="task-banner-unblock"
-                          onClick={() => pickers.setOpenPicker("status")}
-                          className="rounded-full"
-                        >
-                          Unblock…
-                        </Button>
-                      ) : undefined
-                    }
-                  />
-              </div>
-            )}
-
             <main className="min-w-0">
               {mobile && (
                 <button

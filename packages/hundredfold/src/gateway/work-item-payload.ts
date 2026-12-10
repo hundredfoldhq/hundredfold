@@ -6,6 +6,7 @@ import { getWorkItemLabels, labelSets, type Label } from "../work-items/labels.j
 import { getWorkItemSprint, sprintRefs, type SprintRef } from "../work-items/sprints.js";
 import { listWorkItemRuns } from "../work-items/runs.js";
 import { getTodoDispatchConfig } from "../work-items/dispatch-config.js";
+import { blockReasonOf } from "../work-items/block-reason.js";
 import { readStopCause, type TodoStopCause } from "../work-items/stop-cause.js";
 import { isWorkItemKept, keptSet } from "../work-items/kept.js";
 import { getWorkItemRecovery, recoveryByItem } from "../work-items/recovery-rows.js";
@@ -136,13 +137,26 @@ export function outwardCommentPage<T extends CommentPage>(page: T): Omit<T, "com
   return { ...page, comments: page.comments.map((comment) => outwardComment(comment)) };
 }
 
-/** The board members a Todo names (its creator, its person responsible, comment authors, event actors), by identity, so a reader can say who they are. */
-function membersNamed(identities: ReadonlyArray<string | null | undefined>): Record<string, { kind: "member"; displayName: string }> {
-  const named: Record<string, { kind: "member"; displayName: string }> = {};
+type NamedMember = { kind: "member"; displayName: string; owner?: true };
+
+/** The board members a Todo names (its creator, its person responsible, comment authors, event actors), by identity, so
+ *  a reader can say who they are. An instance owner is marked: they stand in the operator's place, so a blocker
+ *  comment reaches them as `@operator`, never by their user id. */
+function membersNamed(identities: ReadonlyArray<string | null | undefined>): Record<string, NamedMember> {
+  const named: Record<string, NamedMember> = {};
   for (const identity of identities) {
-    if (isMemberIdentity(identity) && !named[identity]) named[identity] = { kind: "member", displayName: memberDisplayName(identity) };
+    if (!isMemberIdentity(identity) || named[identity]) continue;
+    named[identity] = { kind: "member", displayName: memberDisplayName(identity), ...(isInstanceOwner(identity) ? { owner: true as const } : {}) };
   }
   return named;
+}
+
+function isInstanceOwner(identity: string): boolean {
+  try {
+    return initDb().prepare("SELECT instance_role FROM users WHERE id = ?").pluck().get(identity.slice("user:".length)) === "owner";
+  } catch {
+    return false;
+  }
 }
 
 export function fullWorkItemPayload(item: WorkItem): Record<string, unknown> {
@@ -166,6 +180,9 @@ export function fullWorkItemPayload(item: WorkItem): Record<string, unknown> {
     // Additive: who this Todo's review is addressed to, as the compact row carries it.
     reviewAddressee: reviewAddressee(item),
     ...stopCause(item),
+    // Additive: the reason a blocked Todo states, from the blocker comment its move rested on
+    // (or the note an earlier move carried); null while it is not blocked.
+    blockReason: blockReasonOf(item, events),
     // Additive: the attempt ledger, oldest first. Status says where the
     // Todo is; runs say what each attempt at it actually did.
     runs: listWorkItemRuns(item.id),
@@ -175,14 +192,17 @@ export function fullWorkItemPayload(item: WorkItem): Record<string, unknown> {
   };
 }
 
-/** The board/attention enrichment contract: only the two projections those
+/** The board/attention enrichment contract: only the projections those
  * surfaces read. Heavy comments, relations and labels stay
- * behind the single-item detail route. */
+ * behind the single-item detail route. `blockReason` rides along because cards and the
+ * needs-you view show why a Todo stopped; the events are already in hand, so a Todo
+ * that is not blocked costs nothing and a blocked one costs one comment read. */
 export function openWorkItemPayload(item: WorkItem, events = listWorkItemEvents(item.id)): Record<string, unknown> {
   return {
     workItem: item,
     events,
     reviewAddressee: reviewAddressee(item),
+    blockReason: blockReasonOf(item, events),
   };
 }
 

@@ -372,6 +372,32 @@ describe("board walk readiness", () => {
     expect(walkComments(stuck.id)).toHaveLength(2);
   });
 
+  it("states a park's reason once, as the comment the move stands on, rather than also as a note on the move", async () => {
+    const { blockReasonOf } = await import("../../work-items/block-reason.js");
+    const item = todo("Please park until the launch", { body: "not before 2026-10-10" });
+    await open().walk.tick();
+
+    const move = m.store.listWorkItemEvents(item.id).filter((event) => event.kind === "status_change" && event.toStatus === "blocked").at(-1)!;
+    const parked = walkComments(item.id).filter((comment) => comment.body.includes("parked until"));
+    expect(parked).toHaveLength(1);
+    expect(move.detail).toMatchObject({ reason: "board-walk-park", blockerCommentId: parked[0].id });
+    expect(move.detail).not.toHaveProperty("note");
+    expect(blockReasonOf(m.store.getWorkItem(item.id)!, m.store.listWorkItemEvents(item.id))).toMatchObject({
+      source: "comment", commentId: parked[0].id, text: parked[0].body,
+    });
+  });
+
+  it("keeps the park's reason as a note on the move when comments are switched off, so it still resolves", async () => {
+    const { blockReasonOf } = await import("../../work-items/block-reason.js");
+    fs.writeFileSync(RULES, TEMPLATE.replace(/^(\s+comment:) true$/m, "$1 false"));
+    const item = todo("Please park until the launch", { body: "not before 2026-10-10" });
+    await open().walk.tick();
+
+    expect(status(item.id)).toBe("blocked");
+    expect(walkComments(item.id)).toHaveLength(0);
+    expect(blockReasonOf(m.store.getWorkItem(item.id)!, m.store.listWorkItemEvents(item.id))).toMatchObject({ source: "note" });
+  });
+
   it("parks a plain date gate, and the park expiry re-queues it when the date passes", async () => {
     const item = todo("Please park until the launch", { body: "not before 2026-10-10" });
     const h = open();

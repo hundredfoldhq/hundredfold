@@ -145,7 +145,7 @@ describe("Dispatch on a backlog Todo that has an assignee", () => {
       expect(delegated.status).toBe(403);
       expect(delegated.body.error).toContain(`assignee was employee "first-worker"`);
       expect(delegated.body.error).toContain(`reassigned to employee "second-worker"`);
-      expect(delegated.body.error).toMatch(/Block the Todo for the operator/);
+      expect(delegated.body.error).toMatch(/Comment this refusal tagging the person it waits on \(the person responsible, else @operator\), then move the Todo to blocked/);
     }
     expect(workItems.getWorkItem(item.id)).toMatchObject({ assignee: "second-worker" });
     expect(sessionsOf(item.id, "second-worker")).toHaveLength(0);

@@ -2,17 +2,11 @@
  * page file holds the page. Both are presentational: they take what to show and
  * a way back, and own no state of their own. */
 
-export function TaskPageSkeleton({ mobile, bannerExpected }: { mobile: boolean; bannerExpected: boolean }) {
+export function TaskPageSkeleton({ mobile }: { mobile: boolean }) {
   const pulse =
     "bg-[var(--fill-tertiary)] motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]"
   return (
     <div data-testid="task-page-skeleton" className="min-w-0" aria-hidden>
-      {bannerExpected && (
-        <div
-          data-testid="task-banner-skeleton"
-          className={`mb-3.5 h-[126px] w-full rounded-[var(--radius-xl)] ${pulse}`}
-        />
-      )}
       {mobile && (
         <div data-testid="task-id-skeleton" className={`mb-1 h-[18px] w-14 rounded-md ${pulse}`} />
       )}

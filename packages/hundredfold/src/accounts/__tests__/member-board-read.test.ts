@@ -8,6 +8,7 @@ let store: typeof import("../../work-items/store.js");
 let comments: typeof import("../../work-items/comments.js");
 let attachments: typeof import("../../work-items/attachments.js");
 let sessions: typeof import("../../sessions/registry.js");
+let transitions: typeof import("../../work-items/transitions.js");
 
 let rootId: string;
 let childId: string;
@@ -20,6 +21,7 @@ beforeAll(async () => {
   comments = await import("../../work-items/comments.js");
   attachments = await import("../../work-items/attachments.js");
   sessions = await import("../../sessions/registry.js");
+  transitions = await import("../../work-items/transitions.js");
   viewer = await h.join("viewer@example.test", "viewer");
   collab = await h.join("collab@example.test", "collaborator", "ops", "Casey Collab");
   await h.join("designer@example.test", "owner", "design", "Dee Designer");
@@ -130,6 +132,35 @@ describe("reads are scoped to the member's boards, and an unheld board is a 404,
     expect(text).not.toContain("11111111-aaaa-4bbb-8ccc-222222222222");
     expect(text).not.toContain("22222222-aaaa-4bbb-8ccc-333333333333");
     expect(text).not.toMatch(/sessionId/);
+  });
+
+  it("a blocked Todo's blockReason carries the blocker comment's text and author, with no session behind it", async () => {
+    const session = sessions.createSession({ engine: "claude", source: "web", sourceRef: "block-reason", employee: "alice", workItemId: rootId } as any);
+    const item = store.getWorkItem(childId)!;
+    const posted = comments.addComment({ workItemId: item.id, body: "Need a vendor key; asking ops.", author: "alice", authorKind: "employee", sessionId: session.id } as any);
+    transitions.transition(item.id, "blocked", `session:${session.id}`, { detail: { blockerCommentId: posted.id, actorEmployee: "alice" }, blockKind: "needs_input" });
+
+    const member = (await h.as(viewer, "GET", `/api/member/todos/${item.id}`)).body;
+    expect(member.blockReason).toEqual({ text: posted.body, source: "comment", commentId: posted.id, actor: "alice", at: posted.createdAt });
+    expect(JSON.stringify(member)).not.toContain(session.id);
+    const operator = (await h.operator("GET", `/api/work-items/${item.id}`)).body;
+    expect(operator.blockReason).toEqual(member.blockReason);
+
+    // Back to where the other tests found it: a Todo that is not blocked has no reason.
+    transitions.transition(item.id, "backlog", "operator", { human: true });
+    expect((await h.as(viewer, "GET", `/api/member/todos/${item.id}`)).body.blockReason).toBeNull();
+  });
+
+  it("a legacy blocked note whose actor is a session names no one to a member", async () => {
+    const session = sessions.createSession({ engine: "claude", source: "web", sourceRef: "block-reason-legacy", workItemId: rootId } as any);
+    const item = store.getWorkItem(childId)!;
+    transitions.transition(item.id, "blocked", `session:${session.id}`, { detail: { note: "Waiting on the old process." } });
+
+    const member = (await h.as(viewer, "GET", `/api/member/todos/${item.id}`)).body;
+    expect(member.blockReason).toMatchObject({ text: "Waiting on the old process.", source: "note", actor: null });
+    expect(JSON.stringify(member.blockReason)).not.toContain(session.id);
+
+    transitions.transition(item.id, "backlog", "operator", { human: true });
   });
 
   it("events leave out the operator's machinery and never name a session", async () => {

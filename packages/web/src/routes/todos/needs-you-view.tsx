@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react"
+import { useHumanMentions } from "@/hooks/use-human-mentions"
+import { humanTag, scanMentions, withPersonNames } from "@/lib/mentions"
 import { Check, MessageSquareText } from "@/components/ui/icon"
 import { AttachmentRefText } from "@/components/attachment-ref-preview"
 import type { Employee, WorkItemCompactWire, WorkItemOpenDetailWire, WorkItemStatusWire } from "@/lib/api"
@@ -140,6 +142,17 @@ function RouteMenu({
   )
 }
 
+/** The rail quote. A blocker comment tags the person it waits on (`@operator`, or a member as `@usr_<id>`); those read
+ *  as names here as the thread's chips do. The people directory is asked only when the text carries such a tag. */
+function QuoteText({ text }: { text: string }) {
+  return scanMentions(text).some((token) => humanTag(token.name)) ? <PersonNamedQuote text={text} /> : <AttachmentRefText text={text} />
+}
+
+function PersonNamedQuote({ text }: { text: string }) {
+  const humans = useHumanMentions()
+  return <AttachmentRefText text={withPersonNames(text, humans)} />
+}
+
 function NeedsYouCard({
   item,
   detail,
@@ -207,7 +220,7 @@ function NeedsYouCard({
           className="absolute bottom-[3px] left-0 top-[3px] w-[2px] rounded-[1px]"
           style={{ background: railColor }}
         />
-        <p className="max-w-[62ch] text-[15px] leading-[1.55] text-[var(--text-secondary)]"><AttachmentRefText text={quote} /></p>
+        <p className="max-w-[62ch] text-[15px] leading-[1.55] text-[var(--text-secondary)]"><QuoteText text={quote} /></p>
       </div>
 
       <div className="ml-[58px] mt-3.5 flex flex-wrap items-center gap-2.5">

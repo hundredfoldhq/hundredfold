@@ -179,12 +179,20 @@ describe("scanOrg — reserved author identities", () => {
     // identities too — same reservation.
     writeYaml("platform", "cron.yaml", 'name: "cron:nightly"\npersona: sentinel impostor\n');
     writeYaml("platform", "workflow.yaml", 'name: "workflow:release"\npersona: sentinel impostor\n');
+    // A user id is a board member's tag in a blocker comment, so it is reserved too.
+    writeYaml("platform", "member.yaml", 'name: "usr_0123456789ab"\npersona: sentinel impostor\n');
+    writeYaml("platform", "member-upper.yaml", 'name: "USR_0123456789AB"\npersona: sentinel impostor\n');
+    writeYaml("platform", "usr-other.yaml", "name: usr_other\npersona: A developer\n");
     writeYaml("platform", "dev.yaml", "name: dev\npersona: A developer\n");
 
     const registry = scanOrg();
     expect(registry.get("dev")).toBeDefined();
-    // dev, plus the two compiled-in system employees.
-    expect(registry.size).toBe(3);
+    // Only a full user id is reserved: a name that merely starts with usr_ is an ordinary employee.
+    expect(registry.get("usr_other")).toBeDefined();
+    expect(registry.has("usr_0123456789ab")).toBe(false);
+    expect(registry.has("USR_0123456789AB")).toBe(false);
+    // dev, usr_other, plus the two compiled-in system employees.
+    expect(registry.size).toBe(4);
     expect(registry.has("Operator")).toBe(false);
     expect(registry.has("system")).toBe(false);
     expect(registry.has("session:0a1b2c3d")).toBe(false);
@@ -192,7 +200,7 @@ describe("scanOrg — reserved author identities", () => {
     expect(registry.has("workflow:release")).toBe(false);
 
     const warnings = (logger.warn as ReturnType<typeof vi.fn>).mock.calls.map((c) => String(c[0]));
-    expect(warnings.filter((w) => /reserved author identity/i.test(w))).toHaveLength(5);
+    expect(warnings.filter((w) => /reserved author identity/i.test(w))).toHaveLength(7);
   });
 });
 

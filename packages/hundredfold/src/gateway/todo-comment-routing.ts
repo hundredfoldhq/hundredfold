@@ -11,6 +11,8 @@ import { canMessageSession } from "../work-items/employee-sessions.js";
 import { parseMentions } from "../work-items/mentions.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { isMemberIdentity, memberLabel } from "../work-items/member-identity.js";
+import { isHumanTag } from "../work-items/blocker-addressee.js";
+import { getUserById } from "../accounts/users.js";
 import { owningEmployeeSession } from "../work-items/todo-owner-session.js";
 import { orgRegistry } from "./org-registry.js";
 import { deliverIntoSessionOutcome, wakeEmployeeOnTodo, wakeRootOnTodo, type WakeEmployeeResult } from "./todo-employee-session.js";
@@ -30,8 +32,10 @@ import type { ApiContext } from "./api.js";
  *   holds the root's standing over every Todo, which an employee's comment
  *   must not be able to mint (an employee escalates by blocking the Todo).
  * - When the operator mentions a name that is nobody's, a system reply says
- *   so. An employee's stray `@word` is left alone: agents write `@operator`
- *   and the like often enough that replying would only add noise.
+ *   so. `@operator` and the `@usr_<id>` of an existing user are people, not
+ *   employees: they wake no one, and draw no reply. An employee's stray `@word`
+ *   is left alone: agents write `@operator` and the like often enough that
+ *   replying would only add noise.
  * - When it replies to a comment a session wrote, that session, even when the
  *   reply was stored flattened against an operator-authored thread root: the
  *   comment it actually answered is in its meta.
@@ -189,16 +193,24 @@ function wakeOne(context: ApiContext, item: WorkItem, comment: WorkItemComment, 
   return undefined;
 }
 
+/** Whether the slug tags a person the gateway knows: the operator, or an existing user by id. Such a tag is a hand-off
+ *  to a human, which wakes no session and is no mistake to report. */
+function namesKnownPerson(name: string): boolean {
+  if (!isHumanTag(name)) return false;
+  return name === "operator" || getUserById(initDb(), name) !== undefined;
+}
+
 /** A mention no employee answers to: the root's, or a name that is nobody's. */
 function wakeUnrostered(context: ApiContext, item: WorkItem, comment: WorkItemComment, name: string, root: RootMention | null): CommentWake | undefined {
   const byOperator = writtenByOperator(comment);
   if (root?.mention !== name) {
-    if (byOperator) reportFailedWake(comment, name, `No employee or org root is named "${name}".`);
+    if (byOperator && !namesKnownPerson(name)) reportFailedWake(comment, name, `No employee or org root is named "${name}".`);
     return undefined;
   }
   if (!byOperator) {
     reportFailedWake(comment, name, `Only the operator can tag the org root, ${root.name}. `
-      + `To put something in front of the operator, block the Todo with a note saying what is needed.`);
+      + `To put something in front of a person, comment on the Todo saying what is needed and tag the person it waits on `
+      + `(the person responsible get_work_item shows, else @operator), then block the Todo.`);
     return undefined;
   }
   return wakeOne(context, item, comment, null, name);

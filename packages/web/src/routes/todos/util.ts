@@ -30,7 +30,7 @@ export function formatCountdown(iso: string, now = Date.now()): string {
   return `${Math.floor(hr / 24)}d`
 }
 
-/** An escalation event's own reason, phrased for the banner and the card. A
+/** An escalation event's own reason, phrased for the thread and the card. A
  *  guard that escalates without one of these leaves the why-line blank. */
 export function escalationReasonLabel(reason: unknown): string | null {
   // Retired with the round ceiling; older escalation events still carry it.
@@ -56,6 +56,13 @@ export function stopReasonOf(events: readonly WorkItemEventWire[], current: stri
     if (note || e.kind === "status_change") return { note, event: e }
   }
   return { note: null, event: null }
+}
+
+/** The reason an escalation gave for stopping a Todo in `current`, when that stop was an escalation
+ *  and not a move: a guard names no note and writes no comment, so this is the only why there is. */
+export function escalationStopLabel(events: readonly WorkItemEventWire[], current: string): string | null {
+  const move = stopMoveOf(events, current)?.event
+  return move?.kind === "escalated" ? escalationReasonLabel(move.detail?.reason) : null
 }
 
 /** The newest move into `current`, read through a boot migration out of a

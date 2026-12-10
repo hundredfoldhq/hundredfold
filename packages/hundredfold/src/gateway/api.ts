@@ -262,7 +262,10 @@ import { parseStatusUpdateFields } from "./work-item-status-fields.js";
 import { cascadeOverrideRefusal, cascadeOverrideShapeError } from "./work-item-cascade-guard.js";
 import { ancestorOwnerStanding, parentOwnerEventDetail, parentOwnerMoveOptions } from "./work-item-ancestor-close.js";
 import { employeeCloseComment, hasOperatorLane, resolveStatusLane, WORK_ITEM_STATUSES } from "./work-item-status-lane.js";
-import { assignWorkItem, changedStopCause, transition, TransitionError } from "../work-items/transitions.js";
+import { BLOCKED_NEEDS_COMMENT, blockedNeedsTag, blockerCommentFor } from "../work-items/blocker-comment.js";
+import { blockerAddressee } from "../work-items/blocker-addressee.js";
+import { parseMentions } from "../work-items/mentions.js";
+import { assignWorkItem, transition, TransitionError } from "../work-items/transitions.js";
 import { checkAssignee } from "./todo-assignee.js";
 import { reconcileWorkItem } from "../work-items/reconcile.js";
 import { openWorkItemRun } from "../work-items/runs.js";
@@ -1144,7 +1147,7 @@ function spawnAsPortalRefusal(caller: CallerIdentity, requested: unknown, portal
   if ([...orgRegistry().keys()].some((employee) => employee.toLowerCase() === name)) return undefined;
   return `"${portalName.trim()}" is the operator's coordinator, not an employee, and a session cannot spawn it: its standing over Todos `
     + "belongs to the operator's own chat, so a child under its name would have none. Spawn an employee by name, "
-    + "omit employee for a plain session (which has no standing over Todos either), or block the Todo for the operator";
+    + "omit employee for a plain session (which has no standing over Todos either), or comment why tagging the person it waits on (the person responsible get_work_item shows, else @operator), then move the Todo to blocked";
 }
 
 /**
@@ -1167,7 +1170,7 @@ function spawnAsRootRefusal(caller: CallerIdentity, employeeName: string | null 
   if (!employeeName || caller.kind !== "session") return undefined;
   const root = resolveOrgRoot();
   if (root?.kind !== "employee" || employeeName !== root.name) return undefined;
-  return `a session cannot run work as "${root.name}", the employee-hierarchy root, because that identity carries operator-delegated authority; block the Todo for the operator instead of running as it`;
+  return `a session cannot run work as "${root.name}", the employee-hierarchy root, because that identity carries operator-delegated authority; comment why tagging the person it waits on (the person responsible get_work_item shows, else @operator), then move the Todo to blocked, instead of running as it`;
 }
 
 
@@ -2828,22 +2831,31 @@ export async function handleApiRequest(
         // The parent's owner accepting or sending back a child's review: the actor stays its own session.
         ...(lane.kind === "parent-owner" ? parentOwnerEventDetail(lane) : {}),
       }, caller.origin);
-      // The banner's asked-for-after reason (design-doc §5): a same-status
-      // operator move with a note annotates the CURRENT stop instead of
-      // vanishing in transition()'s same-status no-op. The note event carries
-      // toStatus so the reason surfaces read it like a transition note.
-      if (operatorLane && note && target === item.status && target === "blocked" && !(stopCause && changedStopCause(initDb(), item.id, stopCause))) {
-        appendWorkItemEvent({
-          workItemId: params.id,
-          kind: "note",
-          toStatus: target as WorkItemStatus,
-          actor,
-          detail: writeDetail({ note }, caller.origin),
-          versionEffect: "state",
-        });
-        const annotated = getWorkItem(params.id)!;
-        const activityReceiptId = persistTodoMutationActivity(req, context, annotated, "status-transitioned", true, item.status);
-        return json(res, withActivityReceipt({ workItem: annotated, escalated: false }, activityReceiptId));
+      // A move into blocked rests on a comment the mover posted first, so the
+      // reason is in the thread before the transition fires its wakes. The agent
+      // lane must have one; the operator's own is recorded when there is one.
+      // A re-statement of a stop already in place needs none.
+      // The operator's own surface blocks first and then opens the comment box,
+      // so its move also records `blockerFollows`: the first comment the
+      // operator writes after it is read as the reason (block-reason.ts).
+      let blockerDetail: { blockerCommentId?: string; blockerFollows?: true } = {};
+      if (target === "blocked" && item.status !== "blocked") {
+        const sessionId = caller.kind === "session" ? { sessionId: caller.callerId } : {};
+        const blocker = blockerCommentFor(item.id, operatorLane
+          ? { operator: true, ...sessionId }
+          : { ...sessionId, ...(actorEmployee ? { employee: actorEmployee } : {}) });
+        if (!blocker && !operatorLane) return json(res, { error: BLOCKED_NEEDS_COMMENT }, 400);
+        // The comment must also tag the person the Todo waits on (the person responsible when a board
+        // member can still be named, else the operator), so the decision reaches someone. A dependency
+        // wait is on other work, not a person.
+        if (blocker && !operatorLane && blockKind !== "dependency") {
+          const addressee = blockerAddressee(initDb(), item);
+          if (!parseMentions(blocker.body).includes(addressee.tag.slice(1))) return json(res, { error: blockedNeedsTag(addressee) }, 400);
+        }
+        blockerDetail = {
+          ...(blocker ? { blockerCommentId: blocker.id } : {}),
+          ...(caller.kind === "operator" ? { blockerFollows: true as const } : {}),
+        };
       }
       try {
         const result = operatorLane && target === "cancelled"
@@ -2863,7 +2875,7 @@ export async function handleApiRequest(
               ...parentOwnerMoveOptions(lane, target as WorkItemStatus),
               callerSessionId: caller.kind === "session" ? caller.callerId : undefined, ...(blockKind ? { blockKind } : {}),
               ...(cascade ? { cascade: true } : {}), ...(stopCause ? { stopCause } : {}),
-              detail,
+              detail: Object.keys(blockerDetail).length > 0 ? { ...detail, ...blockerDetail } : detail,
             });
         // The coordinator's reason is the record of why the operator's decision
         // was taken for them: it goes on the Todo, under the coordinator's session.

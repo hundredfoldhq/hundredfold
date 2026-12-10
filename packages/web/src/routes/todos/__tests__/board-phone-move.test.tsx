@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemCompactWire, WorkItemListWire, WorkItemStatusWire } from "@/lib/api"
 import TodoBoardPage from "../board/board-page"
 import { clearBoardScrollCache } from "../board/board-route"
+import { clearComposerFocusRequests, takeComposerFocus } from "../task-page/composer-focus"
 
 /* The board on a phone: a card changes column from its "Move to…" menu, and a
  * long press does not lift it (the strip does not scroll itself under a held
@@ -113,6 +114,7 @@ function tap(element: Element) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  clearComposerFocusRequests()
   clearBoardScrollCache()
   sessionStorage.clear()
   rows = {
@@ -223,7 +225,7 @@ describe("moving a card on a phone", () => {
     expect(commits).not.toContain("")
   })
 
-  it("a move into Blocked opens the task page on its reason field, as a drop does", async () => {
+  it("a move into Blocked sends no reason and opens the task page on its comment composer, as a drop does", async () => {
     setViewport(true)
     setWorkItemStatus.mockResolvedValue({ workItem: { ...compact("TSK-3", "blocked"), version: 4 }, escalated: false })
     updateWorkItem.mockResolvedValue({ workItem: { ...compact("TSK-3", "blocked"), version: 5 } })
@@ -235,8 +237,10 @@ describe("moving a card on a phone", () => {
     tap(screen.getByRole("menuitemradio", { name: "Blocked" }))
 
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-3", "blocked"))
+    expect(setWorkItemStatus.mock.calls[0]).toHaveLength(2)
     const probe = await screen.findByTestId("task-probe")
-    expect(JSON.parse(probe.dataset.state!)).toMatchObject({ focusBannerReason: true, fromBoard: "platform" })
+    expect(JSON.parse(probe.dataset.state!)).toEqual({ fromBoard: "platform" })
+    expect(takeComposerFocus("TSK-3")).toBe(true)
   })
 
   it("lands a card moved to Done on top of the closed column and writes no manual rank", async () => {

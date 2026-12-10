@@ -347,9 +347,14 @@ const ATTESTED = {
   // property takes null (the opt-out, a type array like edit_work_item's) and a one-line description, the only place an agent
   // learns the default. Measured: +23 on every wrapper (rpc 4231 -> 4254, Pi 4635 -> 4658, OpenAI 4377 -> 4400); the ceiling
   // moves by exactly the Pi 23 and Pi sits 0 under it.
-  rpc: { tokens: 4254, sha256: "7a846f3a04e77f051e201b7b1ddc0a9cf50ef68edd78bcba26271feb10256649" },
-  pi: { tokens: 4658, sha256: "5a56920fd7d49a8ef5447f181b6af1d6d6f092ebb52978bb0f6d211196108d51" },
-  openai: { tokens: 4400, sha256: "58835b8cb61e2e07f5d3b61e6c8eac4a64912444b7803d70a0b51153b2a9c7e6" },
+  // Reattested for blocking by comment: update_work_item no longer takes a note for `blocked`, and its description says
+  // to post the blocker with comment_work_item first. The note's description lost "Required for ... and blocked" and the
+  // tool's lost "reason in note" (said again by the note's own description); the note's own text is cut to
+  // "in_review summary (posted as comment); done/send-back reason." to pay for the rest. Net 0 on every wrapper on top of
+  // the sprint rebase above (rpc 4254, Pi 4658, OpenAI 4400); the ceiling stays and Pi sits ON it.
+  rpc: { tokens: 4254, sha256: "bc18b8b910df1db798277424a3fd0ea065220e41cad385d251e1651778394561" },
+  pi: { tokens: 4658, sha256: "6e702927670e77b72767d6e0de60174be6a53f84c3dbab96378db72cf7f223b4" },
+  openai: { tokens: 4400, sha256: "b86baf4c8f70a010851060821ff213e62d67b777df2804aa72783dd74e42844b" },
 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;

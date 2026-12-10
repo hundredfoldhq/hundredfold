@@ -62,11 +62,13 @@ export function scanOrg(config?: HundredfoldConfig, scopeOf: (slug: string) => D
         // author identities on Todo surfaces (comments, created_by). An
         // employee slug claiming one could impersonate — or act with the
         // authority of — another principal, so those names can never be
-        // registered. Skip the file (the rest of the org keeps loading).
+        // registered. Skip the file (the rest of the org keeps loading). A
+        // user id (`usr_<12 hex>`) is a board member's `@mention` tag, so an
+        // employee carrying one would answer to that member's blocker tags.
         const name = String(data.name);
-        if (/^(operator|system)$/i.test(name) || /^(session|cron|workflow):/i.test(name) || name.startsWith("@")) {
+        if (/^(operator|system)$/i.test(name) || /^(session|cron|workflow):/i.test(name) || name.startsWith("@") || /^usr_[0-9a-f]{12}$/i.test(name)) {
           logger.warn(
-            `Skipping employee file ${fullPath}: the name "${name}" collides with a reserved author identity (operator, system, session:*, cron:*, workflow:*, or an @-prefixed assignee)`,
+            `Skipping employee file ${fullPath}: the name "${name}" collides with a reserved author identity (operator, system, session:*, cron:*, workflow:*, an @-prefixed assignee, or a user id)`,
           );
           return undefined;
         }

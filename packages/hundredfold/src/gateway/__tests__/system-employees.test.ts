@@ -91,6 +91,21 @@ describe("scanOrg system employees", () => {
     expect(persona).toMatch(/do not set an assignee/i);
   });
 
+  it("tells the dispatcher and the Shaper to comment first and block with no note", () => {
+    const commentFirst = { "todo-dispatcher": "first comment_work_item { id, body }", "todo-shaper": "First comment on the Todo you just created" };
+    for (const [name, anchor] of Object.entries(commentFirst)) {
+      const persona = scanOrg(config).get(name)!.persona;
+      expect(persona).toContain(anchor);
+      expect(persona).not.toMatch(/"blocked", note/);
+      expect(persona).toMatch(/update_work_item \{ id, status: "blocked", unblockHint \}/);
+      expect(persona.indexOf(anchor)).toBeLessThan(persona.indexOf('status: "blocked", unblockHint'));
+    }
+    // The route refuses a blocker that does not tag who the Todo waits on. The Dispatcher stops a Todo someone else
+    // made, which may name a board member as its person; the Shaper stops one it just created, which names nobody.
+    expect(scanOrg(config).get("todo-dispatcher")!.persona).toContain("tagging the person it waits on (the person responsible get_work_item shows, else @operator)");
+    expect(scanOrg(config).get("todo-shaper")!.persona).toContain("tagging @operator");
+  });
+
   // search_knowledge only walks SEARCH_ROOTS. If the Shaper prompt claims it
   // covers a root outside that list (it once said "skills"), an agent can
   // conclude a skill does not exist from an empty search.

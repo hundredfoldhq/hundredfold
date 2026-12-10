@@ -58,6 +58,7 @@ import type { MoveOptions } from "./move-menu"
 import { useCardSubBoard } from "./use-card-sub-board"
 import { LazySubBoardDialog } from "./sub-board-dialog-lazy"
 import { GroupSkeleton } from "./group-skeleton"
+import { requestComposerFocus } from "../task-page/composer-focus"
 
 /* Todos v2 slice 6 — the board surface (design contract:
  * docs/superpowers/design/todos-v2-board — board.html is the visual truth).
@@ -317,12 +318,11 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
           onSuccess: (result) => {
             // A tick later: setting the callout inside this callback took the card off the board for a frame.
             if (announceMove) window.setTimeout(() => announce(`${item.id} moved to ${STATUS_LABEL[to]}`), 0)
-            // A drop into Blocked commits immediately, then opens the
-            // task page with the banner's reason field focused (design-doc §5 —
-            // the reason is asked for, never demanded by a modal). Review F6:
-            // an exception item must never silently sit reason-less.
+            // A drop into Blocked commits immediately, with no reason: the blocker is a
+            // comment, so the Todo opens with its composer focused for it.
             if (to === "blocked") {
-              openTodo(item.id, { fromBoard: key, focusBannerReason: true })
+              requestComposerFocus(item.id)
+              openTodo(item.id, { fromBoard: key })
             }
             const version = result.workItem?.version
             if (rank === null) return
@@ -471,13 +471,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
   // Opening a card carries the board context so the task page's crumb knows
   // its way back (the board name is the back affordance).
   const onOpen = useCallback(
-    (id: string, item?: WorkItemCompactWire) =>
-      openTodo(id, {
-        fromBoard: key,
-        bannerExpected: item
-          ? item.status === "blocked"
-          : undefined,
-      }),
+    (id: string) => openTodo(id, { fromBoard: key }),
     [openTodo, key],
   )
 

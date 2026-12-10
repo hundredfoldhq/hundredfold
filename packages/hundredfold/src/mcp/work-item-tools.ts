@@ -16,6 +16,7 @@ import { assertIdentity, gatewayFailure, mutationResult } from "./work-item-resu
 import type { HundredfoldMcpContext } from "./toolkit.js";
 import { BLOCK_KIND_ERROR, BLOCK_KINDS, parseBlockKind } from "../work-items/blocks.js";
 import { UNBLOCK_HINT_ERROR, parkRefusal, parseUnblockHint } from "../work-items/stop-cause.js";
+import { BLOCKED_NOTE_RETIRED } from "../work-items/blocker-comment.js";
 import { parseTodoId } from "../work-items/id.js";
 import { UNASSIGNED_FILTER } from "../work-items/operator-assignee.js";
 import {
@@ -297,14 +298,14 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
 
   const update: HundredfoldMcpTool = {
     name: "update_work_item",
-    description: "Update Todo status. done: operator, closeTodos employee or ancestor owner; reason in note.",
+    description: "Update Todo status. blocked: comment_work_item first. done: operator, closeTodos employee or ancestor owner.",
     inputSchema: {
       type: "object",
       properties: {
         id: TODO_ID_SCHEMA,
         status: { type: "string", enum: [...AGENT_UPDATE_STATUSES] },
         blockKind: { type: "string", enum: [...BLOCK_KINDS], description: "`dependency` re-queues it; the rest wait on a human." },
-        note: { type: "string", description: "Required for in_review (your summary, posted as a comment) and blocked." },
+        note: { type: "string", description: "in_review summary (posted as comment); done/send-back reason." },
         asOperator: { type: "boolean", description: "In a chat the operator opened: done." },
         cascade: { type: "boolean", description: "With `done`, close open sub-tasks. Operator only." },
         parkedUntil: { type: "string" },
@@ -318,6 +319,8 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
       const rawStatus = requireString(args, "status");
       // Who may set what is the gateway's lane to decide; this only refuses what is not a status at all.
       if (!(STATUSES as readonly string[]).includes(rawStatus)) throw new HundredfoldMcpToolError(`status must be one of ${STATUSES.join(", ")}.`);
+      // The route's refusal, verbatim, before any gateway call, and first like the route's own parse: the blocker is a comment, not a note.
+      if (rawStatus === "blocked" && typeof args.note === "string" && args.note.trim()) throw new HundredfoldMcpToolError(BLOCKED_NOTE_RETIRED);
       const blockKind = parseBlockKind(args.blockKind);
       if (blockKind === null) throw new HundredfoldMcpToolError(`${BLOCK_KIND_ERROR}.`);
       // The route's validator AND its words verbatim: a trailing full stop is enough to make them unequal.

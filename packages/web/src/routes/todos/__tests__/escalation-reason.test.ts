@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { WorkItemCompactWire, WorkItemDetailWire, WorkItemFullWire, WorkItemOpenDetailWire } from "@/lib/api"
-import { exceptionReasonOf } from "../task-page/banner"
+import { stopReasonOf } from "../util"
 import { reasonOf } from "../board/card"
 import { event } from "./fixtures/task-wire"
 
@@ -25,8 +25,8 @@ describe("the escalation why-line", () => {
   it.each([
     ["block_loop_detected", "Blocked again for the same reason"],
     ["max-rounds-exhausted", "Review rounds exhausted"],
-  ])("reads %s on the task-page banner and the board card", (reason, expected) => {
-    expect(exceptionReasonOf(detail(reason))).toMatchObject({ note: expected })
+  ])("reads %s on the board card", (reason, expected) => {
+    expect(stopReasonOf(detail(reason).events, "blocked")).toMatchObject({ note: expected })
 
     const item = { id: "TSK-12", status: "blocked" } as WorkItemCompactWire
     expect(reasonOf(item, { events: [escalation(reason)] } as WorkItemOpenDetailWire)).toBe(expected)
@@ -42,7 +42,7 @@ describe("the escalation why-line", () => {
         }),
       ],
     }
-    expect(exceptionReasonOf(withNote).note).toBe("the upstream API is still down")
+    expect(stopReasonOf(withNote.events, "blocked").note).toBe("the upstream API is still down")
   })
 
   it("reads a migrated escalation's reason from the move into escalated", () => {
@@ -53,7 +53,28 @@ describe("the escalation why-line", () => {
         event("e2", "status_change", "2026-10-01T20:53:00.000Z", { fromStatus: "escalated" as never, toStatus: "blocked", actor: "migration", detail: { reason: "retired-status", declared: true } }),
       ],
     }
-    expect(exceptionReasonOf(migrated).note).toBe("which vendor?")
+    expect(stopReasonOf(migrated.events, "blocked").note).toBe("which vendor?")
     expect(reasonOf({ id: "TSK-12", status: "blocked" } as WorkItemCompactWire, { events: migrated.events } as WorkItemOpenDetailWire)).toBe("which vendor?")
+  })
+
+  it("keeps the escalation's own reason when the gateway's blockReason is null: a guard writes no comment", () => {
+    const item = { id: "TSK-12", status: "blocked" } as WorkItemCompactWire
+    const events = [escalation("block_loop_detected")]
+    expect(reasonOf(item, { events, blockReason: null } as WorkItemOpenDetailWire)).toBe("Blocked again for the same reason")
+  })
+
+  it("reads the gateway's blockReason when the payload carries one, and nothing when a plain move has none", () => {
+    const item = { id: "TSK-12", status: "blocked" } as WorkItemCompactWire
+    const events = [escalation("block_loop_detected")]
+    const reason = { text: "Need the vendor keys", source: "comment" as const, commentId: "wic_aaaaaaaaaaaa", actor: "mason", at: "2026-08-13T08:00:00.000Z" }
+    expect(reasonOf(item, { events, blockReason: reason } as WorkItemOpenDetailWire)).toBe("Need the vendor keys")
+    expect(reasonOf(item, { events, blockReason: { ...reason, source: "note", text: "  Legacy note  " } } as WorkItemOpenDetailWire)).toBe("Legacy note")
+    const plainMove = [event("e1", "status_change", "2026-08-13T08:00:00.000Z", { toStatus: "blocked", detail: {} })]
+    expect(reasonOf(item, { events: plainMove, blockReason: null } as WorkItemOpenDetailWire)).toBeNull()
+  })
+
+  it("reads no reason for a Todo that is not blocked", () => {
+    const reason = { text: "stale", source: "note" as const, actor: null, at: "2026-08-13T08:00:00.000Z" }
+    expect(reasonOf({ id: "TSK-12", status: "executing" } as WorkItemCompactWire, { events: [], blockReason: reason } as unknown as WorkItemOpenDetailWire)).toBeNull()
   })
 })

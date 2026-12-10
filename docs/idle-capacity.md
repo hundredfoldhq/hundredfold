@@ -156,11 +156,11 @@ A Todo can carry a start date (`startAt`), beside its due date: the moment befor
 
 ## Parking date-gated work
 
-A park is a `blocked` Todo carrying `parkedUntil`. The walk parks plain date gates itself when `park` is on, and anyone can park by hand:
+A park is a `blocked` Todo carrying `parkedUntil`. The walk parks plain date gates itself when `park` is on, and anyone can park by hand (comment the reason first, tagging the person the Todo waits on: the person responsible, else `@operator`; a move to `blocked` takes no note):
 
 ```
-update_work_item { id: "TST-19", status: "blocked", note: "run on/after the 1st",
-                   parkedUntil: "2026-10-01T00:00:00Z" }
+comment_work_item { id: "TST-19", body: "Parked: run on/after the 1st. @operator" }
+update_work_item { id: "TST-19", status: "blocked", parkedUntil: "2026-10-01T00:00:00Z" }
 ```
 
 - **The status must be `blocked`.** A move that does not stop the Todo deletes the park, so the gateway refuses `parkedUntil` on any other move.

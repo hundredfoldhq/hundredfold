@@ -41,7 +41,6 @@ vi.mock("@/lib/api", async (importOriginal) => {
 
 import { ActivitySection } from "../task-page/activity"
 import { PropsRail } from "../task-page/props-rail"
-import { TaskBanner } from "../task-page/banner"
 import { BoardCard } from "../board/card"
 import { lastMemberToucher, withCreatorActor } from "../attribution"
 
@@ -300,17 +299,17 @@ describe("generic actors in a board member's view", () => {
     expect(screen.getByTestId("rail-created-by").textContent).toContain("System")
   })
 
-  it("names who blocked a Todo on its banner: a person by name, the operator as Operator", async () => {
+  it("names who stored a blocked reason in the thread: a person by name, the operator as Operator", async () => {
     const blocked = (actor: string) => detailOf({
       item: { status: "blocked" },
-      events: [event("wie_b", "status_change", "2026-07-20T09:00:00.000Z", { actor, fromStatus: "executing", toStatus: "blocked" })],
+      events: [event("wie_b", "status_change", "2026-07-20T09:00:00.000Z", { actor, fromStatus: "executing", toStatus: "blocked", detail: { note: "Needs a key" } })],
     })
-    const { unmount } = wrap(<TaskBanner detail={blocked("user:ada1")} byName={new Map()} focusReason={false} busy={false} onCommitReason={() => {}} />)
-    await waitFor(() => expect(document.body.textContent).toContain("Ada Lovelace"))
+    const { unmount } = renderActivity(blocked("user:ada1"))
+    await waitFor(() => expect(screen.getByTestId("activity-blocked-note-wie_b").textContent).toContain("Ada Lovelace"))
     expect(document.body.textContent).not.toContain("user:ada1")
     unmount()
-    wrap(<TaskBanner detail={blocked("operator")} byName={new Map()} focusReason={false} busy={false} onCommitReason={() => {}} />)
-    expect(document.body.textContent).toContain("Operator")
+    renderActivity(blocked("operator"))
+    expect(screen.getByTestId("activity-blocked-note-wie_b").textContent).toContain("Operator")
   })
 
   it("leaves the operator's own view as it was", () => {
@@ -348,15 +347,17 @@ describe("the generic member actor", () => {
     expect(directory.getMemberPeople).not.toHaveBeenCalled()
   })
 
-  it("reads as Former member as a Todo's creator and on its blocked banner", () => {
+  it("reads as Former member as a Todo's creator and on a blocked reason in the thread", () => {
     const { unmount } = wrap(<PropsRail detail={detailOf({ item: { createdBy: "member", source: "connector" } })} byName={new Map()} departments={[]} />)
     expect(screen.getByTestId("rail-created-by").textContent).toContain("Former member")
     unmount()
-    wrap(<TaskBanner
-      detail={detailOf({ item: { status: "blocked" }, events: [event("wie_b", "status_change", "2026-07-20T09:00:00.000Z", { actor: "member", fromStatus: "backlog", toStatus: "blocked" })] })}
-      byName={new Map()} focusReason={false} busy={false} onCommitReason={() => {}}
-    />)
-    expect(document.body.textContent).toContain("Former member")
+    renderActivity(detailOf({
+      item: { status: "blocked" },
+      events: [event("wie_b", "status_change", "2026-07-20T09:00:00.000Z", { actor: "member", fromStatus: "backlog", toStatus: "blocked", detail: { note: "Needs a key" } })],
+    }))
+    const entry = screen.getByTestId("activity-blocked-note-wie_b")
+    expect(entry.textContent).toContain("Former member")
+    expect(entry.querySelector('[data-testid="human-avatar"]')?.textContent).toBe("?")
     expect(directory.getMemberPeople).not.toHaveBeenCalled()
   })
 })

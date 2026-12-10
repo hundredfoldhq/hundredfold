@@ -4,6 +4,8 @@ import { accountsApi, initialsOf, type PersonWire } from "@/lib/accounts-api"
 import { useAuthOptional } from "@/routes/auth-provider"
 import { PEOPLE_KEY } from "@/routes/settings/people/use-people"
 
+const NO_PEOPLE: PersonChoice[] = []
+
 export interface PersonChoice {
   id: string
   displayName: string
@@ -32,7 +34,7 @@ export function usePersonChoices(board: string | null | undefined, everyone?: bo
   const operatorQuery = useOperatorChoices(board, !!everyone, operatorAsked)
   const query = member ? memberQuery : operatorQuery
   const asked = member || operatorAsked
-  return { people: query.data ?? [], ready: !asked || query.isSuccess, asked }
+  return { people: query.data ?? NO_PEOPLE, ready: !asked || query.isSuccess, asked }
 }
 
 function useChoicesAccess(): { member: boolean; operatorAsked: boolean } {

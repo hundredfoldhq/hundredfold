@@ -9,6 +9,7 @@ import { CascadeCloseHost } from "../../cascade-close-host"
 import "@/test/preload-dialogs"
 import { answerCascadeClose } from "@/test/cascade-close"
 import { useTodoQuickPickers, type TodoQuickPickerKey } from "../use-todo-quick-pickers"
+import { clearComposerFocusRequests, takeComposerFocus } from "../../task-page/composer-focus"
 
 /* The quick-picker lane's own behaviour, below any surface that hosts it: the
  * close gate it fetches on demand, the two assignment routes, and the gateway's
@@ -130,6 +131,28 @@ describe("quick status picker", () => {
     await waitFor(() =>
       expect(setWorkItemStatus).toHaveBeenCalledWith("ISS-1", "done", undefined, { cascade: true }),
     )
+  })
+
+  it("asks the Todo's thread to focus its composer once a move to Blocked lands, and not for other moves or a refusal", async () => {
+    clearComposerFocusRequests()
+    renderSurface()
+    await openPicker("status")
+    fireEvent.click(screen.getByTestId("status-option-blocked"))
+    await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("ISS-1", "blocked", undefined))
+    await waitFor(() => expect(takeComposerFocus("ISS-1")).toBe(true))
+
+    setWorkItemStatus.mockRejectedValueOnce(new ApiError(400, "refused"))
+    await openPicker("status")
+    fireEvent.click(screen.getByTestId("status-option-blocked"))
+    await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledTimes(2))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(takeComposerFocus("ISS-1")).toBe(false)
+
+    await openPicker("status")
+    fireEvent.click(screen.getByTestId("status-option-backlog"))
+    await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledTimes(3))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(takeComposerFocus("ISS-1")).toBe(false)
   })
 
   it("says the sub-task read failed rather than counting the children as none", async () => {

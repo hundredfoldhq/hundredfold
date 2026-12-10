@@ -143,7 +143,8 @@ describe("a mention when the employee also has a consultation linked to the Todo
     // A chat with no employee takes the Todo out of executing and back in, so the newest move is the chat's.
     const chat = h.registry.createSession({ engine: "claude", source: "web", sourceRef: "chat:restart", connector: "web", prompt: "look" });
     h.registry.updateSession(chat.id, { status: "running" });
-    expect((await post(`/api/work-items/${id}/status`, { status: "blocked", note: "checking" }, chat.id)).status).toBe(200);
+    expect((await post(`/api/work-items/${id}/comments`, { body: "Checking something first. @operator" }, chat.id)).status).toBe(201);
+    expect((await post(`/api/work-items/${id}/status`, { status: "blocked" }, chat.id)).status).toBe(200);
     expect((await post(`/api/work-items/${id}/status`, { status: "executing" }, chat.id)).status).toBe(200);
     expect(listWorkItemRuns(id)).toMatchObject([{ sessionId: session.id, endedAt: null }]);
     const deliveredToConsult = h.deliveriesTo(consult.id, "todo-mention").length;
