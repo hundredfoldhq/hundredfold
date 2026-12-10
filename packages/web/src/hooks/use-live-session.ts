@@ -1761,8 +1761,11 @@ export function useLiveSession(
   const failSend = useCallback((reason: string) => {
     const failed = pendingUserMessageRef.current
     pendingUserMessageRef.current = null
-    setLoading(false)
-    setTurnPending(false)
+    // A send queued behind a running turn failed; the turn itself is still running.
+    if (!failed?.behindTurn) {
+      setLoading(false)
+      setTurnPending(false)
+    }
     setMessages((prev) => markSendFailed(prev, failed?.id, reason))
   }, [])
 

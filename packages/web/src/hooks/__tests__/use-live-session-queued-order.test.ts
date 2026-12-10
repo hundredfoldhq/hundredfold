@@ -114,4 +114,15 @@ describe("messages queued during a running turn, live", () => {
     expect(result.current.messages.map((m) => m.content).slice(-2)).toEqual(["answer one", "two"])
     expect(result.current.messages.at(-1)!.behindTurn).toBeUndefined()
   })
+
+  it("a queued send that fails stays where it was typed and leaves the running turn running", async () => {
+    const { result } = await runningSession()
+    act(() => { result.current.beginSend(user("u2", "two"), { behindTurn: true }) })
+    act(() => { result.current.failSend("transport aborted") })
+    const failed = result.current.messages.find((m) => m.id === "u2")!
+    expect(failed.sendState).toBe("failed")
+    expect(failed.behindTurn).toBeUndefined()
+    expect(result.current.loading).toBe(true)
+    expect(result.current.turnPending).toBe(true)
+  })
 })

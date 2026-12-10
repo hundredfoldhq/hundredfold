@@ -129,7 +129,8 @@ describe("a spoken message reaches the session like a typed one", () => {
     const session = newSession();
     await deliver.deliverVoiceMessage(context, { sessionId: session.id, text: "what time is it", envelope: "", meta, mode: "queue", operator: true });
     await engineRan();
-    expect(startedPayloads).toEqual([{ sessionId: session.id, userTurn: true }]);
+    const [spoken] = registry.getMessages(session.id).filter((m) => m.role === "user");
+    expect(startedPayloads).toEqual([{ sessionId: session.id, userTurn: true, messageIds: [spoken.id] }]);
   });
 
   it("the queue row keeps the clean text and carries the envelope in its dispatch payload", async () => {

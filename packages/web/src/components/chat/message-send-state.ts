@@ -31,7 +31,12 @@ export function beginSendMessages(current: Message[], userMsg: Message): Message
  */
 export function markSendFailed(current: Message[], failedId: string | undefined, reason: string): Message[] {
   if (!failedId) return current
-  return current.map((m) => (m.id === failedId ? { ...m, sendState: 'failed' as const, sendError: reason } : m))
+  // Nothing will read a message that never arrived, so it no longer waits behind a turn: it stays where it was typed.
+  return current.map((m) => {
+    if (m.id !== failedId) return m
+    const { behindTurn: _held, ...rest } = m
+    return { ...rest, sendState: 'failed' as const, sendError: reason }
+  })
 }
 
 /**
