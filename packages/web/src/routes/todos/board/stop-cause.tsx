@@ -1,7 +1,11 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, type KeyboardEvent, type MouseEvent } from "react"
+import { Link, useInRouterContext } from "react-router-dom"
 import { Pause } from "@/components/ui/icon"
 import type { WorkItemCompactWire } from "@/lib/api"
 import { isParked, type TodoStopCauseWire } from "@/lib/parked"
+import { useFileLinkSession } from "@/components/chat/file-link-session-context"
+import { useOpenTodo } from "@/components/chat/file-open-context"
+import { todoPath } from "@/lib/todo-id"
 import { formatCountdown } from "../util"
 
 /* How a stopped card says why it stopped.
@@ -21,14 +25,81 @@ import { formatCountdown } from "../util"
  *  the clock: `cardLayoutKey` feeds the column's FLIP, and a key that changed on
  *  every tick would make the column re-measure once a minute forever. */
 export function hasStopLead(item: WorkItemCompactWire): boolean {
-  return !!item.parkedUntil || !!item.unblockHint
+  return !!item.parkedUntil || !!item.unblockHint || hasWaitingOn(item)
 }
 
 /** One bit per element, not one for the pair: a chip and a chip-plus-hint are
  *  different heights, and folding them into a single bit told the column they
  *  were the same — so the card below jumped instead of being cushioned. */
 export function stopLeadKey(item: WorkItemCompactWire): string {
-  return `${Number(!!item.parkedUntil)}${Number(!!item.unblockHint)}`
+  return `${Number(!!item.parkedUntil)}${Number(!!item.unblockHint)}${Number(hasWaitingOn(item))}`
+}
+
+function hasWaitingOn(item: TodoStopCauseWire): boolean {
+  return !!item.waitingOn && item.waitingOn.length > 0
+}
+
+/** One Todo id the lead names, linking to it. The card around it opens its own Todo on click and starts a drag on
+ *  pointer-down, so both stop here. The phone list row is a <button>, and the browser activates a button on a Space
+ *  pressed anywhere inside it, so Space is cancelled natively as well. Outside a router (a bare render) it is a plain
+ *  anchor. */
+function WaitingOnId({ id }: { id: string }) {
+  const inRouter = useInRouterContext()
+  // In the chat layout a Todo opens as a tab, as a card click does; the link navigates only where no tab can take it.
+  const openTab = useOpenTodo()
+  const sessionId = useFileLinkSession()
+  const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
+  const stopSpace = (e: KeyboardEvent) => {
+    e.stopPropagation()
+    if (e.key === " ") e.preventDefault()
+  }
+  const common = {
+    "data-testid": `waiting-on-link-${id}`,
+    className: "focus-outline rounded-sm underline decoration-dotted underline-offset-2 hover:text-[var(--text-primary)]",
+    onPointerDown: stop,
+    onKeyDown: stopSpace,
+    onKeyUp: stopSpace,
+    style: { fontFamily: "var(--font-code)" },
+  }
+  if (inRouter) {
+    return (
+      <Link
+        to={todoPath(id)}
+        {...common}
+        onClick={(e: MouseEvent) => {
+          e.stopPropagation()
+          if (openTab?.(id, sessionId)) e.preventDefault()
+        }}
+      >
+        {id}
+      </Link>
+    )
+  }
+  return (
+    <a href={todoPath(id)} {...common} onClick={(e: MouseEvent) => e.stopPropagation()}>
+      {id}
+    </a>
+  )
+}
+
+/** "Waiting on TSK-1, TSK-2": the open Todos a dependency block waits on, each linking to its Todo. Wraps rather than
+ *  truncating, since an id cut off is a link nobody can follow. Null when there are none. */
+export function WaitingOnLine({ owner, ids, className = "" }: { owner: string; ids: string[]; className?: string }) {
+  if (ids.length === 0) return null
+  return (
+    <span
+      data-testid={`stop-waiting-${owner}`}
+      className={`max-w-full text-[12px] leading-[1.35] text-[var(--text-tertiary)] [overflow-wrap:anywhere] ${className}`}
+    >
+      Waiting on{" "}
+      {ids.map((id, i) => (
+        <span key={id}>
+          {i > 0 && ", "}
+          <WaitingOnId id={id} />
+        </span>
+      ))}
+    </span>
+  )
 }
 
 /** The park's remaining time, re-read on a timer so the chip goes away the moment
@@ -67,7 +138,8 @@ export function StopCauseLead({
 }) {
   const left = useCountdown(item.parkedUntil)
   const hint = item.unblockHint
-  if (!left && !hint) return null
+  const waiting = item.waitingOn ?? []
+  if (!left && !hint && waiting.length === 0) return null
   const line = wrapHint ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "truncate"
   return (
     // Stacked, not side by side: the board's columns are ~200px, and a card
@@ -100,6 +172,7 @@ export function StopCauseLead({
           <span data-testid={`stop-hint-who-${item.id}`} className={`${line} text-[var(--text-tertiary)]`}>{hint.who}</span>
         </span>
       )}
+      <WaitingOnLine owner={item.id} ids={waiting} />
     </div>
   )
 }

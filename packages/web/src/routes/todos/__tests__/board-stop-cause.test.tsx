@@ -1,7 +1,11 @@
-import { act, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
+import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { TodoOpenContext } from "@/components/chat/file-open-context"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemCompactWire, WorkItemStatusWire } from "@/lib/api"
 import { BoardCard, cardLayoutKey } from "../board/card"
+import { TodoListRow } from "../list/list-row"
+import { needsAttention } from "@/lib/todos"
 import { stopCauseQuote } from "../needs-you-support"
 
 /* A clock-wait and a you-wait used to render identically, under the
@@ -171,5 +175,116 @@ describe("the Needs-you inbox speaks in the stop's own voice", () => {
   it("says nothing when the stop carries neither, leaving the caller's own copy", () => {
     expect(stopCauseQuote(compact({ id: "TSK-10", status: "blocked" }), NOW)).toBeNull()
     expect(stopCauseQuote(compact({ id: "TSK-11", status: "blocked", parkedUntil: new Date(NOW - 60_000).toISOString() }), NOW)).toBeNull()
+  })
+})
+
+describe("a dependency wait names the work it waits on", () => {
+  const NOW = Date.parse("2026-08-21T12:00:00.000Z")
+
+  it("shows a Waiting on line with each id linking to its Todo, under the lead", () => {
+    renderCard(compact({ id: "TSK-20", status: "blocked", waitingOn: ["TSK-3", "TSK-4"] }))
+    expect(screen.getByTestId("stop-waiting-TSK-20").textContent).toBe("Waiting on TSK-3, TSK-4")
+    expect(screen.getByTestId("waiting-on-link-TSK-3").getAttribute("href")).toBe("/todos/TSK-3")
+    expect(screen.getByTestId("waiting-on-link-TSK-4").getAttribute("href")).toBe("/todos/TSK-4")
+  })
+
+  it("opens the linked Todo without opening the card", () => {
+    const onOpen = vi.fn()
+    render(
+      <BoardCard
+        item={compact({ id: "TSK-21", status: "blocked", waitingOn: ["TSK-5"] })}
+        byName={new Map()}
+        expanded={false}
+        onToggleTree={() => {}}
+        onOpen={onOpen}
+        onOpenChild={() => {}}
+      />,
+    )
+    screen.getByTestId("waiting-on-link-TSK-5").addEventListener("click", (e) => e.preventDefault())
+    act(() => screen.getByTestId("waiting-on-link-TSK-5").click())
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+
+  it("renders exactly as before when the gateway sends no waitingOn", () => {
+    renderCard(compact({ id: "TSK-22", status: "blocked" }))
+    expect(screen.queryByTestId("stop-waiting-TSK-22")).toBeNull()
+    expect(screen.queryByTestId("stop-lead-TSK-22")).toBeNull()
+    renderCard(compact({ id: "TSK-23", status: "blocked", waitingOn: [] }))
+    expect(screen.queryByTestId("stop-lead-TSK-23")).toBeNull()
+  })
+
+  it("keeps it out of Needs-you, while a plain block stays in", () => {
+    expect(needsAttention(compact({ id: "TSK-24", status: "blocked", waitingOn: ["TSK-3"] }), NOW)).toBe(false)
+    expect(needsAttention(compact({ id: "TSK-25", status: "blocked", attentionLane: "manager", waitingOn: ["TSK-3"] }), NOW)).toBe(false)
+    expect(needsAttention(compact({ id: "TSK-26", status: "blocked" }), NOW)).toBe(true)
+    expect(needsAttention(compact({ id: "TSK-27", status: "blocked", waitingOn: [] }), NOW)).toBe(true)
+  })
+
+  it("changes the layout key, so the column re-measures when the line arrives", () => {
+    expect(cardLayoutKey(compact({ id: "TSK-30", status: "blocked", waitingOn: ["TSK-3"] }), undefined)).not.toBe(
+      cardLayoutKey(compact({ id: "TSK-30", status: "blocked" }), undefined),
+    )
+  })
+
+  function renderInRouter(openTodo: ((id: string, session: string | null) => boolean) | null, onOpenCard = vi.fn()) {
+    render(
+      <TodoOpenContext.Provider value={openTodo}>
+        <MemoryRouter initialEntries={["/todos"]}>
+          <Routes>
+            <Route
+              path="/todos"
+              element={
+                <BoardCard
+                  item={compact({ id: "TSK-40", status: "blocked", waitingOn: ["TSK-6"] })}
+                  byName={new Map()}
+                  expanded={false}
+                  onToggleTree={() => {}}
+                  onOpen={onOpenCard}
+                  onOpenChild={() => {}}
+                />
+              }
+            />
+            <Route path="/todos/:id" element={<div data-testid="todo-page" />} />
+          </Routes>
+        </MemoryRouter>
+      </TodoOpenContext.Provider>,
+    )
+    return onOpenCard
+  }
+
+  it("opens the Todo as a tab where the layout takes one, instead of leaving the layout", () => {
+    const openTab = vi.fn(() => true)
+    const onOpenCard = renderInRouter(openTab)
+    act(() => screen.getByTestId("waiting-on-link-TSK-6").click())
+    expect(openTab).toHaveBeenCalledWith("TSK-6", null)
+    expect(screen.queryByTestId("todo-page")).toBeNull()
+    expect(onOpenCard).not.toHaveBeenCalled()
+  })
+
+  it("navigates to the Todo's page where no tab can take it", () => {
+    const openTab = vi.fn(() => false)
+    renderInRouter(openTab)
+    act(() => screen.getByTestId("waiting-on-link-TSK-6").click())
+    expect(screen.getByTestId("todo-page")).toBeTruthy()
+  })
+
+  it("cancels Space on the link, so the button around a phone row does not open its own Todo", () => {
+    render(
+      <MemoryRouter>
+        <TodoListRow
+          item={compact({ id: "TSK-41", status: "blocked", waitingOn: ["TSK-6"] })}
+          priority={2}
+          byName={new Map()}
+          now={NOW}
+          onOpen={() => {}}
+        />
+      </MemoryRouter>,
+    )
+    const link = screen.getByTestId("waiting-on-link-TSK-6")
+    expect(screen.getByTestId("todo-list-row-TSK-41").contains(link)).toBe(true)
+    // fireEvent returns false when a handler called preventDefault; a native <button> ancestor activates otherwise.
+    expect(fireEvent.keyDown(link, { key: " " })).toBe(false)
+    expect(fireEvent.keyUp(link, { key: " " })).toBe(false)
+    expect(fireEvent.keyDown(link, { key: "Enter" })).toBe(true)
   })
 })

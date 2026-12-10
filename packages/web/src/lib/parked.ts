@@ -15,6 +15,9 @@ export interface TodoStopCauseWire {
   parkedUntil?: string
   /** What has to happen and who has to do it (older gateways omit it). */
   unblockHint?: TodoUnblockHintWire
+  /** The open Todos a `dependency` block is waiting on (incoming blockers first, then open sub-tasks, at most 5). Present and
+   *  non-empty only while it waits on work and not on a person (older gateways omit it). */
+  waitingOn?: string[]
   /** Todo-recovery attention lane (older gateways omit it). */
   attentionLane?: "recovering" | "manager" | "operator" | null
 }
