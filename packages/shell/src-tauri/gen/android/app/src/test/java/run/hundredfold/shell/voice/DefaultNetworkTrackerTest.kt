@@ -38,4 +38,12 @@ class DefaultNetworkTrackerTest {
         tracker.lost("wifi")
         assertEquals(listOf(false), reports)
     }
+
+    @Test
+    fun theFirstNetworkAfterStartingWithNoneIsNews() {
+        val none = mutableListOf<Boolean>()
+        val offline = DefaultNetworkTracker(networkPresent = false) { none.add(it) }
+        offline.available("wifi")
+        assertEquals(listOf(true), none)
+    }
 }

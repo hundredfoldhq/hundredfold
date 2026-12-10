@@ -14,9 +14,14 @@ import android.util.Log
  * either order; only the loss of the network that is still the default counts as lost, so the old
  * network's late `onLost` does not look like an outage.
  */
-internal class DefaultNetworkTracker(private val report: (available: Boolean) -> Unit) {
+internal class DefaultNetworkTracker(
+    networkPresent: Boolean = true,
+    private val report: (available: Boolean) -> Unit,
+) {
     private var current: Any? = null
-    private var seeded = false
+
+    // With a network already there the first `onAvailable` only names it; with none, it is real news.
+    private var seeded = !networkPresent
 
     @Synchronized
     fun available(network: Any) {
@@ -50,7 +55,7 @@ class NetworkWatch(context: Context) {
     fun start() {
         stop()
         val connectivity = manager ?: return
-        val tracker = DefaultNetworkTracker { available ->
+        val tracker = DefaultNetworkTracker(connectivity.activeNetwork != null) { available ->
             Log.i(TAG, "event=network_changed available=$available")
             VoiceNative.nativeNetworkChanged(available)
         }

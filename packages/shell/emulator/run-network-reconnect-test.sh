@@ -50,10 +50,18 @@ wait_voice() {
 # next <pattern>: the count that means "one more than now" (take it before the action that causes the event).
 next() { echo $(( $(vcount "$1") + 1 )); }
 FAILED=0
+RECS=()
+INJECT_PID=
 
 cleanup() {
   [ -z "${SERVER_PID:-}" ] || kill "$SERVER_PID" 2>/dev/null || true
+  # The logcat runs inside the container: its own pid (written by the wrapper below) is what to kill, not the
+  # host-side pipe that reads it.
+  docker exec "$NAME" sh -c 'kill "$(cat /tmp/net-logcat.pid 2>/dev/null)" 2>/dev/null; rm -f /tmp/net-logcat.pid' >/dev/null 2>&1 || true
   [ -z "${LOGCAT_PID:-}" ] || kill "$LOGCAT_PID" 2>/dev/null || true
+  for pid in "${RECS[@]:-}" "${INJECT_PID:-}"; do [ -z "$pid" ] || kill "$pid" 2>/dev/null || true; done
+  adb shell pkill -INT screenrecord >/dev/null 2>&1 || true
+  adb reverse "tcp:$PORT" "tcp:$PORT" >/dev/null 2>&1 || true
   adb shell cmd connectivity airplane-mode disable >/dev/null 2>&1 || true
   adb shell svc wifi enable >/dev/null 2>&1 || true
 }
@@ -76,12 +84,11 @@ sleep 1
 adb reverse "tcp:$PORT" "tcp:$PORT" >/dev/null
 adb logcat -c
 # The native voice log: Kotlin lines (HundredfoldVoice) and the Rust core's (hf_voice, via RustStdoutStderr).
-adb logcat -v epoch -s HundredfoldVoice RustStdoutStderr:V | grep --line-buffered -E "event=" > "$VOICE_LOG" &
+docker exec "$NAME" sh -c 'echo $$ > /tmp/net-logcat.pid; exec adb logcat -v epoch -s HundredfoldVoice RustStdoutStderr:V' | grep --line-buffered -E "event=" > "$VOICE_LOG" &
 LOGCAT_PID=$!
 
 # The phone's speaker, one short recording per step (the emulator's audio stream ends when nothing plays for a
 # while), each file with its start time beside it so a chime can be lined up with the voice log.
-RECS=()
 rec() {
   node "$here/emulator-audio.mjs" record "$OUT/speaker-$1.wav" --seconds "$2" >/dev/null 2>&1 &
   RECS+=($!)

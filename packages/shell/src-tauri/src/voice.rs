@@ -987,6 +987,14 @@ async fn sleep_until(deadline: Option<tokio::time::Instant>) {
     }
 }
 
+/// Waits out `hold` before the platform is stopped, unless a stop was already asked for (that one is not held:
+/// a person ended the run and nothing is left to hear).
+async fn hold_for_the_last_sound(stop_already_asked: bool, hold: Option<Duration>) {
+    if let (false, Some(hold)) = (stop_already_asked, hold) {
+        tokio::time::sleep(hold).await;
+    }
+}
+
 /// When `ready` is due on a connection that opened at `now`: [`READY_TIMEOUT_MS`] after a reconnection attempt
 /// was dialled (`began`), or after the socket opened for the first connection.
 fn ready_due(
@@ -1319,12 +1327,10 @@ async fn run_session(
     if let Some(started) = started.take() {
         let _ = started.send(false);
     }
-    if let (None, Some(hold)) = (&platform_stop, stop_platform_after) {
-        // The session has ended and the platform is still playing its last sound: let it finish. The state
-        // event is already out, so the control shows the end meanwhile, and the voice slot is held for this
-        // short time like any teardown (a start that comes now waits for it).
-        tokio::time::sleep(hold).await;
-    }
+    // The session has ended and the platform may still be playing its last sound: let it finish. The state
+    // event is already out, so the control shows the end meanwhile, and the voice slot is held for this
+    // short time like any teardown (a start that comes now waits for it).
+    hold_for_the_last_sound(platform_stop.is_some(), stop_platform_after).await;
     // Bounded: a stop that does not come back must not keep the run (and the voice slot) alive.
     let stopped = platform_stop.unwrap_or_else(|| platform.stop());
     let released = await_platform_stop(id, stopped, PLATFORM_STOP_WAIT, &PLATFORM_STUCK).await;
@@ -2544,6 +2550,50 @@ mod tests {
         );
         // The first connection counts from when its socket opened.
         assert_eq!(super::ready_due(None, now), now + ten);
+    }
+
+    #[test]
+    fn the_last_sound_is_held_before_the_platform_stops_unless_a_stop_was_asked_for() {
+        let held = |asked: bool, hold: Option<Duration>| {
+            let began = Instant::now();
+            tauri::async_runtime::block_on(super::hold_for_the_last_sound(asked, hold));
+            began.elapsed()
+        };
+        let hold = Some(Duration::from_millis(300));
+        assert!(held(false, hold) >= Duration::from_millis(300));
+        assert!(held(true, hold) < Duration::from_millis(100));
+        assert!(held(false, None) < Duration::from_millis(100));
+    }
+
+    /// The attempt's `ready` is due ten seconds after the dial, not ten seconds after its socket opened
+    /// (which here takes three).
+    #[test]
+    fn a_slow_to_open_attempts_ready_is_counted_from_the_dial() {
+        let _one = one_run_at_a_time();
+        let run = start_run(Gateway::Silent);
+        run.socket
+            .send((
+                0,
+                Input::SocketClosed {
+                    code: Some(1006),
+                    reason: String::new(),
+                },
+            ))
+            .unwrap();
+        wait_until("a reconnection attempt", || run.opened() == vec![1]);
+        let dialled = Instant::now();
+        std::thread::sleep(Duration::from_secs(3));
+        run.socket.send((1, Input::SocketOpened)).unwrap();
+        wait_up_to(Duration::from_secs(14), "the attempt to be let go", || {
+            run.written_to(1).contains(&"<abandon>".to_owned())
+        });
+        let waited = dialled.elapsed();
+        assert!(
+            waited >= Duration::from_secs(9) && waited < Duration::from_millis(11_500),
+            "gave up on the attempt after {waited:?}"
+        );
+        stop(&run);
+        wait_until("the run to end", || !run.running());
     }
 
     #[test]
