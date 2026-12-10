@@ -365,6 +365,19 @@ describe("a dependency wait is not waiting on a person", () => {
     expect(controller.classifyWorkItem(store.getWorkItem(b.id)!)).toMatchObject({ class: "code", lane: "manager" });
   });
 
+  it("keeps a parent waiting on its own open sub-task out of Needs you, and puts it back when that closes", () => {
+    const parent = mk("executing");
+    const child = store.createWorkItem({ title: "sub", parentId: parent.id });
+    tr.transition(parent.id, "blocked", AGENT, { agent: true, blockKind: "dependency" });
+    const queue = () => store.listWorkItems({ needsAttentionFor: "operator", needsAttentionOperator: true }).map((item) => item.id);
+
+    expect(queue()).not.toContain(parent.id);
+    expect(payload.compactWorkItem(store.getWorkItem(parent.id)!).attentionLane).toBeNull();
+    finish(child.id);
+    // Nothing is left open and no blocker released it: it needs a person to look.
+    expect(queue()).toContain(parent.id);
+  });
+
   it("has no attention lane, and stays out of Needs you while a person's own block does not", () => {
     const { a, b } = waitingTodo("running");
     const asked = mk("executing");
