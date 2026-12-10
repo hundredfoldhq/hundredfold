@@ -122,6 +122,8 @@ export function reviewAddresseeEmployee(item: { status: WorkItemStatusWire; revi
 export function needsAttention(item: WorkItemCompactWire, now = Date.now()): boolean {
   // An employee-addressed review waits on that employee; the parent surfaces if they never act.
   if (reviewAddresseeEmployee(item)) return false
+  // Waiting on other work is not waiting on a person: it leaves the set when the work is done, like an unexpired park.
+  if (item.waitingOn && item.waitingOn.length > 0) return false
   return item.attentionLane === "recovering" || item.attentionLane === "manager" || (!isParked(item.parkedUntil, now) && item.status === "blocked")
 }
 

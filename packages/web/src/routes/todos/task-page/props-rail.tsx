@@ -106,7 +106,7 @@ export function PropsRail({
         {/* What a blocked Todo waits on and whose move it is, quiet under the status. The reason is a comment in the thread. */}
         {item.status === "blocked" && (
           <StopCauseLead
-            item={{ id: item.id, parkedUntil: detail.parkedUntil, unblockHint: detail.unblockHint }}
+            item={{ id: item.id, parkedUntil: detail.parkedUntil, unblockHint: detail.unblockHint, waitingOn: detail.waitingOn }}
             className="mb-1 ml-[27px]"
             wrapHint
           />

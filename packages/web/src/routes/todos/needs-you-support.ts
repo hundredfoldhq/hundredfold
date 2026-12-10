@@ -30,6 +30,7 @@ export function attentionKind(item: WorkItemCompactWire): AttentionKind {
  *  carries neither, and the caller's fallback copy still applies. */
 export function stopCauseQuote(item: WorkItemCompactWire, now = Date.now()): string | null {
   if (item.unblockHint) return `${item.unblockHint.what} — ${item.unblockHint.who}`
+  if (item.waitingOn && item.waitingOn.length > 0 && !isParked(item.parkedUntil, now)) return "Waiting on other work, not on you."
   if (!isParked(item.parkedUntil, now)) return null
   return `Waiting on a clock, not on you — back in ${formatCountdown(item.parkedUntil!, now)}.`
 }

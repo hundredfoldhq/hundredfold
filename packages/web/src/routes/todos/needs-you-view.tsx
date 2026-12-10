@@ -19,6 +19,7 @@ import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
 import { ATTENTION_COPY, ATTENTION_GROUPS, attentionKind, stopCauseQuote, type AttentionKind } from "./needs-you-support"
 import { ProvenanceIcon, StatusCircle } from "./state-glyph"
 import { reasonOf, rollupOf } from "./board/card"
+import { WaitingOnLine } from "./board/stop-cause"
 import { useBoardTrees } from "./board/use-board"
 import { useOpenDetails, useSetWorkItemStatus } from "./use-todos"
 import { displayNameOf, formatRelativeTime, stopMoveOf } from "./util"
@@ -221,6 +222,7 @@ function NeedsYouCard({
           style={{ background: railColor }}
         />
         <p className="max-w-[62ch] text-[15px] leading-[1.55] text-[var(--text-secondary)]"><QuoteText text={quote} /></p>
+        {item.waitingOn && item.waitingOn.length > 0 && <WaitingOnLine owner={item.id} ids={item.waitingOn} className="mt-1 block" />}
       </div>
 
       <div className="ml-[58px] mt-3.5 flex flex-wrap items-center gap-2.5">
