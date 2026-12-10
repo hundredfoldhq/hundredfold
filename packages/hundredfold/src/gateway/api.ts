@@ -360,7 +360,8 @@ import { handleSessionDetachApi } from "./session-detach-api.js";
 import { handleTodoSessionDetachApi } from "./todo-session-detach-api.js";
 import { SessionDetachedFromTodoError } from "../work-items/todo-detachments-schema.js";
 import { refuseDetachedCaller } from "./detached-caller.js";
-import { hasTodoDetachmentRow, openTodoDetachmentIndex, openTodoDetachmentOfSession, suppressTodoDetachedDelivery, TODO_DETACHED_DELIVERY_REASON, type TodoDetachment } from "../work-items/todo-detachments.js";
+import { sessionTagRefusal } from "./todo-session-tags.js";
+import { hasTodoDetachmentRow, openTodoDetachmentIndex, openTodoDetachmentOfSession, suppressTodoDetachedDelivery, TODO_DETACHED_DELIVERY_REASON, TODO_SESSION_TAG_DELIVERY_KIND, type TodoDetachment } from "../work-items/todo-detachments.js";
 import { activeDetachmentIndex, DETACHED_DELIVERY_REASON, sessionDetachmentView, suppressDetachedDelivery, type DetachmentIndex } from "../sessions/detachments.js";
 import { handleSessionContextApi } from "./session-context-api.js";
 import { interruptsAtToolBoundary, messageDeliveryError, resolveMessageDelivery, runningTurnAction } from "./message-interrupt.js";
@@ -3150,6 +3151,9 @@ export async function handleApiRequest(
         parentCommentId = body.parentCommentId;
       }
       if (!getWorkItem(params.id)) return notFound(res);
+      // A `~` session tag the caller may not deliver refuses the comment, before it is stored, with the reason.
+      const tagRefused = sessionTagRefusal(text, { ...workItemCommentAuthor(caller), sessionId: workItemCommentSession(caller).sessionId });
+      if (tagRefused) return json(res, { error: tagRefused.error, code: "session_tag_refused" }, tagRefused.status);
       try {
         const comment = addComment({
           workItemId: params.id,
@@ -4202,7 +4206,9 @@ export async function handleApiRequest(
       // A callback, Todo or restart delivery is no deliberate start. One for a
       // stopped session is given up on, not retried: a retry landing after a later,
       // deliberate start would replay it into a session that has moved on.
-      if (callbackDelivery && isStoppedByUser(session)) {
+      // A `~` session tag is the exception: the operator named this session, which is a deliberate start.
+      const deliberateTag = callbackDelivery?.deliveryKind === TODO_SESSION_TAG_DELIVERY_KIND;
+      if (callbackDelivery && !deliberateTag && isStoppedByUser(session)) {
         deadLetterSessionDelivery(callbackDelivery.id, STOPPED_SESSION_NOT_DELIVERED);
         releaseSelfCompactionOfDelivery(callbackDelivery);
         withdrawPendingSwitchOfDelivery(callbackDelivery);
@@ -4360,7 +4366,7 @@ export async function handleApiRequest(
           if (plan.parentLink) sessionCommGuards.recordPairDelivery(caller.id, targetId, plan.hops);
           else sessionCommGuards.recordLateralDelivery(caller.id, targetId, plan);
         };
-      } else if (body.role === "notification" && isStoppedByUser(session)) {
+      } else if (body.role === "notification" && !deliberateTag && isStoppedByUser(session)) {
         // No session sent it (a compaction turn, an operator relay): never a deliberate start.
         return void refuseStoppedSession(res, session);
       } else if (
@@ -4560,6 +4566,7 @@ export async function handleApiRequest(
         }
         queueItemId = acceptance.delivery.queueItemId!;
         incomingMessageId = acceptance.delivery.messageId!;
+        if (deliberateTag) endStopOnDeliberateSend(session);
         // A completion accepted into an already-owned pending batch only updates
         // that row's engine-facing payload. Enqueuing the alias would add a
         // second promise-chain slot for the same durable work. An orphaned batch

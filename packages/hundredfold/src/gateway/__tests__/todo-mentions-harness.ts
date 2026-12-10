@@ -64,6 +64,7 @@ const context = {
       pauseQueue: () => {},
       resumeQueue: () => {},
       getPendingCount: () => 0, getRowlessWaitingCount: () => 0,
+      isPaused: () => false, holdForCallbackDrain: () => {}, releaseCallbackDrain: () => {}, hasInFlightItem: () => true,
       getTransportState: (_key: string, status: string) => status,
     }),
   },

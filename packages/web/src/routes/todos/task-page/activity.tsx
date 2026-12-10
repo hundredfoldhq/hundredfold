@@ -9,7 +9,7 @@ import {
   type WorkItemDetailWire,
 } from "@/lib/api"
 import { operatorSafeTodoError } from "@/lib/todos"
-import { useMentionPicker } from "@/components/mention-picker"
+import { useCommentPicker } from "@/components/comment-picker"
 import { invalidateTodoComments, useAddTodoComment } from "../use-todo-comment"
 import { commentHeadRequest, mergeCommentPages } from "./comment-window"
 import { formatRelativeTime } from "../util"
@@ -313,7 +313,7 @@ export function ActivitySection({
   const memberId = useMember()?.user.id ?? null
   // A member's comment wakes no one, so the picker offers no one to mention.
   const allEmployees = useMemo(() => (caps.memberMode ? [] : [...byName.values()]), [byName, caps.memberMode])
-  const picker = useMentionPicker({ value: draft, setValue: setDraft, employees: allEmployees, textareaRef: composerRef })
+  const picker = useCommentPicker({ value: draft, setValue: setDraft, employees: allEmployees, todoId: id, sessionTags: !caps.memberMode, textareaRef: composerRef })
 
   // Comment edit/delete carried over from the retired sheet (stage-B review
   // disposition b): edit only what the operator authored, delete anything —

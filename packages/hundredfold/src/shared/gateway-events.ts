@@ -13,6 +13,9 @@ export type {
   GatewayEventName,
 } from "@hundredfold/gateway-events";
 
+// The comment token rules (`@` and `~` tags): one implementation the page shares.
+export { parseSessionTags, SESSION_TAG_LENGTH, withoutCode } from "@hundredfold/gateway-events";
+
 // Voice mode wire protocol (specs/009-voice-mode/contracts/voice-socket.md). The
 // constants are runtime values: in the published build this module is replaced by
 // the embedded protocol runtime, which exports them too.

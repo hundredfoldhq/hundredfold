@@ -14,7 +14,7 @@ import { forgetBriefsOfSession, reportingParentSessionId } from "./employee-sess
 import {
   canMessageSession, employeeSessionsTable, getEmployeeSessionRecord, holderOf, isConsult, isLiveEmployeeSession, swapEmployeeSession,
 } from "./employee-sessions.js";
-import { DETACHED_RUN_ERROR, SessionDetachedFromTodoError, TODO_ANCESTRY_CTE_SQL, TODO_DETACHED_DELIVERY_REASON, TODO_SUBTREE_CTE_SQL } from "./todo-detachments-schema.js";
+import { DETACHED_RUN_ERROR, SessionDetachedFromTodoError, TODO_ANCESTRY_CTE_SQL, TODO_DETACHED_DELIVERY_REASON, TODO_SESSION_TAG_DELIVERY_KIND, TODO_SUBTREE_CTE_SQL } from "./todo-detachments-schema.js";
 
 /**
  * A session the operator detached from a Todo (`work_item_session_detachments`).
@@ -75,7 +75,7 @@ function toDetachment(row: DetachmentRow): TodoDetachment {
 /** The actor stamped on a gateway-to-session detachment a Todo detach wrote for the session's delegates. */
 export const todoDetachmentActor = (detachmentId: string): DetachmentActor => `todo-detachment:${detachmentId}`;
 
-export { TODO_DETACHED_DELIVERY_REASON };
+export { TODO_DETACHED_DELIVERY_REASON, TODO_SESSION_TAG_DELIVERY_KIND };
 
 /* ── Reads ─────────────────────────────────────────────────────────────────── */
 
@@ -127,8 +127,10 @@ export function isDetachedFromTodoOrAncestor(sessionId: string, todoId: string):
  * before the detach, which the claim gate (T3) never saw. Returns whether it was given up on.
  * Anything else, and a deliberate `send_to_session` (which has no delivery row), passes.
  */
-export function suppressTodoDetachedDelivery(delivery: { id: string; targetSessionId: string; sourceKind: string; sourceId: string }): boolean {
+export function suppressTodoDetachedDelivery(delivery: { id: string; targetSessionId: string; sourceKind: string; sourceId: string; deliveryKind?: string }): boolean {
   if (delivery.sourceKind !== "work-item") return false;
+  // A `~` session tag is a deliberate message to that session, detached or not.
+  if (delivery.deliveryKind === TODO_SESSION_TAG_DELIVERY_KIND) return false;
   if (!isDetachedFromTodoOrAncestor(delivery.targetSessionId, delivery.sourceId)) return false;
   deadLetterSessionDelivery(delivery.id, TODO_DETACHED_DELIVERY_REASON);
   return true;
@@ -217,9 +219,10 @@ function withdrawTodoQueueItems(db: DatabaseType, sessionId: string, todoIds: Re
   let withdrawn = 0;
   for (const item of pending) {
     if ((parseDispatchPayload(item.dispatch_payload)?.foldedMessageIds?.length ?? 0) > 0) continue;
-    const rows = db.prepare("SELECT id, source_kind, source_id FROM callback_deliveries WHERE queue_item_id = ?")
-      .all(item.id) as Array<{ id: string; source_kind: string; source_id: string }>;
-    if (rows.length === 0 || !rows.every((row) => row.source_kind === "work-item" && todoIds.has(row.source_id))) continue;
+    const rows = db.prepare("SELECT id, source_kind, source_id, delivery_kind FROM callback_deliveries WHERE queue_item_id = ?")
+      .all(item.id) as Array<{ id: string; source_kind: string; source_id: string; delivery_kind: string }>;
+    // A `~` session tag is a deliberate message to this session: a detach does not take it back.
+    if (rows.length === 0 || !rows.every((row) => row.source_kind === "work-item" && todoIds.has(row.source_id) && row.delivery_kind !== TODO_SESSION_TAG_DELIVERY_KIND)) continue;
     if (db.prepare("UPDATE queue_items SET status = 'cancelled' WHERE id = ? AND status = 'pending'").run(item.id).changes !== 1) continue;
     for (const row of rows) deadLetter.run(TODO_DETACHED_DELIVERY_REASON, now, now, row.id);
     withdrawn += 1;

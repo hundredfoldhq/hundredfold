@@ -23,7 +23,7 @@ import { DROP_RELAY_FTS, getMeta, setMeta, runImmediateMigrationWithRetry, canon
 import { parseTodoId } from '../work-items/id.js';
 import { toWorkItemLinkRole } from '../work-items/link-role.js';
 import { scopedDepartmentOf } from '../work-items/department-scope.js';
-import { TODO_ANCESTRY_CTE_SQL, TODO_DETACHED_DELIVERY_REASON } from '../work-items/todo-detachments-schema.js';
+import { TODO_ANCESTRY_CTE_SQL, TODO_DETACHED_DELIVERY_REASON, TODO_SESSION_TAG_DELIVERY_KIND } from '../work-items/todo-detachments-schema.js';
 import { storedFallbackMode, storedFallbackTarget, type SessionFallbackMode, type StoredFallbackTarget } from '../shared/session-fallback-config.js';
 import type { ChatBlock, ChatBlockEnvelope, EngineSessionRef, EngineSessionRefs, JsonObject, ReplyContext, Session, SessionAttemptOutcome, SessionDelivery, SessionDeliveryIdentity, SessionDeliveryPayload, SessionAttemptInterruptionCause } from '../shared/types.js';
 import { blockFallbackText, mergeBlock, validateBlockEnvelope } from '../shared/blocks.js';
@@ -648,6 +648,16 @@ export function createSession(opts: CreateSessionOpts & { prompt?: string; porta
     lastActivity: now,
     lastError: null,
   };
+}
+
+/** The sessions whose id starts with `prefix` (hex, at least four characters), newest activity first.
+ *  A `~` session tag carries eight characters of an id; the caller refuses a prefix that names several. */
+export function listSessionsByIdPrefix(prefix: string, limit = 2): Session[] {
+  if (!/^[0-9a-f]{4,}$/i.test(prefix)) return [];
+  const rows = initDb()
+    .prepare('SELECT * FROM sessions WHERE id LIKE ? ORDER BY last_activity DESC LIMIT ?')
+    .all(`${prefix.toLowerCase()}%`, limit) as Record<string, unknown>[];
+  return rows.map(rowToSession);
 }
 
 export function getSession(id: string): Session | undefined {
@@ -3015,6 +3025,7 @@ export function claimSessionDelivery(
   const id = randomUUID();
   const createdAt = new Date().toISOString();
   const refused = identity.sourceKind === 'work-item'
+    && identity.deliveryKind !== TODO_SESSION_TAG_DELIVERY_KIND
     && isDetachedFromTodoOrAncestorRow(database, identity.targetSessionId, identity.sourceId);
   const nowMs = Date.now();
   const result = database.prepare(`

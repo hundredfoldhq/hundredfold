@@ -38,6 +38,10 @@ export const DETACHED_RUN_ERROR = "detached";
 /** The dead-letter reason of a Todo delivery a Todo detachment withdrew or refused. */
 export const TODO_DETACHED_DELIVERY_REASON = "todo-detached";
 
+/** The delivery kind of a `~` session tag in a Todo comment: a deliberate message to one named session, which
+ *  reaches it whether or not the operator detached it from the Todo, so the detachment gates stand aside for it. */
+export const TODO_SESSION_TAG_DELIVERY_KIND = "todo-session-tag";
+
 /** The refusal code for linking, or acting as, a session the operator detached from a Todo. */
 export const SESSION_DETACHED_FROM_TODO = "SESSION_DETACHED_FROM_TODO";
 

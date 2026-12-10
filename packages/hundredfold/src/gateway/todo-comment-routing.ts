@@ -3,7 +3,6 @@ import { scopedMentionRefusal, scopedReplyAllowed } from "./department-scope/com
 import type { Employee, Session } from "../shared/types.js";
 import { getSession } from "../sessions/registry.js";
 import { detachedCommentSourceFor, noteSuppressed } from "../sessions/detachments.js";
-import { isRemoteMcpSession } from "../sessions/remote-mcp-session.js";
 import { initDb } from "../shared/db.js";
 import { commentAccountId } from "../work-items/comment-meta.js";
 import { addComment, getComment, setTodoCommentListener, type WorkItemComment } from "../work-items/comments.js";
@@ -15,6 +14,7 @@ import { isHumanTag } from "../work-items/blocker-addressee.js";
 import { getUserById } from "../accounts/users.js";
 import { owningEmployeeSession } from "../work-items/todo-owner-session.js";
 import { orgRegistry } from "./org-registry.js";
+import { authorIsOperator, deliverSessionTag, resolveSessionTags } from "./todo-session-tags.js";
 import { deliverIntoSessionOutcome, wakeEmployeeOnTodo, wakeRootOnTodo, type WakeEmployeeResult } from "./todo-employee-session.js";
 import { virtualRootMention, type RootMention } from "./work-item-owner.js";
 import type { ApiContext } from "./api.js";
@@ -50,7 +50,7 @@ import type { ApiContext } from "./api.js";
 export interface CommentWake {
   employee: string | null;
   sessionId: string;
-  kind: "mention" | "reply";
+  kind: "mention" | "tag" | "reply";
   /** A new session was started for a mention, rather than delivered into. */
   started: boolean;
 }
@@ -61,9 +61,7 @@ function authorLabel(comment: WorkItemComment): string {
 }
 
 /** Whether the operator wrote the comment. The remote MCP connector is the operator's own door, though its comments carry its session. */
-function writtenByOperator(comment: WorkItemComment): boolean {
-  return comment.authorKind === "operator" || isRemoteMcpSession(comment.sessionId ? getSession(comment.sessionId) : undefined);
-}
+const writtenByOperator = authorIsOperator;
 
 /** The account a session this comment wakes is attributed to: the one whose request wrote it, else the account of the
  *  session that wrote it. A comment made with the bearer token, or by a session with no account, names none. */
@@ -239,6 +237,43 @@ function wakeMentioned(context: ApiContext, item: WorkItem, comment: WorkItemCom
   return wakes;
 }
 
+/** Say on the thread that a `~` tag was not delivered, so its author is not left waiting on a reply that cannot come. */
+function reportFailedTag(comment: WorkItemComment, prefix: string, error: string): void {
+  logger.warn(`Todo ${comment.workItemId}: could not deliver ~${prefix} for comment ${comment.id}: ${error}`);
+  addComment({
+    workItemId: comment.workItemId,
+    parentCommentId: comment.id,
+    author: "hundredfold",
+    authorKind: "system",
+    body: `**~${prefix} was not delivered.** ${error}`,
+    idempotencyKey: `tag-failed:${comment.id}:${prefix}`,
+  });
+}
+
+/**
+ * Deliver the comment to each session it tags with `~`, once. The route refuses a refused tag before the
+ * comment is stored, so a refusal reaching here is a comment another path wrote, or a session that changed
+ * since: it is said on the thread. A session this comment already woke (by `@mention`) is not sent it again.
+ */
+function wakeTagged(item: WorkItem, comment: WorkItemComment, already: CommentWake[]): CommentWake[] {
+  const wakes: CommentWake[] = [];
+  for (const tag of resolveSessionTags(comment.body, comment)) {
+    if (tag.refusal) {
+      reportFailedTag(comment, tag.prefix, tag.refusal.error);
+      continue;
+    }
+    const { session } = tag;
+    if (session.id === comment.sessionId || [...already, ...wakes].some((wake) => wake.sessionId === session.id)) continue;
+    try {
+      deliverSessionTag(session, item, comment);
+      wakes.push({ employee: session.employee ?? null, sessionId: session.id, kind: "tag", started: false });
+    } catch (error) {
+      reportFailedTag(comment, tag.prefix, error instanceof Error ? error.message : String(error));
+    }
+  }
+  return wakes;
+}
+
 /** Deliver a reply into the session it answers. An agent's reply counts toward
  *  the Todo's cap; past it the thread says so instead of waking anyone. */
 function deliverReply(item: WorkItem, comment: WorkItemComment, session: Session): boolean {
@@ -274,6 +309,7 @@ export function routeTodoComment(context: ApiContext, comment: WorkItemComment):
   silencedInRouting = silenced;
   try {
     const wakes = wakeMentioned(context, item, comment, authorEmployee, roster);
+    wakes.push(...wakeTagged(item, comment, wakes));
     const answered = answeredSession(comment, authorEmployee, roster);
     if (answered && !wakes.some((wake) => wake.sessionId === answered.id) && deliverReply(item, comment, answered)) {
       wakes.push({ employee: answered.employee ?? null, sessionId: answered.id, kind: "reply", started: false });
