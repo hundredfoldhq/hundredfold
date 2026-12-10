@@ -26,6 +26,7 @@ import { streamFile } from "./byte-range.js";
 import { ensureLowVariant, ensurePoster } from "./video-variants.js";
 import { readImageDimensions } from "./image-dimensions.js";
 import { buildMessageMedia } from "./message-media.js";
+import { TOOL_IMAGE_MIMES } from "../shared/tool-images.js";
 
 export { expandPath, type FileReadAssessment, type LocalFileIngestion };
 
@@ -121,6 +122,10 @@ function allowCustomUploadPaths(context: ApiContext): boolean {
 
 export function allowUploadedFileOpen(context: Pick<ApiContext, "getConfig">): boolean {
   return context.getConfig().gateway?.allowFileOpen === true;
+}
+
+function isInlineImageMime(mime: string): boolean {
+  return (TOOL_IMAGE_MIMES as readonly string[]).includes(mime.toLowerCase());
 }
 
 class FileRequestError extends Error {}
@@ -1293,13 +1298,19 @@ export async function handleFilesRequest(
     // Content-immutable variants cache forever. A low-quality miss must retry so
     // the browser can adopt the background transcode once it lands.
     const etag = fileEtag(variant === "original" ? meta.id : `${meta.id}-${variant}`, stat.size);
-    const cacheHeaders: Record<string, string> = lowFallback
-      ? { "Cache-Control": "no-store" }
-      : {
-          "Cache-Control": "public, max-age=31536000, immutable",
-          ETag: etag,
-          "Last-Modified": stat.mtime.toUTCString(),
-        };
+    // `?inline=1` shows a raster picture in the tab instead of saving it: the "open in a new tab" link. Only
+    // the formats a browser draws as an image are shown that way, and the response cannot be read as a page.
+    const inlineImage = !download && query.get("inline") === "1" && isInlineImageMime(originalMime);
+    const cacheHeaders: Record<string, string> = {
+      ...(lowFallback
+        ? { "Cache-Control": "no-store" }
+        : {
+            "Cache-Control": "public, max-age=31536000, immutable",
+            ETag: etag,
+            "Last-Modified": stat.mtime.toUTCString(),
+          }),
+      ...(inlineImage ? { "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox" } : {}),
+    };
     // Conditional GET → 304 with no body (validators only). Cheaper than re-streaming.
     if (!lowFallback && isFileNotModified(req.headers, etag, stat.mtimeMs)) {
       res.writeHead(304, cacheHeaders);
@@ -1309,7 +1320,7 @@ export async function handleFilesRequest(
     await streamFile(req, res, selectedPath, {
       mime: selectedMime,
       filename: selectedFilename,
-      disposition: download || !originalMime.startsWith("video/") ? "attachment" : "inline",
+      disposition: inlineImage || (!download && originalMime.startsWith("video/")) ? "inline" : "attachment",
       cacheHeaders,
     });
     return true;

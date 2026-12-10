@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ChevronLeft, ChevronRight, Download, X, ZoomIn } from "@/components/ui/icon"
+import { ChevronLeft, ChevronRight, Download, ExternalLink, X, ZoomIn } from "@/components/ui/icon"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import {
   MIN_ZOOM,
@@ -9,7 +9,7 @@ import {
   pointDistance,
   type Point,
 } from "@/lib/zoom-pan"
-import { useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
+import { newTabHref, useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
 
 export interface ImageLightboxItem {
   id: string
@@ -39,6 +39,7 @@ export function ImageLightbox({
   onError,
   closeLabel = "Close preview",
   downloadLabel,
+  openInNewTabLabel,
 }: {
   image: ImageLightboxItem
   gallery: ImageLightboxItem[]
@@ -47,6 +48,7 @@ export function ImageLightbox({
   onError?: () => void
   closeLabel?: string
   downloadLabel?: string
+  openInNewTabLabel?: string
 }) {
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
@@ -311,6 +313,19 @@ export function ImageLightbox({
           >
             <ZoomIn size={16} aria-hidden />
           </button>
+          {newTabHref(image.url, media) && (
+            <a
+              href={newTabHref(image.url, media)}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="attachment-lightbox-new-tab"
+              aria-label={openInNewTabLabel ?? `Open ${image.name} in a new tab`}
+              title={openInNewTabLabel ?? "Open in a new tab"}
+              className="focus-outline grid size-10 flex-none place-items-center rounded-full text-[var(--text-secondary)] outline-none transition-transform duration-150 ease-out hover:bg-[var(--fill-secondary)] active:scale-[0.96]"
+            >
+              <ExternalLink size={16} aria-hidden />
+            </a>
+          )}
           <a
             href={media.src ?? image.url}
             download={image.name}

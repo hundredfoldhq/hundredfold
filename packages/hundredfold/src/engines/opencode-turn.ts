@@ -3,6 +3,7 @@ import { isBillingFailureMessage } from "../shared/engine-failure.js";
 import { isRateLimitMessage } from "../shared/rateLimit.js";
 import { extractActivityReceiptId } from "../shared/activity-receipts.js";
 import { patchHunks, toolEndParts, toolStartParts } from "../shared/tool-detail.js";
+import { extractToolImages } from "../shared/tool-images.js";
 import {
   asRecord,
   contextTokensFromStep,
@@ -153,10 +154,13 @@ export class OpencodeTurn {
     const activityReceiptId = extractActivityReceiptId(output, { isError: failed });
     const detailOutput = failed ? trimmedString(state.error) ?? output : editPatch(state, output) ?? output;
     const toolParts = toolEndParts({ input: state.input, output: detailOutput, isError: failed });
+    // A read image file or an MCP screenshot comes back as file parts under `attachments`.
+    const toolImages = failed ? [] : extractToolImages(state.attachments);
     return {
       type: "tool_result",
       content: output.slice(0, 500),
       ...identity,
+      ...(toolImages.length > 0 ? { toolImages } : {}),
       ...(activityReceiptId ? { activityReceiptId } : {}),
       ...toolParts,
     };

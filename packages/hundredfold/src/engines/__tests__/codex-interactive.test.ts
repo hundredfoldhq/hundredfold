@@ -81,6 +81,8 @@ beforeEach(() => {
   spawnCalls.length = 0;
 });
 
+const TOOL_PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("picture")]).toString("base64");
+
 describe("CodexInteractiveEngine transcript parsing", () => {
   it("extracts the session id from session_meta", () => {
     const parsed = codexTranscriptLineToDeltas(JSON.stringify({
@@ -123,6 +125,14 @@ describe("CodexInteractiveEngine transcript parsing", () => {
       content: "Done",
       toolId: "call-1",
     }]);
+  });
+
+  it("carries a picture a call returned as an input_image part", () => {
+    const [delta] = codexTranscriptLineToDeltas(JSON.stringify({
+      type: "response_item",
+      payload: { type: "function_call_output", call_id: "call-img", output: [{ type: "input_image", image_url: `data:image/png;base64,${TOOL_PNG}` }] },
+    })).deltas;
+    expect(delta).toMatchObject({ type: "tool_result", toolId: "call-img", toolImages: [{ mimeType: "image/png", data: TOOL_PNG }] });
   });
 
   it("correlates a successful MCP receipt with the native Codex call id", () => {

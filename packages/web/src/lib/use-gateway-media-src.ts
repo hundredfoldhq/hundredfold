@@ -39,6 +39,18 @@ export interface GatewayMediaSrc {
   failed: boolean
 }
 
+/**
+ * Where "open in a new tab" points for a gateway file. A browser asks the gateway for the picture shown in the tab
+ * (`?inline=1`: without it the file route answers as a download); the native shell has no gateway origin to open, so it
+ * opens the blob it already fetched. Undefined while that fetch is in flight, or for an address that is not a gateway file.
+ */
+export function newTabHref(url: string, media: GatewayMediaSrc): string | undefined {
+  // Only the file route knows to answer `?inline=1`; another route's picture may answer as a download.
+  if (!url.startsWith("/api/files/")) return undefined
+  if (media.src !== url) return media.src
+  return `${url}${url.includes("?") ? "&" : "?"}inline=1`
+}
+
 export function useGatewayMediaSrc(url: string | undefined): GatewayMediaSrc {
   const viaTransport = needsTransport(url)
   const [state, setState] = useState<{ url?: string; src?: string; failed: boolean }>({ failed: false })

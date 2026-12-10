@@ -20,6 +20,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+
+const TOOL_PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("picture")]).toString("base64");
+const TOOL_IMAGE = { mimeType: "image/png", data: TOOL_PNG };
+
 describe("claudeHookToDeltas", () => {
   it("emits a tool_use for PreToolUse, which the turn dedupes by id against the SSE proxy's", () => {
     expect(claudeHookToDeltas({
@@ -46,6 +50,44 @@ describe("claudeHookToDeltas", () => {
       tool_name: "Bash",
       tool_input: { command: "printf ok" },
     })).toEqual([]);
+  });
+
+  it("carries the picture an MCP screenshot tool returned, and keeps its bytes out of the card's detail", () => {
+    const [delta] = claudeHookToDeltas({
+      hook_event_name: "PostToolUse",
+      tool_name: "mcp__browser__screenshot",
+      tool_use_id: "call-shot",
+      tool_input: {},
+      tool_response: [
+        { type: "text", text: "Captured screenshot" },
+        { type: "image", source: { type: "base64", media_type: "image/png", data: TOOL_PNG } },
+      ],
+    });
+    expect(delta.toolImages).toEqual([TOOL_IMAGE]);
+    expect(delta.toolDetail).toEqual({ output: "Captured screenshot" });
+    expect(JSON.stringify(delta.toolDetail)).not.toContain(TOOL_PNG);
+  });
+
+  it("carries the picture a Read of an image file returned, with no base64 in the card's output", () => {
+    const [delta] = claudeHookToDeltas({
+      hook_event_name: "PostToolUse",
+      tool_name: "Read",
+      tool_use_id: "call-read",
+      tool_input: { file_path: "/work/shot.png" },
+      tool_response: { type: "image", file: { base64: TOOL_PNG, type: "image/png", originalSize: 20, dimensions: { originalWidth: 1, originalHeight: 1 } } },
+    });
+    expect(delta.toolImages).toEqual([TOOL_IMAGE]);
+    expect(delta.toolDetail).toEqual({ input: { file_path: "/work/shot.png" } });
+  });
+
+  it("carries no picture for a call that failed", () => {
+    const [delta] = claudeHookToDeltas({
+      hook_event_name: "PostToolUseFailure",
+      tool_name: "Read",
+      tool_use_id: "call-bad",
+      error: "File does not exist.",
+    });
+    expect(delta.toolImages).toBeUndefined();
   });
 
   it("emits a tool_result for PostToolUse", () => {

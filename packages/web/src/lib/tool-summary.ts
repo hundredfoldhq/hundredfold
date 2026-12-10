@@ -17,6 +17,30 @@ export interface ToolDetailView {
   inputChars?: number
   /** The gateway kept the whole input and output, to fetch on demand. */
   full?: boolean
+  /** Pictures the call returned (a screenshot, an image file it read), stored by the gateway as files. */
+  images?: ToolImageView[]
+}
+
+/** A picture a tool call returned, as the card links it. */
+export interface ToolImageView {
+  /** The gateway path of the stored file. */
+  url: string
+  name: string
+  mimeType?: string
+}
+
+/** Only pictures the gateway stored: a path under its file route, never an address the payload names. */
+function imagesFromWire(value: unknown): ToolImageView[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const images = value.flatMap((item): ToolImageView[] => {
+    if (!isRecord(item) || typeof item.url !== 'string' || !/^\/api\/files\/[^/?#]+$/.test(item.url)) return []
+    return [{
+      url: item.url,
+      name: typeof item.name === 'string' && item.name ? item.name : 'Image',
+      ...(typeof item.mimeType === 'string' ? { mimeType: item.mimeType } : {}),
+    }]
+  })
+  return images.length > 0 ? images : undefined
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -37,6 +61,7 @@ function cleanDetail(raw: Record<string, unknown>): ToolDetailView {
     outputChars: typeof raw.outputChars === 'number' ? raw.outputChars : undefined,
     inputChars: typeof raw.inputChars === 'number' ? raw.inputChars : undefined,
     full: raw.full === true ? true : undefined,
+    images: imagesFromWire(raw.images),
   }
   return Object.fromEntries(Object.entries(detail).filter(([, value]) => value !== undefined)) as ToolDetailView
 }
@@ -68,7 +93,7 @@ export function toolDetailOf(msg: Pick<Message, 'meta'>): ToolDetailView | undef
   const raw = msg.meta?.tool
   if (!isRecord(raw)) return undefined
   const detail = cleanDetail(raw)
-  return detail.input || detail.output || detail.isError ? detail : undefined
+  return detail.input || detail.output || detail.isError || detail.images ? detail : undefined
 }
 
 export type ToolKind = 'bash' | 'read' | 'write' | 'edit' | 'search' | 'web' | 'agent' | 'mcp' | 'todo' | 'generic'

@@ -22,6 +22,7 @@ import {
   toolNameFromGrokUpdate,
 } from "./grok-json.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
+import { extractToolImages } from "../shared/tool-images.js";
 
 export const GROK_SESSIONS_DIR = path.join(os.homedir(), ".grok", "sessions");
 
@@ -303,6 +304,8 @@ export function parseGrokJsonLine(line: string): GrokParsedLine | null {
         asRecord(rawContent)?.text ?? update?.rawOutput,
         { isError: ["failed", "failure", "error"].includes(status) || rawOutput?.isError === true },
       );
+      const failedUpdate = ["failed", "failure", "error"].includes(status) || rawOutput?.isError === true;
+      const toolImages = failedUpdate ? [] : extractToolImages([update?.content, rawOutput?.content]);
       return {
         deltas: [
           ...deltas,
@@ -311,6 +314,7 @@ export function parseGrokJsonLine(line: string): GrokParsedLine | null {
             content: update ? toolResultTextFromGrokUpdate(update) : "Done",
             toolName,
             toolId: update ? stringField(update, ["toolCallId", "tool_call_id", "id"]) : undefined,
+            ...(toolImages.length > 0 ? { toolImages } : {}),
             ...(activityReceiptId ? { activityReceiptId } : {}),
           },
         ],

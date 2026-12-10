@@ -24,6 +24,7 @@ import { costOfUsage } from "../shared/model-pricing.js";
 import { processStartFailure } from "../shared/process-start.js";
 import { argumentLimitApplies, assertArgumentsFit, describeMessage } from "./argv-limit.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
+import { extractToolImages } from "../shared/tool-images.js";
 
 const CODEX_SESSIONS_DIR = path.join(os.homedir(), ".codex", "sessions");
 const TURN_TIMEOUT_MS = 14 * 24 * 60 * 60 * 1000;
@@ -208,11 +209,13 @@ export function codexTranscriptLineToDeltas(line: string): {
     const activityReceiptId = extractActivityReceiptId(payload.output, {
       isError: payload.is_error === true || payload.error !== undefined,
     });
+    const toolImages = payload.is_error === true || payload.error !== undefined ? [] : extractToolImages(payload.output);
     return {
       deltas: [{
         type: "tool_result",
         content: "Done",
         toolId: String(payload.call_id || ""),
+        ...(toolImages.length > 0 ? { toolImages } : {}),
         ...(activityReceiptId ? { activityReceiptId } : {}),
       }],
     };

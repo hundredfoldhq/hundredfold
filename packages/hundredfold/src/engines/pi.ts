@@ -27,6 +27,7 @@ import {
 } from "./remote-stage.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
 import { envNamesFor } from "../shared/codename-env.js";
+import { extractToolImages } from "../shared/tool-images.js";
 
 interface LiveProcess extends RemoteRun {
   proc: ChildProcess;
@@ -467,6 +468,7 @@ export class PiEngine implements InterruptibleEngine {
                 ? parsed.result as Record<string, unknown>
                 : undefined;
               const text = this.toolResultText(parsed);
+              const toolImages = parsed.isError === true || result?.isError === true ? [] : extractToolImages(result);
               const activityReceiptId = extractActivityReceiptId(text, {
                 isError: parsed.isError === true || result?.isError === true || result?.is_error === true,
               });
@@ -475,6 +477,7 @@ export class PiEngine implements InterruptibleEngine {
                 content: text,
                 toolName: typeof parsed.toolName === "string" ? parsed.toolName : undefined,
                 toolId: typeof parsed.toolCallId === "string" ? parsed.toolCallId : undefined,
+                ...(toolImages.length > 0 ? { toolImages } : {}),
                 ...(activityReceiptId ? { activityReceiptId } : {}),
               });
             }

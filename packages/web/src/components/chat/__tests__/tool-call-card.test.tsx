@@ -269,3 +269,64 @@ describe('a tool call stored before calls carried detail', () => {
     expect(screen.queryByTestId('tool-summary')).toBeNull()
   })
 })
+
+describe('a tool call that returned pictures', () => {
+  const shot = { url: '/api/files/shot-1', name: 'tool-image.png', mimeType: 'image/png' }
+
+  it('shows each picture in the card as a link that opens the picture itself in a new tab', () => {
+    renderChat([toolRow('t1', 'mcp__browser__screenshot', { output: 'Captured screenshot', images: [shot] }), answer])
+    openGroup()
+    fireEvent.click(screen.getByRole('button', { name: /show the mcp__browser__screenshot call/i }))
+    const card = screen.getByTestId('tool-call-card')
+    const link = within(card).getByTestId('tool-image-link') as HTMLAnchorElement
+    expect(link.getAttribute('href')).toBe('/api/files/shot-1?inline=1')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toContain('noopener')
+    expect(link.getAttribute('aria-label')).toBe('Open tool-image.png in a new tab')
+    expect((within(link).getByTestId('tool-image') as HTMLImageElement).getAttribute('src')).toBe('/api/files/shot-1')
+    // The call's text is still there beside it.
+    expect(within(card).getByTestId('tool-output').textContent).toContain('Captured screenshot')
+  })
+
+  it('opens a call with only pictures, titled by the file a Read opened, with no "No output" placeholder', () => {
+    renderChat([toolRow('t1', 'Read', { input: { file_path: '/work/diagram.png' }, images: [shot] }), answer])
+    openGroup()
+    fireEvent.click(screen.getByRole('button', { name: /show the read call/i }))
+    const card = screen.getByTestId('tool-call-card')
+    expect(within(card).getByTestId('tool-images').textContent).toContain('/work/diagram.png')
+    expect(within(card).queryByText('No output')).toBeNull()
+    expect(within(card).getAllByTestId('tool-image-link')).toHaveLength(1)
+  })
+
+  it('lists several pictures of one call, each its own link', () => {
+    const images = [shot, { url: '/api/files/shot-2', name: 'tool-image-2.png' }]
+    render(<ToolCallCard toolCall="mcp__browser__screenshot" detail={{ images }} running={false} />)
+    const links = screen.getAllByTestId('tool-image-link') as HTMLAnchorElement[]
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/api/files/shot-1?inline=1', '/api/files/shot-2?inline=1'])
+  })
+
+  it('draws a picture that fails to load as a note, not a broken image', () => {
+    render(<ToolCallCard toolCall="mcp__browser__screenshot" detail={{ images: [shot] }} running={false} />)
+    fireEvent.error(screen.getByTestId('tool-image'))
+    expect(screen.getByTestId('tool-image-failed').textContent).toContain('tool-image.png')
+    expect(screen.queryByTestId('tool-image-link')).toBeNull()
+  })
+
+  it('shows no picture for a failed call', () => {
+    render(<ToolCallCard toolCall="Read" detail={{ isError: true, output: 'File does not exist.', images: [shot] }} running={false} />)
+    expect(screen.queryByTestId('tool-image')).toBeNull()
+  })
+
+  it('reads only gateway file paths as pictures: a stored row cannot make the card load another address', () => {
+    const detail = toolDetailFromWire({
+      images: [
+        { url: 'https://example.com/a.png', name: 'remote' },
+        { url: 'javascript:alert(1)', name: 'script' },
+        { url: '/api/files/../secret', name: 'dots' },
+        { url: '//example.com/x', name: 'protocol relative' },
+        { url: '/api/files/ok-1', name: 'ok' },
+      ],
+    })
+    expect(detail.images).toEqual([{ url: '/api/files/ok-1', name: 'ok' }])
+  })
+})

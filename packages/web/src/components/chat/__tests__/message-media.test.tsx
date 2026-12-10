@@ -42,6 +42,15 @@ describe('MessageMedia (multi-file)', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('offers the lightbox picture in a new tab, as the picture rather than a download', () => {
+    render(<MessageMedia media={mixed} isUser={false} />)
+    fireEvent.click(screen.getByLabelText('Open one.png'))
+    const link = screen.getByTestId('attachment-lightbox-new-tab') as HTMLAnchorElement
+    expect(link.getAttribute('href')).toBe('/api/files/a?inline=1')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toContain('noopener')
+  })
+
   it('portals the lightbox outside a content-visibility message row', () => {
     const { container } = render(
       <div data-message-id="message-1" style={{ contentVisibility: 'auto' }}>

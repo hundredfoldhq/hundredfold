@@ -1,4 +1,5 @@
 import type { JsonObject, JsonValue } from "./types.js";
+import type { ToolImageRef } from "./tool-images.js";
 import { redactJson, redactLargeText, redactText } from "./redact.js";
 
 /**
@@ -19,6 +20,8 @@ export type ToolDetail = JsonObject & {
   outputChars?: number;
   /** The gateway kept the call's whole input and output (see `ToolFull`): the card can offer to load them. */
   full?: true;
+  /** Pictures the call returned (a screenshot, an image file it read), each stored as a file the gateway serves. */
+  images?: ToolImageRef[];
 };
 
 /**
@@ -247,6 +250,8 @@ export function patchHunks(patch: unknown): string | undefined {
 }
 
 function objectText(record: Record<string, unknown>): string {
+  // A picture's own answer (Claude Code's Read of an image) is its bytes: they are shown as the picture, not as text.
+  if (record.type === "image") return "";
   if (Array.isArray(record.content)) return textBlocks(record.content);
   // An Edit answers with the file's old and new bodies and the change as hunks: the hunks are kept,
   // numbered as the file is. A Write carries its body as `content` too, which its card draws from the input.

@@ -31,6 +31,7 @@ import { buildPromptWithPlatformContext } from "./platform-context.js";
 import { findSessionTranscript } from "./claude-transcript-path.js";
 import { extractActivityReceiptId } from "../shared/activity-receipts.js";
 import { toolEndParts, toolStartParts } from "../shared/tool-detail.js";
+import { extractToolImages } from "../shared/tool-images.js";
 import { costOfUsage } from "../shared/model-pricing.js";
 import { claudeResetsAtSeconds, type ClaudeResetSource } from "../shared/engine-reset-times.js";
 import { writeMcpConfigFile } from "../mcp/resolver.js";
@@ -607,11 +608,13 @@ export function claudeHookToDeltas(h: Record<string, unknown>): StreamDelta[] {
     : undefined;
   // A failure answers with an `error` string rather than a response.
   const toolParts = toolEndParts({ input: h.tool_input, output: failed ? h.error : response, isError });
+  const toolImages = failed ? [] : extractToolImages(response);
   return [{
     type: "tool_result",
     content: String(h.tool_name ?? ""),
     toolName,
     ...(toolId ? { toolId } : {}),
+    ...(toolImages.length > 0 ? { toolImages } : {}),
     ...(activityReceiptId ? { activityReceiptId } : {}),
     ...(agentId ? { agentId } : {}),
     ...toolParts,

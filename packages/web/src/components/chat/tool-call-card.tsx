@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { AlertTriangle, Check, ChevronDown, Circle, Copy, Loader2 } from '@/components/ui/icon'
+import { AlertTriangle, Check, ChevronDown, Circle, Copy, ExternalLink, Loader2 } from '@/components/ui/icon'
 import { useFileLinkSession } from './file-link-session-context'
 import { api } from '@/lib/api'
 import {
@@ -14,10 +14,12 @@ import {
   writtenLines,
   type DiffLine,
   type ToolDetailView,
+  type ToolImageView,
   withFullDetail,
   type ToolKind,
 } from '@/lib/tool-summary'
 import { copyText } from '@/platform'
+import { newTabHref, useGatewayMediaSrc } from '@/lib/use-gateway-media-src'
 import { cn } from '@/lib/utils'
 import '../code-block-chrome.css'
 import './tool-call-card.css'
@@ -357,6 +359,14 @@ function resultTitle(toolCall: string, input: Input | undefined): { title: strin
   return { title: 'Output', mono: false }
 }
 
+/** The lid over a call's pictures when they are all it returned: the file for a read, else what they are. */
+function imagesTitle(toolCall: string, detail: ToolDetailView): Head {
+  const { kind } = identifyTool(toolCall)
+  const path = kind === 'read' ? str(detail.input, 'file_path', 'filePath', 'path') : undefined
+  if (path) return { title: path, mono: true }
+  return { title: detail.images && detail.images.length > 1 ? 'Images' : 'Image', mono: false }
+}
+
 /** An edit's tool answers "done" or with the file again: its diff above already says it. */
 function isEditEcho(output: string): boolean {
   return /^(edit applied successfully|the file .* has been (updated|created)|file (created|written|updated) successfully|wrote file successfully)/i.test(output.trim())
@@ -424,6 +434,65 @@ function ResultPanel({ toolCall, kind, head, output, input }: { toolCall: string
   )
 }
 
+/**
+ * One picture a call returned. The thumbnail is a link that opens the picture itself, full size, in a
+ * new tab: the gateway serves it to a signed-in reader, so the tab needs nothing the page has not got.
+ */
+function ToolImageTile({ image }: { image: ToolImageView }) {
+  const media = useGatewayMediaSrc(image.url)
+  const [broken, setBroken] = useState(false)
+  const href = newTabHref(image.url, media)
+  if (broken || media.failed) {
+    return (
+      <div data-testid="tool-image-failed" className="px-3 py-2 text-[length:var(--text-caption1)] italic text-[var(--text-quaternary)]">
+        {image.name} could not be loaded
+      </div>
+    )
+  }
+  const picture = (
+    <img
+      data-testid="tool-image"
+      src={media.src}
+      alt={image.name}
+      loading="lazy"
+      decoding="async"
+      onError={() => setBroken(true)}
+      className="block max-h-[320px] max-w-full rounded-[var(--radius-md)] object-contain"
+    />
+  )
+  if (!href) return picture
+  return (
+    <a
+      data-testid="tool-image-link"
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      title="Open in a new tab"
+      aria-label={`Open ${image.name} in a new tab`}
+      className="group relative inline-block max-w-full cursor-zoom-in rounded-[var(--radius-md)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+    >
+      {picture}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-[var(--material-thick-opaque)] text-[var(--text-secondary)] opacity-0 shadow-[var(--shadow-subtle)] transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+      >
+        <ExternalLink size={12} />
+      </span>
+    </a>
+  )
+}
+
+/** The pictures a call returned (a screenshot, an image file it read), each a link to the full picture. */
+function ImagesPanel({ images, head }: { images: readonly ToolImageView[]; head: Head }) {
+  return (
+    <Panel title={head.title} mono={head.mono} meta={images.length > 1 ? plural(images.length, 'image') : undefined} testId="tool-images">
+      <div className="flex min-w-0 flex-wrap items-start gap-2 p-2">
+        {images.map((image) => <ToolImageTile key={image.url} image={image} />)}
+      </div>
+    </Panel>
+  )
+}
+
 function OutputPanel({ toolCall, detail, running, standalone }: {
   toolCall: string
   detail: ToolDetailView
@@ -434,6 +503,8 @@ function OutputPanel({ toolCall, detail, running, standalone }: {
   const { kind } = identifyTool(toolCall)
   if (detail.isError) return <ErrorPanel output={detail.output} />
   const head: Head = standalone ? resultTitle(toolCall, detail.input) : { title: kind === 'agent' ? 'Report' : 'Output', mono: false }
+  // A call that came back with only pictures has nothing to say in text: they are its result.
+  if (!detail.output && detail.images) return null
   if (!detail.output && running) return <EmptyPanel head={head} running />
   if (resultIsEcho(kind, detail.output)) return null
   if (!detail.output) return <EmptyPanel head={head} running={false} />
@@ -521,6 +592,9 @@ export function ToolCallCard({ toolCall, toolId, detail: stored, running }: {
     >
       {input}
       <OutputPanel toolCall={toolCall} detail={detail} running={running} standalone={input === null} />
+      {detail.images && !detail.isError && (
+        <ImagesPanel images={detail.images} head={imagesTitle(toolCall, detail)} />
+      )}
       <CutFooter detail={detail} full={full} />
     </div>
   )

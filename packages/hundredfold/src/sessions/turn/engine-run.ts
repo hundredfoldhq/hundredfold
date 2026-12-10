@@ -137,7 +137,11 @@ function handleStreamDelta(args: EngineAttemptArgs, delta: StreamDelta): void {
     logger.warn(`Failed to persist partial block for session ${sessionId}: ${err instanceof Error ? err.message : String(err)}`);
   }
   // A delta the writer drops (thinking past its cap) goes nowhere, so the live view and the stored row agree.
-  if (positioned) args.surface.delta(positioned);
+  // Pictures in memory are the writer's to store, and never go out on a stream event (a discarded writer keeps none).
+  if (positioned) {
+    const { toolImages: _inMemory, ...outgoingDelta } = positioned;
+    args.surface.delta(outgoingDelta);
+  }
 }
 
 /**
