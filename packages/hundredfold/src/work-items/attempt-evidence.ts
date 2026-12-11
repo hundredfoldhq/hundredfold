@@ -122,6 +122,24 @@ function attemptEvidence(session: Session): WorkItemAttemptEvidence {
   return { status: session.status as SessionStatus, outcome };
 }
 
+/** The attempt states that make the reconciler derive `executing`. */
+const IN_FLIGHT_STATUSES: ReadonlySet<SessionStatus> = new Set<SessionStatus>(['running', 'waiting']);
+
+/**
+ * Whether any execution attempt linked to this Todo is in flight, read exactly
+ * as the reconciler reads it: through `attemptEvidence`, so a turn awaiting its
+ * restart-resume, or a failed or interrupted attempt the gateway still owes a
+ * turn, counts as in flight alongside a raw `running` or `waiting` session.
+ * Every linked attempt counts, whatever floor the Todo carries: a live or owed
+ * turn passes any floor the moment it runs. Read-only; the run ledger is not
+ * touched.
+ */
+export function hasAttemptInFlight(workItemId: string): boolean {
+  return listSessionsByWorkItem(workItemId)
+    .filter(isExecutionAttempt)
+    .some((session) => IN_FLIGHT_STATUSES.has(attemptEvidence(session).status));
+}
+
 /**
  * The receipts a Todo's status may be derived from, newest-first (the ordering
  * `listSessionsByWorkItem` returns and `deriveWorkItemStatus` relies on).

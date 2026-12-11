@@ -1,5 +1,4 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import type { BlockKind } from "./blocks.js";
 
 /** Why a stopped Todo stopped, and what ends the wait.
  *
@@ -50,21 +49,21 @@ export const PARKED_UNTIL_ERROR = "parkedUntil must be an ISO-8601 timestamp";
  *  success for a park that never existed — the Todo stayed in the queue, and
  *  the board walk could start it on its next tick. */
 export const PARKED_UNTIL_NEEDS_STOP =
-  "parkedUntil parks a Todo in blocked and is deleted by any other move — send status: blocked without blockKind dependency, which re-queues instead of parking";
+  "parkedUntil parks a Todo in blocked and is deleted by any other move — send it with status: blocked";
 
-/** Whether a move to `target` keeps a park: it has to stop the Todo, and a
- *  `dependency` block does not — it re-queues. */
-export function moveCanHoldPark(target: string, blockKind: BlockKind | undefined): boolean {
-  return target === "blocked" && blockKind !== "dependency";
+/** Whether a move to `target` keeps a park: it has to stop the Todo, whatever
+ *  the kind of block. */
+export function moveCanHoldPark(target: string): boolean {
+  return target === "blocked";
 }
 
 /** Why a `parkedUntil` on this move is refused, or undefined when it is fine
  *  (or absent). One rule, so the route and the MCP tool cannot disagree about
  *  which parks are real. */
-export function parkRefusal(value: unknown, target: string, blockKind: BlockKind | undefined): string | undefined {
+export function parkRefusal(value: unknown, target: string): string | undefined {
   const parkedUntil = parseParkedUntil(value);
   if (parkedUntil === null) return PARKED_UNTIL_ERROR;
-  return parkedUntil && !moveCanHoldPark(target, blockKind) ? PARKED_UNTIL_NEEDS_STOP : undefined;
+  return parkedUntil && !moveCanHoldPark(target) ? PARKED_UNTIL_NEEDS_STOP : undefined;
 }
 
 const UNBLOCK_HINT_KEYS = ["what", "who"] as const;

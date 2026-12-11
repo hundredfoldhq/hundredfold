@@ -184,7 +184,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
 
   const search: HundredfoldMcpTool = {
     name: "search_work_items",
-    description: "Search Todos by text and structured filters; compact hits only.",
+    description: "Search Todos by text and structured filters; compact hits.",
     inputSchema: {
       type: "object",
       properties: {
@@ -281,7 +281,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
 
   const tree: HundredfoldMcpTool = {
     name: "get_work_item_tree",
-    description: "Get a Todo's sub-task tree with per-status totals and derived spend.",
+    description: "Get a Todo's sub-task tree with per-status totals and spend.",
     inputSchema: {
       type: "object",
       properties: { id: TODO_ID_SCHEMA },
@@ -304,7 +304,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
       properties: {
         id: TODO_ID_SCHEMA,
         status: { type: "string", enum: [...AGENT_UPDATE_STATUSES] },
-        blockKind: { type: "string", enum: [...BLOCK_KINDS], description: "`dependency` re-queues it; the rest wait on a human." },
+        blockKind: { type: "string", enum: [...BLOCK_KINDS], description: "`dependency` waits on other work, then returns to backlog; others wait on a human." },
         note: { type: "string", description: "in_review summary (posted as comment); done/send-back reason." },
         asOperator: { type: "boolean", description: "In a chat the operator opened: done." },
         cascade: { type: "boolean", description: "With `done`, close open sub-tasks. Operator only." },
@@ -325,7 +325,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
       if (blockKind === null) throw new HundredfoldMcpToolError(`${BLOCK_KIND_ERROR}.`);
       // The route's validator AND its words verbatim: a trailing full stop is enough to make them unequal.
       if (parseUnblockHint(args.unblockHint) === null) throw new HundredfoldMcpToolError(UNBLOCK_HINT_ERROR);
-      const refusedPark = parkRefusal(args.parkedUntil, rawStatus, blockKind); if (refusedPark) throw new HundredfoldMcpToolError(refusedPark);
+      const refusedPark = parkRefusal(args.parkedUntil, rawStatus); if (refusedPark) throw new HundredfoldMcpToolError(refusedPark);
       const note = optionalString(args, "note", WORK_ITEM_NOTE_CHAR_CAP);
       rejectRetiredFields(args);
       const payload: Record<string, unknown> = { status: rawStatus, ...(blockKind ? { blockKind } : {}), ...(note !== undefined ? { note } : {}), ...Object.fromEntries((["asOperator", "cascade", "acceptOverride", "parkedUntil", "unblockHint"] as const).filter((key) => args[key] !== undefined).map((key) => [key, args[key]])) };
@@ -449,7 +449,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
 
   const moveDepartment: HundredfoldMcpTool = {
     name: "move_work_item_department",
-    description: "Move a Todo to another department; includeSubtasks takes its sub-tasks too. Operator chat only.",
+    description: "Move a Todo to another department; includeSubtasks takes sub-tasks too. Operator chat only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -584,7 +584,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
 
   const listAttachments: HundredfoldMcpTool = {
     name: "list_work_item_attachments",
-    description: "List Todo attachments and storage paths.",
+    description: "List Todo attachments and paths.",
     inputSchema: {
       type: "object",
       properties: { id: TODO_ID_SCHEMA },

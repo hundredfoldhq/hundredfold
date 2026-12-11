@@ -56,6 +56,9 @@ export function isReviewAddresseeReason(reason: string | undefined): boolean {
   return reason?.startsWith(REVIEW_ADDRESSEE_REASON_PREFIX) === true;
 }
 
+/** The verdict for a Todo blocked on other work that is still open. */
+export const DEPENDENCY_WAIT_REASON = "waiting on other work to finish";
+
 /** Generic fallback: classifyRecovery found no specific incident. */
 export const GENERIC_OPERATOR_REASON = "no safe automatic recovery is known";
 
@@ -140,6 +143,8 @@ export interface RecoveryIncidentInput {
   attempts?: AttemptActivity;
   /** The employee the Todo's review is addressed to (`reviewAddressee`), when it is not the operator. */
   reviewAddressee?: string;
+  /** The Todo is a dependency wait (`dependency-wait.ts`): blocked on other work that is still open. */
+  dependencyWait?: boolean;
   now?: Date;
 }
 
@@ -192,6 +197,10 @@ export function classifyRecovery(input: RecoveryIncidentInput): RecoveryClassifi
   if (input.todo.status === "in_review" && input.reviewAddressee) {
     return { class: "operator", lane: "manager", reason: reviewAddresseeReason(input.reviewAddressee) };
   }
+  // Waiting on other work is no failure and no question for anybody: the run that
+  // declared the block ended `blocked`, which the classifier below would read as
+  // an attempt that failed in the work itself (and auto mode would re-arm).
+  if (input.dependencyWait) return { class: "operator", lane: "operator", reason: DEPENDENCY_WAIT_REASON };
   const fromFailure = classifyFromFailure(input);
   if (fromFailure) return fromFailure;
   const leftover = classifyLeftover(input, (input.now ?? new Date()).getTime());

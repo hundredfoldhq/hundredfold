@@ -4,7 +4,7 @@ import { openTodoDetachments } from './todo-detachments.js';
 import { initDb } from '../shared/db.js';
 import { clearWorkItemRecovery } from './recovery-rows.js';
 import { isChildSettle, recordChildSettle } from './child-settles.js';
-import { clearBlockRecord, DEFAULT_BLOCK_KIND, recordBlock, resolveBlock, type BlockKind } from './blocks.js';
+import { clearBlockRecord, DEFAULT_BLOCK_KIND, recordBlock, resolveBlock, restateBlockKind, type BlockKind } from './blocks.js';
 import { cascadeCloseDescendants } from './cascade.js';
 import { holdLiveSignalsUntilCommit, notifyTodoChanged, notifyTodoStatusChange } from './live-events.js';
 import { clearStopCause, writeStopCause, type TodoStopCause } from './stop-cause.js';
@@ -86,7 +86,8 @@ export interface TransitionOptions {
   bounce?: boolean;
   /** Why this block is a block; read only when `to` is `blocked`, and
    *  `blocks.ts` owns what each kind does. Absent, a block means `needs_input`:
-   *  never `dependency`, which would re-queue work nobody asked to have back. */
+   *  never `dependency`, which tells the board the Todo waits on other work and
+   *  lets the release sweep send it back to the queue once that work is done. */
   blockKind?: BlockKind;
   /**
    * Close this item's open descendants along with it, so recording one
@@ -148,13 +149,11 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
     const item = getWorkItem(id);
     if (!item) throw new TransitionError('not-found', `work item ${id} not found`);
     const from = item.status;
-    // Resolved BEFORE the same-status shortcut, because a `dependency` block
-    // routes AWAY from `blocked`: on an already-blocked Todo `to === from` no
-    // longer means nothing changes, and the shortcut would swallow both the
-    // move back to the queue and the count that ends the loop. Every other kind
-    // does land where it already is, so their no-op stands.
     const blockKind: BlockKind | null = to === 'blocked' ? (opts.blockKind ?? DEFAULT_BLOCK_KIND) : null;
-    if (from === to && blockKind !== 'dependency') {
+    if (from === to) {
+      // An explicit kind that differs from the one on record is the same stop
+      // understood differently: the record follows it, with no status event.
+      if (to === 'blocked' && opts.blockKind) restateBlockKind(db, id, opts.blockKind, new Date().toISOString());
       // A new cause on the same stop (a re-park) is not a no-op, and on a sticky stop it is the human's.
       const changed = opts.stopCause && to === 'blocked' ? changedStopCause(db, id, opts.stopCause) : undefined;
       if (!changed) return { item, escalated: false }; // no-op: no write, no event
@@ -173,9 +172,7 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
     if (!opts.agent && !bounce && opts.manual && to === 'executing' && from !== 'backlog' && from !== 'blocked') {
       throw new TransitionError('illegal-edge', `illegal manual transition ${from} → ${to} for work item ${id}: ${illegalEdgeRule(from, to)}`);
     }
-    // A same-status request reaches here only as a `dependency` re-block, which
-    // routes away from `blocked` below; it is never an undeclared edge.
-    if (from !== to && !EDGES[from].has(to)) {
+    if (!EDGES[from].has(to)) {
       throw new TransitionError('illegal-edge', `illegal transition ${from} → ${to} for work item ${id}: ${illegalEdgeRule(from, to)}`);
     }
     if (to === 'done' && opts.callerSessionId && !opts.ancestorOwnerClose) {

@@ -28,12 +28,12 @@ describe("POST /api/work-items/:id/status — blockKind", () => {
     expect([cap.status, cap.body.workItem?.status]).toEqual([200, "blocked"]);
   });
 
-  it("accepts dependency and puts the Todo back in its queue instead, owned or not", async () => {
+  it("accepts dependency and rests the Todo in blocked, owned or not", async () => {
     const owned = await block(item("dependency owned").id, "dependency");
-    expect([owned.status, owned.body.workItem?.status, owned.body.workItem?.assignee]).toEqual([200, "backlog", "platform-worker"]);
+    expect([owned.status, owned.body.workItem?.status, owned.body.workItem?.assignee]).toEqual([200, "blocked", "platform-worker"]);
 
     const unowned = await block(item("dependency unowned", null).id, "dependency");
-    expect([unowned.status, unowned.body.workItem?.status]).toEqual([200, "backlog"]);
+    expect([unowned.status, unowned.body.workItem?.status]).toEqual([200, "blocked"]);
   });
 
   it("rejects an unrecognized kind with a 400 and leaves the Todo where it was", async () => {
@@ -45,7 +45,7 @@ describe("POST /api/work-items/:id/status — blockKind", () => {
     expect(store.getWorkItem(wi.id)?.status).toBe("executing");
   });
 
-  it("reads a kind-less block as needs_input — a human, never the queue", async () => {
+  it("reads a kind-less block as needs_input — a human, never a dependency wait", async () => {
     const cap = await block(item("no kind").id);
     expect([cap.status, cap.body.workItem?.status]).toEqual([200, "blocked"]);
   });

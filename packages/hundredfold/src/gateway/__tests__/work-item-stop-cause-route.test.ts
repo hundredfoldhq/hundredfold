@@ -189,13 +189,13 @@ describe("POST /api/work-items/:id/status — stop cause", () => {
       expect(cap.body.error).toMatch(/parkedUntil parks a Todo in blocked/);
     });
 
-    it("refuses parkedUntil with blockKind dependency, which re-queues rather than parks (attempt 2)", async () => {
+    it("accepts parkedUntil with blockKind dependency: it stops the Todo like any block (attempt 2)", async () => {
       const wi = backlogItem("park via dependency");
-      const cap = await post(wi.id, { status: "blocked", blockKind: "dependency", parkedUntil: until() });
+      const parkedUntil = until();
+      const cap = await post(wi.id, { status: "blocked", blockKind: "dependency", parkedUntil });
 
-      expect(cap.status).toBe(400);
-      expect(cap.body.error).toMatch(/without blockKind dependency/);
-      expect(store.getWorkItem(wi.id)?.status).toBe("backlog");
+      expect([cap.status, cap.body.workItem?.status]).toEqual([200, "blocked"]);
+      expect(cause(wi.id)?.parkedUntil).toBe(parkedUntil);
     });
 
     it("parks on a plain block, the one that works (attempt 3)", async () => {

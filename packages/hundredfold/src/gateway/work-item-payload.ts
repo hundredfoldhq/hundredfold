@@ -12,6 +12,7 @@ import { isWorkItemKept, keptSet } from "../work-items/kept.js";
 import { getWorkItemRecovery, recoveryByItem } from "../work-items/recovery-rows.js";
 import { isRecoverySweptStatus, isReviewAddresseeReason } from "../work-items/recovery.js";
 import { addresseeOfParent, reviewAddressee, type ReviewAddressee } from "../work-items/review-addressee.js";
+import { dependencyWaitOn, dependencyWaitsFor } from "../work-items/dependency-wait.js";
 import { initDb } from "../shared/db.js";
 
 /** The wire projections of a Todo the API routes return: one compact shape for
@@ -38,6 +39,22 @@ function attentionLaneOf(
   return null;
 }
 
+/** Waiting on other work is nobody's desk: the blockers' owners are already on it, and a
+ *  recovery row left by the run that declared the block must not put it on one. */
+function attentionLaneFor(item: WorkItem, recovery: import("../work-items/recovery.js").WorkItemRecovery | undefined, waitingOn: readonly string[] | undefined): string | null {
+  return waitingOn ? null : attentionLaneOf(item, recovery);
+}
+
+/** What a dependency wait waits on: from the page's batch when there is one, else asked of this Todo alone. */
+function waitingOnOf(item: WorkItem, extras: { waitingOn?: Map<string, string[]> } | undefined): string[] | undefined {
+  return extras?.waitingOn ? extras.waitingOn.get(item.id) : dependencyWaitOn(item.id);
+}
+
+/** The wire field, present only for a dependency wait. */
+function waitingOnField(waitingOn: string[] | undefined): { waitingOn?: string[] } {
+  return waitingOn ? { waitingOn } : {};
+}
+
 /** A review waits on the employee it is addressed to, else on whatever the
  *  sweep found. A row that names an addressee is current only while one holds:
  *  once the review goes back to the operator it reads as the operator's. */
@@ -55,8 +72,11 @@ export function compactWorkItem(
     sprints?: Map<string, SprintRef | null>;
     kept: Set<string>;
     recovery?: Map<string, import("../work-items/recovery.js").WorkItemRecovery>;
+    /** What each dependency wait on the page waits on (`dependencyWaitsFor`). */
+    waitingOn?: Map<string, string[]>;
   },
 ): Record<string, unknown> {
+  const waitingOn = waitingOnOf(item, extras);
   return {
     id: item.id,
     title: item.title,
@@ -80,9 +100,10 @@ export function compactWorkItem(
     blocked: extras ? extras.blocked.has(item.id) : isBlocked(item.id),
     kept: extras ? extras.kept.has(item.id) : isWorkItemKept(initDb(), item.id),
     sessionRef: sessionRef(item),
-    attentionLane: attentionLaneOf(item, extras?.recovery?.get(item.id)),
+    attentionLane: attentionLaneFor(item, extras?.recovery?.get(item.id), waitingOn),
     reviewAddressee: reviewAddressee(item),
     ...stopCause(item),
+    ...waitingOnField(waitingOn),
     updatedAt: item.updatedAt,
   };
 }
@@ -97,6 +118,8 @@ export function workItemPagePayload(page: ReturnType<typeof queryWorkItems>): Re
     sprints: sprintRefs(ids),
     kept: keptSet(initDb(), ids),
     recovery: recoveryByItem(ids),
+    // Only a blocked Todo can be a dependency wait, so a page with none asks nothing.
+    waitingOn: dependencyWaitsFor(page.workItems.filter((item) => item.status === "blocked").map((item) => item.id)),
   };
   const members = membersNamed(page.workItems.map((item) => item.humanAssignee));
   return {
@@ -160,6 +183,7 @@ function isInstanceOwner(identity: string): boolean {
 }
 
 export function fullWorkItemPayload(item: WorkItem): Record<string, unknown> {
+  const waitingOn = dependencyWaitOn(item.id);
   const events = listWorkItemEvents(item.id);
   const comments = commentsTail(item.id);
   const members = membersNamed([item.createdBy, item.humanAssignee, ...events.map((event) => event.actor), ...comments.comments.map((comment) => comment.author)]);
@@ -176,10 +200,13 @@ export function fullWorkItemPayload(item: WorkItem): Record<string, unknown> {
     kept: isWorkItemKept(initDb(), item.id),
     // Additive: the same stop cause and attention lane the compact row carries,
     // so the task page can say why a blocked Todo stopped as the card does.
-    attentionLane: attentionLaneOf(item),
+    attentionLane: attentionLaneFor(item, undefined, waitingOn),
     // Additive: who this Todo's review is addressed to, as the compact row carries it.
     reviewAddressee: reviewAddressee(item),
     ...stopCause(item),
+    // Additive: the open blockers, then the open sub-tasks, a dependency wait waits on (at most five);
+    // absent for every other Todo.
+    ...waitingOnField(waitingOn),
     // Additive: the reason a blocked Todo states, from the blocker comment its move rested on
     // (or the note an earlier move carried); null while it is not blocked.
     blockReason: blockReasonOf(item, events),

@@ -352,9 +352,15 @@ const ATTESTED = {
   // tool's lost "reason in note" (said again by the note's own description); the note's own text is cut to
   // "in_review summary (posted as comment); done/send-back reason." to pay for the rest. Net 0 on every wrapper on top of
   // the sprint rebase above (rpc 4254, Pi 4658, OpenAI 4400); the ceiling stays and Pi sits ON it.
-  rpc: { tokens: 4254, sha256: "bc18b8b910df1db798277424a3fd0ea065220e41cad385d251e1651778394561" },
-  pi: { tokens: 4658, sha256: "6e702927670e77b72767d6e0de60174be6a53f84c3dbab96378db72cf7f223b4" },
-  openai: { tokens: 4400, sha256: "b86baf4c8f70a010851060821ff213e62d67b777df2804aa72783dd74e42844b" },
+  // Reattested for `blockKind`'s new wording: `dependency` now waits in blocked and is released when its blockers are done,
+  // which takes 5 more tokens than "re-queues it". Bought back by cutting "only" from the search description, "derived"
+  // from the tree's, "storage" from the attachment list's, "local" from attach_to_work_item's (restored below) and "its" from the move's. Net 0 on every wrapper
+  // (rpc 4254, Pi 4658, OpenAI 4400); the ceiling stays and Pi sits ON it.
+  // Reattested to put "local" back on attach_to_work_item (the path it takes is on the session's own machine), paid for by
+  // "the rest" -> "others" in `blockKind`'s description. Net 0 on every wrapper (rpc 4254, Pi 4658, OpenAI 4400).
+  rpc: { tokens: 4254, sha256: "0071dc7dfafde24e2c99239be126820159806a3323bbb5afa4f7069f7b2df768" },
+  pi: { tokens: 4658, sha256: "0a38ba125202422235ea1b216264e7bbad5698b8eeab4c995a9bcba24a7d42b5" },
+  openai: { tokens: 4400, sha256: "ca8cf50bb0c489255df1e09e843289a8f9faa8950658cbceb3e376015ac4c9d7" },
 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;
