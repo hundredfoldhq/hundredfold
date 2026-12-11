@@ -28,7 +28,7 @@ function normaliseBase(value: string): string {
  * design or operator-only runbooks rather than user documentation. They are not
  * built; links to them from published pages point at the file on GitHub.
  */
-const EXCLUDED_DOC_DIRS = ['plans', 'qa', 'superpowers', 'design', 'adr']
+const EXCLUDED_DOC_DIRS = ['plans', 'qa', 'superpowers', 'design', 'adr', 'research']
 const EXCLUDED_DOC_FILES = [
   'codename-compatibility.md', // how a fork survives a change of codename
   'platform.md', // typed platform intents: a code contract for contributors
