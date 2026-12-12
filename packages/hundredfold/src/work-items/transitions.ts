@@ -6,7 +6,7 @@ import { clearWorkItemRecovery } from './recovery-rows.js';
 import { isChildSettle, recordChildSettle } from './child-settles.js';
 import { clearBlockRecord, DEFAULT_BLOCK_KIND, recordBlock, resolveBlock, restateBlockKind, type BlockKind } from './blocks.js';
 import { cascadeCloseDescendants } from './cascade.js';
-import { holdLiveSignalsUntilCommit, notifyTodoChanged, notifyTodoStatusChange } from './live-events.js';
+import { holdLiveSignalsUntilCommit, notifyTodoChanged, notifyTodoCommittedStatus, notifyTodoStatusChange } from './live-events.js';
 import { clearStopCause, writeStopCause, type TodoStopCause } from './stop-cause.js';
 import { changedStopCause, restateStopCause } from './stop-cause-restate.js';
 export { changedStopCause } from './stop-cause-restate.js';
@@ -117,7 +117,7 @@ export interface TransitionResult {
 // The status-change bridge lives with the other live listener (`live-events.ts`)
 // and is re-exported here, because this write path is what registering against
 // it actually observes.
-export { addTodoStatusChangeListener, setTodoStatusChangeListener, type TodoStatusChangeEvent, type TodoStatusChangeListener } from './live-events.js';
+export { addTodoCommittedStatusListener, addTodoStatusChangeListener, setTodoStatusChangeListener, type TodoStatusChangeEvent, type TodoStatusChangeListener } from './live-events.js';
 // Assignment answers who owns a Todo, not where it sits, so it has its own
 // module — re-exported here because its callers reach for both through this
 // one import.
@@ -295,6 +295,8 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
   // The status bridge feeds operator automation (workflow triggers) that can start agents; a member's
   // move is not an input to it.
   if (!isMemberIdentity(actor)) notifyTodoStatusChange(result.event, result.item);
+  // Housekeeping that follows the Todo's state, whoever moved it: members included.
+  notifyTodoCommittedStatus(result.event, result.item);
   return result;
 }
 

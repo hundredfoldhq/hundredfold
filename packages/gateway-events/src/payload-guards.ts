@@ -176,6 +176,7 @@ export const payloadGuards: Record<GatewayEventName, PayloadGuard> = {
   "session:created": isSessionIdPayload,
   "session:updated": (value) => isRecord(value) && isString(value.sessionId) && isOptionalString(value.title),
   "session:deleted": isSessionIdPayload,
+  "session:archived": (value) => isRecord(value) && isString(value.sessionId) && value.reason === "todo-done",
   "session:stopped": isSessionIdPayload,
   "session:external-turn": isSessionIdPayload,
   "session:terminal-wait": (value) => isRecord(value) && isString(value.sessionId) && typeof value.waiting === "boolean",
