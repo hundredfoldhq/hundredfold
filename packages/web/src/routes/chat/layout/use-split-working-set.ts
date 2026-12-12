@@ -36,6 +36,7 @@ import {
 import { loadSplitLayout, persistSplitLayout } from './split-layout-storage'
 import { closeAllUnpinned, closeUserTab, pinTab, unpinTab } from './pinned-tabs'
 import { fileTabId, type FileTabRef } from './file-tab'
+import { imageTabId, type ImageTabRef } from './image-tab'
 import { subagentTabId, type SubagentTabRef } from './subagent-tab'
 import { isChatTabId, isNewChatTabId, todoTabId } from './tab-kind'
 import { useTodosTabOpener } from './use-todos-tab-opener'
@@ -244,6 +245,8 @@ function useTabOpeners(
     return true
   }, [hydrated, project, shown])
   const openFile = useCallback((ownerSessionId: string | null, file: FileTabRef) => openDoc(ownerSessionId, fileTabId(file)), [openDoc])
+  /** A picture the gateway holds as a tab beside the chat that showed it, as openFile does for a file. */
+  const openImage = useCallback((ownerSessionId: string | null, image: ImageTabRef) => openDoc(ownerSessionId, imageTabId(image)), [openDoc])
   /** A Todo opened as a tab beside the chat that linked it, as openFile does for a file. */
   const openTodo = useCallback((ownerSessionId: string | null, todoId: string) => openDoc(ownerSessionId, todoTabId(todoId)), [openDoc])
   /** A background sub-agent's conversation as a tab beside the chat that launched it. */
@@ -260,7 +263,7 @@ function useTabOpeners(
   /** A Todo's sub-board, opened and pinned as a tab. */
   const pinTodoBoard = useTodoBoardTabOpener(hydrated, project, setLayout)
 
-  return { openFile, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard }
+  return { openFile, openImage, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard }
 }
 
 /**
@@ -294,8 +297,8 @@ export function useSplitWorkingSet(
    * prediction (removeWorkingSetSession on `state`) cannot see a group's hidden tabs, which is
    * what the pane falls back to. */
   const afterRemove = useCallback((sessionId: string) => workingSetFromLayout(closeSession(shown, sessionId)), [shown])
-  const { openFile, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard } = useTabOpeners(shown, hydrated, project, setLayout)
+  const { openFile, openImage, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard } = useTabOpeners(shown, hydrated, project, setLayout)
   useForgetClosedBoardTabs(layout)
 
-  return { state, add, focus, remove, drop, split, afterRemove, openFile, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, hydrated }
+  return { state, add, focus, remove, drop, split, afterRemove, openFile, openImage, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, hydrated }
 }

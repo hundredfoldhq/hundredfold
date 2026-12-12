@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { sessionPath } from '@/components/chat/chat-route-helpers'
 import type { SubagentTabRef } from '@/routes/chat/layout/subagent-tab'
+import type { ImageTabRef } from '@/routes/chat/layout/image-tab'
 
 /**
  * Opens a chat file link inside the app: as a tab beside the chat on desktop, as the file view
@@ -40,6 +41,20 @@ export const SubagentOpenContext = createContext<OpenSubagent | null>(null)
 
 export function useOpenSubagentTab(): OpenSubagent | null {
   return useContext(SubagentOpenContext)
+}
+
+/**
+ * Opens a picture the gateway holds (one a tool call returned, one attached to a message) as a tab beside the
+ * chat it was shown in, on desktop. Provided by the chat page. Returns false when it could not (a phone, a
+ * layout not yet loaded, no chat on screen), so the picture falls back to its own link, a new browser tab, or
+ * the viewer over the chat; without a provider it always does.
+ */
+export type OpenImage = (image: ImageTabRef, sessionId: string | null) => boolean
+
+export const ImageOpenContext = createContext<OpenImage | null>(null)
+
+export function useOpenImage(): OpenImage | null {
+  return useContext(ImageOpenContext)
 }
 
 /**
@@ -90,9 +105,10 @@ export function useOpenSession(): OpenSession {
   }, [open, navigate])
 }
 
-/** The chat page's openers for what a link inside the layout can name: a file, a Todo, a sub-agent, a chat, the Todos board. */
-export function LayoutOpenProviders({ file, todo, subagent, session, todos, todoBoard = null, children }: {
+/** The chat page's openers for what a link inside the layout can name: a file, a picture, a Todo, a sub-agent, a chat, the Todos board. */
+export function LayoutOpenProviders({ file, image = null, todo, subagent, session, todos, todoBoard = null, children }: {
   file: OpenFile
+  image?: OpenImage | null
   todo: OpenTodo
   subagent: OpenSubagent
   session: OpenSession
@@ -102,6 +118,7 @@ export function LayoutOpenProviders({ file, todo, subagent, session, todos, todo
 }) {
   return (
     <FileOpenContext.Provider value={file}>
+      <ImageOpenContext.Provider value={image}>
       <TodoOpenContext.Provider value={todo}>
         <SubagentOpenContext.Provider value={subagent}>
           <TodosTabOpenContext.Provider value={todos}>
@@ -111,6 +128,7 @@ export function LayoutOpenProviders({ file, todo, subagent, session, todos, todo
           </TodosTabOpenContext.Provider>
         </SubagentOpenContext.Provider>
       </TodoOpenContext.Provider>
+      </ImageOpenContext.Provider>
     </FileOpenContext.Provider>
   )
 }

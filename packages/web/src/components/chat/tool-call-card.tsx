@@ -1,6 +1,10 @@
-import { useState, type ReactNode } from 'react'
+import { useState, type MouseEvent, type ReactNode } from 'react'
 import { AlertTriangle, Check, ChevronDown, Circle, Copy, ExternalLink, Loader2 } from '@/components/ui/icon'
 import { useFileLinkSession } from './file-link-session-context'
+import { useOpenImage } from './file-open-context'
+import { isImageTabUrl } from '@/routes/chat/layout/image-tab'
+import { renderPathLink } from './message-file-link'
+import { splitImagePaths } from '@/lib/image-path-links'
 import { api } from '@/lib/api'
 import {
   diffStats,
@@ -129,6 +133,13 @@ function FoldFooter({ hidden, onExpand }: { hidden: number; onExpand: () => void
   )
 }
 
+/** A line of text, with each image path in it a link that opens the picture (as a path in a message does). */
+function LineText({ line }: { line: string }): ReactNode {
+  const segments = splitImagePaths(line)
+  if (segments.length === 1 && !segments[0].imagePath) return line
+  return segments.map((segment, index) => (segment.imagePath ? renderPathLink(segment.text, index) : segment.text))
+}
+
 /** Lines of code or output, edge to edge, with an optional line-number gutter. */
 function CodeLines({ lines, start, numbered, testId, prose }: {
   lines: readonly string[]
@@ -163,7 +174,7 @@ function CodeLines({ lines, start, numbered, testId, prose }: {
                   {first + index}
                 </span>
               )}
-              <span className="min-w-0 flex-1">{line || '​'}</span>
+              <span className="min-w-0 flex-1">{line ? <LineText line={line} /> : '​'}</span>
             </span>
           ))}
         </pre>
@@ -437,8 +448,8 @@ function ResultPanel({ toolCall, kind, head, output, input }: { toolCall: string
 
 const TILE_FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]'
 
-/** A picture that opens in the app's own viewer: where the shell has no tab to open. */
-function ViewerTile({ image, children }: { image: ToolImageView; children: ReactNode }) {
+/** A picture that opens in the app's own viewer, over the chat: where there is no tab to open it in and no browser tab to send it to. */
+function ViewerTile({ image, openInApp, children }: { image: ToolImageView; openInApp?: (event: MouseEvent) => void; children: ReactNode }) {
   const [viewing, setViewing] = useState(false)
   const item = { id: image.url, url: image.url, name: image.name }
   return (
@@ -447,7 +458,10 @@ function ViewerTile({ image, children }: { image: ToolImageView; children: React
         type="button"
         data-testid="tool-image-viewer-button"
         aria-label={`Open ${image.name}`}
-        onClick={() => setViewing(true)}
+        onClick={(event) => {
+          openInApp?.(event)
+          if (!event.defaultPrevented) setViewing(true)
+        }}
         className={cn('block max-w-full cursor-zoom-in rounded-[var(--radius-md)] border-none bg-transparent p-0', TILE_FOCUS)}
       >
         {children}
@@ -457,13 +471,27 @@ function ViewerTile({ image, children }: { image: ToolImageView; children: React
   )
 }
 
+/** Where a plain click on a picture goes first: a tab of the app, beside the chat that showed it. */
+function useOpenInApp(image: ToolImageView): ((event: MouseEvent) => void) | undefined {
+  const openImage = useOpenImage()
+  const sessionId = useFileLinkSession()
+  if (!openImage || !isImageTabUrl(image.url)) return undefined
+  return (event) => {
+    // A modified or middle click is the reader asking for a browser tab: the link does that.
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+    if (openImage({ url: image.url, name: image.name }, sessionId)) event.preventDefault()
+  }
+}
+
 /**
- * One picture a call returned. In a browser the thumbnail is a link that opens the picture itself, full size, in a
- * new tab: the gateway serves it to a signed-in reader, so the tab needs nothing the page has not got.
+ * One picture a call returned. A click opens the picture, full size, as a tab of the app beside the chat. Where the
+ * app cannot (a phone, no chat on screen) the thumbnail is a link that opens it in a browser tab: the gateway serves
+ * it to a signed-in reader, so the tab needs nothing the page has not got.
  */
 function ToolImageTile({ image }: { image: ToolImageView }) {
   const media = useGatewayMediaSrc(image.url)
   const [broken, setBroken] = useState(false)
+  const openInApp = useOpenInApp(image)
   const href = newTabHref(image.url, media)
   if (broken || media.failed) {
     return (
@@ -483,15 +511,16 @@ function ToolImageTile({ image }: { image: ToolImageView }) {
       className="block max-h-[320px] max-w-full rounded-[var(--radius-md)] object-contain"
     />
   )
-  if (!href) return media.src ? <ViewerTile image={image}>{picture}</ViewerTile> : picture
+  if (!href) return media.src ? <ViewerTile image={image} openInApp={openInApp}>{picture}</ViewerTile> : picture
   return (
     <a
       data-testid="tool-image-link"
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      title="Open in a new tab"
-      aria-label={`Open ${image.name} in a new tab`}
+      title={openInApp ? 'Open full size' : 'Open in a new tab'}
+      aria-label={`Open ${image.name}${openInApp ? '' : ' in a new tab'}`}
+      onClick={openInApp}
       className={cn('group relative inline-block max-w-full cursor-zoom-in rounded-[var(--radius-md)]', TILE_FOCUS)}
     >
       {picture}

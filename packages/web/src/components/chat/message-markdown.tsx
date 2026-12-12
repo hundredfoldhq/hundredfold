@@ -34,6 +34,16 @@ function safeMarkdownHref(href: string): string | null {
   return /^(https?:\/\/|mailto:)/i.test(trimmed) ? trimmed : null
 }
 
+const IMAGE_FILE_RE = /\.(?:png|jpe?g|gif|webp)$/i
+
+/** The path a `[text](target)` link names when it is a picture file the viewer can open rather than a web address:
+ *  an agent writes `![shot](/tmp/shot.png)` for a picture it saved, which no browser could follow. */
+function markdownFileTarget(label: string | undefined, target: string | undefined): string | null {
+  if (!label || !target || safeMarkdownHref(target)) return null
+  const trimmed = target.trim()
+  return IMAGE_FILE_RE.test(trimmed) && isFilePath(trimmed) ? trimmed : null
+}
+
 function inlineFormat(text: string): React.ReactNode {
   const parts: React.ReactNode[] = []
   // Fresh regex per call (own lastIndex — inlineFormat recurses for table cells).
@@ -42,8 +52,14 @@ function inlineFormat(text: string): React.ReactNode {
   let match
 
   while ((match = regex.exec(text)) !== null) {
-    if (match.index > last) parts.push(text.slice(last, match.index))
-    if (match[1] && match[2]) {
+    const fileTarget = markdownFileTarget(match[1], match[2])
+    const before = text.slice(last, match.index)
+    // `![alt](path)` names a picture: the link stands for it, without the `!` that would be left behind.
+    const lead = fileTarget && before.endsWith('!') ? before.slice(0, -1) : before
+    if (lead) parts.push(lead)
+    if (fileTarget) {
+      parts.push(renderPathLink(fileTarget, match.index))
+    } else if (match[1] && match[2]) {
       // Markdown link: [text](url)
       const href = safeMarkdownHref(match[2])
       parts.push(href

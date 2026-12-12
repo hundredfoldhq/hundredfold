@@ -10,6 +10,9 @@ import {
   type Point,
 } from "@/lib/zoom-pan"
 import { newTabHref, useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
+import { useOpenImage } from "@/components/chat/file-open-context"
+import { useFileLinkSession } from "@/components/chat/file-link-session-context"
+import { isImageTabUrl } from "@/routes/chat/layout/image-tab"
 
 export interface ImageLightboxItem {
   id: string
@@ -313,19 +316,7 @@ export function ImageLightbox({
           >
             <ZoomIn size={16} aria-hidden />
           </button>
-          {newTabHref(image.url, media) && (
-            <a
-              href={newTabHref(image.url, media)}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-testid="attachment-lightbox-new-tab"
-              aria-label={openInNewTabLabel ?? `Open ${image.name} in a new tab`}
-              title={openInNewTabLabel ?? "Open in a new tab"}
-              className="focus-outline grid size-10 flex-none place-items-center rounded-full text-[var(--text-secondary)] outline-none transition-transform duration-150 ease-out hover:bg-[var(--fill-secondary)] active:scale-[0.96]"
-            >
-              <ExternalLink size={16} aria-hidden />
-            </a>
-          )}
+          <OpenInTab image={image} href={newTabHref(image.url, media)} label={openInNewTabLabel} onOpened={onClose} />
           <a
             href={media.src ?? image.url}
             download={image.name}
@@ -345,5 +336,50 @@ export function ImageLightbox({
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+const TOOL_BUTTON = "focus-outline grid size-10 flex-none place-items-center rounded-full text-[var(--text-secondary)] outline-none transition-transform duration-150 ease-out hover:bg-[var(--fill-secondary)] active:scale-[0.96]"
+
+/**
+ * Opens the picture where the reader works: as a tab of the app beside the chat when the chat layout can, closing
+ * the viewer; else, where a browser has a tab to give, as a link to the picture itself in a new browser tab. Nothing
+ * where neither exists (a viewer used outside the chat, in the native shell).
+ */
+function OpenInTab({ image, href, label, onOpened }: { image: ImageLightboxItem; href: string | undefined; label?: string; onOpened: () => void }) {
+  const openImage = useOpenImage()
+  const sessionId = useFileLinkSession()
+  const inApp = openImage !== null && isImageTabUrl(image.url)
+  if (!href && !inApp) return null
+  const title = label ?? (inApp ? "Open in a tab" : "Open in a new tab")
+  const open = (event: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; button: number; preventDefault: () => void }) => {
+    // A modified or middle click is the reader asking for a browser tab: the link does that.
+    if (!inApp || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+    if (openImage({ url: image.url, name: image.name }, sessionId)) {
+      event.preventDefault()
+      onOpened()
+    }
+  }
+  const icon = <ExternalLink size={16} aria-hidden />
+  if (!href) {
+    return (
+      <button type="button" data-testid="attachment-lightbox-new-tab" aria-label={title} title={title} onClick={open} className={TOOL_BUTTON}>
+        {icon}
+      </button>
+    )
+  }
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      data-testid="attachment-lightbox-new-tab"
+      aria-label={label ?? `Open ${image.name} ${inApp ? "in a tab" : "in a new tab"}`}
+      title={title}
+      onClick={open}
+      className={TOOL_BUTTON}
+    >
+      {icon}
+    </a>
   )
 }

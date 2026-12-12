@@ -2,6 +2,7 @@ import type { PaneTabItem, PaneTabStripProps } from './pane-tab-strip'
 import { findGroup, paneSessionForTab, placeTab, type LayoutGroup, type SplitLayout } from './split-layout'
 import { fileTabTitle, parseFileTabId } from './file-tab'
 import { parseSubagentTabId, subagentTabTitle } from './subagent-tab'
+import { imageTabTitle, parseImageTabId } from './image-tab'
 import { isNewChatTabId, isTodosTabId, parseTodoBoardTabId, parseTodoTabId, TODOS_TAB_TITLE } from './tab-kind'
 
 /** What the strip shows for one session; supplied by whoever knows the session list. */
@@ -45,6 +46,8 @@ function paneTabItemsOf(group: LayoutGroup, lookup: PaneTabSessionLookup): PaneT
     if (boardOf) return { id: sessionId, kind: 'todo-board', title: boardOf }
     const subagent = parseSubagentTabId(sessionId)
     if (subagent) return { id: sessionId, kind: 'subagent', title: subagentTabTitle(subagent) }
+    const image = parseImageTabId(sessionId)
+    if (image) return { id: sessionId, kind: 'image', title: imageTabTitle(image) }
     if (isTodosTabId(sessionId)) return { id: sessionId, kind: 'todos', title: TODOS_TAB_TITLE }
     if (isNewChatTabId(sessionId)) return { id: sessionId, kind: 'new-chat', title: 'New chat' }
     return chatTabItem(sessionId, lookup(sessionId), group.previewTab === sessionId)

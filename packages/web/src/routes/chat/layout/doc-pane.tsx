@@ -6,6 +6,7 @@ import { DocView } from '@/components/chat/doc-view'
 import { docViewTestId } from '@/components/chat/doc-view-test-id'
 import { fileTabTitle } from './file-tab'
 import { subagentTabTitle } from './subagent-tab'
+import { imageTabTitle } from './image-tab'
 import { PaneKindTabLabel } from './pane-kind-tab-label'
 import { PaneTitleTabButton, useTabPointMenu } from './pane-tab-controls'
 import { TODOS_TAB_TITLE, type DocTabRef } from './tab-kind'
@@ -32,6 +33,7 @@ export function DocPane({ doc, header, active }: { doc: DocTabRef; header: React
 function docTitle(doc: DocTabRef): string {
   if (doc.kind === 'file') return fileTabTitle(doc.file.path)
   if (doc.kind === 'todos') return TODOS_TAB_TITLE
+  if (doc.kind === 'image') return imageTabTitle(doc.image)
   return doc.kind === 'todo' || doc.kind === 'todo-board' ? doc.todoId : subagentTabTitle(doc.subagent)
 }
 

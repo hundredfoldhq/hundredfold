@@ -7,6 +7,8 @@ import type { OpenSubagentCard } from '../tool-group'
 import type { Message } from '@/lib/conversations'
 import { api } from '@/lib/api'
 import { FileLinkSessionContext } from '../file-link-session-context'
+import { FileOpenContext, ImageOpenContext, type OpenFile, type OpenImage } from '../file-open-context'
+import type { ReactElement } from 'react'
 import { ToolCallCard } from '../tool-call-card'
 import { toolDetailFromWire } from '@/lib/tool-summary'
 import { installGatewayTransport } from '@/lib/gateway-transport'
@@ -307,6 +309,84 @@ describe('a tool call that returned pictures', () => {
     expect(links.map((a) => a.getAttribute('href'))).toEqual(['/api/files/shot-1?inline=1', '/api/files/shot-2?inline=1'])
   })
 
+  describe('inside the chat layout', () => {
+    function renderWithOpeners(openImage: OpenImage | null, ui: ReactElement = <ToolCallCard toolCall="mcp__browser__screenshot" detail={{ images: [shot] }} running={false} />) {
+      return render(
+        <FileLinkSessionContext.Provider value="chat-1">
+          <ImageOpenContext.Provider value={openImage}>{ui}</ImageOpenContext.Provider>
+        </FileLinkSessionContext.Provider>,
+      )
+    }
+
+    it('opens the picture as a tab of the app beside its chat on a plain click, not a browser tab', () => {
+      const openImage = vi.fn<OpenImage>(() => true)
+      renderWithOpeners(openImage)
+      const link = screen.getByTestId('tool-image-link')
+      // fireEvent.click returns false when the default (following the href) was prevented.
+      expect(fireEvent.click(link)).toBe(false)
+      expect(openImage).toHaveBeenCalledWith({ url: '/api/files/shot-1', name: 'tool-image.png' }, 'chat-1')
+      expect(link.getAttribute('title')).toBe('Open full size')
+      // The href stays, for a modified click or a copied link.
+      expect(link.getAttribute('href')).toBe('/api/files/shot-1?inline=1')
+    })
+
+    it('leaves a modified or middle click to the browser, which opens the picture itself', () => {
+      const openImage = vi.fn<OpenImage>(() => true)
+      renderWithOpeners(openImage)
+      const link = screen.getByTestId('tool-image-link')
+      for (const modifier of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
+        expect(fireEvent.click(link, modifier)).toBe(true)
+      }
+      expect(openImage).not.toHaveBeenCalled()
+    })
+
+    it('falls back to the browser tab when the app has no tab to open it in', () => {
+      renderWithOpeners(vi.fn<OpenImage>(() => false))
+      expect(fireEvent.click(screen.getByTestId('tool-image-link'))).toBe(true)
+    })
+
+    it('opens one picture of several, each by its own address', () => {
+      const openImage = vi.fn<OpenImage>(() => true)
+      const images = [shot, { url: '/api/files/shot-2', name: 'tool-image-2.png' }]
+      renderWithOpeners(openImage, <ToolCallCard toolCall="mcp__browser__screenshot" detail={{ images }} running={false} />)
+      fireEvent.click(screen.getAllByTestId('tool-image-link')[1])
+      expect(openImage).toHaveBeenCalledWith({ url: '/api/files/shot-2', name: 'tool-image-2.png' }, 'chat-1')
+    })
+  })
+
+  it('opens a picture in an app tab from the viewer button where the shell has no browser tab', async () => {
+    ;(window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {}
+    const request = vi.fn(async () => new Response(new Blob(['png'], { type: 'image/png' }), { status: 200 }))
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test/shot')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const restore = installGatewayTransport({
+      profile: { id: 'native:https://gw.example', origin: 'https://gw.example' },
+      httpUrl: (path) => `https://gw.example${path}`,
+      socketUrl: (path) => `wss://gw.example${path}`,
+      openSocket: vi.fn(),
+      request,
+      navigate: vi.fn(),
+    })
+    try {
+      const openImage = vi.fn<OpenImage>(() => true)
+      render(
+        <FileLinkSessionContext.Provider value="chat-1">
+          <ImageOpenContext.Provider value={openImage}>
+            <ToolCallCard toolCall="mcp__browser__screenshot" detail={{ images: [{ url: '/api/files/native-shot', name: 'tool-image.png' }] }} running={false} />
+          </ImageOpenContext.Provider>
+        </FileLinkSessionContext.Provider>,
+      )
+      fireEvent.click(await screen.findByTestId('tool-image-viewer-button'))
+      expect(openImage).toHaveBeenCalledWith({ url: '/api/files/native-shot', name: 'tool-image.png' }, 'chat-1')
+      // The app took it: no viewer over the chat as well.
+      expect(screen.queryByTestId('attachment-lightbox')).toBeNull()
+    } finally {
+      restore()
+      delete (window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__
+      vi.restoreAllMocks()
+    }
+  })
+
   it('draws a picture that fails to load as a note, not a broken image', () => {
     render(<ToolCallCard toolCall="mcp__browser__screenshot" detail={{ images: [shot] }} running={false} />)
     fireEvent.error(screen.getByTestId('tool-image'))
@@ -359,5 +439,34 @@ describe('a tool call that returned pictures', () => {
       ],
     })
     expect(detail.images).toEqual([{ url: '/api/files/ok-1', name: 'ok' }])
+  })
+})
+
+describe('a tool call whose text names a picture file', () => {
+  function renderOutput(output: string, openFile: OpenFile | null = null) {
+    return render(
+      <FileLinkSessionContext.Provider value="chat-1">
+        <FileOpenContext.Provider value={openFile}>
+          <ToolCallCard toolCall="Bash" detail={{ input: { command: 'ls /tmp' }, output }} running={false} />
+        </FileOpenContext.Provider>
+      </FileLinkSessionContext.Provider>,
+    )
+  }
+
+  it('makes each picture path a link that opens it in the app, read where the session runs', () => {
+    const openFile = vi.fn<OpenFile>(() => true)
+    renderOutput('saved /tmp/shots/page-1.png and ~/Pictures/b.JPG\ndone', openFile)
+    const links = screen.getAllByRole('link') as HTMLAnchorElement[]
+    expect(links.map((a) => a.textContent)).toEqual(['/tmp/shots/page-1.png', '~/Pictures/b.JPG'])
+    expect(links[0].getAttribute('href')).toBe('/file?path=%2Ftmp%2Fshots%2Fpage-1.png&session=chat-1')
+    expect(fireEvent.click(links[0])).toBe(false)
+    expect(openFile).toHaveBeenCalledWith('/tmp/shots/page-1.png', 'chat-1')
+    // The rest of the line stays as it was.
+    expect(screen.getByTestId('tool-output').textContent).toContain('saved /tmp/shots/page-1.png and ~/Pictures/b.JPG')
+  })
+
+  it('links only picture files, and never part of a web address', () => {
+    renderOutput('/tmp/notes.txt\nhttps://example.com/a/b.png\n/tmp/dir/photo.webp:12 matched')
+    expect((screen.queryAllByRole('link') as HTMLAnchorElement[]).map((a) => a.textContent)).toEqual(['/tmp/dir/photo.webp'])
   })
 })

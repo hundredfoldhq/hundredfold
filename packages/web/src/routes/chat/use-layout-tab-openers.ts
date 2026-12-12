@@ -4,7 +4,7 @@ import { hasTodoBoardOpenParam, hasTodosOpenIntent, todoBoardOpenIntent, without
 import { todoPath } from '@/lib/todo-id'
 import type { Message } from '@/lib/conversations'
 import { resolveDeepLink } from '@/components/chat/chat-route-helpers'
-import type { OpenSubagent, OpenTodo, PinTodoBoardTab } from '@/components/chat/file-open-context'
+import type { OpenImage, OpenSubagent, OpenTodo, PinTodoBoardTab } from '@/components/chat/file-open-context'
 import type { useSplitWorkingSet } from './layout/use-split-working-set'
 
 type SplitWorkingSet = ReturnType<typeof useSplitWorkingSet>
@@ -31,6 +31,14 @@ export function useNewChatTabOpener(openNewChat: SplitWorkingSet['openNewChat'],
  */
 export function useTodoTabOpener(openTodo: SplitWorkingSet['openTodo'], mobile: boolean): OpenTodo {
   return useCallback((todoId, sessionId) => !mobile && openTodo(sessionId, todoId), [mobile, openTodo])
+}
+
+/**
+ * A picture opened as a tab beside the chat that showed it. False on a phone, or with no chat on screen to open
+ * it beside, which hands the click back to the picture's own link (a new browser tab).
+ */
+export function useImageTabOpener(openImage: SplitWorkingSet['openImage'], mobile: boolean): OpenImage {
+  return useCallback((image, sessionId) => !mobile && openImage(sessionId, image), [mobile, openImage])
 }
 
 /**
