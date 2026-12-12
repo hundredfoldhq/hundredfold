@@ -2,20 +2,23 @@ import type { HundredfoldConfig } from "./types.js";
 
 /**
  * `engines.<claude|opencode>.autoCompact`: the policy that decides
- * when a long session is compacted before its next turn — because its cache
- * has gone cold, or because its context has passed a budget. The
+ * when a long session is compacted before its next turn — because its context
+ * has passed a budget, or because its cache has gone cold. The
  * decision itself lives in `sessions/auto-compaction.ts`; this is the config
  * half — defaults, resolution and validation — kept free of the session
  * registry so the config loader can use it.
  */
 
 /**
- * The config block. When enabled, a turn on a session whose last-turn context
- * is at least `minContextTokens`, and whose engine has been idle at least
- * `cacheWindowSeconds`, runs the engine's own compaction first. So does a turn
- * on a session whose context has reached `maxContextTokens`, warm or not.
- * Defaults: disabled, 3600 s for claude and 300 s for opencode, 100000 tokens,
- * no budget.
+ * The config block. A turn on a session whose context has reached
+ * `maxContextTokens` runs the engine's own compaction first, warm or cold.
+ * claude has a budget of 400000 unless the block says `enabled: false`;
+ * opencode has none by default, and one it is given takes `enabled: true`.
+ *
+ * `enabled: true` also turns on the cold-cache trigger, off otherwise: the same
+ * for a session whose last-turn context is at least `minContextTokens` and whose
+ * engine has been idle at least `cacheWindowSeconds` (3600 for claude, 300 for
+ * opencode; `minContextTokens` is 100000).
  */
 export interface AutoCompactConfig {
   enabled?: boolean;
@@ -29,14 +32,15 @@ export const AUTO_COMPACT_ENGINES = ["claude", "opencode"] as const;
 type AutoCompactEngine = (typeof AUTO_COMPACT_ENGINES)[number];
 
 export interface AutoCompactPolicy {
-  enabled: boolean;
+  /** Whether a long session with a cold cache is compacted before its turn. */
+  coldTrigger: boolean;
   /** How long after the engine's last activity its prompt cache is assumed cold. */
   cacheWindowSeconds: number;
   /** Below this context size a session is not worth compacting. */
   minContextTokens: number;
   /**
-   * The context budget: at or above it a session is compacted before its next
-   * turn whether its cache is warm or cold. Undefined, the default, leaves a
+   * The context budget in force: at or above it a session is compacted before
+   * its next turn whether its cache is warm or cold. Undefined leaves a
    * warm session to the engine's own compaction, which waits for the model's
    * context ceiling (opencode's ignores its `compaction.reserved` unless the
    * provider declares `limit.input`, so Hundredfold cannot lower it by config).
@@ -45,15 +49,22 @@ export interface AutoCompactPolicy {
 }
 
 /**
- * Defaults. Claude Code writes its prompt cache on the 1-hour tier for a
+ * Defaults. claude's budget is Claude Code's own auto-compact window on a 1M
+ * model, which Hundredfold raises to the full 1M so that the compaction runs
+ * between turns rather than inside one. Claude Code writes its prompt cache on the 1-hour tier for a
  * subscription login; set 300 where it uses the 5-minute tier (an API key).
  * opencode's provider decides its own; 5 minutes is the conservative guess.
  * 100k tokens is where a cold resume starts to cost real money on Opus.
  */
 export const AUTO_COMPACT_DEFAULTS: Record<AutoCompactEngine, AutoCompactPolicy> = {
-  claude: { enabled: false, cacheWindowSeconds: 3600, minContextTokens: 100_000 },
-  opencode: { enabled: false, cacheWindowSeconds: 300, minContextTokens: 100_000 },
+  claude: { coldTrigger: false, cacheWindowSeconds: 3600, minContextTokens: 100_000, maxContextTokens: 400_000 },
+  opencode: { coldTrigger: false, cacheWindowSeconds: 300, minContextTokens: 100_000 },
 };
+
+/** Whether either trigger can fire. */
+export function autoCompactActive(policy: AutoCompactPolicy): boolean {
+  return policy.coldTrigger || policy.maxContextTokens !== undefined;
+}
 
 /**
  * Where a session's budget hold lives in its `transportMeta` (see
@@ -85,9 +96,13 @@ export function resolveAutoCompactPolicy(config: Pick<HundredfoldConfig, "engine
   const engineConfig = (config.engines as unknown as Record<string, unknown>)[engine];
   const raw = isMapping(engineConfig) && isMapping(engineConfig.autoCompact) ? engineConfig.autoCompact : {};
   const defaults = AUTO_COMPACT_DEFAULTS[engine];
-  const budget = atLeast(raw.maxContextTokens, MIN_CONTEXT_TOKENS);
+  const coldTrigger = raw.enabled === true;
+  // A default budget stands until `enabled: false`; an engine without one takes
+  // a budget only alongside `enabled: true`.
+  const budgeted = defaults.maxContextTokens === undefined ? coldTrigger : raw.enabled !== false;
+  const budget = budgeted ? atLeast(raw.maxContextTokens, MIN_CONTEXT_TOKENS) ?? defaults.maxContextTokens : undefined;
   return {
-    enabled: raw.enabled === true,
+    coldTrigger,
     cacheWindowSeconds: atLeast(raw.cacheWindowSeconds, MIN_CACHE_WINDOW_SECONDS) ?? defaults.cacheWindowSeconds,
     minContextTokens: atLeast(raw.minContextTokens, MIN_CONTEXT_TOKENS) ?? defaults.minContextTokens,
     ...(budget !== undefined ? { maxContextTokens: budget } : {}),

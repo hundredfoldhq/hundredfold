@@ -115,6 +115,15 @@ describe("a long session on an engine with auto-compaction off, through runTurn"
     expect(await infoLines(() => runOne(engine, sessionId, "two", recordingSurface().surface, configWith(undefined)))).toEqual([]);
   });
 
+  it("compacts a warm session past claude's default budget with no block at all", async () => {
+    const sessionId = coldSession("claude", "web:ac-default-budget", 420_000, 10_000);
+    const { engine, calls } = recordingEngine("claude", async (opts) => opts.prompt.startsWith("/compact")
+      ? { sessionId: "claude-thread-1", result: "", compaction: { preTokens: 420_000, postTokens: 9_000 }, contextTokens: 9_000 }
+      : answered("claude-thread-1"));
+    await runOne(engine, sessionId, "carry on", recordingSurface().surface, configWith(undefined));
+    expect(calls.map((c) => c.prompt)).toEqual([expect.stringMatching(/^\/compact Automatic compaction: this session's context has passed its budget/), "carry on"]);
+  });
+
   it("says config=off when a block is present but disabled", async () => {
     const sessionId = coldSession("claude", "web:ac-off-block", 180_000, 90 * MINUTE);
     const { engine } = recordingEngine("claude", async () => answered("claude-thread-1"));

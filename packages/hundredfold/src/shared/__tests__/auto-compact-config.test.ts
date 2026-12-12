@@ -8,8 +8,9 @@ import type { HundredfoldConfig } from "../types.js";
 const withEngines = (engines: Record<string, unknown>) => ({ engines: { default: "claude", claude: {}, ...engines } }) as unknown as HundredfoldConfig;
 
 describe("resolveAutoCompactPolicy", () => {
-  it("is disabled with documented defaults when the block is absent", () => {
-    expect(resolveAutoCompactPolicy(withEngines({}), "claude")).toEqual({ enabled: false, cacheWindowSeconds: 3600, minContextTokens: 100_000 });
+  it("gives claude its default budget and nothing else, and opencode nothing, when the block is absent", () => {
+    expect(resolveAutoCompactPolicy(withEngines({}), "claude"))
+      .toEqual({ coldTrigger: false, cacheWindowSeconds: 3600, minContextTokens: 100_000, maxContextTokens: 400_000 });
     expect(resolveAutoCompactPolicy(withEngines({}), "opencode")).toEqual(AUTO_COMPACT_DEFAULTS.opencode);
   });
 
@@ -18,24 +19,32 @@ describe("resolveAutoCompactPolicy", () => {
       claude: { autoCompact: { enabled: true, cacheWindowSeconds: 3600 } },
       opencode: { autoCompact: { enabled: true, minContextTokens: 60_000 } },
     });
-    expect(resolveAutoCompactPolicy(config, "claude")).toEqual({ enabled: true, cacheWindowSeconds: 3600, minContextTokens: 100_000 });
-    expect(resolveAutoCompactPolicy(config, "opencode")).toEqual({ enabled: true, cacheWindowSeconds: 300, minContextTokens: 60_000 });
+    expect(resolveAutoCompactPolicy(config, "claude")).toEqual({ coldTrigger: true, cacheWindowSeconds: 3600, minContextTokens: 100_000, maxContextTokens: 400_000 });
+    expect(resolveAutoCompactPolicy(config, "opencode")).toEqual({ coldTrigger: true, cacheWindowSeconds: 300, minContextTokens: 60_000 });
   });
 
-  it("has no budget unless one is set, and clamps one to the floor", () => {
+  it("has no opencode budget unless one is set, and clamps a set one to the floor", () => {
     expect(resolveAutoCompactPolicy(withEngines({}), "opencode")).not.toHaveProperty("maxContextTokens");
     const config = withEngines({
       claude: { autoCompact: { enabled: true, maxContextTokens: 10 } },
       opencode: { autoCompact: { enabled: true, maxContextTokens: 300_000 } },
     });
-    expect(resolveAutoCompactPolicy(config, "opencode")).toEqual({ enabled: true, cacheWindowSeconds: 300, minContextTokens: 100_000, maxContextTokens: 300_000 });
+    expect(resolveAutoCompactPolicy(config, "opencode")).toEqual({ coldTrigger: true, cacheWindowSeconds: 300, minContextTokens: 100_000, maxContextTokens: 300_000 });
     expect(resolveAutoCompactPolicy(config, "claude")?.maxContextTokens).toBe(1_000);
     expect(resolveAutoCompactPolicy(withEngines({ opencode: { autoCompact: { maxContextTokens: "300000" } } }), "opencode"))
       .not.toHaveProperty("maxContextTokens");
   });
 
   it("only enables on a literal true", () => {
-    expect(resolveAutoCompactPolicy(withEngines({ claude: { autoCompact: { enabled: "yes" } } }), "claude")?.enabled).toBe(false);
+    expect(resolveAutoCompactPolicy(withEngines({ claude: { autoCompact: { enabled: "yes" } } }), "claude")?.coldTrigger).toBe(false);
+  });
+
+  it("drops claude's budget on enabled: false, and keeps an explicit one without enabled", () => {
+    const off = withEngines({ claude: { autoCompact: { enabled: false, maxContextTokens: 200_000 } } });
+    expect(resolveAutoCompactPolicy(off, "claude")).not.toHaveProperty("maxContextTokens");
+    const own = withEngines({ claude: { autoCompact: { maxContextTokens: 600_000 } }, opencode: { autoCompact: { maxContextTokens: 600_000 } } });
+    expect(resolveAutoCompactPolicy(own, "claude")?.maxContextTokens).toBe(600_000);
+    expect(resolveAutoCompactPolicy(own, "opencode")).not.toHaveProperty("maxContextTokens");
   });
 
   it("has no policy for an engine that cannot compact", () => {
