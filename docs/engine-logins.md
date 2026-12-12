@@ -53,7 +53,10 @@ The 15-minute engine-health tick, and each refused turn, send through the operat
   "not logged in", "please sign in"); a tool's output that merely mentions an expired token does not.
 - **Claude's own outages** (refused, or signed out) keep their existing alert and recovery notice, and the Logins
   page shows them as refused. From a Claude login this watch announces only the stated expiry, and the two never
-  say the same expiry twice, in either order.
+  say the same expiry twice, in either order, for the default login, a named profile or a remote account. A
+  remote account renewed after it expired is the one case to know: until the watch has read the new login
+  (a tick or two), a refusal there is taken for the old expiry and not announced; the first refusal after that
+  read is.
 
 A message that could not be delivered is tried again on the next tick.
 

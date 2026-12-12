@@ -37,7 +37,7 @@ import { registerRemoteLoginReader, type RemoteLoginFacts } from "../../shared/e
 import { DEFAULT_CLAUDE_ACCOUNT } from "../../shared/engine-account.js";
 import { DEFAULT_LOGIN_WARNING_KEY } from "../../shared/claude-auth-outage.js";
 import { registerAccountRoster } from "../../shared/engine-limits-accounts.js";
-import { refuseClaudeLaunch } from "../claude-auth-watch.js";
+import { observeClaudeTurnOutcome, refuseClaudeLaunch } from "../claude-auth-watch.js";
 import { checkEngineLogins, observeEngineLoginOutcome } from "../login-watch.js";
 
 const NOW = new Date("2026-12-12T12:00:00.000Z");
@@ -379,5 +379,173 @@ describe("opencode: a refused key", () => {
     expect(hoisted.sent[0]).not.toMatch(/refused: A request was refused/);
     expect(hoisted.sent[0]).not.toContain("..");
     expect(hoisted.sent[0]).not.toContain("NOTLEAKED");
+  });
+});
+
+describe("Claude: one alert for one expired login, on every profile and account, in either order", () => {
+  const AUTH_FAILED = "Interactive turn failed: authentication_failed";
+  const EXPIRED_AT = NOW.getTime() - 2 * HOUR;
+  const writeExpired = (configDir: string, refreshAt: number) => {
+    fs.mkdirSync(configDir, { recursive: true });
+    fs.writeFileSync(path.join(configDir, ".credentials.json"), JSON.stringify({
+      claudeAiOauth: { accessToken: "sk-ant-oat01-A", refreshToken: "sk-ant-ort01-R", expiresAt: NOW.getTime() - HOUR, refreshTokenExpiresAt: refreshAt },
+    }));
+  };
+  const renew = (configDir: string) => {
+    fs.writeFileSync(path.join(configDir, ".credentials.json"), JSON.stringify({
+      claudeAiOauth: { accessToken: "sk-ant-oat01-B", refreshToken: "sk-ant-ort01-S", expiresAt: NOW.getTime() + 6 * HOUR, refreshTokenExpiresAt: NOW.getTime() + 90 * DAY },
+    }));
+  };
+
+  describe("a named local profile", () => {
+    const workDir = () => path.join(dir, "claude-work");
+    const worker = () => ({ name: "w", department: "d", rank: "senior", engine: "claude", persona: "", claudeConfigDir: workDir() }) as Employee;
+    beforeEach(() => {
+      registerAccountRoster(() => [worker()]);
+      writeExpired(workDir(), EXPIRED_AT);
+    });
+
+    it("watcher first, then refused turns: one alert", async () => {
+      const logins = await checkEngineLogins(config(), NOW);
+      settle();
+      expect(hoisted.sent).toHaveLength(1);
+      expect(hoisted.sent[0]).toContain("expired 2 h ago");
+      observeClaudeTurnOutcome(worker(), AUTH_FAILED, at(60_000));
+      settle();
+      observeClaudeTurnOutcome(worker(), AUTH_FAILED, at(120_000));
+      settle();
+      await checkEngineLogins(config(), at(HOUR));
+      settle();
+      observeClaudeTurnOutcome(worker(), AUTH_FAILED, at(HOUR + 60_000));
+      settle();
+      expect(hoisted.sent).toHaveLength(1);
+      expect(logins.filter((login) => login.engine === "claude" && login.state === "expired")).toHaveLength(1);
+    });
+
+    it("refused turn first, then the watcher: one alert", async () => {
+      observeClaudeTurnOutcome(worker(), AUTH_FAILED, NOW);
+      settle();
+      await checkEngineLogins(config(), at(60_000));
+      settle();
+      await checkEngineLogins(config(), at(HOUR));
+      settle();
+      expect(hoisted.sent).toHaveLength(1);
+      expect(hoisted.sent[0]).toContain("Claude authentication failed");
+    });
+
+    it("a refusal after the profile was signed in again is news, and is told", async () => {
+      await checkEngineLogins(config(), NOW);
+      settle();
+      renew(workDir());
+      observeClaudeTurnOutcome(worker(), AUTH_FAILED, at(60_000));
+      settle();
+      expect(hoisted.sent).toHaveLength(2);
+      expect(hoisted.sent[1]).toContain("Claude authentication failed");
+    });
+
+    it("an expiry warning that did not land leaves the refused turn to say it", async () => {
+      hoisted.deliver = false;
+      await checkEngineLogins(config(), NOW);
+      settle();
+      hoisted.deliver = true;
+      observeClaudeTurnOutcome(worker(), AUTH_FAILED, at(60_000));
+      settle();
+      expect(hoisted.sent).toHaveLength(2);
+      expect(hoisted.sent[1]).toContain("Claude authentication failed");
+    });
+  });
+
+  describe("a remote account", () => {
+    const remoteDev = { name: "r", department: "d", rank: "senior", engine: "claude", persona: "", remoteHost: "buildbox", remoteUser: "dev", remoteClaudeConfigDir: "/home/dev/.claude-work" } as Employee;
+    let facts: RemoteLoginFacts;
+    beforeEach(() => {
+      registerAccountRoster(() => [remoteDev]);
+      facts = { claude: { "/home/dev/.claude-work": { found: true, hasAccess: true, hasRefresh: true, accessExpiresAt: NOW.getTime() - HOUR, refreshExpiresAt: EXPIRED_AT } } };
+      registerRemoteLoginReader(async () => facts);
+    });
+
+    it("watcher first, then refused turns: one alert", async () => {
+      await checkEngineLogins(config(), NOW);
+      settle();
+      expect(hoisted.sent).toHaveLength(1);
+      expect(hoisted.sent[0]).toContain("on buildbox expired 2 h ago");
+      observeClaudeTurnOutcome(remoteDev, AUTH_FAILED, at(60_000));
+      settle();
+      observeClaudeTurnOutcome(remoteDev, AUTH_FAILED, at(120_000));
+      settle();
+      const logins = await checkEngineLogins(config(), at(HOUR));
+      settle();
+      observeClaudeTurnOutcome(remoteDev, AUTH_FAILED, at(HOUR + 60_000));
+      settle();
+      expect(hoisted.sent).toHaveLength(1);
+      expect(logins.find((login) => login.location === "remote")?.state).toBe("expired");
+    });
+
+    it("refused turn first, then the watcher: one alert", async () => {
+      observeClaudeTurnOutcome(remoteDev, AUTH_FAILED, NOW);
+      settle();
+      await checkEngineLogins(config(), at(60_000));
+      settle();
+      await checkEngineLogins(config(), at(HOUR));
+      settle();
+      expect(hoisted.sent).toHaveLength(1);
+      expect(hoisted.sent[0]).toContain("Claude authentication failed");
+    });
+
+    it("once the watch reads the renewed login, the quiet outage closes and the next refusal is told", async () => {
+      await checkEngineLogins(config(), NOW);
+      settle();
+      facts = { claude: { "/home/dev/.claude-work": { found: true, hasAccess: true, hasRefresh: true, accessExpiresAt: NOW.getTime() + 6 * HOUR, refreshExpiresAt: NOW.getTime() + 90 * DAY } } };
+      // Before the watch has read the host again, a refusal is taken for the expiry already told.
+      observeClaudeTurnOutcome(remoteDev, AUTH_FAILED, at(60_000));
+      settle();
+      expect(hoisted.sent).toHaveLength(1);
+      // This read sees the new login and closes the quiet outage; the Limits page reads it as ok from then on.
+      await checkEngineLogins(config(), at(15 * 60_000));
+      const logins = await checkEngineLogins(config(), at(16 * 60_000));
+      expect(logins.find((login) => login.location === "remote")?.state).toBe("ok");
+      expect(hoisted.sent).toHaveLength(1);
+      observeClaudeTurnOutcome(remoteDev, AUTH_FAILED, at(16 * 60_000));
+      settle();
+      expect(hoisted.sent).toHaveLength(2);
+      expect(hoisted.sent[1]).toContain("Claude authentication failed");
+    });
+
+    it("a host that did not answer keeps the told expiry: no alert either way", async () => {
+      await checkEngineLogins(config(), NOW);
+      settle();
+      registerRemoteLoginReader(async () => undefined);
+      await checkEngineLogins(config(), at(15 * 60_000));
+      observeClaudeTurnOutcome(remoteDev, AUTH_FAILED, at(16 * 60_000));
+      settle();
+      expect(hoisted.sent).toHaveLength(1);
+    });
+  });
+
+  describe("the default login, on a failed turn", () => {
+    beforeEach(() => {
+      registerAccountRoster(() => [{ name: "dev", engine: "claude", department: "d", rank: "senior", persona: "" } as Employee]);
+      writeExpired(path.join(dir, "claude"), EXPIRED_AT);
+    });
+
+    it("watcher first, then a refused turn: one alert", async () => {
+      await checkEngineLogins(config(), NOW);
+      settle();
+      observeClaudeTurnOutcome(undefined, AUTH_FAILED, at(60_000));
+      settle();
+      await checkEngineLogins(config(), at(HOUR));
+      settle();
+      expect(hoisted.sent).toHaveLength(1);
+      expect(hoisted.sent[0]).toContain("expired 2 h ago");
+    });
+
+    it("refused turn first, then the watcher: one alert", async () => {
+      observeClaudeTurnOutcome(undefined, AUTH_FAILED, NOW);
+      settle();
+      await checkEngineLogins(config(), at(60_000));
+      settle();
+      expect(hoisted.sent).toHaveLength(1);
+      expect(hoisted.sent[0]).toContain("Claude authentication failed");
+    });
   });
 });

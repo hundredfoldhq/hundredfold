@@ -9,7 +9,10 @@ import {
   activeClaudeAuthOutage,
   claimClaudeAuthAlert,
   claimLoginExpiryWarning,
+  clearClaudeExpiryTold,
+  isLoginExpiryWarned,
   markClaudeAuthAlerted,
+  noteClaudeExpiryTold,
   noteClaudeAuthFailure,
   noteClaudeAuthOk,
   noteClaudeAuthSkipped,
@@ -45,8 +48,10 @@ import { notifyOperatorChannel } from "./callbacks.js";
  * Claude's own outages (a refused or signed-out login) are announced by the Claude outage
  * path as they always were; this pass shows them and does not say them twice. From a Claude
  * login it announces only the stated expiry, and not again once the Claude path holds an
- * outage for it, just as the Claude path stays quiet about an expiry told here. A host that
- * did not answer is `unknown`, and unknown is never announced.
+ * outage for it. The other way round, it records each Claude login past a told expiry under
+ * its outage scope, so a turn refused on that login (any profile, local or remote) opens a
+ * quiet outage instead of a second message. A host that did not answer is `unknown`, and
+ * unknown is never announced.
  */
 
 function tell(message: string, onResult?: (sent: boolean) => void): void {
@@ -58,13 +63,17 @@ function tell(message: string, onResult?: (sent: boolean) => void): void {
   }
 }
 
-function announceExpiry(login: EngineLogin, now: Date): void {
+function announceExpiry(login: EngineLogin, now: Date, claudeScope: string | undefined): void {
   const expiresAt = login.expiresAt ? Date.parse(login.expiresAt) : NaN;
   if (!Number.isFinite(expiresAt) || !claimLoginExpiryWarning(login.key, expiresAt)) return;
   const message = loginExpiryWarning(login, now);
   logger.warn(message);
-  // One warning per expiry: if it did not land, hand it back so the next pass tries again.
-  tell(message, (sent) => { if (!sent) releaseLoginExpiryWarning(login.key, expiresAt); });
+  // One warning per expiry: if it did not land, hand it back so the next pass tries again, and let a refused turn speak.
+  tell(message, (sent) => {
+    if (sent) return;
+    releaseLoginExpiryWarning(login.key, expiresAt);
+    if (claudeScope !== undefined) clearClaudeExpiryTold(claudeScope, expiresAt);
+  });
 }
 
 /** Open the login's outage if none is open, and send its one alert. `reason` is what a failed request said, when one did. */
@@ -90,7 +99,29 @@ function considerExpiry(login: EngineLogin, now: Date, claudeScopes: ClaudeScope
     claimLoginExpiryWarning(login.key, Date.parse(login.expiresAt));
     return;
   }
-  announceExpiry(login, now);
+  announceExpiry(login, now, claudeScope);
+}
+
+/**
+ * Keep the Claude ledger's view of a told expiry in step with the login, so a turn refused on a login already
+ * announced as expired stays quiet (claude-auth-watch.ts), whichever Claude login it is. A login past a dated expiry
+ * the operator has been told about (or is being told about now) is recorded under its outage scope. A login read in
+ * any other state has moved off it: the record goes, and an outage kept quiet on the strength of it closes, so the
+ * next refusal on the new login is announced. A host that did not answer changes nothing.
+ */
+function trackClaudeExpiry(login: EngineLogin, claudeScope: string): void {
+  if (login.state === "unknown") return;
+  const expiresAt = login.expiresAt ? Date.parse(login.expiresAt) : NaN;
+  if (login.state === "expired" && Number.isFinite(expiresAt) && isLoginExpiryWarned(login.key, expiresAt)) {
+    noteClaudeExpiryTold(claudeScope, expiresAt);
+    return;
+  }
+  clearClaudeExpiryTold(claudeScope);
+  const outage = activeClaudeAuthOutage(claudeScope);
+  if (outage?.quietForExpiry !== undefined && !(login.state === "expired" && expiresAt === outage.quietForExpiry)) {
+    noteClaudeAuthOk(claudeScope);
+    logger.info(`Claude login ${login.key} has moved off the expiry its outage was kept quiet for; the next refusal alerts`);
+  }
 }
 
 /**
@@ -105,6 +136,8 @@ function outageOf(login: EngineLogin): { reason?: string } | undefined {
 
 function considerLogin(login: EngineLogin, now: Date, claudeScopes: ClaudeScopes): void {
   considerExpiry(login, now, claudeScopes);
+  const claudeScope = login.engine === "claude" ? claudeScopes.get(login.key) : undefined;
+  if (claudeScope !== undefined) trackClaudeExpiry(login, claudeScope);
   const outage = outageOf(login);
   if (outage) {
     announceOutage(login, outage.reason, now);

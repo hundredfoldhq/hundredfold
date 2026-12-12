@@ -152,12 +152,16 @@ export function releaseClaudeAuthAlert(scope: string): void {
   writeStore({ ...store, outages: { ...store.outages, [scope]: rest } });
 }
 
-/** The operator has been told about the outage that is open for this scope. */
-export function markClaudeAuthAlerted(scope: string, now: Date = new Date()): void {
+/**
+ * The operator has been told about the outage that is open for this scope. `quietForExpiry` says the telling was the
+ * expiry warning for that date, not a message about this outage (see `quietForExpiry` on the record).
+ */
+export function markClaudeAuthAlerted(scope: string, now: Date = new Date(), quietForExpiry?: number): void {
   const store = readStore();
   const outage = store.outages[scope];
   if (!outage) return;
-  writeStore({ ...store, outages: { ...store.outages, [scope]: { ...outage, alertedAt: now.toISOString() } } });
+  const alerted = { ...outage, alertedAt: now.toISOString(), ...(quietForExpiry === undefined ? {} : { quietForExpiry }) };
+  writeStore({ ...store, outages: { ...store.outages, [scope]: alerted } });
 }
 
 /**
@@ -265,4 +269,29 @@ export function releaseLoginExpiryWarning(key: string, expiresAt: number): void 
 export function isLoginExpiryWarned(key: string, expiresAt: number): boolean {
   const store = readStore();
   return (key === DEFAULT_LOGIN_WARNING_KEY ? store.refreshExpiryWarnedFor : store.loginExpiryWarnedFor?.[key]) === expiresAt;
+}
+
+/**
+ * The login of this Claude outage scope is past `expiresAt`, and the operator has been told so: a turn refused on it
+ * now is that same fact, not news. Recorded by the login watch, which reads every Claude login; the turn path cannot
+ * read a named profile's or a remote host's expiry for itself without a stat or an ssh call per failed turn.
+ */
+export function noteClaudeExpiryTold(scope: string, expiresAt: number): void {
+  const store = readStore();
+  if (store.expiryToldFor?.[scope] === expiresAt) return;
+  writeStore({ ...store, expiryToldFor: { ...store.expiryToldFor, [scope]: expiresAt } });
+}
+
+/** The scope's login is no longer past a told expiry (renewed, signed out, or the warning did not land). */
+export function clearClaudeExpiryTold(scope: string, expiresAt?: number): void {
+  const store = readStore();
+  const told = store.expiryToldFor?.[scope];
+  if (told === undefined || (expiresAt !== undefined && told !== expiresAt)) return;
+  const { [scope]: _dropped, ...kept } = store.expiryToldFor ?? {};
+  writeStore({ ...store, expiryToldFor: kept });
+}
+
+/** The told expiry this scope's login was last seen past, if any. */
+export function claudeExpiryTold(scope: string): number | undefined {
+  return readStore().expiryToldFor?.[scope];
 }

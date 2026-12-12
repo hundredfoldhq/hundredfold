@@ -29,6 +29,9 @@ export interface ClaudeAuthOutage {
    *  BEFORE it starts, because several turns can fail inside one request.
    *  Cleared again if the alert does not land. */
   alertClaimedAt?: string;
+  /** Opened while the login was past an expiry the operator had already been told about (unix ms): its alert was
+   *  that warning, so none was sent. The login watch closes it quietly once the login has moved off that expiry. */
+  quietForExpiry?: number;
 }
 
 export interface OutageStore {
@@ -38,6 +41,9 @@ export interface OutageStore {
   /** The expiry (unix ms) the operator was last warned about, per login key, for every other login. A new login
    *  moves its expiry, so the next expiry warns again. */
   loginExpiryWarnedFor?: Record<string, number>;
+  /** Per Claude outage scope: the stated expiry (unix ms) that scope's login is past and that the operator has been
+   *  told about. Written by the login watch, read when a turn on that scope fails. */
+  expiryToldFor?: Record<string, number>;
 }
 
 const STATE_PATH = path.join(HUNDREDFOLD_HOME, "tmp", "claude-auth-outage.json");
@@ -67,10 +73,12 @@ export function readStore(): OutageStore {
     if (!parsed || typeof parsed !== "object") return { outages: {} };
     const warned = parsed.refreshExpiryWarnedFor;
     const perLogin = parseWarnings(parsed.loginExpiryWarnedFor);
+    const told = parseWarnings(parsed.expiryToldFor);
     return {
       outages: parseOutages(parsed.outages),
       ...(typeof warned === "number" ? { refreshExpiryWarnedFor: warned } : {}),
       ...(Object.keys(perLogin).length > 0 ? { loginExpiryWarnedFor: perLogin } : {}),
+      ...(Object.keys(told).length > 0 ? { expiryToldFor: told } : {}),
     };
   } catch {
     return { outages: {} };

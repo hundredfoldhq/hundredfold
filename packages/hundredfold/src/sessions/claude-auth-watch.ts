@@ -1,7 +1,7 @@
 import os from "node:os";
 import { logger } from "../shared/logger.js";
 import { loadConfig } from "../shared/config.js";
-import { isRemoteTarget } from "../shared/remote-target.js";
+import { isRemoteTarget, resolveRemoteClaudeConfigDir, sshDestination } from "../shared/remote-target.js";
 import { resolveEmployeeClaudeProfile } from "../shared/claude-profile.js";
 import { recordEngineUnavailable } from "../shared/engine-health.js";
 import { readClaudeCredentialStatus, type ClaudeCredentialStatus } from "../shared/claude-auth.js";
@@ -10,6 +10,7 @@ import {
   LOCAL_CLAUDE_AUTH_SCOPE,
   activeClaudeAuthOutage,
   claimClaudeAuthAlert,
+  claudeExpiryTold,
   DEFAULT_LOGIN_WARNING_KEY,
   isLoginExpiryWarned,
   claudeLaunchBlocked,
@@ -44,26 +45,45 @@ export function isClaudeAuthFailure(error: string | null | undefined): boolean {
   return typeof error === "string" && CLAUDE_AUTH_FAILURE_RE.test(error);
 }
 
+type ScopeSession = { transportMeta?: Session["transportMeta"]; claudeConfigDir?: string | null };
+
+/** A session's Claude outage scope, and the local profile directory behind it when it is a named profile. */
+interface ClaudeAuthTarget { scope: string; profileDir?: string }
+
+/** The shared remote profile directory from config, read only for a remote employee that names none of its own. */
+function sharedRemoteConfigDir(): Parameters<typeof resolveRemoteClaudeConfigDir>[1] {
+  try {
+    return loadConfig().remote;
+  } catch {
+    return undefined;
+  }
+}
+
+function claudeAuthTarget(employee: Employee | undefined, session?: ScopeSession | null): ClaudeAuthTarget {
+  // A local named profile is its own login on this host: `local:<profile key>` (FR-055). A
+  // session moved onto another account runs on that account's login (FR-079).
+  const profile = session && !isRemoteTarget(employee) ? sessionClaudeProfile(session, employee) : resolveEmployeeClaudeProfile(employee);
+  if (profile) return { scope: `${LOCAL_CLAUDE_AUTH_SCOPE}:${profile.key}`, profileDir: profile.dir };
+  if (!isRemoteTarget(employee)) return { scope: LOCAL_CLAUDE_AUTH_SCOPE };
+  // A remote session on a remote account (a limit moved it there, or the balancer pinned it) runs on that account's login:
+  // the directory is read off the same target the launch is built from, falling back to the shared one as the launch does.
+  const target = withStandingRemoteAccount(
+    { remoteHost: employee.remoteHost, ...(employee.remoteUser === undefined ? {} : { remoteUser: employee.remoteUser }), ...(employee.remoteClaudeConfigDir === undefined ? {} : { remoteClaudeConfigDir: employee.remoteClaudeConfigDir }) },
+    session,
+  );
+  const own = typeof target.remoteClaudeConfigDir === "string" && target.remoteClaudeConfigDir.trim() !== "";
+  const remoteDir = resolveRemoteClaudeConfigDir(target, own ? undefined : sharedRemoteConfigDir());
+  return { scope: `${sshDestination(target)}${remoteDir ? `:${remoteDir}` : ""}` };
+}
+
 /**
  * Which credentials a session's Claude launches use. A remote employee runs
  * `claude` on its own host with that host's login, so its failures are a
  * different outage from the gateway's — and one this host cannot inspect.
+ * The login watch keys the same logins with `claudeOutageScope`; the two must agree.
  */
-export function claudeAuthScope(employee: Employee | undefined, session?: { transportMeta?: Session["transportMeta"]; claudeConfigDir?: string | null } | null): string {
-  // A local named profile is its own login on this host: `local:<profile key>` (FR-055). A
-  // session moved onto another account runs on that account's login (FR-079).
-  const profile = session && !isRemoteTarget(employee) ? sessionClaudeProfile(session, employee) : resolveEmployeeClaudeProfile(employee);
-  if (profile) return `${LOCAL_CLAUDE_AUTH_SCOPE}:${profile.key}`;
-  if (!isRemoteTarget(employee)) return LOCAL_CLAUDE_AUTH_SCOPE;
-  const user = employee.remoteUser ? `${employee.remoteUser}@` : "";
-  // A remote session on a remote account (a limit moved it there, or the balancer pinned it) runs on that account's login:
-  // the directory is read off the same target the launch is built from.
-  const { remoteClaudeConfigDir: remoteDir } = withStandingRemoteAccount(
-    { remoteHost: employee.remoteHost, ...(employee.remoteUser === undefined ? {} : { remoteUser: employee.remoteUser }), ...(employee.remoteClaudeConfigDir === undefined ? {} : { remoteClaudeConfigDir: employee.remoteClaudeConfigDir }) },
-    session,
-  );
-  const remoteProfile = remoteDir ? `:${remoteDir}` : "";
-  return `${user}${employee.remoteHost}${remoteProfile}`;
+export function claudeAuthScope(employee: Employee | undefined, session?: ScopeSession | null): string {
+  return claudeAuthTarget(employee, session).scope;
 }
 
 function hostname(): string {
@@ -115,9 +135,9 @@ export function observeClaudeTurnOutcome(
   employee: Employee | undefined, error: string | null | undefined, now: Date = new Date(), session?: { transportMeta?: Session["transportMeta"] },
 ): void {
   try {
-    const scope = claudeAuthScope(employee, session);
+    const { scope, profileDir } = claudeAuthTarget(employee, session);
     if (isClaudeAuthFailure(error)) {
-      reportClaudeAuthFailure(scope, error as string, now);
+      reportClaudeAuthFailure(scope, error as string, now, profileDir);
     } else if (!error) {
       reportClaudeAuthOk(scope, now);
     }
@@ -145,15 +165,40 @@ interface ClaudeAuthOutageEvent {
   reason: string;
   /** A launch that came back refused, or one preflight would not make. */
   kind: "failure" | "refusal";
+  /** A named local profile's directory, to check a told expiry against. */
+  profileDir?: string;
 }
 
-/** A refresh token past its stated expiry that the login watch has already announced. */
-function expiryAlreadyTold(status: ClaudeCredentialStatus | undefined): boolean {
-  return status?.state === "refresh-expired" && status.refreshExpiresAt !== undefined
-    && isLoginExpiryWarned(DEFAULT_LOGIN_WARNING_KEY, status.refreshExpiresAt);
+/** A named profile's credentials, read only to compare against an expiry already told; undefined when unreadable. */
+function profileStatus(profileDir: string): ClaudeCredentialStatus | undefined {
+  try {
+    return readClaudeCredentialStatus({ configDir: profileDir, env: {} });
+  } catch {
+    return undefined;
+  }
 }
 
-function raiseClaudeAuthOutage({ scope, note, status, reason, kind }: ClaudeAuthOutageEvent, now: Date): void {
+/**
+ * The expiry the operator has already been told this scope's login is past, when a refusal on it now is that same
+ * fact; undefined otherwise. A login on this host is checked against its credentials, so a renewed one is never kept
+ * quiet. A remote host's cannot be read here: its told expiry stands until the login watch reads the host again,
+ * and that read closes the quiet outage when the login has moved, so the next refusal alerts.
+ */
+function expiryAlreadyTold(scope: string, status: ClaudeCredentialStatus | undefined, profileDir: string | undefined): number | undefined {
+  const pastTold = (s: ClaudeCredentialStatus | undefined, told: number | undefined): number | undefined =>
+    s?.state === "refresh-expired" && s.refreshExpiresAt !== undefined && s.refreshExpiresAt === told ? told : undefined;
+  if (scope === LOCAL_CLAUDE_AUTH_SCOPE) {
+    // The default login keeps the warning slot it always had.
+    const told = status?.refreshExpiresAt;
+    return told !== undefined && isLoginExpiryWarned(DEFAULT_LOGIN_WARNING_KEY, told) ? pastTold(status, told) : undefined;
+  }
+  const told = claudeExpiryTold(scope);
+  if (told === undefined) return undefined;
+  if (scope.startsWith(`${LOCAL_CLAUDE_AUTH_SCOPE}:`)) return profileDir ? pastTold(profileStatus(profileDir), told) : undefined;
+  return told;
+}
+
+function raiseClaudeAuthOutage({ scope, note, status, reason, kind, profileDir }: ClaudeAuthOutageEvent, now: Date): void {
   const namedProfileKey = scope.startsWith(`${LOCAL_CLAUDE_AUTH_SCOPE}:`) ? scope.slice(LOCAL_CLAUDE_AUTH_SCOPE.length + 1) : undefined;
   if (namedProfileKey) {
     // That profile's own account record: the default account's sessions are unaffected.
@@ -179,9 +224,11 @@ function raiseClaudeAuthOutage({ scope, note, status, reason, kind }: ClaudeAuth
     return;
   }
   logger.error(`Claude authentication is down on ${scope}: ${reason} — alerting the operator`);
-  // The login watch already told the operator this refresh token expired; a second message about the same expiry is noise.
-  if (kind === "refusal" && scope === LOCAL_CLAUDE_AUTH_SCOPE && expiryAlreadyTold(status)) {
-    markClaudeAuthAlerted(scope, now);
+  // The login watch already told the operator this login expired; a second message about the same expiry is noise.
+  const told = expiryAlreadyTold(scope, status, profileDir);
+  if (told !== undefined) {
+    logger.info(`Claude login on ${scope} is past an expiry the operator was already told about; no second alert`);
+    markClaudeAuthAlerted(scope, now, told);
     return;
   }
   tell(
@@ -190,10 +237,10 @@ function raiseClaudeAuthOutage({ scope, note, status, reason, kind }: ClaudeAuth
   );
 }
 
-function reportClaudeAuthFailure(scope: string, reason: string, now: Date): void {
+function reportClaudeAuthFailure(scope: string, reason: string, now: Date, profileDir?: string): void {
   const status = scope === LOCAL_CLAUDE_AUTH_SCOPE ? localStatus() : undefined;
   const note = noteClaudeAuthFailure(scope, reason, status?.fingerprint, now);
-  raiseClaudeAuthOutage({ scope, note, status, reason, kind: "failure" }, now);
+  raiseClaudeAuthOutage({ scope, note, status, reason, kind: "failure", ...(profileDir ? { profileDir } : {}) }, now);
 }
 
 function reportClaudeAuthOk(scope: string, now: Date): void {
