@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { as, call, context, home, sessionOf, startScopedHarness } from "./department-scope-harness.js";
@@ -83,6 +83,10 @@ async function tree(label: string, rootStatus: "executing" | "in_review" = "exec
   const operatorChat = await worker(root.id, { employee: null });
   return { root, child, rootSession, childSession, delegate, operatorChat, ids: [rootSession.id, childSession.id, delegate.id] };
 }
+
+/** Make a session the most recently active, so the session table lists it before the ones it hangs under. */
+const touchLater = (id: string, minutes = 5) =>
+  initDb().prepare("UPDATE sessions SET last_activity = ? WHERE id = ?").run(new Date(Date.now() + minutes * 60_000).toISOString(), id);
 
 const expectArchived = (ids: string[]) => ids.forEach((id) => expect(archivedAt(id), id).toBeTruthy());
 const expectKept = (ids: string[]) => ids.forEach((id) => expect(archivedAt(id), id).toBeFalsy());
@@ -271,6 +275,7 @@ describe("a session that is busy when its Todo is done", () => {
     const sub = workItems.createWorkItem({ title: "Held reply sub", status: "executing", parentId: root.id });
     const parent = await worker(root.id);
     const child = await worker(sub.id, { parent: parent.id });
+    touchLater(child.id);
     expect(registry.holdInterimReply(child.id, { text: "progress so far", workItemId: sub.id, at: 1 }, 25)).toBe(true);
     transition(sub.id, "done", "operator", { human: true });
     transition(root.id, "done", "operator", { human: true });
@@ -282,6 +287,31 @@ describe("a session that is busy when its Todo is done", () => {
     const parentKey = registry.getSession(parent.id)!.sessionKey;
     setHeldReplyRelay({ maxChars: 1000, send: async () => { queuedKeys.add(parentKey); } });
     expect(await flushHeldInterimReply(child.id)).toBe(true);
+    expectArchived([child.id]);
+    expectKept([parent.id]);
+    queuedKeys.clear();
+    notifySessionSettled(registry.updateSession(parent.id, { status: "idle" })!);
+    expectArchived([parent.id]);
+  });
+
+  it("holds a parent whose busy child, linked to a sub-Todo, was active more recently than it", async () => {
+    const root = workItems.createWorkItem({ title: "Newer child root", status: "executing" });
+    const sub = workItems.createWorkItem({ title: "Newer child sub", status: "executing", parentId: root.id });
+    const parent = await worker(root.id);
+    const child = await worker(sub.id, { parent: parent.id });
+    registry.updateSession(child.id, { status: "running" });
+    touchLater(child.id);
+    const { listSessions } = await import("../../sessions/registry.js");
+    const listed = listSessions({ includeArchived: true }).map((s) => s.id);
+    expect(listed.indexOf(child.id)).toBeLessThan(listed.indexOf(parent.id));
+    transition(sub.id, "done", "operator", { human: true });
+    transition(root.id, "done", "operator", { human: true });
+    expectKept([parent.id, child.id]);
+    expect(pending.getPendingArchive(parent.id)).toBeDefined();
+    // The child's report wakes the parent: the child goes, the parent waits for the turn the wake runs.
+    const parentKey = registry.getSession(parent.id)!.sessionKey;
+    queuedKeys.add(parentKey);
+    notifySessionSettled(registry.updateSession(child.id, { status: "idle" })!);
     expectArchived([child.id]);
     expectKept([parent.id]);
     queuedKeys.clear();
@@ -373,7 +403,20 @@ describe("a session that is busy when its Todo is done", () => {
     pending.addPendingArchive(second.id, t.root.id);
     registry.updateSession(busyChild.id, { status: "idle" });
     registry.updateSession(second.id, { status: "idle" });
-    expect(recheckPendingArchives(env())).toBe(3);
+    // One read of the whole session table for the sweep, however many rows it re-checks.
+    const db = initDb();
+    const prepare = db.prepare.bind(db);
+    let tableReads = 0;
+    const spy = vi.spyOn(db, "prepare").mockImplementation(((sql: string) => {
+      if (/FROM sessions\b/.test(sql) && /ORDER BY last_activity DESC$/.test(sql.trim())) tableReads += 1;
+      return prepare(sql);
+    }) as never);
+    try {
+      expect(recheckPendingArchives(env())).toBe(3);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(tableReads).toBe(1);
     expectArchived([busyChild.id, second.id, t.rootSession.id]);
     expect(pending.listPendingArchives()).toEqual([]);
   });

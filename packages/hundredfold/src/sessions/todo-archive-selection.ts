@@ -131,7 +131,7 @@ function walkRoots(input: TodoArchiveInput, scope: RootScope): Session[] {
   return input.sessions.filter((session) => !!session.workItemId && scope.tree.has(session.workItemId) && !scope.detached.has(session.id));
 }
 
-/** The walk, breadth first from `walkRoots`: every session reached, with its verdict, parents before children. */
+/** The walk, breadth first from `walkRoots`: every session reached, with its verdict. */
 function walk(input: TodoArchiveInput, scope: RootScope, children: ReadonlyMap<string, Session[]>): Array<{ session: Session; verdict: Verdict }> {
   const visited = new Set<string>();
   const queue: Session[] = [];
@@ -154,19 +154,22 @@ function walk(input: TodoArchiveInput, scope: RootScope, children: ReadonlyMap<s
 /**
  * A session with a busy session anywhere beneath it waits too. The busy one's report wakes its parent when it
  * settles, and a parent archived in the meantime would run that turn out of sight. It is archived once the whole
- * subtree is at rest. Children come after their parents in the walk, so one pass from the end sees every
- * descendant before the session itself.
+ * subtree is at rest. The walk order says nothing about depth (a child linked to a sub-Todo can be a walk root
+ * reached before its parent), so each busy session marks its ancestors up `parentSessionId` instead. The climb
+ * stops at a session already marked, whose ancestors are marked too, which also ends it on a parent cycle.
  */
 function deferAboveBusy(reached: Array<{ session: Session; verdict: Verdict }>): void {
-  const index = new Map(reached.map((entry, i) => [entry.session.id, i]));
-  const busyBelow = new Set<string>();
-  for (let i = reached.length - 1; i >= 0; i -= 1) {
-    const entry = reached[i];
-    if (entry.verdict === 'archive' && busyBelow.has(entry.session.id)) entry.verdict = 'deferred';
-    const parent = entry.session.parentSessionId;
-    const busyHere = entry.verdict === 'deferred' || busyBelow.has(entry.session.id);
-    if (busyHere && parent && index.has(parent)) busyBelow.add(parent);
+  const byId = new Map(reached.map((entry) => [entry.session.id, entry]));
+  const above = new Set<string>();
+  for (const entry of reached) {
+    if (entry.verdict !== 'deferred') continue;
+    let parent = byId.get(entry.session.parentSessionId ?? '');
+    while (parent && !above.has(parent.session.id)) {
+      above.add(parent.session.id);
+      parent = byId.get(parent.session.parentSessionId ?? '');
+    }
   }
+  for (const entry of reached) if (entry.verdict === 'archive' && above.has(entry.session.id)) entry.verdict = 'deferred';
 }
 
 function selectForRoot(root: TodoArchiveRoot, input: TodoArchiveInput, children: ReadonlyMap<string, Session[]>): TodoArchiveSelection {

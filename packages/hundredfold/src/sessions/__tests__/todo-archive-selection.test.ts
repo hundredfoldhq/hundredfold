@@ -142,6 +142,47 @@ describe("which sessions a done top-level Todo archives", () => {
     expect(result.archive).toEqual([]);
   });
 
+  describe("whatever order the walk reaches a busy session and the sessions above it", () => {
+    /** Every ordering of the given sessions. */
+    const orders = <T,>(items: T[]): T[][] => items.length <= 1 ? [items]
+      : items.flatMap((item, i) => orders([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [item, ...rest]));
+
+    it("defers a parent whose busy child is linked to a sub-Todo, child listed first or last", () => {
+      const parent = session("parent", { workItemId: ROOT });
+      const child = session("child", { workItemId: "TST-2", parentSessionId: "parent", status: "running" });
+      for (const sessions of [[parent, child], [child, parent]]) {
+        const result = select(sessions, { isBusy: (s) => s.id === "child" });
+        expect(result.deferred.sort(), sessions.map((s) => s.id).join(",")).toEqual(["child", "parent"]);
+        expect(result.archive).toEqual([]);
+      }
+    });
+
+    it("defers a whole chain of linked sessions above a busy leaf in every order", () => {
+      const chain = [
+        session("top", { workItemId: ROOT }),
+        session("middle", { workItemId: "TST-2", parentSessionId: "top" }),
+        session("leaf", { workItemId: "TST-3", parentSessionId: "middle" }),
+        session("beside", { workItemId: "TST-3", parentSessionId: "top" }),
+      ];
+      for (const sessions of orders(chain)) {
+        const result = select(sessions, { isBusy: (s) => s.id === "leaf" });
+        const order = sessions.map((s) => s.id).join(",");
+        expect(result.deferred.sort(), order).toEqual(["leaf", "middle", "top"]);
+        expect(result.archive, order).toEqual(["beside"]);
+      }
+    });
+
+    it("ends on a parent cycle with a busy session in it, deferring each session once", () => {
+      const result = select([
+        session("x", { workItemId: ROOT, parentSessionId: "y" }),
+        session("y", { parentSessionId: "z" }),
+        session("z", { parentSessionId: "x" }),
+      ], { isBusy: (s) => s.id === "y" });
+      expect(result.deferred.sort()).toEqual(["x", "y", "z"]);
+      expect(result.archive).toEqual([]);
+    });
+  });
+
   it("ends on a parent cycle, counting each session once", () => {
     const result = select([
       session("x", { workItemId: ROOT, parentSessionId: "y" }),
