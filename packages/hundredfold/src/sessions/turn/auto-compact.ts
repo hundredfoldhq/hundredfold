@@ -303,10 +303,11 @@ export function resetDisabledNotices(): void {
 }
 
 /**
- * The line for a long session whose engine has auto-compaction off. Without it
- * an engine left off — the default for Claude — compacts nothing and says
- * nothing, and the only symptom is the bill. `config=absent` means the engine
- * has no `autoCompact` block at all; `config=off` means one sets it off.
+ * The line for a long session whose engine has the cold-cache trigger off.
+ * Without it an engine left off — the default — compacts no cold session and
+ * says nothing, and the only symptom is the bill. `config=absent` means the
+ * engine has no `autoCompact` block at all; `config=off` means one is there
+ * without `enabled: true`.
  * No key may contain "token" (see {@link autoCompactLogLine}).
  */
 export function autoCompactDisabledLogLine(fields: {
@@ -334,10 +335,10 @@ export function autoCompactDisabledLogLine(fields: {
 }
 
 /**
- * Say that a long session's turn ran on an engine whose auto-compaction is off.
+ * Say that a long session's turn ran on an engine whose cold-cache trigger is off.
  *
  * One line per cold turn: each is a full-price resume the policy would have
- * compacted, and the cache window (300 s by default) is the rate limit, since
+ * compacted, and the cache window (an hour for claude by default) is the rate limit, since
  * the turn that logs it re-warms the cache. A warm long turn is not worth a line,
  * and so must not use up a once-only claim before the cold one the line is for.
  * A session whose idle time is unknown is told once per engine. Not for a
