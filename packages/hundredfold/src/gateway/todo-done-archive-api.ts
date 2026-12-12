@@ -34,9 +34,10 @@ export async function handleTodoDoneArchiveApi(
   env: () => TodoArchiveEnv,
 ): Promise<boolean> {
   if (route.method !== "POST" || route.pathname !== ARCHIVE_DONE_SESSIONS_PATH) return false;
-  const parsed = await readJsonBody(req, res, { allowEmpty: true });
+  // No empty body: a write across every board takes an explicit `{}`, and `null` is refused like any non-object.
+  const parsed = await readJsonBody(req, res);
   if (!parsed.ok) return true;
-  const request = readArchiveRequest(parsed.body ?? {});
+  const request = readArchiveRequest(parsed.body);
   if (typeof request === "string") {
     badRequest(res, request);
     return true;

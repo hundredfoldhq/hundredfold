@@ -70,14 +70,15 @@ describe("which sessions a done top-level Todo archives", () => {
   describe("a session another Todo still holds", () => {
     const open = new Set(["TST-50"]);
 
-    it("is kept by its own link to an open Todo outside the tree, and nothing below it is archived", () => {
+    it("is kept by its own link to an open Todo outside the tree, with nothing below it archived and the session it reports to kept", () => {
       const result = select([
         session("shared", { workItemId: "TST-50", parentSessionId: "anchor" }),
         session("anchor", { workItemId: ROOT }),
         session("under-shared", { parentSessionId: "shared" }),
+        session("free", { workItemId: ROOT }),
       ], { openTodoIds: open });
-      expect(result.archive).toEqual(["anchor"]);
-      expect(result.skipped.held).toBe(1);
+      expect(result.archive).toEqual(["free"]);
+      expect(result.skipped.held).toBe(2);
     });
 
     it("is kept by an employee-session record or by any run on an open Todo outside the tree", () => {
@@ -97,6 +98,18 @@ describe("which sessions a done top-level Todo archives", () => {
       const extraLinks = new Map([["a", new Set(["TST-50"])], ["b", new Set(["TST-2"])]]);
       expect(select(sessions, { openTodoIds: new Set(["TST-2"]), extraLinks }).archive.sort()).toEqual(["a", "b"]);
     });
+  });
+
+  it("keeps every session above an idle child another open Todo holds, since it reports up each turn it runs", () => {
+    const result = select([
+      session("top", { workItemId: ROOT }),
+      session("middle", { parentSessionId: "top" }),
+      session("held-leaf", { parentSessionId: "middle", workItemId: "OTH-1" }),
+      session("beside", { parentSessionId: "top" }),
+    ], { openTodoIds: new Set(["OTH-1"]) });
+    expect(result.archive).toEqual(["beside"]);
+    expect(result.deferred).toEqual([]);
+    expect(result.skipped.held).toBe(3);
   });
 
   it("does not count a session that is already archived, but archives what hangs under it", () => {
@@ -170,6 +183,31 @@ describe("which sessions a done top-level Todo archives", () => {
         expect(result.deferred.sort(), order).toEqual(["leaf", "middle", "top"]);
         expect(result.archive, order).toEqual(["beside"]);
       }
+    });
+
+    it("holds back a parent whose busy child is held by another open Todo or already archived", () => {
+      const parent = session("g", { workItemId: ROOT });
+      const cases: Array<[string, Session, "held" | "deferred"]> = [
+        ["held", session("h", { parentSessionId: "g", workItemId: "OTH-1" }), "held"],
+        ["archived", session("h", { parentSessionId: "g", archivedAt: "2026-07-21T10:00:00.000Z" }), "deferred"],
+      ];
+      for (const [label, child, expected] of cases) {
+        for (const sessions of [[parent, child], [child, parent]]) {
+          const result = select(sessions, { isBusy: (s) => s.id === "h", openTodoIds: new Set(["OTH-1"]) });
+          expect(result.archive, label).toEqual([]);
+          if (expected === "deferred") expect(result.deferred, label).toEqual(["g"]);
+          else expect(result.skipped.held, label).toBe(2);
+        }
+      }
+    });
+
+    it("defers a parent over a busy session the operator detached", () => {
+      const result = select([
+        session("g", { workItemId: ROOT }),
+        session("d", { parentSessionId: "g", workItemId: ROOT }),
+      ], { isBusy: (s) => s.id === "d" }, { detachedSessionIds: new Set(["d"]) });
+      expect(result.deferred).toEqual(["g"]);
+      expect(result.archive).toEqual([]);
     });
 
     it("ends on a parent cycle with a busy session in it, deferring each session once", () => {

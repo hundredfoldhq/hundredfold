@@ -30,9 +30,11 @@ import type { Session } from '../shared/types.js';
  *       archived       already archived: nothing to do, still descended.
  *       busy           running, waiting or holding queued work: `deferred`, and
  *                      still descended (what hangs under it is judged by the
- *                      same rules). A session with a busy one anywhere beneath
- *                      it is deferred too (see `deferAboveBusy`).
+ *                      same rules).
  *       otherwise      `archive`.
+ *   - then a session with a held one anywhere beneath it is held too, and one
+ *     with a busy one beneath it (of any verdict) is deferred (see
+ *     `holdAboveActive`).
  */
 
 export interface TodoArchiveRoot {
@@ -131,8 +133,22 @@ function walkRoots(input: TodoArchiveInput, scope: RootScope): Session[] {
   return input.sessions.filter((session) => !!session.workItemId && scope.tree.has(session.workItemId) && !scope.detached.has(session.id));
 }
 
+interface Reached {
+  session: Session;
+  verdict: Verdict;
+  /** Running, waiting or holding queued work, whatever the verdict: its report still wakes its parent. */
+  busy: boolean;
+}
+
+/** Whether a session the walk reached is busy. The operator's chat has no parent to wake, so it is never asked. */
+function busyOf(session: Session, verdict: Verdict, input: TodoArchiveInput): boolean {
+  if (verdict === 'deferred') return true;
+  if (verdict === 'archive' || verdict === 'operator-chat') return false;
+  return input.isBusy(session);
+}
+
 /** The walk, breadth first from `walkRoots`: every session reached, with its verdict. */
-function walk(input: TodoArchiveInput, scope: RootScope, children: ReadonlyMap<string, Session[]>): Array<{ session: Session; verdict: Verdict }> {
+function walk(input: TodoArchiveInput, scope: RootScope, children: ReadonlyMap<string, Session[]>): Reached[] {
   const visited = new Set<string>();
   const queue: Session[] = [];
   const visit = (session: Session) => {
@@ -141,35 +157,48 @@ function walk(input: TodoArchiveInput, scope: RootScope, children: ReadonlyMap<s
     queue.push(session);
   };
   walkRoots(input, scope).forEach(visit);
-  const reached: Array<{ session: Session; verdict: Verdict }> = [];
+  const reached: Reached[] = [];
   for (let next = 0; next < queue.length; next += 1) {
     const session = queue[next];
     const verdict = judge(session, scope, input);
-    reached.push({ session, verdict });
+    reached.push({ session, verdict, busy: busyOf(session, verdict, input) });
     if (DESCENDS.has(verdict)) (children.get(session.id) ?? []).forEach(visit);
   }
   return reached;
 }
 
-/**
- * A session with a busy session anywhere beneath it waits too. The busy one's report wakes its parent when it
- * settles, and a parent archived in the meantime would run that turn out of sight. It is archived once the whole
- * subtree is at rest. The walk order says nothing about depth (a child linked to a sub-Todo can be a walk root
- * reached before its parent), so each busy session marks its ancestors up `parentSessionId` instead. The climb
- * stops at a session already marked, whose ancestors are marked too, which also ends it on a parent cycle.
- */
-function deferAboveBusy(reached: Array<{ session: Session; verdict: Verdict }>): void {
-  const byId = new Map(reached.map((entry) => [entry.session.id, entry]));
+/** Every reached session above one of `from`, up `parentSessionId`, within the walk. */
+function ancestorsOf(from: Iterable<Reached>, byId: ReadonlyMap<string, Reached>): Set<string> {
   const above = new Set<string>();
-  for (const entry of reached) {
-    if (entry.verdict !== 'deferred') continue;
+  for (const entry of from) {
     let parent = byId.get(entry.session.parentSessionId ?? '');
+    // A session already marked has its ancestors marked too, which also ends the climb on a parent cycle.
     while (parent && !above.has(parent.session.id)) {
       above.add(parent.session.id);
       parent = byId.get(parent.session.parentSessionId ?? '');
     }
   }
-  for (const entry of reached) if (entry.verdict === 'archive' && above.has(entry.session.id)) entry.verdict = 'deferred';
+  return above;
+}
+
+/**
+ * A session's report wakes its parent, and a parent archived meanwhile would run that turn out of sight. So the
+ * sessions above one that will still run are not archived with the tree:
+ *   - above a held session, which keeps working for its own open Todo and reports up every turn: held too, and
+ *     left alone. Archiving this Todo's sessions again once that Todo is closed picks them up.
+ *   - above a busy session, whatever its verdict: deferred, and archived once the whole subtree is at rest.
+ * The walk order says nothing about depth (a child linked to a sub-Todo can be a walk root reached before its
+ * parent), so each such session marks its ancestors instead of relying on a pass in walk order.
+ */
+function holdAboveActive(reached: Reached[]): void {
+  const byId = new Map(reached.map((entry) => [entry.session.id, entry]));
+  const aboveHeld = ancestorsOf(reached.filter((entry) => entry.verdict === 'held'), byId);
+  const aboveBusy = ancestorsOf(reached.filter((entry) => entry.busy), byId);
+  for (const entry of reached) {
+    if (entry.verdict !== 'archive' && entry.verdict !== 'deferred') continue;
+    if (aboveHeld.has(entry.session.id)) entry.verdict = 'held';
+    else if (aboveBusy.has(entry.session.id)) entry.verdict = 'deferred';
+  }
 }
 
 function selectForRoot(root: TodoArchiveRoot, input: TodoArchiveInput, children: ReadonlyMap<string, Session[]>): TodoArchiveSelection {
@@ -179,7 +208,7 @@ function selectForRoot(root: TodoArchiveRoot, input: TodoArchiveInput, children:
     skipped: { operatorChat: 0, detached: 0, held: 0, alreadyArchived: 0 },
   };
   const reached = walk(input, scope, children);
-  deferAboveBusy(reached);
+  holdAboveActive(reached);
   for (const { session, verdict } of reached) record(result, session, verdict);
   return result;
 }

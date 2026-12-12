@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { as, call, context, home, sessionOf, startScopedHarness } from "./department-scope-harness.js";
+import { as, call, callRaw, context, home, sessionOf, startScopedHarness } from "./department-scope-harness.js";
 
 /**
  * Archiving a done top-level Todo's session tree, through the real
@@ -319,6 +319,40 @@ describe("a session that is busy when its Todo is done", () => {
     expectArchived([parent.id]);
   });
 
+  it("keeps a parent whose busy child another open Todo holds, and archives it with neither a row nor a later wake", async () => {
+    const root = workItems.createWorkItem({ title: "Held child root", status: "executing" });
+    const other = workItems.createWorkItem({ title: "Held child other", status: "executing" });
+    const parent = await worker(root.id);
+    const child = await worker(other.id, { parent: parent.id });
+    registry.updateSession(child.id, { status: "running" });
+    transition(root.id, "done", "operator", { human: true });
+    expectKept([parent.id, child.id]);
+    expect(pending.getPendingArchive(parent.id)).toBeUndefined();
+    expect(pending.getPendingArchive(child.id)).toBeUndefined();
+    // The child settles and reports up: the parent is still there to take the report, and stays while the child is held.
+    notifySessionSettled(registry.updateSession(child.id, { status: "idle" })!);
+    expectKept([parent.id, child.id]);
+    // The other Todo is done: archiving the first Todo's sessions again now takes the parent.
+    transition(other.id, "done", "operator", { human: true });
+    expectArchived([child.id]);
+    const res = await call("POST", "/api/work-items/archive-done-sessions", {});
+    expect(res.status).toBe(200);
+    expectArchived([parent.id]);
+  });
+
+  it("holds a parent whose already archived child is still running", async () => {
+    const root = workItems.createWorkItem({ title: "Archived child root", status: "executing" });
+    const parent = await worker(root.id);
+    const child = await worker(null, { parent: parent.id });
+    registry.archiveSession(child.id);
+    registry.updateSession(child.id, { status: "running" });
+    transition(root.id, "done", "operator", { human: true });
+    expectKept([parent.id]);
+    expect(pending.getPendingArchive(parent.id)).toBeDefined();
+    notifySessionSettled(registry.updateSession(child.id, { status: "idle" })!);
+    expectArchived([parent.id]);
+  });
+
   it("holds a parent that has a gateway wake parked in its durable queue, which the chat list's count leaves out", async () => {
     const { t, busyChild } = await parentOverBusyChild("Parked wake");
     const parent = registry.getSession(t.rootSession.id)!;
@@ -500,6 +534,11 @@ describe("POST /api/work-items/archive-done-sessions", () => {
     for (const body of [{ department: "" }, { department: 7 }, { dryRun: "yes" }, [1]]) {
       const res = await call("POST", "/api/work-items/archive-done-sessions", body);
       expect(res.status, JSON.stringify(body)).toBe(400);
+    }
+    // Neither an empty body nor a literal null is read as `{}`, which would archive on every board.
+    for (const raw of ["", "null", "  "]) {
+      const res = await callRaw("POST", "/api/work-items/archive-done-sessions", raw, { "content-type": "application/json" });
+      expect(res.status, JSON.stringify(raw)).toBe(400);
     }
   });
 
