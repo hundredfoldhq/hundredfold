@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AUTO_COMPACT_DEFAULTS, autoCompactProblems, resolveAutoCompactPolicy } from "../auto-compact-config.js";
+import { AUTO_COMPACT_DEFAULTS, autoCompactActive, autoCompactProblems, resolveAutoCompactPolicy } from "../auto-compact-config.js";
 import { validateConfigShape } from "../config.js";
 import type { HundredfoldConfig } from "../types.js";
 
@@ -8,10 +8,20 @@ import type { HundredfoldConfig } from "../types.js";
 const withEngines = (engines: Record<string, unknown>) => ({ engines: { default: "claude", claude: {}, ...engines } }) as unknown as HundredfoldConfig;
 
 describe("resolveAutoCompactPolicy", () => {
-  it("gives claude its default budget and nothing else, and opencode nothing, when the block is absent", () => {
+  it("turns both of claude's triggers on, and opencode's neither, when the block is absent", () => {
     expect(resolveAutoCompactPolicy(withEngines({}), "claude"))
-      .toEqual({ coldTrigger: false, cacheWindowSeconds: 3600, minContextTokens: 100_000, maxContextTokens: 400_000 });
+      .toEqual({ coldTrigger: true, cacheWindowSeconds: 3600, minContextTokens: 100_000, maxContextTokens: 400_000 });
     expect(resolveAutoCompactPolicy(withEngines({}), "opencode")).toEqual(AUTO_COMPACT_DEFAULTS.opencode);
+    expect(AUTO_COMPACT_DEFAULTS.opencode.coldTrigger).toBe(false);
+    expect(resolveAutoCompactPolicy(withEngines({ claude: { autoCompact: {} } }), "claude"))
+      .toMatchObject({ coldTrigger: true, maxContextTokens: 400_000 });
+  });
+
+  it("turns both of claude's triggers off on enabled: false, and opencode's stay off", () => {
+    const policy = resolveAutoCompactPolicy(withEngines({ claude: { autoCompact: { enabled: false } }, opencode: { autoCompact: { enabled: false } } }), "claude");
+    expect(policy?.coldTrigger).toBe(false);
+    expect(policy).not.toHaveProperty("maxContextTokens");
+    expect(autoCompactActive(policy!)).toBe(false);
   });
 
   it("reads each engine's own block", () => {
@@ -35,8 +45,9 @@ describe("resolveAutoCompactPolicy", () => {
       .not.toHaveProperty("maxContextTokens");
   });
 
-  it("only enables on a literal true", () => {
-    expect(resolveAutoCompactPolicy(withEngines({ claude: { autoCompact: { enabled: "yes" } } }), "claude")?.coldTrigger).toBe(false);
+  it("only enables an off-by-default engine on a literal true, and only disables on a literal false", () => {
+    expect(resolveAutoCompactPolicy(withEngines({ opencode: { autoCompact: { enabled: "yes" } } }), "opencode")?.coldTrigger).toBe(false);
+    expect(resolveAutoCompactPolicy(withEngines({ claude: { autoCompact: { enabled: "no" } } }), "claude")?.coldTrigger).toBe(true);
   });
 
   it("drops claude's budget on enabled: false, and keeps an explicit one without enabled", () => {

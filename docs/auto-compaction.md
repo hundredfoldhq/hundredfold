@@ -3,7 +3,7 @@
 Hundredfold can compact a long session **before** running its next turn. There are two triggers:
 
 - **Context budget.** The session's context has reached a set size, whether or not it has gone idle. On by default for Claude, at 400k tokens.
-- **Cold cache.** The session has sat idle past its engine's prompt-cache window. Off by default, for every engine.
+- **Cold cache.** The session has sat idle past its engine's prompt-cache window and has at least 100k tokens of context. On by default for Claude (idle for an hour); off for opencode.
 
 400k is Claude Code's own auto-compact window on a 1M-token model. Hundredfold raises that window to the full 1M on the sessions it starts (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`), so Claude Code does not compact in the middle of a turn, and applies the 400k itself, between turns.
 
@@ -25,7 +25,7 @@ Set it per engine, in `~/.hundredfold/config.yaml`. Only `claude` and `opencode`
 engines:
   claude:
     autoCompact:
-      enabled: true              # default: budget only; true adds the cold-cache trigger
+      enabled: true              # default: unset, which turns both triggers on for claude; false turns both off
       cacheWindowSeconds: 3600   # default 3600
       minContextTokens: 100000   # default 100000
       maxContextTokens: 400000   # default 400000
@@ -40,7 +40,7 @@ engines:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `enabled` | unset | `true` turns on the cold-cache trigger, and on opencode it is also what lets a budget apply. `false` turns both triggers off, Claude's default budget included. Unset, Claude has its budget and nothing else; opencode has neither. |
+| `enabled` | unset | `true` turns on the cold-cache trigger, and on opencode it is also what lets a budget apply. `false` turns both triggers off, Claude's defaults included. Unset, Claude has both triggers (the cold-cache one after an hour idle, the budget at 400k); opencode has neither. |
 | `cacheWindowSeconds` | `3600` (claude), `300` (opencode) | How long after the engine's last activity its cache is treated as cold. At least 1. |
 | `minContextTokens` | `100000` | The cache-window trigger leaves sessions whose last turn read fewer tokens than this alone. At least 1000. |
 | `maxContextTokens` | `400000` (claude), none (opencode) | The context budget. A session whose last turn read at least this many tokens is compacted before its next turn, whether its cache is warm or cold. At least 1000. With no budget, warm sessions are left to the engine's own compaction. |
@@ -65,7 +65,7 @@ First, all of these must be true:
 
 Then the turn compacts first if either trigger applies.
 
-**Cold cache.** `enabled` is `true`, and both of these are true:
+**Cold cache.** The trigger is on (the default for Claude, or `enabled: true`), and both of these are true:
 
 - The meter is at least `minContextTokens`.
 - The engine's last activity on this conversation is at least `cacheWindowSeconds` ago. "Last activity" is the latest turn Hundredfold completed on it or, for Claude, the latest turn typed straight into its terminal that Hundredfold has synced. With no record of activity, the session is not treated as cold.
@@ -155,7 +155,7 @@ Each auto-compaction writes one line to `logs/gateway.log`:
 
 `budget`, `context`, `pre` and `post` are sizes in tokens; `-` means the engine reported none (opencode reports no size after compacting). The keys avoid the word "token" because the logger redacts any `…token…=` value. `outcome` is one of `compacted`, `unconfirmed`, `failed`, `rate-limited`, `preempted` or `not-planned`. Outcomes other than `compacted` and `preempted` are logged at `warn` level with the error. `grep '\[auto-compact\]'` lists every compaction. Compare the session's spend before and after in the ledger (`hundredfold limits`, or `cost_report`) to see the effect. A session left alone is logged at `debug` level with the reason (`context-small`, `cache-warm`, `budget-held`, …), except that a session at or over `minContextTokens` skipped for any other reason (`engine-switch`, `no-engine-session`, `activity-unknown`, an engine that cannot compact) is logged at `info` as `[auto-compact] session=… engine=… outcome=skipped skip=… context=…`.
 
-An engine whose cold-cache trigger is **off** (the default, and what an engine with no `autoCompact` block gets) says so too: a turn on a session at or over the engine's `minContextTokens` whose engine conversation has sat idle past `cacheWindowSeconds` (a cold resume the policy would have compacted) logs `[auto-compact] session=… engine=… outcome=skipped skip=disabled context=… idleSec=… cold=true|unknown config=absent|off hint="set engines.<engine>.autoCompact.enabled: true …"`. It is one line per cold turn, which the cache window rate-limits; a warm turn, an operator's `/compact` and a short session log nothing, and a session whose idle time is unknown (`cold=unknown`) is logged once per engine. `config=absent` means the engine has no block; `config=off` means there is one without `enabled: true`. A session over its budget is compacted by the budget trigger instead, and logs that line. A fleet of long sessions on an engine that never appears in `grep '\[auto-compact\]'` is therefore a policy that was never turned on, not a policy that found nothing to do. A message that wakes a session (a Todo tag, a child's callback) is a turn like any other: it compacts a long cold session when the engine's cold-cache trigger is on, and runs on the full context when it is off and the session is under its budget.
+An engine whose cold-cache trigger is **off** (opencode by default, or any engine with `enabled: false`) says so too: a turn on a session at or over the engine's `minContextTokens` whose engine conversation has sat idle past `cacheWindowSeconds` (a cold resume the policy would have compacted) logs `[auto-compact] session=… engine=… outcome=skipped skip=disabled context=… idleSec=… cold=true|unknown config=absent|off hint="set engines.<engine>.autoCompact.enabled: true …"`. It is one line per cold turn, which the cache window rate-limits; a warm turn, an operator's `/compact` and a short session log nothing, and a session whose idle time is unknown (`cold=unknown`) is logged once per engine. `config=absent` means the engine has no block; `config=off` means there is one without `enabled: true`. A session over its budget is compacted by the budget trigger instead, and logs that line. A fleet of long sessions on an engine that never appears in `grep '\[auto-compact\]'` is therefore a policy that was never turned on, not a policy that found nothing to do. A message that wakes a session (a Todo tag, a child's callback) is a turn like any other: it compacts a long cold session when the engine's cold-cache trigger is on, and runs on the full context when it is off and the session is under its budget.
 
 ## Limits
 

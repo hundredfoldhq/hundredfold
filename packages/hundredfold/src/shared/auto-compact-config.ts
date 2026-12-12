@@ -15,10 +15,11 @@ import type { HundredfoldConfig } from "./types.js";
  * claude has a budget of 400000 unless the block says `enabled: false`;
  * opencode has none by default, and one it is given takes `enabled: true`.
  *
- * `enabled: true` also turns on the cold-cache trigger, off otherwise: the same
- * for a session whose last-turn context is at least `minContextTokens` and whose
- * engine has been idle at least `cacheWindowSeconds` (3600 for claude, 300 for
- * opencode; `minContextTokens` is 100000).
+ * The cold-cache trigger compacts a session whose last-turn context is at least
+ * `minContextTokens` (100000) and whose engine has been idle at least
+ * `cacheWindowSeconds` (3600 for claude, 300 for opencode). It is on by default
+ * for claude and on for any engine given `enabled: true`; `enabled: false` turns
+ * off both triggers, and opencode has neither until `enabled: true`.
  */
 export interface AutoCompactConfig {
   enabled?: boolean;
@@ -57,7 +58,7 @@ export interface AutoCompactPolicy {
  * 100k tokens is where a cold resume starts to cost real money on Opus.
  */
 export const AUTO_COMPACT_DEFAULTS: Record<AutoCompactEngine, AutoCompactPolicy> = {
-  claude: { coldTrigger: false, cacheWindowSeconds: 3600, minContextTokens: 100_000, maxContextTokens: 400_000 },
+  claude: { coldTrigger: true, cacheWindowSeconds: 3600, minContextTokens: 100_000, maxContextTokens: 400_000 },
   opencode: { coldTrigger: false, cacheWindowSeconds: 300, minContextTokens: 100_000 },
 };
 
@@ -96,10 +97,10 @@ export function resolveAutoCompactPolicy(config: Pick<HundredfoldConfig, "engine
   const engineConfig = (config.engines as unknown as Record<string, unknown>)[engine];
   const raw = isMapping(engineConfig) && isMapping(engineConfig.autoCompact) ? engineConfig.autoCompact : {};
   const defaults = AUTO_COMPACT_DEFAULTS[engine];
-  const coldTrigger = raw.enabled === true;
-  // A default budget stands until `enabled: false`; an engine without one takes
-  // a budget only alongside `enabled: true`.
-  const budgeted = defaults.maxContextTokens === undefined ? coldTrigger : raw.enabled !== false;
+  // An engine's default triggers stand until `enabled: false`; an engine whose
+  // defaults are off takes its triggers (and a budget) only with `enabled: true`.
+  const coldTrigger = raw.enabled === true || (raw.enabled !== false && defaults.coldTrigger);
+  const budgeted = defaults.maxContextTokens === undefined ? raw.enabled === true : raw.enabled !== false;
   const budget = budgeted ? atLeast(raw.maxContextTokens, MIN_CONTEXT_TOKENS) ?? defaults.maxContextTokens : undefined;
   return {
     coldTrigger,
