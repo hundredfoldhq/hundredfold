@@ -8,6 +8,7 @@ import { HUNDREDFOLD_HOME, CLAUDE_SETTINGS_DIR } from "../shared/paths.js";
 import { cleanupSessionSettings } from "../shared/claude-settings.js";
 import { assertClaudeProfileDirExists, claudeResetSource, ensureClaudeProfileTrust, writeClaudeSessionSettings } from "./claude-profile-launch.js";
 import type { ClaudeProfile } from "../shared/claude-profile.js";
+import { claudeAutoCompactWindow } from "../shared/claude-auto-compact.js";
 import { resolveBin } from "../shared/resolve-bin.js";
 import { buildEngineChildEnv } from "../shared/child-env.js";
 import { departmentSessionEnv, isScopedSession } from "../gateway/department-scope/session-env.js";
@@ -3110,14 +3111,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     env.CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN = "1";
     env.CLAUDE_CODE_RESUME_TOKEN_THRESHOLD = "999999999"; // suppress "resume from summary?" picker — always full-resume
     // Auto-compact at the model's real ceiling instead of claude's default budget.
-    // The auto-compact trigger is a SEPARATE budget from the model's context window:
-    // it resolves from env > settings > server client-data > per-model default, and
-    // that default sits near 200K even on models whose window is 1M (opus-5 declares
-    // `native_1m`). Left alone, long sessions compact ~5x more often than the model
-    // requires. claude clamps this to the model's own max (`min(modelWindow, value)`)
-    // and only accepts 100_000..1_000_000, so asking for 1M is safe for every model:
-    // a haiku-4-5 turn clamps back to its real 200K window. scrubClaudeCode strips any inherited value, so read the gateway's own.
-    env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW || "1000000";
+    env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = claudeAutoCompactWindow();
     if (sessionId) Object.assign(env, { HUNDREDFOLD_SESSION_ID: sessionId }, departmentSessionEnv(sessionId), employeeSessionEnv(sessionId));
     if (proxyPort) {
       env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${proxyPort}`;
@@ -3301,7 +3295,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       HUNDREDFOLD_SESSION_ID: hundredfoldSessionId,
       CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: "1",
       CLAUDE_CODE_RESUME_TOKEN_THRESHOLD: "999999999",
-      CLAUDE_CODE_AUTO_COMPACT_WINDOW: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW || "1000000",
+      CLAUDE_CODE_AUTO_COMPACT_WINDOW: claudeAutoCompactWindow(),
     };
   }
 
