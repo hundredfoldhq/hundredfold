@@ -37,10 +37,12 @@ export interface ClosedColumnGroupProps {
   hasMore: boolean
   loadMore: () => void
   loadingMore: boolean
+  /** A control at the end of the group's header: "Archive all" on Done, where the person may use it. */
+  action?: ReactNode
 }
 
 /** One group (Done, then Cancelled) inside the expanded closed column. */
-export function ClosedColumnGroup({ status, count, children, hasMore, loadMore, loadingMore }: ClosedColumnGroupProps) {
+export function ClosedColumnGroup({ status, count, children, hasMore, loadMore, loadingMore, action }: ClosedColumnGroupProps) {
   if (count === 0) return null
   return (
     <div data-testid={`board-closed-group-${status}`} className="flex flex-col gap-2">
@@ -48,6 +50,7 @@ export function ClosedColumnGroup({ status, count, children, hasMore, loadMore, 
         <StateCircle keyOf={status} size={20} />
         <span className="text-[13px] font-semibold text-[var(--text-secondary)]">{status === "done" ? "Done" : "Cancelled"}</span>
         <span className="text-[12px] tabular-nums text-[var(--text-quaternary)]">{count}</span>
+        {action}
       </div>
       {children}
       {hasMore && (

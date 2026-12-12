@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { Employee, WorkItemCompactWire, WorkItemTreeWire } from "@/lib/api"
 import { useVirtualBlockOffset } from "@/components/chat/virtual-block-offset"
+import type { ArchiveDoneScope } from "../archive-done/archive-done-button"
 import { TodoListGroupEmpty, TodoListGroupHeader, TodoListShowMore } from "./list-group"
 import { TodoListRow } from "./list-row"
 import { useTodoListVirtualizer, type TodoListVirtualRow } from "./list-virtualizer"
@@ -16,6 +17,8 @@ export interface TodoListRowHandlers {
   onQuickAdd?: () => void
   onToggleClosed: () => void
   onKeep?: (vars: { id: string; kept: boolean }) => void
+  /** Where "Archive all" archives, on the Closed group's header; absent where the person may not use it. */
+  archiveDone?: ArchiveDoneScope
 }
 
 /** A section header as one windowed row: the `<section>` carries the group's
@@ -23,10 +26,12 @@ export interface TodoListRowHandlers {
 function WindowedGroupHeader({
   row,
   onQuickAdd,
+  archiveDone,
   onToggleClosed,
 }: {
   row: Extract<TodoListVirtualRow, { kind: "header" }>
   onQuickAdd: TodoListRowHandlers["onQuickAdd"]
+  archiveDone: TodoListRowHandlers["archiveDone"]
   onToggleClosed: () => void
 }) {
   const { group, open } = row.section
@@ -40,6 +45,7 @@ function WindowedGroupHeader({
         open={open}
         onToggle={group.key === "closed" ? onToggleClosed : undefined}
         onQuickAdd={onQuickAdd}
+        archiveDone={archiveDone}
       />
     </section>
   )
@@ -48,7 +54,7 @@ function WindowedGroupHeader({
 function WindowedRow({ row, handlers }: { row: TodoListVirtualRow; handlers: TodoListRowHandlers }) {
   switch (row.kind) {
     case "header":
-      return <WindowedGroupHeader row={row} onQuickAdd={handlers.onQuickAdd} onToggleClosed={handlers.onToggleClosed} />
+      return <WindowedGroupHeader row={row} onQuickAdd={handlers.onQuickAdd} archiveDone={handlers.archiveDone} onToggleClosed={handlers.onToggleClosed} />
     case "item":
       return (
         <TodoListRow
