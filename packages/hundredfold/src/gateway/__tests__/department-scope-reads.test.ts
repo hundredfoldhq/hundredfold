@@ -112,6 +112,16 @@ describe("session lists and searches", () => {
     expect(pinned.status).toBe(200);
   });
 
+  it("narrows ?idPrefix= to D, while the operator's names any session", async () => {
+    const own = await scoped("GET", `/api/sessions?idPrefix=${peer.id.slice(0, 8)}`);
+    expect(sessionIds(own.body)).toEqual([peer.id]);
+    const outside = await scoped("GET", `/api/sessions?idPrefix=${eng.id.slice(0, 8)}`);
+    expect(outside.status).toBe(200);
+    expect(sessionIds(outside.body)).toEqual([]);
+    const operator = await call("GET", `/api/sessions?idPrefix=${eng.id.slice(0, 8)}`);
+    expect(sessionIds(operator.body)).toEqual([eng.id]);
+  });
+
   it("narrows the session and message searches", async () => {
     const sessions = await scoped("GET", "/api/search/sessions?text=reads-title");
     expect(sessionIds(sessions.body.sessions)).toEqual([peer.id]);

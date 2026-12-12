@@ -64,6 +64,7 @@ export function MarkdownView({
   mentions = false,
   employees,
   humans,
+  sessionTags,
 }: {
   content: string;
   isDark: boolean;
@@ -76,8 +77,10 @@ export function MarkdownView({
   employees?: Map<string, Employee>;
   /** How `@operator` and `@usr_<id>` read. Given, they render as person chips. */
   humans?: HumanMentions;
+  /** Render a `~1f6a1e8b` session tag as a chip, where the gateway would deliver it. A single `~x~` is then not strikethrough (`~~x~~` still is), so tags on one line never strike out the words between them. */
+  sessionTags?: boolean;
 }) {
-  const { rehypePlugins, components: mentionComponents } = useMarkdownMentions(mentions, employees, humans);
+  const { rehypePlugins, components: mentionComponents } = useMarkdownMentions(mentions, employees, humans, sessionTags ? content : undefined);
   const codeTheme = isDark ? oneDark : oneLight;
   const compact = density === "compact";
   return (
@@ -89,7 +92,7 @@ export function MarkdownView({
       }
     >
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={sessionTags ? [[remarkGfm, { singleTilde: false }]] : [remarkGfm]}
         rehypePlugins={rehypePlugins}
         components={{
           ...mentionComponents,

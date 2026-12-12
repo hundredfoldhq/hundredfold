@@ -1,3 +1,5 @@
+import { withoutCode } from "../shared/gateway-events.js";
+
 /**
  * The `@employee` mentions in a comment body, in order of first appearance.
  *
@@ -13,16 +15,6 @@
  * to decide what to highlight.
  */
 const MENTION = /(^|[^A-Za-z0-9_.@/-])@([A-Za-z0-9][A-Za-z0-9_-]*)/g;
-
-/** A fenced code block, as CommonMark reads one: three or more backticks or
- *  tildes opening a line (a backtick fence's info string has no backticks),
- *  closed by a line of at least as many of the same character and nothing else,
- *  or by the end of the body. */
-const FENCE = /^[ \t]*(`{3,}(?=[^`\n]*$)|~{3,})[^\n]*(?:\n[\s\S]*?)??(?:\n[ \t]*\1[`~]*[ \t]*(?=\n|$)|(?![\s\S]))/gm;
-
-function withoutCode(body: string): string {
-  return body.replace(FENCE, ' ').replace(/`[^`\n]*`/g, ' ');
-}
 
 export function parseMentions(body: string): string[] {
   const found = new Set<string>();

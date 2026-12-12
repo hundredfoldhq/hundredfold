@@ -255,6 +255,18 @@ describe("comments", () => {
     expect((await h.as(collab, "POST", `/api/member/todos/${operatorRoot}/comments`, { body: "  " })).status).toBe(400);
   });
 
+  it("refuse a ~ session tag: no member may message a session, and nothing is stored", async () => {
+    const registry = await import("../../sessions/registry.js");
+    const session = registry.createSession({ engine: "claude", source: "web", sourceRef: `tag:${crypto.randomUUID()}`, connector: "web" });
+    const before = h.db.prepare("SELECT COUNT(*) FROM work_item_comments").pluck().get();
+    const refused = await h.as(collab, "POST", `/api/member/todos/${operatorRoot}/comments`, { body: `~${session.id.slice(0, 8)} are you there?` });
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({ code: "session_tag_refused" });
+    expect(h.db.prepare("SELECT COUNT(*) FROM work_item_comments").pluck().get()).toBe(before);
+    // A `~` that names no session is only text.
+    expect((await h.as(collab, "POST", `/api/member/todos/${operatorRoot}/comments`, { body: "about ~10000000 tokens" })).status).toBe(201);
+  });
+
   it("threads under a parent comment", async () => {
     const parent = (await h.as(collab, "POST", `/api/member/todos/${operatorRoot}/comments`, { body: "q" })).body.comment;
     const reply = await h.as(other, "POST", `/api/member/todos/${operatorRoot}/comments`, { body: "a", parentCommentId: parent.id });

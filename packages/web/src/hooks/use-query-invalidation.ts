@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useGateway } from '@/hooks/use-gateway'
 import { queryKeys, TODO_WRITE_KEY } from '@/lib/query-keys'
 import { forgetTodoPreview } from '@/lib/todo-preview'
+import { patchSessionTagStatus, refreshSessionTagOn } from '@/lib/session-tag-query'
 import { patchSessionBackgroundActivity, removeFromSessionsCache } from '@/hooks/use-sessions'
 import { mergeTodoIntoCaches } from '@/routes/todos/todo-edit-request'
 import type { BackgroundActivity, SessionsResponse } from '@/lib/api'
@@ -166,6 +167,8 @@ export function useQueryInvalidation() {
     const unsub = subscribe((frame: GatewayEvent) => {
       const { event, payload } = frame
       const p = payload as Record<string, unknown> | undefined
+      // A `~` chip that names this session, if one is on screen; nothing else refetches for it.
+      refreshSessionTagOn(qc, event, p?.sessionId)
 
       switch (event) {
         case 'pins:changed':
@@ -228,6 +231,7 @@ export function useQueryInvalidation() {
               typeof p.transportState === 'string' ? p.transportState : undefined,
               typeof p.status === 'string' ? p.status : undefined,
             )
+            patchSessionTagStatus(qc, p.sessionId as string, typeof p.status === 'string' ? p.status : undefined)
             // The Todo page's session tree names what a finished turn is still
             // waiting on, so it follows this activity too. Only a tree that is
             // on screen asks for it, which keeps the no-storm rule above.

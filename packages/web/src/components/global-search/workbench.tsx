@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react"
-import { useMentionPicker } from "@/components/mention-picker"
+import { useCommentPicker } from "@/components/comment-picker"
 import { STATUS_LABEL } from "@/lib/todos"
 import { StatusCircle } from "@/routes/todos/state-glyph"
 import type { TodoQuickPickerKey } from "@/routes/todos/pickers/use-todo-quick-pickers"
@@ -50,12 +50,7 @@ export function WorkbenchField({ field, label, value, workbench, primary = false
 function Composer({ workbench }: { workbench: TodoWorkbench }) {
   const { comment, id } = workbench
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  const picker = useMentionPicker({
-    value: comment.draft,
-    setValue: comment.setDraft,
-    employees: workbench.employees,
-    textareaRef: inputRef,
-  })
+  const picker = useCommentPicker({ value: comment.draft, setValue: comment.setDraft, employees: workbench.employees, todoId: id, textareaRef: inputRef })
   const { onPickerOpenChange } = workbench
   useEffect(() => {
     onPickerOpenChange(picker.open)

@@ -5,6 +5,8 @@ import { TodoMention } from "./todo-mention";
 import { rehypeTodoMentions, TODO_MENTION_TAG } from "@/lib/markdown-todo-mentions";
 import { EMPLOYEE_MENTION_TAG, PERSON_MENTION_TAG, rehypeEmployeeMentions } from "@/lib/markdown-employee-mentions";
 import { mentionRoster, OPERATOR_TAG } from "@/lib/mentions";
+import { rehypeSessionTags, SESSION_TAG_ELEMENT } from "@/lib/markdown-session-tags";
+import { SessionTagChip } from "./session-tag-chip";
 import type { Employee } from "@/lib/api";
 
 /* The two kinds of mention MarkdownView can render — a Todo id and an `@name` —
@@ -58,19 +60,27 @@ function personMentionComponent(humans: HumanMentions): Components {
   } as Components;
 }
 
+/** The chip a `~tag` in a comment becomes: the session's employee and status, or the text it was written as. */
+const SESSION_TAG_COMPONENT = {
+  [SESSION_TAG_ELEMENT]: ({ prefix }: { prefix?: string }) => <SessionTagChip prefix={prefix ?? ""} />,
+} as Components;
+
 /** Plugins and components for the mentions a document asks for: Todo ids when
- *  `todoIds`, `@name` chips when `employees` is given. */
+ *  `todoIds`, `@name` chips when `employees` is given, and `~tag` session chips when
+ *  `sessionTagSource` (the document's own text, which the tags are checked against) is. */
 export function useMarkdownMentions(
   todoIds: boolean,
   employees: Map<string, Employee> | undefined,
   humans?: HumanMentions,
+  sessionTagSource?: string,
 ): { rehypePlugins: RehypePlugins; components: Components } {
   const roster = useMemo(
     () => (employees ? new Map(mentionRoster(employees.values()).map((e) => [e.name.toLowerCase(), e])) : null),
     [employees],
   );
   const rehypePlugins = useMemo(() => {
-    const plugins: RehypePlugins = [];
+    // First: it reads the text nodes' positions, which the plugins after it replace.
+    const plugins: RehypePlugins = sessionTagSource !== undefined ? [[rehypeSessionTags, { source: sessionTagSource }]] : [];
     if (todoIds) plugins.push(rehypeTodoMentions);
     if (roster || humans) {
       plugins.push([
@@ -82,14 +92,15 @@ export function useMarkdownMentions(
       ]);
     }
     return plugins;
-  }, [todoIds, roster, humans]);
+  }, [todoIds, roster, humans, sessionTagSource]);
   const components = useMemo(
     (): Components => ({
       ...(todoIds ? TODO_MENTION_COMPONENT : {}),
       ...(roster ? employeeMentionComponent(roster) : {}),
       ...(humans ? personMentionComponent(humans) : {}),
+      ...(sessionTagSource !== undefined ? SESSION_TAG_COMPONENT : {}),
     }),
-    [todoIds, roster, humans],
+    [todoIds, roster, humans, sessionTagSource !== undefined],
   );
   return { rehypePlugins, components };
 }

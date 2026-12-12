@@ -180,6 +180,30 @@ describe("detachSessionFromTodo", () => {
     expect(db.prepare("SELECT status FROM callback_deliveries WHERE queue_item_id = ? AND source_id = ?").pluck().all(mixed, item.id)).toEqual(["accepted"]);
   });
 
+  it("keeps a queued ~ session tag, which the operator asked this session to answer, and withdraws an ordinary delivery beside it", () => {
+    const item = store.createWorkItem({ title: "queue tag", assignee: "alpha" });
+    const s = worker(item.id, "alpha");
+    const queue = (deliveryKind: string) => {
+      const itemId = queueItems.enqueueQueueItem(s.id, `key-${s.id}`, "wake", { internal: true });
+      const { delivery } = registry.claimSessionDelivery({
+        targetSessionId: s.id, sourceKind: "work-item", sourceId: item.id, sourceAttempt: `a-${itemId}`, sourceOutcome: deliveryKind, sourceVersion: 1,
+        deliveryKind, payload: { message: "m", displayMessage: "m" },
+      });
+      db.prepare("UPDATE callback_deliveries SET queue_item_id = ?, status = 'accepted' WHERE id = ?").run(itemId, delivery.id);
+      return { itemId, deliveryId: delivery.id };
+    };
+    const tag = queue("todo-session-tag");
+    const mention = queue("todo-mention");
+
+    const result = detachments.detachSessionFromTodo({ todoId: item.id, sessionId: s.id, by: "operator" });
+
+    expect(result.ok && result.withdrawnQueueItems).toBe(1);
+    const status = (id: string) => db.prepare("SELECT status FROM queue_items WHERE id = ?").pluck().get(id);
+    expect([tag.itemId, mention.itemId].map(status)).toEqual(["pending", "cancelled"]);
+    expect(db.prepare("SELECT status, last_error FROM callback_deliveries WHERE id = ?").get(tag.deliveryId)).toEqual({ status: "accepted", last_error: null });
+    expect(db.prepare("SELECT last_error FROM callback_deliveries WHERE id = ?").pluck().get(mention.deliveryId)).toBe("todo-detached");
+  });
+
   describe("the session's own delegates (step 7b)", () => {
     function delegateOf(parent: string, todoId: string, employee: string) {
       // Linked to the Todo, spawned by `parent`, and recorded as the employee's session reporting to it.

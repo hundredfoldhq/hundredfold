@@ -4,6 +4,7 @@
 import type { CompanyChangedEvent, JsonObject, JsonValue, MessageMediaWire } from "./payloads.js"
 export type * from "./payloads.js"
 export * from "./voice-protocol.js"
+export * from "./comment-tokens.js"
 
 export interface GatewayEventMap {
   /** A turn started. `userTurn` is false when it answers a notification (a child's report, a message from
