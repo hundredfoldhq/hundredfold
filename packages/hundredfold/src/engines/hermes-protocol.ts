@@ -1,6 +1,7 @@
 // packages/hundredfold/src/engines/hermes-protocol.ts
 import type { ChatBlockStatus, JsonObject, StreamDelta } from "../shared/types.js";
 import { extractActivityReceiptId } from "../shared/activity-receipts.js";
+import { extractToolImages } from "../shared/tool-images.js";
 
 export function encodeModelChoice(provider: string | undefined, model: string): string {
   const m = (model || "").trim();
@@ -115,10 +116,12 @@ export function mapSessionUpdate(update: Record<string, unknown>): HermesUpdate 
       const status = String(update.status ?? "");
       if (status === "completed" || status === "failed") {
         const activityReceiptId = extractActivityReceiptId(textOf(update.content), { isError: status === "failed" });
+        const toolImages = status === "failed" ? [] : extractToolImages(update.content);
         deltas.push({
           type: "tool_result",
           content: status,
           toolId: id,
+          ...(toolImages.length > 0 ? { toolImages } : {}),
           ...(activityReceiptId ? { activityReceiptId } : {}),
         });
       }

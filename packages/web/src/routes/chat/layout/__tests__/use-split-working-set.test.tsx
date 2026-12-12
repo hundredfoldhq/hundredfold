@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { renderHook } from '@testing-library/react'
 import { act } from '@testing-library/react'
 import { fileTabId } from '../file-tab'
+import { imageTabId } from '../image-tab'
 import { createSplitLayout, focusSession, groupOfSession, groupsOf, materializeLayout, openDocTab, placeTab, splitGroup, workingSetFromLayout } from '../split-layout'
 import { SPLIT_LAYOUT_STORAGE_KEY, serializeSplitLayout } from '../split-layout-storage'
 import { WORKING_SET_STORAGE_KEY, serializeWorkingSet } from '../../working-set'
@@ -140,5 +141,32 @@ describe('a new chat tab that leaves the layout', () => {
     window.sessionStorage.setItem(scoped, 'abandoned')
     act(() => result.current.split.close(fresh))
     expect(Object.keys(window.sessionStorage).some((k) => k.endsWith(fresh))).toBe(false)
+  })
+})
+
+describe('a picture opened as a tab', () => {
+  const picture = { url: '/api/files/shot-1', name: 'tool-image.png' }
+  const sessions = [{ id: 'a' }, { id: 'b' }]
+
+  it('opens beside the chat that showed it, once the layout has loaded, and is still there after a reload', () => {
+    const first = renderHook(() => useSplitWorkingSet('a', sessions))
+    let opened = false
+    act(() => { opened = first.result.current.openImage('a', picture) })
+    expect(opened).toBe(true)
+    expect(groupOfSession(first.result.current.split.layout, 'a')!.tabs).toEqual(['a', imageTabId(picture)])
+    // The URL's working set names chats only.
+    expect(first.result.current.state.sessionIds).not.toContain(imageTabId(picture))
+    first.unmount()
+
+    const reloaded = renderHook(() => useSplitWorkingSet('a', sessions))
+    expect(groupOfSession(reloaded.result.current.split.layout, imageTabId(picture))).not.toBeNull()
+  })
+
+  it('is not opened when there is no chat on screen to open it beside: the caller falls back to the browser tab', () => {
+    const { result } = renderHook(() => useSplitWorkingSet(null, []))
+    let opened = true
+    act(() => { opened = result.current.openImage(null, picture) })
+    expect(opened).toBe(false)
+    expect(groupsOf(result.current.split.layout)).toEqual([])
   })
 })

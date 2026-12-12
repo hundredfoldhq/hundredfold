@@ -127,6 +127,17 @@ describe("mapSessionUpdate", () => {
     expect(r.deltas).toEqual([{ type: "tool_result", content: "completed", toolId: "search-1" }]);
   });
 
+  it("carries a picture an ACP tool update returned", () => {
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("picture")]).toString("base64");
+    const r = mapSessionUpdate({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "shot-1",
+      status: "completed",
+      content: [{ type: "content", content: { type: "image", data: png, mimeType: "image/png" } }],
+    });
+    expect(r.deltas).toEqual([{ type: "tool_result", content: "completed", toolId: "shot-1", toolImages: [{ mimeType: "image/png", data: png }] }]);
+  });
+
   it("correlates a successful MCP receipt with the native Hermes tool id", () => {
     const r = mapSessionUpdate({
       sessionUpdate: "tool_call_update",

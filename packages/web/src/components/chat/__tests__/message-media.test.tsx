@@ -3,6 +3,8 @@ import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { installGatewayTransport } from '@/lib/gateway-transport'
 import { MessageMedia } from '../message-media'
+import { FileLinkSessionContext } from '../file-link-session-context'
+import { ImageOpenContext, type OpenImage } from '../file-open-context'
 import { FALLBACK_RATIO } from '../media-dimensions'
 import { stripAttachedFilesBlock } from '@/lib/conversations'
 import type { MediaAttachment } from '@/lib/conversations'
@@ -40,6 +42,44 @@ describe('MessageMedia (multi-file)', () => {
 
     fireEvent.click(screen.getByLabelText('Close'))
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('offers the lightbox picture in a new tab, as the picture rather than a download', () => {
+    render(<MessageMedia media={mixed} isUser={false} />)
+    fireEvent.click(screen.getByLabelText('Open one.png'))
+    const link = screen.getByTestId('attachment-lightbox-new-tab') as HTMLAnchorElement
+    expect(link.getAttribute('href')).toBe('/api/files/a?inline=1')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toContain('noopener')
+  })
+
+  it('opens the lightbox picture as a tab of the app beside its chat, and closes the viewer', () => {
+    const openImage = vi.fn<OpenImage>(() => true)
+    render(
+      <FileLinkSessionContext.Provider value="chat-1">
+        <ImageOpenContext.Provider value={openImage}>
+          <MessageMedia media={mixed} isUser={false} />
+        </ImageOpenContext.Provider>
+      </FileLinkSessionContext.Provider>,
+    )
+    fireEvent.click(screen.getByLabelText('Open one.png'))
+    const link = screen.getByTestId('attachment-lightbox-new-tab') as HTMLAnchorElement
+    expect(link.getAttribute('title')).toBe('Open in a tab')
+    expect(fireEvent.click(link)).toBe(false)
+    expect(openImage).toHaveBeenCalledWith({ url: '/api/files/a', name: 'one.png' }, 'chat-1')
+    expect(screen.queryByTestId('attachment-lightbox')).toBeNull()
+  })
+
+  it('keeps the viewer open and the browser-tab link when the app has no tab for the picture', () => {
+    const openImage = vi.fn<OpenImage>(() => false)
+    render(
+      <ImageOpenContext.Provider value={openImage}>
+        <MessageMedia media={mixed} isUser={false} />
+      </ImageOpenContext.Provider>,
+    )
+    fireEvent.click(screen.getByLabelText('Open one.png'))
+    expect(fireEvent.click(screen.getByTestId('attachment-lightbox-new-tab'))).toBe(true)
+    expect(screen.getByTestId('attachment-lightbox')).toBeTruthy()
   })
 
   it('portals the lightbox outside a content-visibility message row', () => {

@@ -192,6 +192,13 @@ describe("OpencodeTurn — a tool call's detail", () => {
     expect(deltas[1]).toMatchObject({ toolDetail: { full: true }, toolFull: { output } });
   });
 
+  it("carries a picture a call attached as a file part", () => {
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("picture")]).toString("base64");
+    const state = { status: "completed", input: { filePath: "/work/shot.png" }, output: "Image read successfully", attachments: [{ type: "file", mime: "image/png", url: `data:image/png;base64,${png}`, filename: "shot.png" }] };
+    const deltas = read(JSON.stringify({ type: "tool_use", sessionID: SES, part: { partID: "prt_9", sessionID: SES, messageID: "msg_9", type: "tool", id: "call_9", tool: "read", state } }));
+    expect(deltas.find((d) => d.type === "tool_result")).toMatchObject({ toolId: "call_9", toolImages: [{ mimeType: "image/png", data: png }] });
+  });
+
   it("does not take a 1.x part's own id for its call's", () => {
     const deltas = read(JSON.stringify({ type: "tool_use", sessionID: SES, part: { id: "prt_1", messageID: "msg_1", type: "tool", tool: "bash", state: { status: "completed", input: {}, output: "a" } } }));
     expect(deltas.every((d) => d.toolId === undefined)).toBe(true);

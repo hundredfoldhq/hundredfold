@@ -10,6 +10,7 @@ import {
   updatePartialToolDetail,
 } from "./registry.js";
 import { saveToolDetail } from "./tool-details.js";
+import { storeToolImages } from "../gateway/tool-image-store.js";
 
 function scopeBlockEnvelopeForTurn(
   envelope: ChatBlockEnvelope,
@@ -133,6 +134,15 @@ export function createPartialStreamWriter(sessionId: string, attemptToken = ""):
     toolId?: string;
   }> = [];
   let partialFlushTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The open call a result answers: by its id, else the latest open call of that tool name. */
+  const openToolIndex = (delta: StreamDelta): number => {
+    if (delta.toolId) return openPartialTools.findIndex((entry) => entry.toolId === delta.toolId);
+    if (!delta.toolName) return -1;
+    for (let index = openPartialTools.length - 1; index >= 0; index--) {
+      if (openPartialTools[index]?.toolName === delta.toolName) return index;
+    }
+    return -1;
+  };
 
   const clearScheduledFlush = () => {
     if (!partialFlushTimer) return;
@@ -177,7 +187,8 @@ export function createPartialStreamWriter(sessionId: string, attemptToken = ""):
     persist: ((received: StreamDelta): StreamDelta | null => {
       liveWriters.set(sessionId, registration);
       // The whole of a call's detail belongs to the store, not to the stream.
-      const { toolFull, ...delta } = received;
+      const { toolFull, toolImages, ...stripped } = received;
+      let delta: StreamDelta = stripped;
       // Thinking and the answer's text are separate rows: a change from one to the other closes the open block.
       if (delta.type === "thinking") {
         if (curRole !== "thinking") {
@@ -187,6 +198,11 @@ export function createPartialStreamWriter(sessionId: string, attemptToken = ""):
         return foldThinking(delta);
       }
       if ((delta.type === "text" || delta.type === "text_snapshot") && curRole === "thinking") endRun();
+      // A result's pictures become files, and the call's card links to them. A result no open call answers has no card to carry them.
+      if (delta.type === "tool_result" && toolImages?.length && openToolIndex(delta) >= 0) {
+        const images = storeToolImages(sessionId, toolImages);
+        if (images.length > 0) delta = { ...delta, toolDetail: { ...(delta.toolDetail ?? {}), images } };
+      }
       const outgoing = positioned(delta);
       if (delta.type === "text" || delta.type === "text_snapshot") {
         if (typeof delta.content !== "string") return delta;
@@ -242,15 +258,7 @@ export function createPartialStreamWriter(sessionId: string, attemptToken = ""):
       }
 
       if (delta.type === "tool_result") {
-        const matchIndex = delta.toolId
-          ? openPartialTools.findIndex((entry) => entry.toolId === delta.toolId)
-          : (() => {
-              if (!delta.toolName) return -1;
-              for (let index = openPartialTools.length - 1; index >= 0; index--) {
-                if (openPartialTools[index]?.toolName === delta.toolName) return index;
-              }
-              return -1;
-            })();
+        const matchIndex = openToolIndex(delta);
         if (matchIndex < 0) return outgoing;
         const [match] = openPartialTools.splice(matchIndex, 1);
         if (!match) return outgoing;

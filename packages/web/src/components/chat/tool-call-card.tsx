@@ -1,6 +1,10 @@
-import { useState, type ReactNode } from 'react'
-import { AlertTriangle, Check, ChevronDown, Circle, Copy, Loader2 } from '@/components/ui/icon'
+import { useState, type MouseEvent, type ReactNode } from 'react'
+import { AlertTriangle, Check, ChevronDown, Circle, Copy, ExternalLink, Loader2 } from '@/components/ui/icon'
 import { useFileLinkSession } from './file-link-session-context'
+import { useOpenImage } from './file-open-context'
+import { isImageTabUrl } from '@/routes/chat/layout/image-tab'
+import { renderPathLink } from './message-file-link'
+import { splitImagePaths } from '@/lib/image-path-links'
 import { api } from '@/lib/api'
 import {
   diffStats,
@@ -14,10 +18,13 @@ import {
   writtenLines,
   type DiffLine,
   type ToolDetailView,
+  type ToolImageView,
   withFullDetail,
   type ToolKind,
 } from '@/lib/tool-summary'
 import { copyText } from '@/platform'
+import { newTabHref, useGatewayMediaSrc } from '@/lib/use-gateway-media-src'
+import { ImageLightbox } from '@/components/ui/image-lightbox'
 import { cn } from '@/lib/utils'
 import '../code-block-chrome.css'
 import './tool-call-card.css'
@@ -126,6 +133,13 @@ function FoldFooter({ hidden, onExpand }: { hidden: number; onExpand: () => void
   )
 }
 
+/** A line of text, with each image path in it a link that opens the picture (as a path in a message does). */
+function LineText({ line }: { line: string }): ReactNode {
+  const segments = splitImagePaths(line)
+  if (segments.length === 1 && !segments[0].imagePath) return line
+  return segments.map((segment, index) => (segment.imagePath ? renderPathLink(segment.text, index) : segment.text))
+}
+
 /** Lines of code or output, edge to edge, with an optional line-number gutter. */
 function CodeLines({ lines, start, numbered, testId, prose }: {
   lines: readonly string[]
@@ -160,7 +174,7 @@ function CodeLines({ lines, start, numbered, testId, prose }: {
                   {first + index}
                 </span>
               )}
-              <span className="min-w-0 flex-1">{line || '​'}</span>
+              <span className="min-w-0 flex-1">{line ? <LineText line={line} /> : '​'}</span>
             </span>
           ))}
         </pre>
@@ -357,6 +371,14 @@ function resultTitle(toolCall: string, input: Input | undefined): { title: strin
   return { title: 'Output', mono: false }
 }
 
+/** The lid over a call's pictures when they are all it returned: the file for a read, else what they are. */
+function imagesTitle(toolCall: string, detail: ToolDetailView): Head {
+  const { kind } = identifyTool(toolCall)
+  const path = kind === 'read' ? str(detail.input, 'file_path', 'filePath', 'path') : undefined
+  if (path) return { title: path, mono: true }
+  return { title: detail.images && detail.images.length > 1 ? 'Images' : 'Image', mono: false }
+}
+
 /** An edit's tool answers "done" or with the file again: its diff above already says it. */
 function isEditEcho(output: string): boolean {
   return /^(edit applied successfully|the file .* has been (updated|created)|file (created|written|updated) successfully|wrote file successfully)/i.test(output.trim())
@@ -424,6 +446,105 @@ function ResultPanel({ toolCall, kind, head, output, input }: { toolCall: string
   )
 }
 
+const TILE_FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]'
+
+/** A picture that opens in the app's own viewer, over the chat: where there is no tab to open it in and no browser tab to send it to. */
+function ViewerTile({ image, openInApp, children }: { image: ToolImageView; openInApp?: (event: MouseEvent) => void; children: ReactNode }) {
+  const [viewing, setViewing] = useState(false)
+  const item = { id: image.url, url: image.url, name: image.name }
+  return (
+    <>
+      <button
+        type="button"
+        data-testid="tool-image-viewer-button"
+        aria-label={`Open ${image.name}`}
+        onClick={(event) => {
+          openInApp?.(event)
+          if (!event.defaultPrevented) setViewing(true)
+        }}
+        className={cn('block max-w-full cursor-zoom-in rounded-[var(--radius-md)] border-none bg-transparent p-0', TILE_FOCUS)}
+      >
+        {children}
+      </button>
+      {viewing && <ImageLightbox image={item} gallery={[item]} onNavigate={() => {}} onClose={() => setViewing(false)} />}
+    </>
+  )
+}
+
+/** Where a plain click on a picture goes first: a tab of the app, beside the chat that showed it. */
+function useOpenInApp(image: ToolImageView): ((event: MouseEvent) => void) | undefined {
+  const openImage = useOpenImage()
+  const sessionId = useFileLinkSession()
+  if (!openImage || !isImageTabUrl(image.url)) return undefined
+  return (event) => {
+    // A modified or middle click is the reader asking for a browser tab: the link does that.
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+    if (openImage({ url: image.url, name: image.name }, sessionId)) event.preventDefault()
+  }
+}
+
+/**
+ * One picture a call returned. A click opens the picture, full size, as a tab of the app beside the chat. Where the
+ * app cannot (a phone, no chat on screen) the thumbnail is a link that opens it in a browser tab: the gateway serves
+ * it to a signed-in reader, so the tab needs nothing the page has not got.
+ */
+function ToolImageTile({ image }: { image: ToolImageView }) {
+  const media = useGatewayMediaSrc(image.url)
+  const [broken, setBroken] = useState(false)
+  const openInApp = useOpenInApp(image)
+  const href = newTabHref(image.url, media)
+  if (broken || media.failed) {
+    return (
+      <div data-testid="tool-image-failed" className="px-3 py-2 text-[length:var(--text-caption1)] italic text-[var(--text-quaternary)]">
+        {image.name} could not be loaded
+      </div>
+    )
+  }
+  const picture = (
+    <img
+      data-testid="tool-image"
+      src={media.src}
+      alt={image.name}
+      loading="lazy"
+      decoding="async"
+      onError={() => setBroken(true)}
+      className="block max-h-[320px] max-w-full rounded-[var(--radius-md)] object-contain"
+    />
+  )
+  if (!href) return media.src ? <ViewerTile image={image} openInApp={openInApp}>{picture}</ViewerTile> : picture
+  return (
+    <a
+      data-testid="tool-image-link"
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={openInApp ? 'Open full size' : 'Open in a new tab'}
+      aria-label={`Open ${image.name}${openInApp ? '' : ' in a new tab'}`}
+      onClick={openInApp}
+      className={cn('group relative inline-block max-w-full cursor-zoom-in rounded-[var(--radius-md)]', TILE_FOCUS)}
+    >
+      {picture}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-[var(--material-thick-opaque)] text-[var(--text-secondary)] opacity-0 shadow-[var(--shadow-subtle)] transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+      >
+        <ExternalLink size={12} />
+      </span>
+    </a>
+  )
+}
+
+/** The pictures a call returned (a screenshot, an image file it read), each a link to the full picture. */
+function ImagesPanel({ images, head }: { images: readonly ToolImageView[]; head: Head }) {
+  return (
+    <Panel title={head.title} mono={head.mono} meta={images.length > 1 ? plural(images.length, 'image') : undefined} testId="tool-images">
+      <div className="flex min-w-0 flex-wrap items-start gap-2 p-2">
+        {images.map((image) => <ToolImageTile key={image.url} image={image} />)}
+      </div>
+    </Panel>
+  )
+}
+
 function OutputPanel({ toolCall, detail, running, standalone }: {
   toolCall: string
   detail: ToolDetailView
@@ -434,6 +555,8 @@ function OutputPanel({ toolCall, detail, running, standalone }: {
   const { kind } = identifyTool(toolCall)
   if (detail.isError) return <ErrorPanel output={detail.output} />
   const head: Head = standalone ? resultTitle(toolCall, detail.input) : { title: kind === 'agent' ? 'Report' : 'Output', mono: false }
+  // A call that came back with only pictures has nothing to say in text: they are its result.
+  if (!detail.output && detail.images) return null
   if (!detail.output && running) return <EmptyPanel head={head} running />
   if (resultIsEcho(kind, detail.output)) return null
   if (!detail.output) return <EmptyPanel head={head} running={false} />
@@ -521,6 +644,9 @@ export function ToolCallCard({ toolCall, toolId, detail: stored, running }: {
     >
       {input}
       <OutputPanel toolCall={toolCall} detail={detail} running={running} standalone={input === null} />
+      {detail.images && !detail.isError && (
+        <ImagesPanel images={detail.images} head={imagesTitle(toolCall, detail)} />
+      )}
       <CutFooter detail={detail} full={full} />
     </div>
   )

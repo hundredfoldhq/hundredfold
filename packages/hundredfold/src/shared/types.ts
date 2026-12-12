@@ -6,6 +6,7 @@ export type { NoteDocument, NoteFolder, NoteStoreResult, NoteSummary } from "./n
 
 import type { SessionFallbackMode, StoredFallbackTarget } from "./session-fallback-config.js";
 import type { ToolDetail, ToolFull } from "./tool-detail.js";
+import type { ToolImage } from "./tool-images.js";
 
 /** Generous but bounded body size for durable communication-card metadata. */
 export const STRUCTURED_MESSAGE_BODY_MAX_CHARS = 16_000;
@@ -107,6 +108,9 @@ export interface StreamDelta {
   /** The whole of the call's input and output, when `toolDetail` was cut (it then carries `full: true`).
    *  Kept by the session's stream writer, which takes it off the delta before the delta goes anywhere. */
   toolFull?: ToolFull;
+  /** The pictures a tool result carried, in memory. The session's stream writer stores them as files and
+   *  puts their references on `toolDetail.images`; they never leave the gateway on a stream event. */
+  toolImages?: ToolImage[];
   /** Set on a `tool_use` made inside a sub-agent (a sidechain) rather than by
    *  the session's main agent. Persisted on the tool row's meta. */
   sidechain?: boolean;

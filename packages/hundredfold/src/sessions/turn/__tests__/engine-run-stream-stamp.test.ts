@@ -85,4 +85,45 @@ describe("a turn's stream as the live view receives it", () => {
     // The run is over: no block is reported as streaming.
     expect(getLiveStreamBlock(created.id, "stamp-turn")).toBeNull();
   });
+
+  it("carries a tool call's pictures out as stored files, never as bytes, whichever writer the turn has", async () => {
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("picture")]).toString("base64");
+    const run = async (ref: string, writerFor: (id: string) => ReturnType<typeof createPartialStreamWriter>) => {
+      const created = createSession({ engine: "claude", source: "web", sourceRef: `web:${ref}`, prompt: "q" });
+      updateSession(created.id, { status: "running", attemptToken: ref });
+      const session = { ...created, status: "running", attemptToken: ref } as Session;
+      const turn = { ...turnFor(session), attemptToken: ref };
+      const planned = preflightTurn(turn) as TurnPlan;
+      const sent: StreamDelta[] = [];
+      const plan: TurnPlan = {
+        ...planned,
+        engine: {
+          name: "claude",
+          run: async (opts: { onStream?: (delta: StreamDelta) => void }) => {
+            opts.onStream?.({ type: "tool_use", content: "Read", toolName: "Read", toolId: "t1" });
+            opts.onStream?.({ type: "tool_result", content: "Read", toolName: "Read", toolId: "t1", toolImages: [{ mimeType: "image/png", data: png }] });
+            return { result: "ok", sessionId: "x" };
+          },
+        } as never,
+        prepareContext: () => ({ fingerprint: "f", refresh: undefined, systemPrompt: "SYSTEM" }),
+      };
+      await runEngineAttempt({
+        input: turn, plan, model: undefined, turnStartedAt: Date.now(),
+        surface: { delta: (delta: StreamDelta) => { sent.push(delta); } } as never,
+        heartbeat: { beat: vi.fn(), stop: vi.fn() } as never,
+        partialStream: writerFor(created.id),
+      });
+      return sent.find((delta) => delta.type === "tool_result")!;
+    };
+
+    const stored = await run("images-real", (id) => createPartialStreamWriter(id, "images-real"));
+    expect("toolImages" in stored).toBe(false);
+    expect((stored.toolDetail as { images?: unknown[] }).images).toHaveLength(1);
+    expect(JSON.stringify(stored)).not.toContain(png);
+
+    // A writer that keeps nothing (a compaction's) hands the delta back as it came: the bytes still do not go out.
+    const discarded = await run("images-discarded", () => ({ persist: (delta: StreamDelta) => delta, finish() {} }) as never);
+    expect("toolImages" in discarded).toBe(false);
+    expect(discarded.toolDetail).toBeUndefined();
+  });
 });
