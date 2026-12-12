@@ -720,3 +720,45 @@ describe("Claude: warned ahead, then the date passes, then turns are refused", (
     });
   }
 });
+
+describe("Claude: the watcher's own \"expired\" message does not land while a turn is refused", () => {
+  const AUTH_FAILED = "Interactive turn failed: authentication_failed";
+  const workDir = () => path.join(dir, "claude-work");
+  const named = () => ({ name: "w", department: "d", rank: "senior", engine: "claude", persona: "", claudeConfigDir: workDir() }) as Employee;
+  const plain = () => ({ name: "d", department: "d", rank: "senior", engine: "claude", persona: "" }) as Employee;
+
+  for (const which of ["a named profile", "the default login"] as const) {
+    it(`${which}: the message is sent again on the next pass, once, and refused turns stay quiet`, async () => {
+      const isNamed = which === "a named profile";
+      registerAccountRoster(() => [isNamed ? named() : plain()]);
+      const configDir = isNamed ? workDir() : path.join(dir, "claude");
+      fs.mkdirSync(configDir, { recursive: true });
+      fs.writeFileSync(path.join(configDir, ".credentials.json"), JSON.stringify({
+        claudeAiOauth: { accessToken: "sk-ant-oat01-A", refreshToken: "sk-ant-ort01-R", expiresAt: NOW.getTime() - HOUR, refreshTokenExpiresAt: NOW.getTime() - 2 * HOUR },
+      }));
+      const turnAs = isNamed ? named() : undefined;
+      const delivered: string[] = [];
+      const flush = () => {
+        const batch = hoisted.pending.splice(0);
+        const messages = hoisted.sent.slice(hoisted.sent.length - batch.length);
+        for (const run of batch) run();
+        if (hoisted.deliver) delivered.push(...messages);
+      };
+
+      await checkEngineLogins(config(), NOW); // "expired" is in flight
+      observeClaudeTurnOutcome(turnAs, AUTH_FAILED, at(1_000)); // refused meanwhile: kept quiet on the strength of it
+      hoisted.deliver = false;
+      flush(); // and it does not land
+      hoisted.deliver = true;
+      for (let tick = 1; tick <= 3; tick++) {
+        await checkEngineLogins(config(), at(tick * 15 * 60_000));
+        flush();
+        observeClaudeTurnOutcome(turnAs, AUTH_FAILED, at(tick * 15 * 60_000 + 60_000));
+        flush();
+      }
+      expect(hoisted.sent).toHaveLength(2);
+      expect(delivered).toHaveLength(1);
+      expect(delivered[0]).toContain("expired 2 h");
+    });
+  }
+});

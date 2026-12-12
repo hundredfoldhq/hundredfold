@@ -102,6 +102,9 @@ type ClaudeScopes = ReadonlyMap<string, string>;
 /** Whether the Claude path has told the operator about this scope's open outage, is telling them now, or has not. */
 function claudeOutageTold(claudeScope: string | undefined): "told" | "in-flight" | "untold" {
   const outage = claudeScope === undefined ? undefined : activeClaudeAuthOutage(claudeScope);
+  // A quiet outage was "told" by this watcher's own expired message, which may not have landed: its claim, not this
+  // outage, says whether it still needs saying.
+  if (outage?.quietForExpiry !== undefined) return "untold";
   if (outage?.alertedAt) return "told";
   return outage?.alertClaimedAt ? "in-flight" : "untold";
 }
