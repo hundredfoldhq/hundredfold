@@ -539,6 +539,17 @@ describe("Claude: one alert for one expired login, on every profile and account,
       expect(hoisted.sent[0]).toContain("expired 2 h ago");
     });
 
+    it("a refused turn while the login is only warned as expiring soon is news, and is told", async () => {
+      writeClaude(path.join(dir, "claude"), NOW.getTime() + 20 * HOUR);
+      await checkEngineLogins(config(), NOW);
+      settle();
+      expect(hoisted.sent[0]).toContain("expires in 20 h");
+      observeClaudeTurnOutcome(undefined, AUTH_FAILED, at(60_000));
+      settle();
+      expect(hoisted.sent).toHaveLength(2);
+      expect(hoisted.sent[1]).toContain("Claude authentication failed");
+    });
+
     it("refused turn first, then the watcher: one alert", async () => {
       observeClaudeTurnOutcome(undefined, AUTH_FAILED, NOW);
       settle();

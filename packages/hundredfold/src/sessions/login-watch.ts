@@ -117,8 +117,7 @@ function trackClaudeExpiry(login: EngineLogin, claudeScope: string): void {
     return;
   }
   clearClaudeExpiryTold(claudeScope);
-  const outage = activeClaudeAuthOutage(claudeScope);
-  if (outage?.quietForExpiry !== undefined && !(login.state === "expired" && expiresAt === outage.quietForExpiry)) {
+  if (activeClaudeAuthOutage(claudeScope)?.quietForExpiry !== undefined) {
     noteClaudeAuthOk(claudeScope);
     logger.info(`Claude login ${login.key} has moved off the expiry its outage was kept quiet for; the next refusal alerts`);
   }
