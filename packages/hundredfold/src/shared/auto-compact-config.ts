@@ -90,6 +90,17 @@ function atLeast(value: unknown, minimum: number): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? Math.max(minimum, value) : undefined;
 }
 
+/**
+ * Which triggers are on. An engine's default triggers stand until `enabled: false`;
+ * an engine whose defaults are off takes its triggers (and a budget) only with
+ * `enabled: true`. Anything but a literal boolean reads as unset.
+ */
+function triggersOn(enabled: unknown, defaults: AutoCompactPolicy): { coldTrigger: boolean; budgeted: boolean } {
+  if (enabled === true) return { coldTrigger: true, budgeted: true };
+  if (enabled === false) return { coldTrigger: false, budgeted: false };
+  return { coldTrigger: defaults.coldTrigger, budgeted: defaults.maxContextTokens !== undefined };
+}
+
 /** The policy in force for an engine, defaults filled in. Undefined for an
  *  engine that cannot compact at all. */
 export function resolveAutoCompactPolicy(config: Pick<HundredfoldConfig, "engines">, engine: string): AutoCompactPolicy | undefined {
@@ -97,10 +108,7 @@ export function resolveAutoCompactPolicy(config: Pick<HundredfoldConfig, "engine
   const engineConfig = (config.engines as unknown as Record<string, unknown>)[engine];
   const raw = isMapping(engineConfig) && isMapping(engineConfig.autoCompact) ? engineConfig.autoCompact : {};
   const defaults = AUTO_COMPACT_DEFAULTS[engine];
-  // An engine's default triggers stand until `enabled: false`; an engine whose
-  // defaults are off takes its triggers (and a budget) only with `enabled: true`.
-  const coldTrigger = raw.enabled === true || (raw.enabled !== false && defaults.coldTrigger);
-  const budgeted = defaults.maxContextTokens === undefined ? raw.enabled === true : raw.enabled !== false;
+  const { coldTrigger, budgeted } = triggersOn(raw.enabled, defaults);
   const budget = budgeted ? atLeast(raw.maxContextTokens, MIN_CONTEXT_TOKENS) ?? defaults.maxContextTokens : undefined;
   return {
     coldTrigger,
