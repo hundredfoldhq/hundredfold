@@ -82,7 +82,8 @@ export type VoiceAction =
   | { type: "closed"; code: number; reason: string; requested: boolean }
   | { type: "suspended" }
   | { type: "user-paused" }
-  | { type: "native-state"; state: NativeStateEvent["state"]; reason?: NativeStateEvent["reason"]; code?: number }
+  | { type: "native-state"; state: NativeStateEvent["state"]; reason?: NativeStateEvent["reason"]; code?: number; unsent?: boolean }
+  | { type: "reconnecting"; unsent: boolean }
   | { type: "resumed" }
   | { type: "needs-tap" }
   | { type: "dismiss-notice" }
@@ -93,6 +94,12 @@ export type VoiceAction =
 export const SUSPENDED_NOTICE = "Voice mode was suspended by the device."
 export const PAUSED_NOTICE = "Voice mode is paused by a call or another app. It resumes when that ends."
 export const RECONNECTING_NOTICE = "Connection lost. Reconnecting…"
+/** The notice while reconnecting when the user was being heard at the loss: what they were saying never reached the gateway. */
+export const RECONNECTING_UNSENT_NOTICE = "Connection lost. Reconnecting… What you were saying wasn't sent."
+/** What stays once the connection is back: the part that is still true. */
+export const UNSENT_NOTICE = "What you were saying wasn't sent. Say it again."
+/** Why voice mode ended after the client stopped trying to get a lost connection back. */
+export const GAVE_UP_MESSAGE = "Voice connection lost. Couldn't reconnect."
 
 const NATIVE_STOP_ERRORS: Partial<Record<NonNullable<NativeStateEvent["reason"]>, string>> = {
   error: "Voice mode stopped on this device.",
@@ -107,8 +114,10 @@ const NATIVE_CLOSE_MESSAGES: Record<number, string> = {
   [VOICE_CLOSE.sessionGone]: "This chat no longer exists.",
 }
 
-function nativeStopError(a: ActionOf<"native-state">): string | null {
+function nativeStopError(state: VoiceUiState, a: ActionOf<"native-state">): string | null {
   if (a.reason === "socket_closed" && a.code !== undefined && NATIVE_CLOSE_MESSAGES[a.code]) return NATIVE_CLOSE_MESSAGES[a.code]
+  // The shell ran out of time getting a lost connection back: it stops with no close code while still reconnecting.
+  if (a.reason === "socket_closed" && a.code === undefined && isReconnectingNotice(state.notice)) return GAVE_UP_MESSAGE
   return a.reason ? (NATIVE_STOP_ERRORS[a.reason] ?? null) : null
 }
 
@@ -152,6 +161,16 @@ const DETACH_MESSAGES: Record<VoiceDetachReason, string | null> = {
   ended: null,
 }
 
+function isReconnectingNotice(notice: string | null): boolean {
+  return notice === RECONNECTING_NOTICE || notice === RECONNECTING_UNSENT_NOTICE
+}
+
+/** The notice once the gateway is ready again: "Reconnecting…" is over, that the user was not heard is not. */
+function afterReconnect(notice: string | null): string | null {
+  if (notice === RECONNECTING_UNSENT_NOTICE) return UNSENT_NOTICE
+  return notice === RECONNECTING_NOTICE ? null : notice
+}
+
 function ended(state: VoiceUiState, patch: Partial<VoiceUiState>): VoiceUiState {
   return { ...INITIAL_VOICE_STATE, mode: state.mode, ttfaMs: state.ttfaMs, background: state.background, syncTick: state.syncTick + 1, ...patch }
 }
@@ -193,7 +212,7 @@ function missedNotice(count: number): string {
 
 const FRAME_HANDLERS: FrameHandlers = {
   ready: (state, f) => ({
-    ...state, status: "on", turn: "idle", error: null, needsTap: false, notice: state.notice === RECONNECTING_NOTICE ? null : state.notice,
+    ...state, status: "on", turn: "idle", error: null, needsTap: false, notice: afterReconnect(state.notice),
     ready: { onset: f.onset, cues: parseCueSettings(f.cues), backgrounding: f.backgrounding, partials: f.stt.partials, maxUtteranceSeconds: f.limits.maxUtteranceSeconds },
   }),
   vad: (state, f) => ({ ...state, vadSpeaking: f.speaking }),
@@ -230,7 +249,7 @@ function nativeState(state: VoiceUiState, a: ActionOf<"native-state">): VoiceUiS
   switch (a.state) {
     case "paused": return nativePaused(state, a)
     case "running": return state.status === "paused" || state.status === "user-paused" ? { ...state, status: state.ready ? "on" : "connecting", notice: null } : state
-    case "stopped": return state.hungUp ? ended(state, { hungUp: true }) : ended(state, { error: nativeStopError(a) })
+    case "stopped": return state.hungUp ? ended(state, { hungUp: true }) : ended(state, { error: nativeStopError(state, a) })
     case "connecting": return nativeReconnecting(state, a)
   }
 }
@@ -238,7 +257,17 @@ function nativeState(state: VoiceUiState, a: ActionOf<"native-state">): VoiceUiS
 /** The shell lost its connection and is getting it back on its own: say so until the gateway is ready again. */
 function nativeReconnecting(state: VoiceUiState, a: ActionOf<"native-state">): VoiceUiState {
   if (a.reason !== "reconnecting" || state.status === "off") return state
-  return { ...state, status: "connecting", turn: "idle", tool: null, holding: null, vadSpeaking: false, partial: "", notice: RECONNECTING_NOTICE }
+  const notice = a.unsent ? RECONNECTING_UNSENT_NOTICE : RECONNECTING_NOTICE
+  return { ...state, status: "connecting", turn: "idle", tool: null, holding: null, vadSpeaking: false, partial: "", notice }
+}
+
+/** The browser lost its connection and is getting it back on its own; `unsent`: the user was being heard when it went. */
+function reconnecting(state: VoiceUiState, a: ActionOf<"reconnecting">): VoiceUiState {
+  if (state.status === "off") return state
+  return {
+    ...state, status: "connecting", turn: "idle", tool: null, holding: null, toolBackgrounded: false, vadSpeaking: false, partial: "",
+    needsTap: false, error: null, notice: a.unsent ? RECONNECTING_UNSENT_NOTICE : RECONNECTING_NOTICE,
+  }
 }
 
 type ActionOf<K extends VoiceAction["type"]> = Extract<VoiceAction, { type: K }>
@@ -248,6 +277,7 @@ const ACTION_HANDLERS: ActionHandlers = {
   connecting: (state, a) => ({ ...INITIAL_VOICE_STATE, status: "connecting", mode: a.mode, ttfaMs: state.ttfaMs, background: state.background }),
   frame: (state, a) => frame(state, a.frame, a.now),
   closed,
+  reconnecting,
   suspended: (state) => (state.status === "off" ? state : { ...state, status: "suspended", notice: SUSPENDED_NOTICE, vadSpeaking: false, partial: "" }),
   // The user paused voice mode (the headset button): listening and speaking are off until they carry on. A pause can
   // also come while the socket of a resume is still connecting.

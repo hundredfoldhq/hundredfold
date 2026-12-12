@@ -14,7 +14,9 @@ use hundredfold_voice_core::{
     cues::render_loop,
     diag_debug, diag_info, diag_warn,
     protocol::{Mode, Onset},
-    session::{Action, Input, NativeState, Session, READY_TIMEOUT_MS, USER_PAUSE_HOLD_MS},
+    session::{
+        Action, Input, NativeState, Session, PING_TIMEOUT_MS, READY_TIMEOUT_MS, USER_PAUSE_HOLD_MS,
+    },
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -985,6 +987,23 @@ async fn sleep_until(deadline: Option<tokio::time::Instant>) {
     }
 }
 
+/// Waits out `hold` before the platform is stopped, unless a stop was already asked for (that one is not held:
+/// a person ended the run and nothing is left to hear).
+async fn hold_for_the_last_sound(stop_already_asked: bool, hold: Option<Duration>) {
+    if let (false, Some(hold)) = (stop_already_asked, hold) {
+        tokio::time::sleep(hold).await;
+    }
+}
+
+/// When `ready` is due on a connection that opened at `now`: [`READY_TIMEOUT_MS`] after a reconnection attempt
+/// was dialled (`began`), or after the socket opened for the first connection.
+fn ready_due(
+    began: Option<tokio::time::Instant>,
+    now: tokio::time::Instant,
+) -> tokio::time::Instant {
+    began.unwrap_or(now) + Duration::from_millis(READY_TIMEOUT_MS)
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_session(
     id: u64,
@@ -1012,6 +1031,9 @@ async fn run_session(
     // A reconnection attempt whose socket has not opened by then has failed: a connect to an unreachable
     // gateway can otherwise hang for as long as the network stack allows.
     let mut attempt_deadline: Option<tokio::time::Instant> = None;
+    // When the reconnection attempt under way was dialled: its `ready` is due [`READY_TIMEOUT_MS`] after that,
+    // not after its socket opened, so a slow connect cannot stretch an attempt past the contract's ten seconds.
+    let mut attempt_began: Option<tokio::time::Instant> = None;
     let mut platform_check = tokio::time::interval(PLATFORM_CHECK_EVERY);
     platform_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut platform_reported = false;
@@ -1024,6 +1046,11 @@ async fn run_session(
     let mut user_pause_deadline: Option<tokio::time::Instant> = None;
     // What the platform was last told about the pause (false: not paused).
     let mut platform_user_paused = false;
+    // Set while a `ping` is out: nothing at all from the gateway by then and the connection is lost.
+    let mut ping_deadline: Option<tokio::time::Instant> = None;
+    // The session ended with a sound still playing (the gave-up alert): the platform is held this long
+    // before it is released, so the sound is heard.
+    let mut stop_platform_after: Option<Duration> = None;
     let mut pending = session.begin();
     loop {
         // The session has decided to end (a stop, a closed socket, an error): from here the platform
@@ -1109,6 +1136,7 @@ async fn run_session(
                 Action::DropSocket => {
                     let _ = sender.send(OutgoingFrame::Abandon);
                     attempt_deadline = None;
+                    attempt_began = None;
                 }
                 Action::Reconnect { after_ms } => {
                     // From here the old connection's events are stale.
@@ -1120,7 +1148,13 @@ async fn run_session(
                         "event=reconnect_scheduled run={id} connection={connection} after_ms={after_ms}"
                     );
                 }
+                Action::StopPlatformAfter { after_ms } => {
+                    diag_info!("event=platform_stop_after run={id} after_ms={after_ms}");
+                    stop_platform_after = Some(Duration::from_millis(after_ms));
+                }
                 Action::StopPlatform => {
+                    // An immediate stop outranks a timed one.
+                    stop_platform_after = None;
                     if platform_stop.is_none() {
                         diag_info!("event=platform_stop run={id}");
                         platform_stop = Some(platform.stop());
@@ -1135,6 +1169,10 @@ async fn run_session(
         let silent_at = session.silence_limit_ms().map(|limit| {
             tokio::time::Instant::from_std(last_gateway_rx) + Duration::from_millis(limit)
         });
+        // A lost connection is given up on two minutes after it went, even with an attempt still under way.
+        let give_up_at = session
+            .give_up_at_ms()
+            .map(|at_ms| tokio::time::Instant::from_std(clock) + Duration::from_millis(at_ms));
         let input = tokio::select! {
             biased;
             // Events first: after the loop was not running for a while (the app frozen in the background),
@@ -1164,13 +1202,20 @@ async fn run_session(
                 user_pause_deadline = None;
                 Input::UserPauseTimeout
             }
+            _ = sleep_until(ping_deadline) => {
+                ping_deadline = None;
+                Input::PingTimeout
+            }
+            _ = sleep_until(give_up_at) => Input::GiveUpDue,
             _ = sleep_until(reconnect_at) => {
                 reconnect_at = None;
                 match reopen(connection) {
                     Ok(opened) => {
                         diag_info!("event=reconnect_opening run={id} connection={connection}");
                         sender = opened;
-                        attempt_deadline = Some(tokio::time::Instant::now() + CONNECT_TIMEOUT);
+                        let now = tokio::time::Instant::now();
+                        attempt_began = Some(now);
+                        attempt_deadline = Some(now + CONNECT_TIMEOUT);
                         continue;
                     }
                     Err(error) => {
@@ -1257,13 +1302,20 @@ async fn run_session(
             attempt_deadline = None;
             // A new connection's silence is measured from when it opened.
             last_gateway_rx = Instant::now();
-            ready_deadline =
-                Some(tokio::time::Instant::now() + Duration::from_millis(READY_TIMEOUT_MS));
+            ready_deadline = Some(ready_due(attempt_began.take(), tokio::time::Instant::now()));
         }
         let pause_input = matches!(input, Input::UserPause | Input::UserResume);
         pending = session.handle(input, clock.elapsed().as_millis() as u64);
         if session.state() != NativeState::Connecting {
             ready_deadline = None;
+        }
+        // A ping is out: its clock starts when it is sent, and a message of any kind ends it.
+        if session.ping_pending() {
+            ping_deadline.get_or_insert_with(|| {
+                tokio::time::Instant::now() + Duration::from_millis(PING_TIMEOUT_MS)
+            });
+        } else {
+            ping_deadline = None;
         }
         let user_paused = session.user_paused();
         if user_paused && user_pause_deadline.is_none() {
@@ -1280,6 +1332,10 @@ async fn run_session(
     if let Some(started) = started.take() {
         let _ = started.send(false);
     }
+    // The session has ended and the platform may still be playing its last sound: let it finish. The state
+    // event is already out, so the control shows the end meanwhile, and the voice slot is held for this
+    // short time like any teardown (a start that comes now waits for it).
+    hold_for_the_last_sound(platform_stop.is_some(), stop_platform_after).await;
     // Bounded: a stop that does not come back must not keep the run (and the voice slot) alive.
     let stopped = platform_stop.unwrap_or_else(|| platform.stop());
     let released = await_platform_stop(id, stopped, PLATFORM_STOP_WAIT, &PLATFORM_STUCK).await;
@@ -2462,6 +2518,173 @@ mod tests {
         });
         assert!(run.running());
         assert_eq!(lock_status(&run.status).state, "connecting");
+        run.control
+            .send(Input::Stop {
+                reason: "user".into(),
+            })
+            .unwrap();
+        wait_until("the run to end", || !run.running());
+    }
+
+    const READY_PING: &str = r#"{"type":"ready","protocol":1,"input":{"encoding":"pcm16","sampleRate":16000},"output":{"encoding":"pcm16","sampleRate":24000},"keepaliveMs":10000,"ping":true}"#;
+
+    /// How many times the platform was asked to start a cue (the start cue counts: it sounds at the first
+    /// `ready`). A test notes the count once the run is up and compares.
+    fn cues_started(run: &Run) -> usize {
+        run.platform
+            .calls()
+            .iter()
+            .filter(|call| call.starts_with("Cue(Some"))
+            .count()
+    }
+
+    /// The start cue has been handed to the platform; returns the count then.
+    fn after_the_start_cue(run: &Run) -> usize {
+        wait_until("the start cue", || cues_started(run) >= 1);
+        cues_started(run)
+    }
+
+    #[test]
+    fn a_reconnection_attempts_ready_is_due_ten_seconds_after_the_dial() {
+        let now = tokio::time::Instant::now();
+        let ten = Duration::from_millis(super::READY_TIMEOUT_MS);
+        // The socket took four seconds to open: six seconds are left, not ten.
+        assert_eq!(
+            super::ready_due(Some(now - Duration::from_secs(4)), now),
+            now + ten - Duration::from_secs(4)
+        );
+        // The first connection counts from when its socket opened.
+        assert_eq!(super::ready_due(None, now), now + ten);
+    }
+
+    #[test]
+    fn the_last_sound_is_held_before_the_platform_stops_unless_a_stop_was_asked_for() {
+        let held = |asked: bool, hold: Option<Duration>| {
+            let began = Instant::now();
+            tauri::async_runtime::block_on(super::hold_for_the_last_sound(asked, hold));
+            began.elapsed()
+        };
+        let hold = Some(Duration::from_millis(300));
+        assert!(held(false, hold) >= Duration::from_millis(300));
+        assert!(held(true, hold) < Duration::from_millis(100));
+        assert!(held(false, None) < Duration::from_millis(100));
+    }
+
+    /// The attempt's `ready` is due ten seconds after the dial, not ten seconds after its socket opened
+    /// (which here takes three).
+    #[test]
+    fn a_slow_to_open_attempts_ready_is_counted_from_the_dial() {
+        let _one = one_run_at_a_time();
+        let run = start_run(Gateway::Silent);
+        run.socket
+            .send((
+                0,
+                Input::SocketClosed {
+                    code: Some(1006),
+                    reason: String::new(),
+                },
+            ))
+            .unwrap();
+        wait_until("a reconnection attempt", || run.opened() == vec![1]);
+        let dialled = Instant::now();
+        std::thread::sleep(Duration::from_secs(3));
+        run.socket.send((1, Input::SocketOpened)).unwrap();
+        wait_up_to(Duration::from_secs(14), "the attempt to be let go", || {
+            run.written_to(1).contains(&"<abandon>".to_owned())
+        });
+        let waited = dialled.elapsed();
+        assert!(
+            waited >= Duration::from_secs(9) && waited < Duration::from_millis(11_500),
+            "gave up on the attempt after {waited:?}"
+        );
+        stop(&run);
+        wait_until("the run to end", || !run.running());
+    }
+
+    #[test]
+    fn a_ping_nothing_answers_takes_the_connection_for_lost_and_reopens_it() {
+        let _one = one_run_at_a_time();
+        let run = start_run(Gateway::Answers);
+        let before = after_the_start_cue(&run);
+        // The gateway says it answers pings.
+        run.socket
+            .send((0, Input::GatewayText(READY_PING.into())))
+            .unwrap();
+        // Control inputs are read before socket events: let the `ready` be handled before the hint arrives.
+        std::thread::sleep(Duration::from_millis(200));
+        run.control
+            .send(Input::NetworkChanged { available: true })
+            .unwrap();
+        wait_until("the ping to be sent", || {
+            run.written_to(0)
+                .iter()
+                .any(|t| t == r#"{"type":"ping","id":1}"#)
+        });
+        assert!(run.opened().is_empty());
+        wait_up_to(
+            Duration::from_millis(hundredfold_voice_core::session::PING_TIMEOUT_MS)
+                + Duration::from_secs(3),
+            "the connection to be reopened",
+            || run.opened() == vec![1],
+        );
+        wait_until("the lost alert", || cues_started(&run) == before + 1);
+        run.control
+            .send(Input::Stop {
+                reason: "user".into(),
+            })
+            .unwrap();
+        wait_until("the run to end", || !run.running());
+    }
+
+    #[test]
+    fn a_ping_the_gateway_answers_in_time_keeps_the_connection() {
+        let _one = one_run_at_a_time();
+        let run = start_run(Gateway::Answers);
+        let before = after_the_start_cue(&run);
+        run.socket
+            .send((0, Input::GatewayText(READY_PING.into())))
+            .unwrap();
+        // Control inputs are read before socket events: let the `ready` be handled before the hint arrives.
+        std::thread::sleep(Duration::from_millis(200));
+        run.control
+            .send(Input::NetworkChanged { available: true })
+            .unwrap();
+        wait_until("the ping to be sent", || {
+            run.written_to(0).iter().any(|t| t.contains("\"ping\""))
+        });
+        run.socket
+            .send((0, Input::GatewayText(r#"{"type":"pong","id":1}"#.into())))
+            .unwrap();
+        // Well past the ping timeout: still the same connection.
+        std::thread::sleep(
+            Duration::from_millis(hundredfold_voice_core::session::PING_TIMEOUT_MS)
+                + Duration::from_millis(800),
+        );
+        assert!(run.opened().is_empty());
+        assert_eq!(lock_status(&run.status).state, "running");
+        assert_eq!(
+            cues_started(&run),
+            before,
+            "no alert for a connection that answered"
+        );
+        run.control
+            .send(Input::Stop {
+                reason: "user".into(),
+            })
+            .unwrap();
+        wait_until("the run to end", || !run.running());
+    }
+
+    #[test]
+    fn the_network_going_reopens_the_connection_at_once() {
+        let _one = one_run_at_a_time();
+        let run = start_run(Gateway::Answers);
+        let before = after_the_start_cue(&run);
+        run.control
+            .send(Input::NetworkChanged { available: false })
+            .unwrap();
+        wait_until("the connection to be reopened", || run.opened() == vec![1]);
+        wait_until("the lost alert", || cues_started(&run) == before + 1);
         run.control
             .send(Input::Stop {
                 reason: "user".into(),

@@ -39,6 +39,10 @@ export interface VoiceSocket {
   readonly readyState: number;
   send(data: string | Buffer): void;
   close(code?: number, reason?: string): void;
+  /** A ws protocol ping; absent from stand-ins that cannot send one. */
+  ping?(): void;
+  /** End the connection at once, without a closing handshake (a dead peer will never answer one). */
+  terminate?(): void;
 }
 
 export interface VoiceProviderSet {

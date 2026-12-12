@@ -14,7 +14,7 @@ describe("attachment lifecycle and limits", () => {
       input: { encoding: "pcm16", sampleRate: 16_000 }, output: { encoding: "pcm16", sampleRate: 24_000 },
       stt: { provider: "fake-stt", partials: true }, tts: { provider: "fake-tts", voice: "af_test" },
       onset: { threshold: 0.02, minSpeechMs: 250 }, cues: { enabled: true, volume: 0.3 }, backgrounding: "native", limits: { maxUtteranceSeconds: 60 },
-      keepaliveMs: VOICE_KEEPALIVE_MS,
+      keepaliveMs: VOICE_KEEPALIVE_MS, ping: true,
     }]);
   });
 

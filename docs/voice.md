@@ -286,7 +286,7 @@ Speaking while the assistant is working never stops the work. How the gateway le
 
 ## Sound cues
 
-Voice mode makes three kinds of sound: a start cue, once, and two soft sounds while the assistant works.
+Voice mode makes three kinds of sound: a start cue, once, two soft sounds while the assistant works, and three alerts about the connection (see "When the connection drops" below).
 
 **Start cue:** three quick, high beeps (A6, 1760 Hz; each 60 ms with a 60 ms gap, about a third of a second in all) when voice mode is live and listening. In the browser that is when the gateway has said `ready` and the microphone is capturing, whichever comes second; in the mobile app, at the gateway's first `ready`. It plays once for each start (a second start after hanging up plays it again, a reconnect after the device suspended the session does not), and not at all when voice mode fails to start (microphone refused, no `ready`, a rejected `ready`). It is the same synthesised sound as the others, made on the device in the web app and the mobile app, and it follows the same two settings below: `cues.enabled: false` or `cues.volume: 0` silences it too. While it sounds (the mobile app stops its loop 640 ms after asking for it, leaving 300 ms for the device to start sounding) and for a quarter of a second after, the microphone is not sent to the gateway and the barge-in detector is not fed, so the beeps are never transcribed and never taken for you interrupting.
 
@@ -314,6 +314,16 @@ Measured against the real Silero detector on a gateway, with the cue played stra
 
 5. (Start cue only.) The microphone is held back from the gateway while the beeps sound and for 250 ms after, so even a beep that leaks into the microphone has no way to reach speech recognition. A word spoken after that is heard as usual.
 
+## When the connection drops
+
+A network change (walking out of wifi range, switching between wifi and mobile data, a laptop waking up) can cut the connection to the gateway without the browser noticing. Voice mode notices by itself (the gateway sends a keepalive every ten seconds and the page takes 25 seconds of silence for a loss; the browser's own "offline" event counts at once, and a network change asks the gateway if it is still there and waits three seconds for any answer) and then gets the connection back without a tap:
+
+- **What you hear.** One falling pair of notes the moment the connection is taken for lost, then nothing while it tries again (no sound per attempt). When it is back, one rising run of three notes. If it cannot get back, one low, long falling pair, and voice mode ends with "Voice connection lost. Couldn't reconnect." on screen.
+- **What you see.** "Connection lost. Reconnecting…" while it tries. Anything you were saying at the moment of the loss was not sent; the screen says so, and you say it again. The microphone stays on throughout, and nothing is sent to the gateway until the connection is back and the reconnected sound has finished.
+- **How long it tries.** Attempts follow a quarter of a second after the loss, then wait one, two, four, eight and then ten seconds between tries; a network coming back (the browser's "online" event) makes the next try at once. It gives up two minutes after the loss. The conversation is kept on the gateway for ten minutes, so a reply that finished while you were away is spoken once, as soon as the connection is back (you are told, as after a device suspension).
+- **Cues off does not silence these.** The three alerts play even when `voice.cues.enabled` is `false`, and at no less than the default volume (0.3) when `voice.cues.volume` is lower: a lost connection that makes no sound is the failure they exist to prevent. They are not played when you stop voice mode, pause it, hang up, or it moves to another tab, and not on each retry.
+- **A suspended page.** When the screen lock or another app took the microphone and audio and the connection died with it, coming back to the page reconnects the same way as long as the microphone and audio came back by themselves; if the browser wants a tap for either, you are asked for one as before.
+
 ## The screen is locked
 
 | Platform | Browser | Hundredfold mobile app |
@@ -321,6 +331,10 @@ Measured against the real Silero detector on a gateway, with the cue played stra
 | Desktop browser, tab in the background | Keeps listening and speaking while the page runs. | — |
 | iPhone and iPad | Safari suspends the page's microphone and audio when the screen locks. On return you are told voice mode was suspended, replies that finished meanwhile are spoken, and listening resumes (a tap if the browser asks for one). | Keeps listening, speaking and accepting interruptions with the screen locked, with a lock-screen control to stop it. |
 | Android | Varies by browser and version: some keep the page running, some suspend it, and the same recovery applies. | Keeps listening, speaking and accepting interruptions with the screen locked, with a notification that has a Stop action. |
+
+## When the network changes
+
+The gateway keeps a voice conversation for ten minutes after its client vanishes, so a client that lost its connection (a switch from Wi-Fi to mobile data, a dead zone) can reconnect on its own and carry on. The gateway sends a WebSocket ping every ten seconds and ends a connection that answered none for three intervals (30 to 40 seconds after it was last heard from), as a lost one: the conversation is kept, with the replies the client did not report playing, and the ten minutes start. A client that comes back first (`?resume=1`) takes over its own conversation, never `4409`; a different user still gets `4409`. Replies it did not hear are announced as missed and spoken once on return. What the user was saying when the connection went is not sent unless they had already finished the sentence: speech still being heard is dropped, speech that had ended is recognised and sent as usual. Clients may also send `ping` and are answered with `pong` at once, to check a connection after a network change.
 
 ## Dictation
 

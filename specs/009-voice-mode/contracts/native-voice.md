@@ -69,14 +69,47 @@ A run does not end when its connection is lost. A socket that closes without a c
 nothing at all (not even the gateway's `keepalive`) for three of `ready.keepaliveMs`, is let go
 (closed `4001` `reconnecting`, not an ending code) and opened again as `/ws/voice/:sessionId?resume=1`
 (see voice-socket.md), after 0.25, 1, 2, 4 and 8 seconds and then every 10 seconds; an attempt whose
-socket has not opened within ten seconds counts as failed. Meanwhile the run reports
+socket has not opened within ten seconds, or whose `ready` has not come ten seconds after it was dialled (counted
+from the dial, not from the socket opening), counts as failed. Meanwhile the run reports
 `native_state {state: "connecting", reason: "reconnecting"}`, keeps the platform audio running,
 drops what the old connection was playing and sends nothing up. The new connection says `hello`
 as usual; on its `ready` the run sends `resume {suspendedMs}` so the gateway, which kept the
 conversation for the client, plays the replies it missed, and reports `running` again (no start
 beeps). Events from an earlier connection are ignored. The run gives up two minutes after the
-connection was lost and ends `stopped` with `socket_closed`. A deliberate ending is never retried:
+connection was lost, dropping any attempt still under way, and ends `stopped` with `socket_closed`. A deliberate ending is never retried:
 a `1000` close (a bye, a take-over by another device), the `44xx` codes, or a lost pairing.
+
+Network changes and chimes (the native half of voice-socket.md, "Network changes" and "Connection alerts").
+
+- *Hints.* The platform reports the device's default network (Android: a `ConnectivityManager` default-network
+  callback, registered with the voice service and unregistered with it, so it needs `ACCESS_NETWORK_STATE`; iOS:
+  an `NWPathMonitor`, started and cancelled with the audio session) as `NetworkChanged {available}`. The first
+  callback after registering only says which network is there and is not reported; a hand-over (the new network
+  up before the old one is lost) is not a loss. *Lost* while running is a lost connection at once. *Available*
+  while reconnecting, with no socket open yet, skips the wait (the attempt is made now; at most one skip a
+  second, so a flapping network does not restart the attempt every callback); an attempt whose socket is already
+  open is left to its `ready`. *Available* while running, with `ready.ping` true, sends `ping {id}` (ids from 1,
+  one outstanding at a time); a message of any kind from the gateway answers it, and nothing at all within 3 s
+  (`VOICE_PING_TIMEOUT_MS`) is a lost connection (`cause=ping`). A gateway whose `ready` has no `ping` is never
+  sent one: the keepalive watchdog is all there is.
+- *Chimes.* `lost` sounds once at the moment a running connection is taken for lost (not per attempt),
+  `reconnected` once on the `ready` that ends the outage, `gave_up` once when the two minutes run out. Each is
+  a looped-buffer one-shot on the cue channel (beside the loops, never through the speech player, so it cannot
+  arm the barge-in detector): the loop is the notes followed by silence out to 2 s, and the session stops it
+  `length + START_CUE_LATENCY_MS` (300 ms) after asking, so it never repeats. They play whatever `cues.enabled`
+  says, at `max(cues.volume, 0.3)`. The microphone stays held back while `reconnected` sounds and for
+  the start cue's tail (`START_CUE_TAIL_MS`) after the chime has ended (its length plus the same
+  `START_CUE_LATENCY_MS` of start latency, as for the start cue). A pause cuts a sounding alert and drops one still
+  waiting, and a resume does not play it again; a newer alert replaces one still waiting. A connection that comes back while the `lost` alert still sounds (within its 390 ms
+  and the start latency) does not cut it: `reconnected` follows it, and the microphone waits for that one. `gave_up` ends the run at once as far as the control goes (`stopped`,
+  `socket_closed`), but the platform is released only after the chime has played: `StopPlatformAfter` holds the
+  host's platform stop for 610 ms + 300 ms (the platform stop cuts the cue track on both Android and iOS). While
+  a call or the listener's pause holds the audio, no alert sounds (and the platform stops at once on give-up).
+  A stop from the app, the notification, a call that ends the run, a take-over, a deliberate close or a hang-up
+  makes none, and cuts one that is sounding.
+- *What was not sent.* When the loss comes while the user is being heard (the gateway's `vad` says speaking, a
+  live partial transcript, or push-to-talk is held) the `connecting` / `reconnecting` state carries
+  `"unsent": true`; the web shows that what they were saying was not sent. The flag is absent otherwise.
 
 Pauses and reconnecting. A pause (a call, or the listener's from the headset, the lock screen or the in-app
 control) is the listener's, not the socket's, so it holds across a lost connection and a reconnection, and
@@ -103,12 +136,14 @@ so the web learns when voice was stopped from the lock screen or notification, o
 by a system interruption:
 
 ```json
-{ "type": "native_state", "state": "connecting" | "running" | "paused" | "stopped", "reason": "user" | "notification" | "interruption" | "error" | "socket_closed" | "reconnecting", "code": 4409 }
+{ "type": "native_state", "state": "connecting" | "running" | "paused" | "stopped", "reason": "user" | "notification" | "interruption" | "error" | "socket_closed" | "reconnecting", "code": 4409, "unsent": true }
 ```
 
 `reason` is optional. `code` is present only with `reason: "socket_closed"` and carries the
 WebSocket close code, so the web can say why: `4409` voice in use by someone else, `4429`
-attachment limit, `4401` access lost, `4404` session gone (see voice-socket.md). Error codes
+attachment limit, `4401` access lost, `4404` session gone (see voice-socket.md). `unsent` is present (true) only
+with `connecting` / `reconnecting`, when the user was being heard at the loss. A `stopped` / `socket_closed` with no
+`code` while the web is showing a reconnection is the run giving up, and the web says it could not reconnect. Error codes
 follow the shell's existing kebab-case convention for native errors. A gateway never emits `native_state`, so it lives in the web's
 shell types, not in `voice-protocol.ts`.
 

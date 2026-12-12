@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { HundredfoldNativeBridge } from "@/platform/native-bridge"
 import { NativeVoiceSession, nativeStartMessage, nativeVoiceBridge, type NativeVoiceBridge } from "../native"
-import { voicePhase } from "../state"
+import { GAVE_UP_MESSAGE, RECONNECTING_NOTICE, RECONNECTING_UNSENT_NOTICE, voicePhase } from "../state"
 import { awaitsClaim, claimHandoff, offerHandoff, type VoiceController } from "../controller"
 
 function bridge(overrides: Partial<NativeVoiceBridge> = {}) {
@@ -400,6 +400,21 @@ describe("NativeVoiceSession native_state events", () => {
     const { session, send } = await running()
     send(JSON.stringify({ type: "native_state", state: "stopped", reason: "user" }))
     expect(voicePhase(session.getSnapshot())).toBe("off")
+  })
+
+  it("a lost connection the shell is getting back shows Reconnecting, and that what the user was saying was not sent", async () => {
+    const { session, send } = await running()
+    send({ type: "native_state", state: "connecting", reason: "reconnecting", unsent: true })
+    expect(voicePhase(session.getSnapshot())).toBe("connecting")
+    expect(session.getSnapshot().notice).toBe(RECONNECTING_UNSENT_NOTICE)
+    send({ type: "native_state", state: "stopped", reason: "socket_closed" })
+    expect(session.getSnapshot()).toMatchObject({ status: "off", error: GAVE_UP_MESSAGE })
+  })
+
+  it("an unsent flag that is not true is ignored", async () => {
+    const { session, send } = await running()
+    send({ type: "native_state", state: "connecting", reason: "reconnecting", unsent: "yes" })
+    expect(session.getSnapshot().notice).toBe(RECONNECTING_NOTICE)
   })
 
   it("a phone call or Siri pauses it, with a notice, and it comes back when the shell says running", async () => {

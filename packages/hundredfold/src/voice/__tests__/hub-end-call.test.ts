@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { END_GRACE_MS, END_REQUEST_TTL_MS } from "../attachment.js";
-import { createHarness, playedAll, SESSION } from "./hub-harness.js";
+import { advanceAnswering, createHarness, playedAll, SESSION } from "./hub-harness.js";
 import { settle } from "./fakes.js";
 
 /** The turn the tool is called in: a goodbye is streamed, and the turn ends. */
@@ -101,7 +101,7 @@ describe("hanging up a call from the assistant's side", () => {
     h.vad().start();
     h.audio(attachment, 10);
     playedAll(socket, attachment);
-    h.clock.advance(END_GRACE_MS * 2);
+    advanceAnswering(h, socket, attachment, END_GRACE_MS * 2);
     expect(socket.ofType("detached")).toEqual([]);
     // Nothing intelligible came of it: the goodbye that was talked over carries on, and the call ends after it as asked.
     h.vad().end();

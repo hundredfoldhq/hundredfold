@@ -1,12 +1,13 @@
 import { VOICE_AUDIO_HEADER_BYTES, VOICE_INPUT_SAMPLE_RATE, VOICE_OUTPUT_SAMPLE_RATE, type VoiceClientFrame, type VoiceCueSettings, type VoiceMode, type VoiceOnsetSettings, type VoiceServerFrame } from "@hundredfold/gateway-events"
 import { contextFields, errorFields, traceContextState, voiceLog, voiceNow } from "@/lib/voice-log"
 import { startCapture, requestMicrophone } from "./capture-worklet"
-import { DEFAULT_CUE_SETTINGS, START_CUE_TAIL_MS, VoiceCuePlayer, wantedCue, type CueAudioContext, type CueInputs, type VoiceCuePlayerLike } from "./cues"
+import { DEFAULT_CUE_SETTINGS, START_CUE_TAIL_MS, VoiceCuePlayer, wantedCue, type CueAudioContext, type CueInputs, type VoiceAlert, type VoiceCuePlayerLike } from "./cues"
 import { VoiceStore, dropHandoff, type VoiceController, type VoiceSessionStarter } from "./controller"
 import { OnsetDetector } from "./onset"
 import { rms } from "./pcm"
 import { VoicePlayer } from "./player"
-import { VoiceSocket, type VoiceAudioChunk, type VoiceSocketClose, type VoiceSocketHandlers } from "./socket"
+import { Reconnector, browserNetworkSource, isLostClose, watchNetwork, type NetworkSource } from "./reconnect"
+import { VOICE_RECONNECTING_CLOSE, VoiceSocket, type VoiceAudioChunk, type VoiceSocketClose, type VoiceSocketHandlers } from "./socket"
 import {
   installMediaSession,
   SuspendWatcher,
@@ -15,7 +16,7 @@ import {
   type SuspendDocument,
   type SuspendTrack,
 } from "./suspend"
-import type { VoiceAction, VoiceUiState } from "./state"
+import { GAVE_UP_MESSAGE, type VoiceAction, type VoiceUiState } from "./state"
 import { SeqTracker, SegmentTrace } from "./trace"
 import { ScreenWakeLock, type WakeLockLike } from "./wake-lock"
 
@@ -28,6 +29,8 @@ export interface VoiceSocketLike {
   readonly isOpen: boolean
   send(frame: VoiceClientFrame): boolean
   sendAudio(pcm: Int16Array): boolean
+  /** Asks whether the connection is alive; nothing at all coming back in time is a lost connection. */
+  ping(id: number): boolean
   close(code?: number, reason?: string): void
 }
 
@@ -51,7 +54,8 @@ export interface VoiceCaptureHandle {
 
 /** Everything the session touches in the outside world, so tests can script it. */
 export interface BrowserVoiceDeps {
-  openSocket(sessionId: string, handlers: VoiceSocketHandlers, mode: VoiceMode): VoiceSocketLike
+  /** `resume`: open with `?resume=1`, to take back a conversation whose connection was lost. */
+  openSocket(sessionId: string, handlers: VoiceSocketHandlers, mode: VoiceMode, resume?: boolean): VoiceSocketLike
   /** Ends the conversation the gateway kept for a pause, unless another tab or device is using it now. */
   endSuspended?(sessionId: string): void
   createContext(): VoiceAudioContext
@@ -69,6 +73,8 @@ export interface BrowserVoiceDeps {
    * headset buttons to the media session of a page that only plays Web Audio. Started inside a tap or a media action.
    */
   createKeepAlive?: () => MediaKeepAlive
+  /** Where the browser reports a network change; defaults to `window` and `navigator.connection`. */
+  network?: NetworkSource
   now(): number
 }
 
@@ -104,12 +110,15 @@ export const USER_PAUSE_CLOSE = 4000
 /** How long after cutting off a resume that was still connecting the goodbye for the kept conversation waits. */
 export const RESUME_CUT_GRACE_MS = 1_500
 
+/** How long after a chime's last note the audio context stays open, so its tail is not cut by the close. */
+const ALERT_TAIL_MS = 100
+
 /** How long a cut segment's id is remembered, so its late audio is logged at debug too. */
 const CUT_MEMORY_MS = 30_000
 
 export function defaultBrowserDeps(): BrowserVoiceDeps {
   return {
-    openSocket: (sessionId, handlers, mode) => VoiceSocket.open(sessionId, handlers, { mode }),
+    openSocket: (sessionId, handlers, mode, resume) => VoiceSocket.open(sessionId, handlers, { mode, resume }),
     endSuspended: (sessionId) => VoiceSocket.endSuspended(sessionId),
     createContext: () => new AudioContext({ latencyHint: "interactive" }) as unknown as VoiceAudioContext,
     requestMicrophone: () => requestMicrophone(),
@@ -121,6 +130,7 @@ export function defaultBrowserDeps(): BrowserVoiceDeps {
     wakeLock: typeof navigator !== "undefined" && "wakeLock" in navigator ? (navigator.wakeLock as unknown as WakeLockLike) : undefined,
     createMediaMetadata: () => new MediaMetadata({ title: "Voice mode is on", artist: "Hundredfold" }),
     createKeepAlive: () => silentKeepAlive(),
+    network: browserNetworkSource(),
     now: () => Date.now(),
   }
 }
@@ -155,6 +165,16 @@ function silentKeepAlive(): MediaKeepAlive {
 
 function stopTracks(stream: MediaStream): void {
   for (const track of stream.getTracks()) track.stop()
+}
+
+/** The cue player and the audio context are let go, after `lingerMs` where a sound just started is to be heard out. */
+function releaseAudio(cues: VoiceCuePlayerLike | null, ctx: VoiceAudioContext | null, lingerMs: number): void {
+  const release = () => {
+    cues?.dispose()
+    if (ctx) void ctx.close().catch(() => undefined)
+  }
+  if (lingerMs > 0) setTimeout(release, lingerMs)
+  else release()
 }
 
 function microphoneMessage(error: unknown): string {
@@ -198,6 +218,22 @@ export class BrowserVoiceSession implements VoiceController {
   /** Until this time the microphone is not sent up and not fed to the detector: the start cue is playing, and may leak into it. */
   private uplinkMutedUntil = 0
   private session: string | null
+  /** Gets a lost connection back: the attempts, their timing and the give-up. */
+  private readonly reconnector = new Reconnector({
+    openAttempt: () => this.openSocket(this.session as string, true),
+    dropAttempt: () => this.letGoOfSocket(),
+    giveUp: () => this.giveUp(),
+  })
+  /** The gateway's `ready` said it answers `ping`. */
+  private pingSupported = false
+  private pingId = 0
+  /**
+   * The `lost` chime has sounded for the outage still open: a reconnect restarted by a suspension does not sound it
+   * again. The outage is over when the gateway is `ready` again, by any path (an attempt, or a tap after the attempts
+   * were given up to the suspension).
+   */
+  private lostAnnounced = false
+  private stopNetwork: (() => void) | null = null
   // Diagnostics only: none of this feeds back into behaviour.
   private runStartedAt = 0
   private onset: VoiceOnsetSettings | null = null
@@ -225,6 +261,7 @@ export class BrowserVoiceSession implements VoiceController {
     this.apply({ type: "connecting", mode: this.options.mode })
     this.closing = false
     this.startCueDone = false
+    this.lostAnnounced = false
     this.uplinkMutedUntil = 0
     const generation = ++this.generation
     // The three calls iOS requires inside the tap, before any await.
@@ -239,6 +276,7 @@ export class BrowserVoiceSession implements VoiceController {
     this.wakeLock.acquire()
     this.keepAlive = this.deps.createKeepAlive?.() ?? null
     this.keepAlive?.play()
+    this.stopNetwork = watchNetwork(this.deps.network, { offline: () => this.networkLost(), online: () => this.networkBack(), change: () => this.networkChanged() })
     if (this.session !== null) {
       this.openSocket(this.session)
       return this.attachMicrophone(microphone, generation)
@@ -287,8 +325,8 @@ export class BrowserVoiceSession implements VoiceController {
     if (this.pausedAt !== null) {
       // No socket to say goodbye on: end it, unless another tab or device has picked it up meanwhile.
       this.deps.endSuspended?.(session)
-    } else if (this.resumingFrom !== null && !saidBye) {
-      // A resume cut off while still connecting: the gateway may already have handed it the conversation, and keeps it
+    } else if ((this.resumingFrom !== null || this.reconnector.active) && !saidBye) {
+      // A resume or a reconnect attempt cut off while still connecting: the gateway may already have handed it the conversation, and keeps it
       // again once the cut reaches it. The goodbye follows after that, or it would find a socket attached and do nothing.
       setTimeout(() => this.deps.endSuspended?.(session), RESUME_CUT_GRACE_MS)
     }
@@ -324,12 +362,23 @@ export class BrowserVoiceSession implements VoiceController {
 
   resumeFromTap(): Promise<void> {
     voiceLog.info("resume_from_tap", { status: this.store.snapshot.status, socket_open: this.socket?.isOpen === true, mic_live: this.microphoneLive(), ctx_state: this.ctx?.state })
+    if (this.reconnector.active) {
+      // Already getting the connection back by itself: a tap only makes it try now.
+      this.reconnector.skipWait()
+      return Promise.resolve()
+    }
     const ctx = this.ctx
     if (!ctx || this.session === null) return this.start()
     void ctx.resume().catch(() => undefined)
     const microphone = this.microphoneLive() ? null : this.deps.requestMicrophone()
     this.watcher?.clear()
     this.endPause()
+    this.reattach()
+    return microphone ? this.replaceMicrophone(microphone, this.generation) : Promise.resolve()
+  }
+
+  /** The tap's connection: the open socket carries on with a `resume`, a closed one is replaced. */
+  private reattach(): void {
     if (this.socket?.isOpen) {
       this.apply({ type: "resumed" })
       this.sendResume()
@@ -338,7 +387,6 @@ export class BrowserVoiceSession implements VoiceController {
       this.apply({ type: "connecting", mode: this.options.mode })
       this.openSocket(this.session as string)
     }
-    return microphone ? this.replaceMicrophone(microphone, this.generation) : Promise.resolve()
   }
 
   // ── user pause ────────────────────────────────────────────────────────────
@@ -423,14 +471,14 @@ export class BrowserVoiceSession implements VoiceController {
 
   // ── socket ────────────────────────────────────────────────────────────────
 
-  private openSocket(sessionId: string): void {
+  private openSocket(sessionId: string, resume = false): void {
     const seq = ++this.socketSeq
     const current = () => seq === this.socketSeq
     this.socket = this.deps.openSocket(sessionId, {
       onFrame: (frame) => { if (current()) this.onFrame(frame) },
       onAudio: (chunk) => { if (current()) this.onAudio(chunk) },
       onClose: (close) => { if (current()) this.onClose(close) },
-    }, this.options.mode)
+    }, this.options.mode, resume)
   }
 
   private onFrame(frame: VoiceServerFrame): void {
@@ -492,14 +540,20 @@ export class BrowserVoiceSession implements VoiceController {
     this.detector = this.options.bargeIn ? new OnsetDetector(frame.onset) : null
     this.resumingFrom = null
     this.onset = frame.onset
+    this.pingSupported = frame.ping === true
+    this.lostAnnounced = false
     this.logReady(frame)
     this.mediaSession ??= installMediaSession(
       this.deps.mediaSession,
       { onStop: () => this.stop(), onPause: () => this.mediaPause(), onPlay: () => this.resumePaused() },
       this.deps.createMediaMetadata ?? (() => null),
     )
-    this.sendResume()
-    this.playStartCue()
+    if (this.reconnector.active) {
+      this.reconnected()
+    } else {
+      this.sendResume()
+      this.playStartCue()
+    }
   }
 
   /**
@@ -535,10 +589,117 @@ export class BrowserVoiceSession implements VoiceController {
     this.socket = null
     voiceLog.info("session_socket_closed", { code: close.code, reason: close.reason, requested: this.closing, status: this.store.snapshot.status, run_ms: this.runMs(), open_segments: this.traces.size })
     if (this.closing) return
+    if (this.reconnector.active) {
+      this.attemptClosed(close)
+      return
+    }
     // Only an established socket can be suspended. One that never reached `ready` (a failed reconnect) failed on its own.
     const suspended = this.store.snapshot.status !== "connecting" && (this.watcher?.socketClosed() ?? false)
+    if (!suspended && this.wasRunning(close)) {
+      this.beginReconnect(`close_${close.code}`, this.deps.now())
+      return
+    }
     this.apply({ type: "closed", code: close.code, reason: close.reason, requested: false })
     if (!suspended && this.store.snapshot.status === "off") this.teardown()
+  }
+
+  // ── reconnecting ──────────────────────────────────────────────────────────
+
+  /**
+   * A running connection closed in a way that is a lost connection, not an ending. `on` is what makes it running: a pause,
+   * a hang-up, a take-over or a device suspension each leave another status (or a socket nobody listens to) behind.
+   */
+  private wasRunning(close: VoiceSocketClose): boolean {
+    return this.store.snapshot.status === "on" && isLostClose(close.code)
+  }
+
+  /**
+   * The connection is lost (it closed, its watchdog or ping gave up, or the device lost its network): one `lost` chime,
+   * "Reconnecting…" on screen, nothing playing and nothing going up, the microphone left running, and the attempts begin.
+   * `lostAt` is when the loss was noticed (for a return from suspension, when the suspension began), for the `resume`
+   * frame. After the watchdog or a ping that is later than the gateway last heard from the client; the gateway only logs it.
+   */
+  private beginReconnect(cause: string, lostAt: number): void {
+    const state = this.store.snapshot
+    const unsent = state.vadSpeaking || state.partial !== "" || this.talking
+    voiceLog.warn("reconnect_start", { cause, unsent, run_ms: this.runMs() })
+    this.talking = false
+    this.player?.flush()
+    this.finishTraces("cut", "reconnecting", null)
+    this.letGoOfSocket()
+    this.apply({ type: "reconnecting", unsent })
+    if (!this.lostAnnounced) this.playAlert("lost")
+    this.lostAnnounced = true
+    this.reconnector.start(lostAt)
+  }
+
+  /** Lets go of the socket for good: its frames and its close are not heard from again. The gateway keeps what was unheard. */
+  private letGoOfSocket(): void {
+    this.socketSeq++
+    this.socket?.close(VOICE_RECONNECTING_CLOSE, "reconnecting")
+    this.socket = null
+  }
+
+  /** An attempt's socket closed. A lost connection fails the attempt; anything else is an ending, with its reason, as on any connection. */
+  private attemptClosed(close: VoiceSocketClose): void {
+    if (isLostClose(close.code)) {
+      this.reconnector.attemptFailed()
+      return
+    }
+    this.apply({ type: "closed", code: close.code, reason: close.reason, requested: false })
+    if (this.store.snapshot.status === "off") this.teardown()
+  }
+
+  /** An attempt got `ready`: the `reconnected` chime, the microphone held back while it sounds, and the gateway told how long it was gone. */
+  private reconnected(): void {
+    const lostAt = this.reconnector.succeeded()
+    this.pendingResumeMs = Math.max(0, this.deps.now() - lostAt)
+    voiceLog.info("reconnected", { gap_ms: this.pendingResumeMs, run_ms: this.runMs() })
+    this.uplinkMutedUntil = this.deps.now() + this.playAlert("reconnected") + START_CUE_TAIL_MS
+    this.sendResume()
+  }
+
+  /** The alerts about the connection play through the cue player, whatever the cue settings say. Returns how long it sounds. */
+  private playAlert(alert: VoiceAlert): number {
+    const ctx = this.ctx
+    if (!ctx || this.closing) return 0
+    this.cuePlayer ??= this.deps.createCuePlayer(ctx)
+    const volume = (this.store.snapshot.ready?.cues ?? DEFAULT_CUE_SETTINGS).volume
+    const ms = this.cuePlayer.playAlert(alert, volume)
+    voiceLog.info("alert_played", { alert, volume, ms, run_ms: this.runMs() })
+    return ms
+  }
+
+  /** Nothing worked for as long as the client is willing to try: say so, with a sound, and end voice mode. */
+  private giveUp(): void {
+    const chimeMs = this.playAlert("gave_up")
+    this.closing = true
+    dropHandoff(this)
+    this.socket?.close(1000, "gave up")
+    // The chime is heard before the audio context closes, not before the screen changes.
+    this.teardown(chimeMs + ALERT_TAIL_MS)
+    this.apply({ type: "failed", message: GAVE_UP_MESSAGE })
+  }
+
+  private networkLost(): void {
+    if (this.closing || this.store.snapshot.status !== "on") return
+    this.beginReconnect("offline", this.deps.now())
+  }
+
+  private networkBack(): void {
+    if (this.reconnector.active) this.reconnector.skipWait()
+    else this.pingSocket("online")
+  }
+
+  private networkChanged(): void {
+    this.pingSocket("change")
+  }
+
+  /** A network change with the socket still looking open: ask the gateway if it is there. */
+  private pingSocket(cause: string): void {
+    if (this.closing || this.store.snapshot.status !== "on" || !this.pingSupported || !this.socket?.isOpen) return
+    voiceLog.info("ping_out", { cause })
+    this.socket.ping(++this.pingId)
   }
 
   // ── microphone ────────────────────────────────────────────────────────────
@@ -600,7 +761,7 @@ export class BrowserVoiceSession implements VoiceController {
     this.watcher?.stop()
     const watcher = new SuspendWatcher(this.deps.doc, {
       // A device suspension during a pause the user asked for changes nothing visible: the pause already stands.
-      onSuspended: () => { if (this.pausedAt === null) this.apply({ type: "suspended" }) },
+      onSuspended: () => { if (this.pausedAt === null) this.suspendedByDevice() },
       onReturn: ({ suspendedMs }) => { void this.handleReturn(suspendedMs) },
     }, this.deps.now)
     const track = this.capture?.track
@@ -632,6 +793,15 @@ export class BrowserVoiceSession implements VoiceController {
 
   // ── suspension ────────────────────────────────────────────────────────────
 
+  /** A reconnect under way stops: the page's return gets the connection back (the next attempt could not even be heard). */
+  private suspendedByDevice(): void {
+    if (this.reconnector.active) {
+      this.reconnector.cancel()
+      this.letGoOfSocket()
+    }
+    this.apply({ type: "suspended" })
+  }
+
   /**
    * The page is back after a suspension. Put back whatever the device took,
    * without a tap where the browser allows it: the audio context and the
@@ -645,6 +815,17 @@ export class BrowserVoiceSession implements VoiceController {
     if (!ctx || this.closing) return
     voiceLog.info("return_from_suspend", { suspended_ms: suspendedMs, ...contextFields(ctx), socket_open: this.socket?.isOpen === true, mic_live: this.microphoneLive() })
     if (!(await this.putBackAudio(ctx, generation))) return
+    this.finishReturn(ctx, suspendedMs)
+  }
+
+  /** Everything is back, or only the connection is gone (reconnect, no tap), or a gesture is needed. */
+  private finishReturn(ctx: VoiceAudioContext, suspendedMs: number): void {
+    if (!this.recovered(ctx) && this.canReconnectOnReturn(ctx)) {
+      // Microphone and audio are back and only the connection is gone: get it back as on any loss, with no tap.
+      this.watcher?.clear()
+      this.beginReconnect("return_from_suspend", this.deps.now() - suspendedMs)
+      return
+    }
     if (!this.recovered(ctx)) {
       voiceLog.warn("return_needs_tap", { ...contextFields(ctx), socket_open: this.socket?.isOpen === true, mic_live: this.microphoneLive() })
       // A tap made meanwhile already resumed the session and is bringing the microphone back itself; only a session still paused asks for one.
@@ -655,6 +836,12 @@ export class BrowserVoiceSession implements VoiceController {
     voiceLog.info("return_recovered", { suspended_ms: suspendedMs })
     this.apply({ type: "resumed" })
     this.sendResume()
+  }
+
+  /** Voice mode was running (it had `ready`), the page is back with a live microphone and a running context, and the socket is gone. */
+  private canReconnectOnReturn(ctx: VoiceAudioContext): boolean {
+    const state = this.store.snapshot
+    return state.status === "suspended" && state.ready !== null && !this.socket?.isOpen && this.microphoneLive() && ctx.state === "running" && !this.reconnector.active
   }
 
   /** The audio context, then the microphone. False when the run ended meanwhile. */
@@ -720,7 +907,9 @@ export class BrowserVoiceSession implements VoiceController {
     this.apply({ type: "failed", message })
   }
 
-  private teardown(): void {
+  /** `lingerMs`: keep the cue player and the audio context for that long, so a sound just started is heard out. */
+  private teardown(lingerMs = 0): void {
+    this.stopReconnecting()
     this.finishTraces("cut", "teardown", null)
     this.stopContextTrace?.()
     this.stopContextTrace = null
@@ -735,7 +924,7 @@ export class BrowserVoiceSession implements VoiceController {
     this.keepAlive = null
     this.capture?.stop()
     this.capture = null
-    this.cuePlayer?.dispose()
+    const cues = this.cuePlayer
     this.cuePlayer = null
     this.player?.dispose()
     this.player = null
@@ -749,7 +938,13 @@ export class BrowserVoiceSession implements VoiceController {
     const ctx = this.ctx
     this.ctx = null
     this.socket = null
-    if (ctx) void ctx.close().catch(() => undefined)
+    releaseAudio(cues, ctx, lingerMs)
+  }
+
+  private stopReconnecting(): void {
+    this.reconnector.cancel()
+    this.stopNetwork?.()
+    this.stopNetwork = null
   }
   // ── diagnostics ───────────────────────────────────────────────────────────
 

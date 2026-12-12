@@ -1,5 +1,6 @@
 import AVFoundation
 import MediaPlayer
+import Network
 import UIKit
 import os
 
@@ -147,6 +148,11 @@ final class VoiceController {
     private static let frameBytes = 640 // 20 ms of PCM16 mono at 16 kHz
     private static let playbackChunkFrames = 960 // 40 ms: the granularity of "played"
     private static let maxRetainedChunks = 3_000 // two minutes of audio
+
+    /// Watches the device's network while voice mode runs: a lost network, or a new or changed one, is a hint
+    /// to the session (a lost connection at once, or a reconnect that need not wait). Started with voice
+    /// mode, cancelled in `teardown`. Touched only under `lifecycle`.
+    private var pathMonitor: NWPathMonitor?
 
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
@@ -317,6 +323,7 @@ final class VoiceController {
         startWatchdog()
         VoiceLog.info("event=voice_started generation=\(state.sync { generation }) ms=\(nowMs() - startedAt)")
         observeSystem(session)
+        startPathMonitor()
         DispatchQueue.main.async { self.showLockScreenControl() }
         return true
     }
@@ -336,11 +343,42 @@ final class VoiceController {
         DispatchQueue.main.async { self.hideLockScreenControl() }
     }
 
+    /// Reports network changes to the session. The first update only says what the network is now, and the
+    /// same network reported again changes nothing: a hint is sent when the network is lost, comes back, or
+    /// moves to other interfaces (Wi-Fi to cellular).
+    private func startPathMonitor() {
+        stopPathMonitor()
+        let monitor = NWPathMonitor()
+        var last: (satisfied: Bool, interfaces: [String])?
+        monitor.pathUpdateHandler = { path in
+            let now = (path.status == .satisfied, path.availableInterfaces.map { $0.name }.sorted())
+            defer { last = now }
+            guard let before = last else { return }
+            if !now.0 {
+                if before.0 {
+                    VoiceLog.info("event=network_changed available=false")
+                    hf_voice_on_network_changed(false)
+                }
+            } else if !before.0 || before.1 != now.1 {
+                VoiceLog.info("event=network_changed available=true")
+                hf_voice_on_network_changed(true)
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "run.hundredfold.shell.voice.network"))
+        pathMonitor = monitor
+    }
+
+    private func stopPathMonitor() {
+        pathMonitor?.cancel()
+        pathMonitor = nil
+    }
+
     /// Releases the engine, the observers and the audio session. Safe to call at any
     /// point, any number of times.
     private func teardown() {
         VoiceLog.info("event=teardown engine_running=\(engine.isRunning)")
         stopWatchdog()
+        stopPathMonitor()
         engine.inputNode.removeTap(onBus: 0)
         state.sync { cuePCM = nil }
         // Node operations belong to `audioOps`: these stops run after anything already queued there, and

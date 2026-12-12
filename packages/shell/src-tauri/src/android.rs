@@ -294,6 +294,17 @@ pub extern "system" fn Java_run_hundredfold_shell_voice_VoiceNative_nativeInterr
 }
 
 #[no_mangle]
+pub extern "system" fn Java_run_hundredfold_shell_voice_VoiceNative_nativeNetworkChanged(
+    _env: JNIEnv,
+    _class: JClass,
+    available: jboolean,
+) {
+    platform_event(Input::NetworkChanged {
+        available: available == JNI_TRUE,
+    });
+}
+
+#[no_mangle]
 pub extern "system" fn Java_run_hundredfold_shell_voice_VoiceNative_nativePermissionResult(
     _env: JNIEnv,
     _class: JClass,

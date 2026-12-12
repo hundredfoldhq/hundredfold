@@ -48,6 +48,36 @@ into the dead connection. Any lost connection (no close frame, `1006`, `4001`, a
 `?resume=1`) keeps that unheard part; a pause (`4000`) does not, since the user chose to stop listening. Additive: no
 protocol version bump.
 
+### Network changes: detecting a loss and reconnecting on its own
+
+A client that has had `ready` on a connection and loses it without an ending (no close frame, `1001`, `1006`,
+`1011`-`1014`, its keepalive watchdog, or a failed `ping`) does not end voice mode: it gets the connection back
+by itself, with no tap, as above (`4001` on the old socket if it will still take it, then `?resume=1`, `hello`,
+`resume` with `suspendedMs` = how long it was gone).
+
+- **Detecting.** The keepalive watchdog (2.5 intervals on the web, 3 natively) catches any silent connection.
+  Sooner when the device says its network changed: a lost network (the browser's `offline`, the platform's
+  "network lost") is a lost connection at once; a new or changed network (`online`, `navigator.connection`
+  `change`, the platform's "network available") with the socket still looking open sends `ping {id}` when
+  `ready.ping` is true, and nothing at all arriving within `VOICE_PING_TIMEOUT_MS` (3 s) is a lost connection.
+- **Retrying.** Attempts wait `VOICE_RECONNECT_BACKOFF_MS` (250 ms, 1, 2, 4, 8, then every 10 s); a network
+  coming back skips the wait. An attempt fails when its socket closes before `ready` or `ready` has not
+  arrived `VOICE_READY_TIMEOUT_MS` after the attempt began (counted from the dial, so a socket that never
+  opens cannot hold an attempt). A deliberate ending on an attempt (`1000`, `1005`, any `44xx`, a `detached`
+  frame) ends voice mode with its own reason, as on any connection. `VOICE_RECONNECT_GIVE_UP_MS` (120 s) after
+  the loss the client gives up and ends voice mode, saying so on screen and with the gave-up chime.
+- **Around the gap.** On the loss the client drops what it was playing (the gateway keeps what was not
+  reported played, and speaks it after `resume`, once) and sends no microphone audio until the new `ready`. An
+  utterance the gateway had not yet heard the end of when the connection went is discarded, never sent to the
+  engine; if the client was hearing the user at the loss (`vad.speaking`, a partial, push-to-talk held), it says
+  on screen that what they were saying was not sent.
+- **Gateway side.** The gateway sends a ws protocol ping every `keepaliveMs` and takes a socket that has answered
+  none for three intervals for dead (checked on the ping tick, so 30 to 40 s after the last thing it heard at
+  the default 10 s): it is ended as a lost connection (suspended, keeping what was unheard),
+  so a client that never comes back starts the resume window rather than holding a live attachment. A client
+  that comes back first, with `?resume=1`, takes over its own live attachment as above, never `4409`.
+- Never on a stop the user asked for, a pause (`4000`), a take-over, or a hang-up.
+
 ## Audio
 
 - **Up**: binary frames of PCM16LE mono at 16 kHz, 20 ms (640 bytes) each, max 4096
@@ -67,12 +97,13 @@ protocol version bump.
 | `playback_issue` | `kind: "stalled" \| "restarted" \| "failed" \| "recovered"`, `segmentId: number \| null`, `stalledMs`, `pendingMs`, `detail` | queued audio is not coming out of the client's output (`stalled`), the client restarted its output (`restarted`) or gave up (`failed`), or playback moved again (`recovered`). Only for the log, so a reply that was not heard can be explained: `detail` is a short `key=value` line (output state, route, underruns), never reply text. Additive: a gateway that predates it ignores the frame, and the gateway never answers it |
 | `resume` | `suspendedMs` | the client is back after a device suspension (FR-033) |
 | `bye` | | end voice mode |
+| `ping` | `id: number` | is this connection alive? Only to a gateway whose `ready` had `ping: true`; answered at once with `pong`. Additive: no protocol version bump |
 
 ## Frames, gateway → client (JSON)
 
 | `type` | Fields | Meaning |
 |---|---|---|
-| `ready` | `protocol`, `sessionId`, `input {encoding, sampleRate}`, `output {encoding, sampleRate}`, `stt {provider, partials}`, `tts {provider, voice}`, `onset {threshold, minSpeechMs}`, `cues? {enabled, volume}`, `backgrounding: "native" \| "steer" \| "none"`, `limits {maxUtteranceSeconds}`, `keepaliveMs?: number` | after `hello`; `keepaliveMs` is the interval of `keepalive` frames (10 s today), absent from older gateways |
+| `ready` | `protocol`, `sessionId`, `input {encoding, sampleRate}`, `output {encoding, sampleRate}`, `stt {provider, partials}`, `tts {provider, voice}`, `onset {threshold, minSpeechMs}`, `cues? {enabled, volume}`, `backgrounding: "native" \| "steer" \| "none"`, `limits {maxUtteranceSeconds}`, `keepaliveMs?: number`, `ping?: true` | after `hello`; `keepaliveMs` is the interval of `keepalive` frames (10 s today), absent from older gateways; `ping` says the gateway answers `ping` |
 | `vad` | `speaking: boolean` | the gateway's VAD state (UI only) |
 | `transcript` | `utteranceId`, `text`, `final` | partial or final |
 | `stop_playback` | `reason: "speech" \| "new_reply"` | stop playing and drop what is buffered: the gateway's VAD heard speech over playback before the client's onset did (`speech`), or a newer reply is about to be spoken and the older one is abandoned (`new_reply`). After a `new_reply` stop the next segments are meant to be heard at once: a client that drops audio for a short window after a stop (the native client's interruption guard) must not apply that window to `new_reply` |
@@ -116,6 +147,24 @@ function of frames it already receives, so there is no cue frame:
 | `thinking` | `turn.state` is `thinking`, or `working` after a `background` frame arrived during that `working` state |
 | `tool` | `turn.state` is `working` and no `background` frame arrived during it |
 
-A new `turn` frame clears the "moved to the background" mark. The sounds themselves are synthesised
+A new `turn` frame clears the "moved to the background" mark.
+
+**Connection alerts.** Three one-shot sounds tell the user about the connection itself. They are not loops,
+they are played on the cue path beside (not instead of) the loops, never through the speech player, and once
+each: never per retry attempt, never on a stop the user asked for, a pause, a take-over or a hang-up.
+
+| Alert | When | Recipe (same envelope as the cues) |
+|---|---|---|
+| `lost` | once, the moment a running connection is taken for lost and the client starts getting it back | two falling notes: 988 Hz at 30 ms for 140 ms, 659 Hz at 210 ms for 180 ms (390 ms) |
+| `reconnected` | once, on the `ready` that ends the outage | three rising notes: 659 Hz at 30 ms, 880 Hz at 140 ms (80 ms each), 1319 Hz at 250 ms for 110 ms (360 ms) |
+| `gave_up` | once, when the client stops trying | two low, long falling notes: 440 Hz at 30 ms for 200 ms, 330 Hz at 290 ms for 320 ms (610 ms) |
+
+They are distinct from the start cue (three equal 1760 Hz beeps) and the soft thinking and tool loops. They
+play even when `cues.enabled` is false, at `max(cues.volume, 0.3)`: the cue settings quiet the ambient progress
+sounds, and a silent lost connection is the failure these alerts exist to prevent. Alerts never overlap or cut
+each other: an alert asked for while another is sounding starts when that one ends (a reconnect inside the
+first 250 ms retry plays `lost` whole, then `reconnected`). Microphone audio stays held back until
+`reconnected` has finished, including any wait behind `lost`, and for the start cue's tail after it, as for
+the start cue. The sounds themselves are synthesised
 by the client (web: `packages/web/src/lib/voice/cues.ts`, native: `voice-core/src/cues.rs`), at a
-peak of `0.2 * volume` of full scale, and never go through the speech player.
+peak of `0.16 * volume` of full scale (`CUE_PEAK`), and never go through the speech player.

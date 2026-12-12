@@ -40,6 +40,8 @@ const PLAYBACK_DETAIL_MAX = 160;
 export const END_GRACE_MS = 20_000;
 /** A hang-up asked for in a turn that never ends (or was not in a turn at all) must not fire at the end of some later one. */
 export const END_REQUEST_TTL_MS = 5 * 60_000;
+/** A socket that has answered none of this many consecutive ws pings (one per keepalive interval) is dead. */
+export const KEEPALIVE_MISSES = 3;
 
 export interface AttachmentInit {
   id: string;
@@ -51,6 +53,8 @@ export interface AttachmentInit {
   deps: VoiceHubDeps;
   /** The attachment is over: remove it. */
   onEnd(attachment: VoiceAttachment): void;
+  /** This side found the socket dead (it answered no ping): treat it as a connection that was lost, with the resume window. */
+  onSocketLost(attachment: VoiceAttachment, socket: VoiceSocket): void;
 }
 
 export class VoiceAttachment {
@@ -63,8 +67,17 @@ export class VoiceAttachment {
   private readonly providers: VoiceProviderSet;
   private readonly deps: VoiceHubDeps;
   private readonly onEnd: (attachment: VoiceAttachment) => void;
+  private readonly onSocketLost: (attachment: VoiceAttachment, socket: VoiceSocket) => void;
   private mode: VoiceMode;
   private capture: UtteranceCapture | null = null;
+  /** Captures of a lost connection that still await the finals of utterances heard to their end; they close when done or at the end. */
+  private draining: UtteranceCapture[] = [];
+  /** When the current socket last answered a ws ping (or was attached): the liveness clock. */
+  private lastAliveAt = 0;
+  /** Pings sent since the socket last answered one. */
+  private unanswered = 0;
+  /** When anything last came in on the current socket (a pong, a frame, audio): what a reply cut off since then can be told apart by. */
+  private lastHeardAt = 0;
   private readonly voice: ReplyVoice;
   private readonly bargeIn: BargeIn;
   private readonly dispatcher: Dispatcher;
@@ -108,6 +121,7 @@ export class VoiceAttachment {
     this.providers = init.providers;
     this.deps = init.deps;
     this.onEnd = init.onEnd;
+    this.onSocketLost = init.onSocketLost;
     this.mode = init.config.mode;
     this.voice = new ReplyVoice({
       sessionId: init.sessionId,
@@ -144,6 +158,7 @@ export class VoiceAttachment {
 
   /** A JSON text frame from the client. */
   onText(raw: string): void {
+    this.lastHeardAt = this.deps.clock.now();
     const frame = parseClientFrame(raw);
     if (!frame) {
       this.trace.warn("frame_unreadable", { bytes: raw.length });
@@ -156,11 +171,13 @@ export class VoiceAttachment {
       this.trace.warn("frame_before_hello", { type: frame.type });
       return this.badFrame("The first frame must be hello.");
     }
+    if (frame.type === "ping") return this.onPing(frame);
     this.onFrame(frame);
   }
 
   /** A binary frame: client microphone audio. */
   onBinary(pcm: Buffer): void {
+    this.lastHeardAt = this.deps.clock.now();
     if (!this.hello) {
       this.trace.warn("audio_in_rejected", { reason: "before_hello", bytes: pcm.length });
       return this.badFrame("Audio before hello.");
@@ -180,10 +197,10 @@ export class VoiceAttachment {
   }
 
   /** A socket closed. Whether voice mode ends or waits for the client to come back; a stale socket's close changes nothing. */
-  onSocketClosed(socket: VoiceSocket, code: number): void {
+  onSocketClosed(socket: VoiceSocket, code: number): boolean {
     if (this.ended || this.socket !== socket) {
       this.trace.debug("socket_closed_stale", () => ({ code, ended: this.ended }));
-      return;
+      return false;
     }
     this.socket = null;
     this.stopKeepalive();
@@ -192,8 +209,17 @@ export class VoiceAttachment {
       code, bye: this.byeReceived, outcome: ends ? "end" : "suspend", client: this.clientKind, unplayed: this.voice.speaking(),
       open_ms: this.deps.clock.now() - this.startedAt,
     });
-    if (ends) return this.finish();
-    this.suspend(code !== USER_PAUSE_CLOSE);
+    if (ends) this.finish();
+    else this.suspend(code !== USER_PAUSE_CLOSE);
+    return true;
+  }
+
+  /** The socket answered a ws ping: it is alive. A stale socket's answer says nothing about this one. */
+  onPong(socket: VoiceSocket): void {
+    if (this.socket !== socket) return;
+    this.lastAliveAt = this.deps.clock.now();
+    this.lastHeardAt = this.lastAliveAt;
+    this.unanswered = 0;
   }
 
   /**
@@ -319,6 +345,7 @@ export class VoiceAttachment {
     this.cancelEndExpiry?.();
     this.cancelEndExpiry = null;
     this.capture?.close();
+    for (const draining of this.draining.splice(0)) draining.close();
     this.voice.close();
     this.onEnd(this);
   }
@@ -328,15 +355,30 @@ export class VoiceAttachment {
     if (this.suspendedAt !== null) return;
     this.suspendedAt = this.deps.clock.now();
     this.trace.info("suspended", { unplayed: this.voice.speaking(), audio_out_frames: this.audioOutFrames, audio_out_dropped: this.droppedOut });
-    this.capture?.close();
-    this.capture = null;
+    this.stopListening(keepUnheard);
     this.bargeIn.clear();
-    this.voice.suspend(keepUnheard);
+    this.voice.suspend(keepUnheard, this.lastHeardAt);
     // The utterance that held a pending hang-up died with the capture, and a grace timer has no client to wait on.
     this.endHeld = false;
     this.cancelEndGrace?.();
     this.cancelEndGrace = null;
     this.tryEnd();
+  }
+
+  /**
+   * The client is gone. With a lost connection (`keepUnheard`) an utterance whose end of speech was already heard is
+   * still recognised and sent once; the one still open is discarded, never sent. A pause drops both.
+   */
+  private stopListening(keepHeard: boolean): void {
+    const capture = this.capture;
+    this.capture = null;
+    // A pause drops everything still awaiting a final, those of an earlier lost connection included.
+    this.draining = this.draining.filter((old) => (keepHeard && old.inUtterance) || (old.close(), false));
+    if (!capture) return;
+    if (!keepHeard) return capture.close();
+    capture.endListening();
+    if (capture.inUtterance) this.draining.push(capture);
+    else capture.close();
   }
 
   // ── session events in ──────────────────────────────────────────────────────
@@ -449,11 +491,36 @@ export class VoiceAttachment {
   /** A `keepalive` frame every interval while a socket is attached, so the client can tell a quiet connection from a dead one. */
   private startKeepalive(): void {
     this.stopKeepalive();
+    this.lastAliveAt = this.deps.clock.now();
+    this.lastHeardAt = this.lastAliveAt;
+    this.unanswered = 0;
     const tick = (): void => {
+      const socket = this.socket;
+      // A socket that has answered none of the pings of the last three intervals is dead, whatever it still looks like here.
+      // Pings actually sent count too, so a gateway that was itself stalled past the limit (its pong still unread) is not mistaken for a dead client.
+      if (socket?.ping && this.unanswered >= KEEPALIVE_MISSES - 1 && this.deps.clock.now() - this.lastAliveAt >= KEEPALIVE_MISSES * VOICE_KEEPALIVE_MS) return this.dropDead(socket);
       this.send({ type: "keepalive" });
+      try {
+        this.unanswered += 1;
+        socket?.ping?.();
+      } catch {
+        // A socket mid-teardown: its close is on the way, or the next tick finds it silent.
+      }
       this.cancelKeepalive = this.deps.clock.setTimeout(tick, VOICE_KEEPALIVE_MS);
     };
     this.cancelKeepalive = this.deps.clock.setTimeout(tick, VOICE_KEEPALIVE_MS);
+  }
+
+  /** The socket answered no ping for three intervals: end it as a lost connection (suspend, keep what was unheard), and drop it. */
+  private dropDead(socket: VoiceSocket): void {
+    this.trace.warn("socket_dead", { silent_ms: this.deps.clock.now() - this.lastAliveAt, client: this.clientKind });
+    this.onSocketLost(this, socket);
+    try {
+      if (socket.terminate) socket.terminate();
+      else socket.close(1001, "unresponsive");
+    } catch {
+      // Already gone.
+    }
   }
 
   private stopKeepalive(): void {
@@ -461,7 +528,7 @@ export class VoiceAttachment {
     this.cancelKeepalive = null;
   }
 
-  private onFrame(frame: Exclude<VoiceClientFrame, { type: "hello" }>): void {
+  private onFrame(frame: Exclude<VoiceClientFrame, { type: "hello" | "ping" }>): void {
     switch (frame.type) {
       case "ptt_down": return this.capture?.pttDown();
       case "ptt_up": return this.capture?.pttUp();
@@ -498,6 +565,12 @@ export class VoiceAttachment {
     else this.trace.warn("client_playback_issue", fields);
   }
 
+  /** Is this connection alive? Answered at once, with the id as sent. */
+  private onPing(frame: Extract<VoiceClientFrame, { type: "ping" }>): void {
+    if (typeof frame.id !== "number" || !Number.isInteger(frame.id)) return this.badFrame("ping needs an integer id.");
+    this.send({ type: "pong", id: frame.id });
+  }
+
   private onResume(): void {
     const missed = this.voice.takeMissed();
     this.trace.info("client_resume", { missed_replies: missed.length });
@@ -521,6 +594,7 @@ export class VoiceAttachment {
       backgrounding: this.backgrounding(),
       limits: { maxUtteranceSeconds: this.config.limits.maxUtteranceSeconds },
       keepaliveMs: VOICE_KEEPALIVE_MS,
+      ping: true,
     };
   }
 
@@ -599,6 +673,8 @@ export class VoiceAttachment {
 
   private async handleFinal(utterance: FinishedUtterance): Promise<void> {
     if (this.ended) return;
+    // A capture kept past a lost connection is done once nothing it heard is awaited.
+    this.draining = this.draining.filter((old) => old.inUtterance || (old.close(), false));
     const phantom = utterance.text.trim() ? phantomReason(utterance, this.config.filter) : null;
     // Noise that got past the VAD is told to the client as an utterance with no words, the way silence is, and goes no further.
     const words = phantom === null ? utterance.text.trim() : "";

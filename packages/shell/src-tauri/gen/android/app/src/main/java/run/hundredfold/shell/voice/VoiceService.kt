@@ -45,6 +45,7 @@ class VoiceService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var deviceCallback: AudioDeviceCallback? = null
     private var recordingCallback: AudioManager.AudioRecordingCallback? = null
+    private var networkWatch: NetworkWatch? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -85,6 +86,8 @@ class VoiceService : Service() {
             VoiceBridge.attach(engine)
             // Diagnostics only: nothing here may fail a session whose audio is already up.
             runCatching { watchDevices() }
+            // Network hints for the session (a lost network, a new one), only while voice runs.
+            networkWatch = NetworkWatch(this).also { it.start() }
             runCatching { Log.i(TAG, "event=service_audio_started ms=${SystemClock.elapsedRealtime() - beganAt} ${audioManagerState()}") }
         } catch (error: Throwable) {
             Log.w(TAG, "event=service_start_failed ms=${SystemClock.elapsedRealtime() - beganAt} error=${error.javaClass.simpleName}")
@@ -105,6 +108,8 @@ class VoiceService : Service() {
 
     override fun onDestroy() {
         Log.i(TAG, "event=service_destroy has_audio=${audio != null} interrupted=${interruptedAt != 0L}")
+        networkWatch?.stop()
+        networkWatch = null
         VoiceBridge.detach(audio)
         audio?.stop()
         audio = null

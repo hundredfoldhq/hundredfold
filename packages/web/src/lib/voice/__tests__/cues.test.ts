@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { CUE_PATTERNS, CUE_PEAK, DEFAULT_CUE_SETTINGS, parseCueSettings, renderCueLoop, renderStartCue, START_CUE, START_CUE_MS, VoiceCuePlayer, wantedCue, type CueInputs, type VoiceCue } from "../cues"
+import { ALERT_MS, ALERT_PATTERNS, CUE_PATTERNS, CUE_PEAK, DEFAULT_CUE_SETTINGS, parseCueSettings, renderAlert, renderCueLoop, renderStartCue, START_CUE, START_CUE_MS, VoiceCuePlayer, wantedCue, type CueInputs, type VoiceAlert, type VoiceCue } from "../cues"
 import { FakeAudioContext } from "./fakes"
 
 const base: CueInputs = { settings: DEFAULT_CUE_SETTINGS, running: true, turn: "idle", hearing: false, speechAudible: false, toolBackgrounded: false }
@@ -267,5 +267,170 @@ describe("the start cue: three quick high beeps", () => {
     player.playStart(0.3)
     player.dispose()
     expect(ctx.sources[0].stoppedAt).not.toBeNull()
+  })
+})
+
+describe("the connection alerts", () => {
+  const RATE = 24_000
+  const zeroCrossings = (a: Float32Array, from: number, to: number) => {
+    let crossings = 0
+    for (let j = from + 1; j < to; j++) if (a[j] !== 0 && a[j - 1] !== 0 && Math.sign(a[j]) !== Math.sign(a[j - 1])) crossings++
+    return crossings
+  }
+  /** Where each sounding run of samples starts and ends, in ms, and its pitch. */
+  const notes = (a: Float32Array) => {
+    const out: Array<{ at: number; ms: number; hz: number }> = []
+    let from = -1
+    for (let i = 0; i <= a.length; i++) {
+      const on = i < a.length && a[i] !== 0
+      if (on && from < 0) from = i
+      if (!on && from >= 0) {
+        out.push({ at: Math.round((from * 1000) / RATE), ms: Math.round(((i - from) * 1000) / RATE), hz: zeroCrossings(a, from, i) / 2 / ((i - from) / RATE) })
+        from = -1
+      }
+    }
+    return out
+  }
+  const near = (hz: number, want: number) => Math.abs(hz - want) / want < 0.04
+
+  it("lost: two falling notes, 988 Hz at 30 ms for 140 ms then 659 Hz at 210 ms for 180 ms, 390 ms in all", () => {
+    const cue = renderAlert("lost", RATE)
+    expect(cue.length).toBe(Math.round(0.39 * RATE))
+    const [first, second, ...more] = notes(cue)
+    expect(more).toHaveLength(0)
+    expect([first.at, first.ms, second.at, second.ms]).toEqual([30, 140, 210, 180])
+    expect(near(first.hz, 988)).toBe(true)
+    expect(near(second.hz, 659)).toBe(true)
+  })
+
+  it("reconnected: three rising notes, 659 Hz at 30 ms and 880 Hz at 140 ms (80 ms each), 1319 Hz at 250 ms for 110 ms, 360 ms in all", () => {
+    const cue = renderAlert("reconnected", RATE)
+    expect(cue.length).toBe(Math.round(0.36 * RATE))
+    const found = notes(cue)
+    expect(found.map((n) => [n.at, n.ms])).toEqual([[30, 80], [140, 80], [250, 110]])
+    expect([659, 880, 1319].map((hz, i) => near(found[i].hz, hz))).toEqual([true, true, true])
+  })
+
+  it("gave_up: two low, long falling notes, 440 Hz at 30 ms for 200 ms then 330 Hz at 290 ms for 320 ms, 610 ms in all", () => {
+    const cue = renderAlert("gave_up", RATE)
+    expect(cue.length).toBe(Math.round(0.61 * RATE))
+    const found = notes(cue)
+    expect(found.map((n) => [n.at, n.ms])).toEqual([[30, 200], [290, 320]])
+    expect([440, 330].map((hz, i) => near(found[i].hz, hz))).toEqual([true, true])
+  })
+
+  it("ALERT_MS is where each pattern's last note ends", () => {
+    for (const alert of ["lost", "reconnected", "gave_up"] as const) {
+      const last = ALERT_PATTERNS[alert].blips.at(-1)!
+      expect(last.atMs + last.durMs).toBe(ALERT_MS[alert])
+      expect(ALERT_PATTERNS[alert].loopMs).toBe(ALERT_MS[alert])
+    }
+  })
+
+  it("none of them is the start cue's three equal 1760 Hz beeps", () => {
+    for (const alert of ["lost", "reconnected", "gave_up"] as const) {
+      expect(ALERT_PATTERNS[alert].blips.some((b) => b.hz === 1760)).toBe(false)
+      expect(renderAlert(alert, RATE)).not.toEqual(renderStartCue(RATE))
+    }
+  })
+
+  it("peaks at most 1 and starts and ends each note at zero (no click)", () => {
+    for (const alert of ["lost", "reconnected", "gave_up"] as const) {
+      const cue = renderAlert(alert, RATE)
+      expect(Math.max(...cue.map(Math.abs))).toBeLessThanOrEqual(1)
+      const first = ALERT_PATTERNS[alert].blips[0]
+      expect(cue[Math.round((first.atMs * RATE) / 1000)]).toBe(0)
+    }
+  })
+
+  it("renders the table of samples the native synthesiser must match (cues.rs holds the same recipes)", () => {
+    const tables: Record<VoiceAlert, [number, Array<[number, number]>]> = {
+      lost: [9360, [[800, 0.014892], [1500, 0.560287], [3500, 0.049737], [4200, 0], [5000, 0], [8000, 0.415471]]],
+      reconnected: [8640, [[800, 0.04424], [1500, 0.467823], [2000, 0.368503], [3800, 0.645524], [4500, -0.594304], [6200, -0.007812]]],
+      gave_up: [14640, [[800, 0.001579], [1500, 0.537597], [3000, -0.811778], [7500, 0.058803], [9000, 0.299114], [12000, 0.462191]]],
+    }
+    for (const alert of Object.keys(tables) as VoiceAlert[]) {
+      const cue = renderAlert(alert, RATE)
+      expect(cue.length).toBe(tables[alert][0])
+      for (const [index, expected] of tables[alert][1]) expect(Math.abs(cue[index] - expected)).toBeLessThan(1e-5)
+    }
+  })
+
+  it("is played once, not looped, beside a running loop, and returns how long it sounds", () => {
+    const ctx = new FakeAudioContext()
+    const player = new VoiceCuePlayer(ctx)
+    player.set("thinking", 0.3)
+    expect(player.playAlert("lost", 0.5)).toBe(ALERT_MS.lost)
+    expect(ctx.sources).toHaveLength(2)
+    expect(ctx.sources[1]).toMatchObject({ loop: false, startedAt: 0 })
+    expect(ctx.gains[1].gain.value).toBeCloseTo(CUE_PEAK * 0.5)
+    expect(ctx.sources[0].stoppedAt).toBeNull()
+    ctx.sources[1].finish()
+    expect(ctx.sources[1].disconnected).toBe(true)
+    expect(ctx.gains[1].disconnected).toBe(true)
+  })
+
+  it.each([["lost", 390], ["reconnected", 360], ["gave_up", 610]] as const)("%s reports %i ms", (alert, ms) => {
+    expect(new VoiceCuePlayer(new FakeAudioContext()).playAlert(alert, 0.3)).toBe(ms)
+  })
+
+  it("plays at no less than the default volume: a quieter or silent setting is lifted to it", () => {
+    const ctx = new FakeAudioContext()
+    const player = new VoiceCuePlayer(ctx)
+    player.playAlert("lost", 0)
+    player.playAlert("reconnected", 0.1)
+    player.playAlert("gave_up", 0.8)
+    expect(ctx.gains.map((g) => g.gain.value)).toEqual([CUE_PEAK * DEFAULT_CUE_SETTINGS.volume, CUE_PEAK * DEFAULT_CUE_SETTINGS.volume, CUE_PEAK * 0.8])
+  })
+
+  it("is cut off when the player is disposed", () => {
+    const ctx = new FakeAudioContext()
+    const player = new VoiceCuePlayer(ctx)
+    player.playAlert("gave_up", 0.3)
+    player.dispose()
+    expect(ctx.sources[0].stoppedAt).not.toBeNull()
+  })
+
+  it("an alert asked for while another sounds starts when that one ends, whole and in order, and reports the wait", () => {
+    const ctx = new FakeAudioContext()
+    const player = new VoiceCuePlayer(ctx)
+    expect(player.playAlert("lost", 0.3)).toBe(390)
+    ctx.currentTime = 0.25 // the first retry is 250 ms after the loss
+    expect(player.playAlert("reconnected", 0.3)).toBe(390 - 250 + 360)
+    expect(ctx.sources.map((s) => s.startedAt)).toEqual([0, 0.39])
+    expect(ctx.sources.every((s) => s.stoppedAt === null)).toBe(true)
+  })
+
+  it("a third alert queues behind both", () => {
+    const ctx = new FakeAudioContext()
+    const player = new VoiceCuePlayer(ctx)
+    player.playAlert("lost", 0.3)
+    player.playAlert("reconnected", 0.3)
+    ctx.currentTime = 0.1
+    expect(player.playAlert("gave_up", 0.3)).toBe(Math.round((0.39 + 0.36 + 0.61 - 0.1) * 1000))
+    expect(ctx.sources.map((s) => s.startedAt)).toEqual([0, 0.39, 0.75])
+  })
+
+  it("an alert asked for after the earlier one finished starts at once", () => {
+    const ctx = new FakeAudioContext()
+    const player = new VoiceCuePlayer(ctx)
+    player.playAlert("lost", 0.3)
+    ctx.currentTime = 5
+    expect(player.playAlert("reconnected", 0.3)).toBe(360)
+    expect(ctx.sources[1].startedAt).toBe(5)
+  })
+
+  it("a queued alert is cut with the player when it is disposed", () => {
+    const ctx = new FakeAudioContext()
+    const player = new VoiceCuePlayer(ctx)
+    player.playAlert("lost", 0.3)
+    player.playAlert("reconnected", 0.3)
+    player.dispose()
+    expect(ctx.sources.map((s) => s.stoppedAt !== null)).toEqual([true, true])
+  })
+
+  it("the start cue is unchanged: three equal 1760 Hz beeps, 340 ms", () => {
+    expect(START_CUE.blips.map((b) => b.hz)).toEqual([1760, 1760, 1760])
+    expect(START_CUE_MS).toBe(340)
   })
 })

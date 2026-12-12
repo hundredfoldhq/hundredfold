@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { VoiceServerFrame } from "@hundredfold/gateway-events"
-import { INITIAL_VOICE_STATE, RECONNECTING_NOTICE, voicePhase, voiceReducer, type VoiceAction, type VoiceUiState } from "../state"
+import { GAVE_UP_MESSAGE, INITIAL_VOICE_STATE, RECONNECTING_NOTICE, RECONNECTING_UNSENT_NOTICE, UNSENT_NOTICE, voicePhase, voiceReducer, type VoiceAction, type VoiceUiState } from "../state"
 
 const READY: VoiceServerFrame = {
   type: "ready", protocol: 1, sessionId: "s",
@@ -157,10 +157,29 @@ describe("endings", () => {
     // A notice of its own (replies missed while away) is not cleared by a later ready.
     const missed = run([frame({ type: "missed", messageIds: ["m"] }), frame(READY)], reconnecting)
     expect(missed.notice).toMatch(/while you were away/)
-    // One that gives up ends as a lost connection.
+    // One that gives up (it stops with no close code while still reconnecting) says it could not reconnect.
     const lost = run([{ type: "native-state", state: "stopped", reason: "socket_closed" }], reconnecting)
     expect(lost.status).toBe("off")
-    expect(lost.error).toBe("Voice connection lost.")
+    expect(lost.error).toBe(GAVE_UP_MESSAGE)
+    // A deliberate ending while reconnecting keeps its own reason.
+    const taken = run([{ type: "native-state", state: "stopped", reason: "socket_closed", code: 4409 }], reconnecting)
+    expect(taken.error).toMatch(/in use/)
+    const closed = run([{ type: "native-state", state: "stopped", reason: "socket_closed", code: 1000 }], reconnecting)
+    expect(closed.error).toBe("Voice connection lost.")
+  })
+
+  it("the shell's lost connection while the user was being heard says what they said was not sent, and keeps saying so once back", () => {
+    const reconnecting = run([{ type: "native-state", state: "connecting", reason: "reconnecting", unsent: true }], on())
+    expect(reconnecting.notice).toBe(RECONNECTING_UNSENT_NOTICE)
+    const back = run([frame(READY)], reconnecting)
+    expect(back.status).toBe("on")
+    expect(back.notice).toBe(UNSENT_NOTICE)
+    const gaveUp = run([{ type: "native-state", state: "stopped", reason: "socket_closed" }], reconnecting)
+    expect(gaveUp.error).toBe(GAVE_UP_MESSAGE)
+  })
+
+  it("a stop with no close code that is not a give-up is still a lost connection", () => {
+    expect(run([{ type: "native-state", state: "stopped", reason: "socket_closed" }], on()).error).toBe("Voice connection lost.")
   })
 
   it("a listener's pause held through a reconnection is still the listener's pause once the gateway is ready again", () => {
@@ -290,5 +309,37 @@ describe("the shell's pause the listener made", () => {
     const call: VoiceAction = { type: "native-state", state: "paused", reason: "interruption" }
     expect(run([userPause, call], on()).status).toBe("paused")
     expect(run([userPause, call, userPause], on()).status).toBe("user-paused")
+  })
+})
+
+describe("the browser's own reconnect", () => {
+  const working = (): VoiceUiState => run([frame({ type: "turn", state: "working", tool: "Bash" }), frame({ type: "vad", speaking: true }), frame({ type: "transcript", utteranceId: "u", text: "hi", final: false })], on())
+
+  it("shows connecting with the reconnecting notice, keeps what the cues need, and drops what the connection was carrying", () => {
+    const state = run([{ type: "reconnecting", unsent: false }], working())
+    expect(state).toMatchObject({ status: "connecting", turn: "idle", tool: null, vadSpeaking: false, partial: "", notice: RECONNECTING_NOTICE, error: null, needsTap: false })
+    expect(voicePhase(state)).toBe("connecting")
+    expect(state.ready).not.toBeNull()
+  })
+
+  it("says what the user was saying was not sent, until the gateway is ready, then keeps the part that is still true", () => {
+    const state = run([{ type: "reconnecting", unsent: true }], working())
+    expect(state.notice).toBe(RECONNECTING_UNSENT_NOTICE)
+    expect(run([frame(READY)], state)).toMatchObject({ status: "on", notice: UNSENT_NOTICE })
+    expect(run([frame(READY)], run([{ type: "reconnecting", unsent: false }], on())).notice).toBeNull()
+  })
+
+  it("does nothing once voice mode is off", () => {
+    expect(run([{ type: "reconnecting", unsent: true }], INITIAL_VOICE_STATE)).toBe(INITIAL_VOICE_STATE)
+  })
+
+  it("a failed outcome ends with the clear message", () => {
+    const state = run([{ type: "reconnecting", unsent: false }, { type: "failed", message: GAVE_UP_MESSAGE }], on())
+    expect(state).toMatchObject({ status: "off", error: "Voice connection lost. Couldn't reconnect.", notice: null })
+  })
+
+  it("a deliberate close while reconnecting ends with its own reason", () => {
+    const state = run([{ type: "reconnecting", unsent: false }, { type: "closed", code: 4404, reason: "", requested: false }], on())
+    expect(state).toMatchObject({ status: "off", error: "This chat no longer exists." })
   })
 })

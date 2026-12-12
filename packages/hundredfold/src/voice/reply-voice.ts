@@ -57,6 +57,10 @@ export interface MissedReply {
   text: string;
 }
 
+/** Replies cut off by a newer one are remembered this long, and this many, in case the client turns out to have been gone. */
+const SUPERSEDED_KEEP_MS = 5 * 60_000;
+const SUPERSEDED_MAX = 8;
+
 export class ReplyVoice {
   readonly pipeline: SpeechPipeline;
   private reply: Reply | null = null;
@@ -68,6 +72,12 @@ export class ReplyVoice {
   private suppress = false;
   private suspended = false;
   private readonly missed: MissedReply[] = [];
+  /**
+   * What a newer reply cut off before it was heard, with when. The cut is meant when the client was there to be told
+   * (`stop_playback`); if the connection turns out to have been dead since before it, the client never knew, and this
+   * is kept for the resume with the rest of what it missed.
+   */
+  private superseded: Array<{ at: number; missed: MissedReply }> = [];
   private ttsFailedFor: Exchange | null = null;
   private nextReplyId = 1;
   /** A reply the user cut off, whose stored message is told what was heard once it exists. */
@@ -222,6 +232,16 @@ export class ReplyVoice {
     this.options.send({ type: "stop_playback", reason: "new_reply" });
     this.recordCut(cut);
     for (const other of cut.others ?? []) this.recordCut(other);
+    // Oldest reply first: `others` are the replies older than the one `cut` names.
+    for (const part of [...(cut.others ?? []), cut]) this.rememberSuperseded(part);
+  }
+
+  private rememberSuperseded(cut: CutResult): void {
+    if (cut.unheard.length === 0) return;
+    const now = this.options.deps.clock.now();
+    const reply = this.replyOf(cut);
+    const messageId = reply ? this.resolveMessage(reply) : cut.unheardIds.find((id) => id !== undefined);
+    this.superseded = [...this.superseded.filter((entry) => now - entry.at < SUPERSEDED_KEEP_MS), { at: now, missed: { messageId, text: cut.unheard.join(" ") } }].slice(-SUPERSEDED_MAX);
   }
 
   /** The streamed reply a cut belongs to, when it is the one still streaming or the last that finished. */
@@ -339,10 +359,21 @@ export class ReplyVoice {
    * spoken never reached the client, so what it did not hear is collected too; a pause is the user choosing to stop
    * listening, and what they stopped is not played again.
    */
-  suspend(keepUnheard = false): void {
+  suspend(keepUnheard = false, lastHeardAt = Infinity): void {
     this.suspended = true;
     const cut = this.pipeline.cut(null, 0);
-    if (keepUnheard) for (const part of [cut, ...(cut.others ?? [])]) this.keepUnheard(part);
+    if (keepUnheard) {
+      // Replies cut off after the client was last known to be there: it was never told, so they are kept, oldest first.
+      // Hearing from the client after the cut proves it was alive then, not that it got the stop (it may be answering an earlier ping),
+      // so for about one round trip a cut reply the client never heard of is dropped here. Negligible on a working link.
+      for (const entry of this.superseded) {
+        if (entry.at <= lastHeardAt) continue;
+        this.trace.info("reply_missed", { chars: entry.missed.text.length, superseded: true });
+        this.missed.push(entry.missed);
+      }
+      for (const part of [cut, ...(cut.others ?? [])]) this.keepUnheard(part);
+    }
+    this.superseded = [];
     this.pipeline.hold();
   }
 

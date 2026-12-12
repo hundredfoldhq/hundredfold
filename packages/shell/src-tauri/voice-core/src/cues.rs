@@ -21,6 +21,47 @@ pub enum Cue {
     /// it is handed, so this loop is the beeps followed by silence, and the session stops it after
     /// `START_CUE_MS` (see `Session`), long before the loop comes round again.
     Start,
+    /// One-shot connection alerts (see `Cue::is_alert`): the loop is the notes followed by silence, and the
+    /// session stops it after `alert_ms()` plus `START_CUE_LATENCY_MS`, long before the loop comes round again.
+    /// Two falling notes, once, when a running connection is taken for lost.
+    Lost,
+    /// Three rising notes, once, on the `ready` that ends the outage.
+    Reconnected,
+    /// Two low, long falling notes, once, when the client stops trying to reconnect.
+    GaveUp,
+}
+
+impl Cue {
+    /// A connection alert: played even with cues off, at least at `ALERT_MIN_VOLUME`, once, never looped.
+    pub fn is_alert(self) -> bool {
+        matches!(self, Self::Lost | Self::Reconnected | Self::GaveUp)
+    }
+
+    /// How long an alert sounds: where its last note ends. `None` for the loops and the start cue.
+    /// Mirrors the web's alert lengths.
+    pub fn alert_ms(self) -> Option<u64> {
+        match self {
+            Self::Lost => Some(LOST_CUE_MS),
+            Self::Reconnected => Some(RECONNECTED_CUE_MS),
+            Self::GaveUp => Some(GAVE_UP_CUE_MS),
+            Self::Thinking | Self::Tool | Self::Start => None,
+        }
+    }
+}
+
+/// How long each connection alert sounds (its last note ends then). Mirrors `cues.ts`.
+pub const LOST_CUE_MS: u64 = 390;
+pub const RECONNECTED_CUE_MS: u64 = 360;
+pub const GAVE_UP_CUE_MS: u64 = 610;
+
+/// The quietest a connection alert plays: the cue settings quiet the ambient progress sounds, but a lost
+/// connection that nobody heard about is the failure the alerts exist to prevent.
+pub const ALERT_MIN_VOLUME: f32 = 0.3;
+
+/// The volume an alert plays at: `max(volume, 0.3)`, whatever the cue settings say.
+#[allow(clippy::manual_clamp)] // `max` takes the floor for a NaN too, where `clamp` would pass it on
+pub fn alert_volume(volume: f32) -> f32 {
+    volume.max(ALERT_MIN_VOLUME).min(1.0)
 }
 
 /// How long the start cue sounds: its last beep ends at 340 ms. Mirrors `START_CUE_MS` in `cues.ts`.
@@ -89,6 +130,9 @@ pub struct CueInputs {
     pub tool_backgrounded: bool,
     /// Voice mode has just started and the start cue is still sounding.
     pub starting: bool,
+    /// A connection alert is sounding (`Lost`, `Reconnected` or `GaveUp`). The session sets it only while
+    /// nothing holds the audio (no call, no pause).
+    pub alert: Option<Cue>,
 }
 
 /// Which cue should sound now, or `None`.
@@ -100,7 +144,14 @@ pub struct CueInputs {
 /// chip and the assistant is free to answer, so the thinking cue takes over until
 /// the turn ends. Background work that outlives the turn is silent. Nothing sounds
 /// while speech is audible, while the user is heard, or when cues are off.
+///
+/// A connection alert comes before everything and ignores the cue settings (off, quiet), the running
+/// flag (the connection is gone while it sounds) and the user being heard or speech audible (neither
+/// outlives the loss): it is the one sound that must be heard.
 pub fn wanted(input: &CueInputs) -> Option<Cue> {
+    if let Some(alert) = input.alert.filter(|cue| cue.is_alert()) {
+        return Some(alert);
+    }
     if !input.settings.enabled || input.settings.volume <= 0.0 || !input.running {
         return None;
     }
@@ -194,6 +245,59 @@ fn pattern(cue: Cue) -> Pattern {
                 },
             ],
         },
+        // Connection alerts. Pitches 988 Hz (B5), 659 Hz (E5), 880 Hz (A5), 1319 Hz (E6), 440 Hz (A4) and 330 Hz
+        // (E4): distinct from the three equal 1760 Hz start beeps and the soft thinking and tool loops. Each
+        // loop is padded with silence to 2 s so the session can stop it before it repeats.
+        Cue::Lost => Pattern {
+            loop_ms: 2000,
+            blips: &[
+                Blip {
+                    at_ms: 30,
+                    dur_ms: 140,
+                    hz: 988.0,
+                },
+                Blip {
+                    at_ms: 210,
+                    dur_ms: 180,
+                    hz: 659.0,
+                },
+            ],
+        },
+        Cue::Reconnected => Pattern {
+            loop_ms: 2000,
+            blips: &[
+                Blip {
+                    at_ms: 30,
+                    dur_ms: 80,
+                    hz: 659.0,
+                },
+                Blip {
+                    at_ms: 140,
+                    dur_ms: 80,
+                    hz: 880.0,
+                },
+                Blip {
+                    at_ms: 250,
+                    dur_ms: 110,
+                    hz: 1319.0,
+                },
+            ],
+        },
+        Cue::GaveUp => Pattern {
+            loop_ms: 2000,
+            blips: &[
+                Blip {
+                    at_ms: 30,
+                    dur_ms: 200,
+                    hz: 440.0,
+                },
+                Blip {
+                    at_ms: 290,
+                    dur_ms: 320,
+                    hz: 330.0,
+                },
+            ],
+        },
     }
 }
 
@@ -255,6 +359,7 @@ mod tests {
             speech_audible: false,
             tool_backgrounded: false,
             starting: false,
+            alert: None,
         }
     }
 
@@ -479,5 +584,163 @@ mod tests {
         assert_ne!(thinking.len(), tool.len());
         let notes = |v: &[f32]| v.windows(2).filter(|w| w[0] == 0.0 && w[1] != 0.0).count();
         assert!(notes(&tool) > notes(&thinking));
+    }
+
+    // ── connection alerts ───────────────────────────────────────────────────
+
+    /// The sounding runs of a loop (start and end in samples) and the pitch of each, by zero crossings.
+    fn notes(cue: Cue, rate: u32) -> Vec<(usize, usize, f64)> {
+        let samples = render_unit_loop(cue, rate);
+        let mut runs: Vec<(usize, usize)> = Vec::new();
+        let mut from: Option<usize> = None;
+        for (i, s) in samples.iter().enumerate() {
+            match (from, *s != 0.0) {
+                (None, true) => from = Some(i),
+                (Some(start), false) => {
+                    runs.push((start, i));
+                    from = None;
+                }
+                _ => {}
+            }
+        }
+        runs.into_iter()
+            .map(|(start, end)| {
+                let mut crossings = 0;
+                for i in start + 1..end {
+                    if (samples[i - 1] < 0.0) != (samples[i] < 0.0) {
+                        crossings += 1;
+                    }
+                }
+                let hz = f64::from(crossings) / 2.0 / ((end - start) as f64 / f64::from(rate));
+                (start, end, hz)
+            })
+            .collect()
+    }
+
+    fn ms(samples: usize, rate: u32) -> f64 {
+        samples as f64 * 1000.0 / f64::from(rate)
+    }
+
+    /// Each alert has the declared notes: where they start and end, and their pitch.
+    #[test]
+    fn the_alerts_have_the_contracts_notes_pitches_and_end_times() {
+        let rate = 48_000u32;
+        // (cue, [(start ms, end ms, Hz)], ends at)
+        type Table<'a> = [(Cue, &'a [(f64, f64, f64)], u64); 3];
+        let table: Table = [
+            (
+                Cue::Lost,
+                &[(30.0, 170.0, 988.0), (210.0, 390.0, 659.0)],
+                390,
+            ),
+            (
+                Cue::Reconnected,
+                &[
+                    (30.0, 110.0, 659.0),
+                    (140.0, 220.0, 880.0),
+                    (250.0, 360.0, 1319.0),
+                ],
+                360,
+            ),
+            (
+                Cue::GaveUp,
+                &[(30.0, 230.0, 440.0), (290.0, 610.0, 330.0)],
+                610,
+            ),
+        ];
+        for (cue, expected, ends) in table {
+            let found = notes(cue, rate);
+            assert_eq!(found.len(), expected.len(), "{cue:?} {found:?}");
+            for ((start, end, hz), (want_start, want_end, want_hz)) in found.iter().zip(expected) {
+                assert!((ms(*start, rate) - want_start).abs() < 1.0, "{cue:?} start");
+                assert!((ms(*end, rate) - want_end).abs() < 1.0, "{cue:?} end");
+                assert!(
+                    (hz - want_hz).abs() < want_hz * 0.03,
+                    "{cue:?}: {hz} Hz is not {want_hz}"
+                );
+            }
+            assert_eq!(cue.alert_ms(), Some(ends));
+            let last = found.last().unwrap().1;
+            assert!(
+                (ms(last, rate) - ends as f64).abs() < 1.0,
+                "{cue:?} ends at {}",
+                ms(last, rate)
+            );
+            // Silence from the end to the end of the 2 s loop, so it can be stopped before it repeats.
+            let unit = render_unit_loop(cue, rate);
+            assert_eq!(unit.len(), 2000 * 48);
+            assert!(unit[last..].iter().all(|s| *s == 0.0));
+        }
+    }
+
+    /// The pitch sets them apart: lost falls, reconnected rises, gave up is low and falls; none is the
+    /// start cue's 1760 Hz.
+    #[test]
+    fn the_alerts_fall_rise_and_fall_and_are_not_the_start_cue() {
+        let hz = |cue| notes(cue, 48_000).iter().map(|n| n.2).collect::<Vec<_>>();
+        let (lost, back, gave_up) = (hz(Cue::Lost), hz(Cue::Reconnected), hz(Cue::GaveUp));
+        assert!(lost[0] > lost[1]);
+        assert!(back[0] < back[1] && back[1] < back[2]);
+        assert!(gave_up[0] > gave_up[1] && gave_up[0] < 500.0);
+        for pitch in lost.iter().chain(&back).chain(&gave_up) {
+            assert!((pitch - 1760.0).abs() > 300.0);
+        }
+    }
+
+    /// Same envelope as the other cues: every note rises over its first 30 % and fades to zero.
+    #[test]
+    fn alert_notes_share_the_cue_envelope_and_the_level() {
+        for cue in [Cue::Lost, Cue::Reconnected, Cue::GaveUp] {
+            let rate = 24_000;
+            let unit = render_unit_loop(cue, rate);
+            for (start, end, _) in notes(cue, rate) {
+                assert!(unit[start].abs() < 0.01 && unit[end - 1].abs() < 0.01);
+                let peak = unit[start..end].iter().fold(0f32, |m, s| m.max(s.abs()));
+                assert!(peak > 0.9 && peak <= 1.0, "{cue:?} peak {peak}");
+            }
+            let pcm = render_loop(cue, 1.0);
+            let peak = pcm
+                .chunks_exact(2)
+                .map(|b| i16::from_le_bytes([b[0], b[1]]).unsigned_abs())
+                .max()
+                .unwrap();
+            assert!(
+                peak <= (CUE_PEAK * 32767.0).ceil() as u16 && peak > 1000,
+                "{cue:?} {peak}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_alert_sounds_whatever_the_settings_and_the_room_say() {
+        let mut quiet = input(Turn::Idle);
+        quiet.settings = CueSettings {
+            enabled: false,
+            volume: 0.0,
+        };
+        quiet.running = false;
+        quiet.hearing = true;
+        quiet.speech_audible = true;
+        quiet.alert = Some(Cue::Lost);
+        assert_eq!(wanted(&quiet), Some(Cue::Lost));
+        quiet.alert = Some(Cue::GaveUp);
+        assert_eq!(wanted(&quiet), Some(Cue::GaveUp));
+        // Before the start cue and the loops.
+        let mut busy = input(Turn::Thinking);
+        busy.starting = true;
+        busy.alert = Some(Cue::Reconnected);
+        assert_eq!(wanted(&busy), Some(Cue::Reconnected));
+        // Only the three alerts are alerts.
+        busy.alert = Some(Cue::Tool);
+        assert_eq!(wanted(&busy), Some(Cue::Start));
+    }
+
+    #[test]
+    fn an_alert_plays_at_least_at_a_third_of_full_volume() {
+        assert_eq!(alert_volume(0.0), 0.3);
+        assert_eq!(alert_volume(0.1), 0.3);
+        assert_eq!(alert_volume(0.3), 0.3);
+        assert_eq!(alert_volume(0.8), 0.8);
+        assert_eq!(alert_volume(5.0), 1.0);
     }
 }

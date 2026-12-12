@@ -19,6 +19,11 @@
 // playback (0 disables it, so the client's own onset detector does the work).
 // `--never-ready` reads `hello` and then stays silent, to exercise the client's
 // wait for `ready`.
+// `--think-ms N` holds the `thinking` turn for N ms before the reply (default 300), so the thinking cue can be heard.
+// `--ping` makes `ready` carry `ping: true` and `keepaliveMs` (and sends a keepalive every 10 s), and answers
+// `ping {id}` with `pong {id}`. `GET /blackhole?on=1` makes every open connection go dead without closing it
+// (nothing is sent, nothing is read) until `on=0`; connections opened meanwhile work, so a client that
+// reconnects gets through.
 // `GET /stats` reports the up-audio frames received, so a run can check that
 // audio kept arriving while the phone's screen was locked.
 
@@ -84,7 +89,7 @@ function rms(buffer) {
   return Math.sqrt(sum / samples) / 32768
 }
 
-export function createFakeVoiceServer({ port = 7790, logPath, replyWav, gatewayStopMs = 0, endSilenceMs = 800, neverReady = false, host = "127.0.0.1" } = {}) {
+export function createFakeVoiceServer({ port = 7790, logPath, replyWav, gatewayStopMs = 0, endSilenceMs = 800, neverReady = false, ping = false, thinkMs = 300, host = "127.0.0.1" } = {}) {
   const log = (event, detail = {}) => {
     const line = JSON.stringify({ t: new Date().toISOString(), event, ...detail })
     if (logPath) appendFileSync(logPath, line + "\n")
@@ -94,7 +99,7 @@ export function createFakeVoiceServer({ port = 7790, logPath, replyWav, gatewayS
     ? splitSegments(parseWav(readFileSync(replyWav)).pcm, 3)
     : syntheticReply()
   const tokens = new Map() // auth token -> device id
-  const state = { attachments: new Map() }
+  const state = { attachments: new Map(), blackhole: false }
   const totals = { upFrames: 0, sockets: 0 }
 
   const server = createServer((req, res) => {
@@ -116,6 +121,13 @@ export function createFakeVoiceServer({ port = 7790, logPath, replyWav, gatewayS
         res.end(JSON.stringify({ device: { id: device, name: "Android emulator" } }))
         log("paired", { device })
       })
+      return
+    }
+    if (req.method === "GET" && url.pathname === "/blackhole") {
+      state.blackhole = url.searchParams.get("on") === "1"
+      state.blackholeEpoch = (state.blackholeEpoch ?? 0) + 1
+      log("blackhole", { on: state.blackhole })
+      res.writeHead(200).end("{}")
       return
     }
     if (req.method === "GET" && url.pathname === "/stats") {
@@ -140,13 +152,19 @@ export function createFakeVoiceServer({ port = 7790, logPath, replyWav, gatewayS
       socket.destroy()
       return
     }
-    wss.handleUpgrade(req, socket, head, (ws) => connection(ws, match[1]))
+    wss.handleUpgrade(req, socket, head, (ws) => connection(ws, match[1], url.searchParams.get("resume") === "1"))
   })
 
-  function connection(ws, sessionId) {
-    log("socket_open", { sessionId })
+  function connection(ws, sessionId, resume = false) {
+    log("socket_open", { sessionId, resume })
     totals.sockets += 1
-    const send = (frame) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(frame))
+    // A connection opened while the blackhole is on is a fresh one and works: only the ones that were
+    // open when it went on are dead.
+    const deadAt = () => state.blackhole && ws.blackholeEpoch !== state.blackholeEpoch
+    ws.blackholeEpoch = state.blackholeEpoch
+    const send = (frame) => ws.readyState === ws.OPEN && !deadAt() && ws.send(JSON.stringify(frame))
+    let keepalive = null
+    if (ping) keepalive = setInterval(() => send({ type: "keepalive" }), 10_000)
     const s = {
       mode: "hands-free",
       pttDown: false,
@@ -174,7 +192,7 @@ export function createFakeVoiceServer({ port = 7790, logPath, replyWav, gatewayS
       const id = ++s.replyId
       s.playing = true
       send({ type: "turn", state: "thinking" })
-      await new Promise((r) => setTimeout(r, 300))
+      await new Promise((r) => setTimeout(r, thinkMs))
       if (id !== s.replyId) return
       send({ type: "turn", state: "speaking" })
       let seq = 0
@@ -255,6 +273,10 @@ export function createFakeVoiceServer({ port = 7790, logPath, replyWav, gatewayS
     }
 
     ws.on("message", (data, isBinary) => {
+      if (deadAt()) {
+        if (!isBinary) log("dead_connection_frame_ignored", { text: data.toString().slice(0, 60) })
+        return
+      }
       if (isBinary) {
         if (!s.ready) { send({ type: "error", code: "bad_frame", message: "audio before hello" }); return }
         if (s.mode === "push-to-talk" && !s.pttDown) return
@@ -279,6 +301,7 @@ export function createFakeVoiceServer({ port = 7790, logPath, replyWav, gatewayS
             input: { encoding: "pcm16", sampleRate: UP_RATE }, output: { encoding: "pcm16", sampleRate: DOWN_RATE },
             stt: { provider: "fake", partials: false }, tts: { provider: "fake", voice: null },
             onset: { threshold: 0.05, minSpeechMs: 200 }, backgrounding: "native", limits: { maxUtteranceSeconds: 60 },
+            ...(ping ? { keepaliveMs: 10_000, ping: true } : {}),
           })
           break
         case "ptt_down": s.pttDown = true; log("ptt_down"); break
@@ -305,11 +328,12 @@ export function createFakeVoiceServer({ port = 7790, logPath, replyWav, gatewayS
           log("playback_issue", { kind: frame.kind, segmentId: frame.segmentId, stalledMs: frame.stalledMs, pendingMs: frame.pendingMs, detail: frame.detail })
           break
         case "resume": log("resume", { suspendedMs: frame.suspendedMs }); break
+        case "ping": log("ping", { id: frame.id }); send({ type: "pong", id: frame.id }); break
         case "bye": log("bye"); ws.close(1000, "bye"); break
         default: log("unknown_frame", { type: frame.type })
       }
     })
-    ws.on("close", (code) => { s.replyId += 1; log("socket_close", { code, upFrames: s.upFrames }) })
+    ws.on("close", (code) => { if (keepalive) clearInterval(keepalive); s.replyId += 1; log("socket_close", { code, upFrames: s.upFrames }) })
   }
 
   return {
@@ -333,6 +357,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     gatewayStopMs: Number(arg("gateway-stop-ms", 0)),
     endSilenceMs: Number(arg("end-silence-ms", 800)),
     neverReady: process.argv.includes("--never-ready"),
+    ping: process.argv.includes("--ping"),
+    thinkMs: Number(arg("think-ms", 300)),
   })
   await fake.start()
   process.on("SIGTERM", () => fake.stop().then(() => process.exit(0)))

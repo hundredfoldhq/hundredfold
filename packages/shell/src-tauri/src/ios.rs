@@ -202,6 +202,12 @@ pub extern "C" fn hf_voice_on_user_pause() {
     platform_event(Input::UserPause);
 }
 
+/// The device's network was lost (`available` false), or came up or changed (true): `NWPathMonitor`.
+#[no_mangle]
+pub extern "C" fn hf_voice_on_network_changed(available: bool) {
+    platform_event(Input::NetworkChanged { available });
+}
+
 /// The listener resumed voice mode the same way (input unmuted, or the lock screen's play).
 #[no_mangle]
 pub extern "C" fn hf_voice_on_user_resume() {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { VOICE_KEEPALIVE_MS } from "../../shared/gateway-events.js";
 import { RESUME_WINDOW_MS } from "../hub.js";
 import { createHarness, OPERATOR, playedAll, SESSION, type Harness } from "./hub-harness.js";
 import { settle } from "./fakes.js";
@@ -158,7 +159,11 @@ describe("a client that lost its connection before the gateway noticed (?resume=
     // The old socket's own close comes late: it is stale and leaves the resumed conversation alone.
     h.hub.socketClosed(first.attachment, first.socket, 1006);
     expect(back.attachment.suspended).toBe(false);
-    h.clock.advance(RESUME_WINDOW_MS + 1);
+    // The window of the dead socket runs out while the new one is live and answering.
+    for (let waited = 0; waited <= RESUME_WINDOW_MS; waited += VOICE_KEEPALIVE_MS) {
+      h.clock.advance(VOICE_KEEPALIVE_MS);
+      back.attachment.onPong(back.socket);
+    }
     await h.reply("Still here.");
     expect(back.socket.ofType("segment_start").map((f) => f.text).slice(-1)).toEqual(["Still here."]);
   });

@@ -38,6 +38,19 @@ export const VOICE_MAX_INPUT_FRAME_BYTES = 4096
  */
 export const VOICE_KEEPALIVE_MS = 10_000
 
+/** How long a client waits for any message after a `ping` before it takes the connection for lost. */
+export const VOICE_PING_TIMEOUT_MS = 3_000
+
+/**
+ * Getting a lost connection back. The wait before each attempt to reconnect, by attempt (the last one repeats),
+ * and how long after the loss a client stops trying and ends voice mode. Web and native use the same values
+ * (`session.rs` mirrors them); the give-up is well inside the gateway's ten-minute resume window.
+ */
+export const VOICE_RECONNECT_BACKOFF_MS = [250, 1_000, 2_000, 4_000, 8_000, 10_000] as const
+export const VOICE_RECONNECT_GIVE_UP_MS = 120_000
+/** How long a reconnect attempt has to get `ready`, counted from the dial; then it counts as failed. */
+export const VOICE_READY_TIMEOUT_MS = 10_000
+
 export type VoiceMode = "hands-free" | "push-to-talk"
 export type VoiceClientKind = "web" | "native"
 
@@ -108,6 +121,16 @@ export interface VoiceByeFrame {
   type: "bye"
 }
 
+/**
+ * Is this connection still alive? Sent when the client has a reason to doubt it (the device's network changed)
+ * and only to a gateway whose `ready` said `ping: true`. The gateway answers with a `pong` carrying the same `id`
+ * at once; a client that hears nothing at all for {@link VOICE_PING_TIMEOUT_MS} takes the connection for lost.
+ */
+export interface VoicePingFrame {
+  type: "ping"
+  id: number
+}
+
 export type VoiceClientFrame =
   | VoiceHelloFrame
   | VoicePttFrame
@@ -116,6 +139,7 @@ export type VoiceClientFrame =
   | VoicePlaybackIssueFrame
   | VoiceResumeFrame
   | VoiceByeFrame
+  | VoicePingFrame
 
 // ── gateway → client ─────────────────────────────────────────────────────────
 
@@ -153,6 +177,14 @@ export interface VoiceReadyFrame {
    * Absent from gateways that predate keepalives: no watchdog then.
    */
   keepaliveMs?: number
+  /** The gateway answers a `ping` frame with a `pong`. Absent from gateways that predate it: never send them one. */
+  ping?: boolean
+}
+
+/** The answer to a client's `ping`, sent at once. */
+export interface VoicePongFrame {
+  type: "pong"
+  id: number
 }
 
 /** Sent every `ready.keepaliveMs` so a client can tell a quiet connection from a dead one. Carries no state. */
@@ -269,6 +301,7 @@ export type VoiceServerFrame =
   | VoiceErrorFrame
   | VoiceDetachedFrame
   | VoiceKeepaliveFrame
+  | VoicePongFrame
 
 /** WebSocket close codes the gateway uses on `/ws/voice`. */
 export const VOICE_CLOSE = {
