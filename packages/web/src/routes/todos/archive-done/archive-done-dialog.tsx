@@ -60,7 +60,7 @@ export function ArchiveDoneDialog({ department, onClose }: { department?: string
           {counts && archiveDoneQuestion(counts)}
         </DialogDescription>
         <p className="mt-2 text-[length:var(--text-footnote)] text-[var(--text-tertiary)]" data-testid="archive-done-scope">
-          Only the sessions of done Todos are archived. Open and cancelled Todos keep theirs.
+          Covers every done Todo of this board, whatever filters are on. Open and cancelled Todos keep their sessions.
         </p>
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={onClose} data-testid="archive-done-cancel">Cancel</Button>

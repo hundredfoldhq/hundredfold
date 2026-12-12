@@ -222,6 +222,73 @@ describe("a session that is busy when its Todo is done", () => {
     expect(pending.getPendingArchive(t.rootSession.id)).toBeUndefined();
   });
 
+  it("keeps a parent waiting while a delegate beneath it is still busy after the first one settles", async () => {
+    const t = await tree("Two delegates");
+    const first = await worker(null, { parent: t.rootSession.id });
+    const second = await worker(null, { parent: t.rootSession.id });
+    registry.updateSession(first.id, { status: "running" });
+    registry.updateSession(second.id, { status: "running" });
+    transition(t.child.id, "done", "operator", { human: true });
+    transition(t.root.id, "done", "operator", { human: true });
+    notifySessionSettled(registry.updateSession(first.id, { status: "idle" })!);
+    expectArchived([first.id]);
+    expectKept([t.rootSession.id, second.id]);
+    expect(pending.getPendingArchive(t.rootSession.id)).toBeDefined();
+    notifySessionSettled(registry.updateSession(second.id, { status: "idle" })!);
+    expectArchived([second.id, t.rootSession.id]);
+  });
+
+  it("is archived by the real settle of a turn, not only by a direct call to the listener", async () => {
+    const t = await tree("Real settle");
+    const turn = registry.beginSessionAttempt(t.childSession.id)!;
+    transition(t.child.id, "done", "operator", { human: true });
+    transition(t.root.id, "done", "operator", { human: true });
+    expectKept([t.childSession.id]);
+    const { settleTurn } = await import("../../sessions/turn/completion.js");
+    const silent = { started: async () => {}, delta: () => {}, notice: async () => {}, reply: async () => {}, waiting: async () => {}, settled: async () => {} };
+    await settleTurn({ sessionId: turn.id, attemptToken: turn.attemptToken!, outcome: "succeeded", result: "done", surface: silent as never });
+    expectArchived([t.childSession.id]);
+    expect(pending.getPendingArchive(t.childSession.id)).toBeUndefined();
+  });
+
+  it("is archived when its running turn is stopped, which writes no settle receipt", async () => {
+    const { parent, busy } = await (async () => {
+      const t = await tree("Stopped");
+      const busyChild = await worker(null, { parent: t.rootSession.id });
+      registry.updateSession(busyChild.id, { status: "running" });
+      transition(t.child.id, "done", "operator", { human: true });
+      transition(t.root.id, "done", "operator", { human: true });
+      return { parent: t.rootSession, busy: busyChild };
+    })();
+    expectKept([parent.id, busy.id]);
+    const { interruptSessionTurn } = await import("../session-interrupt.js");
+    interruptSessionTurn(context, registry.getSession(busy.id)!, "Interrupted: stopped", "Interrupted: stopped");
+    expectArchived([busy.id, parent.id]);
+  });
+
+  it("holds a child with an interim reply held, and the parent it will wake, until the reply is relayed", async () => {
+    const root = workItems.createWorkItem({ title: "Held reply root", status: "executing" });
+    const sub = workItems.createWorkItem({ title: "Held reply sub", status: "executing", parentId: root.id });
+    const parent = await worker(root.id);
+    const child = await worker(sub.id, { parent: parent.id });
+    expect(registry.holdInterimReply(child.id, { text: "progress so far", workItemId: sub.id, at: 1 }, 25)).toBe(true);
+    transition(sub.id, "done", "operator", { human: true });
+    transition(root.id, "done", "operator", { human: true });
+    expectKept([parent.id, child.id]);
+    expect(pending.getPendingArchive(child.id)).toBeDefined();
+    expect(pending.getPendingArchive(parent.id)).toBeDefined();
+    // The relay hands the parent its wake; the child can go, the parent waits for the turn that wake runs.
+    const { setHeldReplyRelay, flushHeldInterimReply } = await import("../../sessions/held-replies.js");
+    const parentKey = registry.getSession(parent.id)!.sessionKey;
+    setHeldReplyRelay({ maxChars: 1000, send: async () => { queuedKeys.add(parentKey); } });
+    expect(await flushHeldInterimReply(child.id)).toBe(true);
+    expectArchived([child.id]);
+    expectKept([parent.id]);
+    queuedKeys.clear();
+    notifySessionSettled(registry.updateSession(parent.id, { status: "idle" })!);
+    expectArchived([parent.id]);
+  });
+
   it("holds a parent that has a gateway wake parked in its durable queue, which the chat list's count leaves out", async () => {
     const { t, busyChild } = await parentOverBusyChild("Parked wake");
     const parent = registry.getSession(t.rootSession.id)!;
@@ -296,6 +363,19 @@ describe("a session that is busy when its Todo is done", () => {
     expect(pending.getPendingArchive(t.childSession.id)).toBeUndefined();
     notifySessionSettled(registry.updateSession(t.childSession.id, { status: "idle" })!);
     expectKept([t.childSession.id]);
+  });
+
+  it("is re-checked in one pass for several rows of one Todo", async () => {
+    const { t, busyChild } = await parentOverBusyChild("Sweep");
+    const second = await worker(null, { parent: t.rootSession.id });
+    registry.updateSession(second.id, { status: "running" });
+    // `second` went busy after the Todo was done: put its row where the sweep would find it.
+    pending.addPendingArchive(second.id, t.root.id);
+    registry.updateSession(busyChild.id, { status: "idle" });
+    registry.updateSession(second.id, { status: "idle" });
+    expect(recheckPendingArchives(env())).toBe(3);
+    expectArchived([busyChild.id, second.id, t.rootSession.id]);
+    expect(pending.listPendingArchives()).toEqual([]);
   });
 
   it("is re-checked at boot: archived when idle, dropped when its Todo is open or the session is gone", async () => {

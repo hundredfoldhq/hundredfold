@@ -43,7 +43,7 @@ describe("the Archive all button", () => {
     await waitFor(() => expect(message()).toBe("Archive 12 sessions from 3 done Todos? They stay searchable and can be unarchived."))
     expect(archiveDoneSessions).toHaveBeenCalledTimes(1)
     expect(archiveDoneSessions).toHaveBeenCalledWith({ department: "platform", dryRun: true })
-    expect(screen.getByTestId("archive-done-scope").textContent).toBe("Only the sessions of done Todos are archived. Open and cancelled Todos keep theirs.")
+    expect(screen.getByTestId("archive-done-scope").textContent).toBe("Covers every done Todo of this board, whatever filters are on. Open and cancelled Todos keep their sessions.")
     expect(confirm().disabled).toBe(false)
   })
 
