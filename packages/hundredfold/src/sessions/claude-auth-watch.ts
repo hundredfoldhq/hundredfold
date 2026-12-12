@@ -3,6 +3,7 @@ import { logger } from "../shared/logger.js";
 import { loadConfig } from "../shared/config.js";
 import { isRemoteTarget, resolveRemoteClaudeConfigDir, sshDestination } from "../shared/remote-target.js";
 import { resolveEmployeeClaudeProfile } from "../shared/claude-profile.js";
+import { remoteClaudeOutageScope } from "../shared/claude-auth-scope.js";
 import { recordEngineUnavailable } from "../shared/engine-health.js";
 import { readClaudeCredentialStatus, type ClaudeCredentialStatus } from "../shared/claude-auth.js";
 import {
@@ -12,7 +13,7 @@ import {
   claimClaudeAuthAlert,
   claudeExpiryTold,
   DEFAULT_LOGIN_WARNING_KEY,
-  isLoginExpiryWarned,
+  isLoginExpiredTold,
   claudeLaunchBlocked,
   markClaudeAuthAlerted,
   noteClaudeAuthFailure,
@@ -73,7 +74,7 @@ function claudeAuthTarget(employee: Employee | undefined, session?: ScopeSession
   );
   const own = typeof target.remoteClaudeConfigDir === "string" && target.remoteClaudeConfigDir.trim() !== "";
   const remoteDir = resolveRemoteClaudeConfigDir(target, own ? undefined : sharedRemoteConfigDir());
-  return { scope: `${sshDestination(target)}${remoteDir ? `:${remoteDir}` : ""}` };
+  return { scope: remoteClaudeOutageScope(sshDestination(target), remoteDir) };
 }
 
 /**
@@ -170,9 +171,9 @@ interface ClaudeAuthOutageEvent {
 }
 
 /** A named profile's credentials, read only to compare against an expiry already told; undefined when unreadable. */
-function profileStatus(profileDir: string): ClaudeCredentialStatus | undefined {
+function profileStatus(profileDir: string, now: Date): ClaudeCredentialStatus | undefined {
   try {
-    return readClaudeCredentialStatus({ configDir: profileDir, env: {} });
+    return readClaudeCredentialStatus({ now: now.getTime(), configDir: profileDir, env: {} });
   } catch {
     return undefined;
   }
@@ -184,17 +185,17 @@ function profileStatus(profileDir: string): ClaudeCredentialStatus | undefined {
  * quiet. A remote host's cannot be read here: its told expiry stands until the login watch reads the host again,
  * and that read closes the quiet outage when the login has moved, so the next refusal alerts.
  */
-function expiryAlreadyTold(scope: string, status: ClaudeCredentialStatus | undefined, profileDir: string | undefined): number | undefined {
+function expiryAlreadyTold(scope: string, status: ClaudeCredentialStatus | undefined, profileDir: string | undefined, now: Date): number | undefined {
   const pastTold = (s: ClaudeCredentialStatus | undefined, told: number | undefined): number | undefined =>
     s?.state === "refresh-expired" && s.refreshExpiresAt !== undefined && s.refreshExpiresAt === told ? told : undefined;
   if (scope === LOCAL_CLAUDE_AUTH_SCOPE) {
-    // The default login keeps the warning slot it always had.
+    // Told it has expired, not merely warned that it would: a heads-up is not the news that it stopped working.
     const told = status?.refreshExpiresAt;
-    return told !== undefined && isLoginExpiryWarned(DEFAULT_LOGIN_WARNING_KEY, told) ? pastTold(status, told) : undefined;
+    return told !== undefined && isLoginExpiredTold(DEFAULT_LOGIN_WARNING_KEY, told) ? pastTold(status, told) : undefined;
   }
   const told = claudeExpiryTold(scope);
   if (told === undefined) return undefined;
-  if (scope.startsWith(`${LOCAL_CLAUDE_AUTH_SCOPE}:`)) return profileDir ? pastTold(profileStatus(profileDir), told) : undefined;
+  if (scope.startsWith(`${LOCAL_CLAUDE_AUTH_SCOPE}:`)) return profileDir ? pastTold(profileStatus(profileDir, now), told) : undefined;
   return told;
 }
 
@@ -225,7 +226,7 @@ function raiseClaudeAuthOutage({ scope, note, status, reason, kind, profileDir }
   }
   logger.error(`Claude authentication is down on ${scope}: ${reason} — alerting the operator`);
   // The login watch already told the operator this login expired; a second message about the same expiry is noise.
-  const told = expiryAlreadyTold(scope, status, profileDir);
+  const told = expiryAlreadyTold(scope, status, profileDir, now);
   if (told !== undefined) {
     logger.info(`Claude login on ${scope} is past an expiry the operator was already told about; no second alert`);
     markClaudeAuthAlerted(scope, now, told);

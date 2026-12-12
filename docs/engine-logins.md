@@ -44,8 +44,8 @@ The 15-minute engine-health tick, and each refused turn, send through the operat
 `claudeAuth` category of `notifications.events`):
 
 - **A stated expiry**: one message when it comes inside 48 hours, naming the engine, profile and host, the time
-  left and the command that renews it. Already past: one message, as expired. A new login moves the expiry and
-  re-arms the next warning. The default Claude login keeps the warning slot it had, so upgrading does not repeat
+  left and the command that renews it. When the date passes, one more message says it has expired, whether or not
+  the heads-up went first. A new login moves the expiry and re-arms both. The default Claude login keeps the warning slot it had, so upgrading does not repeat
   a warning already sent.
 - **An outage** (refused, or signed out with no date) on Codex, opencode and the other engines: one message when
   it opens. It closes when a turn on the login succeeds or its credentials change, and the next outage alerts

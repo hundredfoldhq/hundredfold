@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { remoteClaudeOutageScope } from "./claude-auth-scope.js";
 import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
@@ -134,7 +135,7 @@ async function localClaudeStatus(profile: ClaudeProfile, now: Date): Promise<Cla
 
 /** The scope the Claude outage ledger keeps this account under (`claudeAuthScope`). */
 export function claudeOutageScope(info: Pick<ClaudeAccountInfo, "key" | "profile" | "remote">): string {
-  if (info.remote) return `${info.remote.destination}${info.remote.configDir ? `:${info.remote.configDir}` : ""}`;
+  if (info.remote) return remoteClaudeOutageScope(info.remote.destination, info.remote.configDir);
   return info.profile ? `${LOCAL_CLAUDE_AUTH_SCOPE}:${info.profile.key}` : LOCAL_CLAUDE_AUTH_SCOPE;
 }
 

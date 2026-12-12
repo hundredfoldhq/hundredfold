@@ -41,6 +41,9 @@ export interface OutageStore {
   /** The expiry (unix ms) the operator was last warned about, per login key, for every other login. A new login
    *  moves its expiry, so the next expiry warns again. */
   loginExpiryWarnedFor?: Record<string, number>;
+  /** Per login key (the default Claude login included): the expiry (unix ms) the operator has been told is now PAST.
+   *  Separate from the heads-up above: a login warned 48 h ahead is told again, once, when the date actually passes. */
+  loginExpiredToldFor?: Record<string, number>;
   /** Per Claude outage scope: the stated expiry (unix ms) that scope's login is past and that the operator has been
    *  told about. Written by the login watch, read when a turn on that scope fails. */
   expiryToldFor?: Record<string, number>;
@@ -74,11 +77,13 @@ export function readStore(): OutageStore {
     const warned = parsed.refreshExpiryWarnedFor;
     const perLogin = parseWarnings(parsed.loginExpiryWarnedFor);
     const told = parseWarnings(parsed.expiryToldFor);
+    const expired = parseWarnings(parsed.loginExpiredToldFor);
     return {
       outages: parseOutages(parsed.outages),
       ...(typeof warned === "number" ? { refreshExpiryWarnedFor: warned } : {}),
       ...(Object.keys(perLogin).length > 0 ? { loginExpiryWarnedFor: perLogin } : {}),
       ...(Object.keys(told).length > 0 ? { expiryToldFor: told } : {}),
+      ...(Object.keys(expired).length > 0 ? { loginExpiredToldFor: expired } : {}),
     };
   } catch {
     return { outages: {} };

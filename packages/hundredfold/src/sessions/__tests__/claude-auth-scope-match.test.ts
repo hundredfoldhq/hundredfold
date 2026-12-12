@@ -50,6 +50,24 @@ describe("claudeAuthScope and claudeOutageScope name the same login", () => {
     expect(watch).toBe(turn);
   });
 
+  it("a remote directory spelled with a trailing slash, joined to a declared account on the same directory", () => {
+    const config = { engines: { default: "claude", claude: { accounts: { box: { remoteHost: "buildbox", remoteUser: "dev", configDir: "/home/dev/.claude-work" } } } } } as unknown as HundredfoldConfig;
+    const { turn, watch } = scopes({ ...base, remoteHost: "buildbox", remoteUser: "dev", remoteClaudeConfigDir: "/home/dev/.claude-work/" } as Employee, config);
+    expect(turn).toBe("dev@buildbox:/home/dev/.claude-work");
+    expect(watch).toBe(turn);
+  });
+
+  it("a session moved onto a declared remote account", () => {
+    const config = { engines: { default: "claude", claude: { accounts: { box: { remoteHost: "buildbox", remoteUser: "dev", configDir: "/home/dev/.claude-b/" } } } } } as unknown as HundredfoldConfig;
+    hoisted.config = config;
+    const employee = { ...base, remoteHost: "buildbox", remoteUser: "dev" } as Employee;
+    const info = claudeAccountsFor([employee], config).find((account) => account.remote?.configDir?.startsWith("/home/dev/.claude-b"));
+    if (!info) throw new Error("no declared account");
+    const turn = claudeAuthScope(employee, { transportMeta: { engineOverride: { originalAccount: "claude@dev@buildbox", substituteAccount: info.key, substituteConfigDir: "/home/dev/.claude-b" } } as never });
+    expect(turn).toBe("dev@buildbox:/home/dev/.claude-b");
+    expect(claudeOutageScope(info)).toBe(turn);
+  });
+
   it("a local named profile and the default login", () => {
     const named = scopes({ ...base, claudeConfigDir: "/home/me/.claude-work" } as Employee, cfg());
     expect(named.turn).toMatch(/^local:[0-9a-f]{8}$/);

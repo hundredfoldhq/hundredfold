@@ -8,15 +8,17 @@ import { rosterClaudeAccounts, rosterEmployees } from "../shared/engine-limits-a
 import {
   activeClaudeAuthOutage,
   claimClaudeAuthAlert,
+  claimLoginExpiredNotice,
   claimLoginExpiryWarning,
   clearClaudeExpiryTold,
-  isLoginExpiryWarned,
+  isLoginExpiredTold,
   markClaudeAuthAlerted,
   noteClaudeExpiryTold,
   noteClaudeAuthFailure,
   noteClaudeAuthOk,
   noteClaudeAuthSkipped,
   releaseClaudeAuthAlert,
+  releaseLoginExpiredNotice,
   releaseLoginExpiryWarning,
 } from "../shared/claude-auth-outage.js";
 import {
@@ -63,15 +65,24 @@ function tell(message: string, onResult?: (sent: boolean) => void): void {
   }
 }
 
-function announceExpiry(login: EngineLogin, now: Date, claudeScope: string | undefined): void {
-  const expiresAt = login.expiresAt ? Date.parse(login.expiresAt) : NaN;
-  if (!Number.isFinite(expiresAt) || !claimLoginExpiryWarning(login.key, expiresAt)) return;
+/** The heads-up: a stated expiry inside the window, said once per expiry date. */
+function announceExpiring(login: EngineLogin, expiresAt: number, now: Date): void {
+  if (!claimLoginExpiryWarning(login.key, expiresAt)) return;
   const message = loginExpiryWarning(login, now);
   logger.warn(message);
-  // One warning per expiry: if it did not land, hand it back so the next pass tries again, and let a refused turn speak.
+  // One warning per expiry: if it did not land, hand it back so the next pass tries again.
+  tell(message, (sent) => { if (!sent) releaseLoginExpiryWarning(login.key, expiresAt); });
+}
+
+/** The date has passed: said once per expiry date, whether or not a heads-up went before it. */
+function announceExpired(login: EngineLogin, expiresAt: number, now: Date, claudeScope: string | undefined): void {
+  if (!claimLoginExpiredNotice(login.key, expiresAt)) return;
+  const message = loginExpiryWarning(login, now);
+  logger.warn(message);
+  // If it did not land, hand it back so the next pass tries again, and let a refused turn speak meanwhile.
   tell(message, (sent) => {
     if (sent) return;
-    releaseLoginExpiryWarning(login.key, expiresAt);
+    releaseLoginExpiredNotice(login.key, expiresAt);
     if (claudeScope !== undefined) clearClaudeExpiryTold(claudeScope, expiresAt);
   });
 }
@@ -89,17 +100,24 @@ function announceOutage(login: EngineLogin, reason: string | undefined, now: Dat
 type ClaudeScopes = ReadonlyMap<string, string>;
 
 /**
- * A stated expiry inside the window, or past: said once per expiry date. For Claude, a login whose outage the Claude
- * path already holds open (it has told, or is about to tell, the operator) is marked told and not announced again.
+ * A stated expiry inside the window gets its heads-up; one already past gets its own "has expired" message, even after
+ * a heads-up for the same date. For Claude, a login whose outage the Claude path already holds open (it has told, or is
+ * about to tell, the operator) is marked told and not announced again.
  */
 function considerExpiry(login: EngineLogin, now: Date, claudeScopes: ClaudeScopes): void {
   if ((login.state !== "expiring" && login.state !== "expired") || login.expiresAt === undefined) return;
-  const claudeScope = login.engine === "claude" ? claudeScopes.get(login.key) : undefined;
-  if (login.state === "expired" && claudeScope !== undefined && activeClaudeAuthOutage(claudeScope)) {
-    claimLoginExpiryWarning(login.key, Date.parse(login.expiresAt));
+  const expiresAt = Date.parse(login.expiresAt);
+  if (!Number.isFinite(expiresAt)) return;
+  if (login.state === "expiring") {
+    announceExpiring(login, expiresAt, now);
     return;
   }
-  announceExpiry(login, now, claudeScope);
+  const claudeScope = login.engine === "claude" ? claudeScopes.get(login.key) : undefined;
+  if (claudeScope !== undefined && activeClaudeAuthOutage(claudeScope)) {
+    claimLoginExpiredNotice(login.key, expiresAt);
+    return;
+  }
+  announceExpired(login, expiresAt, now, claudeScope);
 }
 
 /**
@@ -112,7 +130,7 @@ function considerExpiry(login: EngineLogin, now: Date, claudeScopes: ClaudeScope
 function trackClaudeExpiry(login: EngineLogin, claudeScope: string): void {
   if (login.state === "unknown") return;
   const expiresAt = login.expiresAt ? Date.parse(login.expiresAt) : NaN;
-  if (login.state === "expired" && Number.isFinite(expiresAt) && isLoginExpiryWarned(login.key, expiresAt)) {
+  if (login.state === "expired" && Number.isFinite(expiresAt) && isLoginExpiredTold(login.key, expiresAt)) {
     noteClaudeExpiryTold(claudeScope, expiresAt);
     return;
   }

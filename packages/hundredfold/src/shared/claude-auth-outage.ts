@@ -295,3 +295,27 @@ export function clearClaudeExpiryTold(scope: string, expiresAt?: number): void {
 export function claudeExpiryTold(scope: string): number | undefined {
   return readStore().expiryToldFor?.[scope];
 }
+
+/**
+ * Take the one "has expired" message this login's expiry gets. Kept apart from the heads-up (`claimLoginExpiryWarning`):
+ * "expires in 20 h" is not "it has stopped working", and the operator must hear the second when the date passes.
+ */
+export function claimLoginExpiredNotice(key: string, expiresAt: number): boolean {
+  const store = readStore();
+  if (store.loginExpiredToldFor?.[key] === expiresAt) return false;
+  writeStore({ ...store, loginExpiredToldFor: { ...store.loginExpiredToldFor, [key]: expiresAt } });
+  return true;
+}
+
+/** The "has expired" message did not land: let the next pass, or a refused turn, say it. */
+export function releaseLoginExpiredNotice(key: string, expiresAt: number): void {
+  const store = readStore();
+  if (store.loginExpiredToldFor?.[key] !== expiresAt) return;
+  const { [key]: _dropped, ...kept } = store.loginExpiredToldFor;
+  writeStore({ ...store, loginExpiredToldFor: kept });
+}
+
+/** Whether the operator has been told this login is past this expiry (not merely warned that it is coming). */
+export function isLoginExpiredTold(key: string, expiresAt: number): boolean {
+  return readStore().loginExpiredToldFor?.[key] === expiresAt;
+}

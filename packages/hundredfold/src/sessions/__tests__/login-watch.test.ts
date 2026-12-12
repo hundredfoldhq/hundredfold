@@ -560,3 +560,82 @@ describe("Claude: one alert for one expired login, on every profile and account,
     });
   });
 });
+
+describe("Claude: warned ahead, then the date passes, then turns are refused", () => {
+  const AUTH_FAILED = "Interactive turn failed: authentication_failed";
+  // The login's refresh token expires at NOW; the heads-up goes out 20 h before, the failure comes 2 h after.
+  const EXPIRES = NOW.getTime();
+  const BEFORE = at(-20 * HOUR);
+  const AFTER = at(2 * HOUR);
+  const creds = (configDir: string, live: boolean) => {
+    fs.mkdirSync(configDir, { recursive: true });
+    fs.writeFileSync(path.join(configDir, ".credentials.json"), JSON.stringify({
+      claudeAiOauth: { accessToken: "sk-ant-oat01-A", refreshToken: "sk-ant-ort01-R", expiresAt: live ? EXPIRES - 14 * HOUR : EXPIRES - HOUR, refreshTokenExpiresAt: EXPIRES },
+    }));
+  };
+
+  const cases = [
+    { name: "the default login", employee: () => ({ name: "d", department: "d", rank: "senior", engine: "claude", persona: "" }) as Employee, turnAs: () => undefined, configDir: () => path.join(dir, "claude"), remote: false },
+    { name: "a named profile", employee: () => ({ name: "w", department: "d", rank: "senior", engine: "claude", persona: "", claudeConfigDir: path.join(dir, "claude-work") }) as Employee, turnAs: undefined, configDir: () => path.join(dir, "claude-work"), remote: false },
+    { name: "a remote account", employee: () => ({ name: "r", department: "d", rank: "senior", engine: "claude", persona: "", remoteHost: "buildbox", remoteUser: "dev" }) as Employee, turnAs: undefined, configDir: () => "", remote: true },
+  ];
+
+  it("the default login: a launch preflight refuses after the date, and says it stopped working", async () => {
+    registerAccountRoster(() => [cases[0].employee()]);
+    creds(cases[0].configDir(), true);
+    await checkEngineLogins(config(), BEFORE);
+    settle();
+    creds(cases[0].configDir(), false);
+    expect(refuseClaudeLaunch(undefined, AFTER)).toBeDefined();
+    settle();
+    await checkEngineLogins(config(), at(3 * HOUR));
+    settle();
+    expect(hoisted.sent).toHaveLength(2);
+    expect(hoisted.sent[1]).toContain("Claude authentication failed");
+  });
+
+  for (const c of cases) {
+    const setUp = () => {
+      registerAccountRoster(() => [c.employee()]);
+      if (c.remote) {
+        registerRemoteLoginReader(async () => ({ claude: { "": { found: true, hasAccess: true, hasRefresh: true, accessExpiresAt: EXPIRES - HOUR, refreshExpiresAt: EXPIRES } } }));
+      } else {
+        creds(c.configDir(), true);
+      }
+    };
+    const turnEmployee = () => (c.turnAs ? c.turnAs() : c.employee());
+
+    it(`${c.name}: the watcher says it has expired, and the refused turn adds nothing`, async () => {
+      setUp();
+      await checkEngineLogins(config(), BEFORE);
+      settle();
+      expect(hoisted.sent).toHaveLength(1);
+      expect(hoisted.sent[0]).toContain("expires in 20 h");
+      if (!c.remote) creds(c.configDir(), false);
+      await checkEngineLogins(config(), AFTER);
+      settle();
+      observeClaudeTurnOutcome(turnEmployee(), AUTH_FAILED, at(2 * HOUR + 60_000));
+      settle();
+      await checkEngineLogins(config(), at(3 * HOUR));
+      settle();
+      expect(hoisted.sent).toHaveLength(2);
+      expect(hoisted.sent[1]).toContain("expired 2 h ago");
+    });
+
+    it(`${c.name}: the refused turn says it stopped working, and the watcher adds nothing`, async () => {
+      setUp();
+      await checkEngineLogins(config(), BEFORE);
+      settle();
+      if (!c.remote) creds(c.configDir(), false);
+      observeClaudeTurnOutcome(turnEmployee(), AUTH_FAILED, AFTER);
+      settle();
+      await checkEngineLogins(config(), at(2 * HOUR + 60_000));
+      settle();
+      await checkEngineLogins(config(), at(3 * HOUR));
+      settle();
+      expect(hoisted.sent).toHaveLength(2);
+      expect(hoisted.sent[0]).toContain("expires in 20 h");
+      expect(hoisted.sent[1]).toContain("Claude authentication failed");
+    });
+  }
+});
