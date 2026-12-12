@@ -2,7 +2,7 @@ import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { SessionQueue } from "../sessions/queue.js";
 import { addSessionSettledListener } from "../sessions/settled-listeners.js";
 import { deletePendingArchivesOfRoot } from "../sessions/todo-archive-pending.js";
-import { archiveDoneTodoTree, archivePendingSession, createBusyCheck, recheckPendingArchives, type TodoArchiveEnv } from "../sessions/todo-archive.js";
+import { archiveDoneTodoTree, archiveSettledSession, createBusyCheck, recheckPendingArchives, type TodoArchiveEnv } from "../sessions/todo-archive.js";
 import { addTodoCommittedStatusListener } from "../work-items/live-events.js";
 
 /**
@@ -33,7 +33,7 @@ export function startTodoDoneArchive(env: TodoArchiveEnv): () => void {
     else if (fromStatus === "done") deletePendingArchivesOfRoot(item.id);
   });
   const removeSettledListener = addSessionSettledListener((session) => {
-    archivePendingSession(session.id, env);
+    archiveSettledSession(session, env);
   });
   // A restart can have ended the turn a waiting session was held by.
   try { recheckPendingArchives(env); } catch { /* the sweep below tries again */ }

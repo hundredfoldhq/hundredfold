@@ -3,7 +3,6 @@ import type { GatewayEmit } from '../shared/gateway-events.js';
 import type { Session } from '../shared/types.js';
 import { getWorkItem } from '../work-items/store.js';
 import { employeeSessionsTable } from '../work-items/employee-sessions.js';
-import { countPendingQueueItemsByKey } from './queue-item-registry.js';
 import { archiveSession, getSession, listSessions } from './registry.js';
 import { reportedSessionStatus } from './background-work.js';
 import { addPendingArchive, deletePendingArchive, getPendingArchive, listPendingArchives } from './todo-archive-pending.js';
@@ -29,15 +28,29 @@ export interface TodoArchiveEnv {
   pendingInMemory: (sessionKey: string) => number;
 }
 
-/** Running or waiting (background work included), or holding queued work. */
+/**
+ * What a session is about to run, from the database: every turn parked for its key, the gateway's own
+ * callback wakes included (a child's report to its parent), and every report not yet accepted into a queue.
+ * The operator-visible count the chat list shows leaves the internal ones out; a wake is exactly what must hold
+ * a session back here.
+ */
+function parkedWork(): { keys: Set<string>; sessions: Set<string> } {
+  const db = initDb();
+  return {
+    keys: new Set(db.prepare("SELECT DISTINCT session_key FROM queue_items WHERE status = 'pending'").pluck().all() as string[]),
+    sessions: new Set(db.prepare("SELECT DISTINCT target_session_id FROM callback_deliveries WHERE status = 'pending'").pluck().all() as string[]),
+  };
+}
+
+/** Running or waiting (background work included), or about to run something. */
 export function createBusyCheck(env: Pick<TodoArchiveEnv, 'pendingInMemory'>): TodoArchiveEnv['busyCheck'] {
   return () => {
-    const queued = countPendingQueueItemsByKey();
+    const parked = parkedWork();
     return (session) => {
       const status = reportedSessionStatus(session);
       if (status === 'running' || status === 'waiting') return true;
       const key = session.sessionKey || session.sourceRef;
-      return (queued.get(key) ?? 0) > 0 || env.pendingInMemory(key) > 0;
+      return parked.keys.has(key) || parked.sessions.has(session.id) || env.pendingInMemory(key) > 0;
     };
   };
 }
@@ -174,28 +187,35 @@ export function archiveDoneTodoTree(rootId: string, env: TodoArchiveEnv): void {
 
 /**
  * A queued session settled, or the gateway booted: archive it if it asked to be, once it
- * is idle with nothing queued, the Todo is still done and the session still selected.
- * The row goes either way, except while the session is still busy: the next settle asks again.
+ * is idle with nothing queued, nothing beneath it is busy, the Todo is still done and the session
+ * still selected. The row goes either way, except while the session or one beneath it is still
+ * busy: the next settle asks again.
  */
 export function archivePendingSession(sessionId: string, env: TodoArchiveEnv): 'archived' | 'dropped' | 'busy' | 'none' {
   const pending = getPendingArchive(sessionId);
   if (!pending) return 'none';
   const session = getSession(sessionId);
-  if (!session) {
-    deletePendingArchive(sessionId);
-    return 'dropped';
-  }
+  if (!session) return dropPending(sessionId);
   if (env.busyCheck()(session)) return 'busy';
   const root = getWorkItem(pending.rootWorkItemId);
-  if (!root || root.status !== 'done' || root.parentId !== null) {
-    deletePendingArchive(sessionId);
-    return 'dropped';
-  }
-  const selection = planTodoArchive([root.id], env).selections[0];
+  if (!root || root.status !== 'done' || root.parentId !== null) return dropPending(sessionId);
+  const verdict = verdictFor(sessionId, planTodoArchive([root.id], env).selections[0]);
+  // Still waiting on a session beneath it: the row stays, and that session's settle asks again.
+  if (verdict === 'deferred') return 'busy';
+  if (verdict !== 'archive') return dropPending(sessionId);
   deletePendingArchive(sessionId);
-  if (!selection?.archive.includes(sessionId)) return 'dropped';
   archiveForTodoDone(sessionId, env.emit);
   return 'archived';
+}
+
+function verdictFor(sessionId: string, selection: TodoArchiveSelection | undefined): 'archive' | 'deferred' | 'neither' {
+  if (selection?.archive.includes(sessionId)) return 'archive';
+  return selection?.deferred.includes(sessionId) ? 'deferred' : 'neither';
+}
+
+function dropPending(sessionId: string): 'dropped' {
+  deletePendingArchive(sessionId);
+  return 'dropped';
 }
 
 /** Every pending row, once: the gateway just booted, or a periodic sweep. */
@@ -209,4 +229,24 @@ export function recheckPendingArchives(env: TodoArchiveEnv): number {
     }
   }
   return archived;
+}
+
+/** The most ancestors a settle looks up: a delegation chain is a handful deep, and a parent loop ends on the visited set. */
+const MAX_ANCESTORS = 32;
+
+/**
+ * A session settled: its own wait to be archived is over, and so may be that of each session above it, which was
+ * held only for this one. Asked from the nearest ancestor up, so a chain that is at rest all goes in one settle.
+ * A parent that this settle woke has the wake queued by now and is still busy: its own settle archives it.
+ */
+export function archiveSettledSession(session: Pick<Session, 'id' | 'parentSessionId'>, env: TodoArchiveEnv): void {
+  const seen = new Set<string>();
+  let id: string | undefined = session.id;
+  let next = session.parentSessionId ?? undefined;
+  for (let depth = 0; id && !seen.has(id) && depth <= MAX_ANCESTORS; depth += 1) {
+    seen.add(id);
+    try { archivePendingSession(id, env); } catch { /* the sweep tries again */ }
+    id = next;
+    next = id ? getSession(id)?.parentSessionId ?? undefined : undefined;
+  }
 }

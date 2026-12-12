@@ -22,6 +22,7 @@ let recheckPendingArchives: typeof import("../../sessions/todo-archive.js").rech
 let notifySessionSettled: typeof import("../../sessions/settled-listeners.js").notifySessionSettled;
 let pending: typeof import("../../sessions/todo-archive-pending.js");
 let openWorkItemRun: typeof import("../../work-items/runs.js").openWorkItemRun;
+let initDb: typeof import("../../shared/db.js").initDb;
 let stop: () => void;
 
 const events: Array<{ event: string; payload: Record<string, unknown> }> = [];
@@ -48,6 +49,7 @@ beforeAll(async () => {
   ({ notifySessionSettled } = await import("../../sessions/settled-listeners.js"));
   pending = await import("../../sessions/todo-archive-pending.js");
   ({ openWorkItemRun } = await import("../../work-items/runs.js"));
+  ({ initDb } = await import("../../shared/db.js"));
   writeEmployee("closer-dev", ["closeTodos: true"]);
   writeEmployee("owner-dev");
   const { refreshOrg } = await import("../org-registry.js") as unknown as { refreshOrg: (config?: unknown) => unknown };
@@ -180,6 +182,72 @@ describe("a session that is busy when its Todo is done", () => {
     expect(pending.getPendingArchive(t.childSession.id)).toMatchObject({ rootWorkItemId: t.root.id });
   });
 
+  /** The root's session waits on a delegate that is still running: both are deferred. */
+  async function parentOverBusyChild(label: string) {
+    const t = await tree(label);
+    const busyChild = await worker(null, { parent: t.rootSession.id });
+    registry.updateSession(busyChild.id, { status: "running" });
+    transition(t.child.id, "done", "operator", { human: true });
+    transition(t.root.id, "done", "operator", { human: true });
+    return { t, busyChild };
+  }
+
+  it("holds a parent back while a delegate beneath it is busy, and archives both when the delegate settles unwoken", async () => {
+    const { t, busyChild } = await parentOverBusyChild("Unwoken parent");
+    expectKept([t.rootSession.id, busyChild.id]);
+    expect(pending.getPendingArchive(t.rootSession.id)).toMatchObject({ rootWorkItemId: t.root.id });
+    expect(pending.getPendingArchive(busyChild.id)).toBeDefined();
+    // The sibling delegate under the same parent is at rest, but it hangs below a session still held: it goes now.
+    expectArchived([t.delegate.id]);
+    events.length = 0;
+    notifySessionSettled(registry.updateSession(busyChild.id, { status: "idle" })!);
+    expectArchived([t.rootSession.id, busyChild.id]);
+    expect(pending.listPendingArchives().filter((row) => row.rootWorkItemId === t.root.id)).toEqual([]);
+    expect(archivedEvents().map((p) => p.sessionId).sort()).toEqual([busyChild.id, t.rootSession.id].sort());
+  });
+
+  it("keeps a parent the delegate's report woke until the wake turn has run", async () => {
+    const { t, busyChild } = await parentOverBusyChild("Woken parent");
+    const parent = registry.getSession(t.rootSession.id)!;
+    // The settle has queued the report in the parent's queue before the listener runs.
+    queuedKeys.add(parent.sessionKey || parent.sourceRef);
+    notifySessionSettled(registry.updateSession(busyChild.id, { status: "idle" })!);
+    expectArchived([busyChild.id]);
+    expectKept([t.rootSession.id]);
+    expect(pending.getPendingArchive(t.rootSession.id)).toBeDefined();
+    // The wake turn runs and settles: now the parent goes.
+    queuedKeys.clear();
+    notifySessionSettled(registry.updateSession(t.rootSession.id, { status: "idle" })!);
+    expectArchived([t.rootSession.id]);
+    expect(pending.getPendingArchive(t.rootSession.id)).toBeUndefined();
+  });
+
+  it("holds a parent that has a gateway wake parked in its durable queue, which the chat list's count leaves out", async () => {
+    const { t, busyChild } = await parentOverBusyChild("Parked wake");
+    const parent = registry.getSession(t.rootSession.id)!;
+    const { enqueueQueueItem } = await import("../../sessions/queue-item-registry.js");
+    const key = parent.sessionKey || parent.sourceRef;
+    enqueueQueueItem(parent.id, key, "child report", { internal: true });
+    notifySessionSettled(registry.updateSession(busyChild.id, { status: "idle" })!);
+    expectKept([t.rootSession.id]);
+    expect(pending.getPendingArchive(t.rootSession.id)).toBeDefined();
+    initDb().prepare("DELETE FROM queue_items WHERE session_key = ?").run(key);
+    notifySessionSettled(registry.getSession(t.rootSession.id)!);
+    expectArchived([t.rootSession.id]);
+  });
+
+  it("holds a parent for a report waiting to be accepted into its queue", async () => {
+    const { t, busyChild } = await parentOverBusyChild("Report pending");
+    initDb().prepare(`INSERT INTO callback_deliveries (id, target_session_id, source_kind, source_id, source_attempt, source_outcome, source_version, delivery_kind, payload, status, created_at)
+      VALUES ('cbd-pending-1', ?, 'session', ?, 'attempt-1', 'succeeded', 1, 'child-reply', '{"message":"m","displayMessage":"d"}', 'pending', ?)`)
+      .run(t.rootSession.id, busyChild.id, new Date().toISOString());
+    notifySessionSettled(registry.updateSession(busyChild.id, { status: "idle" })!);
+    expectKept([t.rootSession.id]);
+    initDb().prepare("UPDATE callback_deliveries SET status = 'accepted' WHERE id = 'cbd-pending-1'").run();
+    notifySessionSettled(registry.getSession(t.rootSession.id)!);
+    expectArchived([t.rootSession.id]);
+  });
+
   it("is archived when it settles idle, and the row goes", async () => {
     const t = await busyTree("Settles");
     events.length = 0;
@@ -265,19 +333,21 @@ describe("POST /api/work-items/archive-done-sessions", () => {
     const dry = await call("POST", "/api/work-items/archive-done-sessions", { department: "engineering", dryRun: true });
     expect(dry.status).toBe(200);
     expect(dry.body.todos).toBeGreaterThanOrEqual(2);
-    expect(dry.body.sessions).toBeGreaterThanOrEqual(3);
-    expect(dry.body.deferred).toBeGreaterThanOrEqual(1);
+    // The running delegate holds its parent back too: two sessions of the first Todo now, two waiting.
+    expect(dry.body.sessions).toBeGreaterThanOrEqual(2);
+    expect(dry.body.deferred).toBeGreaterThanOrEqual(2);
     expectKept([...a.ids, ...b.ids]);
     expect(pending.getPendingArchive(b.delegate.id)).toBeUndefined();
     const real = await call("POST", "/api/work-items/archive-done-sessions", { department: "engineering" });
     expect(real.body).toEqual(dry.body);
-    expectArchived([...a.ids, b.s.id]);
-    expectKept([b.delegate.id]);
+    expectArchived(a.ids);
+    expectKept([b.s.id, b.delegate.id]);
     expect(pending.getPendingArchive(b.delegate.id)).toMatchObject({ rootWorkItemId: b.root.id });
-    // Nothing is left to do: a second call is a no-op for archived work and keeps the busy one pending.
+    expect(pending.getPendingArchive(b.s.id)).toMatchObject({ rootWorkItemId: b.root.id });
+    // Nothing is left to do: a second call is a no-op for archived work and keeps the busy ones pending.
     const again = await call("POST", "/api/work-items/archive-done-sessions", { department: "engineering" });
     expect(again.body.sessions).toBe(0);
-    expect(again.body.deferred).toBe(1);
+    expect(again.body.deferred).toBe(2);
   });
 
   it("covers only the named board, and every board when none is named", async () => {

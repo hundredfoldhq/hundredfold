@@ -59,6 +59,9 @@ export function ArchiveDoneDialog({ department, onClose }: { department?: string
           {phase.kind === "failed" && phase.message}
           {counts && archiveDoneQuestion(counts)}
         </DialogDescription>
+        <p className="mt-2 text-[length:var(--text-footnote)] text-[var(--text-tertiary)]" data-testid="archive-done-scope">
+          Only the sessions of done Todos are archived. Open and cancelled Todos keep theirs.
+        </p>
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={onClose} data-testid="archive-done-cancel">Cancel</Button>
           <Button

@@ -120,6 +120,28 @@ describe("which sessions a done top-level Todo archives", () => {
     expect(result.deferred.sort()).toEqual(["queued", "running", "waiting"]);
   });
 
+  it("defers a session with a busy one anywhere beneath it, but not one beside it", () => {
+    const result = select([
+      session("top", { workItemId: ROOT }),
+      session("middle", { parentSessionId: "top" }),
+      session("busy-leaf", { parentSessionId: "middle", status: "running" }),
+      session("sibling-leaf", { parentSessionId: "top" }),
+      session("other", { workItemId: ROOT }),
+    ], { isBusy: (s) => s.id === "busy-leaf" });
+    expect(result.deferred.sort()).toEqual(["busy-leaf", "middle", "top"]);
+    expect(result.archive.sort()).toEqual(["other", "sibling-leaf"]);
+  });
+
+  it("carries a busy session's weight through an already archived parent", () => {
+    const result = select([
+      session("top", { workItemId: ROOT }),
+      session("archived-middle", { parentSessionId: "top", archivedAt: "2026-07-21T10:00:00.000Z" }),
+      session("busy-leaf", { parentSessionId: "archived-middle" }),
+    ], { isBusy: (s) => s.id === "busy-leaf" });
+    expect(result.deferred.sort()).toEqual(["busy-leaf", "top"]);
+    expect(result.archive).toEqual([]);
+  });
+
   it("ends on a parent cycle, counting each session once", () => {
     const result = select([
       session("x", { workItemId: ROOT, parentSessionId: "y" }),
