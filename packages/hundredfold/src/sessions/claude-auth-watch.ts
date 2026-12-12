@@ -186,16 +186,15 @@ function profileStatus(profileDir: string, now: Date): ClaudeCredentialStatus | 
  * and that read closes the quiet outage when the login has moved, so the next refusal alerts.
  */
 function expiryAlreadyTold(scope: string, status: ClaudeCredentialStatus | undefined, profileDir: string | undefined, now: Date): number | undefined {
-  const pastTold = (s: ClaudeCredentialStatus | undefined, told: number | undefined): number | undefined =>
-    s?.state === "refresh-expired" && s.refreshExpiresAt !== undefined && s.refreshExpiresAt === told ? told : undefined;
   if (scope === LOCAL_CLAUDE_AUTH_SCOPE) {
     // Told it has expired, not merely warned that it would: a heads-up is not the news that it stopped working.
     const told = status?.refreshExpiresAt;
-    return told !== undefined && isLoginExpiredTold(DEFAULT_LOGIN_WARNING_KEY, told) ? pastTold(status, told) : undefined;
+    return told !== undefined && isLoginExpiredTold(DEFAULT_LOGIN_WARNING_KEY, told) ? told : undefined;
   }
   const told = claudeExpiryTold(scope);
   if (told === undefined) return undefined;
-  if (scope.startsWith(`${LOCAL_CLAUDE_AUTH_SCOPE}:`)) return profileDir ? pastTold(profileStatus(profileDir, now), told) : undefined;
+  // A named profile is read again: credentials still carrying the told (past) expiry are the same dead login.
+  if (scope.startsWith(`${LOCAL_CLAUDE_AUTH_SCOPE}:`)) return profileDir && profileStatus(profileDir, now)?.refreshExpiresAt === told ? told : undefined;
   return told;
 }
 
