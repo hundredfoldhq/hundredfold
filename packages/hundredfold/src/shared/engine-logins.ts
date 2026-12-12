@@ -86,40 +86,38 @@ const iso = (ms: number): string => new Date(ms).toISOString();
 // Claude
 // ---------------------------------------------------------------------------
 
+type Verdict = Pick<EngineLogin, "auth" | "state" | "detail"> & { expiresAt?: string };
+
+const dated = (ms: number | undefined): { expiresAt?: string } => (ms === undefined ? {} : { expiresAt: iso(ms) });
+
 /** What the credentials alone say about a Claude login. Pure. */
-export function claudeLoginVerdict(
-  status: Pick<ClaudeCredentialStatus, "state" | "refreshExpiresAt" | "path">,
-  now: Date,
-): Pick<EngineLogin, "auth" | "state" | "detail"> & { expiresAt?: string } {
-  const at = now.getTime();
-  const expiresAt = status.refreshExpiresAt !== undefined ? iso(status.refreshExpiresAt) : undefined;
+export function claudeLoginVerdict(status: Pick<ClaudeCredentialStatus, "state" | "refreshExpiresAt" | "path">, now: Date): Verdict {
   switch (status.state) {
     case "env":
       return { auth: "env", state: "ok", detail: "Signed in by a token in the gateway's environment; no expiry is stated." };
     case "refresh-expired":
-      return { auth: "oauth", state: "expired", ...(expiresAt ? { expiresAt } : {}), detail: "The login expired and cannot be refreshed." };
+      return { auth: "oauth", state: "expired", ...dated(status.refreshExpiresAt), detail: "The login expired and cannot be refreshed." };
     case "missing":
       return { auth: "oauth", state: "expired", detail: `No credentials${status.path ? ` at ${status.path}` : ""}: Claude Code is not signed in.` };
     case "unknown":
       return { auth: "unknown", state: "unknown", detail: "The credentials carry no OAuth login this reader understands (an API key, or a store it cannot read)." };
     default:
-      if (status.refreshExpiresAt !== undefined && status.refreshExpiresAt <= at) {
-        // A live access token can outlast the refresh token: it works this minute and cannot be renewed.
-        return { auth: "oauth", state: "expired", ...(expiresAt ? { expiresAt } : {}), detail: "The login's refresh token has expired; the access token still on disk is the last one it will mint." };
-      }
-      return oauthVerdict(status.refreshExpiresAt, expiresAt, at);
+      return oauthVerdict(status.refreshExpiresAt, now.getTime());
   }
 }
 
-function oauthVerdict(refreshExpiresAt: number | undefined, expiresAt: string | undefined, at: number): Pick<EngineLogin, "auth" | "state" | "detail"> & { expiresAt?: string } {
+/** A signed-in OAuth login: ok, expiring inside the window, or past the refresh token's stated end. */
+function oauthVerdict(refreshExpiresAt: number | undefined, at: number): Verdict {
   if (refreshExpiresAt === undefined) {
     return { auth: "oauth", state: "ok", detail: "Signed in; the credentials state no login expiry. Claude Code refreshes the access token itself." };
   }
+  if (refreshExpiresAt <= at) {
+    // A live access token can outlast the refresh token: it works this minute and cannot be renewed.
+    return { auth: "oauth", state: "expired", ...dated(refreshExpiresAt), detail: "The login's refresh token has expired; the access token still on disk is the last one it will mint." };
+  }
   const soon = refreshExpiresAt - at <= LOGIN_EXPIRY_WARNING_MS;
   return {
-    auth: "oauth",
-    state: soon ? "expiring" : "ok",
-    ...(expiresAt ? { expiresAt } : {}),
+    auth: "oauth", state: soon ? "expiring" : "ok", ...dated(refreshExpiresAt),
     detail: soon ? "The login's refresh token expires soon." : "Signed in; Claude Code refreshes the access token itself.",
   };
 }
@@ -324,8 +322,8 @@ export function opencodeLoginVerdict(fact: OpencodeCredentialFacts): Pick<Engine
   return { auth: "unknown", state: "unknown", detail: "A credential of a kind this reader does not interpret." };
 }
 
-/** The refusal opencode's health store holds for a provider, on this host or the named one. */
-function opencodeRefusal(health: EngineHealthReading, provider: string, host: string | undefined) {
+/** The refusal opencode's health store holds for a provider on `host`: its records name the machine they are about, this one included. */
+function opencodeRefusal(health: EngineHealthReading, provider: string, host: string) {
   const record = health[`opencode/${provider}`];
   if (!record || record.failureClass !== "auth" || record.state === "ok") return undefined;
   return record.host === undefined || record.host === host ? record : undefined;
@@ -340,7 +338,19 @@ function refusedBy(login: EngineLogin, reason: string, since: string | undefined
   return { ...login, state: "refused", detail: `A request was refused as unauthenticated${since ? ` at ${since}` : ""}: ${reason}.` };
 }
 
-/** Reads the remote hosts' logins; registered at boot because the shared layer cannot reach ssh. */
+/**
+ * A login whose requests were refused reads as refused, unless its credentials are not the ones that failed:
+ * someone has logged in since. Only an outage that a request opened counts; one the watcher opened from what
+ * the credentials say (signed out) is that same reading again, so the file alone decides when it ends.
+ */
+function refusedIfLedger(login: EngineLogin, fingerprint?: string): EngineLogin {
+  const outage = activeClaudeAuthOutage(loginOutageScope(login.key));
+  if (!outage || outage.failures === 0) return login;
+  if (fingerprint !== undefined && outage.credentialFingerprint !== undefined && outage.credentialFingerprint !== fingerprint) return login;
+  return refusedBy(login, outage.lastReason, outage.since);
+}
+
+/** What the gateway asks a remote host for, in one ssh read. */
 export interface RemoteLoginRequest {
   destination: string;
   /** Claude profile directories to read; "" is the host's default login. */
@@ -355,6 +365,7 @@ export interface RemoteLoginFacts {
   opencode?: OpencodeCredentialFacts[];
 }
 
+/** Reads the remote hosts' logins; registered at boot because the shared layer cannot reach ssh. */
 export type RemoteLoginReader = (request: RemoteLoginRequest) => Promise<RemoteLoginFacts | undefined>;
 
 let remoteReader: RemoteLoginReader | undefined;
@@ -388,8 +399,25 @@ export interface CollectEngineLoginsOptions {
   env?: NodeJS.ProcessEnv;
 }
 
-function genericLogin(engine: string, host: string, location: "local" | "remote", key: string, renew: string, now: Date, detail: string): EngineLogin {
-  return { key, engine, account: engine, host, location, auth: "unknown", state: "unknown", checkedAt: now.toISOString(), detail, renew };
+interface Collection {
+  now: Date;
+  env: NodeJS.ProcessEnv;
+  health: EngineHealthReading;
+  local: string;
+  config: HundredfoldConfig;
+  employees: Employee[];
+  claudeAccounts: ClaudeAccountInfo[];
+  /** What each asked host said; absent when it did not answer. */
+  remote: Map<string, RemoteLoginFacts | undefined>;
+}
+
+interface GenericLogin { engine: string; host: string; location: "local" | "remote"; key: string; detail: string }
+
+function genericLogin(g: GenericLogin, now: Date): EngineLogin {
+  return {
+    key: g.key, engine: g.engine, account: g.engine, host: g.host, location: g.location, auth: "unknown", state: "unknown",
+    checkedAt: now.toISOString(), detail: g.detail, renew: renewFor(g.engine, g.host),
+  };
 }
 
 const NO_READER = "This engine keeps its login where Hundredfold does not read it, so no expiry is known. It is flagged if a request is refused.";
@@ -404,113 +432,127 @@ function renewFor(engine: string, host: string): string {
   }
 }
 
-/**
- * Every login of the engines named: the gateway's own and each remote host's
- * that an employee runs on. Never throws; a login that cannot be read is
- * `unknown`, with the reason.
- */
-export async function collectEngineLogins(config: HundredfoldConfig, engines: readonly string[], options: CollectEngineLoginsOptions = {}): Promise<EngineLogin[]> {
-  const now = options.now ?? new Date();
-  const env = options.env ?? process.env;
-  const employees = options.employees ?? [...rosterEmployees()];
-  const health = options.health ?? readEngineHealth(now);
-  const local = hostName();
-  const out: EngineLogin[] = [];
-
-  // One ssh read per remote host, covering every engine it is asked about.
+/** One ssh read per remote host, covering every engine it is asked about. */
+function remoteRequests(c: Pick<Collection, "config" | "employees" | "claudeAccounts">, engines: readonly string[]): RemoteLoginRequest[] {
   const requests = new Map<string, RemoteLoginRequest>();
-  const hostOf = new Map<string, string>();
-  const want = (destination: string, host: string): RemoteLoginRequest => {
-    hostOf.set(destination, host);
+  const want = (destination: string): RemoteLoginRequest => {
     const found = requests.get(destination) ?? { destination, claudeDirs: [], codex: false, opencode: false };
     requests.set(destination, found);
     return found;
   };
-  const claudeAccounts = engines.includes("claude") ? (options.claudeAccounts ?? rosterClaudeAccounts(config)) : [];
-  for (const info of claudeAccounts) {
-    if (info.remote && info.location.kind === "remote") {
-      const request = want(info.remote.destination, info.location.host);
-      if (!request.claudeDirs.includes(info.remote.configDir ?? "")) request.claudeDirs.push(info.remote.configDir ?? "");
-    }
+  for (const info of c.claudeAccounts) {
+    if (!info.remote) continue;
+    const request = want(info.remote.destination);
+    if (!request.claudeDirs.includes(info.remote.configDir ?? "")) request.claudeDirs.push(info.remote.configDir ?? "");
   }
-  const codexHosts = engines.includes("codex") ? remoteHostsFor(config, "codex", employees) : [];
-  const opencodeHosts = engines.includes("opencode") ? remoteHostsFor(config, "opencode", employees) : [];
-  for (const target of codexHosts) want(target.destination, target.host).codex = true;
-  for (const target of opencodeHosts) want(target.destination, target.host).opencode = true;
-  const remoteFacts = new Map<string, RemoteLoginFacts | undefined>();
-  await Promise.all([...requests.values()].map(async (request) => {
+  for (const [engine, field] of [["codex", "codex"], ["opencode", "opencode"]] as const) {
+    if (!engines.includes(engine)) continue;
+    for (const target of remoteHostsFor(c.config, engine, c.employees)) want(target.destination)[field] = true;
+  }
+  return [...requests.values()];
+}
+
+async function readRemoteHosts(requests: RemoteLoginRequest[]): Promise<Map<string, RemoteLoginFacts | undefined>> {
+  const facts = new Map<string, RemoteLoginFacts | undefined>();
+  await Promise.all(requests.map(async (request) => {
     try {
-      remoteFacts.set(request.destination, remoteReader ? await remoteReader(request) : undefined);
+      facts.set(request.destination, remoteReader ? await remoteReader(request) : undefined);
     } catch {
-      remoteFacts.set(request.destination, undefined);
+      facts.set(request.destination, undefined);
     }
   }));
+  return facts;
+}
 
-  for (const engine of engines) {
-    if (engine === "claude") {
-      for (const info of claudeAccounts) {
-        if (info.remote && info.location.kind === "remote") {
-          const facts = remoteFacts.get(info.remote.destination)?.claude[info.remote.configDir ?? ""];
-          out.push(remoteClaudeLogin(info, info.location.host, facts, now));
-        } else {
-          out.push(await readLocalClaudeLogin(info, now));
-        }
-      }
-    } else if (engine === "codex") {
-      const facts = readLocalCodexFacts(env);
-      out.push(refusedIfLedger({
-        key: "codex", engine, account: "codex", host: local, location: "local", ...codexLoginVerdict(facts), checkedAt: now.toISOString(), renew: renewFor(engine, local),
-      }, localCodexFingerprint(env)));
-      for (const target of codexHosts) {
-        const remote = remoteFacts.get(target.destination)?.codex;
-        out.push(refusedIfLedger({
-          key: remoteLoginKey("codex", target.destination), engine, account: "codex", host: target.host, location: "remote", checkedAt: now.toISOString(), renew: renewFor(engine, target.host),
-          ...(remote ? codexLoginVerdict(remote) : { auth: "unknown" as const, state: "unknown" as const, detail: UNREACHABLE }),
-        }));
-      }
-    } else if (engine === "opencode") {
-      out.push(...opencodeLogins(readLocalOpencodeFacts(env), local, undefined, health, now));
-      for (const target of opencodeHosts) {
-        const remote = remoteFacts.get(target.destination)?.opencode;
-        out.push(...(remote
-          ? opencodeLogins(remote, target.host, target, health, now)
-          : [{ ...genericLogin(engine, target.host, "remote", remoteLoginKey("opencode", target.destination), renewFor(engine, target.host), now, UNREACHABLE) }]));
-      }
+async function claudeLogins(c: Collection): Promise<EngineLogin[]> {
+  const out: EngineLogin[] = [];
+  for (const info of c.claudeAccounts) {
+    if (info.remote && info.location.kind === "remote") {
+      out.push(remoteClaudeLogin(info, info.location.host, c.remote.get(info.remote.destination)?.claude[info.remote.configDir ?? ""], c.now));
     } else {
-      out.push(refusedIfLedger(genericLogin(engine, local, "local", engine, renewFor(engine, local), now, NO_READER)));
-      for (const target of remoteHostsFor(config, engine, employees)) {
-        out.push(refusedIfLedger(genericLogin(engine, target.host, "remote", remoteLoginKey(engine, target.destination), renewFor(engine, target.host), now, NO_READER)));
-      }
+      out.push(await readLocalClaudeLogin(info, c.now));
     }
   }
   return out;
 }
 
-/**
- * A login whose requests were refused reads as refused, unless its credentials are not the ones that failed:
- * someone has logged in since. Only an outage that a request opened counts; one the watcher opened from what
- * the credentials say (signed out) is that same reading again, so the file alone decides when it ends.
- */
-function refusedIfLedger(login: EngineLogin, fingerprint?: string): EngineLogin {
-  const outage = activeClaudeAuthOutage(loginOutageScope(login.key));
-  if (!outage || outage.failures === 0) return login;
-  if (fingerprint !== undefined && outage.credentialFingerprint !== undefined && outage.credentialFingerprint !== fingerprint) return login;
-  return refusedBy(login, outage.lastReason, outage.since);
+function codexLogins(c: Collection): EngineLogin[] {
+  const local = refusedIfLedger({
+    key: "codex", engine: "codex", account: "codex", host: c.local, location: "local", ...codexLoginVerdict(readLocalCodexFacts(c.env)),
+    checkedAt: c.now.toISOString(), renew: renewFor("codex", c.local),
+  }, localCodexFingerprint(c.env));
+  const remote = remoteHostsFor(c.config, "codex", c.employees).map((target) => {
+    const facts = c.remote.get(target.destination)?.codex;
+    return refusedIfLedger({
+      key: remoteLoginKey("codex", target.destination), engine: "codex", account: "codex", host: target.host, location: "remote",
+      checkedAt: c.now.toISOString(), renew: renewFor("codex", target.host),
+      ...(facts ? codexLoginVerdict(facts) : { auth: "unknown" as const, state: "unknown" as const, detail: UNREACHABLE }),
+    });
+  });
+  return [local, ...remote];
 }
 
-function opencodeLogins(facts: OpencodeCredentialFacts[], host: string, remote: RemoteHost | undefined, health: EngineHealthReading, now: Date): EngineLogin[] {
+function opencodeAllLogins(c: Collection): EngineLogin[] {
+  const out = opencodeLogins(readLocalOpencodeFacts(c.env), c.local, undefined, c);
+  for (const target of remoteHostsFor(c.config, "opencode", c.employees)) {
+    const facts = c.remote.get(target.destination)?.opencode;
+    out.push(...(facts
+      ? opencodeLogins(facts, target.host, target, c)
+      : [genericLogin({ engine: "opencode", host: target.host, location: "remote", key: remoteLoginKey("opencode", target.destination), detail: UNREACHABLE }, c.now)]));
+  }
+  return out;
+}
+
+function otherLogins(c: Collection, engine: string): EngineLogin[] {
+  const local = refusedIfLedger(genericLogin({ engine, host: c.local, location: "local", key: engine, detail: NO_READER }, c.now));
+  const remote = remoteHostsFor(c.config, engine, c.employees).map((target) =>
+    refusedIfLedger(genericLogin({ engine, host: target.host, location: "remote", key: remoteLoginKey(engine, target.destination), detail: NO_READER }, c.now)));
+  return [local, ...remote];
+}
+
+/**
+ * Every login of the engines named: the gateway's own and each remote host's
+ * that an employee runs on. Never throws; a login that cannot be read is
+ * `unknown`, with the reason.
+ */
+export async function collectEngineLogins(
+  config: HundredfoldConfig, engines: readonly string[], options: CollectEngineLoginsOptions = {}, env: NodeJS.ProcessEnv = process.env,
+): Promise<EngineLogin[]> {
+  const now = options.now ?? new Date();
+  const partial = {
+    config, employees: options.employees ?? [...rosterEmployees()],
+    claudeAccounts: engines.includes("claude") ? (options.claudeAccounts ?? rosterClaudeAccounts(config)) : [],
+  };
+  const c: Collection = {
+    now, env: options.env ?? env, health: options.health ?? readEngineHealth(now), local: hostName(), ...partial,
+    remote: await readRemoteHosts(remoteRequests(partial, engines)),
+  };
+  const perEngine = await Promise.all(engines.map((engine) => loginsOf(c, engine)));
+  return perEngine.flat();
+}
+
+async function loginsOf(c: Collection, engine: string): Promise<EngineLogin[]> {
+  switch (engine) {
+    case "claude": return claudeLogins(c);
+    case "codex": return codexLogins(c);
+    case "opencode": return opencodeAllLogins(c);
+    default: return otherLogins(c, engine);
+  }
+}
+
+function opencodeLogins(facts: OpencodeCredentialFacts[], host: string, remote: RemoteHost | undefined, c: Collection): EngineLogin[] {
   if (facts.length === 0) {
     const key = remote ? remoteLoginKey("opencode", remote.destination) : "opencode";
-    return [{ ...genericLogin("opencode", host, remote ? "remote" : "local", key, renewFor("opencode", host), now, "No stored opencode credential was found."), state: "unknown" }];
+    return [genericLogin({ engine: "opencode", host, location: remote ? "remote" : "local", key, detail: "No stored opencode credential was found." }, c.now)];
   }
   return facts.map((fact) => {
     const base = `opencode/${fact.provider}`;
     const login: EngineLogin = {
       key: remote ? remoteLoginKey(base, remote.destination) : base, engine: "opencode", account: fact.provider, host, location: remote ? "remote" : "local",
-      ...opencodeLoginVerdict(fact), checkedAt: now.toISOString(), renew: renewFor("opencode", host),
+      ...opencodeLoginVerdict(fact), checkedAt: c.now.toISOString(), renew: renewFor("opencode", host),
     };
     // A record about this login's provider on this host: the health store only writes one for a request that was refused as unauthenticated.
-    const refusal = opencodeRefusal(health, fact.provider, remote ? remote.host : undefined);
+    const refusal = opencodeRefusal(c.health, fact.provider, host);
     return refusal ? refusedBy(login, refusal.reason ?? "the provider rejected the key", refusal.observedAt) : refusedIfLedger(login);
   });
 }

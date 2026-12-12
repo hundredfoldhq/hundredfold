@@ -25,6 +25,7 @@ const cp = require("node:child_process"), crypto = require("node:crypto");
 const req = JSON.parse(process.argv[2] || "{}");
 const ms = (v) => typeof v === "number" ? v : (typeof v === "string" && Number.isFinite(Date.parse(v)) ? Date.parse(v) : undefined);
 const text = (v) => typeof v === "string" && v.trim() !== "";
+const env = process.env; // footgun: ok runs on the remote host, which has no gateway config to read it through
 function claudeFacts(raw) {
   try {
     const oauth = JSON.parse(raw).claudeAiOauth;
@@ -48,7 +49,7 @@ function claude(dir) {
 }
 function codex() {
   try {
-    const parsed = JSON.parse(fs.readFileSync(path.join(process.env.CODEX_HOME || path.join(os.homedir(), ".codex"), "auth.json"), "utf8"));
+    const parsed = JSON.parse(fs.readFileSync(path.join(env.CODEX_HOME || path.join(os.homedir(), ".codex"), "auth.json"), "utf8"));
     const t = parsed.tokens && typeof parsed.tokens === "object" ? parsed.tokens : {};
     return { found: true, mode: typeof parsed.auth_mode === "string" ? parsed.auth_mode : undefined,
       hasApiKey: text(parsed.OPENAI_API_KEY), hasTokens: text(t.access_token) || text(t.refresh_token) || text(t.id_token) };
@@ -56,7 +57,7 @@ function codex() {
 }
 const kind = (t) => t === "oauth" ? "oauth" : (t === "api" || t === "key" ? "api" : "other");
 function opencode() {
-  const dir = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "opencode");
+  const dir = path.join(env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "opencode");
   const seen = new Map();
   try {
     const rows = JSON.parse(cp.execFileSync("sqlite3", ["-readonly", "-json", path.join(dir, "opencode.db"),
@@ -121,6 +122,16 @@ function opencodeFactsOf(value: unknown): OpencodeCredentialFacts[] | undefined 
   });
 }
 
+function claudeFactsByDir(raw: unknown, dirs: string[]): Record<string, RemoteClaudeFacts> {
+  const claude: Record<string, RemoteClaudeFacts> = {};
+  const byDir = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+  for (const dir of dirs) {
+    const found = claudeFactsOf(byDir[dir]);
+    if (found) claude[dir] = found;
+  }
+  return claude;
+}
+
 /** The script's output, kept to the shape this side understands. Anything else is dropped, so a misbehaving host cannot smuggle a field through. */
 export function remoteLoginFactsFromOutput(stdout: string, request: RemoteLoginRequest): RemoteLoginFacts | undefined {
   let parsed: unknown;
@@ -131,14 +142,9 @@ export function remoteLoginFactsFromOutput(stdout: string, request: RemoteLoginR
   }
   if (typeof parsed !== "object" || parsed === null) return undefined;
   const raw = parsed as { claude?: unknown; codex?: unknown; opencode?: unknown };
-  const claude: Record<string, RemoteClaudeFacts> = {};
-  for (const dir of request.claudeDirs) {
-    const found = typeof raw.claude === "object" && raw.claude !== null ? claudeFactsOf((raw.claude as Record<string, unknown>)[dir]) : undefined;
-    if (found) claude[dir] = found;
-  }
   const codex = request.codex ? codexFactsOf(raw.codex) : undefined;
   const opencode = request.opencode ? opencodeFactsOf(raw.opencode) : undefined;
-  return { claude, ...(codex ? { codex } : {}), ...(opencode ? { opencode } : {}) };
+  return { claude: claudeFactsByDir(raw.claude, request.claudeDirs), ...(codex ? { codex } : {}), ...(opencode ? { opencode } : {}) };
 }
 
 export async function readRemoteLogins(request: RemoteLoginRequest, deps: RemoteLoginsDeps = defaultDeps): Promise<RemoteLoginFacts | undefined> {

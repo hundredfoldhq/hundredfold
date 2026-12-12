@@ -27,7 +27,7 @@ afterEach(() => fs.rmSync(home, { recursive: true, force: true }));
 /** Run the real script under this machine's node with the fixture as the host's home. */
 function runScript(request: RemoteLoginRequest): string {
   const res = spawnSync(process.execPath, ["-", JSON.stringify({ claudeDirs: request.claudeDirs, codex: request.codex, opencode: request.opencode })], {
-    input: REMOTE_LOGIN_SCRIPT, encoding: "utf8",
+    input: REMOTE_LOGIN_SCRIPT, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"],
     env: { PATH: process.env.PATH ?? "", HOME: home, CODEX_HOME: path.join(home, ".codex"), XDG_DATA_HOME: path.join(home, "data") },
   });
   expect(res.status).toBe(0);

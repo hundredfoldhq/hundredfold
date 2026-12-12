@@ -73,14 +73,26 @@ function announceOutage(login: EngineLogin, reason: string, now: Date, openedBy:
   tell(loginOutageAlert(login, note.outage.lastReason), (sent) => (sent ? markClaudeAuthAlerted(scope, now) : releaseClaudeAuthAlert(scope)));
 }
 
+/** A stated expiry inside the window, or past: said once per expiry date. */
+function warnsOfExpiry(login: EngineLogin): boolean {
+  return (login.state === "expiring" || login.state === "expired") && login.expiresAt !== undefined;
+}
+
+/** A login that is down with no date to warn about: refused (the engine's own outage path says it for Claude) or signed out. */
+function outageReason(login: EngineLogin): string | undefined {
+  if (login.state === "refused" && login.engine !== "claude") return activeClaudeAuthOutage(loginOutageScope(login.key))?.lastReason ?? login.detail;
+  return login.state === "expired" && !login.expiresAt ? login.detail : undefined;
+}
+
 function considerLogin(login: EngineLogin, now: Date): void {
+  if (warnsOfExpiry(login)) announceExpiry(login, now);
+  const reason = outageReason(login);
+  if (reason !== undefined) {
+    announceOutage(login, reason, now, "refusal");
+    return;
+  }
   const scope = loginOutageScope(login.key);
-  if ((login.state === "expiring" || login.state === "expired") && login.expiresAt) announceExpiry(login, now);
-  if (login.state === "refused" && login.engine !== "claude") {
-    announceOutage(login, activeClaudeAuthOutage(scope)?.lastReason ?? login.detail, now, "refusal");
-  } else if (login.state === "expired" && !login.expiresAt) {
-    announceOutage(login, login.detail, now, "refusal");
-  } else if ((login.state === "ok" || login.state === "expiring") && activeClaudeAuthOutage(scope)) {
+  if ((login.state === "ok" || login.state === "expiring") && activeClaudeAuthOutage(scope)) {
     // The login works again (a successful turn closes it too; this is the credentials changing under it).
     noteClaudeAuthOk(scope);
     logger.info(`${login.engine} login ${login.key} is usable again`);
@@ -132,6 +144,17 @@ function renewHint(engine: string, remoteHost: string | undefined): string {
   return engine === "codex" ? `run \`codex login\` on ${where}` : `sign ${engine} in again on ${where}`;
 }
 
+/** The login's outage, opened by a refused turn: one alert per outage, none while it is open. */
+function refuseLogin(login: EngineLogin, error: string, now: Date): void {
+  const scope = loginOutageScope(login.key);
+  const reason = redactText(error).replace(/\s+/g, " ").slice(0, 200);
+  const fingerprint = login.location === "local" && login.engine === "codex" ? localCodexFingerprint() : undefined;
+  noteClaudeAuthFailure(scope, reason, fingerprint, now);
+  if (!claimClaudeAuthAlert(scope, now)) return;
+  logger.error(`${login.engine} login ${login.key} was refused: ${reason} — alerting the operator`);
+  tell(loginOutageAlert({ ...login, detail: reason }, reason), (sent) => (sent ? markClaudeAuthAlerted(scope, now) : releaseClaudeAuthAlert(scope)));
+}
+
 /**
  * A turn on an engine other than Claude (whose outages have their own path) or opencode (whose
  * refusals arrive through its health records) ended. A refusal of the login opens that login's
@@ -140,19 +163,12 @@ function renewHint(engine: string, remoteHost: string | undefined): string {
 export function observeEngineLoginOutcome(
   engine: string, employee: Employee | undefined, error: string | null | undefined, now: Date = new Date(),
 ): void {
+  if (engine === "claude" || engine === "opencode") return;
   try {
-    if (engine === "claude" || engine === "opencode") return;
     const login = turnLogin(engine, employee, now);
-    const scope = loginOutageScope(login.key);
     if (isLoginRefusal(error)) {
-      const reason = redactText(String(error)).replace(/\s+/g, " ").slice(0, 200);
-      const fingerprint = login.location === "local" && engine === "codex" ? localCodexFingerprint() : undefined;
-      noteClaudeAuthFailure(scope, reason, fingerprint, now);
-      if (claimClaudeAuthAlert(scope, now)) {
-        logger.error(`${engine} login ${login.key} was refused: ${reason} — alerting the operator`);
-        tell(loginOutageAlert({ ...login, detail: reason }, reason), (sent) => (sent ? markClaudeAuthAlerted(scope, now) : releaseClaudeAuthAlert(scope)));
-      }
-    } else if (!error && noteClaudeAuthOk(scope)) {
+      refuseLogin(login, String(error), now);
+    } else if (!error && noteClaudeAuthOk(loginOutageScope(login.key))) {
       logger.info(`${engine} login ${login.key} authenticated again`);
     }
   } catch (err) {

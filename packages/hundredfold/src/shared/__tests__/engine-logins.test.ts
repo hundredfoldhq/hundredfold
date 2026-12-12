@@ -223,6 +223,15 @@ describe("collectEngineLogins: opencode", () => {
     expect(byKey(logins, "opencode/opencode-go").state).toBe("refused");
   });
 
+  it("a refusal stamped with this machine's own name counts, and one stamped with another host's does not", async () => {
+    writeDatabase([{ id: "b", provider: "opencode-go", value: { type: "key", key: SECRETS[2] } }]);
+    const record = { state: "exhausted" as const, failureClass: "auth" as const, reason: "401", observedAt: NOW.toISOString() };
+    const own = await collectEngineLogins(config, ["opencode"], { now: NOW, employees: [], env: env(), health: { "opencode/opencode-go": { ...record, host: os.hostname() } } });
+    expect(byKey(own, "opencode/opencode-go").state).toBe("refused");
+    const other = await collectEngineLogins(config, ["opencode"], { now: NOW, employees: [], env: env(), health: { "opencode/opencode-go": { ...record, host: "some-other-host" } } });
+    expect(byKey(other, "opencode/opencode-go").state).toBe("ok");
+  });
+
   it("nothing stored is unknown", async () => {
     const [login] = await collectEngineLogins(config, ["opencode"], { now: NOW, employees: [], env: env(), health: {} });
     expect(login.state).toBe("unknown");
