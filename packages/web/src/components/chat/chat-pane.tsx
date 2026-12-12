@@ -18,6 +18,7 @@ import { usePrincipal } from '@/hooks/use-principal'
 import { VoiceCaption } from '@/components/chat/voice-caption'
 import { VoiceControl } from '@/components/chat/voice-control'
 import { QueuedBar } from '@/components/chat/queued-bar'
+import { splitParkedMessages } from '@/components/chat/parked-messages'
 import { BackgroundActivityStatus } from '@/components/chat/background-activity-status'
 import { useSubagentView } from '@/components/chat/use-subagent-view'
 import { TerminalWaitStatus } from '@/components/chat/terminal-wait-status'
@@ -165,6 +166,7 @@ export function ChatPane({
     blockAnnouncement,
     loadOlderMessages,
     beginSend,
+    adoptSent,
     failSend,
     appendLocal,
     reset: resetPane,
@@ -188,6 +190,12 @@ export function ChatPane({
   // A message cancelled out of the queue never ran: it leaves the transcript.
   const shownMessages = useMemo(() => sessionQueue.withdrawn.size === 0 ? messages
     : messages.filter((message) => !sessionQueue.withdrawn.has(message.id)), [messages, sessionQueue.withdrawn])
+  // Read at send time: whether the message goes in behind a running turn.
+  const turnRunningRef = useRef(false)
+  turnRunningRef.current = Boolean(loading || turnPending)
+  // A message waiting for the running turn sits below it, in queue order, not inside it.
+  const { thread: threadMessages, parked: parkedMessages } = useMemo(
+    () => splitParkedMessages(shownMessages, sessionQueue.byMessageId), [shownMessages, sessionQueue.byMessageId])
   const { notice: staleChatNotice, answerBySending: answerStaleChatBySending } = useStaleChatNotice({
     sessionId,
     session: currentSession,
@@ -394,8 +402,9 @@ export function ChatPane({
         timestamp: Date.now(),
         media,
       }
-      // Optimistic append + arm loading + mark activity (for the watchdog).
-      beginSend(userMsg)
+      // Optimistic append + arm loading + mark activity (for the watchdog). Sent
+      // while a turn runs, it waits below that turn until the turn reading it starts.
+      beginSend(userMsg, { behindTurn: Boolean(sessionId) && turnRunningRef.current })
       answerStaleChatBySending()
 
       try {
@@ -436,7 +445,9 @@ export function ChatPane({
           // CLI view → route to the interactive PTY engine so the user sees the prompt
           // get injected into the live xterm + claude's streaming response.
           const mode = viewMode === 'cli' && engineRegistry?.engines?.[String(currentSession?.engine ?? '')]?.supportsPty ? 'interactive' : undefined
-          sessionQueue.adopt(userMsg.id, await api.sendMessage(sid, { message, delivery: interrupt === undefined ? undefined : interrupt ? 'now' : 'queue', attachments: attachmentIds, mode }))
+          const sent = await api.sendMessage(sid, { message, delivery: interrupt === undefined ? undefined : interrupt ? 'now' : 'queue', attachments: attachmentIds, mode })
+          sessionQueue.adopt(userMsg.id, sent)
+          adoptSent(userMsg.id, sent)
           onRefresh?.()
         }
         keepPaneTab(sid)
@@ -447,7 +458,7 @@ export function ChatPane({
       }
     },
     // Keep viewMode and stale-notice handling fresh across chat↔CLI sends.
-    [sessionId, selectedEmployee, onSessionCreated, onRefresh, viewMode, selector, effectiveProfile, currentSession?.engine, engineRegistry, beginSend, failSend, answerStaleChatBySending, sessionQueue, keepPaneTab]
+    [sessionId, selectedEmployee, onSessionCreated, onRefresh, viewMode, selector, effectiveProfile, currentSession?.engine, engineRegistry, beginSend, adoptSent, failSend, answerStaleChatBySending, sessionQueue, keepPaneTab]
   )
 
   // Voice on a new chat: the chat is created with the composer's own choices and no first message, the pane is bound to it
@@ -611,7 +622,8 @@ export function ChatPane({
           <ChatMessages
             covered={Boolean(shownFile)}
             initialScrollTop={initialScrollTop}
-            messages={shownMessages}
+            messages={threadMessages}
+            parkedMessages={parkedMessages}
             loading={loading}
             hydrating={hydrating}
             turnPending={turnPending}

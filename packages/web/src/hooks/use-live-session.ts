@@ -51,6 +51,7 @@ import {
   type LiveBlockArrival,
 } from '@/lib/blocks'
 import { beginSendMessages, clearPendingSend, markSendFailed } from '@/components/chat/message-send-state'
+import { placeStartedTurnMessages } from '@/components/chat/parked-messages'
 import type { GatewayEvent, GatewayEventListener } from '@hundredfold/gateway-events'
 
 /** Errors from a session fetch that a later attempt can clear: the gateway is
@@ -187,8 +188,13 @@ export interface UseLiveSessionResult {
   /** Load and prepend the next older message page. */
   loadOlderMessages: () => Promise<void>
   // --- write API (editable pane only) ---
-  /** Optimistically append the user message + arm loading for a send. */
-  beginSend: (userMsg: Message) => void
+  /** Optimistically append the user message + arm loading for a send. With
+   *  `behindTurn` (a turn is running) the message waits below that turn and the
+   *  turn keeps its own start: it is not the turn this message starts. */
+  beginSend: (userMsg: Message, options?: { behindTurn?: boolean }) => void
+  /** The gateway's id for a message this view sent under a local id, so the
+   *  turn that later reads it (`session:started`) can be matched to it. */
+  adoptSent: (localId: string, sent: unknown) => void
   /** A send failed: clear loading + mark that user message failed. */
   failSend: (reason: string) => void
   /** Append a local-only message (status replies, etc.). */
@@ -533,6 +539,8 @@ export function useLiveSession(
   }
   const initialSnapshot = initialSnapshotRef.current
   const pendingUserMessageRef = useRef<Message | null>(opts.pendingUserMessage ?? null)
+  /** Canonical id → the local id this view sent the same message under (see adoptSent). */
+  const sentLocalIdsRef = useRef(new Map<string, string>())
 
   const reconcilePendingUserMessage = useCallback((snapshot: Message[]) => {
     const pending = pendingUserMessageRef.current
@@ -830,6 +838,9 @@ export function useLiveSession(
       if (event === 'session:started' || event === 'session:delta') setMessages(clearPendingSend)
 
       if (event === 'session:started') {
+        // The messages this turn reads go after what the turn before it wrote, as the gateway stores them.
+        const delivered = Array.isArray(p.messageIds) ? p.messageIds.filter((id): id is string => typeof id === 'string') : []
+        if (delivered.length > 0) setMessages((prev) => placeStartedTurnMessages(prev, delivered, sentLocalIdsRef.current))
         turnStartsRef.current += 1
         forgetStreamPosition()
         setLoading(true)
@@ -1149,6 +1160,8 @@ export function useLiveSession(
       }
 
       if (event === 'session:stopped') {
+        // The stopped turn's rows are done: the next turn's start is found afresh, as after a completion.
+        intermediateStartRef.current = -1
         forgetStreamPosition()
         setLoading(false)
         setStreamingText('')
@@ -1498,6 +1511,7 @@ export function useLiveSession(
     // A cached resting target can skip loadSession entirely, so changing ids
     // must still invalidate any request started for the previous session.
     loadTokenRef.current += 1
+    sentLocalIdsRef.current = new Map()
     clearLiveBlockArrivalState()
     // Where the stream sits belongs to the chat it came from.
     forgetStreamPosition()
@@ -1716,16 +1730,22 @@ export function useLiveSession(
   }, [loading, loadSession])
 
   // --- write API (editable pane) ---
-  const beginSend = useCallback((userMsg: Message) => {
+  const beginSend = useCallback((userMsg: Message, options?: { behindTurn?: boolean }) => {
+    const behindTurn = options?.behindTurn === true
     loadTokenRef.current += 1
     setMessages((prev) => {
-      const next = beginSendMessages(prev, userMsg)
+      const next = beginSendMessages(prev, behindTurn ? { ...userMsg, behindTurn: true } : userMsg)
       // The ref carries the same row the transcript holds, pending flag and all:
       // a stale snapshot re-appends this copy, and a bare one would read as sent.
       pendingUserMessageRef.current = next[next.length - 1]
-      intermediateStartRef.current = next.length
+      // A message queued behind the running turn does not start it: the turn's rows still begin where they began.
+      if (!behindTurn) intermediateStartRef.current = next.length
       return next
     })
+    if (behindTurn) {
+      lastDeltaAtRef.current = Date.now()
+      return
+    }
     turnStartsRef.current += 1
     setLoading(true)
     setTurnPending(true)
@@ -1735,11 +1755,19 @@ export function useLiveSession(
     lastDeltaAtRef.current = Date.now()
   }, [])
 
+  const adoptSent = useCallback((localId: string, sent: unknown) => {
+    const canonicalId = (sent as { messageId?: unknown } | null)?.messageId
+    if (typeof canonicalId === 'string' && canonicalId !== localId) sentLocalIdsRef.current.set(canonicalId, localId)
+  }, [])
+
   const failSend = useCallback((reason: string) => {
     const failed = pendingUserMessageRef.current
     pendingUserMessageRef.current = null
-    setLoading(false)
-    setTurnPending(false)
+    // A send queued behind a running turn failed; the turn itself is still running.
+    if (!failed?.behindTurn) {
+      setLoading(false)
+      setTurnPending(false)
+    }
     setMessages((prev) => markSendFailed(prev, failed?.id, reason))
   }, [])
 
@@ -1826,6 +1854,7 @@ export function useLiveSession(
     reload: loadSession,
     loadOlderMessages,
     beginSend,
+    adoptSent,
     failSend,
     appendLocal,
     reset,
