@@ -443,6 +443,43 @@ describe("Claude: one alert for one expired login, on every profile and account,
       expect(hoisted.sent[1]).toContain("Claude authentication failed");
     });
 
+    it("an outage already told and recovered is not followed by a late \"expired\" message", async () => {
+      observeClaudeTurnOutcome(worker(), AUTH_FAILED, NOW);
+      settle();
+      await checkEngineLogins(config(), at(60_000));
+      settle();
+      observeClaudeTurnOutcome(worker(), undefined, at(120_000));
+      settle();
+      await checkEngineLogins(config(), at(HOUR));
+      settle();
+      expect(hoisted.sent).toHaveLength(2);
+      expect(hoisted.sent[0]).toContain("Claude authentication failed");
+      expect(hoisted.sent.some((message) => message.includes("expired 2 h ago"))).toBe(false);
+    });
+
+    it("an \"expired\" message that did not land is sent again on the next pass", async () => {
+      hoisted.deliver = false;
+      await checkEngineLogins(config(), NOW);
+      settle();
+      hoisted.deliver = true;
+      await checkEngineLogins(config(), at(15 * 60_000));
+      settle();
+      expect(hoisted.sent).toHaveLength(2);
+      expect(hoisted.sent[1]).toContain("expired 2 h");
+    });
+
+    it("judges the profile's credentials at the turn's time, not the wall clock", async () => {
+      // Dates well past the wall clock, so a reader that used it would see the login as still live.
+      const later = new Date("2031-06-01T12:00:00.000Z");
+      writeExpired(workDir(), later.getTime() - 2 * HOUR);
+      await checkEngineLogins(config(), later);
+      settle();
+      expect(hoisted.sent).toHaveLength(1);
+      observeClaudeTurnOutcome(worker(), AUTH_FAILED, new Date(later.getTime() + 60_000));
+      settle();
+      expect(hoisted.sent).toHaveLength(1);
+    });
+
     it("an expiry warning that did not land leaves the refused turn to say it", async () => {
       hoisted.deliver = false;
       await checkEngineLogins(config(), NOW);
