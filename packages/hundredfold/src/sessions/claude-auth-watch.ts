@@ -170,10 +170,10 @@ interface ClaudeAuthOutageEvent {
   profileDir?: string;
 }
 
-/** A named profile's credentials, read only to compare against an expiry already told; undefined when unreadable. */
-function profileStatus(profileDir: string, now: Date): ClaudeCredentialStatus | undefined {
+/** A named profile's credentials, read only to compare their stated expiry with one already told (no clock involved); undefined when unreadable. */
+function profileStatus(profileDir: string): ClaudeCredentialStatus | undefined {
   try {
-    return readClaudeCredentialStatus({ now: now.getTime(), configDir: profileDir, env: {} });
+    return readClaudeCredentialStatus({ configDir: profileDir, env: {} });
   } catch {
     return undefined;
   }
@@ -185,7 +185,7 @@ function profileStatus(profileDir: string, now: Date): ClaudeCredentialStatus | 
  * quiet. A remote host's cannot be read here: its told expiry stands until the login watch reads the host again,
  * and that read closes the quiet outage when the login has moved, so the next refusal alerts.
  */
-function expiryAlreadyTold(scope: string, status: ClaudeCredentialStatus | undefined, profileDir: string | undefined, now: Date): number | undefined {
+function expiryAlreadyTold(scope: string, status: ClaudeCredentialStatus | undefined, profileDir: string | undefined): number | undefined {
   if (scope === LOCAL_CLAUDE_AUTH_SCOPE) {
     // Told it has expired, not merely warned that it would: a heads-up is not the news that it stopped working.
     const told = status?.refreshExpiresAt;
@@ -194,7 +194,7 @@ function expiryAlreadyTold(scope: string, status: ClaudeCredentialStatus | undef
   const told = claudeExpiryTold(scope);
   if (told === undefined) return undefined;
   // A named profile is read again: credentials still carrying the told (past) expiry are the same dead login.
-  if (scope.startsWith(`${LOCAL_CLAUDE_AUTH_SCOPE}:`)) return profileDir && profileStatus(profileDir, now)?.refreshExpiresAt === told ? told : undefined;
+  if (scope.startsWith(`${LOCAL_CLAUDE_AUTH_SCOPE}:`)) return profileDir && profileStatus(profileDir)?.refreshExpiresAt === told ? told : undefined;
   return told;
 }
 
@@ -225,7 +225,7 @@ function raiseClaudeAuthOutage({ scope, note, status, reason, kind, profileDir }
   }
   logger.error(`Claude authentication is down on ${scope}: ${reason} — alerting the operator`);
   // The login watch already told the operator this login expired; a second message about the same expiry is noise.
-  const told = expiryAlreadyTold(scope, status, profileDir, now);
+  const told = expiryAlreadyTold(scope, status, profileDir);
   if (told !== undefined) {
     logger.info(`Claude login on ${scope} is past an expiry the operator was already told about; no second alert`);
     markClaudeAuthAlerted(scope, now, told);

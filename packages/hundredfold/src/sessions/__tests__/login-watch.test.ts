@@ -468,7 +468,7 @@ describe("Claude: one alert for one expired login, on every profile and account,
       expect(hoisted.sent[1]).toContain("expired 2 h");
     });
 
-    it("judges the profile's credentials at the turn's time, not the wall clock", async () => {
+    it("compares the profile's stated expiry, whatever the wall clock says", async () => {
       // Dates well past the wall clock, so a reader that used it would see the login as still live.
       const later = new Date("2031-06-01T12:00:00.000Z");
       writeExpired(workDir(), later.getTime() - 2 * HOUR);
