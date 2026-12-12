@@ -33,9 +33,15 @@ export function loginExpiryWarning(login: EngineLogin, now: Date = new Date()): 
     + ` Renew it${remaining > 0 ? " before then" : " now"}: ${login.renew}, or every ${label} turn and cron job there will fail.`;
 }
 
-/** The one message an outage of a login sends when it opens. */
-export function loginOutageAlert(login: EngineLogin, reason: string): string {
+/**
+ * The one message an outage of a login sends when it opens. `reason` is what a failed request said; without one
+ * (a state read from the credentials, or from opencode's health record) the login's own detail sentence is the reason.
+ */
+export function loginOutageAlert(login: EngineLogin, reason?: string): string {
   const label = rateLimitEngineLabel(login.engine);
-  return `🔐 ${describeLogin(login)} ${login.state === "expired" ? "is not usable" : "was refused"}: ${reason}.`
+  const what = reason !== undefined
+    ? `${login.state === "expired" ? "is not usable" : "was refused"}: ${reason.replace(/\.+$/, "")}.`
+    : `— ${login.detail}`;
+  return `🔐 ${describeLogin(login)} ${what}`
     + ` ${label} turns on that login will fail until it is renewed. Renew it: ${login.renew}. It is re-checked on each pass; one alert is sent per outage.`;
 }

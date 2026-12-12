@@ -4,7 +4,7 @@ import { loadConfig } from "../shared/config.js";
 import { engineAvailable } from "../shared/models.js";
 import { isRemoteTarget, sshDestination } from "../shared/remote-target.js";
 import { configuredEngineNames } from "../shared/engine-limits-configured.js";
-import { rosterEmployees } from "../shared/engine-limits-accounts.js";
+import { rosterClaudeAccounts, rosterEmployees } from "../shared/engine-limits-accounts.js";
 import {
   activeClaudeAuthOutage,
   claimClaudeAuthAlert,
@@ -17,6 +17,7 @@ import {
   releaseLoginExpiryWarning,
 } from "../shared/claude-auth-outage.js";
 import {
+  claudeOutageScope,
   collectEngineLogins,
   isLoginRefusal,
   localCodexFingerprint,
@@ -41,9 +42,11 @@ import { notifyOperatorChannel } from "./callbacks.js";
  *   recovers (a turn on it succeeds, or the credentials changed), and the next failure
  *   announces again.
  *
- * Claude's own refusals are announced by the Claude outage path as they always were;
- * this pass shows them and does not say them twice. A host that did not answer is
- * `unknown`, and unknown is never announced.
+ * Claude's own outages (a refused or signed-out login) are announced by the Claude outage
+ * path as they always were; this pass shows them and does not say them twice. From a Claude
+ * login it announces only the stated expiry, and not again once the Claude path holds an
+ * outage for it, just as the Claude path stays quiet about an expiry told here. A host that
+ * did not answer is `unknown`, and unknown is never announced.
  */
 
 function tell(message: string, onResult?: (sent: boolean) => void): void {
@@ -64,31 +67,47 @@ function announceExpiry(login: EngineLogin, now: Date): void {
   tell(message, (sent) => { if (!sent) releaseLoginExpiryWarning(login.key, expiresAt); });
 }
 
-/** Open the login's outage if none is open, and send its one alert. */
-function announceOutage(login: EngineLogin, reason: string, now: Date, openedBy: "failure" | "refusal"): void {
+/** Open the login's outage if none is open, and send its one alert. `reason` is what a failed request said, when one did. */
+function announceOutage(login: EngineLogin, reason: string | undefined, now: Date): void {
   const scope = loginOutageScope(login.key);
-  const note = (openedBy === "failure" ? noteClaudeAuthFailure : noteClaudeAuthSkipped)(scope, reason, undefined, now);
+  noteClaudeAuthSkipped(scope, reason ?? login.detail, undefined, now);
   if (!claimClaudeAuthAlert(scope, now)) return;
-  logger.error(`${login.engine} login ${login.key} is down: ${reason} — alerting the operator`);
-  tell(loginOutageAlert(login, note.outage.lastReason), (sent) => (sent ? markClaudeAuthAlerted(scope, now) : releaseClaudeAuthAlert(scope)));
+  logger.error(`${login.engine} login ${login.key} is down: ${reason ?? login.detail} — alerting the operator`);
+  tell(loginOutageAlert(login, reason), (sent) => (sent ? markClaudeAuthAlerted(scope, now) : releaseClaudeAuthAlert(scope)));
 }
 
-/** A stated expiry inside the window, or past: said once per expiry date. */
-function warnsOfExpiry(login: EngineLogin): boolean {
-  return (login.state === "expiring" || login.state === "expired") && login.expiresAt !== undefined;
+/** What the watcher knows about where the Claude ledger keeps each Claude login. */
+type ClaudeScopes = ReadonlyMap<string, string>;
+
+/**
+ * A stated expiry inside the window, or past: said once per expiry date. For Claude, a login whose outage the Claude
+ * path already holds open (it has told, or is about to tell, the operator) is marked told and not announced again.
+ */
+function considerExpiry(login: EngineLogin, now: Date, claudeScopes: ClaudeScopes): void {
+  if ((login.state !== "expiring" && login.state !== "expired") || login.expiresAt === undefined) return;
+  const claudeScope = login.engine === "claude" ? claudeScopes.get(login.key) : undefined;
+  if (login.state === "expired" && claudeScope !== undefined && activeClaudeAuthOutage(claudeScope)) {
+    claimLoginExpiryWarning(login.key, Date.parse(login.expiresAt));
+    return;
+  }
+  announceExpiry(login, now);
 }
 
-/** A login that is down with no date to warn about: refused (the engine's own outage path says it for Claude) or signed out. */
-function outageReason(login: EngineLogin): string | undefined {
-  if (login.state === "refused" && login.engine !== "claude") return activeClaudeAuthOutage(loginOutageScope(login.key))?.lastReason ?? login.detail;
-  return login.state === "expired" && !login.expiresAt ? login.detail : undefined;
+/**
+ * A login that is down with no date to warn about: a request on it was refused (Claude's own outage path says that
+ * for Claude), or it is signed out (Claude's launch path says that too, the first time something runs on it).
+ */
+function outageOf(login: EngineLogin): { reason?: string } | undefined {
+  if (login.engine === "claude") return undefined;
+  if (login.state === "refused") return { reason: activeClaudeAuthOutage(loginOutageScope(login.key))?.lastReason };
+  return login.state === "expired" && !login.expiresAt ? {} : undefined;
 }
 
-function considerLogin(login: EngineLogin, now: Date): void {
-  if (warnsOfExpiry(login)) announceExpiry(login, now);
-  const reason = outageReason(login);
-  if (reason !== undefined) {
-    announceOutage(login, reason, now, "refusal");
+function considerLogin(login: EngineLogin, now: Date, claudeScopes: ClaudeScopes): void {
+  considerExpiry(login, now, claudeScopes);
+  const outage = outageOf(login);
+  if (outage) {
+    announceOutage(login, outage.reason, now);
     return;
   }
   const scope = loginOutageScope(login.key);
@@ -114,10 +133,13 @@ function watchedEngines(config: HundredfoldConfig, employees: Iterable<Employee>
 export async function checkEngineLogins(config: HundredfoldConfig = loadConfig(), now: Date = new Date()): Promise<EngineLogin[]> {
   try {
     const employees = [...rosterEmployees()];
-    const logins = await collectEngineLogins(config, watchedEngines(config, employees), { now, employees });
+    const engines = watchedEngines(config, employees);
+    const claudeAccounts = engines.includes("claude") ? rosterClaudeAccounts(config) : [];
+    const claudeScopes: ClaudeScopes = new Map(claudeAccounts.map((account) => [account.key, claudeOutageScope(account)]));
+    const logins = await collectEngineLogins(config, engines, { now, employees, claudeAccounts });
     for (const login of logins) {
       try {
-        considerLogin(login, now);
+        considerLogin(login, now, claudeScopes);
       } catch (err) {
         logger.warn(`Login check failed for ${login.key}: ${err instanceof Error ? err.message : String(err)}`);
       }

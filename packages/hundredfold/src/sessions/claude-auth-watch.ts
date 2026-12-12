@@ -10,6 +10,8 @@ import {
   LOCAL_CLAUDE_AUTH_SCOPE,
   activeClaudeAuthOutage,
   claimClaudeAuthAlert,
+  DEFAULT_LOGIN_WARNING_KEY,
+  isLoginExpiryWarned,
   claudeLaunchBlocked,
   markClaudeAuthAlerted,
   noteClaudeAuthFailure,
@@ -145,6 +147,12 @@ interface ClaudeAuthOutageEvent {
   kind: "failure" | "refusal";
 }
 
+/** A refresh token past its stated expiry that the login watch has already announced. */
+function expiryAlreadyTold(status: ClaudeCredentialStatus | undefined): boolean {
+  return status?.state === "refresh-expired" && status.refreshExpiresAt !== undefined
+    && isLoginExpiryWarned(DEFAULT_LOGIN_WARNING_KEY, status.refreshExpiresAt);
+}
+
 function raiseClaudeAuthOutage({ scope, note, status, reason, kind }: ClaudeAuthOutageEvent, now: Date): void {
   const namedProfileKey = scope.startsWith(`${LOCAL_CLAUDE_AUTH_SCOPE}:`) ? scope.slice(LOCAL_CLAUDE_AUTH_SCOPE.length + 1) : undefined;
   if (namedProfileKey) {
@@ -171,6 +179,11 @@ function raiseClaudeAuthOutage({ scope, note, status, reason, kind }: ClaudeAuth
     return;
   }
   logger.error(`Claude authentication is down on ${scope}: ${reason} — alerting the operator`);
+  // The login watch already told the operator this refresh token expired; a second message about the same expiry is noise.
+  if (kind === "refusal" && scope === LOCAL_CLAUDE_AUTH_SCOPE && expiryAlreadyTold(status)) {
+    markClaudeAuthAlerted(scope, now);
+    return;
+  }
   tell(
     claudeAuthFailureAlert(scope, note.outage, status, hostname(), { telegramLogin: telegramLoginAvailable() }),
     (sent) => (sent ? markClaudeAuthAlerted(scope, now) : releaseClaudeAuthAlert(scope)),

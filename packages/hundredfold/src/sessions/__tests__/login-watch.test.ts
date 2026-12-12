@@ -34,6 +34,10 @@ vi.mock("../../shared/logger.js", () => ({
 }));
 
 import { registerRemoteLoginReader, type RemoteLoginFacts } from "../../shared/engine-logins.js";
+import { DEFAULT_CLAUDE_ACCOUNT } from "../../shared/engine-account.js";
+import { DEFAULT_LOGIN_WARNING_KEY } from "../../shared/claude-auth-outage.js";
+import { registerAccountRoster } from "../../shared/engine-limits-accounts.js";
+import { refuseClaudeLaunch } from "../claude-auth-watch.js";
 import { checkEngineLogins, observeEngineLoginOutcome } from "../login-watch.js";
 
 const NOW = new Date("2026-12-12T12:00:00.000Z");
@@ -44,7 +48,7 @@ const settle = () => { for (const run of hoisted.pending.splice(0)) run(); };
 
 let dir: string;
 const config = (): HundredfoldConfig => ({
-  engines: { default: "claude", claude: { accounts: { work: { configDir: path.join(dir, "claude-work") } } }, codex: {} },
+  engines: { default: "claude", claude: { accounts: { work: { configDir: path.join(dir, "claude-work") } } }, codex: {}, opencode: {} },
   connectors: {},
 }) as unknown as HundredfoldConfig;
 
@@ -72,6 +76,7 @@ beforeEach(() => {
   writeClaude(path.join(dir, "claude-work"), NOW.getTime() + 90 * DAY);
 });
 afterEach(() => {
+  registerAccountRoster(() => []);
   vi.unstubAllEnvs();
   registerRemoteLoginReader(undefined);
   fs.rmSync(dir, { recursive: true, force: true });
@@ -234,7 +239,7 @@ describe("a refused login", () => {
     settle();
     await checkEngineLogins(config(), at(HOUR));
     expect(hoisted.sent).toHaveLength(1);
-    expect(hoisted.sent[0]).toContain("is not usable");
+    expect(hoisted.sent[0]).toContain("Codex is signed out");
 
     fs.writeFileSync(path.join(dir, "codex", "auth.json"), JSON.stringify({ auth_mode: "chatgpt", tokens: { access_token: "x", refresh_token: "y" } }));
     await checkEngineLogins(config(), at(2 * HOUR));
@@ -242,5 +247,137 @@ describe("a refused login", () => {
     await checkEngineLogins(config(), at(3 * HOUR));
     settle();
     expect(hoisted.sent).toHaveLength(2);
+  });
+});
+
+describe("Claude: one alert for one dead login", () => {
+  /** The default login in use, so it is judged rather than listed as unused. */
+  const defaultInUse = () => registerAccountRoster(() => [{ name: "dev", engine: "claude", department: "d", rank: "senior", persona: "" } as Employee]);
+  const writeDead = (refreshAt: number | undefined) => {
+    fs.mkdirSync(path.join(dir, "claude"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "claude", ".credentials.json"), JSON.stringify({
+      claudeAiOauth: { accessToken: "sk-ant-oat01-A", refreshToken: "sk-ant-ort01-R", expiresAt: NOW.getTime() - HOUR, ...(refreshAt === undefined ? {} : { refreshTokenExpiresAt: refreshAt }) },
+    }));
+  };
+
+  it("a signed-out default login: the launch path says it once; the watcher adds nothing", async () => {
+    defaultInUse();
+    fs.rmSync(path.join(dir, "claude"), { recursive: true, force: true });
+    await checkEngineLogins(config(), NOW);
+    refuseClaudeLaunch(undefined, NOW);
+    settle();
+    await checkEngineLogins(config(), at(HOUR));
+    refuseClaudeLaunch(undefined, at(HOUR));
+    expect(hoisted.sent).toHaveLength(1);
+    expect(hoisted.sent[0]).toContain("Claude");
+  });
+
+  it("an expired refresh token told by the watcher is not told again by the launch path", async () => {
+    defaultInUse();
+    writeDead(NOW.getTime() - 2 * HOUR);
+    await checkEngineLogins(config(), NOW);
+    settle();
+    expect(refuseClaudeLaunch(undefined, at(60_000))).toBeDefined();
+    settle();
+    await checkEngineLogins(config(), at(HOUR));
+    expect(hoisted.sent).toHaveLength(1);
+    expect(hoisted.sent[0]).toContain("expired 2 h ago");
+  });
+
+  it("an expired refresh token told by the launch path is not told again by the watcher", async () => {
+    defaultInUse();
+    writeDead(NOW.getTime() - 2 * HOUR);
+    expect(refuseClaudeLaunch(undefined, NOW)).toBeDefined();
+    settle();
+    await checkEngineLogins(config(), at(60_000));
+    settle();
+    await checkEngineLogins(config(), at(HOUR));
+    expect(hoisted.sent).toHaveLength(1);
+    expect(hoisted.sent[0]).toContain("Claude authentication failed");
+  });
+
+  it("a login nothing runs on, with no credentials, pages no one", async () => {
+    fs.rmSync(path.join(dir, "claude"), { recursive: true, force: true });
+    const logins = await checkEngineLogins(config(), NOW);
+    expect(logins.find((login) => login.key === "claude")?.state).toBe("unknown");
+    expect(hoisted.sent).toEqual([]);
+  });
+
+  it("an upgrade does not repeat a warning the operator already has for the default login", async () => {
+    expect(DEFAULT_LOGIN_WARNING_KEY).toBe(DEFAULT_CLAUDE_ACCOUNT);
+    const expiresAt = NOW.getTime() + 20 * HOUR;
+    writeClaude(path.join(dir, "claude"), expiresAt);
+    fs.mkdirSync(path.join(TEST_HOME, "tmp"), { recursive: true });
+    fs.writeFileSync(path.join(TEST_HOME, "tmp", "claude-auth-outage.json"), JSON.stringify({ outages: {}, refreshExpiryWarnedFor: expiresAt }));
+    await checkEngineLogins(config(), NOW);
+    expect(hoisted.sent).toEqual([]);
+  });
+});
+
+describe("outage alerts that did not land", () => {
+  it("a refused turn's alert is tried again on the next refusal, then spent", () => {
+    hoisted.deliver = false;
+    observeEngineLoginOutcome("codex", undefined, "Request failed: 401 Unauthorized", NOW);
+    settle();
+    hoisted.deliver = true;
+    observeEngineLoginOutcome("codex", undefined, "Request failed: 401 Unauthorized", at(60_000));
+    settle();
+    observeEngineLoginOutcome("codex", undefined, "Request failed: 401 Unauthorized", at(120_000));
+    expect(hoisted.sent).toHaveLength(2);
+  });
+
+  it("a signed-out login's alert is tried again on the next pass, then spent", async () => {
+    fs.mkdirSync(path.join(dir, "codex"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "codex", "auth.json"), JSON.stringify({ auth_mode: "chatgpt", tokens: {} }));
+    hoisted.deliver = false;
+    await checkEngineLogins(config(), NOW);
+    settle();
+    hoisted.deliver = true;
+    await checkEngineLogins(config(), at(15 * 60_000));
+    settle();
+    await checkEngineLogins(config(), at(30 * 60_000));
+    expect(hoisted.sent).toHaveLength(2);
+  });
+});
+
+describe("a new login closes a refusal", () => {
+  it("a Codex login refused by a turn reads ok once auth.json changes, and refusing again alerts anew", async () => {
+    const authFile = path.join(dir, "codex", "auth.json");
+    fs.mkdirSync(path.dirname(authFile), { recursive: true });
+    fs.writeFileSync(authFile, JSON.stringify({ auth_mode: "chatgpt", tokens: { access_token: "a", refresh_token: "r" } }));
+    observeEngineLoginOutcome("codex", undefined, "Request failed: 401 Unauthorized", NOW);
+    settle();
+    let logins = await checkEngineLogins(config(), at(60_000));
+    expect(logins.find((login) => login.key === "codex")?.state).toBe("refused");
+
+    // Someone logs in again: a different file, so not the credentials that failed.
+    fs.writeFileSync(authFile, JSON.stringify({ auth_mode: "chatgpt", tokens: { access_token: "a2", refresh_token: "r2", extra: "grows the file" } }));
+    logins = await checkEngineLogins(config(), at(2 * 60_000));
+    expect(logins.find((login) => login.key === "codex")?.state).toBe("ok");
+
+    observeEngineLoginOutcome("codex", undefined, "Request failed: 401 Unauthorized", at(3 * 60_000));
+    settle();
+    expect(hoisted.sent).toHaveLength(2);
+  });
+});
+
+describe("opencode: a refused key", () => {
+  it("is announced once, in words that do not repeat themselves", async () => {
+    const dataDir = path.join(dir, "data", "opencode");
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(path.join(dataDir, "auth.json"), JSON.stringify({ "opencode-go": { type: "api", key: "sk-fixture-NOTLEAKED" } }));
+    fs.mkdirSync(path.join(TEST_HOME, "tmp"), { recursive: true });
+    fs.writeFileSync(path.join(TEST_HOME, "tmp", "engine-health.json"), JSON.stringify({
+      "opencode/opencode-go": { state: "exhausted", failureClass: "auth", reason: "bad key", observedAt: NOW.toISOString(), host: os.hostname() },
+    }));
+    await checkEngineLogins(config(), NOW);
+    settle();
+    await checkEngineLogins(config(), at(15 * 60_000));
+    expect(hoisted.sent).toHaveLength(1);
+    expect(hoisted.sent[0]).toContain("opencode login `opencode-go`");
+    expect(hoisted.sent[0]).toContain("A request was refused as unauthenticated");
+    expect(hoisted.sent[0]).not.toMatch(/refused: A request was refused/);
+    expect(hoisted.sent[0]).not.toContain("..");
+    expect(hoisted.sent[0]).not.toContain("NOTLEAKED");
   });
 });

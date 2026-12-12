@@ -128,6 +128,24 @@ describe("collectEngineLogins: Claude", () => {
     expect(thrown.state).toBe("unknown");
   });
 
+  it("a remote host with no credentials file is unknown, not signed out: it may authenticate by an environment token", async () => {
+    const accounts: ClaudeAccountInfo[] = [
+      { key: "claude@dev@buildbox", label: "dev@buildbox", location: { kind: "remote", host: "buildbox" }, profile: null, remote: { destination: "dev@buildbox" }, employees: [] },
+    ];
+    registerRemoteLoginReader(async () => ({ claude: { "": { found: false, hasAccess: false, hasRefresh: false } } }));
+    const [login] = await collectEngineLogins(config, ["claude"], { now: NOW, claudeAccounts: accounts, employees: [], env: env() });
+    expect(login.state).toBe("unknown");
+    expect(login.detail).toContain("environment token");
+  });
+
+  it("a default login that no employee runs on is listed as unknown, not as a fault; a used or declared one is judged", async () => {
+    const used: ClaudeAccountInfo = { ...DEFAULT_ACCOUNT, employees: ["dev"] };
+    const [unused] = await collectEngineLogins(config, ["claude"], { now: NOW, claudeAccounts: [DEFAULT_ACCOUNT], employees: [], env: env() });
+    expect(unused).toMatchObject({ state: "unknown", detail: "Not signed in, and no employee runs on this login." });
+    const [judged] = await collectEngineLogins(config, ["claude"], { now: NOW, claudeAccounts: [used], employees: [], env: env() });
+    expect(judged.state).toBe("expired");
+  });
+
   it("a host whose first read is still under way is unknown and says so, not that it did not answer", async () => {
     const accounts: ClaudeAccountInfo[] = [
       { key: "claude@dev@buildbox", label: "dev@buildbox", location: { kind: "remote", host: "buildbox" }, profile: null, remote: { destination: "dev@buildbox" }, employees: [] },
@@ -144,7 +162,7 @@ describe("collectEngineLogins: Claude", () => {
     expect(refused.state).toBe("refused");
 
     writeClaude(path.join(dir, "claude"), { ...claudePair(undefined), refreshTokenExpiresAt: NOW.getTime() - HOUR });
-    const [expired] = await collectEngineLogins(config, ["claude"], { now: NOW, claudeAccounts: [DEFAULT_ACCOUNT], employees: [], env: env() });
+    const [expired] = await collectEngineLogins(config, ["claude"], { now: NOW, claudeAccounts: [{ ...DEFAULT_ACCOUNT, employees: ["dev"] }], employees: [], env: env() });
     expect(expired.state).toBe("expired");
   });
 
@@ -261,14 +279,24 @@ describe("collectEngineLogins: engines whose login is not read", () => {
 });
 
 describe("isLoginRefusal", () => {
-  it("matches a dead login and not an ordinary failure", () => {
+  it("matches a dead login", () => {
     expect(isLoginRefusal("Request failed: 401 Unauthorized")).toBe(true);
+    expect(isLoginRefusal("stream error: HTTP 401")).toBe(true);
+    expect(isLoginRefusal("request failed with status code 401")).toBe(true);
     expect(isLoginRefusal("Not logged in · Please run /login")).toBe(true);
     expect(isLoginRefusal("Your session has expired, please sign in")).toBe(true);
     expect(isLoginRefusal("invalid API key provided")).toBe(true);
+  });
+
+  it("does not match a tool's or an account's ordinary failure", () => {
     expect(isLoginRefusal("403 forbidden: model not enabled for this region")).toBe(false);
     expect(isLoginRefusal("tool call failed: ENOENT")).toBe(false);
     expect(isLoginRefusal("the credential file is large")).toBe(false);
+    expect(isLoginRefusal("session expired, resuming")).toBe(false);
+    expect(isLoginRefusal("tool call returned 401 rows")).toBe(false);
+    expect(isLoginRefusal("git push: authentication error")).toBe(false);
+    expect(isLoginRefusal("token expired for gh")).toBe(false);
+    expect(isLoginRefusal("invalid key 'foo' in config.json")).toBe(false);
     expect(isLoginRefusal(undefined)).toBe(false);
   });
 });

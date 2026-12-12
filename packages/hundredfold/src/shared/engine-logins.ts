@@ -7,6 +7,7 @@ import { readMacosKeychainCredentials } from "./claude-models.js";
 import { activeClaudeAuthOutage, CLAUDE_REFRESH_EXPIRY_WARNING_MS, LOCAL_CLAUDE_AUTH_SCOPE } from "./claude-auth-outage.js";
 import { claudeKeychainService, type ClaudeProfile } from "./claude-profile.js";
 import { readEngineHealth, type EngineHealthReading } from "./engine-health.js";
+import { DEFAULT_CLAUDE_ACCOUNT } from "./engine-account.js";
 import { rosterClaudeAccounts, rosterEmployees, type ClaudeAccountInfo } from "./engine-limits-accounts.js";
 import { opencodeDatabasePath } from "./opencode-subscription.js";
 import { isRemoteTarget, sshDestination } from "./remote-target.js";
@@ -178,7 +179,8 @@ export function remoteClaudeLogin(
 ): EngineLogin {
   const base = { key: info.key, engine: "claude", account: info.remote?.configDir ? info.label : "default", host, location: "remote" as const, checkedAt: now.toISOString(), renew: claudeRenew(host, info.remote?.configDir, true) };
   if (!facts) return { ...base, auth: "unknown", state: "unknown", detail: unread };
-  if (!facts.found) return refusedByLedger({ ...base, auth: "oauth", state: "expired", detail: "No Claude credentials on the host: Claude Code is not signed in there." }, claudeOutageScope(info));
+  // No credentials file is not "signed out": a remote session may authenticate by an environment token, which cannot be read from here.
+  if (!facts.found) return refusedByLedger({ ...base, auth: "unknown", state: "unknown", detail: "No Claude credentials file on the host. Claude Code may authenticate there by an environment token, which is not read from here." }, claudeOutageScope(info));
   // The same verdict the local reader reaches, from the same classifier; the host reported presence, never the secrets.
   const classified = classifyClaudeCredentials({
     ...(facts.hasAccess ? { accessToken: "present" } : {}),
@@ -477,16 +479,20 @@ async function readRemoteHosts(requests: RemoteLoginRequest[]): Promise<Collecti
   return facts;
 }
 
+/** The default login on a gateway whose employees all use other profiles: listed, but not a login anything runs on, so not a fault. */
+function unusedDefault(info: ClaudeAccountInfo, login: EngineLogin): EngineLogin {
+  if (info.key !== DEFAULT_CLAUDE_ACCOUNT || info.employees.length > 0 || login.state !== "expired") return login;
+  const { expiresAt: _dated, ...rest } = login;
+  return { ...rest, auth: "unknown", state: "unknown", detail: "Not signed in, and no employee runs on this login." };
+}
+
 async function claudeLogins(c: Collection): Promise<EngineLogin[]> {
-  const out: EngineLogin[] = [];
-  for (const info of c.claudeAccounts) {
+  return Promise.all(c.claudeAccounts.map(async (info) => {
     if (info.remote && info.location.kind === "remote") {
-      out.push(remoteClaudeLogin(info, info.location.host, remoteFactsOf(c, info.remote.destination)?.claude[info.remote.configDir ?? ""], c.now, unreadReason(c, info.remote.destination)));
-    } else {
-      out.push(await readLocalClaudeLogin(info, c.now));
+      return remoteClaudeLogin(info, info.location.host, remoteFactsOf(c, info.remote.destination)?.claude[info.remote.configDir ?? ""], c.now, unreadReason(c, info.remote.destination));
     }
-  }
-  return out;
+    return unusedDefault(info, await readLocalClaudeLogin(info, c.now));
+  }));
 }
 
 function codexLogins(c: Collection): EngineLogin[] {
@@ -578,10 +584,12 @@ function opencodeLogins(facts: OpencodeCredentialFacts[], host: string, remote: 
  * Whether a failed turn's error says the engine's LOGIN was refused. Narrower
  * than the retry classifier's auth class on purpose: that one also matches any
  * mention of "credential" or "oauth", which is right for "do not retry" and
- * wrong for "wake the operator". A 403 is left out too — it is usually a model
- * or region the account may not use, not a dead login.
+ * wrong for "wake the operator". It wants the shape of a refusal (an HTTP 401, an
+ * invalid API key, "not logged in", "please sign in"), not a bare word a tool's output
+ * can carry ("session expired, resuming", "token expired for git", "401 rows"). A 403
+ * is left out too: it is usually a model or region the account may not use, not a dead login.
  */
-const LOGIN_REFUSAL_RE = /\b401\b|unauthori[sz]ed|unauthenticated|not (?:logged|signed) in|please (?:log|sign) ?in|(?:invalid|incorrect|revoked|expired) (?:api[ _-]?)?(?:key|token|credentials?)|(?:login|session|token|credentials?) (?:has |have )?(?:expired|been revoked)|authentication (?:failed|required|error)/i;
+const LOGIN_REFUSAL_RE = /\b(?:HTTP|status)(?:\s+code)?\s*[:=]?\s*401\b|\b401\s+unauthori[sz]ed\b|\b(?:invalid|incorrect|revoked)\s+api[ _-]?key\b|\binvalid_api_key\b|\bnot (?:logged|signed) in\b|\bplease\s+(?:run\s+\S+\s+)?(?:log|sign)\s?in\b|\bauthentication_failed\b/i;
 
 export function isLoginRefusal(error: string | null | undefined): boolean {
   return typeof error === "string" && LOGIN_REFUSAL_RE.test(error);

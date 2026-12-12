@@ -13,7 +13,7 @@ sent in an alert.
 
 | Engine | Where the login lives | What the gateway can say |
 |---|---|---|
-| Claude Code | `$CLAUDE_CONFIG_DIR/.credentials.json` (default `~/.claude`), or the macOS Keychain item for the profile | Signed in or not, and **when the refresh token expires** (weeks out): the one expiry that is stated and fatal. The access token's hours-long expiry is routine and not shown as a date. One login per profile, declared account and remote account. |
+| Claude Code | `$CLAUDE_CONFIG_DIR/.credentials.json` (default `~/.claude`), or the macOS Keychain item for the profile (a remote host's file or Keychain, over SSH) | Signed in or not, and **when the refresh token expires** (weeks out): the one expiry that is stated and fatal. The access token's hours-long expiry is routine and not shown as a date. One login per profile, declared account and remote account. The default login on a gateway where no employee runs on it is listed as unknown when it is not signed in, not as a fault. A remote host with no credentials file reads unknown too: it may authenticate by an environment token, which cannot be read from there. |
 | Codex | `$CODEX_HOME/auth.json` (default `~/.codex`) | ChatGPT sign-in or API key, signed in or out. No login expiry is stated, so none is shown. With Codex's keyring storage there is no file: the login reads unknown. |
 | opencode | the `credential` table of `opencode.db` (2.x) or `auth.json` (1.x), beside it | One login per stored provider: OAuth or API key. opencode renews OAuth access tokens itself and states no login expiry; an API key has none. A key the provider refused (a 401, recorded by the health store) shows as refused. |
 | Pi, Grok, Hermes, Muse Code, Antigravity | not read | Unknown, with the reason. They are flagged only if a turn on them is refused as unauthenticated. |
@@ -47,11 +47,19 @@ The 15-minute engine-health tick, and each refused turn, send through the operat
   left and the command that renews it. Already past: one message, as expired. A new login moves the expiry and
   re-arms the next warning. The default Claude login keeps the warning slot it had, so upgrading does not repeat
   a warning already sent.
-- **An outage** (refused, or signed out with no date): one message when it opens. It closes when a turn on the
-  login succeeds or its credentials change, and the next outage alerts again. Claude's own outages keep their
-  existing alert and recovery notice; the Logins page shows them as refused and says nothing twice.
+- **An outage** (refused, or signed out with no date) on Codex, opencode and the other engines: one message when
+  it opens. It closes when a turn on the login succeeds or its credentials change, and the next outage alerts
+  again. A turn error counts as a refusal only when it has the shape of one (an HTTP 401, an invalid API key,
+  "not logged in", "please sign in"); a tool's output that merely mentions an expired token does not.
+- **Claude's own outages** (refused, or signed out) keep their existing alert and recovery notice, and the Logins
+  page shows them as refused. From a Claude login this watch announces only the stated expiry, and the two never
+  say the same expiry twice, in either order.
 
 A message that could not be delivered is tried again on the next tick.
+
+A remote host's reading is cached for a minute and refreshed in the background, so a remote expiry or renewal is
+seen up to one tick late, and the first tick after the gateway starts reads each remote host as "pending"
+(unknown) and sends nothing for it; the second tick has the answer.
 
 State lives in `$HUNDREDFOLD_HOME/tmp/claude-auth-outage.json` (the Claude ledger: per-login expiry warnings under
 `loginExpiryWarnedFor`, other engines' outages under `login:<key>` scopes) and survives restarts.

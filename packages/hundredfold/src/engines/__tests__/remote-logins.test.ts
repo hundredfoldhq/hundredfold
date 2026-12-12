@@ -54,6 +54,15 @@ describe("the script a host runs", () => {
     expect(facts.opencode).toEqual([{ provider: "openrouter", type: "api" }, { provider: "github", type: "oauth", accessExpiresAt: 5 }]);
   });
 
+  it("reads an unset expiry as none, as the local reader does: 0 and negatives are not dates", () => {
+    fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".claude", ".credentials.json"), JSON.stringify({
+      claudeAiOauth: { accessToken: SECRETS[0], refreshToken: SECRETS[1], expiresAt: -5, refreshTokenExpiresAt: 0 },
+    }));
+    const facts = remoteLoginFactsFromOutput(runScript(REQUEST), REQUEST)!;
+    expect(facts.claude[""]).toEqual({ found: true, hasAccess: true, hasRefresh: true });
+  });
+
   it("a host with no logins reports found: false, not an error", () => {
     const facts = remoteLoginFactsFromOutput(runScript(REQUEST), REQUEST)!;
     expect(facts.claude[""].found).toBe(false);

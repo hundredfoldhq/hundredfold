@@ -12,13 +12,12 @@ vi.mock("../paths.js", async (importOriginal) => ({
 
 import {
   CLAUDE_AUTH_RECHECK_MS,
-  CLAUDE_REFRESH_EXPIRY_WARNING_MS,
   LOCAL_CLAUDE_AUTH_SCOPE,
   activeClaudeAuthOutage,
   claimClaudeAuthAlert,
   claimLoginExpiryWarning,
-  claimRefreshExpiryWarning,
   DEFAULT_LOGIN_WARNING_KEY,
+  isLoginExpiryWarned,
   releaseLoginExpiryWarning,
   claudeLaunchBlocked,
   markClaudeAuthAlerted,
@@ -26,7 +25,6 @@ import {
   noteClaudeAuthOk,
   noteClaudeAuthSkipped,
   releaseClaudeAuthAlert,
-  releaseRefreshExpiryWarning,
 } from "../claude-auth-outage.js";
 import {
   claudeAuthFailureAlert,
@@ -209,38 +207,6 @@ describe("claudeLaunchBlocked", () => {
   });
 });
 
-describe("claimRefreshExpiryWarning", () => {
-  const soon: ClaudeCredentialStatus = { ...expired, state: "ok", refreshExpiresAt: NOW.getTime() + CLAUDE_REFRESH_EXPIRY_WARNING_MS - 1 };
-
-  it("warns once per expiry, and again for a new one", () => {
-    expect(claimRefreshExpiryWarning(soon, NOW)).toBe(true);
-    expect(claimRefreshExpiryWarning(soon, at(HOUR))).toBe(false);
-    expect(claimRefreshExpiryWarning({ ...soon, refreshExpiresAt: soon.refreshExpiresAt! + HOUR }, at(2 * HOUR))).toBe(true);
-  });
-
-  it("stays quiet when the expiry is far off, unstated, or irrelevant", () => {
-    expect(claimRefreshExpiryWarning({ ...soon, refreshExpiresAt: NOW.getTime() + CLAUDE_REFRESH_EXPIRY_WARNING_MS + 1 }, NOW)).toBe(false);
-    expect(claimRefreshExpiryWarning({ ...soon, state: "refresh-expired" }, NOW)).toBe(false);
-    expect(claimRefreshExpiryWarning({ state: "env" }, NOW)).toBe(false);
-    expect(claimRefreshExpiryWarning({ state: "missing" }, NOW)).toBe(false);
-  });
-
-  // review: this expiry gets ONE warning. Burning it on an alert the
-  // notification layer dropped — the incident instance resolved no operator
-  // channel at all — spends the only heads-up on nobody.
-  it("hands the warning back when it did not land", () => {
-    expect(claimRefreshExpiryWarning(soon, NOW)).toBe(true);
-    releaseRefreshExpiryWarning(soon);
-    expect(claimRefreshExpiryWarning(soon, at(15 * 60_000))).toBe(true);
-  });
-
-  it("does not hand back a warning for some other expiry", () => {
-    expect(claimRefreshExpiryWarning(soon, NOW)).toBe(true);
-    releaseRefreshExpiryWarning({ ...soon, refreshExpiresAt: soon.refreshExpiresAt! + HOUR });
-    expect(claimRefreshExpiryWarning(soon, at(15 * 60_000))).toBe(false);
-  });
-});
-
 describe("claimLoginExpiryWarning", () => {
   const EXPIRY = NOW.getTime() + 24 * HOUR;
 
@@ -256,6 +222,15 @@ describe("claimLoginExpiryWarning", () => {
     expect(claimLoginExpiryWarning("claude:work", EXPIRY + 28 * 24 * HOUR)).toBe(true);
     releaseLoginExpiryWarning("claude:work", EXPIRY + 28 * 24 * HOUR);
     expect(claimLoginExpiryWarning("claude:work", EXPIRY + 28 * 24 * HOUR)).toBe(true);
+  });
+
+  it("says whether an expiry has been told, per login and for the default's legacy slot", () => {
+    expect(isLoginExpiryWarned("claude:work", EXPIRY)).toBe(false);
+    claimLoginExpiryWarning("claude:work", EXPIRY);
+    claimLoginExpiryWarning(DEFAULT_LOGIN_WARNING_KEY, EXPIRY);
+    expect(isLoginExpiryWarned("claude:work", EXPIRY)).toBe(true);
+    expect(isLoginExpiryWarned(DEFAULT_LOGIN_WARNING_KEY, EXPIRY)).toBe(true);
+    expect(isLoginExpiryWarned("claude:work", EXPIRY + 1)).toBe(false);
   });
 
   it("the default login keeps the single slot an upgrade must not re-warn through", () => {

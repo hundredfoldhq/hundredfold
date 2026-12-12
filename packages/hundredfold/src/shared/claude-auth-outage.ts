@@ -261,19 +261,8 @@ export function releaseLoginExpiryWarning(key: string, expiresAt: number): void 
   writeStore({ ...store, loginExpiryWarnedFor: kept });
 }
 
-/**
- * Take the one warning a Claude login's refresh-token expiry gets, when its
- * status says it is inside the warning window. The status-shaped front of
- * {@link claimLoginExpiryWarning}: the default login's slot unless a `key` names another.
- */
-export function claimRefreshExpiryWarning(status: ClaudeCredentialStatus, now: Date = new Date(), key: string = DEFAULT_LOGIN_WARNING_KEY): boolean {
-  const expiresAt = status.refreshExpiresAt;
-  if (expiresAt === undefined || status.state === "refresh-expired" || status.state === "env") return false;
-  if (expiresAt - now.getTime() > CLAUDE_REFRESH_EXPIRY_WARNING_MS) return false;
-  return claimLoginExpiryWarning(key, expiresAt);
-}
-
-/** The warning did not land: let the next tick announce this expiry again. */
-export function releaseRefreshExpiryWarning(status: ClaudeCredentialStatus, key: string = DEFAULT_LOGIN_WARNING_KEY): void {
-  if (status.refreshExpiresAt !== undefined) releaseLoginExpiryWarning(key, status.refreshExpiresAt);
+/** Whether the operator has already been warned about this login's expiry: a second message about the same fact is noise. */
+export function isLoginExpiryWarned(key: string, expiresAt: number): boolean {
+  const store = readStore();
+  return (key === DEFAULT_LOGIN_WARNING_KEY ? store.refreshExpiryWarnedFor : store.loginExpiryWarnedFor?.[key]) === expiresAt;
 }

@@ -23,7 +23,7 @@ export const REMOTE_LOGIN_SCRIPT = `
 const fs = require("node:fs"), path = require("node:path"), os = require("node:os");
 const cp = require("node:child_process"), crypto = require("node:crypto");
 const req = JSON.parse(process.argv[2] || "{}");
-const ms = (v) => typeof v === "number" ? v : (typeof v === "string" && Number.isFinite(Date.parse(v)) ? Date.parse(v) : undefined);
+const ms = (v) => { const n = typeof v === "number" ? v : (typeof v === "string" ? Date.parse(v) : NaN); return Number.isFinite(n) && n > 0 ? n : undefined; };
 const text = (v) => typeof v === "string" && v.trim() !== "";
 const env = process.env; // footgun: ok runs on the remote host, which has no gateway config to read it through
 function claudeFacts(raw) {
