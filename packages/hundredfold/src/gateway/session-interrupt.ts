@@ -4,6 +4,7 @@
 import type { Engine, Session } from "../shared/types.js";
 import { isInterruptibleEngine } from "../shared/types.js";
 import { updateSession } from "../sessions/registry.js";
+import { notifySessionSettled } from "../sessions/settled-listeners.js";
 import type { ApiContext } from "./api.js";
 
 export function killSessionEngines(context: ApiContext, session: Session, reason: string): void {
@@ -28,7 +29,9 @@ export function killSessionEngines(context: ApiContext, session: Session, reason
 export function interruptSessionTurn(context: ApiContext, session: Session, reason: string, lastError: string): void {
   killSessionEngines(context, session, reason);
   context.sessionManager.getQueue().clearQueue(session.sessionKey || session.sourceRef || session.id);
-  updateSession(session.id, { status: "interrupted", attemptOutcome: "interrupted", lastActivity: new Date().toISOString(), lastError });
+  const stopped = updateSession(session.id, { status: "interrupted", attemptOutcome: "interrupted", lastActivity: new Date().toISOString(), lastError });
   context.emit("session:stopped", { sessionId: session.id });
+  // A stop writes no settle receipt, so whatever waited for this session to be at rest is told here.
+  if (stopped) notifySessionSettled(stopped);
 }
 

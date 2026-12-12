@@ -33,6 +33,7 @@ const OPERATOR_ONLY_ROUTES: ReadonlyArray<readonly [method: string, route: strin
   ["POST", "/api/sessions/:id/unarchive", "session unarchive"],
   ["POST", "/api/sessions/:id/reset", "session reset"],
   ["POST", "/api/sessions/bulk-delete", "session bulk delete"],
+  ["POST", "/api/work-items/archive-done-sessions", "archiving the sessions of done Todos"],
   ["POST", "/api/todo-captures", "quick capture"],
   ["POST", "/api/pins", "chat pin update"],
   ["DELETE", "/api/pins/:key", "chat pin update"],

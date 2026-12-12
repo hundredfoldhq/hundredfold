@@ -145,6 +145,7 @@ export const REFUSED_ROUTES: Readonly<Record<string, string>> = {
   "/api/system/restart": "the gateway itself",
   "/api/callback-deliveries*": "callback recovery",
   "/api/sessions/bulk-delete": "session administration",
+  "/api/work-items/archive-done-sessions": "session administration",
   "/api/sessions/:id/queue*": "session administration",
   "/api/sessions/:id/files/:mode": "the operator's file links",
   "/api/sessions/:id/duplicate": "session administration",

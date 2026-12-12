@@ -7,6 +7,7 @@ import {
   type UpdateSessionFields,
 } from "../registry.js";
 import { notifyParentSessionAndWait } from "../callbacks.js";
+import { notifySessionSettled } from "../settled-listeners.js";
 import type { CompactionStats } from "../../shared/compaction-stats.js";
 import type { TurnSurface } from "./types.js";
 
@@ -95,6 +96,7 @@ export async function settleTurn(input: SettleTurnInput): Promise<Session | unde
     await notifyParentSessionAndWait(settled, report, { alwaysNotify: input.employee?.alwaysNotify, afterLimit: input.afterLimit });
   }
   await input.surface.settled({ session: settled, ...report });
+  notifySessionSettled(settled);
   return settled;
 }
 
