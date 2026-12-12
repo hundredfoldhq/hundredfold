@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { resolveAutoCompactPolicy } from "../shared/auto-compact-config.js";
+import { autoCompactActive, resolveAutoCompactPolicy } from "../shared/auto-compact-config.js";
 import { resolveContextWindow } from "../shared/context-window.js";
 import { logger } from "../shared/logger.js";
 import { getModelRegistry } from "../shared/models.js";
@@ -145,7 +145,7 @@ function contextUsage(session: Session, options: SessionContextApiOptions): Reco
     modelLabel: window.modelLabel,
     contextTokens: typeof session.lastContextTokens === "number" ? session.lastContextTokens : null,
     contextWindow: window.contextWindow,
-    autoCompact: { enabled: policy?.enabled === true, budgetTokens: policy?.maxContextTokens ?? null },
+    autoCompact: { enabled: policy !== undefined && autoCompactActive(policy), budgetTokens: policy?.maxContextTokens ?? null },
     compact: compactAvailability(session, availabilityDeps(options)),
   };
 }

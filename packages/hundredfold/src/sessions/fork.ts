@@ -20,6 +20,7 @@ import { applyClaudeProfileEnv, claudeConfigDirFor, type ClaudeProfile } from ".
 import { assertClaudeProfileDirExists } from "../engines/claude-profile-launch.js";
 import { buildEngineChildEnv, isScopedSessionEnvName } from "../shared/child-env.js";
 import { claudeProjectSlug } from "../engines/claude-transcript-path.js";
+import { claudeAutoCompactWindow } from "../shared/claude-auto-compact.js";
 
 export interface ForkResult {
   engineSessionId: string;
@@ -73,6 +74,12 @@ export async function forkClaudeSession(opts: ForkClaudeOpts, env: NodeJS.Proces
 
   logger.info(`Forking Claude session ${engineSessionId} in ${cwd} (headless)`);
 
+  const childEnv = scopedSession
+    ? buildEngineChildEnv(env, { claudeProfile, scopedSession })
+    : applyClaudeProfileEnv({ ...env } as Record<string, string>, claudeProfile);
+  // A fork is a full copy only under the source's window: without this its first turn can compact it.
+  childEnv.CLAUDE_CODE_AUTO_COMPACT_WINDOW = claudeAutoCompactWindow(env);
+
   const result = execFileSync(resolveBin("claude"), [
     "--resume", engineSessionId,
     "--fork-session",
@@ -83,9 +90,7 @@ export async function forkClaudeSession(opts: ForkClaudeOpts, env: NodeJS.Proces
     cwd,
     encoding: "utf-8",
     timeout: 60_000,
-    env: scopedSession
-      ? buildEngineChildEnv(env, { claudeProfile, scopedSession })
-      : applyClaudeProfileEnv({ ...env } as Record<string, string>, claudeProfile),
+    env: childEnv,
   });
 
   const lastLine = result.trim().split("\n").pop();
@@ -136,7 +141,7 @@ async function forkClaudeSessionInteractive(
     "Session duplicated — this is a snapshot of the original conversation.",
   ];
 
-  // Clean env: drop CLAUDE_CODE_* / CLAUDECODE inherited from gateway, add NO_FLICKER.
+  // Clean env: drop CLAUDE_CODE_* / CLAUDECODE inherited from gateway, add NO_FLICKER and the auto-compact window.
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(baseEnv)) {
     if (k === "CLAUDECODE" || k.startsWith("CLAUDE_CODE_")) continue;
@@ -144,6 +149,7 @@ async function forkClaudeSessionInteractive(
     if (v !== undefined) env[k] = v;
   }
   env.CLAUDE_CODE_NO_FLICKER = "1";
+  env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = claudeAutoCompactWindow(baseEnv);
   applyClaudeProfileEnv(env, claudeProfile);
 
   logger.info(`Interactive fork: spawning ${bin} ${args.join(" ")}`);

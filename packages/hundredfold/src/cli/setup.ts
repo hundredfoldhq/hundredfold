@@ -319,12 +319,13 @@ portal:
 #     enabled: true
 #     tokenThreshold: 300000
 #     staleAfterMinutes: 60
-# Compact a long session before its next turn once its prompt cache has gone cold (off by default).
-# Claude's cache lives 5 min, or 1 h on the extended tier (cacheWindowSeconds: 3600). opencode: server mode only.
-# maxContextTokens also compacts a session whose context reaches it, warm or not.
+# Compact a long session before its next turn. A Claude session is compacted once its context reaches
+# maxContextTokens (400000 by default; enabled: false turns that off). enabled: true also compacts a session
+# whose prompt cache has gone cold, and is what gives opencode (server mode only) either trigger.
+# The cache window is 1 h for Claude (set cacheWindowSeconds: 300 on an API key's 5 min cache).
 # engines:
 #   claude:
-#     autoCompact: { enabled: true, cacheWindowSeconds: 300, minContextTokens: 100000 }
+#     autoCompact: { enabled: true, cacheWindowSeconds: 3600, minContextTokens: 100000, maxContextTokens: 400000 }
 #   opencode:
 #     autoCompact: { enabled: true, maxContextTokens: 300000 }
 # Alerts. Failed cron jobs go to cron.alert*. LLM-free operator alerts (usage limits, a dead

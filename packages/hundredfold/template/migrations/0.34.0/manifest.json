@@ -11,7 +11,7 @@
       "path": "CLAUDE.md",
       "operation": "modify",
       "baseSha256": "92e89f2320a11c89f5fbae41c28df1920467d53d7e6e6308c83a42e758d0425a",
-      "targetSha256": "8cb5c2bd149c7dc98ac7bee04e3c7c5027a871e05d6a45a3b4e127671e6efb2b",
+      "targetSha256": "a6d0d2aedc63fa3a40e5663ee9102c39cfa5e9968de8139ca3d24f062fc2cc09",
       "basePayload": "files/base/CLAUDE.md",
       "targetPayload": "files/target/CLAUDE.md"
     },
