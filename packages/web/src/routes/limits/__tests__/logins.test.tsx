@@ -54,7 +54,7 @@ describe("LimitsPage — logins", () => {
     expect(within(row("claude:work")).getByTestId("login-state").textContent).toBe("Expiring soon")
     expect(within(row("claude:work")).getByTestId("login-expiry").textContent).toMatch(/^in 20h · /)
     expect(row("claude:work").textContent).toContain("Renew: run `claude auth login`")
-    expect(row("claude@dev@buildbox").textContent).toContain("Remote · buildbox")
+    expect(row("claude@dev@buildbox").textContent).toContain("buildbox · remote host")
     expect(within(row("claude@dev@buildbox")).getByTestId("login-state").textContent).toBe("Expired")
     expect(within(row("claude@dev@buildbox")).getByTestId("login-expiry").textContent).toMatch(/^3h ago · /)
     expect(within(row("codex")).getByTestId("login-state").textContent).toBe("Refused")

@@ -161,10 +161,11 @@ export async function readRemoteLogins(request: RemoteLoginRequest, deps: Remote
 
 /** A reading this fresh is served without asking the host again. */
 export const REMOTE_LOGIN_TTL_MS = 60_000;
-/** How long a request waits for a host's very first reading, so a slow host is never what stalls the Limits page. */
+/** How long a request waits for a host's very first reading, so a slow host is never what stalls the Limits page.
+ *  Past it the host reads "pending", not unreachable: it has not been asked yet in full, and the next refresh has the answer. */
 export const REMOTE_LOGIN_FIRST_READ_BUDGET_MS = 3_000;
 
-type Result = RemoteLoginFacts | undefined;
+type Result = RemoteLoginFacts | "pending" | undefined;
 const results = new Map<string, { result: Result; at: number }>();
 const inFlight = new Map<string, Promise<Result>>();
 
@@ -188,7 +189,7 @@ export function cachedRemoteLoginReader(read: RemoteLoginReader = (request) => r
     }
     if (cached) return cached.result;
     let timer: NodeJS.Timeout | undefined;
-    const waiting = new Promise<Result>((resolve) => { timer = setTimeout(() => resolve(undefined), budgetMs); timer.unref?.(); });
+    const waiting = new Promise<Result>((resolve) => { timer = setTimeout(() => resolve("pending"), budgetMs); timer.unref?.(); });
     return Promise.race([running, waiting]).finally(() => clearTimeout(timer));
   };
 }

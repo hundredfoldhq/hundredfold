@@ -126,6 +126,6 @@ describe("cachedRemoteLoginReader", () => {
 
     clearRemoteLoginCache();
     const slow = cachedRemoteLoginReader(() => new Promise(() => {}), 20);
-    expect(await slow(REQUEST)).toBeUndefined();
+    expect(await slow(REQUEST)).toBe("pending");
   });
 });

@@ -44,7 +44,7 @@ function LoginRow({ login, now }: { login: EngineLogin; now: number }) {
           ) : null}
         </div>
         <div className="truncate text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
-          {login.location === "remote" ? "Remote" : "Gateway host"} · {login.host} · {AUTH[login.auth]}
+          {login.host} · {login.location === "remote" ? "remote host" : "gateway host"} · {AUTH[login.auth]}
         </div>
       </div>
       <span className="flex items-center gap-[var(--space-2)] text-[length:var(--text-footnote)] text-[var(--text-primary)]" data-testid="login-state">

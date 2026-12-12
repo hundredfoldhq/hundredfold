@@ -13,6 +13,7 @@ vi.mock("../paths.js", async (importOriginal) => ({
 
 import { noteClaudeAuthFailure } from "../claude-auth-outage.js";
 import {
+  FIRST_READ_PENDING,
   claudeLoginVerdict,
   codexFactsFromAuthJson,
   codexLoginVerdict,
@@ -125,6 +126,15 @@ describe("collectEngineLogins: Claude", () => {
     registerRemoteLoginReader(async () => { throw new Error("ssh blew up"); });
     const [thrown] = await collectEngineLogins(config, ["claude"], { now: NOW, claudeAccounts: accounts, employees: [], env: env() });
     expect(thrown.state).toBe("unknown");
+  });
+
+  it("a host whose first read is still under way is unknown and says so, not that it did not answer", async () => {
+    const accounts: ClaudeAccountInfo[] = [
+      { key: "claude@dev@buildbox", label: "dev@buildbox", location: { kind: "remote", host: "buildbox" }, profile: null, remote: { destination: "dev@buildbox" }, employees: [] },
+    ];
+    registerRemoteLoginReader(async () => "pending");
+    const [login] = await collectEngineLogins(config, ["claude"], { now: NOW, claudeAccounts: accounts, employees: [], env: env() });
+    expect(login).toMatchObject({ state: "unknown", detail: FIRST_READ_PENDING });
   });
 
   it("a Claude outage in the ledger makes a working-looking login refused; an expired one stays expired", async () => {

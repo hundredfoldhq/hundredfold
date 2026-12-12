@@ -174,9 +174,10 @@ export function remoteClaudeLogin(
   host: string,
   facts: RemoteClaudeFacts | undefined,
   now: Date,
+  unread: string = UNREACHABLE,
 ): EngineLogin {
   const base = { key: info.key, engine: "claude", account: info.remote?.configDir ? info.label : "default", host, location: "remote" as const, checkedAt: now.toISOString(), renew: claudeRenew(host, info.remote?.configDir, true) };
-  if (!facts) return { ...base, auth: "unknown", state: "unknown", detail: UNREACHABLE };
+  if (!facts) return { ...base, auth: "unknown", state: "unknown", detail: unread };
   if (!facts.found) return refusedByLedger({ ...base, auth: "oauth", state: "expired", detail: "No Claude credentials on the host: Claude Code is not signed in there." }, claudeOutageScope(info));
   // The same verdict the local reader reaches, from the same classifier; the host reported presence, never the secrets.
   const classified = classifyClaudeCredentials({
@@ -189,6 +190,7 @@ export function remoteClaudeLogin(
 }
 
 export const UNREACHABLE = "The host did not answer, so its login was not read; it is not woken to be read.";
+export const FIRST_READ_PENDING = "The host is being read for the first time; its login appears on the next refresh.";
 
 // ---------------------------------------------------------------------------
 // Codex
@@ -366,7 +368,7 @@ export interface RemoteLoginFacts {
 }
 
 /** Reads the remote hosts' logins; registered at boot because the shared layer cannot reach ssh. */
-export type RemoteLoginReader = (request: RemoteLoginRequest) => Promise<RemoteLoginFacts | undefined>;
+export type RemoteLoginReader = (request: RemoteLoginRequest) => Promise<RemoteLoginFacts | "pending" | undefined>;
 
 let remoteReader: RemoteLoginReader | undefined;
 
@@ -407,8 +409,19 @@ interface Collection {
   config: HundredfoldConfig;
   employees: Employee[];
   claudeAccounts: ClaudeAccountInfo[];
-  /** What each asked host said; absent when it did not answer. */
-  remote: Map<string, RemoteLoginFacts | undefined>;
+  /** What each asked host said; undefined when it did not answer, "pending" while its first read is under way. */
+  remote: Map<string, RemoteLoginFacts | "pending" | undefined>;
+}
+
+/** What an asked host reported, or undefined when it did not (yet). */
+function remoteFactsOf(c: Collection, destination: string): RemoteLoginFacts | undefined {
+  const facts = c.remote.get(destination);
+  return facts === "pending" ? undefined : facts;
+}
+
+/** Why a host's login was not read: still being read for the first time, or no answer. */
+function unreadReason(c: Collection, destination: string): string {
+  return c.remote.get(destination) === "pending" ? FIRST_READ_PENDING : UNREACHABLE;
 }
 
 interface GenericLogin { engine: string; host: string; location: "local" | "remote"; key: string; detail: string }
@@ -452,8 +465,8 @@ function remoteRequests(c: Pick<Collection, "config" | "employees" | "claudeAcco
   return [...requests.values()];
 }
 
-async function readRemoteHosts(requests: RemoteLoginRequest[]): Promise<Map<string, RemoteLoginFacts | undefined>> {
-  const facts = new Map<string, RemoteLoginFacts | undefined>();
+async function readRemoteHosts(requests: RemoteLoginRequest[]): Promise<Collection["remote"]> {
+  const facts: Collection["remote"] = new Map();
   await Promise.all(requests.map(async (request) => {
     try {
       facts.set(request.destination, remoteReader ? await remoteReader(request) : undefined);
@@ -468,7 +481,7 @@ async function claudeLogins(c: Collection): Promise<EngineLogin[]> {
   const out: EngineLogin[] = [];
   for (const info of c.claudeAccounts) {
     if (info.remote && info.location.kind === "remote") {
-      out.push(remoteClaudeLogin(info, info.location.host, c.remote.get(info.remote.destination)?.claude[info.remote.configDir ?? ""], c.now));
+      out.push(remoteClaudeLogin(info, info.location.host, remoteFactsOf(c, info.remote.destination)?.claude[info.remote.configDir ?? ""], c.now, unreadReason(c, info.remote.destination)));
     } else {
       out.push(await readLocalClaudeLogin(info, c.now));
     }
@@ -482,11 +495,11 @@ function codexLogins(c: Collection): EngineLogin[] {
     checkedAt: c.now.toISOString(), renew: renewFor("codex", c.local),
   }, localCodexFingerprint(c.env));
   const remote = remoteHostsFor(c.config, "codex", c.employees).map((target) => {
-    const facts = c.remote.get(target.destination)?.codex;
+    const facts = remoteFactsOf(c, target.destination)?.codex;
     return refusedIfLedger({
       key: remoteLoginKey("codex", target.destination), engine: "codex", account: "codex", host: target.host, location: "remote",
       checkedAt: c.now.toISOString(), renew: renewFor("codex", target.host),
-      ...(facts ? codexLoginVerdict(facts) : { auth: "unknown" as const, state: "unknown" as const, detail: UNREACHABLE }),
+      ...(facts ? codexLoginVerdict(facts) : { auth: "unknown" as const, state: "unknown" as const, detail: unreadReason(c, target.destination) }),
     });
   });
   return [local, ...remote];
@@ -495,10 +508,10 @@ function codexLogins(c: Collection): EngineLogin[] {
 function opencodeAllLogins(c: Collection): EngineLogin[] {
   const out = opencodeLogins(readLocalOpencodeFacts(c.env), c.local, undefined, c);
   for (const target of remoteHostsFor(c.config, "opencode", c.employees)) {
-    const facts = c.remote.get(target.destination)?.opencode;
+    const facts = remoteFactsOf(c, target.destination)?.opencode;
     out.push(...(facts
       ? opencodeLogins(facts, target.host, target, c)
-      : [genericLogin({ engine: "opencode", host: target.host, location: "remote", key: remoteLoginKey("opencode", target.destination), detail: UNREACHABLE }, c.now)]));
+      : [genericLogin({ engine: "opencode", host: target.host, location: "remote", key: remoteLoginKey("opencode", target.destination), detail: unreadReason(c, target.destination) }, c.now)]));
   }
   return out;
 }
