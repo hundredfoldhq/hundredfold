@@ -10,21 +10,18 @@ import {
   LOCAL_CLAUDE_AUTH_SCOPE,
   activeClaudeAuthOutage,
   claimClaudeAuthAlert,
-  claimRefreshExpiryWarning,
   claudeLaunchBlocked,
   markClaudeAuthAlerted,
   noteClaudeAuthFailure,
   noteClaudeAuthOk,
   noteClaudeAuthSkipped,
   releaseClaudeAuthAlert,
-  releaseRefreshExpiryWarning,
   type AuthFailureNote,
   type ClaudeAuthOutage,
 } from "../shared/claude-auth-outage.js";
 import {
   claudeAuthFailureAlert,
   claudeAuthRecoveredNotice,
-  claudeRefreshExpiryWarning,
 } from "../shared/claude-auth-messages.js";
 import type { Employee, Session } from "../shared/types.js";
 import { sessionClaudeProfile, withStandingRemoteAccount } from "./session-account.js";
@@ -250,24 +247,5 @@ export function observeClaudeCredentialsValid(now: Date = new Date()): void {
     reportClaudeAuthOk(LOCAL_CLAUDE_AUTH_SCOPE, now);
   } catch (err) {
     logger.warn(`Claude auth observation failed: ${err instanceof Error ? err.message : String(err)}`);
-  }
-}
-
-/**
- * The periodic look at the one expiry the file predicts. The access token's
- * is routine and the CLI handles it; the refresh token's is weeks out, is
- * fatal when it lands, and is announced once per expiry.
- */
-export function checkClaudeRefreshExpiry(now: Date = new Date()): void {
-  try {
-    const status = localStatus();
-    if (!status || !claimRefreshExpiryWarning(status, now)) return;
-    const message = claudeRefreshExpiryWarning(status, hostname(), now);
-    logger.warn(message);
-    // This expiry gets one warning. If it does not land, hand it back so the
-    // next tick can try again rather than spending it on a dropped alert.
-    tell(message, (sent) => { if (!sent) releaseRefreshExpiryWarning(status); });
-  } catch (err) {
-    logger.warn(`Claude refresh-expiry check failed: ${err instanceof Error ? err.message : String(err)}`);
   }
 }

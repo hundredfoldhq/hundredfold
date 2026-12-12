@@ -2,6 +2,7 @@ import { logger } from "../../shared/logger.js";
 import { LOST_CONVERSATION_NOTICE_KIND } from "../sync-markers.js";
 import { detectRateLimit, isDeadSessionError, rateLimitEngineLabel, type RateLimitDetection } from "../../shared/rateLimit.js";
 import { observeClaudeTurnOutcome } from "../claude-auth-watch.js";
+import { observeEngineLoginOutcome } from "../login-watch.js";
 import type { EngineResult, Session } from "../../shared/types.js";
 import { awaitEffortLevels } from "../../shared/effort-wait.js";
 import { completedStreamedBlockIds } from "../../gateway/streamed-blocks.js";
@@ -280,11 +281,13 @@ function wasQuietlyPreempted(run: TurnRun, live: Session, result: EngineResult, 
  * or rate-limited turn says nothing either way.
  */
 function noteClaudeLogin(run: TurnRun, result: EngineResult, silent: boolean): void {
-  if (run.plan.engineName !== "claude" || silent) return;
+  if (silent) return;
   // A clean turn that produced nothing and cost nothing (a native `/command`)
   // never reached the API, so it is no evidence the login works.
   if (!result.error && !result.result?.trim() && !result.cost) return;
-  observeClaudeTurnOutcome(run.input.employee, result.error, new Date(), run.input.session);
+  if (run.plan.engineName === "claude") observeClaudeTurnOutcome(run.input.employee, result.error, new Date(), run.input.session);
+  // Every other engine's login: a refusal opens its outage, a served turn closes it.
+  else observeEngineLoginOutcome(run.plan.engineName, run.input.employee, result.error);
 }
 
 /** What the turn's outcome says about its target: the login it ran under, and whether it could serve. A silent turn (preempted, dead, limited) says nothing of either. */

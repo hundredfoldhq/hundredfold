@@ -33,8 +33,11 @@ export interface ClaudeAuthOutage {
 
 export interface OutageStore {
   outages: Record<string, ClaudeAuthOutage>;
-  /** The `refreshTokenExpiresAt` the operator was last warned about. */
+  /** The `refreshTokenExpiresAt` the operator was last warned about, for the gateway's default Claude login. */
   refreshExpiryWarnedFor?: number;
+  /** The expiry (unix ms) the operator was last warned about, per login key, for every other login. A new login
+   *  moves its expiry, so the next expiry warns again. */
+  loginExpiryWarnedFor?: Record<string, number>;
 }
 
 const STATE_PATH = path.join(HUNDREDFOLD_HOME, "tmp", "claude-auth-outage.json");
@@ -48,13 +51,27 @@ function parseOutages(raw: unknown): Record<string, ClaudeAuthOutage> {
   return outages;
 }
 
+function parseWarnings(raw: unknown): Record<string, number> {
+  const warnings: Record<string, number> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return warnings;
+  for (const [key, at] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof at === "number" && Number.isFinite(at)) warnings[key] = at;
+  }
+  return warnings;
+}
+
 export function readStore(): OutageStore {
   try {
     if (!fs.existsSync(STATE_PATH)) return { outages: {} };
     const parsed = JSON.parse(fs.readFileSync(STATE_PATH, "utf-8")) as Partial<OutageStore> | null;
     if (!parsed || typeof parsed !== "object") return { outages: {} };
     const warned = parsed.refreshExpiryWarnedFor;
-    return { outages: parseOutages(parsed.outages), ...(typeof warned === "number" ? { refreshExpiryWarnedFor: warned } : {}) };
+    const perLogin = parseWarnings(parsed.loginExpiryWarnedFor);
+    return {
+      outages: parseOutages(parsed.outages),
+      ...(typeof warned === "number" ? { refreshExpiryWarnedFor: warned } : {}),
+      ...(Object.keys(perLogin).length > 0 ? { loginExpiryWarnedFor: perLogin } : {}),
+    };
   } catch {
     return { outages: {} };
   }

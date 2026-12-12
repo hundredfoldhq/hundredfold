@@ -16,7 +16,10 @@ import {
   LOCAL_CLAUDE_AUTH_SCOPE,
   activeClaudeAuthOutage,
   claimClaudeAuthAlert,
+  claimLoginExpiryWarning,
   claimRefreshExpiryWarning,
+  DEFAULT_LOGIN_WARNING_KEY,
+  releaseLoginExpiryWarning,
   claudeLaunchBlocked,
   markClaudeAuthAlerted,
   noteClaudeAuthFailure,
@@ -28,7 +31,6 @@ import {
 import {
   claudeAuthFailureAlert,
   claudeAuthRecoveredNotice,
-  claudeRefreshExpiryWarning,
 } from "../claude-auth-messages.js";
 import type { ClaudeCredentialStatus } from "../claude-auth.js";
 
@@ -239,6 +241,30 @@ describe("claimRefreshExpiryWarning", () => {
   });
 });
 
+describe("claimLoginExpiryWarning", () => {
+  const EXPIRY = NOW.getTime() + 24 * HOUR;
+
+  it("keeps one slot per login, so one login's warning does not spend another's", () => {
+    expect(claimLoginExpiryWarning("claude:work", EXPIRY)).toBe(true);
+    expect(claimLoginExpiryWarning("claude:work", EXPIRY)).toBe(false);
+    expect(claimLoginExpiryWarning("claude@dev@buildbox", EXPIRY)).toBe(true);
+    expect(claimLoginExpiryWarning(DEFAULT_LOGIN_WARNING_KEY, EXPIRY)).toBe(true);
+  });
+
+  it("re-arms for a later expiry, and gives a dropped warning back", () => {
+    expect(claimLoginExpiryWarning("claude:work", EXPIRY)).toBe(true);
+    expect(claimLoginExpiryWarning("claude:work", EXPIRY + 28 * 24 * HOUR)).toBe(true);
+    releaseLoginExpiryWarning("claude:work", EXPIRY + 28 * 24 * HOUR);
+    expect(claimLoginExpiryWarning("claude:work", EXPIRY + 28 * 24 * HOUR)).toBe(true);
+  });
+
+  it("the default login keeps the single slot an upgrade must not re-warn through", () => {
+    expect(claimLoginExpiryWarning(DEFAULT_LOGIN_WARNING_KEY, EXPIRY)).toBe(true);
+    expect(JSON.parse(fs.readFileSync(STATE_PATH, "utf-8")).refreshExpiryWarnedFor).toBe(EXPIRY);
+    expect(claimLoginExpiryWarning(DEFAULT_LOGIN_WARNING_KEY, EXPIRY)).toBe(false);
+  });
+});
+
 describe("the messages", () => {
   it("the alert says what broke, why, and the exact fix", () => {
     const { outage } = noteClaudeAuthFailure(LOCAL, "authentication_failed", "pair-A", NOW);
@@ -275,21 +301,5 @@ describe("the messages", () => {
     const closed = noteClaudeAuthOk(LOCAL)!;
     expect(claudeAuthRecoveredNotice(LOCAL, closed, HOST, at(HOUR))).toContain("2 launches skipped.");
     expect(claudeAuthRecoveredNotice(LOCAL, closed, HOST, at(HOUR))).not.toContain("0 turns failed");
-  });
-
-  it("the expiry warning gives the deadline and the fix", () => {
-    const text = claudeRefreshExpiryWarning({ state: "ok", refreshExpiresAt: NOW.getTime() + 36 * HOUR }, HOST, NOW);
-    expect(text).toBe("⚠️ The Claude login on gateway-host expires in 36 h (2026-09-12T14:00:00.000Z). Run `claude auth login` there as the gateway user before then, or every Claude turn and cron job will fail.");
-  });
-
-  // review: reachable whenever the access token outlives the refresh
-  // token — `credentialState` reports "ok" on a live access token whatever the
-  // refresh expiry says, so the warning fired with a negative span and read
-  // "expires in 1 min" off a timestamp already in the past.
-  it("the expiry warning says a lapsed deadline has gone, not that it is a minute away", () => {
-    const text = claudeRefreshExpiryWarning({ state: "ok", refreshExpiresAt: NOW.getTime() - 3 * HOUR }, HOST, NOW);
-    expect(text).toContain("expired 3 h ago and cannot be renewed");
-    expect(text).toContain("as the gateway user now, or every Claude turn");
-    expect(text).not.toContain("expires in");
   });
 });
