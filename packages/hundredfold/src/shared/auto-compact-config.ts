@@ -14,7 +14,8 @@ import type { HundredfoldConfig } from "./types.js";
  * is at least `minContextTokens`, and whose engine has been idle at least
  * `cacheWindowSeconds`, runs the engine's own compaction first. So does a turn
  * on a session whose context has reached `maxContextTokens`, warm or not.
- * Defaults: disabled, 300 s, 100000 tokens, no budget.
+ * Defaults: disabled, 3600 s for claude and 300 s for opencode, 100000 tokens,
+ * no budget.
  */
 export interface AutoCompactConfig {
   enabled?: boolean;
@@ -44,13 +45,13 @@ export interface AutoCompactPolicy {
 }
 
 /**
- * Defaults. Claude's prompt cache lives 5 minutes unless a request asks for
- * the 1-hour tier; set 3600 when the account's Claude Code uses that tier.
+ * Defaults. Claude Code writes its prompt cache on the 1-hour tier for a
+ * subscription login; set 300 where it uses the 5-minute tier (an API key).
  * opencode's provider decides its own; 5 minutes is the conservative guess.
  * 100k tokens is where a cold resume starts to cost real money on Opus.
  */
 export const AUTO_COMPACT_DEFAULTS: Record<AutoCompactEngine, AutoCompactPolicy> = {
-  claude: { enabled: false, cacheWindowSeconds: 300, minContextTokens: 100_000 },
+  claude: { enabled: false, cacheWindowSeconds: 3600, minContextTokens: 100_000 },
   opencode: { enabled: false, cacheWindowSeconds: 300, minContextTokens: 100_000 },
 };
 

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### 🔧 Changed
+- **Claude auto-compaction now waits an hour by default, not five minutes.** `engines.claude.autoCompact.cacheWindowSeconds` defaults to `3600`, the life of the prompt cache Claude Code writes for a subscription login, so a session idle for a few minutes is no longer compacted while its cache is still warm. opencode stays at `300`, and auto-compaction stays off until `enabled: true`. **On upgrade:** an instance that enabled it for Claude without naming a window now compacts after an hour idle; if its Claude Code uses the 5-minute cache (an API key), set `cacheWindowSeconds: 300`.
+
 ### 🏷️ Renamed
 - **The product is now Hundredfold** (it was Hundredfold, built on Hundredfold; the credit stays in the README, LICENSE and NOTICE). The name changes in the UI, the CLI, the docs, the packages and every name an install is built from.
   - **What moves, once, on the first start of an old install:** the home directory to `~/.hundredfold` (a link is left at the old path, after a snapshot), the Claude Code conversations filed under it, the host registry, the stage directories and browser storage. Nothing is copied: the sessions database keeps its inode. A home that is a container volume is not moved.

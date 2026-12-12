@@ -9,7 +9,7 @@ const withEngines = (engines: Record<string, unknown>) => ({ engines: { default:
 
 describe("resolveAutoCompactPolicy", () => {
   it("is disabled with documented defaults when the block is absent", () => {
-    expect(resolveAutoCompactPolicy(withEngines({}), "claude")).toEqual({ enabled: false, cacheWindowSeconds: 300, minContextTokens: 100_000 });
+    expect(resolveAutoCompactPolicy(withEngines({}), "claude")).toEqual({ enabled: false, cacheWindowSeconds: 3600, minContextTokens: 100_000 });
     expect(resolveAutoCompactPolicy(withEngines({}), "opencode")).toEqual(AUTO_COMPACT_DEFAULTS.opencode);
   });
 

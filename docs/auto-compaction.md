@@ -21,7 +21,7 @@ engines:
   claude:
     autoCompact:
       enabled: true              # default false
-      cacheWindowSeconds: 300    # default 300
+      cacheWindowSeconds: 3600   # default 3600
       minContextTokens: 100000   # default 100000
   opencode:
     mode: server                 # opencode can only compact in server mode
@@ -35,7 +35,7 @@ engines:
 | Setting | Default | Meaning |
 |---|---|---|
 | `enabled` | `false` | Only the literal `true` turns it on. |
-| `cacheWindowSeconds` | `300` | How long after the engine's last activity its cache is treated as cold. At least 1. |
+| `cacheWindowSeconds` | `3600` (claude), `300` (opencode) | How long after the engine's last activity its cache is treated as cold. At least 1. |
 | `minContextTokens` | `100000` | The cache-window trigger leaves sessions whose last turn read fewer tokens than this alone. At least 1000. |
 | `maxContextTokens` | none | The context budget. A session whose last turn read at least this many tokens is compacted before its next turn, whether its cache is warm or cold. At least 1000. Unset, warm sessions are left to the engine's own compaction. |
 
@@ -43,7 +43,7 @@ Picking `maxContextTokens`: set it well above the size a session compacts down t
 
 Picking `cacheWindowSeconds`:
 
-- **Claude**: the prompt cache lasts 5 minutes by default (`300`). If your Claude Code requests the 1-hour cache tier, use `3600`. A window shorter than the real cache TTL wastes compactions on sessions that were still warm. A longer one misses some cold ones.
+- **Claude**: Claude Code writes its prompt cache on the 1-hour tier for a subscription login, so the default is `3600`. Where it uses the 5-minute tier (an API key, unless you opt in to the longer one), set `300`. A window shorter than the real cache TTL wastes compactions on sessions that were still warm. A longer one misses some cold ones.
 - **opencode**: set it to your provider's cache lifetime. `300` is a conservative guess. opencode in `run` mode has no compaction Hundredfold can call, so the setting does nothing there.
 
 The config is validated when it loads and when it is saved from the dashboard. A quoted number, a negative value, an unknown key, or the block on an engine that cannot compact are all reported as errors.

@@ -93,17 +93,17 @@ describe("a long session on an engine with auto-compaction off, through runTurn"
   });
 
   it("is not logged for an operator's own /compact, and the next message is still told", async () => {
-    const sessionId = coldSession("claude", "web:ac-off-manual", 180_000, 30 * MINUTE);
+    const sessionId = coldSession("claude", "web:ac-off-manual", 180_000, 90 * MINUTE);
     const { engine } = recordingEngine("claude", async () => ({ sessionId: "claude-thread-1", result: "", compaction: { preTokens: 180_000, postTokens: 9_000 }, contextTokens: 9_000 }));
     expect(await infoLines(() => runOne(engine, sessionId, "/compact keep ids", recordingSurface().surface, configWith(undefined)))).toEqual([]);
 
-    goCold(sessionId, 30 * MINUTE);
+    goCold(sessionId, 90 * MINUTE);
     const next = recordingEngine("claude", async () => answered("claude-thread-1"));
     expect(await infoLines(() => runOne(next.engine, sessionId, "carry on", recordingSurface().surface, configWith(undefined)))).toHaveLength(1);
   });
 
   it("tells a session whose idle time is unknown once per engine, not on every turn", async () => {
-    const sessionId = coldSession("claude", "web:ac-off-unknown", 180_000, 30 * MINUTE);
+    const sessionId = coldSession("claude", "web:ac-off-unknown", 180_000, 90 * MINUTE);
     // Nothing says when its engine conversation last ran.
     reg.recordEngineSessionId(sessionId, "claude", "claude-thread-1", { model: "opus", lastSyncedAt: "" });
     const { engine } = recordingEngine("claude", async () => ({ sessionId: "claude-thread-1", result: "done", contextTokens: 180_000 }));
@@ -116,7 +116,7 @@ describe("a long session on an engine with auto-compaction off, through runTurn"
   });
 
   it("says config=off when a block is present but disabled", async () => {
-    const sessionId = coldSession("claude", "web:ac-off-block", 180_000, 30 * MINUTE);
+    const sessionId = coldSession("claude", "web:ac-off-block", 180_000, 90 * MINUTE);
     const { engine } = recordingEngine("claude", async () => answered("claude-thread-1"));
     const lines = await infoLines(() => runOne(engine, sessionId, "carry on", recordingSurface().surface, configWith({ ...ENABLED, enabled: false })));
     expect(lines).toHaveLength(1);
@@ -125,18 +125,18 @@ describe("a long session on an engine with auto-compaction off, through runTurn"
 
   it("stays quiet for a short session, an enabled engine, and an engine that cannot compact", async () => {
     const { engine } = recordingEngine("claude", async () => answered("claude-thread-1"));
-    const short = coldSession("claude", "web:ac-off-short", 20_000, 30 * MINUTE);
+    const short = coldSession("claude", "web:ac-off-short", 20_000, 90 * MINUTE);
     expect(await infoLines(() => runOne(engine, short, "hi", recordingSurface().surface, configWith(undefined)))).toEqual([]);
 
     // Enabled: the session compacts (its own lines), and none of them says "disabled".
-    const enabled = coldSession("claude", "web:ac-on", 180_000, 30 * MINUTE);
+    const enabled = coldSession("claude", "web:ac-on", 180_000, 90 * MINUTE);
     const compacting = recordingEngine("claude", async (_opts, call) => call === 1
       ? { sessionId: "claude-thread-1", result: "", compaction: { preTokens: 180_000, postTokens: 9_000 }, contextTokens: 9_000 }
       : answered("claude-thread-1"));
     const onLines = await infoLines(() => runOne(compacting.engine, enabled, "hi", recordingSurface().surface, configWith(ENABLED)));
     expect(onLines.join("\n")).not.toContain("skip=disabled");
 
-    const codex = coldSession("codex", "web:ac-codex", 500_000, 30 * MINUTE);
+    const codex = coldSession("codex", "web:ac-codex", 500_000, 90 * MINUTE);
     const codexEngine = recordingEngine("codex", async () => answered("codex-thread-1"));
     expect(await infoLines(() => runOne(codexEngine.engine, codex, "hi", recordingSurface().surface, configWith(undefined)))).toEqual([]);
   });
