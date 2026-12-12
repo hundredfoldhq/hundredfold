@@ -126,7 +126,8 @@ describe("one Claude account (FR-078)", () => {
   it("answers exactly as before: no accounts key", async () => {
     mod.registerAccountRoster(() => [operator]);
     const res = await mod.collectEngineLimits(cfg(), { engine: "claude" });
-    expect(Object.keys(res)).toEqual(["generatedAt", "default", "engines"]);
+    // `logins` is its own additive block (engine-logins.ts), not an account list: what FR-078 pins is the absence of `accounts`.
+    expect(Object.keys(res).filter((key) => key !== "logins")).toEqual(["generatedAt", "default", "engines"]);
   });
 });
 
