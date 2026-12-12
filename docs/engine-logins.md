@@ -45,8 +45,9 @@ The 15-minute engine-health tick, and each refused turn, send through the operat
 
 - **A stated expiry**: one message when it comes inside 48 hours, naming the engine, profile and host, the time
   left and the command that renews it. When the date passes, one more message says it has expired, whether or not
-  the heads-up went first. A new login moves the expiry and re-arms both. The default Claude login keeps the warning slot it had, so upgrading does not repeat
-  a warning already sent.
+  the heads-up went first. A new login moves the expiry and re-arms both. The default Claude login keeps the
+  heads-up slot it had, so upgrading does not repeat a heads-up already sent; a default login that is already
+  past its expiry at upgrade, with no outage open, gets one "has expired" message on the first tick.
 - **An outage** (refused, or signed out with no date) on Codex, opencode and the other engines: one message when
   it opens. It closes when a turn on the login succeeds or its credentials change, and the next outage alerts
   again. A turn error counts as a refusal only when it has the shape of one (an HTTP 401, an invalid API key,

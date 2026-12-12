@@ -480,6 +480,34 @@ describe("Claude: one alert for one expired login, on every profile and account,
       expect(hoisted.sent).toHaveLength(1);
     });
 
+    it("a refused turn whose alert did not land leaves the watcher to say it has expired, once", async () => {
+      hoisted.deliver = false;
+      observeClaudeTurnOutcome(worker(), AUTH_FAILED, NOW);
+      settle();
+      hoisted.deliver = true;
+      await checkEngineLogins(config(), at(60_000));
+      settle();
+      observeClaudeTurnOutcome(worker(), AUTH_FAILED, at(120_000));
+      settle();
+      await checkEngineLogins(config(), at(HOUR));
+      settle();
+      observeClaudeTurnOutcome(worker(), AUTH_FAILED, at(HOUR + 60_000));
+      settle();
+      expect(hoisted.sent).toHaveLength(2);
+      expect(hoisted.sent[0]).toContain("Claude authentication failed");
+      expect(hoisted.sent[1]).toContain("expired 2 h");
+    });
+
+    it("while a refused turn's alert is in flight the watcher waits, and stays quiet once it lands", async () => {
+      observeClaudeTurnOutcome(worker(), AUTH_FAILED, NOW);
+      await checkEngineLogins(config(), at(60_000));
+      settle();
+      await checkEngineLogins(config(), at(HOUR));
+      settle();
+      expect(hoisted.sent).toHaveLength(1);
+      expect(hoisted.sent[0]).toContain("Claude authentication failed");
+    });
+
     it("an expiry warning that did not land leaves the refused turn to say it", async () => {
       hoisted.deliver = false;
       await checkEngineLogins(config(), NOW);
@@ -594,6 +622,22 @@ describe("Claude: one alert for one expired login, on every profile and account,
       settle();
       expect(hoisted.sent).toHaveLength(1);
       expect(hoisted.sent[0]).toContain("Claude authentication failed");
+    });
+
+    it("a refused turn whose alert did not land leaves the watcher to say it has expired, once", async () => {
+      hoisted.deliver = false;
+      observeClaudeTurnOutcome(undefined, AUTH_FAILED, NOW);
+      settle();
+      hoisted.deliver = true;
+      await checkEngineLogins(config(), at(60_000));
+      settle();
+      expect(refuseClaudeLaunch(undefined, at(120_000))).toBeDefined();
+      observeClaudeTurnOutcome(undefined, AUTH_FAILED, at(180_000));
+      settle();
+      await checkEngineLogins(config(), at(HOUR));
+      settle();
+      expect(hoisted.sent).toHaveLength(2);
+      expect(hoisted.sent[1]).toContain("expired 2 h");
     });
   });
 });

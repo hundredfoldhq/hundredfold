@@ -99,10 +99,17 @@ function announceOutage(login: EngineLogin, reason: string | undefined, now: Dat
 /** What the watcher knows about where the Claude ledger keeps each Claude login. */
 type ClaudeScopes = ReadonlyMap<string, string>;
 
+/** Whether the Claude path has told the operator about this scope's open outage, is telling them now, or has not. */
+function claudeOutageTold(claudeScope: string | undefined): "told" | "in-flight" | "untold" {
+  const outage = claudeScope === undefined ? undefined : activeClaudeAuthOutage(claudeScope);
+  if (outage?.alertedAt) return "told";
+  return outage?.alertClaimedAt ? "in-flight" : "untold";
+}
+
 /**
  * A stated expiry inside the window gets its heads-up; one already past gets its own "has expired" message, even after
- * a heads-up for the same date. For Claude, a login whose outage the Claude path already holds open (it has told, or is
- * about to tell, the operator) is marked told and not announced again.
+ * a heads-up for the same date. For Claude, a login whose outage the Claude path has already told the operator about is
+ * marked told and not announced again; one whose outage alert never landed is announced here.
  */
 function considerExpiry(login: EngineLogin, now: Date, claudeScopes: ClaudeScopes): void {
   if ((login.state !== "expiring" && login.state !== "expired") || login.expiresAt === undefined) return;
@@ -113,11 +120,11 @@ function considerExpiry(login: EngineLogin, now: Date, claudeScopes: ClaudeScope
     return;
   }
   const claudeScope = login.engine === "claude" ? claudeScopes.get(login.key) : undefined;
-  if (claudeScope !== undefined && activeClaudeAuthOutage(claudeScope)) {
-    claimLoginExpiredNotice(login.key, expiresAt);
-    return;
-  }
-  announceExpired(login, expiresAt, now, claudeScope);
+  const told = claudeOutageTold(claudeScope);
+  // The Claude path told the operator this login is down: that was the news, so take the claim without a message.
+  if (told === "told") claimLoginExpiredNotice(login.key, expiresAt);
+  // Open but never told (its alert did not land), or no outage at all: say it here. In flight: the next pass decides.
+  else if (told === "untold") announceExpired(login, expiresAt, now, claudeScope);
 }
 
 /**
