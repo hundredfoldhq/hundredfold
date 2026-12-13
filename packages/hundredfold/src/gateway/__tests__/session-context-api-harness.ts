@@ -73,11 +73,12 @@ export function useContextMeterHarness() {
   let api: Api;
   let opencodeMode: "run" | "server" = "server";
   let engineConfig: Record<string, unknown> = {};
+  let extraConfig: Record<string, unknown> = {};
   let loopbacks: Array<{ path: string; body: Record<string, unknown> }> = [];
   let failLoopback = false;
   let beforeLoopback: (() => Promise<void> | void) | undefined;
   const apiCtx = {
-    getConfig: () => ({ gateway: {}, engines: { default: "claude", opencode: { mode: opencodeMode }, ...engineConfig }, sessions: {} }),
+    getConfig: () => ({ gateway: {}, engines: { default: "claude", opencode: { mode: opencodeMode }, ...engineConfig }, sessions: {}, ...extraConfig }),
     connectors: new Map(),
     startTime: Date.now(),
     gatewayAuthToken: "test-token",
@@ -102,6 +103,8 @@ export function useContextMeterHarness() {
     setBeforeLoopback: (hook: (() => Promise<void> | void) | undefined) => { beforeLoopback = hook; },
     setOpencodeMode: (mode: "run" | "server") => { opencodeMode = mode; },
     setEngineConfig: (config: Record<string, unknown>) => { engineConfig = config; },
+    /** Top-level config sections beside `engines` (`mcp`, say), until the next test. */
+    setExtraConfig: (config: Record<string, unknown>) => { extraConfig = config; },
 
     async request(
       method: string,
@@ -199,6 +202,7 @@ export function useContextMeterHarness() {
     beforeLoopback = undefined;
     opencodeMode = "server";
     engineConfig = {};
+    extraConfig = {};
   });
 
   return h;
