@@ -5,7 +5,7 @@ import { useSessions, useUpdateSession } from '@/hooks/use-sessions'
 import { safePaneTitle } from '@/components/chat/chat-pane-title-bar'
 import { paneTabHandlers, paneTabItems, selectTab, type PaneTabSession } from './pane-tab-ops'
 import { PaneTabStrip } from './pane-tab-strip'
-import { closeSession, findGroup, focusedGroup, groupIdsByPaneKey, groupOfSession, hasTabbedGroup, isLastChatWithTabs, paneSessionOf, routeSessionOf, workingSetFromLayout, type LayoutGroup, type SplitLayout } from './split-layout'
+import { closeSession, findGroup, focusedGroup, groupIdsByPaneKey, groupOfSession, hasTabbedGroup, paneSessionOf, routeSessionOf, workingSetFromLayout, type LayoutGroup, type SplitLayout } from './split-layout'
 import { isChatTabId, parseDocTabId } from './tab-kind'
 import { DocPane, DocPaneTitle } from './doc-pane'
 import { canCloseTab, isPinned } from './pinned-tabs'
@@ -183,7 +183,7 @@ export function PaneTabsProvider({ split, onSelect, onCloseAll, onLeaveRoute, ch
     const groupStrip = (group: LayoutGroup) => (
       <PaneTabStrip
         groupId={group.id}
-        tabs={paneTabItems(group, (id) => tabSession(byId.get(id), employeeNames), layout.pinned).map((tab) => (isLastChatWithTabs(layout, tab.id) ? { ...tab, closable: false } : tab))}
+        tabs={paneTabItems(group, (id) => tabSession(byId.get(id), employeeNames), layout.pinned)}
         activeId={group.activeTab}
         focused={layout.focusedGroupId === group.id}
         onCloseAll={onCloseAll}

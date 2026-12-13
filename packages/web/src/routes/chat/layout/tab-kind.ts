@@ -1,13 +1,18 @@
-import { isFileTabId, parseFileTabId, type FileTabRef } from './file-tab'
-import { isTodoId } from '@/lib/todo-id'
-import { isSubagentTabId, parseSubagentTabId, type SubagentTabRef } from './subagent-tab'
-import { isViewTabId, parseViewTabId, type ViewTabRef } from './view-tab'
+import { parseFileTabId, type FileTabRef } from './file-tab'
+import { parseSubagentTabId, type SubagentTabRef } from './subagent-tab'
+import { parseViewTabId, type ViewTabRef } from './view-tab'
+import { tabKindOf, type TabKindName } from '@/components/shell/tabs/registry'
+import { isTodosTabId, parseTodoBoardTabId, parseTodoTabId } from './core-tab-ids'
+
+export * from './core-tab-ids'
 
 /**
- * The kinds of tab the split layout holds. The layout keeps tabs as plain strings, so every kind but
- * a chat is an id in its own prefixed namespace, which a session id never carries:
+ * The kinds of tab the split layout holds, as the layout code names them. The kinds themselves are the
+ * tab-kind registry's (components/shell/tabs/registry.ts): these predicates are wrappers over it. The
+ * layout keeps tabs as plain strings, so every kind but a session is an id in its own prefixed namespace,
+ * which a session id never carries:
  *
- * - a chat: a session id;
+ * - a chat: a session id (a terminal session too: it is drawn as a console, but its tab is the same kind);
  * - a new chat (`new:`): a blank composer that becomes a chat on its first send. Like a chat it is
  *   its pane's identity when shown (its own composer pane, not drawn over a chat that stays mounted),
  *   but it is no session: the route and the working set never see it;
@@ -16,98 +21,33 @@ import { isViewTabId, parseViewTabId, type ViewTabRef } from './view-tab'
  * - the Todos board (`todos:`): one tab at most, the board the Todos screen shows. It is drawn as a
  *   document is, but belongs to no chat: it is opened on its own, not from a link in one;
  * - a Todo's sub-board (`todo-board:`): one Todo's sub-Todos as a board, pinned beside the chat. One tab per
- *   Todo; it keeps its own depth and filters (routes/todos/board/sub-board-tab-state.ts).
+ *   Todo; it keeps its own depth and filters (routes/todos/board/sub-board-tab-state.ts);
+ * - an app page (`app:`): a rail destination such as Settings or Cron (components/shell/tabs/app-tabs.ts), one
+ *   tab per page, drawn as a document is and first in its group;
+ * - unknown: an id whose prefix no kind owns, or that its owner cannot read. Nothing draws it, and a
+ *   restored layout drops it rather than open it as a chat.
  */
-export type PaneTabKind = 'chat' | 'new-chat' | 'file' | 'todo' | 'subagent' | 'view' | 'todos' | 'todo-board'
+export type PaneTabKind = 'chat' | 'new-chat' | 'file' | 'todo' | 'subagent' | 'view' | 'todos' | 'todo-board' | 'app' | 'unknown'
 
-const TODO_TAB_PREFIX = 'todo:'
-const TODO_BOARD_TAB_PREFIX = 'todo-board:'
-const NEW_CHAT_TAB_PREFIX = 'new:'
-
-/** The Todos board's tab. There is only ever one, so its id is fixed: opening it again shows it. */
-export const TODOS_TAB_ID = 'todos:'
-
-/** What the Todos board's tab is called, in a strip and in a lone pane's title bar. */
-export const TODOS_TAB_TITLE = 'Todos'
-
-export function isTodoTabId(tabId: string): boolean {
-  return tabId.startsWith(TODO_TAB_PREFIX)
+const PANE_KIND: Record<TabKindName, PaneTabKind> = {
+  session: 'chat', 'new-chat': 'new-chat', file: 'file', todo: 'todo', subagent: 'subagent', view: 'view', todos: 'todos', 'todo-board': 'todo-board', app: 'app',
 }
 
-export function isTodosTabId(tabId: string): boolean {
-  return tabId === TODOS_TAB_ID
-}
+const DOC_KINDS: ReadonlySet<PaneTabKind> = new Set(['file', 'todo', 'subagent', 'view', 'todos', 'todo-board', 'app'])
 
-/** A sub-board tab: the prefix and a valid Todo id, the same test parseTodoBoardTabId makes. */
-export function isTodoBoardTabId(tabId: string): boolean {
-  return parseTodoBoardTabId(tabId) !== null
-}
-
-/** A `todo-board:` id that names no valid Todo, so no tab can show it: nothing a stored layout should keep. */
-export function isMalformedTodoBoardTabId(tabId: string): boolean {
-  return tabId.startsWith(TODO_BOARD_TAB_PREFIX) && !isTodoBoardTabId(tabId)
-}
-
-export function isNewChatTabId(tabId: string): boolean {
-  return tabId.startsWith(NEW_CHAT_TAB_PREFIX)
-}
-
-/** A file, a Todo, a sub-agent, a gateway file, the Todos board or a Todo's sub-board: a tab shown over its group's chat rather than a pane of its own. */
+/** A file, a Todo, a sub-agent, a gateway file, the Todos board, a Todo's sub-board or an app page: a tab shown over its group's chat rather than a pane of its own. */
 export function isDocTabId(tabId: string): boolean {
-  return isFileTabId(tabId) || isTodoTabId(tabId) || isSubagentTabId(tabId) || isViewTabId(tabId) || isTodosTabId(tabId) || isTodoBoardTabId(tabId)
+  return DOC_KINDS.has(paneTabKind(tabId))
 }
 
-/** A session: the only kind the route, the URL and the working set know. */
+/** A session: the only kind the working set knows. */
 export function isChatTabId(tabId: string): boolean {
   return paneTabKind(tabId) === 'chat'
 }
 
 export function paneTabKind(tabId: string): PaneTabKind {
-  if (isFileTabId(tabId)) return 'file'
-  if (isTodoTabId(tabId)) return 'todo'
-  if (isTodoBoardTabId(tabId)) return 'todo-board'
-  if (isSubagentTabId(tabId)) return 'subagent'
-  if (isViewTabId(tabId)) return 'view'
-  if (isTodosTabId(tabId)) return 'todos'
-  return isNewChatTabId(tabId) ? 'new-chat' : 'chat'
-}
-
-export function todoTabId(todoId: string): string {
-  return `${TODO_TAB_PREFIX}${todoId}`
-}
-
-export function parseTodoTabId(tabId: string): string | null {
-  return isTodoTabId(tabId) ? tabId.slice(TODO_TAB_PREFIX.length) || null : null
-}
-
-export function todoBoardTabId(todoId: string): string {
-  return `${TODO_BOARD_TAB_PREFIX}${todoId}`
-}
-
-/** The Todo a sub-board tab shows, or null for any other id and for one that names no valid Todo id. */
-export function parseTodoBoardTabId(tabId: string): string | null {
-  if (!tabId.startsWith(TODO_BOARD_TAB_PREFIX)) return null
-  const todoId = tabId.slice(TODO_BOARD_TAB_PREFIX.length)
-  return isTodoId(todoId) ? todoId : null
-}
-
-/** A new chat's tab: `serial` keeps two blank composers apart; `employee` is who it is addressed to. */
-export interface NewChatTabRef {
-  serial: number
-  employee: string | null
-}
-
-export function newChatTabId({ serial, employee }: NewChatTabRef): string {
-  const params = new URLSearchParams({ n: String(serial) })
-  if (employee) params.set('employee', employee)
-  return `${NEW_CHAT_TAB_PREFIX}${params.toString()}`
-}
-
-export function parseNewChatTabId(tabId: string): NewChatTabRef | null {
-  if (!isNewChatTabId(tabId)) return null
-  const params = new URLSearchParams(tabId.slice(NEW_CHAT_TAB_PREFIX.length))
-  const serial = Number(params.get('n'))
-  return Number.isInteger(serial) ? { serial, employee: params.get('employee') || null } : null
+  const kind = tabKindOf(tabId)
+  return kind ? PANE_KIND[kind] : 'unknown'
 }
 
 /** What a document tab shows. */

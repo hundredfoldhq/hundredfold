@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { pinTab } from '../pinned-tabs'
 import v1Fixture from './fixtures/layout-v1.json'
 import { closeSession, createSplitLayout, groupsOf, openDocTab, type SplitLayout } from '../split-layout'
 import { restoreSplitLayout, serializeSplitLayout } from '../split-layout-storage'
@@ -35,9 +36,10 @@ describe('every tab anchors the layout', () => {
     expect(tabsOf(layout)).toEqual([['app:settings']])
   })
 
-  it('keeps the documents beside a chat once the chat closes', () => {
-    const layout = openDocTab(createSplitLayout(['a'], 'a'), 'a', 'todo:ENG-1')
-    expect(tabsOf(closeSession(layout, 'a'))).toEqual([['todo:ENG-1']])
+  it('keeps an app tab beside a chat once the chat closes', () => {
+    const layout = openDocTab(createSplitLayout(['a'], 'a'), 'a', 'app:settings')
+    expect(tabsOf(layout)).toEqual([['app:settings', 'a']])
+    expect(tabsOf(closeSession(layout, 'a'))).toEqual([['app:settings']])
   })
 
   it('restores a stored layout holding only an app tab', () => {
@@ -56,5 +58,14 @@ describe('an id of a kind no build owns', () => {
     const restored = restoreSplitLayout(raw)
     expect(tabsOf(restored)).toEqual([['a']])
     expect(restored.focusHistory).not.toContain('calendar:x')
+  })
+})
+
+describe('app tabs in a group', () => {
+  it('come first in their group, stored order or not, and are not pinnable', () => {
+    const raw = JSON.stringify({ version: 2, root: { type: 'group', id: 'g1', tabs: ['a', 'todos:', 'app:cron'], activeTab: 'a' }, pinned: ['todos:'], nextId: 2, tabState: {} })
+    const restored = restoreSplitLayout(raw)
+    expect(tabsOf(restored)).toEqual([['app:cron', 'todos:', 'a']])
+    expect(pinTab(restored, 'app:cron')).toBe(restored)
   })
 })
