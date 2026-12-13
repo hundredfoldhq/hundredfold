@@ -186,17 +186,23 @@ cover the need).
 ## R15. Session membership (call C14)
 
 **Decision**: each session records a requester, the person it acts for (`session_requesters`):
-the signed-in principal when a person starts it, inherited by spawned and delegated sessions,
-the Todo's human assignee for a dispatched session, the owner for a scheduler run, none for
-cron, hooks and the board walk. A session is a member of a private board when its employee or
-its requester is. Default lists and searches leave private boards out unless the request names
-the board or a Todo on it, so marks are only written when a session deliberately reads private
-content. A marked session may delegate or spawn when the new session carries the same member
+the signed-in principal when a person starts it in the web app; `@operator` for sessions
+opened by a connector message or connector voice call, because connectors belong to the
+operator; inherited, with its scope, by spawned and delegated sessions; the Todo's human
+assignee for a dispatched session, scoped to that Todo's board only; the owner for a scheduler
+run; none for cron, hooks and the board walk. A session is a member of a private board when
+its employee is, or its requester is and the requester's scope covers that board. Department
+scope stays the outer limit. For identified sessions, default lists and searches leave
+private boards out unless the request names the board or a Todo on it, so marks are only
+written when a session deliberately reads private content; people in the app see their
+private boards as usual. A marked session may delegate or spawn when the new session carries the same member
 requester, and may always reply to its requester.
 
 **Rationale**: without a requester the gate cannot tell the operator's own chat from an
 outsider, and the operator's sessions would mark themselves by listing their own Todos and
-then be unable to delegate (principal QA, finding 2). The SSO `userId` on a session
+then be unable to delegate. A dispatched session is scoped to the Todo's board because a
+collaborator can name another member as a shared Todo's human assignee, and the board walk
+would otherwise hand that person's whole private access to an agent they never asked. The SSO `userId` on a session
 (`G/shared/types.ts:533`) records who signed in, not who the session acts for after a
 delegation.
 

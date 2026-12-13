@@ -264,11 +264,13 @@ department is the board, employees granted here, and the scheduler acting for a 
 |---|---|---|
 | session_id | text PK | |
 | person | text | person slot the session acts for |
-| source | text | `started` (a person started it), `inherited` (spawn or delegation from a session with a requester), `dispatch` (a Todo's human assignee), `calendar_run` |
+| source | text | `started` (a person started it in the app), `connector` (a connector message or voice call: `@operator`), `inherited` (spawn or delegation from a session with a requester), `dispatch` (a Todo's human assignee), `calendar_run` |
+| scope_board | text null | null = the requester's full access; set for `dispatch` (the Todo's board) and inherited with the requester |
 | created_at | text | |
 
 No row = no requester (cron, hooks, board walk). A session is a member of a private board
-if its employee is a member or its requester is.
+if its employee is a member, or its requester is and `scope_board` is null or that board.
+Department scope limits a scoped employee's session whatever its requester.
 
 ### `session_private_marks` (FR-078)
 | column | type | notes |

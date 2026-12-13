@@ -100,7 +100,10 @@ Lines verified against `origin/main` at `ade98fa2d`. `G/` = `packages/hundredfol
 | `G/gateway/api.ts:2401`, `:2414` | `/api/sessions/:id/children`, `/context` | narrowed |
 | `G/gateway/sessions-list-api.ts:59` | session list; a dispatched session's title is its Todo's | narrowed |
 | `G/gateway/search-api.ts:240` | `/api/search/sessions` | narrowed |
-| `G/gateway/session-file-read.ts:193`, `:199` | session attachments, files, tool details, subagent transcripts | narrowed |
+| `G/gateway/session-file-read.ts:199` | session file reads | narrowed |
+| `G/gateway/tool-details-api.ts:18` | a session's tool details | narrowed |
+| `G/gateway/subagent-transcript-api.ts:23` | a session's subagent transcripts | narrowed |
+| `G/gateway/department-scope/rules.ts:111` | `REFUSED_ROUTES`; with `SCOPED_ROUTES` (:59), the full route inventory | reused by the read inventory test |
 | `G/gateway/remote-mcp/rules.ts:29` | remote MCP read allow-list (sessions, children, search) | inherits the narrowing; no separate rule |
 | `G/gateway/work-item-department-move-api.ts:190` | move a Todo to another board | **board-change rule** |
 | `G/gateway/work-item-reparent-api.ts:147` | reparent; the board is the root's, so this can change board | **board-change rule** |
@@ -326,19 +329,29 @@ the first sync task (research R7).
   board or who is granted on it (`board_employee_grants`; for a personal board, these grants
   also cover the owner's external-event titles); and a **session acting for a member**. Each
   session gets a requester (`session_requesters`): the signed-in principal for a session a
-  person starts; inherited from the parent for a spawned or delegated session; the Todo's
-  human assignee for a dispatched one; the owner for a scheduler run; none for cron and
-  hook sessions. A session is a member if its employee is a member or its requester is.
+  person starts in the web app or by voice there; `@operator` for a session opened by a
+  connector message or a connector voice call (connectors are the operator's, call C12);
+  inherited from the parent for a spawned or delegated session, with the parent's scope; the
+  owner for a scheduler run; none for cron and hook sessions. A dispatched session gets the
+  Todo's human assignee as requester **scoped to that Todo's board only**: it reads what the
+  assignee can read on that board and nothing on their other private boards, personal board
+  included. A session is a member of a board if its employee is a member, or its requester
+  is and the requester's scope covers the board. Department scope stays the outer limit: a
+  requester never widens what a department-scoped employee may read.
 - **Reads.** Every route that returns a Todo or something derived from one checks the reader:
   `workItemWhere` gains a readable-boards clause for lists and searches; every
   `/api/work-items/:id/*` route, reads and writes alike, answers 404 to a non-reader (status,
   assign and PATCH replies echo the Todo); trees, relations (`visibleRelations`), feeds
   (`memberFrameFor` and an operator-socket filter); and the session routes in the table
-  above for sessions that hold private content. **Default lists and searches leave private
-  boards out**, even for members, unless the request names the board or a Todo on it; so
-  a session that merely lists Todos is never marked, and marks are deliberate. An inventory
-  test lists every `GET` route under `/api/work-items*`, `/api/sessions*` and `/api/search*`
-  and fails when one has no reader rule, the read-side twin of the write classification.
+  above for sessions that hold private content. **For identified sessions, default lists
+  and searches leave private boards out** unless the request names the board or a Todo on
+  it, so a session that merely lists Todos is never marked and marks are deliberate. People
+  signed in to the app see every private board they can read in lists, Needs-you and
+  search, as today. An inventory test walks the full route list the scope gate already
+  keeps (`SCOPED_ROUTES` and `REFUSED_ROUTES` in `G/gateway/department-scope/rules.ts`) and
+  fails when a `GET` route that can return a Todo, a session or a run has no reader rule
+  (including `/api/auto-dispatch/sessions`, `/api/hooks/runs` and `/api/cron/:id/runs`): the
+  read-side twin of the write classification.
 - **Board changes.** Moving a Todo to another board, or reparenting it under a root on
   another board, from a private board to one with readers who are not members, needs the
   private board's owner and `confirm`; onto a personal board, only its owner may move it.

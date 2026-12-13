@@ -671,9 +671,12 @@ non-member.
   and model, at what cost; what it placed, moved and removed; what it could not place and
   why; and what it decided against when that was a choice. The operator MUST be able to undo
   the last applied run in one step.
-- **FR-058**: Runs MUST be bounded: a maximum number of runs per user per day (default 30),
-  set by the operator, and the operator's existing spending controls. Above the limit, triggers are recorded and skipped
-  until the next day, and the operator is told once.
+- **FR-058**: Runs MUST be bounded, by limits the operator sets: a maximum number of runs
+  per user per day (default 30), a monthly cost per user (default 10 USD), a number of runs
+  at once across the instance (default 2), and a list of the engines, models and employees
+  users may choose for their runs; and by the operator's existing spending controls. Above a
+  limit, triggers are recorded and skipped until it resets, and the operator is told once a
+  day per user.
 - **FR-059**: The scheduler MUST be able to run with no external calendar connected, using
   only Hundredfold's own busy time.
 
@@ -746,8 +749,10 @@ non-member.
   else sees its calendar time as busy, with no title, and finds nothing of it in lists,
   search, trees, feeds, notifications, session lists and transcripts, hook payloads and logs,
   or the details of relations to Todos on other boards; every route about one Todo answers
-  "not found". Default lists and searches leave private boards out even for members unless
-  the request names the board or one of its Todos. Moving a Todo off a private board to one
+  "not found". For agent sessions, default lists and searches leave private boards out
+  unless the request names the board or one of its Todos; people in the app see the private
+  boards they can read as usual. A session dispatched on a Todo acts for its human assignee
+  on that Todo's board only. Moving a Todo off a private board to one
   with other readers, by a board move or a reparent, needs the private board's owner and a
   confirmation. An external event's title is readable only by its owner and the employees
   the owner grants on their personal board. A department-scoped employee sees nothing it
