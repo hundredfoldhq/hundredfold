@@ -1,4 +1,4 @@
-import { ArrowUpRight, Calendar, CalendarClock, LoaderCircle, Send, UserRound } from "@/components/ui/icon"
+import { ArrowUpRight, Calendar, CalendarClock, Clock, LoaderCircle, Send, UserRound } from "@/components/ui/icon"
 import type { DepartmentSummaryWire, Employee, LinkedSessionWire, WorkItemDetailWire } from "@/lib/api"
 import { useOpenSession } from "@/components/chat/file-open-context"
 import { STATUS_LABEL, priorityLabel } from "@/lib/todos"
@@ -19,7 +19,9 @@ import { ParentRailRow } from "./parent-rail-row"
 import { displayNameOf, formatRelativeTime } from "../util"
 import { isMemberIdentity, LastTouchedBy, MemberChip, useViewer } from "../attribution"
 import { agentOf, PersonCircle, PersonName, personRowFor, removePersonLabel, waitsOnOperator } from "../assignee-circles"
+import { Button } from "@/components/ui/button"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
+import { formatWhen } from "@/lib/schedule-time"
 
 /* Todos v2 slice 6 — the chrome-free properties rail (design-doc §7.2/§7.3,
  * mock task-detail.html). No inset boxes: quiet rows on the page surface, the
@@ -32,7 +34,7 @@ import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 export interface RailPickers {
   /** Task 6 mounts the picker surfaces here, keyed by row. Absent = read row. */
   status?: React.ReactNode
-  rowFor?: (row: "status" | "priority" | "assignee" | "person" | "labels" | "department" | "start" | "due") => {
+  rowFor?: (row: "status" | "priority" | "assignee" | "person" | "labels" | "department" | "start" | "due" | "dispatchLater") => {
     onOpen: () => void
     open: boolean
     picker: React.ReactNode
@@ -52,6 +54,7 @@ export function PropsRail({
   idleSession,
   dispatchPending,
   onDispatch,
+  onCancelScheduledDispatch,
   sessionTree,
 }: {
   detail: WorkItemDetailWire
@@ -63,6 +66,8 @@ export function PropsRail({
   idleSession?: LinkedSessionWire
   dispatchPending?: boolean
   onDispatch?: () => void
+  /** Cancels the Todo's scheduled dispatch. Absent: the row shows the time and offers no Cancel. */
+  onCancelScheduledDispatch?: () => void
   sessionTree?: SessionTreeWire
 }) {
   const openSession = useOpenSession()
@@ -95,6 +100,9 @@ export function PropsRail({
   const deptPick = pick("department")
   const startPick = pick("start")
   const duePick = pick("due")
+  const dispatchLaterPick = pick("dispatchLater")
+  // Armed Todos exist only in the backlog: the gateway starts them at the time and disarms on any other move.
+  const armed = item.status === "backlog" ? detail.scheduledDispatch ?? null : null
 
   return (
     <TodoDetachProvider todoId={item.id}>
@@ -196,8 +204,35 @@ export function PropsRail({
           <ArrowUpRight size={12} aria-hidden className="ml-auto text-[var(--text-quaternary)] opacity-0 transition-opacity group-hover/dispatch:opacity-100" />
         </button>
       )}
-      {dispatch && !dispatch.allowed && <DetachedHolderLine dispatch={dispatch} tree={sessionTree} byName={byName} resumeId={idleSession?.id} />}
-      {dispatch?.allowed && onDispatch && (
+      {dispatch && !dispatch.allowed && !(armed && dispatch.code === "TODO_START_DATE_AHEAD") && <DetachedHolderLine dispatch={dispatch} tree={sessionTree} byName={byName} resumeId={idleSession?.id} />}
+      {armed && (
+        <div className="relative">
+          <div data-testid="rail-scheduled-dispatch" className="-mx-2.5 rounded-[9px] px-2.5 py-1.5 text-[13.5px] font-medium text-[var(--text-primary)]">
+            <div className="flex min-h-[22px] items-center gap-[9px]">
+              <Clock size={14} aria-hidden className="flex-none text-[var(--accent)]" />
+              <span className="min-w-0">
+                Dispatches {formatWhen(armed.at)}
+                {armed.by.startsWith("session:") && <span className="font-normal text-[var(--text-tertiary)]"> · set by an agent</span>}
+              </span>
+            </div>
+            {/* Under the time, in line with its text: the rail is too narrow for the time and both actions on one line. */}
+            <div className="-ml-2 flex items-center gap-0.5 pl-[23px]">
+              {dispatchLaterPick && (
+                <Button type="button" size="sm" variant="ghost" data-testid="rail-scheduled-dispatch-change" aria-haspopup="menu" aria-expanded={dispatchLaterPick.open} onClick={dispatchLaterPick.onOpen}>
+                  Change
+                </Button>
+              )}
+              {onCancelScheduledDispatch && (
+                <Button type="button" size="sm" variant="ghost" data-testid="rail-scheduled-dispatch-cancel" title="Cancel and clear the start date" onClick={onCancelScheduledDispatch}>
+                  Cancel
+                </Button>
+              )}
+            </div>
+          </div>
+          {dispatchLaterPick?.picker}
+        </div>
+      )}
+      {(dispatch?.allowed || armed) && onDispatch && (
         <button
           type="button"
           data-testid="rail-dispatch"
@@ -206,8 +241,17 @@ export function PropsRail({
           className="focus-outline relative -mx-2.5 flex min-h-[34px] w-[calc(100%+20px)] items-center gap-[9px] rounded-[9px] px-2.5 text-left text-[13.5px] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--fill-quaternary)] disabled:cursor-wait disabled:text-[var(--text-tertiary)]"
         >
           {dispatchPending ? <LoaderCircle size={14} aria-hidden className="animate-spin text-[var(--text-tertiary)]" /> : <Send size={14} aria-hidden className="text-[var(--text-tertiary)]" />}
-          {dispatchPending ? "Starting Dispatcher…" : "Dispatch"}
+          {dispatchPending ? "Starting Dispatcher…" : armed ? "Dispatch now" : "Dispatch"}
         </button>
+      )}
+      {!armed && item.status === "backlog" && (dispatch?.allowed || dispatch?.code === "TODO_START_DATE_AHEAD") && dispatchLaterPick && (
+        <div className="relative">
+          <RailRow testId="rail-dispatchLater" label="Dispatch later" onOpen={dispatchLaterPick.onOpen} open={dispatchLaterPick.open}>
+            <Clock size={14} aria-hidden className="flex-none text-[var(--text-tertiary)]" />
+            Dispatch later…
+          </RailRow>
+          {dispatchLaterPick.picker}
+        </div>
       )}
 
       {operatorControls && <AutoStartRow detail={detail} />}

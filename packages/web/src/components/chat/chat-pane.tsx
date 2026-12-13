@@ -18,6 +18,7 @@ import { usePrincipal } from '@/hooks/use-principal'
 import { VoiceCaption } from '@/components/chat/voice-caption'
 import { VoiceControl } from '@/components/chat/voice-control'
 import { QueuedBar } from '@/components/chat/queued-bar'
+import { useReloadOnDelivery, useScheduledMessages } from '@/components/chat/use-scheduled-messages'
 import { splitParkedMessages } from '@/components/chat/parked-messages'
 import { BackgroundActivityStatus } from '@/components/chat/background-activity-status'
 import { useSubagentView } from '@/components/chat/use-subagent-view'
@@ -40,6 +41,8 @@ import { ChatCopyToast } from '@/components/chat/chat-copy-toast'
 import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
 import { useOnboardingSeed } from '@/components/chat/use-onboarding-seed'
 
+// The strip carries the calendar for editing a time: it loads when something is scheduled.
+const ScheduledBar = lazy(() => import('@/components/chat/scheduled-bar').then(m => ({ default: m.ScheduledBar })))
 const CliTerminal = lazy(() => import('@/components/cli-terminal').then(m => ({ default: m.CliTerminal })))
 import type { CliTerminalHandle } from '@/components/cli-terminal'
 import { buildNewSessionParams, composeSessionEngine, resolveNewSessionSelector, sessionProfileValue, sessionChoseOwnLogin, shouldPersistNewSessionSelector } from '@/components/chat/new-chat-helpers'
@@ -175,6 +178,8 @@ export function ChatPane({
     loadRetrying,
   } = live
   const sessionQueue = useSessionQueue(sessionId, subscribe)
+  const scheduled = useScheduledMessages(sessionId, subscribe)
+  useReloadOnDelivery(scheduled.items, sessionId, () => { if (sessionId) void reloadSession(sessionId) })
   // A new chat can start voice: the first tap creates the chat. The starter is stable; what it reads is kept current below.
   const voiceStarterRef = useRef<VoiceSessionStarter | null>(null)
   const voiceStarter = useMemo<VoiceSessionStarter>(() => ({
@@ -461,6 +466,17 @@ export function ChatPane({
     [sessionId, selectedEmployee, onSessionCreated, onRefresh, viewMode, selector, effectiveProfile, currentSession?.engine, engineRegistry, beginSend, adoptSent, failSend, answerStaleChatBySending, sessionQueue, keepPaneTab]
   )
 
+  // Send later: the files go up first, as a send's do, then the message is scheduled. Nothing is added to the thread: it
+  // arrives through the ordinary message route when its time comes. Rejects with the gateway's words.
+  const handleSchedule = useCallback(async (message: string, media: MediaAttachment[] | undefined, at: string) => {
+    if (!sessionId) throw new Error('Start the chat before scheduling a message.')
+    let attachments: string[] | undefined
+    const files = (media ?? []).filter((att) => att.file)
+    if (files.length > 0) attachments = (await Promise.all(files.map((att) => api.uploadFile(att.file!, sessionId)))).map((uploaded) => uploaded.id)
+    await api.scheduleMessage(sessionId, { message, sendAt: at, ...(attachments ? { attachments } : {}) })
+    await scheduled.reload()
+  }, [sessionId, scheduled])
+
   // Voice on a new chat: the chat is created with the composer's own choices and no first message, the pane is bound to it
   // as a sent first message binds it, and the first thing said becomes that message. One creation per run, however it is tapped.
   // The controller binds the pane only once it knows the run is still live: a run stopped mid-create discards the chat
@@ -669,6 +685,7 @@ export function ChatPane({
       {/* Queued messages wait above the composer too: force-send them all,
           in order, without hunting for each card in the transcript. */}
       {sessionId ? <QueuedBar count={sessionQueue.pendingCount} onSendAllNow={sessionQueue.sendAllNow} /> : null}
+      {sessionId && scheduled.items.length > 0 ? <Suspense fallback={null}><ScheduledBar scheduled={scheduled} /></Suspense> : null}
       <VoiceCaption voice={voice} />
 
       {/* Input — chat-style composer for every view, including CLI (the PTY engine
@@ -677,6 +694,7 @@ export function ChatPane({
         disabled={false}
         loading={loading}
         onSend={handleSend}
+        onSchedule={sessionId && principal?.kind !== 'member' ? handleSchedule : undefined}
         onInterrupt={handleInterrupt}
         onNewSession={handleNewSession}
         onStatusRequest={handleStatusRequest}

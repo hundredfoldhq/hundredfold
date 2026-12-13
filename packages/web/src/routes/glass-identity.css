@@ -493,6 +493,8 @@ body {
     --composer-top-fill: color-mix(in srgb, var(--bg) calc((1 - var(--glass-live)) * 100%), transparent);
     background: linear-gradient(to bottom, var(--composer-top-fill) 0, var(--composer-top-fill) calc(100% - 28px), var(--bg) calc(100% - 12px));
   }
+  /* A picker opened from the composer rises above the strips that sit over the band (queued and scheduled messages, z 12). */
+  [data-composer-float] [data-chat-composer][data-picker-open] { z-index: 13; }
   [data-composer-float] [data-chat-composer-fade] { opacity: calc(1 - var(--glass-live)); }
   [data-composer-float] .composer-card {
     background: var(--glass-float);

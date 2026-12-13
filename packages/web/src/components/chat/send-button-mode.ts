@@ -43,3 +43,14 @@ export const SEND_BUTTON_HINT: Record<SendButtonMode, string> = {
   interrupt: 'Interrupt and send: cancels the running reply',
   stop: 'Stop',
 }
+
+/** Whether the draft can be scheduled for later from this state: there is something to send, and the pane has a chat to
+ *  send it to. A running turn does not matter (the message goes in when its time comes), and a typed client command
+ *  (`/new`, `/status`) is not a message. */
+export function canScheduleSend(input: { mode: SendButtonMode; hasSession: boolean; clientCommand: boolean }): boolean {
+  const { mode, hasSession, clientCommand } = input
+  return hasSession && !clientCommand && (mode === 'send' || mode === 'queue' || mode === 'interrupt')
+}
+
+/** How long a finger rests on Send before it opens the schedule sheet. */
+export const SCHEDULE_LONG_PRESS_MS = 500

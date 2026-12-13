@@ -28,6 +28,8 @@ import {
   PriorityPickerContent,
 } from "../pickers/picker-contents"
 import { StatusPickerContent } from "../pickers/status-picker-content"
+import { DateTimePicker } from "../pickers/date-time-picker"
+import { formatWhen } from "@/lib/schedule-time"
 import { PersonPickerContent } from "../pickers/person-picker-content"
 import { offeredDepartments } from "../pickers/department-filters"
 import { agentOf } from "../assignee-circles"
@@ -40,7 +42,7 @@ import { OPERATOR_ASSIGNEE } from "../util"
  * chips, law 4). Commits are optimistic; a server refusal snaps the value back
  * (cache invalidation) and surfaces the gateway's words via `announce`. */
 
-export type PickerKey = "status" | "priority" | "assignee" | "person" | "labels" | "start" | "due" | "department"
+export type PickerKey = "status" | "priority" | "assignee" | "person" | "labels" | "start" | "due" | "department" | "dispatchLater"
 
 const PICKER_TITLE: Record<PickerKey, string> = {
   status: "Status",
@@ -51,6 +53,7 @@ const PICKER_TITLE: Record<PickerKey, string> = {
   start: "Start date",
   due: "Due date",
   department: "Department",
+  dispatchLater: "Dispatch later",
 }
 
 const PRIORITY_ORDER = [3, 2, 1, 0]
@@ -133,19 +136,20 @@ export function useTaskPickers({
   )
 
   const patchField = useCallback(
-    (patch: WorkItemEditPatch) => {
-      if (!id || !detail) return
+    (patch: WorkItemEditPatch): Promise<boolean> => {
+      if (!id || !detail) return Promise.resolve(false)
       const version = detail.workItem.version
       if (!isPositiveTodoVersion(version)) {
         announce("This Todo is missing an authoritative version — reload before editing.")
-        return
+        return Promise.resolve(false)
       }
       qc.setQueryData<WorkItemDetailWire>(["work-item", id], (current) =>
         current ? { ...current, workItem: { ...current.workItem, ...patch } } : current,
       )
-      void saveTodoDetailRemote(qc, id, newTodoEditRequest(patch, version)).catch((error) => {
+      return saveTodoDetailRemote(qc, id, newTodoEditRequest(patch, version)).then(() => true, (error) => {
         announce(operatorSafeTodoError(error, "Couldn't save this Todo"))
         void invalidateTodoCaches(qc, id)
+        return false
       })
     },
     [id, detail, qc, announce],
@@ -176,6 +180,18 @@ export function useTaskPickers({
       .catch((error) => announce(operatorSafeTodoError(error, "Couldn't set the person")))
       .finally(() => void invalidateTodoCaches(qc, id))
   }, [id, memberMode, qc, announce, patchField, commitAssignee, detail])
+
+  /** Dispatch later: the start date and the arm in one write, so the rail and the card show the clock at once. The
+   *  gateway's own refusal (a date past the due date, a Todo no longer in the backlog) is announced and the Todo re-read. */
+  const commitDispatchLater = useCallback((at: string) => {
+    if (!id) return
+    qc.setQueryData<WorkItemDetailWire>(["work-item", id], (current) =>
+      current ? { ...current, scheduledDispatch: { at, by: "operator" }, workItem: { ...current.workItem, startAt: at } } : current)
+    api.scheduleDispatch(id, at)
+      .then(() => announce(`Dispatch scheduled for ${formatWhen(at)}`))
+      .catch((error) => announce(operatorSafeTodoError(error, error instanceof ApiError ? error.message : "Couldn't schedule the dispatch")))
+      .finally(() => void invalidateTodoCaches(qc, id))
+  }, [id, qc, announce])
 
   const labelsMutation = useMutation({
     mutationFn: ({ labels }: { labels: string[] }) => api.setWorkItemLabels(id!, labels),
@@ -212,11 +228,24 @@ export function useTaskPickers({
         labels: () => <LabelsPickerContent {...shared} commit={commitLabels} />,
         start: () => <DuePickerContent {...shared} field="startAt" commit={(startAt) => patchField({ startAt })} />,
         due: () => <DuePickerContent {...shared} commit={(dueAt) => patchField({ dueAt })} />,
+        dispatchLater: () => (
+          <DateTimePicker
+            value={detail.scheduledDispatch?.at ?? null}
+            onCommit={(at) => { if (at) commitDispatchLater(at) }}
+            onDone={close}
+            sheet={sheet}
+            testPrefix="dispatch"
+            time
+            presets
+            confirmLabel="Dispatch"
+            max={detail.workItem.dueAt ?? null}
+          />
+        ),
         department: () => <DepartmentPickerContent {...shared} departments={offeredDepartments(departments, detail.workItem.department)} commit={(department) => patchField({ department })} />,
       }
       return renderers[key]()
     },
-    [detail, close, memberCreator, openChildren, openDescendants, transitionTo, patchField, commitAssignee, commitPerson, employees, departments, commitLabels, board],
+    [detail, close, memberCreator, openChildren, openDescendants, transitionTo, patchField, commitAssignee, commitPerson, employees, departments, commitLabels, commitDispatchLater, board],
   )
 
   /** The superimposed row index (law 1): the current value's option row sits
