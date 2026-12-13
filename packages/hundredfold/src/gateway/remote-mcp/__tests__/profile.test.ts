@@ -198,6 +198,8 @@ describe("remote MCP tool profile", () => {
       ["POST", "/api/sessions/abc/stop"], ["POST", "/api/work-items/TST-1/attachments"], ["POST", "/api/sessions"],
       ["POST", "/api/work-items/TST-1/approval/decide"], ["GET", "/api/experiments"], ["POST", "/api/experiments"],
       ["POST", "/api/labels"], ["POST", "/api/cron"], ["PUT", "/api/config"],
+      // Dispatching a Todo, now or at a time, and cancelling a scheduled dispatch: the connector has neither.
+      ["POST", "/api/work-items/TST-1/dispatch"], ["DELETE", "/api/work-items/TST-1/dispatch-schedule"],
     ] as const) {
       expect(remoteMcpRouteAllowed(method, path), `${method} ${path}`).toBe(false);
     }
