@@ -62,6 +62,21 @@ describe('the scheduled strip', () => {
     await waitFor(() => expect(remove).toHaveBeenCalledWith('a'))
   })
 
+  it('names the next time from the first pending row, not one that is already sending', () => {
+    render(<ScheduledBar scheduled={scheduledOf([row({ id: 'a', status: 'sending', sendAt: at(9, 9) }), row({ id: 'b', sendAt: at(9, 18) })])} now={clock} />)
+    expect(screen.getByTestId('scheduled-summary').textContent).toBe('2 scheduled, next Today 18:00')
+  })
+
+  it('says a failed row\'s refusal once when Send now is refused with the same words', async () => {
+    const sendNow = vi.fn().mockRejectedValue(new Error('The chat is gone.'))
+    render(<ScheduledBar scheduled={scheduledOf([row({ id: 'a', status: 'failed', error: 'The chat is gone.' })], { sendNow })} now={clock} />)
+    const rowA = screen.getByTestId('scheduled-row-a')
+    expect(within(rowA).getAllByText('The chat is gone.')).toHaveLength(1)
+    const retry = within(rowA).queryByTestId('scheduled-send-now')
+    if (retry) fireEvent.click(retry)
+    await waitFor(() => expect(within(rowA).getAllByText('The chat is gone.')).toHaveLength(1))
+  })
+
   it('Edit changes the text and the time through the picker, and saves only what changed', async () => {
     const edit = vi.fn().mockResolvedValue(undefined)
     render(<ScheduledBar scheduled={scheduledOf([row({ id: 'a', sendAt: at(10, 9) })], { edit })} now={clock} />)

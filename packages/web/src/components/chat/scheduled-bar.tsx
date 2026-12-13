@@ -31,7 +31,7 @@ export function ScheduledBar({ scheduled, now }: ScheduledBarProps) {
   const clock = now ?? (() => new Date())
   const pending = items.filter((row) => row.status !== 'failed')
   const failed = items.length - pending.length
-  const next = pending[0]
+  const next = pending.find((row) => row.status === 'pending')
   const summary = [
     pending.length > 0 ? `${pending.length} scheduled${next ? `, next ${formatWhen(next.sendAt, clock())}` : ''}` : null,
     failed > 0 ? `${failed} not sent` : null,
@@ -145,7 +145,7 @@ function ScheduledRow({ row, scheduled, clock }: { row: ScheduledMessageWire; sc
       <RowHeader row={row} clock={clock} />
       <p data-testid="scheduled-preview" className="m-0 mt-0.5 line-clamp-2 whitespace-pre-wrap break-words text-[length:var(--text-footnote)] text-[var(--text-primary)]">{row.message}</p>
       {failed && row.error && <p role="note" className="m-0 mt-0.5 break-words text-[length:var(--text-caption1)] text-[var(--system-red)]">{row.error}</p>}
-      {error && <p role="alert" className="m-0 mt-0.5 break-words text-[length:var(--text-caption1)] text-[var(--system-red)]">{error}</p>}
+      {error && error !== row.error && <p role="alert" className="m-0 mt-0.5 break-words text-[length:var(--text-caption1)] text-[var(--system-red)]">{error}</p>}
       {!sending && (
         <div className="-ml-[var(--space-3)] mt-1 flex flex-wrap items-center gap-x-1">
           <RowButtons row={row} scheduled={scheduled} busy={busy} onEdit={() => setEditing(true)} run={run} />

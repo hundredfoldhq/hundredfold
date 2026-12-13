@@ -581,7 +581,7 @@ export function ChatInput({
   const touch = isCoarsePointer()
 
   return (
-    <div data-chat-composer className="pt-[var(--space-3)] pb-[max(var(--keyboard-inset),var(--safe-bottom),var(--space-3))] bg-[var(--bg)] shrink-0 relative">
+    <div data-chat-composer data-picker-open={scheduleShell || plusMenuOpen ? '' : undefined} className={`pt-[var(--space-3)] pb-[max(var(--keyboard-inset),var(--safe-bottom),var(--space-3))] bg-[var(--bg)] shrink-0 relative ${scheduleShell || plusMenuOpen ? 'z-[13]' : ''}`}>
       {/* Soft top scrim — fades scrolling content into the composer instead of a
           hard 1px divider. Borderless, readable over the thread in both themes.
           Stays full-bleed (spans the whole thread width). */}
@@ -756,7 +756,7 @@ export function ChatInput({
               // On touch, + is a menu (attach, or schedule the draft): a long press on Send is not discoverable, and the
               // keyboard-less phone has no chevron. A pointer device keeps its one-tap attach.
               if (touch && onSchedule) setPlusMenuOpen((open) => !open)
-              else fileInputRef.current?.click()
+              else { setScheduleShell(null); fileInputRef.current?.click() }
             }}
             className="w-[40px] h-[40px] md:w-[36px] md:h-[36px] shrink-0 rounded-full flex items-center justify-center bg-transparent border-none cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] transition-colors"
           >

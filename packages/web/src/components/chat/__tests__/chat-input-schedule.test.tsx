@@ -74,6 +74,30 @@ describe('the chevron beside Send', () => {
     expect(onSend).not.toHaveBeenCalled()
   })
 
+  it('lifts the composer above the strip while the picker is open, and puts focus in the picker', async () => {
+    render(<ChatInput {...base} onSend={vi.fn()} onSchedule={vi.fn().mockResolvedValue(undefined)} />)
+    const bar = document.querySelector('[data-chat-composer]') as HTMLElement
+    expect(bar.className).not.toContain('z-[13]')
+    draft('later')
+    fireEvent.click(screen.getByTestId('schedule-chevron'))
+    const popover = await screen.findByTestId('schedule-popover')
+    expect(bar.className).toContain('z-[13]')
+    expect(bar.hasAttribute('data-picker-open')).toBe(true)
+    await waitFor(() => expect(popover.contains(document.activeElement)).toBe(true))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByTestId('schedule-popover')).toBeNull())
+    expect(bar.className).not.toContain('z-[13]')
+  })
+
+  it('closes the picker when Attach is pressed', async () => {
+    render(<ChatInput {...base} onSend={vi.fn()} onSchedule={vi.fn().mockResolvedValue(undefined)} />)
+    draft('later')
+    fireEvent.click(screen.getByTestId('schedule-chevron'))
+    await screen.findByTestId('schedule-popover')
+    fireEvent.click(screen.getByLabelText('Attach file'))
+    expect(screen.queryByTestId('schedule-popover')).toBeNull()
+  })
+
   it('schedules from the day and time with the Schedule button', async () => {
     const onSchedule = vi.fn().mockResolvedValue(undefined)
     render(<ChatInput {...base} onSend={vi.fn()} onSchedule={onSchedule} />)

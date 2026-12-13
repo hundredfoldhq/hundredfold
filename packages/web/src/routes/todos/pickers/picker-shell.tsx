@@ -158,6 +158,8 @@ export function PickerDropUp({
   const ref = useRef<HTMLDivElement>(null)
   usePickerKeyboard(ref, onClose)
   useDismissOutside(ref, onClose)
+  // Opened from the keyboard, focus goes in (the first row), so Tab and the arrow keys work from there; Esc hands it back.
+  useEffect(() => { ref.current?.querySelector<HTMLElement>("[data-picker-row]")?.focus() }, [])
   return (
     <div
       ref={ref}

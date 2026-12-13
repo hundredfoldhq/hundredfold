@@ -136,19 +136,20 @@ export function useTaskPickers({
   )
 
   const patchField = useCallback(
-    (patch: WorkItemEditPatch) => {
-      if (!id || !detail) return
+    (patch: WorkItemEditPatch): Promise<boolean> => {
+      if (!id || !detail) return Promise.resolve(false)
       const version = detail.workItem.version
       if (!isPositiveTodoVersion(version)) {
         announce("This Todo is missing an authoritative version — reload before editing.")
-        return
+        return Promise.resolve(false)
       }
       qc.setQueryData<WorkItemDetailWire>(["work-item", id], (current) =>
         current ? { ...current, workItem: { ...current.workItem, ...patch } } : current,
       )
-      void saveTodoDetailRemote(qc, id, newTodoEditRequest(patch, version)).catch((error) => {
+      return saveTodoDetailRemote(qc, id, newTodoEditRequest(patch, version)).then(() => true, (error) => {
         announce(operatorSafeTodoError(error, "Couldn't save this Todo"))
         void invalidateTodoCaches(qc, id)
+        return false
       })
     },
     [id, detail, qc, announce],

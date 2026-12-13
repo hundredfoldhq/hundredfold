@@ -132,6 +132,37 @@ describe("Dispatch later", () => {
     await waitFor(() => expect(dispatchTodo).toHaveBeenCalledWith("TSK-12"))
   })
 
+  it("still offers Dispatch later on a backlog Todo held by an earlier start date that is not armed", async () => {
+    const startAt = new Date(Date.now() + 3 * 86_400_000).toISOString()
+    tree.dispatch = { allowed: false, code: "TODO_START_DATE_AHEAD", reason: "held" }
+    getWorkItem.mockResolvedValue(detailOf(full({ startAt })))
+    renderTask()
+    expect(await screen.findByTestId("rail-dispatchLater")).toBeTruthy()
+    expect(screen.queryByTestId("rail-scheduled-dispatch")).toBeNull()
+  })
+
+  it("does not offer Dispatch later when something else holds the Todo", async () => {
+    tree.dispatch = { allowed: false, code: "TODO_HAS_LIVE_HOLDER", reason: "held" }
+    getWorkItem.mockResolvedValue(detailOf(full()))
+    renderTask()
+    await screen.findByTestId("rail-dispatch").catch(() => null)
+    await waitFor(() => expect(getWorkItem).toHaveBeenCalled())
+    expect(screen.queryByTestId("rail-dispatchLater")).toBeNull()
+  })
+
+  it("says the dispatch was cancelled only once the write went through", async () => {
+    const at = new Date(Date.now() + 3 * 86_400_000).toISOString()
+    getWorkItem.mockResolvedValue(detailOf(full({ startAt: at }), { at, by: "operator" }))
+    let settle!: (result: unknown) => void
+    updateWorkItem.mockReturnValue(new Promise((resolve) => { settle = resolve }))
+    renderTask()
+    fireEvent.click(await screen.findByTestId("rail-scheduled-dispatch-cancel"))
+    await waitFor(() => expect(updateWorkItem).toHaveBeenCalled())
+    expect(screen.queryByText("Scheduled dispatch cancelled")).toBeNull()
+    settle({ workItem: full({ version: 4 }), replayed: false })
+    expect(await screen.findByText("Scheduled dispatch cancelled")).toBeTruthy()
+  })
+
   it("shows no armed row on a Todo that has left the backlog but still carries the field", async () => {
     const at = new Date(Date.now() + 3 * 86_400_000).toISOString()
     getWorkItem.mockResolvedValue(detailOf(full({ status: "blocked", startAt: at }), { at, by: "operator" }))

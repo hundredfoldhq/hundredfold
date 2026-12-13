@@ -223,7 +223,7 @@ export function PropsRail({
                 </Button>
               )}
               {onCancelScheduledDispatch && (
-                <Button type="button" size="sm" variant="ghost" data-testid="rail-scheduled-dispatch-cancel" onClick={onCancelScheduledDispatch}>
+                <Button type="button" size="sm" variant="ghost" data-testid="rail-scheduled-dispatch-cancel" title="Cancel and clear the start date" onClick={onCancelScheduledDispatch}>
                   Cancel
                 </Button>
               )}
@@ -244,7 +244,7 @@ export function PropsRail({
           {dispatchPending ? "Starting Dispatcher…" : armed ? "Dispatch now" : "Dispatch"}
         </button>
       )}
-      {!armed && item.status === "backlog" && dispatch?.allowed && dispatchLaterPick && (
+      {!armed && item.status === "backlog" && (dispatch?.allowed || dispatch?.code === "TODO_START_DATE_AHEAD") && dispatchLaterPick && (
         <div className="relative">
           <RailRow testId="rail-dispatchLater" label="Dispatch later" onOpen={dispatchLaterPick.onOpen} open={dispatchLaterPick.open}>
             <Clock size={14} aria-hidden className="flex-none text-[var(--text-tertiary)]" />

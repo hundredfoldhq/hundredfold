@@ -175,8 +175,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   // Cancelling a scheduled dispatch clears the start date it set. That one write disarms it too (the gateway drops the arm
   // with the date), and nothing is left holding the Todo until that date, which disarming alone would leave.
   const cancelScheduledDispatch = useCallback(() => {
-    pickers.patchField({ startAt: null })
-    announce("Scheduled dispatch cancelled")
+    void pickers.patchField({ startAt: null }).then((saved) => { if (saved) announce("Scheduled dispatch cancelled") })
   }, [pickers, announce])
   const { childStatus, childAssign, addSubTask } = useSubTaskMutations({ id, rootId, item, failWith })
   const attachments = useTaskAttachments({ id, enabled: !!item, onError: failWith, onUploadFailures: (filenames) => announce(`Couldn't attach ${filenames.join(", ")}`) })
