@@ -46,6 +46,7 @@ import { reconcileDepartmentRegistry } from "./departments.js";
 import { DEPARTMENT_SCOPES_DDL, DEPARTMENT_SCOPES_TABLE_DDL } from "./department-scopes-schema.js";
 import { DEPARTMENT_ARCHIVES_DDL, DEPARTMENT_ARCHIVES_TABLE_DDL } from "./department-archives-schema.js";
 import { SPRINTS_DDL, SPRINTS_TABLE_DDL, sprintRowsAreSound, WORK_ITEM_SPRINTS_DDL, WORK_ITEM_SPRINTS_TABLE_DDL } from "./sprints-schema.js";
+import { WORK_ITEM_DISPATCH_SCHEDULES_DDL, WORK_ITEM_DISPATCH_SCHEDULES_TABLE_DDL } from "./dispatch-schedule.js";
 import { startDateRowsAreSound, WORK_ITEM_START_DATES_DDL, WORK_ITEM_START_DATES_TABLE_DDL } from "./start-date.js";
 import { CORRUPT_SESSIONS_DATABASE, isSqliteCorruption, UNSUPPORTED_PRERELEASE_TODO_DATA } from "./migrate-refusals.js";
 
@@ -501,6 +502,7 @@ const REQUIRED_TABLE_SQL = new Map<string, string>([
   ["sprints", SPRINTS_TABLE_DDL],
   ["work_item_sprints", WORK_ITEM_SPRINTS_TABLE_DDL],
   ["work_item_start_dates", WORK_ITEM_START_DATES_TABLE_DDL],
+  ["work_item_dispatch_schedules", WORK_ITEM_DISPATCH_SCHEDULES_TABLE_DDL],
   ["work_item_child_settles", WORK_ITEM_CHILD_SETTLES_TABLE_DDL],
   ["session_detachments", SESSION_DETACHMENTS_TABLE_DDL],
   ["work_item_session_detachments", WORK_ITEM_SESSION_DETACHMENTS_TABLE_DDL],
@@ -552,6 +554,7 @@ const V2_ADDITIVE_TABLES: ReadonlyArray<{ name: string; ddl: string }> = [
   { name: "department_scopes", ddl: DEPARTMENT_SCOPES_DDL },
   { name: "department_archives", ddl: DEPARTMENT_ARCHIVES_DDL }, // after `departments`, which it references
   { name: "work_item_start_dates", ddl: WORK_ITEM_START_DATES_DDL },
+  { name: "work_item_dispatch_schedules", ddl: WORK_ITEM_DISPATCH_SCHEDULES_DDL }, // after the start dates it is armed on
   { name: "work_item_child_settles", ddl: WORK_ITEM_CHILD_SETTLES_DDL },
   { name: "session_detachments", ddl: SESSION_DETACHMENTS_DDL },
   { name: "work_item_session_detachments", ddl: WORK_ITEM_SESSION_DETACHMENTS_DDL },
