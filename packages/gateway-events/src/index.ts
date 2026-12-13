@@ -82,7 +82,7 @@ export interface GatewayEventMap {
     withdrawnMessageId?: string
     withdrawnMessageIds?: string[]
   }
-  /** A session's scheduled (send-later) messages changed: one was scheduled, edited, sent, cancelled, failed or dismissed. */
+  /** A send-later message of this session (its target) was created, edited, sent, cancelled or failed; the scheduled strip refetches. */
   "scheduled-messages:updated": { sessionId: string }
   /** A board hook run row was written or finished; the Hooks page refetches. */
   "hooks:run": { id: string; hook: string; status: string }
