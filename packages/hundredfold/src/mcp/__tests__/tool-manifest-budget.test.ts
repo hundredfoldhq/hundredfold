@@ -8,7 +8,7 @@ import { EXPECTED_ENUMS, EXPECTED_REQUIRED, EXPECTED_TOOL_NAMES } from "./tool-m
 // concise rather than growing into this ceiling. Rebased down when the
 // Experiments and Workflow tools were removed, so the ceiling again sits ON
 // the largest wrapper (Pi).
-const MAX_MANIFEST_TOKENS = 4658;
+const MAX_MANIFEST_TOKENS = 4762;
 // Exact gate: js-tiktoken 1.0.21 with its local o200k_base ranks. The provider
 // projection is the OpenAI Responses API function-tool request shape pinned on 2026-07-12.
 const ATTESTED = {
@@ -358,9 +358,14 @@ const ATTESTED = {
   // (rpc 4254, Pi 4658, OpenAI 4400); the ceiling stays and Pi sits ON it.
   // Reattested to put "local" back on attach_to_work_item (the path it takes is on the session's own machine), paid for by
   // "the rest" -> "others" in `blockKind`'s description. Net 0 on every wrapper (rpc 4254, Pi 4658, OpenAI 4400).
-  rpc: { tokens: 4254, sha256: "0071dc7dfafde24e2c99239be126820159806a3323bbb5afa4f7069f7b2df768" },
-  pi: { tokens: 4658, sha256: "0a38ba125202422235ea1b216264e7bbad5698b8eeab4c995a9bcba24a7d42b5" },
-  openai: { tokens: 4400, sha256: "ca8cf50bb0c489255df1e09e843289a8f9faa8950658cbceb3e376015ac4c9d7" },
+  // Rebased for the sprint scope of agent Todo reads: list_work_items takes `sprint` as a name, a list or "all" (it took one
+  // bare string before) and search_work_items gains it, one shared one-line description, plus a clause on each tool saying
+  // that a sprint is the default and where the scope is reported. A new public capability, not prose growth: an agent that
+  // does not know the default reads a scoped page as the whole board. Measured: +104 on every wrapper (rpc 4254 -> 4358,
+  // Pi 4658 -> 4762, OpenAI 4400 -> 4504), so the ceiling moves by exactly the Pi 104 and Pi sits 0 under it.
+  rpc: { tokens: 4358, sha256: "68d72826a4d18ae681ef32a2ea76fe6d30f8e1a46752ede115820c8b6b2b710a" },
+  pi: { tokens: 4762, sha256: "9ed594d91de3bcae79e0f73c3db4886e98a629b178eca4bee92ceefe430f8585" },
+  openai: { tokens: 4504, sha256: "7f63b21203812380aae04d21b7e77b04b4467bfe40e4e15f571d85b470324458" },
 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;

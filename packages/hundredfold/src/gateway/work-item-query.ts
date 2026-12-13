@@ -1,5 +1,6 @@
 import { normalizeLabelName } from "../work-items/labels.js";
 import { parseTodoId } from "../work-items/id.js";
+import { SPRINT_FILTER_ALL } from "../work-items/sprint-model.js";
 import { stripControlChars } from "../shared/sanitize.js";
 import type { SearchWorkItemsFilter, WorkItemSource, WorkItemStatus } from "../work-items/store.js";
 
@@ -176,20 +177,29 @@ const readLabelFilter: FilterReader = (url, filter) => {
   return undefined;
 };
 
-/** `sprint` is a sprint id, a sprint name, `active` (the running sprint) or
- *  `none` (in no sprint). Names are matched case-insensitively at the query.
- *  Repeat it to list several (`sprint=none&sprint=active`): a Todo matches any of them. */
-const readSprintFilter: FilterReader = (url, filter) => {
+/** `sprint` is a sprint id, a sprint name, `active` (the running sprint), `none` (in no sprint)
+ *  or `all` (every sprint: no sprint filter at all). Names are matched case-insensitively at the query.
+ *  Repeat it to list several (`sprint=none&sprint=active`): a Todo matches any of them. `all` stands alone. */
+const SPRINT_WORDS: ReadonlySet<string> = new Set(['active', 'none', SPRINT_FILTER_ALL]);
+
+function sprintEntries(url: URL): string[] | string {
   const sprints: string[] = [];
   for (const raw of url.searchParams.getAll('sprint')) {
     const sprint = stripControlChars(raw).trim();
     if (!sprint) continue;
-    if (sprint.length > 200) return 'sprint must be a sprint ID, a sprint name, active or none';
-    const word = sprint.toLowerCase();
-    const entry = word === 'active' || word === 'none' ? word : sprint;
+    if (sprint.length > 200) return 'sprint must be a sprint ID, a sprint name, active, none or all';
+    const entry = SPRINT_WORDS.has(sprint.toLowerCase()) ? sprint.toLowerCase() : sprint;
     if (!sprints.includes(entry)) sprints.push(entry);
   }
   if (sprints.length > 20) return 'sprint lists at most 20 sprints';
+  if (sprints.includes(SPRINT_FILTER_ALL) && sprints.length > 1) return 'sprint all stands alone: it already includes every sprint';
+  return sprints;
+}
+
+const readSprintFilter: FilterReader = (url, filter) => {
+  const sprints = sprintEntries(url);
+  if (typeof sprints === 'string') return sprints;
+  if (sprints.includes(SPRINT_FILTER_ALL)) return undefined;
   if (sprints.length === 1) filter.sprint = sprints[0];
   else if (sprints.length > 1) filter.sprint = sprints;
   return undefined;
