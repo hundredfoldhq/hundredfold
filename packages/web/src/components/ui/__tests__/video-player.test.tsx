@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { VideoPlayer } from "../video-player"
+import { installGatewayTransport, type GatewayTransport } from "@/lib/gateway-transport"
 
 describe("VideoPlayer", () => {
   it("shows a poster play affordance without fetching video bytes before play", () => {
@@ -106,3 +107,99 @@ describe("VideoPlayer", () => {
     })
   })
 })
+
+describe("VideoPlayer in the native shell", () => {
+  let restore: (() => void) | null = null
+  const nativeTransport = (request: GatewayTransport["request"]): GatewayTransport => ({
+    profile: { id: "native:https://gw.example", origin: "https://gw.example" },
+    httpUrl: (path) => `https://gw.example${path}`,
+    socketUrl: (path) => `wss://gw.example${path}`,
+    openSocket: vi.fn(),
+    request,
+    navigate: vi.fn(),
+  })
+  const bytes = (type: string) => async () => new Response(new Blob(["x"], { type }), { status: 200 })
+
+  afterEach(() => {
+    restore?.()
+    restore = null
+    delete (window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__
+    vi.restoreAllMocks()
+  })
+
+  function native(request: GatewayTransport["request"]) {
+    vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:test/${Math.random().toString(36).slice(2)}`)
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+    ;(window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {}
+    restore = installGatewayTransport(nativeTransport(request))
+  }
+
+  it("loads the poster through the transport, since the page origin has no gateway files", async () => {
+    const request = vi.fn(bytes("image/jpeg"))
+    native(request)
+    render(<VideoPlayer src="/api/files/clip" name="clip.mp4" />)
+
+    await waitFor(() => expect(screen.getByAltText("clip.mp4 preview").getAttribute("src")).toMatch(/^blob:/))
+    expect(request).toHaveBeenCalledWith("/api/files/clip?poster=1", {})
+    expect(request).not.toHaveBeenCalledWith(expect.stringContaining("quality=low"), expect.anything())
+  })
+
+  it("plays the video from a blob fetched through the transport", async () => {
+    const request = vi.fn(async (path: string) => new Response(new Blob(["x"], { type: path.includes("poster") ? "image/jpeg" : "video/mp4" }), { status: 200 }))
+    native(request)
+    render(<VideoPlayer src="/api/files/clip" name="clip.mp4" />)
+    fireEvent.click(screen.getByLabelText("Play clip.mp4"))
+
+    await waitFor(() => expect((screen.getByTestId("video-player-element") as HTMLVideoElement).getAttribute("src")).toMatch(/^blob:/))
+    expect(request).toHaveBeenCalledWith("/api/files/clip?quality=low", {})
+  })
+
+  it("falls back to the player, still through the transport, when the poster cannot be fetched", async () => {
+    const request = vi.fn(async (path: string) => (path.includes("poster")
+      ? new Response("missing", { status: 404 })
+      : new Response(new Blob(["x"], { type: "video/mp4" }), { status: 200 })))
+    native(request)
+    render(<VideoPlayer src="/api/files/missing" name="clip.mp4" />)
+
+    await waitFor(() => expect((screen.getByTestId("video-player-element") as HTMLVideoElement).getAttribute("src")).toMatch(/^blob:/))
+    expect(screen.queryByAltText("clip.mp4 preview")).toBeNull()
+  })
+
+  it("keeps the poster and shows a loading state while the video downloads, then plays it", async () => {
+    let release: (r: Response) => void = () => {}
+    const request = vi.fn((path: string) => (path.includes("poster")
+      ? Promise.resolve(new Response(new Blob(["x"], { type: "image/jpeg" }), { status: 200 }))
+      : new Promise<Response>((resolve) => { release = resolve })))
+    native(request)
+    render(<VideoPlayer src="/api/files/slow" name="clip.mp4" />)
+    await waitFor(() => expect(screen.getByAltText("clip.mp4 preview").getAttribute("src")).toMatch(/^blob:/))
+    fireEvent.click(screen.getByLabelText("Play clip.mp4"))
+
+    expect(screen.getByTestId("video-player-loading")).toBeTruthy()
+    expect(screen.getByAltText("clip.mp4 preview")).toBeTruthy()
+    expect(screen.queryByTestId("video-player-element")).toBeNull()
+    release(new Response(new Blob(["x"], { type: "video/mp4" }), { status: 200 }))
+    await waitFor(() => expect((screen.getByTestId("video-player-element") as HTMLVideoElement).getAttribute("src")).toMatch(/^blob:/))
+    expect(screen.queryByTestId("video-player-loading")).toBeNull()
+  })
+
+  it("says so when the video cannot be fetched, and fetches again on Try again", async () => {
+    let fail = true
+    const request = vi.fn(async (path: string) => {
+      if (path.includes("poster")) return new Response(new Blob(["x"], { type: "image/jpeg" }), { status: 200 })
+      return fail ? new Response("boom", { status: 500 }) : new Response(new Blob(["x"], { type: "video/mp4" }), { status: 200 })
+    })
+    native(request)
+    render(<VideoPlayer src="/api/files/flaky" name="clip.mp4" />)
+    await waitFor(() => expect(screen.getByAltText("clip.mp4 preview").getAttribute("src")).toMatch(/^blob:/))
+    fireEvent.click(screen.getByLabelText("Play clip.mp4"))
+
+    await waitFor(() => expect(screen.getByTestId("video-player-error")).toBeTruthy())
+    expect(screen.queryByTestId("video-player-element")).toBeNull()
+    fail = false
+    fireEvent.click(screen.getByText("Try again"))
+    fireEvent.click(await screen.findByLabelText("Play clip.mp4"))
+    await waitFor(() => expect((screen.getByTestId("video-player-element") as HTMLVideoElement).getAttribute("src")).toMatch(/^blob:/))
+  })
+})
+

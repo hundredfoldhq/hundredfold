@@ -15,16 +15,30 @@ import { gatewayFileRef, sameOriginPath } from "@/lib/gateway-file"
  * Browsers and the PWA are same-origin with the gateway and send the session cookie on
  * an image request, so they keep the plain URL.
  */
-const BLOB_CACHE_LIMIT = 32
+export const BLOB_CACHE_LIMIT = 32
+/** Whole videos and viewed files come through here too, so the cache is held to a byte budget as well as a count. */
+export const BLOB_CACHE_MAX_BYTES = 48 * 1024 * 1024
+/** A blob larger than this is served but never remembered: one big file would push everything else out. */
+export const BLOB_CACHE_MAX_ENTRY_BYTES = 8 * 1024 * 1024
 const blobCache = new Map<string, Blob>()
+let blobCacheBytes = 0
+
+function forget(key: string): void {
+  const held = blobCache.get(key)
+  if (!held) return
+  blobCacheBytes -= held.size
+  blobCache.delete(key)
+}
 
 function remember(key: string, blob: Blob): void {
-  blobCache.delete(key)
+  forget(key)
+  if (blob.size > BLOB_CACHE_MAX_ENTRY_BYTES) return
   blobCache.set(key, blob)
-  while (blobCache.size > BLOB_CACHE_LIMIT) {
+  blobCacheBytes += blob.size
+  while (blobCache.size > BLOB_CACHE_LIMIT || blobCacheBytes > BLOB_CACHE_MAX_BYTES) {
     const oldest = blobCache.keys().next().value
     if (oldest === undefined) break
-    blobCache.delete(oldest)
+    forget(oldest)
   }
 }
 

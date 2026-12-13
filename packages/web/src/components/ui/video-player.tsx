@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils"
 import { isInstalledApp } from "@/lib/app-shell"
 import { gatewayFileRef, type GatewayFileRef } from "@/lib/gateway-file"
 import { canSaveFiles, saveGatewayFile } from "@/lib/save-gateway-file"
+import { useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
 
 type VideoQuality = "low" | "original"
 
@@ -52,15 +53,92 @@ function SaveVideo({ src, name, file }: { src: string; name: string; file: Gatew
   )
 }
 
-export function VideoPlayer({ src, name, className, saveRef }: { src: string; name: string; className?: string; saveRef?: GatewayFileRef }) {
+function stageOf(showVideo: boolean, media: { src?: string; failed: boolean }): "video" | "error" | "poster" {
+  if (!showVideo) return "poster"
+  if (media.src) return "video"
+  return media.failed ? "error" : "poster"
+}
+
+/**
+ * Where the poster and the playing bytes come from. The native shell cannot load a gateway path by itself (its page
+ * origin is the bundle, and its CSP allows only `'self'`, `blob:` and `data:`), so both come through the transport as
+ * blobs; browsers keep the plain address. The video's own bytes are fetched once the reader plays it, or when there
+ * is no poster to show.
+ */
+function useVideoSources(src: string, quality: VideoQuality, playing: boolean, posterFailed: boolean) {
+  const poster = /^(?:blob:|data:)/.test(src) ? null : sourceWith(src, { quality: null, download: null, poster: "1" })
+  const posterMedia = useGatewayMediaSrc(poster ?? undefined)
+  const showVideo = playing || posterFailed || posterMedia.failed
+  const videoMedia = useGatewayMediaSrc(showVideo ? playbackSource(src, quality) : undefined)
+  const canChooseQuality = poster !== null && !posterFailed && !posterMedia.failed
+  const stage = stageOf(showVideo, videoMedia)
+  return { poster, posterMedia, videoMedia, showVideo, canChooseQuality, stage }
+}
+
+function VideoError({ name, onRetry }: { name: string; onRetry: () => void }) {
+  return (
+    <div data-testid="video-player-error" role="alert" className="flex size-full flex-col items-center justify-center gap-2 text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
+      <span>Couldn't load {name}</span>
+      <button type="button" onClick={onRetry} className="focus-outline rounded-[var(--radius-md)] bg-[var(--material-thick-opaque)] px-3 py-1.5 text-[var(--text-primary)] outline-none">
+        Try again
+      </button>
+    </div>
+  )
+}
+
+interface VideoPosterProps {
+  name: string
+  src: string
+  poster: string | null
+  posterSrc: string | undefined
+  posterBroken: boolean
+  loading: boolean
+  onPosterError: () => void
+  onPlay: () => void
+}
+
+/** The preview before the video plays, and while its bytes are still coming: the poster stays under a loading note. */
+function VideoPoster({ name, src, poster, posterSrc, posterBroken, loading, onPosterError, onPlay }: VideoPosterProps) {
+  return (
+    <>
+      {poster ? (
+        !posterBroken && (
+          <img src={posterSrc} alt={`${name} preview`} loading="lazy" decoding="async" onError={onPosterError} className="block size-full object-cover" />
+        )
+      ) : (
+        <video data-testid="video-player-preview" src={src} playsInline preload="metadata" aria-hidden className="block size-full bg-[var(--bg-tertiary)] object-contain" />
+      )}
+      {loading ? (
+        <div data-testid="video-player-loading" role="status" className="absolute inset-0 grid place-items-center bg-black/30 text-[length:var(--text-caption1)] text-white">
+          Loading video…
+        </div>
+      ) : (
+        <button
+          type="button"
+          aria-label={`Play ${name}`}
+          onClick={onPlay}
+          className="focus-outline absolute left-1/2 top-1/2 grid size-12 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-[var(--material-thick-opaque)] text-[var(--text-primary)] shadow-[var(--shadow-overlay)] outline-none transition-transform active:scale-[0.96]"
+        >
+          <Play size={20} filled aria-hidden className="ml-0.5" />
+        </button>
+      )}
+    </>
+  )
+}
+
+/** A retry remounts the body, which starts every transport fetch again (a failed fetch is remembered per mount). */
+export function VideoPlayer(props: { src: string; name: string; className?: string; saveRef?: GatewayFileRef }) {
+  const [attempt, setAttempt] = useState(0)
+  return <VideoPlayerBody key={attempt} {...props} onRetry={() => setAttempt((n) => n + 1)} />
+}
+
+function VideoPlayerBody({ src, name, className, saveRef, onRetry }: { src: string; name: string; className?: string; saveRef?: GatewayFileRef; onRetry: () => void }) {
   const [quality, setQuality] = useState<VideoQuality>("low")
   const [playing, setPlaying] = useState(false)
   const [posterFailed, setPosterFailed] = useState(false)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const restore = useRef<PlaybackSnapshot | null>(null)
-  const poster = /^(?:blob:|data:)/.test(src) ? null : sourceWith(src, { quality: null, download: null, poster: "1" })
-  const showVideo = playing || posterFailed
-  const canChooseQuality = poster !== null && !posterFailed
+  const { poster, posterMedia, videoMedia, showVideo, canChooseQuality, stage } = useVideoSources(src, quality, playing, posterFailed)
 
   const restorePlayback = () => {
     const video = videoRef.current
@@ -85,11 +163,11 @@ export function VideoPlayer({ src, name, className, saveRef }: { src: string; na
         className,
       )}
     >
-      {showVideo ? (
+      {stage === "video" ? (
         <video
           ref={videoRef}
           data-testid="video-player-element"
-          src={playbackSource(src, quality)}
+          src={videoMedia.src}
           controls
           playsInline
           autoPlay={playing && restore.current === null}
@@ -97,36 +175,19 @@ export function VideoPlayer({ src, name, className, saveRef }: { src: string; na
           onLoadedMetadata={restorePlayback}
           className="block size-full bg-[var(--bg-tertiary)] object-contain"
         />
+      ) : stage === "error" ? (
+        <VideoError name={name} onRetry={onRetry} />
       ) : (
-        <>
-          {poster ? (
-            <img
-              src={poster}
-              alt={`${name} preview`}
-              loading="lazy"
-              decoding="async"
-              onError={() => setPosterFailed(true)}
-              className="block size-full object-cover"
-            />
-          ) : (
-            <video
-              data-testid="video-player-preview"
-              src={src}
-              playsInline
-              preload="metadata"
-              aria-hidden
-              className="block size-full bg-[var(--bg-tertiary)] object-contain"
-            />
-          )}
-          <button
-            type="button"
-            aria-label={`Play ${name}`}
-            onClick={() => setPlaying(true)}
-            className="focus-outline absolute left-1/2 top-1/2 grid size-12 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-[var(--material-thick-opaque)] text-[var(--text-primary)] shadow-[var(--shadow-overlay)] outline-none transition-transform active:scale-[0.96]"
-          >
-            <Play size={20} filled aria-hidden className="ml-0.5" />
-          </button>
-        </>
+        <VideoPoster
+          name={name}
+          src={src}
+          poster={poster}
+          posterSrc={posterFailed || posterMedia.failed ? undefined : posterMedia.src}
+          posterBroken={posterFailed || posterMedia.failed}
+          loading={showVideo}
+          onPosterError={() => setPosterFailed(true)}
+          onPlay={() => setPlaying(true)}
+        />
       )}
 
       <div className="absolute right-2 top-2 flex items-center gap-1.5">
