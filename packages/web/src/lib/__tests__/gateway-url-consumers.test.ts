@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { setRequestSource } from "../auth"
 import { api } from "../api"
 import { createBrowserGatewayTransport, installGatewayTransport } from "../gateway-transport"
 
@@ -20,5 +21,14 @@ describe("gateway URL consumers", () => {
     expect(api.workItemAttachmentUrl("TSK-12", "attachment 1")).toBe(
       "/api/work-items/TSK-12/attachments/attachment%201",
     )
+  })
+
+  it("builds a member's attachment address on the member route, root-relative too", () => {
+    setRequestSource(async () => new Response(null))
+    try {
+      expect(api.workItemAttachmentUrl("TSK-12", "wia_0123456789ab")).toBe("/api/member/todos/TSK-12/attachments/wia_0123456789ab")
+    } finally {
+      setRequestSource(null)
+    }
   })
 })

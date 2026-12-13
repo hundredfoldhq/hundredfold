@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { VideoPlayer } from "../video-player"
 
 describe("VideoPlayer", () => {
@@ -77,5 +77,32 @@ describe("VideoPlayer", () => {
     expect(video.getAttribute("preload")).toBe("metadata")
     expect(video.getAttribute("src")).toBe("/api/files/clip?quality=low")
     expect(screen.queryByLabelText("Video quality")).toBeNull()
+  })
+
+  describe("in an installed app, where a download link has nowhere to land", () => {
+    const installed = () => vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("standalone"), media: query, addEventListener() {}, removeEventListener() {} }))
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      Reflect.deleteProperty(navigator, "share")
+      Reflect.deleteProperty(navigator, "canShare")
+    })
+
+    it("has no download link, and hands a gateway video to the share sheet where there is one", async () => {
+      installed()
+      const share = vi.fn(async () => {})
+      Object.defineProperty(navigator, "share", { value: share, configurable: true })
+      Object.defineProperty(navigator, "canShare", { value: () => true, configurable: true })
+      render(<VideoPlayer src="/api/files/clip" name="clip.mp4" />)
+      expect(screen.queryByRole("link", { name: "Download clip.mp4" })).toBeNull()
+      const save = screen.getByRole("button", { name: "Save clip.mp4" })
+      expect(save).toBeTruthy()
+    })
+
+    it("offers nothing to save for a blob it cannot name a gateway file for", () => {
+      installed()
+      render(<VideoPlayer src="blob:http://hundredfold.local/clip" name="clip.mp4" />)
+      expect(screen.queryByLabelText("Download clip.mp4")).toBeNull()
+      expect(screen.queryByLabelText("Save clip.mp4")).toBeNull()
+    })
   })
 })

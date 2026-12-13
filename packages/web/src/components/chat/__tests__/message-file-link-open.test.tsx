@@ -70,4 +70,13 @@ describe("chat file links", () => {
     expect(fireEvent.click(link, { metaKey: true })).toBe(true)
     vi.unstubAllGlobals()
   })
+
+  it("stay in the app on a modified click in an installed app, which has no browser tab to give", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("standalone"), media: query, addEventListener() {}, removeEventListener() {} }))
+    const openFile = vi.fn<OpenFile>(() => true)
+    const link = renderLink(openFile)
+    expect(fireEvent.click(link, { metaKey: true })).toBe(false)
+    expect(openFile).toHaveBeenCalledWith("/srv/work/report.md", "chat-1")
+    vi.unstubAllGlobals()
+  })
 })
