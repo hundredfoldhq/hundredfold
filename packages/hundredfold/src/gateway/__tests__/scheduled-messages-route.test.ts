@@ -4,6 +4,7 @@ import { initDb } from "../../shared/db.js";
 import type { Session } from "../../shared/types.js";
 import { TOOL_CALL_HEADER, TOOL_CALL_HEADER_VALUE } from "../../mcp/identity.js";
 import { SCHEDULED_MESSAGES_PENDING_CAP, claimScheduledMessage, getScheduledMessage, insertScheduledMessage, markScheduledMessageFailed } from "../../sessions/scheduled-messages.js";
+import { readSendAt } from "../scheduled-messages-api.js";
 import { sweepScheduledMessages, stopScheduledMessageTicker } from "../../sessions/scheduled-message-ticker.js";
 
 /**
@@ -89,6 +90,13 @@ describe("POST /api/sessions/:id/scheduled-messages", () => {
     expect(made.body.scheduledMessage.attachments).toEqual(["file-1"]);
   });
 
+  it("accepts a real leap day and the last second of a real day", () => {
+    const now = Date.parse("2028-01-01T00:00:00Z");
+    expect(readSendAt("2028-02-29T12:00:00Z", now)).toEqual({ ok: true, value: "2028-02-29T12:00:00.000Z" });
+    expect(readSendAt("2028-04-30T23:59:59+02:00", now)).toEqual({ ok: true, value: "2028-04-30T21:59:59.000Z" });
+    expect(readSendAt("2028-02-30T12:00:00Z", now).ok).toBe(false);
+  });
+
   it("schedules as a session, naming it and its employee in `from`", async () => {
     const made = await as(eng.id)("POST", `/api/sessions/${target.id}/scheduled-messages`, { message: "remind me", sendAt: inAnHour() });
     expect(made.status).toBe(201);
@@ -101,6 +109,11 @@ describe("POST /api/sessions/:id/scheduled-messages", () => {
     ["a time with no zone", { message: "m", sendAt: "2099-01-01T09:00:00" }, /sendAt must be an ISO 8601 timestamp with a time zone/],
     ["words", { message: "m", sendAt: "tomorrow at nine" }, /sendAt must be an ISO 8601 timestamp with a time zone/],
     ["a number", { message: "m", sendAt: 4102444800000 }, /sendAt must be an ISO 8601 timestamp with a time zone/],
+    ["a 29th of February in a common year", { message: "m", sendAt: "2027-02-29T00:00:00Z" }, /sendAt must be an ISO 8601/],
+    ["a 30th of February", { message: "m", sendAt: "2026-02-30T00:00:00Z" }, /sendAt must be an ISO 8601/],
+    ["a 31st of April", { message: "m", sendAt: "2027-04-31T09:00:00Z" }, /sendAt must be an ISO 8601/],
+    ["an hour that does not exist", { message: "m", sendAt: "2027-04-30T25:00:00Z" }, /sendAt must be an ISO 8601/],
+    ["a minute that does not exist", { message: "m", sendAt: "2027-04-30T09:61:00Z" }, /sendAt must be an ISO 8601/],
     ["a time in the past", { message: "m", sendAt: "2020-01-01T00:00:00Z" }, /in the past: send it now instead/],
     ["a time a year and a day out", { message: "m", sendAt: new Date(Date.now() + 367 * 86_400_000).toISOString() }, /more than 366 days ahead/],
     ["no message", { sendAt: "2099-01-01T00:00:00Z" }, /message is required/],

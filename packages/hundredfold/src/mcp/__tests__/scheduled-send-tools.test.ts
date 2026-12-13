@@ -26,7 +26,7 @@ function stub(responder: Responder, callerSessionId: string | null = "caller") {
     return { status, text: async () => JSON.stringify(body) } as unknown as Response;
   }) as unknown as typeof fetch;
   const ctx: HundredfoldMcpContext = {
-    gatewayUrl: "http://127.0.0.1:7777",
+    gatewayUrl: "http://127.0.0.1:8123",
     fetchFn,
     callerSessionId: callerSessionId ?? undefined,
     sessionCapability: callerSessionId ? "cap-test" : undefined,
@@ -45,7 +45,7 @@ describe("send_to_session with `at`", () => {
     const { calls, ctx } = stub(() => ({ status: 201, body: row() }));
     const result = await send.handler({ sessionId: "target", message: "check the deploy", at: AT }, ctx) as Record<string, unknown>;
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ method: "POST", url: "http://127.0.0.1:7777/api/sessions/target/scheduled-messages", body: { message: "check the deploy", sendAt: AT } });
+    expect(calls[0]).toMatchObject({ method: "POST", url: "http://127.0.0.1:8123/api/sessions/target/scheduled-messages", body: { message: "check the deploy", sendAt: AT } });
     expect(calls[0].headers[CALLER_SESSION_HEADER]).toBe("caller");
     expect(calls[0].headers[TOOL_CALL_HEADER]).toBeTruthy();
     expect(result).toMatchObject({ status: "scheduled", scheduledId: "smsg_aaaaaaaaaaaa", sessionId: "target", at: AT });
@@ -94,7 +94,7 @@ describe("send_to_session with `scheduledId`", () => {
     const { calls, ctx } = stub(() => ({ status: 200, body: row({ message: "better", sendAt: "2099-01-02T09:00:00Z" }) }));
     const result = await send.handler({ sessionId: "target", scheduledId: "smsg_aaaaaaaaaaaa", message: "better", at: "2099-01-02T09:00:00Z" }, ctx) as Record<string, unknown>;
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ method: "PATCH", url: "http://127.0.0.1:7777/api/scheduled-messages/smsg_aaaaaaaaaaaa", body: { message: "better", sendAt: "2099-01-02T09:00:00Z" } });
+    expect(calls[0]).toMatchObject({ method: "PATCH", url: "http://127.0.0.1:8123/api/scheduled-messages/smsg_aaaaaaaaaaaa", body: { message: "better", sendAt: "2099-01-02T09:00:00Z" } });
     expect(result).toMatchObject({ status: "updated", scheduledId: "smsg_aaaaaaaaaaaa", at: "2099-01-02T09:00:00Z" });
   });
 
@@ -109,7 +109,7 @@ describe("send_to_session with `scheduledId`", () => {
     const { calls, ctx } = stub(() => ({ status: 200, body: row({ status: "cancelled" }) }));
     const result = await send.handler({ sessionId: "target", scheduledId: "smsg_aaaaaaaaaaaa", at: null }, ctx) as Record<string, unknown>;
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ method: "DELETE", url: "http://127.0.0.1:7777/api/scheduled-messages/smsg_aaaaaaaaaaaa" });
+    expect(calls[0]).toMatchObject({ method: "DELETE", url: "http://127.0.0.1:8123/api/scheduled-messages/smsg_aaaaaaaaaaaa" });
     expect(result).toMatchObject({ status: "cancelled", scheduledId: "smsg_aaaaaaaaaaaa" });
   });
 
@@ -140,7 +140,7 @@ describe("send_to_session without them", () => {
     await expect(send.handler({ sessionId: "target" }, ctx)).rejects.toThrow(/message is required/);
     await send.handler({ sessionId: "target", message: "now" }, ctx);
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ method: "POST", url: "http://127.0.0.1:7777/api/sessions/target/message", body: { message: "now" } });
+    expect(calls[0]).toMatchObject({ method: "POST", url: "http://127.0.0.1:8123/api/sessions/target/message", body: { message: "now" } });
   });
 });
 

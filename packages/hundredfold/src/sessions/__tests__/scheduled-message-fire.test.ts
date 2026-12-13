@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initDb } from "../../shared/db.js";
 import { deleteSession, createSession } from "../registry.js";
+import { clearSessionStopped, markSessionStopped } from "../stopped-marker.js";
 import {
   CALLER_SESSION_CAPABILITY_HEADER,
   CALLER_SESSION_HEADER,
@@ -10,6 +11,7 @@ import {
 import {
   OUTCOME_UNKNOWN_ERROR,
   SENDER_GONE_ERROR,
+  SENDER_STOPPED_ERROR,
   TARGET_GONE_ERROR,
   fireScheduledMessage,
 } from "../scheduled-message-fire.js";
@@ -152,6 +154,20 @@ describe("firing a scheduled message", () => {
     await fireScheduledMessage(lost.id, deps);
     expect(getScheduledMessage(lost.id)).toMatchObject({ status: "failed", error: TARGET_GONE_ERROR });
     expect(seen).toHaveLength(0);
+  });
+
+  it("does not send for a session that was stopped, but sends again once it has been started", async () => {
+    const { seen, deps } = gateway();
+    const sender = await session("sender");
+    const { row: held } = await scheduled({ sessionId: sender.id });
+    markSessionStopped(sender.id);
+    await fireScheduledMessage(held.id, deps);
+    expect(getScheduledMessage(held.id)).toMatchObject({ status: "failed", error: SENDER_STOPPED_ERROR });
+    expect(seen).toHaveLength(0);
+    clearSessionStopped(sender.id);
+    const { row: next } = await scheduled({ sessionId: sender.id });
+    await fireScheduledMessage(next.id, deps);
+    expect(getScheduledMessage(next.id)?.status).toBe("sent");
   });
 
   it("tells the views at the claim and again at the settle", async () => {

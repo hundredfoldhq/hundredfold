@@ -7,6 +7,7 @@ import {
 } from "../mcp/identity.js";
 import { internalGatewayConnection, internalGatewayHeaders } from "./callback-connection.js";
 import { getSession } from "./registry.js";
+import { isStoppedByUser } from "./stopped-marker.js";
 import {
   claimScheduledMessage,
   getScheduledMessage,
@@ -30,6 +31,7 @@ import {
 
 export const SEND_TIMEOUT_MS = 30_000;
 export const SENDER_GONE_ERROR = "The session that scheduled this message no longer exists.";
+export const SENDER_STOPPED_ERROR = "The session that scheduled this message was stopped, so it was not sent.";
 export const TARGET_GONE_ERROR = "The session this message was addressed to no longer exists.";
 export const OUTCOME_UNKNOWN_ERROR =
   "The gateway could not confirm the send, so it may already have been delivered: check the chat before sending it again.";
@@ -101,11 +103,14 @@ function settle(
   return { message, sent: outcome.sent, ...(status !== undefined ? { status } : {}) };
 }
 
-/** Why the send cannot even be asked, when something it names is gone; the route's own refusal text for either is not a useful one. */
+/** Why the send cannot even be asked, when something it names is gone or its sender was stopped; the route's own refusal text for either is not a useful one. */
 function missingParty(message: ScheduledMessage): string | undefined {
   if (!getSession(message.targetSessionId)) return TARGET_GONE_ERROR;
-  if (message.sender.kind === "session" && !getSession(message.sender.sessionId)) return SENDER_GONE_ERROR;
-  return undefined;
+  if (message.sender.kind !== "session") return undefined;
+  const sender = getSession(message.sender.sessionId);
+  if (!sender) return SENDER_GONE_ERROR;
+  // Stopping a session stops what it set going: its pending sends do not outlive the stop.
+  return isStoppedByUser(sender) ? SENDER_STOPPED_ERROR : undefined;
 }
 
 async function postToRoute(message: ScheduledMessage, deps: ScheduledMessageFireDeps): Promise<{ response?: Response; error?: string }> {

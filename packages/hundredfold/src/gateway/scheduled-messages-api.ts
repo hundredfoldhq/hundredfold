@@ -74,10 +74,18 @@ export function serializeScheduledMessage(message: ScheduledMessage) {
   };
 }
 
+/** Whether the date and clock in an ISO string exist: `Date.parse` rolls 2027-02-29 over to March 1 instead of refusing it. */
+function isRealCalendarTime(text: string): boolean {
+  const [year, month, day, hour, minute, second] = text.split(/[-T:.Z+]/).map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  const realDate = date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  return realDate && hour <= 23 && minute <= 59 && (second === undefined || Number.isNaN(second) || second <= 59);
+}
+
 /** `sendAt` as an ISO instant in the future, no further out than a year and a day. */
 export function readSendAt(raw: unknown, now = Date.now()): FieldResult<string> {
   const text = typeof raw === "string" ? raw.trim() : "";
-  const at = SEND_AT_FORMAT.test(text) ? Date.parse(text) : Number.NaN;
+  const at = SEND_AT_FORMAT.test(text) && isRealCalendarTime(text) ? Date.parse(text) : Number.NaN;
   if (Number.isNaN(at)) return { ok: false, error: `sendAt must be ${SEND_AT_EXAMPLE}` };
   if (at <= now) return { ok: false, error: "sendAt is in the past: send it now instead" };
   if (at - now > SCHEDULED_MESSAGES_MAX_LEAD_MS) return { ok: false, error: "sendAt is more than 366 days ahead" };
