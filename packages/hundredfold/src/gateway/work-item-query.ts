@@ -182,7 +182,7 @@ const readLabelFilter: FilterReader = (url, filter) => {
  *  Repeat it to list several (`sprint=none&sprint=active`): a Todo matches any of them. `all` stands alone. */
 const SPRINT_WORDS: ReadonlySet<string> = new Set(['active', 'none', SPRINT_FILTER_ALL]);
 
-function sprintEntries(url: URL): string[] | string {
+export function sprintEntries(url: URL): string[] | string {
   const sprints: string[] = [];
   for (const raw of url.searchParams.getAll('sprint')) {
     const sprint = stripControlChars(raw).trim();

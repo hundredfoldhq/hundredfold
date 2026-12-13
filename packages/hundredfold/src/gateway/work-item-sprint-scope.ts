@@ -5,6 +5,7 @@ import { initDb } from "../shared/db.js";
 import { activeSprint, SPRINT_FILTER_ALL } from "../work-items/sprint-model.js";
 import { queryWorkItems, type SearchWorkItemsFilter } from "../work-items/store.js";
 import { resolveCallerIdentity } from "./session-comm-guards.js";
+import { sprintEntries } from "./work-item-query.js";
 import { workItemPagePayload } from "./work-item-payload.js";
 
 /**
@@ -42,8 +43,10 @@ export function toolCallerSessionId(headers: IncomingHttpHeaders): string | unde
   return identity.kind === "session" ? identity.callerId : undefined;
 }
 
+/** The sprints the request names, cleaned as the filter parser cleans them (an unusable list never gets this far). */
 function requestedSprints(url: URL): string[] {
-  return url.searchParams.getAll("sprint").map((raw) => raw.trim()).filter(Boolean);
+  const entries = sprintEntries(url);
+  return typeof entries === "string" ? [] : entries;
 }
 
 /** What lifts the default scope without the caller saying `sprint=all`. */
@@ -58,7 +61,7 @@ const WHOLE_BOARD = 'pass sprint: "all" for every Todo, or name sprints (a name,
 /** The scope a caller asked for or implied without wanting the default: named sprints, all, or a subject of its own. */
 function requestedScope(url: URL, filter: SearchWorkItemsFilter): SprintScopeReport | undefined {
   const requested = requestedSprints(url);
-  if (requested.some((entry) => entry.toLowerCase() === SPRINT_FILTER_ALL)) {
+  if (requested.includes(SPRINT_FILTER_ALL)) {
     return { applied: "all", sprints: [], reason: "sprint all was asked for", note: "Every sprint is included." };
   }
   if (requested.length > 0) {

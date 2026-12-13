@@ -93,8 +93,10 @@ function sprintScopeFrom(body: unknown): Record<string, unknown> | undefined {
 }
 
 function scopedHint(found: boolean, scope: Record<string, unknown> | undefined, next: string, none: string): string {
-  const widen = scope && scope.applied !== "all" ? ` Only sprint scope "${(scope.sprints as string[] | undefined)?.join(", ") ?? scope.applied}" was read; pass sprint: "all" to widen.` : "";
-  return found ? `${next}${widen}` : `${none}${widen}`;
+  const read = scope && scope.applied !== "all" ? `sprint ${(scope.sprints as string[] | undefined)?.join(", ") ?? String(scope.applied)}` : undefined;
+  if (!read) return found ? next : none;
+  if (found) return `${next} Only ${read} was read; pass sprint: "all" to widen.`;
+  return `No matches in ${read}. Retry with sprint: "all" before concluding a Todo does not exist or creating one.`;
 }
 
 function summarize(item: Record<string, unknown>, members?: unknown): Record<string, unknown> {

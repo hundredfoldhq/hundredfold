@@ -16,7 +16,7 @@ export type NeedsAttentionTarget = Pick<ListWorkItemsFilter, "needsAttentionFor"
 import type { ApiContext } from "./api.js";
 import { badRequest, json, type ParsedRoute } from "./route-helpers.js";
 import { workItemPageFor } from "./work-item-sprint-scope.js";
-import { readCleanSearchParam, readWorkItemQueryParams, SEARCH_QUERY_ROUTE_CHAR_CAP } from "./work-item-query.js";
+import { readCleanSearchParam, readWorkItemQueryParams, sprintEntries, SEARCH_QUERY_ROUTE_CHAR_CAP } from "./work-item-query.js";
 
 /** `/api/search*` routes. See route-helpers.ts for the domain-module contract.
  *
@@ -162,8 +162,9 @@ function searchWorkItemsRoute(req: HttpRequest, res: ServerResponse, url: URL, o
     if (!target) return;
     Object.assign(filter, target);
   }
-  if (Object.keys(filter).length === 0) {
-    return badRequest(res, "at least one filter is required (q, text, status, source, assignee, humanAssignee, department, since, until, needsAttentionFor)");
+  // `sprint=all` sets no filter of its own, but it is a filter the caller asked for.
+  if (Object.keys(filter).length === 0 && sprintEntries(url).length === 0) {
+    return badRequest(res, "at least one filter is required (q, text, status, source, assignee, humanAssignee, department, sprint, since, until, needsAttentionFor)");
   }
   return json(res, workItemPageFor(req.headers, url, filter, { limit, offset }));
 }

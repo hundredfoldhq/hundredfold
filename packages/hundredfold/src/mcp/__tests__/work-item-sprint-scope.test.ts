@@ -117,6 +117,17 @@ describe("agent Todo list and search default to a sprint", () => {
     expect(page.sprintScope).toMatchObject({ applied: "all", sprints: [] });
     expect(page.hint).not.toContain("widen");
     expect(titles(await search(ctx, { sprint: "ALL" }))).toHaveLength(5);
+    // `all` is a filter in its own right: a search with nothing else still runs, and reports it.
+    const bare = (await tool("search_work_items").handler({ sprint: "all", limit: 100 }, ctx)) as Page;
+    expect(bare.workItems.length).toBeGreaterThanOrEqual(5);
+    expect(bare.sprintScope).toMatchObject({ applied: "all" });
+    const bareHttp = await inProcessGatewayFetch(api)("http://gateway.test/api/search/work-items?sprint=all");
+    expect(bareHttp.status).toBe(200);
+    expect((await inProcessGatewayFetch(api)("http://gateway.test/api/search/work-items")).status).toBe(400);
+    // The label describes the page: control characters are stripped before it is read as a word.
+    const nul = await list(ctx, { sprint: "all\u0000" });
+    expect(nul.sprintScope).toMatchObject({ applied: "all", sprints: [] });
+    expect(nul.workItems).toHaveLength(5);
     // `all` with another entry is a contradiction, refused rather than guessed at.
     await expect(list(ctx, { sprint: ["all", "none"] })).rejects.toThrow(/sprint all stands alone/);
   });
@@ -139,7 +150,8 @@ describe("agent Todo list and search default to a sprint", () => {
     const page = await list(ctx, { text: "scopewidget gamma" });
     expect(page.workItems).toEqual([]);
     expect(page.sprintScope!.applied).toBe("active-sprint");
-    expect(page.hint).toMatch(/No matches.*Scope Alpha.*sprint: "all"/);
+    expect(page.hint).toMatch(/^No matches in sprint Scope Alpha\. Retry with sprint: "all"/);
+    expect(page.hint).not.toContain("create_work_item");
   });
 
   it("the gateway leaves the web board's own reads alone: no scope, no sprintScope, every Todo", async () => {
