@@ -106,7 +106,7 @@ export function buildDelegationTools(): HundredfoldMcpTool[] {
   const delegateTask: HundredfoldMcpTool = {
     name: "delegate_task",
     description:
-      "Delegate TRACKED company work to an existing Todo (workItemId) or a new one. Use idempotencyKey for retries. END YOUR TURN; never poll.",
+      "Delegate TRACKED company work to an existing Todo (workItemId) or a new one. Use idempotencyKey for retries. END YOUR TURN; never poll. Choose employee by role/persona fit.",
     inputSchema: {
       type: "object",
       properties: {
