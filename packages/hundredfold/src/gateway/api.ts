@@ -357,6 +357,7 @@ import { blockingTodosForCreation, notifyParentRefusal, parseNotifyParent, refus
 import { activeDetachment, detach as detachSession } from "../sessions/detachments.js";
 import { handleSelfCompactionApi } from "./self-compaction-api.js";
 import { handleSessionDetachApi } from "./session-detach-api.js";
+import { handleScheduledMessagesApi } from "./scheduled-messages-api.js";
 import { handleTodoSessionDetachApi } from "./todo-session-detach-api.js";
 import { SessionDetachedFromTodoError } from "../work-items/todo-detachments-schema.js";
 import { refuseDetachedCaller } from "./detached-caller.js";
@@ -1419,6 +1420,11 @@ export async function handleApiRequest(
       resolveCaller: () => resolveScopedWriteCallerIdentity(req, context),
       emit: context.emit,
       present: (session) => serializeSession(session, context),
+    })) return;
+    if (await handleScheduledMessagesApi(req, res, { method, pathname, url }, {
+      resolveCaller: () => resolveScopedWriteCallerIdentity(req, context),
+      operatorUserId: () => requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader),
+      emit: context.emit,
     })) return;
     if (await handleSessionContextApi(req, res, { method, pathname, url }, { getConfig: context.getConfig, resolveCaller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
     if (pathname.startsWith("/api/terminals") && await handleTerminalApi(req, res, { method, pathname, url }, terminalApiOptions(req, context))) return;

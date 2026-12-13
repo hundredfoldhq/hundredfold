@@ -29,6 +29,8 @@ import { matchRoute } from "../route-helpers.js";
  *   session-children the session bound to D; children outside D hidden
  *   session-message bound to D, or the caller's own requester (FR-013)
  *   own-session     only the caller's own session
+ *   own-scheduled-message
+ *                   a scheduled message the caller itself scheduled; anyone else's reads as unknown
  *   org, org-employee, departments
  *                   only D's members, and only D
  *   knowledge       Notes and knowledge, rooted at D's folder (FR-028)
@@ -39,7 +41,7 @@ export type ScopedRouteKind =
   | "todo-list" | "todo-trees" | "todo-create" | "todo-read" | "todo" | "todo-attach" | "todo-relation"
   | "todo-sessions" | "todo-reparent" | "todo-assign" | "todo-dispatch" | "dispatch-config"
   | "delegation" | "spawn"
-  | "sessions-list" | "session-search" | "message-search" | "session" | "session-children" | "session-message" | "own-session"
+  | "sessions-list" | "session-search" | "message-search" | "session" | "session-children" | "session-message" | "own-session" | "own-scheduled-message"
   | "org" | "org-employee" | "departments" | "knowledge" | "pass";
 
 export interface ScopedRoute {
@@ -85,7 +87,10 @@ export const SCOPED_ROUTES: readonly ScopedRoute[] = [
   ...rows("session", ["GET"], "/api/sessions/:id", "/api/sessions/:id/messages", "/api/sessions/:id/transcript", "/api/sessions/:id/context", "/api/sessions/:id/context-usage", "/api/sessions/:id/waits", "/api/sessions/:id/subagents/:agentId/transcript", "/api/sessions/:id/tool-details/:toolId"),
   ...rows("session", ["POST"], "/api/sessions/:id/stop", "/api/sessions/:id/compact", "/api/sessions/:id/detach", "/api/sessions/:id/reattach"),
   ...rows("session-children", ["GET"], "/api/sessions/:id/children"),
-  ...rows("session-message", ["POST"], "/api/sessions/:id/message"),
+  ...rows("session-message", ["POST"], "/api/sessions/:id/message", "/api/sessions/:id/scheduled-messages"),
+  ...rows("session", ["GET"], "/api/sessions/:id/scheduled-messages"),
+  ...rows("own-scheduled-message", ["PATCH", "DELETE"], "/api/scheduled-messages/:id"),
+  ...rows("own-scheduled-message", ["POST"], "/api/scheduled-messages/:id/send"),
   ...rows("own-session", ["POST"], "/api/sessions/:id/attachments"),
   ...rows("org", ["GET"], "/api/org"),
   ...rows("org-employee", ["GET"], "/api/org/employees/:name"),
