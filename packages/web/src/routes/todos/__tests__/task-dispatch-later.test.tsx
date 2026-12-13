@@ -27,7 +27,6 @@ vi.mock("@/lib/session-tree-api", async (importOriginal) => {
 
 const getWorkItem = vi.fn()
 const scheduleDispatch = vi.fn()
-const cancelScheduledDispatch = vi.fn()
 const dispatchTodo = vi.fn()
 const updateWorkItem = vi.fn()
 
@@ -39,7 +38,6 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getWorkItem: (...args: unknown[]) => getWorkItem(...args),
       getWorkItemTree: vi.fn().mockResolvedValue({ tree: { root: { children: [] }, totals: {}, spendUsd: 0 } }),
       scheduleDispatch: (...args: unknown[]) => scheduleDispatch(...args),
-      cancelScheduledDispatch: (...args: unknown[]) => cancelScheduledDispatch(...args),
       dispatchTodo: (...args: unknown[]) => dispatchTodo(...args),
       updateWorkItem: (...args: unknown[]) => updateWorkItem(...args),
       listWorkItemSessions: vi.fn().mockResolvedValue([]),
@@ -114,7 +112,6 @@ describe("Dispatch later", () => {
   it("shows an armed Todo's time with Change and Cancel, and Dispatch now", async () => {
     const at = new Date(Date.now() + 3 * 86_400_000).toISOString()
     getWorkItem.mockResolvedValue(detailOf(full({ startAt: at }), { at, by: "operator" }))
-    cancelScheduledDispatch.mockResolvedValue({ scheduled: false })
     updateWorkItem.mockResolvedValue({ workItem: full({ version: 4 }), replayed: false })
     dispatchTodo.mockResolvedValue({ workItemId: "TSK-12", sessionId: "s", status: "running", reused: false })
     renderTask()
@@ -129,8 +126,7 @@ describe("Dispatch later", () => {
     await waitFor(() => expect(screen.queryByTestId("picker-dispatchLater")).toBeNull())
 
     fireEvent.click(screen.getByTestId("rail-scheduled-dispatch-cancel"))
-    await waitFor(() => expect(cancelScheduledDispatch).toHaveBeenCalledWith("TSK-12"))
-    // Cancelling takes the start date it set with it, or the Todo would stay held until that date.
+    // Cancelling clears the start date it set (which disarms it), or the Todo would stay held until that date.
     await waitFor(() => expect(updateWorkItem).toHaveBeenCalledWith("TSK-12", expect.objectContaining({ patch: { startAt: null } })))
     fireEvent.click(screen.getByTestId("rail-dispatch"))
     await waitFor(() => expect(dispatchTodo).toHaveBeenCalledWith("TSK-12"))

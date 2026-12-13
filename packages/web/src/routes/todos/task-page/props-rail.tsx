@@ -55,7 +55,6 @@ export function PropsRail({
   dispatchPending,
   onDispatch,
   onCancelScheduledDispatch,
-  scheduledDispatchPending,
   sessionTree,
 }: {
   detail: WorkItemDetailWire
@@ -67,9 +66,8 @@ export function PropsRail({
   idleSession?: LinkedSessionWire
   dispatchPending?: boolean
   onDispatch?: () => void
-  /** Disarms the Todo's scheduled dispatch (keeps its start date). Absent: the row shows the time and offers no Cancel. */
+  /** Cancels the Todo's scheduled dispatch. Absent: the row shows the time and offers no Cancel. */
   onCancelScheduledDispatch?: () => void
-  scheduledDispatchPending?: boolean
   sessionTree?: SessionTreeWire
 }) {
   const openSession = useOpenSession()
@@ -225,7 +223,7 @@ export function PropsRail({
                 </Button>
               )}
               {onCancelScheduledDispatch && (
-                <Button type="button" size="sm" variant="ghost" data-testid="rail-scheduled-dispatch-cancel" disabled={scheduledDispatchPending} onClick={onCancelScheduledDispatch}>
+                <Button type="button" size="sm" variant="ghost" data-testid="rail-scheduled-dispatch-cancel" onClick={onCancelScheduledDispatch}>
                   Cancel
                 </Button>
               )}

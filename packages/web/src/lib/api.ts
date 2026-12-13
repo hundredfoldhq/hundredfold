@@ -968,9 +968,6 @@ export const api = {
   /** Start the Dispatcher at `at` (an ISO instant; a past or nearly-now one starts it now). A repeat call reschedules. */
   scheduleDispatch: (id: string, at: string) =>
     post<{ scheduled: boolean; workItemId: string; at?: string }>(`/api/work-items/${encodeURIComponent(id)}/dispatch`, { at }),
-  /** Disarm a scheduled dispatch and keep the start date. Idempotent. */
-  cancelScheduledDispatch: (id: string) =>
-    del<{ scheduled: false }>(`/api/work-items/${encodeURIComponent(id)}/dispatch-schedule`),
   /** Todos v2 slice 2: the comment thread, chronological with limit/offset. */
   listWorkItemComments: (id: string, opts?: { limit?: number; offset?: number }) => {
     const params = new URLSearchParams()

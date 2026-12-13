@@ -172,17 +172,12 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     },
     onError: failWith("Couldn't start the Dispatcher"),
   })
-  const cancelScheduledDispatch = useMutation({
-    mutationFn: () => api.cancelScheduledDispatch(id!),
-    onSuccess: async () => {
-      // Cancelling disarms and nothing more: the start date it set would still hold the Todo (Dispatch refused until it
-      // passes), which is not what "cancel" says. The date goes with the schedule, through the ordinary edit lane.
-      pickers.patchField({ startAt: null })
-      await invalidateTodoCaches(qc, id!)
-      announce("Scheduled dispatch cancelled")
-    },
-    onError: failWith("Couldn't cancel the scheduled dispatch"),
-  })
+  // Cancelling a scheduled dispatch clears the start date it set. That one write disarms it too (the gateway drops the arm
+  // with the date), and nothing is left holding the Todo until that date, which disarming alone would leave.
+  const cancelScheduledDispatch = useCallback(() => {
+    pickers.patchField({ startAt: null })
+    announce("Scheduled dispatch cancelled")
+  }, [pickers, announce])
   const { childStatus, childAssign, addSubTask } = useSubTaskMutations({ id, rootId, item, failWith })
   const attachments = useTaskAttachments({ id, enabled: !!item, onError: failWith, onUploadFailures: (filenames) => announce(`Couldn't attach ${filenames.join(", ")}`) })
 
@@ -412,8 +407,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                     sessionTree={sessionTree}
                     dispatchPending={dispatchTodo.isPending}
                     onDispatch={caps.operatorControls ? () => dispatchTodo.mutate() : undefined}
-                    onCancelScheduledDispatch={caps.operatorControls ? () => cancelScheduledDispatch.mutate() : undefined}
-                    scheduledDispatchPending={cancelScheduledDispatch.isPending}
+                    onCancelScheduledDispatch={caps.operatorControls ? cancelScheduledDispatch : undefined}
                   />
                 </div>
               )}
@@ -443,8 +437,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                   sessionTree={sessionTree}
                   dispatchPending={dispatchTodo.isPending}
                   onDispatch={caps.operatorControls ? () => dispatchTodo.mutate() : undefined}
-                  onCancelScheduledDispatch={caps.operatorControls ? () => cancelScheduledDispatch.mutate() : undefined}
-                  scheduledDispatchPending={cancelScheduledDispatch.isPending}
+                  onCancelScheduledDispatch={caps.operatorControls ? cancelScheduledDispatch : undefined}
                 />
               </aside>
             )}
