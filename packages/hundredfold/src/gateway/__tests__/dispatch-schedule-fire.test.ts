@@ -33,7 +33,7 @@ function armed(opts: { at?: string; by?: string; userId?: string | null; created
 
 const events = (id: string) => workItems.listWorkItemEvents(id);
 const eventOf = (id: string, kind: string) => events(id).find((event) => event.kind === kind);
-const noStart = () => vi.fn(() => ({ ok: true, status: 201, body: { workItemId: "x", sessionId: "stub", status: "running", reused: false } }) as never);
+const noStart = () => vi.fn((_item: { id: string }, ..._rest: unknown[]) => ({ ok: true, status: 201, body: { workItemId: "x", sessionId: "stub", status: "running", reused: false } }) as never);
 
 function employeeSession(employee: string) {
   return registry.createSession({ engine: "codex", source: "web", sourceRef: `${employee}:${Math.random()}`, connector: "web", employee, prompt: "armed it" });

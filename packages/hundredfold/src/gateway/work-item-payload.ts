@@ -56,6 +56,11 @@ function waitingOnField(waitingOn: string[] | undefined): { waitingOn?: string[]
   return waitingOn ? { waitingOn } : {};
 }
 
+/** The armed dispatch on a Todo: from the page's batch when there is one, else asked of this Todo alone. */
+function scheduledOf(item: WorkItem, extras: { scheduled?: Map<string, ScheduledDispatchView> } | undefined): ScheduledDispatchView | undefined {
+  return extras?.scheduled ? extras.scheduled.get(item.id) : scheduledDispatchOf(initDb(), item.id);
+}
+
 /** The wire field, present only while a dispatch is armed on the Todo (its start date is when, `by` is who armed it). */
 function scheduledDispatchField(scheduled: ScheduledDispatchView | undefined): { scheduledDispatch?: ScheduledDispatchView } {
   return scheduled ? { scheduledDispatch: scheduled } : {};
@@ -85,7 +90,6 @@ export function compactWorkItem(
   },
 ): Record<string, unknown> {
   const waitingOn = waitingOnOf(item, extras);
-  const scheduled = extras?.scheduled ? extras.scheduled.get(item.id) : scheduledDispatchOf(initDb(), item.id);
   return {
     id: item.id,
     title: item.title,
@@ -113,7 +117,7 @@ export function compactWorkItem(
     reviewAddressee: reviewAddressee(item),
     ...stopCause(item),
     ...waitingOnField(waitingOn),
-    ...scheduledDispatchField(scheduled),
+    ...scheduledDispatchField(scheduledOf(item, extras)),
     updatedAt: item.updatedAt,
   };
 }

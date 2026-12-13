@@ -65,6 +65,19 @@ function armingCaller(row: DueDispatchSchedule, item: WorkItem): { ok: true; cal
   return { ok: true, caller };
 }
 
+/** How the Dispatcher is started for a claimed dispatch: as the arming caller's start, carrying the account behind it. */
+function startOptions(row: DueDispatchSchedule, caller: WorkItemCaller, emitProjectionEvent: FireOptions["emitProjectionEvent"]): Parameters<typeof startTodoDispatcher>[2] {
+  return {
+    actor: row.armedBy,
+    // The Dispatcher is a root: it carries the arming session's own account, or the one the operator armed it under.
+    userId: (caller.kind === "session" ? getSession(caller.callerId)?.userId : undefined) ?? row.userId ?? undefined,
+    // The Dispatcher hands the Todo on with the presser's standing.
+    ...(caller.kind === "session" ? { transportMeta: { [DISPATCH_PRESSED_BY_META_KEY]: caller.callerId } } : {}),
+    promptSuffix: `This start was scheduled for ${row.at}.`,
+    emitProjectionEvent,
+  };
+}
+
 /** Fire one claimed dispatch: re-check what can have changed since it was armed, then start the Dispatcher. */
 function fireClaimed(row: DueDispatchSchedule, context: ApiContext, opts: Required<Pick<FireOptions, "now" | "start">> & FireOptions): DispatchScheduleOutcome {
   const { now } = opts;
@@ -79,16 +92,7 @@ function fireClaimed(row: DueDispatchSchedule, context: ApiContext, opts: Requir
     record(item, "dispatch_schedule_skipped", row, { reason: arming.reason }, now);
     return "skipped";
   }
-  const { caller } = arming;
-  const started = opts.start(item, context, {
-    actor: row.armedBy,
-    // The Dispatcher is a root: it carries the account that armed it, or the arming session's own.
-    userId: (caller.kind === "session" ? getSession(caller.callerId)?.userId : undefined) ?? row.userId ?? undefined,
-    // The Dispatcher hands the Todo on with the presser's standing.
-    ...(caller.kind === "session" ? { transportMeta: { [DISPATCH_PRESSED_BY_META_KEY]: caller.callerId } } : {}),
-    promptSuffix: `This start was scheduled for ${row.at}.`,
-    emitProjectionEvent: opts.emitProjectionEvent,
-  });
+  const started = opts.start(item, context, startOptions(row, arming.caller, opts.emitProjectionEvent));
   if (!started.ok) {
     record(item, "dispatch_schedule_failed", row, { error: started.body.error, httpStatus: started.status, ...(started.body.code ? { code: started.body.code } : {}) }, now);
     return "failed";

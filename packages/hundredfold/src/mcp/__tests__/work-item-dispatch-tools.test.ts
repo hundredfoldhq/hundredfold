@@ -60,16 +60,16 @@ describe("dispatch_work_item", () => {
   it("passes `at` to the route and says how to move or cancel what it scheduled", async () => {
     const { calls, ctx } = stub(() => ({ status: 200, body: { scheduled: true, workItemId: "JIN-9", at: "2030-01-02T09:00:00.000Z" } }));
 
-    const result = await tool("dispatch_work_item").handler({ id: "JIN-9", at: "2030-01-02T09:00:00Z" }, ctx);
+    const result = await tool("dispatch_work_item").handler({ id: "JIN-9", at: "2030-01-02T09:00:00Z" }, ctx) as Record<string, unknown>;
 
     expect(calls[0].body).toEqual({ at: "2030-01-02T09:00:00Z" });
     expect(result).toMatchObject({ scheduled: true, workItemId: "JIN-9", at: "2030-01-02T09:00:00.000Z" });
-    expect(result.hint).toContain("Scheduled. edit_work_item startAt moves it; startAt null cancels.");
+    expect(result.hint).toEqual(expect.stringContaining("Scheduled. edit_work_item startAt moves it; startAt null cancels."));
   });
 
   it("keeps the running-Dispatcher hint for a start that was not scheduled, and refuses an empty or non-string `at`", async () => {
     const { calls, ctx } = stub(() => ({ status: 201, body: { workItemId: "JIN-9", sessionId: "s-1", status: "running", reused: false } }));
-    expect((await tool("dispatch_work_item").handler({ id: "JIN-9" }, ctx)).hint).toContain("The Dispatcher is running");
+    expect(((await tool("dispatch_work_item").handler({ id: "JIN-9" }, ctx)) as Record<string, unknown>).hint).toEqual(expect.stringContaining("The Dispatcher is running"));
     await expect(tool("dispatch_work_item").handler({ id: "JIN-9", at: "" }, ctx)).rejects.toThrow(/at is required/);
     await expect(tool("dispatch_work_item").handler({ id: "JIN-9", at: 5 }, ctx)).rejects.toThrow(/at is required/);
     expect(calls).toHaveLength(1);
