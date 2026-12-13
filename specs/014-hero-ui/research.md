@@ -102,7 +102,8 @@ Overlay imports from `react-aria-components` today are all inside `components/ui
 | Skills | new route: the session employee's skills |
 | Spend | new route: the session's `costUsd` |
 | Scheduled sends | new route, when send-later is on `main` (D16) |
-| Tools | not recorded by the gateway: out of scope |
+| MCP servers attached | new route: the employee's `mcp` / `hundredfoldMcp` / `toolset` resolved as the gateway attaches them (`packages/hundredfold/src/shared/types.ts:711-724`) |
+| Tool list | not known to the gateway (servers expose their own, engines add built-ins): out of scope |
 | Workspace (branch, files) | no probe: out of scope |
 
 Rejected: one route for everything (duplicates two working routes and their clients); the name

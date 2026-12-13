@@ -40,7 +40,7 @@ interface TabContext {
 
 interface TabKindDef<Ref, State = unknown> {
   kind: string
-  prefix: string | null                     // null only for the session kind
+  prefixes: string[]                        // [] only for the session kind; view owns ['view:', 'image:'] (legacy)
   parse(tabId: string): Ref | null
   idOf(ref: Ref): string
   singleton: boolean
@@ -70,8 +70,7 @@ interface TabKindDef<Ref, State = unknown> {
     "app:settings": { "section": "engines" },
     "app:cron": { "jobId": "abc" },
     "todos:": { "board": "plt" },
-    "app:contrib:inbox-demo.route": { "params": { "messageId": "m1" } },
-    "<sessionId>": { "inspector": true }
+    "app:contrib:inbox-demo.route": { "params": { "messageId": "m1" } }
   }
 }
 ```

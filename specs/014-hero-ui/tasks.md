@@ -40,15 +40,17 @@ Every unit:
   - the Inter type scale 12/14/16/18/22/28;
   - the `:focus-visible` ring;
   - the `app.css` header comment rewritten.
-- [ ] T103 Delete the five stylesheets and their imports. Remove glass and blur utilities only in
+- [ ] T103 Delete the five stylesheets and their imports (including the one-line removals at
+  `main.tsx:22` and `routes/chat/page.tsx:27`, which plan gives U1a). Remove glass and blur utilities only in
   files U1a owns (`rg -n "backdrop|blur|glass"`). List the rest for U1b.
 - [ ] T104 Hero colours for the xterm palettes in `components/cli-terminal.tsx`, light and dark.
 - [ ] T105 Theme ids stay `dark | light | system` (`lib/themes.ts:1`). Remove the glass
   transparency setting's effect in files U1a owns. U2 removes the picker itself (T207).
+- [ ] T106a **First, as its own small PR:** `dialog` gains `sheet-bottom` and `sheet-side` placements.
+  U2 T211 and U4 T407 wait on it.
 - [ ] T106 Primitive internals (research R4), keeping every export name so callers do not change:
   - `lazy-overlay` becomes a `dialog` loading mode;
   - `hover-card` becomes a `popover` hover/focus mode;
-  - `dialog` gains `sheet-bottom` and `sheet-side` placements;
   - `todo-filter-sheet` moves onto `sheet-bottom`;
   - `dictation-unavailable-modal` and `global-search` move onto `dialog`;
   - the local tab rows in `routes/cron/page.tsx` and `routes/auto-dispatch/sessions-list.tsx` move
@@ -77,8 +79,8 @@ Every unit:
   `pinned-order.ts:11`). An empty layout shows the new-chat empty pane. Rewrite the
   `split-layout.ts:15-24` header.
 - [ ] T205 Lift `PaneTabsProvider` and the split tree to the authenticated shell
-  (`components/shell/`). Every operator route renders the shell. Move the four
-  `workingSetFromLayout(...).focusedId` route readers (plan table) to the shell's focused tab. Keep
+  (`components/shell/`). Every operator route renders the shell. Move every
+  working-set `focusedId` route reader (plan table) to the shell's focused tab. Keep
   the chats-only working-set projection. Members keep `MemberRoutes` (D17).
 - [ ] T206 App kinds for every destination (data-model table). Each renders its existing page body
   inside the tab, and `PageScaffold` loses its outer page frame. Plugin routes become
@@ -87,8 +89,10 @@ Every unit:
   desktop, a pushed list on the phone. Plugins is a section. The section is tab state and in the
   URL. Save status and the conflict notice stay above the section. Remove `TransparencyPicker`
   (`appearance-pickers.tsx:133`) from Appearance.
-- [ ] T208 Intents: `openOrFocus(ref, { pane? })`. The rail, sidebars, `AriaRouter`
-  (`aria-router.tsx:17`), the palette and the plugin navigator (`host-bridge.ts:27`) all call it.
+- [ ] T208 Intents: `openOrFocus(ref, { pane? })`. The rail (`pill-nav.tsx`), `AriaRouter`
+  (`aria-router.tsx:17`) and the plugin navigator (`host-bridge.ts:27`) call it. The chat sidebar
+  and the palette are not edited: their router links reach it through the route-to-intent step
+  (plan, Units).
   Section state (plan D10).
 - [ ] T209 URL and history (plan D7):
   - the focused tab ⇄ URL, with `/?session=` for sessions;
@@ -133,8 +137,8 @@ Every unit:
   (start, deadline, and Dispatch later per D16), Dispatch (held by, Open / Detach), Auto-start and
   Spend.
 - [ ] T305 Under 720px of pane width the rail folds into the top of Overview.
-- [ ] T306 D16. If send-later is on `main`: merge `main`, restyle Dispatch later, and add the board
-  clock chip ("Starts Mon 09:00"). Otherwise write "not on main" in the PR.
+- [ ] T306 D16. If send-later is on `main`: merge `main` and restyle Dispatch later. Otherwise write
+  "not on main" in the PR. The board clock chip is U1b's (T113).
 - [ ] T307 Phone m-todo: nav ‹ Todos, the title and chips, scrollable one-row tabs, 44px targets.
 
 ## U4: Chat context inspector (wave 1)
@@ -147,15 +151,15 @@ Every unit:
 - [ ] T402 Web client and query, invalidated with the session's existing queries. Reuse
   `contextUsageApi` (`api-context-usage.ts:47`) and the existing children query.
 - [ ] T403 Add the inspector slot to `components/chat/chat-pane.tsx` and the column in
-  `components/chat/inspector/`. It is collapsible, its open state lives in the tab's state, and it
-  collapses to a toggle under 640px.
+  `components/chat/inspector/`. It is collapsible, its open state lives in the per-session store (plan D18),
+  and it collapses to a toggle under 640px.
 - [ ] T404 Sections:
   - Todos, main first; links open Todo tabs;
   - engine, model, effort, fallback and profile, with Switch (the existing picker);
   - the context meter with Compact now (context-usage, honouring its refusal reasons);
   - teammates, from children; this replaces the child-sessions dialog (R3);
   - attachments, which open `view:` tabs;
-  - skills;
+  - skills and attached MCP servers;
   - spend;
   - scheduled sends (D16).
 - [ ] T405 Red test, then pare the composer (`chat-input.tsx:32`) down to: attach, the text field,
@@ -201,6 +205,8 @@ Every unit:
     auto-dispatch, activity, and the member views.
   - Phone: chat, board, todo, more and console.
   This includes the glass remnants U1a listed and the R3 "stays" dialogs outside U1a's files.
+- [ ] T113 D16: if send-later is on `main`, add the board clock chip ("Starts Mon 09:00") in
+  `routes/todos/board/card.tsx` and on the phone board.
 - [ ] T112 Contrast and overflow check (axe, or `docs/design/hero-theme/mockups/build/check.mjs`
   adapted to the live app) on those screens in light and dark: zero AA failures and no document
   scroll.

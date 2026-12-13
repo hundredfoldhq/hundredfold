@@ -241,7 +241,7 @@ its key row, the in-app file view, touch targets of at least 44px.
 - **FR-051**: The inspector MUST show, when the gateway has them: the session's Todos (main, and any
   other Todo the session is linked to), engine, model, effort, fallback and profile with Switch; the
   context used of the window with Compact now; teammates (child sessions); attachments; the
-  employee's skills; spend; and scheduled sends (A4).
+  employee's skills and attached MCP servers; spend; and scheduled sends (A4).
 - **FR-052**: The gateway MUST serve the inspector's data not already served elsewhere from one new
   read route (`contracts/http.md`); the context meter and teammates use the existing
   `context-usage` and `children` routes.
@@ -271,7 +271,7 @@ its key row, the in-app file view, touch targets of at least 44px.
 | Employee consoles that are read-only with Take over | The product has no employee-owned console: a console is an operator-opened shell. Nothing to take over. |
 | Scheduler proposals ("Scheduler proposes 3 changes"), at-risk flags, capacity | Spec 013. |
 | Send-later strip, Schedule split, Dispatch later, board clock chip, *if* their branch is not on `main` when U3/U4 make their final pass | They are being built on `feat/scheduled-dispatch-send-later`. They are restyled here only once on `main`; otherwise a separate retrofit owns them (A4, plan D16). |
-| Tools in the inspector | The gateway does not record which tools a session has: engines load their built-in tools and MCP servers themselves. Skills are shown. |
+| The tool list in the inspector | The gateway decides which MCP servers attach (`Employee.mcp`, `hundredfoldMcp`, `toolset`) but not the tools they expose, and engines add their own built-ins. The inspector shows skills and the attached MCP servers instead. |
 
 ### Key Entities
 

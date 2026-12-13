@@ -33,6 +33,7 @@ department-scoped caller gets the same 403/404 that route gives).
   },
   "attachments": [ { "name": "string", "url": "string", "kind": "image" | "file", "size": 123 } ],
   "skills": [ "string" ],
+  "mcpServers": [ "string" ],          // the MCP servers the gateway attaches for this session
   "spendUsd": 1.23 | null,
   "scheduledSends": [ { "id": "string", "at": "ISO-8601", "preview": "string" } ] | null   // null when send-later is not on main
 }

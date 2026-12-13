@@ -19,7 +19,7 @@ Verified against `feat/hero-ui` at the commit that adds this revision. Paths are
 | `routes/chat/layout/split-layout.ts:187` | `workingSetFromLayout`: chats only, gives `focusedId` | Keep for the working-set projection; stop using its `focusedId` as the route (D6) |
 | `routes/chat/layout/split-layout-storage.ts:11-12,22,85,93` | key `hundredfold-chat-split-layout`; `version: 1`; restore discards any other version | Change: v2 read with v1 upgrade (D8) |
 | `routes/chat/working-set.ts:16` | `hundredfold-chat-working-set`, which the layout writes as its projection | Keep, chats only (D6) |
-| `routes/chat/layout/use-split-working-set.ts:82`, `routes/chat/page.tsx:929`, `routes/chat/layout/pane-tabs-provider.tsx:108,114`, `routes/chat/layout/split-geometry.ts:214` | consumers of `workingSetFromLayout(...).focusedId` as "the route's chat" | Change: read the focused tab instead (D6, T205) |
+| `routes/chat/layout/use-split-working-set.ts:82`, `routes/chat/page.tsx:791-792,934`, `routes/chat/layout/pane-tabs-provider.tsx:108,114`, `routes/chat/layout/split-geometry.ts:214`, `routes/chat/use-todos-tab-page.ts:96`, `routes/chat/grid-drop-target.ts:20` | readers of the working set's `focusedId` as "the route's chat" (all in U2's files) | Change: read the focused tab instead (D6, T205) |
 | `routes/chat/layout/tab-kind.ts:21,65-72` | `PaneTabKind`; `paneTabKind` falls back to chat for any string | Change: explicit unknown-kind rule (D5) |
 | `routes/chat/layout/view-tab.ts:18` | `view:` kind (any gateway file); still parses legacy `image:` ids | Use as is (merged from the viewer branch) |
 | `routes/chat/layout/pinned-order.ts:11` | `isStandaloneTab` (pinned tabs anchor a layout) | Folded into the new anchor rule |
@@ -135,7 +135,7 @@ No violations; Complexity Tracking is empty.
     one does today.
   - **Working set:** `workingSetFromLayout` and its projection to `hundredfold-chat-working-set`
     (`working-set.ts:16`) stay, chats only: they feed session pruning
-    (`use-split-working-set.ts:82`) and older builds. The four places that read its `focusedId` as
+    (`use-split-working-set.ts:82`) and older builds. The places that read its `focusedId` as
     "the route's chat" read the shell's focused tab instead.
 - **D7 URL and history.** The URL is the focused tab's canonical path (data-model). A chat's is
   `/?session=<id>` (`chat-route-helpers.ts:72-73`), and `/chat/:id` stays a redirect
@@ -151,6 +151,9 @@ No violations; Complexity Tracking is empty.
 - **D10 Section state.** The rail selects a section (Chats, Consoles, or a page). The section
   decides which sidebar shows (chat list, consoles list, none) and is shell state, not layout.
   Picking a page opens or focuses its app tab; picking Chats or Consoles changes only the sidebar.
+- **D18 Inspector open state** is a small per-session store (`localStorage` key
+  `hundredfold-chat-inspector`, a map of session id to open), not layout tab state. The inspector
+  belongs to a chat, not to the tab it is shown in, so U4 does not wait on U2's `tabState`.
 - **D11 Widths.** Desktop panes have a 360px minimum (split handle, drop logic, layout menu). Todo
   detail folds its rail into Overview under 720px of pane width; the chat inspector collapses to
   a toggle under 640px.
@@ -179,17 +182,24 @@ No violations; Complexity Tracking is empty.
 
 | Unit | Scope | Owns (wave-1 file ownership) | Depends on | Wave |
 |---|---|---|---|---|
-| U1a Theme and primitives | D2, D3 internals, lint rule, xterm palette | `routes/*.css`, `routes/globals.css`, `routes/app.css`, `components/ui/**` except `image-lightbox.tsx`, `lib/themes.ts`, `components/global-search.tsx`, `components/cli-terminal.tsx`, `eslint.config.mjs`, `components/stt/**`, `routes/cron/page.tsx`, `routes/auto-dispatch/**`, `routes/todos/todo-filter-sheet*` | none | 1 |
-| U2 One tab system | D5–D12, D17's routing; "screen" dialogs → tabs (R3) | `main.tsx`, `lib/app-routes.ts`, `components/shell/**`, `routes/chat/layout/**`, `routes/chat/*.ts(x)` (not `components/chat/`), `routes/settings/page.tsx`, `routes/settings/appearance-pickers.tsx`, route page wrappers, `plugins/sdk/host-bridge.ts`, `routes/todos/board/**`, `routes/todos/task-page/attachment-preview.tsx`, `routes/todos/sprints/**`, `components/chat/subagent-transcript-dialog.tsx`, `components/chat/thread-peek.tsx`, `components/ui/image-lightbox.tsx`, `e2e/` | none | 1 |
+| U1a Theme and primitives | D2, D3 internals, lint rule, xterm palette; **first PR is T106a alone** (dialog `sheet-bottom`/`sheet-side` placements), merged early so U2 and U4 can use it | the stylesheet import lines `main.tsx:22` and `routes/chat/page.tsx:27` (removal only), `routes/*.css`, `routes/globals.css`, `routes/app.css`, `components/ui/**` except `image-lightbox.tsx`, `lib/themes.ts`, `components/global-search.tsx`, `components/cli-terminal.tsx`, `eslint.config.mjs`, `components/stt/**`, `routes/cron/page.tsx`, `routes/auto-dispatch/**`, `routes/todos/todo-filter-sheet*` | none | 1 |
+| U2 One tab system | D5–D12, D17's routing; "screen" dialogs → tabs (R3) | `main.tsx` (except U1a's one import line), `components/pill-nav.tsx` (the rail), `components/page-layout.tsx`, `lib/app-routes.ts`, `components/shell/**`, `routes/chat/layout/**`, `routes/chat/*.ts(x)` (except U1a's one import line in `page.tsx`; not `components/chat/`), `routes/settings/page.tsx`, `routes/settings/appearance-pickers.tsx`, route page wrappers, `plugins/sdk/host-bridge.ts`, `routes/todos/board/**`, `routes/todos/task-page/attachment-preview.tsx`, `routes/todos/sprints/**`, `components/chat/subagent-transcript-dialog.tsx`, `components/chat/thread-peek.tsx`, `components/ui/image-lightbox.tsx`, `e2e/` | T211 (More sheet) waits on U1a's first PR (dialog placements) | 1 |
 | U3 Todo detail | FR-040–FR-045 | `routes/todos/task-page/**` except `attachment-preview.tsx` | none | 1 |
-| U4 Chat inspector | FR-050–FR-054, D13 | `components/chat/**` except the two U2 files above and `sidebar-terminals.tsx`; `packages/hundredfold/src/gateway/` (new route) | none | 1 |
+| U4 Chat inspector | FR-050–FR-054, D13 | `components/chat/**` except the two U2 files above and `sidebar-terminals.tsx`; `packages/hundredfold/src/gateway/` (new route) | T407 (phone sheet) waits on U1a's first PR | 1 |
 | U5 Tabs polish | FR-023 drawing, FR-033, FR-034, FR-055, FR-056, D14 | strip and layout files | U2 | 2 |
 | U6 Consoles | FR-060–FR-062, D15 | `components/chat/sidebar-terminals.tsx`, `components/consoles/**`, `docs/terminals.md` | U2 | 2 |
 | U1b Screen restyle | every screen's spacing, surfaces and states against the mock-ups; contrast and no-scroll check | any screen file | U1a–U6 | 3 |
 | U7 Acceptance | SC-001–SC-007 evidence, whole-suite run | none | U1b | 4 |
 
 A wave-1 unit that needs a change in a file another wave-1 unit owns asks the orchestrator, and does
-not make it. U1a changes token values and primitive internals, not call sites, so U2–U4 pick up the
+not make it. Three consequences are settled here:
+- **Navigation:** the chat sidebar (`components/chat/chat-sidebar.tsx`, U4's) and the palette
+  (`components/global-search.tsx`, U1a's) are not edited for navigation in wave 1. They keep
+  navigating through router links, which D6/D7 turn into open-or-focus intents.
+- **Clock chip:** on the D16 path, the board clock chip (`routes/todos/board/card.tsx`, U2's) is done
+  in U1b, not U3.
+- **Ordering:** wave-1 dependencies are in the Units table and are handled by ordering, not by
+  editing across units. U1a changes token values and primitive internals, not call sites, so U2–U4 pick up the
 look when U1a merges. Merge order into `feat/hero-ui` is first to pass, and the others rebase.
 
 ## Project Structure
