@@ -6,9 +6,9 @@ import { CALLER_SESSION_HEADER, ensureSessionCapability } from "../identity.js";
 import type { HundredfoldMcpContext, HundredfoldMcpTool } from "../toolkit.js";
 import { inProcessGatewayFetch, seedPlatformOrg } from "./helpers/in-process-gateway.js";
 
-/* The sprint an agent's Todo list and search read when the caller names none: the sprint of the
- * Todo the session works, else the running sprint plus Todos in no sprint; `sprint` names others or
- * `all`; the page says which scope it applied. Driven through the real tools and gateway routes. */
+/* The sprint an agent's Todo list and search read when the caller names none: the running sprint,
+ * or every Todo (said so) when none runs; `sprint` names others, `none` or `all`; the page says
+ * which scope it applied. Driven through the real tools and gateway routes. */
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-mcp-sprint-scope-home-"));
 
@@ -17,7 +17,7 @@ let api: typeof import("../../gateway/api.js");
 let registry: typeof import("../../sessions/registry.js");
 let store: typeof import("../../work-items/store.js");
 
-type Scope = { applied: string; sprints: string[]; parentTodo?: string; reason?: string; note: string };
+type Scope = { applied: string; sprints: string[]; reason?: string; note: string };
 type Page = { workItems: Array<{ id: string; title: string }>; sprintScope?: Scope; hint: string };
 
 function tool(name: string): HundredfoldMcpTool {
@@ -76,50 +76,24 @@ beforeAll(async () => {
 }, 60_000);
 
 describe("agent Todo list and search default to a sprint", () => {
-  it("a session working a Todo reads that Todo's sprint, and the page says so", async () => {
-    const ctx = session("on-beta", ids.beta);
-    const page = await list(ctx);
-    expect(titles(page)).toEqual(["scopewidget beta"]);
-    expect(page.sprintScope).toMatchObject({ applied: "parent-sprint", sprints: ["Scope Beta"], parentTodo: ids.beta });
-    expect(page.sprintScope!.note).toMatch(/Other sprints .* are left out/);
-    expect(page.hint).toContain('sprint: "all"');
-  });
-
-  it("a sub-task parent reads its root's sprint, as the board shows it", async () => {
-    const page = await list(session("on-alpha-child", ids.alphaChild));
-    expect(titles(page)).toEqual(["scopewidget alpha", "scopewidget alpha child"]);
-    expect(page.sprintScope).toMatchObject({ applied: "parent-sprint", sprints: ["Scope Alpha"], parentTodo: ids.alphaChild });
-  });
-
-  it("a session spawned by one that works a Todo inherits that Todo", async () => {
+  it("with no sprint named it reads the running sprint, whatever Todo the session works, and the page says so", async () => {
+    const expected = ["scopewidget alpha", "scopewidget alpha child"];
+    for (const ctx of [session("no-todo"), session("on-beta", ids.beta), session("on-bare", ids.bare), session("on-alpha-child", ids.alphaChild)]) {
+      const page = await list(ctx);
+      expect(titles(page)).toEqual(expected);
+      expect(page.sprintScope).toMatchObject({ applied: "active-sprint", sprints: ["Scope Alpha"] });
+      expect(page.sprintScope!.note).toMatch(/Todos in other sprints and in none are left out/);
+      expect(page.hint).toContain('sprint: "all"');
+    }
+    // A session spawned by one that works a Todo is no different: the parent's sprint is not consulted.
     const parent = session("spawner", ids.gamma);
-    const child = session("spawned", undefined, parent.callerSessionId);
-    const page = await list(child);
-    expect(titles(page)).toEqual(["scopewidget gamma"]);
-    expect(page.sprintScope).toMatchObject({ applied: "parent-sprint", parentTodo: ids.gamma });
-  });
-
-  it("with no Todo to inherit it reads the running sprint plus Todos in no sprint", async () => {
-    const page = await list(session("no-todo"));
-    expect(titles(page)).toEqual(["scopewidget alpha", "scopewidget alpha child", "scopewidget bare"]);
-    expect(page.sprintScope).toMatchObject({ applied: "active-and-unsprinted", sprints: ["Scope Alpha", "none"] });
-    expect(page.sprintScope!.parentTodo).toBeUndefined();
-  });
-
-  it("a Todo in no sprint has none to inherit: the fallback applies and names that Todo", async () => {
-    const page = await list(session("on-bare", ids.bare));
-    expect(titles(page)).toEqual(["scopewidget alpha", "scopewidget alpha child", "scopewidget bare"]);
-    expect(page.sprintScope).toMatchObject({ applied: "active-and-unsprinted", parentTodo: ids.bare });
-    expect(page.sprintScope!.note).toContain(`${ids.bare} is in no sprint`);
+    expect(titles(await list(session("spawned", undefined, parent.callerSessionId)))).toEqual(expected);
   });
 
   it("search is scoped the same way", async () => {
     const page = await search(session("search-on-beta", ids.beta));
-    expect(titles(page)).toEqual(["scopewidget beta"]);
-    expect(page.sprintScope).toMatchObject({ applied: "parent-sprint", sprints: ["Scope Beta"] });
-    const fallback = await search(session("search-no-todo"));
-    expect(titles(fallback)).toEqual(["scopewidget alpha", "scopewidget alpha child", "scopewidget bare"]);
-    expect(fallback.sprintScope!.applied).toBe("active-and-unsprinted");
+    expect(titles(page)).toEqual(["scopewidget alpha", "scopewidget alpha child"]);
+    expect(page.sprintScope).toMatchObject({ applied: "active-sprint", sprints: ["Scope Alpha"] });
   });
 
   it("names one sprint, several, or none; a list accepts names, ids and the filter words", async () => {
@@ -164,8 +138,8 @@ describe("agent Todo list and search default to a sprint", () => {
     const ctx = session("empty", ids.beta);
     const page = await list(ctx, { text: "scopewidget gamma" });
     expect(page.workItems).toEqual([]);
-    expect(page.sprintScope!.applied).toBe("parent-sprint");
-    expect(page.hint).toMatch(/No matches.*Scope Beta.*sprint: "all"/);
+    expect(page.sprintScope!.applied).toBe("active-sprint");
+    expect(page.hint).toMatch(/No matches.*Scope Alpha.*sprint: "all"/);
   });
 
   it("the gateway leaves the web board's own reads alone: no scope, no sprintScope, every Todo", async () => {
@@ -194,5 +168,18 @@ describe("agent Todo list and search default to a sprint", () => {
   it("no sprint may be named all, so the word is never a sprint of its own", async () => {
     const { createSprint } = await import("../../work-items/sprints.js");
     expect(() => createSprint({ name: "All" })).toThrow(/reserved/);
+  });
+
+  it("with no sprint running the default is every Todo, and the page says why", async () => {
+    const { completeSprint } = await import("../../work-items/sprints.js");
+    completeSprint("Scope Alpha", { carryTo: null }, "platform-dev");
+    const ctx = session("nothing-running", ids.beta);
+    for (const page of [await list(ctx), await search(ctx)]) {
+      expect(page.workItems).toHaveLength(5);
+      expect(page.sprintScope).toMatchObject({ applied: "all", sprints: [], reason: "no sprint is running" });
+      expect(page.sprintScope!.note).toMatch(/No sprint is running/);
+    }
+    // Naming a sprint still narrows it.
+    expect(titles(await list(ctx, { sprint: "Scope Beta" }))).toEqual(["scopewidget beta"]);
   });
 });

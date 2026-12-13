@@ -3,39 +3,31 @@ import { verifySessionCapability } from "../mcp/identity.js";
 import { getSession } from "../sessions/registry.js";
 import { initDb } from "../shared/db.js";
 import { activeSprint, SPRINT_FILTER_ALL } from "../work-items/sprint-model.js";
-import { getWorkItemSprint } from "../work-items/sprints.js";
 import { queryWorkItems, type SearchWorkItemsFilter } from "../work-items/store.js";
 import { resolveCallerIdentity } from "./session-comm-guards.js";
 import { workItemPagePayload } from "./work-item-payload.js";
 
 /**
- * The sprint scope an agent's Todo list or search gets when it names none.
- *
- * A session that lists or searches Todos reads the board it is working from,
- * not every Todo in the company: the sprint of the Todo it is working on, or
- * the running sprint plus the Todos in no sprint when it has none to inherit.
- * Only a call made through the agent tools (a session identity with its
- * capability) is scoped; the web board and any other reader of the same routes
- * keep returning what they ask for. The page says which scope was applied,
+ * The sprint scope an agent's Todo list or search gets when it names none: the
+ * running sprint (the server's active sprint), or every Todo when none is running,
+ * and the page says which. Only a call made through the agent tools (a session
+ * identity with its capability) is scoped; the web board and any other reader of
+ * the same routes keep returning what they ask for. The page reports the scope
  * under `sprintScope`, so a caller never reads a scoped page as the whole board.
  *
- * `sprint=all` lifts the scope. So does asking about one Todo's tree (`parent`,
- * `root`, `descendantOf`) or one person's desk (`needsAttentionFor`): those name
- * their own subject, and hiding part of it by sprint would be wrong.
+ * `sprint=all` lifts the scope, and `sprint=none` or any named sprints replace it.
+ * Asking about one Todo's tree (`parent`, `root`, `descendantOf`) or one person's
+ * desk (`needsAttentionFor`) names its own subject, and hiding part of it by
+ * sprint would be wrong, so those are not scoped either.
  */
 
-/** Sessions spawned by a session that works a Todo inherit that Todo; a few hops is plenty. */
-const PARENT_WALK_LIMIT = 8;
-
-export type SprintScopeKind = "parent-sprint" | "active-and-unsprinted" | "named" | "all";
+export type SprintScopeKind = "active-sprint" | "named" | "all";
 
 export interface SprintScopeReport {
   applied: SprintScopeKind;
   /** Sprint names the page covers; `none` stands for Todos in no sprint. Empty for `all`. */
   sprints: string[];
-  /** The Todo whose sprint was inherited, for `parent-sprint` and for the fallback after one with none. */
-  parentTodo?: string;
-  /** Why the page is not scoped, for `all`. */
+  /** Why the page is not scoped to a sprint, for `all` that was not asked for by name. */
   reason?: string;
   note: string;
 }
@@ -48,18 +40,6 @@ export function toolCallerSessionId(headers: IncomingHttpHeaders): string | unde
     requireCapability: true,
   });
   return identity.kind === "session" ? identity.callerId : undefined;
-}
-
-/** The Todo a session is working on, or failing that the one the session that spawned it is. */
-export function parentTodoOf(sessionId: string): string | undefined {
-  let current: string | null = sessionId;
-  for (let hop = 0; current && hop < PARENT_WALK_LIMIT; hop++) {
-    const session = getSession(current);
-    if (!session) return undefined;
-    if (session.workItemId) return session.workItemId;
-    current = session.parentSessionId;
-  }
-  return undefined;
 }
 
 function requestedSprints(url: URL): string[] {
@@ -88,26 +68,17 @@ function requestedScope(url: URL, filter: SearchWorkItemsFilter): SprintScopeRep
   return reason ? { applied: "all", sprints: [], reason, note: "Every sprint is included." } : undefined;
 }
 
-/** The default: the caller's parent Todo's sprint, else the running sprint plus Todos in no sprint. */
-function defaultScope(sessionId: string, filter: SearchWorkItemsFilter): SprintScopeReport {
-  const parentTodo = parentTodoOf(sessionId);
-  const inherited = parentTodo ? getWorkItemSprint(parentTodo) : null;
-  if (parentTodo && inherited) {
-    filter.sprint = inherited.id;
-    return {
-      applied: "parent-sprint",
-      sprints: [inherited.name],
-      parentTodo,
-      note: `Only Todos in sprint ${inherited.name}, the sprint of ${parentTodo}, are listed. Other sprints and Todos in none are left out; ${WHOLE_BOARD}`,
-    };
-  }
-  filter.sprint = ["active", "none"];
+/** The default: the running sprint, or every Todo, said so, when none is running. */
+function defaultScope(filter: SearchWorkItemsFilter): SprintScopeReport {
   const running = activeSprint(initDb());
+  if (!running) {
+    return { applied: "all", sprints: [], reason: "no sprint is running", note: "No sprint is running, so every sprint is included." };
+  }
+  filter.sprint = running.id;
   return {
-    applied: "active-and-unsprinted",
-    sprints: [running ? running.name : "active (none is running)", "none"],
-    ...(parentTodo ? { parentTodo } : {}),
-    note: `Only Todos in the running sprint${running ? ` (${running.name})` : ""} or in no sprint are listed${parentTodo ? `, because ${parentTodo} is in no sprint` : ""}. Todos in other sprints are left out; ${WHOLE_BOARD}`,
+    applied: "active-sprint",
+    sprints: [running.name],
+    note: `Only Todos in the running sprint (${running.name}) are listed. Todos in other sprints and in none are left out; ${WHOLE_BOARD}`,
   };
 }
 
@@ -117,9 +88,8 @@ function defaultScope(sessionId: string, filter: SearchWorkItemsFilter): SprintS
  * call, which leaves the filter and the page exactly as they were.
  */
 export function applyAgentSprintScope(headers: IncomingHttpHeaders, url: URL, filter: SearchWorkItemsFilter): SprintScopeReport | undefined {
-  const sessionId = toolCallerSessionId(headers);
-  if (!sessionId) return undefined;
-  return requestedScope(url, filter) ?? defaultScope(sessionId, filter);
+  if (!toolCallerSessionId(headers)) return undefined;
+  return requestedScope(url, filter) ?? defaultScope(filter);
 }
 
 /** One page of Todos for the list and search routes, scoped for an agent caller and carrying its `sprintScope`. */

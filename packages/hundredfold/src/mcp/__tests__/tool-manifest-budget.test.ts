@@ -8,7 +8,7 @@ import { EXPECTED_ENUMS, EXPECTED_REQUIRED, EXPECTED_TOOL_NAMES } from "./tool-m
 // concise rather than growing into this ceiling. Rebased down when the
 // Experiments and Workflow tools were removed, so the ceiling again sits ON
 // the largest wrapper (Pi).
-const MAX_MANIFEST_TOKENS = 4762;
+const MAX_MANIFEST_TOKENS = 4760;
 // Exact gate: js-tiktoken 1.0.21 with its local o200k_base ranks. The provider
 // projection is the OpenAI Responses API function-tool request shape pinned on 2026-07-12.
 const ATTESTED = {
@@ -361,11 +361,11 @@ const ATTESTED = {
   // Rebased for the sprint scope of agent Todo reads: list_work_items takes `sprint` as a name, a list or "all" (it took one
   // bare string before) and search_work_items gains it, one shared one-line description, plus a clause on each tool saying
   // that a sprint is the default and where the scope is reported. A new public capability, not prose growth: an agent that
-  // does not know the default reads a scoped page as the whole board. Measured: +104 on every wrapper (rpc 4254 -> 4358,
-  // Pi 4658 -> 4762, OpenAI 4400 -> 4504), so the ceiling moves by exactly the Pi 104 and Pi sits 0 under it.
-  rpc: { tokens: 4358, sha256: "68d72826a4d18ae681ef32a2ea76fe6d30f8e1a46752ede115820c8b6b2b710a" },
-  pi: { tokens: 4762, sha256: "9ed594d91de3bcae79e0f73c3db4886e98a629b178eca4bee92ceefe430f8585" },
-  openai: { tokens: 4504, sha256: "7f63b21203812380aae04d21b7e77b04b4467bfe40e4e15f571d85b470324458" },
+  // does not know the default reads a scoped page as the whole board. Measured: +102 on every wrapper (rpc 4254 -> 4356,
+  // Pi 4658 -> 4760, OpenAI 4400 -> 4502), so the ceiling moves by exactly the Pi 102 and Pi sits 0 under it.
+  rpc: { tokens: 4356, sha256: "2c8fa9918b81f20b4bdbea0f57cd1f041ba8de02d1e13fd231b6dda0414f690b" },
+  pi: { tokens: 4760, sha256: "f27fb08e68896ba6e4988cf4c8643aecaa530dd671b12d3721a3b37773950b34" },
+  openai: { tokens: 4502, sha256: "64d2d1649abe88c2e52da32e5c9830c442472c453b13e5541a64c2b035b13489" },
 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;

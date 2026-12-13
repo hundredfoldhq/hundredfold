@@ -65,7 +65,7 @@ function qs(params: Record<string, string | number | undefined>): string {
 const SPRINT_PARAM = {
   type: ["string", "array"],
   items: { type: "string" },
-  description: "Sprint name/id, active, none, a list of them, or all. Default: your Todo's sprint.",
+  description: "Sprint name/id, active, none, a list of them, or all. Default: the running sprint.",
 };
 
 /** `sprint` as the caller gave it, a string or a list of strings, as repeated query params. */
