@@ -131,6 +131,16 @@ describe("Dispatch later", () => {
     await waitFor(() => expect(dispatchTodo).toHaveBeenCalledWith("TSK-12"))
   })
 
+  it("shows no armed row on a Todo that has left the backlog but still carries the field", async () => {
+    const at = new Date(Date.now() + 3 * 86_400_000).toISOString()
+    getWorkItem.mockResolvedValue(detailOf(full({ status: "blocked", startAt: at, scheduledDispatch: { at, by: "operator" } })))
+    renderTask()
+    const dispatch = await screen.findByTestId("rail-dispatch")
+    expect(dispatch.textContent).toBe("Dispatch")
+    expect(screen.queryByTestId("rail-scheduled-dispatch")).toBeNull()
+    expect(screen.queryByTestId("rail-dispatchLater")).toBeNull()
+  })
+
   it("does not show the start-date hold line for an armed Todo", async () => {
     const at = new Date(Date.now() + 3 * 86_400_000).toISOString()
     tree.dispatch = { allowed: false, code: "TODO_START_DATE_AHEAD", reason: "held" }
