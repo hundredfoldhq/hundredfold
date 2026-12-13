@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GatewayEvent, GatewayEventListener } from '@hundredfold/gateway-events'
 import type { ScheduledMessageWire } from '@/lib/api'
-import { orderScheduled, useScheduledMessages } from '../use-scheduled-messages'
+import { orderScheduled, useReloadOnDelivery, useScheduledMessages } from '../use-scheduled-messages'
 
 const list = vi.fn()
 const update = vi.fn()
@@ -96,5 +96,36 @@ describe('useScheduledMessages', () => {
     act(() => emit({ event: 'scheduled-messages:updated', payload: { sessionId: 's1' } }))
     await new Promise((r) => setTimeout(r, 20))
     expect(result.current.items).toHaveLength(1)
+  })
+})
+
+describe('useReloadOnDelivery', () => {
+  const run = (initial: ScheduledMessageWire[]) => {
+    const reload = vi.fn()
+    const hook = renderHook(({ items }) => useReloadOnDelivery(items, 's1', reload), { initialProps: { items: initial } })
+    return { reload, rerender: (items: ScheduledMessageWire[]) => hook.rerender({ items }) }
+  }
+
+  it('re-reads the transcript when a pending row leaves the list', () => {
+    const { reload, rerender } = run([msg('a'), msg('b')])
+    expect(reload).not.toHaveBeenCalled()
+    rerender([msg('b')])
+    expect(reload).toHaveBeenCalledTimes(1)
+    rerender([msg('b')])
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not when a row only fails, is edited, or a new one arrives', () => {
+    const { reload, rerender } = run([msg('a')])
+    rerender([msg('a', { status: 'failed' })])
+    rerender([msg('a', { status: 'failed' }), msg('c')])
+    rerender([msg('a', { status: 'failed' }), msg('c', { message: 'edited' })])
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('does when a row that was sending goes', () => {
+    const { reload, rerender } = run([msg('a', { status: 'sending' })])
+    rerender([])
+    expect(reload).toHaveBeenCalledTimes(1)
   })
 })

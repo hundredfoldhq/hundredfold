@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { GatewayEventListener } from '@hundredfold/gateway-events'
 import { api, type ScheduledMessageWire } from '@/lib/api'
 
@@ -78,4 +78,20 @@ export function useScheduledMessages(
     sendNow: (id) => act(() => api.sendScheduledMessageNow(id)),
     remove: (id) => act(() => api.deleteScheduledMessage(id)),
   }, [sessionId, rows, act, refresh])
+}
+
+/** A scheduled message that leaves the list without failing was delivered (or cancelled): the transcript is re-read, so a
+ *  message sent by the clock appears in an open chat the way one typed there does. A send is not announced to the page
+ *  as a turn of its own, so the list leaving is the signal; a cancel re-reads too, which costs nothing and changes nothing. */
+export function useReloadOnDelivery(items: readonly ScheduledMessageWire[], sessionId: string | null, reload: () => void) {
+  const live = useRef<ReadonlySet<string>>(new Set())
+  const reloadRef = useRef(reload)
+  reloadRef.current = reload
+  useEffect(() => { live.current = new Set() }, [sessionId])
+  useEffect(() => {
+    const present = new Set(items.map((row) => row.id))
+    const left = [...live.current].some((id) => !present.has(id))
+    live.current = new Set(items.filter((row) => row.status === 'pending' || row.status === 'sending').map((row) => row.id))
+    if (left) reloadRef.current()
+  }, [items])
 }

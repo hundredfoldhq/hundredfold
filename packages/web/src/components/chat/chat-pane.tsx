@@ -18,7 +18,7 @@ import { usePrincipal } from '@/hooks/use-principal'
 import { VoiceCaption } from '@/components/chat/voice-caption'
 import { VoiceControl } from '@/components/chat/voice-control'
 import { QueuedBar } from '@/components/chat/queued-bar'
-import { useScheduledMessages } from '@/components/chat/use-scheduled-messages'
+import { useReloadOnDelivery, useScheduledMessages } from '@/components/chat/use-scheduled-messages'
 import { splitParkedMessages } from '@/components/chat/parked-messages'
 import { BackgroundActivityStatus } from '@/components/chat/background-activity-status'
 import { useSubagentView } from '@/components/chat/use-subagent-view'
@@ -179,6 +179,7 @@ export function ChatPane({
   } = live
   const sessionQueue = useSessionQueue(sessionId, subscribe)
   const scheduled = useScheduledMessages(sessionId, subscribe)
+  useReloadOnDelivery(scheduled.items, sessionId, () => { if (sessionId) void reloadSession(sessionId) })
   // A new chat can start voice: the first tap creates the chat. The starter is stable; what it reads is kept current below.
   const voiceStarterRef = useRef<VoiceSessionStarter | null>(null)
   const voiceStarter = useMemo<VoiceSessionStarter>(() => ({
