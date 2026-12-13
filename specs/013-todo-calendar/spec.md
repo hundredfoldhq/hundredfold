@@ -488,6 +488,10 @@ data.
 - **FR-028**: Done or cancelled Todos MUST have their future work blocks removed at the next
   run, or straight away when closed from the calendar.
 - **FR-029**: Placement MUST be in whole 5-minute steps.
+- **FR-029a**: The operator MUST be able to override a single day's hours without editing
+  a schedule ("start later today", "stop early today", "block 13:00 to 15:00", "no tasks
+  today"). The override applies to that date only, triggers a run as time off does, and
+  can be reset in one step.
 - **FR-030**: Every run MUST leave an at-risk list: Todos that missed a deadline or will miss
   it, Todos not placed and why, Todos needing an estimate, and conflicts (overlapping pins,
   external events over pins). The list is visible on the calendar and readable by tools.
@@ -693,6 +697,9 @@ the gate.
 - **A10.** No feature in this spec books meetings for other people, takes meeting notes, or
   tracks actual time against planned time. These were seen in comparable products and left
   out.
+- **A11.** Dependencies between Todos do not affect placement in the first release. A Todo
+  waiting on another can be held back with its start date. Motion places a blocker before
+  the work it blocks; that can follow later if Todo relations are used for it.
 
 ## Out of Scope (first release)
 
