@@ -82,6 +82,8 @@ export interface GatewayEventMap {
     withdrawnMessageId?: string
     withdrawnMessageIds?: string[]
   }
+  /** A session's scheduled (send-later) messages changed: one was scheduled, edited, sent, cancelled, failed or dismissed. */
+  "scheduled-messages:updated": { sessionId: string }
   /** A board hook run row was written or finished; the Hooks page refetches. */
   "hooks:run": { id: string; hook: string; status: string }
   "company:changed": CompanyChangedEvent
@@ -129,6 +131,7 @@ export const GATEWAY_EVENTS = {
   sessionAttachment: "session:attachment",
   sessionBackground: "session:background",
   queueUpdated: "queue:updated",
+  scheduledMessagesUpdated: "scheduled-messages:updated",
   hooksRun: "hooks:run",
   companyChanged: "company:changed",
   pinsChanged: "pins:changed",

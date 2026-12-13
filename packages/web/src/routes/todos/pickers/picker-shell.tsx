@@ -64,6 +64,9 @@ function useDismissOutside(containerRef: React.RefObject<HTMLElement | null>, on
   useEffect(() => {
     const onPointerDown = (event: PointerEvent) => {
       const container = containerRef.current
+      // The control that opened it says so (`data-picker-anchor`): pressing it again is its own toggle, not an outside press that
+      // closes the picker an instant before the press reopens it.
+      if (event.target instanceof Element && event.target.closest("[data-picker-anchor]")) return
       if (container && !container.contains(event.target as Node)) onClose()
     }
     // Capture phase so a click that also toggles the anchor row still closes.
@@ -128,6 +131,41 @@ export function PickerPopover({
         background: "var(--material-thick-opaque)",
         boxShadow: "var(--shadow-overlay)",
       }}
+    >
+      {children}
+    </div>
+  )
+}
+
+/** A fourth shell, for a picker opened from a control that sits at the bottom of the screen (the chat composer): it opens
+ *  upward from its anchor's wrapper rather than over a row. The caller positions it with `className`
+ *  (`absolute bottom-full right-0 mb-2` and the like). Same material, same keys (Esc closes), same outside-press close. */
+export function PickerDropUp({
+  label,
+  onClose,
+  children,
+  testId,
+  className = "right-0",
+  width = 314,
+}: {
+  label: string
+  onClose: () => void
+  children: React.ReactNode
+  testId?: string
+  className?: string
+  width?: number
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  usePickerKeyboard(ref, onClose)
+  useDismissOutside(ref, onClose)
+  return (
+    <div
+      ref={ref}
+      role="menu"
+      aria-label={label}
+      data-testid={testId}
+      className={`absolute bottom-full z-30 mb-2 max-h-[min(600px,calc(100dvh-140px))] max-w-[calc(100vw-24px)] cursor-default overflow-y-auto rounded-[14px] p-1.5 ${className}`}
+      style={{ width, background: "var(--material-thick-opaque)", boxShadow: "var(--shadow-overlay)" }}
     >
       {children}
     </div>

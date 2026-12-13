@@ -42,6 +42,12 @@ describe("decodeGatewayEvent", () => {
     expect(decodeGatewayEvent({ event: "queue:updated", payload: { ...payload, withdrawnMessageIds: ["m-1", 2] } })).toBeNull()
   })
 
+  it("accepts a scheduled-messages frame naming the session, and rejects one without it", () => {
+    const payload = { sessionId: "s-1" }
+    expect(decodeGatewayEvent({ event: "scheduled-messages:updated", payload })).toEqual({ event: "scheduled-messages:updated", payload })
+    expect(decodeGatewayEvent({ event: "scheduled-messages:updated", payload: {} })).toBeNull()
+  })
+
   it("accepts the status a session reports while its background sub-agents work", () => {
     const payload = {
       sessionId: "s-1",

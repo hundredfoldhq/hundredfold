@@ -1,0 +1,264 @@
+import { useEffect, useRef, useState } from 'react'
+import { ChevronDown, ChevronUp, Clock } from '@/components/ui/icon'
+import type { ScheduledMessageWire } from '@/lib/api'
+import { formatWhen } from '@/lib/schedule-time'
+import { DateTimePicker } from '@/routes/todos/pickers/date-time-picker'
+import { PickerInline } from '@/routes/todos/pickers/picker-shell'
+import type { ScheduledMessages } from './use-scheduled-messages'
+
+/* The strip above the composer while messages are scheduled for later: every pending one and any that failed in the
+ * last week, each with the time it is due, its text, and what can be done with it. A pending row can be edited (its text
+ * and its time), sent now, or cancelled; a failed one says why and is dismissed. It sits beside the queued bar and
+ * carries the same margin below, because the floating composer pulls itself up over whatever sits above it. */
+
+interface ScheduledBarProps {
+  scheduled: ScheduledMessages
+  /** The clock; tests pass a fixed one. */
+  now?: () => Date
+}
+
+const ACTION = 'focus-outline h-8 shrink-0 cursor-pointer rounded-full border-none bg-transparent px-[var(--space-3)] text-[length:var(--text-caption1)] outline-none transition-colors hover:bg-[var(--fill-tertiary)] disabled:cursor-default disabled:opacity-50 max-[700px]:h-9'
+
+function senderLabel(row: ScheduledMessageWire): string | null {
+  return row.from.kind === 'session' ? `from ${row.from.employee ?? 'a session'}` : null
+}
+
+export function ScheduledBar({ scheduled, now }: ScheduledBarProps) {
+  const [open, setOpen] = useState(true)
+  const { items } = scheduled
+  if (items.length === 0) return null
+  const clock = now ?? (() => new Date())
+  const pending = items.filter((row) => row.status !== 'failed')
+  const failed = items.length - pending.length
+  const next = pending[0]
+  const summary = [
+    pending.length > 0 ? `${pending.length} scheduled${next ? `, next ${formatWhen(next.sendAt, clock())}` : ''}` : null,
+    failed > 0 ? `${failed} not sent` : null,
+  ].filter(Boolean).join(' · ')
+  return (
+    <section
+      aria-label="Scheduled messages"
+      data-scheduled-bar
+      className="relative z-[12] mb-[var(--composer-overlap,0px)] shrink-0 px-[var(--space-4)] py-[var(--space-2)]"
+    >
+      <div className="mx-auto w-full max-w-[var(--chat-measure)] rounded-[var(--radius-lg)] bg-[var(--bg-secondary)] shadow-[var(--shadow-subtle)]">
+        <button
+          type="button"
+          aria-expanded={open}
+          data-testid="scheduled-toggle"
+          onClick={() => setOpen((v) => !v)}
+          className="focus-outline flex min-h-9 w-full cursor-pointer items-center gap-[var(--space-2)] rounded-[var(--radius-lg)] border-none bg-transparent px-[var(--space-3)] text-left outline-none"
+        >
+          <Clock size={14} aria-hidden className="shrink-0 text-[var(--accent)]" />
+          <span data-testid="scheduled-summary" className={`min-w-0 flex-1 truncate text-[length:var(--text-caption1)] ${failed > 0 && pending.length === 0 ? 'text-[var(--system-red)]' : 'text-[var(--text-secondary)]'}`}>{summary}</span>
+          {open ? <ChevronDown size={14} aria-hidden className="shrink-0 text-[var(--text-quaternary)]" /> : <ChevronUp size={14} aria-hidden className="shrink-0 text-[var(--text-quaternary)]" />}
+        </button>
+        {open && (
+          <ul className="m-0 max-h-[40vh] list-none overflow-y-auto p-0 pb-[var(--space-1)]">
+            {items.map((row) => <ScheduledRow key={row.id} row={row} scheduled={scheduled} clock={clock} />)}
+          </ul>
+        )}
+      </div>
+    </section>
+  )
+}
+
+/** One action at a time on a row, its refusal said in the row it came from. */
+function useRowAction() {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const run = async (action: () => Promise<void>) => {
+    if (busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      await action()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'That did not work, try again')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return { busy, error, run, clear: () => setError(null) }
+}
+
+function RowHeader({ row, clock }: { row: ScheduledMessageWire; clock: () => Date }) {
+  const sender = senderLabel(row)
+  return (
+    <div className="flex min-w-0 items-baseline gap-[var(--space-2)] text-[length:var(--text-caption1)]">
+      {row.status === 'failed' ? (
+        <>
+          <span className="shrink-0 font-medium text-[var(--system-red)]">Not sent</span>
+          <span className="shrink-0 tabular-nums text-[var(--text-tertiary)]">was due {formatWhen(row.sendAt, clock())}</span>
+        </>
+      ) : (
+        <span data-testid="scheduled-when" className="shrink-0 font-medium tabular-nums text-[var(--accent)]">{row.status === 'sending' ? 'Sending…' : formatWhen(row.sendAt, clock())}</span>
+      )}
+      {sender && <span className="min-w-0 truncate text-[var(--text-tertiary)]">{sender}</span>}
+    </div>
+  )
+}
+
+function RowButtons({ row, scheduled, busy, onEdit, run }: {
+  row: ScheduledMessageWire
+  scheduled: ScheduledMessages
+  busy: boolean
+  onEdit: () => void
+  run: (action: () => Promise<void>) => Promise<void>
+}) {
+  if (row.status === 'failed') {
+    return <button type="button" data-testid="scheduled-dismiss" disabled={busy} onClick={() => void run(() => scheduled.remove(row.id))} className={`${ACTION} text-[var(--text-secondary)]`}>Dismiss</button>
+  }
+  return (
+    <>
+      <button type="button" data-testid="scheduled-edit" disabled={busy} onClick={onEdit} className={`${ACTION} text-[var(--text-secondary)]`}>Edit</button>
+      <button type="button" data-testid="scheduled-send-now" disabled={busy} onClick={() => void run(() => scheduled.sendNow(row.id))} className={`${ACTION} text-[var(--accent)]`}>Send now</button>
+      <button type="button" data-testid="scheduled-cancel" disabled={busy} onClick={() => void run(() => scheduled.remove(row.id))} className={`${ACTION} text-[var(--text-tertiary)]`}>Cancel</button>
+    </>
+  )
+}
+
+function ScheduledRow({ row, scheduled, clock }: { row: ScheduledMessageWire; scheduled: ScheduledMessages; clock: () => Date }) {
+  const [editing, setEditing] = useState(false)
+  const { busy, error, run, clear } = useRowAction()
+  const failed = row.status === 'failed'
+  const sending = row.status === 'sending'
+  const li = 'px-[var(--space-3)] py-[var(--space-2)]'
+
+  if (editing && !failed && !sending) {
+    return (
+      <li data-testid={`scheduled-row-${row.id}`} className={li}>
+        <ScheduledEditor
+          row={row}
+          clock={clock}
+          onCancel={() => { setEditing(false); clear() }}
+          onSave={(patch) => run(async () => { await scheduled.edit(row.id, patch); setEditing(false) })}
+          busy={busy}
+          error={error}
+        />
+      </li>
+    )
+  }
+  return (
+    <li data-testid={`scheduled-row-${row.id}`} data-status={row.status} className={li}>
+      <RowHeader row={row} clock={clock} />
+      <p data-testid="scheduled-preview" className="m-0 mt-0.5 line-clamp-2 whitespace-pre-wrap break-words text-[length:var(--text-footnote)] text-[var(--text-primary)]">{row.message}</p>
+      {failed && row.error && <p role="note" className="m-0 mt-0.5 break-words text-[length:var(--text-caption1)] text-[var(--system-red)]">{row.error}</p>}
+      {error && <p role="alert" className="m-0 mt-0.5 break-words text-[length:var(--text-caption1)] text-[var(--system-red)]">{error}</p>}
+      {!sending && (
+        <div className="-ml-[var(--space-3)] mt-1 flex flex-wrap items-center gap-x-1">
+          <RowButtons row={row} scheduled={scheduled} busy={busy} onEdit={() => setEditing(true)} run={run} />
+        </div>
+      )}
+    </li>
+  )
+}
+
+type EditPatch = { message?: string; sendAt?: string }
+
+/** What an edit changes: only the fields that differ from the row. */
+function editPatch(row: ScheduledMessageWire, text: string, sendAt: string): EditPatch {
+  const patch: EditPatch = {}
+  if (text.trim() !== row.message.trim()) patch.message = text.trim()
+  if (sendAt !== row.sendAt) patch.sendAt = sendAt
+  return patch
+}
+
+function EditorKeys(onCancel: () => void, onSave: () => void, canSave: boolean) {
+  return (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      onCancel()
+    } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && canSave) {
+      e.preventDefault()
+      onSave()
+    }
+  }
+}
+
+function EditorFooter({ when, picking, onTogglePick, onCancel, onSave, canSave, busy }: {
+  when: string
+  picking: boolean
+  onTogglePick: () => void
+  onCancel: () => void
+  onSave: () => void
+  canSave: boolean
+  busy: boolean
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-[var(--space-2)]">
+      <button
+        type="button"
+        data-testid="scheduled-edit-when"
+        data-picker-anchor
+        aria-expanded={picking}
+        onClick={onTogglePick}
+        className="focus-outline inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-none bg-[var(--fill-tertiary)] px-[var(--space-3)] text-[length:var(--text-caption1)] tabular-nums text-[var(--accent)] outline-none hover:bg-[var(--fill-secondary)] max-[700px]:h-9"
+      >
+        <Clock size={13} aria-hidden />
+        {when}
+      </button>
+      <span className="flex-1" />
+      <button type="button" data-testid="scheduled-edit-discard" disabled={busy} onClick={onCancel} className={`${ACTION} text-[var(--text-secondary)]`}>Discard</button>
+      <button
+        type="button"
+        data-testid="scheduled-edit-save"
+        disabled={!canSave}
+        onClick={onSave}
+        className="focus-outline h-8 shrink-0 cursor-pointer rounded-full border-none bg-[var(--accent)] px-[var(--space-3)] text-[length:var(--text-caption1)] text-[var(--accent-contrast)] outline-none disabled:cursor-default disabled:opacity-50 max-[700px]:h-9"
+      >
+        Save
+      </button>
+    </div>
+  )
+}
+
+/** The row in edit: the text, and the time through the shared picker. Saves only what changed. */
+function ScheduledEditor({ row, clock, onSave, onCancel, busy, error }: {
+  row: ScheduledMessageWire
+  clock: () => Date
+  onSave: (patch: EditPatch) => void
+  onCancel: () => void
+  busy: boolean
+  error: string | null
+}) {
+  const [text, setText] = useState(row.message)
+  const [sendAt, setSendAt] = useState(row.sendAt)
+  const [picking, setPicking] = useState(false)
+  const area = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => { area.current?.focus() }, [])
+
+  const patch = editPatch(row, text, sendAt)
+  const changed = Object.keys(patch).length > 0
+  const save = () => (changed ? onSave(patch) : onCancel())
+  return (
+    <div data-testid="scheduled-editor" className="flex flex-col gap-[var(--space-2)]">
+      <textarea
+        ref={area}
+        aria-label="Message"
+        data-testid="scheduled-edit-text"
+        value={text}
+        rows={3}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={EditorKeys(onCancel, save, !!text.trim())}
+        className="w-full resize-y rounded-[var(--radius-md)] border-none bg-[var(--fill-tertiary)] p-[var(--space-2)] text-[16px] text-[var(--text-primary)] outline-none focus-visible:shadow-[0_0_0_2px_var(--accent)] md:text-[length:var(--text-footnote)]"
+      />
+      <EditorFooter when={formatWhen(sendAt, clock())} picking={picking} onTogglePick={() => setPicking((v) => !v)} onCancel={onCancel} onSave={save} canSave={!busy && !!text.trim() && changed} busy={busy} />
+      {picking && (
+        <PickerInline label="Send time" onClose={() => setPicking(false)} autoFocusFirst={false} testId="scheduled-edit-picker">
+          <DateTimePicker
+            value={sendAt}
+            onCommit={(iso) => { if (iso) setSendAt(iso) }}
+            onDone={() => setPicking(false)}
+            testPrefix="scheduled-edit"
+            time
+            presets
+            confirmLabel="Set time"
+            now={clock}
+          />
+        </PickerInline>
+      )}
+      {error && <p role="alert" className="m-0 break-words text-[length:var(--text-caption1)] text-[var(--system-red)]">{error}</p>}
+    </div>
+  )
+}

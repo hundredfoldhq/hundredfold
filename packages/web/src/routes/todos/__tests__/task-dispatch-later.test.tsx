@@ -1,0 +1,143 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { ApiError, type WorkItemDetailWire, type WorkItemFullWire } from "@/lib/api"
+import TaskPage from "../task-page/task-page"
+import { clearComposerFocusRequests } from "../task-page/composer-focus"
+import "@/test/preload-dialogs"
+
+/* Dispatch later on the Todo page: the rail's "Dispatch later…" row opens the shared date-time picker, a pick POSTs
+ * `{at}`, and an armed Todo shows "Dispatches <time>" with Change and Cancel and a "Dispatch now" in place of Dispatch. */
+
+vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
+vi.mock("@/routes/settings-provider", () => ({ useSettings: () => ({ settings: { employeeOverrides: {} } }) }))
+vi.mock("@/routes/providers", () => ({ useTheme: () => ({ theme: "dark" }) }))
+
+const { tree } = vi.hoisted(() => ({ tree: { dispatch: { allowed: true } as unknown } }))
+vi.mock("@/lib/session-tree-api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/session-tree-api")>()
+  return {
+    ...actual,
+    getWorkItemSessionTree: () => Promise.resolve({
+      roots: [], detached: [], dispatch: tree.dispatch, directory: {}, truncated: { depth: false, count: false }, totals: { nodes: 0, live: 0 },
+    }),
+  }
+})
+
+const getWorkItem = vi.fn()
+const scheduleDispatch = vi.fn()
+const cancelScheduledDispatch = vi.fn()
+const dispatchTodo = vi.fn()
+
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>()
+  return {
+    ...actual,
+    api: {
+      getWorkItem: (...args: unknown[]) => getWorkItem(...args),
+      getWorkItemTree: vi.fn().mockResolvedValue({ tree: { root: { children: [] }, totals: {}, spendUsd: 0 } }),
+      scheduleDispatch: (...args: unknown[]) => scheduleDispatch(...args),
+      cancelScheduledDispatch: (...args: unknown[]) => cancelScheduledDispatch(...args),
+      dispatchTodo: (...args: unknown[]) => dispatchTodo(...args),
+      listWorkItemSessions: vi.fn().mockResolvedValue([]),
+      getDepartments: vi.fn().mockResolvedValue({ departments: [{ slug: "platform", prefix: "TSK", createdAt: "2026-07-01T00:00:00.000Z", todoCount: 4 }] }),
+      getOrg: vi.fn().mockResolvedValue({ departments: ["platform"], employees: [], hierarchy: { root: null, sorted: [], warnings: [] } }),
+      listWorkItems: vi.fn().mockResolvedValue({ workItems: [], total: 0, nextOffset: null }),
+    },
+  }
+})
+
+function full(overrides: Partial<WorkItemFullWire> = {}): WorkItemFullWire {
+  return {
+    id: "TSK-12", version: 3, title: "Item", body: null, status: "backlog", department: "platform",
+    assignee: null, priority: 2, rank: null, source: "human", sourceRef: null, rounds: 0, budgetUsd: null,
+    createdBy: "operator", parentId: null, rootId: "TSK-12", depth: 0, dueAt: null,
+    createdAt: "2026-07-20T08:00:00.000Z", updatedAt: "2026-07-23T08:00:00.000Z", closedAt: null, ...overrides,
+  }
+}
+const detailOf = (item: WorkItemFullWire): WorkItemDetailWire => ({ workItem: item, spendUsd: 0, events: [] })
+
+function renderTask() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/todos/TSK-12"]}>
+        <Routes><Route path="/todos/:todoId" element={<TaskPage />} /></Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+beforeEach(() => {
+  clearComposerFocusRequests()
+  vi.clearAllMocks()
+  tree.dispatch = { allowed: true }
+})
+
+describe("Dispatch later", () => {
+  it("opens the picker with the presets and posts the chosen instant", async () => {
+    getWorkItem.mockResolvedValue(detailOf(full()))
+    scheduleDispatch.mockResolvedValue({ scheduled: true, workItemId: "TSK-12", at: "x" })
+    renderTask()
+    expect(await screen.findByTestId("rail-dispatch")).toBeTruthy()
+    fireEvent.click(await screen.findByTestId("rail-dispatchLater"))
+    expect(await screen.findByTestId("picker-dispatchLater")).toBeTruthy()
+    expect(screen.getByTestId("dispatch-time")).toBeTruthy()
+    fireEvent.click(screen.getByTestId("dispatch-preset-tomorrow"))
+    await waitFor(() => expect(scheduleDispatch).toHaveBeenCalledTimes(1))
+    const [id, at] = scheduleDispatch.mock.calls[0]
+    expect(id).toBe("TSK-12")
+    const when = new Date(at as string)
+    expect([when.getHours(), when.getMinutes()]).toEqual([9, 0])
+    expect(when.getTime()).toBeGreaterThan(Date.now())
+  })
+
+  it("is offered on a backlog Todo only", async () => {
+    getWorkItem.mockResolvedValue(detailOf(full({ status: "blocked" })))
+    renderTask()
+    expect(await screen.findByTestId("rail-dispatch")).toBeTruthy()
+    expect(screen.queryByTestId("rail-dispatchLater")).toBeNull()
+  })
+
+  it("says what the gateway refused with", async () => {
+    getWorkItem.mockResolvedValue(detailOf(full()))
+    scheduleDispatch.mockRejectedValue(new ApiError(400, "Start date cannot be after the due date."))
+    renderTask()
+    fireEvent.click(await screen.findByTestId("rail-dispatchLater"))
+    fireEvent.click(await screen.findByTestId("dispatch-preset-hour"))
+    expect((await screen.findByText(/cannot be after the due date/i))).toBeTruthy()
+  })
+
+  it("shows an armed Todo's time with Change and Cancel, and Dispatch now", async () => {
+    const at = new Date(Date.now() + 3 * 86_400_000).toISOString()
+    getWorkItem.mockResolvedValue(detailOf(full({ startAt: at, scheduledDispatch: { at, by: "operator" } })))
+    cancelScheduledDispatch.mockResolvedValue({ scheduled: false })
+    dispatchTodo.mockResolvedValue({ workItemId: "TSK-12", sessionId: "s", status: "running", reused: false })
+    renderTask()
+    const row = await screen.findByTestId("rail-scheduled-dispatch")
+    expect(row.textContent).toMatch(/^Dispatches /)
+    expect(screen.getByTestId("rail-dispatch").textContent).toBe("Dispatch now")
+    expect(screen.queryByTestId("rail-dispatchLater")).toBeNull()
+
+    fireEvent.click(screen.getByTestId("rail-scheduled-dispatch-change"))
+    expect(await screen.findByTestId("picker-dispatchLater")).toBeTruthy()
+    fireEvent.keyDown(document, { key: "Escape" })
+    await waitFor(() => expect(screen.queryByTestId("picker-dispatchLater")).toBeNull())
+
+    fireEvent.click(screen.getByTestId("rail-scheduled-dispatch-cancel"))
+    await waitFor(() => expect(cancelScheduledDispatch).toHaveBeenCalledWith("TSK-12"))
+    fireEvent.click(screen.getByTestId("rail-dispatch"))
+    await waitFor(() => expect(dispatchTodo).toHaveBeenCalledWith("TSK-12"))
+  })
+
+  it("does not show the start-date hold line for an armed Todo", async () => {
+    const at = new Date(Date.now() + 3 * 86_400_000).toISOString()
+    tree.dispatch = { allowed: false, code: "TODO_START_DATE_AHEAD", reason: "held" }
+    getWorkItem.mockResolvedValue(detailOf(full({ startAt: at, scheduledDispatch: { at, by: "session:abc" } })))
+    renderTask()
+    const row = await screen.findByTestId("rail-scheduled-dispatch")
+    expect(row.textContent).toMatch(/set by an agent/)
+    expect(screen.queryByTestId("rail-dispatch-held")).toBeNull()
+  })
+})

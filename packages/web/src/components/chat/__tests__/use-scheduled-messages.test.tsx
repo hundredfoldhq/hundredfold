@@ -1,0 +1,100 @@
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { GatewayEvent, GatewayEventListener } from '@hundredfold/gateway-events'
+import type { ScheduledMessageWire } from '@/lib/api'
+import { orderScheduled, useScheduledMessages } from '../use-scheduled-messages'
+
+const list = vi.fn()
+const update = vi.fn()
+const del = vi.fn()
+const sendNow = vi.fn()
+
+vi.mock('@/lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      listScheduledMessages: (...a: unknown[]) => list(...a),
+      updateScheduledMessage: (...a: unknown[]) => update(...a),
+      deleteScheduledMessage: (...a: unknown[]) => del(...a),
+      sendScheduledMessageNow: (...a: unknown[]) => sendNow(...a),
+    },
+  }
+})
+
+function msg(id: string, over: Partial<ScheduledMessageWire> = {}): ScheduledMessageWire {
+  return { id, sessionId: 's1', message: id, attachments: [], sendAt: '2026-12-10T09:00:00.000Z', status: 'pending', from: { kind: 'operator' }, createdAt: '2026-12-09T08:00:00.000Z', updatedAt: '2026-12-09T08:00:00.000Z', ...over }
+}
+
+function bus() {
+  const listeners = new Set<GatewayEventListener>()
+  return {
+    subscribe: (fn: GatewayEventListener) => { listeners.add(fn); return () => { listeners.delete(fn) } },
+    emit: (frame: GatewayEvent) => listeners.forEach((fn) => fn(frame)),
+  }
+}
+
+beforeEach(() => vi.clearAllMocks())
+
+describe('orderScheduled', () => {
+  it('puts the soonest pending first, then failed rows newest first', () => {
+    const rows = [
+      msg('late', { sendAt: '2026-12-12T09:00:00.000Z' }),
+      msg('bad-old', { status: 'failed', updatedAt: '2026-12-01T00:00:00.000Z' }),
+      msg('soon', { sendAt: '2026-12-10T09:00:00.000Z' }),
+      msg('bad-new', { status: 'failed', updatedAt: '2026-12-08T00:00:00.000Z' }),
+    ]
+    expect(orderScheduled(rows).map((r) => r.id)).toEqual(['soon', 'late', 'bad-new', 'bad-old'])
+  })
+})
+
+describe('useScheduledMessages', () => {
+  it('reads the session on mount and re-reads on its own scheduled-messages:updated only', async () => {
+    const { subscribe, emit } = bus()
+    list.mockResolvedValue({ scheduledMessages: [msg('a')] })
+    const { result } = renderHook(() => useScheduledMessages('s1', subscribe))
+    await waitFor(() => expect(result.current.items.map((r) => r.id)).toEqual(['a']))
+    expect(result.current.pendingCount).toBe(1)
+    expect(list).toHaveBeenCalledTimes(1)
+
+    list.mockResolvedValue({ scheduledMessages: [] })
+    act(() => emit({ event: 'scheduled-messages:updated', payload: { sessionId: 'other' } }))
+    expect(list).toHaveBeenCalledTimes(1)
+    act(() => emit({ event: 'scheduled-messages:updated', payload: { sessionId: 's1' } }))
+    await waitFor(() => expect(result.current.items).toEqual([]))
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+
+  it('has nothing and asks for nothing without a session', () => {
+    const { subscribe } = bus()
+    const { result } = renderHook(() => useScheduledMessages(null, subscribe))
+    expect(result.current.items).toEqual([])
+    expect(list).not.toHaveBeenCalled()
+  })
+
+  it('verbs call the route, re-read either way, and reject with the failure', async () => {
+    const { subscribe } = bus()
+    list.mockResolvedValue({ scheduledMessages: [msg('a')] })
+    const { result } = renderHook(() => useScheduledMessages('s1', subscribe))
+    await waitFor(() => expect(result.current.items).toHaveLength(1))
+    update.mockResolvedValue({}); del.mockRejectedValue(new Error('nope')); sendNow.mockResolvedValue({})
+    await act(async () => { await result.current.edit('a', { message: 'x' }) })
+    expect(update).toHaveBeenCalledWith('a', { message: 'x' })
+    await act(async () => { await result.current.sendNow('a') })
+    expect(sendNow).toHaveBeenCalledWith('a')
+    await act(async () => { await expect(result.current.remove('a')).rejects.toThrow('nope') })
+    expect(list.mock.calls.length).toBeGreaterThanOrEqual(4)
+  })
+
+  it('keeps what it had when a re-read fails', async () => {
+    const { subscribe, emit } = bus()
+    list.mockResolvedValueOnce({ scheduledMessages: [msg('a')] })
+    const { result } = renderHook(() => useScheduledMessages('s1', subscribe))
+    await waitFor(() => expect(result.current.items).toHaveLength(1))
+    list.mockRejectedValue(new Error('offline'))
+    act(() => emit({ event: 'scheduled-messages:updated', payload: { sessionId: 's1' } }))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(result.current.items).toHaveLength(1)
+  })
+})

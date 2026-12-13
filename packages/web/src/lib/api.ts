@@ -51,6 +51,25 @@ export interface QueueItem {
   messageId: string | null;
 }
 
+/** A message the operator (or a session) scheduled to be sent later: `GET /api/sessions/:id/scheduled-messages`. */
+export interface ScheduledMessageWire {
+  id: string
+  sessionId: string
+  message: string
+  /** File ids, as the message route takes them. */
+  attachments: string[]
+  /** ISO instant it is due. */
+  sendAt: string
+  /** `sending` is the instant between the claim and the answer; `sent` and `cancelled` rows are not listed. */
+  status: 'pending' | 'sending' | 'sent' | 'cancelled' | 'failed'
+  /** Why a `failed` row did not go. */
+  error?: string
+  sentAt?: string
+  from: { kind: 'operator' } | { kind: 'session'; sessionId: string; employee: string | null }
+  createdAt: string
+  updatedAt: string
+}
+
 export interface WorkspaceInfo {
   id: string
   name: string
@@ -392,6 +411,12 @@ export interface WorkItemRelationWire {
   createdAt: string
 }
 
+/** A Todo armed to start its Dispatcher when its start date arrives. */
+export interface ScheduledDispatchWire {
+  at: string
+  by: string
+}
+
 /** Who a Todo's review is addressed to (gateway `reviewAddressee`): the operator, or the employee that owns its parent. */
 export type ReviewAddresseeWire = { kind: "operator" } | { kind: "employee"; employee: string }
 
@@ -416,6 +441,8 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   depth?: number
   dueAt?: string | null
   startAt?: string | null
+  /** Present only while the Todo is armed to start its Dispatcher at `at` (its start date). `by` is who armed it. */
+  scheduledDispatch?: ScheduledDispatchWire | null
   /** Board wire data (optional: older gateways omit them). `blocked` is true
    *  while an incoming `blocks` relation originates from an open Todo; `kept`
    *  is true while the Todo sits on the operator's Home board. */
@@ -477,6 +504,8 @@ export interface WorkItemFullWire {
   depth?: number
   dueAt?: string | null
   startAt?: string | null
+  /** As on the compact row: present only while the Todo is armed to dispatch at `at`. */
+  scheduledDispatch?: ScheduledDispatchWire | null
   /** On tree nodes and the detail payload; optional: older gateways omit it. */
   reviewAddressee?: ReviewAddresseeWire
   /** A board member's read only: the Todo left the board they filed it on and they read it as its creator. Never says where it went. */
@@ -748,6 +777,19 @@ export const api = {
   ...createDictationApi({ authFetch }),
   ...createVoiceApi({ get, post }),
   ...createTodoCaptureApi({ get, post }),
+  /** Pending messages, and failed ones from the last week, scheduled to this session. */
+  listScheduledMessages: (sessionId: string) =>
+    get<{ scheduledMessages: ScheduledMessageWire[] }>(`/api/sessions/${encodeURIComponent(sessionId)}/scheduled-messages`),
+  scheduleMessage: (sessionId: string, body: { message: string; sendAt: string; attachments?: string[] }) =>
+    post<{ scheduledMessage: ScheduledMessageWire }>(`/api/sessions/${encodeURIComponent(sessionId)}/scheduled-messages`, body),
+  /** Pending rows only: the text, the time, or both. */
+  updateScheduledMessage: (id: string, body: { message?: string; sendAt?: string }) =>
+    patch<{ scheduledMessage: ScheduledMessageWire }>(`/api/scheduled-messages/${encodeURIComponent(id)}`, body),
+  /** A pending row is cancelled; a failed one is dismissed. */
+  deleteScheduledMessage: (id: string) =>
+    del<{ status: string }>(`/api/scheduled-messages/${encodeURIComponent(id)}`),
+  sendScheduledMessageNow: (id: string) =>
+    post<{ status: string }>(`/api/scheduled-messages/${encodeURIComponent(id)}/send`, {}),
   getSessionQueue: (id: string) => get<QueueItem[]>(`/api/sessions/${id}/queue`),
   cancelQueueItem: (sessionId: string, itemId: string) => del<{ status: string; messageId?: string }>(`/api/sessions/${sessionId}/queue/${itemId}`),
   editQueueItem: (sessionId: string, itemId: string, prompt: string) => patch<{ status: string; item: QueueItem }>(`/api/sessions/${sessionId}/queue/${itemId}`, { prompt }),
@@ -923,6 +965,12 @@ export const api = {
       `/api/work-items/${encodeURIComponent(id)}/dispatch`,
       {},
     ),
+  /** Start the Dispatcher at `at` (an ISO instant; a past or nearly-now one starts it now). A repeat call reschedules. */
+  scheduleDispatch: (id: string, at: string) =>
+    post<{ scheduled: boolean; workItemId: string; at?: string }>(`/api/work-items/${encodeURIComponent(id)}/dispatch`, { at }),
+  /** Disarm a scheduled dispatch and keep the start date. Idempotent. */
+  cancelScheduledDispatch: (id: string) =>
+    del<{ scheduled: false }>(`/api/work-items/${encodeURIComponent(id)}/dispatch-schedule`),
   /** Todos v2 slice 2: the comment thread, chronological with limit/offset. */
   listWorkItemComments: (id: string, opts?: { limit?: number; offset?: number }) => {
     const params = new URLSearchParams()

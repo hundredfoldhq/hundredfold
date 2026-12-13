@@ -24,6 +24,7 @@ import { TaskTitle } from "./task-title"
 import { TaskFrame, useOpenTodoInPlace } from "./task-frame"
 import { PropsRail } from "./props-rail"
 import { SessionDirectoryProvider } from "./session-ref"
+import { invalidateTodoCaches } from "../todo-edit-request"
 import { useTodoSessions, hasOnlyWaitingWorkers } from "./use-todo-sessions"
 import { ChipCluster } from "./chip-cluster"
 import { MemberCloseControl } from "./member-close-control"
@@ -165,9 +166,19 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     mutationFn: () => api.dispatchTodo(id!),
     onSuccess: async (result) => {
       await qc.invalidateQueries({ queryKey: ["work-item-sessions", id ?? ""] })
+      // A press on an armed Todo starts it now and drops the arm: the rail's clock goes with it.
+      if (item?.scheduledDispatch) void invalidateTodoCaches(qc, id!)
       announce(result.reused ? "Dispatcher is already working" : "Dispatcher started")
     },
     onError: failWith("Couldn't start the Dispatcher"),
+  })
+  const cancelScheduledDispatch = useMutation({
+    mutationFn: () => api.cancelScheduledDispatch(id!),
+    onSuccess: async () => {
+      await invalidateTodoCaches(qc, id!)
+      announce("Scheduled dispatch cancelled")
+    },
+    onError: failWith("Couldn't cancel the scheduled dispatch"),
   })
   const { childStatus, childAssign, addSubTask } = useSubTaskMutations({ id, rootId, item, failWith })
   const attachments = useTaskAttachments({ id, enabled: !!item, onError: failWith, onUploadFailures: (filenames) => announce(`Couldn't attach ${filenames.join(", ")}`) })
@@ -398,6 +409,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                     sessionTree={sessionTree}
                     dispatchPending={dispatchTodo.isPending}
                     onDispatch={caps.operatorControls ? () => dispatchTodo.mutate() : undefined}
+                    onCancelScheduledDispatch={caps.operatorControls ? () => cancelScheduledDispatch.mutate() : undefined}
+                    scheduledDispatchPending={cancelScheduledDispatch.isPending}
                   />
                 </div>
               )}
@@ -427,6 +440,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                   sessionTree={sessionTree}
                   dispatchPending={dispatchTodo.isPending}
                   onDispatch={caps.operatorControls ? () => dispatchTodo.mutate() : undefined}
+                  onCancelScheduledDispatch={caps.operatorControls ? () => cancelScheduledDispatch.mutate() : undefined}
+                  scheduledDispatchPending={cancelScheduledDispatch.isPending}
                 />
               </aside>
             )}
