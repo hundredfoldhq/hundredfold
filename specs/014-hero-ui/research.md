@@ -44,7 +44,11 @@ that fight for one name and breaks the singleton rule; a router-driven layout (l
 the URL) — it cannot hold two panes' worth of state in a URL and is exactly what made switching
 section swap the tabs.
 
-**Migration**: v1's ids are all valid v2 ids, so v1 → v2 is "add empty `tabState`, set version".
+**Migration**: v1's ids are all valid v2 ids, so the stored bytes need only "add empty `tabState`,
+set version". The semantics change separately and are plan D6: every tab anchors a layout (the
+route no longer needs a chat), and the chats-only working-set projection stays for pruning and
+older builds while route focus moves to the shell's focused tab. An id with an unowned `x:` prefix
+is dropped instead of falling back to a chat (plan D5).
 The red test: a stored v1 fixture taken from a real browser restores 100% of its tabs under v2 code,
 and fails under a naive version bump (restore discarding the v1 payload).
 
@@ -54,16 +58,16 @@ and fails under a naive version bump (restore discarding the v1 payload).
 |---|---|---|---|
 | `components/chat/subagent-transcript-dialog.tsx` | screen | `subagent:` tab (kind exists) | U2 |
 | `routes/todos/board/sub-board-dialog.tsx` | screen | `todo-board:` tab (kind exists) | U2 |
-| `routes/todos/task-page/attachment-preview.tsx` gallery | screen | `image:`/`file:` tab; phone pushed view | U2 (with A4's viewer) |
-| `components/ui/image-lightbox.tsx` | screen | `image:` tab; phone pushed view | U2 |
+| `routes/todos/task-page/attachment-preview.tsx` gallery | screen | `view:` tab; phone pushed view (the merged viewer) | U2 |
+| `components/ui/image-lightbox.tsx` (chat media, tool-call images, attachment refs) | screen | `view:` tab; phone pushed view | U2 (callers in `components/chat/` are changed by U2 only through the lightbox's own export, which opens the tab) |
 | `components/chat/thread-peek.tsx` (custom overlay) | screen | preview (italic) chat tab | U2 |
 | `components/chat/child-sessions-menu.tsx` dialog | screen (a list you work in) | the Sessions section of the inspector (U4) and the Todo's Sessions tab; the dialog goes | U4 |
 | `routes/todos/sprints/sprints-dialog.tsx` | screen (manage sprints) | a section of the Todos board tab's settings panel, opened in-tab | U2 |
-| `components/member/member-sessions-dialog.tsx` | screen (member's sign-ins) | a section of the member's Settings tab | U2 |
-| `components/global-search.tsx` (palette) | transient | stays, on `ui/dialog` | U1 |
-| new Todo, member new Todo, create workspace, change password, board share, department archive, archive done, cascade close, Todo detach, fallback children, cron delete, chat sidebar confirms, native pairing, dictation unavailable | transient | stay, all on `ui/dialog` | U1 |
-| `routes/todos/todo-filter-sheet.tsx` | transient (phone filters) | `ui/dialog` with `sheet-bottom` | U1 |
-| `components/org/employee-editor.tsx` | transient (an edit form) | stays, on `ui/dialog` | U1 |
+| `components/member/member-sessions-dialog.tsx` | transient (members have no tab shell or Settings, plan D17) | stays, on `ui/dialog` | U1a |
+| `components/global-search.tsx` (palette) | transient | stays, on `ui/dialog` | U1a |
+| new Todo, member new Todo, create workspace, change password, board share, department archive, archive done, cascade close, Todo detach, fallback children, cron delete, chat sidebar confirms, native pairing, dictation unavailable | transient | stay, all on `ui/dialog` (only files U1a owns change in wave 1; the rest in U1b) | U1a / U1b |
+| `routes/todos/todo-filter-sheet.tsx` | transient (phone filters) | `ui/dialog` with `sheet-bottom` | U1a |
+| `components/org/employee-editor.tsx` | transient (an edit form) | stays, on `ui/dialog` | U1b |
 
 A unit that finds a dialog not listed classifies it by the rule and adds a row in its PR.
 
@@ -71,9 +75,9 @@ A unit that finds a dialog not listed classifies it by the rule and adds a row i
 
 | Role | Keep | Fold in |
 |---|---|---|
-| Dialog | `dialog.tsx` + `dialog-root/popup/content/actions/load` | `lazy-overlay.tsx` becomes a `dialog` loading mode; `stt/dictation-unavailable-modal.tsx` and any direct `Modal` use go through `dialog` |
+| Dialog | `dialog.tsx` + `dialog-root/popup/content/actions/load` | `lazy-overlay.tsx` becomes a `dialog` loading mode behind its current export (callers such as `sub-board-dialog-lazy.tsx` unchanged); `stt/dictation-unavailable-modal.tsx` goes through `dialog` |
 | Sheet | — (a `dialog` placement) | `todo-filter-sheet`, the phone More sheet, the inspector's phone sheet |
-| Popover | `popover.tsx` | `hover-card.tsx` becomes `popover` with a hover/focus trigger |
+| Popover | `popover.tsx` | `hover-card.tsx` becomes `popover` with a hover/focus trigger, its exports kept (`hover-card.tsx:224`) |
 | Menu | `menu-root/popup/parts/selection-parts`, `dropdown-menu.tsx` | `context-menu.tsx` stays as "menu at a point" on the same parts |
 | Tooltip | `tooltip.tsx` | — |
 | Select | `select.tsx`, `option-pills.tsx` | — |
@@ -82,18 +86,24 @@ A unit that finds a dialog not listed classifies it by the rule and adds a row i
 | Switch | `switch.tsx` | `toggle-switch.tsx` if it duplicates it (U1 checks) |
 
 Overlay imports from `react-aria-components` today are all inside `components/ui` (checked
-2026-12-13), so the lint rule lands green and only guards the future.
+2026-12-13). `@heroui/react` is already confined to `components/ui` by deep-path patterns
+(`eslint.config.mjs:145-165`); T107 adds `react-aria-components` and its subpaths
+(`react-aria-components/*`) to the same `patterns`, with the `components/ui` override restating them.
 
 ## R5. Inspector data sources (U4 confirms field names)
 
-| Inspector section | Where the gateway has it |
+| Inspector section | Source |
 |---|---|
-| Todos (main, others) | the work-item ↔ session links (`session_linked` events / runs): main is the Todo with the session's execute link, others are every other Todo linking the session |
-| Engine, model, effort, fallback, profile | the session record and its employee's config; the composer's model picker reads the same today (`components/chat/model-picker-panels.tsx`) |
-| Context used / window | `contextTokens` / `contextWindow` on the session's last turn (engines report one total) |
-| Teammates | sessions whose parent is this session (the data the "Child sessions" menu uses) |
-| Attachments | the session's uploaded files (chat uploads) |
-| Skills | the session employee's skills |
-| Spend | the session's `costUsd` |
-| Scheduled sends | the send-later store, if on `main` (A4) |
-| Workspace (branch, files) | not available — out of scope (spec) |
+| Context used / window, Compact now | existing `GET /api/sessions/:id/context-usage` (`packages/hundredfold/src/gateway/session-context-api.ts:29,199`; web client `lib/api-context-usage.ts:47`, `ContextUsageWire` `:20`): tokens, window, auto-compact and compact availability with refusal reasons |
+| Teammates | existing `GET /api/sessions/:id/children` (`packages/hundredfold/src/gateway/api.ts:2400-2401`) |
+| Todos (main, others) | new `/inspector` route: the work-item ↔ session links; main is the Todo with the session's execute link, others every other Todo linking it |
+| Engine, model, effort, fallback, profile | new route: the session record and its employee's config (the composer's picker reads the same today, `components/chat/model-picker-panels.tsx:20`) |
+| Attachments | new route: the session's uploaded files |
+| Skills | new route: the session employee's skills |
+| Spend | new route: the session's `costUsd` |
+| Scheduled sends | new route, when send-later is on `main` (D16) |
+| Tools | not recorded by the gateway: out of scope |
+| Workspace (branch, files) | no probe: out of scope |
+
+Rejected: one route for everything (duplicates two working routes and their clients); the name
+`/context` (taken by the search-hit window, `api.ts:2409-2414`).

@@ -59,7 +59,7 @@ turn, and compare the layout (panes, tabs, order, split sizes) before and after;
    changes.
 2. **Given** the Settings tab, **When** it is open, **Then** it shows its own section list inside
    the tab and the chosen section is remembered per tab and in the URL.
-3. **Given** a deep link such as `/todos/PLT-214`, `/settings/engines` or `/cron/<id>`, **When** it
+3. **Given** a deep link such as `/?session=<id>`, `/todos/PLT-214`, `/settings/engines` or `/cron/<id>`, **When** it
    is opened, **Then** the matching tab is opened (or focused) in the focused pane and the rest of
    the stored layout is kept.
 4. **Given** the operator focused tabs A then B then C by navigating, **When** they press Back,
@@ -194,7 +194,7 @@ its key row, the in-app file view, touch targets of at least 44px.
 - **FR-021**: Every rail destination MUST be a tab kind: Todos board, Notes, Org, Cron (list and a
   job), Limits, Auto-Dispatch, Hooks, Activity (logs), Skills (list and a skill), Settings (each
   section, plugins included), and plugin-contributed pages; plus the existing chat, new chat, file,
-  image, Todo, sub-board and sub-agent kinds, and console.
+  view, Todo, sub-board and sub-agent kinds, and consoles.
 - **FR-022**: App tabs (every rail destination except chats and consoles) MUST be singletons: opening
   one that is open focuses it where it is. An app tab keeps its own inner location (Settings
   section, cron job, skill, note path) as tab state.
@@ -204,7 +204,7 @@ its key row, the in-app file view, touch targets of at least 44px.
   tabs. Changing section MUST NOT add, remove, reorder or resize any tab or pane.
 - **FR-025**: Which sidebar is shown (chat list, consoles list, none) MUST be state separate from the
   layout.
-- **FR-026**: The URL MUST name the focused tab (its canonical path). Opening a URL MUST open or focus
+- **FR-026**: The URL MUST name the focused tab (its canonical path; a chat's stays `/?session=<id>`). Opening a URL MUST open or focus
   that tab in the focused pane. Back and forward MUST move through focus history, re-opening a
   closed tab when needed.
 - **FR-027**: The stored layout MUST move to format v2 under the same storage key, and v1 payloads
@@ -242,8 +242,9 @@ its key row, the in-app file view, touch targets of at least 44px.
   other Todo the session is linked to), engine, model, effort, fallback and profile with Switch; the
   context used of the window with Compact now; teammates (child sessions); attachments; the
   employee's skills; spend; and scheduled sends (A4).
-- **FR-052**: The gateway MUST serve the inspector's data from one read endpoint
-  (`contracts/http.md`).
+- **FR-052**: The gateway MUST serve the inspector's data not already served elsewhere from one new
+  read route (`contracts/http.md`); the context meter and teammates use the existing
+  `context-usage` and `children` routes.
 - **FR-053**: The composer MUST hold only attach, the text field, Queue / Send now, voice, stop and
   send (with a Schedule split when send-later is on `main`, A4). The model chooser and Compact now
   move to the inspector.
@@ -269,12 +270,14 @@ its key row, the in-app file view, touch targets of at least 44px.
 | Workspace in the inspector (branch, ahead/dirty, changed files) | Sessions run on remote build hosts through the staging layer; the gateway has no probe of a session's git state. Needs its own gateway design; a follow-up Todo. |
 | Employee consoles that are read-only with Take over | The product has no employee-owned console: a console is an operator-opened shell. Nothing to take over. |
 | Scheduler proposals ("Scheduler proposes 3 changes"), at-risk flags, capacity | Spec 013. |
-| Send-later strip, Schedule split, Dispatch later, board clock chip, *if* MAR-549's branch is not on `main` by the time phase 4 ends | They are being built on `feat/scheduled-dispatch-send-later`. They are restyled here only once on `main`; otherwise the separate retrofit Todo owns them (A4). |
+| Send-later strip, Schedule split, Dispatch later, board clock chip, *if* their branch is not on `main` when U3/U4 make their final pass | They are being built on `feat/scheduled-dispatch-send-later`. They are restyled here only once on `main`; otherwise a separate retrofit owns them (A4, plan D16). |
+| Tools in the inspector | The gateway does not record which tools a session has: engines load their built-in tools and MCP servers themselves. Skills are shown. |
 
 ### Key Entities
 
-- **Tab**: an id in a kind's prefixed namespace (`data-model.md`). Kinds: chat, new-chat, file,
-  image, todo, todo-board, todos, subagent, console, and app (`app:<page>`).
+- **Tab**: an id in a kind's prefixed namespace, or a bare session id (`data-model.md`). Kinds:
+  session (drawn as a chat or a console), new-chat, file, view, todo, todo-board, todos, subagent,
+  and app (`app:<page>`).
 - **Layout v2**: split tree of groups (as v1) plus per-tab state (an app tab's inner location, a
   chat's inspector state) and the focus history.
 - **Session context**: the read model behind the inspector (`contracts/http.md`).
@@ -305,9 +308,11 @@ its key row, the in-app file view, touch targets of at least 44px.
 - **A3**: Activity on the phone is the same feed; the attachment row the phone mock-up kept beside
   Files is dropped (it repeats the Files tab; the contract itself calls it a compromise).
 - **A4**: Send-later, scheduled dispatch and the in-app file viewer are built on their own branches
-  (`feat/scheduled-dispatch-send-later`, `fix/web-in-app-file-viewer`). This work rebases on `main`
-  as they land and restyles what is there; it does not rebuild them. The in-app viewer's tab kind
-  (`file:`/`image:`) already exists on `main`.
+  (`feat/scheduled-dispatch-send-later`, `fix/web-in-app-file-viewer`). The viewer branch is merged
+  into this work (plan D1) and its `view:` kind is used as is. Send-later is restyled only once on
+  `main` (plan D16). Neither is rebuilt here.
+- **A9**: Members (invited people with board access) keep their own three routes and get the
+  restyle only; the tab shell is the operator's (plan D17).
 - **A5**: App tabs are not pinnable (they are already ordered first); they are closeable.
 - **A6**: The phone tab bar keeps Notes in its third slot until the calendar exists; the handover
   puts Calendar there only alongside spec 013.

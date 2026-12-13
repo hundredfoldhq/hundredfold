@@ -9,7 +9,7 @@ scripts/hundredfold-sandbox.sh create <inst> --port <free port> --build
 
 Seed a few sessions, a Todo with comments, runs, sub-tasks and an attachment, and a terminal.
 
-1. **Theme (U1)**: every screen in light, dark and System; no glass; contrast check green.
+1. **Theme (U1a, U1b)**: every screen in light, dark and System; no glass; contrast check green.
 2. **Tabs (U2)**: open two panes (chat + Todo + board left; chat + image right). Visit every rail
    destination; the layout is unchanged except the focused tab. Reload: same layout. Back/Forward
    moves focus. Open `/settings/engines`, `/cron/<id>`, `/todos/<id>` in the address bar: each opens

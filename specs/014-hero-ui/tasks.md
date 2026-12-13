@@ -1,142 +1,217 @@
 # Tasks: Hero UI and one tab system
 
-Seven units, each on its own branch `feat/hero-ui-<unit>` cut from `feat/hero-ui`, with its own PR
-against `feat/hero-ui` and its own principal QA. Wave 1 (U1–U4) starts at once; wave 2 (U5, U6)
-starts when U2 is merged into `feat/hero-ui`; U7 starts when U1–U6 are merged. The main PR
-(`feat/hero-ui` → `main`) is readied only after U7 and a QA pass on the whole.
+Units are stacked PRs. Each works on its own branch `feat/hero-ui-<unit>`, cut from `feat/hero-ui`,
+with its own PR against `feat/hero-ui` and its own principal QA.
+
+- **Wave 1** (U1a, U2, U3, U4) starts at once. Each wave-1 unit edits only the files plan.md's
+  Units table gives it.
+- **Wave 2** (U5, U6) starts when U2 is merged into `feat/hero-ui`.
+- **Wave 3** (U1b) starts when U1a–U6 are merged.
+- **Wave 4** (U7) starts when U1b is merged.
+
+The main PR (https://github.com/hundredfoldhq/hundredfold/pull/611) is readied only after U7 and a
+QA pass on the whole.
 
 Every unit:
-- reads `spec.md`, `plan.md` (Decisions), `research.md` and `data-model.md` first; the decisions
-  there are made and are not re-opened in the unit (raise a disagreement with the orchestrator);
-- uses only semantic tokens and `components/ui` primitives in new or changed UI (plan, Collisions);
+- reads `spec.md`, `plan.md` (the `file:line` table and Decisions), `research.md` and
+  `data-model.md` first. The decisions there are made; a unit that disagrees raises it with the
+  orchestrator and does not re-decide it;
+- uses only semantic tokens and `components/ui` primitives in new or changed UI;
 - writes the red test first where it changes an existing behaviour (Principle III);
-- runs only the touched tests while iterating, and `pnpm --filter ./packages/web test`,
-  `typecheck` and `lint` once at the end (plus the gateway package's tests for U4);
-- checks its screens in the live app (quickstart.md), desktop 1440×900 and phone 390×844, light
-  and dark, and attaches before/after screenshots to its PR (`gh pr edit --attach`);
-- keeps the repository public-safe: no internal ids, hosts, people or projects in code, commits,
-  PR text or screenshots;
+- while iterating, runs only the touched tests. At the end it runs these once:
+  `pnpm --filter ./packages/web test`, `typecheck` and `lint`, plus the gateway package's tests for U4;
+- checks its screens in a sandbox instance (quickstart.md), desktop 1440×900 and phone 390×844,
+  light and dark, and attaches before/after screenshots to its PR (`gh pr edit --attach`);
+- rewrites any comment or doc its change makes false (Principle VIII);
+- stays public-safe: no internal ids, hosts, people or projects in code, commits, PR text or
+  screenshots;
 - rebases onto `feat/hero-ui` before its final QA.
 
-## U1: Theme and primitives
+## U1a: Theme and primitives (wave 1)
 
-- [ ] T101 Red test: a render test that fails while any of the four bridge/glass stylesheets or
-  `glass-chat.css` is imported.
-- [ ] T102 `globals.css`: semantic variables as aliases of HeroUI tokens for light and dark
-  (research R1); type scale 12/14/16/18/22/28 fixed rem; Inter; `:focus-visible` ring.
-- [ ] T103 Delete `heroui-bridge.css`, `heroui-glass.css`, `glass-identity.css`,
-  `heroui-theme-restore.css`, `routes/chat/glass-chat.css` and their imports; remove glass/blur
-  utilities left in components (`rg -n "backdrop|blur|glass"`).
-- [ ] T104 `cli-terminal.tsx` xterm palettes to Hero colours (light and dark).
-- [ ] T105 Theme picker: Light, Dark, System (unchanged ids); remove any Aero/glass option.
-- [ ] T106 Primitives (research R4): `lazy-overlay` → `dialog` loading mode; `hover-card` →
-  `popover` hover mode; `todo-filter-sheet` → `dialog` `sheet-bottom`; `dictation-unavailable-modal`
-  → `dialog`; local tab rows in `routes/cron/page.tsx` and `routes/auto-dispatch/sessions-list.tsx`
-  → `ui/tabs`; `toggle-switch` folded into `switch` if it duplicates it. Each call site's tests
-  updated.
-- [ ] T107 ESLint `no-restricted-imports` in `eslint.config.mjs`: `react-aria-components` overlay
-  and tab modules and `@heroui/react` overlay/tab components banned outside `components/ui`; a
-  fixture test that the rule fires.
-- [ ] T108 Restyle pass over every shipped screen against the mock-ups (chat, board, todo, palette,
-  org, cron, limits, settings, notes, skills, hooks, auto-dispatch, logs; phone chat, board, todo,
-  more): spacing on the 4px scale, radii, surfaces (canvas / panel / well), state glyphs with text.
-  No layout changes that belong to U2–U6.
-- [ ] T109 Contrast check (adapt `docs/design/hero-theme/mockups/build/check.mjs` or Playwright +
-  axe) over those screens, light and dark: zero AA failures; no document scroll.
+- [ ] T101 Red test: a test that fails while `heroui-bridge.css`, `heroui-glass.css`,
+  `glass-identity.css`, `heroui-theme-restore.css` or `routes/chat/glass-chat.css` is still imported.
+- [ ] T102 `app.css` / `globals.css` per plan D2:
+  - HeroUI's default theme variables in place of the bridge, with dark kept on `data-theme` (or
+    their values copied under `:root` / `[data-theme="dark"]` if the package keys dark on
+    prefers-color-scheme);
+  - the semantic variables as aliases (research R1);
+  - the radius put-back set to 8/12/16/24;
+  - the Inter type scale 12/14/16/18/22/28;
+  - the `:focus-visible` ring;
+  - the `app.css` header comment rewritten.
+- [ ] T103 Delete the five stylesheets and their imports. Remove glass and blur utilities only in
+  files U1a owns (`rg -n "backdrop|blur|glass"`). List the rest for U1b.
+- [ ] T104 Hero colours for the xterm palettes in `components/cli-terminal.tsx`, light and dark.
+- [ ] T105 Theme ids stay `dark | light | system` (`lib/themes.ts:1`). Remove the glass
+  transparency setting's effect in files U1a owns. U2 removes the picker itself (T207).
+- [ ] T106 Primitive internals (research R4), keeping every export name so callers do not change:
+  - `lazy-overlay` becomes a `dialog` loading mode;
+  - `hover-card` becomes a `popover` hover/focus mode;
+  - `dialog` gains `sheet-bottom` and `sheet-side` placements;
+  - `todo-filter-sheet` moves onto `sheet-bottom`;
+  - `dictation-unavailable-modal` and `global-search` move onto `dialog`;
+  - the local tab rows in `routes/cron/page.tsx` and `routes/auto-dispatch/sessions-list.tsx` move
+    to `ui/tabs`;
+  - `toggle-switch` folds into `switch` if it duplicates it.
+- [ ] T107 `eslint.config.mjs:145-165`: add `react-aria-components` and `react-aria-components/*`
+  to the web `patterns` and to the `components/ui` override that restates them. Add a test that
+  runs ESLint on a fixture importing `react-aria-components/Dialog` outside `components/ui` and
+  expects the error.
 
-## U2: One tab system
+## U2: One tab system (wave 1)
 
-- [ ] T201 Red test (Principle III): restore a real v1 layout fixture with the new code path; it
-  must keep every tab (fails against a naive version bump).
-- [ ] T202 `shell/tabs/registry.ts` (data-model "Registry entry"); move the existing kinds onto it;
-  `tab-kind.ts` predicates delegate to it.
-- [ ] T203 Layout v2 in `split-layout-storage.ts` (data-model): `tabState`, upgrade from v1, drop
-  unknown kinds, app tabs ordered first in a group.
-- [ ] T204 Lift `PaneTabsProvider` and the split tree to the authenticated app shell
-  (`shell/`); every authenticated route renders the shell.
-- [ ] T205 App kinds `app:*` for every destination (data-model table), each rendering its existing
-  page body inside the tab; `PageScaffold` without an outer page frame.
-- [ ] T206 Settings tab with its own section list (desktop: list beside content; phone: `ui/tabs`
-  or a list that pushes); Settings → Plugins as a section; section is tab state and in the URL.
-- [ ] T207 Intents: `openOrFocus(ref, { pane? })`; rail, sidebars, links (`AriaRouter`), palette and
-  plugin host navigator (`plugins/sdk/host-bridge`) call it. Section (which sidebar shows) is shell
-  state (plan D10).
-- [ ] T208 URL and history (plan D7): focused tab ⇄ URL; push on operator focus, replace on
-  restore/close; popstate focuses (re-opening if closed); every existing path deep-links.
-- [ ] T209 Minimum pane width 360px in the split handle and drop logic; each kind renders at 360px.
-- [ ] T210 Phone: one pane, the strip holds every kind (drawn with the pane strip's tab item); tab
-  bar Chat · Todos · Notes · More; More sheet (`ui/dialog` sheet) opens or focuses tabs.
-- [ ] T211 Screen dialogs → tabs (research R3, rows marked U2): sub-agent transcript, sub-board,
-  attachment gallery and image lightbox (desktop tab, phone pushed view; reuse the in-app viewer if
-  on `main`), thread peek → preview tab, sprints → Todos board tab panel, member sign-ins → member
-  Settings section.
-- [ ] T212 e2e (`e2e/`): open a fixed two-pane layout, visit every rail destination, assert the
-  serialized layout is unchanged except the focused tab (SC-002); reload restores it; Back/Forward
-  focus; deep links open in the focused pane.
+- [ ] T201 Red tests (Principle III):
+  - a real v1 layout fixture, including a terminal session, a `view:` and a legacy `image:` tab,
+    restores every tab under v2 (fails against a bare version bump);
+  - a layout holding only an app tab does not empty (fails against `holdsAnchor`,
+    `split-layout.ts:263`);
+  - an unowned `calendar:x` id is dropped rather than restored as a chat (fails against
+    `paneTabKind`'s fallback, `tab-kind.ts:65-72`).
+- [ ] T202 `components/shell/tabs/registry.ts` (data-model "Registry entry"), with the unknown-kind
+  rule and the session kind drawn as chat or console through `ctx.session`. Move the existing kinds
+  onto it; `tab-kind.ts` predicates delegate to it.
+- [ ] T203 Layout v2 in `split-layout-storage.ts` (data-model): `tabState`, the v1 upgrade,
+  dropping unknown kinds, app tabs first in a group.
+- [ ] T204 Anchors (plan D6): every tab anchors (`holdsAnchor`, `normalizedRoot`, `evictToCap`,
+  `pinned-order.ts:11`). An empty layout shows the new-chat empty pane. Rewrite the
+  `split-layout.ts:15-24` header.
+- [ ] T205 Lift `PaneTabsProvider` and the split tree to the authenticated shell
+  (`components/shell/`). Every operator route renders the shell. Move the four
+  `workingSetFromLayout(...).focusedId` route readers (plan table) to the shell's focused tab. Keep
+  the chats-only working-set projection. Members keep `MemberRoutes` (D17).
+- [ ] T206 App kinds for every destination (data-model table). Each renders its existing page body
+  inside the tab, and `PageScaffold` loses its outer page frame. Plugin routes become
+  `app:contrib:<contributionId>` with params as tab state.
+- [ ] T207 Settings tab: a section list (data-model "Settings sections") beside the content on
+  desktop, a pushed list on the phone. Plugins is a section. The section is tab state and in the
+  URL. Save status and the conflict notice stay above the section. Remove `TransparencyPicker`
+  (`appearance-pickers.tsx:133`) from Appearance.
+- [ ] T208 Intents: `openOrFocus(ref, { pane? })`. The rail, sidebars, `AriaRouter`
+  (`aria-router.tsx:17`), the palette and the plugin navigator (`host-bridge.ts:27`) all call it.
+  Section state (plan D10).
+- [ ] T209 URL and history (plan D7):
+  - the focused tab ⇄ URL, with `/?session=` for sessions;
+  - push on an operator focus, replace on restore or close;
+  - popstate focuses, re-opening a closed tab;
+  - every `app-routes.ts` path deep-links.
+- [ ] T210 Minimum pane width 360px in the split handle and drop logic; every kind usable at 360px.
+- [ ] T211 Phone:
+  - one pane, whose strip holds every kind, drawn with the pane strip's tab item
+    (`mobile-session-tabs.tsx`);
+  - tab bar Chat · Todos · Notes · More;
+  - the More sheet (`dialog` `sheet-bottom`) opens or focuses tabs.
+- [ ] T212 Screen dialogs to tabs (research R3, rows marked U2):
+  - sub-agent transcript;
+  - sub-board;
+  - the attachment gallery and `image-lightbox` become `view:` tabs (desktop) or the pushed view
+    (phone);
+  - thread peek becomes a preview tab;
+  - sprints becomes a panel inside the Todos board tab.
+- [ ] T213 e2e (`e2e/`):
+  - open a fixed two-pane layout, visit every rail destination, and assert the serialized layout is
+    unchanged apart from the focused tab (SC-002);
+  - reload restores it;
+  - Back and Forward move focus;
+  - deep links open in the focused pane.
 
-## U3: Todo detail
+## U3: Todo detail (wave 1)
 
-- [ ] T301 Red tests: the page renders exactly one tab row with the six tabs; the rail renders no
-  sessions, attachments, sub-tasks, comments or activity.
+- [ ] T301 Red tests: exactly one tab row with the six tabs; the rail renders no session tree,
+  attachments, sub-tasks, comments or activity.
 - [ ] T302 One tab row Overview · Comments · Activity · Sub-tasks · Sessions · Files on `ui/tabs`
-  (task-page, the Todo tab at pane width, phone).
-- [ ] T303 Comments tab with the comment composer; Activity = history feed (old → new field
-  changes) with runs as plain lines "<who> worked on this · <outcome>" with the handoff, no filter
-  bar (`activity.tsx`, `activity-feed.ts`, `runs.tsx`).
-- [ ] T304 Rail (`rail-rows.tsx`): status, people, priority, labels, dates, Schedule group (start,
-  deadline; Dispatch later per D16), Dispatch (held by, Open / Detach), Auto-start, Spend; nothing
-  else.
+  (the route, the Todo tab at pane width, the phone). Content:
+  - `SessionTreePanel` moves from `props-rail.tsx:217` to Sessions;
+  - `attachments.tsx` goes to Files (it keeps using `attachment-preview.tsx`, which U2 owns);
+  - `subtasks.tsx` goes to Sub-tasks;
+  - the comment thread and composer go to Comments;
+  - the description and key properties go to Overview.
+- [ ] T303 Activity is the history feed: field changes as old → new, and runs as plain lines,
+  "<who> worked on this · <outcome>" with the handoff (`activity.tsx`, `activity-feed.ts:61`,
+  `runs.tsx:40`). No filter bar.
+- [ ] T304 The rail holds only these: status, people, priority, labels, dates, a Schedule group
+  (start, deadline, and Dispatch later per D16), Dispatch (held by, Open / Detach), Auto-start and
+  Spend.
 - [ ] T305 Under 720px of pane width the rail folds into the top of Overview.
-- [ ] T306 D16: if send-later/dispatch-later is on `main`, restyle Dispatch later and add the board
-  clock chip ("Starts Mon 09:00"); otherwise say "not on main" in the PR.
-- [ ] T307 Phone m-todo: nav ‹ Todos, title and chips, scrollable one-row tabs, 44px targets.
+- [ ] T306 D16. If send-later is on `main`: merge `main`, restyle Dispatch later, and add the board
+  clock chip ("Starts Mon 09:00"). Otherwise write "not on main" in the PR.
+- [ ] T307 Phone m-todo: nav ‹ Todos, the title and chips, scrollable one-row tabs, 44px targets.
 
-## U4: Chat context inspector
+## U4: Chat context inspector (wave 1)
 
-- [ ] T401 Gateway: `GET /api/sessions/:id/context` (contracts/http.md) with tests for auth parity
-  with `GET /api/sessions/:id`, each section's source (research R5) and nulls when unknown.
-- [ ] T402 Web API client + query; invalidated with the session's existing queries.
-- [ ] T403 Inspector column (`components/chat/inspector/`), mounted through the `ChatInspectorSlot`
-  in the chat pane body (plan, Collisions); collapsible, open state in tab state; collapses to a
-  toggle under 640px.
-- [ ] T404 Sections: Todos (main first, links open Todo tabs), engine/model/effort/fallback/profile
-  with Switch (existing picker), context meter with Compact now (existing route), teammates
-  (replaces the child-sessions dialog, R3), attachments (open file/image tabs), skills, spend,
-  scheduled sends (D16).
-- [ ] T405 Red test, then pare the composer to attach, text field, Queue / Send now, voice, stop,
-  send (+ Schedule split per D16); the model chooser and Compact now leave it.
-- [ ] T406 Chat header: main Todo link and the others (main first, "+N" overflow).
-- [ ] T407 Phone: a compact context line above the composer opening the inspector as a
-  `sheet-bottom` dialog; the Todo chip "+N" in the header.
+- [ ] T401 Gateway: `GET /api/sessions/:id/inspector` (contracts/http.md). Tests:
+  - auth parity with `GET /api/sessions/:id`, member and department scope included;
+  - each section's source (research R5);
+  - nulls when the data is unknown;
+  - `/context?message=` is unchanged.
+- [ ] T402 Web client and query, invalidated with the session's existing queries. Reuse
+  `contextUsageApi` (`api-context-usage.ts:47`) and the existing children query.
+- [ ] T403 Add the inspector slot to `components/chat/chat-pane.tsx` and the column in
+  `components/chat/inspector/`. It is collapsible, its open state lives in the tab's state, and it
+  collapses to a toggle under 640px.
+- [ ] T404 Sections:
+  - Todos, main first; links open Todo tabs;
+  - engine, model, effort, fallback and profile, with Switch (the existing picker);
+  - the context meter with Compact now (context-usage, honouring its refusal reasons);
+  - teammates, from children; this replaces the child-sessions dialog (R3);
+  - attachments, which open `view:` tabs;
+  - skills;
+  - spend;
+  - scheduled sends (D16).
+- [ ] T405 Red test, then pare the composer (`chat-input.tsx:32`) down to: attach, the text field,
+  Queue / Send now, voice, stop, and send (plus the Schedule split per D16). The model chooser and
+  Compact now leave the composer.
+- [ ] T406 Chat header: the main Todo link and the others, main first, with a "+N" overflow.
+- [ ] T407 Phone: a compact context line above the composer opens the inspector as a `sheet-bottom`
+  dialog, and the header shows the Todo chip with "+N".
 
-## U5: Tabs polish (after U2)
+## U5: Tabs polish (wave 2, after U2)
 
-- [ ] T501 App tabs drawn as icons, name shown when active or hovered (FR-023).
-- [ ] T502 Todo groups (plan D14): adjacency kept in the strip, tinted group headed by the Todo tab.
-- [ ] T503 Chat tabs: running ring and unread count, distinct from failed and queued (text/icon too).
-- [ ] T504 Hover preview card on tabs (`popover` hover mode).
-- [ ] T505 Layout menu: split right, split down, 2×2 for the focused group, honouring the 360px
-  minimum; drag-to-split, pin and preview unchanged for every kind.
-- [ ] T506 Strip states crafted per the mock-ups: pinned, preview (italic), running, unread, failed,
-  close ×, focused strip.
+- [ ] T501 App tabs drawn as icons, with the name shown when active or hovered (FR-023).
+- [ ] T502 Todo groups (plan D14): members kept adjacent in their strip, a tinted group headed by
+  the Todo tab.
+- [ ] T503 Chat tabs show a running ring and an unread count, distinct from failed and queued (with
+  text or an icon too).
+- [ ] T504 A hover preview card on tabs (`popover` hover mode).
+- [ ] T505 Layout menu: split right, split down, or 2×2 for the focused group, honouring the 360px
+  minimum. Drag-to-split, pin and preview stay as they are for every kind.
+- [ ] T506 Strip states drawn as in the mock-ups: pinned, preview (italic), running, unread,
+  failed, close ×, and the focused strip.
 
-## U6: Consoles (after U2)
+## U6: Consoles (wave 2, after U2)
 
 - [ ] T601 Red test: the chat sidebar renders no Terminals section.
-- [ ] T602 Rail item "Consoles"; consoles sidebar (`components/consoles/`): sections by host,
-  status, New console (the host menu from `sidebar-terminals.tsx`), search.
-- [ ] T603 Console tab kind on the registry (terminal sessions), `/consoles/<id>` path, details
-  panel (cwd, command, started by, linked session).
-- [ ] T604 Phone m-console: ‹ Consoles, output, input, key row (Esc, Tab, Ctrl, ↑, ↓, ^C), 44px.
-- [ ] T605 `docs/terminals.md`: describe the Consoles section (UI word) and keep the API terms.
+- [ ] T602 A "Consoles" rail item and a consoles sidebar (`components/consoles/`):
+  - sections by host;
+  - status;
+  - New console (the host menu from `sidebar-terminals.tsx:26`);
+  - search.
+- [ ] T603 Console drawing in the registry's session kind: the icon, and a details panel (cwd,
+  command, started by, linked session).
+- [ ] T604 Phone m-console: ‹ Consoles, the output, the input and the key row (Esc, Tab, Ctrl, ↑,
+  ↓, ^C), with 44px targets.
+- [ ] T605 `docs/terminals.md`: describe the Consoles section, keeping "terminal" for the API and
+  config.
 
-## U7: Acceptance (after U1–U6)
+## U1b: Screen restyle (wave 3, after U1a–U6)
 
-- [ ] T701 Rebase check: `feat/hero-ui` up to date with `main`; whole web and gateway suites,
-  typecheck, lint, e2e (chat grid, tab system) green.
+- [ ] T111 Restyle every shipped screen against the mock-ups: spacing on the 4px scale, radii,
+  surfaces (canvas / panel / well), and state glyphs with text.
+  - Desktop: chat, board, todo, palette, org, cron, limits, settings, notes, skills, hooks,
+    auto-dispatch, activity, and the member views.
+  - Phone: chat, board, todo, more and console.
+  This includes the glass remnants U1a listed and the R3 "stays" dialogs outside U1a's files.
+- [ ] T112 Contrast and overflow check (axe, or `docs/design/hero-theme/mockups/build/check.mjs`
+  adapted to the live app) on those screens in light and dark: zero AA failures and no document
+  scroll.
+
+## U7: Acceptance (wave 4)
+
+- [ ] T701 Bring `feat/hero-ui` up to date with `main` and the viewer branch. The whole web and
+  gateway suites, typecheck, lint and the e2e runs (chat grid, tab system) pass.
 - [ ] T702 Screenshot set: each in-scope mock-up screen (SC-001) from the live app, light and dark,
-  desktop and phone, beside the mock-up and the `main` before; contrast and no-scroll check.
-- [ ] T703 Video (≤ 60s) of US2: tabs across two panes, every rail destination visited, layout
-  unchanged, reload, Back/Forward.
-- [ ] T704 Attach T702–T703 to the main PR; PR body lists what was built and the spec's Out of scope
-  table.
+  desktop and phone, beside the mock-up and `main`'s before.
+- [ ] T703 A video (60s at most) of US2: tabs across two panes, every rail destination visited, the
+  layout unchanged, reload, and Back/Forward.
+- [ ] T704 Attach T702–T703 to the main PR. Its body lists what was built and the spec's Out of
+  scope table.
