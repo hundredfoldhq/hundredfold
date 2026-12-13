@@ -1,6 +1,7 @@
 import { useRef, useState } from "react"
 import { Download, Play } from "@/components/ui/icon"
 import { cn } from "@/lib/utils"
+import { useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
 
 type VideoQuality = "low" | "original"
 
@@ -28,15 +29,28 @@ function playbackSource(src: string, quality: VideoQuality): string {
   })
 }
 
+/**
+ * Where the poster and the playing bytes come from. The native shell cannot load a gateway path by itself (its page
+ * origin is the bundle, and its CSP allows only `'self'`, `blob:` and `data:`), so both come through the transport as
+ * blobs; browsers keep the plain address. The video's own bytes are fetched once the reader plays it, or when there
+ * is no poster to show.
+ */
+function useVideoSources(src: string, quality: VideoQuality, playing: boolean, posterFailed: boolean) {
+  const poster = /^(?:blob:|data:)/.test(src) ? null : sourceWith(src, { quality: null, download: null, poster: "1" })
+  const posterMedia = useGatewayMediaSrc(poster ?? undefined)
+  const showVideo = playing || posterFailed || posterMedia.failed
+  const videoMedia = useGatewayMediaSrc(showVideo ? playbackSource(src, quality) : undefined)
+  const canChooseQuality = poster !== null && !posterFailed && !posterMedia.failed
+  return { poster, posterMedia, videoMedia, showVideo, canChooseQuality }
+}
+
 export function VideoPlayer({ src, name, className }: { src: string; name: string; className?: string }) {
   const [quality, setQuality] = useState<VideoQuality>("low")
   const [playing, setPlaying] = useState(false)
   const [posterFailed, setPosterFailed] = useState(false)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const restore = useRef<PlaybackSnapshot | null>(null)
-  const poster = /^(?:blob:|data:)/.test(src) ? null : sourceWith(src, { quality: null, download: null, poster: "1" })
-  const showVideo = playing || posterFailed
-  const canChooseQuality = poster !== null && !posterFailed
+  const { poster, posterMedia, videoMedia, showVideo, canChooseQuality } = useVideoSources(src, quality, playing, posterFailed)
 
   const restorePlayback = () => {
     const video = videoRef.current
@@ -65,7 +79,7 @@ export function VideoPlayer({ src, name, className }: { src: string; name: strin
         <video
           ref={videoRef}
           data-testid="video-player-element"
-          src={playbackSource(src, quality)}
+          src={videoMedia.src}
           controls
           playsInline
           autoPlay={playing && restore.current === null}
@@ -77,7 +91,7 @@ export function VideoPlayer({ src, name, className }: { src: string; name: strin
         <>
           {poster ? (
             <img
-              src={poster}
+              src={posterMedia.src}
               alt={`${name} preview`}
               loading="lazy"
               decoding="async"
