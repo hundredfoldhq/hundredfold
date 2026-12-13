@@ -785,11 +785,12 @@ export const api = {
   /** Pending rows only: the text, the time, or both. */
   updateScheduledMessage: (id: string, body: { message?: string; sendAt?: string }) =>
     patch<{ scheduledMessage: ScheduledMessageWire }>(`/api/scheduled-messages/${encodeURIComponent(id)}`, body),
-  /** A pending row is cancelled; a failed one is dismissed. */
+  /** A pending row is cancelled and comes back; a failed one is dismissed. */
   deleteScheduledMessage: (id: string) =>
-    del<{ status: string }>(`/api/scheduled-messages/${encodeURIComponent(id)}`),
+    del<{ scheduledMessage: ScheduledMessageWire } | { id: string; dismissed: true }>(`/api/scheduled-messages/${encodeURIComponent(id)}`),
+  /** A refused send answers the message route's status (502 when it has none) with `{error}`. */
   sendScheduledMessageNow: (id: string) =>
-    post<{ status: string }>(`/api/scheduled-messages/${encodeURIComponent(id)}/send`, {}),
+    post<{ scheduledMessage: ScheduledMessageWire }>(`/api/scheduled-messages/${encodeURIComponent(id)}/send`, {}),
   getSessionQueue: (id: string) => get<QueueItem[]>(`/api/sessions/${id}/queue`),
   cancelQueueItem: (sessionId: string, itemId: string) => del<{ status: string; messageId?: string }>(`/api/sessions/${sessionId}/queue/${itemId}`),
   editQueueItem: (sessionId: string, itemId: string, prompt: string) => patch<{ status: string; item: QueueItem }>(`/api/sessions/${sessionId}/queue/${itemId}`, { prompt }),
