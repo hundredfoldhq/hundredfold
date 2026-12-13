@@ -7,15 +7,15 @@ import { inFileLinkSession } from "../file-link-session-context"
 // file links learn which session (and so which host) they belong to.
 describe("inFileLinkSession", () => {
   it("binds message file links to the given session", () => {
-    render(<>{inFileLinkSession("peek-1", formatMessage("see `/workspace/report.md`"))}</>)
+    render(<>{inFileLinkSession("peek-1", formatMessage("see `/srv/work/report.md`"))}</>)
 
-    const link = screen.getByRole("link", { name: "/workspace/report.md" })
+    const link = screen.getByRole("link", { name: "/srv/work/report.md" })
     expect(link.getAttribute("href")).toBe("/file?path=%2Fsrv%2Fwork%2Freport.md&session=peek-1")
     expect(link.getAttribute("target")).toBe("_blank")
   })
 
   it("leaves session paths unlinked when the peek has no session", () => {
-    render(<>{inFileLinkSession(undefined, formatMessage("see `/workspace/report.md`"))}</>)
+    render(<>{inFileLinkSession(undefined, formatMessage("see `/srv/work/report.md`"))}</>)
 
     expect(screen.queryByRole("link")).toBeNull()
   })
