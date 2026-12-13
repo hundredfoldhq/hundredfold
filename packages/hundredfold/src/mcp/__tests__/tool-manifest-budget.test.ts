@@ -8,7 +8,7 @@ import { EXPECTED_ENUMS, EXPECTED_REQUIRED, EXPECTED_TOOL_NAMES } from "./tool-m
 // concise rather than growing into this ceiling. Rebased down when the
 // Experiments and Workflow tools were removed, so the ceiling again sits ON
 // the largest wrapper (Pi).
-const MAX_MANIFEST_TOKENS = 4684;
+const MAX_MANIFEST_TOKENS = 4701;
 // Exact gate: js-tiktoken 1.0.21 with its local o200k_base ranks. The provider
 // projection is the OpenAI Responses API function-tool request shape pinned on 2026-07-12.
 const ATTESTED = {
@@ -365,9 +365,15 @@ const ATTESTED = {
   // sessions." came off spawn_session (the operating prompt says it, and the `employee` property already teaches
   // selection) and bought 7 back. Net +26 (rpc 4254 -> 4280, Pi 4658 -> 4684, OpenAI 4400 -> 4426), so the ceiling moves by
   // exactly the Pi 26 and Pi sits ON it again. Nothing else on this surface is dead prose.
-  rpc: { tokens: 4280, sha256: "490d2056b7a011efff87045bce44772a9e754b8e58a37444faa28599719860c5" },
-  pi: { tokens: 4684, sha256: "3f9045a6c7236cdd11b1c1411ac21cfbdbdc9e754f5c79e80bc951da502d1a05" },
-  openai: { tokens: 4426, sha256: "26074e050d8e9c1e13c0e158701211a32062dde1666b302e017446683117b55d" },
+  // Rebased for `at` on dispatch_work_item: starting a Todo's Dispatcher at a later time, which has to be on the tool, since
+  // the route reads it from the body and a caller that cannot say it can only start now. The property and the description's
+  // "now or at `at` (ISO)" cost 17 on each wrapper (rpc 4271, Pi 4675, OpenAI 4417), and the ceiling moves by exactly that;
+  // Pi sits ON it again. No dead prose was found to buy it back with: the one clause that repeats its own schema field,
+  // "Choose employee by role/persona fit." on delegate_task, is pinned by that tool's own test.
+  // Both rebases above landed together, so the attested values carry both: +26 and +17 (rpc 4297, Pi 4701, OpenAI 4443).
+  rpc: { tokens: 4297, sha256: "48182481d383856e62cea4644f8bcca2fb73a6cae3f5fe61b8ed364a7c59448f" },
+  pi: { tokens: 4701, sha256: "88b11a259b8dc9d60ea63e56a1921352933e713e1f0df325497c6db43d1a9431" },
+  openai: { tokens: 4443, sha256: "1f986d2f283118a5eebfee266df82585461f017007b38f43302e8051f9df9eb5" },
 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;
