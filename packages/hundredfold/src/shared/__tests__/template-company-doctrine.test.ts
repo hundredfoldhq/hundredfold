@@ -178,7 +178,8 @@ describe("template company doctrine", () => {
     const delegation = readTemplate("skills/delegation/SKILL.md");
     const todoHandling = readTemplate("skills/todo-handling/SKILL.md");
 
-    expect(delegation).toContain("use native sub-agents only for extra hands inside your own role");
+    expect(delegation).toContain("native sub-agents are switched off by default");
+    expect(delegation).toContain("spawning another session of your own employee");
     expect(delegation).toContain("Select by role and persona fit");
     expect(delegation).toContain("The child's reply wakes the parent session");
     expect(delegation).toContain("Delegate through the relevant manager");

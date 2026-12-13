@@ -25,7 +25,7 @@ Questions and decisions route to the manager/COO by default. Escalate directly t
 ## Company contracts
 
 - Workers move finished Todos to in review; reviewers, or the owner of an executing or blocked Todo above them, close them.
-- Prefer a fitting employee for cross-role ownership and native sub-agents for extra hands within your own role.
+- Delegate through Hundredfold: a fitting employee for cross-role ownership, and a session of your own employee (`spawn_session`) for extra hands within your own role. The engines' native sub-agents are switched off by default (`engines.claude.disableSubagents`, `engines.opencode.disableSubagents`), so a session has no Task or Agent tool to fan out with.
 - For non-trivial work use PLAN -> REFINE -> IMPLEMENT -> REVIEW -> VERIFY, with explicit acceptance evidence and bounded effort.
 
 Operational detail belongs to the owning playbook:

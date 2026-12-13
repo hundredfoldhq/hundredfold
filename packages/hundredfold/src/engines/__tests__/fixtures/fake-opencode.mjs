@@ -128,6 +128,8 @@ const flag = (name) => {
   const i = argv.indexOf(name);
   return i >= 0 ? argv[i + 1] : undefined;
 };
+// FAKE_OPENCODE_CONFIG_LOG: the same, for the inline config (OPENCODE_CONFIG_CONTENT).
+if (process.env.FAKE_OPENCODE_CONFIG_LOG && verb !== "--version") fs.appendFileSync(process.env.FAKE_OPENCODE_CONFIG_LOG, `${verb} ${process.env.OPENCODE_CONFIG_CONTENT ?? ""}\n`);
 if (process.env.FAKE_OPENCODE_ENV_LOG && verb !== "--version") fs.appendFileSync(process.env.FAKE_OPENCODE_ENV_LOG, `${verb} ${process.env.OPENCODE_DISABLE_FFF ?? ""}\n`);
 if (process.env.FAKE_OPENCODE_STAGED_LOG && (verb === "serve" || verb === "run")) {
   const configPath = process.env.OPENCODE_CONFIG;

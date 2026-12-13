@@ -11,7 +11,7 @@
       "path": "CLAUDE.md",
       "operation": "modify",
       "baseSha256": "92e89f2320a11c89f5fbae41c28df1920467d53d7e6e6308c83a42e758d0425a",
-      "targetSha256": "a6d0d2aedc63fa3a40e5663ee9102c39cfa5e9968de8139ca3d24f062fc2cc09",
+      "targetSha256": "a794634e1d4ae127fdcaa4b3c96e982adc8d94e4829216335cc27cee4ed81403",
       "basePayload": "files/base/CLAUDE.md",
       "targetPayload": "files/target/CLAUDE.md"
     },
@@ -115,7 +115,7 @@
       "path": "skills/delegation/SKILL.md",
       "operation": "modify",
       "baseSha256": "99a8c9e13f7fe70297244186dde3786f5dc4c0c94ccb45a287eaf80813d1d453",
-      "targetSha256": "05bf486c1900ef8063f6f8c55fa8655533633252702e5408c9c309693f67133d",
+      "targetSha256": "8092ac810aad31fc4bf4d0348857e1501ee6f6b1601e7aa6ae28a0576cd01ce4",
       "basePayload": "files/base/skills/delegation/SKILL.md",
       "targetPayload": "files/target/skills/delegation/SKILL.md"
     },

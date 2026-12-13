@@ -395,6 +395,30 @@ describe("buildInteractiveArgs — system prompt + sentinel via CLI flag", () =>
  * prompt therefore trails the whole flag list behind `--`, which is also the only
  * placement that leaves the variadic `--mcp-config` its value.
  */
+describe("buildInteractiveArgs — Claude Code's own subagents", () => {
+  const disallowed = (args: string[]): string[] => {
+    const i = args.indexOf("--disallowedTools");
+    const rest = args.slice(i + 1);
+    return rest.slice(0, rest.findIndex((a) => a.startsWith("--")));
+  };
+
+  it("disallows the subagent tool under both of its names, and Workflow, by default", () => {
+    const tools = disallowed(buildInteractiveArgs({ prompt: "hi", settingsPath: "/tmp/s.json" }));
+    expect(tools).toEqual(["AskUserQuestion", "ExitPlanMode", "Agent", "Task", "Workflow"]);
+    expect(disallowed(buildInteractiveArgs({ prompt: "hi", settingsPath: "/tmp/s.json", disableSubagents: true }))).toEqual(tools);
+  });
+
+  it("leaves them available when the switch is off", () => {
+    expect(disallowed(buildInteractiveArgs({ prompt: "hi", settingsPath: "/tmp/s.json", disableSubagents: false }))).toEqual(["AskUserQuestion", "ExitPlanMode"]);
+  });
+
+  it("keeps the list ahead of --settings and the prompt behind --", () => {
+    const args = buildInteractiveArgs({ prompt: "- ", settingsPath: "/tmp/s.json", resumeSessionId: "r" });
+    expect(args.indexOf("--disallowedTools")).toBeLessThan(args.indexOf("--settings"));
+    expect(args.slice(args.indexOf("--") + 1)).toEqual(["- "]);
+  });
+});
+
 describe("buildInteractiveArgs — dash-leading prompts", () => {
   it.each(["- ", "-p do the thing", "--json output please", "-"])(
     "passes %j as a positional, not a flag",

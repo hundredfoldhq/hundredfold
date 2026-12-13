@@ -5,7 +5,7 @@ description: Delegate tracked work and coordinate child sessions through Hundred
 
 # Delegation Skill
 
-Use this skill when another employee or engine is a better fit for a bounded piece of work. Delegate across roles; use native sub-agents only for extra hands inside your own role. Prefer the chain of command for multi-layer work, while keeping every brief and stop condition explicit.
+Use this skill when another employee or engine is a better fit for a bounded piece of work. Delegate across roles, and give yourself extra hands inside your own role by spawning another session of your own employee: the engines' native sub-agents are switched off by default (`engines.claude.disableSubagents`, `engines.opencode.disableSubagents`), and work they did would have no session, Todo or cost of its own. Prefer the chain of command for multi-layer work, while keeping every brief and stop condition explicit.
 
 ## Choose the target
 
