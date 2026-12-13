@@ -6,7 +6,7 @@ import {
   TOOL_CALL_HEADER_VALUE,
   ensureSessionCapability,
 } from "../../mcp/identity.js";
-import { call, startRouteHarness, stopRouteHarness, type Registry, type WorkItems } from "./todo-route-harness.js";
+import { call, startRouteHarness, stopRouteHarness, unavailableEngines, type Registry, type WorkItems } from "./todo-route-harness.js";
 
 /**
  * Scheduling a dispatch over REST: `POST /api/work-items/:id/dispatch {at}` writes the Todo's start date and an arm in one
@@ -257,6 +257,25 @@ describe("pressing Dispatch on an armed Todo", () => {
     expect(response.status).toBe(403);
     expect(schedule.scheduledDispatchOf(db, item.id)).toEqual({ at, by: "operator" });
   });
+
+  it("leaves the schedule as it was when the start itself is refused after the standing check passes", async () => {
+    const item = todoOf();
+    const at = inFuture(6 * HOUR);
+    await call("POST", `/api/work-items/${item.id}/dispatch`, { at });
+    unavailableEngines.add("codex");
+    let response: Awaited<ReturnType<typeof call>>;
+    try {
+      response = await call("POST", `/api/work-items/${item.id}/dispatch`, {});
+    } finally {
+      unavailableEngines.delete("codex");
+    }
+    expect(response.status).toBeGreaterThanOrEqual(400);
+    expect(response.body.error).toEqual(expect.any(String));
+    expect(registry.listSessionsByWorkItem(item.id)).toHaveLength(0);
+    expect(schedule.scheduledDispatchOf(db, item.id)).toEqual({ at, by: "operator" });
+    expect(workItems.getWorkItem(item.id)!.startAt).toBe(at);
+    expect(kinds(item.id)).not.toContain("dispatch_schedule_cancelled");
+  });
 });
 
 describe("DELETE /api/work-items/:id/dispatch-schedule", () => {
@@ -290,6 +309,20 @@ describe("DELETE /api/work-items/:id/dispatch-schedule", () => {
     const response = await call("DELETE", `/api/work-items/${item.id}/dispatch-schedule`, undefined, callerHeaders(outsider.id));
     expect(response.status).toBe(403);
     expect(schedule.scheduledDispatchOf(db, item.id)).toEqual({ at, by: "operator" });
+  });
+
+  it("refuses a session the operator detached from the Todo, leaving the arm", async () => {
+    const creator = shaper("todo-shaper:sched-4");
+    const item = todoOf(creator.id);
+    const at = inFuture(2 * HOUR);
+    await call("POST", `/api/work-items/${item.id}/dispatch`, { at }, callerHeaders(creator.id));
+    workItems.linkSession(item.id, creator.id, "operator", "execute");
+    expect((await call("POST", `/api/work-items/${item.id}/sessions/${creator.id}/detach`, {})).status).toBe(200);
+    const response = await call("DELETE", `/api/work-items/${item.id}/dispatch-schedule`, undefined, callerHeaders(creator.id));
+    expect(response.status).toBe(403);
+    expect(response.body.code).toBe("SESSION_DETACHED_FROM_TODO");
+    expect(schedule.scheduledDispatchOf(db, item.id)).toEqual({ at, by: `session:${creator.id}` });
+    expect(kinds(item.id)).not.toContain("dispatch_schedule_cancelled");
   });
 
   it("lets the session that armed it cancel it", async () => {
