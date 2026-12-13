@@ -24,7 +24,6 @@ import { cliUnavailableTitle, viewSwitchLockedEngine, viewSwitchLockedTitle } fr
 import { ThreadPeek, type CommsPeekData } from '@/components/chat/thread-peek'
 import { ChatErrorBoundary } from './chat-error-boundary'
 import { ChatHeaderMenu } from './chat-header-menu'
-import './glass-chat.css'
 import { MultiChatGrid } from './multi-chat-grid'
 import { deriveChatGridIds } from './grid-placement'
 import { usePaneIdentity } from './pane-identity'
