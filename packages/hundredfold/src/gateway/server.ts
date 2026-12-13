@@ -82,6 +82,7 @@ import { startStatusReconciler } from "./status-reconciler.js";
 import { webTurnSurface } from "./web-session-dispatch.js";
 import { startSessionSchedulers } from "./session-schedulers.js";
 import { startScheduledMessageTicker } from "../sessions/scheduled-message-ticker.js";
+import { startTodoDoneArchive, todoArchiveEnv } from "./todo-done-archive.js";
 import { armHundredfoldAttachGate } from "../mcp/attachment.js";
 import { createUnclaimedStopSync } from "./external-turns.js";
 import { pickEncoding, isCompressibleExt, compressBuffer, compressStream, type Encoding } from "./compress.js";
@@ -1030,6 +1031,8 @@ export async function startGateway(
     hasQueuedTurn: (id) => listPendingQueueItemIdsForSession(id).some((itemId) => sessionManager.getQueue().hasInFlightItem(itemId)),
   });
   const stopSessionSchedulers = startSessionSchedulers();
+  // A done top-level Todo's session tree is archived, now or once each busy session settles.
+  const stopTodoDoneArchive = startTodoDoneArchive(todoArchiveEnv(emit, sessionManager.getQueue()));
 
   // Todos ledger truth-keeping: derive status from linked-session evidence so a mid-process settle lands without a boot (GRS-021a), and resume a Todo parked on a provider window that has since reopened.
   const stopWorkItemReconciler = startWorkItemReconciler();
@@ -1354,7 +1357,7 @@ export async function startGateway(
     shuttingDown = true;
 
     // Stop the periodic sweeps before we start marking sessions interrupted below — a mid-shutdown sweep must not race the teardown.
-    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopScheduledMessages();
+    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopScheduledMessages(); stopTodoDoneArchive();
     backgroundRefreshes.stop(); stopCommentRouting(); stopBoardHooks();
 
     // Stop caffeinate

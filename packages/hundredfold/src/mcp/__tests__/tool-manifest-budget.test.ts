@@ -8,7 +8,7 @@ import { EXPECTED_ENUMS, EXPECTED_REQUIRED, EXPECTED_TOOL_NAMES } from "./tool-m
 // concise rather than growing into this ceiling. Rebased down when the
 // Experiments and Workflow tools were removed, so the ceiling again sits ON
 // the largest wrapper (Pi).
-const MAX_MANIFEST_TOKENS = 4701;
+const MAX_MANIFEST_TOKENS = 4803;
 // Exact gate: js-tiktoken 1.0.21 with its local o200k_base ranks. The provider
 // projection is the OpenAI Responses API function-tool request shape pinned on 2026-07-12.
 const ATTESTED = {
@@ -358,6 +358,11 @@ const ATTESTED = {
   // (rpc 4254, Pi 4658, OpenAI 4400); the ceiling stays and Pi sits ON it.
   // Reattested to put "local" back on attach_to_work_item (the path it takes is on the session's own machine), paid for by
   // "the rest" -> "others" in `blockKind`'s description. Net 0 on every wrapper (rpc 4254, Pi 4658, OpenAI 4400).
+  // Rebased for the sprint scope of agent Todo reads: list_work_items takes `sprint` as a name, a list or "all" (it took one
+  // bare string before) and search_work_items gains it, one shared one-line description, plus a clause on each tool saying
+  // that a sprint is the default and where the scope is reported. A new public capability, not prose growth: an agent that
+  // does not know the default reads a scoped page as the whole board. Measured: +102 on every wrapper (rpc 4254 -> 4356,
+  // Pi 4658 -> 4760, OpenAI 4400 -> 4502), so the ceiling moves by exactly the Pi 102 and Pi sits 0 under it.
   // Rebased for send-later messages on send_to_session (rung 1: fields on the existing tool, no new tool). `at` (a string,
   // or null to cancel) and `scheduledId` (edit or cancel that send), and the clause that says so: "at (ISO) sends later;
   // scheduledId edits that send, at:null cancels." `message` leaves `required`, since cancelling a send names no text; the
@@ -370,10 +375,11 @@ const ATTESTED = {
   // "now or at `at` (ISO)" cost 17 on each wrapper (rpc 4271, Pi 4675, OpenAI 4417), and the ceiling moves by exactly that;
   // Pi sits ON it again. No dead prose was found to buy it back with: the one clause that repeats its own schema field,
   // "Choose employee by role/persona fit." on delegate_task, is pinned by that tool's own test.
-  // Both rebases above landed together, so the attested values carry both: +26 and +17 (rpc 4297, Pi 4701, OpenAI 4443).
-  rpc: { tokens: 4297, sha256: "48182481d383856e62cea4644f8bcca2fb73a6cae3f5fe61b8ed364a7c59448f" },
-  pi: { tokens: 4701, sha256: "88b11a259b8dc9d60ea63e56a1921352933e713e1f0df325497c6db43d1a9431" },
-  openai: { tokens: 4443, sha256: "1f986d2f283118a5eebfee266df82585461f017007b38f43302e8051f9df9eb5" },
+  // The three rebases above landed together, so the attested values carry all three: +102, +26 and +17 (rpc 4399,
+  // Pi 4803, OpenAI 4545).
+  rpc: { tokens: 4399, sha256: "6c0d283929a2572b8ad28ab429b5aaaf6bcc89ec717659892e50d2ecc06c1dc1" },
+  pi: { tokens: 4803, sha256: "7c457a0e9997da0f89181b072e87041164ff2ce75d2123eaa68821d0e64a8f82" },
+  openai: { tokens: 4545, sha256: "b6d42829d8e9d354ee0bda6d446507ae160ba2978ce27ed333b125b0f3a68aee" },
 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;

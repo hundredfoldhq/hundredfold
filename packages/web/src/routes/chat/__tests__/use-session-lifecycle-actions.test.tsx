@@ -5,8 +5,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { useSessionLifecycleActions } from '../use-session-lifecycle-actions'
 
 const mutation = vi.hoisted(() => ({ mutateAsync: vi.fn() }))
+const removeFromSessionsCache = vi.hoisted(() => vi.fn())
 
 vi.mock('@/hooks/use-sessions', () => ({
+  removeFromSessionsCache,
   useDeleteSession: () => mutation,
   useArchiveSession: () => mutation,
   useUnarchiveSession: () => mutation,
@@ -39,6 +41,72 @@ describe('useSessionLifecycleActions', () => {
 
     expect(result.current.deleteSession).toBe(first.deleteSession)
     expect(result.current.archiveSession).toBe(first.archiveSession)
+    expect(result.current.closeArchivedSession).toBe(first.closeArchivedSession)
     expect(result.current.unarchiveSession).toBe(first.unarchiveSession)
+  })
+})
+
+describe('closeArchivedSession: a session the gateway archived (its Todo finished)', () => {
+  function setup(selected: string | null, order: string[] = ['a', 'b', 'c']) {
+    const values = {
+      selectedIdRef: { current: selected },
+      pendingNavRef: { current: undefined as string | null | undefined },
+      sidebarOrderRef: { current: { sessionIds: order, employeeNames: [], employeeSessionMap: {} } },
+      sessionRows: order.map((id) => ({ id })),
+      tabs: { closeTabBySessionId: vi.fn() },
+      navigate: vi.fn(),
+      selectSession: vi.fn(),
+      removePane: vi.fn(),
+      setMenuOpen: vi.fn(),
+    }
+    const client = new QueryClient()
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    const { result } = renderHook(() => useSessionLifecycleActions(values), { wrapper })
+    return { values, result, client }
+  }
+
+  it('closes the pane and tab and leaves the cache and an unrelated selection alone', () => {
+    removeFromSessionsCache.mockClear()
+    const { values, result, client } = setup('a')
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    result.current.closeArchivedSession('c')
+    expect(removeFromSessionsCache).toHaveBeenCalledWith(client, ['c'])
+    expect(values.removePane).toHaveBeenCalledWith('c', null)
+    expect(values.tabs.closeTabBySessionId).toHaveBeenCalledWith('c')
+    expect(values.selectSession).not.toHaveBeenCalled()
+    expect(values.navigate).not.toHaveBeenCalled()
+    expect(invalidate).toHaveBeenCalled()
+    // A menu the person has open is theirs: only their own archive click closes it.
+    expect(values.setMenuOpen).not.toHaveBeenCalled()
+  })
+
+  it('moves the open chat to the fallback, replacing its history entry, as a manual archive does', () => {
+    const { values, result } = setup('b')
+    result.current.closeArchivedSession('b')
+    expect(values.pendingNavRef.current).toBe('c')
+    expect(values.removePane).toHaveBeenCalledWith('b', 'c')
+    expect(values.tabs.closeTabBySessionId).toHaveBeenCalledWith('b')
+    expect(values.selectSession).toHaveBeenCalledWith('c', { replace: true, navigateMobile: false })
+  })
+
+  it('goes home when the open chat was the only one', () => {
+    const { values, result } = setup('a', ['a'])
+    result.current.closeArchivedSession('a')
+    expect(values.pendingNavRef.current).toBeNull()
+    expect(values.navigate).toHaveBeenCalledWith('/', { replace: true })
+    expect(values.selectSession).not.toHaveBeenCalled()
+  })
+
+  it('exits exactly as the person archiving it does', async () => {
+    mutation.mutateAsync.mockResolvedValue({})
+    const manual = setup('b')
+    await manual.result.current.archiveSession('b')
+    const gateway = setup('b')
+    gateway.result.current.closeArchivedSession('b')
+    for (const key of ['removePane', 'selectSession', 'navigate'] as const) {
+      expect(gateway.values[key].mock.calls).toEqual(manual.values[key].mock.calls)
+    }
+    expect(gateway.values.tabs.closeTabBySessionId.mock.calls).toEqual(manual.values.tabs.closeTabBySessionId.mock.calls)
+    expect(gateway.values.pendingNavRef.current).toBe(manual.values.pendingNavRef.current)
   })
 })

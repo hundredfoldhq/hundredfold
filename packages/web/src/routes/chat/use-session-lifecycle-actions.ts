@@ -3,7 +3,7 @@ import type { NavigateFunction } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import type { SidebarOrder } from '@/components/chat/chat-sidebar-types'
 import { pickDeleteFallbackId } from '@/components/chat/session-delete-fallback'
-import { useArchiveSession, useDeleteSession, useUnarchiveSession } from '@/hooks/use-sessions'
+import { removeFromSessionsCache, useArchiveSession, useDeleteSession, useUnarchiveSession } from '@/hooks/use-sessions'
 import type { useChatTabs } from '@/hooks/use-chat-tabs'
 import { clearIntermediateMessages } from '@/lib/conversations'
 import { queryKeys } from '@/lib/query-keys'
@@ -48,9 +48,26 @@ function useDeleteAction({ selectedIdRef, pendingNavRef, removePane, setMenuOpen
   }, [closeTab, fallbackFor, mutation, navigate, pendingNavRef, qc, removePane, selectSession, selectedIdRef, setMenuOpen])
 }
 
-function useArchiveAction({ selectedIdRef, pendingNavRef, removePane, setMenuOpen, selectSession, navigate }: LifecycleOptions, closeTab: (id: string) => void, fallbackFor: (id: string) => string | null) {
-  const mutation = useArchiveSession()
+/** What an archived session leaves behind: its pane and tab go, and the selection moves off it if it was the one open. */
+function useArchivedExit({ pendingNavRef, removePane, setMenuOpen, selectSession, navigate }: LifecycleOptions, closeTab: (id: string) => void) {
   const qc = useQueryClient()
+  return useCallback((id: string, wasActive: boolean, fallback: string | null, byPerson = true) => {
+    removePane(id, fallback)
+    closeTab(id)
+    if (byPerson) setMenuOpen(false) // a menu the person has open is theirs, not the gateway's to close
+    if (wasActive && fallback) selectSession(fallback, { replace: true, navigateMobile: false })
+    else if (wasActive) {
+      pendingNavRef.current = null
+      void navigate('/', { replace: true })
+    }
+    void qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
+  }, [closeTab, navigate, pendingNavRef, qc, removePane, selectSession, setMenuOpen])
+}
+
+function useArchiveAction(options: LifecycleOptions, closeTab: (id: string) => void, fallbackFor: (id: string) => string | null) {
+  const { selectedIdRef, pendingNavRef } = options
+  const mutation = useArchiveSession()
+  const exit = useArchivedExit(options, closeTab)
   return useCallback(async (id: string) => {
     const wasActive = selectedIdRef.current === id
     const fallback = wasActive ? fallbackFor(id) : null
@@ -59,16 +76,22 @@ function useArchiveAction({ selectedIdRef, pendingNavRef, removePane, setMenuOpe
       if (wasActive) pendingNavRef.current = undefined
       return
     }
-    removePane(id, fallback)
-    closeTab(id)
-    setMenuOpen(false)
-    if (wasActive && fallback) selectSession(fallback, { replace: true, navigateMobile: false })
-    else if (wasActive) {
-      pendingNavRef.current = null
-      void navigate('/', { replace: true })
-    }
-    void qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
-  }, [closeTab, fallbackFor, mutation, navigate, pendingNavRef, qc, removePane, selectSession, selectedIdRef, setMenuOpen])
+    exit(id, wasActive, fallback)
+  }, [exit, fallbackFor, mutation, pendingNavRef, selectedIdRef])
+}
+
+/** A session the gateway archived on its own (its Todo finished): the same exit as an archive the person asked for. */
+function useArchivedByGateway(options: LifecycleOptions, closeTab: (id: string) => void, fallbackFor: (id: string) => string | null) {
+  const { selectedIdRef, pendingNavRef } = options
+  const qc = useQueryClient()
+  const exit = useArchivedExit(options, closeTab)
+  return useCallback((id: string) => {
+    removeFromSessionsCache(qc, [id])
+    const wasActive = selectedIdRef.current === id
+    const fallback = wasActive ? fallbackFor(id) : null
+    if (wasActive) pendingNavRef.current = fallback
+    exit(id, wasActive, fallback, false)
+  }, [exit, fallbackFor, pendingNavRef, qc, selectedIdRef])
 }
 
 function useUnarchiveAction({ setMenuOpen }: LifecycleOptions) {
@@ -95,6 +118,7 @@ export function useSessionLifecycleActions(options: LifecycleOptions) {
   ), [options.sessionRows, options.sidebarOrderRef])
   const deleteSession = useDeleteAction(options, closeTab, fallbackFor)
   const archiveSession = useArchiveAction(options, closeTab, fallbackFor)
+  const closeArchivedSession = useArchivedByGateway(options, closeTab, fallbackFor)
   const unarchiveSession = useUnarchiveAction(options)
-  return { deleteSession, archiveSession, unarchiveSession }
+  return { deleteSession, archiveSession, closeArchivedSession, unarchiveSession }
 }
