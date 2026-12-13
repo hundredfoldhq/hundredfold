@@ -1,0 +1,54 @@
+import { EXT_TO_LANG, MARKDOWN_EXTS, getExt } from "@/lib/file-language"
+
+/** How the viewer shows a file. Only `file` ever leaves the bytes unshown. */
+export type GatewayFileKind = "image" | "video" | "audio" | "markdown" | "text" | "file"
+
+/** The largest text the viewer reads and highlights; a bigger one is a file card with Save/Share. */
+export const TEXT_LIMIT_BYTES = 1024 * 1024
+
+const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "svg", "apng"])
+const VIDEO_EXTS = new Set(["mp4", "webm", "mov", "m4v", "ogv"])
+const AUDIO_EXTS = new Set(["mp3", "wav", "m4a", "ogg", "oga", "flac", "aac", "opus"])
+const TEXT_EXTS = new Set(["txt", "log", "csv", "tsv", "env", "conf", "cfg", "properties", "ndjson", "jsonl", "diff", "patch", ...Object.keys(EXT_TO_LANG)])
+
+function essence(mime: string | null | undefined): string {
+  return (mime ?? "").split(";")[0].trim().toLowerCase()
+}
+
+function kindFromExtension(name: string): GatewayFileKind {
+  const ext = getExt(name)
+  if (IMAGE_EXTS.has(ext)) return "image"
+  if (VIDEO_EXTS.has(ext)) return "video"
+  if (AUDIO_EXTS.has(ext)) return "audio"
+  if (MARKDOWN_EXTS.has(ext)) return "markdown"
+  return TEXT_EXTS.has(ext) ? "text" : "file"
+}
+
+const TEXT_APPLICATION = /^application\/(?:json|ld\+json|xml|yaml|x-yaml|toml|javascript|x-javascript|ecmascript|typescript|x-sh|x-ndjson|sql|graphql|x-httpd-php)$/
+const TEXT_SUFFIX = /\+(?:json|xml|yaml)$/
+const MEDIA_PREFIXES: ReadonlyArray<readonly [string, GatewayFileKind]> = [["image/", "image"], ["video/", "video"], ["audio/", "audio"]]
+const GENERIC_TYPES = new Set(["", "application/octet-stream", "binary/octet-stream"])
+
+function isTextType(type: string): boolean {
+  return type.startsWith("text/") || TEXT_APPLICATION.test(type) || TEXT_SUFFIX.test(type)
+}
+
+/**
+ * The kind of a file from the type the gateway served it with, falling back to the name's extension when the type
+ * says nothing (absent, or the generic `application/octet-stream`). The type wins over the name: a `.txt` served as
+ * `image/png` is a picture.
+ */
+export function gatewayFileKind(mime: string | null | undefined, name: string): GatewayFileKind {
+  const type = essence(mime)
+  if (GENERIC_TYPES.has(type)) return kindFromExtension(name)
+  const media = MEDIA_PREFIXES.find(([prefix]) => type.startsWith(prefix))
+  if (media) return media[1]
+  if (type === "text/markdown" || type === "text/x-markdown") return "markdown"
+  if (!isTextType(type)) return "file"
+  return MARKDOWN_EXTS.has(getExt(name)) ? "markdown" : "text"
+}
+
+/** The Prism language for a text file's name ("text" when it has none registered). */
+export function gatewayFileLanguage(name: string): string {
+  return EXT_TO_LANG[getExt(name)] ?? "text"
+}

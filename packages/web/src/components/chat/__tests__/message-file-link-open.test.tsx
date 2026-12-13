@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { formatMessage } from "../chat-messages"
 import { inFileLinkSession } from "../file-link-session-context"
+import { MemoryRouter, useLocation } from "react-router-dom"
 import { FileOpenContext, type OpenFile } from "../file-open-context"
 
 function renderLink(openFile: OpenFile | null) {
@@ -46,5 +47,27 @@ describe("chat file links", () => {
     const link = renderLink(null)
     expect(fireEvent.click(link)).toBe(true)
     expect(link.getAttribute("title")).toBe("Open /srv/work/report.md in a new tab")
+  })
+
+  it("open the /file page in this window, a history entry, where nothing provides an opener but a router exists", () => {
+    function Where() {
+      return <span data-testid="where">{useLocation().pathname}{useLocation().search}</span>
+    }
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+    render(
+      <MemoryRouter initialEntries={["/todos/MAR-1"]}>
+        <FileOpenContext.Provider value={null}>
+          {inFileLinkSession("chat-1", formatMessage("see `/srv/work/report.md`"))}
+        </FileOpenContext.Provider>
+        <Where />
+      </MemoryRouter>,
+    )
+    const link = screen.getByRole("link", { name: "/srv/work/report.md" })
+    expect(link.getAttribute("title")).toBe("Open /srv/work/report.md")
+    expect(fireEvent.click(link)).toBe(false)
+    expect(screen.getByTestId("where").textContent).toBe("/file?path=%2Fsrv%2Fwork%2Freport.md&session=chat-1")
+    // A modified click is still the browser's.
+    expect(fireEvent.click(link, { metaKey: true })).toBe(true)
+    vi.unstubAllGlobals()
   })
 })

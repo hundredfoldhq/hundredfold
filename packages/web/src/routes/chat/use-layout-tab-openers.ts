@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { hasTodoBoardOpenParam, hasTodosOpenIntent, todoBoardOpenIntent, withoutOpenIntent } from '@/lib/todos-tab-entry'
+import { hasTodoBoardOpenParam, hasTodosOpenIntent, hasViewOpenParam, todoBoardOpenIntent, viewOpenIntent, withoutOpenIntent, withoutViewIntent } from '@/lib/todos-tab-entry'
+import { VIEW_ENTRY_STATE, viewHref, type GatewayFileRef } from '@/lib/gateway-file'
 import { todoPath } from '@/lib/todo-id'
 import type { Message } from '@/lib/conversations'
 import { resolveDeepLink } from '@/components/chat/chat-route-helpers'
-import type { OpenImage, OpenSubagent, OpenTodo, PinTodoBoardTab } from '@/components/chat/file-open-context'
+import type { OpenSubagent, OpenTodo, OpenViewTab, PinTodoBoardTab } from '@/components/chat/file-open-context'
 import type { useSplitWorkingSet } from './layout/use-split-working-set'
 
 type SplitWorkingSet = ReturnType<typeof useSplitWorkingSet>
@@ -34,11 +35,11 @@ export function useTodoTabOpener(openTodo: SplitWorkingSet['openTodo'], mobile: 
 }
 
 /**
- * A picture opened as a tab beside the chat that showed it. False on a phone, or with no chat on screen to open
- * it beside, which hands the click back to the picture's own link (a new browser tab).
+ * A gateway file opened as a tab beside the chat that showed it. False on a phone, or with no chat on screen to open
+ * it beside, which has `useOpenGatewayFile` push the viewer's full-screen route instead.
  */
-export function useImageTabOpener(openImage: SplitWorkingSet['openImage'], mobile: boolean): OpenImage {
-  return useCallback((image, sessionId) => !mobile && openImage(sessionId, image), [mobile, openImage])
+export function useViewTabOpener(openView: SplitWorkingSet['openView'], mobile: boolean): OpenViewTab {
+  return useCallback((file, sessionId) => !mobile && openView(sessionId, file), [mobile, openView])
 }
 
 /**
@@ -113,6 +114,41 @@ export function useTodosOpenIntent(open: () => boolean, ready: boolean, failed =
     if (ready && open()) return
     void navigate({ pathname: location.pathname, search: withoutOpenIntent(location.search), hash: location.hash }, { replace: true, state: location.state })
   }, [failed, intent, location.hash, location.pathname, location.search, location.state, navigate, open, ready])
+}
+
+/**
+ * What a view link asks for now: `'hold'` while the layout may still load (a link waits until it can take the tab, or
+ * never will: `failed`); else the file to land on in the full-screen viewer because no tab took it; else null, which
+ * is the link done (opened, or naming nothing the viewer accepts).
+ */
+function resolveViewIntent(file: GatewayFileRef | null, ready: boolean, failed: boolean, open: (file: GatewayFileRef) => boolean): 'hold' | GatewayFileRef | null {
+  if (file && !ready && !failed) return 'hold'
+  const opened = file !== null && ready && open(file)
+  return file && !opened ? file : null
+}
+
+/**
+ * The `?open=view&src=&name=` link (lib/todos-tab-entry.ts): an intent to open a gateway file as a tab, consumed once.
+ * `open` runs when the layout can take the tab (`ready`) and says whether it did; the parameters are dropped in place,
+ * so a reload or the browser's back never replays them. A link the layout cannot take (a phone, no chat on screen, a
+ * session list that failed) lands on the full-screen viewer instead, in place of the address, so the file is never
+ * silently dropped. A link naming no file the viewer accepts opens nothing and is dropped all the same.
+ */
+export function useViewOpenIntent(open: (file: GatewayFileRef) => boolean, ready: boolean, failed = false) {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const consumed = useRef<string | null>(null)
+  const key = hasViewOpenParam(location.search) ? location.search : null
+  useEffect(() => {
+    if (key === null) consumed.current = null
+    if (key === null || consumed.current === key) return
+    const step = resolveViewIntent(viewOpenIntent(key), ready, failed, open)
+    if (step === 'hold') return
+    consumed.current = key
+    const rest = { pathname: location.pathname, search: withoutViewIntent(location.search), hash: location.hash }
+    if (step) void navigate(viewHref(step), { replace: true, state: VIEW_ENTRY_STATE })
+    else void navigate(rest, { replace: true, state: location.state })
+  }, [failed, key, location.hash, location.pathname, location.search, location.state, navigate, open, ready])
 }
 
 /**

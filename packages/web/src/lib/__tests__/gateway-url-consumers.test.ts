@@ -10,7 +10,7 @@ afterEach(() => {
 })
 
 describe("gateway URL consumers", () => {
-  it("builds attachment URLs from the active profile", () => {
+  it("builds attachment addresses root-relative, so the transport (not the page) decides where they go", () => {
     restoreTransport = installGatewayTransport(createBrowserGatewayTransport({
       origin: "https://qa-a.example:7779",
       request: vi.fn(),
@@ -18,7 +18,7 @@ describe("gateway URL consumers", () => {
     }))
 
     expect(api.workItemAttachmentUrl("TSK-12", "attachment 1")).toBe(
-      "https://qa-a.example:7779/api/work-items/TSK-12/attachments/attachment%201",
+      "/api/work-items/TSK-12/attachments/attachment%201",
     )
   })
 })

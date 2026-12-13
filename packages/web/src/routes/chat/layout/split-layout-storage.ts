@@ -7,6 +7,12 @@ import {
   type SplitLayout,
 } from './split-layout'
 import { isMalformedTodoBoardTabId } from './tab-kind'
+import { isMalformedViewTabId } from './view-tab'
+
+/** A stored tab id that names something no tab can show: nothing a restored layout should keep. */
+function isMalformedTabId(tabId: string): boolean {
+  return isMalformedTodoBoardTabId(tabId) || isMalformedViewTabId(tabId)
+}
 
 /** Its own key: the upstream working set keeps `hundredfold-chat-working-set`, which this layout also
  * writes (as its projection) so the two never disagree about membership. */
@@ -31,7 +37,7 @@ function reviveGroup(value: Record<string, unknown>, id: string, seenSessions: S
   const tabs: string[] = []
   for (const tab of Array.isArray(value.tabs) ? value.tabs : []) {
     const sessionId = typeof tab === 'string' ? tab.trim() : ''
-    if (!sessionId || seenSessions.has(sessionId) || isMalformedTodoBoardTabId(sessionId)) continue
+    if (!sessionId || seenSessions.has(sessionId) || isMalformedTabId(sessionId)) continue
     seenSessions.add(sessionId)
     tabs.push(sessionId)
   }

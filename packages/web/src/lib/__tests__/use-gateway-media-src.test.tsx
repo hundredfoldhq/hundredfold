@@ -70,6 +70,26 @@ describe("useGatewayMediaSrc", () => {
     expect(revoked).toContain("blob:test/0")
   })
 
+  it("takes the absolute form of a gateway file on the active gateway's origin through the transport too, reduced to its path with its query", async () => {
+    setNative()
+    const request = vi.fn(async () => png())
+    restore = installGatewayTransport(nativeTransport(request))
+    const { result } = renderHook(() => useGatewayMediaSrc("https://gw.example/api/work-items/MAR-1/attachments/wia_0123456789ab?thumb=1"))
+    await waitFor(() => expect(result.current.src).toBe("blob:test/0"))
+    expect(request).toHaveBeenCalledWith("/api/work-items/MAR-1/attachments/wia_0123456789ab?thumb=1", {})
+  })
+
+  it("leaves an absolute URL on another origin, or one that is not a gateway file, alone in the native shell", () => {
+    setNative()
+    const request = vi.fn(async () => png())
+    restore = installGatewayTransport(nativeTransport(request))
+    for (const url of ["https://other.example/api/files/a", "https://gw.example/api/sessions", "https://gw.example/api/files/../x", "//gw.example/api/files/a"]) {
+      const { result } = renderHook(() => useGatewayMediaSrc(url))
+      expect(result.current).toEqual({ src: url, failed: false })
+    }
+    expect(request).not.toHaveBeenCalled()
+  })
+
   it("reports failure when the gateway answers an error status", async () => {
     setNative()
     restore = installGatewayTransport(nativeTransport(async () => new Response("nope", { status: 404 })))

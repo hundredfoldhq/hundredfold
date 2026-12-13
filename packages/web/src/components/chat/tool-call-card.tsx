@@ -1,8 +1,8 @@
 import { useState, type MouseEvent, type ReactNode } from 'react'
 import { AlertTriangle, Check, ChevronDown, Circle, Copy, ExternalLink, Loader2 } from '@/components/ui/icon'
 import { useFileLinkSession } from './file-link-session-context'
-import { useOpenImage } from './file-open-context'
-import { isImageTabUrl } from '@/routes/chat/layout/image-tab'
+import { useOpenGatewayFile } from './file-open-context'
+import { gatewayFileRef } from '@/lib/gateway-file'
 import { renderPathLink } from './message-file-link'
 import { splitImagePaths } from '@/lib/image-path-links'
 import { api } from '@/lib/api'
@@ -471,22 +471,19 @@ function ViewerTile({ image, openInApp, children }: { image: ToolImageView; open
   )
 }
 
-/** Where a plain click on a picture goes first: a tab of the app, beside the chat that showed it. */
+/** Where a plain click on a picture goes first: inside the app, as a tab beside the chat that showed it or as the full-screen viewer. */
 function useOpenInApp(image: ToolImageView): ((event: MouseEvent) => void) | undefined {
-  const openImage = useOpenImage()
-  const sessionId = useFileLinkSession()
-  if (!openImage || !isImageTabUrl(image.url)) return undefined
-  return (event) => {
-    // A modified or middle click is the reader asking for a browser tab: the link does that.
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
-    if (openImage({ url: image.url, name: image.name }, sessionId)) event.preventDefault()
-  }
+  const openFile = useOpenGatewayFile()
+  const file = gatewayFileRef(image.url, image.name)
+  if (!file) return undefined
+  // A modified or middle click is the reader asking for a browser tab: the opener leaves it, and the link does that.
+  return (event) => { openFile(file, event) }
 }
 
 /**
- * One picture a call returned. A click opens the picture, full size, as a tab of the app beside the chat. Where the
- * app cannot (a phone, no chat on screen) the thumbnail is a link that opens it in a browser tab: the gateway serves
- * it to a signed-in reader, so the tab needs nothing the page has not got.
+ * One picture a call returned. A click opens the picture, full size, inside the app: a tab beside the chat, or the
+ * full-screen viewer on a phone. The thumbnail stays a link to the picture itself, which a modified or middle click
+ * opens in a browser tab.
  */
 function ToolImageTile({ image }: { image: ToolImageView }) {
   const media = useGatewayMediaSrc(image.url)

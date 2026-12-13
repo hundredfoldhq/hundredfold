@@ -4,6 +4,7 @@ import { ExternalLink, ArrowLeft } from "@/components/ui/icon";
 import { useTheme } from "@/routes/providers";
 import { buildFileReadRequest } from "@/lib/file-read-request";
 import { authFetch } from "@/lib/auth";
+import { isInstalledApp } from "@/lib/app-shell";
 import { EXT_TO_LANG, MARKDOWN_EXTS, getExt } from "@/lib/file-language";
 import { BinaryFilePreview, FileErrorNotice, formatSize } from "./file-view-notices";
 /** What the scoped knowledge and managed-file readers return. */
@@ -225,7 +226,7 @@ export function FileView({
           ) : (
             <span />
           )}
-          {popOutUrl ? (
+          {popOutUrl && !isInstalledApp() ? (
             <a
               href={popOutUrl}
               target="_blank"

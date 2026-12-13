@@ -3,10 +3,12 @@
  * link to it is a link to that route carrying a one-shot intent: the page opens (or focuses) the
  * tab, then drops the parameter, so a reload or a copied address never replays it.
  *
- * A Todo's sub-board as a pinned tab is asked for the same way: `/?open=todo-board:<id>`.
+ * A Todo's sub-board as a pinned tab is asked for the same way: `/?open=todo-board:<id>`, and a gateway file (an
+ * attachment) as a view tab with `/?open=view&src=<address>&name=<name>`.
  */
 
 import { isTodoId } from './todo-id'
+import { gatewayFileRef, type GatewayFileRef } from './gateway-file'
 
 export const OPEN_PARAM = 'open'
 const OPEN_TODOS = 'todos'
@@ -44,6 +46,37 @@ export function hasTodosOpenIntent(search: string): boolean {
 export function withoutOpenIntent(search: string): string {
   const params = new URLSearchParams(search)
   params.delete(OPEN_PARAM)
+  const rest = params.toString()
+  return rest ? `?${rest}` : ''
+}
+
+const OPEN_VIEW = 'view'
+const VIEW_PARAMS = ['src', 'name'] as const
+
+/** The chat route, asking for a gateway file as a tab. */
+export function viewTabHref(file: GatewayFileRef): string {
+  return `/?${new URLSearchParams({ [OPEN_PARAM]: OPEN_VIEW, src: file.url, name: file.name }).toString()}`
+}
+
+/** Whether the query string carries a view link at all, valid or not: a link naming no file the viewer accepts is still
+ * an intent the page consumes (drops from the address), though it opens nothing. */
+export function hasViewOpenParam(search: string): boolean {
+  return new URLSearchParams(search).get(OPEN_PARAM) === OPEN_VIEW
+}
+
+/** The gateway file the query string asks to open as a tab, if it asks for one and the address is one the viewer accepts. */
+export function viewOpenIntent(search: string): GatewayFileRef | null {
+  if (!hasViewOpenParam(search)) return null
+  const params = new URLSearchParams(search)
+  const src = params.get('src')
+  return src ? gatewayFileRef(src, params.get('name') ?? undefined) : null
+}
+
+/** The query string once a view intent is consumed: its three parameters go, everything else stays. */
+export function withoutViewIntent(search: string): string {
+  const params = new URLSearchParams(search)
+  params.delete(OPEN_PARAM)
+  for (const key of VIEW_PARAMS) params.delete(key)
   const rest = params.toString()
   return rest ? `?${rest}` : ''
 }

@@ -1,6 +1,9 @@
 import { useRef, useState } from "react"
 import { Download, Play } from "@/components/ui/icon"
 import { cn } from "@/lib/utils"
+import { isInstalledApp } from "@/lib/app-shell"
+import { gatewayFileRef, type GatewayFileRef } from "@/lib/gateway-file"
+import { canSaveFiles, saveGatewayFile } from "@/lib/save-gateway-file"
 
 type VideoQuality = "low" | "original"
 
@@ -28,7 +31,28 @@ function playbackSource(src: string, quality: VideoQuality): string {
   })
 }
 
-export function VideoPlayer({ src, name, className }: { src: string; name: string; className?: string }) {
+/**
+ * The control that saves the video. A browser tab downloads it with a plain link; an installed app has no download
+ * to follow (the link would leave the app), so Save/Share fetches the gateway file and hands it to the platform.
+ */
+function SaveVideo({ src, name, file }: { src: string; name: string; file: GatewayFileRef | null }) {
+  const className = "focus-outline grid size-10 place-items-center rounded-[var(--radius-md)] bg-[var(--material-thick-opaque)] text-[var(--text-primary)] shadow-[var(--shadow-overlay)] outline-none transition-transform active:scale-[0.96]"
+  if (!isInstalledApp()) {
+    return (
+      <a href={sourceWith(src, { quality: null, poster: null, download: "1" })} download={name} aria-label={`Download ${name}`} className={className}>
+        <Download size={17} aria-hidden />
+      </a>
+    )
+  }
+  if (!file || !canSaveFiles()) return null
+  return (
+    <button type="button" aria-label={`Save ${name}`} onClick={() => void saveGatewayFile(file)} className={className}>
+      <Download size={17} aria-hidden />
+    </button>
+  )
+}
+
+export function VideoPlayer({ src, name, className, saveRef }: { src: string; name: string; className?: string; saveRef?: GatewayFileRef }) {
   const [quality, setQuality] = useState<VideoQuality>("low")
   const [playing, setPlaying] = useState(false)
   const [posterFailed, setPosterFailed] = useState(false)
@@ -117,14 +141,7 @@ export function VideoPlayer({ src, name, className }: { src: string; name: strin
             <option value="original">Original</option>
           </select>
         )}
-        <a
-          href={sourceWith(src, { quality: null, poster: null, download: "1" })}
-          download={name}
-          aria-label={`Download ${name}`}
-          className="focus-outline grid size-10 place-items-center rounded-[var(--radius-md)] bg-[var(--material-thick-opaque)] text-[var(--text-primary)] shadow-[var(--shadow-overlay)] outline-none transition-transform active:scale-[0.96]"
-        >
-          <Download size={17} aria-hidden />
-        </a>
+        <SaveVideo src={src} name={name} file={saveRef ?? gatewayFileRef(src, name)} />
       </div>
     </div>
   )

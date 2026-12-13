@@ -4,7 +4,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { installGatewayTransport } from '@/lib/gateway-transport'
 import { MessageMedia } from '../message-media'
 import { FileLinkSessionContext } from '../file-link-session-context'
-import { ImageOpenContext, type OpenImage } from '../file-open-context'
+import { ViewTabOpenContext, type OpenViewTab } from '../file-open-context'
 import { FALLBACK_RATIO } from '../media-dimensions'
 import { stripAttachedFilesBlock } from '@/lib/conversations'
 import type { MediaAttachment } from '@/lib/conversations'
@@ -44,7 +44,7 @@ describe('MessageMedia (multi-file)', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('offers the lightbox picture in a new tab, as the picture rather than a download', () => {
+  it('offers the lightbox picture as a link to the picture itself, rather than a download', () => {
     render(<MessageMedia media={mixed} isUser={false} />)
     fireEvent.click(screen.getByLabelText('Open one.png'))
     const link = screen.getByTestId('attachment-lightbox-new-tab') as HTMLAnchorElement
@@ -54,12 +54,12 @@ describe('MessageMedia (multi-file)', () => {
   })
 
   it('opens the lightbox picture as a tab of the app beside its chat, and closes the viewer', () => {
-    const openImage = vi.fn<OpenImage>(() => true)
+    const openImage = vi.fn<OpenViewTab>(() => true)
     render(
       <FileLinkSessionContext.Provider value="chat-1">
-        <ImageOpenContext.Provider value={openImage}>
+        <ViewTabOpenContext.Provider value={openImage}>
           <MessageMedia media={mixed} isUser={false} />
-        </ImageOpenContext.Provider>
+        </ViewTabOpenContext.Provider>
       </FileLinkSessionContext.Provider>,
     )
     fireEvent.click(screen.getByLabelText('Open one.png'))
@@ -71,11 +71,11 @@ describe('MessageMedia (multi-file)', () => {
   })
 
   it('keeps the viewer open and the browser-tab link when the app has no tab for the picture', () => {
-    const openImage = vi.fn<OpenImage>(() => false)
+    const openImage = vi.fn<OpenViewTab>(() => false)
     render(
-      <ImageOpenContext.Provider value={openImage}>
+      <ViewTabOpenContext.Provider value={openImage}>
         <MessageMedia media={mixed} isUser={false} />
-      </ImageOpenContext.Provider>,
+      </ViewTabOpenContext.Provider>,
     )
     fireEvent.click(screen.getByLabelText('Open one.png'))
     expect(fireEvent.click(screen.getByTestId('attachment-lightbox-new-tab'))).toBe(true)

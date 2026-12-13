@@ -1,4 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react"
+import { useOpenGatewayFile } from "@/components/chat/file-open-context"
+import { gatewayFileRef } from "@/lib/gateway-file"
 import { FileText, Image as ImageIcon, Paperclip, X } from "@/components/ui/icon"
 import { api, type WorkItemAttachmentWire } from "@/lib/api"
 import { useFileDrop } from "@/hooks/use-file-drop"
@@ -59,15 +61,22 @@ export function AttachmentsSection({
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const preview = useAttachmentPreview()
+  const openFile = useOpenGatewayFile()
   const { attach, operatorControls } = useTodoCapabilities()
   // A same-name re-attach supersedes the earlier row: the strip shows the
   // current files, and the replaced versions wait in a collapsed list below
-  // (still downloadable, removable — removing the current one brings the
+  // (still openable, removable — removing the current one brings the
   // previous version back).
   const itemRows = attachments.filter((attachment) => attachment.commentId === null)
   const itemLevel = itemRows.filter((attachment) => !attachment.supersededBy)
   const earlierVersions = itemRows.filter((attachment) => attachment.supersededBy)
   const previewable = itemLevel.filter((attachment) => preview.canPreview(attachment))
+
+  // A plain tap opens the file in the app's viewer (Save/Share is there); a modified or middle click is the link's own, a browser tab.
+  const openAttachment = (attachment: WorkItemAttachmentWire, event: Parameters<typeof openFile>[1]) => {
+    const file = gatewayFileRef(api.workItemAttachmentUrl(attachment.workItemId, attachment.id), attachment.filename)
+    if (file) openFile(file, event)
+  }
 
   // A member can add to a Todo they can comment on, but the gateway has no member route that removes a file.
   const removeButton = (attachment: WorkItemAttachmentWire, className: string) => !operatorControls ? null : (
@@ -116,9 +125,11 @@ export function AttachmentsSection({
               >
                 <a
                   href={api.workItemAttachmentUrl(attachment.workItemId, attachment.id)}
-                  download={attachment.filename}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(event) => openAttachment(attachment, event)}
                   data-testid={`attachment-chip-${attachment.id}`}
-                  aria-label={`Download ${attachment.filename}`}
+                  aria-label={`Open ${attachment.filename}`}
                   className="focus-outline flex min-w-0 items-center gap-2 rounded-lg outline-none"
                 >
                   <span className="grid size-6 flex-none place-items-center rounded-[7px] bg-[var(--fill-secondary)] text-[var(--text-tertiary)]">
@@ -140,8 +151,10 @@ export function AttachmentsSection({
               <li key={attachment.id} className="group/att flex items-center gap-2" data-testid={`attachment-earlier-${attachment.id}`}>
                 <a
                   href={api.workItemAttachmentUrl(attachment.workItemId, attachment.id)}
-                  download={attachment.filename}
-                  aria-label={`Download earlier version of ${attachment.filename}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(event) => openAttachment(attachment, event)}
+                  aria-label={`Open earlier version of ${attachment.filename}`}
                   className="focus-outline min-w-0 truncate rounded-md text-[var(--text-secondary)] outline-none hover:text-[var(--text-primary)]"
                 >
                   {attachment.filename}

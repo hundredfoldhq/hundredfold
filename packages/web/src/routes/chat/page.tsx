@@ -49,7 +49,7 @@ const FileView = lazy(() =>
   import('@/components/chat/file-view').then((m) => ({ default: m.FileView })),
 )
 import { LayoutOpenProviders, type OpenFile } from '@/components/chat/file-open-context'
-import { useEmployeeDeepLink, useNewChatTabHandlers, useNewChatTabOpener, sessionListFailed, useImageTabOpener, useSubagentTabOpener, useTodoBoardTabPinner, useTodoTabOpener } from './use-layout-tab-openers'
+import { useEmployeeDeepLink, useNewChatTabHandlers, useNewChatTabOpener, sessionListFailed, useViewOpenIntent, useViewTabOpener, useSubagentTabOpener, useTodoBoardTabPinner, useTodoTabOpener } from './use-layout-tab-openers'
 import { restoresPhoneTodos, usePhoneTodosHistory, useTodosTabPage } from './use-todos-tab-page'
 import { fileBackPlan } from './file-back'
 import { ShortcutOverlay } from '@/components/chat/shortcut-overlay'
@@ -59,6 +59,7 @@ import { useKeyboardShortcuts, type ShortcutDef } from '@/hooks/use-keyboard-sho
 import { buildShortcuts } from '@/lib/shortcut-catalog'
 import { useDuplicateSession, useSessions } from '@/hooks/use-sessions'
 import type { Message } from '@/lib/conversations'
+import type { GatewayFileRef } from '@/lib/gateway-file'
 import { useSettings } from '@/routes/settings-provider'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query-keys'
@@ -471,7 +472,10 @@ function ChatPage() {
   }, [chatTabs, viewport.mobile, workingSet])
   const openTodo = useTodoTabOpener(workingSet.openTodo, viewport.mobile)
   const openSubagent = useSubagentTabOpener(workingSet.openSubagent, viewport.mobile)
-  const openImage = useImageTabOpener(workingSet.openImage, viewport.mobile)
+  const openView = useViewTabOpener(workingSet.openView, viewport.mobile)
+  // `/?open=view&src=` (the viewer page's "Open in a tab"): a view tab beside the focused chat, once the layout is ready.
+  const openViewFromIntent = useCallback((file: GatewayFileRef) => !viewport.mobile && workingSet.openView(selectedIdRef.current, file), [viewport.mobile, workingSet])
+  useViewOpenIntent(openViewFromIntent, workingSet.hydrated, sessionListFailed(sessionsQuery))
   // A sub-board pinned as a tab: the route follows to the chat of the pane that takes it, as it does for the Todos tab, or the page draws its composer over the tab.
   const pinTodoBoardTab = useCallback((todoId: string): boolean => {
     const chat = routeChatForTodoBoardOpen(workingSet.split.layout, todoId)
@@ -1000,7 +1004,7 @@ function ChatPage() {
   const chatless = !viewport.mobile && !committedId && isChatlessLayout(workingSet.split.layout)
   const desktopMultiPane = chatTabs.activeTab?.kind !== 'file' && !awaitingOpen && !viewport.mobile && (chatless || deriveChatGridIds({ sessionIds: gridPaneKeys, primaryPaneKey: paneKey, primarySessionId: committedId, pickerPaneKey: pickerPane?.paneKey }).length > 1 || hasTabbedGroup(workingSet.split.layout))
   return (
-    <LayoutOpenProviders file={openFile} image={openImage} todo={openTodo} subagent={openSubagent} session={handleOpenChat} todos={openTodosTab} todoBoard={pinTodoBoard}>
+    <LayoutOpenProviders file={openFile} view={openView} todo={openTodo} subagent={openSubagent} session={handleOpenChat} todos={openTodosTab} todoBoard={pinTodoBoard}>
     <NavSurfaceProvider surface={todosFocused ? 'todos' : 'chat'} onShowChat={showChat}>
     <PageLayout chromeless>
       <div className="flex overflow-hidden h-full">

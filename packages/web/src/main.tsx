@@ -40,6 +40,7 @@ const PluginsSettingsPage = lazyRoute(() => import('./routes/settings/plugins/pa
 const SkillsPage = lazyRoute(() => import('./routes/skills/page'), 'skills')
 const SkillDetailPage = lazyRoute(() => import('./routes/skills/detail'), 'skill-detail')
 const FilePage = lazyRoute(() => import('./routes/file/page'), 'file')
+const ViewPage = lazyRoute(() => import('./routes/view/page'), 'view')
 const MorePage = lazyRoute(() => import('./routes/more/page'), 'more')
 const InvitePage = lazyRoute(() => import('./routes/auth/invite-page'), 'invite')
 const ResetPage = lazyRoute(() => import('./routes/auth/reset-page'), 'reset')
@@ -132,6 +133,7 @@ const routeElements: Partial<Record<AppRouteId, ReactNode>> = {
   "skills-list": <SkillsPage />,
   "skill-detail": <SkillDetailPage />,
   file: <FilePage />,
+  view: <ViewPage />,
   more: <MorePage />,
 }
 

@@ -1,6 +1,8 @@
 import React, { useState } from 'react'
 import { isTodoId, TODO_ID_MENTION_SOURCE } from '@/lib/todo-id'
 import { TodoMention } from '@/components/todo-mention'
+import { InAppLink } from '@/components/in-app-link'
+import { gatewayFileRef } from '@/lib/gateway-file'
 import { ChevronDown } from '@/components/ui/icon'
 import { CodeBlock, parseFenceLang } from '@/components/chat/message-code-block'
 import { FILE_PATH_CORE, isFilePath, renderPathLink } from '@/components/chat/message-file-link'
@@ -31,7 +33,8 @@ function InlineCode({ children }: { children: string }) {
 
 function safeMarkdownHref(href: string): string | null {
   const trimmed = href.trim()
-  return /^(https?:\/\/|mailto:)/i.test(trimmed) ? trimmed : null
+  // A gateway file by its own address (`/api/files/<id>`) is a link too: it opens in the app's viewer.
+  return /^(https?:\/\/|mailto:)/i.test(trimmed) || gatewayFileRef(trimmed) ? trimmed : null
 }
 
 const IMAGE_FILE_RE = /\.(?:png|jpe?g|gif|webp)$/i
@@ -64,29 +67,17 @@ function inlineFormat(text: string): React.ReactNode {
       const href = safeMarkdownHref(match[2])
       parts.push(href
         ? (
-          <a
-            key={match.index}
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-[var(--system-blue)] underline underline-offset-2"
-          >
+          <InAppLink key={match.index} href={href} className="text-[var(--system-blue)] underline underline-offset-2">
             {match[1]}
-          </a>
+          </InAppLink>
         )
         : match[1])
     } else if (match[3]) {
       // Bare URL
       parts.push(
-        <a
-          key={match.index}
-          href={match[3]}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-[var(--system-blue)] underline underline-offset-2"
-        >
+        <InAppLink key={match.index} href={match[3]} className="text-[var(--system-blue)] underline underline-offset-2">
           {match[3]}
-        </a>
+        </InAppLink>
       )
     } else if (match[4]) {
       parts.push(<strong key={match.index} className="font-[var(--weight-bold)]">{inlineFormat(match[5])}</strong>)

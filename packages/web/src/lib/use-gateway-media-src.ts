@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { authFetch } from "@/lib/auth"
 import { gatewayTransport } from "@/lib/gateway-transport"
 import { nativeBridge } from "@/platform/native-bridge"
+import { gatewayFileRef, sameOriginPath } from "@/lib/gateway-file"
 
 /**
  * The native shell serves the bundled dashboard from its own origin under a CSP that
@@ -27,9 +28,15 @@ function remember(key: string, blob: Blob): void {
   }
 }
 
-/** True when `url` is a gateway path that the page cannot load by itself. */
-function needsTransport(url: string | undefined): url is string {
-  return !!url && nativeBridge() !== undefined && url.startsWith("/") && !url.startsWith("//")
+/**
+ * The root-relative path the native transport fetches for `url`, or undefined when the page can load it by itself.
+ * A root-relative path is one; so is the absolute form of a gateway file on the active gateway's own origin (an
+ * address a caller built with the transport's `httpUrl`), reduced to its path with its query kept.
+ */
+function transportPath(url: string | undefined): string | undefined {
+  if (!url || nativeBridge() === undefined) return undefined
+  if (url.startsWith("/")) return url.startsWith("//") ? undefined : url
+  return gatewayFileRef(url) ? sameOriginPath(url) ?? undefined : undefined
 }
 
 export interface GatewayMediaSrc {
@@ -53,14 +60,15 @@ export function newTabHref(url: string, media: GatewayMediaSrc): string | undefi
 }
 
 export function useGatewayMediaSrc(url: string | undefined): GatewayMediaSrc {
-  const viaTransport = needsTransport(url)
+  const path = transportPath(url)
+  const viaTransport = path !== undefined
   const [state, setState] = useState<{ url?: string; src?: string; failed: boolean }>({ failed: false })
 
   useEffect(() => {
-    if (!viaTransport || !url) return
+    if (!path || !url) return
     let cancelled = false
     let objectUrl: string | undefined
-    const key = `${gatewayTransport().profile.id}${url}`
+    const key = `${gatewayTransport().profile.id}${path}`
     const publish = (blob: Blob) => {
       objectUrl = URL.createObjectURL(blob)
       if (cancelled) URL.revokeObjectURL(objectUrl)
@@ -70,7 +78,7 @@ export function useGatewayMediaSrc(url: string | undefined): GatewayMediaSrc {
     if (cached) {
       publish(cached)
     } else {
-      authFetch(url)
+      authFetch(path)
         .then(async (res) => {
           if (!res.ok) throw new Error(String(res.status))
           const blob = await res.blob()
@@ -86,7 +94,7 @@ export function useGatewayMediaSrc(url: string | undefined): GatewayMediaSrc {
       // blob URL back if this url returns before the next fetch lands.
       setState({ failed: false })
     }
-  }, [url, viaTransport])
+  }, [url, path])
 
   if (!viaTransport) return { src: url, failed: false }
   // A result belongs to the url it was fetched for; until the new one lands there is no src.

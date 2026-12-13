@@ -187,7 +187,7 @@ describe("ImageLightbox gateway media", () => {
     expect(screen.getByLabelText("Download shot.png").getAttribute("href")).toBe("/api/files/lightbox-img")
   })
 
-  it("shows the blob for the image and download link in the native shell", async () => {
+  it("shows the blob for the image in the native shell, which has no download link to follow: a blob link there leaves the app", async () => {
     setNative()
     vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:shell/lightbox")
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
@@ -195,9 +195,33 @@ describe("ImageLightbox gateway media", () => {
     try {
       render(<ImageLightbox image={item} gallery={[item]} onNavigate={vi.fn()} onClose={vi.fn()} />)
       await waitFor(() => expect(previewImage().getAttribute("src")).toBe("blob:shell/lightbox"))
-      expect(screen.getByLabelText("Download shot.png").getAttribute("href")).toBe("blob:shell/lightbox")
+      expect(screen.queryByLabelText("Download shot.png")).toBeNull()
     } finally {
       restore()
+    }
+  })
+
+  it("in the native shell offers Save through the platform's share sheet where it can share files", async () => {
+    setNative()
+    const share = vi.fn(async () => {})
+    Object.defineProperty(navigator, "share", { value: share, configurable: true })
+    Object.defineProperty(navigator, "canShare", { value: () => true, configurable: true })
+    vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:shell/lightbox")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+    const restore = transport(async () => new Response(new Blob(["png"], { type: "image/png" }), { status: 200 }))
+    try {
+      render(<ImageLightbox image={item} gallery={[item]} onNavigate={vi.fn()} onClose={vi.fn()} />)
+      await waitFor(() => expect(previewImage().getAttribute("src")).toBe("blob:shell/lightbox"))
+      const save = screen.getByLabelText("Download shot.png")
+      expect(save.tagName).toBe("BUTTON")
+      fireEvent.click(save)
+      await waitFor(() => expect(share).toHaveBeenCalledTimes(1))
+      const shared = (share.mock.calls[0] as unknown as [{ files: File[] }])[0]
+      expect(shared.files[0].name).toBe("shot.png")
+    } finally {
+      restore()
+      Reflect.deleteProperty(navigator, "share")
+      Reflect.deleteProperty(navigator, "canShare")
     }
   })
 

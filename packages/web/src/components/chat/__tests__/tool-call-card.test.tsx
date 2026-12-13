@@ -7,7 +7,7 @@ import type { OpenSubagentCard } from '../tool-group'
 import type { Message } from '@/lib/conversations'
 import { api } from '@/lib/api'
 import { FileLinkSessionContext } from '../file-link-session-context'
-import { FileOpenContext, ImageOpenContext, type OpenFile, type OpenImage } from '../file-open-context'
+import { FileOpenContext, ViewTabOpenContext, type OpenFile, type OpenViewTab } from '../file-open-context'
 import type { ReactElement } from 'react'
 import { ToolCallCard } from '../tool-call-card'
 import { toolDetailFromWire } from '@/lib/tool-summary'
@@ -277,7 +277,7 @@ describe('a tool call stored before calls carried detail', () => {
 describe('a tool call that returned pictures', () => {
   const shot = { url: '/api/files/shot-1', name: 'tool-image.png', mimeType: 'image/png' }
 
-  it('shows each picture in the card as a link that opens the picture itself in a new tab', () => {
+  it('shows each picture in the card as a link to the picture itself, which a plain click opens in the app', () => {
     renderChat([toolRow('t1', 'mcp__browser__screenshot', { output: 'Captured screenshot', images: [shot] }), answer])
     openGroup()
     fireEvent.click(screen.getByRole('button', { name: /show the mcp__browser__screenshot call/i }))
@@ -286,7 +286,7 @@ describe('a tool call that returned pictures', () => {
     expect(link.getAttribute('href')).toBe('/api/files/shot-1?inline=1')
     expect(link.getAttribute('target')).toBe('_blank')
     expect(link.getAttribute('rel')).toContain('noopener')
-    expect(link.getAttribute('aria-label')).toBe('Open tool-image.png in a new tab')
+    expect(link.getAttribute('aria-label')).toBe('Open tool-image.png')
     expect((within(link).getByTestId('tool-image') as HTMLImageElement).getAttribute('src')).toBe('/api/files/shot-1')
     // The call's text is still there beside it.
     expect(within(card).getByTestId('tool-output').textContent).toContain('Captured screenshot')
@@ -310,16 +310,16 @@ describe('a tool call that returned pictures', () => {
   })
 
   describe('inside the chat layout', () => {
-    function renderWithOpeners(openImage: OpenImage | null, ui: ReactElement = <ToolCallCard toolCall="mcp__browser__screenshot" detail={{ images: [shot] }} running={false} />) {
+    function renderWithOpeners(openImage: OpenViewTab | null, ui: ReactElement = <ToolCallCard toolCall="mcp__browser__screenshot" detail={{ images: [shot] }} running={false} />) {
       return render(
         <FileLinkSessionContext.Provider value="chat-1">
-          <ImageOpenContext.Provider value={openImage}>{ui}</ImageOpenContext.Provider>
+          <ViewTabOpenContext.Provider value={openImage}>{ui}</ViewTabOpenContext.Provider>
         </FileLinkSessionContext.Provider>,
       )
     }
 
     it('opens the picture as a tab of the app beside its chat on a plain click, not a browser tab', () => {
-      const openImage = vi.fn<OpenImage>(() => true)
+      const openImage = vi.fn<OpenViewTab>(() => true)
       renderWithOpeners(openImage)
       const link = screen.getByTestId('tool-image-link')
       // fireEvent.click returns false when the default (following the href) was prevented.
@@ -331,7 +331,7 @@ describe('a tool call that returned pictures', () => {
     })
 
     it('leaves a modified or middle click to the browser, which opens the picture itself', () => {
-      const openImage = vi.fn<OpenImage>(() => true)
+      const openImage = vi.fn<OpenViewTab>(() => true)
       renderWithOpeners(openImage)
       const link = screen.getByTestId('tool-image-link')
       for (const modifier of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
@@ -341,12 +341,12 @@ describe('a tool call that returned pictures', () => {
     })
 
     it('falls back to the browser tab when the app has no tab to open it in', () => {
-      renderWithOpeners(vi.fn<OpenImage>(() => false))
+      renderWithOpeners(vi.fn<OpenViewTab>(() => false))
       expect(fireEvent.click(screen.getByTestId('tool-image-link'))).toBe(true)
     })
 
     it('opens one picture of several, each by its own address', () => {
-      const openImage = vi.fn<OpenImage>(() => true)
+      const openImage = vi.fn<OpenViewTab>(() => true)
       const images = [shot, { url: '/api/files/shot-2', name: 'tool-image-2.png' }]
       renderWithOpeners(openImage, <ToolCallCard toolCall="mcp__browser__screenshot" detail={{ images }} running={false} />)
       fireEvent.click(screen.getAllByTestId('tool-image-link')[1])
@@ -368,12 +368,12 @@ describe('a tool call that returned pictures', () => {
       navigate: vi.fn(),
     })
     try {
-      const openImage = vi.fn<OpenImage>(() => true)
+      const openImage = vi.fn<OpenViewTab>(() => true)
       render(
         <FileLinkSessionContext.Provider value="chat-1">
-          <ImageOpenContext.Provider value={openImage}>
+          <ViewTabOpenContext.Provider value={openImage}>
             <ToolCallCard toolCall="mcp__browser__screenshot" detail={{ images: [{ url: '/api/files/native-shot', name: 'tool-image.png' }] }} running={false} />
-          </ImageOpenContext.Provider>
+          </ViewTabOpenContext.Provider>
         </FileLinkSessionContext.Provider>,
       )
       fireEvent.click(await screen.findByTestId('tool-image-viewer-button'))
@@ -414,8 +414,9 @@ describe('a tool call that returned pictures', () => {
       expect(document.querySelector('a[target="_blank"]')).toBeNull()
       fireEvent.click(open)
       expect(screen.getByTestId('attachment-lightbox')).toBeTruthy()
-      // The viewer offers no tab either: it would be as dead as the tile's link.
-      expect(screen.queryByTestId('attachment-lightbox-new-tab')).toBeNull()
+      // Its open-in-app control is a button, not a link to a browser tab that would be as dead as the tile's.
+      expect(screen.getByTestId('attachment-lightbox-new-tab').tagName).toBe('BUTTON')
+      expect(document.querySelector('a[target="_blank"]')).toBeNull()
     } finally {
       restore()
       delete (window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__
