@@ -9,14 +9,14 @@ import {
 } from "../sessions/registry.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import type { Session } from "../shared/types.js";
-import { queryWorkItems, type ListWorkItemsFilter } from "../work-items/store.js";
+import type { ListWorkItemsFilter } from "../work-items/store.js";
 
 /** Whose attention queue a list reads, as the route resolved it. */
 export type NeedsAttentionTarget = Pick<ListWorkItemsFilter, "needsAttentionFor" | "needsAttentionOperator">;
 import type { ApiContext } from "./api.js";
 import { badRequest, json, type ParsedRoute } from "./route-helpers.js";
-import { workItemPagePayload } from "./work-item-payload.js";
-import { readCleanSearchParam, readWorkItemQueryParams, SEARCH_QUERY_ROUTE_CHAR_CAP } from "./work-item-query.js";
+import { workItemPageFor } from "./work-item-sprint-scope.js";
+import { readCleanSearchParam, readWorkItemQueryParams, sprintEntries, SEARCH_QUERY_ROUTE_CHAR_CAP } from "./work-item-query.js";
 
 /** `/api/search*` routes. See route-helpers.ts for the domain-module contract.
  *
@@ -152,7 +152,7 @@ function searchSessionsRoute(res: ServerResponse, url: URL, options: SearchApiOp
  * structured filters are exact. Compact summaries only — body
  * dumps stay behind GET /api/work-items/:id.
  */
-function searchWorkItemsRoute(res: ServerResponse, url: URL, options: SearchApiOptions): void {
+function searchWorkItemsRoute(req: HttpRequest, res: ServerResponse, url: URL, options: SearchApiOptions): void {
   const parsedQuery = readWorkItemQueryParams(url);
   if (!parsedQuery.ok) return badRequest(res, parsedQuery.error);
   const { filter, limit, offset } = parsedQuery.value;
@@ -162,10 +162,11 @@ function searchWorkItemsRoute(res: ServerResponse, url: URL, options: SearchApiO
     if (!target) return;
     Object.assign(filter, target);
   }
-  if (Object.keys(filter).length === 0) {
-    return badRequest(res, "at least one filter is required (q, text, status, source, assignee, humanAssignee, department, since, until, needsAttentionFor)");
+  // `sprint=all` sets no filter of its own, but it is a filter the caller asked for.
+  if (Object.keys(filter).length === 0 && sprintEntries(url).length === 0) {
+    return badRequest(res, "at least one filter is required (q, text, status, source, assignee, humanAssignee, department, sprint, since, until, needsAttentionFor)");
   }
-  return json(res, workItemPagePayload(queryWorkItems({ ...filter, limit, offset })));
+  return json(res, workItemPageFor(req.headers, url, filter, { limit, offset }));
 }
 
 interface GlobalSearchParams {
@@ -228,7 +229,7 @@ function searchGlobalRoute(res: ServerResponse, url: URL, options: SearchApiOpti
 }
 
 export async function handleSearchApi(
-  _req: HttpRequest,
+  req: HttpRequest,
   res: ServerResponse,
   route: ParsedRoute,
   options: SearchApiOptions,
@@ -237,7 +238,7 @@ export async function handleSearchApi(
   if (method !== "GET") return false;
   if (pathname === "/api/search/messages") searchMessagesRoute(res, url);
   else if (pathname === "/api/search/sessions") searchSessionsRoute(res, url, options);
-  else if (pathname === "/api/search/work-items") searchWorkItemsRoute(res, url, options);
+  else if (pathname === "/api/search/work-items") searchWorkItemsRoute(req, res, url, options);
   else if (pathname === "/api/search/global") searchGlobalRoute(res, url, options);
   else return false;
   return true;
