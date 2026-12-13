@@ -166,10 +166,11 @@ describe("POST /api/sessions/:id/scheduled-messages", () => {
 
 describe("GET /api/sessions/:id/scheduled-messages", () => {
   it("lists the pending and recently failed sends, soonest first, and nothing settled", async () => {
-    const later = row({ message: "later", sendAt: new Date(Date.now() + 7_200_000).toISOString() });
-    const sooner = row({ message: "sooner" });
-    const failed = row({ message: "failed" });
-    const sent = row({ message: "sent" });
+    const minutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString();
+    const later = row({ message: "later", sendAt: minutes(120) });
+    const sooner = row({ message: "sooner", sendAt: minutes(60) });
+    const failed = row({ message: "failed", sendAt: minutes(30) });
+    const sent = row({ message: "sent", sendAt: minutes(10) });
     claimScheduledMessage(failed.id);
     markScheduledMessageFailed(failed.id, "The target was stopped.");
     claimScheduledMessage(sent.id);
@@ -177,11 +178,8 @@ describe("GET /api/sessions/:id/scheduled-messages", () => {
     const listed = await operator("GET", `/api/sessions/${target.id}/scheduled-messages`);
     expect(listed.status).toBe(200);
     expect(Object.keys(listed.body)).toEqual(["scheduledMessages"]);
-    expect(listed.body.scheduledMessages.map((entry: { id: string }) => entry.id)).toEqual([failed.id, sooner.id, later.id].sort((a, b) => {
-      const at = (id: string) => getScheduledMessage(id)!.sendAt;
-      return at(a).localeCompare(at(b));
-    }));
-    expect(listed.body.scheduledMessages.find((entry: { id: string }) => entry.id === failed.id)).toMatchObject({ status: "failed", error: "The target was stopped." });
+    expect(listed.body.scheduledMessages.map((entry: { id: string }) => entry.id)).toEqual([failed.id, sooner.id, later.id]);
+    expect(listed.body.scheduledMessages[0]).toMatchObject({ status: "failed", error: "The target was stopped." });
   });
 
   it("shows the operator every send and a session only its own", async () => {
