@@ -25,6 +25,22 @@ describe("GET /api/work-items/:id/attachments/:aid (download)", () => {
     expect(got.raw).toEqual(content);
   });
 
+  it("answers HEAD with the headers of a GET (type, length, disposition) and no body, and 404 for another Todo's attachment", async () => {
+    const item = store.createWorkItem({ title: "head download" });
+    const other = store.createWorkItem({ title: "other" });
+    const content = Buffer.from("download me");
+    const posted = await upload(`/api/work-items/${item.id}/attachments`, { file: { name: "report.pdf", content } }, operatorHeaders);
+    const url = `/api/work-items/${item.id}/attachments/${posted.body.attachment.id}`;
+    const got = await call("HEAD", url, undefined, operatorHeaders);
+    expect(got.status).toBe(200);
+    expect(got.headers["Content-Type"]).toBe("application/pdf");
+    expect(Number(got.headers["Content-Length"])).toBe(content.length);
+    expect(String(got.headers["Content-Disposition"])).toBe('attachment; filename="report.pdf"');
+    expect(got.raw).toHaveLength(0);
+    const wrong = await call("HEAD", `/api/work-items/${other.id}/attachments/${posted.body.attachment.id}`, undefined, operatorHeaders);
+    expect(wrong.status).toBe(404);
+  });
+
   it("returns 304 when If-None-Match weakly matches the attachment ETag", async () => {
     const item = store.createWorkItem({ title: "conditional download" });
     const content = Buffer.from("cache me");

@@ -58,13 +58,14 @@ function stageOf(showVideo: boolean, media: { src?: string; failed: boolean }): 
 /**
  * Where the poster and the playing bytes come from. The native shell cannot load a gateway path by itself (its page
  * origin is the bundle, and its CSP allows only `'self'`, `blob:` and `data:`), so both come through the transport as
- * blobs; browsers keep the plain address. The video's own bytes are fetched once the reader plays it, or when there
- * is no poster to show.
+ * blobs; browsers keep the plain address. The video's own bytes are fetched only once the reader plays it.
  */
 function useVideoSources(src: string, quality: VideoQuality, playing: boolean, posterFailed: boolean) {
   const poster = /^(?:blob:|data:)/.test(src) ? null : sourceWith(src, { quality: null, download: null, poster: "1" })
   const posterMedia = useGatewayMediaSrc(poster ?? undefined)
-  const showVideo = playing || posterFailed || posterMedia.failed
+  // Only Play fetches the video. A poster that cannot be had (a gateway without ffmpeg) leaves the no-poster Play state,
+  // it does not start the download: in the native shell that is the whole file through the bridge.
+  const showVideo = playing
   const videoMedia = useGatewayMediaSrc(showVideo ? playbackSource(src, quality) : undefined)
   const canChooseQuality = poster !== null && !posterFailed && !posterMedia.failed
   const stage = stageOf(showVideo, videoMedia)

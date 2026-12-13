@@ -5,7 +5,7 @@ import { VideoPlayer } from "@/components/ui/video-player"
 import { fileIcon } from "@/components/chat/file-attachment"
 import { formatSize } from "@/components/chat/file-view-notices"
 import type { GatewayFileRef } from "@/lib/gateway-file"
-import { gatewayFileLanguage } from "@/lib/gateway-file-kind"
+import { gatewayFileLanguage, withinHighlightLimit } from "@/lib/gateway-file-kind"
 import { probeGatewayFile, type GatewayFileProbe } from "@/lib/gateway-file-probe"
 import { canSaveFiles, saveGatewayFile, type SaveOutcome } from "@/lib/save-gateway-file"
 import { useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
@@ -108,12 +108,11 @@ function ImageBody({ file }: { file: GatewayFileRef }) {
 }
 
 function VideoBody({ file }: { file: GatewayFileRef }) {
-  const media = useGatewayMediaSrc(file.url)
-  if (media.failed) return <Notice>{file.name} could not be loaded.</Notice>
-  if (!media.src) return <p className="m-auto text-[length:var(--text-body)] text-[var(--text-tertiary)]">Loading video…</p>
+  // The player takes the gateway address itself and routes its poster and bytes through the transport: nothing is
+  // fetched whole here first, and the poster and the data-saver variant stay available.
   return (
     <div data-testid="gateway-file-video" className="m-auto w-full max-w-[960px] p-3">
-      <VideoPlayer src={media.src} name={file.name} saveRef={file} className="max-w-none" />
+      <VideoPlayer src={file.url} name={file.name} saveRef={file} className="max-w-none" />
     </div>
   )
 }
@@ -129,6 +128,24 @@ function AudioBody({ file }: { file: GatewayFileRef }) {
   )
 }
 
+/** A text too large to highlight: one text node in one `<pre>` (React escapes it), so the page stays a handful of elements. */
+function PlainText({ text }: { text: string }) {
+  return (
+    <>
+      <p data-testid="gateway-file-plain-note" className="mb-2 text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
+        Large file: shown without highlighting
+      </p>
+      <pre
+        data-testid="gateway-file-plain"
+        className="m-0 overflow-auto rounded-[var(--radius-md,12px)] border border-[var(--separator)] bg-[var(--bg-secondary)] p-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--text-primary)]"
+        style={{ fontFamily: "var(--font-mono)", maxWidth: "100%", whiteSpace: "pre" }}
+      >
+        {text}
+      </pre>
+    </>
+  )
+}
+
 function TextBody({ file, text, markdown }: { file: GatewayFileRef; text: string; markdown: boolean }) {
   const { theme } = useTheme()
   const isDark = useMemo(() => {
@@ -138,9 +155,12 @@ function TextBody({ file, text, markdown }: { file: GatewayFileRef; text: string
     }
     return theme !== "light"
   }, [theme])
+  const small = useMemo(() => withinHighlightLimit(text), [text])
   return (
     <div data-testid="gateway-file-text" className="mx-auto w-full min-w-0 max-w-[960px] px-[var(--space-4)] pb-[var(--space-6)] pt-[var(--space-2)]">
-      {markdown ? (
+      {!small ? (
+        <PlainText text={text} />
+      ) : markdown ? (
         <MarkdownView content={text} isDark={isDark} />
       ) : (
         <SyntaxHighlighter

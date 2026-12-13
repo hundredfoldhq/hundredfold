@@ -3,7 +3,7 @@ import type { GatewayFileRef } from "@/lib/gateway-file"
 import { canShareFiles, share } from "@/platform/sharing"
 import { isInstalledApp, prefersShareSheet } from "@/lib/app-shell"
 
-/** `retry`: an installed app's share sheet refused the first ask (the tap's activation lapsed during the fetch); the bytes are held for the next tap. */
+/** `retry`: an installed app's share sheet refused the first ask with `NotAllowedError` (the tap's activation lapsed during the fetch); the bytes are held for one more tap. */
 export type SaveOutcome = "shared" | "saved" | "cancelled" | "retry" | "unavailable" | "failed"
 
 /**
@@ -46,17 +46,25 @@ async function bytesOf(file: GatewayFileRef, bytes: Blob | undefined): Promise<B
   return res.ok ? res.blob() : null
 }
 
-/** What the share sheet did with `asFile`, or null when the platform has none to ask. */
+/**
+ * What the share sheet did with `asFile`, or null when a download should be tried instead.
+ * An installed app has no download that stays in it, so there a refusal is either asked once more or reported:
+ * `denied` (the tap's activation lapsed during the fetch) keeps the bytes and asks again on the next tap, once;
+ * any other refusal (`failed`, `unsupported`) is a failed Save, not a prompt to tap again.
+ */
 async function shareOutcome(asFile: File, url: string): Promise<SaveOutcome | null> {
   if (!prefersShareSheet() || !canShareFiles([asFile])) return null
+  const retried = held?.url === url
   const result = await share({ title: asFile.name, files: [asFile] })
   if (result.status === "performed") { held = null; return "shared" }
-  if (result.status === "cancelled") return "cancelled"
-  // A refused share: the activation lapsed during the fetch. A browser tab downloads instead; an installed app
-  // has no download that stays in it, so it keeps the bytes and asks again on the next tap, inside the activation.
-  if (!isInstalledApp()) return null
-  held = { url, blob: asFile }
-  return "retry"
+  if (result.status === "cancelled") { held = null; return "cancelled" }
+  if (!isInstalledApp()) { held = null; return null }
+  if (result.status === "denied" && !retried) {
+    held = { url, blob: asFile }
+    return "retry"
+  }
+  held = null
+  return "failed"
 }
 
 /**
