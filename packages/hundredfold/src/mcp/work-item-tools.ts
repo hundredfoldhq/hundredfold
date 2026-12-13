@@ -62,6 +62,43 @@ function qs(params: Record<string, string | number | undefined>): string {
   return parts.join("&");
 }
 
+const SPRINT_PARAM = {
+  type: ["string", "array"],
+  items: { type: "string" },
+  description: "Sprint name/id, active, none, a list of them, or all. Default: the running sprint.",
+};
+
+/** `sprint` as the caller gave it, a string or a list of strings, as repeated query params. */
+function sprintQuery(args: Record<string, unknown>): string {
+  const raw = args.sprint;
+  if (raw === undefined || raw === null) return "";
+  const entries = Array.isArray(raw) ? raw : [raw];
+  if (entries.length > 20) throw new HundredfoldMcpToolError("sprint lists at most 20 sprints");
+  return entries
+    .map((entry) => {
+      if (typeof entry !== "string") throw new HundredfoldMcpToolError("sprint must be a sprint name or id, active, none, all, or a list of them");
+      return `sprint=${encodeURIComponent(entry)}`;
+    })
+    .join("&");
+}
+
+function withSprintQuery(params: string, args: Record<string, unknown>): string {
+  return [params, sprintQuery(args)].filter(Boolean).join("&");
+}
+
+/** The scope the gateway applied, passed through so a scoped page is never read as the whole board. */
+function sprintScopeFrom(body: unknown): Record<string, unknown> | undefined {
+  const scope = (body as { sprintScope?: unknown } | null)?.sprintScope;
+  return scope && typeof scope === "object" ? scope as Record<string, unknown> : undefined;
+}
+
+function scopedHint(found: boolean, scope: Record<string, unknown> | undefined, next: string, none: string): string {
+  const read = scope && scope.applied !== "all" ? `sprint ${(scope.sprints as string[] | undefined)?.join(", ") ?? String(scope.applied)}` : undefined;
+  if (!read) return found ? next : none;
+  if (found) return `${next} Only ${read} was read; pass sprint: "all" to widen.`;
+  return `No matches in ${read}. Retry with sprint: "all" before concluding a Todo does not exist or creating one.`;
+}
+
 function summarize(item: Record<string, unknown>, members?: unknown): Record<string, unknown> {
   const person = personLabel(item.humanAssignee, members);
   return {
@@ -116,7 +153,7 @@ function rejectProvenance(args: Record<string, unknown>): void {
 export function buildWorkItemTools(): HundredfoldMcpTool[] {
   const list: HundredfoldMcpTool = {
     name: "list_work_items",
-    description: "List recent or filtered Todo roots and sub-tasks; compact summaries.",
+    description: "List recent or filtered Todo roots and sub-tasks; compact summaries. One sprint by default, see sprintScope.",
     inputSchema: {
       type: "object",
       properties: {
@@ -130,7 +167,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
         rootId: TODO_ID_SCHEMA,
         rootsOnly: { type: "boolean" },
         label: { type: "string" },
-        sprint: { type: "string" },
+        sprint: SPRINT_PARAM,
         text: { type: "string" },
         since: { type: "string" },
         until: { type: "string" },
@@ -151,17 +188,21 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
         root: optionalTodoIdField(args, "rootId"),
         rootsOnly: args.rootsOnly === true ? "true" : undefined,
         label: optionalString(args, "label"),
-        sprint: optionalString(args, "sprint"),
         text: optionalString(args, "text", WORK_ITEM_QUERY_CHAR_CAP),
         since: optionalString(args, "since", 64),
         until: optionalString(args, "until", 64),
         limit: clampInt(args.limit, WORK_ITEM_SEARCH_LIMIT_DEFAULT, 1, WORK_ITEM_SEARCH_LIMIT_MAX),
         offset: clampInt(args.offset, 0, 0, 1_000_000),
       });
-      const { status, body } = await gatewayRequest(ctx, "GET", `/api/work-items?${params}`);
+      const { status, body } = await gatewayRequest(ctx, "GET", `/api/work-items?${withSprintQuery(params, args)}`);
       if (status >= 400) throw gatewayFailure("listing work items", status, body);
       const workItems = workItemsFrom(body);
-      return { workItems, hint: workItems.length ? "Next: get_work_item { id }." : "No matches. Next: search_work_items or create_work_item." };
+      const sprintScope = sprintScopeFrom(body);
+      return {
+        workItems,
+        ...(sprintScope ? { sprintScope } : {}),
+        hint: scopedHint(workItems.length > 0, sprintScope, "Next: get_work_item { id }.", "No matches. Next: search_work_items or create_work_item."),
+      };
     },
   };
 
@@ -184,7 +225,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
 
   const search: HundredfoldMcpTool = {
     name: "search_work_items",
-    description: "Search Todos by text and structured filters; compact hits.",
+    description: "Search Todos by text and structured filters; compact hits. One sprint by default: sprint \"all\" before deciding a Todo is not tracked.",
     inputSchema: {
       type: "object",
       properties: {
@@ -193,6 +234,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
         source: { type: "string", enum: [...SOURCES] },
         assignee: { type: "string" },
         department: { type: "string" },
+        sprint: SPRINT_PARAM,
         limit: { type: "number" },
       },
     },
@@ -206,12 +248,18 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
         department: optionalString(args, "department"),
         limit: clampInt(args.limit, WORK_ITEM_SEARCH_LIMIT_DEFAULT, 1, WORK_ITEM_SEARCH_LIMIT_MAX),
       };
-      const hasFilter = Object.entries(params).some(([k, v]) => k !== "limit" && v !== undefined);
-      if (!hasFilter) throw new HundredfoldMcpToolError("pass at least one filter (text, status, source, assignee, department) — for recent Todos use list_work_items.");
-      const { status, body } = await gatewayRequest(ctx, "GET", `/api/search/work-items?${qs(params)}`);
+      const sprint = sprintQuery(args);
+      const hasFilter = sprint !== "" || Object.entries(params).some(([k, v]) => k !== "limit" && v !== undefined);
+      if (!hasFilter) throw new HundredfoldMcpToolError("pass at least one filter (text, status, source, assignee, department, sprint) — for recent Todos use list_work_items.");
+      const { status, body } = await gatewayRequest(ctx, "GET", `/api/search/work-items?${withSprintQuery(qs(params), args)}`);
       if (status >= 400) throw gatewayFailure("searching work items", status, body);
       const workItems = workItemsFrom(body);
-      return { workItems, hint: workItems.length ? "Next: get_work_item { id }." : "No matches. Try fewer words or filters." };
+      const sprintScope = sprintScopeFrom(body);
+      return {
+        workItems,
+        ...(sprintScope ? { sprintScope } : {}),
+        hint: scopedHint(workItems.length > 0, sprintScope, "Next: get_work_item { id }.", "No matches. Try fewer words or filters."),
+      };
     },
   };
 
