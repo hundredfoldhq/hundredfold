@@ -3,7 +3,7 @@ import { Download, Play } from "@/components/ui/icon"
 import { cn } from "@/lib/utils"
 import { isInstalledApp } from "@/lib/app-shell"
 import { gatewayFileRef, type GatewayFileRef } from "@/lib/gateway-file"
-import { canSaveFiles, saveGatewayFile } from "@/lib/save-gateway-file"
+import { SaveLink } from "@/components/save-link"
 import { useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
 
 type VideoQuality = "low" | "original"
@@ -32,24 +32,20 @@ function playbackSource(src: string, quality: VideoQuality): string {
   })
 }
 
-/**
- * The control that saves the video. A browser tab downloads it with a plain link; an installed app has no download
- * to follow (the link would leave the app), so Save/Share fetches the gateway file and hands it to the platform.
- */
+const SAVE_CLASS = "focus-outline grid size-10 place-items-center rounded-[var(--radius-md)] bg-[var(--material-thick-opaque)] text-[var(--text-primary)] shadow-[var(--shadow-overlay)] outline-none transition-transform active:scale-[0.96]"
+
+/** A browser tab downloads the video with a plain link; an installed app hands it to the platform's Save/Share. */
 function SaveVideo({ src, name, file }: { src: string; name: string; file: GatewayFileRef | null }) {
-  const className = "focus-outline grid size-10 place-items-center rounded-[var(--radius-md)] bg-[var(--material-thick-opaque)] text-[var(--text-primary)] shadow-[var(--shadow-overlay)] outline-none transition-transform active:scale-[0.96]"
-  if (!isInstalledApp()) {
-    return (
-      <a href={sourceWith(src, { quality: null, poster: null, download: "1" })} download={name} aria-label={`Download ${name}`} className={className}>
-        <Download size={17} aria-hidden />
-      </a>
-    )
-  }
-  if (!file || !canSaveFiles()) return null
   return (
-    <button type="button" aria-label={`Save ${name}`} onClick={() => void saveGatewayFile(file)} className={className}>
+    <SaveLink
+      href={sourceWith(src, { quality: null, poster: null, download: "1" })}
+      file={file}
+      label={isInstalledApp() ? `Save ${name}` : `Download ${name}`}
+      downloadName={name}
+      className={SAVE_CLASS}
+    >
       <Download size={17} aria-hidden />
-    </button>
+    </SaveLink>
   )
 }
 

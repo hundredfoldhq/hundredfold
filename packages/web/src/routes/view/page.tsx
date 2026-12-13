@@ -1,4 +1,4 @@
-import { useCallback, useRef } from "react"
+import { useCallback, useEffect, useRef } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { GatewayFileView } from "@/components/gateway-file-view"
 import { ExternalLink } from "@/components/ui/icon"
@@ -37,7 +37,13 @@ export default function ViewPage() {
   const viewport = useChatViewport()
   const file = viewQueryFile(location.search)
   const left = useRef(false)
-  const enteredFromApp = (location.state as { inAppView?: boolean } | null)?.inAppView === true
+  const state = location.state as { inAppView?: boolean; noTab?: boolean } | null
+  const enteredFromApp = state?.inAppView === true
+  // The chat route found no tab to put the file in (no chat on screen): there is nothing for the button to do.
+  const canOpenTab = !viewport.mobile && state?.noTab !== true
+
+  // A `/view` pushed over a `/view` keeps this page mounted: each history entry gets its own single step back.
+  useEffect(() => { left.current = false }, [location.key])
 
   const back = useCallback(() => {
     // A second tap before the page has gone must not take a second step back.
@@ -53,13 +59,13 @@ export default function ViewPage() {
     <GatewayFileView
       file={file}
       onBack={back}
-      actions={viewport.mobile ? undefined : (
+      actions={!canOpenTab ? undefined : (
         <button
           type="button"
           data-testid="gateway-file-open-tab"
           aria-label="Open in a tab"
           title="Open in a tab"
-          onClick={() => void navigate(viewTabHref(file))}
+          onClick={() => void navigate(viewTabHref(file), { replace: true })}
           className="focus-outline grid size-10 flex-none place-items-center rounded-full text-[var(--text-secondary)] outline-none transition-colors hover:bg-[var(--fill-secondary)] active:scale-[0.96]"
         >
           <ExternalLink size={16} aria-hidden />

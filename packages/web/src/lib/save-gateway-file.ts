@@ -1,18 +1,19 @@
 import { authFetch } from "@/lib/auth"
 import type { GatewayFileRef } from "@/lib/gateway-file"
 import { canShareFiles, share } from "@/platform/sharing"
-import { isNativeShell, prefersShareSheet } from "@/lib/app-shell"
+import { isInstalledApp, prefersShareSheet } from "@/lib/app-shell"
 
-export type SaveOutcome = "shared" | "saved" | "cancelled" | "unavailable" | "failed"
+/** `retry`: an installed app's share sheet refused the first ask (the tap's activation lapsed during the fetch); the bytes are held for the next tap. */
+export type SaveOutcome = "shared" | "saved" | "cancelled" | "retry" | "unavailable" | "failed"
 
 /**
  * Whether Save/Share can do anything here. A platform that shares files (an installed iOS app, a phone browser) can;
- * so can any browser that downloads a blob. The native shell refuses blob navigations and downloads, so it needs a
- * share sheet to exist.
+ * so can any browser tab that downloads a blob. An installed app (the native shell, a home-screen PWA) has no tab to
+ * download into and some of them leave the app on a download link, so it needs a share sheet to exist.
  */
 export function canSaveFiles(): boolean {
   if (typeof document === "undefined") return false
-  return !isNativeShell() || canShareFiles([new File([], "probe", { type: "text/plain" })])
+  return !isInstalledApp() || canShareFiles([new File([], "probe", { type: "text/plain" })])
 }
 
 /** `blob` as a File, with the viewer's name and the bytes' own type. */
@@ -34,28 +35,44 @@ function downloadBlob(file: File): void {
   window.setTimeout(() => URL.revokeObjectURL(href), 10_000)
 }
 
+/** The bytes of the last file a share sheet refused, so the next tap on the same file asks the sheet at once. */
+let held: { url: string; blob: Blob } | null = null
+
+/** The file's bytes: the caller's, else the ones held from a refused share, else a fetch; null when the gateway refuses. */
+async function bytesOf(file: GatewayFileRef, bytes: Blob | undefined): Promise<Blob | null> {
+  if (bytes) return bytes
+  if (held?.url === file.url) return held.blob
+  const res = await authFetch(file.url)
+  return res.ok ? res.blob() : null
+}
+
+/** What the share sheet did with `asFile`, or null when the platform has none to ask. */
+async function shareOutcome(asFile: File, url: string): Promise<SaveOutcome | null> {
+  if (!prefersShareSheet() || !canShareFiles([asFile])) return null
+  const result = await share({ title: asFile.name, files: [asFile] })
+  if (result.status === "performed") { held = null; return "shared" }
+  if (result.status === "cancelled") return "cancelled"
+  // A refused share: the activation lapsed during the fetch. A browser tab downloads instead; an installed app
+  // has no download that stays in it, so it keeps the bytes and asks again on the next tap, inside the activation.
+  if (!isInstalledApp()) return null
+  held = { url, blob: asFile }
+  return "retry"
+}
+
 /**
  * Save or share a gateway file without ever navigating or opening a window: where the platform can share files
  * (an installed iOS app, the native shell) the File goes to its share sheet; elsewhere a blob download. `bytes` is the
  * file when the caller already holds it (the share sheet must be asked inside the tap that wanted it, which a fetch
- * first can outlast); otherwise it is fetched.
+ * first can outlast); otherwise it is fetched, and kept for the next tap if the share sheet refused this one.
  */
 export async function saveGatewayFile(file: GatewayFileRef, bytes?: Blob): Promise<SaveOutcome> {
   try {
-    let blob = bytes
-    if (!blob) {
-      const res = await authFetch(file.url)
-      if (!res.ok) return "failed"
-      blob = await res.blob()
-    }
+    const blob = await bytesOf(file, bytes)
+    if (!blob) return "failed"
     const asFile = fileFor(blob, file)
-    if (prefersShareSheet() && canShareFiles([asFile])) {
-      const result = await share({ title: file.name, files: [asFile] })
-      if (result.status === "performed") return "shared"
-      if (result.status === "cancelled") return "cancelled"
-      // A refused share (activation lapsed during the fetch) falls through to a download, where one can happen.
-    }
-    if (isNativeShell()) return "unavailable"
+    const outcome = await shareOutcome(asFile, file.url)
+    if (outcome) return outcome
+    if (isInstalledApp()) return "unavailable"
     downloadBlob(asFile)
     return "saved"
   } catch {

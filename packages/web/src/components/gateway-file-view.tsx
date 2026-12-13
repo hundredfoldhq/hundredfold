@@ -36,6 +36,7 @@ function useGatewayFileProbe(file: GatewayFileRef): GatewayFileProbe {
 const SAVE_MESSAGES: Partial<Record<SaveOutcome, string>> = {
   shared: "Shared",
   saved: "Saved",
+  retry: "Tap Save again to share",
   unavailable: "Saving isn't available here",
   failed: "Couldn't save this file",
 }

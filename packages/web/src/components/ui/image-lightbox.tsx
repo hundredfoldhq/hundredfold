@@ -322,6 +322,7 @@ export function ImageLightbox({
             href={media.src ?? image.url}
             file={gatewayFileRef(image.url, image.name)}
             label={downloadLabel ?? `Download ${image.name}`}
+            downloadName={image.name}
             className={TOOL_BUTTON}
           >
             <Download size={16} aria-hidden />

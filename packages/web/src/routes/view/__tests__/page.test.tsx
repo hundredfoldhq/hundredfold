@@ -84,6 +84,37 @@ describe('the /view route', () => {
     expect(router.state.location.pathname).toBe('/todos/TSK-1')
   })
 
+  it('steps back once per history entry when a viewer is opened over a viewer (a linked file inside a viewed file)', async () => {
+    const second = { url: '/api/files/shot-2', name: 'two.png' }
+    const router = createMemoryRouter(
+      [{ path: '/', element: <Here /> }, { path: '/view', element: <ViewPage /> }],
+      { initialEntries: ['/', { pathname: '/view', search: viewHref(file).slice('/view'.length), state: VIEW_ENTRY_STATE }, { pathname: '/view', search: viewHref(second).slice('/view'.length), state: VIEW_ENTRY_STATE }], initialIndex: 2 },
+    )
+    render(<RouterProvider router={router} />)
+    fireEvent.click(await screen.findByTestId('gateway-file-back'))
+    await waitFor(() => expect(router.state.location.search).toContain('shot-1'))
+    await screen.findByTestId('gateway-file-back')
+    fireEvent.click(screen.getByTestId('gateway-file-back'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+  })
+
+  it('has no "Open in a tab" button when the chat route found no tab to put the file in, and the button replaces its own entry', async () => {
+    vi.stubGlobal('innerWidth', 1440)
+    const router = createMemoryRouter([{ path: '/view', element: <ViewPage /> }, { path: '/', element: <Here /> }], {
+      initialEntries: ['/', { pathname: '/view', search: viewHref(file).slice('/view'.length), state: { inAppView: true, noTab: true } }],
+      initialIndex: 1,
+    })
+    render(<RouterProvider router={router} />)
+    await screen.findByTestId('gateway-file-back')
+    expect(screen.queryByTestId('gateway-file-open-tab')).toBeNull()
+    cleanup()
+    const again = mount([viewHref(file)])
+    fireEvent.click(await screen.findByTestId('gateway-file-open-tab'))
+    await waitFor(() => expect(again.state.location.pathname).toBe('/'))
+    expect(again.state.historyAction).toBe('REPLACE')
+    vi.unstubAllGlobals()
+  })
+
   it('replaces itself with the app home when nothing of the app is behind it (a deep link, a reload in a new tab)', async () => {
     const router = mount([viewHref(file)])
     fireEvent.click(await screen.findByTestId('gateway-file-back'))

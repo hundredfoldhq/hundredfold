@@ -142,6 +142,7 @@ export function FileAttachment({ name, size, mimeType, url, isUser }: FileAttach
         href={url}
         file={file}
         label={`Download ${name}`}
+        downloadName={name}
         style={{
           width: 28,
           height: 28,

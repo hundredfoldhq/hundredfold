@@ -95,6 +95,37 @@ describe("saving a gateway file", () => {
     expect(await saveGatewayFile(file)).toBe("cancelled")
   })
 
+  it("in an installed app never falls back to a blob download when the share sheet refuses: it holds the bytes and shares inside the next tap", async () => {
+    matchMedia({ standalone: true })
+    const share = vi.fn()
+      .mockRejectedValueOnce(new DOMException("activation lapsed", "NotAllowedError"))
+      .mockResolvedValueOnce(undefined)
+    stubShare(share)
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
+    expect(await saveGatewayFile(file)).toBe("retry")
+    expect(click).not.toHaveBeenCalled()
+    expect(requests).toEqual(["/api/files/doc-1"])
+    expect(await saveGatewayFile(file)).toBe("shared")
+    expect(requests).toEqual(["/api/files/doc-1"])
+    expect(click).not.toHaveBeenCalled()
+  })
+
+  it("keeps a phone browser tab downloading when the share sheet refuses, as a tab has a download that stays put", async () => {
+    matchMedia({ "pointer: coarse": true })
+    stubShare(vi.fn(async () => { throw new DOMException("activation lapsed", "NotAllowedError") }))
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
+    expect(await saveGatewayFile(file)).toBe("saved")
+    expect(click).toHaveBeenCalledTimes(1)
+  })
+
+  it("in a home-screen app with no file share sheet says saving is unavailable, and offers no control", async () => {
+    matchMedia({ standalone: true })
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
+    expect(canSaveFiles()).toBe(false)
+    expect(await saveGatewayFile(file)).toBe("unavailable")
+    expect(click).not.toHaveBeenCalled()
+  })
+
   it("in the native shell never downloads: with no share sheet it says so, and the control is not offered", async () => {
     matchMedia({})
     ;(window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {}

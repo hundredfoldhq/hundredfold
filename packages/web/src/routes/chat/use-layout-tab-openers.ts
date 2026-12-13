@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { hasTodoBoardOpenParam, hasTodosOpenIntent, hasViewOpenParam, todoBoardOpenIntent, viewOpenIntent, withoutOpenIntent, withoutViewIntent } from '@/lib/todos-tab-entry'
-import { VIEW_ENTRY_STATE, viewHref, type GatewayFileRef } from '@/lib/gateway-file'
+import { hasAppPageBehind, VIEW_NO_TAB_STATE, viewHref, type GatewayFileRef } from '@/lib/gateway-file'
 import { todoPath } from '@/lib/todo-id'
 import type { Message } from '@/lib/conversations'
 import { resolveDeepLink } from '@/components/chat/chat-route-helpers'
@@ -143,7 +143,8 @@ export function useViewOpenIntent(open: (file: GatewayFileRef) => boolean, ready
     if (!held || (!ready && !failed)) return
     setHeld(null)
     const opened = held.file !== null && ready && open(held.file)
-    if (held.file && !opened) void navigate(viewHref(held.file), { replace: true, state: VIEW_ENTRY_STATE })
+    // Back is one step only when a page of the app is behind this entry; a link opened in a fresh tab has none.
+    if (held.file && !opened) void navigate(viewHref(held.file), { replace: true, state: hasAppPageBehind() ? VIEW_NO_TAB_STATE : { noTab: true } })
     // Whatever of the link the route's own redirect has not already dropped goes now, in place.
     else if (key !== null) void navigate({ pathname: location.pathname, search: withoutViewIntent(key), hash: location.hash }, { replace: true, state: location.state })
   }, [failed, held, key, location.hash, location.pathname, location.state, navigate, open, ready])

@@ -92,6 +92,18 @@ export function viewHref(file: GatewayFileRef): string {
 /** The history state a push to the viewer route carries: the page behind it is the app's own, so back is `navigate(-1)`. */
 export const VIEW_ENTRY_STATE = { inAppView: true } as const
 
+/** What the chat route leaves on the viewer it lands on when no tab could take the file: the viewer drops its "Open in a tab" button. */
+export const VIEW_NO_TAB_STATE = { inAppView: true, noTab: true } as const
+
+/**
+ * Whether the app has a page of its own behind the current history entry. The router numbers the entries of a
+ * session (`idx`), so the first entry of a fresh tab (a link opened in a new tab, a reload after one) has none.
+ */
+export function hasAppPageBehind(): boolean {
+  const idx = (window.history.state as { idx?: unknown } | null)?.idx
+  return typeof idx === 'number' && idx > 0
+}
+
 /** The file a `/view?src=&name=` query names, re-checked (the query is the address bar's, not ours). */
 export function viewQueryFile(search: string): GatewayFileRef | null {
   const params = new URLSearchParams(search)

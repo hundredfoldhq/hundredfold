@@ -84,12 +84,23 @@ describe('the view tab link', () => {
     await waitFor(() => expect(open).toHaveBeenCalledWith(file))
   })
 
-  it('lands on the full-screen viewer, in place of the address, when the layout cannot take the file (a phone, no chat)', async () => {
+  it('lands on the full-screen viewer, in place of the address, when the layout cannot take the file (a phone, no chat), marked as having no tab to offer', async () => {
+    window.history.replaceState({ idx: 1 }, '')
     const open = vi.fn(() => false)
     const router = mount(viewTabHref(file), <Intent open={open} ready />)
     await waitFor(() => expect(where()).toBe('/view?src=%2Fapi%2Ffiles%2Fshot-1&name=shot.png'))
     expect(router.state.historyAction).toBe('REPLACE')
-    expect(router.state.location.state).toEqual({ inAppView: true })
+    expect(router.state.location.state).toEqual({ inAppView: true, noTab: true })
+    window.history.replaceState(null, '')
+  })
+
+  it('does not mark the viewer as entered from the app when the link was opened in a fresh browser tab, so back cannot leave the app', async () => {
+    window.history.replaceState({ idx: 0 }, '')
+    const open = vi.fn(() => false)
+    const router = mount(viewTabHref(file), <Intent open={open} ready />)
+    await waitFor(() => expect(where()).toContain('/view?src='))
+    expect(router.state.location.state).toEqual({ noTab: true })
+    window.history.replaceState(null, '')
   })
 
   it('lands on the viewer too when the session list failed and the layout can never be ready', async () => {
