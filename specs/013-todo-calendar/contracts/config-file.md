@@ -1,0 +1,41 @@
+# Contract: the per-user scheduler config file
+
+Path: `calendar/<owner-file>.md` in the instance home, where `<owner-file>` is `operator` for
+`@operator` and `user-<id>` for `user:<id>`. Seeded from `template/calendar.md` with `wx` when
+the user turns their calendar on, never overwritten by an upgrade (the `board-walk.md`
+pattern), re-read at the start of every run (FR-051). Editable in the web app (Calendar
+settings) as well as on disk. Problems (bad YAML, unknown keys, out-of-range values) are
+shown in settings and hold runs for that user until fixed; the placer keeps working on
+the last good values.
+
+## Frontmatter (settings)
+
+| key | type | default | meaning |
+|---|---|---|---|
+| `employee` | string \| null | null | who runs the session; null = an employee-less session |
+| `engine`, `model`, `effort` | string | instance defaults | the run's engine, model and effort |
+| `defaultEstimateMin` | int | 30 | fallback estimate (Q3) |
+| `defaultMinChunkMin` | int | 30 | FR-023 |
+| `bufferBeforeMeetingMin` | int | 0 | FR-025 |
+| `bufferAfterMeetingMin` | int | 10 | FR-025 |
+| `bufferBetweenBlocksMin` | int | 0 | FR-025 |
+| `breakAfterMin`, `breakMin` | int \| null | null | a break after continuous work; null = off |
+| `freezeWindowMin` | int | 60 | FR-026 |
+| `horizonDays` | int | 14 | A2 |
+| `warnMarginDays` | `{soft: n, hard: n}` | `{soft: 1, hard: 2}` | FR-032, in working days |
+| `stackLimit` | int | 5 | FR-044 default for new series |
+| `autoScheduleNewPersonalTodos` | bool | false | FR-020 |
+| `runs` | `{hourly: bool}` | `{hourly: true}` | whether this user takes part in the hourly run |
+
+## Body (rules)
+
+Free Markdown the session reads as the user's rules, for example:
+
+```markdown
+- Nothing before 10:00 on Mondays.
+- Deep work in the morning; admin after 15:00.
+- Keep Friday afternoons light.
+```
+
+The session applies the rules as judgement within the hard rules; the gateway never parses
+the body. A rule the session cannot honour is reported in the run's summary.

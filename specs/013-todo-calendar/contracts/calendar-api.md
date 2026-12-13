@@ -1,0 +1,107 @@
+# Contract: calendar HTTP API
+
+All routes are under `/api/calendar` unless stated. JSON in and out. Every route resolves the
+caller (operator, user, identified session) with the existing resolvers and applies, in
+order: the instance switch (`calendar.enabled`, else `404 calendar_disabled`); the owner
+check (`owner` defaults to the caller's own person slot; another owner needs the rules of
+spec A4, else `403 calendar_owner_forbidden`); the privacy filter (FR-073); and, for writes,
+the private-mark gate (FR-078). Writes record a `calendar_changes` row and return the new
+`version` of what they changed. Errors use the gateway's `{ error, code }` shape.
+
+QA diffs each route below, live, for status and response keys (department rule).
+
+## Reading
+
+| Method and path | Query / body | 200 response keys |
+|---|---|---|
+| `GET /api/calendar` | `owner?`, `from`, `to` (instants or dates; at most 42 days) | `owner, timeZone, from, to, schedules, overrides, busy, external, blocks, deadlines, unscheduled, atRisk, lastRun, sync` |
+| `GET /api/calendar/settings` | `owner?` | `owner, enabled, timeZone, defaultScheduleId, configPath, configProblems` |
+| `GET /api/calendar/changes` | `owner?`, `limit?`, `since?` | `changes[]` (`id, at, actor, source, entity, entityId, before, after, reason, undoable`) |
+| `GET /api/calendar/runs` | `owner?`, `limit?` | `runs[]` (the `calendar_runs` columns, camelCase) |
+| `GET /api/calendar/runs/:id` | | one run |
+
+`blocks[]`: `id, todoId, title, start, end, source, pinned, doneMin, deadlineState, private`.
+For a viewer who may not read the Todo, `title` is absent and `todoId` is absent; the block
+reads as busy. `external[]` carries `title` only for the owner and granted employees.
+`deadlines[]`: `todoId, title, dueAt, dateOnly, kind, state`. `unscheduled[]`: auto-scheduled
+Todos with remaining work and no block, with `reason`.
+
+## Todo scheduling fields
+
+| Method and path | Body | Response |
+|---|---|---|
+| `GET /api/work-items/:id/schedule` | | `todoId, owner, estimateMin, estimateKind, progressMin, remainingMin, autoSchedule, minChunkMin, noChunks, scheduleId, deadlineKind, fixedStart, fixedDurationMin, seriesId, dueDateOnly, startDateOnly, deadlineState, version` |
+| `PATCH /api/work-items/:id/schedule` | any of the fields above except derived ones, `expectedVersion`, `reason?` | the same keys |
+
+Rules: `estimateKind` may be set to `confirmed` only with `estimateMin` or alone to confirm;
+`fixedStart` requires `fixedDurationMin`; `progressMin` ≤ `estimateMin` is not enforced
+(over-runs happen) but remaining is floored at 0. `409 todo_version_conflict` on a stale
+version. Members need the collaborator role on the Todo's board (research R11).
+
+The existing `PATCH /api/work-items/:id` keeps `dueAt` and `startAt`, and gains
+`dueDateOnly` and `startDateOnly` booleans (default: true when the value has no time part).
+
+## Calendar edits
+
+| Method and path | Body | Notes |
+|---|---|---|
+| `POST /api/calendar/busy` | `owner?, title, start, end, allDay?, repeat?, bufferBeforeMin?, bufferAfterMin?, reason?` | `201 {busy}`; triggers repair and a run request |
+| `PATCH /api/calendar/busy/:id` | any field, `reason?` | |
+| `DELETE /api/calendar/busy/:id` | `reason?` | |
+| `POST /api/calendar/time-off` | `owner?, from (date), to (date), reason?` | an all-day busy block |
+| `PUT /api/calendar/overrides/:date` | `owner?, kind, ranges?, reason?` | FR-029a |
+| `DELETE /api/calendar/overrides/:date` | | reset the day |
+| `POST /api/calendar/blocks` | `owner?, todoId, start, end, reason?` | a person-placed, pinned block |
+| `PATCH /api/calendar/blocks/:id` | `start?, end?, pinned?, doneMin?, reason?` | moving pins it |
+| `DELETE /api/calendar/blocks/:id` | | |
+| `PUT /api/calendar/schedules/:id` | `name, timeZone?, weekly` | |
+| `DELETE /api/calendar/schedules/:id` | | `409` when Todos use it |
+| `PATCH /api/calendar/settings` | `owner?, enabled?, timeZone?, defaultScheduleId?` | enabling seeds schedules and the config file |
+
+## Runs
+
+| Method and path | Body | Notes |
+|---|---|---|
+| `POST /api/calendar/runs` | `owner?, reason?` | `202 {runId}` or `200 {skipped: reason}` |
+| `POST /api/calendar/runs/:id/undo` | | `{restored[], notRestored[]}` |
+| `POST /api/calendar/changes/:id/undo` | | |
+
+## Repeating Todos
+
+| Method and path | Body |
+|---|---|
+| `POST /api/calendar/series` | `owner?, board, template, rule, fixedTime?, kind, stackLimit?, leadMin?, startsOn` |
+| `PATCH /api/calendar/series/:id` | any field (affects occurrences not yet created, FR-047) |
+| `DELETE /api/calendar/series/:id` | `closeOpen?: boolean` |
+| `POST /api/calendar/occurrences/:todoId/skip` | `reason?` |
+
+## Google
+
+| Method and path | Body | Response |
+|---|---|---|
+| `GET /api/calendar/google/status` | `owner?` | `connected, account?, status, lastSyncAt, lastError, calendars[]?, readCalendars, hideTitles, todoRules, clientConfigured` |
+| `POST /api/calendar/google/start` | `owner?` | `{authUrl, state}` (PKCE verifier kept server-side for 10 minutes) |
+| `POST /api/calendar/google/finish` | `{state, redirectedUrl}` | `{connected: true, account}`; `400 oauth_state_mismatch`, `400 oauth_exchange_failed` |
+| `PATCH /api/calendar/google` | `readCalendars?, hideTitles?, todoRules?` | |
+| `POST /api/calendar/google/sync` | | `202` |
+| `POST /api/calendar/google/disconnect` | `{deleteCalendar: boolean}` | FR-065 |
+| `POST /api/calendar/events/:calendarId/:eventId/todo` | `{board?}` | `201 {todoId}`: turn an event into a linked Todo |
+| `DELETE /api/calendar/events/:calendarId/:eventId/todo` | | unlink |
+
+Operator only: `PUT /api/config` keys `calendar.google.clientId` and
+`calendar.google.clientSecret` (the secret is redacted on `GET /api/config`).
+
+## Boards
+
+| Method and path | Body | Notes |
+|---|---|---|
+| `GET /api/boards/personal` | | the caller's personal board, created on first call: `{department, prefix, private: true}` |
+| `PATCH /api/departments/:slug` | gains `private: boolean` | owner of the board or operator; making a board not private needs `confirm: true` |
+| `PUT /api/boards/:slug/employees/:employee` | | grant an employee on a private board |
+| `DELETE /api/boards/:slug/employees/:employee` | | |
+
+## Realtime
+
+`company:changed` frames gain `entity: "calendar"` with `{owner, kind}` (no titles), sent only
+to sockets whose principal may read that owner's calendar. The web app invalidates
+`['work-items', 'calendar', owner]`.
