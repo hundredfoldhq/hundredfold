@@ -83,6 +83,17 @@ describe("DateTimePicker, with a time", () => {
     expect(onDone).toHaveBeenCalled()
   })
 
+  it("only ever commits an instant that names its zone, never a bare local date-time", () => {
+    const zoned = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/
+    const { onCommit } = open(timed)
+    fireEvent.click(screen.getByTestId("when-preset-evening"))
+    fireEvent.click(screen.getByTestId("when-day-16"))
+    fireEvent.change(screen.getByTestId("when-time"), { target: { value: "7:45" } })
+    fireEvent.click(screen.getByTestId("when-confirm"))
+    expect(onCommit.mock.calls.length).toBe(2)
+    for (const [at] of onCommit.mock.calls) expect(at).toMatch(zoned)
+  })
+
   it("steps the time by 15 minutes and normalises a typed one on blur", () => {
     open(timed)
     const input = screen.getByTestId("when-time") as HTMLInputElement
