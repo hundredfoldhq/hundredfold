@@ -48,6 +48,9 @@ All content is invented sample data.
      page.
    - The rail and the section sidebars (chat list, consoles list) only *open or focus* tabs.
      Switching section never changes the open tab set, the panes or the split.
+   - **Every rail destination is a tab kind**, not only the ones mocked. That covers console,
+     settings, calendar, org, cron and limits (mocked), and also Notes, Auto-Dispatch, Hooks,
+     Activity, Skills and pages contributed by plugins (not mocked; they follow the same rule).
    - App pages sit at the front of the strip as icon tabs that show their name when active.
    - Tabs that belong to one Todo run together as a tinted group headed by that Todo.
    - Chat tabs show a running ring and an unread count.
@@ -100,7 +103,9 @@ All content is invented sample data.
    - **Phone:** as a pushed full-screen view with ‹ back. Never a browser tab, and no token
      prompt.
 9. **Phone.**
-   - **Tab bar:** Chat, Todos, Calendar, More.
+   - **Tab bar:** Chat, Todos, Calendar, More. Calendar takes the slot Notes has today, and
+     Notes moves into the More sheet with Consoles, Org, Cron, Limits, Auto-Dispatch, Hooks,
+     Activity, Skills and Settings. Revisit this if Notes turns out to be used daily on the phone.
    - **m-chat's strip** carries the same mixed set of tabs (chats, a console, Settings, the
      Todo, the image).
    - **Other screens:** m-todo has the single tab row, m-calendar is a day view with a day
@@ -112,15 +117,18 @@ All content is invented sample data.
 - **Tabs and panes are scoped to the Chat route.**
   - **Layout:** `routes/chat/layout/`. `tab-kind.ts` lists the kinds (`PaneTabKind`: chat,
     new-chat, file, todo, subagent, image, todos, todo-board). Tabs are prefixed string ids.
-  - **Split tree and persistence:** `split-layout.ts` and `split-layout-storage.ts`; the
-    localStorage key is versioned.
+  - **Split tree and persistence:** `split-layout.ts` and `split-layout-storage.ts`. The
+    localStorage key (`hundredfold-chat-split-layout`) is not versioned; the stored payload carries
+    `version: 1`, and restore discards any other version and starts from an empty layout. So a
+    new layout format must read and migrate v1 payloads, not just bump the number, or every
+    user's open tabs are lost.
   - **Strip, drag-to-split and pinning:** `pane-tab-strip.tsx`, `split-drop*.ts` and
     `pinned-tabs.ts`.
   - **Phone strip:** `routes/chat/mobile-session-tabs*`.
   - **Chat glue:** `components/chat/chat-tabs.tsx` and `hooks/use-chat-tabs.ts`.
-  - **What v4.1 needs:** lift this layout to the app shell. Add tab kinds for console, settings,
-    calendar, org, cron and limits, and turn rail and sidebar navigation into open-or-focus
-    intents. Keep shareable URLs and migrate the stored layout.
+  - **What v4.1 needs:** lift this layout to the app shell. Give every rail destination a tab kind
+    (see section 3, item 2), and turn rail and sidebar navigation into open-or-focus intents. Keep
+    shareable URLs and migrate the stored layout.
 - **Other pages are separate routes:** `routes/settings/page.tsx`, `routes/org`, `routes/cron`,
   `routes/limits` and `routes/todos`. The Todo page is `routes/todos/task-page/`
   (`task-page.tsx`, `activity.tsx`, `activity-feed.ts`, `runs.tsx`, `rail-rows.tsx`,
@@ -141,11 +149,12 @@ All content is invented sample data.
 ## 5. Related work in flight (build on it, don't duplicate it)
 
 - **Send-later messages and dispatch-later for Todos** are being built separately in the
-  current design. They need restyling to Hero, not rebuilding.
+  current design, on branch `feat/scheduled-dispatch-send-later`. They need restyling to Hero, not
+  rebuilding.
 - **Opening attachments and images in-app** (desktop tab, phone pushed view) is being built
-  separately.
-- **The calendar** (`specs/013-todo-calendar`) is at its spec gate. Its UI should follow this
-  design.
+  separately, on branch `fix/web-in-app-file-viewer`.
+- **The calendar** (`specs/013-todo-calendar` on branch `spec/todo-calendar`) is at its spec gate.
+  Its UI should follow this design.
 
 ## 6. Open points for the implementer
 
@@ -179,7 +188,8 @@ All content is invented sample data.
    type scale. Ships alone and changes the look everywhere.
 2. **One tab system (L, the largest piece).**
    - Lift the split layout to the app shell.
-   - Add new tab kinds for settings, org, cron, limits, calendar and console.
+   - Add a tab kind for every rail destination: settings, org, cron, limits, calendar, console,
+     notes, auto-dispatch, hooks, activity, skills and plugin pages.
    - Make rail and sidebar navigation into open-or-focus intents.
    - Handle URLs and history, and migrate the stored layout.
    - Settings becomes a tab with its own section list.

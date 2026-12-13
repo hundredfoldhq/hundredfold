@@ -21,7 +21,8 @@ export const railV4 = [
   { id: "skills", label: "Skills", screen: null },
   { id: "settings", label: "Settings", screen: "settings" },
 ];
-// Phone tab bar. "More" opens a sheet that lists Consoles, Org, Cron, Limits, Settings.
+// Phone tab bar: Calendar takes the slot Notes has today. "More" opens a sheet that lists Notes,
+// Consoles, Org, Cron, Limits, Auto-Dispatch, Hooks, Activity, Skills and Settings.
 export const mobileTabsV4 = [
   { id: "chat", label: "Chat", screen: "m-chat" },
   { id: "todos", label: "Todos", screen: "m-board" },

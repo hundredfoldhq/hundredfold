@@ -1,6 +1,6 @@
-# The shipped Hundredfold web UI: feature and layout inventory (v3 reference)
+# The shipped Hundredfold web UI: feature and layout inventory
 
-v3 mocks **this product** in a new theme. Same regions, same features, same words.
+The mock-ups restyle **this product**: same regions, same features, same words, apart from the departures in CONTRACT.md.
 This inventory was read from `packages/web/src` on origin/main (802910ce5). For more detail, read the
 source yourself, read-only: `git show origin/main:<path>`.
 **The operator's changes** override the inventory where they conflict (see CONTRACT.md):
