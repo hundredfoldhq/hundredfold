@@ -150,6 +150,9 @@ import { handleTodoCaptureApi } from "./todo-capture-api.js";
 import { handleSkillsApi } from "./skills-api.js";
 import { handleSearchApi, type NeedsAttentionTarget } from "./search-api.js";
 import { operatorOnlyControlPlaneRoute } from "./control-plane-routes.js";
+import { handleTodoDoneArchiveApi } from "./todo-done-archive-api.js";
+import { todoArchiveEnv } from "./todo-done-archive.js";
+import { deletePendingArchive } from "../sessions/todo-archive-pending.js";
 import { refuseRemoteMcpRoute, remoteMcpHasOperatorStanding } from "./remote-mcp/rules.js";
 import { handleScopedCaller, type ScopedGateDeps } from "./department-scope/gate.js";
 import { handlePluginsApi } from "./plugins-api.js";
@@ -1442,6 +1445,8 @@ export async function handleApiRequest(
       return;
     }
 
+    if (await handleTodoDoneArchiveApi(req, res, { method, pathname }, () => todoArchiveEnv(context.emit, context.sessionManager.getQueue()))) return;
+
     if (await handleVoiceApi(req, res, { method, pathname, url }, {
       getConfig: context.getConfig, emit: context.emit, resolveCaller: () => resolveScopedWriteCallerIdentity(req, context),
       ...(context.voiceRunning ? { voiceRunning: context.voiceRunning } : {}), ...(context.endVoiceCall ? { endCall: context.endVoiceCall } : {}),
@@ -2230,6 +2235,8 @@ export async function handleApiRequest(
       if (!session) return notFound(res);
       const restored = unarchiveSession(params.id);
       if (!restored) return notFound(res);
+      // Put back by hand, so a Todo's wait to archive it once idle no longer applies.
+      deletePendingArchive(params.id);
       context.emit("session:updated", { sessionId: params.id });
       return json(res, serializeSessionResponse(restored, context));
     }

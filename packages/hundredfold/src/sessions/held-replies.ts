@@ -1,3 +1,4 @@
+import { notifySessionSettled } from "./settled-listeners.js";
 import { getSession, holdInterimReply, listHeldInterimReplySessionIds, takeHeldInterimReply } from "./registry.js";
 import { parseMetaColumn } from "./message-row.js";
 import { logger } from "../shared/logger.js";
@@ -254,6 +255,8 @@ export async function flushHeldInterimReply(sessionId: string): Promise<boolean>
   await relay.send(child, held.text, `held:${held.at}`).catch((err) => {
     logger.warn(`[callbacks] Failed to relay a held reply of child ${sessionId}: ${err instanceof Error ? err.message : String(err)}`);
   });
+  // The reply is out and its wake is queued: whatever waited to archive this child can look again.
+  notifySessionSettled(child);
   return true;
 }
 
