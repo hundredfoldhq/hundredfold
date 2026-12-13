@@ -1,16 +1,9 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef } from "react"
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp } from "@/components/ui/icon"
-import {
-  formatClock,
-  formatWhen,
-  nextStep,
-  pad2,
-  parseClock,
-  schedulePresets,
-  scheduleRefusal,
-  stepClock,
-} from "@/lib/schedule-time"
+import { formatClock, formatWhen, schedulePresets, scheduleRefusal } from "@/lib/schedule-time"
 import { PickerRow } from "./picker-shell"
+import { inMonth, monthDays, partsOf, useCalendar, useTimeDraft, type TimeDraft, type View, type Ymd } from "./date-time-picker-model"
+import { Button } from "@/components/ui/button"
 
 /* The calendar behind every date a Todo or a message can be set to. One component, two modes:
  *
@@ -46,87 +39,19 @@ export interface DateTimePickerProps {
   now?: () => Date
 }
 
-interface Ymd { y: number; m: number; d: number }
-interface View { year: number; month: number }
-
 const arrow = "focus-outline grid size-7 place-items-center rounded-lg text-[var(--text-tertiary)] outline-none hover:bg-[var(--fill-tertiary)]"
 /** What a disabled control adds, in the time mode only: the date-only picker's markup is what it always was. */
 const dim = "disabled:opacity-30 disabled:hover:bg-transparent"
 
-function monthDays(year: number, month: number): Array<number | null> {
-  const first = new Date(Date.UTC(year, month, 1))
-  const lead = (first.getUTCDay() + 6) % 7 // Monday-first grid
-  const count = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
-  return [...Array.from({ length: lead }, () => null), ...Array.from({ length: count }, (_, i) => i + 1)]
-}
-
-/** The calendar is read in UTC for a date, in local time for a date and time: a day pinned to a zone the viewer is
- *  not in would name the wrong evening. */
-function partsOf(date: Date, local: boolean): Ymd {
-  return local
-    ? { y: date.getFullYear(), m: date.getMonth(), d: date.getDate() }
-    : { y: date.getUTCFullYear(), m: date.getUTCMonth(), d: date.getUTCDate() }
-}
-
-const inMonth = (p: Ymd | null, view: View, day: number) => !!p && p.y === view.year && p.m === view.month && p.d === day
-
 function dayClass(opts: { time: boolean; picked: boolean; current: boolean; sheet?: boolean }): string {
   const { time, picked, current, sheet } = opts
   const tone = time && picked
-    ? "bg-[var(--accent)] font-semibold text-[var(--accent-contrast)]" // hundredfold-shell: ok the picked day, not page chrome
+    ? "bg-[var(--accent-fill)] font-semibold text-[var(--accent)] shadow-[inset_0_0_0_1.5px_var(--accent)]"
     : current
       ? "bg-[var(--accent-fill)] font-semibold text-[var(--accent)]"
       : "text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]"
   return `grid ${sheet ? "h-10" : "h-8"} place-items-center rounded-lg text-[12.5px] tabular-nums outline-none focus-visible:bg-[var(--fill-tertiary)] ${time ? dim : ""} ${tone}`
 }
-
-/** Which month is showing, and which day (with a time) is picked. With a time it opens on the chosen instant, or on the
- *  next step an hour out: the choice it is about to offer. */
-function useCalendar(value: string | null, time: boolean, clock: () => Date) {
-  const [initial] = useState<Date | null>(() => {
-    if (value) return new Date(value)
-    return time ? nextStep(new Date(clock().getTime() + 3_600_000)) : null
-  })
-  const [view, setView] = useState<View>(() => {
-    const p = partsOf(initial ?? new Date(), time)
-    return { year: p.y, month: p.m }
-  })
-  const [picked, setPicked] = useState<Ymd | null>(() => (time && initial ? partsOf(initial, true) : null))
-  const move = (delta: number) =>
-    setView(({ year, month }) => {
-      const next = new Date(Date.UTC(year, month + delta, 1))
-      return { year: next.getUTCFullYear(), month: next.getUTCMonth() }
-    })
-  return { initial, view, move, picked, setPicked, current: value ? partsOf(new Date(value), time) : null }
-}
-
-/** The time row's text and what it makes of it: the instant it names with the picked day, and why that cannot be used. */
-function useTimeDraft(opts: { initial: Date | null; time: boolean; picked: Ymd | null; max: string | null; clock: () => Date }) {
-  const { initial, time, picked, max, clock } = opts
-  const [text, setText] = useState(() => (initial && time ? formatClock(initial) : ""))
-  const [invalid, setInvalid] = useState(false)
-  const typed = parseClock(text)
-  const chosen = time && picked && typed ? new Date(picked.y, picked.m, picked.d, typed.hour, typed.minute) : null
-  const refusal = chosen ? scheduleRefusal(chosen, clock(), max) : null
-  const set = (hour: number, minute: number) => {
-    setText(`${pad2(hour)}:${pad2(minute)}`)
-    setInvalid(false)
-  }
-  const step = (direction: 1 | -1) => {
-    const from = typed ?? { hour: 9, minute: 0 }
-    const next = stepClock(from.hour, from.minute, direction)
-    set(next.hour, next.minute)
-  }
-  // Leaving the field with what was typed: a reading it understands is normalised to HH:MM, one it does not is flagged.
-  const settle = () => {
-    if (text.trim() === "") return
-    if (typed) set(typed.hour, typed.minute)
-    else setInvalid(true)
-  }
-  return { text, setText, invalid, setInvalid, step, settle, chosen, refusal }
-}
-
-type TimeDraft = ReturnType<typeof useTimeDraft>
 
 function PresetList(props: Pick<DateTimePickerProps, "sheet" | "testPrefix" | "onCommit" | "onDone" | "max"> & { clock: () => Date }) {
   const { sheet, testPrefix, onCommit, onDone, max, clock } = props
@@ -274,15 +199,15 @@ function TimeRow({ testPrefix, sheet, draft, confirmLabel, clock, onConfirm, aut
       <div role={flagged ? "alert" : undefined} data-testid={`${testPrefix}-note`} className={`min-h-[18px] pt-1 text-[12px] ${flagged ? "text-[var(--system-red)]" : "text-[var(--text-tertiary)]"}`}>
         {note}
       </div>
-      <button
+      <Button
         type="button"
         data-testid={`${testPrefix}-confirm`}
         disabled={!chosen || !!refusal}
         onClick={onConfirm}
-        className={`mt-1 w-full rounded-[10px] bg-[var(--accent)] px-3 text-[13.5px] font-medium text-[var(--accent-contrast)] outline-none focus-visible:shadow-[0_0_0_2px_var(--accent-fill)] disabled:opacity-40 ${sheet ? "h-11" : "h-9"}`} // hundredfold-shell: ok picker confirm, not page chrome
+        className={`mt-1 w-full ${sheet ? "h-11" : ""}`}
       >
         {confirmLabel}{when}
-      </button>
+      </Button>
     </div>
   )
 }

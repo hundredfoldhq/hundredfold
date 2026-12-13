@@ -19,6 +19,7 @@ import { ParentRailRow } from "./parent-rail-row"
 import { displayNameOf, formatRelativeTime } from "../util"
 import { isMemberIdentity, LastTouchedBy, MemberChip, useViewer } from "../attribution"
 import { agentOf, PersonCircle, PersonName, personRowFor, removePersonLabel, waitsOnOperator } from "../assignee-circles"
+import { Button } from "@/components/ui/button"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import { formatWhen } from "@/lib/schedule-time"
 
@@ -219,18 +220,14 @@ export function PropsRail({
             {/* Under the time, in line with its text: the rail is too narrow for the time and both actions on one line. */}
             <div className="-ml-2 flex items-center gap-0.5 pl-[23px]">
               {dispatchLaterPick && (
-                <button type="button" data-testid="rail-scheduled-dispatch-change" aria-haspopup="menu" aria-expanded={dispatchLaterPick.open}
-                  onClick={dispatchLaterPick.onOpen}
-                  className="focus-outline rounded-[7px] px-2 py-1 text-[12.5px] font-medium text-[var(--accent)] outline-none hover:bg-[var(--fill-quaternary)] max-[700px]:min-h-9">
+                <Button type="button" size="sm" variant="ghost" data-testid="rail-scheduled-dispatch-change" aria-haspopup="menu" aria-expanded={dispatchLaterPick.open} onClick={dispatchLaterPick.onOpen}>
                   Change
-                </button>
+                </Button>
               )}
               {onCancelScheduledDispatch && (
-                <button type="button" data-testid="rail-scheduled-dispatch-cancel" disabled={scheduledDispatchPending}
-                  onClick={onCancelScheduledDispatch}
-                  className="focus-outline rounded-[7px] px-2 py-1 text-[12.5px] font-medium text-[var(--text-tertiary)] outline-none hover:bg-[var(--fill-quaternary)] disabled:opacity-50 max-[700px]:min-h-9">
+                <Button type="button" size="sm" variant="ghost" data-testid="rail-scheduled-dispatch-cancel" disabled={scheduledDispatchPending} onClick={onCancelScheduledDispatch}>
                   Cancel
-                </button>
+                </Button>
               )}
             </div>
           </div>

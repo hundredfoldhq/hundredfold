@@ -5,6 +5,7 @@ import { formatWhen } from '@/lib/schedule-time'
 import { DateTimePicker } from '@/routes/todos/pickers/date-time-picker'
 import { PickerInline, PickerSheet } from '@/routes/todos/pickers/picker-shell'
 import { isCoarsePointer } from '@/lib/terminal-input'
+import { Button } from '@/components/ui/button'
 import type { ScheduledMessages } from './use-scheduled-messages'
 
 /* The strip above the composer while messages are scheduled for later: every pending one and any that failed in the
@@ -18,7 +19,6 @@ interface ScheduledBarProps {
   now?: () => Date
 }
 
-const ACTION = 'focus-outline h-8 shrink-0 cursor-pointer rounded-full border-none bg-transparent px-[var(--space-3)] text-[length:var(--text-caption1)] outline-none transition-colors hover:bg-[var(--fill-tertiary)] disabled:cursor-default disabled:opacity-50 max-[700px]:h-9'
 
 function senderLabel(row: ScheduledMessageWire): string | null {
   return row.from.kind === 'session' ? `from ${row.from.employee ?? 'a session'}` : null
@@ -108,13 +108,13 @@ function RowButtons({ row, scheduled, busy, onEdit, run }: {
   run: (action: () => Promise<void>) => Promise<void>
 }) {
   if (row.status === 'failed') {
-    return <button type="button" data-testid="scheduled-dismiss" disabled={busy} onClick={() => void run(() => scheduled.remove(row.id))} className={`${ACTION} text-[var(--text-secondary)]`}>Dismiss</button>
+    return <Button type="button" size="sm" variant="ghost" data-testid="scheduled-dismiss" disabled={busy} onClick={() => void run(() => scheduled.remove(row.id))}>Dismiss</Button>
   }
   return (
     <>
-      <button type="button" data-testid="scheduled-edit" disabled={busy} onClick={onEdit} className={`${ACTION} text-[var(--text-secondary)]`}>Edit</button>
-      <button type="button" data-testid="scheduled-send-now" disabled={busy} onClick={() => void run(() => scheduled.sendNow(row.id))} className={`${ACTION} text-[var(--accent)]`}>Send now</button>
-      <button type="button" data-testid="scheduled-cancel" disabled={busy} onClick={() => void run(() => scheduled.remove(row.id))} className={`${ACTION} text-[var(--text-tertiary)]`}>Cancel</button>
+      <Button type="button" size="sm" variant="ghost" data-testid="scheduled-edit" disabled={busy} onClick={onEdit}>Edit</Button>
+      <Button type="button" size="sm" variant="ghost" data-testid="scheduled-send-now" disabled={busy} onClick={() => void run(() => scheduled.sendNow(row.id))}>Send now</Button>
+      <Button type="button" size="sm" variant="ghost" data-testid="scheduled-cancel" disabled={busy} onClick={() => void run(() => scheduled.remove(row.id))}>Cancel</Button>
     </>
   )
 }
@@ -188,28 +188,15 @@ function EditorFooter({ when, picking, onTogglePick, onCancel, onSave, canSave, 
 }) {
   return (
     <div className="flex flex-wrap items-center gap-[var(--space-2)]">
-      <button
-        type="button"
-        data-testid="scheduled-edit-when"
-        data-picker-anchor
-        aria-expanded={picking}
-        onClick={onTogglePick}
-        className="focus-outline inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-none bg-[var(--fill-tertiary)] px-[var(--space-3)] text-[length:var(--text-caption1)] tabular-nums text-[var(--accent)] outline-none hover:bg-[var(--fill-secondary)] max-[700px]:h-9"
-      >
+      <Button type="button" size="sm" variant="secondary" data-testid="scheduled-edit-when" data-picker-anchor aria-expanded={picking} onClick={onTogglePick}>
         <Clock size={13} aria-hidden />
         {when}
-      </button>
+      </Button>
       <span className="flex-1" />
-      <button type="button" data-testid="scheduled-edit-discard" disabled={busy} onClick={onCancel} className={`${ACTION} text-[var(--text-secondary)]`}>Discard</button>
-      <button
-        type="button"
-        data-testid="scheduled-edit-save"
-        disabled={!canSave}
-        onClick={onSave}
-        className="focus-outline h-8 shrink-0 cursor-pointer rounded-full border-none bg-[var(--accent)] px-[var(--space-3)] text-[length:var(--text-caption1)] text-[var(--accent-contrast)] outline-none disabled:cursor-default disabled:opacity-50 max-[700px]:h-9"
-      >
+      <Button type="button" size="sm" variant="ghost" data-testid="scheduled-edit-discard" disabled={busy} onClick={onCancel}>Discard</Button>
+      <Button type="button" size="sm" data-testid="scheduled-edit-save" disabled={!canSave} onClick={onSave}>
         Save
-      </button>
+      </Button>
     </div>
   )
 }
