@@ -8,10 +8,10 @@ import { FileOpenContext, type OpenFile } from "../file-open-context"
 function renderLink(openFile: OpenFile | null) {
   render(
     <FileOpenContext.Provider value={openFile}>
-      {inFileLinkSession("chat-1", formatMessage("see `/srv/work/report.md`"))}
+      {inFileLinkSession("chat-1", formatMessage("see `/workspace/report.md`"))}
     </FileOpenContext.Provider>,
   )
-  return screen.getByRole("link", { name: "/srv/work/report.md" })
+  return screen.getByRole("link", { name: "/workspace/report.md" })
 }
 
 // fireEvent.click returns false when the click's default (following the href
@@ -22,7 +22,7 @@ describe("chat file links", () => {
     const link = renderLink(openFile)
 
     expect(fireEvent.click(link)).toBe(false)
-    expect(openFile).toHaveBeenCalledWith("/srv/work/report.md", "chat-1")
+    expect(openFile).toHaveBeenCalledWith("/workspace/report.md", "chat-1")
     // The href stays, for a modified click or a copied link.
     expect(link.getAttribute("href")).toBe("/file?path=%2Fsrv%2Fwork%2Freport.md&session=chat-1")
     expect(link.getAttribute("target")).toBe("_blank")
@@ -46,7 +46,7 @@ describe("chat file links", () => {
   it("open in a new browser tab where nothing provides an opener", () => {
     const link = renderLink(null)
     expect(fireEvent.click(link)).toBe(true)
-    expect(link.getAttribute("title")).toBe("Open /srv/work/report.md in a new tab")
+    expect(link.getAttribute("title")).toBe("Open /workspace/report.md in a new tab")
   })
 
   it("open the /file page in this window, a history entry, where nothing provides an opener but a router exists", () => {
@@ -57,13 +57,13 @@ describe("chat file links", () => {
     render(
       <MemoryRouter initialEntries={["/todos/TSK-1"]}>
         <FileOpenContext.Provider value={null}>
-          {inFileLinkSession("chat-1", formatMessage("see `/srv/work/report.md`"))}
+          {inFileLinkSession("chat-1", formatMessage("see `/workspace/report.md`"))}
         </FileOpenContext.Provider>
         <Where />
       </MemoryRouter>,
     )
-    const link = screen.getByRole("link", { name: "/srv/work/report.md" })
-    expect(link.getAttribute("title")).toBe("Open /srv/work/report.md")
+    const link = screen.getByRole("link", { name: "/workspace/report.md" })
+    expect(link.getAttribute("title")).toBe("Open /workspace/report.md")
     expect(fireEvent.click(link)).toBe(false)
     expect(screen.getByTestId("where").textContent).toBe("/file?path=%2Fsrv%2Fwork%2Freport.md&session=chat-1")
     // A modified click is still the browser's.
@@ -76,7 +76,7 @@ describe("chat file links", () => {
     const openFile = vi.fn<OpenFile>(() => true)
     const link = renderLink(openFile)
     expect(fireEvent.click(link, { metaKey: true })).toBe(false)
-    expect(openFile).toHaveBeenCalledWith("/srv/work/report.md", "chat-1")
+    expect(openFile).toHaveBeenCalledWith("/workspace/report.md", "chat-1")
     vi.unstubAllGlobals()
   })
 })
