@@ -24,6 +24,8 @@ The environment variables do less than they look like they do (checked on 2.1.34
 - `CLAUDE_CODE_DISABLE_WORKFLOWS=1` removes `Workflow` only.
 - `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS=1` empties the list of built-in agent definitions (`Explore`, `Plan`, `general-purpose`) but leaves the `Task` tool in place, so it does not stop an agent from spawning one.
 
+The one-turn Claude Code launch that duplicates a session (a fork) is not covered: it sends a fixed "snapshot" prompt, is stopped once the copy exists, and the session's next turn starts through the normal spawn.
+
 `ListAgents` and `SendMessage` stay: they address agents and sessions that already exist, and start none.
 
 ## opencode

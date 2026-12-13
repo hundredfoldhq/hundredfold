@@ -389,12 +389,6 @@ describe("buildInteractiveArgs — system prompt + sentinel via CLI flag", () =>
   });
 });
 
-/**
- * A prompt starting with `-` is read by the claude CLI's parser as a flag
- * (`error: unknown option '- '`) and the PTY dies before the turn starts. The
- * prompt therefore trails the whole flag list behind `--`, which is also the only
- * placement that leaves the variadic `--mcp-config` its value.
- */
 describe("buildInteractiveArgs — Claude Code's own subagents", () => {
   const disallowed = (args: string[]): string[] => {
     const i = args.indexOf("--disallowedTools");
@@ -419,6 +413,12 @@ describe("buildInteractiveArgs — Claude Code's own subagents", () => {
   });
 });
 
+/**
+ * A prompt starting with `-` is read by the claude CLI's parser as a flag
+ * (`error: unknown option '- '`) and the PTY dies before the turn starts. The
+ * prompt therefore trails the whole flag list behind `--`, which is also the only
+ * placement that leaves the variadic `--mcp-config` its value.
+ */
 describe("buildInteractiveArgs — dash-leading prompts", () => {
   it.each(["- ", "-p do the thing", "--json output please", "-"])(
     "passes %j as a positional, not a flag",

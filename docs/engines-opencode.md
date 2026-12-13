@@ -109,7 +109,7 @@ The deny is `OPENCODE_CONFIG_CONTENT`, opencode's inline config, set to `{"permi
 
 An agent the operator defines in their own opencode config with an explicit `allow` for the tool still has it: an agent's permissions beat the global ones. That is the operator choosing it for that agent, and Hundredfold does not rewrite their agents.
 
-`disableSubagents: false` sets nothing. The option is read each time a process is spawned, and a server already running for a session is replaced on the session's next turn when the option changed, so the change applies to it too. The setting was checked on OpenCode 2.0.32; 1.x takes the same `permission` map under its `task` key.
+`disableSubagents: false` sets nothing. The option is read each time a process is spawned, and a server already running for a session is replaced on the session's next turn when the option changed, so the change applies to it too. The setting was checked on OpenCode 2.0.32 and 1.19.0 (1.x reads the same `permission` map under its `task` key; server mode was checked on 2.x only).
 
 ### The file indexer (`disableFff`)
 
