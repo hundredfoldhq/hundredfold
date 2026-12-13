@@ -13,7 +13,10 @@
  *  - `onEscapeKeyDown` and `onOpenAutoFocus` get a native event, as they did, but no `onCloseAutoFocus`
  *    (React Aria returns focus, and a trigger gets it back when the browser would not have given it).
  *  - `DialogContent` takes `material="none"` for a dialog that draws its own surface; the default is the
- *    overlay glass. `role="alertdialog"` and `dismissable={false}` make a confirmation that a press outside
+ *    overlay glass.
+ *  - `DialogContent` takes `placement`: `center` (the default), `sheet-bottom` (docked to the bottom edge, the
+ *    phone's sheets) or `sheet-side` (docked to the end edge at full height). Each brings its own motion, which
+ *    `motion` overrides. `role="alertdialog"` and `dismissable={false}` make a confirmation that a press outside
  *    does not dismiss.
  */
 
@@ -25,6 +28,7 @@ import { DialogClose, useDialogRoot } from "./dialog-root"
 export { Dialog, DialogClose, DialogTrigger } from "./dialog-root"
 export { DialogContent } from "./dialog-content"
 export { preloadDialogPopup } from "./dialog-load"
+export type { DialogPlacement } from "./dialog-popup"
 
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
