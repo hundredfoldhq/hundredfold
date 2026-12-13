@@ -1,0 +1,705 @@
+# Feature Specification: Calendar and Auto-Scheduling for Todos
+
+**Feature Branch**: `spec/todo-calendar`
+
+**Created**: 2026-12-13
+
+**Status**: Draft. Waiting at the spec gate on the five clarification questions in
+[Clarifications](#clarifications).
+
+**Input**: Extend Todos into a calendar with automatic scheduling, so the operator can plan
+their own day in Hundredfold instead of a separate AI calendar product such as Motion. The
+calendar builds on Todos and does not replace them. Requirements: a calendar view that works
+on a phone; fixed times and deadlines on Todos; sync with the operator's real calendar,
+Google first; blocked-out time up to whole days; per-Todo auto-scheduling by estimated
+duration, with chunking and partial progress; native repeating Todos of two kinds; a
+scheduler that is an ordinary session following a skill and a user-editable config file, run
+by a built-in hourly cron and by board hooks; and Hundredfold MCP tools that let employees
+change the calendar. The first focus is the operator's own tasks. Scheduling agents' work
+comes later, and nothing in this spec may rule it out.
+
+## Problem
+
+Todos already carry a start date, a deadline, a priority and a sprint. Nothing turns them
+into a plan for the day. Verified on `main` (802910ce5):
+
+- `startAt` and `dueAt` are stored as UTC instants. The API accepts a time of day
+  (`packages/hundredfold/src/gateway/work-item-query.ts:55`). The web date picker has no
+  time of day: it writes 12:00 UTC for a deadline and 00:00 UTC for a start
+  (`packages/web/src/routes/todos/pickers/picker-contents.tsx:273`). Neither the instance nor
+  the operator has a time zone setting.
+- `startAt` only holds a backlog Todo back from dispatch
+  (`packages/hundredfold/src/work-items/start-date.ts:99`). `dueAt` is display only.
+- There is no duration estimate, no recurrence, no calendar or timeline view, and no
+  connection to any external calendar. The gateway has no outbound OAuth flow.
+- An `@operator` assignee already keeps a Todo from being auto-started
+  (`packages/hundredfold/src/board-walk/board.ts:90`). That is the nearest thing today to a
+  "personal" Todo.
+
+The operator plans personal work in a separate product that schedules tasks around their
+meetings. Their tasks, deadlines and commitments are therefore split across two systems, and
+their employees cannot see or change the plan.
+
+## Terms
+
+- **Calendar**: the operator's time from now onwards: their external commitments, time they
+  have blocked out, and the Todo work placed into the free time.
+- **Schedulable Todo**: a Todo with an estimated duration that can be placed on the calendar.
+- **Auto-scheduled**: a Todo whose placement the scheduler owns. Other Todos are placed only
+  by a person (or by an employee acting on their behalf).
+- **Work block**: one stretch of time reserved for one Todo. A Todo split into chunks has
+  several work blocks.
+- **Pinned**: a work block the scheduler must not move. A block placed or moved by hand is
+  pinned.
+- **Fixed time**: an exact start (and duration) given to a Todo by a person. It is a pinned
+  work block that the Todo always has.
+- **Deadline**: the existing `dueAt`. **Hard** means it must be met even outside working
+  hours; **soft** means it is a target and may slip, with a warning.
+- **Schedule (named)**: a weekly pattern of hours in which certain Todos may be placed, such
+  as "Work hours" (Mon to Fri, 09:00 to 17:30) or "Evenings" (18:00 to 20:00). Each
+  auto-scheduled Todo uses one schedule.
+- **Busy block**: time the scheduler must leave free of Todo work: an external meeting, or a
+  block the operator adds ("dentist", "no tasks today").
+- **Time off**: a busy block covering whole days.
+- **Minimum chunk**: the shortest work block a Todo may be split into. "No chunks" means the
+  Todo is done in a single block.
+- **Progress**: minutes of a Todo already done. Only the remainder is scheduled.
+- **Repeating Todo**: a series that creates one Todo per occurrence. **Must-do**: every
+  occurrence must be done, so missed ones remain open and accumulate. **Skippable**: a missed
+  occurrence is closed as skipped when the next one becomes due.
+- **Scheduler run**: one pass of the scheduling session over the calendar, from a trigger to
+  an applied set of changes and a record of what it did.
+- **External calendar**: the operator's calendar account with an outside provider (Google
+  first).
+
+## Prior art
+
+Desk research on Motion, Reclaim, Akiflow, Sunsama, SkedPal, FlowSavvy, Morgen, Trevor,
+Amie, Todoist, TickTick, Things and open-source schedulers shaped the requirements below. The
+points it changed:
+
+- **Visible failure.** Every product the operator might compare this to shows the work
+  that did not fit: Motion's "could not fit" and at-risk markers, FlowSavvy's list of late
+  tasks, Sunsama's "Overcommitted?" dialog. Products that reshuffle silently lose users' trust.
+  This spec has an at-risk list (FR-030).
+- **Pinning.** Motion, Reclaim and FlowSavvy treat a hand-placed block as fixed.
+  Reviews of Reclaim complain when an exact-time item was moved anyway. Pins here are
+  inviolable (FR-022).
+- **Hard and soft deadlines.** Motion has both; only a hard deadline may break working hours.
+- **Default estimates.** Reclaim and Sunsama fall back to a default duration. Motion refuses
+  to schedule a task without a duration, which users find surprising. See Q3.
+- **Repeating Todos.** Todoist, TickTick and FlowSavvy skip missed occurrences. No surveyed
+  product documents a must-do mode in which missed occurrences stack, so the rules here are
+  spelled out in full (FR-040 to FR-047).
+- **External calendar.** Motion and Reclaim write task blocks into the user's primary
+  calendar and do not read edits back. This spec uses a dedicated calendar, which the operator
+  can remove in one step, and reads back moves and deletions of its own blocks (Q5).
+- **Agent access.** Reclaim, Akiflow, Sunsama and Morgen now ship MCP servers. Agent access
+  to the calendar is expected, not novel.
+- **Vendor risk.** Clockwise shut down in March 2026. Keeping the calendar's source of truth
+  in the operator's own instance is a feature in itself.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - See my Todos on a calendar (Priority: P1)
+
+The operator opens the calendar and sees their week. It shows their external meetings, the
+Todos that have fixed times, the work blocks placed for other Todos, and each day's deadlines
+in a strip at the top of the day ("Deadline: Send the quote"). On a phone the same calendar
+opens as a day view that scrolls by day.
+
+**Why this priority**: every other story needs somewhere to be seen. Seeing deadlines and
+fixed times against real meetings is useful on its own, before any automation.
+
+**Independent Test**: give three Todos a fixed time, a deadline and nothing respectively.
+Open the calendar on a desktop and at phone width. The first appears at its time, the second
+in the deadline strip of its day, and the third nowhere.
+
+**Acceptance Scenarios**:
+
+1. **Given** a Todo with a fixed time of Tuesday 14:00 for 45 minutes, **When** the operator
+   opens the week view, **Then** a 45-minute block titled with the Todo appears on Tuesday at
+   14:00, and opening it opens the Todo.
+2. **Given** a Todo due Friday with no time of day, **When** the operator views Friday,
+   **Then** "Deadline: <title>" appears in the strip at the top of Friday and nowhere in the
+   timed grid.
+3. **Given** a Todo due Friday at 16:00, **When** the operator views Friday, **Then** it
+   appears in the strip as "Deadline 16:00: <title>", and a marker at 16:00 shows it in the
+   grid.
+4. **Given** a sub-Todo with a fixed time, **When** the calendar is shown, **Then** the
+   sub-Todo appears like any other, labelled with its parent.
+5. **Given** a phone-width screen, **When** the operator opens the calendar, **Then** it
+   shows one day with the deadline strip on top. They can swipe or step between days and jump
+   to today, without scrolling sideways.
+
+---
+
+### User Story 2 - Give Todos times, estimates and scheduling rules (Priority: P1)
+
+From the Todo page, or straight from the calendar, the operator sets any of the following:
+an exact time; a start date and a deadline, each with or without a time of day; an estimated
+duration; whether the deadline is hard; whether the Todo is auto-scheduled; which named
+schedule it uses; and its minimum chunk, or "no chunks". Dragging a Todo onto the calendar
+gives it a time. Dragging an existing block moves it and pins it.
+
+**Why this priority**: these are the inputs the scheduler and the calendar need, and today
+the web cannot even set a time of day.
+
+**Independent Test**: set every field on one Todo from the Todo page, reload it, and read
+the same values back through the API and an MCP tool.
+
+**Acceptance Scenarios**:
+
+1. **Given** the Todo page, **When** the operator sets the deadline to "Fri 16:00", **Then**
+   the stored deadline is 16:00 in the operator's time zone, not UTC.
+2. **Given** an unscheduled Todo in the calendar's side list, **When** the operator drags it
+   to Wednesday 10:00, **Then** it gets a pinned work block of its estimated duration there.
+   If it has no estimate, the block takes the default length and the estimate is marked
+   suggested.
+3. **Given** an auto-placed work block, **When** the operator drags it to another time,
+   **Then** it stays where they put it on every later scheduler run, until they unpin it.
+4. **Given** a Todo with "no chunks", **When** it is scheduled, **Then** it gets exactly one
+   work block of its full remaining duration, or none if no gap is long enough.
+
+---
+
+### User Story 3 - Block out time and days off (Priority: P1)
+
+The operator adds a busy block ("school run", 15:00 to 15:30 daily) or marks a whole day
+as time off ("no tasks today"). No Todo work is placed there. Any work already placed there
+leaves straight away, and the scheduler then places it again.
+
+**Why this priority**: scheduling around commitments is the core of the product, and not
+every commitment is in the external calendar.
+
+**Independent Test**: with work blocks on Thursday, mark Thursday as time off. Within a
+minute no work block remains on Thursday, and the scheduler run that follows has placed that
+work on other days.
+
+**Acceptance Scenarios**:
+
+1. **Given** work blocks placed on Thursday, **When** the operator marks Thursday as time
+   off, **Then** those blocks leave Thursday at once and a scheduler run starts.
+2. **Given** a pinned work block or a fixed-time Todo on Thursday, **When** Thursday is marked
+   as time off, **Then** it is not moved. It is flagged as a conflict for the operator to
+   resolve.
+3. **Given** a repeating busy block (daily at 15:00 for 30 minutes), **When** the scheduler
+   runs, **Then** no work block overlaps any of its occurrences.
+
+---
+
+### User Story 4 - Auto-schedule my Todos around my commitments (Priority: P1)
+
+For each auto-scheduled Todo, the scheduler finds time inside that Todo's schedule. It avoids
+busy blocks and external meetings, respects the start date, keeps to the minimum chunk, and
+aims to finish before the deadline, with more urgent work first. It runs about hourly, and
+straight away when something relevant changes. Work that cannot fit before its deadline is
+listed as at risk, with the reason.
+
+**Why this priority**: this is what replaces the product the operator uses today.
+
+**Independent Test**: on a test instance with a fixed set of meetings, busy blocks and five
+auto-scheduled Todos with estimates, deadlines and chunk rules, trigger a run. Check every
+placement against the rules (FR-020 to FR-031) and check that the record of the run
+explains it.
+
+**Acceptance Scenarios**:
+
+1. **Given** a 3-hour Todo due Friday with a 30-minute minimum chunk and gaps of 1 hour,
+   45 minutes and 2 hours before Friday, **When** the scheduler runs, **Then** the 3 hours
+   are placed across those gaps in blocks of at least 30 minutes, finishing before the
+   deadline.
+2. **Given** a Todo that cannot fit before its soft deadline, **When** the scheduler runs,
+   **Then** it is placed after the deadline (or left unplaced), marked at risk, and listed
+   with the reason ("needs 4 h before Fri 17:00, 2.5 h free").
+3. **Given** a Todo with a hard deadline that cannot fit within its schedule, **When** the
+   scheduler runs, **Then** it may be placed outside the schedule's hours before the
+   deadline. If even that fails, it is at risk.
+4. **Given** a Todo whose start date is next Monday, **When** the scheduler runs, **Then** no
+   block is placed before next Monday.
+5. **Given** a Todo that is not auto-scheduled, **When** the scheduler runs, **Then** its
+   blocks and fields are untouched.
+6. **Given** no relevant change since the last run, **When** the hourly trigger fires,
+   **Then** no session is started, and the skip is recorded.
+
+---
+
+### User Story 5 - Record partial progress (Priority: P1)
+
+After working on a 2-hour Todo for 30 minutes, the operator marks 30 minutes done. Only the
+remaining 90 minutes stay scheduled. Marking a work block done records its length as
+progress.
+
+**Why this priority**: without it, the scheduler keeps placing work that is already done,
+which is one of the commonest complaints about auto-scheduling products.
+
+**Independent Test**: mark 30 of 120 minutes done and run the scheduler. The future blocks
+total 90 minutes.
+
+**Acceptance Scenarios**:
+
+1. **Given** a Todo with a 120-minute estimate, **When** 30 minutes are marked done,
+   **Then** the remaining time shown is 90 minutes and the scheduled future blocks total 90.
+2. **Given** a past work block that was never marked done, **When** the next run happens,
+   **Then** the scheduler does not count it as progress, and the remaining work is placed
+   again.
+3. **Given** progress at or over the estimate, **When** the Todo is not yet closed, **Then**
+   it shows as "over estimate" and nothing more is scheduled until the estimate is raised.
+
+---
+
+### User Story 6 - See my plan in my real calendar (Priority: P1)
+
+Work blocks, fixed-time Todos and deadlines appear in the operator's Google Calendar, on a
+calendar of their own, so the plan is visible on any device and to people who book the
+operator's time. Meetings in the operator's chosen Google calendars count as busy.
+
+**Why this priority**: the operator named external sync a must. Without reading their
+meetings the scheduler would place work on top of them.
+
+**Independent Test**: connect a test Google account and schedule three Todos. All three
+appear on the Hundredfold calendar in Google within one sync interval. Add a meeting in
+Google over one of them, and the next run moves that block.
+
+**Acceptance Scenarios**:
+
+1. **Given** a connected Google account, **When** a work block is placed, **Then** a private
+   event appears on the dedicated Hundredfold calendar in Google within the sync interval.
+   It is marked busy, and its title is the Todo title unless titles are hidden.
+2. **Given** a Todo deadline, **When** it syncs, **Then** it appears as an all-day (or timed)
+   "Deadline: <title>" event marked free, so it blocks nobody's booking.
+3. **Given** a new meeting in a chosen Google calendar that overlaps a work block, **When**
+   the next sync and scheduler run complete, **Then** the work block has moved off the
+   meeting.
+4. **Given** the operator deletes or moves one of Hundredfold's events in Google, **When**
+   the next sync runs, **Then** Hundredfold treats it as their edit, as Q5 settles. It is
+   never silently put back.
+5. **Given** the operator disconnects Google, **When** they choose to remove Hundredfold's
+   calendar, **Then** every event Hundredfold created is gone in one step.
+
+---
+
+### User Story 7 - Repeating Todos (Priority: P2)
+
+The operator creates "Weekly review, every Friday, 1 hour" as must-do, and "Gym, Mon, Wed
+and Fri at 07:00" as skippable. Each occurrence is a Todo of its own. A missed must-do
+occurrence stays open and stacks up with the next. A missed skippable occurrence is closed
+as skipped when the next one becomes due.
+
+**Why this priority**: the operator asked for it, and personal routines depend on it. It
+builds on stories 1 to 4 and can ship after them.
+
+**Independent Test**: create one series of each kind, let two occurrences pass undone, and
+check open, skipped and scheduled occurrences against FR-040 to FR-047.
+
+**Acceptance Scenarios**:
+
+1. **Given** a must-do weekly series whose last two occurrences were not done, **When** the
+   calendar is viewed, **Then** both overdue occurrences are open and visibly stacked
+   ("Weekly review ×2 overdue"), and the scheduler places them oldest first.
+2. **Given** a skippable series whose Monday occurrence was not done, **When** Wednesday's
+   occurrence becomes due, **Then** Monday's is closed as skipped and shown faded on Monday.
+3. **Given** a series with a fixed time (07:00), **When** an occurrence is created, **Then**
+   it is a fixed-time Todo at 07:00 on its day. A series without a fixed time creates
+   auto-scheduled occurrences, each due by the end of its period.
+4. **Given** the operator edits the series, **When** they save, **Then** future occurrences
+   change. Occurrences already created, done or skipped do not.
+5. **Given** a must-do series with many missed occurrences, **When** the stack passes the
+   series' limit (default 5), **Then** the oldest are not dropped. The series is flagged on
+   the at-risk list, and no further occurrences are placed until the stack shrinks.
+
+---
+
+### User Story 8 - Employees change the calendar for me (Priority: P2)
+
+The operator tells an employee "I'm off on Friday" or "make the tax return 2 hours, no
+chunks". The employee makes the change through Hundredfold's tools, and the scheduler
+responds as it would to the operator's own edit. Every change records who made it, and the
+operator can undo it.
+
+**Why this priority**: the operator asked for any employee to be able to do this. It is
+also how voice and chat requests reach the calendar.
+
+**Independent Test**: from an employee session, mark a day as time off, add a busy block,
+change a Todo's minimum chunk and estimate, and pin a block. Each change appears in the
+calendar and in its history under that employee's name.
+
+**Acceptance Scenarios**:
+
+1. **Given** an employee session, **When** it marks Friday as time off, **Then** the change
+   takes effect as in story 3, and Friday's history names the employee and the reason given.
+2. **Given** an employee changes a pinned block or a fixed time the operator set, **When**
+   the change is made, **Then** it is allowed. It is listed in the operator's recent calendar
+   changes with a one-step undo.
+3. **Given** a department-scoped employee, **When** it reads the calendar, **Then** it sees
+   busy times and the Todos it can already see. It does not see the titles of the operator's
+   personal Todos or external events unless Q2 and Q5 allow it.
+
+---
+
+### User Story 9 - Tune how the scheduler thinks (Priority: P2)
+
+The operator edits a plain config file, the same kind as the board walk's: working rules in
+prose ("keep mornings for deep work", "never schedule after 19:00 on Fridays"), plus
+settings for the engine, model, employee, run frequency, default estimate and buffer
+between blocks. The next run follows it.
+
+**Why this priority**: the operator wants control without code. A config file plus a skill
+is how the board walk already works.
+
+**Independent Test**: add "nothing before 10:00" to the config file and run the scheduler.
+No new block starts before 10:00, and the record of the run cites the rule.
+
+**Acceptance Scenarios**:
+
+1. **Given** the config sets the employee, engine and model, **When** the scheduler runs,
+   **Then** the session uses them. With none set, it runs as a plain session with no
+   employee.
+2. **Given** an edit to the config file, **When** the next run starts, **Then** the run
+   reads the new file. No restart is needed.
+3. **Given** a config rule the deterministic rules forbid (for example, placing work over a
+   pinned block), **When** the run applies its changes, **Then** the rule loses, and the
+   record of the run says why.
+
+---
+
+### User Story 10 - Agent work on the calendar (Priority: P3, later phase)
+
+Later, an employee's Todo can carry a fixed time or an estimate and appear on the calendar,
+and dispatch can wait for its time. The first release does not schedule agents. It only
+keeps their path open: blocks belong to an owner (the operator first), and the scheduler
+places only the operator's work.
+
+**Why this priority**: the operator said that scheduling agents' work is secondary and may
+come later.
+
+**Independent Test**: not tested in the first release. The data model review at the plan
+gate checks that agent work can later be placed without a migration of existing calendar
+data.
+
+---
+
+### Edge Cases
+
+- **Time zones and travel.** All times display in the operator's time zone (a new setting,
+  defaulting to the host's). Changing it moves nothing in absolute time. Floating rules such
+  as "07:00 daily" follow the new zone from then on.
+- **Daylight-saving changes.** A daily 07:00 fixed time stays at 07:00 local across the
+  change. An hour that does not exist (spring forward) shifts to the next valid time.
+- **A Todo closed early.** When a Todo is done or cancelled, its future work blocks are
+  removed and the time is freed at the next run.
+- **A Todo reopened.** Its remaining work is placed again by the next run, if it is
+  auto-scheduled.
+- **Overlapping fixed times.** Two fixed-time Todos may overlap. Both are kept and both are
+  shown, side by side, as a conflict.
+- **No estimate.** See Q3. Whatever the answer, a Todo with no estimate is never silently
+  ignored: it is placed with a marked estimate or it is listed as needing one.
+- **Moving work from a busy day.** Blocks on a day newly marked busy leave it at once
+  (story 3). Nothing else moves until the next run.
+- **Two triggers at once.** Hook and hourly triggers that arrive while a run is in progress
+  are folded into one follow-up run. Two runs never apply changes at the same time.
+- **Manual edit during a run.** A pin, move or time-off made while a run is in progress beats
+  the run. The run's changes are checked against the latest state when applied, and any
+  change that conflicts with a newer manual edit is dropped and reported.
+- **The scheduler session fails** (usage limit, error or timeout). The calendar stays as it
+  was. Placements already made stay valid, the failure appears in the run history, and the
+  next trigger tries again.
+- **Google unreachable or authorisation expired.** Scheduling continues on the last known
+  busy times. The calendar view shows when it last synced, and the operator is told once.
+  Hundredfold's own blocks queue for upload.
+- **An external event moved onto a pinned block.** The pin stays. Both are shown, flagged as
+  a conflict.
+- **Very long Todos.** A Todo whose remaining estimate is larger than all free time before
+  its deadline is at risk. It is not split below its minimum chunk to fit.
+- **Sub-Todos.** A parent and its sub-Todos may both carry estimates. A parent's estimate
+  covers only the parent's own work, not its children's.
+- **A deleted repeating series.** Future occurrences not yet created are dropped. Open
+  occurrences remain unless the operator chooses to close them too.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+**Calendar view**
+
+- **FR-001**: The web app MUST provide a calendar view of Todos with day and week layouts, a
+  side list of unscheduled and at-risk Todos, and a jump to today.
+- **FR-002**: On a phone the calendar MUST default to a day layout that fits the screen
+  width, with day-to-day navigation. It MUST be reachable from the Todos area alongside the
+  existing Board and List views.
+- **FR-003**: The calendar MUST show external busy time, busy blocks, time off, fixed-time
+  Todos, work blocks (auto-placed and pinned, visibly different), and at-risk markers.
+- **FR-004**: Deadlines MUST appear in a strip at the top of their day as
+  "Deadline: <title>", with the time when one is set. A timed deadline also appears as a
+  marker in the grid.
+- **FR-005**: Opening an item on the calendar MUST open its Todo, using the app's existing
+  way of opening a Todo (a tab beside a chat on desktop).
+- **FR-006**: The calendar MUST support dragging an unscheduled Todo onto a time, and moving
+  or resizing a work block. Every such action pins the result.
+- **FR-007**: The calendar's visual design MUST follow the web theme direction the operator
+  chooses. The HeroUI-default concept is favoured but not final, so the view MUST be built
+  from the app's shared components and theme tokens, with no colours or layout that only fit
+  one concept.
+
+**Time on Todos**
+
+- **FR-010**: Start date and deadline MUST each accept a date with or without a time of day,
+  in the web app, the API and the MCP tools. A date without a time means the whole day.
+- **FR-011**: The instance MUST have an operator time zone setting, defaulting to the host's.
+  Dates and times entered without an offset are in that zone. The existing date-only
+  behaviour (UTC midnight or noon) MUST be migrated so that existing Todos keep the same
+  calendar day.
+- **FR-012**: A Todo MAY have a fixed time: an exact start and a duration. A fixed time is a
+  pinned work block that the scheduler treats as busy.
+- **FR-013**: A Todo MAY have an estimated duration, in minutes, with a flag saying whether
+  it is confirmed or suggested. Only a person confirms an estimate, or a tool call that says
+  it is confirming one.
+- **FR-014**: A Todo MAY have a recorded progress, in minutes done. The remaining duration is
+  the estimate minus the progress, and never less than zero.
+- **FR-015**: The start date MUST also mean "not before" for placement: the scheduler places
+  no work on a Todo before its start date. Its existing meaning, holding back dispatch, is
+  unchanged.
+- **FR-016**: A deadline MUST be either hard or soft, soft by default.
+
+**Scheduling rules** (the deterministic rules every run obeys, whatever the session decides)
+
+- **FR-020**: Only Todos marked auto-scheduled are placed by the scheduler. Auto-scheduling
+  is set per Todo, off by default. The config file may set a default for new personal Todos.
+- **FR-021**: Work is placed only inside the Todo's named schedule (default: the operator's
+  default schedule), after its start date, and outside busy time, time off, external busy
+  time, fixed times and pinned blocks. The one exception is a hard deadline (FR-024).
+- **FR-022**: Pinned blocks and fixed times MUST never be moved, shortened or removed by a
+  scheduler run.
+- **FR-023**: Every work block MUST be at least the Todo's minimum chunk, except the final
+  remainder when that is shorter. A "no chunks" Todo gets one block of its whole remaining
+  duration. The minimum chunk is set per Todo, defaulting to the config's value (30 minutes
+  unless changed).
+- **FR-024**: A hard deadline MAY place work outside the Todo's schedule, but never over busy
+  time, time off or pinned blocks.
+- **FR-025**: A configurable buffer (default 0 minutes) MUST separate consecutive work
+  blocks.
+- **FR-026**: Blocks starting within a configurable freeze window (default 60 minutes) MUST
+  NOT be moved by a run unless they now overlap busy time. This stops the plan for the next
+  hour from shuffling under the operator.
+- **FR-027**: When there is not room for everything, work is ordered by: hard deadlines that
+  are at risk; then deadline, soonest first; then priority; then age. The session may change
+  this order only within the limits of FR-021 to FR-026, and the record of the run MUST say
+  when it did.
+- **FR-028**: Done or cancelled Todos MUST have their future work blocks removed at the next
+  run, or straight away when closed from the calendar.
+- **FR-029**: Placement MUST be in whole 5-minute steps.
+- **FR-030**: Every run MUST leave an at-risk list: Todos that missed a deadline or will miss
+  it, Todos not placed and why, Todos needing an estimate, and conflicts (overlapping pins,
+  external events over pins). The list is visible on the calendar and readable by tools.
+- **FR-031**: Work blocks in the past are never moved. A past block not marked done does not
+  count as progress (story 5).
+
+**Repeating Todos**
+
+- **FR-040**: The operator MUST be able to create a repeating series with: title and the
+  usual Todo fields; a rule (daily, weekly on chosen days, monthly on a day, every N
+  days/weeks/months); an optional fixed time of day; an estimate; and a kind, must-do or
+  skippable.
+- **FR-041**: Each occurrence MUST be a Todo of its own, linked to its series, created no
+  later than when its period starts (by default, a configurable lead time before).
+- **FR-042**: An occurrence without a fixed time is auto-scheduled within its period and due
+  at the end of it (by default, the next occurrence's start).
+- **FR-043**: Must-do: an occurrence not done by its deadline stays open and overdue. Open
+  occurrences of one series are shown stacked with a count and are placed oldest first,
+  ahead of other work of the same priority.
+- **FR-044**: Must-do: a series has a stack limit (default 5). Beyond it, no further
+  occurrences are placed and the series is on the at-risk list. Nothing is closed
+  automatically.
+- **FR-045**: Skippable: when an occurrence's successor becomes due, the earlier one, if
+  still open, is closed as skipped. It stays visible, faded, on its day, and is never
+  counted as done.
+- **FR-046**: Any occurrence MAY be skipped by hand. A must-do occurrence skipped by hand is
+  recorded as skipped by that person.
+- **FR-047**: Editing a series changes only occurrences not yet created. Occurrences already
+  created can be edited one at a time like any Todo.
+
+**The scheduler**
+
+- **FR-050**: There MUST be no scheduling model built into the gateway. A scheduler run is an
+  ordinary session that follows a shipped skill and reads a user-editable config file.
+- **FR-051**: The config file MUST live in the instance home, MUST be re-read at the start of
+  every run, and MUST never be overwritten by an upgrade. It holds settings (employee, none
+  by default; engine; model; effort; default estimate; default minimum chunk; buffer; freeze
+  window; horizon; stack limit; run limits) and free-text rules.
+- **FR-052**: A built-in cron job MUST trigger runs about hourly. It is shipped disabled
+  until the operator turns the calendar on, and its schedule is editable like any cron job.
+- **FR-053**: Before starting a session, the trigger MUST check deterministically whether
+  anything relevant has changed since the last applied run: Todo scheduling fields, Todo
+  status, busy time, external calendar, time passing a block's start, or the config file. If
+  nothing has, no session starts and the skip is recorded.
+- **FR-054**: Board hooks MUST be able to fire on calendar events: time off added or removed,
+  a busy block changed, a Todo's scheduling fields changed, a work block pinned or moved, a
+  sync bringing external changes, and the at-risk list changing. The shipped configuration
+  MUST trigger a scheduler run on time off and on busy-block changes.
+- **FR-055**: Only one run applies changes at a time. Triggers that arrive during a run are
+  folded into one follow-up run.
+- **FR-056**: A run MUST apply its result as one change set, checked against the calendar's
+  current state. Changes that break FR-021 to FR-026, or that conflict with a manual edit
+  made since the run started, are rejected one by one and reported. The rest apply.
+- **FR-057**: Every run MUST be recorded: trigger; start and end; who ran it, on what engine
+  and model, at what cost; what it placed, moved and removed; what it could not place and
+  why; and what it decided against when that was a choice. The operator MUST be able to undo
+  the last applied run in one step.
+- **FR-058**: Runs MUST be bounded: a maximum number of runs per day (default 30) and the
+  operator's existing spending controls. Above the limit, triggers are recorded and skipped
+  until the next day, and the operator is told once.
+- **FR-059**: The scheduler MUST be able to run with no external calendar connected, using
+  only Hundredfold's own busy time.
+
+**External calendar**
+
+- **FR-060**: The operator MUST be able to connect a Google account from the web app,
+  without the install needing a public address. Setup MUST be possible in about 15 minutes
+  from written instructions.
+- **FR-061**: Hundredfold MUST write work blocks, fixed-time Todos and deadlines to a
+  dedicated calendar in the connected account. It MUST NOT write to any other calendar.
+- **FR-062**: Written events MUST be private and carry a Hundredfold marker. Work blocks and
+  fixed times are busy; deadlines are free. The operator MAY choose to hide Todo titles, in
+  which case events read "Busy (Hundredfold)".
+- **FR-063**: The operator MUST choose which of their calendars count as busy. Busy time from
+  those calendars is read at least before every scheduler run and at the sync interval
+  (default 15 minutes).
+- **FR-064**: Reading changes back from the external calendar MUST follow Q5.
+- **FR-065**: Disconnecting MUST offer to delete the dedicated calendar and everything
+  Hundredfold wrote to it.
+- **FR-066**: Microsoft 365/Outlook and CalDAV (iCloud, Fastmail, Nextcloud) MUST be
+  possible to add later without changing how the calendar or the scheduler works. They are
+  not in the first release.
+- **FR-067**: Credentials for the external calendar MUST be stored as secrets: never shown
+  back in full, never in the config file's readable settings, and never given to a session.
+
+**Personal Todos and agent access**
+
+- **FR-070**: Personal Todos MUST never be dispatched to an employee, by any route (board
+  walk, auto-start, Dispatch, delegation, hooks). They are placed and kept as Q2 settles.
+- **FR-071**: Employees MUST be able to do the following through Hundredfold MCP tools: read
+  the calendar for a time range; add, change and remove busy blocks; mark and unmark time
+  off; set and clear a Todo's fixed time, estimate, progress, minimum chunk, "no chunks",
+  schedule, hard/soft deadline and auto-scheduled flag; pin and unpin a block; skip an
+  occurrence; and trigger a scheduler run.
+- **FR-072**: Every calendar change MUST record who made it (operator, employee or session,
+  or the scheduler run) and an optional reason. Changes made by anyone other than the
+  operator MUST appear in a "recent changes" list with undo.
+- **FR-073**: What employees can read of personal Todos and external events MUST follow Q2
+  and Q5. A department-scoped employee sees nothing it cannot already see today, apart from
+  busy/free time.
+- **FR-074**: The calendar tools MUST fit the MCP tool budget. The plan MUST choose the
+  lowest rung of the constitution's Footprint Ladder that meets FR-071 (extending
+  existing tools, a skill, or a gated toolset), with token arithmetic if it adds core tools.
+
+### Key Entities
+
+- **Todo (extended)**: gains an estimate (minutes, confirmed or suggested), progress (minutes
+  done), an auto-scheduled flag, a minimum chunk or "no chunks", a named schedule, a deadline
+  kind (hard or soft), an optional fixed time, and an optional link to a repeating series.
+  The existing start date, deadline, priority, assignee and status keep their meanings.
+- **Work block**: a stretch of time for one Todo. Has a start, an end, a source (scheduler,
+  person or fixed time), a pinned flag, an owner (the operator in the first release), a done
+  flag, and an external event reference once synced.
+- **Busy block**: a stretch of time with no Todo work. Has a title, an optional repeat rule,
+  and an owner. A whole-day busy block is time off.
+- **Named schedule**: a name, a weekly pattern of hour ranges, and a time zone. One is the
+  default.
+- **Repeating series**: a template of Todo fields, a repeat rule, an optional fixed time of
+  day, a kind (must-do or skippable), a stack limit, a lead time, and its occurrences.
+- **Scheduler run**: a trigger, a timing, an actor (employee or none, engine, model), a cost,
+  a change set (placed, moved, removed, rejected and why), an at-risk list, and an undo
+  state.
+- **Calendar change**: a record of one change to anything above: who made it, when, from
+  where, the reason, and the before and after.
+- **Calendar connection**: a provider, an account, stored credentials, the dedicated calendar,
+  the calendars chosen as busy, sync state, the last successful sync, and the last error.
+- **External busy interval**: a start and an end from a chosen calendar. It carries a title
+  only if Q5 allows titles to be read.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: The operator can plan a normal week entirely in Hundredfold. On a set of 20
+  auto-scheduled personal Todos and a week of real meetings, every placement obeys FR-021 to
+  FR-026, as checked by a script on the record of the run.
+- **SC-002**: A day marked as time off is clear of movable work blocks within 1 minute, and
+  re-planned by the next run within 10 minutes when a run is not already in progress.
+- **SC-003**: A change made in Hundredfold appears in Google within one sync interval
+  (default 15 minutes). A meeting added in Google is avoided after the next sync and run.
+- **SC-004**: An hour with no relevant change starts no session, so a quiet day costs no
+  model usage for the hourly trigger.
+- **SC-005**: Every block the scheduler placed or moved can be traced to the run that did it
+  and the reason, from the web app, in under 3 clicks.
+- **SC-006**: On a phone, the operator can see today's plan and the day's deadlines, and
+  mark a block done, without horizontal scrolling and in under 3 taps from the app's home.
+- **SC-007**: A pinned block or fixed time is never moved by a scheduler run. A red test
+  drives a run that tries to move one and shows the change rejected.
+- **SC-008**: Connecting Google takes a new operator 15 minutes or less from written
+  instructions, with no public address, domain or payment.
+- **SC-009**: Nothing scheduled as personal work is ever dispatched to an employee. A red
+  test tries every dispatch route.
+
+## Clarifications
+
+### Session 2026-12-13 (open, waiting at the spec gate)
+
+Five questions are open. Each was put to the operator with options and a recommendation.
+Answers will be recorded here as `- Q: … → A: …` and applied to the sections they change.
+
+- **Q1 (scope)**: Which stories ship in the first release? Recommended: stories 1 to 6,
+  with the config file (9) and the employee tools (8). Repeating Todos (7) follow as the
+  second release.
+- **Q2 (scope, privacy)**: Where do personal Todos live, and who can read them?
+  Recommended: a dedicated Personal board, assigned to the operator and never dispatched.
+  It is readable by the operator, the scheduler and employees the operator grants. Other
+  employees see that time only as busy.
+- **Q3 (data)**: What happens to an auto-scheduled Todo with no estimate? Recommended: the
+  scheduler guesses an estimate, marks it suggested and schedules it. The config's default
+  is the fallback.
+- **Q4 (architecture)**: Who decides where blocks go? Recommended: a deterministic placer
+  in the gateway proposes a placement under FR-021 to FR-027. The session adjusts it using
+  judgement and the config's rules, and the gateway validates and applies the result.
+- **Q5 (integration, privacy)**: How far does Google sync go? Recommended: Hundredfold
+  writes to its own calendar and reads the events in the operator's chosen calendars. The
+  operator sees meeting titles; employees see busy/free only. A Hundredfold event moved in
+  Google is pinned at its new time; one deleted in Google is placed elsewhere.
+
+## Assumptions
+
+Chosen where the requirements were silent. Each is a default the operator can overturn at
+the gate.
+
+- **A1.** The first release serves one operator's personal calendar. Members and agents get
+  no calendars of their own (story 10).
+- **A2.** Times display in a new operator time zone setting. The scheduler plans ahead over a
+  14-day horizon by default (configurable).
+- **A3.** The default minimum chunk is 30 minutes, the buffer between blocks 0 minutes, the
+  freeze window 60 minutes, and the must-do stack limit 5.
+- **A4.** Any employee may change the calendar (the operator's requirement). The safeguards
+  are the audit record, the recent-changes list with undo, and pins that no scheduler run
+  can move. No extra grant is required.
+- **A5.** The scheduler session decides judgement calls: guessing estimates (if Q3 allows),
+  ordering within the rules, applying the config's prose rules, and explaining the run. A
+  run never decides whether a hard rule applies (see Q4).
+- **A6.** Deadlines sync as free events, so they never block other people's bookings.
+- **A7.** Priority keeps its existing four levels. Motion's "ASAP" is not added; the highest
+  priority plays that part.
+- **A8.** Recurrence covers daily, weekly on chosen days, monthly on a day, and every N
+  days/weeks/months. Rules such as "last weekday of the month" come later.
+- **A9.** Existing Todos are untouched by the feature until someone gives them an estimate,
+  a fixed time or auto-scheduling.
+- **A10.** No feature in this spec books meetings for other people, takes meeting notes, or
+  tracks actual time against planned time. These were seen in comparable products and left
+  out.
+
+## Out of Scope (first release)
+
+- Scheduling agents' work and dispatching at a block's start (story 10).
+- Microsoft 365/Outlook and CalDAV providers (FR-066).
+- An ICS feed. Google and Outlook fetch feeds from their own servers, which cannot reach an
+  install on a private network.
+- Push notifications from Google. They need a public HTTPS endpoint; polling is used
+  instead.
+- Booking links, meeting notes, travel time, and team calendars.
