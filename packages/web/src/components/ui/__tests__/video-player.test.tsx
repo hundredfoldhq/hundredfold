@@ -137,4 +137,42 @@ describe("VideoPlayer in the native shell", () => {
     await waitFor(() => expect((screen.getByTestId("video-player-element") as HTMLVideoElement).getAttribute("src")).toMatch(/^blob:/))
     expect(screen.queryByAltText("clip.mp4 preview")).toBeNull()
   })
+
+  it("keeps the poster and shows a loading state while the video downloads, then plays it", async () => {
+    let release: (r: Response) => void = () => {}
+    const request = vi.fn((path: string) => (path.includes("poster")
+      ? Promise.resolve(new Response(new Blob(["x"], { type: "image/jpeg" }), { status: 200 }))
+      : new Promise<Response>((resolve) => { release = resolve })))
+    native(request)
+    render(<VideoPlayer src="/api/files/slow" name="clip.mp4" />)
+    await waitFor(() => expect(screen.getByAltText("clip.mp4 preview").getAttribute("src")).toMatch(/^blob:/))
+    fireEvent.click(screen.getByLabelText("Play clip.mp4"))
+
+    expect(screen.getByTestId("video-player-loading")).toBeTruthy()
+    expect(screen.getByAltText("clip.mp4 preview")).toBeTruthy()
+    expect(screen.queryByTestId("video-player-element")).toBeNull()
+    release(new Response(new Blob(["x"], { type: "video/mp4" }), { status: 200 }))
+    await waitFor(() => expect((screen.getByTestId("video-player-element") as HTMLVideoElement).getAttribute("src")).toMatch(/^blob:/))
+    expect(screen.queryByTestId("video-player-loading")).toBeNull()
+  })
+
+  it("says so when the video cannot be fetched, and fetches again on Try again", async () => {
+    let fail = true
+    const request = vi.fn(async (path: string) => {
+      if (path.includes("poster")) return new Response(new Blob(["x"], { type: "image/jpeg" }), { status: 200 })
+      return fail ? new Response("boom", { status: 500 }) : new Response(new Blob(["x"], { type: "video/mp4" }), { status: 200 })
+    })
+    native(request)
+    render(<VideoPlayer src="/api/files/flaky" name="clip.mp4" />)
+    await waitFor(() => expect(screen.getByAltText("clip.mp4 preview").getAttribute("src")).toMatch(/^blob:/))
+    fireEvent.click(screen.getByLabelText("Play clip.mp4"))
+
+    await waitFor(() => expect(screen.getByTestId("video-player-error")).toBeTruthy())
+    expect(screen.queryByTestId("video-player-element")).toBeNull()
+    fail = false
+    fireEvent.click(screen.getByText("Try again"))
+    fireEvent.click(await screen.findByLabelText("Play clip.mp4"))
+    await waitFor(() => expect((screen.getByTestId("video-player-element") as HTMLVideoElement).getAttribute("src")).toMatch(/^blob:/))
+  })
 })
+
