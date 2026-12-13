@@ -208,13 +208,16 @@ export function PropsRail({
       {dispatch && !dispatch.allowed && !(armed && dispatch.code === "TODO_START_DATE_AHEAD") && <DetachedHolderLine dispatch={dispatch} tree={sessionTree} byName={byName} resumeId={idleSession?.id} />}
       {armed && (
         <div className="relative">
-          <div data-testid="rail-scheduled-dispatch" className="-mx-2.5 flex min-h-[34px] flex-wrap items-center gap-x-[9px] gap-y-0.5 rounded-[9px] px-2.5 py-1 text-[13.5px] font-medium text-[var(--text-primary)]">
-            <Clock size={14} aria-hidden className="flex-none text-[var(--accent)]" />
-            <span className="min-w-0">
-              Dispatches {formatWhen(armed.at)}
-              {armed.by.startsWith("session:") && <span className="font-normal text-[var(--text-tertiary)]"> · set by an agent</span>}
-            </span>
-            <span className="ml-auto flex items-center gap-1">
+          <div data-testid="rail-scheduled-dispatch" className="-mx-2.5 rounded-[9px] px-2.5 py-1.5 text-[13.5px] font-medium text-[var(--text-primary)]">
+            <div className="flex min-h-[22px] items-center gap-[9px]">
+              <Clock size={14} aria-hidden className="flex-none text-[var(--accent)]" />
+              <span className="min-w-0">
+                Dispatches {formatWhen(armed.at)}
+                {armed.by.startsWith("session:") && <span className="font-normal text-[var(--text-tertiary)]"> · set by an agent</span>}
+              </span>
+            </div>
+            {/* Under the time, in line with its text: the rail is too narrow for the time and both actions on one line. */}
+            <div className="-ml-2 flex items-center gap-0.5 pl-[23px]">
               {dispatchLaterPick && (
                 <button type="button" data-testid="rail-scheduled-dispatch-change" aria-haspopup="menu" aria-expanded={dispatchLaterPick.open}
                   onClick={dispatchLaterPick.onOpen}
@@ -229,7 +232,7 @@ export function PropsRail({
                   Cancel
                 </button>
               )}
-            </span>
+            </div>
           </div>
           {dispatchLaterPick?.picker}
         </div>

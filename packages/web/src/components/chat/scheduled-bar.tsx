@@ -3,7 +3,8 @@ import { ChevronDown, ChevronUp, Clock } from '@/components/ui/icon'
 import type { ScheduledMessageWire } from '@/lib/api'
 import { formatWhen } from '@/lib/schedule-time'
 import { DateTimePicker } from '@/routes/todos/pickers/date-time-picker'
-import { PickerInline } from '@/routes/todos/pickers/picker-shell'
+import { PickerInline, PickerSheet } from '@/routes/todos/pickers/picker-shell'
+import { isCoarsePointer } from '@/lib/terminal-input'
 import type { ScheduledMessages } from './use-scheduled-messages'
 
 /* The strip above the composer while messages are scheduled for later: every pending one and any that failed in the
@@ -54,7 +55,7 @@ export function ScheduledBar({ scheduled, now }: ScheduledBarProps) {
           {open ? <ChevronDown size={14} aria-hidden className="shrink-0 text-[var(--text-quaternary)]" /> : <ChevronUp size={14} aria-hidden className="shrink-0 text-[var(--text-quaternary)]" />}
         </button>
         {open && (
-          <ul className="m-0 max-h-[40vh] list-none overflow-y-auto p-0 pb-[var(--space-1)]">
+          <ul className="m-0 max-h-[40vh] list-none overflow-y-auto p-0 pb-[var(--space-1)] has-[[data-testid=scheduled-edit-picker]]:max-h-none">
             {items.map((row) => <ScheduledRow key={row.id} row={row} scheduled={scheduled} clock={clock} />)}
           </ul>
         )}
@@ -123,7 +124,7 @@ function ScheduledRow({ row, scheduled, clock }: { row: ScheduledMessageWire; sc
   const { busy, error, run, clear } = useRowAction()
   const failed = row.status === 'failed'
   const sending = row.status === 'sending'
-  const li = 'px-[var(--space-3)] py-[var(--space-2)]'
+  const li = 'px-[var(--space-3)] py-[var(--space-2)] [&:not(:first-child)]:border-t [&:not(:first-child)]:border-[var(--separator)]'
 
   if (editing && !failed && !sending) {
     return (
@@ -213,6 +214,27 @@ function EditorFooter({ when, picking, onTogglePick, onCancel, onSave, canSave, 
   )
 }
 
+/** The send time, through the shared picker: in flow under the row, or as a sheet on touch (a calendar that tall would
+ *  leave the thread no room above the composer). */
+function EditorTimePicker({ sendAt, clock, onPick, onClose }: { sendAt: string; clock: () => Date; onPick: (iso: string) => void; onClose: () => void }) {
+  const sheet = isCoarsePointer()
+  const picker = (
+    <DateTimePicker
+      value={sendAt}
+      onCommit={(iso) => { if (iso) onPick(iso) }}
+      onDone={onClose}
+      sheet={sheet}
+      testPrefix="scheduled-edit"
+      time
+      presets
+      confirmLabel="Set time"
+      now={clock}
+    />
+  )
+  if (sheet) return <PickerSheet title="Send time" onClose={onClose} testId="scheduled-edit-picker">{picker}</PickerSheet>
+  return <PickerInline label="Send time" onClose={onClose} autoFocusFirst={false} testId="scheduled-edit-picker">{picker}</PickerInline>
+}
+
 /** The row in edit: the text, and the time through the shared picker. Saves only what changed. */
 function ScheduledEditor({ row, clock, onSave, onCancel, busy, error }: {
   row: ScheduledMessageWire
@@ -244,20 +266,7 @@ function ScheduledEditor({ row, clock, onSave, onCancel, busy, error }: {
         className="w-full resize-y rounded-[var(--radius-md)] border-none bg-[var(--fill-tertiary)] p-[var(--space-2)] text-[16px] text-[var(--text-primary)] outline-none focus-visible:shadow-[0_0_0_2px_var(--accent)] md:text-[length:var(--text-footnote)]"
       />
       <EditorFooter when={formatWhen(sendAt, clock())} picking={picking} onTogglePick={() => setPicking((v) => !v)} onCancel={onCancel} onSave={save} canSave={!busy && !!text.trim() && changed} busy={busy} />
-      {picking && (
-        <PickerInline label="Send time" onClose={() => setPicking(false)} autoFocusFirst={false} testId="scheduled-edit-picker">
-          <DateTimePicker
-            value={sendAt}
-            onCommit={(iso) => { if (iso) setSendAt(iso) }}
-            onDone={() => setPicking(false)}
-            testPrefix="scheduled-edit"
-            time
-            presets
-            confirmLabel="Set time"
-            now={clock}
-          />
-        </PickerInline>
-      )}
+      {picking && <EditorTimePicker sendAt={sendAt} clock={clock} onPick={setSendAt} onClose={() => setPicking(false)} />}
       {error && <p role="alert" className="m-0 break-words text-[length:var(--text-caption1)] text-[var(--system-red)]">{error}</p>}
     </div>
   )
