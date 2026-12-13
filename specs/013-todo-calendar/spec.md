@@ -4,8 +4,8 @@
 
 **Created**: 2026-12-13
 
-**Status**: Draft. Q1 to Q6 are answered. Waiting at the spec gate on Q7 in
-[Clarifications](#clarifications).
+**Status**: Draft. All clarification questions (Q1 to Q7) are answered; see
+[Clarifications](#clarifications). Ready for the plan.
 
 **Input**: Extend Todos into a calendar with automatic scheduling, so the operator can plan
 their own day in Hundredfold instead of a separate AI calendar product such as Motion. The
@@ -38,7 +38,7 @@ into a plan for the day. Verified on `main` (802910ce5):
 - Boards are departments. A user holds a role on each board they can see: viewer,
   collaborator or owner (`packages/hundredfold/src/accounts/board-members.ts:4`,
   `packages/hundredfold/src/accounts/schema.ts:27`). No board belongs to one person, and
-  there is no way to group Todos into projects within a board.
+  no board can be made private.
 
 The operator plans personal work in a separate product that schedules tasks around their
 meetings. Their tasks, deadlines and commitments are therefore split across two systems, and
@@ -50,10 +50,12 @@ their employees cannot see or change the plan.
   own (Q6). Where this spec says "the operator" about a calendar, read "the user who owns
   it": the operator is the first such user. Instance-wide settings (the Google OAuth client,
   limits on runs) are the operator's alone.
-- **Personal board**: a board that belongs to one user. Every user has one, shown apart from
-  the shared (department) boards. Its Todos are never dispatched to an employee.
-- **Project**: a named group of Todos within a board. A project marked **personal** is
-  private to its owner; any other project is **shared** (see Q7).
+- **Board**: the existing grouping of Todos. A board is also what other products call a
+  project; there is no project layer inside boards (Q7).
+- **Private board**: a board whose Todos, comments, attachments and linked sessions are
+  readable only by its members. Any board can be marked private.
+- **Personal board**: a private board that belongs to one user. Every user has one, shown
+  apart from the other boards. Its Todos are never dispatched to an employee.
 - **Calendar**: the operator's time from now onwards: their external commitments, time they
   have blocked out, and the Todo work placed into the free time.
 - **Schedulable Todo**: a Todo with an estimated duration that can be placed on the calendar.
@@ -360,7 +362,7 @@ calendar and in its history under that employee's name.
    changes with a one-step undo.
 3. **Given** a department-scoped employee, **When** it reads the calendar, **Then** it sees
    busy times and the Todos it can already see. It does not see the titles of the operator's
-   Todos in personal projects, or of their external events (FR-073).
+   Todos on private boards it is not a member of, or of their external events (FR-073).
 
 ---
 
@@ -403,6 +405,35 @@ come later.
 **Independent Test**: not tested in the first release. The data model review at the plan
 gate checks that agent work can later be placed without a migration of existing calendar
 data.
+
+---
+
+### User Story 11 - Private boards (Priority: P1)
+
+Each user has a personal board, and any board can be marked private. A board is the project:
+the operator keeps "House move" as a private board of its own. Members of a private board,
+and the employees on it, see its Todos; nobody else does, and their calendars show only
+busy time. An employee working on a private Todo is told the board is private and is
+stopped by the gateway from copying it anywhere shared.
+
+**Why this priority**: the operator asked for personal and private work to be kept apart
+(Q2, Q7), and the calendar puts that work next to shared work.
+
+**Independent Test**: mark a board private, give one employee access, and drive a second,
+non-member employee and a non-member user through every list, search and feed. Then have
+the member employee read a private Todo and try a shared-note write and a delegation to the
+non-member.
+
+**Acceptance Scenarios**:
+
+1. **Given** a private board, **When** a non-member user searches for one of its Todo
+   titles, **Then** nothing is found, and its blocks show on shared views as busy only.
+2. **Given** an employee dispatched on a private Todo, **When** its session starts, **Then**
+   its instructions name the board as private and say what it must not do (FR-077).
+3. **Given** that session, **When** it tries to write a shared note or delegate to a
+   non-member, **Then** the gateway refuses with a reason, and the refusal is recorded.
+4. **Given** a personal board, **When** any dispatch route is tried, **Then** nothing is
+   dispatched (FR-070).
 
 ---
 
@@ -661,11 +692,12 @@ data.
   mode works after a one-time "unverified app" warning per user, for up to 100 users per
   client. Testing mode is not usable, as its grants expire after 7 days.
 
-**Personal Todos and agent access**
+**Boards, privacy and agent access**
 
-- **FR-070**: Personal Todos MUST never be dispatched to an employee, by any route (board
-  walk, auto-start, Dispatch, delegation, hooks). A personal Todo is any Todo on a personal
-  board. It is placed only on its owner's calendar.
+- **FR-070**: Todos on a personal board MUST never be dispatched to an employee, by any route
+  (board walk, auto-start, Dispatch, delegation, hooks). They are placed only on their
+  owner's calendar. Todos on other private boards dispatch as today, but only to employees
+  that are members of the board.
 - **FR-071**: Employees MUST be able to do the following through Hundredfold MCP tools: read
   the calendar for a time range; add, change and remove busy blocks; mark and unmark time
   off; set and clear a Todo's fixed time, estimate, progress, minimum chunk, "no chunks",
@@ -675,22 +707,37 @@ data.
   session, the placer, or a scheduler run) and an optional reason. Changes made by anyone
   other than the calendar's owner MUST appear in the owner's "recent changes" list with
   undo.
-- **FR-073**: A Todo in a personal project, or on a personal board outside any project, MUST
-  be readable only by its owner, the scheduler acting for the owner, and employees the owner
-  grants. Everyone else sees its time as busy, with no title. A Todo in a shared project is
-  readable as Q7 settles. An external event's title is readable only by its owner and the
-  employees the owner grants. A department-scoped employee sees
-  nothing it cannot already see today, apart from busy/free time.
+- **FR-073**: A Todo on a private board MUST be readable only by the board's members: users
+  with a role on it, employees that belong to or are granted on it, and the scheduler acting
+  for a member. Everyone else sees its calendar time as busy, with no title, and finds
+  nothing of it in lists, search, feeds, notifications, hook payloads or the details of
+  relations to Todos on other boards. An external event's title is readable only by its
+  owner and the employees the owner grants. A department-scoped employee sees nothing it
+  cannot already see today, apart from busy/free time.
 - **FR-074**: The calendar tools MUST fit the MCP tool budget. The plan MUST choose the
   lowest rung of the constitution's Footprint Ladder that meets FR-071 (extending
   existing tools, a skill, or a gated toolset), with token arithmetic if it adds core tools.
 - **FR-075**: Every user MUST have exactly one personal board, created when first needed,
-  listed apart from the shared boards wherever boards are listed or switched. It cannot be
-  deleted, and it cannot be shared as a whole.
-- **FR-076**: A user MUST be able to create, rename and archive projects, move Todos in and
-  out of them, and mark a project personal or shared. New projects on a personal board are
-  personal. Marking a personal project shared MUST ask for confirmation, because it shows its
-  Todos to others.
+  listed apart from the other boards wherever boards are listed or switched. It is always
+  private, cannot be deleted, and has no other user members.
+- **FR-076**: A board's owner MUST be able to mark it private or not. Marking a board not
+  private MUST ask for confirmation, because it shows its Todos to everyone who can read
+  boards. Users MUST be able to create boards of their own for their projects.
+- **FR-077**: Every session the gateway gives private-board content (dispatched or delegated
+  to it, started by a hook, or read through a tool) MUST be told so in its instructions: the
+  board is private; its content must not be written to shared notes or memory, to other
+  boards, or into messages to anyone who is not a member. Tool results carrying private
+  content MUST be marked private.
+- **FR-078**: Beyond instructions, the gateway MUST enforce what it can. A session that has
+  received private-board content is marked for the rest of its life, and the gateway
+  refuses, with an error that says why, that session's: writes to shared notes; new Todos or
+  comments on boards with readers who are not members of the private board; and delegation,
+  spawning or messages to employees or sessions that are not members. The session's own
+  transcript becomes readable only by the board's members. Each refusal is recorded.
+- **FR-079**: What the gateway cannot enforce MUST be stated in the product's documentation:
+  an engine's own local memory and files a session writes on the host are bound by
+  instructions only. Separate memory stores (private, per department) are a separate piece
+  of work and are not part of this spec.
 
 ### Key Entities
 
@@ -698,9 +745,10 @@ data.
   done), an auto-scheduled flag, a minimum chunk or "no chunks", a named schedule, a deadline
   kind (hard or soft), an optional fixed time, and an optional link to a repeating series.
   The existing start date, deadline, priority, assignee and status keep their meanings.
-- **Personal board**: one per user, with its owner. Holds that user's personal Todos.
-- **Project**: a name, the board it belongs to, an owner, a visibility (personal or shared),
-  an archived flag, and its Todos. A Todo is in at most one project.
+- **Board (extended)**: gains a private flag and, for a personal board, the user it
+  belongs to.
+- **Private-content mark**: on a session, the private boards whose content it has received,
+  and when. Used by FR-078.
 - **Work block**: a stretch of time for one Todo. Has a start, an end, a source (scheduler,
   person or fixed time), a pinned flag, an owner (a user), a done
   flag, and an external event reference once synced.
@@ -744,6 +792,10 @@ data.
   instructions, with no public address, domain or payment.
 - **SC-009**: No Todo on a personal board is ever dispatched to an employee. A red
   test tries every dispatch route.
+- **SC-010**: A user or employee that is not a member of a private board finds none of its
+  content through any list, search, feed, hook or relation. A session that has read a
+  private Todo is refused a shared-note write and a delegation to a non-member. Red tests
+  cover each route.
 
 ## Clarifications
 
@@ -774,11 +826,12 @@ recorded as `- Q: … → A: …` and applied to the sections they change.
 - Q: Does every user get a calendar of their own in the first release, or only the
   operator? → A: Option A. Every user gets their own calendar, scheduler runs and Google
   connection (FR-011, FR-051, FR-052, FR-060).
-- **Q7 (privacy, open)**: Who can read a shared project, and can projects exist on shared
-  boards? Recommended: projects exist on every board. On a personal board, a project is
-  personal by default; marked shared, its Todos are readable by everyone who can read the
-  shared boards, and they are still never dispatched. On a shared board every project is
-  shared, and the board's roles apply.
+- Q: Who can read a shared project, and can projects exist on shared boards? → A: A board
+  is a project; there is no separate project layer inside boards, which replaces the
+  projects in the Q2 answer. Any board can be marked private. Agents working with a private
+  board are told so in their instructions and, above all, must not write its content to
+  shared memory; the gateway enforces what it can beyond that (FR-073, FR-075 to FR-079).
+  Splitting memory into separate stores is tracked separately.
 
 ### Operator requests 2026-12-13
 
@@ -826,4 +879,5 @@ the gate.
   install on a private network.
 - Push notifications from Google. They need a public HTTPS endpoint; polling is used
   instead.
-- Booking links, meeting notes, travel time, and team calendars.
+- Booking links, meeting notes, travel time computed from locations, and team calendars.
+- Separate memory stores for private boards (FR-079).
