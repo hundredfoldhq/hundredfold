@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
+import React, { lazy, Suspense, useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import type { MediaAttachment } from '@/lib/conversations'
 import { MediaPreview } from './media-preview'
 import { useOrg } from '@/hooks/use-employees'
@@ -9,9 +9,11 @@ import { useChatDraft } from './use-chat-draft'
 import { isCoarsePointer } from '@/lib/terminal-input'
 import { ChevronUp, Clock, Send, X } from '@/components/ui/icon'
 import { canScheduleSend, SCHEDULE_LONG_PRESS_MS, SEND_BUTTON_HINT, SEND_BUTTON_LABEL, sendButtonMode, type SendButtonMode } from './send-button-mode'
-import { DateTimePicker } from '@/routes/todos/pickers/date-time-picker'
-import { PickerDropUp, PickerRow, PickerSheet } from '@/routes/todos/pickers/picker-shell'
 import { deliveryForSend, readSendDelivery, writeSendDelivery, type SendDelivery } from './send-delivery'
+
+// The calendar and the picker shells load when the first one is opened, not with every chat.
+const ScheduleSurfaceView = lazy(() => import('./schedule-surfaces').then((m) => ({ default: m.ScheduleSurfaceView })))
+const PlusMenu = lazy(() => import('./schedule-surfaces').then((m) => ({ default: m.PlusMenu })))
 
 interface Employee {
   name: string
@@ -577,21 +579,6 @@ export function ChatInput({
   const sendMode = sendButtonMode({ running: loading, canInterrupt: !!onInterrupt, hasContent, delivery: sendDelivery })
   const canSchedule = !!onSchedule && !disabled && canScheduleSend({ mode: sendMode, hasSession: !!sessionId, clientCommand: resolveClientCommand(value.trim()) !== null })
   const touch = isCoarsePointer()
-  const scheduleBody = (sheet: boolean) => (
-    <>
-      {scheduleError && <div role="alert" data-testid="schedule-error" className="mx-1 mb-1.5 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--system-red)_12%,transparent)] px-2.5 py-1.5 text-[calc(12px*var(--text-scale))] leading-snug text-[var(--system-red)]">{scheduleError}</div>}
-      <DateTimePicker
-        value={null}
-        onCommit={(at) => { if (at) void scheduleText(at) }}
-        onDone={() => {}}
-        sheet={sheet}
-        testPrefix="schedule"
-        time
-        presets
-        confirmLabel="Schedule"
-      />
-    </>
-  )
 
   return (
     <div data-chat-composer className="pt-[var(--space-3)] pb-[max(var(--keyboard-inset),var(--safe-bottom),var(--space-3))] bg-[var(--bg)] shrink-0 relative">
@@ -675,35 +662,19 @@ export function ChatInput({
 
       {/* The + menu on touch, and the schedule picker: a popover above the chevron, or a sheet. Siblings of the card, so
           the card's click-to-focus does not swallow their presses. */}
-      {plusMenuOpen && touch && onSchedule && (
-        <PickerDropUp label="Composer actions" onClose={() => setPlusMenuOpen(false)} testId="plus-menu" className="left-3 lg:left-8" width={248}>
-          <PickerRow
-            sheet
-            label="Attach file"
-            onSelect={() => { setPlusMenuOpen(false); fileInputRef.current?.click() }}
-            testId="plus-menu-attach"
+      <Suspense fallback={null}>
+        {plusMenuOpen && touch && onSchedule && (
+          <PlusMenu
+            canSchedule={canSchedule}
+            onAttach={() => { setPlusMenuOpen(false); fileInputRef.current?.click() }}
+            onSchedule={() => openSchedule('sheet')}
+            onClose={() => setPlusMenuOpen(false)}
           />
-          <PickerRow
-            sheet
-            label="Schedule message…"
-            sub={canSchedule ? undefined : 'Write a message first'}
-            disabled={!canSchedule}
-            reason="Write a message first"
-            onSelect={() => openSchedule('sheet')}
-            testId="plus-menu-schedule"
-          />
-        </PickerDropUp>
-      )}
-      {scheduleShell === 'popover' && onSchedule && (
-        <PickerDropUp label="Schedule message" onClose={closeSchedule} testId="schedule-popover" className="right-3 lg:right-8">
-          {scheduleBody(false)}
-        </PickerDropUp>
-      )}
-      {scheduleShell === 'sheet' && onSchedule && (
-        <PickerSheet title="Schedule message" onClose={closeSchedule} testId="schedule-sheet">
-          {scheduleBody(true)}
-        </PickerSheet>
-      )}
+        )}
+        {scheduleShell && onSchedule && (
+          <ScheduleSurfaceView surface={scheduleShell} error={scheduleError} onPick={(at) => void scheduleText(at)} onClose={closeSchedule} />
+        )}
+      </Suspense>
 
       {/* Composer card — borderless: soft fill + shadow do the separating, no
           hairline at rest. A low-opacity accent ring (not a 1px border) marks

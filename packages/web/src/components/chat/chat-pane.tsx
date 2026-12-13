@@ -18,7 +18,6 @@ import { usePrincipal } from '@/hooks/use-principal'
 import { VoiceCaption } from '@/components/chat/voice-caption'
 import { VoiceControl } from '@/components/chat/voice-control'
 import { QueuedBar } from '@/components/chat/queued-bar'
-import { ScheduledBar } from '@/components/chat/scheduled-bar'
 import { useScheduledMessages } from '@/components/chat/use-scheduled-messages'
 import { splitParkedMessages } from '@/components/chat/parked-messages'
 import { BackgroundActivityStatus } from '@/components/chat/background-activity-status'
@@ -42,6 +41,8 @@ import { ChatCopyToast } from '@/components/chat/chat-copy-toast'
 import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
 import { useOnboardingSeed } from '@/components/chat/use-onboarding-seed'
 
+// The strip carries the calendar for editing a time: it loads when something is scheduled.
+const ScheduledBar = lazy(() => import('@/components/chat/scheduled-bar').then(m => ({ default: m.ScheduledBar })))
 const CliTerminal = lazy(() => import('@/components/cli-terminal').then(m => ({ default: m.CliTerminal })))
 import type { CliTerminalHandle } from '@/components/cli-terminal'
 import { buildNewSessionParams, composeSessionEngine, resolveNewSessionSelector, sessionProfileValue, sessionChoseOwnLogin, shouldPersistNewSessionSelector } from '@/components/chat/new-chat-helpers'
@@ -683,7 +684,7 @@ export function ChatPane({
       {/* Queued messages wait above the composer too: force-send them all,
           in order, without hunting for each card in the transcript. */}
       {sessionId ? <QueuedBar count={sessionQueue.pendingCount} onSendAllNow={sessionQueue.sendAllNow} /> : null}
-      {sessionId ? <ScheduledBar scheduled={scheduled} /> : null}
+      {sessionId && scheduled.items.length > 0 ? <Suspense fallback={null}><ScheduledBar scheduled={scheduled} /></Suspense> : null}
       <VoiceCaption voice={voice} />
 
       {/* Input — chat-style composer for every view, including CLI (the PTY engine

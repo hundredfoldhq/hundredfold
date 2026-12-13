@@ -73,7 +73,7 @@ const inMonth = (p: Ymd | null, view: View, day: number) => !!p && p.y === view.
 function dayClass(opts: { time: boolean; picked: boolean; current: boolean; sheet?: boolean }): string {
   const { time, picked, current, sheet } = opts
   const tone = time && picked
-    ? "bg-[var(--accent)] font-semibold text-[var(--accent-contrast)]"
+    ? "bg-[var(--accent)] font-semibold text-[var(--accent-contrast)]" // hundredfold-shell: ok the picked day, not page chrome
     : current
       ? "bg-[var(--accent-fill)] font-semibold text-[var(--accent)]"
       : "text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]"
@@ -279,7 +279,7 @@ function TimeRow({ testPrefix, sheet, draft, confirmLabel, clock, onConfirm, aut
         data-testid={`${testPrefix}-confirm`}
         disabled={!chosen || !!refusal}
         onClick={onConfirm}
-        className={`mt-1 w-full rounded-[10px] bg-[var(--accent)] px-3 text-[13.5px] font-medium text-[var(--accent-contrast)] outline-none focus-visible:shadow-[0_0_0_2px_var(--accent-fill)] disabled:opacity-40 ${sheet ? "h-11" : "h-9"}`}
+        className={`mt-1 w-full rounded-[10px] bg-[var(--accent)] px-3 text-[13.5px] font-medium text-[var(--accent-contrast)] outline-none focus-visible:shadow-[0_0_0_2px_var(--accent-fill)] disabled:opacity-40 ${sheet ? "h-11" : "h-9"}`} // hundredfold-shell: ok picker confirm, not page chrome
       >
         {confirmLabel}{when}
       </button>
