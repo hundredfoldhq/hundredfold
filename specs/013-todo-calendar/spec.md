@@ -21,10 +21,10 @@ comes later, and nothing in this spec may rule it out.
 ## Problem
 
 Todos already carry a start date, a deadline, a priority and a sprint. Nothing turns them
-into a plan for the day. Verified on `main` (802910ce5):
+into a plan for the day. Verified on `main` (ade98fa2d):
 
 - `startAt` and `dueAt` are stored as UTC instants. The API accepts a time of day
-  (`packages/hundredfold/src/gateway/work-item-query.ts:55`). The web date picker has no
+  (`packages/hundredfold/src/gateway/work-item-query.ts:56`). The web date picker has no
   time of day: it writes 12:00 UTC for a deadline and 00:00 UTC for a start
   (`packages/web/src/routes/todos/pickers/picker-contents.tsx:273`). Neither the instance nor
   the operator has a time zone setting.
@@ -33,7 +33,7 @@ into a plan for the day. Verified on `main` (802910ce5):
 - There is no duration estimate, no recurrence, no calendar or timeline view, and no
   connection to any external calendar. The gateway has no outbound OAuth flow.
 - An `@operator` assignee already keeps a Todo from being auto-started
-  (`packages/hundredfold/src/board-walk/board.ts:90`). That is the nearest thing today to a
+  (`packages/hundredfold/src/board-walk/board.ts:93`). That is the nearest thing today to a
   "personal" Todo.
 - Boards are departments. A user holds a role on each board they can see: viewer,
   collaborator or owner (`packages/hundredfold/src/accounts/board-members.ts:4`,
@@ -513,8 +513,9 @@ non-member.
 - **FR-010**: Start date and deadline MUST each accept a date with or without a time of day,
   in the web app, the API and the MCP tools. A date without a time means the whole day.
 - **FR-011**: Each user MUST have a time zone setting, defaulting to an instance setting that
-  defaults to the host's. Dates and times entered without an offset are in the zone of the
-  user entering them, or for a tool call, the calendar owner's. The existing date-only
+  defaults to the host's. The API and tools MUST accept a date and time without an offset
+  (today only `Z` or an offset is accepted), and read it in the zone of the user entering
+  it, or for a tool call, the calendar owner's. The existing date-only
   behaviour (UTC midnight or noon) MUST be migrated so that existing Todos keep the same
   calendar day.
 - **FR-012**: A Todo MAY have a fixed time: an exact start and a duration. A fixed time is a
@@ -582,7 +583,8 @@ non-member.
   blocks and deadline on the calendar, and in the at-risk list (FR-030), and be readable by
   tools.
 - **FR-033**: When a Todo enters at risk or will miss, its owner MUST be told once per change
-  of state: in the app, and through the user's chosen connector if they set one. The warning
+  of state: in the app, and for the operator also through the operator's connector (other
+  users' connectors are a later change; plan call C12). The warning
   names the Todo, the deadline, the shortfall in minutes, and the quickest fixes the placer can
   check: move the deadline, raise the priority, allow work outside the schedule (make the
   deadline hard), shorten the estimate, or free a named block. Choosing a fix applies it and
@@ -700,7 +702,9 @@ non-member.
     calendar or through a tool, and MAY name calendars or a title tag whose events become
     Todos automatically. The Todo is linked to the event and takes its title and time as a
     fixed time. Changes to either side follow to the other at the next sync, where the user
-    may edit the event in Google; where they may not, the Todo's time is read-only.
+    may edit the event: they organise it, nobody else is invited, and it is on a calendar
+    they own. Otherwise the Todo's time is read-only and follows Google, so Hundredfold
+    never reschedules other people's meetings.
   - **Conflicts.** When both sides changed since the last sync, the later change wins, and
     the other is recorded in the Todo's history with undo.
   - **Never.** Hundredfold MUST NOT create, delete or invite people to events outside its own
@@ -738,20 +742,26 @@ non-member.
   undo.
 - **FR-073**: A Todo on a private board MUST be readable only by the board's members: users
   with a role on it, employees that belong to or are granted on it, and the scheduler acting
-  for a member. Everyone else sees its calendar time as busy, with no title, and finds
-  nothing of it in lists, search, feeds, notifications, hook payloads or the details of
-  relations to Todos on other boards. An external event's title is readable only by its
-  owner and the employees the owner grants. A department-scoped employee sees nothing it
+  for a member, and sessions acting for a member (a session's requester is a member). Everyone
+  else sees its calendar time as busy, with no title, and finds nothing of it in lists,
+  search, trees, feeds, notifications, session lists and transcripts, hook payloads and logs,
+  or the details of relations to Todos on other boards; every route about one Todo answers
+  "not found". Default lists and searches leave private boards out even for members unless
+  the request names the board or one of its Todos. Moving a Todo off a private board to one
+  with other readers, by a board move or a reparent, needs the private board's owner and a
+  confirmation. An external event's title is readable only by its owner and the employees
+  the owner grants on their personal board. A department-scoped employee sees nothing it
   cannot already see today, apart from busy/free time.
 - **FR-074**: The calendar tools MUST fit the MCP tool budget. The plan MUST choose the
   lowest rung of the constitution's Footprint Ladder that meets FR-071 (extending
   existing tools, a skill, or a gated toolset), with token arithmetic if it adds core tools.
 - **FR-075**: Every user MUST have exactly one personal board, created when first needed,
   listed apart from the other boards wherever boards are listed or switched. It is always
-  private, cannot be deleted, and has no other user members.
+  private, cannot be deleted, archived or made not private, and takes no invites.
 - **FR-076**: A board's owner MUST be able to mark it private or not. Marking a board not
   private MUST ask for confirmation, because it shows its Todos to everyone who can read
-  boards. Users MUST be able to create boards of their own for their projects.
+  boards. Users MUST be able to create boards of their own for their projects; a board a user
+  creates is private by default, with the user as its owner.
 - **FR-077**: Every session the gateway gives private-board content (dispatched or delegated
   to it, started by a hook, or read through a tool) MUST be told so in its instructions: the
   board is private; its content must not be written to shared notes or memory, to other
@@ -761,8 +771,10 @@ non-member.
   received private-board content is marked for the rest of its life, and the gateway
   refuses, with an error that says why, that session's: writes to shared notes; new Todos or
   comments on boards with readers who are not members of the private board; and delegation,
-  spawning or messages to employees or sessions that are not members. The session's own
-  transcript becomes readable only by the board's members. Each refusal is recorded.
+  spawning or messages to employees or sessions that are not members. A delegation or spawn
+  whose new session acts for the same member, and replies to the requester, are allowed.
+  The session's own transcript becomes readable only by the board's members. Each refusal is
+  recorded.
 - **FR-079**: What the gateway cannot enforce MUST be stated in the product's documentation:
   an engine's own local memory and files a session writes on the host are bound by
   instructions only. Separate memory stores (private, per department) are a separate piece
@@ -891,7 +903,8 @@ the gate.
   1 working day (soft) and 2 (hard); and the must-do stack limit 5.
 - **A4.** Any employee may change the operator's calendar (the operator's requirement). With
   calendars for every user (Q6), an employee may change another user's calendar when acting
-  on that user's request, or when that user grants it. The safeguards are the audit record,
+  on that user's request (the session's requester is that user), or when that user grants it
+  on their personal board. The safeguards are the audit record,
   the recent-changes list with undo, and pins that no scheduler run can move.
 - **A5.** The scheduler session decides judgement calls: guessing estimates (Q3),
   ordering within the rules, applying the config's prose rules, and explaining the run. The

@@ -14,6 +14,12 @@ the last good values.
 |---|---|---|---|
 | `employee` | string \| null | null | who runs the session; null = an employee-less session |
 | `engine`, `model`, `effort` | string | instance defaults | the run's engine, model and effort |
+
+`employee`, `engine` and `model` must be in the operator's `calendar.runs.allowed` list; a
+value outside it is a config problem and holds runs (plan §3, call C15).
+
+| key | type | default | meaning |
+|---|---|---|---|
 | `defaultEstimateMin` | int | 30 | fallback estimate (Q3) |
 | `defaultMinChunkMin` | int | 30 | FR-023 |
 | `bufferBeforeMeetingMin` | int | 0 | FR-025 |

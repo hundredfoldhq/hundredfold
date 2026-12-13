@@ -22,6 +22,7 @@ Conventions:
 | time_zone | text null | null = the instance default (`calendar.timeZone`, else the host's) |
 | default_schedule_id | text null | |
 | changes_seen_at | text null | when the owner last viewed "what moved" (FR-034) |
+| run_requested_at | text null | a trigger arrived during a run; one follow-up run is owed (durable across restarts) |
 | created_at, updated_at | text | |
 
 Soundness: `time_zone` is a known IANA zone; `default_schedule_id` names a schedule of the
@@ -170,7 +171,9 @@ starts, an open predecessor is closed `cancelled` with outcome `skipped` (resear
 | owner | text | |
 | trigger | text | `hourly` \| `time_off` \| `busy` \| `override` \| `sync` \| `edit` \| `manual` \| `hook` |
 | status | text | `skipped` \| `refused` \| `running` \| `applied` \| `failed` \| `interrupted` \| `undone` |
-| skip_reason | text null | `unchanged` \| `daily_cap` \| `engine_unavailable` \| `disabled` |
+| skip_reason | text null | `unchanged` \| `daily_cap` \| `monthly_cost_cap` \| `concurrency` \| `engine_unavailable` \| `disabled` \| `config_problem` |
+| fail_reason | text null | `deadline` \| `no_submit` \| `session_error` |
+| deadline_at | text null | set when `running`; past it the run fails and its session is stopped |
 | fingerprint | text | of the inputs FR-053 lists |
 | session_id, employee, engine, model, effort | text null | |
 | cost_usd | real null | |
@@ -180,8 +183,10 @@ starts, an open predecessor is closed `cancelled` with outcome `skipped` (resear
 | rejected | json | `[{change, rule, reason}]` |
 | at_risk | json | the list left after the run (FR-030) |
 
-Single flight: at most one row per owner with `status = running`; at boot, `running` rows
-become `interrupted`.
+Single flight: a partial unique index on `(owner) WHERE status = 'running'`. A submit is
+accepted only from the row's session while the row is `running`. At boot, `running` rows
+become `interrupted`. The monthly cost cap sums `cost_usd` for the owner's runs this
+calendar month.
 
 ### `calendar_changes` (FR-072)
 | column | type | notes |
@@ -224,7 +229,10 @@ config key, redacted on read and withheld from child processes.
 | owner, calendar_id, event_id | text | PK |
 | title | text | readable only by the owner and granted employees |
 | start, end | text | |
-| all_day, busy, editable | int 0/1 | |
+| all_day, busy | int 0/1 | |
+| organizer_self | int 0/1 | the user organises the event |
+| attendee_count | int | others invited |
+| editable | int 0/1 | derived: `organizer_self`, no other attendees, and a calendar the user owns (from the calendar list, not the event's access role) |
 | linked_todo_id | text null | an event turned into a Todo |
 | ignored | int 0/1 | "ignore for scheduling" (FR-069) |
 | etag, updated | text | Google's, for the later-wins rule |
@@ -251,6 +259,17 @@ A personal board is always private (soundness check). A board with no row is not
 Members of a private board: users with a `board_members` row on it, employees whose
 department is the board, employees granted here, and the scheduler acting for a member.
 
+### `session_requesters`
+| column | type | notes |
+|---|---|---|
+| session_id | text PK | |
+| person | text | person slot the session acts for |
+| source | text | `started` (a person started it), `inherited` (spawn or delegation from a session with a requester), `dispatch` (a Todo's human assignee), `calendar_run` |
+| created_at | text | |
+
+No row = no requester (cron, hooks, board walk). A session is a member of a private board
+if its employee is a member or its requester is.
+
 ### `session_private_marks` (FR-078)
 | column | type | notes |
 |---|---|---|
@@ -270,6 +289,8 @@ owner, payload_digest, action, status, started_at, ended_at, error`.
 
 Instance (`config.yaml`): `calendar.enabled` (default false), `calendar.timeZone`,
 `calendar.google.clientId`, `calendar.google.clientSecret` (sensitive),
-`calendar.maxRunsPerUserPerDay` (default 30).
+`calendar.maxRunsPerUserPerDay` (default 30), `calendar.runs.monthlyUsdPerUser` (default 10),
+`calendar.runs.concurrency` (default 2), `calendar.runs.deadlineMin` (default 15),
+`calendar.runs.allowed` (`{engines, models, employees}`; default: only the instance defaults).
 
 Per user: the config file (contracts/config-file.md).

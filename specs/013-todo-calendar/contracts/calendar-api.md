@@ -1,6 +1,8 @@
 # Contract: calendar HTTP API
 
-All routes are under `/api/calendar` unless stated. JSON in and out. Every route resolves the
+All routes are under `/api/calendar` unless stated. `owner` defaults to the caller's own
+person slot, or for a session, its requester; a session with no requester must name it.
+Every `/api/work-items/:id/*` route answers `404` to a caller that may not read the Todo. JSON in and out. Every route resolves the
 caller (operator, user, identified session) with the existing resolvers and applies, in
 order: the instance switch (`calendar.enabled`, else `404 calendar_disabled`); the owner
 check (`owner` defaults to the caller's own person slot; another owner needs the rules of
@@ -66,7 +68,7 @@ The existing `PATCH /api/work-items/:id` keeps `dueAt` and `startAt`, and gains
 
 | Method and path | Body | Notes |
 |---|---|---|
-| `POST /api/calendar/runs` | `owner?, reason?` | `202 {runId}` or `200 {skipped: reason}` |
+| `POST /api/calendar/runs` | `owner?, reason?` | `202 {runId}` or `200 {skipped: reason}`; when a run is in progress, `202 {followUp: true}` |
 | `POST /api/calendar/runs/:id/undo` | | `{restored[], notRestored[]}` |
 | `POST /api/calendar/replan-from-now` | `owner?, reason?` | FR-036: releases unfinished past blocks, repairs, requests a run |
 | `POST /api/calendar/day-load/:date/defer` | `owner?` | FR-035: moves the lowest-priority movable work to later days |
@@ -103,6 +105,10 @@ Operator only: `PUT /api/config` keys `calendar.google.clientId` and
 | Method and path | Body | Notes |
 |---|---|---|
 | `GET /api/boards/personal` | | the caller's personal board, created on first call: `{department, prefix, private: true}` |
+| `POST /api/boards` | `{name}` | a user creates a board; private by default, the user its owner (FR-076) |
+| `POST /api/departments/:slug/archive`, `POST /api/boards/:slug/invites` | | `409 personal_board` on a personal board (FR-075) |
+| `POST /api/work-items/:id/department`, `PUT /api/work-items/:id/parent` | gain `confirm` | moving a Todo off a private board to one with other readers needs the board's owner and `confirm: true`, else `409 private_board_move`; onto a personal board, only its owner (FR-073) |
+| `POST /api/work-items/:id/capture-landing` | | `409 personal_board` on a personal board |
 | `PATCH /api/departments/:slug` | gains `private: boolean` | owner of the board or operator; making a board not private needs `confirm: true` |
 | `PUT /api/boards/:slug/employees/:employee` | | grant an employee on a private board |
 | `DELETE /api/boards/:slug/employees/:employee` | | |

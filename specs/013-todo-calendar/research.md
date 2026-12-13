@@ -42,17 +42,21 @@ HeroUI's date components, possible for the picker only, checked in phase 4.
 
 ## R4. Agent tools and the manifest budget (call C3)
 
-**Decision**: one config-gated tool, `calendar`, built only when `calendar.enabled` is true,
-plus a `calendar-run` toolset served only to scheduler runs.
+**Decision**: one config-gated, compact tool, `calendar`, built only when
+`calendar.enabled` is true (its `buildTools` option defaults to false), with the argument
+shapes per op taught by a shipped `calendar` skill and by the gateway's errors; plus a
+`calendar-run` toolset served only to scheduler runs.
 
 **Arithmetic** (read from `G/mcp/__tests__/tool-manifest-budget.test.ts`): ceiling
 `MAX_MANIFEST_TOKENS = 4760` (:11); recorded totals rpc 4356, pi 4760, openai 4502 (:366);
 53 tools (:435). Pi is at the ceiling, so any default-on tool needs the ceiling raised. With
-the calendar off the manifest is unchanged: +0 tokens, 53 tools. With it on, the `calendar`
-tool is budgeted at **at most 300 tokens on the pi projection**, from precedent: `end_voice_call`
-cost 45 (:330) and `move_work_item_department` 98 (:345); a tool with an `op` enum and about
-a dozen optional fields lands at roughly 200 to 300. A second budget assertion measures the
-belt with the calendar on against `4760 + 300`. The run toolset is not on any belt.
+the calendar off the manifest is unchanged: +0 tokens, 53 tools. With it on, measured with
+js-tiktoken 1.0.21 / o200k_base on the draft schema in contracts/mcp-calendar.md: **+138 on
+pi, +132 rpc, +135 openai**. A fully typed schema (every op's fields as properties, with short
+descriptions) measured **+504** on pi and was rejected; precedent tools cost 45
+(`end_voice_call`, :329) and 98 (`move_work_item_department`, :344). A second budget case
+builds the belt with the calendar on and pins its ceiling to the measured total; the
+existing case keeps 4760 and 53. The run toolset is not on any belt.
 
 **Alternatives**: extending `edit_work_item` (rung 1), rejected because it taxes every session
 on every instance whether or not the calendar is used, and `edit_work_item` would grow by
@@ -100,6 +104,11 @@ the user owns). The first sync task confirms the set on a test account and falls
 `calendar.events` only if a linked-event edit is refused. All are sensitive; none is on
 Google's restricted list, so no security assessment applies.
 
+Linked events are edited only when the user organises the event, nobody else is invited, and
+the event is on a calendar the user owns (read from the calendar list, not the event's access
+role): `calendar.events.owned` would otherwise let Hundredfold reschedule other people's
+meetings.
+
 **Rationale**: verification of a shared Hundredfold client needs a public site, a privacy
 policy and a demo video, and would be a public, legal action for the operator.
 
@@ -109,7 +118,8 @@ policy and a demo video, and would be a public, legal action for the operator.
 scheduling edits) are built into the calendar and debounced. Board hooks gain events so
 users can automate other things: `todo.scheduling_changed` (Todo-bound, logged in
 `board_hook_runs`) and `calendar.time_off_changed`, `calendar.busy_changed`,
-`calendar.synced`, `calendar.at_risk_changed` (logged in a sibling table, since
+`calendar.block_changed` (a work block pinned or moved), `calendar.synced`,
+`calendar.at_risk_changed` (logged in a sibling table, since
 `board_hook_runs.todo_id` is NOT NULL and the table's shape is frozen).
 
 **Rationale**: the operator's example ("marking a day as not working calls the scheduler
@@ -147,6 +157,10 @@ Other users' personal boards are filtered out of the operator's lists, search an
 anyone else's. The documentation states that the instance owner can still read the database
 on disk: the app enforces privacy between users, not against the person running the host.
 
+**Call C16**: users may create boards for their projects (FR-076), through a new
+`POST /api/boards`; a board a user creates is private by default with the user as its owner,
+because the operator's answer framed boards as projects and personal work as private.
+
 ## R13. Where warnings go (call C12)
 
 **Decision**: deadline warnings appear in the in-app attention list (new kind `deadline`) for
@@ -168,3 +182,36 @@ moves, silent missed deadlines and stray calendar events.
 
 **Left out**: actual-time tracking against plan (A10) and habit windows (repeating series
 cover the need).
+
+## R15. Session membership (call C14)
+
+**Decision**: each session records a requester, the person it acts for (`session_requesters`):
+the signed-in principal when a person starts it, inherited by spawned and delegated sessions,
+the Todo's human assignee for a dispatched session, the owner for a scheduler run, none for
+cron, hooks and the board walk. A session is a member of a private board when its employee or
+its requester is. Default lists and searches leave private boards out unless the request names
+the board or a Todo on it, so marks are only written when a session deliberately reads private
+content. A marked session may delegate or spawn when the new session carries the same member
+requester, and may always reply to its requester.
+
+**Rationale**: without a requester the gate cannot tell the operator's own chat from an
+outsider, and the operator's sessions would mark themselves by listing their own Todos and
+then be unable to delegate (principal QA, finding 2). The SSO `userId` on a session
+(`G/shared/types.ts:533`) records who signed in, not who the session acts for after a
+delegation.
+
+**Alternatives**: marking only on writes, rejected (reading is the leak); a per-session
+allow-list chosen by the operator, rejected as unworkable for every delegation.
+
+## R16. Spend bounds for runs (call C15)
+
+**Decision**: time passing never starts a session (repair handles it, and the fingerprint
+changes only when repair changed something); per-user caps of 30 runs a day and a monthly
+cost (default 10 USD, summed from run records); an instance concurrency cap (default 2) with
+a stable per-owner stagger inside the hour; an operator allow-list of the engines, models and
+employees users may name in their config; and a 15-minute run deadline.
+
+**Rationale**: an employee-less session is never budget-capped today
+(`G/sessions/turn/preflight.ts:75`), and members choose their own model, so the calendar must
+carry its own bound (Principle II).
+
