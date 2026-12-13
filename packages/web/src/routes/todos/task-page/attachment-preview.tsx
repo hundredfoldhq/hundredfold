@@ -1,9 +1,11 @@
-import { useCallback, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Play, X } from "@/components/ui/icon"
 import { ImageLightbox, type ImageLightboxItem } from "@/components/ui/image-lightbox"
 import { VideoPlayer } from "@/components/ui/video-player"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { api, type WorkItemAttachmentWire } from "@/lib/api"
+import { gatewayFileRef } from "@/lib/gateway-file"
+import { useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
 
 /* Todos v2 — an image attachment is something you look at, not a filename you
  * download: ONE thumbnail tile shared by the item-level grid (attachments.tsx)
@@ -91,6 +93,13 @@ export function AttachmentTile({
   const url = api.workItemAttachmentUrl(attachment.workItemId, attachment.id)
   const video = isVideoMime(attachment.mime)
   const [posterFailed, setPosterFailed] = useState(false)
+  // The thumbnail through the transport: in the native shell a bare <img src> asks the bundle's own origin for it.
+  const thumb = useGatewayMediaSrc(video ? `${url}?poster=1` : `${url}?thumb=1`)
+  const failThumb = useRef<() => void>(() => {})
+  failThumb.current = () => video ? setPosterFailed(true) : preview.fail(attachment)
+  useEffect(() => {
+    if (thumb.failed) failThumb.current()
+  }, [thumb.failed])
   return (
     <div className={`group/tile relative ${dense ? "w-[118px]" : ""}`}>
       <button
@@ -112,7 +121,7 @@ export function AttachmentTile({
           </span>
         ) : (
           <img
-            src={video ? `${url}?poster=1` : `${url}?thumb=1`}
+            src={thumb.src}
             alt={video ? `${attachment.filename} preview` : attachment.filename}
             loading="lazy"
             decoding="async"
@@ -191,6 +200,7 @@ function AttachmentVideoDialog({
   onClose: () => void
 }) {
   const url = api.workItemAttachmentUrl(attachment.workItemId, attachment.id)
+  const media = useGatewayMediaSrc(url)
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       {/* `sm:max-w-lg` rides in DialogContent's own base class, so the 960px cap
@@ -204,7 +214,13 @@ function AttachmentVideoDialog({
         className="w-[min(960px,calc(100vw-24px))] max-w-none p-0 sm:max-w-none"
       >
         <DialogTitle className="sr-only">{attachment.filename}</DialogTitle>
-        <VideoPlayer src={url} name={attachment.filename} className="max-w-none" />
+        {media.src ? (
+          <VideoPlayer src={media.src} name={attachment.filename} saveRef={gatewayFileRef(url, attachment.filename) ?? undefined} className="max-w-none" />
+        ) : (
+          <p role={media.failed ? "alert" : "status"} className="grid aspect-video place-items-center rounded-[var(--radius-lg)] bg-[var(--bg-tertiary)] px-6 text-center text-[var(--text-secondary)]">
+            {media.failed ? `${attachment.filename} could not be loaded.` : "Loading video…"}
+          </p>
+        )}
         <button
           type="button"
           aria-label="Close video"

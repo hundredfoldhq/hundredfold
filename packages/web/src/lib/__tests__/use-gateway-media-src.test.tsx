@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { renderHook, waitFor } from "@testing-library/react"
-import { newTabHref, useGatewayMediaSrc } from "../use-gateway-media-src"
+import { BLOB_CACHE_MAX_BYTES, BLOB_CACHE_MAX_ENTRY_BYTES, newTabHref, useGatewayMediaSrc } from "../use-gateway-media-src"
 import { installGatewayTransport, type GatewayTransport } from "../gateway-transport"
 
 function nativeTransport(request: GatewayTransport["request"], profileId = "native:https://gw.example"): GatewayTransport {
@@ -70,6 +70,26 @@ describe("useGatewayMediaSrc", () => {
     expect(revoked).toContain("blob:test/0")
   })
 
+  it("takes the absolute form of a gateway file on the active gateway's origin through the transport too, reduced to its path with its query", async () => {
+    setNative()
+    const request = vi.fn(async () => png())
+    restore = installGatewayTransport(nativeTransport(request))
+    const { result } = renderHook(() => useGatewayMediaSrc("https://gw.example/api/work-items/TSK-1/attachments/wia_0123456789ab?thumb=1"))
+    await waitFor(() => expect(result.current.src).toBe("blob:test/0"))
+    expect(request).toHaveBeenCalledWith("/api/work-items/TSK-1/attachments/wia_0123456789ab?thumb=1", {})
+  })
+
+  it("leaves an absolute URL on another origin, or one that is not a gateway file, alone in the native shell", () => {
+    setNative()
+    const request = vi.fn(async () => png())
+    restore = installGatewayTransport(nativeTransport(request))
+    for (const url of ["https://other.example/api/files/a", "https://gw.example/api/sessions", "https://gw.example/api/files/../x", "//gw.example/api/files/a"]) {
+      const { result } = renderHook(() => useGatewayMediaSrc(url))
+      expect(result.current).toEqual({ src: url, failed: false })
+    }
+    expect(request).not.toHaveBeenCalled()
+  })
+
   it("reports failure when the gateway answers an error status", async () => {
     setNative()
     restore = installGatewayTransport(nativeTransport(async () => new Response("nope", { status: 404 })))
@@ -129,6 +149,51 @@ describe("useGatewayMediaSrc", () => {
     const oldest = renderHook(() => useGatewayMediaSrc("/api/files/evict-0"))
     await waitFor(() => expect(oldest.result.current.src).toBeDefined())
     expect(request).toHaveBeenCalledTimes(34)
+  })
+
+  it("holds the cache to a byte budget, dropping the oldest blobs first", async () => {
+    setNative()
+    const size = BLOB_CACHE_MAX_ENTRY_BYTES - 1024
+    const count = Math.floor(BLOB_CACHE_MAX_BYTES / size) + 1
+    const request = vi.fn(async () => new Response(new Uint8Array(size), { status: 200 }))
+    restore = installGatewayTransport(nativeTransport(request))
+    for (let i = 0; i < count; i += 1) {
+      const view = renderHook(() => useGatewayMediaSrc(`/api/files/bytes-${i}`))
+      await waitFor(() => expect(view.result.current.src).toBeDefined())
+      view.unmount()
+    }
+    expect(request).toHaveBeenCalledTimes(count)
+    const newest = renderHook(() => useGatewayMediaSrc(`/api/files/bytes-${count - 1}`))
+    await waitFor(() => expect(newest.result.current.src).toBeDefined())
+    expect(request).toHaveBeenCalledTimes(count)
+    newest.unmount()
+    const oldest = renderHook(() => useGatewayMediaSrc("/api/files/bytes-0"))
+    await waitFor(() => expect(oldest.result.current.src).toBeDefined())
+    expect(request).toHaveBeenCalledTimes(count + 1)
+  })
+
+  it("serves a blob over the per-entry limit without remembering it, and keeps the others", async () => {
+    setNative()
+    const request = vi.fn(async (path: string) => {
+      const size = path.includes("huge") ? BLOB_CACHE_MAX_ENTRY_BYTES + 1 : 16
+      return new Response(new Uint8Array(size), { status: 200 })
+    })
+    restore = installGatewayTransport(nativeTransport(request as unknown as GatewayTransport["request"]))
+    const small = renderHook(() => useGatewayMediaSrc("/api/files/entry-small"))
+    await waitFor(() => expect(small.result.current.src).toBeDefined())
+    small.unmount()
+    const huge = renderHook(() => useGatewayMediaSrc("/api/files/entry-huge"))
+    await waitFor(() => expect(huge.result.current.src).toBeDefined())
+    huge.unmount()
+    expect(request).toHaveBeenCalledTimes(2)
+
+    const again = renderHook(() => useGatewayMediaSrc("/api/files/entry-huge"))
+    await waitFor(() => expect(again.result.current.src).toBeDefined())
+    expect(request).toHaveBeenCalledTimes(3)
+    again.unmount()
+    const smallAgain = renderHook(() => useGatewayMediaSrc("/api/files/entry-small"))
+    await waitFor(() => expect(smallAgain.result.current.src).toBeDefined())
+    expect(request).toHaveBeenCalledTimes(3)
   })
 
   it("revokes the object URL and sets no state when unmounted before the fetch resolves", async () => {

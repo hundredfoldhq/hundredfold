@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { renderHook } from '@testing-library/react'
 import { act } from '@testing-library/react'
 import { fileTabId } from '../file-tab'
-import { imageTabId } from '../image-tab'
+import { viewTabId } from '../view-tab'
 import { createSplitLayout, focusSession, groupOfSession, groupsOf, materializeLayout, openDocTab, placeTab, splitGroup, workingSetFromLayout } from '../split-layout'
 import { SPLIT_LAYOUT_STORAGE_KEY, serializeSplitLayout } from '../split-layout-storage'
 import { WORKING_SET_STORAGE_KEY, serializeWorkingSet } from '../../working-set'
@@ -144,28 +144,28 @@ describe('a new chat tab that leaves the layout', () => {
   })
 })
 
-describe('a picture opened as a tab', () => {
+describe('a gateway file opened as a tab', () => {
   const picture = { url: '/api/files/shot-1', name: 'tool-image.png' }
   const sessions = [{ id: 'a' }, { id: 'b' }]
 
   it('opens beside the chat that showed it, once the layout has loaded, and is still there after a reload', () => {
     const first = renderHook(() => useSplitWorkingSet('a', sessions))
     let opened = false
-    act(() => { opened = first.result.current.openImage('a', picture) })
+    act(() => { opened = first.result.current.openView('a', picture) })
     expect(opened).toBe(true)
-    expect(groupOfSession(first.result.current.split.layout, 'a')!.tabs).toEqual(['a', imageTabId(picture)])
+    expect(groupOfSession(first.result.current.split.layout, 'a')!.tabs).toEqual(['a', viewTabId(picture)])
     // The URL's working set names chats only.
-    expect(first.result.current.state.sessionIds).not.toContain(imageTabId(picture))
+    expect(first.result.current.state.sessionIds).not.toContain(viewTabId(picture))
     first.unmount()
 
     const reloaded = renderHook(() => useSplitWorkingSet('a', sessions))
-    expect(groupOfSession(reloaded.result.current.split.layout, imageTabId(picture))).not.toBeNull()
+    expect(groupOfSession(reloaded.result.current.split.layout, viewTabId(picture))).not.toBeNull()
   })
 
-  it('is not opened when there is no chat on screen to open it beside: the caller falls back to the browser tab', () => {
+  it('is not opened when there is no chat on screen to open it beside: the caller falls back to the viewer page', () => {
     const { result } = renderHook(() => useSplitWorkingSet(null, []))
     let opened = true
-    act(() => { opened = result.current.openImage(null, picture) })
+    act(() => { opened = result.current.openView(null, picture) })
     expect(opened).toBe(false)
     expect(groupsOf(result.current.split.layout)).toEqual([])
   })

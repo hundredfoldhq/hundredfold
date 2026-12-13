@@ -128,6 +128,18 @@ describe("member request source", () => {
     ])
   })
 
+  it("passes a member attachment's own route through to the transport on GET, and refuses any other verb or shape", async () => {
+    request.mockImplementation(async () => new Response("bytes", { status: 200 }))
+    const res = await source("/api/member/todos/A-1/attachments/att_1?inline=1", { method: "GET" })
+    expect(res.status).toBe(200)
+    expect(calls()).toEqual([{ path: "/api/member/todos/A-1/attachments/att_1?inline=1", method: "GET", body: undefined }])
+    request.mockClear()
+    for (const [method, path] of [["DELETE", "/api/member/todos/A-1/attachments/att_1"], ["POST", "/api/member/todos/A-1/attachments/att_1"], ["GET", "/api/member/todos/A-1/secrets/att_1"], ["GET", "/api/member/boards/a/todos"]] as const) {
+      expect((await source(path, { method })).status, `${method} ${path}`).toBe(403)
+    }
+    expect(request).not.toHaveBeenCalled()
+  })
+
   it("answers the session list with none, and the session tree with an empty tree the page can read", async () => {
     expect(await (await source("/api/work-items/A-1/sessions", { method: "GET" })).json()).toEqual([])
     const tree = (await (await source("/api/work-items/A-1/sessions?tree=1", { method: "GET" })).json()) as { roots: unknown[]; directory: object; totals: { nodes: number } }

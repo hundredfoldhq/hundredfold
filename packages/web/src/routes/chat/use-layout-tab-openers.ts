@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { hasTodoBoardOpenParam, hasTodosOpenIntent, todoBoardOpenIntent, withoutOpenIntent } from '@/lib/todos-tab-entry'
+import { hasTodoBoardOpenParam, hasTodosOpenIntent, hasViewOpenParam, todoBoardOpenIntent, viewOpenIntent, withoutOpenIntent, withoutViewIntent } from '@/lib/todos-tab-entry'
+import { hasAppPageBehind, VIEW_NO_TAB_STATE, viewHref, type GatewayFileRef } from '@/lib/gateway-file'
 import { todoPath } from '@/lib/todo-id'
 import type { Message } from '@/lib/conversations'
 import { resolveDeepLink } from '@/components/chat/chat-route-helpers'
-import type { OpenImage, OpenSubagent, OpenTodo, PinTodoBoardTab } from '@/components/chat/file-open-context'
+import type { OpenSubagent, OpenTodo, OpenViewTab, PinTodoBoardTab } from '@/components/chat/file-open-context'
 import type { useSplitWorkingSet } from './layout/use-split-working-set'
 
 type SplitWorkingSet = ReturnType<typeof useSplitWorkingSet>
@@ -34,11 +35,11 @@ export function useTodoTabOpener(openTodo: SplitWorkingSet['openTodo'], mobile: 
 }
 
 /**
- * A picture opened as a tab beside the chat that showed it. False on a phone, or with no chat on screen to open
- * it beside, which hands the click back to the picture's own link (a new browser tab).
+ * A gateway file opened as a tab beside the chat that showed it. False on a phone, or with no chat on screen to open
+ * it beside, which has `useOpenGatewayFile` push the viewer's full-screen route instead.
  */
-export function useImageTabOpener(openImage: SplitWorkingSet['openImage'], mobile: boolean): OpenImage {
-  return useCallback((image, sessionId) => !mobile && openImage(sessionId, image), [mobile, openImage])
+export function useViewTabOpener(openView: SplitWorkingSet['openView'], mobile: boolean): OpenViewTab {
+  return useCallback((file, sessionId) => !mobile && openView(sessionId, file), [mobile, openView])
 }
 
 /**
@@ -113,6 +114,40 @@ export function useTodosOpenIntent(open: () => boolean, ready: boolean, failed =
     if (ready && open()) return
     void navigate({ pathname: location.pathname, search: withoutOpenIntent(location.search), hash: location.hash }, { replace: true, state: location.state })
   }, [failed, intent, location.hash, location.pathname, location.search, location.state, navigate, open, ready])
+}
+
+/**
+ * The `?open=view&src=&name=` link (lib/todos-tab-entry.ts): an intent to open a gateway file as a tab beside a chat,
+ * consumed once. The file is held from the first render that sees the link, so the route's own redirect (a bare `/`
+ * settling on its chat, which drops everything it does not carry) cannot lose it, until the layout can take the tab
+ * (`ready`) and `open` says whether it did; what of the link is left in the address then goes, in place (a replace),
+ * so a reload or the browser's back never replays it. A file the layout cannot take
+ * (a phone, no chat on screen, a session list that failed: `failed`) lands on the full-screen viewer in place of the
+ * address, so it is never silently dropped. A link naming no file the viewer accepts opens nothing and is dropped.
+ */
+export function useViewOpenIntent(open: (file: GatewayFileRef) => boolean, ready: boolean, failed = false) {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [held, setHeld] = useState<{ file: GatewayFileRef | null } | null>(null)
+  const taken = useRef<string | null>(null)
+  const key = hasViewOpenParam(location.search) ? location.search : null
+  useEffect(() => {
+    if (key === null || taken.current === key) {
+      if (key === null) taken.current = null
+      return
+    }
+    taken.current = key
+    setHeld({ file: viewOpenIntent(key) })
+  }, [key])
+  useEffect(() => {
+    if (!held || (!ready && !failed)) return
+    setHeld(null)
+    const opened = held.file !== null && ready && open(held.file)
+    // Back is one step only when a page of the app is behind this entry; a link opened in a fresh tab has none.
+    if (held.file && !opened) void navigate(viewHref(held.file), { replace: true, state: hasAppPageBehind() ? VIEW_NO_TAB_STATE : { noTab: true } })
+    // Whatever of the link the route's own redirect has not already dropped goes now, in place.
+    else if (key !== null) void navigate({ pathname: location.pathname, search: withoutViewIntent(key), hash: location.hash }, { replace: true, state: location.state })
+  }, [failed, held, key, location.hash, location.pathname, location.state, navigate, open, ready])
 }
 
 /**

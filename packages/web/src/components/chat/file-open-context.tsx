@@ -1,8 +1,11 @@
 import { createContext, useCallback, useContext, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { sessionPath } from '@/components/chat/chat-route-helpers'
+import { useFileLinkSession } from '@/components/chat/file-link-session-context'
+import { useOptionalNavigate } from '@/hooks/use-optional-navigate'
+import { isInstalledApp, wantsBrowserTab } from '@/lib/app-shell'
+import { VIEW_ENTRY_STATE, viewHref, type GatewayFileRef } from '@/lib/gateway-file'
 import type { SubagentTabRef } from '@/routes/chat/layout/subagent-tab'
-import type { ImageTabRef } from '@/routes/chat/layout/image-tab'
 
 /**
  * Opens a chat file link inside the app: as a tab beside the chat on desktop, as the file view
@@ -44,17 +47,47 @@ export function useOpenSubagentTab(): OpenSubagent | null {
 }
 
 /**
- * Opens a picture the gateway holds (one a tool call returned, one attached to a message) as a tab beside the
- * chat it was shown in, on desktop. Provided by the chat page. Returns false when it could not (a phone, a
- * layout not yet loaded, no chat on screen), so the picture falls back to its own link, a new browser tab, or
- * the viewer over the chat; without a provider it always does.
+ * Opens a file the gateway holds (a picture a tool call returned, a Todo or chat attachment, a published file) as a
+ * tab beside the chat it was shown in, on desktop. Provided by the chat page. Returns false when it could not (a
+ * phone, a layout not yet loaded, no chat on screen); `useOpenGatewayFile` then pushes the viewer's route instead.
  */
-export type OpenImage = (image: ImageTabRef, sessionId: string | null) => boolean
+export type OpenViewTab = (file: GatewayFileRef, sessionId: string | null) => boolean
 
-export const ImageOpenContext = createContext<OpenImage | null>(null)
+export const ViewTabOpenContext = createContext<OpenViewTab | null>(null)
 
-export function useOpenImage(): OpenImage | null {
-  return useContext(ImageOpenContext)
+/** What a click offers the opener: enough to tell a plain tap from a request for a browser tab, and to stop the link. */
+export interface OpenGesture {
+  metaKey: boolean
+  ctrlKey: boolean
+  shiftKey: boolean
+  altKey: boolean
+  button: number
+  preventDefault: () => void
+}
+
+/**
+ * Opens a gateway file inside the app. True when it did (and, given the click, stopped the link): as a tab beside the
+ * chat on desktop inside the chat layout, else as the full-screen viewer route, a history entry with a way back. False
+ * only so the link's own href does what it says: a modified or middle click on a desktop browser (not an installed
+ * app, which has no browser tab to give), or a place with no router to push a route into.
+ */
+export type OpenGatewayFile = (file: GatewayFileRef, event?: OpenGesture) => boolean
+
+export function useOpenGatewayFile(): OpenGatewayFile {
+  const openInLayout = useContext(ViewTabOpenContext)
+  const sessionId = useFileLinkSession()
+  const navigate = useOptionalNavigate()
+  return useCallback((file, event) => {
+    if (event && wantsBrowserTab(event) && !isInstalledApp()) return false
+    if (openInLayout?.(file, sessionId)) {
+      event?.preventDefault()
+      return true
+    }
+    if (!navigate) return false
+    event?.preventDefault()
+    navigate(viewHref(file), { state: VIEW_ENTRY_STATE })
+    return true
+  }, [navigate, openInLayout, sessionId])
 }
 
 /**
@@ -105,10 +138,10 @@ export function useOpenSession(): OpenSession {
   }, [open, navigate])
 }
 
-/** The chat page's openers for what a link inside the layout can name: a file, a picture, a Todo, a sub-agent, a chat, the Todos board. */
-export function LayoutOpenProviders({ file, image = null, todo, subagent, session, todos, todoBoard = null, children }: {
+/** The chat page's openers for what a link inside the layout can name: a file, a gateway file, a Todo, a sub-agent, a chat, the Todos board. */
+export function LayoutOpenProviders({ file, view = null, todo, subagent, session, todos, todoBoard = null, children }: {
   file: OpenFile
-  image?: OpenImage | null
+  view?: OpenViewTab | null
   todo: OpenTodo
   subagent: OpenSubagent
   session: OpenSession
@@ -118,7 +151,7 @@ export function LayoutOpenProviders({ file, image = null, todo, subagent, sessio
 }) {
   return (
     <FileOpenContext.Provider value={file}>
-      <ImageOpenContext.Provider value={image}>
+      <ViewTabOpenContext.Provider value={view}>
       <TodoOpenContext.Provider value={todo}>
         <SubagentOpenContext.Provider value={subagent}>
           <TodosTabOpenContext.Provider value={todos}>
@@ -128,7 +161,7 @@ export function LayoutOpenProviders({ file, image = null, todo, subagent, sessio
           </TodosTabOpenContext.Provider>
         </SubagentOpenContext.Provider>
       </TodoOpenContext.Provider>
-      </ImageOpenContext.Provider>
+      </ViewTabOpenContext.Provider>
     </FileOpenContext.Provider>
   )
 }
