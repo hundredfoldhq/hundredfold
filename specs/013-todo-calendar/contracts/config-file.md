@@ -26,6 +26,8 @@ the last good values.
 | `stackLimit` | int | 5 | FR-044 default for new series |
 | `autoScheduleNewPersonalTodos` | bool | false | FR-020 |
 | `runs` | `{hourly: bool}` | `{hourly: true}` | whether this user takes part in the hourly run |
+| `dayLoadWarnPercent` | int | 85 | FR-035 |
+| `notify` | `{blockStart: bool, leadMin: n, dailyPlan: bool}` | `{blockStart: false, leadMin: 5, dailyPlan: false}` | FR-037 |
 
 ## Body (rules)
 

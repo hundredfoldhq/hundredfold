@@ -12,11 +12,11 @@ Schema (all fields optional except `op`):
 
 | field | type | used by |
 |---|---|---|
-| `op` | enum `read`, `set_todo`, `block`, `time_off`, `override`, `pin`, `skip`, `link_event`, `run` | all |
+| `op` | enum `read`, `set_todo`, `block`, `time_off`, `override`, `pin`, `skip`, `link_event`, `run`, `replan_from_now` | all |
 | `owner` | string | all; default the session's requester |
 | `from`, `to` | string | `read`, `time_off` |
 | `todoId` | string | `set_todo`, `pin`, `skip` |
-| `fields` | object: `estimateMin, confirm, progressMin, autoSchedule, minChunkMin, noChunks, schedule, deadlineKind, fixedStart, fixedDurationMin` | `set_todo` |
+| `fields` | object: `estimateMin, confirm, progressMin, autoSchedule, minChunkMin, noChunks, dailyCapMin, schedule, deadlineKind, fixedStart, fixedDurationMin` | `set_todo` |
 | `block` | object: `id?, title?, start?, end?, allDay?, remove?` | `block`, `pin` |
 | `day`, `kind` | string | `override` |
 | `event` | object: `calendarId, eventId, board?, unlink?` | `link_event` |

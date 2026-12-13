@@ -154,8 +154,17 @@ the Todo's calendar owner; for the operator they also go through `notifyOperator
 (event `calendar`, mutable like other alert events). Other users get in-app warnings only,
 because connectors are configured per instance, not per user.
 
-## Folded in later
+## R14. What users love and request (call C13)
 
-The user-voice research (what users of these products love and request most, scheduling
-side only) is folded into the spec when it lands; any requirement it adds is traced to a
-task.
+**Decision**: fold in the scheduling-side items users most love, request or complain about:
+re-planning visibly when a plan slips (what moved, re-plan from now), day load against
+capacity, why a block is here and why a Todo is at risk, phone actions, block-start and daily
+plan notifications (off by default), a daily cap per Todo, pausing and ending a series,
+ignoring an event, and sync status on the calendar.
+
+**Rationale**: the highest-voted requests on the public boards read were re-planning after
+slips and phone notifications for time blocks; the most repeated complaints were unexplained
+moves, silent missed deadlines and stray calendar events.
+
+**Left out**: actual-time tracking against plan (A10) and habit windows (repeating series
+cover the need).

@@ -503,6 +503,10 @@ non-member.
   chooses. The HeroUI-default concept is favoured but not final, so the view MUST be built
   from the app's shared components and theme tokens, with no colours or layout that only fit
   one concept.
+- **FR-008**: On a phone the user MUST be able to mark a block done or partly done, move a
+  block (with a sheet rather than a drag), and ask for a re-plan, each from the day view.
+- **FR-009**: The calendar MUST show when the external calendar last synced and, while sync
+  is failing, the last error and how to fix it.
 
 **Time on Todos**
 
@@ -582,7 +586,27 @@ non-member.
   names the Todo, the deadline, the shortfall in minutes, and the quickest fixes the placer can
   check: move the deadline, raise the priority, allow work outside the schedule (make the
   deadline hard), shorten the estimate, or free a named block. Choosing a fix applies it and
-  re-runs the placer. Warnings do not wait for a scheduler session.
+  re-runs the placer. Warnings do not wait for a scheduler session. A warning MUST also show,
+  on the Todo, why it is at risk: the free minutes before the deadline against the work left,
+  and what took the time.
+- **FR-034**: Whenever a run or the placer moves or removes blocks the user can see, the
+  user MUST be able to see what changed: a list of moved, added and removed blocks since they
+  last looked, each with its reason.
+- **FR-035**: Each day on the calendar MUST show its load: planned work against the free time
+  in its schedules. Near capacity (default 85 %) it is marked; over capacity it is marked
+  differently and offers to move the lowest-priority movable work to later days.
+- **FR-036**: The user MUST be able to "re-plan from now" in one step: every unfinished,
+  unpinned block before now is released and its remaining work placed again from now on. A
+  past block marked done is kept.
+- **FR-037**: A user MAY turn on notifications when a work block or fixed time starts, with a
+  lead time of their choice (default 5 minutes), and MAY turn on a daily "today's plan"
+  summary at the start of their working day. Both are off by default and go in the app and,
+  for the operator, through the operator's connector; in the mobile shell they are phone
+  notifications.
+- **FR-038**: A Todo MAY carry a daily cap: at most N minutes of it per day. The placer
+  spreads its work across days within the cap.
+- **FR-039**: Every work block MUST be able to say, on demand, why it is where it is: the rule
+  or choice that placed it, and which run or person placed it.
 
 **Repeating Todos**
 
@@ -607,6 +631,8 @@ non-member.
   recorded as skipped by that person.
 - **FR-047**: Editing a series changes only occurrences not yet created. Occurrences already
   created can be edited one at a time like any Todo.
+- **FR-048**: A series MAY have an end date, and MAY be paused and resumed. A paused series
+  creates no occurrences; open occurrences stay as they are.
 
 **The scheduler**
 
@@ -680,7 +706,8 @@ non-member.
   - **Never.** Hundredfold MUST NOT create, delete or invite people to events outside its own
     calendar, or change anything but title and time of a linked event.
 - **FR-065**: Disconnecting MUST offer to delete the dedicated calendar and everything
-  Hundredfold wrote to it.
+  Hundredfold wrote to it. Closing or deleting a Todo MUST remove its events from Google at
+  the next sync, and Hundredfold MUST never write an event without its marker.
 - **FR-066**: Microsoft 365/Outlook and CalDAV (iCloud, Fastmail, Nextcloud) MUST be
   possible to add later without changing how the calendar or the scheduler works. They are
   not in the first release.
@@ -691,6 +718,8 @@ non-member.
   calendar scopes sensitive, not restricted: an instance's own OAuth client in production
   mode works after a one-time "unverified app" warning per user, for up to 100 users per
   client. Testing mode is not usable, as its grants expire after 7 days.
+- **FR-069**: The user MUST be able to mark one external event, or one whole calendar, as
+  "ignore for scheduling" without deleting it; its time is then free for work.
 
 **Boards, privacy and agent access**
 
@@ -837,6 +866,16 @@ recorded as `- Q: … → A: …` and applied to the sections they change.
 
 - Deadline-at-risk warnings: added as FR-032 and FR-033.
 - Buffer time, around meetings among others: FR-025 extended.
+
+### Research on what users love and request (folded in 2026-12-13)
+
+A further research pass gathered what users of these products love, request and complain
+about, scheduling side only. Folded in as my calls (reversible): FR-008 (phone actions),
+FR-009 (sync status), FR-033 extended (why at risk), FR-034 (what moved), FR-035 (day load),
+FR-036 (re-plan from now), FR-037 (block-start notifications and daily plan, off by default),
+FR-038 (daily cap per Todo), FR-039 (why a block is here), FR-048 (series end date and
+pause), FR-065 extended (no stray events) and FR-069 (ignore an event). Left out: tracking
+actual time against planned time (A10) and habit windows (repeating series cover the need).
 
 ## Assumptions
 

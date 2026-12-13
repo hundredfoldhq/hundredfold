@@ -337,6 +337,7 @@ recommendations. research.md gives the reasoning for each.
 | C10 | The operator does not see other users' personal boards in the app; the instance owner can still read the data on disk, and the documentation says so (R12). |
 | C11 | Personal boards are departments with their own prefix, named after their owner (R12). |
 | C12 | Deadline warnings go to the in-app attention list and, for the operator, through `notifyOperatorChannel`; other users get in-app only until per-user connectors exist (R13). |
+| C13 | User-voice research folded in as FR-008, FR-009, FR-034 to FR-039, FR-048, FR-069; block-start notifications and the daily plan ship off by default and use the same channels as C12, plus phone notifications in the mobile shell (R14). |
 
 ## Phases
 

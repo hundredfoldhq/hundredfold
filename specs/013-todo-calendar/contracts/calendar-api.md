@@ -14,13 +14,17 @@ QA diffs each route below, live, for status and response keys (department rule).
 
 | Method and path | Query / body | 200 response keys |
 |---|---|---|
-| `GET /api/calendar` | `owner?`, `from`, `to` (instants or dates; at most 42 days) | `owner, timeZone, from, to, schedules, overrides, busy, external, blocks, deadlines, unscheduled, atRisk, lastRun, sync` |
+| `GET /api/calendar` | `owner?`, `from`, `to` (instants or dates; at most 42 days) | `owner, timeZone, from, to, schedules, overrides, busy, external, blocks, deadlines, unscheduled, atRisk, days, lastRun, sync, changedSinceSeen` |
 | `GET /api/calendar/settings` | `owner?` | `owner, enabled, timeZone, defaultScheduleId, configPath, configProblems` |
 | `GET /api/calendar/changes` | `owner?`, `limit?`, `since?` | `changes[]` (`id, at, actor, source, entity, entityId, before, after, reason, undoable`) |
 | `GET /api/calendar/runs` | `owner?`, `limit?` | `runs[]` (the `calendar_runs` columns, camelCase) |
 | `GET /api/calendar/runs/:id` | | one run |
 
-`blocks[]`: `id, todoId, title, start, end, source, pinned, doneMin, deadlineState, private`.
+`blocks[]`: `id, todoId, title, start, end, source, pinned, doneMin, deadlineState, private, reason`.
+`days[]`: `date, freeMin, plannedMin, loadPercent, level` (`ok`, `near`, `over`; FR-035).
+`sync`: `connected, lastSyncAt, status, lastError` (FR-009). `changedSinceSeen`: the moved,
+added and removed blocks since `changes_seen_at` (FR-034); `POST /api/calendar/changes/seen`
+advances it.
 For a viewer who may not read the Todo, `title` is absent and `todoId` is absent; the block
 reads as busy. `external[]` carries `title` only for the owner and granted employees.
 `deadlines[]`: `todoId, title, dueAt, dateOnly, kind, state`. `unscheduled[]`: auto-scheduled
@@ -30,7 +34,7 @@ Todos with remaining work and no block, with `reason`.
 
 | Method and path | Body | Response |
 |---|---|---|
-| `GET /api/work-items/:id/schedule` | | `todoId, owner, estimateMin, estimateKind, progressMin, remainingMin, autoSchedule, minChunkMin, noChunks, scheduleId, deadlineKind, fixedStart, fixedDurationMin, seriesId, dueDateOnly, startDateOnly, deadlineState, version` |
+| `GET /api/work-items/:id/schedule` | | `todoId, owner, estimateMin, estimateKind, progressMin, remainingMin, autoSchedule, minChunkMin, noChunks, dailyCapMin, scheduleId, deadlineKind, fixedStart, fixedDurationMin, seriesId, dueDateOnly, startDateOnly, deadlineState, riskReason, version` |
 | `PATCH /api/work-items/:id/schedule` | any of the fields above except derived ones, `expectedVersion`, `reason?` | the same keys |
 
 Rules: `estimateKind` may be set to `confirmed` only with `estimateMin` or alone to confirm;
@@ -64,6 +68,8 @@ The existing `PATCH /api/work-items/:id` keeps `dueAt` and `startAt`, and gains
 |---|---|---|
 | `POST /api/calendar/runs` | `owner?, reason?` | `202 {runId}` or `200 {skipped: reason}` |
 | `POST /api/calendar/runs/:id/undo` | | `{restored[], notRestored[]}` |
+| `POST /api/calendar/replan-from-now` | `owner?, reason?` | FR-036: releases unfinished past blocks, repairs, requests a run |
+| `POST /api/calendar/day-load/:date/defer` | `owner?` | FR-035: moves the lowest-priority movable work to later days |
 | `POST /api/calendar/changes/:id/undo` | | |
 
 ## Repeating Todos
@@ -71,7 +77,7 @@ The existing `PATCH /api/work-items/:id` keeps `dueAt` and `startAt`, and gains
 | Method and path | Body |
 |---|---|
 | `POST /api/calendar/series` | `owner?, board, template, rule, fixedTime?, kind, stackLimit?, leadMin?, startsOn` |
-| `PATCH /api/calendar/series/:id` | any field (affects occurrences not yet created, FR-047) |
+| `PATCH /api/calendar/series/:id` | any field, including `paused` and `endsOn` (affects occurrences not yet created, FR-047, FR-048) |
 | `DELETE /api/calendar/series/:id` | `closeOpen?: boolean` |
 | `POST /api/calendar/occurrences/:todoId/skip` | `reason?` |
 
@@ -87,6 +93,7 @@ The existing `PATCH /api/work-items/:id` keeps `dueAt` and `startAt`, and gains
 | `POST /api/calendar/google/disconnect` | `{deleteCalendar: boolean}` | FR-065 |
 | `POST /api/calendar/events/:calendarId/:eventId/todo` | `{board?}` | `201 {todoId}`: turn an event into a linked Todo |
 | `DELETE /api/calendar/events/:calendarId/:eventId/todo` | | unlink |
+| `PATCH /api/calendar/events/:calendarId/:eventId` | `{ignored: boolean}` | FR-069 |
 
 Operator only: `PUT /api/config` keys `calendar.google.clientId` and
 `calendar.google.clientSecret` (the secret is redacted on `GET /api/config`).

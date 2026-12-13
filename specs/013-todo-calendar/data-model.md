@@ -21,6 +21,7 @@ Conventions:
 | enabled | int 0/1 | the user turned their calendar on |
 | time_zone | text null | null = the instance default (`calendar.timeZone`, else the host's) |
 | default_schedule_id | text null | |
+| changes_seen_at | text null | when the owner last viewed "what moved" (FR-034) |
 | created_at, updated_at | text | |
 
 Soundness: `time_zone` is a known IANA zone; `default_schedule_id` names a schedule of the
@@ -44,6 +45,7 @@ same owner.
 | fixed_start | text null | instant (FR-012) |
 | fixed_duration_min | int null | required with `fixed_start` |
 | series_id | text null | set on occurrences |
+| daily_cap_min | int null | at most this much per day (FR-038) |
 | updated_at | text | |
 
 Remaining minutes = `max(0, estimate_min − progress_min)`.
@@ -105,6 +107,7 @@ Seeded per owner on enable: "Work hours" (Mon–Fri 09:00–17:30, the default) 
 | pinned | int 0/1 | person, fixed and google-moved blocks are pinned |
 | done_min | int | minutes of this block marked done |
 | run_id | text null | the run that placed or last moved it |
+| reason | text | why it is here, one line (FR-039) |
 | google_event_id | text null | once written to Google |
 | version | int | bumped on every change; written to Google's marker |
 | created_at, updated_at | text | |
@@ -140,6 +143,8 @@ succeeds (the "told once" marker is released on failure).
 | stack_limit | int | default 5 (FR-044) |
 | lead_min | int | create occurrences this long before their period starts |
 | starts_on | text | date |
+| ends_on | text null | last date a period may start (FR-048) |
+| paused | int 0/1 | a paused series creates no occurrences (FR-048) |
 | ended_at | text null | a deleted series ends; open occurrences stay (edge case) |
 | created_by, created_at, updated_at | text | |
 
@@ -202,7 +207,7 @@ Changes whose actor is not the owner appear in the owner's "recent changes" with
 | provider | text | `google` |
 | account | text | the Google account's address, shown only to its owner |
 | dedicated_calendar_id | text null | |
-| read_calendars | json | `[{id, name, busyOnly?}]` |
+| read_calendars | json | `[{id, name, ignore?}]`; an ignored calendar is read but never blocks time (FR-069) |
 | sync_tokens | json | per calendar |
 | hide_titles | int 0/1 | FR-062 |
 | todo_rules | json | calendars or a title tag whose events become Todos (FR-064) |
@@ -221,6 +226,7 @@ config key, redacted on read and withheld from child processes.
 | start, end | text | |
 | all_day, busy, editable | int 0/1 | |
 | linked_todo_id | text null | an event turned into a Todo |
+| ignored | int 0/1 | "ignore for scheduling" (FR-069) |
 | etag, updated | text | Google's, for the later-wins rule |
 | buffer_before_min, buffer_after_min | int null | per-event override |
 
