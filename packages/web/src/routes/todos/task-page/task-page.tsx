@@ -167,7 +167,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     onSuccess: async (result) => {
       await qc.invalidateQueries({ queryKey: ["work-item-sessions", id ?? ""] })
       // A press on an armed Todo starts it now and drops the arm: the rail's clock goes with it.
-      if (item?.scheduledDispatch) void invalidateTodoCaches(qc, id!)
+      if (detail?.scheduledDispatch) void invalidateTodoCaches(qc, id!)
       announce(result.reused ? "Dispatcher is already working" : "Dispatcher started")
     },
     onError: failWith("Couldn't start the Dispatcher"),

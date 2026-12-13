@@ -104,7 +104,7 @@ export function PropsRail({
   const duePick = pick("due")
   const dispatchLaterPick = pick("dispatchLater")
   // Armed Todos exist only in the backlog: the gateway starts them at the time and disarms on any other move.
-  const armed = item.status === "backlog" ? item.scheduledDispatch ?? null : null
+  const armed = item.status === "backlog" ? detail.scheduledDispatch ?? null : null
 
   return (
     <TodoDetachProvider todoId={item.id}>

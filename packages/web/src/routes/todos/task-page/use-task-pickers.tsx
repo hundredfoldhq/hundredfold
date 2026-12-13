@@ -185,7 +185,7 @@ export function useTaskPickers({
   const commitDispatchLater = useCallback((at: string) => {
     if (!id) return
     qc.setQueryData<WorkItemDetailWire>(["work-item", id], (current) =>
-      current ? { ...current, workItem: { ...current.workItem, startAt: at, scheduledDispatch: { at, by: "operator" } } } : current)
+      current ? { ...current, scheduledDispatch: { at, by: "operator" }, workItem: { ...current.workItem, startAt: at } } : current)
     api.scheduleDispatch(id, at)
       .then(() => announce(`Dispatch scheduled for ${formatWhen(at)}`))
       .catch((error) => announce(operatorSafeTodoError(error, error instanceof ApiError ? error.message : "Couldn't schedule the dispatch")))
@@ -229,7 +229,7 @@ export function useTaskPickers({
         due: () => <DuePickerContent {...shared} commit={(dueAt) => patchField({ dueAt })} />,
         dispatchLater: () => (
           <DateTimePicker
-            value={detail.workItem.scheduledDispatch?.at ?? null}
+            value={detail.scheduledDispatch?.at ?? null}
             onCommit={(at) => { if (at) commitDispatchLater(at) }}
             onDone={close}
             sheet={sheet}

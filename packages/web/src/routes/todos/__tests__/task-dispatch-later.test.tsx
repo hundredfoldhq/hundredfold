@@ -56,7 +56,7 @@ function full(overrides: Partial<WorkItemFullWire> = {}): WorkItemFullWire {
     createdAt: "2026-07-20T08:00:00.000Z", updatedAt: "2026-07-23T08:00:00.000Z", closedAt: null, ...overrides,
   }
 }
-const detailOf = (item: WorkItemFullWire): WorkItemDetailWire => ({ workItem: item, spendUsd: 0, events: [] })
+const detailOf = (item: WorkItemFullWire, scheduledDispatch?: { at: string; by: string }): WorkItemDetailWire => ({ workItem: item, spendUsd: 0, events: [], ...(scheduledDispatch ? { scheduledDispatch } : {}) })
 
 function renderTask() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
@@ -111,7 +111,7 @@ describe("Dispatch later", () => {
 
   it("shows an armed Todo's time with Change and Cancel, and Dispatch now", async () => {
     const at = new Date(Date.now() + 3 * 86_400_000).toISOString()
-    getWorkItem.mockResolvedValue(detailOf(full({ startAt: at, scheduledDispatch: { at, by: "operator" } })))
+    getWorkItem.mockResolvedValue(detailOf(full({ startAt: at }), { at, by: "operator" }))
     cancelScheduledDispatch.mockResolvedValue({ scheduled: false })
     dispatchTodo.mockResolvedValue({ workItemId: "TSK-12", sessionId: "s", status: "running", reused: false })
     renderTask()
@@ -133,7 +133,7 @@ describe("Dispatch later", () => {
 
   it("shows no armed row on a Todo that has left the backlog but still carries the field", async () => {
     const at = new Date(Date.now() + 3 * 86_400_000).toISOString()
-    getWorkItem.mockResolvedValue(detailOf(full({ status: "blocked", startAt: at, scheduledDispatch: { at, by: "operator" } })))
+    getWorkItem.mockResolvedValue(detailOf(full({ status: "blocked", startAt: at }), { at, by: "operator" }))
     renderTask()
     const dispatch = await screen.findByTestId("rail-dispatch")
     expect(dispatch.textContent).toBe("Dispatch")
@@ -144,7 +144,7 @@ describe("Dispatch later", () => {
   it("does not show the start-date hold line for an armed Todo", async () => {
     const at = new Date(Date.now() + 3 * 86_400_000).toISOString()
     tree.dispatch = { allowed: false, code: "TODO_START_DATE_AHEAD", reason: "held" }
-    getWorkItem.mockResolvedValue(detailOf(full({ startAt: at, scheduledDispatch: { at, by: "session:abc" } })))
+    getWorkItem.mockResolvedValue(detailOf(full({ startAt: at }), { at, by: "session:abc" }))
     renderTask()
     const row = await screen.findByTestId("rail-scheduled-dispatch")
     expect(row.textContent).toMatch(/set by an agent/)

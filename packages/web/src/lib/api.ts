@@ -504,8 +504,6 @@ export interface WorkItemFullWire {
   depth?: number
   dueAt?: string | null
   startAt?: string | null
-  /** As on the compact row: present only while the Todo is armed to dispatch at `at`. */
-  scheduledDispatch?: ScheduledDispatchWire | null
   /** On tree nodes and the detail payload; optional: older gateways omit it. */
   reviewAddressee?: ReviewAddresseeWire
   /** A board member's read only: the Todo left the board they filed it on and they read it as its creator. Never says where it went. */
@@ -603,6 +601,8 @@ export interface WorkItemBlockReasonWire {
  *  match what the compact row carries for the same Todo. */
 export interface WorkItemDetailWire extends TodoStopCauseWire {
   workItem: WorkItemFullWire
+  /** Present only while the Todo is armed to start its Dispatcher at `at` (its start date). Beside `workItem` here; on a list row it is on the row. */
+  scheduledDispatch?: ScheduledDispatchWire | null
   kept?: boolean
   /** Who this Todo's review is addressed to (optional: older gateways omit it). */
   reviewAddressee?: ReviewAddresseeWire
