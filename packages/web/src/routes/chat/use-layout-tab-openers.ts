@@ -117,38 +117,36 @@ export function useTodosOpenIntent(open: () => boolean, ready: boolean, failed =
 }
 
 /**
- * What a view link asks for now: `'hold'` while the layout may still load (a link waits until it can take the tab, or
- * never will: `failed`); else the file to land on in the full-screen viewer because no tab took it; else null, which
- * is the link done (opened, or naming nothing the viewer accepts).
- */
-function resolveViewIntent(file: GatewayFileRef | null, ready: boolean, failed: boolean, open: (file: GatewayFileRef) => boolean): 'hold' | GatewayFileRef | null {
-  if (file && !ready && !failed) return 'hold'
-  const opened = file !== null && ready && open(file)
-  return file && !opened ? file : null
-}
-
-/**
- * The `?open=view&src=&name=` link (lib/todos-tab-entry.ts): an intent to open a gateway file as a tab, consumed once.
- * `open` runs when the layout can take the tab (`ready`) and says whether it did; the parameters are dropped in place,
- * so a reload or the browser's back never replays them. A link the layout cannot take (a phone, no chat on screen, a
- * session list that failed) lands on the full-screen viewer instead, in place of the address, so the file is never
- * silently dropped. A link naming no file the viewer accepts opens nothing and is dropped all the same.
+ * The `?open=view&src=&name=` link (lib/todos-tab-entry.ts): an intent to open a gateway file as a tab beside a chat,
+ * consumed once. The file is held from the first render that sees the link, so the route's own redirect (a bare `/`
+ * settling on its chat, which drops everything it does not carry) cannot lose it, until the layout can take the tab
+ * (`ready`) and `open` says whether it did; what of the link is left in the address then goes, in place (a replace),
+ * so a reload or the browser's back never replays it. A file the layout cannot take
+ * (a phone, no chat on screen, a session list that failed: `failed`) lands on the full-screen viewer in place of the
+ * address, so it is never silently dropped. A link naming no file the viewer accepts opens nothing and is dropped.
  */
 export function useViewOpenIntent(open: (file: GatewayFileRef) => boolean, ready: boolean, failed = false) {
   const location = useLocation()
   const navigate = useNavigate()
-  const consumed = useRef<string | null>(null)
+  const [held, setHeld] = useState<{ file: GatewayFileRef | null } | null>(null)
+  const taken = useRef<string | null>(null)
   const key = hasViewOpenParam(location.search) ? location.search : null
   useEffect(() => {
-    if (key === null) consumed.current = null
-    if (key === null || consumed.current === key) return
-    const step = resolveViewIntent(viewOpenIntent(key), ready, failed, open)
-    if (step === 'hold') return
-    consumed.current = key
-    const rest = { pathname: location.pathname, search: withoutViewIntent(location.search), hash: location.hash }
-    if (step) void navigate(viewHref(step), { replace: true, state: VIEW_ENTRY_STATE })
-    else void navigate(rest, { replace: true, state: location.state })
-  }, [failed, key, location.hash, location.pathname, location.search, location.state, navigate, open, ready])
+    if (key === null || taken.current === key) {
+      if (key === null) taken.current = null
+      return
+    }
+    taken.current = key
+    setHeld({ file: viewOpenIntent(key) })
+  }, [key])
+  useEffect(() => {
+    if (!held || (!ready && !failed)) return
+    setHeld(null)
+    const opened = held.file !== null && ready && open(held.file)
+    if (held.file && !opened) void navigate(viewHref(held.file), { replace: true, state: VIEW_ENTRY_STATE })
+    // Whatever of the link the route's own redirect has not already dropped goes now, in place.
+    else if (key !== null) void navigate({ pathname: location.pathname, search: withoutViewIntent(key), hash: location.hash }, { replace: true, state: location.state })
+  }, [failed, held, key, location.hash, location.pathname, location.state, navigate, open, ready])
 }
 
 /**

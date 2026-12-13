@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
+import { useNavigate } from 'react-router-dom'
 import { createMemoryRouter, RouterProvider, useLocation, type RouteObject } from 'react-router-dom'
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useViewOpenIntent } from '../use-layout-tab-openers'
 import { viewTabHref } from '@/lib/todos-tab-entry'
 
@@ -35,21 +36,52 @@ describe('the view tab link', () => {
     expect(viewTabHref(file)).toBe('/?open=view&src=%2Fapi%2Ffiles%2Fshot-1&name=shot.png')
   })
 
-  it('opens the tab once the layout is ready, then leaves the address without any of it, by a replace', async () => {
+  it('opens the tab once the layout is ready and leaves the address without any of it, by a replace', async () => {
     const open = vi.fn(() => true)
     const router = mount(`${viewTabHref(file)}&session=s1`, <Intent open={open} ready />)
-    await waitFor(() => expect(where()).toBe('/?session=s1'))
-    expect(open).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1))
     expect(open).toHaveBeenCalledWith(file)
+    await waitFor(() => expect(where()).toBe('/?session=s1'))
     expect(router.state.historyAction).toBe('REPLACE')
   })
 
-  it('waits for the layout and leaves the link in the address until it has opened the tab', async () => {
+  it('holds the file until the layout is ready, then opens it once and drops the link from the address', async () => {
     const open = vi.fn(() => true)
-    const router = mount(viewTabHref(file), <Intent open={open} ready={false} />)
+    let setReady: (ready: boolean) => void = () => {}
+    function Late() {
+      const [ready, set] = useState(false)
+      setReady = set
+      return <Intent open={open} ready={ready} />
+    }
+    mount(viewTabHref(file), <Late />)
     await settle()
     expect(open).not.toHaveBeenCalled()
-    expect(router.state.location.search).toContain('open=view')
+    expect(where()).toContain('open=view')
+    act(() => setReady(true))
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(where()).toBe('/'))
+    await settle()
+    expect(open).toHaveBeenCalledTimes(1)
+  })
+
+  it("survives the route's own redirect off the bare address (a bare / settling on its chat), which drops everything it does not carry", async () => {
+    const open = vi.fn(() => true)
+    function Redirect() {
+      const navigate = useNavigate()
+      useEffect(() => { void navigate('/?session=s1', { replace: true }) }, [navigate])
+      return null
+    }
+    let setReady: (ready: boolean) => void = () => {}
+    function Late() {
+      const [ready, set] = useState(false)
+      setReady = set
+      return <><Redirect /><Intent open={open} ready={ready} /></>
+    }
+    mount(viewTabHref(file), <Late />)
+    await waitFor(() => expect(where()).toBe('/?session=s1'))
+    expect(open).not.toHaveBeenCalled()
+    act(() => setReady(true))
+    await waitFor(() => expect(open).toHaveBeenCalledWith(file))
   })
 
   it('lands on the full-screen viewer, in place of the address, when the layout cannot take the file (a phone, no chat)', async () => {
@@ -71,6 +103,7 @@ describe('the view tab link', () => {
     const open = vi.fn(() => true)
     const router = mount('/?session=s1&open=view&src=https%3A%2F%2Fevil.example%2Fa.png&name=x', <Intent open={open} ready />)
     await waitFor(() => expect(where()).toBe('/?session=s1'))
+    await settle()
     expect(open).not.toHaveBeenCalled()
     expect(router.state.historyAction).toBe('REPLACE')
   })

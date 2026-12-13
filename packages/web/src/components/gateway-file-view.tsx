@@ -42,8 +42,10 @@ const SAVE_MESSAGES: Partial<Record<SaveOutcome, string>> = {
 
 const ICON_BUTTON = "focus-outline pointer-events-auto grid size-10 flex-none place-items-center rounded-full text-[var(--text-secondary)] outline-none transition-colors hover:bg-[var(--fill-secondary)] active:scale-[0.96]"
 
+const LABELLED_BUTTON = "focus-outline pointer-events-auto inline-flex h-10 items-center gap-2 rounded-full bg-[var(--fill-secondary)] px-4 text-[length:var(--text-body)] font-medium text-[var(--text-primary)] outline-none transition-colors hover:bg-[var(--fill-tertiary)] active:scale-[0.98] disabled:opacity-60"
+
 /** Save/Share for the open file: the platform's share sheet where it has one, else a blob download. Never navigates. */
-function SaveButton({ file, bytes, label }: { file: GatewayFileRef; bytes?: Blob; label?: string }) {
+function SaveButton({ file, bytes, label, labelled = false }: { file: GatewayFileRef; bytes?: Blob; label?: string; labelled?: boolean }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const available = useMemo(() => canSaveFiles(), [])
@@ -65,9 +67,10 @@ function SaveButton({ file, bytes, label }: { file: GatewayFileRef; bytes?: Blob
         title="Save or share"
         disabled={busy}
         onClick={() => void save()}
-        className={ICON_BUTTON}
+        className={labelled ? LABELLED_BUTTON : ICON_BUTTON}
       >
         <Download size={16} aria-hidden />
+        {labelled && "Save"}
       </button>
     </>
   )
@@ -135,7 +138,7 @@ function TextBody({ file, text, markdown }: { file: GatewayFileRef; text: string
     return theme !== "light"
   }, [theme])
   return (
-    <div data-testid="gateway-file-text" className="mx-auto min-w-0 max-w-[960px] px-[var(--space-4)] pb-[var(--space-6)] pt-[var(--space-2)]">
+    <div data-testid="gateway-file-text" className="mx-auto w-full min-w-0 max-w-[960px] px-[var(--space-4)] pb-[var(--space-6)] pt-[var(--space-2)]">
       {markdown ? (
         <MarkdownView content={text} isDark={isDark} />
       ) : (
@@ -180,7 +183,7 @@ function FileCard({ file, mime, size, bytes }: { file: GatewayFileRef; mime: str
       </p>
       {saveable && (
         <div className="flex items-center gap-2">
-          <SaveButton file={file} bytes={bytes} label={`Save ${file.name}`} />
+          <SaveButton file={file} bytes={bytes} label={`Save ${file.name}`} labelled />
         </div>
       )}
     </div>
