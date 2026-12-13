@@ -4,8 +4,8 @@
 
 **Created**: 2026-12-13
 
-**Status**: Draft. Q1 and Q2 are answered. Waiting at the spec gate on Q3 to Q5 and the
-follow-up questions Q6 and Q7 in [Clarifications](#clarifications).
+**Status**: Draft. Q1 to Q6 are answered. Waiting at the spec gate on Q7 in
+[Clarifications](#clarifications).
 
 **Input**: Extend Todos into a calendar with automatic scheduling, so the operator can plan
 their own day in Hundredfold instead of a separate AI calendar product such as Motion. The
@@ -46,6 +46,10 @@ their employees cannot see or change the plan.
 
 ## Terms
 
+- **User**: a person with an account on the instance. Every user has a calendar of their
+  own (Q6). Where this spec says "the operator" about a calendar, read "the user who owns
+  it": the operator is the first such user. Instance-wide settings (the Google OAuth client,
+  limits on runs) are the operator's alone.
 - **Personal board**: a board that belongs to one user. Every user has one, shown apart from
   the shared (department) boards. Its Todos are never dispatched to an employee.
 - **Project**: a named group of Todos within a board. A project marked **personal** is
@@ -68,6 +72,12 @@ their employees cannot see or change the plan.
   auto-scheduled Todo uses one schedule.
 - **Busy block**: time the scheduler must leave free of Todo work: an external meeting, or a
   block the operator adds ("dentist", "no tasks today").
+- **Buffer**: free time the scheduler keeps next to something: before or after a meeting,
+  between work blocks, or as a break after a long stretch of work.
+- **Placer**: deterministic code in the gateway, with no model, that proposes where work
+  goes under the scheduling rules (Q4).
+- **At risk**: a Todo whose current plan finishes too close to its deadline, after it, or not
+  at all. See FR-032.
 - **Time off**: a busy block covering whole days.
 - **Minimum chunk**: the shortest work block a Todo may be split into. "No chunks" means the
   Todo is done in a single block.
@@ -95,13 +105,14 @@ points it changed:
   inviolable (FR-022).
 - **Hard and soft deadlines.** Motion has both; only a hard deadline may break working hours.
 - **Default estimates.** Reclaim and Sunsama fall back to a default duration. Motion refuses
-  to schedule a task without a duration, which users find surprising. See Q3.
+  to schedule a task without a duration, which users find surprising. Here the session guesses one, marked as a guess (FR-013).
 - **Repeating Todos.** Todoist, TickTick and FlowSavvy skip missed occurrences. No surveyed
   product documents a must-do mode in which missed occurrences stack, so the rules here are
   spelled out in full (FR-040 to FR-047).
 - **External calendar.** Motion and Reclaim write task blocks into the user's primary
-  calendar and do not read edits back. This spec uses a dedicated calendar, which the operator
-  can remove in one step, and reads back moves and deletions of its own blocks (Q5).
+  calendar and do not read edits back. This spec writes to a dedicated calendar, which the user
+  can remove in one step, and syncs both ways: its own events, and events the user turns
+  into Todos (FR-064).
 - **Agent access.** Reclaim, Akiflow, Sunsama and Morgen now ship MCP servers. Agent access
   to the calendar is expected, not novel.
 - **Vendor risk.** Clockwise shut down in March 2026. Keeping the calendar's source of truth
@@ -279,11 +290,19 @@ Google over one of them, and the next run moves that block.
 3. **Given** a new meeting in a chosen Google calendar that overlaps a work block, **When**
    the next sync and scheduler run complete, **Then** the work block has moved off the
    meeting.
-4. **Given** the operator deletes or moves one of Hundredfold's events in Google, **When**
-   the next sync runs, **Then** Hundredfold treats it as their edit, as Q5 settles. It is
-   never silently put back.
-5. **Given** the operator disconnects Google, **When** they choose to remove Hundredfold's
-   calendar, **Then** every event Hundredfold created is gone in one step.
+4. **Given** the operator moves one of Hundredfold's work-block events in Google, **When**
+   the next sync runs, **Then** the block is pinned at its new time. Deleted there, the
+   block is placed elsewhere by the next run. Neither is ever silently put back.
+5. **Given** a meeting in a chosen Google calendar, **When** the operator turns it into a
+   Todo (from the calendar or through a tool), **Then** a Todo with the event's title and
+   time as its fixed time is created and linked to the event. Moving or renaming either one
+   changes the other at the next sync, where the operator may edit the event in Google.
+6. **Given** a fixed-time Todo's event is renamed or moved in Google, **When** the next sync
+   runs, **Then** the Todo's title or fixed time follows. When both sides changed since the
+   last sync, the later change wins and the other is kept in the Todo's history.
+7. **Given** the operator disconnects Google, **When** they choose to remove Hundredfold's
+   calendar, **Then** every event Hundredfold created is gone in one step. Linked Todos stay,
+   unlinked.
 
 ---
 
@@ -341,7 +360,7 @@ calendar and in its history under that employee's name.
    changes with a one-step undo.
 3. **Given** a department-scoped employee, **When** it reads the calendar, **Then** it sees
    busy times and the Todos it can already see. It does not see the titles of the operator's
-   Todos in personal projects, or of external events unless Q5 allows it (FR-073).
+   Todos in personal projects, or of their external events (FR-073).
 
 ---
 
@@ -375,8 +394,8 @@ No new block starts before 10:00, and the record of the run cites the rule.
 
 Later, an employee's Todo can carry a fixed time or an estimate and appear on the calendar,
 and dispatch can wait for its time. The first release does not schedule agents. It only
-keeps their path open: blocks belong to an owner (the operator first), and the scheduler
-places only the operator's work.
+keeps their path open: blocks belong to an owner (a user), and the scheduler places only
+users' own work.
 
 **Why this priority**: the operator said that scheduling agents' work is secondary and may
 come later.
@@ -389,8 +408,8 @@ data.
 
 ### Edge Cases
 
-- **Time zones and travel.** All times display in the operator's time zone (a new setting,
-  defaulting to the host's). Changing it moves nothing in absolute time. Floating rules such
+- **Time zones and travel.** All times display in the user's time zone (a new setting per
+  user, defaulting to the instance's, which defaults to the host's). Changing it moves nothing in absolute time. Floating rules such
   as "07:00 daily" follow the new zone from then on.
 - **Daylight-saving changes.** A daily 07:00 fixed time stays at 07:00 local across the
   change. An hour that does not exist (spring forward) shifts to the next valid time.
@@ -400,8 +419,13 @@ data.
   auto-scheduled.
 - **Overlapping fixed times.** Two fixed-time Todos may overlap. Both are kept and both are
   shown, side by side, as a conflict.
-- **No estimate.** See Q3. Whatever the answer, a Todo with no estimate is never silently
-  ignored: it is placed with a marked estimate or it is listed as needing one.
+- **No estimate.** The session guesses one and marks it suggested; failing that, the
+  config's default (30 minutes) applies, also marked (Q3). Such a Todo is never silently
+  ignored.
+- **Deleted in Google.** A meeting linked to a Todo is deleted or declined in Google. The Todo
+  stays open, loses its fixed time and link, and is flagged for the user to decide.
+- **Buffers that do not fit.** Two meetings 5 minutes apart leave no room for a 10-minute
+  buffer. No work is placed between them; the meetings themselves are never moved.
 - **Moving work from a busy day.** Blocks on a day newly marked busy leave it at once
   (story 3). Nothing else moves until the next run.
 - **Two triggers at once.** Hook and hourly triggers that arrive while a run is in progress
@@ -453,15 +477,19 @@ data.
 
 - **FR-010**: Start date and deadline MUST each accept a date with or without a time of day,
   in the web app, the API and the MCP tools. A date without a time means the whole day.
-- **FR-011**: The instance MUST have an operator time zone setting, defaulting to the host's.
-  Dates and times entered without an offset are in that zone. The existing date-only
+- **FR-011**: Each user MUST have a time zone setting, defaulting to an instance setting that
+  defaults to the host's. Dates and times entered without an offset are in the zone of the
+  user entering them, or for a tool call, the calendar owner's. The existing date-only
   behaviour (UTC midnight or noon) MUST be migrated so that existing Todos keep the same
   calendar day.
 - **FR-012**: A Todo MAY have a fixed time: an exact start and a duration. A fixed time is a
   pinned work block that the scheduler treats as busy.
 - **FR-013**: A Todo MAY have an estimated duration, in minutes, with a flag saying whether
-  it is confirmed or suggested. Only a person confirms an estimate, or a tool call that says
-  it is confirming one.
+  it is confirmed, suggested or default. Only a person confirms an estimate, or a tool call
+  that says it is confirming one. When an auto-scheduled Todo has no estimate, the scheduler
+  session guesses one and marks it suggested; if it cannot, the config's default (30
+  minutes) applies, marked default (Q3). Suggested and default estimates show as such ("~45m")
+  until confirmed.
 - **FR-014**: A Todo MAY have a recorded progress, in minutes done. The remaining duration is
   the estimate minus the progress, and never less than zero.
 - **FR-015**: The start date MUST also mean "not before" for placement: the scheduler places
@@ -484,8 +512,14 @@ data.
   unless changed).
 - **FR-024**: A hard deadline MAY place work outside the Todo's schedule, but never over busy
   time, time off or pinned blocks.
-- **FR-025**: A configurable buffer (default 0 minutes) MUST separate consecutive work
-  blocks.
+- **FR-025**: Buffers MUST be configurable, and the placer MUST keep them free of work:
+  before meetings (default 0 minutes) and after them (default 10 minutes); between
+  consecutive work blocks (default 0); and a break after a stretch of continuous work
+  (default off; for example 15 minutes after 2 hours). A meeting here is busy time from an
+  external calendar or a busy block, not a work block. A busy block or external event MAY
+  override its own buffers (for example, 30 minutes of travel before an event with a
+  location). Buffers are shown on the Hundredfold calendar and are not written to external
+  calendars. A hard deadline (FR-024) MAY use buffer time; nothing else may.
 - **FR-026**: Blocks starting within a configurable freeze window (default 60 minutes) MUST
   NOT be moved by a run unless they now overlap busy time. This stops the plan for the next
   hour from shuffling under the operator.
@@ -505,6 +539,19 @@ data.
   external events over pins). The list is visible on the calendar and readable by tools.
 - **FR-031**: Work blocks in the past are never moved. A past block not marked done does not
   count as progress (story 5).
+- **FR-032**: Deadline warnings. After every placement, and as time passes, each Todo with a
+  deadline MUST get a deadline state, computed by the placer: **on track**; **at risk**, when
+  its last block ends less than a configurable margin before the deadline (default: 1 working
+  day for soft deadlines, 2 for hard); **will miss**, when the plan ends after the deadline or
+  some of the work could not be placed; or **missed**. The state MUST show on the Todo, on its
+  blocks and deadline on the calendar, and in the at-risk list (FR-030), and be readable by
+  tools.
+- **FR-033**: When a Todo enters at risk or will miss, its owner MUST be told once per change
+  of state: in the app, and through the user's chosen connector if they set one. The warning
+  names the Todo, the deadline, the shortfall in minutes, and the quickest fixes the placer can
+  check: move the deadline, raise the priority, allow work outside the schedule (make the
+  deadline hard), shorten the estimate, or free a named block. Choosing a fix applies it and
+  re-runs the placer. Warnings do not wait for a scheduler session.
 
 **Repeating Todos**
 
@@ -532,14 +579,22 @@ data.
 
 **The scheduler**
 
-- **FR-050**: There MUST be no scheduling model built into the gateway. A scheduler run is an
-  ordinary session that follows a shipped skill and reads a user-editable config file.
-- **FR-051**: The config file MUST live in the instance home, MUST be re-read at the start of
+- **FR-050**: There MUST be no scheduling model built into the gateway. Placement has two
+  steps (Q4). The **placer** is deterministic gateway code: it proposes a placement under
+  FR-021 to FR-031, and it runs on every relevant change without starting a session, so time
+  off clears and warnings update at once. A **scheduler run** is an ordinary session that
+  follows a shipped skill and reads the user's config file: it adjusts the placer's proposal
+  (guessed estimates, ordering, the config's prose rules) and submits the result. The
+  gateway validates it (FR-056) and applies it.
+- **FR-051**: Each user MUST have a config file, kept in the instance home and editable from
+  the web app (members cannot reach the instance's files). It MUST be re-read at the start of
   every run, and MUST never be overwritten by an upgrade. It holds settings (employee, none
   by default; engine; model; effort; default estimate; default minimum chunk; buffer; freeze
   window; horizon; stack limit; run limits) and free-text rules.
-- **FR-052**: A built-in cron job MUST trigger runs about hourly. It is shipped disabled
-  until the operator turns the calendar on, and its schedule is editable like any cron job.
+- **FR-052**: A built-in cron job MUST trigger runs about hourly, for each user whose
+  calendar is turned on, one run per user. It is shipped disabled until the first user turns
+  a calendar on, and its schedule is editable like any cron job. Each user turns their own
+  calendar on.
 - **FR-053**: Before starting a session, the trigger MUST check deterministically whether
   anything relevant has changed since the last applied run: Todo scheduling fields, Todo
   status, busy time, external calendar, time passing a block's start, or the config file. If
@@ -557,26 +612,42 @@ data.
   and model, at what cost; what it placed, moved and removed; what it could not place and
   why; and what it decided against when that was a choice. The operator MUST be able to undo
   the last applied run in one step.
-- **FR-058**: Runs MUST be bounded: a maximum number of runs per day (default 30) and the
-  operator's existing spending controls. Above the limit, triggers are recorded and skipped
+- **FR-058**: Runs MUST be bounded: a maximum number of runs per user per day (default 30),
+  set by the operator, and the operator's existing spending controls. Above the limit, triggers are recorded and skipped
   until the next day, and the operator is told once.
 - **FR-059**: The scheduler MUST be able to run with no external calendar connected, using
   only Hundredfold's own busy time.
 
 **External calendar**
 
-- **FR-060**: The operator MUST be able to connect a Google account from the web app,
-  without the install needing a public address. Setup MUST be possible in about 15 minutes
-  from written instructions.
+- **FR-060**: Each user MUST be able to connect their own Google account from the web app,
+  without the install needing a public address. The operator sets up the instance's Google
+  OAuth client once; each user then only consents. The operator's setup MUST be possible in
+  about 15 minutes from written instructions.
 - **FR-061**: Hundredfold MUST write work blocks, fixed-time Todos and deadlines to a
-  dedicated calendar in the connected account. It MUST NOT write to any other calendar.
+  dedicated calendar in the connected account. It MUST NOT write to any other calendar,
+  except to change an event the user linked to a Todo (FR-064).
 - **FR-062**: Written events MUST be private and carry a Hundredfold marker. Work blocks and
   fixed times are busy; deadlines are free. The operator MAY choose to hide Todo titles, in
   which case events read "Busy (Hundredfold)".
-- **FR-063**: The operator MUST choose which of their calendars count as busy. Busy time from
-  those calendars is read at least before every scheduler run and at the sync interval
-  (default 15 minutes).
-- **FR-064**: Reading changes back from the external calendar MUST follow Q5.
+- **FR-063**: The user MUST choose which of their calendars are read. Their events (title,
+  time, free or busy, whether the user may edit it) are read incrementally at least before
+  every placement that a sync could affect and at the sync interval (default 15 minutes).
+  Descriptions and attendee lists are read only when an event is turned into a Todo.
+- **FR-064**: Sync MUST be two-way (Q5, option C):
+  - **Hundredfold's own events.** A work block moved in Google is pinned at its new time; one
+    deleted there is placed again by the next run. A fixed-time Todo's event moved or renamed
+    in Google changes the Todo's fixed time or title; deleted there, the fixed time is
+    cleared and the Todo flagged.
+  - **Events becoming Todos.** The user MAY turn any read event into a Todo, from the
+    calendar or through a tool, and MAY name calendars or a title tag whose events become
+    Todos automatically. The Todo is linked to the event and takes its title and time as a
+    fixed time. Changes to either side follow to the other at the next sync, where the user
+    may edit the event in Google; where they may not, the Todo's time is read-only.
+  - **Conflicts.** When both sides changed since the last sync, the later change wins, and
+    the other is recorded in the Todo's history with undo.
+  - **Never.** Hundredfold MUST NOT create, delete or invite people to events outside its own
+    calendar, or change anything but title and time of a linked event.
 - **FR-065**: Disconnecting MUST offer to delete the dedicated calendar and everything
   Hundredfold wrote to it.
 - **FR-066**: Microsoft 365/Outlook and CalDAV (iCloud, Fastmail, Nextcloud) MUST be
@@ -584,6 +655,11 @@ data.
   not in the first release.
 - **FR-067**: Credentials for the external calendar MUST be stored as secrets: never shown
   back in full, never in the config file's readable settings, and never given to a session.
+- **FR-068**: The plan MUST name the smallest set of Google scopes that meets FR-061 to
+  FR-064, and confirm that none is on Google's restricted list. The research found the
+  calendar scopes sensitive, not restricted: an instance's own OAuth client in production
+  mode works after a one-time "unverified app" warning per user, for up to 100 users per
+  client. Testing mode is not usable, as its grants expire after 7 days.
 
 **Personal Todos and agent access**
 
@@ -595,13 +671,15 @@ data.
   off; set and clear a Todo's fixed time, estimate, progress, minimum chunk, "no chunks",
   schedule, hard/soft deadline and auto-scheduled flag; pin and unpin a block; skip an
   occurrence; and trigger a scheduler run.
-- **FR-072**: Every calendar change MUST record who made it (operator, employee or session,
-  or the scheduler run) and an optional reason. Changes made by anyone other than the
-  operator MUST appear in a "recent changes" list with undo.
+- **FR-072**: Every calendar change MUST record who made it (a user, an employee or
+  session, the placer, or a scheduler run) and an optional reason. Changes made by anyone
+  other than the calendar's owner MUST appear in the owner's "recent changes" list with
+  undo.
 - **FR-073**: A Todo in a personal project, or on a personal board outside any project, MUST
   be readable only by its owner, the scheduler acting for the owner, and employees the owner
   grants. Everyone else sees its time as busy, with no title. A Todo in a shared project is
-  readable as Q7 settles. External events follow Q5. A department-scoped employee sees
+  readable as Q7 settles. An external event's title is readable only by its owner and the
+  employees the owner grants. A department-scoped employee sees
   nothing it cannot already see today, apart from busy/free time.
 - **FR-074**: The calendar tools MUST fit the MCP tool budget. The plan MUST choose the
   lowest rung of the constitution's Footprint Ladder that meets FR-071 (extending
@@ -624,7 +702,7 @@ data.
 - **Project**: a name, the board it belongs to, an owner, a visibility (personal or shared),
   an archived flag, and its Todos. A Todo is in at most one project.
 - **Work block**: a stretch of time for one Todo. Has a start, an end, a source (scheduler,
-  person or fixed time), a pinned flag, an owner (a user; whose calendars ship first is Q6), a done
+  person or fixed time), a pinned flag, an owner (a user), a done
   flag, and an external event reference once synced.
 - **Busy block**: a stretch of time with no Todo work. Has a title, an optional repeat rule,
   and an owner. A whole-day busy block is time off.
@@ -639,8 +717,9 @@ data.
   where, the reason, and the before and after.
 - **Calendar connection**: a provider, an account, stored credentials, the dedicated calendar,
   the calendars chosen as busy, sync state, the last successful sync, and the last error.
-- **External busy interval**: a start and an end from a chosen calendar. It carries a title
-  only if Q5 allows titles to be read.
+- **External event**: an event read from a chosen calendar: its title, start, end, free or
+  busy, whether the user may edit it, buffers if overridden, and the Todo it is linked to, if
+  any. Only its owner sees its title; others see busy time.
 
 ## Success Criteria *(mandatory)*
 
@@ -668,7 +747,7 @@ data.
 
 ## Clarifications
 
-### Session 2026-12-13 (Q1 and Q2 answered; Q3 to Q5 open)
+### Session 2026-12-13 (answered)
 
 Five questions were put to the operator with options and a recommendation. Answers are
 recorded as `- Q: … → A: …` and applied to the sections they change.
@@ -679,51 +758,52 @@ recorded as `- Q: … → A: …` and applied to the sections they change.
   personal board, clearly distinct from the shared boards. Personal Todos can be grouped into
   projects, and a project can be marked personal, which sets its visibility: personal is
   private, otherwise shared.
+- Q: What happens to an auto-scheduled Todo with no estimate? → A: Option A. The scheduler
+  guesses one and marks it suggested ("~45m"); if it cannot, a configurable default of 30
+  minutes applies (FR-013).
+- Q: Who decides where blocks go? → A: Option A. A script (the placer) chooses and suggests a
+  good placement; an agent can then adjust it; the gateway validates the adjustments
+  (FR-050, FR-056).
+- Q: How far does Google sync go? → A: Option C if possible, else B. C is specified: full
+  two-way sync, where Google events can also become Todos (FR-064). It is practical: it
+  needs only sensitive scopes, which an instance's own OAuth client may use (FR-068), and
+  polling works without a public address. No fallback to B was needed.
 
-Still open:
+### Follow-up 2026-12-13 (raised by the Q2 answer)
 
-- **Q3 (data)**: What happens to an auto-scheduled Todo with no estimate? Recommended: the
-  scheduler guesses an estimate, marks it suggested and schedules it. The config's default
-  is the fallback.
-- **Q4 (architecture)**: Who decides where blocks go? Recommended: a deterministic placer
-  in the gateway proposes a placement under FR-021 to FR-027. The session adjusts it using
-  judgement and the config's rules, and the gateway validates and applies the result.
-- **Q5 (integration, privacy)**: How far does Google sync go? Recommended: Hundredfold
-  writes to its own calendar and reads the events in the operator's chosen calendars. The
-  operator sees meeting titles; employees see busy/free only. A Hundredfold event moved in
-  Google is pinned at its new time; one deleted in Google is placed elsewhere.
+- Q: Does every user get a calendar of their own in the first release, or only the
+  operator? → A: Option A. Every user gets their own calendar, scheduler runs and Google
+  connection (FR-011, FR-051, FR-052, FR-060).
+- **Q7 (privacy, open)**: Who can read a shared project, and can projects exist on shared
+  boards? Recommended: projects exist on every board. On a personal board, a project is
+  personal by default; marked shared, its Todos are readable by everyone who can read the
+  shared boards, and they are still never dispatched. On a shared board every project is
+  shared, and the board's roles apply.
 
-### Follow-up 2026-12-13 (raised by the Q2 answer, open)
+### Operator requests 2026-12-13
 
-- **Q6 (scope)**: Does every user get a calendar of their own in the first release, or only
-  the operator? Recommended: every user. Each calendar record carries its owner from the
-  start, the scheduler runs for each user separately, and each user connects their own
-  Google account. Calendars stay off until a user turns theirs on. The alternative (personal
-  boards for everyone, but only the operator's calendar scheduled and synced) is smaller now,
-  but adding owners later means migrating every calendar table.
-- **Q7 (privacy)**: Who can read a shared project, and can projects exist on shared boards?
-  Recommended: projects exist on every board. On a personal board, a project is personal by
-  default; marked shared, its Todos are readable by everyone who can read the shared boards,
-  and they are still never dispatched. On a shared board every project is shared, and the
-  board's roles apply.
+- Deadline-at-risk warnings: added as FR-032 and FR-033.
+- Buffer time, around meetings among others: FR-025 extended.
 
 ## Assumptions
 
 Chosen where the requirements were silent. Each is a default the operator can overturn at
 the gate.
 
-- **A1.** Every user has a personal board (Q2). Whether every user also gets a calendar in
-  the first release is Q6. Employees get no calendars of their own (story 10).
-- **A2.** Times display in a new operator time zone setting. The scheduler plans ahead over a
+- **A1.** Every user has a personal board (Q2) and a calendar (Q6). Employees get no
+  calendars of their own (story 10).
+- **A2.** Times display in each user's time zone setting. The scheduler plans ahead over a
   14-day horizon by default (configurable).
-- **A3.** The default minimum chunk is 30 minutes, the buffer between blocks 0 minutes, the
-  freeze window 60 minutes, and the must-do stack limit 5.
-- **A4.** Any employee may change the calendar (the operator's requirement). The safeguards
-  are the audit record, the recent-changes list with undo, and pins that no scheduler run
-  can move. No extra grant is required.
-- **A5.** The scheduler session decides judgement calls: guessing estimates (if Q3 allows),
-  ordering within the rules, applying the config's prose rules, and explaining the run. A
-  run never decides whether a hard rule applies (see Q4).
+- **A3.** The default minimum chunk is 30 minutes; buffers 0 before and 10 after meetings, 0
+  between work blocks, breaks off; the freeze window 60 minutes; the deadline-warning margin
+  1 working day (soft) and 2 (hard); and the must-do stack limit 5.
+- **A4.** Any employee may change the operator's calendar (the operator's requirement). With
+  calendars for every user (Q6), an employee may change another user's calendar when acting
+  on that user's request, or when that user grants it. The safeguards are the audit record,
+  the recent-changes list with undo, and pins that no scheduler run can move.
+- **A5.** The scheduler session decides judgement calls: guessing estimates (Q3),
+  ordering within the rules, applying the config's prose rules, and explaining the run. The
+  placer and the gateway's validation decide every hard rule (Q4).
 - **A6.** Deadlines sync as free events, so they never block other people's bookings.
 - **A7.** Priority keeps its existing four levels. Motion's "ASAP" is not added; the highest
   priority plays that part.

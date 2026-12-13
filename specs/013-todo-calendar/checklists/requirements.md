@@ -31,9 +31,9 @@
 
 ## Notes
 
-- No inline [NEEDS CLARIFICATION] markers are used. The five open decisions (Q1 to Q5) are
-  listed under Clarifications and referenced from FR-064, FR-070, FR-073, story 6 and
-  assumption A5. The spec gate closes them.
+- No inline [NEEDS CLARIFICATION] markers are used. Q1 to Q6 are answered and applied. Q7
+  (who reads a shared project, and whether projects exist on shared boards) is open, listed
+  under Clarifications and referenced from FR-073. The spec gate closes it.
 - The Problem section cites `file:line` on main to state the starting point. That is
   evidence of current behaviour, not a design choice.
 - "Google" and "MCP" are named because the operator named them as requirements.
