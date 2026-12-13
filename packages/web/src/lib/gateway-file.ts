@@ -26,9 +26,14 @@ const ROUTE_PARAMS = new Set(["inline", "thumb", "poster", "quality", "download"
 const NAME_MAX = 200
 const FALLBACK_NAME = "File"
 
-function cleanName(name: string | undefined): string {
+/** A display name made safe to show and to save under: no control characters, no directory part, bounded; null when nothing is left. */
+export function cleanFileName(name: string | undefined | null): string | null {
   const printable = [...(name ?? "")].filter((char) => char.charCodeAt(0) > 0x1f && char.charCodeAt(0) !== 0x7f).join("")
-  return printable.trim().slice(0, NAME_MAX) || FALLBACK_NAME
+  return printable.split(/[\\/]/).pop()?.trim().slice(0, NAME_MAX) || null
+}
+
+function cleanName(name: string | undefined): string {
+  return cleanFileName(name) ?? FALLBACK_NAME
 }
 
 function activeOrigin(): string | null {

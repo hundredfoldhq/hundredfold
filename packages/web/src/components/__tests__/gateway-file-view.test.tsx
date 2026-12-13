@@ -7,7 +7,7 @@ import { installGatewayTransport, type GatewayTransport } from '@/lib/gateway-tr
 vi.mock('@/routes/providers', () => ({ useTheme: () => ({ theme: 'light' }) }))
 vi.mock('@/components/markdown-view', () => ({
   MarkdownView: ({ content }: { content: string }) => <div data-testid="rendered-markdown">{content}</div>,
-  SyntaxHighlighter: ({ children, language }: { children: string; language: string }) => <pre data-testid="highlighted" data-language={language}>{children}</pre>,
+  SyntaxHighlighter: ({ children, language, wrapLongLines }: { children: string; language: string; wrapLongLines?: boolean }) => <pre data-testid="highlighted" data-language={language} data-wrap={String(Boolean(wrapLongLines))}>{children}</pre>,
   oneDark: {},
   oneLight: {},
 }))
@@ -90,6 +90,12 @@ describe('the gateway file viewer', () => {
     expect((window as { pwned?: number }).pwned).toBeUndefined()
   })
 
+  it('lets long lines scroll rather than wrap: wrapped lines break every token apart beside line numbers on a phone', async () => {
+    respond = () => served('x'.repeat(500), 'text/plain')
+    render(<GatewayFileView file={file('long.log')} />)
+    expect((await screen.findByTestId('highlighted')).getAttribute('data-wrap')).toBe('false')
+  })
+
   it('shows JSON and logs as highlighted text, markdown through the markdown renderer', async () => {
     respond = () => served('{"a":1}', 'application/json')
     const json = render(<GatewayFileView file={file('data.json')} />)
@@ -126,6 +132,25 @@ describe('the gateway file viewer', () => {
     expect(card.textContent).toContain('2.0 KB')
     expect(screen.getAllByTestId('gateway-file-save').length).toBeGreaterThan(0)
     expectNoFramedContent(container)
+  })
+
+  it("names the file as the gateway does once it has answered, not by the text of the link that opened it", async () => {
+    respond = () => served('# Notes', 'text/markdown', { 'content-disposition': 'attachment; filename="release-notes.md"' })
+    render(<GatewayFileView file={file('the notes')} />)
+    expect((await screen.findByTestId('rendered-markdown')).textContent).toBe('# Notes')
+    expect(screen.getByTestId('gateway-file-name').textContent).toBe('release-notes.md')
+    expect(screen.getByTestId('gateway-file-save').getAttribute('aria-label')).toBe('Save release-notes.md')
+  })
+
+  it("uses the served name's extension to settle a type that says nothing, and keeps the link's name when none is served", async () => {
+    respond = () => served('{"a":1}', 'application/octet-stream', { 'content-disposition': 'attachment; filename="data.json"' })
+    const served_ = render(<GatewayFileView file={file('data')} />)
+    expect((await screen.findByTestId('highlighted')).getAttribute('data-language')).toBe('json')
+    served_.unmount()
+    respond = () => served('png', 'image/png')
+    render(<GatewayFileView file={file('shot.png', 'f9')} />)
+    await screen.findByTestId('gateway-file-image')
+    expect(screen.getByTestId('gateway-file-name').textContent).toBe('shot.png')
   })
 
   it('plays video and audio in the media players', async () => {

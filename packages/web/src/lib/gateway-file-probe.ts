@@ -1,5 +1,5 @@
 import { authFetch } from "@/lib/auth"
-import type { GatewayFileRef } from "@/lib/gateway-file"
+import { cleanFileName, type GatewayFileRef } from "@/lib/gateway-file"
 import { gatewayFileKind, TEXT_LIMIT_BYTES, type GatewayFileKind } from "@/lib/gateway-file-kind"
 
 /** A file's bytes past this are not held in memory for a Save: the save fetches them when asked. */
@@ -8,7 +8,7 @@ const HOLD_LIMIT_BYTES = 50 * 1024 * 1024
 export type GatewayFileProbe =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; kind: GatewayFileKind; mime: string; size: number | null; text?: string; bytes?: Blob }
+  | { status: "ready"; kind: GatewayFileKind; mime: string; size: number | null; text?: string; bytes?: Blob; name?: string }
 
 type Ready = Extract<GatewayFileProbe, { status: "ready" }>
 
@@ -19,6 +19,18 @@ function declaredSize(res: Response): number | null {
   if (header === null) return null
   const size = Number(header)
   return Number.isFinite(size) ? size : null
+}
+
+/** The file name a `Content-Disposition` header carries (`filename*` first, then `filename`), cleaned; null when it names none. */
+export function dispositionName(header: string | null): string | null {
+  if (!header) return null
+  const extended = /filename\*\s*=\s*utf-8''([^;]+)/i.exec(header)
+  if (extended) {
+    try { return cleanFileName(decodeURIComponent(extended[1].trim())) } catch { /* fall through to the plain form */ }
+  }
+  const quoted = /filename\s*=\s*"((?:[^"\\]|\\.)*)"/i.exec(header)
+  const bare = quoted ? null : /filename\s*=\s*([^;]+)/i.exec(header)
+  return cleanFileName(quoted ? quoted[1].replace(/\\(.)/g, "$1") : bare?.[1])
 }
 
 function isTextKind(kind: GatewayFileKind): boolean {
@@ -43,6 +55,8 @@ function kindFromHeaders(res: Response, name: string, mime: string, size: number
   return { status: "ready", kind, mime, size }
 }
 
+const named = (probe: Ready, name: string | null): Ready => (name ? { ...probe, name } : probe)
+
 async function readBody(res: Response, mime: string, kind: GatewayFileKind): Promise<Ready> {
   const bytes = await res.blob()
   if (isTextKind(kind) && bytes.size <= TEXT_LIMIT_BYTES) {
@@ -63,7 +77,10 @@ export async function probeGatewayFile(file: GatewayFileRef, signal: AbortSignal
     if (!res.ok) return failure(res.status === 404 ? "This file no longer exists." : "Can't open this file.")
     const mime = res.headers.get("content-type") ?? ""
     const size = declaredSize(res)
-    return kindFromHeaders(res, file.name, mime, size) ?? await readBody(res, mime, kindFor(mime, file.name, size))
+    // The gateway names the file it serves; that is its own name, where a link's text is only what its writer called it.
+    const served = dispositionName(res.headers.get("content-disposition"))
+    const name = served ?? file.name
+    return named(kindFromHeaders(res, name, mime, size) ?? await readBody(res, mime, kindFor(mime, name, size)), served)
   } catch {
     return failure("Can't open this file.")
   }

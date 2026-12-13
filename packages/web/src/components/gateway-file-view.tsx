@@ -153,9 +153,10 @@ function TextBody({ file, text, markdown }: { file: GatewayFileRef; text: string
             fontFamily: "var(--font-mono)",
             border: "1px solid var(--separator)",
           }}
-          codeTagProps={{ style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }}
+          // Long lines scroll sideways: with line numbers the highlighter makes each wrapped line a flex row, and a
+          // narrow screen then breaks every token apart.
+          codeTagProps={{ style: { whiteSpace: "pre" } }}
           showLineNumbers
-          wrapLongLines
         >
           {text}
         </SyntaxHighlighter>
@@ -240,12 +241,14 @@ export function GatewayFileView({ file, embedded = false, onBack, actions }: {
   actions?: ReactNode
 }) {
   const probe = useGatewayFileProbe(file)
+  // What the gateway calls the file, once it has answered, rather than the text of the link that opened it.
+  const shown = probe.status === "ready" && probe.name ? { url: file.url, name: probe.name } : file
   useEffect(() => {
     if (embedded) return
     const previous = document.title
-    document.title = file.name
+    document.title = shown.name
     return () => { document.title = previous }
-  }, [embedded, file.name])
+  }, [embedded, shown.name])
 
   const bytes = probe.status === "ready" ? probe.bytes : undefined
   const showSave = probe.status === "ready" && probe.kind !== "file"
@@ -255,8 +258,8 @@ export function GatewayFileView({ file, embedded = false, onBack, actions }: {
       data-embedded={embedded ? "true" : "false"}
       className={`flex min-h-0 flex-col overflow-hidden bg-[var(--bg)] text-[var(--text-primary)] ${embedded ? "h-full flex-1" : "h-[100dvh] w-full"}`}
     >
-      <Header file={file} embedded={embedded} onBack={onBack} actions={actions} save={showSave ? <SaveButton file={file} bytes={bytes} /> : null} />
-      <div className="flex min-h-0 flex-1 flex-col overflow-auto"><Body file={file} probe={probe} /></div>
+      <Header file={shown} embedded={embedded} onBack={onBack} actions={actions} save={showSave ? <SaveButton file={shown} bytes={bytes} /> : null} />
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto"><Body file={shown} probe={probe} /></div>
     </div>
   )
 }

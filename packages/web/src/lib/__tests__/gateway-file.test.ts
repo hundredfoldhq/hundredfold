@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest"
-import { gatewayFileRef, sameOriginPath, viewHref, viewQueryFile, browserHref } from "../gateway-file"
+import { gatewayFileRef, sameOriginPath, viewHref, viewQueryFile, browserHref, cleanFileName } from "../gateway-file"
+import { dispositionName } from "../gateway-file-probe"
 import { installGatewayTransport, type GatewayTransport } from "../gateway-transport"
 import { memberAttachmentPath } from "../member-source"
 
@@ -110,5 +111,25 @@ describe("the viewer route address", () => {
     expect(browserHref({ url: "/api/files/a", name: "a.png" }, true)).toBe("/api/files/a?inline=1")
     expect(browserHref({ url: "/api/files/a", name: "a.png" })).toBe("/api/files/a")
     expect(browserHref({ url: "/api/work-items/TSK-1/attachments/wia_0123456789ab", name: "a.png" }, true)).toBe("/api/work-items/TSK-1/attachments/wia_0123456789ab")
+  })
+})
+
+describe("a file's served name", () => {
+  it("reads filename* before filename, quoted or bare, and decodes the extended form", () => {
+    expect(dispositionName('attachment; filename="notes.md"')).toBe("notes.md")
+    expect(dispositionName("attachment; filename=notes.md")).toBe("notes.md")
+    expect(dispositionName("attachment; filename*=UTF-8''caf%C3%A9.txt")).toBe("café.txt")
+    expect(dispositionName('attachment; filename="plain.txt"; filename*=UTF-8\'\'real.txt')).toBe("real.txt")
+    expect(dispositionName('attachment; filename="a \\"quoted\\" name.txt"')).toBe('a "quoted" name.txt')
+  })
+
+  it("is null when none is served, and never carries a directory or control characters", () => {
+    expect(dispositionName(null)).toBeNull()
+    expect(dispositionName("attachment")).toBeNull()
+    expect(dispositionName('attachment; filename=""')).toBeNull()
+    expect(dispositionName('attachment; filename="..\\\\..\\\\boot.ini"') ?? '').not.toMatch(/[\\/]/)
+    expect(cleanFileName("a\u0000b\n.txt")).toBe("ab.txt")
+    expect(cleanFileName("x".repeat(500))).toHaveLength(200)
+    expect(cleanFileName("")).toBeNull()
   })
 })
