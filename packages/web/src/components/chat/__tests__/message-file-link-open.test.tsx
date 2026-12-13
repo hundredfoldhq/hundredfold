@@ -55,7 +55,7 @@ describe("chat file links", () => {
     }
     vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
     render(
-      <MemoryRouter initialEntries={["/todos/MAR-1"]}>
+      <MemoryRouter initialEntries={["/todos/TSK-1"]}>
         <FileOpenContext.Provider value={null}>
           {inFileLinkSession("chat-1", formatMessage("see `/srv/work/report.md`"))}
         </FileOpenContext.Provider>

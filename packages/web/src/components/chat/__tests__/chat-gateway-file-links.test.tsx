@@ -65,7 +65,7 @@ describe('a chat file attachment', () => {
 
 describe('a link in a chat message', () => {
   it('to a gateway file by its address becomes a link that opens the viewer, root-relative or absolute on the gateway', () => {
-    setup(<>{formatMessage('the [mock-up](/api/files/abc) and [report](/api/work-items/MAR-1/attachments/wia_0123456789ab)')}</>)
+    setup(<>{formatMessage('the [mock-up](/api/files/abc) and [report](/api/work-items/TSK-1/attachments/wia_0123456789ab)')}</>)
     const link = screen.getByRole('link', { name: 'mock-up' })
     expect(fireEvent.click(link)).toBe(false)
     expect(screen.getByTestId('where').textContent).toBe('/view?src=%2Fapi%2Ffiles%2Fabc&name=mock-up')
@@ -73,7 +73,7 @@ describe('a link in a chat message', () => {
   })
 
   it('to an app page is followed in this window; to the web stays a new tab', () => {
-    setup(<>{formatMessage('see [it](https://example.com/a) and [page](/todos/MAR-1)')}</>)
+    setup(<>{formatMessage('see [it](https://example.com/a) and [page](/todos/TSK-1)')}</>)
     expect(screen.queryByRole('link', { name: 'page' })).toBeNull()
     const web = screen.getByRole('link', { name: 'it' })
     expect(web.getAttribute('target')).toBe('_blank')

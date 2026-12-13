@@ -13,7 +13,7 @@ function click(over: Partial<Omit<OpenGesture, 'preventDefault'>> = {}) {
 
 function mount(layout: OpenViewTab | null, session: string | null = 'chat-1') {
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <MemoryRouter initialEntries={['/todos/MAR-1']}>
+    <MemoryRouter initialEntries={['/todos/TSK-1']}>
       <FileLinkSessionContext.Provider value={session}>
         <ViewTabOpenContext.Provider value={layout}>{children}</ViewTabOpenContext.Provider>
       </FileLinkSessionContext.Provider>
@@ -47,7 +47,7 @@ describe('the gateway file opener', () => {
     expect(opened(result, event)).toBe(true)
     expect(layout).toHaveBeenCalledWith(shot, 'chat-1')
     expect(event.preventDefault).toHaveBeenCalled()
-    expect(result.current.location.pathname).toBe('/todos/MAR-1')
+    expect(result.current.location.pathname).toBe('/todos/TSK-1')
   })
 
   it('pushes the full-screen viewer route, marked as entered from the app, when the layout has no tab for it (a phone, no chat)', () => {
@@ -80,7 +80,7 @@ describe('the gateway file opener', () => {
       expect(event.preventDefault).not.toHaveBeenCalled()
     }
     expect(layout).not.toHaveBeenCalled()
-    expect(result.current.location.pathname).toBe('/todos/MAR-1')
+    expect(result.current.location.pathname).toBe('/todos/TSK-1')
   })
 
   it('never returns false in an installed app, which has no browser tab to give: a modified click opens it in the app', () => {

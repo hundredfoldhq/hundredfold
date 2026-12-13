@@ -20,15 +20,15 @@ describe("gatewayFileRef", () => {
 
   it("accepts a registered file, a Todo attachment and the member route for one, root-relative", () => {
     expect(gatewayFileRef("/api/files/9c1f0f6e-1d2a-4f0a-9b3a-2f6e0a7c1b11", "shot.png")).toEqual({ url: "/api/files/9c1f0f6e-1d2a-4f0a-9b3a-2f6e0a7c1b11", name: "shot.png" })
-    expect(gatewayFileRef("/api/work-items/MAR-12/attachments/wia_0123456789ab", "spec.pdf")).toEqual({ url: "/api/work-items/MAR-12/attachments/wia_0123456789ab", name: "spec.pdf" })
-    expect(gatewayFileRef(memberAttachmentPath("MAR-12", "wia_0123456789ab"), "spec.pdf")?.url).toBe("/api/member/todos/MAR-12/attachments/wia_0123456789ab")
+    expect(gatewayFileRef("/api/work-items/TSK-12/attachments/wia_0123456789ab", "spec.pdf")).toEqual({ url: "/api/work-items/TSK-12/attachments/wia_0123456789ab", name: "spec.pdf" })
+    expect(gatewayFileRef(memberAttachmentPath("TSK-12", "wia_0123456789ab"), "spec.pdf")?.url).toBe("/api/member/todos/TSK-12/attachments/wia_0123456789ab")
   })
 
   it("drops the byte route's own query, keeps nothing else of it, and refuses any other parameter", () => {
     expect(gatewayFileRef("/api/files/abc?inline=1")?.url).toBe("/api/files/abc")
     expect(gatewayFileRef("/api/files/abc?thumb=1&quality=low")?.url).toBe("/api/files/abc")
     expect(gatewayFileRef("/api/files/abc?poster=1")?.url).toBe("/api/files/abc")
-    expect(gatewayFileRef("/api/work-items/MAR-1/attachments/wia_0123456789ab?download=1")?.url).toBe("/api/work-items/MAR-1/attachments/wia_0123456789ab")
+    expect(gatewayFileRef("/api/work-items/TSK-1/attachments/wia_0123456789ab?download=1")?.url).toBe("/api/work-items/TSK-1/attachments/wia_0123456789ab")
     expect(gatewayFileRef("/api/files/abc?path=/etc/passwd")).toBeNull()
     expect(gatewayFileRef("/api/files/abc?inline=1&x=1")).toBeNull()
     expect(gatewayFileRef("/api/files/abc?inline=../x")).toBeNull()
@@ -43,7 +43,7 @@ describe("gatewayFileRef", () => {
     expect(gatewayFileRef("https://gw.example:8443/api/files/abc")).toBeNull()
     expect(gatewayFileRef("https://user@gw.example/api/files/abc")).toBeNull()
     expect(gatewayFileRef("https://gw.example//api/files/abc")).toBeNull()
-    expect(sameOriginPath("https://gw.example/todos/MAR-1?x=1")).toBe("/todos/MAR-1?x=1")
+    expect(sameOriginPath("https://gw.example/todos/TSK-1?x=1")).toBe("/todos/TSK-1?x=1")
     expect(sameOriginPath("https://other.example/todos")).toBeNull()
   })
 
@@ -69,8 +69,8 @@ describe("gatewayFileRef", () => {
       "/api/files/a b",
       "/api/files/a\nb",
       "/api/files/abc?inline=1\n",
-      "/api/work-items/MAR-1/attachments",
-      "/api/work-items/MAR-1/attachments/a/b",
+      "/api/work-items/TSK-1/attachments",
+      "/api/work-items/TSK-1/attachments/a/b",
       "/api/work-items/../attachments/x",
       "/api/files/abc/meta",
       "/api/files/read?path=/etc/passwd",
@@ -109,6 +109,6 @@ describe("the viewer route address", () => {
   it("points a browser tab at the picture inline, and the bare address elsewhere", () => {
     expect(browserHref({ url: "/api/files/a", name: "a.png" }, true)).toBe("/api/files/a?inline=1")
     expect(browserHref({ url: "/api/files/a", name: "a.png" })).toBe("/api/files/a")
-    expect(browserHref({ url: "/api/work-items/MAR-1/attachments/wia_0123456789ab", name: "a.png" }, true)).toBe("/api/work-items/MAR-1/attachments/wia_0123456789ab")
+    expect(browserHref({ url: "/api/work-items/TSK-1/attachments/wia_0123456789ab", name: "a.png" }, true)).toBe("/api/work-items/TSK-1/attachments/wia_0123456789ab")
   })
 })

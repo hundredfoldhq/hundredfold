@@ -64,24 +64,24 @@ describe('the /view route', () => {
   })
 
   it('goes one step back to the page it was opened from when it was pushed from the app', async () => {
-    const router = mount(['/todos/MAR-1'])
+    const router = mount(['/todos/TSK-1'])
     fireEvent.click(screen.getByRole('link', { name: 'open' }))
     await screen.findByTestId('gateway-file-back')
     expect(router.state.location.pathname).toBe('/view')
     fireEvent.click(screen.getByTestId('gateway-file-back'))
-    await waitFor(() => expect(router.state.location.pathname).toBe('/todos/MAR-1'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/todos/TSK-1'))
     expect(router.state.historyAction).toBe('POP')
   })
 
   it('is idempotent: a double tap on back steps back once, not twice', async () => {
-    const router = mount(['/', '/todos/MAR-1'], 1)
+    const router = mount(['/', '/todos/TSK-1'], 1)
     fireEvent.click(screen.getByRole('link', { name: 'open' }))
     await screen.findByTestId('gateway-file-back')
     const back = screen.getByTestId('gateway-file-back')
     act(() => { fireEvent.click(back); fireEvent.click(back); fireEvent.click(back) })
-    await waitFor(() => expect(router.state.location.pathname).toBe('/todos/MAR-1'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/todos/TSK-1'))
     await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(router.state.location.pathname).toBe('/todos/MAR-1')
+    expect(router.state.location.pathname).toBe('/todos/TSK-1')
   })
 
   it('replaces itself with the app home when nothing of the app is behind it (a deep link, a reload in a new tab)', async () => {

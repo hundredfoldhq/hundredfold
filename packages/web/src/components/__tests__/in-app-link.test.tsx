@@ -15,7 +15,7 @@ function Where() {
 
 function setup(ui: React.ReactNode, layout: OpenViewTab | null = null) {
   return render(
-    <MemoryRouter initialEntries={['/todos/MAR-1']}>
+    <MemoryRouter initialEntries={['/todos/TSK-1']}>
       <ViewTabOpenContext.Provider value={layout}>{ui}</ViewTabOpenContext.Provider>
       <Where />
     </MemoryRouter>,
@@ -41,21 +41,21 @@ describe('a link in rendered text', () => {
   it('opens it as a tab where the chat layout takes one', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
     const layout = vi.fn<OpenViewTab>(() => true)
-    setup(<InAppLink href="/api/work-items/MAR-1/attachments/wia_0123456789ab">spec</InAppLink>, layout)
+    setup(<InAppLink href="/api/work-items/TSK-1/attachments/wia_0123456789ab">spec</InAppLink>, layout)
     fireEvent.click(screen.getByRole('link', { name: 'spec' }))
-    expect(layout).toHaveBeenCalledWith({ url: '/api/work-items/MAR-1/attachments/wia_0123456789ab', name: 'spec' }, null)
-    expect(where()).toBe('/todos/MAR-1')
+    expect(layout).toHaveBeenCalledWith({ url: '/api/work-items/TSK-1/attachments/wia_0123456789ab', name: 'spec' }, null)
+    expect(where()).toBe('/todos/TSK-1')
   })
 
   it('leaves a modified click on a gateway file link to the browser', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
     setup(<InAppLink href="/api/files/abc">pic</InAppLink>)
     expect(fireEvent.click(screen.getByRole('link', { name: 'pic' }), { ctrlKey: true })).toBe(true)
-    expect(where()).toBe('/todos/MAR-1')
+    expect(where()).toBe('/todos/TSK-1')
   })
 
   it("follows the app's own pages with the router, in this window, not a browser tab", () => {
-    for (const [href, expected] of [['/todos/MAR-2', '/todos/MAR-2'], ['/file?path=docs%2Fa.md', '/file?path=docs%2Fa.md'], ['/chat/abc', '/chat/abc'], ['/?session=s1', '/?session=s1']] as const) {
+    for (const [href, expected] of [['/todos/TSK-2', '/todos/TSK-2'], ['/file?path=docs%2Fa.md', '/file?path=docs%2Fa.md'], ['/chat/abc', '/chat/abc'], ['/?session=s1', '/?session=s1']] as const) {
       const { unmount } = setup(<InAppLink href={href}>go</InAppLink>)
       const link = screen.getByRole('link', { name: 'go' })
       expect(link.getAttribute('target')).toBeNull()
@@ -66,9 +66,9 @@ describe('a link in rendered text', () => {
   })
 
   it('leaves a modified click on an app page to the browser', () => {
-    setup(<InAppLink href="/todos/MAR-2">go</InAppLink>)
+    setup(<InAppLink href="/todos/TSK-2">go</InAppLink>)
     expect(fireEvent.click(screen.getByRole('link', { name: 'go' }), { metaKey: true })).toBe(true)
-    expect(where()).toBe('/todos/MAR-1')
+    expect(where()).toBe('/todos/TSK-1')
   })
 
   it('keeps an external link external: a new tab, no opener', () => {
@@ -77,11 +77,11 @@ describe('a link in rendered text', () => {
     expect(link.getAttribute('target')).toBe('_blank')
     expect(link.getAttribute('rel')).toContain('noopener')
     expect(fireEvent.click(link)).toBe(true)
-    expect(where()).toBe('/todos/MAR-1')
+    expect(where()).toBe('/todos/TSK-1')
   })
 
   it('does not take an unknown path of its own origin, a traversal, or another origin for an app page or a file', () => {
-    for (const href of ['/not-a-page/x', '/api/files/../secret', '//evil.example/todos/1', 'https://evil.example/todos/MAR-1', '/api/files/abc/extra', '/api/sessions']) {
+    for (const href of ['/not-a-page/x', '/api/files/../secret', '//evil.example/todos/1', 'https://evil.example/todos/TSK-1', '/api/files/abc/extra', '/api/sessions']) {
       const { unmount } = setup(<InAppLink href={href}>x</InAppLink>)
       expect(screen.getByRole('link', { name: 'x' }).getAttribute('target'), href).toBe('_blank')
       unmount()
@@ -96,9 +96,9 @@ describe('a link in rendered text', () => {
     }
     const restore = installGatewayTransport(transport)
     try {
-      setup(<InAppLink href="https://gw.example/todos/MAR-9">todo</InAppLink>)
+      setup(<InAppLink href="https://gw.example/todos/TSK-9">todo</InAppLink>)
       expect(fireEvent.click(screen.getByRole('link', { name: 'todo' }))).toBe(false)
-      expect(where()).toBe('/todos/MAR-9')
+      expect(where()).toBe('/todos/TSK-9')
     } finally {
       restore()
     }
@@ -108,7 +108,7 @@ describe('a link in rendered text', () => {
 describe('markdown (a Todo body, a comment)', () => {
   it('routes its links the same way: a gateway file, an app page, an external address', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
-    setup(<MarkdownView isDark={false} content={'[shot](/api/files/abc) [other](/todos/MAR-3) [web](https://example.com)'} />)
+    setup(<MarkdownView isDark={false} content={'[shot](/api/files/abc) [other](/todos/TSK-3) [web](https://example.com)'} />)
     const shot = screen.getByRole('link', { name: 'shot' })
     expect(shot.getAttribute('target')).toBe('_blank')
     expect(fireEvent.click(shot)).toBe(false)

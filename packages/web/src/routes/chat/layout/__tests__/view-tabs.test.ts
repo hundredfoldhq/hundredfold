@@ -13,7 +13,7 @@ describe('a view tab id', () => {
     expect(parseViewTabId(tab)).toEqual(ref)
     const odd = { url: '/api/files/a-b_c', name: 'Screenshot & more #1?.png' }
     expect(parseViewTabId(viewTabId(odd))).toEqual(odd)
-    const attachment = { url: '/api/work-items/MAR-12/attachments/wia_0123456789ab', name: 'spec.pdf' }
+    const attachment = { url: '/api/work-items/TSK-12/attachments/wia_0123456789ab', name: 'spec.pdf' }
     expect(parseViewTabId(viewTabId(attachment))).toEqual(attachment)
   })
 
@@ -37,7 +37,7 @@ describe('a view tab id', () => {
   })
 
   it('names a gateway file the recogniser accepts and nothing else: a forged id is refused', () => {
-    for (const url of ['https://example.com/a.png', 'javascript:alert(1)', '//example.com/x', '/api/files/../secret', '/api/files/a/b', '/api/files/a?path=/etc/passwd', '/api/files/', '/etc/passwd', '/file?path=/etc/passwd', '/api/files/%2e%2e', '/api/work-items/MAR-1/attachments/a/../b']) {
+    for (const url of ['https://example.com/a.png', 'javascript:alert(1)', '//example.com/x', '/api/files/../secret', '/api/files/a/b', '/api/files/a?path=/etc/passwd', '/api/files/', '/etc/passwd', '/file?path=/etc/passwd', '/api/files/%2e%2e', '/api/work-items/TSK-1/attachments/a/../b']) {
       for (const prefix of ['view', 'image']) {
         const forged = `${prefix}:${new URLSearchParams({ url, name: 'x' })}`
         expect(parseViewTabId(forged), forged).toBeNull()

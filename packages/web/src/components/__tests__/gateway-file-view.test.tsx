@@ -185,7 +185,7 @@ describe('the gateway file viewer', () => {
   it('in the native shell loads media through the transport as a blob, since the bundle cannot reach the gateway', async () => {
     ;(window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {}
     respond = () => served('png', 'image/png')
-    render(<GatewayFileView file={{ url: '/api/work-items/MAR-1/attachments/wia_0123456789ab', name: 'mock.png' }} />)
+    render(<GatewayFileView file={{ url: '/api/work-items/TSK-1/attachments/wia_0123456789ab', name: 'mock.png' }} />)
     const image = (await screen.findByTestId('gateway-file-image')) as HTMLImageElement
     await waitFor(() => expect(image.getAttribute('src')).toBe('blob:test/1'))
   })
