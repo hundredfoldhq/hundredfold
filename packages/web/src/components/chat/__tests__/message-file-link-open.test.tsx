@@ -24,7 +24,7 @@ describe("chat file links", () => {
     expect(fireEvent.click(link)).toBe(false)
     expect(openFile).toHaveBeenCalledWith("/workspace/report.md", "chat-1")
     // The href stays, for a modified click or a copied link.
-    expect(link.getAttribute("href")).toBe("/file?path=%2Fsrv%2Fwork%2Freport.md&session=chat-1")
+    expect(link.getAttribute("href")).toBe("/file?path=%2Fworkspace%2Freport.md&session=chat-1")
     expect(link.getAttribute("target")).toBe("_blank")
   })
 
@@ -65,7 +65,7 @@ describe("chat file links", () => {
     const link = screen.getByRole("link", { name: "/workspace/report.md" })
     expect(link.getAttribute("title")).toBe("Open /workspace/report.md")
     expect(fireEvent.click(link)).toBe(false)
-    expect(screen.getByTestId("where").textContent).toBe("/file?path=%2Fsrv%2Fwork%2Freport.md&session=chat-1")
+    expect(screen.getByTestId("where").textContent).toBe("/file?path=%2Fworkspace%2Freport.md&session=chat-1")
     // A modified click is still the browser's.
     expect(fireEvent.click(link, { metaKey: true })).toBe(true)
     vi.unstubAllGlobals()
