@@ -4,8 +4,8 @@
 
 **Created**: 2026-12-13
 
-**Status**: Draft. Waiting at the spec gate on the five clarification questions in
-[Clarifications](#clarifications).
+**Status**: Draft. Q1 and Q2 are answered. Waiting at the spec gate on Q3 to Q5 and the
+follow-up questions Q6 and Q7 in [Clarifications](#clarifications).
 
 **Input**: Extend Todos into a calendar with automatic scheduling, so the operator can plan
 their own day in Hundredfold instead of a separate AI calendar product such as Motion. The
@@ -35,6 +35,10 @@ into a plan for the day. Verified on `main` (802910ce5):
 - An `@operator` assignee already keeps a Todo from being auto-started
   (`packages/hundredfold/src/board-walk/board.ts:90`). That is the nearest thing today to a
   "personal" Todo.
+- Boards are departments. A user holds a role on each board they can see: viewer,
+  collaborator or owner (`packages/hundredfold/src/accounts/board-members.ts:4`,
+  `packages/hundredfold/src/accounts/schema.ts:27`). No board belongs to one person, and
+  there is no way to group Todos into projects within a board.
 
 The operator plans personal work in a separate product that schedules tasks around their
 meetings. Their tasks, deadlines and commitments are therefore split across two systems, and
@@ -42,6 +46,10 @@ their employees cannot see or change the plan.
 
 ## Terms
 
+- **Personal board**: a board that belongs to one user. Every user has one, shown apart from
+  the shared (department) boards. Its Todos are never dispatched to an employee.
+- **Project**: a named group of Todos within a board. A project marked **personal** is
+  private to its owner; any other project is **shared** (see Q7).
 - **Calendar**: the operator's time from now onwards: their external commitments, time they
   have blocked out, and the Todo work placed into the free time.
 - **Schedulable Todo**: a Todo with an estimated duration that can be placed on the calendar.
@@ -279,15 +287,15 @@ Google over one of them, and the next run moves that block.
 
 ---
 
-### User Story 7 - Repeating Todos (Priority: P2)
+### User Story 7 - Repeating Todos (Priority: P1)
 
 The operator creates "Weekly review, every Friday, 1 hour" as must-do, and "Gym, Mon, Wed
 and Fri at 07:00" as skippable. Each occurrence is a Todo of its own. A missed must-do
 occurrence stays open and stacks up with the next. A missed skippable occurrence is closed
 as skipped when the next one becomes due.
 
-**Why this priority**: the operator asked for it, and personal routines depend on it. It
-builds on stories 1 to 4 and can ship after them.
+**Why this priority**: the operator put it in the first release (Q1), and personal routines
+depend on it. It builds on stories 1 to 4 and is built after them, as separate jobs.
 
 **Independent Test**: create one series of each kind, let two occurrences pass undone, and
 check open, skipped and scheduled occurrences against FR-040 to FR-047.
@@ -333,7 +341,7 @@ calendar and in its history under that employee's name.
    changes with a one-step undo.
 3. **Given** a department-scoped employee, **When** it reads the calendar, **Then** it sees
    busy times and the Todos it can already see. It does not see the titles of the operator's
-   personal Todos or external events unless Q2 and Q5 allow it.
+   Todos in personal projects, or of external events unless Q5 allows it (FR-073).
 
 ---
 
@@ -580,7 +588,8 @@ data.
 **Personal Todos and agent access**
 
 - **FR-070**: Personal Todos MUST never be dispatched to an employee, by any route (board
-  walk, auto-start, Dispatch, delegation, hooks). They are placed and kept as Q2 settles.
+  walk, auto-start, Dispatch, delegation, hooks). A personal Todo is any Todo on a personal
+  board. It is placed only on its owner's calendar.
 - **FR-071**: Employees MUST be able to do the following through Hundredfold MCP tools: read
   the calendar for a time range; add, change and remove busy blocks; mark and unmark time
   off; set and clear a Todo's fixed time, estimate, progress, minimum chunk, "no chunks",
@@ -589,12 +598,21 @@ data.
 - **FR-072**: Every calendar change MUST record who made it (operator, employee or session,
   or the scheduler run) and an optional reason. Changes made by anyone other than the
   operator MUST appear in a "recent changes" list with undo.
-- **FR-073**: What employees can read of personal Todos and external events MUST follow Q2
-  and Q5. A department-scoped employee sees nothing it cannot already see today, apart from
-  busy/free time.
+- **FR-073**: A Todo in a personal project, or on a personal board outside any project, MUST
+  be readable only by its owner, the scheduler acting for the owner, and employees the owner
+  grants. Everyone else sees its time as busy, with no title. A Todo in a shared project is
+  readable as Q7 settles. External events follow Q5. A department-scoped employee sees
+  nothing it cannot already see today, apart from busy/free time.
 - **FR-074**: The calendar tools MUST fit the MCP tool budget. The plan MUST choose the
   lowest rung of the constitution's Footprint Ladder that meets FR-071 (extending
   existing tools, a skill, or a gated toolset), with token arithmetic if it adds core tools.
+- **FR-075**: Every user MUST have exactly one personal board, created when first needed,
+  listed apart from the shared boards wherever boards are listed or switched. It cannot be
+  deleted, and it cannot be shared as a whole.
+- **FR-076**: A user MUST be able to create, rename and archive projects, move Todos in and
+  out of them, and mark a project personal or shared. New projects on a personal board are
+  personal. Marking a personal project shared MUST ask for confirmation, because it shows its
+  Todos to others.
 
 ### Key Entities
 
@@ -602,8 +620,11 @@ data.
   done), an auto-scheduled flag, a minimum chunk or "no chunks", a named schedule, a deadline
   kind (hard or soft), an optional fixed time, and an optional link to a repeating series.
   The existing start date, deadline, priority, assignee and status keep their meanings.
+- **Personal board**: one per user, with its owner. Holds that user's personal Todos.
+- **Project**: a name, the board it belongs to, an owner, a visibility (personal or shared),
+  an archived flag, and its Todos. A Todo is in at most one project.
 - **Work block**: a stretch of time for one Todo. Has a start, an end, a source (scheduler,
-  person or fixed time), a pinned flag, an owner (the operator in the first release), a done
+  person or fixed time), a pinned flag, an owner (a user; whose calendars ship first is Q6), a done
   flag, and an external event reference once synced.
 - **Busy block**: a stretch of time with no Todo work. Has a title, an optional repeat rule,
   and an owner. A whole-day busy block is time off.
@@ -642,23 +663,25 @@ data.
   drives a run that tries to move one and shows the change rejected.
 - **SC-008**: Connecting Google takes a new operator 15 minutes or less from written
   instructions, with no public address, domain or payment.
-- **SC-009**: Nothing scheduled as personal work is ever dispatched to an employee. A red
+- **SC-009**: No Todo on a personal board is ever dispatched to an employee. A red
   test tries every dispatch route.
 
 ## Clarifications
 
-### Session 2026-12-13 (open, waiting at the spec gate)
+### Session 2026-12-13 (Q1 and Q2 answered; Q3 to Q5 open)
 
-Five questions are open. Each was put to the operator with options and a recommendation.
-Answers will be recorded here as `- Q: … → A: …` and applied to the sections they change.
+Five questions were put to the operator with options and a recommendation. Answers are
+recorded as `- Q: … → A: …` and applied to the sections they change.
 
-- **Q1 (scope)**: Which stories ship in the first release? Recommended: stories 1 to 6,
-  with the config file (9) and the employee tools (8). Repeating Todos (7) follow as the
-  second release.
-- **Q2 (scope, privacy)**: Where do personal Todos live, and who can read them?
-  Recommended: a dedicated Personal board, assigned to the operator and never dispatched.
-  It is readable by the operator, the scheduler and employees the operator grants. Other
-  employees see that time only as busy.
+- Q: Which stories ship in the first release? → A: Option B. Stories 1 to 9, repeating Todos
+  (story 7) included. Story 10 stays a later phase. The build is split into smaller jobs.
+- Q: Where do personal Todos live, and who can read them? → A: Every user gets their own
+  personal board, clearly distinct from the shared boards. Personal Todos can be grouped into
+  projects, and a project can be marked personal, which sets its visibility: personal is
+  private, otherwise shared.
+
+Still open:
+
 - **Q3 (data)**: What happens to an auto-scheduled Todo with no estimate? Recommended: the
   scheduler guesses an estimate, marks it suggested and schedules it. The config's default
   is the fallback.
@@ -670,13 +693,27 @@ Answers will be recorded here as `- Q: … → A: …` and applied to the sectio
   operator sees meeting titles; employees see busy/free only. A Hundredfold event moved in
   Google is pinned at its new time; one deleted in Google is placed elsewhere.
 
+### Follow-up 2026-12-13 (raised by the Q2 answer, open)
+
+- **Q6 (scope)**: Does every user get a calendar of their own in the first release, or only
+  the operator? Recommended: every user. Each calendar record carries its owner from the
+  start, the scheduler runs for each user separately, and each user connects their own
+  Google account. Calendars stay off until a user turns theirs on. The alternative (personal
+  boards for everyone, but only the operator's calendar scheduled and synced) is smaller now,
+  but adding owners later means migrating every calendar table.
+- **Q7 (privacy)**: Who can read a shared project, and can projects exist on shared boards?
+  Recommended: projects exist on every board. On a personal board, a project is personal by
+  default; marked shared, its Todos are readable by everyone who can read the shared boards,
+  and they are still never dispatched. On a shared board every project is shared, and the
+  board's roles apply.
+
 ## Assumptions
 
 Chosen where the requirements were silent. Each is a default the operator can overturn at
 the gate.
 
-- **A1.** The first release serves one operator's personal calendar. Members and agents get
-  no calendars of their own (story 10).
+- **A1.** Every user has a personal board (Q2). Whether every user also gets a calendar in
+  the first release is Q6. Employees get no calendars of their own (story 10).
 - **A2.** Times display in a new operator time zone setting. The scheduler plans ahead over a
   14-day horizon by default (configurable).
 - **A3.** The default minimum chunk is 30 minutes, the buffer between blocks 0 minutes, the
