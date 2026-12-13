@@ -175,6 +175,9 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const cancelScheduledDispatch = useMutation({
     mutationFn: () => api.cancelScheduledDispatch(id!),
     onSuccess: async () => {
+      // Cancelling disarms and nothing more: the start date it set would still hold the Todo (Dispatch refused until it
+      // passes), which is not what "cancel" says. The date goes with the schedule, through the ordinary edit lane.
+      pickers.patchField({ startAt: null })
       await invalidateTodoCaches(qc, id!)
       announce("Scheduled dispatch cancelled")
     },

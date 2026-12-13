@@ -29,6 +29,7 @@ const getWorkItem = vi.fn()
 const scheduleDispatch = vi.fn()
 const cancelScheduledDispatch = vi.fn()
 const dispatchTodo = vi.fn()
+const updateWorkItem = vi.fn()
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
@@ -40,6 +41,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       scheduleDispatch: (...args: unknown[]) => scheduleDispatch(...args),
       cancelScheduledDispatch: (...args: unknown[]) => cancelScheduledDispatch(...args),
       dispatchTodo: (...args: unknown[]) => dispatchTodo(...args),
+      updateWorkItem: (...args: unknown[]) => updateWorkItem(...args),
       listWorkItemSessions: vi.fn().mockResolvedValue([]),
       getDepartments: vi.fn().mockResolvedValue({ departments: [{ slug: "platform", prefix: "TSK", createdAt: "2026-07-01T00:00:00.000Z", todoCount: 4 }] }),
       getOrg: vi.fn().mockResolvedValue({ departments: ["platform"], employees: [], hierarchy: { root: null, sorted: [], warnings: [] } }),
@@ -113,6 +115,7 @@ describe("Dispatch later", () => {
     const at = new Date(Date.now() + 3 * 86_400_000).toISOString()
     getWorkItem.mockResolvedValue(detailOf(full({ startAt: at }), { at, by: "operator" }))
     cancelScheduledDispatch.mockResolvedValue({ scheduled: false })
+    updateWorkItem.mockResolvedValue({ workItem: full({ version: 4 }), replayed: false })
     dispatchTodo.mockResolvedValue({ workItemId: "TSK-12", sessionId: "s", status: "running", reused: false })
     renderTask()
     const row = await screen.findByTestId("rail-scheduled-dispatch")
@@ -127,6 +130,8 @@ describe("Dispatch later", () => {
 
     fireEvent.click(screen.getByTestId("rail-scheduled-dispatch-cancel"))
     await waitFor(() => expect(cancelScheduledDispatch).toHaveBeenCalledWith("TSK-12"))
+    // Cancelling takes the start date it set with it, or the Todo would stay held until that date.
+    await waitFor(() => expect(updateWorkItem).toHaveBeenCalledWith("TSK-12", expect.objectContaining({ patch: { startAt: null } })))
     fireEvent.click(screen.getByTestId("rail-dispatch"))
     await waitFor(() => expect(dispatchTodo).toHaveBeenCalledWith("TSK-12"))
   })
