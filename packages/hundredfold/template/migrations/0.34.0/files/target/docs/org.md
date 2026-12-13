@@ -320,12 +320,12 @@ To turn the default off for the whole gateway, set `gateway.todoDefaultSprint: f
 
 ### What an agent's Todo list and search read
 
-`list_work_items` and `search_work_items` read one sprint when the caller names none, so a session sees the board it works from and not every Todo in the company:
+`list_work_items` and `search_work_items` read one sprint when the caller names none, so a session sees the sprint it works in and not every Todo in the company:
 
-- **Inherited:** a session working a Todo (a session it spawned counts too) reads that Todo's sprint. A sub-Todo's sprint is its top-level Todo's, as the board shows it.
+- **Inherited:** a session working a Todo (a session it spawned counts too) reads that Todo's sprint. A sub-Todo's sprint is its top-level Todo's.
 - **Fallback:** a session with no Todo, or one whose Todo is in no sprint, reads the running sprint plus the Todos in no sprint (only the unsprinted ones when no sprint is running).
 - **Naming sprints:** `sprint` takes a sprint name or id, `active`, `none`, a list of those, or `all` for every sprint. `all` cannot be combined with other entries, and no sprint can be named `all`, `active` or `none`.
 - **Not scoped:** a `parentId`, `rootId` or `needsAttentionFor` read names its own subject and covers every sprint, and `get_work_item` and the other lookups by id are untouched.
 - **Reported:** the result carries `sprintScope` (`applied`: `parent-sprint`, `active-and-unsprinted`, `named` or `all`, the `sprints` read, the `parentTodo` inherited from, and a note), and an empty scoped page says so in its hint. A caller that must see everything, such as a check that a Todo is not already tracked, passes `sprint: "all"`.
 
-Only calls made through the agent tools are scoped. The web board's own filter, and the HTTP API for anything that is not an agent session, return what they are asked for and carry no `sprintScope`; `?sprint=all` is accepted there and means no sprint filter.
+Only calls made through the agent tools are scoped. The web app's own sprint filter, and the HTTP API for anything that is not an agent session, return what they are asked for and carry no `sprintScope`; `?sprint=all` is accepted there and means no sprint filter.
