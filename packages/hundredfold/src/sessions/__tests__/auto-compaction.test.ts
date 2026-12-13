@@ -39,6 +39,8 @@ function session(engine: string, over: Partial<Session> = {}, idleMs = 30 * MINU
 }
 
 const ON = { enabled: true, cacheWindowSeconds: 300, minContextTokens: 100_000 };
+/** `ON` as it resolves for claude, whose default budget comes with it. */
+const POLICY = { coldTrigger: true, cacheWindowSeconds: 300, minContextTokens: 100_000, maxContextTokens: 400_000 };
 
 function input(over: Partial<AutoCompactInput> = {}): AutoCompactInput {
   return {
@@ -49,7 +51,7 @@ function input(over: Partial<AutoCompactInput> = {}): AutoCompactInput {
 
 describe("decideAutoCompaction", () => {
   it("compacts a long session idle past its cache window", () => {
-    expect(decideAutoCompaction(input())).toEqual({ compact: true, trigger: "cold", contextTokens: 150_000, idleMs: 30 * MINUTE, policy: ON });
+    expect(decideAutoCompaction(input())).toEqual({ compact: true, trigger: "cold", contextTokens: 150_000, idleMs: 30 * MINUTE, policy: POLICY });
   });
 
   it("compacts at exactly the thresholds", () => {
@@ -119,6 +121,7 @@ describe("decideAutoCompaction", () => {
 
 describe("decideAutoCompaction — the context budget", () => {
   const BUDGET = { ...ON, maxContextTokens: 300_000 };
+  const RESOLVED = { coldTrigger: true, cacheWindowSeconds: 300, minContextTokens: 100_000, maxContextTokens: 300_000 };
   const held = (floor: number | null, engine = "opencode") => ({ transportMeta: { [AUTO_COMPACT_BUDGET_HOLD_KEY]: { floor, engine } } as never });
   const opencode = (over: Partial<Session>, idleMs = MINUTE, policy: Record<string, unknown> = BUDGET) => input({
     config: config("opencode", policy), engine: "opencode", session: session("opencode", over, idleMs),
@@ -126,7 +129,7 @@ describe("decideAutoCompaction — the context budget", () => {
 
   it("compacts a warm session whose context has reached the budget", () => {
     expect(decideAutoCompaction(opencode({ lastContextTokens: 300_000 })))
-      .toEqual({ compact: true, trigger: "budget", contextTokens: 300_000, budgetTokens: 300_000, policy: BUDGET });
+      .toEqual({ compact: true, trigger: "budget", contextTokens: 300_000, budgetTokens: 300_000, policy: RESOLVED });
   });
 
   it("leaves a warm session under the budget to the cache", () => {
@@ -159,7 +162,7 @@ describe("decideAutoCompaction — the context budget", () => {
     expect(budgetRearmTokens(300_000, 310_000)).toBe(385_000);
     expect(decideAutoCompaction(opencode({ lastContextTokens: 384_999, ...held(310_000) }))).toEqual({ compact: false, skip: "budget-held" });
     expect(decideAutoCompaction(opencode({ lastContextTokens: 385_000, ...held(310_000) })))
-      .toEqual({ compact: true, trigger: "budget", contextTokens: 385_000, budgetTokens: 300_000, policy: BUDGET, holdUpdate: null });
+      .toEqual({ compact: true, trigger: "budget", contextTokens: 385_000, budgetTokens: 300_000, policy: RESOLVED, holdUpdate: null });
     // A floor under the budget re-arms from the budget.
     expect(budgetRearmTokens(300_000, 60_000)).toBe(375_000);
   });
@@ -197,14 +200,50 @@ describe("decideAutoCompaction — the context budget", () => {
   });
 });
 
+describe("decideAutoCompaction — claude's default budget", () => {
+  const warm = (contextTokens: number, block?: Record<string, unknown>, idleMs = MINUTE) => input({
+    config: config("claude", block), session: session("claude", { lastContextTokens: contextTokens }, idleMs),
+  });
+
+  it("compacts at 400k with no autoCompact block at all", () => {
+    expect(decideAutoCompaction(warm(400_000))).toEqual({
+      compact: true, trigger: "budget", contextTokens: 400_000, budgetTokens: 400_000,
+      policy: { coldTrigger: false, cacheWindowSeconds: 3600, minContextTokens: 100_000, maxContextTokens: 400_000 },
+    });
+  });
+
+  it("leaves a session under it alone however long it has sat idle: the cold trigger is opt-in", () => {
+    expect(decideAutoCompaction(warm(399_999, undefined, 30 * 24 * 60 * MINUTE))).toEqual({ compact: false, skip: "disabled" });
+  });
+
+  it("takes an explicit budget over the default, without enabled", () => {
+    expect(decideAutoCompaction(warm(200_000, { maxContextTokens: 200_000 }))).toMatchObject({ compact: true, trigger: "budget", budgetTokens: 200_000 });
+    expect(decideAutoCompaction(warm(500_000, { maxContextTokens: 600_000 }))).toEqual({ compact: false, skip: "disabled" });
+  });
+
+  it("is turned off by enabled: false, an explicit budget included", () => {
+    expect(decideAutoCompaction(warm(900_000, { enabled: false }))).toEqual({ compact: false, skip: "disabled" });
+    expect(decideAutoCompaction(warm(900_000, { enabled: false, maxContextTokens: 200_000 }))).toEqual({ compact: false, skip: "disabled" });
+  });
+
+  it("gives opencode neither trigger without enabled", () => {
+    for (const block of [undefined, { maxContextTokens: 200_000 }]) {
+      const decision = decideAutoCompaction(input({
+        config: config("opencode", block), engine: "opencode", session: session("opencode", { lastContextTokens: 900_000 }),
+      }));
+      expect(decision).toEqual({ compact: false, skip: "disabled" });
+    }
+  });
+});
+
 describe("the budget hold", () => {
-  const policy = { ...ON, maxContextTokens: 300_000 };
+  const policy = { ...POLICY, maxContextTokens: 300_000 };
 
   it("is left only by a compaction that did not get under the budget", () => {
     expect(holdAfterCompaction(policy, "claude", 60_000)).toBeNull();
     expect(holdAfterCompaction(policy, "claude", 310_000)).toEqual({ floor: 310_000, engine: "claude" });
     expect(holdAfterCompaction(policy, "opencode", undefined)).toEqual({ floor: null, engine: "opencode" });
-    expect(holdAfterCompaction({ ...ON }, "claude", 310_000)).toBeNull();
+    expect(holdAfterCompaction({ ...POLICY, maxContextTokens: undefined }, "claude", 310_000)).toBeNull();
   });
 
   it("reads a floor, a pending floor, or nothing", () => {
@@ -247,7 +286,7 @@ describe("the words", () => {
   });
 
   it("says what the compaction did", () => {
-    const decision = { compact: true as const, trigger: "cold" as const, contextTokens: 150_000, idleMs: 125 * MINUTE, policy: ON };
+    const decision = { compact: true as const, trigger: "cold" as const, contextTokens: 150_000, idleMs: 125 * MINUTE, policy: POLICY };
     expect(autoCompactDoneNotice(decision, { preTokens: 151_000, postTokens: 8_000 }))
       .toBe("🗜️ Auto-compacted this cold session before the next message (151k tokens → 8.0k tokens; idle 2h 5m, past the 5m cache window).");
     expect(autoCompactDoneNotice(decision, {})).toContain("(it was 150k tokens;");
@@ -255,7 +294,7 @@ describe("the words", () => {
   });
 
   it("says when the budget, not the cache, was the reason", () => {
-    const decision = { compact: true as const, trigger: "budget" as const, contextTokens: 320_000, budgetTokens: 300_000, policy: ON };
+    const decision = { compact: true as const, trigger: "budget" as const, contextTokens: 320_000, budgetTokens: 300_000, policy: POLICY };
     expect(buildAutoCompactCommand([], "budget")).toMatch(/^\/compact Automatic compaction: this session's context has passed its budget and a new message is waiting/);
     expect(autoCompactStatus(decision)).toBe("🗜️ Session at 320k tokens of context (past its budget of 300k tokens) — compacting it before the next message…");
     expect(autoCompactDoneNotice(decision, { preTokens: 321_000 }))

@@ -1,5 +1,5 @@
 import { TRANSCRIPT_ACTIVITY_META_KEY } from "../gateway/external-turns.js";
-import { AUTO_COMPACT_BUDGET_HOLD_KEY, resolveAutoCompactPolicy, type AutoCompactPolicy } from "../shared/auto-compact-config.js";
+import { AUTO_COMPACT_BUDGET_HOLD_KEY, autoCompactActive, resolveAutoCompactPolicy, type AutoCompactPolicy } from "../shared/auto-compact-config.js";
 import { isRawEngineCommand } from "../shared/skill-commands.js";
 import type { CompactionStats, HundredfoldConfig, Session } from "../shared/types.js";
 import { formatTokens } from "./compact-command.js";
@@ -7,8 +7,8 @@ import { getEngineSessionRef } from "./registry.js";
 import { compactionUnsupported, type CompactionUnsupported } from "./self-compaction.js";
 
 /**
- * Auto-compaction: before a turn runs on a long session whose prompt cache
- * has expired, or whose context has passed its budget, compact it first.
+ * Auto-compaction: before a turn runs on a long session whose context has
+ * passed its budget, or whose prompt cache has expired, compact it first.
  *
  * Resuming a session after its engine's prompt cache has gone cold re-bills the
  * whole context at the full input price, and every turn after that re-reads it.
@@ -23,7 +23,8 @@ import { compactionUnsupported, type CompactionUnsupported } from "./self-compac
  * budget (`maxContextTokens`) is Hundredfold's: at or above it, the turn compacts
  * first whatever the cache.
  *
- * Off unless `engines.<engine>.autoCompact.enabled` is true. Only claude and
+ * claude has a budget by default; every other trigger takes
+ * `engines.<engine>.autoCompact.enabled: true`. Only claude and
  * opencode (server mode) can compact; everywhere else this is a no-op that
  * sends nothing to a model.
  *
@@ -209,13 +210,15 @@ function decideCold(input: AutoCompactInput, policy: AutoCompactPolicy, contextT
  */
 export function decideAutoCompaction(input: AutoCompactInput): AutoCompactDecision {
   const policy = resolveAutoCompactPolicy(input.config, input.engine);
-  if (!policy?.enabled) return { compact: false, skip: "disabled" };
+  if (!policy || !autoCompactActive(policy)) return { compact: false, skip: "disabled" };
   const skip = turnSkip(input);
   if (skip) return { compact: false, skip };
 
   const contextTokens = input.session.lastContextTokens ?? undefined;
   if (!positive(contextTokens)) return { compact: false, skip: "context-unknown" };
-  const cold = decideCold(input, policy, contextTokens);
+  // With the cold trigger off, a session under its budget is one the policy left
+  // alone for being off, and a long cold one is told so.
+  const cold: AutoCompactDecision = policy.coldTrigger ? decideCold(input, policy, contextTokens) : { compact: false, skip: "disabled" };
   if (cold.compact) return cold;
   const { decision, holdUpdate } = decideBudget(input, policy, contextTokens);
   return { ...(decision ?? cold), ...(holdUpdate !== undefined ? { holdUpdate } : {}) };

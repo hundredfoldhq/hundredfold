@@ -28,13 +28,19 @@ describe("GET /api/sessions/:id/context-usage", () => {
     const res = await h.request("GET", `/api/sessions/${fresh.id}/context-usage`);
     expect(res.body).toMatchObject({
       model: "opus", modelLabel: "Opus (Latest)", contextTokens: null, contextWindow: 200_000,
-      autoCompact: { enabled: false, budgetTokens: null },
+      autoCompact: { enabled: true, budgetTokens: 400_000 },
       compact: { available: false, reason: { code: "no-conversation" } },
     });
 
     const noWindow = h.newSession("claude");
     h.registry.updateSession(noWindow.id, { model: "sonnet" });
     expect((await h.request("GET", `/api/sessions/${noWindow.id}/context-usage`)).body).toMatchObject({ model: "sonnet", contextWindow: null });
+  });
+
+  it("reports no budget for a claude engine whose auto-compaction is turned off", async () => {
+    h.setEngineConfig({ claude: { autoCompact: { enabled: false } } });
+    const s = h.newSession("claude");
+    expect((await h.request("GET", `/api/sessions/${s.id}/context-usage`)).body.autoCompact).toEqual({ enabled: false, budgetTokens: null });
   });
 
   it("reads a [1m] model as 1,000,000", async () => {

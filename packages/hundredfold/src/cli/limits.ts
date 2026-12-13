@@ -70,6 +70,17 @@ function printProviderUsage(usage: ProviderUsage): void {
   }
 }
 
+/**
+ * Claude Code measures its `used_percentage` against the auto-compact window, which need not be the model's context
+ * window, so a share of the latter is worked out from the token count. Without one, no window is named.
+ */
+function formatContext({ usedPercent, totalInputTokens, contextWindowSize }: NonNullable<EngineLimitEngineSnapshot["context"]>): string {
+  if (totalInputTokens && contextWindowSize) {
+    return `${Math.round((totalInputTokens / contextWindowSize) * 100)}% of ${contextWindowSize.toLocaleString()} tokens`;
+  }
+  return usedPercent === undefined ? "unknown" : `${usedPercent}%`;
+}
+
 function printEngine(engine: EngineLimitEngineSnapshot): void {
   const badge = engine.available ? engine.status : "missing";
   console.log(`${engine.name} (${badge})`);
@@ -100,9 +111,7 @@ function printEngine(engine: EngineLimitEngineSnapshot): void {
   }
 
   if (engine.context) {
-    const size = engine.context.contextWindowSize ? ` of ${engine.context.contextWindowSize.toLocaleString()} tokens` : "";
-    const used = engine.context.usedPercent === undefined ? "unknown" : `${engine.context.usedPercent}%`;
-    console.log(`  Context: ${used}${size}`);
+    console.log(`  Context: ${formatContext(engine.context)}`);
   }
 
   if (engine.models.length) {

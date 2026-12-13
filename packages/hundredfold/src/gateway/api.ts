@@ -150,6 +150,9 @@ import { handleTodoCaptureApi } from "./todo-capture-api.js";
 import { handleSkillsApi } from "./skills-api.js";
 import { handleSearchApi, type NeedsAttentionTarget } from "./search-api.js";
 import { operatorOnlyControlPlaneRoute } from "./control-plane-routes.js";
+import { handleTodoDoneArchiveApi } from "./todo-done-archive-api.js";
+import { todoArchiveEnv } from "./todo-done-archive.js";
+import { deletePendingArchive } from "../sessions/todo-archive-pending.js";
 import { refuseRemoteMcpRoute, remoteMcpHasOperatorStanding } from "./remote-mcp/rules.js";
 import { handleScopedCaller, type ScopedGateDeps } from "./department-scope/gate.js";
 import { handlePluginsApi } from "./plugins-api.js";
@@ -196,7 +199,6 @@ import {
   getWorkItemTrees,
   linkSession,
   listWorkItemEventsForItems,
-  queryWorkItems,
   resolveTodoDepartments,
   STICKY_STATUSES,
   updateWorkItemConditional,
@@ -252,7 +254,7 @@ import { isToolCallMarker, readHookSessionId, wireHeader } from "../shared/wire-
 import { readWriteOrigin, writeDetail, WRITE_ORIGIN_HEADER, type WriteOrigin } from "../work-items/origin.js";
 import { workItemActor, workItemActorEmployee, type WorkItemCaller } from "./work-item-arming.js";
 import { DISPATCH_PRESSED_BY_META_KEY, authorizeAssignOverSubTasks, authorizeWorkItemDelegation, authorizeWorkItemOwnerManagerOrRoot, isSpentDispatcher, SPENT_DISPATCHER_MESSAGE_REFUSAL } from "./work-item-authority.js";
-import { fullWorkItemPayload, openWorkItemPayload, outwardCommentPage, workItemPagePayload, workItemTreePayload, workItemTreesPayload } from "./work-item-payload.js";
+import { fullWorkItemPayload, openWorkItemPayload, outwardCommentPage, workItemTreePayload, workItemTreesPayload } from "./work-item-payload.js";
 import { outwardComment } from "../work-items/member-identity.js";
 import { departmentBefore } from "../work-items/board-of.js";
 import { TodoDepartmentNotAllowedError } from "../shared/todo-departments-config.js";
@@ -384,6 +386,7 @@ import { resolveScopedCaller } from "./department-scope/caller.js";
 import { choosesAccount, namesClaudeProfile, namesOwnLogin, resolvePrimaryEngine } from "../sessions/primary-profile.js";
 import { handleDepartmentsApi } from "./departments-api.js";
 import { getWorkItemSprint } from "../work-items/sprints.js";
+import { workItemPageFor } from "./work-item-sprint-scope.js";
 import { readCreateSprint } from "./work-item-create-sprint.js";
 import { mayOrganiseTags, mayRetagTodo } from "./work-item-standing.js";
 import { handleBoardWalkApi } from "./board-walk-api.js";
@@ -1442,6 +1445,8 @@ export async function handleApiRequest(
       return;
     }
 
+    if (await handleTodoDoneArchiveApi(req, res, { method, pathname }, () => todoArchiveEnv(context.emit, context.sessionManager.getQueue()))) return;
+
     if (await handleVoiceApi(req, res, { method, pathname, url }, {
       getConfig: context.getConfig, emit: context.emit, resolveCaller: () => resolveScopedWriteCallerIdentity(req, context),
       ...(context.voiceRunning ? { voiceRunning: context.voiceRunning } : {}), ...(context.endVoiceCall ? { endCall: context.endVoiceCall } : {}),
@@ -2230,6 +2235,8 @@ export async function handleApiRequest(
       if (!session) return notFound(res);
       const restored = unarchiveSession(params.id);
       if (!restored) return notFound(res);
+      // Put back by hand, so a Todo's wait to archive it once idle no longer applies.
+      deletePendingArchive(params.id);
       context.emit("session:updated", { sessionId: params.id });
       return json(res, serializeSessionResponse(restored, context));
     }
@@ -2450,7 +2457,7 @@ export async function handleApiRequest(
         if (!target) return;
         Object.assign(filter, target);
       }
-      return json(res, workItemPagePayload(queryWorkItems({ ...filter, limit, offset })));
+      return json(res, workItemPageFor(req.headers, url, filter, { limit, offset }));
     }
 
     // POST /api/work-items — GRS-021c create. Tool callers must carry identity.
