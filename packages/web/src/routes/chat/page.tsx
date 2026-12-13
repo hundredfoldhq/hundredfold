@@ -530,6 +530,7 @@ function ChatPage() {
   const {
     deleteSession: handleDeleteSession,
     archiveSession: handleArchiveSession,
+    closeArchivedSession,
     unarchiveSession: handleUnarchiveSession,
   } = useSessionLifecycleActions({
     selectedIdRef,
@@ -542,6 +543,11 @@ function ChatPage() {
     removePane: removeWorkingSetPane,
     setMenuOpen: setShowMoreMenu,
   })
+
+  // A session the gateway archived (its Todo finished) leaves exactly as one the person archived does.
+  useEffect(() => subscribe((frame: GatewayEvent) => {
+    if (frame.event === 'session:archived') closeArchivedSession(frame.payload.sessionId)
+  }), [subscribe, closeArchivedSession])
 
   const handleDuplicate = useCallback(async (id: string) => {
     try {

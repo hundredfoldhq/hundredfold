@@ -14,6 +14,9 @@ export interface GatewayEventMap {
   "session:created": { sessionId: string }
   "session:updated": { sessionId: string; title?: string }
   "session:deleted": { sessionId: string }
+  /** The gateway archived a session on its own (not an operator's archive click): a browser closes its tab for it
+   *  as it would for a manual archive. `reason` names why: `todo-done` is the session tree of a finished top-level Todo. */
+  "session:archived": { sessionId: string; reason: "todo-done" }
   "session:stopped": { sessionId: string }
   "session:external-turn": { sessionId: string }
   /** A gateway turn started (true) or stopped (false) waiting for a turn the
@@ -118,6 +121,7 @@ export const GATEWAY_EVENTS = {
   sessionCreated: "session:created",
   sessionUpdated: "session:updated",
   sessionDeleted: "session:deleted",
+  sessionArchived: "session:archived",
   sessionStopped: "session:stopped",
   sessionExternalTurn: "session:external-turn",
   sessionTerminalWait: "session:terminal-wait",

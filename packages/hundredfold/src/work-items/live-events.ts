@@ -171,6 +171,28 @@ export function notifyTodoStatusChange(event: WorkItemEvent | undefined, item: W
     { ...event, fromStatus: event.fromStatus, toStatus: event.toStatus, item });
 }
 
+/**
+ * Every committed status write, for every actor. The status bridge above feeds
+ * operator automation and so skips a board member's move; a listener here is
+ * housekeeping that must follow the Todo's state whoever moved it (archiving a
+ * finished Todo's sessions). Same hold-until-commit release and never-throw
+ * contract as the bridge, and the listeners are read when the signal releases.
+ */
+const committedStatusListeners = new Set<TodoStatusChangeListener>();
+
+export function addTodoCommittedStatusListener(listener: TodoStatusChangeListener): () => void {
+  committedStatusListeners.add(listener);
+  return () => {
+    committedStatusListeners.delete(listener);
+  };
+}
+
+export function notifyTodoCommittedStatus(event: WorkItemEvent | undefined, item: WorkItem): void {
+  if (!event || !event.fromStatus || !event.toStatus) return;
+  bridge(() => committedStatusListeners,
+    { ...event, fromStatus: event.fromStatus, toStatus: event.toStatus, item });
+}
+
 export function notifyTodoLabelsChanged(workItemId: string): void {
   bridge(() => [todoLabelsChangeListener], workItemId);
 }

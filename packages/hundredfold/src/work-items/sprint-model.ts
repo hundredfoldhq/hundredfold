@@ -37,7 +37,9 @@ export interface SprintRef {
 /** Filter words the `sprint` query parameter reserves; no sprint may be named either. */
 export const SPRINT_FILTER_ACTIVE = 'active';
 export const SPRINT_FILTER_NONE = 'none';
-const RESERVED_NAMES = new Set([SPRINT_FILTER_ACTIVE, SPRINT_FILTER_NONE]);
+/** Every sprint: a list filter's way of asking for no sprint filter at all. */
+export const SPRINT_FILTER_ALL = 'all';
+const RESERVED_NAMES = new Set([SPRINT_FILTER_ACTIVE, SPRINT_FILTER_NONE, SPRINT_FILTER_ALL]);
 
 export const SPRINT_ID_PATTERN = /^spr_[0-9a-f]{12}$/;
 export const SPRINT_NAME_MAX = 80;
