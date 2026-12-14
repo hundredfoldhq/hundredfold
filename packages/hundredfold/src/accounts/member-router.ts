@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isClientAbort, json, notFound, serverError } from "../gateway/route-helpers.js";
 import { logger } from "../shared/logger.js";
+import { reportRegistryFault } from "../shared/registry-fault.js";
 import { readJsonBody } from "../gateway/http-helpers.js";
 import { parseRequestAuthority } from "../gateway/request-authority.js";
 import { clearUserCookieHeader } from "./cookie.js";
@@ -64,6 +65,7 @@ async function logout(req: IncomingMessage, res: ServerResponse, principal: Memb
 
 /** A member route that failed. Nothing catches above this: the server ignores a handler's rejection, so every failure is answered here. */
 function answerFailure(res: ServerResponse, err: unknown, target: { method: string; pathname: string }): void {
+  reportRegistryFault(err, `${target.method} ${target.pathname}`);
   const msg = err instanceof Error ? err.message : String(err);
   // A route that failed after its status line went out (a stream that broke mid-body) cannot be answered with an
   // error status: cut an unfinished response so the client sees it truncated, never one that looks complete.

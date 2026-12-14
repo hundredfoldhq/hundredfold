@@ -2,7 +2,7 @@
 
 Most of the code here comes from the upstream project: the gateway, the org model, Todos, the web dashboard and most of the engine adapters. Hundredfold keeps the upstream internals recognisable so upstream fixes can still be merged. See [`NOTICE`](../NOTICE) for the credit.
 
-This page lists the headline features Hundredfold has that upstream does not, and is just as plain about where upstream already has the feature. It is not an exhaustive changelog; smaller fixes and hardening are in [`CHANGELOG.md`](../CHANGELOG.md).
+This page lists the headline features Hundredfold has that upstream does not, and is just as plain about where upstream already has the feature. It is not an exhaustive changelog; smaller fixes and hardening are in the [release notes](https://github.com/hundredfoldhq/hundredfold/releases).
 
 **Compared:** Hundredfold `main` (built on upstream v0.33.3) against the upstream project's `main` at v0.33.4. Upstream's v0.33.4 fixes are not in Hundredfold yet. Every row was checked against the code on both sides.
 

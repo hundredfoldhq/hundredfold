@@ -69,7 +69,7 @@ One local gateway dispatches work, persists company state, and serves the dashbo
 
 ## Documentation
 
-Read the [full README](https://github.com/hundredfoldhq/hundredfold), [changelog](https://github.com/hundredfoldhq/hundredfold/blob/main/CHANGELOG.md), and [contributing guide](https://github.com/hundredfoldhq/hundredfold/blob/main/.github/CONTRIBUTING.md).
+Read the [full README](https://github.com/hundredfoldhq/hundredfold), [release notes](https://github.com/hundredfoldhq/hundredfold/releases), and [contributing guide](https://github.com/hundredfoldhq/hundredfold/blob/main/.github/CONTRIBUTING.md).
 
 ## License
 

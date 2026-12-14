@@ -57,13 +57,16 @@ locally.
    it supplies the MCP server entrypoints, which are absolute paths that must
    exist on that machine. A version mismatch is refused at spawn with the
    command that fixes it.
-4. **The gateway's instance home, sshfs-mounted.** For example:
+4. **The gateway's instance home, sshfs-mounted through a filtered export.**
+   Mount the export described in *Exporting a filtered home* below, never the
+   home directory itself. For example:
    ```
-   sshfs gateway-host:/home/<gateway-user>/.hundredfold /mnt/hundredfold-home -o reconnect,ServerAliveInterval=15
+   sshfs gateway-host:/srv/hundredfold-export /mnt/hundredfold-home -o reconnect,ServerAliveInterval=15
    ```
    Mount it from `/etc/fstab` or a systemd automount so it survives a reboot,
    and set `remote.remountCommand` so the gateway can re-establish it after a
-   wake.
+   wake. The `remountCommand` must mount the export too, or the first remount
+   after a wake puts the unfiltered home back.
 ### The non-interactive PATH caveat
 
 Sessions reach the remote host over a non-interactive `ssh` command, which reads
@@ -104,6 +107,73 @@ none.
    passphrase-locked key with no agent will simply fail. The host key must
    already be in the gateway's `known_hosts` — Hundredfold will not accept a new host
    key on your behalf.
+
+## Exporting a filtered home
+
+The gateway keeps its session registry, `sessions/registry.db`, in SQLite's
+WAL mode. WAL relies on a shared-memory index (`registry.db-shm`) and POSIX
+locks that every process using the database can see. A process on another host
+sees neither: through sshfs its locks are local to its own kernel, so it finds
+the database apparently unused, rebuilds the index from its own view and writes
+it into the gateway's live `-shm`. Opening the file is enough. A **read-only**
+`sqlite3` query does it, and from then on every registry read on the gateway
+fails with `file is not a database` until the gateway is recovered (see
+*Recovering a corrupted registry* below). Hundredfold's own code refuses to
+open a database over a network filesystem, and a session's staged home leaves
+the database files out, but neither can stop a tool run directly against the
+mount.
+
+So the live databases must not be reachable through the mount at all. Export
+the home from the gateway as a bind mount with the database directories masked,
+and mount that export on the remote host instead of the home. The remote host
+still sees the same tree, live, with every other file readable and writable;
+only the masked directories are replaced by an empty read-only one.
+
+On the gateway, as root (paths for a home at `/home/<gateway-user>/.hundredfold`):
+
+```bash
+install -d -m 0755 /srv/hundredfold-export /srv/hundredfold-masked
+echo "Not exported: on the gateway this directory holds live SQLite databases." \
+  > /srv/hundredfold-masked/NOT-EXPORTED.txt
+chmod 0444 /srv/hundredfold-masked/NOT-EXPORTED.txt
+cat >> /etc/fstab <<'EOF'
+/home/<gateway-user>/.hundredfold  /srv/hundredfold-export           none  bind,private     0 0
+/srv/hundredfold-masked            /srv/hundredfold-export/sessions  none  bind,ro,private  0 0
+EOF
+systemctl daemon-reload
+# Starting the inner mount's unit mounts the export first.
+systemctl start "$(systemd-escape -p --suffix=mount /srv/hundredfold-export/sessions)"
+```
+
+- **`private` is not optional.** On most Linux systems `/` is a shared mount.
+  A bind mount of a directory on it joins the same peer group, so a mount made
+  *inside* the export propagates back to the source: without `private`, the
+  mask lands on the gateway's own `sessions/` and hides its live database from
+  the gateway itself. Check it before relying on it:
+  ```bash
+  findmnt -o TARGET,PROPAGATION -R /srv/hundredfold-export   # every line: private
+  ls /home/<gateway-user>/.hundredfold/sessions              # registry.db is still there
+  ```
+- Mask every directory on the gateway that holds a database something there
+  keeps open. `sessions/` is the one Hundredfold uses; add a line for any
+  other service whose SQLite files live under the home (a memory service's
+  history store, say). A home upgraded from a release that had Workflows may
+  also have `workflows/`; nothing opens it any more, so it can stay exported.
+- On the remote host, mount `gateway-host:/srv/hundredfold-export`, and use the
+  same source in `remote.remountCommand`.
+- To check it from the remote host, open the database through the mount. It
+  must fail, and it touches nothing on the gateway:
+  ```console
+  $ sqlite3 /mnt/hundredfold-home/sessions/registry.db 'select 1'
+  Error: unable to open database "/mnt/hundredfold-home/sessions/registry.db": unable to open database file
+  ```
+
+The gateway checks as well: each time it verifies a mount it asks whether the
+registry shows through it, and if so it warns in `gateway.log` and alerts the
+operator, once per host until it restarts. The session still starts.
+
+This guards against accidents, not against a hostile remote host: that host can
+already `ssh` into the gateway, which is what sshfs runs over.
 
 ## Configuration
 
@@ -739,6 +809,75 @@ into it. Neither is on the turn path — a turn wakes and verifies its own host,
 because making that depend on somebody remembering to run a command would put
 "the session silently never started" back on the table.
 
+## Querying the registry from a remote host
+
+Never open a gateway database through the mount, whatever the tool: the
+`sqlite3` CLI, Python's `sqlite3`, a database GUI or a `-readonly` flag all
+take the same route (*Exporting a filtered home* explains why). A remote
+`claude` session's command policy refuses a command that names one (see *Known
+limits* for what it cannot see). The safe routes, in order of preference:
+
+1. **The gateway's API.** The `hundredfold` MCP tools a session already has
+   (sessions, messages, Todos and their comments) read the registry on the
+   gateway, inside the process that owns it.
+2. **A query run on the gateway host.** Same host as the gateway, so its locks
+   and shared memory are the real ones, and SQLite supports this:
+   ```bash
+   ssh gateway-host "sqlite3 -readonly ~/.hundredfold/sessions/registry.db 'select count(*) from sessions'"
+   ```
+   Keep it short. A long read holds back the gateway's checkpoints, and the
+   `-wal` file grows until it ends.
+3. **A snapshot, for anything heavy.** Make it on the gateway with
+   `VACUUM INTO`, which writes a standalone, rollback-journal copy (`.backup`
+   would keep the WAL flag), then copy it over and work on the copy:
+   ```bash
+   ssh gateway-host "sqlite3 -readonly ~/.hundredfold/sessions/registry.db \"vacuum into '/var/tmp/registry-snapshot.db'\""
+   scp gateway-host:/var/tmp/registry-snapshot.db . && ssh gateway-host rm /var/tmp/registry-snapshot.db
+   ```
+   Write it to a directory on disk, not `/tmp`: many distributions mount
+   `/tmp` as a tmpfs, which holds the whole copy in memory beside the running
+   gateway. It needs free space for a full copy, and on a large registry it
+   takes a while. A snapshot is an ordinary file: opening it anywhere is
+   harmless.
+
+## Recovering a corrupted registry
+
+The symptom is every registry read failing with `SqliteError: file is not a
+database` (or `database disk image is malformed`): session reads, comments,
+connector messages. The gateway logs it, alerts the operator and reports
+`database.status: "fault"` on `/api/status`. It does not try to repair the
+file itself, and it must not be stopped gracefully: a clean shutdown closes the
+last connection, and SQLite checkpoints the WAL into the database on that
+close, through the damaged index, which can make the corruption permanent.
+
+On the gateway host:
+
+1. **Stop whatever opened it from elsewhere.** Find the remote process or
+   mount that touched the database and end it, or the damage comes back after
+   the restart. If the remote host mounts the whole home, switch it to the
+   filtered export first.
+2. **Kill the gateway with SIGKILL**, and keep its supervisor from restarting
+   it until step 5. For a systemd unit:
+   `systemctl --user kill -s SIGKILL <unit> && systemctl --user stop <unit>`;
+   otherwise `kill -9 "$(cat ~/.hundredfold/gateway.pid)"`.
+3. **Check nothing still has the files open**:
+   `fuser -v ~/.hundredfold/sessions/registry.db*` must print nothing.
+   Kill anything it lists the same way.
+4. **Keep a copy, then move the index aside.** Copy `registry.db`,
+   `registry.db-wal` and `registry.db-shm` into a dated directory under
+   `sessions/backups/`. Then move `registry.db-shm` out of `sessions/`.
+   **Leave `registry.db-wal` where it is**: it holds committed transactions
+   not yet written into the database, and SQLite rebuilds the index from it.
+5. **Check, then start.** `sqlite3 ~/.hundredfold/sessions/registry.db 'pragma quick_check'`
+   must print `ok` (closing that connection also folds the WAL into the database). Then
+   start the gateway and confirm `/api/status` reports the database `ok`.
+   Sessions that were running are marked interrupted and resume as after any
+   restart.
+
+If `quick_check` reports errors, stop there: the database itself is damaged,
+not just its index. Restore the newest copy under `sessions/backups/` instead,
+and keep the copies from step 4 for diagnosis.
+
 ## Known limits
 
 - **Cost and transcript accounting read empty for remote turns.** The gateway
@@ -763,6 +902,16 @@ because making that depend on somebody remembering to run a command would put
   towards over-blocking — it refuses when a write-shaped command mentions an
   offending path anywhere, not only as its target — which is the safe direction
   for a rule of this kind.
+- **The database refusal reads the command's text too.** It refuses a literal
+  path to a `.db`, `-wal`, `-shm` or `-journal` file under the mount, the
+  gateway's home or the session's staged home, quoted code included. It does not
+  see a relative path after a `cd`, a path assembled at runtime, or a script
+  file that opens one, and a glob that leaves off `.db` (`sessions/reg*`) gets
+  past it. An `ssh` command is not judged at all, its redirections included,
+  since the paths in it name files on the host it connects to. The lines of a
+  heredoc fed to `ssh`, and `scp` from the gateway's home, are judged as local
+  and so may be refused. The rule applies to `claude` sessions only. The
+  filtered export is what actually keeps the databases out of reach.
 - **Only the `claude`, `pi`, `opencode` and `musecode` engines can go remote.** Every other
   engine ignores `remoteHost`, so a remote employee configured with one has its turns
   refused rather than silently run on the gateway. `hundredfold remote status` says so
