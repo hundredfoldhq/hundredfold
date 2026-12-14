@@ -7,7 +7,7 @@ import { MessageMedia } from './message-media'
 import { useStickToBottom } from '@/hooks/use-stick-to-bottom'
 import { useMessageTts, stopMessageTts } from './use-message-tts'
 import { ChatBlockInline } from './chat-blocks'
-import { blockFallbackContent, isActiveDelegationStatus, type LiveBlockArrival } from '@/lib/blocks'
+import { blockFallbackContent, isActiveDelegationStatus, isDecisionFallbackText, type LiveBlockArrival } from '@/lib/blocks'
 import { isToolDone, ToolGroup, type OpenSubagentCard } from './tool-group'
 import { parseTeammateReply, TeammateReply } from './teammate-reply'
 import { parseAgentRelay, AgentRelay } from './agent-relay'
@@ -658,6 +658,7 @@ const MessageRow = React.memo(function MessageRow({ msg, index: i, showTimestamp
     return content === blockFallbackContent(block).trim()
       || content === (block.title || '').trim()
       || content === (block.summary || '').trim()
+      || isDecisionFallbackText(block, content)
   })
   if (isBlockFallbackText) textContent = ''
 

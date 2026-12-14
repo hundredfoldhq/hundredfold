@@ -7,6 +7,7 @@ export type ChatBlockType =
   | 'todo-activity'
   | 'workflow-definition'
   | 'workflow-run'
+  | 'decision'
 export type ChatBlockStatus = 'queued' | 'dispatched' | 'running' | 'waiting' | 'done' | 'completed' | 'error'
 export type ChatBlockOp = 'put' | 'patch' | 'remove'
 export type JsonPrimitive = string | number | boolean | null
@@ -104,6 +105,7 @@ const SUPPORTED_BLOCK_TYPES = new Set<ChatBlockType>([
   'todo-activity',
   'workflow-definition',
   'workflow-run',
+  'decision',
 ])
 const ACTIVITY_BLOCK_TYPES = new Set<ChatBlockType>([
   'todo-activity',
@@ -244,6 +246,11 @@ export function blockFallbackContent(block: ChatBlock): string {
       : block.status ?? 'updated'
     return `Todo “${prefix}” · ${status}`
   }
+  if (block.type === 'decision') {
+    return typeof block.payload.question === 'string' && block.payload.question.trim()
+      ? block.payload.question
+      : prefix
+  }
   if (block.type === 'workflow-definition') {
     const action = typeof block.payload.action === 'string' && block.payload.action.trim()
       ? block.payload.action.replace(/[_-]+/g, ' ')
@@ -261,6 +268,14 @@ export function blockFallbackContent(block: ChatBlock): string {
     return `Workflow “${prefix}” · ${detail}`
   }
   return prefix
+}
+
+/** The gateway's plain-text rendering of a decision (question, numbered options, state) leads with the question, and
+ *  the card already says all of it, so a message carrying that text above the card would say everything twice. */
+export function isDecisionFallbackText(block: ChatBlock, content: string): boolean {
+  if (block.type !== 'decision') return false
+  const question = typeof block.payload.question === 'string' ? block.payload.question.trim() : ''
+  return question.length > 0 && content.trim().startsWith(question)
 }
 
 export function mergeBlock(existing: ChatBlock, patch: ChatBlock): ChatBlock {

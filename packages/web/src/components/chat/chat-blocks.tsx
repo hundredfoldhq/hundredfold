@@ -5,6 +5,7 @@ import { HandoffCard } from './handoff-card'
 import { DispatchBlockRow } from './dispatch-row'
 import { CompanyActivityCard } from './company-activity-card'
 import type { CommsPeekData } from './thread-peek'
+import { ChatDecisionBlock } from '@/components/decisions/chat-decision-block'
 
 function asRecord(value: JsonValue | undefined): JsonObject | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as JsonObject : null
@@ -60,6 +61,8 @@ export function ChatBlockInline({
       </div>
     )
   }
+
+  if (block.type === 'decision') return <ChatDecisionBlock block={block} />
 
   if (block.type === 'dispatch') {
     return <DispatchBlockRow block={block} onPeek={onPeek} arrival={arrival} />

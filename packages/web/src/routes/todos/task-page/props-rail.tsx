@@ -16,6 +16,7 @@ import { AutoStartRow } from "./auto-start-row"
 import { SprintRailRow } from "../sprints/sprint-rail-row"
 import { ParentRailRow } from "./parent-rail-row"
 import { displayNameOf } from "../util"
+import { blockedStatusText, DecisionStatusRow } from "@/components/decisions/decision-status"
 import { useViewer } from "../attribution"
 import { agentOf, PersonCircle, PersonName, personRowFor, removePersonLabel, waitsOnOperator } from "../assignee-circles"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
@@ -73,6 +74,7 @@ export function PropsRail({
   const openSession = useOpenSession()
   const { operatorControls } = useTodoCapabilities()
   const item = detail.workItem
+  const openDecision = detail.openDecision
   const labels = detail.labels ?? []
   const dept = item.department ? departments?.find((d) => d.slug === item.department) : undefined
   const deptTitle = item.department ? departmentTitleOf(dept, item.department) : "No department"
@@ -106,9 +108,11 @@ export function PropsRail({
       <div className="relative">
         <RailRow testId="rail-status" label="Status" onOpen={statusPick?.onOpen} open={statusPick?.open}>
           <StatusCircle status={item.status} size={18} decorative />
-          {STATUS_LABEL[item.status]}
+          {(item.status === "blocked" && blockedStatusText(openDecision)) || STATUS_LABEL[item.status]}
         </RailRow>
         {statusPick?.picker}
+        {/* A waiting decision is the block's reason: its question and whose move it is, with the card itself in the thread. */}
+        {item.status === "blocked" && openDecision && <DecisionStatusRow decision={openDecision} lines={3} className="mb-1 ml-[26px]" />}
         {/* What a blocked Todo waits on and whose move it is, quiet under the status. The reason is a comment in the thread. */}
         {item.status === "blocked" && (
           <StopCauseLead
