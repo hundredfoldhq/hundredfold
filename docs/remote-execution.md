@@ -814,11 +814,13 @@ order of preference:
    `VACUUM INTO`, which writes a standalone, rollback-journal copy (`.backup`
    would keep the WAL flag), then copy it over and work on the copy:
    ```bash
-   ssh gateway-host "sqlite3 -readonly ~/.hundredfold/sessions/registry.db \"vacuum into '/tmp/registry-snapshot.db'\""
-   scp gateway-host:/tmp/registry-snapshot.db . && ssh gateway-host rm /tmp/registry-snapshot.db
+   ssh gateway-host "sqlite3 -readonly ~/.hundredfold/sessions/registry.db \"vacuum into '/var/tmp/registry-snapshot.db'\""
+   scp gateway-host:/var/tmp/registry-snapshot.db . && ssh gateway-host rm /var/tmp/registry-snapshot.db
    ```
-   It needs free space for a full copy on the gateway, and on a large registry
-   it takes a while. A snapshot is an ordinary file: opening it anywhere is
+   Write it to a directory on disk, not `/tmp`: many distributions mount
+   `/tmp` as a tmpfs, which holds the whole copy in memory beside the running
+   gateway. It needs free space for a full copy, and on a large registry it
+   takes a while. A snapshot is an ordinary file: opening it anywhere is
    harmless.
 
 ## Recovering a corrupted registry
@@ -850,7 +852,7 @@ On the gateway host:
    **Leave `registry.db-wal` where it is**: it holds committed transactions
    not yet written into the database, and SQLite rebuilds the index from it.
 5. **Check, then start.** `sqlite3 ~/.hundredfold/sessions/registry.db 'pragma quick_check'`
-   must print `ok` (this open also folds the WAL into the database). Then
+   must print `ok` (closing that connection also folds the WAL into the database). Then
    start the gateway and confirm `/api/status` reports the database `ok`.
    Sessions that were running are marked interrupted and resume as after any
    restart.
