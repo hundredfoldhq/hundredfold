@@ -6,7 +6,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 // The harness first: its mocks (the gateway, the API, the sidebar) must be in place before the page loads.
-import { apiMocks, chatTabsMock, gateway, renderRoute, sessionIds } from './multi-pane-page-harness'
+import { apiMocks, chatTabsMock, gateway, renderRoute, seededChatTabs, sessionIds } from './multi-pane-page-harness'
 import { WorkspaceShell } from '@/components/shell/workspace-shell'
 import MorePage from '@/routes/more/page'
 import ChatPageWrapper from '../page'
@@ -208,5 +208,22 @@ describe('the phone holds every kind of tab in one strip', () => {
     act(() => { setViewport(1440, 900); window.dispatchEvent(new Event('resize')) })
     await waitFor(() => expect([...chatPanes()].sort()).toEqual(['a', 'b', 'c']))
     expect(storedTabs()).toEqual(desktop)
+  })
+
+  it('opens New chat as a tab of the layout, in front, its composer the one pane', async () => {
+    // The open-chats list as the app has it on a chat's address: that chat, opened.
+    chatTabsMock.tabs = seededChatTabs().filter((tab) => tab.sessionId === 'a')
+    seedLayout([{ tabs: ['a', 'app:settings'], activeTab: 'a' }])
+    renderRoute('/?session=a')
+    await waitFor(() => expect(chatPanes()).toEqual(['a']))
+    await waitFor(() => expect(stripIds()).toEqual(['app:settings', 'a']))
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'New chat' })[1])
+
+    await waitFor(() => expect(activeStripTab()).toMatch(/^new:/))
+    expect(stripIds()).toEqual(['app:settings', 'a', activeStripTab()])
+    expect(focusedGroup(stored())!.activeTab).toBe(activeStripTab())
+    await waitFor(() => expect(chatPanes()).toEqual(['new']))
+    expect(document.querySelector('[data-chat-mobile-header]')!.textContent).toContain('New chat')
   })
 })

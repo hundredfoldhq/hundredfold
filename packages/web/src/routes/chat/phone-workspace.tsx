@@ -132,7 +132,8 @@ export function usePhoneWorkspace(args: PhoneWorkspaceArgs) {
     strip,
     back,
     showsBottomBar: mobile && (onList || keepsBottomBar(frontId)),
-    title: frontDoc && frontId ? tabTitle(frontId, front?.state) : null,
+    /** The header's title for a tab in front that is no chat; null for a chat, whose own title the page knows. */
+    title: mobile && !onList && frontId && (frontDoc || isNewChatTabId(frontId)) ? tabTitle(frontId, front?.state) : null,
   }
 }
 

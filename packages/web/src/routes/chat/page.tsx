@@ -175,8 +175,6 @@ function ChatPage() {
   const openListFromEdge = useCallback((next: boolean) => { if (next && !chatsSection) pickSection(CHATS_SECTION); else setListOpenFromDrag(next) }, [chatsSection, pickSection, setListOpenFromDrag])
   // The ribbon's list toggle, from a page section, is the way back to Chats.
   const toggleSidebar = useCallback(() => { if (chatsSection) toggleList(); else pickSection(CHATS_SECTION) }, [chatsSection, pickSection, toggleList])
-  // Mobile: pop from the thread back to the chat list (the tab bar's Chat screen).
-  const backToList = useCallback(() => { releaseMobilePicker(); setMobileView('sidebar') }, [releaseMobilePicker])
   const [threadPreview, setThreadPreview] = useState<CommsPeekData | null>(() => parseHistoryPreview(location.state))
   const previewHandoffTargetRef = useRef<string | null>(null)
   const previewAbortRef = useRef<AbortController | null>(null)
@@ -506,6 +504,7 @@ function ChatPage() {
   const pinTodoBoard = useTodoBoardTabPinner(pinTodoBoardTab, { hydrated: workingSet.hydrated, failed: sessionListFailed(sessionsQuery) })
   // The Todos tab: opened or shown, and the way back to a chat from it (on a phone, the chat list).
   const newestChatId = useCallback(() => newestVisibleSessionId(sessionsQuery.data), [sessionsQuery.data])
+  // Mobile: pop from the pane back to the chat list (the tab bar's Chat screen), the header's back and the bar's Chat alike.
   const showPhoneList = useCallback(() => {
     releaseMobilePicker()
     setMobileView('sidebar')
@@ -919,8 +918,7 @@ function ChatPage() {
       pendingNavRef.current = null
       navigate('/', { replace: true })
     }
-    // When at.kind === 'file', leave selectedId untouched — we render FileView
-    // instead of ChatPane, but the underlying session selection is preserved.
+    // A file tab of the open-chats list leaves selectedId untouched: the underlying session selection is preserved.
   }, [chatTabs.hydrated, chatTabs.activeTab, selectedId, handleSelect, navigate])
 
   const cliModeAvailable = !sessionMeta?.engine || engineRegistry?.engines?.[sessionMeta.engine]?.supportsPty === true
@@ -1010,8 +1008,9 @@ function ChatPage() {
   )
   // The conversation title — slim inline (desktop) / centered nav bar (mobile).
   const headerEmployees = orgQuery.data?.employees
-  const docTitle = viewport.mobile ? phone.title : todosFocused ? TODOS_TAB_TITLE : null
-  const headerTitle = frontIsDoc && docTitle ? docTitle : chatHeaderTitle({ focusedSessionId, meta: sessionMeta, sessions: sessionsQuery.data, employees: headerEmployees })
+  // A phone names the tab in front when it is no chat (a page, the board, a file, a new chat's composer).
+  const tabHeaderTitle = viewport.mobile ? phone.title : todosFocused ? TODOS_TAB_TITLE : null
+  const headerTitle = tabHeaderTitle ?? chatHeaderTitle({ focusedSessionId, meta: sessionMeta, sessions: sessionsQuery.data, employees: headerEmployees })
   // A composer pane keeps its key through its first send, so the pick follows the chat it becomes until
   // the chat's own meta lands; any other pane's key retires it.
   const onComposerPane = paneKey.startsWith('__new__')
@@ -1081,7 +1080,7 @@ function ChatPage() {
             hideOnMobile={onMobileList}
             title={headerTitle} subtitle={frontIsDoc ? undefined : chatHeaderEmployeeLine(headerTitle, headerEmployee)} chatId={frontIsDoc ? (viewport.mobile ? phone.frontId : TODOS_TAB_ID) : focusedSessionId}
             backTo={phone.back ?? backTo}
-            onBack={backToList}
+            onBack={showPhoneList}
             onNew={handleNewChat}
             moreMenu={moreMenu}
             mobileWorkingSet={phone.strip}
