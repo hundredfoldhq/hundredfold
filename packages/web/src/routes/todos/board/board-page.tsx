@@ -799,7 +799,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
             ) : filteredEmpty ? (
               <FilteredEmptyCard count={filterCount} onClear={clearAllFilters} />
             ) : (
-            <div className={`flex min-h-full items-start gap-3 px-10 pb-8 pt-5 max-[700px]:w-max max-[700px]:px-4 max-[700px]:pt-3 ${embedded ? TAB_COLUMNS : ""}`}>
+            <div className={`flex min-h-full items-stretch gap-3 px-10 pb-8 pt-5 max-[700px]:w-max max-[700px]:items-start max-[700px]:px-4 max-[700px]:pt-3 ${embedded ? TAB_COLUMNS : ""}`}>
               {visibleStatuses.map((status) => columnFor(status))}
               {CLOSED_STATUSES.some(listStatusInScope) && (closedOpen ? (
                 <section
