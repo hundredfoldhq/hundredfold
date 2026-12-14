@@ -77,6 +77,38 @@ function useUrlOvertake(selectedId: string | null) {
   return { overtake, awaitingUrl, aheadOfUrl }
 }
 
+/** What the pane is committed to; a commit the hold made also carries the chat committed before it. */
+interface PaneCommit {
+  id: string | null
+  held?: string | null
+}
+
+/** A hold's commit for a chat the selection has since left. */
+function heldPastSelection(commit: PaneCommit, selectedId: string | null): boolean {
+  return commit.held !== undefined && commit.id !== selectedId
+}
+
+/** The chat the pane shows: a hold's commit for a chat the selection has since left stands in for the one before it. */
+function shownChat(commit: PaneCommit | null, selectedId: string | null): string | null {
+  if (!commit) return null
+  return heldPastSelection(commit, selectedId) ? commit.held ?? null : commit.id
+}
+
+/** The selection the pane is holding for, while it still shows the chat it committed (not a commit ahead of the URL). */
+function heldFor(committedId: string | null, selectedId: string | null, aheadOfUrl: boolean): string | null {
+  return committedId !== null && selectedId !== null && committedId !== selectedId && !aheadOfUrl ? selectedId : null
+}
+
+function heldAndShown(commit: PaneCommit, selectedId: string | null): boolean {
+  return commit.held !== undefined && commit.id === selectedId
+}
+
+/** Only a move between two sessions has a transcript worth holding: an uncommitted pane has nothing on screen, a
+ *  composer has nothing to lose, and a destination already warm paints at once. */
+function commitsAtOnce(commit: PaneCommit | null, selectedId: string): boolean {
+  return !commit || commit.id === null || Boolean(readPrefetchedLiveSessionSnapshot(selectedId))
+}
+
 /**
  * The selection the PANE shows, which deliberately lags the URL.
  *
@@ -106,9 +138,13 @@ export function useCommittedSelection(
 ): CommittedSelection {
   // `null` means nothing has been committed yet, which is distinct from having
   // committed the composer (`{ id: null }`).
-  const [commit, setCommit] = useState<{ id: string | null } | null>(
+  const [commit, setCommit] = useState<PaneCommit | null>(
     () => (awaitingSelection ? null : { id: selectedId }),
   )
+  // A hold's warm-up can settle in the same batch as the selection moving on
+  // (the cleanup that would cancel it runs only once that render commits): its
+  // chat is no longer the selection, so the pane stays on the chat it showed.
+  const committedId = shownChat(commit, selectedId)
   const { overtake, awaitingUrl, aheadOfUrl } = useUrlOvertake(selectedId)
   const commitWithoutHold = useCallback((sessionId: string) => {
     overtake()
@@ -116,18 +152,18 @@ export function useCommittedSelection(
   }, [overtake])
 
   useEffect(() => {
+    // Shown: what it held is no longer where a later move falls back to.
+    if (commit && heldAndShown(commit, selectedId)) return setCommit({ id: commit.id })
     if (awaitingUrl()) return
     if (awaitingSelection) return
     if (commit && commit.id === selectedId) return
-    // Only a move between two sessions has a transcript worth holding: an
-    // uncommitted pane has nothing on screen, and a composer has nothing to lose.
-    if (!commit || commit.id === null || selectedId === null || readPrefetchedLiveSessionSnapshot(selectedId)) {
+    if (selectedId === null || commitsAtOnce(commit, selectedId)) {
       setCommit({ id: selectedId })
       return
     }
     let cancelled = false
     const commitTarget = () => {
-      if (!cancelled) setCommit({ id: selectedId })
+      if (!cancelled) setCommit({ id: selectedId, held: committedId })
     }
     const controller = new AbortController()
     // A failed warm still commits: the destination then takes the ordinary cold
@@ -139,8 +175,8 @@ export function useCommittedSelection(
       cancelled = true
       controller.abort()
     }
-  }, [selectedId, awaitingSelection, commit, awaitingUrl])
+  }, [selectedId, awaitingSelection, commit, committedId, awaitingUrl])
 
-  const held = Boolean(commit && commit.id !== null && selectedId !== null && commit.id !== selectedId && !aheadOfUrl && !awaitingSelection)
-  return { committedId: commit?.id ?? null, awaitingOpen: !commit, commitWithoutHold, heldId: held ? selectedId : null }
+  // Held, from the chat the pane shows (the fallback above included), not from the commit's own id.
+  return { committedId, awaitingOpen: !commit, commitWithoutHold, heldId: awaitingSelection ? null : heldFor(committedId, selectedId, aheadOfUrl) }
 }
