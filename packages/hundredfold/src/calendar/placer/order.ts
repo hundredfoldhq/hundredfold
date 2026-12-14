@@ -11,7 +11,7 @@ import { addDays, toMin } from "./zone.js"
 /** A Todo with its times resolved against the owner's zone. */
 export interface Job {
   todo: PlacerTodo
-  /** Remaining minutes, on the grid. */
+  /** Remaining minutes. Only what is placed is rounded to the grid. */
   need: number
   minChunk: number
   dailyCap: number | null
@@ -37,7 +37,7 @@ export function makeJob(calendar: Calendar, todo: PlacerTodo): Job {
   const estimate = todo.estimateMin ?? settings.defaultEstimateMin
   return {
     todo,
-    need: ceilGrid(Math.max(0, estimate - todo.progressMin)),
+    need: Math.max(0, estimate - todo.progressMin),
     minChunk: Math.max(GRID_MIN, ceilGrid(todo.minChunkMin ?? settings.defaultMinChunkMin)),
     dailyCap: todo.dailyCapMin === null ? null : floorGrid(todo.dailyCapMin),
     notBefore: todo.start ? startsAt(calendar, todo.start) : -Infinity,
@@ -88,6 +88,14 @@ interface Tier {
 }
 
 /**
+ * A hard deadline may leave its schedule only when the deadline is within reach:
+ * with weeks still to come after `until`, there is no call to (FR-024).
+ */
+export function mayStretch(job: Job, until: number): job is Job & { dueAt: number } {
+  return job.hard && job.dueAt !== null && job.dueAt <= until
+}
+
+/**
  * Where to look, in order. A hard deadline tries its own schedule, then the
  * buffer time inside it, then the owner's other schedules, then any free time
  * before the deadline (FR-024); only then does it run late, like a soft one.
@@ -96,14 +104,14 @@ function tiersFor(calendar: Calendar, job: Job, until: number): Tier[] {
   const own = { schedule: job.todo.scheduleId }
   const from = Math.max(calendar.earliest, job.notBefore)
   const inside = (name: TierName, start: number, end: number): Tier => ({ name, hours: own, from: start, to: end, buffered: true })
-  if (!job.hard || job.dueAt === null) return [inside("schedule", from, until)]
-  const due = Math.min(job.dueAt, until)
+  if (!mayStretch(job, until)) return [inside("schedule", from, until)]
+  const due = job.dueAt
   return [
     inside("schedule", from, due),
     { ...inside("buffer", from, due), buffered: false },
     { name: "outside", hours: "any", from, to: due, buffered: false },
     { name: "anytime", hours: "all", from, to: due, buffered: false },
-    inside("schedule", Math.max(from, job.dueAt), until),
+    inside("schedule", Math.max(from, due), until),
   ]
 }
 

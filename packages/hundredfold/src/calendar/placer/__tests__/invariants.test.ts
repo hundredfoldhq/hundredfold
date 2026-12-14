@@ -30,8 +30,9 @@ function span(random: Random, days: number, longest: number) {
 }
 
 function randomTodo(random: Random, id: string): PlacerTodo {
+  // Some deadlines fall past the horizon.
   const deadline = random.chance(0.6)
-    ? { due: { at: toInstant(when(random, 20)) }, kind: random.pick(["soft", "hard"] as const) }
+    ? { due: { at: toInstant(when(random, random.chance(0.2) ? 60 : 20)) }, kind: random.pick(["soft", "hard"] as const) }
     : null
   return todo(id, {
     priority: random.int(0, 3),
@@ -52,10 +53,22 @@ function randomTodo(random: Random, id: string): PlacerTodo {
 function randomBlock(random: Random, id: string, todoId: string): PlacerBlock {
   const [start, end] = span(random, 9, 180)
   const pinned = random.chance(0.15)
-  return { id, todoId, start, end, source: pinned ? "person" : "placer", pinned, doneMin: random.chance(0.05) ? 5 : 0 }
+  const source = !pinned ? "placer" : random.pick(["person", "google"] as const)
+  // Google and marked work are not held to the 5-minute grid.
+  const offGrid = source === "google" ? toInstant(toMin(end) + random.int(1, 4)) : end
+  return { id, todoId, start, end: offGrid, source, pinned, doneMin: random.chance(0.05) ? random.int(1, 30) : 0 }
 }
 
-function randomCalendar(seed: number): { input: PlacerSnapshot; now: string } {
+/** A fixed block as an earlier run left it, at the fixed time or since outdated. */
+function fixedBlock(random: Random, item: PlacerTodo): PlacerBlock[] {
+  if (!item.fixed || random.chance(0.4)) return []
+  const start = toMin(item.fixed.start) + random.pick([0, 0, 30, -60])
+  const end = start + random.pick([item.fixed.durationMin, 45])
+  const times = { start: toInstant(start), end: toInstant(end) }
+  return [{ id: `f-${item.id}`, todoId: item.id, ...times, source: "fixed", pinned: true, doneMin: 0 }]
+}
+
+function randomCalendar(seed: number): { input: PlacerSnapshot; now: string; later: string } {
   const random = seeded(seed)
   const many = <T>(count: number, make: (i: number) => T) => Array.from({ length: count }, (_, i) => make(i))
   const todos = many(random.int(1, 12), (i) => randomTodo(random, `t${i}`))
@@ -67,7 +80,10 @@ function randomCalendar(seed: number): { input: PlacerSnapshot; now: string } {
       busy(`b${i}`, ...span(random, 3, 90), { repeat: random.chance(0.5) ? { freq: "daily", interval: random.int(1, 3) } : null }),
     ),
     overrides: random.chance(0.3) ? [{ date: "2027-03-26", kind: "stop_early", ranges: [["09:00", "12:00"]] }] : [],
-    blocks: many(random.int(0, 8), (i) => randomBlock(random, `k${i}`, random.pick(todos).id)),
+    blocks: [
+      ...many(random.int(0, 8), (i) => randomBlock(random, `k${i}`, random.pick(todos).id)),
+      ...todos.flatMap((item) => fixedBlock(random, item)),
+    ],
     buffers: {
       beforeMeetingMin: random.pick([0, 15]),
       afterMeetingMin: random.pick([0, 10]),
@@ -76,16 +92,19 @@ function randomCalendar(seed: number): { input: PlacerSnapshot; now: string } {
       breakMin: 15,
     },
   })
-  return { input, now: toInstant(BASE + random.int(0, 2) * 1440 + random.int(0, 287) * 5) }
+  const now = BASE + random.int(0, 2) * 1440 + random.int(0, 287) * 5
+  return { input, now: toInstant(now), later: toInstant(now + random.int(1, 900)) }
 }
 
 /** What the placer may move: not started, not pinned, nothing marked done on it. */
-const movable = (block: PlacerBlock, now: string) => !block.pinned && block.doneMin === 0 && block.start >= now
+const movable = (block: PlacerBlock, now: string) =>
+  !block.pinned && block.source !== "fixed" && block.doneMin === 0 && block.start >= now
 
 const asSpan = (block: PlacerBlock): Span => ({ start: toMin(block.start), end: toMin(block.end) })
 
 function brokenByPlacement(calendar: Calendar, job: Job, block: Span): string[] {
-  const inTime = job.hard && job.dueAt !== null && block.end <= job.dueAt
+  // Rules stretch only for a deadline within reach.
+  const inTime = job.hard && job.dueAt !== null && job.dueAt <= calendar.horizonEnd && block.end <= job.dueAt
   const found: [string, boolean][] = [
     ["off the grid", block.start % 5 !== 0 || block.end % 5 !== 0],
     ["in the past", block.start < calendar.earliest],
@@ -105,7 +124,7 @@ function untouchable(calendar: Calendar, input: PlacerSnapshot, plan: PlacerSnap
   const inTheWay = (block: PlacerBlock) => [
     ...calendar.meetings,
     ...calendar.away,
-    ...plan.blocks.filter((other) => other.todoId !== block.todoId && !manual(other)).filter((other) => !movable(other, now)).map(asSpan),
+    ...plan.blocks.filter((other) => other.id !== block.id && !movable(other, now)).map(asSpan),
     ...input.blocks.filter((other) => other.id !== block.id && manual(other)).map(asSpan),
   ]
   return input.blocks
@@ -114,12 +133,32 @@ function untouchable(calendar: Calendar, input: PlacerSnapshot, plan: PlacerSnap
     .map((block) => `manual ${block.id} ${block.start} was not left alone`)
 }
 
+/** Daily caps hold, and a Todo that wants one block gets at most one new one. */
+function chunkRules(calendar: Calendar, plan: PlacerSnapshot, jobs: Map<string, Job>, added: Map<string, string[]>): string[] {
+  return [...added].flatMap(([todoId, starts]) => {
+    const job = jobs.get(todoId)!
+    const found = job.todo.noChunks && starts.length > 1 ? [`${todoId} wants one block and got ${starts.length}`] : []
+    for (const start of starts) {
+      const day = calendar.zone.dateOf(toMin(start))
+      const minutes = plan.blocks
+        .filter((block) => block.todoId === todoId && calendar.zone.dateOf(toMin(block.start)) === day)
+        .filter((block) => toMin(block.end) > calendar.now)
+        .reduce((sum, block) => sum + toMin(block.end) - toMin(block.start), 0)
+      if (job.dailyCap !== null && minutes > job.dailyCap) found.push(`${todoId} has ${minutes} min on ${day}, over its cap`)
+    }
+    return found
+  })
+}
+
 /** Each fixed time still ahead has its block. */
 function fixedTimes(input: PlacerSnapshot, plan: PlacerSnapshot, now: string): string[] {
   return input.todos.flatMap(({ id, closed, fixed }) => {
     if (closed || !fixed || toMin(fixed.start) + fixed.durationMin <= toMin(now)) return []
-    const own = plan.blocks.filter((block) => block.todoId === id && block.source === "fixed")
-    return own.length === 1 && own[0].start === fixed.start ? [] : [`${id} has ${own.length} blocks for its fixed time`]
+    // Blocks of an earlier fixed time that already started stay as history.
+    const own = plan.blocks.filter((block) => block.todoId === id && block.source === "fixed" && toMin(block.end) > toMin(now))
+    const current = own.filter((block) => block.start === fixed.start)
+    const rivals = own.filter((block) => block !== current[0] && block.start >= now)
+    return current.length === 1 && rivals.length === 0 ? [] : [`${id} has ${own.length} blocks for its fixed time`]
   })
 }
 
@@ -130,7 +169,8 @@ function violations(input: PlacerSnapshot, now: string, mode: PlaceMode): string
   const result = place(input, now, mode)
   const plan = applied(input, result)
   const found: string[] = []
-  for (const block of input.blocks.filter((other) => !movable(other, now))) {
+  // Fixed blocks follow their Todo's fixed time; `fixedTimes` checks them.
+  for (const block of input.blocks.filter((other) => !movable(other, now) && other.source !== "fixed")) {
     const closedFuture = jobs.get(block.todoId)!.todo.closed && block.start >= now
     const after = plan.blocks.find((other) => other.id === block.id)
     if (!closedFuture && JSON.stringify(after) !== JSON.stringify(block)) found.push(`held ${block.id} changed`)
@@ -142,11 +182,16 @@ function violations(input: PlacerSnapshot, now: string, mode: PlaceMode): string
     if (hit || clash) found.push(`${block.id} ${block.start} overlaps ${hit ? "busy time" : "a block"}`)
   }
   // A fixed time is where its owner put it, schedule or not.
+  const added = new Map<string, string[]>()
   for (const add of result.adds.filter((item) => item.source === "placer")) {
+    added.set(add.todoId, [...(added.get(add.todoId) ?? []), add.start])
     for (const name of brokenByPlacement(calendar, jobs.get(add.todoId)!, { start: toMin(add.start), end: toMin(add.end) })) {
       found.push(`added ${add.todoId} ${add.start} is ${name}`)
     }
   }
+  found.push(...chunkRules(calendar, plan, jobs, added))
+  const unexplained = [...result.adds, ...result.moves, ...result.removes].filter((change) => !change.reason)
+  found.push(...unexplained.map((change) => `a change to ${change.todoId} has no reason`))
   const again = place(plan, now, mode)
   for (const change of [...again.adds, ...again.moves, ...again.removes]) {
     found.push(`second run changes ${change.todoId} ${"start" in change ? change.start : ""}: ${change.reason}`)
@@ -158,8 +203,11 @@ describe("hard rules on random calendars", () => {
   it.each(["repair", "replan"] as const)("%s breaks none of them", { timeout: 60_000 }, (mode) => {
     const failures: string[] = []
     for (let seed = 1; seed <= 300; seed++) {
-      const { input, now } = randomCalendar(seed)
+      const { input, now, later } = randomCalendar(seed)
       failures.push(...violations(input, now, mode).map((line) => `seed ${seed}: ${line}`))
+      // Then the same calendar once time has passed over the plan.
+      const planned = applied(input, place(input, now, mode))
+      failures.push(...violations(planned, later, mode).map((line) => `seed ${seed} later: ${line}`))
     }
     expect(failures.slice(0, 12)).toEqual([])
   })

@@ -98,7 +98,7 @@ export function applied(input: PlacerSnapshot, result: PlacerResult): PlacerSnap
       return move ? { ...existing, start: move.start, end: move.end } : existing
     })
   const added = result.adds.map((add, index) =>
-    block(`new-${input.blocks.length}-${index}`, add.todoId, add.start, add.end, { source: add.source, pinned: add.source === "fixed" }),
+    block(`new-${input.blocks.length}-${index}-${add.start}`, add.todoId, add.start, add.end, { source: add.source, pinned: add.source === "fixed" }),
   )
   return { ...input, blocks: [...kept, ...added] }
 }

@@ -10,9 +10,11 @@
 
 import { ceilGrid, type Calendar } from "./free.js"
 import { covers, overlaps, type Span } from "./intervals.js"
-import { byUrgency, fill, makeJob, Workload, type Filling, type Job, type Placement } from "./order.js"
+import { byUrgency, fill, makeJob, mayStretch, Workload, type Filling, type Job, type Placement } from "./order.js"
 import type { BlockSource, PlaceMode, PlacerBlock } from "./types.js"
 import { formatDay, toMin } from "./zone.js"
+
+const DAY_MIN = 24 * 60
 
 export interface PlanBlock extends Span {
   /** null for a block this pass adds. */
@@ -112,20 +114,40 @@ function goneReason({ todo }: Job): string {
   return todo.fixed ? "Fixed time changed" : "Fixed time cleared"
 }
 
+/**
+ * Which of a Todo's fixed blocks stands for its fixed time: the exact one; else
+ * a running one the new time overlaps, or one of the same start now made to
+ * last past `now`; else the first not started. An ended block keeps its start.
+ */
+function currentFixed(own: readonly PlanBlock[], want: Span, now: number): PlanBlock | undefined {
+  const stillOn = (block: PlanBlock) => block.end > now || (block.start === want.start && want.end > now)
+  return (
+    own.find((block) => block.start === want.start && block.end === want.end) ??
+    own.find((block) => block.start < now && overlaps(block, want) && stillOn(block)) ??
+    own.find((block) => block.start >= now)
+  )
+}
+
+function settleFixed(state: State, job: Job, current: PlanBlock, want: Span): void {
+  const { now } = state.calendar
+  if (current.start === want.start && current.end === want.end) keep(state, current)
+  else if (want.end > now || current.start < now) keep(state, { ...current, ...want, reason: "Fixed time changed" })
+  else release(state, current, goneReason(job))
+}
+
 /** A fixed-time Todo has exactly one block, at its time (FR-012). */
 function placeFixed(state: State, job: Job, own: PlanBlock[]): void {
   const { now } = state.calendar
   const want = fixedSpan(job)
-  const match = own.find((block) => block.start === want?.start && block.end === want.end)
-  // Started blocks are history: kept even when the fixed time has since changed.
-  const settled = own.filter((block) => block === match || block.start < now)
-  settled.forEach((block) => keep(state, block))
-  const [stale, ...extra] = own.filter((block) => !settled.includes(block))
-  extra.forEach((block) => release(state, block, goneReason(job)))
-  const wanted = want && !match && want.end > now ? want : null
-  if (stale && wanted) keep(state, { ...stale, ...wanted, reason: "Fixed time changed" })
-  else if (stale) release(state, stale, goneReason(job))
-  else if (wanted) addFixed(state, job, wanted)
+  const current = want ? currentFixed(own, want, now) : undefined
+  for (const block of own.filter((other) => other !== current)) {
+    // Other started blocks are history: kept even when the fixed time has since changed.
+    if (block.start < now) keep(state, block)
+    else release(state, block, goneReason(job))
+  }
+  if (!want) return
+  if (current) settleFixed(state, job, current, want)
+  else if (want.end > now) addFixed(state, job, want)
 }
 
 /** Why a block can no longer stay where it is, whatever else it obeys. */
@@ -141,7 +163,9 @@ function collision(state: State, block: Span): string | null {
 function brokenRule(state: State, job: Job, block: Span): string | null {
   const { calendar } = state
   if (block.start < job.notBefore) return "Was before the start date"
-  if (job.hard && job.dueAt !== null && block.end <= job.dueAt) return null
+  if (mayStretch(job, state.options.until(job)) && block.end <= job.dueAt) return null
+  // Hours past the window were never worked out, so there is nothing to judge by.
+  if (block.end > calendar.end) return null
   if (!covers(calendar.scheduleSpans(job.todo.scheduleId), block)) return "Was outside its schedule"
   if (calendar.buffers.some((span) => overlaps(span, block))) return "Was in a meeting's buffer"
   return null
@@ -219,14 +243,17 @@ function rejoin(state: State, job: Job): void {
   const blocks = trimmable(state, job)
   if (blocks.length === 0 || blocks.some((block) => isFrozen(state.calendar, block))) return
   const others = ownBlocks(state, job).filter((block) => !blocks.includes(block))
-  const want = job.need - plannedMin(state.calendar, others)
-  if (blocks.length === 1 && blocks[0].end - blocks[0].start === want) return
+  const want = ceilGrid(Math.max(0, job.need - plannedMin(state.calendar, others)))
+  // With nothing left, or one block long enough, `cutExcess` trims where the block is.
+  if (want === 0 || (blocks.length === 1 && blocks[0].end - blocks[0].start >= want)) return
   blocks.forEach((block) => drop(state, block, "Re-placed as one block"))
 }
 
 /**
  * A short block can stay only as the final remainder (FR-023): none can while
- * work is still waiting to be placed, and only the last one can otherwise.
+ * work is still waiting to be placed, and otherwise one can, the latest of the
+ * short ones. It need not be the latest block: the remainder takes the earliest
+ * free time like any other piece.
  */
 function dropShort(state: State, job: Job): void {
   const smallest = Math.min(job.minChunk, job.dailyCap ?? Infinity)
@@ -244,7 +271,8 @@ function cutExcess(state: State, job: Job): void {
   for (const block of trimmable(state, job).reverse()) {
     if (excess <= 0) return
     const length = block.end - block.start
-    const shorter = ceilGrid(Math.max(0, length - excess))
+    // Rounding up must not lengthen a block that is off the grid.
+    const shorter = Math.min(length, ceilGrid(Math.max(0, length - excess)))
     if (shorter === 0) drop(state, block, "Nothing left to schedule")
     else block.end = block.start + shorter
     if (shorter > 0 && shorter < length) block.reason = "Shortened: less work left"
@@ -280,8 +308,8 @@ function reasonFor(state: State, job: Job, { tier, end }: Placement): string {
 function fillJob(state: State, job: Job, work: Workload, left: Map<string, number>): void {
   if (!job.schedulable) return
   const own = ownBlocks(state, job)
-  const need = job.need - plannedMin(state.calendar, own)
-  if (need <= 0) return
+  const need = ceilGrid(Math.max(0, job.need - plannedMin(state.calendar, own)))
+  if (need === 0) return
   const filling: Filling = { job, left: need, used: dayUse(state.calendar, own) }
   for (const placed of fill(state.calendar, work, filling, state.options.until(job))) {
     const { start, end } = placed
@@ -306,7 +334,8 @@ export function runPass(calendar: Calendar, options: PassOptions): Pass {
   acceptMovable(state, jobs)
   jobs.forEach((job) => trim(state, job))
   const work = new Workload(gap)
-  state.kept.filter((block) => unfinished(calendar, block)).forEach((block) => work.add(block))
+  // Blocks ended within the last day too: a break or a gap is still owed after them (FR-025).
+  state.kept.filter((block) => block.end > calendar.now - DAY_MIN).forEach((block) => work.add(block))
   const left = new Map<string, number>()
   jobs.forEach((job) => fillJob(state, job, work, left))
   return { blocks: state.kept, released: state.released, left, jobs }
