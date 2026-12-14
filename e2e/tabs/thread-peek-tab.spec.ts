@@ -95,7 +95,8 @@ test('on the phone a delegation card opens the child chat as a preview tab in th
   await expect(stripTab).toHaveAttribute('aria-selected', 'true')
   await expect(stripTab.locator('[data-pane-tab-title]')).toHaveClass(/\bitalic\b/)
   await expect(page.locator(`[data-chat-pane-session="${reviewer}"]`)).toBeVisible()
-  await expect(page.locator('[data-chat-pane-session]')).toHaveCount(1)
+  // One pane on screen: the child's. (A chat the phone keeps mounted out of sight does not count.)
+  await expect(page.locator('[data-chat-pane-session]:visible')).toHaveCount(1)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.screenshot({ path: artifactPath('14-phone-thread-peek-preview-tab.png') })
 
