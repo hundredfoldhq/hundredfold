@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react"
+import { MemoryRouter } from "react-router-dom"
 import { describe, expect, it, vi } from "vitest"
 
 import type { WorkItemStatusWire, WorkItemTreeNodeWire } from "@/lib/api"
@@ -23,6 +24,7 @@ function renderSection(children: WorkItemTreeNodeWire[], parentDepth = 0, tabHos
   const onAddSubTask = vi.fn()
   const onViewBoard = vi.fn()
   render(
+    <MemoryRouter>
     <TodoBoardTabContext.Provider value={tabHost ? () => true : null}>
     <SubTasksSection
       node={{ ...child("TSK-12"), depth: 0, parentId: null, children }}
@@ -36,7 +38,8 @@ function renderSection(children: WorkItemTreeNodeWire[], parentDepth = 0, tabHos
       onAddSubTask={onAddSubTask}
       onViewBoard={onViewBoard}
     />
-    </TodoBoardTabContext.Provider>,
+    </TodoBoardTabContext.Provider>
+    </MemoryRouter>,
   )
   return { onAddSubTask, onViewBoard }
 }
