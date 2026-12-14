@@ -38,6 +38,13 @@ function refreshAfterAnswer(queryClient: ReturnType<typeof useQueryClient>, deci
   if (lists) void queryClient.invalidateQueries({ queryKey: ["work-items"] })
 }
 
+/** Whether two wire objects are the same decision in the same state: a refetch makes a new object with the same content. */
+function sameDecision(a: DecisionWire, b: DecisionWire): boolean {
+  if (a === b) return true
+  const outcome = (d: DecisionWire) => [d.state, d.answer?.at, d.answer?.option, d.withdrawn?.at, d.viewer.canAnswer].join("|")
+  return a.id === b.id && outcome(a) === outcome(b)
+}
+
 /** What one failed attempt leaves on the card: the decision to draw and the notice beside it. A 409 is not an error:
  *  the server's decision is the truth, and the card shows it with the choice that lost. */
 function afterRefusal(error: unknown, base: DecisionWire, shown: DecisionWire, tried: TriedAnswer): { decision: DecisionWire; notice: DecisionNotice } {
@@ -60,8 +67,10 @@ export function useAnswerDecision(base: DecisionWire, surface: DecisionSurfaceWi
   const [seen, setSeen] = useState<{ base: DecisionWire; decision: DecisionWire; notice: DecisionNotice | null } | null>(null)
   const [pending, setPending] = useState(false)
 
-  const current = seen && seen.base === base ? seen : null
-  const decision = current?.decision ?? base
+  // What the card holds stays while the surface still shows the decision it was drawn from, or the server's own word
+  // that a refusal returned: the refetch a 409 triggers hands back an equal copy of it, and the notice must outlive that.
+  const current = seen && (sameDecision(seen.base, base) || sameDecision(seen.decision, base)) ? seen : null
+  const decision = current ? (sameDecision(seen!.decision, base) ? base : seen!.decision) : base
 
   const send = useCallback(
     async (input: { option: number } | { text: string }, tried: TriedAnswer) => {

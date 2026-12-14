@@ -14,6 +14,8 @@ import { NeedsYouDecisionEntry } from "@/routes/todos/needs-you-decision"
 import { BoardCard } from "@/routes/todos/board/card"
 import { CommentsSection } from "@/routes/todos/task-page/activity"
 import { PropsRail } from "@/routes/todos/task-page/props-rail"
+import { ChipCluster } from "@/routes/todos/task-page/chip-cluster"
+import { DecisionCard } from "../decision-card"
 import { answered, decision, jsonResponse } from "./fixtures"
 import { blockedStatusText, DecisionStatusRow } from "../decision-status"
 
@@ -91,6 +93,33 @@ describe("a message that carries a decision block", () => {
   })
 })
 
+describe("a decision block the card cannot read", () => {
+  it("keeps the message text, since the card draws nothing and the text is the only way to see the question", () => {
+    const messages: Message[] = [{
+      id: "block-dec_x-1",
+      role: "assistant",
+      content: "How should the export roll out?\n1. A\n2. B",
+      timestamp: 1,
+      blocks: [{ id: "dec_x", type: "decision", version: 1, status: "waiting", payload: { question: "Q", options: [] } as never }],
+    }]
+    render(<QueryClientProvider client={client()}><MemoryRouter><ChatMessages messages={messages} loading={false} /></MemoryRouter></QueryClientProvider>)
+    expect(screen.getByText(/How should the export roll out/)).toBeTruthy()
+    expect(screen.queryByTestId("decision-card-dec_x")).toBeNull()
+  })
+})
+
+describe("who answered", () => {
+  it("a member reads their own answer as you and another person's by name", () => {
+    member.current = { user: { id: "usr_1", displayName: "Priya" }, boards: [] } as never
+    const mine = answered({ answer: { option: 2, label: "Affected tenants first", text: null, by: { name: "Priya" }, surface: "todo", at: "2026-12-14T12:08:00.000Z" } })
+    const view = render(<QueryClientProvider client={client()}><DecisionCard decision={mine} surface="todo" /></QueryClientProvider>)
+    expect(screen.getByTestId("decision-result").textContent).toContain("by you")
+    view.unmount()
+    render(<QueryClientProvider client={client()}><DecisionCard decision={answered({ answer: { ...mine.answer!, by: { name: "Sam" } } })} surface="todo" /></QueryClientProvider>)
+    expect(screen.getByTestId("decision-result").textContent).toContain("by Sam")
+  })
+})
+
 describe("Todo comment thread", () => {
   function thread(wire: ReturnType<typeof decision>) {
     const item = {
@@ -154,6 +183,14 @@ describe("the compact row: board card and Todo page", () => {
     expect(screen.queryAllByRole("button")).toHaveLength(0)
   })
 
+  it("cuts a long question on the board card at three lines and keeps the whole of it as the tooltip", () => {
+    const question = "Q".repeat(280)
+    render(<DecisionStatusRow decision={open(question)} clamp />)
+    const text = screen.getByText(question)
+    expect(text.getAttribute("title")).toBe(question)
+    expect(text.className).toContain("line-clamp-3")
+  })
+
   it("is a row on the board card of a Todo with an open decision, and absent on one without", () => {
     const item = { id: "TSK-9", version: 1, title: "Roll out the export", status: "blocked", assignee: "scout", department: "platform", source: "human", sourceRef: null, createdBy: "operator", parentId: null, rootId: "TSK-9", depth: 0, dueAt: null, labels: [], blocked: false, updatedAt: "2026-12-14T08:00:00.000Z", rank: null } as WorkItemCompactWire
     const props = { byName: new Map(), expanded: false, onToggleTree: () => {}, onOpen: () => {}, onOpenChild: () => {} }
@@ -189,6 +226,13 @@ describe("Todo page status", () => {
 
   it("reads Blocked · Waiting on the operator for a reader who may not", () => {
     expect(rail({ openDecision: open("q?", false) })).toContain("Blocked · Waiting on the operator")
+  })
+
+  it("says it in the status chip at the top of the page too, which is what a phone shows", () => {
+    const workItem = { id: "TSK-12", status: "blocked", priority: 2, assignee: null, humanAssignee: null, createdBy: "operator" } as unknown as WorkItemFullWire
+    const detail = { workItem, spendUsd: 0, events: [], openDecision: open("q?", false) } as unknown as WorkItemDetailWire
+    render(<QueryClientProvider client={client()}><MemoryRouter><ChipCluster detail={detail} byName={new Map()} rowFor={() => undefined} mobile /></MemoryRouter></QueryClientProvider>)
+    expect(screen.getByTestId("chip-status").textContent).toContain("Blocked · Waiting on the operator")
   })
 
   it("keeps the plain status for a blocked Todo that waits on no decision", () => {

@@ -222,7 +222,7 @@ export const BoardCard = memo(function BoardCard({
       </div>
 
       {/* A waiting decision: its question and whose move it is, in words. The board card's own fixed grid takes it as one row. */}
-      {item.openDecision && <DecisionStatusRow decision={item.openDecision} />}
+      {item.openDecision && <DecisionStatusRow decision={item.openDecision} clamp />}
 
       {/* Row 3 — priority, labels, roll-up, sprint. Fixed height so a chip arriving with
        *  enrichment fills the row instead of growing it.

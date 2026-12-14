@@ -7,6 +7,7 @@ import { MessageMedia } from './message-media'
 import { useStickToBottom } from '@/hooks/use-stick-to-bottom'
 import { useMessageTts, stopMessageTts } from './use-message-tts'
 import { ChatBlockInline } from './chat-blocks'
+import { parseDecisionWire } from '@/lib/decision-wire'
 import { blockFallbackContent, isActiveDelegationStatus, type LiveBlockArrival } from '@/lib/blocks'
 import { isToolDone, ToolGroup, type OpenSubagentCard } from './tool-group'
 import { parseTeammateReply, TeammateReply } from './teammate-reply'
@@ -659,8 +660,9 @@ const MessageRow = React.memo(function MessageRow({ msg, index: i, showTimestamp
       || content === (block.title || '').trim()
       || content === (block.summary || '').trim()
   })
-  // A decision block is the whole message: the card says everything its plain-text rendering does.
-  if (isBlockFallbackText || blocks.some((block) => block.type === 'decision')) textContent = ''
+  // A decision block the card can draw is the whole message: the card says everything its plain-text rendering does.
+  // One it cannot read draws nothing, so the text stays as the reader's only way to see the question.
+  if (isBlockFallbackText || blocks.some((block) => block.type === 'decision' && parseDecisionWire(block.payload) !== null)) textContent = ''
 
   // Memoize the expensive formatting — re-runs only when textContent changes.
   // User bubbles render tight lines (a single Enter is a line break, not a

@@ -15,9 +15,12 @@ export function blockedStatusText(decision: Pick<DecisionWire, "viewer"> | null 
 export function DecisionStatusRow({
   decision,
   chip = true,
+  clamp = false,
   className = "",
 }: {
   decision: DecisionWire
+  /** A board card is a fixed grid, so it cuts the question at three lines; the whole of it is the tooltip and the Todo page. */
+  clamp?: boolean
   /** Off where the status line above already says it in the same words (the Todo page's Status row). */
   chip?: boolean
   className?: string
@@ -30,8 +33,13 @@ export function DecisionStatusRow({
           {blockedStatusText(decision)}
         </Badge>
       )}
-      {/* Whole, never cut: the question is what the person has to answer, and the asker keeps it to 300 characters. */}
-      <p className="min-w-0 max-w-full text-[length:var(--text-footnote)] leading-[1.35] text-[var(--text-secondary)] [overflow-wrap:anywhere]">{decision.question}</p>
+      <p
+        title={clamp ? decision.question : undefined}
+        data-clamped={clamp ? "true" : undefined}
+        className={`min-w-0 max-w-full ${clamp ? "line-clamp-3" : ""} text-[length:var(--text-footnote)] leading-[1.35] text-[var(--text-secondary)] [overflow-wrap:anywhere]`}
+      >
+        {decision.question}
+      </p>
     </div>
   )
 }

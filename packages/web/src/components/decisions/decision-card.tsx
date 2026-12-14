@@ -76,9 +76,9 @@ function OptionText({ label, detail, strong }: { label: string; detail?: string;
 
 /** Who answered, as this reader says it: the operator reads "you", a member reads "the operator". */
 function useByWho(by: NonNullable<DecisionWire["answer"]>["by"]): string {
-  const member = useMember() !== null
+  const member = useMember()
   if (by === "operator") return member ? "the operator" : "you"
-  return by.name
+  return member && by.name === member.user.displayName ? "you" : by.name
 }
 
 const WITHDRAWN_COPY: Record<DecisionWithdrawReasonWire, string> = {
@@ -96,7 +96,7 @@ function AnswerResult({ answer }: { answer: NonNullable<DecisionWire["answer"]> 
       <Check aria-hidden size={16} className="mt-0.5 flex-none text-[var(--system-green)]" />
       <span className="min-w-0 [overflow-wrap:anywhere]">
         <strong className="font-[var(--weight-semibold)]">Answered: {answerText(answer)}</strong>
-        , by {by}, at {clock(answer.at)}
+        , by {by}{clock(answer.at) && `, at ${clock(answer.at)}`}
         {answer.surface === "voice" && <span className="text-[var(--text-secondary)]"> · from voice</span>}
       </span>
     </p>
@@ -236,15 +236,23 @@ function OptionRows({ decision, pending, onPick }: { decision: DecisionWire; pen
   )
 }
 
+/** The Todo header's second half: what the decision means for the Todo. A Todo that moved on or closed says so in the result line instead. */
+function todoHint(decision: DecisionWire, todoId: string): string | null {
+  if (!todoId) return null
+  if (decision.state === "open") return `Blocks ${todoId} until answered`
+  const reason = decision.withdrawn?.reason
+  return decision.state === "withdrawn" && reason !== "asker" ? null : `${todoId} is back in progress`
+}
+
 function Head({ decision, surface }: { decision: DecisionWire; surface: DecisionCardSurface }) {
   const name = useAskerName(decision.asker.employee)
   if (surface === "todo") {
     const todoId = decision.target.kind === "todo" ? decision.target.workItemId : ""
-    const hint = decision.state === "open" ? `Blocks ${todoId} until answered` : `${todoId} is back in progress`
+    const hint = todoHint(decision, todoId)
     return (
       <header className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <StateChip decision={decision} />
-        {todoId && <span className="min-w-0 text-[length:var(--text-subheadline)] text-[var(--text-secondary)] [overflow-wrap:anywhere]">{hint}</span>}
+        {hint && <span className="min-w-0 text-[length:var(--text-subheadline)] text-[var(--text-secondary)] [overflow-wrap:anywhere]">{hint}</span>}
       </header>
     )
   }

@@ -194,7 +194,36 @@ describe("Other", () => {
   })
 })
 
+describe("the Todo header", () => {
+  const todo = { kind: "todo" as const, workItemId: "TSK-12", commentId: "wic_1" }
+  const hintFor = (d: ReturnType<typeof decision>) => {
+    const view = renderWithClient(<DecisionCard decision={d} surface="todo" />)
+    const text = view.container.querySelector("header")!.textContent ?? ""
+    view.unmount()
+    return text
+  }
+
+  it("says what the decision does to the Todo, and nothing that contradicts the result line", () => {
+    const withdrawn = (reason: "asker" | "todo-moved" | "todo-closed") => decision({ target: todo, state: "withdrawn", withdrawn: { reason, at: "2026-12-14T12:09:00.000Z" } })
+    expect(hintFor(decision({ target: todo }))).toContain("Blocks TSK-12 until answered")
+    expect(hintFor(answered({ target: todo }))).toContain("TSK-12 is back in progress")
+    expect(hintFor(withdrawn("asker"))).toContain("TSK-12 is back in progress")
+    expect(hintFor(withdrawn("todo-moved"))).not.toContain("back in progress")
+    expect(hintFor(withdrawn("todo-closed"))).not.toContain("back in progress")
+  })
+})
+
 describe("a newer decision from the surface", () => {
+  it("keeps the refusal notice when the refetch it triggered hands back an equal copy of the server's decision", async () => {
+    authFetch.mockResolvedValue(jsonResponse({ error: "x", code: "decision_resolved", decision: answered() }, 409))
+    const view = renderWithClient(<DecisionCard decision={decision()} surface="todo" />)
+    fireEvent.click(screen.getByRole("button", { name: /Choose option 1/ }))
+    await waitFor(() => expect(screen.getByTestId("decision-notice")).toBeTruthy())
+    view.rerenderWith(<DecisionCard decision={JSON.parse(JSON.stringify(answered()))} surface="todo" />)
+    expect(screen.getByTestId("decision-notice").textContent).toContain("Your choice, 1 · Every tenant tonight, was not sent.")
+    expect(screen.getByTestId("decision-result").textContent).toContain("Answered: 2 · Affected tenants first")
+  })
+
   it("replaces what the card holds from an earlier request", async () => {
     authFetch.mockResolvedValue(jsonResponse({ error: "x", code: "decision_resolved", decision: answered() }, 409))
     const open = decision()
