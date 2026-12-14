@@ -15,8 +15,6 @@ export interface PaneTabsBinding {
   keep: (sessionId: string) => void
   /** The document this pane is showing in place of its chat (a file or Todo tab of its group), if any. */
   shownDoc: (paneTabId: string) => DocTabRef | null
-  /** False for the layout's only chat when other tabs sit beside it: they would have nowhere to go. */
-  closable: (sessionId: string) => boolean
   /** The body of a document-only pane (a document dragged out to a pane of its own), by its pane key. */
   renderDocPane?: (paneKey: string) => ReactNode | null
   /** Pins a tab, wherever it is: the strips and title bars, the page's shortcuts and the phone's switcher. */
@@ -76,11 +74,6 @@ export function usePaneTabsShown(): boolean {
 }
 
 const NO_KEEP = () => undefined
-
-export function usePaneClosable(sessionId: string | null): boolean {
-  const binding = useContext(PaneTabsContext)
-  return !sessionId || !binding || binding.closable(sessionId)
-}
 
 export function usePaneShownDoc(paneTabId: string | null): DocTabRef | null {
   const binding = useContext(PaneTabsContext)

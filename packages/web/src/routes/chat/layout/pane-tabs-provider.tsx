@@ -258,7 +258,6 @@ export function PaneTabsProvider({ split, onSelect, onCloseAll, onLeaveRoute, ch
       hasStrips: hasPaneGroup(layout),
       closeAll: onCloseAll,
       keep,
-      closable: (sessionId) => canCloseTab(layout, sessionId),
       pin: split.pin,
       unpin: split.unpin,
       shownDoc: (paneTabId) => {
