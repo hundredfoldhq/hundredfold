@@ -61,7 +61,7 @@ describe("autoStart on the Todo's dispatch config", () => {
     expect(restored.body.dispatchConfig).toMatchObject({ autoStart: true });
   });
 
-  it("is on every compact row, list and detail alike: false only for a Todo that opted out, and it follows the write", async () => {
+  it("is on every operator list row: false only for a Todo that opted out, and it follows the write", async () => {
     const on = (await call("POST", "/api/work-items", { title: "walk may start" })).body.workItem.id as string;
     const off = (await call("POST", "/api/work-items", { title: "walk never starts", autoStart: false })).body.workItem.id as string;
     const flipped = (await call("POST", "/api/work-items", { title: "flipped later" })).body.workItem.id as string;

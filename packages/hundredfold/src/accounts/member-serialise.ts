@@ -15,7 +15,6 @@ import { getSession } from "../sessions/registry.js";
 import { listWorkItemEvents, type WorkItem, type WorkItemEvent, type queryWorkItems } from "../work-items/store.js";
 import { readStopCause } from "../work-items/stop-cause.js";
 import { initDb } from "../shared/db.js";
-import { autoStartOffSet } from "../work-items/auto-start.js";
 import { TODO_ID_PATTERN } from "../work-items/id.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { boardOfTodo, creatorAccess, isClosedStatus, roleAtLeast } from "./member-access.js";
@@ -210,9 +209,10 @@ function memberWaitingOn(waitingOn: readonly string[] | undefined, viewer: Viewe
 
 /** One compact board row for a member. */
 function memberCompact(item: WorkItem, extras: CompactExtras, viewer: Viewer): Record<string, unknown> {
-  // `sessionRef` is a session field: removed, not nulled.
+  // `sessionRef` is a session field and `autoStart` an operator-only dispatch setting (every member-made Todo is
+  // written off): both removed, not nulled, so an absent `autoStart` reads as the default and no row is marked.
   // `scheduledDispatch` names who armed it (an operator's or a session's identity), which a member never reads: removed too.
-  const { sessionRef: _sessionRef, scheduledDispatch: _scheduledDispatch, waitingOn, ...row } = compactWorkItem(item, extras, () => decisionReaderOf(viewer, item));
+  const { sessionRef: _sessionRef, autoStart: _autoStart, scheduledDispatch: _scheduledDispatch, waitingOn, ...row } = compactWorkItem(item, extras, () => decisionReaderOf(viewer, item));
   return {
     ...row,
     ...memberWaitingOn(waitingOn as string[] | undefined, viewer),
@@ -235,7 +235,8 @@ export function memberPagePayload(page: ReturnType<typeof queryWorkItems>, viewe
     labels: labelSets(ids),
     sprints: sprintRefs(ids),
     kept: new Set<string>(),
-    autoStartOff: autoStartOffSet(initDb(), ids),
+    // Not read for members: `memberCompact` drops `autoStart`, so there is nothing to look up.
+    autoStartOff: new Set<string>(),
     // One query for the page, as the operator's list reads it, rather than one per row (the lane itself is not shown to members).
     recovery: recoveryByItem(ids),
     waitingOn: dependencyWaitsFor(page.workItems.filter((item) => item.status === "blocked").map((item) => item.id)),
