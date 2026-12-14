@@ -20,7 +20,7 @@ export function TerminalWaitStatus({ onStop }: { onStop: () => void }) {
       <button
         type="button"
         onClick={onStop}
-        className="shrink-0 rounded-md px-1.5 py-0.5 text-[var(--accent)] transition-colors hover:bg-[var(--fill-tertiary)]"
+        className="shrink-0 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[var(--accent)] transition-colors hover:bg-[var(--fill-tertiary)]"
       >
         Stop
       </button>

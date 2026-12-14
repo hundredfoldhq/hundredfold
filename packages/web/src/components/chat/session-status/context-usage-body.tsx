@@ -69,7 +69,7 @@ export function ContextUsageBody({ data, tokens, loading, phase, onCompact }: Co
         type="button"
         disabled={disabled}
         onClick={onCompact}
-        className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-[8px] bg-[var(--accent-fill)] px-2 py-1.5 text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--accent)] transition-colors hover:bg-[var(--fill-secondary)] disabled:cursor-default disabled:bg-[var(--fill-tertiary)] disabled:text-[var(--text-quaternary)]"
+        className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-sm)] bg-[var(--accent-fill)] px-2 py-1.5 text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--accent-soft-foreground)] transition-colors hover:bg-[var(--fill-secondary)] disabled:cursor-default disabled:bg-[var(--fill-tertiary)] disabled:text-[var(--text-quaternary)]"
       >
         {compacting ? (
           <>

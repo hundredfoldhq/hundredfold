@@ -96,7 +96,7 @@ export function AgentRelay({ data, timestamp, messageId, arriving, arrivalDelayM
       state="relay"
       ariaLabel={(name, time) => `Message from ${name}, ${time}`}
       badge={data.hops && data.hops > 1 ? (
-        <span className="shrink-0 rounded-[var(--radius-sm)] bg-[var(--fill-secondary)] px-1.5 py-px text-[length:var(--text-caption2)] font-[var(--weight-medium)] text-[var(--text-tertiary)]">
+        <span className="shrink-0 rounded-[var(--radius-sm)] bg-[var(--fill-secondary)] px-1.5 py-0.5 text-[length:var(--text-caption2)] font-[var(--weight-medium)] text-[var(--text-tertiary)]">
           {`hop ${data.hops}`}
         </span>
       ) : undefined}

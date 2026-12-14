@@ -25,7 +25,7 @@ const INLINE_RE_SOURCE =
 
 function InlineCode({ children }: { children: string }) {
   return (
-    <code className="bg-[var(--fill-secondary)] rounded-[5px] py-px px-[5px] text-[0.88em] font-[family-name:var(--font-code)] text-[var(--text-primary)]">
+    <code className="bg-[var(--fill-secondary)] rounded py-0.5 px-1.5 text-[0.88em] font-[family-name:var(--font-code)] text-[var(--text-primary)]">
       {children}
     </code>
   )
@@ -126,7 +126,7 @@ function TraceBlock({ tag, body }: { tag: string; body: string }) {
       <button
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="inline-flex items-center gap-[var(--space-1)] rounded-[var(--radius-sm)] border-none bg-transparent px-0 py-px text-[length:var(--text-caption1)] text-[var(--text-tertiary)] transition-colors hover:text-[var(--text-secondary)] cursor-pointer"
+        className="inline-flex items-center gap-[var(--space-1)] rounded-[var(--radius-sm)] border-none bg-transparent px-0 py-0.5 text-[length:var(--text-caption1)] text-[var(--text-tertiary)] transition-colors hover:text-[var(--text-secondary)] cursor-pointer"
       >
         <ChevronDown size={12} className={`transition-transform ${open ? '' : '-rotate-90'}`} />
         {label}
@@ -244,7 +244,7 @@ export function formatMessage(content: string, opts?: { tightLines?: boolean }):
     if (line.match(/^[-*] /)) {
       result.push(
         <div key={i} className="flex gap-[var(--space-2)] mb-1">
-          <span className="text-[var(--text-tertiary)] shrink-0 mt-px">&bull;</span>
+          <span className="text-[var(--text-tertiary)] shrink-0">&bull;</span>
           <span>{inlineFormat(line.slice(2))}</span>
         </div>
       )

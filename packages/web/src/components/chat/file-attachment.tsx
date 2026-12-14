@@ -90,9 +90,9 @@ export function FileAttachment({ name, size, mimeType, url, isUser }: FileAttach
       gap: 'var(--space-3)',
       padding: 'var(--space-3) var(--space-4)',
       borderRadius: 'var(--radius-lg)',
-      background: isUser ? 'var(--accent)' : 'var(--material-thin)',
+      background: isUser ? 'var(--accent)' : 'var(--surface-secondary)',
       border: 'none',
-      boxShadow: isUser ? 'none' : 'var(--shadow-subtle)',
+      boxShadow: 'none',
       maxWidth: 280,
       minWidth: 180,
     }}>
@@ -128,7 +128,7 @@ export function FileAttachment({ name, size, mimeType, url, isUser }: FileAttach
           <div style={{
             fontSize: 'var(--text-caption2)',
             color: isUser ? 'color-mix(in srgb, var(--accent-contrast) 60%, transparent)' : 'var(--text-tertiary)',
-            marginTop: 1,
+            marginTop: 2,
           }}>
             {formatFileSize(size)}
           </div>

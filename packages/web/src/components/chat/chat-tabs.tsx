@@ -152,15 +152,13 @@ export function ChatHeaderPills({
       {!hideDesktop && <DesktopThreadChrome title={title} chatId={chatId} backTo={backTo} onNew={onNew} moreMenu={moreMenu} />}
 
       {/* MOBILE — thread nav bar: back · centered title · compose · more. Hidden
-          over the list (the tab bar + list header own that screen). No hairline
-          at rest. One glass surface carries both rows (the nav bar and the
-          session tabs), so the thread blurs once behind them, not twice; coarse
-          pointers get the same material opaque (.glass-float-bar). */}
+          over the list (the tab bar + list header own that screen). One panel
+          surface carries both rows (the nav bar and the session tabs), with a
+          separator along its bottom edge. */}
       {!hideOnMobile && (
         <div
           data-chat-mobile-header
-          data-edge="top"
-          className="glass-float-bar absolute inset-x-0 top-0 z-10 lg:hidden"
+          className="absolute inset-x-0 top-0 z-10 border-b border-[var(--separator)] bg-surface lg:hidden"
           style={{ paddingTop: 'max(var(--safe-top), 0px)' }}
         >
           {/* Both side tracks lock to the WIDER cluster, so the title sits on

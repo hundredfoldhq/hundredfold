@@ -22,13 +22,14 @@ function isDoneStatus(status: string | undefined): boolean {
   return status === 'done' || status === 'completed'
 }
 
+/** A row's state glyph. Each one is named, so the state never rests on its colour or shape alone. */
 export function statusMark(status: string | undefined) {
-  if (isDoneStatus(status)) return <Check size={13} aria-hidden="true" className="text-[var(--text-tertiary)]" />
+  if (isDoneStatus(status)) return <Check size={13} role="img" aria-label="Done" className="text-[var(--text-tertiary)]" />
   if (status === 'running' || status === 'in_progress') {
-    return <Loader2 size={13} aria-label="Running" className="animate-spin text-[var(--system-blue)]" />
+    return <Loader2 size={13} role="img" aria-label="Running" className="animate-spin text-[var(--system-blue)]" />
   }
-  if (status === 'error' || status === 'failed') return <AlertTriangle size={13} aria-label="Failed" className="text-[var(--system-red)]" />
-  return <Circle size={7} aria-hidden="true" className="text-[var(--text-quaternary)]" />
+  if (status === 'error' || status === 'failed') return <AlertTriangle size={13} role="img" aria-label="Failed" className="text-[var(--system-red)]" />
+  return <Circle size={7} role="img" aria-label="Queued" className="text-[var(--text-tertiary)]" />
 }
 
 const INLINE_MAX_WIDTH = 'max-w-[min(620px,calc(100vw_-_var(--space-10)))]'
@@ -95,7 +96,7 @@ export function ChatBlockInline({
         const doneItem = isDoneStatus(status)
         return (
           <div key={asText(item.id, String(index))} className="flex min-w-0 items-start gap-1.5 px-0.5">
-            <span className="mt-[3px] grid size-3.5 shrink-0 place-items-center">{statusMark(status)}</span>
+            <span className="mt-0.5 grid size-3.5 shrink-0 place-items-center">{statusMark(status)}</span>
             <span
               className={[
                 'min-w-0 break-words text-pretty text-[length:var(--text-footnote)]',

@@ -156,6 +156,13 @@ describe('the queued message card', () => {
     expect(first as number).toBeGreaterThan(later as number)
   })
 
+  it('names its state, Queued, in words and to assistive tech', () => {
+    renderCard(2)
+
+    expect(screen.getByRole('group', { name: 'Queued message' })).toBeTruthy()
+    expect(screen.getByText('Queued')).toBeTruthy()
+  })
+
   it('says where in the queue it sits, and that it is being edited', async () => {
     const { unmount } = renderCard(1)
     expect(screen.getByText('Sends after this reply')).toBeTruthy()

@@ -102,6 +102,25 @@ describe('the phone context line and sheet', () => {
     expect(ring?.getAttribute('class')).toContain('animate-pulse')
   })
 
+  it('names a running compaction on the line, not by the ring\'s pulse alone', async () => {
+    fetchMock.mockImplementation(async (path: string, init?: { method?: string }) => {
+      if (path.endsWith('/compact') && init?.method === 'POST') return json({ status: 'queued', sessionId: 'S1', engine: 'claude' })
+      if (path.endsWith('/inspector')) return json(inspector)
+      if (path.endsWith('/context-usage')) return json(usage)
+      if (path.endsWith('/children')) return json([])
+      return json({ detachments: [], parentDetached: null, todoDetachment: null })
+    })
+    renderPhone()
+    const idle = await screen.findByRole('button', { name: /Open the context sheet/ })
+    expect(idle.getAttribute('aria-label')).not.toMatch(/compacting/i)
+    fireEvent.click(idle)
+    const sheet = await screen.findByRole('dialog', { name: 'Context' })
+    fireEvent.click(await within(sheet).findByRole('button', { name: 'Compact now' }))
+    await within(sheet).findByRole('button', { name: /Compacting…/ })
+    const line = document.querySelector('[data-inspector-context-line]')!
+    expect(line.getAttribute('aria-label')).toMatch(/, compacting\. Open the context sheet$/)
+  })
+
   it('says "Context" alone before the session has a model, with no reading when the engine cannot measure', async () => {
     inspector.engine.model = null
     inspector.engine.effort = null

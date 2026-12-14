@@ -95,7 +95,7 @@ function RowSummary({ session, avatarName, displayName, title, strong, showPin, 
           {tree ? <TreeCollapsedCount meta={tree} /> : null}
           {isArchived ? <span className="shrink-0 text-caption2 font-[var(--weight-medium)] text-[var(--text-tertiary)]">Archived</span> : null}
           {showPin ? <Pin className="size-3 shrink-0 text-[var(--text-tertiary)]" /> : null}
-          <span className="shrink-0 text-caption1 tabular-nums text-[var(--text-quaternary)]">
+          <span className="shrink-0 text-caption1 tabular-nums text-[var(--text-tertiary)]">
             {formatTime(getSessionActivity(session))}
           </span>
         </span>
@@ -128,7 +128,7 @@ function RowRenameInput({
       maxLength={200}
       defaultValue={title}
       aria-label="Rename chat"
-      className="absolute bottom-2.5 left-4 right-16 h-9 rounded-[var(--radius-sm)] bg-[var(--fill-secondary)] px-2 text-footnote text-[var(--text-primary)] outline-none"
+      className="absolute bottom-2.5 left-2 right-14 h-9 rounded-[var(--radius-sm)] bg-[var(--fill-secondary)] px-2 text-footnote text-[var(--text-primary)] outline-none"
       onFocus={(e) => e.target.select()}
       onPointerDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
@@ -186,8 +186,8 @@ function RowSurface({
         paddingLeft,
       }}
       className={cn(
-        "relative flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left data-[pressed]:bg-[var(--fill-primary)]",
-        isActive ? "bg-[var(--accent-fill)] shadow-[inset_3px_0_0_var(--accent)]" : "bg-[var(--sidebar-bg)]",
+        "relative flex min-h-14 w-full items-center gap-3 px-2 py-2 text-left data-[pressed]:bg-[var(--fill-secondary)]",
+        isActive ? "bg-[var(--fill-primary)]" : "bg-[var(--sidebar-bg)]",
       )}
     >
       {children}
@@ -283,7 +283,7 @@ export const MobileSessionRow = React.memo(function MobileSessionRow(props: Mobi
   }
 
   return (
-    <div data-row="mobile" className="relative overflow-hidden">
+    <div data-row="mobile" className="relative overflow-hidden rounded-[var(--radius-md)]">
       {/* Selection mode owns the row's tap: a swipe rail would expose a second,
           contradictory action (per-row archive/delete) behind a gesture. */}
       {swipe.offset !== 0 && !props.selectionMode ? (

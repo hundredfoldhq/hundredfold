@@ -7,7 +7,7 @@ import { Workbench } from "./workbench"
 import type { TodoWorkbench } from "./use-todo-workbench"
 
 const KICKER = "text-[10.5px] font-semibold uppercase tracking-[0.07em] text-[var(--text-quaternary)]"
-const TITLE = "mt-[9px] text-[19px] font-medium leading-[1.28] tracking-[-0.014em] text-[var(--text-primary)]"
+const TITLE = "mt-2.5 text-[19px] font-medium leading-[1.28] tracking-[-0.014em] text-[var(--text-primary)]"
 const CARD = "mt-4 rounded-[var(--radius-lg)] bg-[var(--fill-tertiary)] px-[14px] py-3"
 const CARD_LABEL = "text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--text-quaternary)]"
 
@@ -34,7 +34,7 @@ function WhyCard({ reasons }: { reasons: readonly SearchMatchReasonWire[] }) {
 }
 
 function Notice({ children }: { children: React.ReactNode }) {
-  return <div className="flex h-full flex-col justify-center px-[22px] py-5 text-[13.5px] text-[var(--text-tertiary)]">{children}</div>
+  return <div className="flex h-full flex-col justify-center px-6 py-5 text-[13.5px] text-[var(--text-tertiary)]">{children}</div>
 }
 
 export interface PreviewPaneProps {
@@ -58,7 +58,7 @@ function Rejection({ message, literal, onSearchLiterally }: { message: string; l
           type="button"
           onClick={onSearchLiterally}
           data-testid="search-error-literal"
-          className="mt-3 self-start rounded-[var(--radius-md)] bg-[var(--accent-fill)] px-3 py-1.5 text-[13px] text-[var(--accent)]"
+          className="mt-3 self-start rounded-[var(--radius-md)] bg-[var(--accent-fill)] px-3 py-1.5 text-[13px] text-[var(--accent-soft-foreground)]"
         >
           Search literally <kbd className="ml-1 font-[family-name:var(--font-code)] text-[11px]">⌘⏎</kbd>
         </button>
@@ -76,7 +76,7 @@ function metaOf(preview: SearchPreviewWire, status: string | undefined): ReactNo
   if (shown) {
     parts.push(
       <span key="status" className="flex items-center gap-1.5">
-        <span className="size-[7px] flex-none rounded-full" style={{ background: statusTint(shown) }} />
+        <span aria-hidden="true" className="size-2 flex-none rounded-full" style={{ background: statusTint(shown) }} />
         {shown}
       </span>,
     )
@@ -88,7 +88,7 @@ function metaOf(preview: SearchPreviewWire, status: string | undefined): ReactNo
 
 function RecentPreview({ label }: { label: string }) {
   return (
-    <div className="px-[22px] py-5" data-testid="search-preview">
+    <div className="px-6 py-5" data-testid="search-preview">
       <div className={KICKER}>Recent</div>
       <h2 className={TITLE}>{label}</h2>
       <div className={CARD}>
@@ -106,10 +106,10 @@ function ResultPreview({ row, workbench }: {
   const { preview, reason } = row.result
   const meta = metaFor(row.kind)
   return (
-    <div className="px-[22px] py-5" data-testid="search-preview">
+    <div className="px-6 py-5" data-testid="search-preview">
       <div className={KICKER}>{row.kind === "todo" ? `${meta.label} · ${row.result.id}` : meta.label}</div>
       <h2 className={TITLE}>{preview.title}</h2>
-      <div className="mt-[9px] flex flex-wrap items-center gap-2 text-[12.5px] text-[var(--text-tertiary)]">
+      <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[12.5px] text-[var(--text-tertiary)]">
         {metaOf(preview, workbench?.status).map((part, index) => (
           <Fragment key={index}>
             {index > 0 && <span className="text-[var(--text-quaternary)]">·</span>}

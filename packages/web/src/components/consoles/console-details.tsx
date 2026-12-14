@@ -97,7 +97,7 @@ function ShellFields({ host }: { host: TerminalHostWire | undefined }) {
       ) : null}
       {command ? (
         <Field term="Command" className="max-w-full">
-          <code className="truncate rounded-md bg-[var(--fill-tertiary)] px-2 py-0.5 font-[family-name:var(--font-code)] text-[var(--text-primary)]">{command}</code>
+          <code className="truncate rounded bg-[var(--fill-tertiary)] px-2 py-0.5 font-[family-name:var(--font-code)] text-[var(--text-primary)]">{command}</code>
         </Field>
       ) : null}
     </>

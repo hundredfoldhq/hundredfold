@@ -3,7 +3,7 @@ import { FIELD_LABEL, metaFor, statusTint } from "./kind-meta"
 import { MatchSnippet } from "./match-snippet"
 import type { SearchRow } from "./rows"
 
-const GROUP_HEAD = "px-[10px] pt-3 pb-[5px] text-[10.5px] font-semibold uppercase tracking-[0.07em] text-[var(--text-quaternary)]"
+const GROUP_HEAD = "px-2.5 pt-3 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-[var(--text-quaternary)]"
 
 /** The wire title is plain text; the marked-up copy of it, when the words landed
  *  there, already comes back as a reason — so the same parser highlights both. */
@@ -16,7 +16,7 @@ function titleOf(row: SearchRow): ReactNode {
 }
 
 function StatusDot({ status }: { status: string }) {
-  return <span className="size-[7px] flex-none rounded-full" style={{ background: statusTint(status) }} />
+  return <span aria-hidden="true" className="size-2 flex-none rounded-full" style={{ background: statusTint(status) }} />
 }
 
 function sublineOf(row: SearchRow, status: string | undefined): ReactNode[] {
@@ -64,9 +64,9 @@ function Row({ row, selected, status, onSelect, onActivate }: {
       data-testid={`search-row-${row.key}`}
       onPointerMove={onSelect}
       onClick={onActivate}
-      className={`flex min-h-[42px] cursor-default items-center gap-[11px] rounded-[var(--radius-md)] px-[10px] py-2 ${selected ? "bg-[var(--accent-fill)]" : ""}`}
+      className={`flex min-h-[42px] cursor-default items-center gap-3 rounded-[var(--radius-md)] px-2.5 py-2 ${selected ? "bg-[var(--fill-primary)]" : "hover:bg-[var(--fill-secondary)]"}`}
     >
-      <span className={`grid size-6 flex-none place-items-center rounded-[7px] ${selected ? "bg-[var(--accent)] text-[var(--accent-contrast)]" : "bg-[var(--fill-tertiary)] text-[var(--text-secondary)]"}`}>
+      <span className={`grid size-6 flex-none place-items-center rounded-[var(--radius-sm)] ${selected ? "bg-[var(--accent)] text-[var(--accent-contrast)]" : "bg-[var(--fill-tertiary)] text-[var(--text-secondary)]"}`}>
         <Icon size={13} aria-hidden="true" />
       </span>
       <span className="min-w-0 flex-1">
@@ -74,7 +74,7 @@ function Row({ row, selected, status, onSelect, onActivate }: {
         <span className="mt-0.5 flex items-center gap-1.5 truncate text-[12px] text-[var(--text-tertiary)]">
           {sublineOf(row, status).map((part, index) => (
             <Fragment key={index}>
-              {index > 0 && <span className="text-[var(--text-quaternary)]">·</span>}
+              {index > 0 && <span aria-hidden="true" className="text-[var(--text-tertiary)]">·</span>}
               {part}
             </Fragment>
           ))}
@@ -87,7 +87,7 @@ function Row({ row, selected, status, onSelect, onActivate }: {
 export function ResultList({ rows, selectedIndex, onSelect, onActivate, emptyLabel, loading, selectedStatus }: ResultListProps) {
   if (loading) {
     return (
-      <div className="flex flex-col gap-1 px-[10px] pt-4" data-testid="search-list-loading">
+      <div className="flex flex-col gap-1 px-2.5 pt-4" data-testid="search-list-loading">
         {[0, 1, 2, 3].map(index => (
           <div key={index} className="h-[46px] animate-pulse rounded-[var(--radius-md)] bg-[var(--fill-quaternary)]" />
         ))}
@@ -95,7 +95,7 @@ export function ResultList({ rows, selectedIndex, onSelect, onActivate, emptyLab
     )
   }
   if (rows.length === 0) {
-    return <p className="px-[10px] pt-4 text-[13.5px] text-[var(--text-tertiary)]" data-testid="search-list-empty">{emptyLabel}</p>
+    return <p className="px-2.5 pt-4 text-[13.5px] text-[var(--text-tertiary)]" data-testid="search-list-empty">{emptyLabel}</p>
   }
   return (
     <div role="listbox" aria-label="Search results" className="flex flex-col">

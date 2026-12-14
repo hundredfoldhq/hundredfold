@@ -64,8 +64,8 @@ export function ChatInspector(props: ChatInspectorProps) {
       data-pane-focus-preserving
       className={cn(
         'flex min-h-0 flex-col text-[length:var(--text-footnote)]',
-        layout === 'column' && 'w-[288px] shrink-0 border-l border-[var(--separator)] bg-[var(--bg)]',
-        layout === 'overlay' && 'absolute inset-y-0 right-0 z-[8] w-[min(320px,100%)] border-l border-[var(--separator)] bg-[var(--bg)] shadow-xl',
+        layout === 'column' && 'w-[288px] shrink-0 border-l border-[var(--separator)] bg-surface',
+        layout === 'overlay' && 'absolute inset-y-0 right-0 z-[8] w-[min(320px,100%)] bg-overlay shadow-overlay',
         // In the sheet the box draws the surface; the inspector fills what is left under its title and scrolls (D19).
         layout === 'sheet' && 'w-full flex-1',
       )}
@@ -186,7 +186,7 @@ function TodoRow({ todo, main = false, sessionId }: { todo: InspectorTodo; main?
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-center gap-1.5">
           <span className="font-[family-name:var(--font-mono)] text-[length:var(--text-caption1)] text-[var(--text-secondary)]">{todo.id}</span>
-          {main && <span className="rounded-[var(--radius-sm)] bg-[var(--accent-fill)] px-1.5 text-[length:var(--text-caption2)] font-[var(--weight-semibold)] text-[var(--accent)]">Main</span>}
+          {main && <span className="rounded-[var(--radius-sm)] bg-[var(--accent-fill)] px-1.5 text-[length:var(--text-caption2)] font-[var(--weight-semibold)] text-[var(--accent-soft-foreground)]">Main</span>}
           <span className="ml-auto shrink-0 text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">{statusLabel}</span>
         </span>
         <span className={cn('min-w-0 text-[length:var(--text-footnote)]', main ? 'line-clamp-2' : 'truncate text-[var(--text-secondary)]')}>{todo.title}</span>

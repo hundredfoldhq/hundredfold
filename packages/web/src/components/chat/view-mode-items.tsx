@@ -9,7 +9,7 @@ import type { ViewMode } from '@/lib/view-mode'
 // pointer events, so its `title` never shows: the reason it is disabled is written under the pair.
 const VIEW_ITEM_CLASS = cn(
   SESSION_MENU_ITEM_CLASS,
-  'pl-8 data-[selected]:bg-[var(--accent-fill)] data-[selected]:text-[var(--accent)] disabled:opacity-45',
+  'pl-8 data-[selected]:bg-[var(--accent-fill)] data-[selected]:text-[var(--accent-soft-foreground)] disabled:opacity-45',
 )
 
 interface ViewModeItemsProps {

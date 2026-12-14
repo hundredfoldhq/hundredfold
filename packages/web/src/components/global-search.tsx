@@ -38,8 +38,8 @@ const PALETTE = [
 ].join(" ")
 
 const SCRIM = "bg-[var(--scrim)]"
-const PILL = "inline-flex flex-none items-center gap-1.5 rounded-lg bg-[var(--accent-fill)] px-[9px] py-1 text-[13px] font-medium text-[var(--accent-soft-foreground)]"
-const FOOTER = "flex items-center gap-[15px] bg-[var(--material-thin)] px-5 py-[9px] text-[11.5px] text-[var(--text-quaternary)] max-[480px]:hidden"
+const PILL = "inline-flex flex-none items-center gap-1.5 rounded-full bg-[var(--accent-fill)] px-2.5 py-1 text-[13px] font-medium text-[var(--accent-soft-foreground)]"
+const FOOTER = "flex items-center gap-4 bg-surface-secondary px-5 py-2.5 text-[11.5px] text-[var(--text-quaternary)] max-[480px]:hidden"
 const FOOTER_KEY = "font-medium text-[var(--text-tertiary)]"
 
 export interface GlobalSearchProps {
@@ -180,7 +180,7 @@ export function GlobalSearch({ initialOpen = false, initialScope, initialQuery }
           {/* The dialog is named by a title; the field is the visible one. */}
           <DialogTitle className="sr-only">Search {portalName}</DialogTitle>
 
-          <div className="flex items-center gap-[11px] px-5 pb-[15px] pt-[17px] max-[480px]:px-4 max-[480px]:pb-3 max-[480px]:pt-3.5">
+          <div className="flex items-center gap-3 px-5 pb-4 pt-4 max-[480px]:px-4 max-[480px]:pb-3 max-[480px]:pt-3.5">
             <Search size={18} aria-hidden="true" className="flex-none text-[var(--text-tertiary)]" />
             {scope && (
               <button type="button" data-testid="search-scope-pill" onClick={() => setScope(undefined)} className={PILL}>
@@ -197,7 +197,7 @@ export function GlobalSearch({ initialOpen = false, initialScope, initialQuery }
               aria-label={`Search ${portalName}`}
               className="min-w-0 flex-1 bg-transparent text-[21px] tracking-[-0.012em] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)] max-[480px]:text-[19px]"
             />
-            <span className="flex-none rounded-md bg-[var(--fill-tertiary)] px-[7px] py-[3px] text-[11px] font-medium text-[var(--text-tertiary)]">esc</span>
+            <span className="flex-none rounded bg-[var(--fill-tertiary)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-tertiary)]">esc</span>
           </div>
 
           {search.data && (
@@ -220,8 +220,8 @@ export function GlobalSearch({ initialOpen = false, initialScope, initialQuery }
                 />
               )}
             </div>
-            <div className="min-w-0 flex-1 overflow-y-auto bg-[var(--material-thin)] max-[480px]:max-h-[55%] max-[480px]:flex-none max-[480px]:rounded-t-[var(--radius-2xl)] max-[480px]:bg-[var(--material-thick)] max-[480px]:pt-2.5 max-[480px]:pb-[max(18px,env(safe-area-inset-bottom))] max-[480px]:shadow-[var(--shadow-overlay)]">
-              <div aria-hidden="true" className="mx-auto mb-3.5 hidden h-[5px] w-9 rounded-[3px] bg-[var(--fill-primary)] max-[480px]:block" />
+            <div className="min-w-0 flex-1 overflow-y-auto bg-surface-secondary max-[480px]:max-h-[55%] max-[480px]:flex-none max-[480px]:rounded-t-[var(--radius-xl)] max-[480px]:bg-overlay max-[480px]:pt-2.5 max-[480px]:pb-[max(16px,env(safe-area-inset-bottom))] max-[480px]:shadow-overlay">
+              <div aria-hidden="true" className="mx-auto mb-3.5 hidden h-1 w-9 rounded-full bg-[var(--fill-primary)] max-[480px]:block" />
               {mode ? (
                 <CommandPane mode={mode} workbench={workbench} onCreateTodo={startNewTodo} />
               ) : (

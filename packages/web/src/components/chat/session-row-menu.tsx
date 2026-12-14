@@ -14,7 +14,7 @@ import {
 export const SESSION_MENU_CONTENT_CLASS =
   "min-w-[210px] rounded-[var(--radius-lg)] p-1.5"
 export const SESSION_MENU_ITEM_CLASS =
-  "flex min-h-9 cursor-pointer items-center gap-2 rounded-[9px] px-2.5 text-[length:var(--text-footnote)] font-medium text-[var(--text-primary)] focus:bg-[var(--fill-secondary)] focus:text-[var(--text-primary)] [&_svg]:size-[13px] [&_svg]:text-[var(--text-tertiary)]"
+  "flex min-h-9 cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2.5 text-[length:var(--text-footnote)] font-medium text-[var(--text-primary)] focus:bg-[var(--fill-secondary)] focus:text-[var(--text-primary)] [&_svg]:size-[13px] [&_svg]:text-[var(--text-tertiary)]"
 export const SESSION_MENU_SEPARATOR_CLASS = "mx-2 my-1 bg-[var(--separator)]"
 
 export interface SessionMenuSession {
@@ -39,10 +39,10 @@ export function SessionSelectCheckbox({ checked }: { checked: boolean }) {
       aria-hidden
       data-session-select-checkbox={checked ? "checked" : "unchecked"}
       className={cn(
-        "flex size-[17px] shrink-0 items-center justify-center rounded-[5px] border transition-colors",
+        "flex size-4 shrink-0 items-center justify-center rounded border transition-colors",
         checked
           ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-contrast)]"
-          : "border-[var(--text-quaternary)] bg-transparent"
+          : "border-[var(--text-tertiary)] bg-transparent"
       )}
     >
       {checked ? <Check className="size-3" /> : null}
@@ -131,7 +131,7 @@ export function SessionRowMenu({
         <Trash2 aria-hidden />
         <span className="flex-1">Delete session</span>
         {variant === "context" ? (
-          <kbd className="ml-auto pl-3 font-mono text-[10px] text-[var(--text-quaternary)]">⌫</kbd>
+          <kbd className="ml-auto pl-3 font-mono text-[10px] text-[var(--text-tertiary)]">⌫</kbd>
         ) : null}
       </Item>
     </>

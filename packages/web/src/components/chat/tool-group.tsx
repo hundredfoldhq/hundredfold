@@ -95,9 +95,12 @@ function visibleToolEntries(msgs: Message[], activeIndex: number, showAll: boole
 }
 
 const CHIP_BASE = 'flex min-h-8 w-full min-w-0 items-center gap-2 px-2 py-1 text-left'
-const CHIP_BUTTON = 'cursor-pointer rounded-md border-none bg-transparent font-[inherit] transition-colors duration-150 hover:bg-[var(--fill-tertiary)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]'
+const CHIP_BUTTON = 'cursor-pointer rounded-[var(--radius-sm)] border-none bg-transparent font-[inherit] transition-colors duration-150 hover:bg-[var(--fill-secondary)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]'
 
 type ChipStatus = 'done' | 'running' | 'queued' | 'error'
+
+/** A chip's state in words: its button's name ends with it, since the glyph alone is hidden behind that name. */
+const CHIP_STATUS_NAMES: Record<ChipStatus, string> = { done: 'Done', running: 'Running', queued: 'Queued', error: 'Failed' }
 
 function chipStatus(msg: Message, isActive: boolean, failed: boolean): ChipStatus {
   if (isToolDone(msg)) return failed ? 'error' : 'done'
@@ -167,7 +170,7 @@ function SubagentChipRow({ msg, index, status, summary, agentId, onOpen, classNa
         type="button"
         data-pane-focus-preserving
         className={cn(CHIP_BASE, CHIP_BUTTON, 'min-w-0 flex-1')}
-        aria-label={`Open the ${msg.toolCall || 'Agent'} sub-agent transcript`}
+        aria-label={`Open the ${msg.toolCall || 'Agent'} sub-agent transcript, ${CHIP_STATUS_NAMES[status]}`}
         onClick={(event) => onOpen({ id: agentId, description: null, agentType: null }, event.currentTarget)}
       >
         <ToolChipContent msg={msg} index={index} status={status} summary={summary} />
@@ -191,12 +194,13 @@ function useChipModel(entry: ToolEntry, activeIndex: number) {
   const { msg, index } = entry
   const detail = toolDetailOf(msg)
   const [open, setOpen] = usePersistentExpansion(`tool-card:${toolChipKey(entry)}`, false)
+  const status = chipStatus(msg, index === activeIndex, detail?.isError === true)
   const toggle: ChipToggle | null = detail
     ? {
         open,
         props: {
           'aria-expanded': open,
-          'aria-label': `${open ? 'Hide' : 'Show'} the ${msg.toolCall || 'tool'} call's input and result`,
+          'aria-label': `${open ? 'Hide' : 'Show'} the ${msg.toolCall || 'tool'} call's input and result, ${CHIP_STATUS_NAMES[status]}`,
           onClick: () => setOpen(!open),
         },
       }
@@ -204,7 +208,7 @@ function useChipModel(entry: ToolEntry, activeIndex: number) {
   return {
     detail,
     toggle,
-    status: chipStatus(msg, index === activeIndex, detail?.isError === true),
+    status,
     summary: summarizeTool(msg.toolCall || '', detail?.input),
   }
 }
@@ -350,7 +354,7 @@ function ToolGroupPill({ count, running, expanded, onToggle, entering, arrival }
         {`${count} tool${count !== 1 ? 's' : ''}${running ? ' running…' : ''}`}
       </span>
       {running && (
-        <span className="w-1.5 h-1.5 rounded-full bg-[var(--system-blue)] animate-[hundredfold-pulse_1.4s_infinite]" />
+        <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--system-blue)] animate-[hundredfold-pulse_1.4s_infinite]" />
       )}
       <ChevronDown size={14} className={`ml-0.5 shrink-0 text-[var(--text-quaternary)] transition-transform duration-150 ease-[var(--ease-smooth)] ${expanded ? 'rotate-180' : 'rotate-0'}`} />
     </button>

@@ -15,16 +15,16 @@ import type { Verb } from "./verbs"
  * operator cannot see the name of. Assign and move are the workbench's own
  * fields — the same lanes the task page writes through. */
 
-const PANE = "px-[22px] py-5"
+const PANE = "px-6 py-5"
 const KICKER = "text-[10.5px] font-semibold uppercase tracking-[0.07em] text-[var(--text-quaternary)]"
-const TITLE = "mt-[9px] text-[19px] font-medium leading-[1.28] tracking-[-0.014em] text-[var(--text-primary)]"
-const META = "mt-[9px] flex flex-wrap items-center gap-2 text-[12.5px] text-[var(--text-tertiary)]"
+const TITLE = "mt-2.5 text-[19px] font-medium leading-[1.28] tracking-[-0.014em] text-[var(--text-primary)]"
+const META = "mt-2.5 flex flex-wrap items-center gap-2 text-[12.5px] text-[var(--text-tertiary)]"
 const QUIET = "mt-3.5 text-[13px] leading-[1.45] text-[var(--text-tertiary)]"
 const ERROR = "mt-2 text-[12.5px] leading-[1.4] text-[var(--system-red)]"
-const PRIMARY = "mt-3.5 inline-flex min-h-[34px] items-center gap-1.5 rounded-[var(--radius-md)] bg-[var(--accent-fill)] px-3.5 text-[13px] font-medium text-[var(--accent)] outline-none focus-visible:bg-[var(--accent)] focus-visible:text-[var(--accent-contrast)] disabled:opacity-40"
+const PRIMARY = "mt-3.5 inline-flex min-h-[34px] items-center gap-1.5 rounded-[var(--radius-md)] bg-[var(--accent-fill)] px-3.5 text-[13px] font-medium text-[var(--accent-soft-foreground)] outline-none focus-visible:bg-[var(--accent)] focus-visible:text-[var(--accent-contrast)] disabled:opacity-40"
 
 function Notice({ children }: { children: ReactNode }) {
-  return <div className="flex h-full flex-col justify-center px-[22px] py-5 text-[13.5px] text-[var(--text-tertiary)]">{children}</div>
+  return <div className="flex h-full flex-col justify-center px-6 py-5 text-[13.5px] text-[var(--text-tertiary)]">{children}</div>
 }
 
 /** The object, named. `live` overrides the pinned payload's copy once the
@@ -40,7 +40,7 @@ function ObjectMeta({ row, live }: { row: CommandObject; live: string | undefine
   if (status) {
     parts.push(
       <span key="status" className="flex items-center gap-1.5">
-        <span className="size-[7px] flex-none rounded-full" style={{ background: statusTint(status) }} />
+        <span aria-hidden="true" className="size-2 flex-none rounded-full" style={{ background: statusTint(status) }} />
         {status}
       </span>,
     )

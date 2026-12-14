@@ -4,7 +4,7 @@
   box-shadow: inset 0 1px 0 var(--code-border);
 }
 .tool-call-card .tool-panel > [data-code-head] {
-  background-image: var(--glass-sheen), linear-gradient(var(--fill-secondary), var(--fill-secondary));
+  background-image: linear-gradient(var(--fill-secondary), var(--fill-secondary));
   box-shadow: inset 0 -1px 0 var(--code-border);
 }
 .tool-call-card .tool-panel > [data-code-head].tool-panel-error-lid {
