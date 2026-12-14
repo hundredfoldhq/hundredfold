@@ -53,6 +53,12 @@ c-compact/m-voice-light: ok
 c-compact/m-voice-dark: ok
 c-compact/m-voice-answered-light: ok
 c-compact/m-voice-answered-dark: ok
-IMPECCABLE FINDINGS: 0 (excluding overused-font)
+    overused-font: a-rows__chat-light.html: Primary font: inter
+    overused-font: a-rows__chat-dark.html: Primary font: inter
+    overused-font: a-rows__chat-resolved-light.html: Primary font: inter
+    overused-font: a-rows__chat-resolved-dark.html: Primary font: inter
+    overused-font: a-rows__todo-comments-light.html: Primary font: inter
+    overused-font: a-rows__todo-comments-dark.html: Primary font: inter
+IMPECCABLE FINDINGS: 0 (excluding overused-font); all rules: overused-font x54
 TOTALS: 54 renders, AA contrast failures 0, page errors/failed requests 0, HSCROLL 0, VSCROLL 0, clipped or spilling text 0, phone targets under 44px 0, source lint 0
 HARD PROBLEMS: 0

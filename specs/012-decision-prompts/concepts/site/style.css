@@ -1832,7 +1832,9 @@ a.h-cal-li:hover{background:var(--surface-tertiary, var(--default))}
 .dpC__opt:focus-visible{outline-offset:-2px}
 .dpC__opt>.dp__num{grid-area:num}.dpC__txt{grid-area:txt;min-width:0}.dpC__chip{grid-area:chip;display:flex}
 .dpC__det{color:var(--ink-2)}
-.dpC__toggle{display:inline-flex;align-self:flex-start;align-items:center;gap:6px;min-height:32px;padding:0 8px;margin-left:calc(8px * -1);border:0;border-radius:var(--r-sm);background:none;color:var(--ink-2);font-size:var(--fs-sm);font-weight:500;cursor:pointer}
+.dpC__det::before{content:"\2013";margin:0 .5em}
+.dp__end .dp__foot{min-width:0}
+.dpC__toggle{white-space:nowrap;flex:none;display:inline-flex;align-self:flex-start;align-items:center;gap:6px;min-height:32px;padding:0 8px;margin-left:calc(8px * -1);border:0;border-radius:var(--r-sm);background:none;color:var(--ink-2);font-size:var(--fs-sm);font-weight:500;cursor:pointer}
 .dpC__toggle:hover{background:var(--hover);color:var(--foreground)}
 
 /* ---- in a Todo comment: the comment header says who and when, the card carries the state ---- */
@@ -1858,8 +1860,8 @@ a.h-cal-li:hover{background:var(--surface-tertiary, var(--default))}
 .dpn__lead{max-width:680px;margin:0 auto 8px;width:100%}
 
 .dp .button--secondary{background:var(--surface);box-shadow:var(--surface-shadow)}
-.dp .button--secondary:hover{background:color-mix(in oklab,var(--surface) 92%,var(--foreground))}
-.dp__alert.alert--warning{background:var(--warning-soft)}
+.dp .button--secondary:hover{background:var(--hover)}
+.dp .dp__alert.alert{background:none;box-shadow:none;border:0;border-radius:0;padding:0;gap:8px}
 .dp__alert.alert--warning .alert__indicator{color:var(--warning-soft-foreground)}
 .dp-status{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
 
@@ -1880,6 +1882,7 @@ a.h-cal-li:hover{background:var(--surface-tertiary, var(--default))}
 .dp--m .dpC__opt>.dp__num{margin-top:1px}
 .dp--m .dpC__chip{justify-self:start}
 .dp--m .dpC__det{display:block}
+.dp--m .dpC__det::before{content:none}
 .dp--m .dpB__btn{width:100%}
 .dp--m .dpC__acts{flex-direction:column}
 .dp--m .dpC__acts .button{width:100%;justify-content:center}
@@ -1888,7 +1891,6 @@ a.h-cal-li:hover{background:var(--surface-tertiary, var(--default))}
 .dp--m .dp__send{min-height:44px}
 .dp--m .dp__open{display:inline-flex;align-items:center;min-height:44px}
 .dp--m .dp__foot{font-size:var(--fs-xs)}
-.dp--m.dp .alert{padding:12px}
 .h-m .dp__other .input{min-height:44px}
 
 /* phone chat / Todo containers that hold the card */

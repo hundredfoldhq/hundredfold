@@ -86,7 +86,7 @@ export function makeCards(ctx, k, icx) {
     return `<div class="dpC__quick"><p class="dpC__rec">${recChip()}<span class="dpC__reclab">${num(dec.rec + 1)}<strong>${esc(r.label)}</strong></span>${r.detail ? `<span class="dpC__recdet">${esc(r.detail)}</span>` : ""}</p>
 <div class="dpC__acts"><button class="button button--primary button--sm" type="button" aria-label="${esc(aria(dec, dec.rec))}">${I("check", 14)}<span>Choose recommended</span></button><button class="button button--secondary button--sm dpC__more" type="button" aria-expanded="false" aria-label="Show all ${dec.options.length} options">${I("chevdown", 14)}<span>All ${dec.options.length} options</span></button></div></div>`;
   };
-  const Clist = (dec) => `<ul class="dpC__list" aria-label="Options">${dec.options.map((x, i) => `<li><button class="dpC__opt" type="button" aria-label="${esc(aria(dec, i))}">${num(i + 1)}<span class="dpC__txt"><strong>${esc(x.label)}</strong>${x.detail ? `<span class="dpC__det"> ${esc(x.detail)}</span>` : ""}</span>${dec.rec === i ? `<span class="dpC__chip">${recChip()}</span>` : ""}</button></li>`).join("")}</ul>`;
+  const Clist = (dec) => `<ul class="dpC__list" aria-label="Options">${dec.options.map((x, i) => `<li><button class="dpC__opt" type="button" aria-label="${esc(aria(dec, i))}">${num(i + 1)}<span class="dpC__txt"><strong>${esc(x.label)}</strong>${x.detail ? `<span class="dpC__det">${esc(x.detail)}</span>` : ""}</span>${dec.rec === i ? `<span class="dpC__chip">${recChip()}</span>` : ""}</button></li>`).join("")}</ul>`;
 
   // ---------------------------------------------------------------- resolved bodies
   const resolvedBody = (o, dec) => {
@@ -103,7 +103,8 @@ export function makeCards(ctx, k, icx) {
     const m = { v: "A", state: "open", head: "chat", mobile: false, expanded: true, ...o, dec };
     const cls = `dp dp--${m.v} dp--${m.state} dp--${m.head} ${m.mobile ? "dp--m" : ""}`;
     const label = `Decision from ${first(dec.asker)}: ${dec.question}. ${STATE[m.state][0]}.`;
-    const q = `<h3 class="dp__q ${m.state === "withdrawn" ? "is-dim" : ""}">${esc(dec.question)}</h3>`;
+    const hl = m.head === "needs" ? 3 : 2; // the Needs-you list has its own h2 ("Blocked"); every other screen has only the page h1 above the card
+    const q = `<h${hl} class="dp__q ${m.state === "withdrawn" ? "is-dim" : ""}">${esc(dec.question)}</h${hl}>`;
     const ctxLine = dec.context && (m.state === "open" || m.state === "readonly") ? `<p class="dp__ctx">${esc(dec.context)}</p>` : "";
     let body = "";
     if (m.state === "open") {

@@ -187,7 +187,7 @@ ${LATEST}</div>`;
     const label = MAIN.options[MAIN.answer.idx].label;
     const ol = `<ol aria-label="Options read aloud">${MAIN.options.map((o, i) => `<li class="${i === MAIN.answer.idx ? "is-heard" : ""}">${cards.num(i + 1)}<span>${esc(o.label)}${i === MAIN.rec ? ` ${cards.recChip()}` : ""}</span></li>`).join("")}</ol>`;
     const kavya = `<p class="dpv__who">${k.emo("kavya", "sm")}<span><strong>Kavya</strong> · spoken</span></p>`;
-    const readout = `<div class="dpv__say">${kavya}<div class="dpv__read"><p class="dpv__line">${esc(MAIN.question)}</p>${ol}<p class="dpv__line">Or say something else.</p></div></div>`;
+    const readout = `<div class="dpv__say">${kavya}<div class="dpv__read"><p class="dpv__line">${esc(MAIN.question)}</p>${ol}<p class="dpv__line">I'd go with option ${MAIN.rec + 1}, ${esc(MAIN.options[MAIN.rec].label)}. Or say something else.</p></div></div>`;
     const me = text => `<div class="dpv__me"><div class="h-bubble">${I("mic", 14)}<span>${text}</span></div><span class="h-umsg__time">12:06</span></div>`;
     const confirmLine = `<div class="dpv__say">${kavya}<p class="dpv__line">Send: option 2, ${esc(label)}?</p></div>`;
     const m0 = ctx.data.chat.messages[0];

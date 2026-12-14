@@ -28,7 +28,7 @@ const own = ["decision/css.mjs", "decision/cards.mjs", "decision/screens.mjs", "
 let lint = 0;
 for (const f of own) {
   const src = fs.readFileSync(path.join(here, f), "utf8");
-  for (const [re, what] of [[/#[0-9a-fA-F]{3,8}\b/g, "hex colour"], [/\brgba?\(/g, "rgb()"], [/\bhsla?\(/g, "hsl()"], [/\.glass-/g, ".glass-*"], [/backdrop-filter|\bblur\(/g, "blur"]]) {
+  for (const [re, what] of [[/#[0-9a-fA-F]{3,8}\b/g, "hex colour"], [/\brgba?\(/g, "rgb()"], [/\bhsla?\(/g, "hsl()"], [/\b(?:oklch|oklab|lab|lch|hwb|color)\(/g, "colour function"], [/color-mix\(/g, "color-mix()"], [/(?:color|background(?:-color)?|border(?:-[a-z]+)?|fill|stroke|outline(?:-color)?)\s*:\s*[^;}`]*\b(?:white|black|red|green|blue|gray|grey|yellow|orange|purple|pink|silver|navy|teal|maroon|olive|lime|aqua|fuchsia)\b/gi, "named colour"], [/\.glass-/g, ".glass-*"], [/backdrop-filter|\bblur\(/g, "blur"]]) {
     for (const m of src.matchAll(re)) { if (f === "build.mjs" && what === "hex colour") continue; lint++; log(`LINT ${f}: ${what} ${m[0]}`); }
   }
 }
@@ -67,7 +67,7 @@ for (const v of variants) {
       const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let n; (n = w.nextNode());) {
         if (!n.nodeValue.trim()) continue; const el = n.parentElement; if (!el || seen.has(el) || !visible(el)) continue; seen.add(el);
-        if (el.closest("[aria-hidden=true],[data-decor]")) continue;
+        if (el.closest("[data-decor]")) continue; // aria-hidden text that is visible (the option number badges) is still checked
         const cs = getComputedStyle(el);
         let fg = parse(cs.color); if (!fg) continue; const bg = bgOf(el);
         if (!bg) { gradient.push(n.nodeValue.trim().slice(0, 30)); continue; }
@@ -86,12 +86,24 @@ for (const v of variants) {
         const cutY = hidesY && el.scrollHeight > el.clientHeight + 1 && !cs.webkitLineClamp?.match?.(/\d/) && cs.getPropertyValue("-webkit-line-clamp") === "none";
         if (cutX || cutY) clipped.push(`${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]} ${cutX ? "x" : ""}${cutY ? "y" : ""} "${el.textContent.trim().slice(0, 28)}"`);
       }
-      // text that overflows its own box without a hidden-overflow ancestor to flag it (a long word in a narrow cell)
+      // text that runs out of its card, panel or the viewport: measured on the text itself (Range rects), because a
+      // nowrap heading keeps its element box inside the card while its glyphs do not; plus any element whose content is wider than it is
       const spill = [];
-      for (const el of document.body.querySelectorAll(".dp, .dp *, .dpv__panel, .dpv__panel *")) {
-        if (!visible(el) || !el.children.length === 0) continue;
-        const rc = el.getBoundingClientRect(), pr = el.closest(".dp, .dpv__panel").getBoundingClientRect();
-        if (rc.right > pr.right + 1 || rc.left < pr.left - 1) spill.push(`${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]} "${el.textContent.trim().slice(0, 24)}"`);
+      const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let n; (n = tw.nextNode());) {
+        const el = n.parentElement; if (!n.nodeValue.trim() || !el || !visible(el) || el.closest(".h-sr")) continue;
+        const box = el.closest(".dp, .dpv__panel, .dpv__say, .dpv__me, .dpv__caption");
+        if (!box) continue;
+        const bx = box.getBoundingClientRect(), rg = document.createRange(); rg.selectNodeContents(n);
+        for (const rc of rg.getClientRects()) {
+          if (rc.width === 0) continue;
+          if (rc.right > bx.right + 1 || rc.left < bx.left - 1 || rc.right > innerWidth + 1 || rc.left < -1) { spill.push(`text ${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]} "${n.nodeValue.trim().slice(0, 24)}"`); break; }
+        }
+      }
+      for (const el of document.body.querySelectorAll(".dp *, .dpv__panel *, .dpv__say *, .dpv__me *, .dpv__caption *")) {
+        if (!visible(el) || el.closest(".h-sr") || el.tagName === "INPUT" || el.tagName === "svg" || el.closest("svg")) continue;
+        if (![...el.childNodes].some(c => c.nodeType === 3 && c.nodeValue.trim())) continue;
+        if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== "inline") spill.push(`wide ${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]} ${el.scrollWidth}>${el.clientWidth} "${el.textContent.trim().slice(0, 24)}"`);
       }
       if (mob) for (const el of document.body.querySelectorAll("button, a[href], input, [role=tab], [role=button]")) {
         if (!visible(el) || el.closest(".h-sr")) continue;
@@ -136,11 +148,18 @@ if (process.env.IMPECCABLE_BIN) {
     const src = fs.readFileSync(path.join(here, "site", v.id, `${sc}.html`), "utf8").replace('data-theme="light"', `data-theme="${t}"`).replace('<link rel="stylesheet" href="../style.css">', () => `<style>${css}</style>`);
     const f = path.join(tmp, `${v.id}__${sc}-${t}.html`); fs.writeFileSync(f, src); files.push(f);
   }
+  // A detector that cannot run must never read as "0 findings": exit 0 means clean, exit 2 with a JSON list means
+  // findings, anything else (launcher refusing to recurse, missing engine, crash) is a hard failure of the check itself.
   let found = [];
-  try {
-    const outp = execFileSync(process.env.IMPECCABLE_BIN, ["detect", "--json", "--no-advisory", "--no-config", ...files], { encoding: "utf8", maxBuffer: 64 << 20, timeout: 600000, stdio: ["ignore", "pipe", "pipe"] });
-    found = JSON.parse(outp || "[]");
-  } catch (e) { try { found = JSON.parse(e.stdout || "[]"); } catch { log(`DETECT ERROR: ${String(e.message).slice(0, 200)}`); } }
+  let raw = "", status = 0, runErr = "";
+  try { raw = execFileSync(process.env.IMPECCABLE_BIN, ["detect", "--json", "--no-advisory", "--no-config", ...files], { encoding: "utf8", maxBuffer: 64 << 20, timeout: 600000, stdio: ["ignore", "pipe", "pipe"] }); }
+  catch (e) { raw = e.stdout || ""; status = e.status ?? 1; runErr = String(e.stderr || e.message).slice(0, 200); }
+  try { found = JSON.parse(raw); } catch { found = null; }
+  if (found === null || (status !== 0 && status !== 2)) {
+    log(`DETECTOR FAILED (exit ${status}): ${runErr || "no JSON on stdout"}. IMPECCABLE_BIN must be a native engine binary, not the skill launcher.`);
+    log("HARD PROBLEMS: 1");
+    process.exit(2);
+  }
   if (!Array.isArray(found)) found = found.findings || found.results || [];
   const byRule = {};
   for (const f of found) { const k2 = f.antipattern || f.rule || f.id || "?"; (byRule[k2] ||= []).push(`${path.basename(f.file || "")}: ${String(f.snippet || f.message || f.detail || "").slice(0, 110)}`); }
