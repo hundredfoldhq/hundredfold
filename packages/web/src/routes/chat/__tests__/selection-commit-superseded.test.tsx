@@ -23,9 +23,11 @@ describe('the pane\'s committed chat', () => {
     live.warm.clear()
     live.warm.add('b')
     const seen: Array<string | null> = []
+    const heldIds: Array<string | null> = []
     const { result, rerender } = renderHook(({ selected }: { selected: string }) => {
       const selection = useCommittedSelection(selected, false)
       seen.push(selection.committedId)
+      heldIds.push(selection.heldId)
       return selection
     }, { initialProps: { selected: 'b' } })
     expect(result.current.committedId).toBe('b')
@@ -33,7 +35,9 @@ describe('the pane\'s committed chat', () => {
     // A cold chat is chosen: the pane holds b while a warms.
     rerender({ selected: 'a' })
     expect(result.current.committedId).toBe('b')
+    expect(result.current.heldId).toBe('a')
     expect(live.pending.has('a')).toBe(true)
+    heldIds.length = 0
 
     // Its warm-up settles in the same batch as the selection moving back to b.
     await act(async () => {
@@ -44,6 +48,8 @@ describe('the pane\'s committed chat', () => {
 
     expect(result.current.committedId).toBe('b')
     expect(seen).not.toContain('a')
+    // Nothing is held: the pane shows the selection, whatever the stale commit names.
+    expect(heldIds.filter((id) => id !== null)).toEqual([])
   })
 
   it('still commits a held chat once it can paint while it is the selection', async () => {

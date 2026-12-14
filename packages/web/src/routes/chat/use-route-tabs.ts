@@ -80,8 +80,8 @@ export function useRouteTabs(args: RouteTabsArgs) {
   return { routeTab }
 }
 
-/** Address to tab. Keyed on the address alone: a tab the operator closes while its address is still the window's is
- *  not opened again until the address names it again (Back, a link). */
+/** Address to tab. Keyed on the address and its history entry: a tab the operator closes while its address is still
+ *  the window's is not opened again until a new entry names it (Back, a link). */
 function useAddressToTab({ location, navigate, workingSet, keptChat, setKeptChat }: RouteTabsArgs, routeTab: RouteTabMatch | null, ready: boolean) {
   const { openRoute, adoptRouteChat } = workingSet
   const latest = useLatest({ routeTab, layout: workingSet.split.layout, keptChat, location })

@@ -88,6 +88,17 @@ function heldPastSelection(commit: PaneCommit, selectedId: string | null): boole
   return commit.held !== undefined && commit.id !== selectedId
 }
 
+/** The chat the pane shows: a hold's commit for a chat the selection has since left stands in for the one before it. */
+function shownChat(commit: PaneCommit | null, selectedId: string | null): string | null {
+  if (!commit) return null
+  return heldPastSelection(commit, selectedId) ? commit.held ?? null : commit.id
+}
+
+/** The selection the pane is holding for, while it still shows the chat it committed (not a commit ahead of the URL). */
+function heldFor(committedId: string | null, selectedId: string | null, aheadOfUrl: boolean): string | null {
+  return committedId !== null && selectedId !== null && committedId !== selectedId && !aheadOfUrl ? selectedId : null
+}
+
 function heldAndShown(commit: PaneCommit, selectedId: string | null): boolean {
   return commit.held !== undefined && commit.id === selectedId
 }
@@ -133,7 +144,7 @@ export function useCommittedSelection(
   // A hold's warm-up can settle in the same batch as the selection moving on
   // (the cleanup that would cancel it runs only once that render commits): its
   // chat is no longer the selection, so the pane stays on the chat it showed.
-  const committedId = commit && heldPastSelection(commit, selectedId) ? commit.held ?? null : commit?.id ?? null
+  const committedId = shownChat(commit, selectedId)
   const { overtake, awaitingUrl, aheadOfUrl } = useUrlOvertake(selectedId)
   const commitWithoutHold = useCallback((sessionId: string) => {
     overtake()
@@ -166,7 +177,6 @@ export function useCommittedSelection(
     }
   }, [selectedId, awaitingSelection, commit, committedId, awaitingUrl])
 
-  // Held: the pane still shows the chat it committed (the fallback above included) while the selection warms.
-  const held = Boolean(committedId !== null && selectedId !== null && committedId !== selectedId && !aheadOfUrl && !awaitingSelection)
-  return { committedId, awaitingOpen: !commit, commitWithoutHold, heldId: held ? selectedId : null }
+  // Held, from the chat the pane shows (the fallback above included), not from the commit's own id.
+  return { committedId, awaitingOpen: !commit, commitWithoutHold, heldId: awaitingSelection ? null : heldFor(committedId, selectedId, aheadOfUrl) }
 }
