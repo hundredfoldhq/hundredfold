@@ -354,7 +354,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
             data-testid="task-page-grid"
             className={
               mobile
-                ? `flex flex-col px-4 pt-1.5 ${tab === "comments" && caps.comment ? "pb-[calc(96px+var(--safe-bottom,0px))]" : "pb-[calc(24px+var(--safe-bottom,0px))]"}`
+                ? "flex flex-col px-4 pb-[calc(24px+var(--safe-bottom,0px))] pt-1.5"
                 : `mx-auto w-full max-w-[1080px] px-6 pb-8 pt-2 @2xl:px-10 ${narrow ? "" : "grid grid-cols-[minmax(0,1fr)_260px] gap-x-9"}`
             }
           >

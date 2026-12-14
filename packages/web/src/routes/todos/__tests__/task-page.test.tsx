@@ -739,6 +739,26 @@ describe("the task page", () => {
     await waitFor(() => expect(bar.hidden).toBe(false))
   }, 10000)
 
+  it("a phone's thread reserves exactly the fixed comment bar's height below its last comment", async () => {
+    stubMobileViewport()
+    const barHeight = 138
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const height = this.dataset.testid === "task-composer-mobile" ? barHeight : 0
+      return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: height, width: 0, height, toJSON: () => ({}) } as DOMRect
+    })
+    try {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
+      renderTask()
+      await openTaskTab("Comments")
+      const clearance = await screen.findByTestId("task-comments-clearance")
+      await waitFor(() => expect(clearance.style.height).toBe("138px"))
+      // The page itself adds no fixed allowance on top of it.
+      expect(screen.getByTestId("task-page-grid").className).not.toContain("96px")
+    } finally {
+      rect.mockRestore()
+    }
+  })
+
   it("mobile is a full-screen push (§8): the tab bar yields and the fixed comment bar owns the bottom edge", async () => {
     stubMobileViewport()
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
