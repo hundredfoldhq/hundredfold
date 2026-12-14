@@ -8,9 +8,10 @@ import type { SessionTreeNodeWire, SessionTreeWire } from "@/lib/session-tree-ap
 import TaskPage from "../task-page/task-page"
 import { comment, event, run } from "./fixtures/task-wire"
 
-/* Todo detail is one tab row (Overview · Comments · Activity · Sub-tasks · Sessions · Files) beside a
- * rail of properties only. Nothing that has its own tab repeats in the rail, Activity is the history
- * with each run as one plain line, and under 720px of pane width the rail folds into Overview. */
+/* Todo detail is the description above one tab row (Comments · Activity · Sub-tasks · Sessions ·
+ * Files) beside a rail of properties only. Nothing that has its own tab repeats in the rail, Activity
+ * is the history with each run as one plain line, and under 720px of pane width the rail folds into a
+ * Properties disclosure above the description. */
 
 vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
 vi.mock("@/routes/settings-provider", () => ({ useSettings: () => ({ settings: { employeeOverrides: {} } }) }))
@@ -18,7 +19,7 @@ vi.mock("@/routes/providers", () => ({ useTheme: () => ({ theme: "dark" }) }))
 
 const { state, writes } = vi.hoisted(() => ({
   state: { detail: undefined as unknown, tree: undefined as unknown, sessionTree: undefined as unknown, attachments: [] as unknown[] },
-  writes: { addComment: undefined as unknown as (...args: unknown[]) => Promise<unknown>, upload: undefined as unknown as (...args: unknown[]) => Promise<unknown>, editComment: undefined as unknown as (...args: unknown[]) => Promise<unknown> },
+  writes: { update: undefined as unknown as (...args: unknown[]) => Promise<unknown>, addComment: undefined as unknown as (...args: unknown[]) => Promise<unknown>, upload: undefined as unknown as (...args: unknown[]) => Promise<unknown>, editComment: undefined as unknown as (...args: unknown[]) => Promise<unknown> },
 }))
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -34,7 +35,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       uploadWorkItemAttachment: (...args: unknown[]) => writes.upload(...args),
       editWorkItemComment: (...args: unknown[]) => writes.editComment(...args),
       workItemAttachmentUrl: (id: string, aid: string) => `/api/work-items/${id}/attachments/${aid}`,
-      updateWorkItem: vi.fn(),
+      updateWorkItem: (...args: unknown[]) => writes.update(...args),
       listWorkItemSessions: () => Promise.resolve([]),
       getDepartments: () => Promise.resolve({ departments: [] }),
       getOrg: () => Promise.resolve({
@@ -134,6 +135,7 @@ async function openTab(name: RegExp) {
 
 beforeEach(() => {
   seed()
+  writes.update = () => Promise.resolve({ workItem: (state.detail as WorkItemDetailWire).workItem, replayed: false })
   writes.addComment = () => Promise.resolve({ comment: comment("c9", "sent", "2026-07-23T08:00:00.000Z") })
   writes.upload = () => Promise.resolve({ attachment: attachment("att-9", "trace.txt") })
   writes.editComment = () => Promise.resolve({ comment: comment("c2", "edited", "2026-07-21T10:00:00.000Z") })
@@ -167,23 +169,55 @@ async function writeReply(text: string) {
 }
 
 describe("Todo detail: one tab row", () => {
-  it("has exactly one tab row, with the six tabs in order", async () => {
+  it("has exactly one tab row, with the five tabs in order and Comments selected", async () => {
     renderTask()
     await screen.findByTestId("task-props-rail")
     const lists = screen.getAllByRole("tablist")
     expect(lists).toHaveLength(1)
     const names = within(lists[0]).getAllByRole("tab").map((tab) => tab.querySelector("[data-tab-label]")?.textContent)
-    expect(names).toEqual(["Overview", "Comments", "Activity", "Sub-tasks", "Sessions", "Files"])
-    expect(within(lists[0]).getByRole("tab", { name: /^Overview/ }).getAttribute("aria-selected")).toBe("true")
+    expect(names).toEqual(["Comments", "Activity", "Sub-tasks", "Sessions", "Files"])
+    expect(within(lists[0]).getByRole("tab", { name: /^Comments/ }).getAttribute("aria-selected")).toBe("true")
+    expect(await screen.findByText("A comment body")).toBeTruthy()
   })
 
-  it("shows the description on Overview, and no comment, run or sub-task there", async () => {
+  it("shows the description above the tab row, and keeps it there on every tab", async () => {
     renderTask()
-    await screen.findByText("The description")
-    expect(screen.queryByText("A comment body")).toBeNull()
-    expect(screen.queryByTestId("task-activity")).toBeNull()
-    expect(screen.queryByTestId("task-subtasks")).toBeNull()
+    await screen.findByTestId("task-props-rail")
+    const body = screen.getByTestId("task-body")
+    const tabs = screen.getByRole("tablist")
+    expect(body.textContent).toContain("The description")
+    expect(screen.getByTestId("task-chip-cluster").compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(body.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    for (const name of [/^Activity/, /^Sub-tasks/, /^Sessions/, /^Files/, /^Comments/]) {
+      await openTab(name)
+      expect(screen.getByTestId("task-body")).toBe(body)
+      expect(body.textContent).toContain("The description")
+    }
   })
+
+  it("edits the description where it is, on any tab, and saves it", async () => {
+    // A starred list is kept byte for byte, so it edits in the raw field.
+    const detail = state.detail as WorkItemDetailWire
+    state.detail = { ...detail, workItem: { ...detail.workItem, body: "* first" } }
+    writes.update = vi.fn((_id: unknown, request: unknown) => {
+      const { patch } = request as { patch: { body: string } }
+      state.detail = { ...detail, workItem: { ...detail.workItem, body: patch.body, version: 4 } }
+      return Promise.resolve({ workItem: (state.detail as WorkItemDetailWire).workItem, replayed: false })
+    })
+    renderTask()
+    await screen.findByTestId("task-props-rail")
+    await openTab(/^Activity/)
+
+    fireEvent.click(screen.getByTestId("task-body-read"))
+    const field = await screen.findByTestId("task-body-raw-edit", {}, { timeout: 5000 })
+    expect(screen.getByTestId("task-body").contains(field)).toBe(true)
+    fireEvent.change(field, { target: { value: "* first\n* second" } })
+    fireEvent.blur(field)
+
+    await waitFor(() => expect(writes.update).toHaveBeenCalledWith("TSK-12", expect.objectContaining({ patch: { body: "* first\n* second" }, expectedVersion: 3 })))
+    await waitFor(() => expect(screen.getByTestId("task-body-read").textContent).toContain("second"))
+    expect(screen.getByRole("tab", { name: /^Activity/ }).getAttribute("aria-selected")).toBe("true")
+  }, 10000)
 
   it("puts the comment thread and its composer on Comments", async () => {
     renderTask()
@@ -355,15 +389,36 @@ describe("Todo detail: a narrow pane", () => {
     paneWidth(760)
     renderTask()
     const rail = await screen.findByTestId("task-props-rail")
-    expect(screen.getByTestId("task-tab-overview").contains(rail)).toBe(false)
+    expect(screen.getByRole("tablist").closest("main")!.contains(rail)).toBe(false)
+    expect(screen.queryByTestId("task-properties-toggle")).toBeNull()
   })
 
-  it("folds the rail into the top of Overview under 720px", async () => {
+  it("folds the rail into a Properties disclosure above the description under 720px", async () => {
     paneWidth(719)
     renderTask()
-    const rail = await screen.findByTestId("task-props-rail")
-    expect(screen.getByTestId("task-tab-overview").contains(rail)).toBe(true)
-    await openTab(/^Comments/)
+    const toggle = await screen.findByTestId("task-properties-toggle")
+    expect(toggle.getAttribute("aria-expanded")).toBe("false")
     expect(screen.queryByTestId("task-props-rail")).toBeNull()
+    expect(toggle.compareDocumentPosition(screen.getByTestId("task-body")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute("aria-expanded")).toBe("true")
+    const rail = screen.getByTestId("task-props-rail")
+    expect(rail.compareDocumentPosition(screen.getByTestId("task-body")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // It stays open whichever tab is selected, and closes on its own control.
+    await openTab(/^Files/)
+    expect(screen.getByTestId("task-props-rail")).toBeTruthy()
+    fireEvent.click(toggle)
+    expect(screen.queryByTestId("task-props-rail")).toBeNull()
+  })
+
+  it("opens the folded rail when a chip asks for its picker", async () => {
+    paneWidth(719)
+    renderTask()
+    await screen.findByTestId("task-properties-toggle")
+    fireEvent.click(screen.getByTestId("chip-priority"))
+    expect(await screen.findByTestId("picker-priority")).toBeTruthy()
+    expect(screen.getByTestId("task-properties-toggle").getAttribute("aria-expanded")).toBe("true")
+    expect(screen.getByTestId("task-props-rail").contains(screen.getByTestId("rail-priority"))).toBe(true)
   })
 })

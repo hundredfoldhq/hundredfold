@@ -170,7 +170,9 @@ describe("the task page", () => {
 
     expect(screen.getByTestId("task-page-skeleton")).toBeTruthy()
     expect(screen.queryByTestId("task-details-toggle")).toBeNull()
-    expect(screen.getByTestId("task-tabs-skeleton")).toBeTruthy()
+    // The description's lines hold their place above the tab row, as they will on arrival.
+    const tabsSkeleton = screen.getByTestId("task-tabs-skeleton")
+    expect(screen.getByTestId("task-document-skeleton").compareDocumentPosition(tabsSkeleton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
     await act(async () => {
       resolveDetail(detailOf(full("TSK-12")))
@@ -701,7 +703,8 @@ describe("the task page", () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
     renderTask()
     await screen.findByTestId("task-chip-cluster")
-    // A phone has no room beside the tabs: the properties lead Overview.
+    // A phone has no room beside the tabs: the properties fold into a disclosure above them.
+    fireEvent.click(screen.getByTestId("task-properties-toggle"))
     for (const testId of [
       "rail-status",
       "rail-priority",
@@ -725,7 +728,5 @@ describe("the task page", () => {
     expect(screen.getByTestId("composer-attach").getAttribute("aria-label")).toBe("Attach")
     expect(screen.getByTestId("composer-send").getAttribute("aria-label")).toBe("Send")
     expect(screen.queryByTestId("task-composer")).toBeNull()
-    // The rail folded into Overview, so it is not on Comments.
-    expect(screen.queryByTestId("task-props-rail")).toBeNull()
   })
 })
