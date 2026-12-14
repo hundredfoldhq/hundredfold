@@ -210,6 +210,11 @@ function useLoneRename(tabActions: PaneTabActions | null, setRenamedTitle: (titl
   } : undefined)
 }
 
+/** The bar's left inset: a strip of tabs runs to the pane's edge (it has its own inset, and fades its tabs there), where a lone tab or a back link keeps it. */
+function barInset(hasStrip: boolean, hasBack: boolean): string {
+  return hasStrip && !hasBack ? 'pl-0' : 'pl-[12px]'
+}
+
 export function ChatPaneTitleBar({ active, title, employee, session, backTo, onClose, sessionActions, viewMode, cliModeAvailable, viewSwitchLocked, cliTitle }: ChatPaneTitleBarProps) {
   const [renamedTitle, setRenamedTitle] = useState<string>()
   useEffect(() => setRenamedTitle(undefined), [session.id, title])
@@ -227,7 +232,7 @@ export function ChatPaneTitleBar({ active, title, employee, session, backTo, onC
         data-testid="chat-pane-title-bar" data-chat-pane-titlebar={String(active)}
         {...(edit.renaming ? {} : drag)}
         onContextMenu={tabMenu.onContextMenu}
-        className={`flex h-[34px] shrink-0 items-center gap-2 px-[8px] pl-[12px] transition-colors duration-[var(--duration-fast)] ${active ? 'bg-[var(--fill-secondary)]' : 'bg-transparent'}`}
+        className={`flex h-[34px] shrink-0 items-center gap-2 px-[8px] ${barInset(tabs !== null, backTo !== undefined)} transition-colors duration-[var(--duration-fast)] ${active ? 'bg-[var(--fill-secondary)]' : 'bg-transparent'}`}
       >
         {backTo ? (
           <button

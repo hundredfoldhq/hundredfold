@@ -1428,6 +1428,21 @@ body { background: var(--background); }
   opacity: 0 !important;
 }
 
+/* A sideways-scrolling strip whose ends fade where content runs past them (use-scroll-edge-fade.ts, which sets the
+   two widths and marks a faded end). A mask fades by alpha, so it is right over any fill behind the strip (the bar's
+   tint, a tab's hover and active fill) in both themes. An end with nothing past it has width 0 and is not faded.
+   The scroll padding is the widest a fade gets (EDGE_FADE_PX), so a tab scrolled into view stops short of the fade
+   rather than flush against the edge where the mask is clear. It costs nothing at the ends: the first tab still sits
+   at scroll 0 and the last at the far end. */
+.scroll-edge-fade {
+  scroll-padding-inline: 32px;
+}
+.scroll-edge-fade[data-fade-start],
+.scroll-edge-fade[data-fade-end] {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--edge-fade-start, 0px), #000 calc(100% - var(--edge-fade-end, 0px)), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 var(--edge-fade-start, 0px), #000 calc(100% - var(--edge-fade-end, 0px)), transparent 100%);
+}
+
 /* The fade under the chat's header pills: solid to clear in the sheet colour. */
 [data-chat-top-scrim] {
   background: linear-gradient(to bottom, var(--bg) 0, var(--bg) 52px, color-mix(in srgb, var(--bg) 68%, transparent) 68px, transparent 100%);

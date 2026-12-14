@@ -289,6 +289,16 @@ describe('the close-all a lone pane carries', () => {
     expect(screen.queryByRole('button', { name: 'Close all tabs' })).toBeNull()
   })
 
+  it('lets the strip run to the bar\'s left edge, where a lone tab keeps its inset', () => {
+    const { unmount } = render(
+      <PaneTabsContext.Provider value={binding({ strip: <span data-testid="strip" /> })}>{bar(true)}</PaneTabsContext.Provider>,
+    )
+    expect(screen.getByTestId('chat-pane-title-bar').className).toContain('pl-0')
+    unmount()
+    render(<PaneTabsContext.Provider value={binding({})}>{bar(true)}</PaneTabsContext.Provider>)
+    expect(screen.getByTestId('chat-pane-title-bar').className).toContain('pl-[12px]')
+  })
+
   it('is offered by the focused pane only', () => {
     render(<PaneTabsContext.Provider value={binding({ closeAll: vi.fn() })}>{bar(false)}</PaneTabsContext.Provider>)
     expect(screen.queryByRole('button', { name: 'Close all tabs' })).toBeNull()
