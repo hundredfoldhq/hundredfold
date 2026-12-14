@@ -747,75 +747,81 @@ const EmployeeRow = React.memo(function EmployeeRow({
     <div>
       <ContextMenu>
         <ContextMenuTrigger asChild>
-          <button
-            onClick={() => handleEmployeeClick(item)}
+          {/* The row holds two controls side by side, the row's own button and its actions menu: never one inside the other. */}
+          <div
             className={cn(
-              "group/emp relative flex w-full items-center gap-2.5 rounded-[var(--radius-md)] py-2 pl-1.5 pr-2 text-left transition-colors",
+              "group/emp relative flex w-full items-center rounded-[var(--radius-md)] transition-colors",
               isActive
                 ? "bg-[var(--fill-primary)]"
                 : "hover:bg-[var(--fill-secondary)]"
             )}
           >
-            <div className="relative flex size-7 shrink-0 items-center justify-center">
-              <EmployeeAvatar name={empName} size={28} />
-              {empDot ? (
-                <StatusDot
-                  color={empDot.color}
-                  pulse={empDot.pulse}
-                  title={empDot.label}
-                  className="absolute -bottom-0.5 -right-0 size-2.5 border-2 border-[var(--sidebar-bg)]"
-                />
-              ) : null}
-            </div>
-
-            <div className="min-w-0 flex-1">
-              <div className="flex items-baseline gap-2 pr-9 lg:pr-0">
-                <span
-                  className={cn(
-                    "min-w-0 flex-1 truncate text-subheadline text-foreground",
-                    "font-medium"
-                  )}
-                >
-                  {displayName}
-                </span>
-                <span className="shrink-0 text-caption2 tabular-nums text-[var(--text-tertiary)] transition-opacity group-hover/emp:lg:opacity-0 group-has-[[data-menu-open]]/emp:lg:opacity-0">{timeLabel}</span>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      onClick={(e) => e.stopPropagation()}
-                      aria-label="Employee chat actions"
-                      className="absolute right-1 top-1/2 flex size-9 shrink-0 -translate-y-1/2 items-center justify-center rounded-[var(--radius-sm)] text-muted-foreground transition-colors hover:text-foreground lg:right-2 lg:size-7 lg:hidden group-hover/emp:lg:flex group-has-[[data-menu-open]]/emp:lg:flex"
-                    >
-                      <EllipsisVertical className="size-3.5" />
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className={SESSION_MENU_CONTENT_CLASS}>
-                    <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={() => togglePin(item.pinKey)}>
-                      <Pin aria-hidden />
-                      {isPinned ? "Unpin" : "Pin"}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={() => handleMarkAllRead(empSessions)}>
-                      <Focus aria-hidden />
-                      Mark all as read
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator className={SESSION_MENU_SEPARATOR_CLASS} />
-                    <DropdownMenuItem className={`${SESSION_MENU_ITEM_CLASS} text-[var(--system-red)] focus:text-[var(--system-red)] [&_svg]:text-[var(--system-red)]`} variant="destructive" onClick={() => setDeleteTarget({ type: "employee", id: empName, label: displayName, sessions: empSessions })}>
-                      <Trash2 aria-hidden />
-                      Delete all chats
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-              <div className="flex items-center gap-1.5 overflow-hidden text-caption2 text-[var(--text-tertiary)]">
-                <span className="shrink-0 tabular-nums">
-                  {sessionCount === 1 ? "1 chat" : `${sessionCount} chats`}
-                </span>
-                {isPinned ? (
-                  <Pin className="size-3 shrink-0 text-[var(--text-tertiary)]" />
+            <button
+              type="button"
+              onClick={() => handleEmployeeClick(item)}
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[var(--radius-md)] py-2 pl-1.5 pr-2 text-left"
+            >
+              <div className="relative flex size-7 shrink-0 items-center justify-center">
+                <EmployeeAvatar name={empName} size={28} />
+                {empDot ? (
+                  <StatusDot
+                    color={empDot.color}
+                    pulse={empDot.pulse}
+                    title={empDot.label}
+                    className="absolute -bottom-0.5 -right-0 size-2.5 border-2 border-[var(--sidebar-bg)]"
+                  />
                 ) : null}
               </div>
-            </div>
-          </button>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline gap-2 pr-9 lg:pr-0">
+                  <span
+                    className={cn(
+                      "min-w-0 flex-1 truncate text-subheadline text-foreground",
+                      "font-medium"
+                    )}
+                  >
+                    {displayName}
+                  </span>
+                  <span className="shrink-0 text-caption2 tabular-nums text-[var(--text-tertiary)] transition-opacity group-hover/emp:lg:opacity-0 group-has-[[data-menu-open]]/emp:lg:opacity-0">{timeLabel}</span>
+                </div>
+                <div className="flex items-center gap-1.5 overflow-hidden text-caption2 text-[var(--text-tertiary)]">
+                  <span className="shrink-0 tabular-nums">
+                    {sessionCount === 1 ? "1 chat" : `${sessionCount} chats`}
+                  </span>
+                  {isPinned ? (
+                    <Pin className="size-3 shrink-0 text-[var(--text-tertiary)]" />
+                  ) : null}
+                </div>
+              </div>
+            </button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    onClick={(e) => e.stopPropagation()}
+                    aria-label="Employee chat actions"
+                    className="absolute right-1 top-1/2 flex size-9 shrink-0 -translate-y-1/2 items-center justify-center rounded-[var(--radius-sm)] text-muted-foreground transition-colors hover:text-foreground lg:right-2 lg:size-7 lg:hidden group-hover/emp:lg:flex group-has-[[data-menu-open]]/emp:lg:flex"
+                  >
+                    <EllipsisVertical className="size-3.5" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className={SESSION_MENU_CONTENT_CLASS}>
+                  <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={() => togglePin(item.pinKey)}>
+                    <Pin aria-hidden />
+                    {isPinned ? "Unpin" : "Pin"}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={() => handleMarkAllRead(empSessions)}>
+                    <Focus aria-hidden />
+                    Mark all as read
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator className={SESSION_MENU_SEPARATOR_CLASS} />
+                  <DropdownMenuItem className={`${SESSION_MENU_ITEM_CLASS} text-[var(--system-red)] focus:text-[var(--system-red)] [&_svg]:text-[var(--system-red)]`} variant="destructive" onClick={() => setDeleteTarget({ type: "employee", id: empName, label: displayName, sessions: empSessions })}>
+                    <Trash2 aria-hidden />
+                    Delete all chats
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+          </div>
         </ContextMenuTrigger>
         <ContextMenuContent className={SESSION_MENU_CONTENT_CLASS}>
           <ContextMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={() => togglePin(item.pinKey)}>

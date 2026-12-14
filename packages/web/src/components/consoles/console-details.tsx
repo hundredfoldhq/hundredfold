@@ -111,7 +111,13 @@ export function ConsoleDetails({ sessionId, className }: { sessionId: string; cl
     // The group names the details; the list inside keeps its own semantics (a role on the <dl> would orphan its terms).
     <div role="group" aria-label="Console details" data-console-details className={cn("shrink-0", className)}>
       <dl className="m-0 flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 pb-2 pt-3 text-[length:var(--text-caption1)]">
-        {live ? <ConsoleStatus live={live} /> : null}
+        {live ? (
+          // A list holds only terms and their values: the state is one, its term for assistive tech alone.
+          <div className="flex items-center">
+            <dt className="sr-only">State</dt>
+            <dd className="m-0"><ConsoleStatus live={live} /></dd>
+          </div>
+        ) : null}
         <ShellFields host={host} />
         {session ? <Field term="Host">{host?.label ?? (session.sourceRef || "Unknown host")}</Field> : null}
         {session ? <Field term="Started by">{startedBy(session)}</Field> : null}

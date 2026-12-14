@@ -111,9 +111,10 @@ export function MobileSessionTabs({
 
   return (
     <nav data-mobile-session-tabs aria-label="Open tabs" className="flex min-w-0 flex-1">
+      {/* A tab list holds tabs: with none open (a new chat on its own) the row is a plain box. */}
       <div
-        role="tablist"
-        aria-orientation="horizontal"
+        role={tabs.length > 0 ? 'tablist' : undefined}
+        aria-orientation={tabs.length > 0 ? 'horizontal' : undefined}
         className="flex min-w-0 flex-1 items-stretch gap-1 overflow-x-auto overscroll-x-contain [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {tabs.map((tab) => {
