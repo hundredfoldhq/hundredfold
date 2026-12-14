@@ -1049,6 +1049,8 @@ export interface EngineLimitsResponse {
   engines: Record<string, EngineLimitEngineSnapshot>;
   /** Per-account readings, only for an engine with more than one account; see engine-limits-accounts.ts. */
   accounts?: Record<string, import("./engine-limits-accounts.js").EngineLimitAccountSnapshot[]>;
+  /** Every engine login, local and remote, with its state and, where the engine states one, its expiry; see engine-logins.ts. */
+  logins?: import("./engine-logins.js").EngineLogin[];
 }
 
 // --- config.yaml `models:` block shapes (all fields optional/forgiving) ---

@@ -54,6 +54,31 @@ export interface EngineLimitAccountSnapshot extends EngineLimitEngineSnapshot {
   problems?: string[]
 }
 
+export type EngineLoginState = "ok" | "expiring" | "expired" | "refused" | "unknown"
+
+/**
+ * One engine login on the Limits page: the engine, the profile or account it runs as, the host it
+ * is signed in on, its state and, only when the engine itself states one, when it ends. Mirrors the
+ * gateway's `logins` list; it carries no credential material.
+ */
+export interface EngineLogin {
+  /** Stable identity: `claude`, `claude:<profile>`, `codex`, `opencode/<provider>`, `…@<destination>` on a remote host. */
+  key: string
+  engine: string
+  account: string
+  host: string
+  location: "local" | "remote"
+  auth: "oauth" | "api-key" | "env" | "unknown"
+  state: EngineLoginState
+  /** ISO. Present only when the engine states the end of the login: never estimated. */
+  expiresAt?: string
+  /** ISO. When the gateway last read it. */
+  checkedAt: string
+  detail: string
+  /** How to renew it, phrased for the host it runs on. */
+  renew: string
+}
+
 export interface EngineLimitsResponse {
   generatedAt: string
   default: string
@@ -61,4 +86,6 @@ export interface EngineLimitsResponse {
   /** Absent when every engine has one account. Only engines with more than one appear,
    *  the default account first (its windows equal `engines[engine]`). */
   accounts?: Record<string, EngineLimitAccountSnapshot[]>
+  /** Every configured engine's logins, local and remote, with their state. */
+  logins?: EngineLogin[]
 }
