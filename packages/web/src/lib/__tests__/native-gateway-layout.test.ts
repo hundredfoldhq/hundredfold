@@ -211,7 +211,7 @@ describe("what the app really writes", () => {
   it("accounts for every key a storage writer in the app uses", () => {
     // Keys that are the person's, or that already name their gateway, and so stay put on a switch.
     const neutral = [
-      "hundredfold-theme", "hundredfold-chat-sidebar-width",
+      "hundredfold-theme", "hundredfold-chat-sidebar-width", "hundredfold-shell-sidebar",
       "hundredfold-chat-list-open", "hundredfold-sidebar-focus-mode", "hundredfold-sidebar-older-expanded",
       "hundredfold-sidebar-pinned-expanded", "hundredfold-model-picker-expanded", "hundredfold-board-phone-view",
       "hundredfold-board-show-sub-todos", "hundredfold.chatSendDelivery", "hundredfold:voice-debug",

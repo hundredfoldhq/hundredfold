@@ -46,6 +46,8 @@ export const PROFILE_BOUND_KEYS = [
   "hundredfold-command-recent",
   // Whether this gateway has been through onboarding: another gateway may not have.
   "hundredfold-onboarded",
+  // That this gateway's layout was left with no tab open: it goes with that layout.
+  "hundredfold-workspace-empty",
 ] as const
 
 export const PROFILE_BOUND_PREFIXES = [
