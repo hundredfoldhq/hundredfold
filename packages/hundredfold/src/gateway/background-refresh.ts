@@ -10,7 +10,7 @@ import type { GatewayEmit } from "../shared/gateway-events.js";
 import { ENGINE_HEALTH_REFRESH_INTERVAL_MS } from "../shared/engine-health-interval.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
-import { collectEngineLimits } from "../shared/engine-limits.js";
+import { engineLimitsFeed } from "./engine-limits-feed.js";
 import { readEngineHealth } from "../shared/engine-health.js";
 import { onLateOpencodeDetails } from "../shared/opencode-catalogue.js";
 import { observeClaudeCredentialsValid } from "../sessions/claude-auth-watch.js";
@@ -63,14 +63,15 @@ export function startBackgroundRefreshes(getConfig: () => HundredfoldConfig, emi
       .finally(() => emit("engines:updated", {}));
   };
 
-  // collectEngineLimits already writes a fully-spent quota window through to the
+  // Reading a limit already writes a fully-spent quota window through to the
   // health store, so this needs no persistence of its own — it only makes the
-  // reading exist before a session burns a turn discovering it.
+  // reading exist before a session burns a turn discovering it, and before the
+  // Limits page is first opened.
   const refreshEngineHealth = (): void => {
     // Every engine's login, on every profile, account and host: a stated expiry is
     // announced once, well ahead, and a refused or unusable login once per outage.
     void checkEngineLogins(getConfig());
-    void collectEngineLimits(getConfig())
+    void engineLimitsFeed.warm(getConfig())
       .then(() => {
         const unhealthy = Object.entries(readEngineHealth())
           .filter(([, health]) => health.state !== "ok")

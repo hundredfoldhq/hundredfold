@@ -24,6 +24,7 @@ import { withLeftBackgroundNote } from "../left-background-tasks.js";
 import { backgroundSessionMayHoldPrompt, isConversationOnAnotherAccount, isLostConversationError, isProcessStartFailure } from "../../shared/process-start.js";
 import { isRawEngineCommand } from "../../shared/skill-commands.js";
 import { ensureRemoteHostReady } from "./remote-ready.js";
+import { settleHundredfoldAttachGate } from "../../mcp/attachment.js";
 import { runRateLimitTurn } from "./rate-limit-turn.js";
 import {
   clearDeadEngineSession,
@@ -70,6 +71,7 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   const terminalFields = (): UpdateSessionFields => input.terminalFields?.() ?? {};
 
   await awaitEffortLevels(input.config, input.session.engine, input.session, input.employee);
+  if (!await awaitCompanyToolset(input)) return undefined;
   const plan = preflightTurn(input);
   if (!plan.ok) {
     if (plan.declined) await settleDeclinedTurn(input, surface, plan.error, terminalFields);
@@ -105,6 +107,27 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   markTurnOutput(sessionId, run.turnStartedAt);
 
   return await runPlannedTurn(run);
+}
+
+/**
+ * Preflight fixes the turn's MCP servers, and a turn replayed right after a boot can
+ * get there before the MCP health probe has passed, so wait for its verdict. False
+ * when the turn was stopped or replaced during the wait: it must not be run. The
+ * attempt's terminal version says so, not the status: a message sent after a stop
+ * sets the session `running` again while the stopped turn still holds its lane.
+ */
+async function awaitCompanyToolset(input: TurnInput): Promise<boolean> {
+  const settling = settleHundredfoldAttachGate();
+  if (!settling) return true;
+  // Kept fresh, or a slow probe reads to the status reconciler as a dead turn.
+  const heartbeat = armTurnHeartbeat(input.session.id, input.attemptToken);
+  try {
+    await settling;
+  } finally {
+    heartbeat.stop();
+  }
+  const live = getSession(input.session.id);
+  return live?.attemptToken === input.attemptToken && live.attemptTerminalVersion === 0;
 }
 
 /** From the engine run to the terminal receipt, or to the hand-back's re-run. */

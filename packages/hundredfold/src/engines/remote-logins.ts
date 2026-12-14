@@ -175,10 +175,10 @@ function cacheKey(request: RemoteLoginRequest): string {
 
 /** Stale-while-revalidate, one SSH read per host at a time, like the account usage reader. */
 export function cachedRemoteLoginReader(read: RemoteLoginReader = (request) => readRemoteLogins(request), budgetMs: number = REMOTE_LOGIN_FIRST_READ_BUDGET_MS): RemoteLoginReader {
-  return async (request) => {
+  return async (request, opts) => {
     const key = cacheKey(request);
     const cached = results.get(key);
-    if (cached && Date.now() - cached.at < REMOTE_LOGIN_TTL_MS) return cached.result;
+    if (cached && Date.now() - cached.at < REMOTE_LOGIN_TTL_MS && !(opts?.wait && opts.fresh)) return cached.result;
     let running = inFlight.get(key);
     if (!running) {
       running = read(request)
@@ -187,6 +187,7 @@ export function cachedRemoteLoginReader(read: RemoteLoginReader = (request) => r
         .finally(() => inFlight.delete(key));
       inFlight.set(key, running);
     }
+    if (opts?.wait) return running;
     if (cached) return cached.result;
     let timer: NodeJS.Timeout | undefined;
     const waiting = new Promise<Result>((resolve) => { timer = setTimeout(() => resolve("pending"), budgetMs); timer.unref?.(); });
