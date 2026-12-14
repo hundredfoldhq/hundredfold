@@ -47,6 +47,7 @@ Verified against `main` at 5ae42c4f8.
 | `packages/hundredfold/src/sessions/fork.ts:70` / `:140` / `:166` | `forkClaudeSession`: `--resume <id> --fork-session` on the source profile, no proxy; waits 60 s for the new transcript | Not reached on a mismatch (today it meets the account dialog and the route 500s) |
 | `packages/hundredfold/src/sessions/fork.ts:253` | `forkCodexSession`: rollout copy | Phase 6 |
 | `packages/hundredfold/src/connectors/telegram/auth-providers.ts:60` / `:74` | `/auth_claude` and `/auth_codex` run `claude auth login --claudeai` and `codex login --device-auth` on the gateway's own profile | The pre-login handoff hooks here (FR-032) |
+| `packages/hundredfold/src/connectors/telegram/auth.ts:171` | The login PTY spawns with the gateway's own env: the default profile, whose `oauthAccount` lives in the home directory's `.claude.json` | Gains a staging `CLAUDE_CONFIG_DIR` / `CODEX_HOME`, then the move (FR-032a) |
 | `packages/hundredfold/src/engines/claude-transcript-path.ts:36` | Transcripts live under each profile's own config dir | Why the owner-profile compaction copies the transcript, and why it is same-host only |
 | `packages/hundredfold/src/sessions/turn/preflight.ts:144` | Turn plan reads `resumeRef` for the resume id | Check + handoff decision |
 | `packages/hundredfold/src/sessions/turn/preflight.ts:336` | Fresh start after a lost conversation: pastes a transcript of the session | Replaced for the other-login case (FR-023) |
@@ -129,12 +130,12 @@ are in the last column.
 | 2 | Guard every resume | `checkResumeOwner()` on the ten paths; rate-limit retry and duplicate read through slots; duplicate of a mismatched thread makes a pointer-only copy; engine-level pre-spawn refusal (owner from the plan, else the local transcript); warm PTY released on login mismatch; terminal view refuses | 3 | 1 |
 | 3 | The handoff | Mismatch → find a same-host profile on the owner login with capacity → one-off compaction there (transcript copied into its projects dir, no proxy, outside the turn queue, summary read, copy deleted) → new conversation with summary + pointer; else pointer only; retire old id; `login-handoff` notice; reactive path routed here; transcript paste removed for this case | 4.5 | 2 |
 | 4 | Notice it early | Watch pass records per-profile fingerprints, marks sessions `handoff owed`, releases warm PTYs; config reload does the same | 1.5 | 2 |
-| 4b | Pre-login handoff | `/auth_claude` and `/auth_codex` log in to a staging dir, compare identities, same login moves in untouched, another login compacts the D7 set under the old login first (throttled, timeout), then moves in; keychain platforms fall back (R6) | 2 | 3 |
+| 4b | Pre-login handoff | `/auth_claude` and `/auth_codex` log in to a staging dir and verify there; compare identities; same login moves in untouched; another login: release warm PTYs, compact the D7 set in place under the old login (throttled, running turns waited on, timeout), keep pre-login summaries, hold their turns, then move `.credentials.json` and merge `oauthAccount`; keychain platforms fall back (R6) | 2.5 | 3 |
 | 5 | Show it | Session API login label + owed flag (operator only); chat header chip; notice rendering | 1 | 3 |
 | 6 | Codex | Owner from `auth.json` account id (API key: unknown); check before rollout resume and rollout fork; pointer-only handoff | 1.5 | 2 |
 | 7 | Integration | Live run: local and remote sessions, two profiles swapped, warm and cold, terminal view, usage-limit retry, duplicate, `/auth_claude` same and other login; evidence on the PR | 1.5 | 3–6 |
 
-Total: about 18.5 days of senior work, plus principal integration and QA. Phases 4, 5 and
+Total: about 19 days of senior work, plus principal integration and QA. Phases 4, 5 and
 6 run in parallel after 2; 4b after 3. OpenCode (per-provider credentials) is a follow-up
 (D5).
 
@@ -154,7 +155,8 @@ For an in-place re-sign outside the gateway the context is lost either way.
   and continue as the new login? Decides whether Phase 4 must release warm PTYs at once
   or the turn-time check is enough.
 - **R3**: which fields Claude Code compares for its dialog (account only, or account and
-  organization), and which `session-owner` record (first or last), so the gateway's check
+  organization), which `session-owner` record (first or last), and where a new
+  conversation's first record sits in its file (FR-002 reads it at filing), so the gateway's check
   and backfill are never laxer than Claude's. Also a key-names-only probe
   (`jq '.claudeAiOauth | keys'`, never values) of a profile's credentials before and after
   a token refresh and after a re-sign, to confirm `accountUuid` and `organizationUuid` are
@@ -164,8 +166,12 @@ For an in-place re-sign outside the gateway the context is lost either way.
 - **R5**: whether any environment setting restores Claude Code's account check behind a
   custom base URL (with and without the first-party flag).
 - **R6**: whether `claude auth login` and `codex login` honour a staging config directory
-  and leave credentials that can be moved into place, on Linux (files) and macOS
-  (keychain, keyed by config dir).
+  and leave a login that can be moved into place, on Linux (files) and macOS (keychain,
+  keyed by config dir). For Claude that means both `.credentials.json` and `.claude.json`'s
+  `oauthAccount`, and the gateway's own profile keeps the latter in the home directory's
+  `.claude.json`. Also: whether a running Claude process writes a stale `oauthAccount` back
+  over a merged one, which decides whether the label check in FR-032a is needed or only
+  defensive.
 
 ## Risks
 
@@ -180,13 +186,24 @@ For an in-place re-sign outside the gateway the context is lost either way.
   capacity (D2); never walks a fallback chain.
 - **Notice spam after a bulk re-sign.** One notice per session per handoff; the watch-pass
   mark posts nothing on its own.
-- **Owner stamped wrong at a race between login read and spawn.** The login is read
-  before the spawn, so a re-sign in between stamps the old login on a conversation the new
-  one created. That gives a false mismatch and an unneeded handoff, never a leak (FR-002).
-  A wrong stamp is not later corrected from the transcript: backfill reads only unknown
-  owners. The fix for wrong stamps is FR-002a and FR-002b, tested at every filing site.
-- **The pre-login handoff delays a login.** Bounded by the D7 cap and a timeout; a
-  compaction that fails is skipped, and that session gets a pointer-only handoff.
+- **Owner stamped wrong at a race between login read and spawn.** A single pre-spawn
+  read can stamp a login that was not the creator's. With a re-sign back again before the
+  next turn, that resumes another login's conversation silently. FR-002 closes this:
+  - a local owner comes from the transcript's own record;
+  - otherwise the owner comes from two reads that must agree, and is unknown if they
+    disagree.
+
+  The residue is a remote spawn where the profile is re-signed and then signed back
+  between the two reads. Claude Code's own dialog (no proxy remotely) catches that. A
+  wrong stamp is not corrected later, because backfill reads only unknown owners. So the
+  stamping rules (FR-002, FR-002a, FR-002b) are tested at every filing site.
+- **The pre-login handoff delays a login and holds turns.** Bounded by the D7 cap and a
+  timeout. A compaction that fails, or a session whose running turn outlasts the wait, is
+  skipped and gets a pointer-only handoff. Turns for compacted sessions are held until the
+  move completes or is abandoned (US4.4a), so a summary never goes stale under a turn that
+  continued on the old login.
+- **Merging `oauthAccount` into a `.claude.json` that running processes rewrite.** Merged
+  key-only on a fresh read; identity never depends on it (FR-032a).
 - **The compaction's transcript copy.** Written into another profile's projects dir and
   deleted after, including on failure and on a gateway restart (a startup sweep of copies
   the gateway left).

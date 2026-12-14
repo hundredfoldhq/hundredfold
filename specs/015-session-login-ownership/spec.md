@@ -207,10 +207,15 @@ without first spawning on the old conversation.
 3. **Given** the operator runs `/auth_claude` and signs in as the same account, **Then**
    no session is compacted, marked or handed over.
 4. **Given** the operator runs `/auth_claude` and signs in as another account, **When**
-   the login completes, **Then** each session on that profile that was active within the
-   window (D7) is compacted under the old login before the new credentials take its place,
-   at most N at a time; its next message opens on the new login with the summary and the
-   pointer.
+   the login completes in the staging directory, **Then** each session on that profile
+   that was active within the window (D7) is compacted under the old login, which is still
+   in place, before the new login replaces it, at most N at a time. Its next message opens
+   on the new login with the summary and the pointer.
+4a. **Given** a message arrives for a session while its pre-login compaction runs or waits
+   for the move, **Then** the turn is held until the move completes, or is abandoned, or
+   the timeout passes. After a move it opens on the new login with the summary. After an
+   abandoned login the summary is dropped and the turn resumes the same conversation, on
+   the same login, as normal.
 5. **Given** a profile is re-signed outside the gateway (a shell on the host), **Then** only
    criteria 1–2 apply: the handoff is pointer-only.
 
@@ -267,10 +272,15 @@ next turn starts a new conversation with the pointer instead of resuming the rol
 - **FR-001**: The gateway MUST record, with every engine conversation id it files, the
   owner login of that conversation, as an opaque fingerprint (a hash of the login's
   identifiers), never a token or email.
-- **FR-002**: The owner MUST come only from the identity of the process that **created**
-  the conversation id. That is the profile login read immediately before that process was
-  spawned, carried with the spawn to whichever site files the id. A read before the spawn
-  can only err towards a false mismatch (an unneeded handoff), never towards a missed one.
+- **FR-002**: The owner MUST come only from the process that **created** the conversation
+  id. Where that process's transcript is local, the owner is the transcript's own
+  `session-owner` record, read when the id is filed. A new conversation's record is near
+  the start of a new file (R3), so this is a short read. Otherwise (a remote spawn, or no
+  record yet) the profile login is read twice: immediately before the spawn and again when
+  the id is filed. If both reads agree, that is the owner; if they disagree, the owner is
+  unknown and the transcript backfill (FR-003) decides at the next resume. A single read
+  is not enough: a re-sign before the spawn and another back again before the next turn
+  would stamp the conversation with the login it returns to, and resume it silently.
 - **FR-002a**: Filing a **new** id MUST NOT inherit the previous ref's owner. The owner is
   the creating process's, or unknown when the filing site cannot know it.
 - **FR-002b**: Re-filing an id the session already had (an override parking or restoring a
@@ -342,11 +352,35 @@ next turn starts a new conversation with the pointer instead of resuming the rol
 - **FR-031**: A config reload that changes an employee's profile MUST do the same for that
   employee's sessions.
 - **FR-032**: A gateway-driven login (`/auth_claude`, `/auth_codex`) MUST sign in to a
-  staging directory first and compare the new identity with the profile's current one. The
-  same identity moves into place with no other effect. A different identity MUST first
-  compact the profile's sessions active within the D7 window under the old login, at most
-  N at a time, skipping any that fail, then move the new credentials in. Platforms whose
-  credentials are not file-based (a keychain) fall back to a pointer-only handoff (R6).
+  staging directory first, verify it there (`claude auth status` run against the staging
+  dir, not the live profile), and compare the new identity with the profile's current one.
+  The same identity moves into place with no other effect. A different identity MUST first
+  compact the D7 set under the old login (FR-033), then move the new login in. Platforms
+  whose credentials are not file-based (a keychain) fall back to a pointer-only handoff
+  (R6).
+- **FR-032a**: For Claude, "the login" is two files, and both MUST move:
+  - **The credentials file** (`.credentials.json`). It is replaced whole, by an atomic
+    rename.
+  - **The `oauthAccount` key** of the profile's `.claude.json`. For the gateway's own
+    profile this file is the home directory's `.claude.json`, outside the config dir.
+    Running Claude processes rewrite it, so it is never replaced whole: only the
+    `oauthAccount` key is merged into a fresh read of the live file, written to a temporary
+    file and renamed in, with every other key kept.
+
+  A running process may still write its cached copy over that key afterwards. So identity
+  is always taken from the credentials file (FR-004). The label (FR-005) is used only when
+  `oauthAccount`'s ids match the credentials; otherwise the profile name is shown.
+- **FR-033**: The pre-login compaction runs on the same profile, under the old login still
+  in place. It resumes the conversation in place: the original transcript is written to,
+  which is fine because the id is retired at the move. For each session in the D7 set:
+  - its warm process is released first (as a move);
+  - a session with a turn running is waited on, within the login timeout, and skipped if
+    the turn has not finished in time (pointer-only later);
+  - at most N run at a time, and a failed compaction is skipped.
+
+  Each summary is kept on the session as a **pre-login summary** (owner fingerprint,
+  summary, time) until its next turn hands over, or until the login is abandoned, when it
+  is dropped.
 
 **Display**
 
@@ -367,6 +401,9 @@ next turn starts a new conversation with the pointer instead of resuming the rol
   and a truncated hash of the identity. Opaque, comparable, safe in logs.
 - **Profile login** (cached per profile): the current fingerprint, the display label, and
   when it was read.
+- **Pre-login summary** (session record): the owner fingerprint, the summary written
+  under it before a gateway-driven login moved in, and when. It is consumed by the next
+  turn's handoff, and dropped if the login is abandoned or the owner matches again.
 - **Handoff owed** (session mark): set by the watch pass or a config reload, cleared by
   the handoff or by the owner matching again.
 - **Handoff notice** (chat): from label, to label, summary carried or not.
