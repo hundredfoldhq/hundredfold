@@ -1,0 +1,106 @@
+import { useCallback, useSyncExternalStore } from 'react'
+
+/**
+ * Whether each chat's context inspector is open (plan D18). The inspector belongs to the chat, not to
+ * the tab or pane it is shown in, so its state is kept per session id here, in its own key, and every
+ * pane showing that chat agrees. A chat with no entry shows it open. The map keeps the most recently
+ * changed chats only, so the key cannot grow without end.
+ *
+ * Beside the open state, a request to show one section (the chat menu's Teammates entry, say) is held
+ * in memory for the inspector to take: it opens the inspector, expands that section and scrolls it in.
+ */
+
+export const INSPECTOR_STORAGE_KEY = 'hundredfold-chat-inspector'
+export const INSPECTOR_STORE_MAX = 200
+
+export type InspectorSection = 'todos' | 'model' | 'context' | 'teammates' | 'attachments' | 'tools' | 'spend'
+
+type OpenMap = Record<string, boolean>
+
+const listeners = new Set<() => void>()
+let cache: OpenMap | null = null
+const reveals = new Map<string, { section: InspectorSection; seq: number }>()
+let revealSeq = 0
+
+function read(): OpenMap {
+  if (cache) return cache
+  try {
+    const raw = localStorage.getItem(INSPECTOR_STORAGE_KEY)
+    const parsed: unknown = raw ? JSON.parse(raw) : {}
+    cache = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? Object.fromEntries(Object.entries(parsed as Record<string, unknown>).filter(([, open]) => typeof open === 'boolean')) as OpenMap
+      : {}
+  } catch {
+    cache = {}
+  }
+  return cache
+}
+
+function emit(): void {
+  for (const listener of listeners) listener()
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener)
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== INSPECTOR_STORAGE_KEY && event.key !== null) return
+    cache = null
+    listener()
+  }
+  window.addEventListener('storage', onStorage)
+  return () => {
+    listeners.delete(listener)
+    window.removeEventListener('storage', onStorage)
+  }
+}
+
+/** Whether `sessionId`'s inspector is open: what was last set for it, else open. */
+export function isInspectorOpen(sessionId: string): boolean {
+  return read()[sessionId] ?? true
+}
+
+export function setInspectorOpen(sessionId: string, open: boolean): void {
+  const { [sessionId]: _previous, ...rest } = read()
+  // Re-inserted last, so the oldest entries are the ones dropped.
+  const entries = Object.entries({ ...rest, [sessionId]: open })
+  cache = Object.fromEntries(entries.slice(Math.max(0, entries.length - INSPECTOR_STORE_MAX)))
+  try {
+    localStorage.setItem(INSPECTOR_STORAGE_KEY, JSON.stringify(cache))
+  } catch {
+    // Storage full or blocked: the state still holds for this page.
+  }
+  emit()
+}
+
+/** Open `sessionId`'s inspector at `section`. */
+export function revealInspectorSection(sessionId: string, section: InspectorSection): void {
+  reveals.set(sessionId, { section, seq: ++revealSeq })
+  setInspectorOpen(sessionId, true)
+}
+
+/** The section a reveal asked for, once: the inspector calls `taken` when it has shown it. */
+export function pendingInspectorReveal(sessionId: string): { section: InspectorSection; seq: number } | null {
+  return reveals.get(sessionId) ?? null
+}
+
+export function takeInspectorReveal(sessionId: string, seq: number): void {
+  if (reveals.get(sessionId)?.seq === seq) reveals.delete(sessionId)
+}
+
+export function useInspectorOpen(sessionId: string | null): [boolean, (open: boolean) => void] {
+  const open = useSyncExternalStore(subscribe, () => (sessionId ? isInspectorOpen(sessionId) : false), () => false)
+  const set = useCallback((next: boolean) => { if (sessionId) setInspectorOpen(sessionId, next) }, [sessionId])
+  return [open, set]
+}
+
+/** The latest reveal for `sessionId`, re-read whenever the store changes. */
+export function useInspectorReveal(sessionId: string | null): { section: InspectorSection; seq: number } | null {
+  const seq = useSyncExternalStore(subscribe, () => (sessionId ? pendingInspectorReveal(sessionId)?.seq ?? 0 : 0), () => 0)
+  return sessionId && seq ? pendingInspectorReveal(sessionId) : null
+}
+
+/** For tests: forget what was read, so the next read comes from storage. */
+export function resetInspectorStoreForTest(): void {
+  cache = null
+  reveals.clear()
+}

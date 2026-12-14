@@ -6,6 +6,7 @@ import { type ChatTab } from '@/hooks/use-chat-tabs'
 import { PILL_CLASS, PillButton } from '@/components/pill-nav'
 import { useTitleArrival } from './title-arrival'
 import { useEndTabSwitchWhile } from './tab-switch-mark'
+import { SessionTodoLinks } from '@/components/chat/inspector/session-todo-links'
 
 export interface ChatHeaderPillsProps {
   /** Conversation title — slim inline title on desktop, centered on the mobile
@@ -56,7 +57,7 @@ export function splitTitleId(title?: string): { id?: string; rest: string } {
 // actions pill. Its own component because at 2+ panes the whole half stands
 // down (per-pane title bars own that job) — one `hideDesktop` decision at the
 // call site instead of a guard on each block.
-function DesktopThreadChrome({ title, backTo, onNew, moreMenu }: Pick<ChatHeaderPillsProps, 'title' | 'backTo' | 'onNew' | 'moreMenu'>) {
+function DesktopThreadChrome({ title, chatId, backTo, onNew, moreMenu }: Pick<ChatHeaderPillsProps, 'title' | 'chatId' | 'backTo' | 'onNew' | 'moreMenu'>) {
   return (
     <>
     {/* DESKTOP — slim inline thread title (top-left, plain text, no pill).
@@ -85,6 +86,8 @@ function DesktopThreadChrome({ title, backTo, onNew, moreMenu }: Pick<ChatHeader
           </span>
         )
       })()}
+      {/* The session's Todos, main first (FR-054); the rest are a "+N" that opens the inspector at them. */}
+      <SessionTodoLinks sessionId={chatId ?? null} shown={2} />
     </div>
 
     {/* DESKTOP — right actions pill: compose · more. */}
@@ -146,7 +149,7 @@ export function ChatHeaderPills({
 
   return (
     <>
-      {!hideDesktop && <DesktopThreadChrome title={title} backTo={backTo} onNew={onNew} moreMenu={moreMenu} />}
+      {!hideDesktop && <DesktopThreadChrome title={title} chatId={chatId} backTo={backTo} onNew={onNew} moreMenu={moreMenu} />}
 
       {/* MOBILE — thread nav bar: back · centered title · compose · more. Hidden
           over the list (the tab bar + list header own that screen). No hairline

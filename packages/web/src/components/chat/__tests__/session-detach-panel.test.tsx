@@ -1,13 +1,12 @@
 import '@/test/preload-menus'
-import '@/test/preload-dialogs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useChildSessionsMenu } from '../child-sessions-menu'
-import { queryKeys } from '@/lib/query-keys'
-import { ParentDetachedNotice, TodoDetachedNotice, useSessionChildren } from '../session-detach-panel'
+import { ChildSessionsList, ParentDetachedNotice, TodoDetachedNotice, useSessionChildren } from '../session-detach-panel'
+import { isInspectorOpen, pendingInspectorReveal, resetInspectorStoreForTest, setInspectorOpen } from '../inspector/inspector-store'
 
 const fetchMock = vi.fn()
 vi.mock('@/lib/auth', async (orig) => ({ ...(await orig<typeof import('@/lib/auth')>()), authFetch: (...a: unknown[]) => fetchMock(...a) }))
@@ -16,21 +15,24 @@ const json = (status: number, body: unknown) => ({ ok: status < 400, status, jso
 let read: Record<string, unknown>
 let children: Record<string, unknown>[]
 
-/** A "..." menu carrying the child-sessions entry, as the pane and header menus do. */
+/** A "..." menu carrying the teammates entry, as the pane and header menus do. */
 function Menu({ id = 'P' }: { id?: string }) {
   const childSessions = useChildSessionsMenu(id)
   return (
-    <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild><button type="button" aria-label="Actions">...</button></DropdownMenuTrigger>
-        <DropdownMenuContent>
-          <DropdownMenuItem>Rename</DropdownMenuItem>
-          {childSessions.item}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {childSessions.dialog}
-    </>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild><button type="button" aria-label="Actions">...</button></DropdownMenuTrigger>
+      <DropdownMenuContent>
+        <DropdownMenuItem>Rename</DropdownMenuItem>
+        {childSessions.item}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
+}
+
+/** The child list as the inspector's Teammates section shows it. */
+function Teammates({ id = 'P' }: { id?: string }) {
+  const state = useSessionChildren(id)
+  return state.hasChildren ? <ChildSessionsList sessionId={id} state={state} /> : null
 }
 
 function wrap(node: React.ReactNode) {
@@ -38,17 +40,17 @@ function wrap(node: React.ReactNode) {
   return render(<QueryClientProvider client={qc}>{node}</QueryClientProvider>)
 }
 
-/** Mounts the menu and opens the child list from its entry. */
+/** Mounts the child list. */
 async function mount() {
-  const result = wrap(<Menu />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Actions' }))
-  await userEvent.click(await screen.findByRole('menuitem', { name: /Child sessions/ }))
+  const result = wrap(<Teammates />)
   await screen.findByTestId('session-detach-panel')
   return result
 }
 
 describe('SessionDetachPanel', () => {
   beforeEach(() => {
+    localStorage.clear()
+    resetInspectorStoreForTest()
     fetchMock.mockReset()
     read = { detachments: [], parentDetached: null }
     children = [{ id: 'C1', title: 'Builder' }, { id: 'C2', title: 'Reviewer' }]
@@ -207,45 +209,27 @@ describe('SessionDetachPanel', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
     await userEvent.click(screen.getByRole('button', { name: 'Actions' }))
     await screen.findByRole('menuitem', { name: 'Rename' })
-    expect(screen.queryByRole('menuitem', { name: /Child sessions/ })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: /Teammates/ })).toBeNull()
   })
 
   it('offers the entry for a session whose only children are detached', async () => {
     children = []
     read = { detachments: [{ childSessionId: 'C1', createdAt: '2026-01-02T03:04:05Z', createdBy: 'operator', suppressed: 0 }], parentDetached: null }
+    wrap(<Menu />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Actions' }))
+    expect(await screen.findByRole('menuitem', { name: /Teammates/ })).toBeTruthy()
     await mount()
     expect(screen.getByTestId('detached-child')).toBeTruthy()
   })
 
-  it('shows nothing over the transcript until the entry is chosen', async () => {
+  it('opens the chat\'s inspector at its Teammates section, and nothing over the transcript', async () => {
+    setInspectorOpen('P', false)
     wrap(<Menu />)
-    await screen.findByRole('button', { name: 'Actions' })
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
-    expect(screen.queryByTestId('session-detach-panel')).toBeNull()
-  })
-
-  it('does not reopen a closed-by-loss dialog when the children come back or the chat is revisited', async () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const ui = (id: string) => <QueryClientProvider client={qc}><Menu id={id} /></QueryClientProvider>
-    const { rerender } = render(ui('P'))
     await userEvent.click(await screen.findByRole('button', { name: 'Actions' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: /Child sessions/ }))
-    await screen.findByTestId('session-detach-panel')
-    // The chat loses its children: the dialog goes.
-    children = []
-    await qc.invalidateQueries({ queryKey: queryKeys.sessionDetach('P') })
-    await waitFor(() => expect(screen.queryByTestId('session-detach-panel')).toBeNull())
-    // They come back (or Back/Forward returns to this chat): nothing opens by itself.
-    children = [{ id: 'C1', title: 'Builder' }]
-    await qc.invalidateQueries({ queryKey: queryKeys.sessionDetach('P') })
-    await screen.findByRole('button', { name: 'Actions' })
-    await waitFor(() => expect(fetchMock.mock.calls.filter(([p]) => String(p).endsWith('/children')).length).toBeGreaterThan(2))
-    expect(screen.queryByTestId('session-detach-panel')).toBeNull()
-    // Another chat and back: still closed.
-    rerender(ui('Q'))
-    rerender(ui('P'))
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(6))
-    expect(screen.queryByTestId('session-detach-panel')).toBeNull()
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Teammates/ }))
+    expect(isInspectorOpen('P')).toBe(true)
+    expect(pendingInspectorReveal('P')?.section).toBe('teammates')
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
 

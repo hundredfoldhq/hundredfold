@@ -62,11 +62,46 @@ function UsageRows({ data, tokens }: { data: ContextUsageWire; tokens: number | 
   )
 }
 
-/** The meter's popover: the figures, and the one manual action. */
-export function ContextMeterPopover({ trigger, open, onOpenChange, data, tokens, loading, phase, onCompact }: ContextMeterPopoverProps) {
+type ContextUsageBodyProps = Pick<ContextMeterPopoverProps, 'data' | 'tokens' | 'loading' | 'phase' | 'onCompact'>
+
+/** The figures and the one manual action, with why it is unavailable and how it went: the popover's body, and the inspector's Context section. */
+export function ContextUsageBody({ data, tokens, loading, phase, onCompact }: ContextUsageBodyProps) {
   const compacting = phase.kind === 'compacting'
   const reason = compactDisabledReason(data, loading)
   const disabled = compacting || reason != null
+  return (
+    <>
+      <UsageRows data={data} tokens={tokens} />
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={onCompact}
+        className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-[8px] bg-[var(--accent-fill)] px-2 py-1.5 text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--accent)] transition-colors hover:bg-[var(--fill-secondary)] disabled:cursor-default disabled:bg-[var(--fill-tertiary)] disabled:text-[var(--text-quaternary)]"
+      >
+        {compacting ? (
+          <>
+            <LoaderCircleIcon aria-hidden className="size-3.5 motion-safe:animate-spin" />
+            Compacting…
+          </>
+        ) : (
+          'Compact now'
+        )}
+      </button>
+      {!compacting && reason && phase.kind !== 'error' && (
+        <p data-testid="compact-reason" className="mt-1.5 text-[length:var(--text-caption2)] leading-snug text-[var(--text-tertiary)]">{reason}</p>
+      )}
+      {phase.kind === 'done' && (
+        <p role="status" data-testid="compact-outcome" className="mt-1.5 text-[length:var(--text-caption2)] leading-snug text-[var(--text-secondary)]">{phase.message}</p>
+      )}
+      {phase.kind === 'error' && (
+        <p role="alert" data-testid="compact-error" className="mt-1.5 text-[length:var(--text-caption2)] leading-snug text-[var(--system-red)]">{phase.message}</p>
+      )}
+    </>
+  )
+}
+
+/** The meter's popover: the figures, and the one manual action. */
+export function ContextMeterPopover({ trigger, open, onOpenChange, data, tokens, loading, phase, onCompact }: ContextMeterPopoverProps) {
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
@@ -78,31 +113,7 @@ export function ContextMeterPopover({ trigger, open, onOpenChange, data, tokens,
         aria-label="Context usage"
         className="w-64 max-w-[calc(100vw-2rem)] p-3 text-[length:var(--text-caption1)]"
       >
-          <UsageRows data={data} tokens={tokens} />
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={onCompact}
-            className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-[8px] bg-[var(--accent-fill)] px-2 py-1.5 text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--accent)] transition-colors hover:bg-[var(--fill-secondary)] disabled:cursor-default disabled:bg-[var(--fill-tertiary)] disabled:text-[var(--text-quaternary)]"
-          >
-            {compacting ? (
-              <>
-                <LoaderCircleIcon aria-hidden className="size-3.5 motion-safe:animate-spin" />
-                Compacting…
-              </>
-            ) : (
-              'Compact now'
-            )}
-          </button>
-          {!compacting && reason && phase.kind !== 'error' && (
-            <p data-testid="compact-reason" className="mt-1.5 text-[length:var(--text-caption2)] leading-snug text-[var(--text-tertiary)]">{reason}</p>
-          )}
-          {phase.kind === 'done' && (
-            <p role="status" data-testid="compact-outcome" className="mt-1.5 text-[length:var(--text-caption2)] leading-snug text-[var(--text-secondary)]">{phase.message}</p>
-          )}
-          {phase.kind === 'error' && (
-            <p role="alert" data-testid="compact-error" className="mt-1.5 text-[length:var(--text-caption2)] leading-snug text-[var(--system-red)]">{phase.message}</p>
-          )}
+        <ContextUsageBody data={data} tokens={tokens} loading={loading} phase={phase} onCompact={onCompact} />
       </PopoverContent>
     </Popover>
   )

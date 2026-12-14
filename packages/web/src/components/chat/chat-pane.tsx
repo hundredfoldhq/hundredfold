@@ -4,7 +4,9 @@ import { useOrg } from '@/hooks/use-employees'
 import { ChatMessages } from '@/components/chat/chat-messages'
 import type { CommsPeekData } from '@/components/chat/thread-peek'
 import { ChatInput } from '@/components/chat/chat-input'
-import { SessionStatusCluster } from '@/components/chat/session-status/session-status-cluster'
+import { ChatInspector } from '@/components/chat/inspector/chat-inspector'
+import { InspectorToggle, INSPECTOR_MIN_PANE_WIDTH, usePaneWidth } from '@/components/chat/inspector/inspector-toggle'
+import { useInspectorOpen, useInspectorReveal } from '@/components/chat/inspector/inspector-store'
 import { CliKeybar } from '@/components/chat/cli-keybar'
 import { TerminalPaneBody } from '@/components/chat/terminal-pane-body'
 import { isTerminalSession } from '@/lib/terminal-session'
@@ -575,6 +577,62 @@ export function ChatPane({
   const floatingHeader = !titleBar
   const noticeUnderHeader = Boolean(parentDetached || todoDetachment) && floatingHeader
 
+  // The model chooser and the fallback control. A new chat's composer carries them, since there is no
+  // session to inspect yet; an existing chat's are the inspector's (FR-053), where Switch runs the same change.
+  const modelControl = (
+    <ModelSelectorRow
+      mode={sessionId ? 'existing' : 'new'}
+      value={selector}
+      onChange={handleSelectorChange}
+      pendingNote={effortPendingNote}
+      errorNote={selectorError ?? undefined}
+      disabled={loading}
+      contextTokens={liveContextTokens ?? (currentSession?.lastContextTokens as number | null | undefined) ?? undefined}
+      allowProfiles
+      onEffectiveProfile={setEffectiveProfile}
+      employeeRemote={sessionId ? sessionEmployeeRemote : selectedEmployeeRemote}
+      employee={(sessionId ? sessionEmployeeName : selectedEmployee) ?? undefined}
+      ownLoginChosen={sessionId ? sessionChoseOwnLogin(currentSession) : undefined}
+    />
+  )
+  // Never locked by a running turn: a change reaches the gateway at once and applies from the next usage limit.
+  const fallbackControl = (
+    <FallbackModeChip
+      sessionId={sessionId ?? NEW_CHAT_FALLBACK_KEY}
+      view={sessionId ? parseFallbackView(currentSession?.fallback) : newChatFallback.view}
+      subscribe={sessionId ? subscribe : undefined}
+      save={sessionId ? undefined : newChatFallback.save}
+    />
+  )
+  // The context inspector (US4) belongs to an existing chat; a console has none, and a member reads no session.
+  const inspectorSessionId = sessionId && !terminalPane && principal?.kind !== 'member' ? sessionId : null
+  const [inspectorOpen, setInspectorOpen] = useInspectorOpen(inspectorSessionId)
+  const [paneRef, paneWidth] = usePaneWidth()
+  // Under the threshold the column folds to its toggle, and opens over the chat rather than beside it.
+  const narrowPane = paneWidth !== null && paneWidth < INSPECTOR_MIN_PANE_WIDTH
+  const [inspectorOverlay, setInspectorOverlay] = useState(false)
+  useEffect(() => { setInspectorOverlay(false) }, [inspectorSessionId, narrowPane])
+  // A section asked for from a menu (Teammates) opens the overlay too; the column opens through the store.
+  const inspectorReveal = useInspectorReveal(inspectorSessionId)
+  useEffect(() => { if (inspectorReveal && narrowPane) setInspectorOverlay(true) }, [inspectorReveal, narrowPane])
+  const inspectorTopInset = floatingHeader ? 'var(--chat-header-band)' : undefined
+  const inspectorShown = inspectorSessionId !== null && (narrowPane ? inspectorOverlay : inspectorOpen)
+  const inspector = inspectorSessionId && inspectorShown ? (
+    <ChatInspector
+      key={inspectorSessionId}
+      sessionId={inspectorSessionId}
+      layout={narrowPane ? 'overlay' : 'column'}
+      topInset={inspectorTopInset}
+      loading={loading}
+      status={currentSession?.status as string | undefined}
+      lastContextTokens={currentSession?.lastContextTokens as number | null | undefined}
+      liveContextTokens={liveContextTokens}
+      modelControl={modelControl}
+      fallbackControl={fallbackControl}
+      onClose={() => { if (narrowPane) setInspectorOverlay(false); else setInspectorOpen(false) }}
+    />
+  ) : null
+
   return (
     <div
       style={{
@@ -598,7 +656,7 @@ export function ChatPane({
       {multiPane && copyNotice ? <ChatCopyToast placement="pane" /> : null}
       {showSessionHydration && !shownFile && <ChatHydrationOverlay />}
 
-      <div style={PANE_REGION}>
+      <div ref={paneRef} style={PANE_ROW}>
       <div data-chat-pane-body data-composer-float={!multiPane && !terminalPane && !(viewMode === 'cli' && sessionId) ? '' : undefined} inert={shownFile ? true : undefined} style={noticeUnderHeader ? { ...CHAT_BODY_REGION, '--chat-header-band': '0px' } as CSSProperties : CHAT_BODY_REGION}>
 
       {/* Messages / CLI transcript — CliTerminal is display-only; ChatInput below
@@ -704,41 +762,7 @@ export function ChatPane({
             />
           ) : undefined
         }
-        selectorSlot={
-          <>
-          <ModelSelectorRow
-            mode={sessionId ? 'existing' : 'new'}
-            value={selector}
-            onChange={handleSelectorChange}
-            pendingNote={effortPendingNote}
-            errorNote={selectorError ?? undefined}
-            disabled={loading}
-            contextTokens={liveContextTokens ?? (currentSession?.lastContextTokens as number | null | undefined) ?? undefined}
-            allowProfiles
-            onEffectiveProfile={setEffectiveProfile}
-            employeeRemote={sessionId ? sessionEmployeeRemote : selectedEmployeeRemote}
-            employee={(sessionId ? sessionEmployeeName : selectedEmployee) ?? undefined}
-            ownLoginChosen={sessionId ? sessionChoseOwnLogin(currentSession) : undefined}
-          />
-          {/* Never locked by a running turn: a change reaches the gateway at once and applies from the next usage limit. */}
-          <FallbackModeChip
-            sessionId={sessionId ?? NEW_CHAT_FALLBACK_KEY}
-            view={sessionId ? parseFallbackView(currentSession?.fallback) : newChatFallback.view}
-            subscribe={sessionId ? subscribe : undefined}
-            save={sessionId ? undefined : newChatFallback.save}
-          />
-          </>
-        }
-        sessionStatusSlot={sessionId ? (
-          <SessionStatusCluster
-            key={sessionId}
-            sessionId={sessionId}
-            loading={loading}
-            status={currentSession?.status as string | undefined}
-            lastContextTokens={currentSession?.lastContextTokens as number | null | undefined}
-            liveContextTokens={liveContextTokens}
-          />
-        ) : undefined}
+        selectorSlot={sessionId ? undefined : <>{modelControl}{fallbackControl}</>}
         voiceSlot={voice.enabled ? <VoiceControl voice={voice} /> : undefined}
         terminalActionsSlot={
           viewMode === 'cli' && sessionId ? (
@@ -748,6 +772,10 @@ export function ChatPane({
       />
       </>)}
       </div>
+      {inspectorSessionId && !inspectorShown ? (
+        <InspectorToggle topInset={inspectorTopInset} onOpen={() => { if (narrowPane) setInspectorOverlay(true); else setInspectorOpen(true) }} />
+      ) : null}
+      {inspector}
       {shownFile ? (
         <div data-testid={docViewTestId(shownFile)} className="absolute inset-0 z-[6] flex flex-col bg-[var(--bg)]">
           <DocView doc={shownFile} />
@@ -765,5 +793,8 @@ const NEW_CHAT_FALLBACK_KEY = 'new-chat'
 /** The pane below its title bar, and the chat inside it: a file shown over the chat covers exactly this. */
 const PANE_REGION = { position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' } as const
 
+/** The chat and, beside it, its context inspector. */
+const PANE_ROW = { ...PANE_REGION, flexDirection: 'row' } as const
+
 /** The chat's own stacking context: what floats over the transcript (the jump arrow) stays below a document shown over it. */
-const CHAT_BODY_REGION = { ...PANE_REGION, isolation: 'isolate' } as const
+const CHAT_BODY_REGION = { ...PANE_REGION, minWidth: 0, isolation: 'isolate' } as const
