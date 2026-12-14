@@ -5,9 +5,8 @@ import { ChevronRight, DollarSign, Gauge, ListTodo, Paperclip, PanelRightOpen, P
 import { ChildSessionsList, useSessionChildren } from '@/components/chat/session-detach-panel'
 import { useOpenGatewayFile, useOpenTodo } from '@/components/chat/file-open-context'
 import { FileLinkSessionContext } from '@/components/chat/file-link-session-context'
-import { ContextUsageBody } from '@/components/chat/session-status/context-meter-popover'
-import { contextMeterModel } from '@/components/chat/session-status/context-meter-model'
 import { useCompactFlow } from '@/components/chat/session-status/use-compact-flow'
+import { ContextWindowBody, hasContextWindow, type CompactFlow } from './context-window'
 import { StatusCircle } from '@/routes/todos/state-glyph'
 import { STATUS_LABEL } from '@/lib/todos'
 import type { WorkItemStatusWire } from '@/lib/api'
@@ -42,6 +41,8 @@ export interface ChatInspectorProps {
   layout: 'column' | 'overlay' | 'sheet'
   /** Space kept clear at the top for a header floating over the pane. */
   topInset?: string
+  /** The compact flow when something beside the inspector shows it too (the phone's context line); else its own. */
+  compactFlow?: CompactFlow
 }
 
 const LABEL = 'text-[var(--text-tertiary)]'
@@ -230,15 +231,24 @@ function ModelSection({ data, modelControl, fallbackControl, sessionId, reveal }
 
 /* ── Context window ────────────────────────────────────── */
 
-function ContextSection({ sessionId, loading, status, lastContextTokens, liveContextTokens, reveal }: Pick<ChatInspectorProps, 'sessionId' | 'loading' | 'status' | 'lastContextTokens' | 'liveContextTokens'> & { reveal: Reveal }) {
-  const { data, phase, start, shown, live } = useCompactFlow({ sessionId, loading, status, lastContextTokens, liveContextTokens })
-  const model = contextMeterModel(data, live)
-  if (model.kind === 'hidden' || !data) return null
+type ContextSectionProps = Pick<ChatInspectorProps, 'sessionId' | 'loading' | 'status' | 'lastContextTokens' | 'liveContextTokens' | 'compactFlow'> & { reveal: Reveal }
+
+/** The context window and Compact now, over the flow it is given or one of its own. */
+function ContextSection({ compactFlow, ...props }: ContextSectionProps) {
+  return compactFlow ? <ContextSectionView {...props} flow={compactFlow} /> : <OwnFlowContextSection {...props} />
+}
+
+function OwnFlowContextSection(props: Omit<ContextSectionProps, 'compactFlow'>) {
+  const { sessionId, loading, status, lastContextTokens, liveContextTokens } = props
+  const flow = useCompactFlow({ sessionId, loading, status, lastContextTokens, liveContextTokens })
+  return <ContextSectionView {...props} flow={flow} />
+}
+
+function ContextSectionView({ sessionId, loading, reveal, flow }: Pick<ContextSectionProps, 'sessionId' | 'loading' | 'reveal'> & { flow: CompactFlow }) {
+  if (!hasContextWindow(flow)) return null
   return (
     <Section id="context" title="Context window" icon={<Gauge aria-hidden />} defaultOpen sessionId={sessionId} reveal={reveal}>
-      <div className="text-[length:var(--text-caption1)]" data-testid="inspector-context">
-        <ContextUsageBody data={data} tokens={shown} loading={loading} phase={phase} onCompact={() => { void start() }} />
-      </div>
+      <ContextWindowBody flow={flow} loading={loading} />
     </Section>
   )
 }

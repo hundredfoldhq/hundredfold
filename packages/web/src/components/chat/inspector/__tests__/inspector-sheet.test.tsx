@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { useState } from 'react'
 import { usageFixture } from '@/components/chat/session-status/__tests__/fixtures'
 import type { ContextUsageWire } from '@/lib/api-context-usage'
-import { InspectorContextLine, InspectorSheet } from '../inspector-sheet'
+import { PhoneInspector } from '../inspector-sheet'
 import type { SessionInspectorWire } from '../inspector-api'
 import { resetInspectorStoreForTest } from '../inspector-store'
 
@@ -38,27 +38,26 @@ beforeEach(() => {
   })
 })
 
-function PhoneInspector() {
+function Phone() {
   const [open, setOpen] = useState(false)
-  const data = { loading: false, status: 'idle', lastContextTokens: null, liveContextTokens: null }
   return (
-    <>
-      <InspectorContextLine sessionId="S1" {...data} onOpen={() => setOpen(true)} />
-      <InspectorSheet
-        open={open}
-        onOpenChange={setOpen}
-        sessionId="S1"
-        {...data}
-        modelControl={<button type="button">Opus · High</button>}
-        fallbackControl={<button type="button">Fallback</button>}
-      />
-    </>
+    <PhoneInspector
+      open={open}
+      onOpenChange={setOpen}
+      sessionId="S1"
+      loading={false}
+      status="idle"
+      lastContextTokens={null}
+      liveContextTokens={null}
+      modelControl={<button type="button">Opus · High</button>}
+      fallbackControl={<button type="button">Fallback</button>}
+    />
   )
 }
 
 function renderPhone() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<QueryClientProvider client={client}><MemoryRouter><PhoneInspector /></MemoryRouter></QueryClientProvider>)
+  return render(<QueryClientProvider client={client}><MemoryRouter><Phone /></MemoryRouter></QueryClientProvider>)
 }
 
 describe('the phone context line and sheet', () => {
@@ -67,7 +66,7 @@ describe('the phone context line and sheet', () => {
     const line = await screen.findByRole('button', { name: /^Context: Opus 5\.5, high effort, \d+% of the context window\. Open the context sheet$/ })
     expect(line.getAttribute('aria-haspopup')).toBe('dialog')
     expect(line.textContent).toContain('Opus 5.5 · high')
-    await waitFor(() => expect(within(line).getByTestId('inspector-context-line-percent').textContent).toMatch(/^\d+%$/))
+    await waitFor(() => expect(within(line).getByTestId('context-meter-text').textContent).toMatch(/^\d+%$/))
   })
 
   it('opens the inspector as a sheet docked to the bottom, with its sections, and closes it', async () => {
@@ -86,13 +85,30 @@ describe('the phone context line and sheet', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Context' })).toBeNull())
   })
 
+  it('shows a compaction started in the sheet on the line\'s ring: one flow for both', async () => {
+    fetchMock.mockImplementation(async (path: string, init?: { method?: string }) => {
+      if (path.endsWith('/compact') && init?.method === 'POST') return json({ status: 'queued', sessionId: 'S1', engine: 'claude' })
+      if (path.endsWith('/inspector')) return json(inspector)
+      if (path.endsWith('/context-usage')) return json(usage)
+      if (path.endsWith('/children')) return json([])
+      return json({ detachments: [], parentDetached: null, todoDetachment: null })
+    })
+    renderPhone()
+    fireEvent.click(await screen.findByRole('button', { name: /Open the context sheet/ }))
+    const sheet = await screen.findByRole('dialog', { name: 'Context' })
+    fireEvent.click(await within(sheet).findByRole('button', { name: 'Compact now' }))
+    expect(await within(sheet).findByRole('button', { name: /Compacting…/ })).toBeTruthy()
+    const ring = screen.getAllByTestId('context-meter-ring').find((node) => !sheet.contains(node))
+    expect(ring?.getAttribute('class')).toContain('animate-pulse')
+  })
+
   it('says "Context" alone before the session has a model, with no reading when the engine cannot measure', async () => {
     inspector.engine.model = null
     inspector.engine.effort = null
     usage = { ...usage, contextTokens: null, model: null, modelLabel: null, compact: { ...usage.compact, reason: { code: 'unsupported', message: 'no' } } } as ContextUsageWire
     renderPhone()
     const line = await screen.findByRole('button', { name: 'Context. Open the context sheet' })
-    await waitFor(() => expect(within(line).queryByTestId('inspector-context-line-percent')).toBeNull())
+    await waitFor(() => expect(within(line).queryByTestId('context-meter-text')).toBeNull())
     inspector.engine.model = 'opus'
     inspector.engine.effort = 'high'
   })

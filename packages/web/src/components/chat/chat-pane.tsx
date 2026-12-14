@@ -7,7 +7,7 @@ import { ChatInput } from '@/components/chat/chat-input'
 import { ChatInspector } from '@/components/chat/inspector/chat-inspector'
 import { InspectorToggle, INSPECTOR_MIN_PANE_WIDTH, usePaneWidth } from '@/components/chat/inspector/inspector-toggle'
 import { useInspectorOpen, useInspectorReveal } from '@/components/chat/inspector/inspector-store'
-import { InspectorContextLine, InspectorSheet } from '@/components/chat/inspector/inspector-sheet'
+import { PhoneInspector } from '@/components/chat/inspector/inspector-sheet'
 import { useCanHoldTab } from '@/lib/tab-layout-width'
 import { CliKeybar } from '@/components/chat/cli-keybar'
 import { TerminalPaneBody } from '@/components/chat/terminal-pane-body'
@@ -737,8 +737,17 @@ export function ChatPane({
           in order, without hunting for each card in the transcript. */}
       {sessionId ? <QueuedBar count={sessionQueue.pendingCount} onSendAllNow={sessionQueue.sendAllNow} /> : null}
       <VoiceCaption voice={voice} />
+      {/* The phone's context line, above the composer; the sheet it opens portals itself. */}
       {phoneInspector ? (
-        <InspectorContextLine sessionId={phoneInspector} {...inspectorData} onOpen={() => setInspectorTransient(true)} />
+        <PhoneInspector
+          key={phoneInspector}
+          open={inspectorTransient}
+          onOpenChange={setInspectorTransient}
+          sessionId={phoneInspector}
+          {...inspectorData}
+          modelControl={modelControl}
+          fallbackControl={fallbackControl}
+        />
       ) : null}
 
       {/* Input — chat-style composer for every view, including CLI (the PTY engine
@@ -788,17 +797,6 @@ export function ChatPane({
         <InspectorToggle topInset={inspectorTopInset} onOpen={() => { if (narrowPane) setInspectorTransient(true); else setInspectorOpen(true) }} />
       ) : null}
       {inspector}
-      {phoneInspector ? (
-        <InspectorSheet
-          key={phoneInspector}
-          open={inspectorTransient}
-          onOpenChange={setInspectorTransient}
-          sessionId={phoneInspector}
-          {...inspectorData}
-          modelControl={modelControl}
-          fallbackControl={fallbackControl}
-        />
-      ) : null}
       {shownFile ? (
         <div data-testid={docViewTestId(shownFile)} className="absolute inset-0 z-[6] flex flex-col bg-[var(--bg)]">
           <DocView doc={shownFile} />

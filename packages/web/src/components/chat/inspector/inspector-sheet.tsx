@@ -1,29 +1,49 @@
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { ChevronUp, Sparkles } from '@/components/ui/icon'
-import { ContextMeterRing } from '@/components/chat/session-status/context-meter-ring'
-import { contextMeterModel, type ContextMeterModel } from '@/components/chat/session-status/context-meter-model'
+import { contextMeterModel } from '@/components/chat/session-status/context-meter-model'
 import { useCompactFlow } from '@/components/chat/session-status/use-compact-flow'
-import { ChatInspector, type ChatInspectorProps } from './chat-inspector'
 import type { ContextUsageWire } from '@/lib/api-context-usage'
+import { ChatInspector, type ChatInspectorProps } from './chat-inspector'
+import { ContextReading, type CompactFlow } from './context-window'
 import { useSessionInspector, type SessionInspectorWire } from './inspector-api'
 
-type ContextLineProps = Pick<ChatInspectorProps, 'sessionId' | 'loading' | 'status' | 'lastContextTokens' | 'liveContextTokens'> & {
-  onOpen: () => void
+type PhoneInspectorProps = Omit<ChatInspectorProps, 'layout' | 'onClose' | 'topInset' | 'compactFlow'> & {
+  open: boolean
+  onOpenChange: (open: boolean) => void
 }
 
-/** The session's model by its display name (as the sheet's context section names it), else its id. */
+/**
+ * The inspector on a phone (T407): a compact context line above the composer that opens it as a sheet from the
+ * bottom edge (U1a's `sheet-bottom`). The line and the sheet's Context window read one compact flow, so a
+ * compaction started in the sheet is the one the line's ring shows.
+ */
+export function PhoneInspector({ open, onOpenChange, ...inspector }: PhoneInspectorProps) {
+  const { sessionId, loading, status, lastContextTokens, liveContextTokens } = inspector
+  const flow = useCompactFlow({ sessionId, loading, status, lastContextTokens, liveContextTokens })
+  return (
+    <>
+      <InspectorContextLine sessionId={sessionId} flow={flow} onOpen={() => onOpenChange(true)} />
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        {/* Plan D19: the box keeps its handle and title still and the inspector's body scrolls; the 85dvh cap is the placement's. */}
+        <DialogContent placement="sheet-bottom" className="gap-0 overflow-hidden px-0" data-inspector-sheet>
+          <DialogTitle className="shrink-0 px-4 pb-2 text-[length:var(--text-headline)]">Context</DialogTitle>
+          <ChatInspector {...inspector} layout="sheet" compactFlow={flow} onClose={() => onOpenChange(false)} />
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}
+
+/** The session's model by its display name (as the Context window names it), else its id. */
 function modelOf(inspector: SessionInspectorWire | undefined, usage: ContextUsageWire | undefined): string | null {
   return usage?.modelLabel ?? inspector?.engine.model ?? usage?.model ?? null
 }
 
 /** The line's words: the model and its effort, and the label a screen reader hears for the whole line. */
-function contextLineWords(
-  inspector: SessionInspectorWire | undefined,
-  usage: ContextUsageWire | undefined,
-  meter: ContextMeterModel,
-): { text: string; label: string } {
-  const model = modelOf(inspector, usage)
+function contextLineWords(inspector: SessionInspectorWire | undefined, flow: CompactFlow): { text: string; label: string } {
+  const model = modelOf(inspector, flow.data)
   const effort = inspector?.engine.effort ?? null
+  const meter = contextMeterModel(flow.data, flow.live)
   const percent = meter.kind === 'known' ? meter.percent : null
   const text = [model ?? 'Context', effort].filter(Boolean).join(' · ')
   const label = [
@@ -34,34 +54,10 @@ function contextLineWords(
   return { text, label: `${label}. Open the context sheet` }
 }
 
-/** The ring and the percentage, as the composer's meter drew them. */
-function MeterReading({ meter, compacting }: { meter: ContextMeterModel; compacting: boolean }) {
-  if (meter.kind === 'hidden') return null
-  const known = meter.kind === 'known'
-  return (
-    <>
-      <span aria-hidden className="size-[3px] shrink-0 rounded-full bg-[var(--text-tertiary)]" />
-      <ContextMeterRing fraction={known ? meter.usage.pct : null} color={known ? meter.usage.color : undefined} pulsing={compacting} />
-      <span
-        data-testid="inspector-context-line-percent"
-        className="shrink-0 font-[family-name:var(--font-mono)] tabular-nums text-[var(--text-tertiary)]"
-        style={known && meter.usage.color ? { color: meter.usage.color } : undefined}
-      >
-        {known ? meter.percent : 'n/a'}
-      </span>
-    </>
-  )
-}
-
-/**
- * The phone's way into the inspector (T407): one compact line above the composer with the model, its effort and
- * how full the context window is. A press opens the inspector as a sheet from the bottom edge.
- */
-export function InspectorContextLine({ sessionId, loading, status, lastContextTokens, liveContextTokens, onOpen }: ContextLineProps) {
+/** One line: the model and its effort, and how full the context window is. A press opens the sheet. */
+function InspectorContextLine({ sessionId, flow, onOpen }: { sessionId: string; flow: CompactFlow; onOpen: () => void }) {
   const { data } = useSessionInspector(sessionId)
-  const flow = useCompactFlow({ sessionId, loading, status, lastContextTokens, liveContextTokens })
-  const meter = contextMeterModel(flow.data, flow.live)
-  const { text, label } = contextLineWords(data, flow.data, meter)
+  const { text, label } = contextLineWords(data, flow)
   return (
     <button
       type="button"
@@ -74,28 +70,8 @@ export function InspectorContextLine({ sessionId, loading, status, lastContextTo
     >
       <Sparkles aria-hidden className="size-3.5 shrink-0 text-[var(--text-tertiary)]" />
       <span className="min-w-0 truncate">{text}</span>
-      <MeterReading meter={meter} compacting={flow.phase.kind === 'compacting'} />
+      <ContextReading flow={flow} />
       <ChevronUp aria-hidden className="ml-auto size-3.5 shrink-0 text-[var(--text-tertiary)]" />
     </button>
-  )
-}
-
-type SheetProps = Omit<ChatInspectorProps, 'layout' | 'onClose' | 'topInset'> & {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}
-
-/**
- * The inspector on a phone: the same sections in a sheet docked to the bottom edge (U1a's `sheet-bottom`). Plan
- * D19: the box keeps the handle and title still and its body scrolls; the 85dvh cap is the placement's own.
- */
-export function InspectorSheet({ open, onOpenChange, ...inspector }: SheetProps) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent placement="sheet-bottom" className="gap-0 overflow-hidden px-0" data-inspector-sheet>
-        <DialogTitle className="shrink-0 px-4 pb-2 text-[length:var(--text-headline)]">Context</DialogTitle>
-        <ChatInspector {...inspector} layout="sheet" onClose={() => onOpenChange(false)} />
-      </DialogContent>
-    </Dialog>
   )
 }

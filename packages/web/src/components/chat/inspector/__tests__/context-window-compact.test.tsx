@@ -1,26 +1,27 @@
 import { describe, it, expect, vi } from 'vitest'
 import { screen, fireEvent, waitFor, act } from '@testing-library/react'
-import { usageFixture } from './fixtures'
-import { api, openPopover, renderMeter, serve, useMeterTestEnvironment } from './meter-harness'
-import { UNCONFIRMED_MESSAGE } from '../use-compact-flow'
+import { usageFixture } from '@/components/chat/session-status/__tests__/fixtures'
+import { UNCONFIRMED_MESSAGE } from '@/components/chat/session-status/use-compact-flow'
+import { api, contextBody, renderContext, serve, useContextTestEnvironment } from './context-window-harness'
 
 vi.mock('@/lib/api-context-usage', () => ({
   contextUsageApi: { getContextUsage: vi.fn(), compactSession: vi.fn() },
 }))
 
-useMeterTestEnvironment()
+useContextTestEnvironment()
 
-describe('ContextMeter compact flow', () => {
+describe('Compact now in the context window', () => {
   it('posts, shows progress until the session is idle again, then the confirmation', async () => {
     serve(usageFixture({ contextTokens: 182_000, contextWindow: 1_000_000 }))
     api.compactSession.mockResolvedValue({ status: 'queued', sessionId: 'sess-1', engine: 'claude' })
-    const { update } = renderMeter()
-    await openPopover()
+    const { update } = renderContext()
+    await contextBody()
     fireEvent.click(screen.getByRole('button', { name: 'Compact now' }))
 
     expect(((await screen.findByRole('button', { name: /Compacting…/ })) as HTMLButtonElement).disabled).toBe(true)
     expect(api.compactSession).toHaveBeenCalledWith('sess-1')
-    expect((screen.getByTestId('context-meter')).getAttribute('data-compacting')).toBe('true')
+    // The reading over the same flow pulses while it runs.
+    expect(screen.getByTestId('context-meter-ring').getAttribute('class')).toContain('animate-pulse')
 
     // The compaction turn starts, then ends with a new, smaller size.
     update({ loading: true, status: 'running' })
@@ -36,8 +37,8 @@ describe('ContextMeter compact flow', () => {
   it('says the size updates after the next turn when no new figure exists', async () => {
     serve(usageFixture({ contextTokens: 182_000 }))
     api.compactSession.mockResolvedValue({ status: 'queued', sessionId: 'sess-1', engine: 'claude' })
-    const { update } = renderMeter()
-    await openPopover()
+    const { update } = renderContext()
+    await contextBody()
     fireEvent.click(screen.getByRole('button', { name: 'Compact now' }))
     await screen.findByRole('button', { name: /Compacting…/ })
 
@@ -53,8 +54,8 @@ describe('ContextMeter compact flow', () => {
   it('does not claim a compaction when the size did not change', async () => {
     serve(usageFixture({ contextTokens: 182_000 }))
     api.compactSession.mockResolvedValue({ status: 'queued', sessionId: 'sess-1', engine: 'claude' })
-    const { update } = renderMeter()
-    await openPopover()
+    const { update } = renderContext()
+    await contextBody()
     fireEvent.click(screen.getByRole('button', { name: 'Compact now' }))
     await screen.findByRole('button', { name: /Compacting…/ })
     update({ loading: true })
@@ -68,8 +69,8 @@ describe('ContextMeter compact flow', () => {
   it('does not claim a compaction when the size grew', async () => {
     serve(usageFixture({ contextTokens: 100_000 }))
     api.compactSession.mockResolvedValue({ status: 'queued', sessionId: 'sess-1', engine: 'claude' })
-    const { update } = renderMeter()
-    await openPopover()
+    const { update } = renderContext()
+    await contextBody()
     fireEvent.click(screen.getByRole('button', { name: 'Compact now' }))
     await screen.findByRole('button', { name: /Compacting…/ })
     update({ loading: true })
@@ -82,8 +83,8 @@ describe('ContextMeter compact flow', () => {
     serve(usageFixture({ contextTokens: 182_000 }))
     api.compactSession.mockResolvedValue({ status: 'queued', sessionId: 'sess-1', engine: 'claude' })
     // The pane still holds the last streamed figure from the turn before the compaction.
-    const { update } = renderMeter({ liveContextTokens: 182_000 })
-    await openPopover()
+    const { update } = renderContext({ liveContextTokens: 182_000 })
+    await contextBody()
     fireEvent.click(screen.getByRole('button', { name: 'Compact now' }))
     await screen.findByRole('button', { name: /Compacting…/ })
     update({ loading: true })
@@ -97,8 +98,8 @@ describe('ContextMeter compact flow', () => {
   it('drops the ring to n/a after a compaction when the pane clears its live figure as the turn ends', async () => {
     serve(usageFixture({ contextTokens: 182_000 }))
     api.compactSession.mockResolvedValue({ status: 'queued', sessionId: 'sess-1', engine: 'claude' })
-    const { update } = renderMeter()
-    await openPopover()
+    const { update } = renderContext()
+    await contextBody()
     fireEvent.click(screen.getByRole('button', { name: 'Compact now' }))
     await screen.findByRole('button', { name: /Compacting…/ })
     update({ loading: true, liveContextTokens: 182_000 })
@@ -111,8 +112,8 @@ describe('ContextMeter compact flow', () => {
   it('shows the new size on the ring after a compaction, with a stale live figure present', async () => {
     serve(usageFixture({ contextTokens: 182_000 }))
     api.compactSession.mockResolvedValue({ status: 'queued', sessionId: 'sess-1', engine: 'claude' })
-    const { update } = renderMeter({ liveContextTokens: 182_000 })
-    await openPopover()
+    const { update } = renderContext({ liveContextTokens: 182_000 })
+    await contextBody()
     fireEvent.click(screen.getByRole('button', { name: 'Compact now' }))
     await screen.findByRole('button', { name: /Compacting…/ })
     update({ loading: true })
@@ -127,8 +128,8 @@ describe('ContextMeter compact flow', () => {
     try {
       serve(usageFixture({ contextTokens: 182_000 }))
       api.compactSession.mockResolvedValue({ status: 'queued', sessionId: 'sess-1', engine: 'claude' })
-      renderMeter()
-      await openPopover()
+      renderContext()
+      await contextBody()
       fireEvent.click(screen.getByRole('button', { name: 'Compact now' }))
       await screen.findByRole('button', { name: /Compacting…/ })
       serve(usageFixture({ contextTokens: 31_000 }))
@@ -144,8 +145,8 @@ describe('ContextMeter compact flow', () => {
   it('counts a running status as having seen the session busy', async () => {
     serve(usageFixture({ contextTokens: 182_000 }))
     api.compactSession.mockResolvedValue({ status: 'queued', sessionId: 'sess-1', engine: 'claude' })
-    const { update } = renderMeter({ status: 'idle' })
-    await openPopover()
+    const { update } = renderContext({ status: 'idle' })
+    await contextBody()
     fireEvent.click(screen.getByRole('button', { name: 'Compact now' }))
     await screen.findByRole('button', { name: /Compacting…/ })
     update({ status: 'running' })
@@ -157,8 +158,8 @@ describe('ContextMeter compact flow', () => {
   it('keeps waiting while the gateway reports the compaction as queued, and when that clears before the turn starts', async () => {
     serve(usageFixture({ contextTokens: 182_000 }))
     api.compactSession.mockResolvedValue({ status: 'queued', sessionId: 'sess-1', engine: 'claude' })
-    const { update } = renderMeter()
-    await openPopover()
+    const { update } = renderContext()
+    await contextBody()
     fireEvent.click(screen.getByRole('button', { name: 'Compact now' }))
     await screen.findByRole('button', { name: /Compacting…/ })
 
@@ -185,8 +186,8 @@ describe('ContextMeter compact flow', () => {
   it('stays neutral about a compaction that ended with the session in error and the cooldown held', async () => {
     serve(usageFixture({ contextTokens: 182_000 }))
     api.compactSession.mockResolvedValue({ status: 'queued', sessionId: 'sess-1', engine: 'claude' })
-    const { update } = renderMeter()
-    await openPopover()
+    const { update } = renderContext()
+    await contextBody()
     fireEvent.click(screen.getByRole('button', { name: 'Compact now' }))
     await screen.findByRole('button', { name: /Compacting…/ })
     update({ loading: true, status: 'running' })
@@ -202,28 +203,11 @@ describe('ContextMeter compact flow', () => {
   it('shows the server message when the POST is refused', async () => {
     serve(usageFixture())
     api.compactSession.mockRejectedValue(new Error('The session is busy; compact when the turn has finished.'))
-    renderMeter()
-    await openPopover()
+    renderContext()
+    await contextBody()
     fireEvent.click(screen.getByRole('button', { name: 'Compact now' }))
     expect((await screen.findByTestId('compact-error')).textContent).toContain('The session is busy; compact when the turn has finished.')
     expect(screen.queryByText(/Compacting…/)).toBeNull()
     expect(((screen.getByRole('button', { name: 'Compact now' })) as HTMLButtonElement).disabled).toBe(false)
-  })
-
-  it('clears the outcome once the popover is closed', async () => {
-    serve(usageFixture({ contextTokens: 182_000 }))
-    api.compactSession.mockResolvedValue({ status: 'queued', sessionId: 'sess-1', engine: 'claude' })
-    const { update } = renderMeter()
-    await openPopover()
-    fireEvent.click(screen.getByRole('button', { name: 'Compact now' }))
-    await screen.findByRole('button', { name: /Compacting…/ })
-    update({ loading: true })
-    serve(usageFixture({ contextTokens: 31_000 }))
-    update({ loading: false })
-    await screen.findByTestId('compact-outcome')
-    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    await openPopover()
-    expect(screen.queryByTestId('compact-outcome')).toBeNull()
   })
 })

@@ -41,10 +41,12 @@ vi.mock('@/components/chat/inspector/chat-inspector', () => ({
 }))
 
 vi.mock('@/components/chat/inspector/inspector-sheet', () => ({
-  InspectorContextLine: (props: { sessionId: string; onOpen: () => void }) => (
-    <button type="button" data-testid="context-line" data-session={props.sessionId} onClick={props.onOpen}>context</button>
+  PhoneInspector: (props: { open: boolean; sessionId: string; onOpenChange: (open: boolean) => void }) => (
+    <>
+      <button type="button" data-testid="context-line" data-session={props.sessionId} onClick={() => props.onOpenChange(true)}>context</button>
+      {props.open ? <div data-testid="inspector-sheet" data-session={props.sessionId} /> : null}
+    </>
   ),
-  InspectorSheet: (props: { open: boolean; sessionId: string }) => (props.open ? <div data-testid="inspector-sheet" data-session={props.sessionId} /> : null),
 }))
 
 function renderPane(sessionId: string | null) {

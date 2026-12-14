@@ -1,15 +1,10 @@
 import { LoaderCircleIcon } from "@/components/ui/icon"
-import type { ReactNode } from 'react'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import type { ContextUsageWire } from '@/lib/api-context-usage'
 import { fmtK, formatContextUsage, type ContextUsage } from '@/lib/context-usage'
 import { compactDisabledReason, enabledBudget } from './context-meter-model'
 import type { CompactPhase } from './use-compact-flow'
 
-interface ContextMeterPopoverProps {
-  trigger: ReactNode
-  open: boolean
-  onOpenChange: (open: boolean) => void
+interface ContextUsageBodyProps {
   data: ContextUsageWire
   tokens: number | null
   loading: boolean
@@ -62,9 +57,7 @@ function UsageRows({ data, tokens }: { data: ContextUsageWire; tokens: number | 
   )
 }
 
-type ContextUsageBodyProps = Pick<ContextMeterPopoverProps, 'data' | 'tokens' | 'loading' | 'phase' | 'onCompact'>
-
-/** The figures and the one manual action, with why it is unavailable and how it went: the popover's body, and the inspector's Context section. */
+/** The figures and the one manual action, with why it is unavailable and how it went: the inspector's Context window section. */
 export function ContextUsageBody({ data, tokens, loading, phase, onCompact }: ContextUsageBodyProps) {
   const compacting = phase.kind === 'compacting'
   const reason = compactDisabledReason(data, loading)
@@ -97,24 +90,5 @@ export function ContextUsageBody({ data, tokens, loading, phase, onCompact }: Co
         <p role="alert" data-testid="compact-error" className="mt-1.5 text-[length:var(--text-caption2)] leading-snug text-[var(--system-red)]">{phase.message}</p>
       )}
     </>
-  )
-}
-
-/** The meter's popover: the figures, and the one manual action. */
-export function ContextMeterPopover({ trigger, open, onOpenChange, data, tokens, loading, phase, onCompact }: ContextMeterPopoverProps) {
-  return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      {/* A margin from the viewport edge (the default collisionPadding): at 375px the
-          left-aligned popover would otherwise be shifted flush against the right edge. */}
-      <PopoverContent
-        side="top"
-        align="start"
-        aria-label="Context usage"
-        className="w-64 max-w-[calc(100vw-2rem)] p-3 text-[length:var(--text-caption1)]"
-      >
-        <ContextUsageBody data={data} tokens={tokens} loading={loading} phase={phase} onCompact={onCompact} />
-      </PopoverContent>
-    </Popover>
   )
 }
