@@ -624,7 +624,7 @@ describe("attachments + activity", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("composer-input")))
   })
 
-it("keeps tombstones italic and renders deleted text instead of stored markdown", async () => {
+  it("keeps tombstones italic and renders deleted text instead of stored markdown", async () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
     listWorkItemComments.mockResolvedValue({
       comments: [
