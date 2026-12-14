@@ -331,7 +331,7 @@ On deck:
 - **Connectors:** iMessage and email.
 - **Platform:** multi-user roles.
 
-See [CHANGELOG.md](CHANGELOG.md) for release history.
+Release history is on the [GitHub releases page](https://github.com/hundredfoldhq/hundredfold/releases).
 
 ---
 
