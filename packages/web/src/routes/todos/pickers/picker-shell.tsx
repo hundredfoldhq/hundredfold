@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Check } from "@/components/ui/icon"
 import DialogPopup from "@/components/ui/dialog-popup"
+import { fitPopover, type PopoverBox, type PopoverFit } from "./popover-fit"
 
 /* Todos v2 slice 6 — the picker shells (design-doc §7.3, polish laws 1–4, 22).
  *
@@ -74,12 +75,19 @@ function useDismissOutside(containerRef: React.RefObject<HTMLElement | null>, on
   }, [containerRef, onClose])
 }
 
-/** The right edge a popover under `el` can be drawn to: its nearest ancestor that clips, else the window's. */
-function clippingRight(el: HTMLElement): number {
+/** The part of the window a popover under `el` can be drawn in: the window, narrowed by every ancestor that clips. */
+function clippingBox(el: HTMLElement): PopoverBox {
+  const box = { top: 0, right: window.innerWidth, bottom: window.innerHeight }
   for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
-    if (getComputedStyle(node).overflowX !== "visible") return Math.min(node.getBoundingClientRect().right, window.innerWidth)
+    const { overflowX, overflowY } = getComputedStyle(node)
+    const rect = node.getBoundingClientRect()
+    if (overflowX !== "visible") box.right = Math.min(box.right, rect.right)
+    if (overflowY !== "visible") {
+      box.top = Math.max(box.top, rect.top)
+      box.bottom = Math.min(box.bottom, rect.bottom)
+    }
   }
-  return window.innerWidth
+  return box
 }
 
 export function PickerPopover({
@@ -101,24 +109,16 @@ export function PickerPopover({
   label: string
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  const [shift, setShift] = useState(0)
-  const [shiftLeft, setShiftLeft] = useState(0)
+  const [fit, setFit] = useState<PopoverFit>({ shift: 0, shiftLeft: 0 })
   usePickerKeyboard(ref, onClose)
   useDismissOutside(ref, onClose)
 
-  // Flip/clamp: keep the menu on screen; prefer keeping the selected row over
-  // the anchor, give that up only when the viewport is genuinely short.
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
     const rect = el.getBoundingClientRect()
     if (rect.height === 0) return // unmeasured layout (jsdom) — keep the law's offsets
-    // A rail near the pane's edge is narrower than the menu: pull it back inside.
-    setShiftLeft(Math.max(0, rect.right - (clippingRight(el) - 8)))
-    const overflowBottom = rect.bottom - (window.innerHeight - 8)
-    const overflowTop = 8 - rect.top
-    if (overflowBottom > 0) setShift(-Math.min(overflowBottom, Math.max(0, rect.top - 8)))
-    else if (overflowTop > 0) setShift(overflowTop)
+    setFit(fitPopover(rect, clippingBox(el)))
   }, [])
 
   useEffect(() => {
@@ -134,8 +134,8 @@ export function PickerPopover({
       role="menu"
       aria-label={label}
       data-testid={testId}
-      className="absolute z-30 w-[314px] cursor-default rounded-[var(--radius-md)] bg-overlay p-1.5 shadow-overlay"
-      style={{ top: -7 - currentIndex * ROW_H + shift, left: -6 - shiftLeft }}
+      className="absolute z-30 w-[314px] cursor-default overflow-y-auto rounded-[var(--radius-md)] bg-overlay p-1.5 shadow-overlay"
+      style={{ top: -7 - currentIndex * ROW_H + fit.shift, left: -6 - fit.shiftLeft, maxHeight: fit.maxHeight }}
     >
       {children}
     </div>

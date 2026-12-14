@@ -125,23 +125,28 @@ function TimeField({ value, testId, sheet, onChange, onEnter }: {
   )
 }
 
-/** The row that applies a changed time to the day already chosen, or drops the time to make it the whole day. */
-function TimeAction({ current, time, testPrefix, sheet, onApply }: {
+/**
+ * The row that applies a changed time to the day already chosen, or drops the time to make it the whole day.
+ * It stays, ticked, on a date that is already the whole day, so the menu does not change height under the pointer.
+ */
+function TimeAction({ current, time, testPrefix, sheet, onApply, onDone }: {
   current: TodoDateValue
   time: string
   testPrefix: string
   sheet?: boolean
   onApply: (time: string | null) => void
+  onDone: () => void
 }) {
   const stored = current.time ?? ""
-  if (time === stored && !stored) return null
   const changed = time !== stored
+  const allDay = !changed && !stored
   const label = changed ? (time ? "Save time" : "Save as all day") : "All day"
   return (
     <PickerRow
       sheet={sheet}
       label={label}
-      onSelect={() => onApply(changed && time ? time : null)}
+      checked={allDay}
+      onSelect={() => (allDay ? onDone() : onApply(changed && time ? time : null))}
       testId={changed ? `${testPrefix}-time-save` : `${testPrefix}-all-day`}
     />
   )
@@ -182,7 +187,7 @@ export function DatePickerContent({
         onEnter={() => { if (time !== (current?.time ?? "")) applyTime(time || null) }}
       />
       <PickerNote>{time ? `Time zone: ${zone}` : "No time means the whole day."}</PickerNote>
-      {current && <TimeAction current={current} time={time} testPrefix={testPrefix} sheet={sheet} onApply={applyTime} />}
+      {current && <TimeAction current={current} time={time} testPrefix={testPrefix} sheet={sheet} onApply={applyTime} onDone={onDone} />}
       {current && (
         <PickerRow
           sheet={sheet}
