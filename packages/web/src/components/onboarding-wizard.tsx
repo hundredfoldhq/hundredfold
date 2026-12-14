@@ -76,6 +76,10 @@ interface OnboardingWizardProps {
   onClose?: () => void
 }
 
+/** A choice card in the wizard: a well, or the accent's soft fill and edge when chosen (its aria-pressed says so too). */
+const OPTION = (active: boolean) =>
+  active ? "bg-[var(--accent-fill)] border-[var(--accent)]" : "bg-surface-secondary border-[var(--separator)] hover:bg-surface-tertiary"
+
 export function OnboardingWizard({ forceOpen, initialVisible, onClose }: OnboardingWizardProps) {
   const {
     settings,
@@ -119,11 +123,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
     effortLevel: DEFAULT_EFFORT,
   })
 
-  /** A choice card in the wizard: a well, or the accent's soft fill and edge when chosen (its aria-pressed says so too). */
-const OPTION = (active: boolean) =>
-  active ? "bg-[var(--accent-fill)] border-[var(--accent)]" : "bg-surface-secondary border-[var(--separator)] hover:bg-surface-tertiary"
-
-const TOTAL_STEPS = 5
+  const TOTAL_STEPS = 5
   const todoPrefixPreview = resolveTodoIdPrefix(localCompany, localCompanyPrefix || undefined)
 
   // First-run detection — check server-side flag, not just localStorage
