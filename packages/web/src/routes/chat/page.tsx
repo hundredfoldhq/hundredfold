@@ -41,6 +41,7 @@ import { useSessionLifecycleActions } from './use-session-lifecycle-actions'
 import { useChatTabSync } from './use-chat-tab-sync'
 import { useRouteSelection, useRouteTabs } from './use-route-tabs'
 import { toggleWorkspaceSidebar, useWorkspaceSection } from './use-workspace-section'
+import { consoleParentChat } from './console-parent-chat'
 import { ConsolesSidebar } from '@/components/consoles/consoles-sidebar'
 import { usePhoneConsoles } from '@/components/consoles/use-phone-consoles'
 import { focusedTab } from './layout/route-tab'
@@ -1008,7 +1009,7 @@ function ChatPage() {
             The sibling thread therefore owns the remaining width throughout. */}
         {!viewport.mobile && <div className="group/sidebar hidden h-full shrink-0 lg:flex">
           <NavRibbon listOpen={listOpen && chatsSection} onToggleList={toggleSidebar} />
-          <SidebarColumn open={listOpen && chatsSection} viewport={viewport} onOpenChange={openListFromEdge} onOpenBeside={gridAdd.addPane}>
+          <SidebarColumn open={listOpen && chatsSection} viewport={viewport} onOpenChange={openListFromEdge} onOpenBeside={gridAdd.addPane} chatId={consoleParentChat({ frontIsDoc, onComposerPane, frontTabId: viewport.mobile ? null : focusedTabId, focusedSessionId, selectedId })}>
             <ChatSidebar
               selectedId={selectedId}
               onSelect={handleOpenChat}
@@ -1077,7 +1078,7 @@ function ChatPage() {
                 onSessionsRemoved={handleSessionsRemoved}
               />
             </div>
-            {phoneConsoles.shown && <ConsolesSidebar phone />}
+            {phoneConsoles.shown && <ConsolesSidebar phone chatId={selectedId} />}
           </div>}
 
           <div

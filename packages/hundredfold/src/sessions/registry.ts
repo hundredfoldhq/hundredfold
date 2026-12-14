@@ -30,6 +30,7 @@ import { blockFallbackText, mergeBlock, validateBlockEnvelope } from '../shared/
 import { ptySnapshotStore } from '../engines/pty-snapshot.js';
 import { isLegacyWorkflowPhaseRow, isLegacyWorkflowPhaseSession, LEGACY_WORKFLOW_PHASE_SQL } from './legacy-workflow-phase.js';
 import { clearSessionStopped, stoppedMarkerKey } from './stopped-marker.js';
+import { NOT_TERMINAL_SQL } from '../terminals/session.js';
 import { agentReadableContent, readFullMessageMeta, type FullMessageFields } from '../shared/full-message.js';
 import { pausedAtMetaSql, pausedAtParam } from './pause-notice.js';
 
@@ -1867,7 +1868,8 @@ export function searchSessionsFiltered(filter: SearchSessionsFilter, limit = 20)
     values.push(filter.source);
   }
   if (filter.parentSessionId) {
-    conditions.push('parent_session_id = ?');
+    // A terminal's parent is the chat it was opened from, not a delegator: it is no session's child.
+    conditions.push(`parent_session_id = ? AND ${NOT_TERMINAL_SQL}`);
     values.push(filter.parentSessionId);
   }
   if (filter.scopeDepartment) { conditions.push('scope_department = ?'); values.push(filter.scopeDepartment); }
@@ -1893,11 +1895,12 @@ export function searchSessionsFiltered(filter: SearchSessionsFilter, limit = 20)
   return rows.map(rowToSession);
 }
 
-/** Child sessions of a parent — backed by idx_sessions_parent. */
+/** Child sessions of a parent — backed by idx_sessions_parent. A terminal opened from the parent is not one
+ *  (terminals/session.ts NOT_TERMINAL_SQL). */
 export function listChildSessions(parentSessionId: string): Session[] {
   const db = initDb();
   const rows = db
-    .prepare(`SELECT * FROM sessions WHERE parent_session_id = ? ORDER BY last_activity DESC`)
+    .prepare(`SELECT * FROM sessions WHERE parent_session_id = ? AND ${NOT_TERMINAL_SQL} ORDER BY last_activity DESC`)
     .all(parentSessionId) as Record<string, unknown>[];
   return rows.map(rowToSession);
 }
