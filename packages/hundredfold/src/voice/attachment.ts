@@ -452,8 +452,24 @@ export class VoiceAttachment {
 
   /** A decision asked while the client was away is read out now, and one still pending is shown to the client again. */
   private decisionsAfterHello(): void {
+    this.adoptOpenDecision();
     this.decisions?.clientBack();
     this.readOutWhenFree();
+  }
+
+  /**
+   * Calling to answer a question already open is the main use of this: a decision the session has open when the client
+   * says hello is read out like one asked during the call. A decision resolved before its read-out plays is never read
+   * (`resolvedElsewhere` forgets it), and one the call already holds (a resume) is not taken twice.
+   */
+  private adoptOpenDecision(): void {
+    const decisions = this.decisions;
+    const view = this.deps.decisions?.openFor(this.sessionId);
+    if (!decisions || !view) return;
+    const session = this.deps.getSession(this.sessionId);
+    const engine = session ? this.deps.getEngine(session.engine) : undefined;
+    if (engine && this.deps.turnRunning(this.sessionId, engine)) this.turnActive = true;
+    decisions.asked(view);
   }
 
   /**

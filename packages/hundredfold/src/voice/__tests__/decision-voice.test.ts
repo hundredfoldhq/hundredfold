@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { VoiceDecisionFrame } from "../../shared/gateway-events.js";
 import type { DecisionAnswerResult } from "../hub-types.js";
 import {
-  askedBy, confirmLine, DecisionCall, matchConfirm, matchUtterance, resolutionOfCard, viewOfCard, type SpokenMatch, type VoiceDecisionView,
+  askedBy, chooseLine, confirmLine, DecisionCall, isHangup, matchConfirm, matchUtterance, resolutionOfCard, viewOfCard, type SpokenMatch, type VoiceDecisionView,
 } from "../decision-voice.js";
 
 const VIEW: VoiceDecisionView = {
@@ -48,6 +48,25 @@ describe("matching the next utterance to a decision", () => {
     ["not now", { kind: "cancel" }],
     ["read the options", { kind: "reread" }],
     ["repeat", { kind: "reread" }],
+    // A bare yes or no names nothing to send, and is never the operator's own answer, even where Other is allowed.
+    ["yes", { kind: "control" }],
+    ["Yes!", { kind: "control" }],
+    ["yes please", { kind: "control" }],
+    ["no", { kind: "control" }],
+    ["nope", { kind: "control" }],
+    ["send it", { kind: "control" }],
+    // Leaving the call is conversation, never an answer.
+    ["goodbye", { kind: "hangup" }],
+    ["Bye.", { kind: "hangup" }],
+    ["hang up", { kind: "hangup" }],
+    ["goodbye hang up", { kind: "hangup" }],
+    ["ok bye bye", { kind: "hangup" }],
+    ["please end the call", { kind: "hangup" }],
+    ["hang up the phone now", { kind: "hangup" }],
+    // But words that merely contain them are the operator's own.
+    ["yes but only on tuesday", { kind: "text", text: "yes but only on tuesday" }],
+    ["goodbye cruel tuesday", { kind: "text", text: "goodbye cruel tuesday" }],
+    ["by the way ship it", { kind: "text", text: "by the way ship it" }],
     // Anything else is the operator's own words when Other is allowed.
     ["ship it on tuesday", { kind: "text", text: "ship it on tuesday" }],
     ["  Two weeks from now  ", { kind: "text", text: "Two weeks from now" }],
@@ -68,6 +87,15 @@ describe("matching the next utterance to a decision", () => {
   it.each(sayings)("%j names option %i", (words, n) => {
     // "the one" and "one one" style frames that make no sense for an ordinal are still read as the number they hold.
     expect(matchUtterance(words, VIEW)).toEqual(option(n));
+  });
+
+  it("never takes a control word or a hang-up phrase as an answer, whether or not Other is allowed", () => {
+    for (const words of ["yes", "no", "goodbye", "hang up", "cancel"]) {
+      for (const view of [VIEW, CLOSED]) expect(matchUtterance(words, view)).not.toMatchObject({ kind: "text" });
+    }
+    expect(matchUtterance("goodbye", CLOSED)).toEqual({ kind: "hangup" });
+    expect(isHangup("Goodbye, hang up.")).toBe(true);
+    expect(isHangup("goodbye cruel tuesday")).toBe(false);
   });
 
   it("matches nothing when Other is not allowed and the words name no option", () => {
@@ -267,6 +295,37 @@ describe("a call's decision state", () => {
     cancel.call.reply(VIEW.id, "cancel");
     expect(cancel.said.at(-1)).toBe("OK, it's still open.");
     expect(cancel.answers).toEqual([]);
+  });
+
+  it("asks for a choice, shortly, when the first thing said is a bare yes or no, and sends nothing", () => {
+    const { call, said, frames, answers } = harness();
+    const before = { said: [...said], frames: [...frames] };
+    for (const words of ["yes", "No.", "nope", "send it"]) expect(call.hear(words)).toBe(true);
+    expect(said.slice(before.said.length)).toEqual(Array(4).fill("Say 1, 2 or 3 to choose, say something else, or cancel."));
+    expect(frames).toEqual(before.frames);
+    expect(answers).toEqual([]);
+    expect(call.current).toEqual({ id: VIEW.id, phase: "listening" });
+    // Nothing was fixed: the next thing said is still taken as the answer.
+    expect(call.hear("two")).toBe(true);
+    expect(frames.at(-1)).toMatchObject({ phase: "confirm", choice: { option: 2 } });
+    expect(chooseLine(CLOSED)).toBe("Say 1, 2 or 3 to choose or cancel.");
+  });
+
+  it("leaves a hang-up phrase to the conversation, listening or confirming, and the decision as it was", () => {
+    const { call, said, frames, answers } = harness();
+    const before = { said: [...said], frames: [...frames] };
+    expect(call.hear("goodbye hang up")).toBe(false);
+    expect({ said, frames }).toEqual(before);
+    expect(call.current).toEqual({ id: VIEW.id, phase: "listening" });
+    call.hear("two");
+    const confirming = { said: [...said], frames: [...frames] };
+    expect(call.hear("bye")).toBe(false);
+    expect({ said, frames }).toEqual(confirming);
+    expect(call.current).toEqual({ id: VIEW.id, phase: "confirm" });
+    expect(answers).toEqual([]);
+    // A cancel is still a cancel, and the decision goes quiet.
+    expect(call.hear("cancel")).toBe(true);
+    expect(call.current).toEqual({ id: VIEW.id, phase: "dormant" });
   });
 
   it("ignores a reply that is not for the pending confirmation", () => {

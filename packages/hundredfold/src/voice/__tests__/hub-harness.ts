@@ -1,6 +1,7 @@
 import { VOICE_KEEPALIVE_MS } from "../../shared/gateway-events.js";
 import { VoiceHub } from "../hub.js";
 import type { VoiceAttachment } from "../attachment.js";
+import type { VoiceDecisionView } from "../decision-voice.js";
 import type { DecisionAnswerResult, VoiceDelivery, VoiceHubDeps, VoicePrincipal } from "../hub-types.js";
 import { DEFAULT_HOLDING_LINE, DEFAULT_PHANTOM_PHRASES, DEFAULT_VOICE_PROMPT, type ResolvedVoiceConfig } from "../../shared/voice-config.js";
 import { FakeClock, FakeEngine, FakeSocket, FakeStt, FakeTts, FakeVad, settle, type FakeEngineOptions } from "./fakes.js";
@@ -66,6 +67,8 @@ export function createHarness(options: HarnessOptions = {}) {
     /** What the decisions service answers a spoken answer with; `onAnswer` runs first, as the card's own patch would arrive. */
     answerResult: { ok: true } as DecisionAnswerResult,
     onAnswer: undefined as (() => void) | undefined,
+    /** The decision the session already has open when a client says hello. */
+    open: null as VoiceDecisionView | null,
   };
   const deps: VoiceHubDeps = {
     config: () => state.config,
@@ -83,7 +86,7 @@ export function createHarness(options: HarnessOptions = {}) {
       delivered.push(delivery);
       return { messageId: `m${delivered.length}` };
     },
-    decisions: { answer: (id, body) => { answers.push({ id, body }); state.onAnswer?.(); return state.answerResult; } },
+    decisions: { openFor: () => state.open, answer: (id, body) => { answers.push({ id, body }); state.onAnswer?.(); return state.answerResult; } },
     mergeMessageMeta: (id, patch) => { merges.push({ id, patch }); },
     findReplyMessageId: () => state.replyMessage,
     externalRepliesSince: (_session, sinceMs) => stored.filter((row) => row.external && row.role === "assistant" && !row.toolCall && row.timestamp > sinceMs),

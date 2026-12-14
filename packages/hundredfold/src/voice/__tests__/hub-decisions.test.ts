@@ -318,3 +318,111 @@ describe("a decision asked in a call", () => {
     expect(h.tts.calls).toEqual([]);
   });
 });
+
+const OPEN_VIEW = {
+  id: ID, question: "Which tenants go first?",
+  options: [{ n: 1, label: "Affected tenants first" }, { n: 2, label: "Everyone at once" }, { n: 3, label: "Staging only" }],
+  recommended: 2, allowOther: true,
+};
+
+describe("a decision already open when the call starts", () => {
+  it("is read out once the client is up, and the call listens for the answer", async () => {
+    const h = createHarness();
+    h.state.open = OPEN_VIEW;
+    const { socket, attachment } = h.connect();
+    await settle();
+    expect(socket.ofType("ready")).toHaveLength(1);
+    expect(h.tts.calls).toEqual([
+      "Which tenants go first?", "One: Affected tenants first.", "Two: Everyone at once.", "Three: Staging only.",
+      "I'd go with option 2, Everyone at once.", "Or say something else.",
+    ]);
+    expect(decisionFrames(socket)).toEqual([{ type: "decision", decisionId: ID, phase: "listening", question: "Which tenants go first?" }]);
+    // It is answered exactly as one asked in the call is.
+    await h.say(attachment, "two");
+    await h.say(attachment, "yes");
+    expect(h.answers).toEqual([{ id: ID, body: { option: 2 } }]);
+    expect(h.delivered).toEqual([]);
+  });
+
+  it("is not read when it was answered or withdrawn before the call, and nothing is listened for", async () => {
+    const h = createHarness();
+    h.state.open = null;
+    const { socket, attachment } = h.connect();
+    await settle();
+    expect(h.tts.calls).toEqual([]);
+    expect(decisionFrames(socket)).toEqual([]);
+    // What is said is ordinary conversation.
+    await h.say(attachment, "two");
+    expect(h.delivered.map((d) => d.text)).toEqual(["two"]);
+  });
+
+  it("is not read when it is resolved while a turn is still running, and a call that resumes does not read it twice", async () => {
+    const h = createHarness();
+    h.state.open = OPEN_VIEW;
+    h.state.turnRunning = true;
+    const { socket } = h.connect();
+    await settle();
+    // The session's turn is running: the read-out waits behind it, so the turn's speech is never cut.
+    expect(h.tts.calls).toEqual([]);
+    patchCard(h, "answered", { name: "Dana" });
+    h.event("session:completed", { result: "", error: null });
+    await settle();
+    expect(h.tts.calls).toEqual([]);
+    expect(decisionFrames(socket)).toEqual([]);
+
+    const again = createHarness();
+    again.state.open = OPEN_VIEW;
+    const first = again.connect();
+    await settle();
+    const spoken = again.tts.calls.length;
+    first.attachment.onSocketClosed(first.socket, 1006);
+    const back = again.connect({ resuming: true });
+    await settle();
+    expect(again.tts.calls.length).toBe(spoken);
+    expect(phases(back.socket)).toEqual(["listening"]);
+  });
+
+  it("is read out for the operator only, not for a member's call", async () => {
+    const h = createHarness();
+    h.state.open = OPEN_VIEW;
+    const { socket } = h.connect({ principal: { kind: "member", userId: "usr_1", userSessionId: "u1" } });
+    await settle();
+    expect(h.tts.calls).toEqual([]);
+    expect(decisionFrames(socket)).toEqual([]);
+  });
+});
+
+describe("a decision listening with Other allowed", () => {
+  it("never takes a bare yes, no or cancel as free text, and sends nothing", async () => {
+    const h = createHarness();
+    const { socket, attachment } = h.connect();
+    await ask(h);
+    const spoken = h.tts.calls.length;
+    await h.say(attachment, "yes");
+    await h.say(attachment, "no");
+    expect(h.tts.calls.slice(spoken)).toEqual(Array(2).fill("Say 1, 2 or 3 to choose, say something else, or cancel."));
+    expect(h.answers).toEqual([]);
+    expect(h.delivered).toEqual([]);
+    expect(phases(socket)).toEqual(["listening"]);
+    await h.say(attachment, "cancel");
+    expect(h.tts.calls.at(-1)).toBe("OK, it's still open.");
+    expect(phases(socket).at(-1)).toBe("idle");
+    expect(h.answers).toEqual([]);
+  });
+
+  it("leaves a hang-up phrase to the session, as it is with no decision, and never answers with it", async () => {
+    const h = createHarness();
+    const { socket, attachment } = h.connect();
+    await ask(h);
+    await h.say(attachment, "goodbye hang up");
+    expect(h.delivered.map((d) => d.text)).toEqual(["goodbye hang up"]);
+    expect(h.answers).toEqual([]);
+    expect(phases(socket)).toEqual(["listening"]);
+    // The same while a choice is being confirmed.
+    await h.say(attachment, "two");
+    await h.say(attachment, "bye");
+    expect(h.delivered.map((d) => d.text)).toEqual(["goodbye hang up", "bye"]);
+    expect(h.answers).toEqual([]);
+    expect(phases(socket).at(-1)).toBe("confirm");
+  });
+});

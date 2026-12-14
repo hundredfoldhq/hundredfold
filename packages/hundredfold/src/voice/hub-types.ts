@@ -4,6 +4,7 @@
  * gateway supplies the real ones in one place (`runtime.ts`).
  */
 import type { Engine, JsonObject } from "../shared/types.js";
+import type { VoiceDecisionView } from "./decision-voice.js";
 import type { SttProvider, TtsProvider, VadStream } from "./provider.js";
 import type { ResolvedVoiceConfig } from "../shared/voice-config.js";
 
@@ -101,6 +102,8 @@ export type DecisionAnswerResult =
 export interface VoiceDecisionPort {
   /** Record the operator's spoken answer (surface `voice`) exactly as a click is. Never throws. */
   answer(decisionId: string, body: { option: number } | { text: string }): DecisionAnswerResult;
+  /** The decision the session already has open, as the call reads it; null when there is none. Never throws. */
+  openFor(sessionId: string): VoiceDecisionView | null;
 }
 
 export interface VoiceHubDeps {

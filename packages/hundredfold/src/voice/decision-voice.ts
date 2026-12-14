@@ -32,6 +32,10 @@ export type SpokenMatch =
   | { kind: "text"; text: string }
   | { kind: "cancel" }
   | { kind: "reread" }
+  /** A bare yes or no before anything is chosen: it names no option and is not an answer. */
+  | { kind: "control" }
+  /** The person is leaving the call, not answering: the words are ordinary conversation. */
+  | { kind: "hangup" }
   | { kind: "none" };
 
 /** Lower case, accents and punctuation gone, spaces collapsed: "Option TWO!" and "option two" are one string. */
@@ -103,6 +107,17 @@ const REREAD = /^(?:(?:ok|okay|please)\s+)?(?:read(?:\s+(?:me|out))?\s+(?:the\s+
 const YES = /^(?:yes(?:\s+please|\s+send\s+it)?|yeah|yep|yup|send\s+it|please\s+send\s+it|send|confirm(?:ed)?)$/;
 const NO = /^(?:no(?:\s+thanks|\s+thank\s+you)?|nope|nah|wrong|not\s+that\s+one)$/;
 
+const HANGUP_CORE = "(?:good ?bye|bye(?: bye)?|hang up(?: the (?:call|phone))?|end (?:the |this )?(?:call|conversation))";
+const HANGUP = new RegExp(`^(?:(?:ok|okay|please|thanks|thank you|now)\\s+)*${HANGUP_CORE}(?:\\s+(?:${HANGUP_CORE}|ok|okay|please|thanks|thank you|now|for now))*$`);
+
+/**
+ * Whether the words are the person leaving the call. These are never an answer to a decision, whatever it allows: they go
+ * to the session as ordinary conversation, as they do with no decision, and the call ends as it always does.
+ */
+export function isHangup(words: string): boolean {
+  return HANGUP.test(fold(words));
+}
+
 /** Whether the words are a request to leave the decision open and carry on talking. */
 export function isCancel(words: string): boolean {
   return CANCEL.test(fold(words));
@@ -119,6 +134,9 @@ export function matchUtterance(words: string, view: VoiceDecisionView): SpokenMa
   if (n !== null) return { kind: "option", n };
   if (CANCEL.test(spoken)) return { kind: "cancel" };
   if (REREAD.test(spoken)) return { kind: "reread" };
+  // Control words and hang-up phrases are never the operator's own answer, even where Other is allowed.
+  if (HANGUP.test(spoken)) return { kind: "hangup" };
+  if (YES.test(spoken) || NO.test(spoken)) return { kind: "control" };
   return view.allowOther ? { kind: "text", text: words.trim() } : { kind: "none" };
 }
 
@@ -139,6 +157,13 @@ export const SENT_LINE = "Sent.";
 export const CONFIRM_AGAIN_LINE = "Say yes to send it, no to hear the options again, or cancel.";
 export const GONE_LINE = "That session is gone, so it couldn't be sent. The decision is still open.";
 export const FAILED_LINE = "That couldn't be sent. The decision is still open.";
+
+/** The short prompt for a bare yes or no before any option is chosen: "Say 1, 2 or 3 to choose, say something else, or cancel." */
+export function chooseLine(view: Pick<VoiceDecisionView, "options" | "allowOther">): string {
+  const numbers = view.options.map((option) => String(option.n));
+  const list = numbers.length > 1 ? `${numbers.slice(0, -1).join(", ")} or ${numbers[numbers.length - 1]}` : numbers.join("");
+  return `Say ${list} to choose${view.allowOther ? ", say something else," : ""} or cancel.`;
+}
 
 export function confirmLine(choice: VoiceDecisionChoice): string {
   if (choice.option !== null) return `Send: option ${choice.option}, ${choice.label ?? ""}?`;
@@ -282,6 +307,12 @@ export class DecisionCall {
       case "text": return this.confirm(pending, { option: null, label: null, text: match.text });
       case "cancel": return this.cancel(pending);
       case "reread": return this.reread(pending);
+      // Leaving the call is conversation, not an answer: the session hears it and the decision stays as it is.
+      case "hangup": return false;
+      // A bare yes or no names nothing to send: ask again, shortly, and stay listening.
+      case "control":
+        this.ports.say(chooseLine(pending.view));
+        return true;
       case "none":
         this.ports.say(NO_MATCH_LINE);
         this.listen(pending);
@@ -290,6 +321,7 @@ export class DecisionCall {
   }
 
   private hearConfirm(pending: Pending, words: string): boolean {
+    if (isHangup(words)) return false;
     const reply = matchConfirm(words);
     if (reply) this.act(pending, reply);
     // Not an answer to the question: the choice stays what it was, and nothing is sent.

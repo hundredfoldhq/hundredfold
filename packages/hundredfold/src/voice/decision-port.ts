@@ -3,9 +3,12 @@
  * the same transaction a click uses, so the answer is recorded, delivered and shown exactly as one from a card.
  */
 import { DecisionError, answerDecision } from "../decisions/service.js";
-import { answererName } from "../decisions/wire.js";
+import { decisionsTableExists, openDecisionForTarget, targetKeyOf } from "../decisions/store.js";
+import { answererName, openWireOf } from "../decisions/wire.js";
 import type { DecisionRow } from "../decisions/types.js";
+import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
+import { askedBy, viewOfCard } from "./decision-voice.js";
 import type { VoiceDecisionPort } from "./hub-types.js";
 
 /** What a refusal that carries the decision says became of it, when it has stopped being open. */
@@ -17,6 +20,18 @@ function resolutionOf(row: DecisionRow | undefined): { state: "answered" | "with
 
 export function decisionPort(): VoiceDecisionPort {
   return {
+    openFor(sessionId) {
+      try {
+        const db = initDb();
+        if (!decisionsTableExists(db)) return null;
+        const row = openDecisionForTarget(db, targetKeyOf({ kind: "chat", sessionId }));
+        const wire = row ? openWireOf(db, row, { kind: "operator" }) : undefined;
+        return wire && askedBy(wire, sessionId) ? viewOfCard(wire) : null;
+      } catch (error) {
+        logger.warn(`voice: could not look for an open decision on ${sessionId}: ${error instanceof Error ? error.message : String(error)}`);
+        return null;
+      }
+    },
     answer(decisionId, body) {
       try {
         answerDecision(decisionId, { kind: "operator" }, { ...body, surface: "voice" });
