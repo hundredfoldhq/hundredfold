@@ -8,7 +8,6 @@ import { chatPanes, settled, setViewport } from './todos-tab-page-support'
 // primes the newest chat from), or before the page's first effects have run. A loaded host does both by chance;
 // these tests put the tap there on every run.
 const routeLocation = () => screen.getByTestId('route-location').textContent
-const routeState = () => JSON.parse(screen.getByTestId('route-state').textContent || 'null')
 const stripTab = (id: string) => document.querySelector<HTMLElement>(`[data-mobile-session-tab="${id}"]`)
 
 // A row committed to the page can be tapped before the page's effects for that commit have run: they run
@@ -70,32 +69,33 @@ describe('the chat page while it is still loading', () => {
     await settled()
     expect(routeLocation()).toBe('/?session=a')
 
-    // A chat the reader opened earns a tab on the phone's strip; one the page picked by itself does not.
+    // The chat the reader opened is the layout's, and so the phone strip's, beside the next one they open.
     fireEvent.click(screen.getAllByRole('button', { name: 'Back to chats' })[0])
     fireEvent.click(await screen.findByTestId('list-row-b'))
     await waitFor(() => expect(routeLocation()).toBe('/?session=b'))
     await waitFor(() => expect(chatPanes()).toContain('b'))
     fireEvent.click(screen.getAllByRole('button', { name: 'Back to chats' })[0])
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('link', { name: 'Todos' }))
-    await screen.findByTestId('phone-todos')
-    await waitFor(() => expect(routeState()).toMatchObject({ phoneTodos: true }))
+    await waitFor(() => expect(document.querySelector('[data-phone-tab="todos:"]')).not.toBeNull())
 
-    await waitFor(() => expect(stripTab('a')).toBeTruthy())
+    await waitFor(() => expect(stripTab('todos:')).toBeTruthy())
     expect(stripTab('b')).toBeTruthy()
   })
 
-  it('leaves the newest chat the page primed on load without a tab of its own on the strip', async () => {
+  it('shows the strip as the layout holds it once the Todos tab joins the chat the page primed on load', async () => {
     // The list reports its first load in the same flush as the page's first effects, so the page primes the
-    // newest chat then: that first run is the load, not a back or forward, and the chat stays one nobody opened.
+    // newest chat then: that first run is the load, not a back or forward. The phone's strip is the layout (plan
+    // D12), so what it shows is what a desktop would: the primed chat's pane, and the Todos tab opened over it.
     chatTabsMock.tabs = []
     renderDataRoute('/')
     await waitFor(() => expect(routeLocation()).toBe('/?session=a'))
     await settled()
 
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('link', { name: 'Todos' }))
-    await screen.findByTestId('phone-todos')
+    await waitFor(() => expect(document.querySelector('[data-phone-tab="todos:"]')).not.toBeNull())
     await settled()
 
-    expect(stripTab('a')).toBeNull()
+    expect([...document.querySelectorAll('[data-mobile-session-tab]')].map((tab) => tab.getAttribute('data-mobile-session-tab'))).toEqual(['a', 'todos:'])
+    expect(stripTab('todos:')!.getAttribute('aria-selected')).toBe('true')
   })
 })

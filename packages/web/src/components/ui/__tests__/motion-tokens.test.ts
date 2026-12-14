@@ -119,7 +119,7 @@ describe("motion tokens", () => {
   it("animates the overlay keyframes on opacity and the independent transform properties only", () => {
     // A keyframe writing `transform` would overwrite the Tailwind translate that
     // centres a dialog and throw it into a corner mid-animation.
-    for (const name of ["hundredfold-overlay-in", "hundredfold-overlay-out", "hundredfold-pop-in", "hundredfold-pop-out", "hundredfold-sheet-in", "hundredfold-sheet-out"]) {
+    for (const name of ["hundredfold-overlay-in", "hundredfold-overlay-out", "hundredfold-pop-in", "hundredfold-pop-out", "hundredfold-sheet-in", "hundredfold-sheet-out", "hundredfold-side-in", "hundredfold-side-out"]) {
       const body = keyframeBody(name)
       expect(body, name).not.toContain("transform:")
       for (const property of body.matchAll(/([a-z-]+):/g)) {

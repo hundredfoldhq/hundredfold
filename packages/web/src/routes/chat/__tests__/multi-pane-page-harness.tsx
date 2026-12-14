@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { MemoryRouter, Route, RouterProvider, Routes, createMemoryRouter, useLocation, useNavigate } from 'react-router-dom'
+import { MemoryRouter, Route, RouterProvider, Routes, createMemoryRouter, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom'
 import { vi, type Mock } from 'vitest'
 import type { OrgData } from '@/lib/api'
 import type { SessionWaitsResponse } from '@/lib/session-waits'
@@ -184,8 +184,12 @@ export function emit(event: string, payload: unknown) {
   act(() => gateway.listeners.forEach((listener) => listener({ event, payload })))
 }
 
+/** The page's router, for a test that moves the address as a link anywhere in the app would. */
+export const testNavigate: { current: NavigateFunction | null } = { current: null }
+
 function BackProbe() {
   const navigate = useNavigate()
+  testNavigate.current = navigate
   const location = useLocation()
   return <><output data-testid="route-location">{location.pathname}{location.search}</output><output data-testid="route-state">{JSON.stringify(location.state)}</output><button type="button" onClick={() => navigate(-1)}>Test browser back</button><button type="button" onClick={() => navigate(1)}>Test browser forward</button></>
 }
@@ -199,7 +203,8 @@ export function renderRoute(initialEntry: RouteEntry | RouteEntry[] = '/?session
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={initialEntries} initialIndex={initialEntries.length - 1}>
         <BackProbe />
-        <Routes><Route path="/" element={<ChatPageWrapper />} /></Routes>
+        {/* Every address renders the page, as the workspace shell does in the app (components/shell/workspace-shell.tsx). */}
+        <Routes><Route path="*" element={<ChatPageWrapper />} /></Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -213,7 +218,7 @@ export function renderDataRoute(initialEntry: RouteEntry | RouteEntry[] = '/?ses
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   const initialEntries = Array.isArray(initialEntry) ? initialEntry : [initialEntry]
   const router = createMemoryRouter(
-    [{ path: '/', loader: () => null, element: <><BackProbe /><ChatPageWrapper /></> }],
+    [{ path: '*', loader: () => null, element: <><BackProbe /><ChatPageWrapper /></> }],
     { initialEntries, initialIndex: initialEntries.length - 1 },
   )
   return render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>)

@@ -232,10 +232,10 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-### `packages/web/src/fonts/OFL-sora.txt`
+### `packages/web/src/fonts/OFL-inter.txt`
 
 ```text
-Copyright 2019 The Sora Project Authors (https://github.com/sora-xor/sora-font)
+Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

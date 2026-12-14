@@ -29,13 +29,13 @@ function saveErrorMessage(e: unknown): string {
 function DetailSkeleton() {
   return (
     <div aria-hidden data-testid="skill-detail-skeleton">
-      <div className="h-8 w-[46%] rounded-[8px] bg-[var(--fill-tertiary)] motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]" />
-      <div className="mt-3 h-3.5 w-[70%] rounded-[6px] bg-[var(--fill-tertiary)] motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]" style={{ animationDelay: "150ms" }} />
+      <div className="h-8 w-[46%] rounded-[var(--radius-sm)] bg-[var(--fill-tertiary)] motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]" />
+      <div className="mt-3 h-4 w-[70%] rounded-full bg-[var(--fill-tertiary)] motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]" style={{ animationDelay: "150ms" }} />
       <div className="mt-10 space-y-3">
         {["92%", "84%", "88%", "60%"].map((w, i) => (
           <div
             key={i}
-            className="h-3 rounded-[6px] bg-[var(--fill-tertiary)] motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]"
+            className="h-3 rounded-full bg-[var(--fill-tertiary)] motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]"
             style={{ width: w, animationDelay: `${200 + i * 150}ms` }}
           />
         ))}
@@ -148,7 +148,7 @@ export default function SkillDetailPage() {
             leading={
               <Link
                 to="/skills"
-                className="mb-3.5 inline-flex items-center gap-1 text-[length:var(--text-footnote)] font-medium text-[var(--text-tertiary)] transition-colors hover:text-[var(--text-secondary)]"
+                className="mb-4 inline-flex min-h-[44px] items-center gap-1 md:min-h-0 text-[length:var(--text-footnote)] font-medium text-[var(--text-tertiary)] transition-colors hover:text-[var(--text-secondary)]"
               >
                 <ChevronLeft size={13} aria-hidden />
                 Skills
@@ -163,20 +163,13 @@ export default function SkillDetailPage() {
                       {description}
                     </p>
                   )}
-                  <div
-                    className="mt-2.5 text-[length:var(--text-caption1)] text-[var(--text-quaternary)] [overflow-wrap:anywhere]"
-                    style={{ fontFamily: "var(--font-code)" }}
-                  >
+                  <div className="mt-2 font-mono text-[length:var(--text-caption1)] text-[var(--text-tertiary)] [overflow-wrap:anywhere]">
                     skills/{name}/SKILL.md
                   </div>
                   {meta.length > 0 && !editing && (
-                    <div className="mt-1.5 space-y-0.5">
+                    <div className="mt-2 space-y-1">
                       {meta.map(([k, v]) => (
-                        <div
-                          key={k}
-                          className="text-[length:var(--text-caption1)] text-[var(--text-quaternary)] [overflow-wrap:anywhere]"
-                          style={{ fontFamily: "var(--font-code)" }}
-                        >
+                        <div key={k} className="font-mono text-[length:var(--text-caption1)] text-[var(--text-tertiary)] [overflow-wrap:anywhere]">
                           {k}: {v}
                         </div>
                       ))}
@@ -223,10 +216,7 @@ export default function SkillDetailPage() {
               </Button>
             </div>
           ) : skillQuery.isError ? (
-            <div
-              className="rounded-[var(--radius-lg)] p-4 text-[length:var(--text-subheadline)] text-[var(--system-red)]"
-              style={{ background: "color-mix(in srgb, var(--system-red) 8%, transparent)" }}
-            >
+            <div className="rounded-[var(--radius-lg)] bg-danger-soft p-4 text-[length:var(--text-subheadline)] text-[var(--danger-soft-foreground)]">
               {skillQuery.error instanceof Error ? skillQuery.error.message : "Failed to load the skill"}
             </div>
           ) : (
@@ -235,8 +225,7 @@ export default function SkillDetailPage() {
               {saveError && (
                 <div
                   data-testid="skill-save-error"
-                  className="mt-4 rounded-[var(--radius-md)] p-[10px_13px] text-[length:var(--text-footnote)] text-[var(--system-red)]"
-                  style={{ background: "color-mix(in srgb, var(--system-red) 8%, transparent)" }}
+                  className="mt-4 rounded-[var(--radius-md)] bg-danger-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]"
                 >
                   {saveError}
                 </div>
@@ -244,7 +233,7 @@ export default function SkillDetailPage() {
 
               {editing ? (
                 <>
-                  <div className="glass-card mt-[26px] rounded-[var(--radius-xl)]">
+                  <div className="mt-6 rounded-[var(--radius-xl)] bg-surface-secondary focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--focus)]">
                     <textarea
                       ref={editorRef}
                       data-testid="skill-editor"
@@ -252,11 +241,10 @@ export default function SkillDetailPage() {
                       onChange={(e) => setDraft(e.target.value)}
                       onKeyDown={onEditorKeyDown}
                       spellCheck={false}
-                      className="block w-full resize-none rounded-[var(--radius-xl)] border-none bg-transparent px-[22px] py-5 leading-[1.65] text-[var(--text-primary)] outline-none"
-                      style={{ minHeight: 320, fontFamily: "var(--font-code)", fontSize: 13 }}
+                      className="block min-h-[320px] w-full resize-none rounded-[var(--radius-xl)] border-none bg-transparent px-6 py-5 font-mono text-[length:var(--text-footnote)] leading-[1.65] text-[var(--text-primary)] outline-none"
                     />
                   </div>
-                  <div className="mt-2.5 flex justify-end text-[length:var(--text-caption1)] text-[var(--text-quaternary)]">
+                  <div className="mt-2 flex justify-end text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
                     Editing the raw SKILL.md — frontmatter included
                   </div>
                 </>

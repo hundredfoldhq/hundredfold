@@ -23,6 +23,13 @@ export function takeComposerFocus(id: string): boolean {
   return at !== undefined && Date.now() - at < LAPSE_MS
 }
 
+/** Whether a fresh request for this Todo is waiting, without spending it: the page opens on its
+ *  Comments tab for one, and the thread there takes it. */
+export function hasComposerFocusRequest(id: string): boolean {
+  const at = wanted.get(id)
+  return at !== undefined && Date.now() - at < LAPSE_MS
+}
+
 /** Calls back when a request is noted for any Todo; returns the unsubscribe. */
 export function onComposerFocusRequest(listener: (id: string) => void): () => void {
   listeners.add(listener)

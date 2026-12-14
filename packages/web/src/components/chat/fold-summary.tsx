@@ -73,10 +73,10 @@ export function FoldSummaryLine({ summary, closed, arriving, onToggle }: FoldSum
           aria-expanded={!closed}
           aria-label={`${words.join(', ')}. ${closed ? 'Show the work' : 'Hide the work'}.`}
           onClick={onToggle}
-          className="-ml-1.5 flex min-h-8 w-full cursor-pointer items-center gap-[var(--space-2)] rounded-[8px] border-none bg-transparent py-[3px] pl-1.5 pr-2 text-left font-[inherit] text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] transition-colors duration-150 ease-[var(--ease-smooth)] hover:bg-[var(--fill-quaternary)] hover:text-[var(--text-secondary)]"
+          className="-ml-1.5 flex min-h-8 w-full cursor-pointer items-center gap-[var(--space-2)] rounded-[var(--radius-sm)] border-none bg-transparent py-1 pl-1.5 pr-2 text-left font-[inherit] text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] transition-colors duration-150 ease-[var(--ease-smooth)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-secondary)]"
         >
           <Settings size={13} aria-hidden="true" className="shrink-0 text-[var(--text-quaternary)]" />
-          <span className="flex min-w-0 flex-wrap items-center gap-[7px]">
+          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
             {words.map((word, index) => (
               <Fragment key={index}>
                 {index > 0 && (

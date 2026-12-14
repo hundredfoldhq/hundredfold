@@ -1,4 +1,5 @@
 import { useReducer } from 'react'
+import { cellOf } from './pane-tab-cell'
 import { describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { PaneTabsContext, usePaneTabsDocPane, usePaneTabsKeep, usePaneTabsStrip, usePaneTitleDrag } from '@/components/chat/pane-tabs-context'
@@ -62,6 +63,7 @@ function harness(start: SplitLayout) {
     unpin: (id) => set(unpinTab(layout, id)),
     show: (id) => { if (showTab(layout, id) !== layout) set(showTab(layout, id)) },
     focusPane: vi.fn(),
+    snap: vi.fn(),
   } as SplitLayoutControls)
   return { onSelect, controls, set, get layout() { return layout }, bind: (fn: () => void) => { rerender = fn } }
 }
@@ -106,7 +108,7 @@ describe('PaneTabsProvider', () => {
     const tabbed = harness(twoTabs())
     render(<Mount h={tabbed} sessionId="x" />)
     expect(screen.getAllByRole('tab').map((tab) => tab.getAttribute('data-pane-tab-id'))).toEqual(['a', 'x'])
-    expect(screen.getByRole('tab', { name: /Xray/ }).getAttribute('data-preview')).toBe('true')
+    expect(cellOf(screen.getByRole('tab', { name: /Xray/ })).getAttribute('data-preview')).toBe('true')
   })
 
   it('does not keep a preview tab just because its chat is running', () => {

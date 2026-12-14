@@ -28,7 +28,7 @@ import { withInternalFallback } from "../engines/opencode-internal-fallback.js";
 import { validateNewSessionSelection, validateSessionPatch } from "../sessions/session-patch.js";
 import { chargeAccountStart, metaWithAccountPick } from "../sessions/account-pin.js";
 import { metaWithoutPickForModel, transportMetaWithoutPickNumbers } from "../sessions/account-pick-meta.js";
-import { fallbackPreviewFor, parseFallbackModeParam, parseFallbackModePatch, withFallbackView } from "./session-fallback-api.js";
+import { fallbackPreviewFor, fallbackViewFor, parseFallbackModeParam, parseFallbackModePatch, withFallbackView } from "./session-fallback-api.js";
 import { childFallbackMode } from "../sessions/session-fallback.js";
 import { childFallbackTarget } from "../sessions/fallback-target.js";
 import { applyFallbackTargetPatch } from "./session-fallback-api.js";
@@ -370,6 +370,7 @@ import { sessionTagRefusal } from "./todo-session-tags.js";
 import { hasTodoDetachmentRow, openTodoDetachmentIndex, openTodoDetachmentOfSession, suppressTodoDetachedDelivery, TODO_DETACHED_DELIVERY_REASON, TODO_SESSION_TAG_DELIVERY_KIND, type TodoDetachment } from "../work-items/todo-detachments.js";
 import { activeDetachmentIndex, DETACHED_DELIVERY_REASON, sessionDetachmentView, suppressDetachedDelivery, type DetachmentIndex } from "../sessions/detachments.js";
 import { handleSessionContextApi } from "./session-context-api.js";
+import { handleSessionInspectorApi } from "./session-inspector-api.js";
 import { interruptsAtToolBoundary, messageDeliveryError, resolveMessageDelivery, runningTurnAction } from "./message-interrupt.js";
 import { interruptForLateralSend, type LateralInterruptOutcome } from "./lateral-interrupt.js";
 import { registerSteeredDelivery } from "../sessions/steered-deliveries.js";
@@ -1433,6 +1434,16 @@ export async function handleApiRequest(
       emit: context.emit,
     })) return;
     if (await handleSessionContextApi(req, res, { method, pathname, url }, { getConfig: context.getConfig, resolveCaller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
+    if (await handleSessionInspectorApi(req, res, { method, pathname, url }, {
+      getConfig: context.getConfig,
+      resolveCaller: () => resolveScopedWriteCallerIdentity(req, context),
+      fallbackView: (session, scopedCaller) => fallbackViewFor(session, context, scopedCaller),
+      claudeProfile: (session) => {
+        const profile = sessionClaudeProfileWire(session, context);
+        return profile ? profile.name ?? profile.key : null;
+      },
+      employee: (name) => orgRegistry(context.getConfig()).get(name),
+    })) return;
     if (pathname.startsWith("/api/terminals") && await handleTerminalApi(req, res, { method, pathname, url }, terminalApiOptions(req, context))) return;
 
     if (method === "GET" && pathname === "/api/features") {
@@ -3373,11 +3384,11 @@ export async function handleApiRequest(
       return json(res, { attachments: listAttachments(params.id, { includeSuperseded }) });
     }
 
-    // GET /api/work-items/:id/attachments/:aid — stream or download. Uploads are
+    // GET|HEAD /api/work-items/:id/attachments/:aid — stream or download (HEAD: the headers alone). Uploads are
     // hash-verified into content-addressed storage; reads keep the cheap size
     // guard so byte ranges never require loading and hashing the whole blob.
     params = matchRoute("/api/work-items/:id/attachments/:aid", pathname);
-    if (method === "GET" && params) {
+    if ((method === "GET" || method === "HEAD") && params) {
       if (!requireTodoRouteId(res, params.id)) return;
       const attachment = getAttachment(params.aid);
       if (!attachment || attachment.workItemId !== params.id) return notFound(res);

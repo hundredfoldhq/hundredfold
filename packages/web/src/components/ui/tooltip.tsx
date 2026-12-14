@@ -157,7 +157,7 @@ function TooltipContent({
       data-slot="tooltip-content"
       placement={placementOf(side, align)}
       offset={sideOffset}
-      className={cn("tooltip glass-overlay max-w-[260px] break-words px-[var(--space-2)] py-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--text-secondary)]", className)}
+      className={cn("tooltip max-w-[260px] break-words px-[var(--space-2)] py-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--text-secondary)]", className)}
       {...(forwarded as OverlayDomProps)}
     >
       {children}

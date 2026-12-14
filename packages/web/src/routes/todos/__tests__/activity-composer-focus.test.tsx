@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemDetailWire, WorkItemFullWire } from "@/lib/api"
 import { OPERATOR_CAPABILITIES } from "@/lib/todo-capabilities"
 import { TodoCapabilitiesProvider } from "@/hooks/use-todo-capabilities"
-import { ActivitySection } from "../task-page/activity"
+import { CommentsSection } from "../task-page/activity"
 import { clearComposerFocusRequests, requestComposerFocus } from "../task-page/composer-focus"
 
 /* A request for the composer outlives the moment a reader who cannot comment has no textarea:
@@ -32,7 +32,7 @@ function thread(comment: boolean) {
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <TodoCapabilitiesProvider value={{ ...OPERATOR_CAPABILITIES, comment }}>
-          <ActivitySection detail={detail} byName={new Map()} mobile={false} announce={() => {}} />
+          <CommentsSection detail={detail} byName={new Map()} mobile={false} announce={() => {}} />
         </TodoCapabilitiesProvider>
       </MemoryRouter>
     </QueryClientProvider>

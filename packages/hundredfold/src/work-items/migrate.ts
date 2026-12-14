@@ -121,6 +121,11 @@ CREATE TABLE IF NOT EXISTS work_item_events (
 export const WORK_ITEM_EVENTS_DDL = `
 ${WORK_ITEM_EVENTS_TABLE_DDL};
 CREATE INDEX IF NOT EXISTS idx_wi_events_item ON work_item_events(work_item_id, created_at);
+-- The Todos a session was linked to (the chat inspector, gateway/session-inspector-api.ts), by the session id its
+-- link and delegation events carry. The expression is the query's, word for word, or SQLite will not use it.
+CREATE INDEX IF NOT EXISTS idx_wi_events_session
+  ON work_item_events((CASE WHEN json_valid(detail) THEN json_extract(detail, '$.sessionId') END), created_at)
+  WHERE kind IN ('session_linked', 'delegation_landed');
 `;
 
 /** Todos v2 slice 2: threaded, mutable discussion layer. Delete = tombstone

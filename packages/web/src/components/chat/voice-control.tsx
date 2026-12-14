@@ -84,7 +84,7 @@ function Icon({ view }: { view: VoiceControlView }) {
   }
 }
 
-const BASE = 'relative w-[40px] h-[40px] md:w-[36px] md:h-[36px] shrink-0 rounded-full flex items-center justify-center border-none transition-[scale,background-color,color] duration-150 ease-in-out active:scale-[0.96] touch-none select-none cursor-pointer'
+const BASE = 'relative size-11 md:size-9 shrink-0 rounded-full flex items-center justify-center border-none transition-[scale,background-color,color] duration-150 ease-in-out active:scale-[0.96] touch-none select-none cursor-pointer'
 
 function tone(view: VoiceControlView): string {
   switch (view) {
@@ -95,7 +95,7 @@ function tone(view: VoiceControlView): string {
     case 'user-paused':
     case 'suspended': return 'bg-[var(--fill-secondary)] text-[var(--text-secondary)] outline outline-1 outline-dashed outline-[var(--text-tertiary)]'
     case 'hearing': return 'bg-[var(--accent)] text-[var(--accent-contrast)]'
-    default: return 'bg-[var(--accent-fill)] text-[var(--accent)]'
+    default: return 'bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)]'
   }
 }
 

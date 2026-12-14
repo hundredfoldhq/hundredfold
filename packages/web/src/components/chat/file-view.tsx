@@ -4,6 +4,7 @@ import { ExternalLink, ArrowLeft } from "@/components/ui/icon";
 import { useTheme } from "@/routes/providers";
 import { buildFileReadRequest } from "@/lib/file-read-request";
 import { authFetch } from "@/lib/auth";
+import { isInstalledApp } from "@/lib/app-shell";
 import { EXT_TO_LANG, MARKDOWN_EXTS, getExt } from "@/lib/file-language";
 import { BinaryFilePreview, FileErrorNotice, formatSize } from "./file-view-notices";
 /** What the scoped knowledge and managed-file readers return. */
@@ -209,8 +210,8 @@ export function FileView({
         {/* Sticky control row: stays pinned at the top of the scroll viewport so
             the buttons remain reachable while scrolling. The row itself is
             transparent and click-through (content scrolls behind it); each
-            control is a subtle frosted pill so it reads clearly over markdown
-            or code. Back on the left (shown whenever onBack is provided — all
+            control is a small solid pill on the overlay surface so it reads
+            clearly over markdown or code. Back on the left (shown whenever onBack is provided — all
             sizes), pop-out on the right. */}
         <div className="pointer-events-none sticky top-0 z-10 flex items-center justify-between px-3 py-2">
           {onBack ? (
@@ -218,20 +219,20 @@ export function FileView({
               onClick={onBack}
               title="Back to chat"
               aria-label="Back to chat"
-              className="pointer-events-auto inline-flex size-8 items-center justify-center rounded-full border border-[var(--separator)] bg-[var(--material-thick-opaque)] text-[var(--text-tertiary)] transition-colors hover:bg-[var(--fill-secondary)] hover:text-[var(--text-secondary)]"
+              className="pointer-events-auto inline-flex size-8 items-center justify-center rounded-full bg-overlay text-[var(--text-tertiary)] shadow-overlay transition-colors hover:bg-surface-secondary hover:text-[var(--text-secondary)]"
             >
               <ArrowLeft size={16} />
             </button>
           ) : (
             <span />
           )}
-          {popOutUrl ? (
+          {popOutUrl && !isInstalledApp() ? (
             <a
               href={popOutUrl}
               target="_blank"
               rel="noopener noreferrer"
               title="Open in new browser tab"
-              className="pointer-events-auto inline-flex size-8 items-center justify-center rounded-full border border-[var(--separator)] bg-[var(--material-thick-opaque)] text-[var(--text-tertiary)] transition-colors hover:bg-[var(--fill-secondary)] hover:text-[var(--text-secondary)]"
+              className="pointer-events-auto inline-flex size-8 items-center justify-center rounded-full bg-overlay text-[var(--text-tertiary)] shadow-overlay transition-colors hover:bg-surface-secondary hover:text-[var(--text-secondary)]"
             >
               <ExternalLink size={16} />
             </a>
@@ -264,7 +265,7 @@ export function FileView({
       <header
         className="px-[var(--space-6)] py-[var(--space-4)]"
         style={{
-          background: "var(--material-thick-opaque)",
+          background: "var(--surface)",
           borderBottom: "1px solid var(--separator)",
         }}
       >

@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils"
 
 /**
  * The button's look is HeroUI's: the `button` classes (variant and size) come
- * from its stylesheet, and the Aero material is layered on in heroui-glass.css.
+ * from its stylesheet, drawn in the HeroUI theme app.css imports.
  * It is a native element. HeroUI's stylesheet answers `:hover`, `:active`,
  * `:focus-visible` and `:disabled` beside its `data-*` forms, so the control
  * needs none of React Aria's press handling, and every prop a button takes

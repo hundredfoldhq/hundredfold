@@ -8,35 +8,30 @@ import { LargeTitleHeader } from "@/components/shell/large-title-header"
 import { PageScaffold } from "@/components/shell/page-scaffold"
 import { LogBrowser, parseLogLine } from "@/components/activity/log-browser"
 
-/* ── Summary Cards ─────────────────────────────────────────────── */
+/* ── Summary ──────────────────────────────────────────────────── */
 
-function SummaryCard({
+/** One count in the summary well: its name above, the number below, in the ink of what it counts. */
+function SummaryStat({
   label,
   value,
-  color,
+  tone,
   pulse,
 }: {
   label: string
   value: number
-  color?: string
+  tone?: string
   pulse?: boolean
 }) {
   return (
-    <div className="glass-card rounded-[var(--radius-xl)] p-[var(--space-4)]">
-      <div className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)] font-[var(--weight-medium)] mb-[var(--space-1)]">
-        {label}
-      </div>
-      <div className="flex items-center gap-[var(--space-2)]">
+    <div className="flex min-w-0 flex-col gap-1 px-[var(--space-4)] py-[var(--space-3)]">
+      <dt className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{label}</dt>
+      <dd className="flex items-center gap-[var(--space-2)] text-[length:var(--text-title3)] font-[var(--weight-semibold)] tabular-nums" style={{ color: tone ?? "var(--text-primary)" }}>
+        {/* The label says what the number is; the pulse only draws the eye to errors. */}
         {pulse && value > 0 && (
-          <span className="animate-error-pulse w-2 h-2 rounded-full bg-[var(--system-red)] shrink-0" />
+          <span aria-hidden className="animate-error-pulse size-2 shrink-0 rounded-full bg-[var(--system-red)]" />
         )}
-        <span
-          className="text-[length:var(--text-title2)] font-[var(--weight-bold)]"
-          style={{ color: color ?? "var(--text-primary)" }}
-        >
-          {value}
-        </span>
-      </div>
+        {value}
+      </dd>
     </div>
   )
 }
@@ -139,13 +134,7 @@ export default function LogsPage() {
       >
         <div>
           {error && (
-            <div
-              className="mb-[var(--space-3)] px-[var(--space-4)] py-[var(--space-3)] rounded-[var(--radius-md)] border text-[length:var(--text-footnote)] text-[var(--system-red)]"
-              style={{
-                background: "color-mix(in srgb, var(--system-red) 7%, transparent)",
-                borderColor: "color-mix(in srgb, var(--system-red) 15%, transparent)",
-              }}
-            >
+            <div className="mb-[var(--space-3)] rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">
               Failed to load logs: {error}
             </div>
           )}
@@ -156,17 +145,13 @@ export default function LogsPage() {
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-[var(--space-3)] mb-[var(--space-4)] md:grid-cols-4">
-                <SummaryCard label="Total Events" value={totalCount} />
-                <SummaryCard
-                  label="Errors"
-                  value={errorCount}
-                  color={errorCount > 0 ? "var(--system-red)" : "var(--system-green)"}
-                  pulse
-                />
-                <SummaryCard label="Info" value={infoCount} color="var(--system-green)" />
-                <SummaryCard label="Warnings" value={warnCount} color="var(--system-orange)" />
-              </div>
+              {/* The counts as one quiet row in a well, not as tiles. */}
+              <dl className="mb-[var(--space-4)] grid grid-cols-2 rounded-[var(--radius-lg)] bg-surface-secondary md:grid-cols-4">
+                <SummaryStat label="Total events" value={totalCount} />
+                <SummaryStat label="Errors" value={errorCount} tone={errorCount > 0 ? "var(--system-red)" : undefined} pulse />
+                <SummaryStat label="Info" value={infoCount} />
+                <SummaryStat label="Warnings" value={warnCount} tone={warnCount > 0 ? "var(--system-orange)" : undefined} />
+              </dl>
 
               <LogBrowser lines={lines} />
             </>

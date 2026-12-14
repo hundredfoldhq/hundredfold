@@ -28,7 +28,7 @@ export function OptionPills({
           onClick={() => onSelect(option.value)}
           className={`focus-outline min-h-9 max-w-full break-words rounded-full px-3 py-1.5 text-left text-[length:var(--text-footnote)] font-[var(--weight-medium)] outline-none transition-colors disabled:opacity-50 ${
             option.value === selected
-              ? "bg-[var(--accent-fill)] text-[var(--accent)]"
+              ? "bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)]"
               : "bg-[var(--fill-tertiary)] text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)]"
           }`}
         >

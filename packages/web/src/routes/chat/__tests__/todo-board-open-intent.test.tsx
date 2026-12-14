@@ -19,8 +19,8 @@ function mount(entry: string, ui: ReactNode) {
   return router
 }
 
-function Intent({ open, ready, mobile, failed }: { open: (id: string) => boolean; ready: boolean; mobile: boolean; failed?: boolean }) {
-  useTodoBoardOpenIntent({ open, ready, mobile, failed })
+function Intent({ open, ready, failed }: { open: (id: string) => boolean; ready: boolean; failed?: boolean }) {
+  useTodoBoardOpenIntent({ open, ready, failed })
   return null
 }
 
@@ -29,7 +29,7 @@ const where = () => screen.getByTestId('where').textContent
 describe('the sub-board tab link', () => {
   it('opens the tab once the layout is ready, then leaves the address without it, by a replace', async () => {
     const open = vi.fn(() => false)
-    const router = mount('/?session=s1&open=todo-board:ACM-7', <Intent open={open} ready mobile={false} />)
+    const router = mount('/?session=s1&open=todo-board:ACM-7', <Intent open={open} ready />)
     await waitFor(() => expect(where()).toBe('/?session=s1'))
     expect(open).toHaveBeenCalledTimes(1)
     expect(open).toHaveBeenCalledWith('ACM-7')
@@ -40,7 +40,7 @@ describe('the sub-board tab link', () => {
 
   it('waits for the layout, and leaves the link in the address until it has opened the tab', async () => {
     const open = vi.fn(() => false)
-    const router = mount('/?open=todo-board:ACM-7', <Intent open={open} ready={false} mobile={false} />)
+    const router = mount('/?open=todo-board:ACM-7', <Intent open={open} ready={false} />)
     await new Promise((resolve) => setTimeout(resolve, 30))
     expect(open).not.toHaveBeenCalled()
     expect(router.state.location.search).toBe('?open=todo-board:ACM-7')
@@ -48,7 +48,7 @@ describe('the sub-board tab link', () => {
 
   it('drops the link from the address, opening nothing, when the session list failed and the layout can never be ready', async () => {
     const open = vi.fn(() => false)
-    const router = mount('/?session=s1&open=todo-board:ACM-7', <Intent open={open} ready={false} mobile={false} failed />)
+    const router = mount('/?session=s1&open=todo-board:ACM-7', <Intent open={open} ready={false} failed />)
     await waitFor(() => expect(where()).toBe('/?session=s1'))
     expect(open).not.toHaveBeenCalled()
     expect(router.state.historyAction).toBe('REPLACE')
@@ -60,7 +60,7 @@ describe('the sub-board tab link', () => {
     function Late() {
       const [failed, setFailed] = useState(false)
       fail = () => setFailed(true)
-      return <Intent open={open} ready={false} mobile={false} failed={failed} />
+      return <Intent open={open} ready={false} failed={failed} />
     }
     const router = mount('/?open=todo-board:ACM-7', <Late />)
     await new Promise((resolve) => setTimeout(resolve, 30))
@@ -72,22 +72,22 @@ describe('the sub-board tab link', () => {
 
   it('opens nothing for a link that names no Todo, and drops it from the address all the same', async () => {
     const open = vi.fn(() => false)
-    const router = mount('/?open=todo-board:nope&view=x', <Intent open={open} ready mobile={false} />)
+    const router = mount('/?open=todo-board:nope&view=x', <Intent open={open} ready />)
     await waitFor(() => expect(where()).toBe('/?view=x'))
     expect(open).not.toHaveBeenCalled()
     expect(router.state.historyAction).toBe('REPLACE')
   })
 
-  it('drops a link that names no Todo even before the layout is ready, and on a phone', async () => {
+  it('drops a link that names no Todo even before the layout is ready', async () => {
     const open = vi.fn(() => false)
-    mount('/?open=todo-board:nope', <Intent open={open} ready={false} mobile />)
+    mount('/?open=todo-board:nope', <Intent open={open} ready={false} />)
     await waitFor(() => expect(where()).toBe('/'))
     expect(open).not.toHaveBeenCalled()
   })
 
   it('leaves the address as the opener set it when the opener moved the route itself', async () => {
     const open = vi.fn(() => true)
-    const router = mount('/?open=todo-board:ACM-7', <Intent open={open} ready mobile={false} />)
+    const router = mount('/?open=todo-board:ACM-7', <Intent open={open} ready />)
     await waitFor(() => expect(open).toHaveBeenCalledWith('ACM-7'))
     await new Promise((resolve) => setTimeout(resolve, 30))
     expect(open).toHaveBeenCalledTimes(1)
@@ -95,12 +95,12 @@ describe('the sub-board tab link', () => {
     expect(router.state.location.search).toBe('?open=todo-board:ACM-7')
   })
 
-  it('takes a phone to the Todo\'s page with its board open, there being no tab to put it in', async () => {
+  it('waits for the layout on a phone as everywhere: the sub-board is a tab of the phone\'s strip too', async () => {
     const open = vi.fn(() => false)
-    const router = mount('/?open=todo-board:ACM-7', <Intent open={open} ready={false} mobile />)
-    await waitFor(() => expect(where()).toBe('/todos/ACM-7?view=board'))
+    const router = mount('/?open=todo-board:ACM-7', <Intent open={open} ready={false} />)
+    await new Promise((resolve) => setTimeout(resolve, 30))
     expect(open).not.toHaveBeenCalled()
-    expect(router.state.historyAction).toBe('REPLACE')
+    expect(router.state.location.search).toBe('?open=todo-board:ACM-7')
   })
 })
 
@@ -112,16 +112,9 @@ describe('the pinner the chat page hands the board pop-up', () => {
 
   it('pins on a desktop, and says so', () => {
     const pin = vi.fn(() => false)
-    const { result } = renderHook(() => useTodoBoardTabPinner(pin, { mobile: false, hydrated: true }), { wrapper })
+    const { result } = renderHook(() => useTodoBoardTabPinner(pin, { hydrated: true }), { wrapper })
     expect(result.current('ACM-7')).toBe(true)
     expect(pin).toHaveBeenCalledWith('ACM-7')
-  })
-
-  it('declines on a phone, which has no tab to pin to', () => {
-    const pin = vi.fn(() => false)
-    const { result } = renderHook(() => useTodoBoardTabPinner(pin, { mobile: true, hydrated: true }), { wrapper })
-    expect(result.current('ACM-7')).toBe(false)
-    expect(pin).not.toHaveBeenCalled()
   })
 })
 

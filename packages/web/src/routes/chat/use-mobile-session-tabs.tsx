@@ -1,209 +1,133 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import type { GatewayEventListener } from '@hundredfold/gateway-events'
 import { splitTitleId } from '@/components/chat/chat-tabs'
-import { isChatTabId, TODOS_TAB_ID, TODOS_TAB_TITLE } from './layout/tab-kind'
-import { useMobileWorkingSetActivity, type MobileWorkingSetActivity } from './mobile-working-set-activity'
-import { MobileSessionTabs, type MobileSessionTab } from './mobile-session-tabs'
 import { useTabSwitchSelect } from '@/components/chat/tab-switch-mark'
+import { safePaneTitle } from '@/components/chat/chat-pane-title-bar'
+import { tabTitle } from '@/components/shell/tabs/registry'
+import { TERMINAL_AVATAR } from '@/components/ui/employee-avatar'
+import { isTerminalSession } from '@/lib/terminal-session'
+import { groupsOf, type SplitLayout } from './layout/split-layout'
+import { isChatTabId } from './layout/tab-kind'
+import { paneTabItems } from './layout/pane-tab-ops'
+import { tabStatusOf } from './layout/tab-status'
+import { useTabUnreadCounts, useTrackTabUnread, type UnreadCounts } from './layout/tab-unread'
+import type { Session } from '@/components/chat/session-signals'
+import { MobileSessionTabs, type MobileSessionTab } from './mobile-session-tabs'
 import { useOffListTabSessions, type TabSession } from './use-off-list-tab-sessions'
-import {
-  closeMobileTab,
-  loadPersistedMobileTabs,
-  neighbourAfterClose,
-  openMobileTab,
-  persistMobileTabs,
-} from './mobile-session-tabs-model'
+import { phoneStripIds, stripNeighbour } from './phone-strip'
 
 type TabSessions = ReadonlyArray<TabSession> | undefined
 
-const NO_PINNED: readonly string[] = []
+const NO_IDS: readonly string[] = []
+const NO_SELECT = () => {}
 
-/** The list and the desktop title set a "#12 - " id apart from the name; a tab has no room for it. */
-function tabTitle(session: TabSession | undefined): string {
-  return splitTitleId(String(session?.title || '')).rest || String(session?.employee || 'Chat')
+/** A chat's tab title: its own, else its employee, else "Chat". The "#12 - " id the list sets apart has no room here. */
+function chatTitle(session: TabSession | undefined): string {
+  const title = safePaneTitle(session?.title) ?? ''
+  return splitTitleId(title).rest || String(session?.employee || 'Chat')
 }
 
 /**
- * The persisted list of opened chats. A chat earns a tab by being opened: the
- * committed selection, minus the chat the route primes on load
- * (`systemPrimedId`), which nobody asked for. Nothing else adds one, and only a
- * close or positive evidence that the chat is gone removes one.
+ * Every tab of the layout as the strip draws it, in the strip's order, labelled as the desktop strips label them,
+ * a chat with the same running, failed, waiting, queued and unread state (tab-status.ts).
  */
-function useOpenedTabIds(committedId: string | null, systemPrimedId: string | null) {
-  const openedId = committedId && committedId !== systemPrimedId ? committedId : null
-  const [ids, setIds] = useState<string[]>(() => (
-    typeof window === 'undefined' ? [] : loadPersistedMobileTabs(window.localStorage)
-  ))
-
-  useEffect(() => {
-    if (openedId) setIds((current) => openMobileTab(current, openedId))
-  }, [openedId])
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') persistMobileTabs(window.localStorage, ids)
-  }, [ids])
-
-  return [ids, setIds] as const
+function stripItems(layout: SplitLayout, ids: readonly string[], lookup: (id: string) => TabSession | undefined, unread: UnreadCounts): MobileSessionTab[] {
+  const items = new Map(groupsOf(layout).flatMap((group) => paneTabItems(group, (id) => {
+    const session = lookup(id)
+    if (!session) return undefined
+    return {
+      title: chatTitle(session),
+      // A console has no employee: it wears the console glyph, as the desktop strips draw it.
+      employee: isTerminalSession(session as { engine?: unknown; source?: unknown }) ? TERMINAL_AVATAR : typeof session.employee === 'string' ? session.employee : undefined,
+      state: tabStatusOf({ ...(session as Session), id }, unread[id] ?? 0),
+    }
+  }, layout.pinned)).map((item) => [item.id, item]))
+  return ids.flatMap((id) => {
+    const item = items.get(id)
+    if (!item) return []
+    // A page's name carries the section its state names (registry), as its address does.
+    const title = item.kind === 'app' ? tabTitle(id, layout.tabState[id]) : item.title
+    // The phone keeps its own order, pinned first then reading order (plan D12), so a Todo's tabs are not one run:
+    // it draws no group, and the Todo's tab no group head.
+    return [{ ...item, title, group: undefined, groupHead: false }]
+  })
 }
 
 /**
- * What the layout holds that the phone can show: its pinned tabs of those kinds (a chat, the Todos tab),
- * which lead the strip, and the Todos tab, which the phone opens as a screen of its own.
+ * The chats among the layout's tabs, kept honest on the phone as its own list was: a chat the gateway reports
+ * deleted, or one a lookup finds gone, leaves the layout. An archived chat stays viewable, so it keeps its tab.
+ * Titles for chats the session list does not carry come from that lookup.
  */
-export interface MobileLayoutTabs {
-  /** `SplitLayout.pinned`: tabs of every kind, of which the phone keeps the ones it can show. */
-  pinned: readonly string[]
-  /** Present while the Todos tab is open in the layout. */
-  todos?: { active: boolean; onSelect: () => void; onClose: () => void }
-}
-
-/** The strip's tabs in order: pinned ones first, then the opened chats, then an unpinned Todos tab. */
-function stripOrder(chatIds: readonly string[], pinned: readonly string[], todosOpen: boolean): string[] {
-  const first = pinned.filter((id) => isChatTabId(id) || (id === TODOS_TAB_ID && todosOpen))
-  const todos = todosOpen && !first.includes(TODOS_TAB_ID) ? [TODOS_TAB_ID] : []
-  return [...new Set([...first, ...chatIds, ...todos])]
-}
-
-/** The opened chats, with the ways one leaves: a close, the gateway reporting it deleted, or a lookup that finds it gone. */
-function useTabIds({ committedId, systemPrimedId, sessions, subscribe, pinned }: {
-  committedId: string | null
-  systemPrimedId: string | null
+function useStripSessions({ chatIds, sessions, subscribe, dropChat }: {
+  chatIds: readonly string[]
   sessions: TabSessions
   subscribe: (listener: GatewayEventListener) => () => void
-  /** Pinned tabs, which a close-all leaves in the list. */
-  pinned: readonly string[]
+  dropChat: (sessionId: string) => void
 }) {
-  const [ids, setIds] = useOpenedTabIds(committedId, systemPrimedId)
-  const dropTab = useCallback((sessionId: string) => setIds((current) => closeMobileTab(current, sessionId)), [setIds])
-  const clearTabs = useCallback(() => setIds((current) => {
-    const kept = current.filter((id) => pinned.includes(id))
-    return kept.length === current.length ? current : kept
-  }), [pinned, setIds])
   const listedIds = useMemo(
     () => (sessions ? new Set(sessions.map((session) => String(session.id ?? ''))) : null),
     [sessions],
   )
-  // An archived chat stays viewable, so it keeps its tab as it does on the desktop.
-  const offList = useOffListTabSessions(ids, listedIds, dropTab, { keepArchived: true })
-
+  const offList = useOffListTabSessions(chatIds, listedIds, dropChat, { keepArchived: true })
   useEffect(() => subscribe((frame) => {
     const payload = frame.payload as { sessionId?: unknown } | null
-    if (frame.event === 'session:deleted' && typeof payload?.sessionId === 'string') dropTab(payload.sessionId)
-  }), [subscribe, dropTab])
-
-  return { ids, dropTab, clearTabs, offList }
+    if (frame.event === 'session:deleted' && typeof payload?.sessionId === 'string' && chatIds.includes(payload.sessionId)) dropChat(payload.sessionId)
+  }), [chatIds, dropChat, subscribe])
+  const byId = useMemo(() => new Map((sessions ?? []).map((session) => [String(session.id ?? ''), session])), [sessions])
+  return useCallback((id: string) => byId.get(id) ?? offList[id], [byId, offList])
 }
 
-/** What pressing a tab, and closing the one in front, do: a chat is selected or dropped, the Todos tab is
- *  opened or closed by the page. Neither switch replays an open's entrance. */
-function useStripActions({ activeId, shownIds, todos, onSelect, dropTab }: {
-  activeId: string | null
-  shownIds: readonly string[]
-  todos: MobileLayoutTabs['todos']
-  onSelect: (sessionId: string) => void
-  dropTab: (sessionId: string) => void
-}) {
-  const selectChat = useTabSwitchSelect(activeId, onSelect)
-  const selectTab = useCallback((tabId: string) => (tabId === TODOS_TAB_ID ? todos?.onSelect() : selectChat(tabId)), [selectChat, todos])
-  const frontId = todos?.active ? TODOS_TAB_ID : activeId
-  const close = useCallback((tabId: string) => {
-    const nextId = tabId === frontId ? neighbourAfterClose(shownIds, tabId) : null
-    if (tabId === TODOS_TAB_ID) todos?.onClose()
-    else dropTab(tabId)
-    if (nextId) selectTab(nextId)
-  }, [dropTab, frontId, selectTab, shownIds, todos])
-  return { selectTab, close, frontId }
-}
-
-/** The phone's tab strip, which carries its own close-all. */
-export interface MobileSessionTabsControls {
-  /** The strip, or `undefined` while fewer than two chats are open (the header keeps its plain title). */
-  strip: ReactNode | undefined
-  /** Closes every open tab: the stored list is emptied, so a reload does not bring them back. */
-  closeAll: () => void
+export interface PhoneStripArgs {
+  enabled: boolean
+  layout: SplitLayout
+  /** The tab in front: the layout's focused tab. */
+  frontId: string | null
+  sessions: TabSessions
+  subscribe: (listener: GatewayEventListener) => () => void
+  onSelect: (tabId: string) => void
+  onClose: (tabId: string) => void
+  /** Closes every unpinned tab; absent when every tab is pinned. */
+  onCloseAll?: () => void
+  /** Takes a chat that is gone out of the layout. */
+  dropChat: (sessionId: string) => void
 }
 
 /**
- * The phone's tab strip. The strip is `undefined` while fewer than two chats are
- * open, so the header keeps its plain centred title. Its close-all empties the
- * strip's own store first and then calls `onCloseAll`, the page's reset of
- * everything else: the store belongs to this hook, which is built before the page
- * can hold a handler that clears it.
+ * The phone's tab strip (plan D12): every tab of the shared layout, of every kind, in reading order with the pinned
+ * ones first, and the layout's focused tab in front. The strip is `undefined` while the layout holds fewer than two
+ * tabs, so the header keeps its plain centred title, and everywhere but a phone (`enabled`), where nothing of it runs.
  */
-export function useMobileSessionTabs({
-  committedId,
-  systemPrimedId,
-  activeId,
-  sessions,
-  subscribe,
-  connectionSeq,
-  onSelect,
-  onCloseAll,
-  layout,
-}: {
-  committedId: string | null
-  systemPrimedId: string | null
-  activeId: string | null
-  sessions: TabSessions
-  subscribe: (listener: GatewayEventListener) => () => void
-  connectionSeq: number
-  onSelect: (sessionId: string) => void
-  /** The rest of a close-all, run after this hook has emptied the strip's list. */
-  onCloseAll: () => void
-  /** The layout's tabs the phone shows beside the opened chats (see MobileLayoutTabs). */
-  layout?: MobileLayoutTabs
-}) {
-  const pinned = layout?.pinned ?? NO_PINNED
-  const { ids, dropTab, clearTabs, offList } = useTabIds({ committedId, systemPrimedId, sessions, subscribe, pinned })
-  // The focused chat always has a tab, even one nobody opened (a primed chat
-  // that a deep link landed on) — it just does not persist.
-  const chatIds = useMemo(() => (activeId && !ids.includes(activeId) ? [...ids, activeId] : ids), [activeId, ids])
-  const todos = layout?.todos
-  const todosOpen = Boolean(todos)
-  const shownIds = useMemo(() => stripOrder(chatIds, pinned, todosOpen), [chatIds, pinned, todosOpen])
-  const sessionIds = useMemo(() => shownIds.filter(isChatTabId), [shownIds])
-  const activity = useMobileWorkingSetActivity({ sessionIds, activeId, subscribe, connectionSeq })
-  const { selectTab, close, frontId } = useStripActions({ activeId, shownIds, todos, onSelect, dropTab })
+export function usePhoneStrip(args: PhoneStripArgs): ReactNode | undefined {
+  const { enabled, layout, frontId, sessions, subscribe, onSelect, onClose, onCloseAll, dropChat } = args
+  const ids = useMemo(() => (enabled ? phoneStripIds(layout) : NO_IDS), [enabled, layout])
+  const chatIds = useMemo(() => ids.filter(isChatTabId), [ids])
+  const lookup = useStripSessions({ chatIds, sessions, subscribe, dropChat })
+  const frontChat = frontId && isChatTabId(frontId) ? frontId : null
+  // The desktop grid is not drawn on a phone, so the strip keeps the unread counts itself: the one chat in front
+  // is the one read.
+  const shownIds = useMemo(() => (frontChat ? [frontChat] : NO_IDS), [frontChat])
+  useTrackTabUnread(enabled ? subscribe : null, chatIds, shownIds)
+  const unread = useTabUnreadCounts()
+  // Pressing a tab moves between tabs already open: it does not replay an open's entrance. Nor does closing the
+  // tab in front, which brings the one beside it forward.
+  const select = useTabSwitchSelect(frontId, onSelect)
+  const markSwitch = useTabSwitchSelect(frontId, NO_SELECT)
+  const close = useCallback((tabId: string) => {
+    const next = tabId === frontId ? stripNeighbour(ids, tabId) : null
+    if (next) markSwitch(next)
+    onClose(tabId)
+  }, [frontId, ids, markSwitch, onClose])
 
-  // Titles come from the session list, so until it arrives every tab would read "Chat".
-  if (!sessions || shownIds.length < 2) return { strip: undefined, closeAll: clearTabs }
-  return {
-    closeAll: clearTabs,
-    strip: (
-      <MobileSessionTabStrip
-        ids={shownIds} activeId={frontId} pinned={pinned} sessions={sessions} offList={offList}
-        activity={activity} onSelect={selectTab} onClose={close}
-        onCloseAll={shownIds.every((id) => pinned.includes(id)) ? undefined : () => { clearTabs(); onCloseAll() }}
-      />
-    ),
-  }
-}
-
-interface MobileSessionTabStripProps {
-  ids: readonly string[]
-  activeId: string | null
-  pinned: readonly string[]
-  sessions: NonNullable<TabSessions>
-  offList: Record<string, TabSession>
-  activity: Record<string, MobileWorkingSetActivity>
-  onSelect: (sessionId: string) => void
-  onClose: (sessionId: string) => void
-  onCloseAll?: () => void
-}
-
-/** The strip itself: a tab per open chat, titled from the session list or the off-list lookup. */
-function MobileSessionTabStrip({ ids, activeId, pinned, sessions, offList, activity, onSelect, onClose, onCloseAll }: MobileSessionTabStripProps) {
-  const sessionsById = new Map(sessions.map((session) => [String(session.id ?? ''), session]))
+  // Titles come from the session list, so until it arrives every chat would read "Chat".
+  if (!enabled || !sessions || ids.length < 2) return undefined
+  const tabs = stripItems(layout, ids, lookup, unread)
   return (
     <MobileSessionTabs
-      activeId={activeId}
-      onSelect={onSelect}
-      onClose={onClose}
-      onCloseAll={onCloseAll}
-      tabs={ids.map((id): MobileSessionTab => (id === TODOS_TAB_ID
-        ? { id, kind: 'todos', title: TODOS_TAB_TITLE, moved: false, pinned: pinned.includes(id) }
-        : { id, title: tabTitle(sessionsById.get(id) ?? offList[id]), moved: activity[id]?.moved ?? false, pinned: pinned.includes(id) }
-      ))}
+      tabs={tabs}
+      activeId={frontId}
+      onSelect={select}
+      onClose={close}
+      onCloseAll={tabs.every((tab) => tab.pinned) ? undefined : onCloseAll}
     />
   )
 }

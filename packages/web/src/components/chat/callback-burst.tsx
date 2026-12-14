@@ -62,7 +62,7 @@ export function CallbackBurst({ entries, arrivals }: CallbackBurstProps) {
             />
           ))}
         </span>
-        <span className="flex min-w-0 items-center gap-[7px]">
+        <span className="flex min-w-0 items-center gap-1.5">
           {metaWords.map((word, index) => (
             <Fragment key={index}>
               {index > 0 && (
@@ -75,7 +75,7 @@ export function CallbackBurst({ entries, arrivals }: CallbackBurstProps) {
           ))}
         </span>
       </div>
-      <div className="relative ml-0.5 min-w-0 pl-[18px] before:absolute before:bottom-1 before:left-2 before:top-1 before:w-0.5 before:rounded-[1px] before:bg-[var(--fill-primary)]">
+      <div className="relative ml-0.5 min-w-0 pl-4 before:absolute before:bottom-1 before:left-2 before:top-1 before:w-0.5 before:rounded-full before:bg-[var(--fill-primary)]">
         {entries.map((entry) => {
           const arrivalIndex = arrivals?.get(entry.messageId)
           return (

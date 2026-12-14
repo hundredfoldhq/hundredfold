@@ -78,6 +78,22 @@ describe("NativePairingScreen", () => {
     await waitFor(() => expect(remove).toHaveBeenCalledWith(beta.id))
   })
 
+  it("names the connecting state of the gateway being switched to, not by the spinner alone", async () => {
+    snapshot = {
+      profiles: [alpha, beta],
+      activeId: alpha.id,
+      generation: 1,
+      status: "unreachable",
+      failedProfileId: alpha.id,
+      activeReachable: false,
+    }
+    select.mockReturnValue(new Promise(() => {}))
+    render(<NativePairingScreen />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Use" }))
+    expect(await screen.findByRole("img", { name: "Connecting to Beta" })).toBeTruthy()
+  })
+
   it("retries the active gateway rather than switching away from it", async () => {
     snapshot = {
       profiles: [alpha],

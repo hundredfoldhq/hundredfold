@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
@@ -18,6 +18,12 @@ const show = () => render(
     <MemoryRouter><DocView doc={doc} /></MemoryRouter>
   </QueryClientProvider>,
 )
+
+// The view is a lazy chunk; under a loaded host its first import can outlast a query's own timeout. It is loaded
+// once here, so the waits below are for the view's own fetches, not for a module to arrive.
+beforeAll(async () => {
+  await import('@/components/chat/subagent-chat-view')
+})
 
 describe('a sub-agent tab’s body', () => {
   beforeEach(() => { vi.mocked(getSubagentTranscript).mockReset() })

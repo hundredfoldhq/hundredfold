@@ -149,7 +149,7 @@ describe("NeedsYouView", () => {
     expect(card.textContent).not.toContain("wia_ab12cd34ef56:image/png")
     const thumb = screen.getByTestId("attachment-ref-thumb-wia_ab12cd34ef56")
     expect(thumb.querySelector("img")?.getAttribute("src"))
-      .toBe(`${ACTIVE_ORIGIN}/api/work-items/TSK-12/attachments/wia_ab12cd34ef56?thumb=1`)
+      .toBe(`/api/work-items/TSK-12/attachments/wia_ab12cd34ef56?thumb=1`)
   })
 
   it("shows a ref whose bytes are gone as a named file row rather than a broken image", async () => {

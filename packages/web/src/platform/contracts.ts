@@ -33,7 +33,7 @@ export type PlatformIntent =
   | { kind: "notifications.request-permission"; userGesture: boolean }
   | { kind: "badges.set"; count: number }
   | { kind: "badges.clear" }
-  | { kind: "sharing.share"; title?: string; text?: string; url?: string }
+  | { kind: "sharing.share"; title?: string; text?: string; url?: string; files?: readonly File[] }
   | { kind: "navigation.open-external"; url: string }
   | { kind: "viewport.set-orientation"; orientation: "portrait" | "landscape" | "any" }
   | { kind: "clipboard.copy"; text: string }

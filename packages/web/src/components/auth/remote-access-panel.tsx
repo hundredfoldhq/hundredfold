@@ -64,8 +64,8 @@ export function RemoteAccessPanel({ authState, devices = [], onCreatePairingCode
   return (
     <div className="flex flex-col gap-[var(--space-4)]">
       <div className="flex items-start gap-[var(--space-3)]">
-        <div className="mt-0.5 size-8 rounded-full bg-[var(--accent-fill)] text-[var(--accent)] flex items-center justify-center">
-          <ShieldCheck size={16} />
+        <div className="mt-[var(--space-1)] size-8 rounded-full bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)] flex items-center justify-center">
+          <ShieldCheck size={16} aria-hidden />
         </div>
         <div className="min-w-0 flex-1">
           <div className="text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">
@@ -78,8 +78,8 @@ export function RemoteAccessPanel({ authState, devices = [], onCreatePairingCode
       </div>
 
       {dashboardUrl && (
-        <div className="rounded-[13px] bg-[var(--fill-quaternary)] px-[var(--space-3)] py-[var(--space-2)]">
-          <div className="text-[length:var(--text-caption2)] uppercase text-[var(--text-quaternary)]">Dashboard URL</div>
+        <div className="rounded-[var(--radius-md)] bg-surface px-[var(--space-3)] py-[var(--space-2)]">
+          <div className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">Dashboard URL</div>
           <div className="mt-1 truncate font-[var(--font-code)] text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{dashboardUrl}</div>
         </div>
       )}
@@ -90,7 +90,7 @@ export function RemoteAccessPanel({ authState, devices = [], onCreatePairingCode
           onClick={createCode}
           disabled={creating || !canCreatePairingCode}
           aria-label={creating ? "Creating pairing code" : "Create pairing code"}
-          className="inline-flex h-10 items-center gap-2 rounded-[var(--radius-md)] bg-[var(--accent)] pl-[var(--space-3)] pr-[calc(var(--space-3)_-_2px)] text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--accent-contrast)] transition-[transform,filter,opacity] duration-150 [transition-timing-function:var(--ease-snappy)] hover:brightness-[1.04] active:scale-[0.96] disabled:opacity-60 disabled:hover:brightness-100 disabled:active:scale-100"
+          className="inline-flex h-11 items-center gap-2 rounded-[var(--radius-md)] bg-[var(--accent)] px-[var(--space-3)] text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--accent-contrast)] transition-[transform,filter,opacity] duration-150 [transition-timing-function:var(--ease-snappy)] hover:brightness-[1.04] active:scale-[0.96] disabled:opacity-60 disabled:hover:brightness-100 disabled:active:scale-100"
         >
           <AuthStateIcon busy={creating} idleIcon={KeyRound} size={14} />
           <AuthStateLabel busy={creating} idle="Create pairing code" busyText="Creating..." className="min-w-[8.5rem] justify-items-start" />
@@ -100,7 +100,7 @@ export function RemoteAccessPanel({ authState, devices = [], onCreatePairingCode
           onClick={() => { void forgetBrowser() }}
           disabled={forgetting}
           aria-label={forgetting ? "Forgetting this browser" : "Forget this browser"}
-          className="inline-flex h-10 items-center gap-2 rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] pl-[var(--space-3)] pr-[calc(var(--space-3)_-_2px)] text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-secondary)] transition-[transform,background-color,opacity] duration-150 [transition-timing-function:var(--ease-snappy)] hover:bg-[var(--fill-secondary)] active:scale-[0.96] disabled:opacity-60 disabled:active:scale-100"
+          className="inline-flex h-11 items-center gap-2 rounded-[var(--radius-md)] bg-surface px-[var(--space-3)] text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-secondary)] transition-[transform,background-color,opacity] duration-150 [transition-timing-function:var(--ease-snappy)] hover:bg-surface-tertiary active:scale-[0.96] disabled:opacity-60 disabled:active:scale-100"
         >
           <AuthStateIcon busy={forgetting} idleIcon={LogOut} size={14} />
           <AuthStateLabel busy={forgetting} idle="Forget this browser" busyText="Forgetting..." className="min-w-[8rem] justify-items-start" />
@@ -114,7 +114,7 @@ export function RemoteAccessPanel({ authState, devices = [], onCreatePairingCode
       )}
 
       {pairingCode && (
-        <div key={pairingCode.code} role="status" aria-live="polite" className="animate-auth-reveal rounded-[13px] bg-[var(--fill-quaternary)] p-[var(--space-4)]">
+        <div key={pairingCode.code} role="status" aria-live="polite" className="animate-auth-reveal rounded-[var(--radius-md)] bg-surface p-[var(--space-4)]">
           <div className="flex items-center justify-between gap-[var(--space-3)]">
             <div className="min-w-0 truncate font-[var(--font-code)] text-[length:var(--text-body)] font-[var(--weight-semibold)] tracking-[0.08em] text-[var(--text-primary)]">
               {pairingCode.code}
@@ -122,13 +122,13 @@ export function RemoteAccessPanel({ authState, devices = [], onCreatePairingCode
             <button
               type="button"
               onClick={() => void copyText(pairingCode.code)}
-              className="inline-flex size-10 items-center justify-center rounded-full text-[var(--text-secondary)] transition-[transform,background-color,color] duration-150 [transition-timing-function:var(--ease-snappy)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] active:scale-[0.96]"
+              className="inline-flex size-11 items-center justify-center rounded-full text-[var(--text-secondary)] transition-[transform,background-color,color] duration-150 [transition-timing-function:var(--ease-snappy)] hover:bg-surface-tertiary hover:text-[var(--text-primary)] active:scale-[0.96]"
               aria-label="Copy pairing code"
             >
               <Copy size={14} />
             </button>
           </div>
-          <div className="mt-2 text-pretty text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+          <div className="mt-[var(--space-2)] text-pretty text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
             On the other device, open {PRODUCT_NAME} and enter this code. It is single-use and expires at {new Date(pairingCode.expiresAt).toLocaleTimeString()}.
           </div>
         </div>
@@ -138,18 +138,18 @@ export function RemoteAccessPanel({ authState, devices = [], onCreatePairingCode
         <div className="mb-[var(--space-2)] text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)]">
           Paired browsers
         </div>
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col divide-y divide-[var(--separator)] overflow-hidden rounded-[var(--radius-md)] bg-surface">
           {devices.length === 0 ? (
-            <div className="rounded-[13px] bg-[var(--fill-quaternary)] px-[var(--space-3)] py-[var(--space-3)] text-pretty text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
+            <div className="px-[var(--space-3)] py-[var(--space-3)] text-pretty text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
               Paired browsers will appear here after local bootstrap or remote pairing.
             </div>
           ) : devices.map((device) => (
             <div
               key={device.id}
-              className="flex items-center gap-[var(--space-3)] rounded-[13px] bg-[var(--fill-quaternary)] px-[var(--space-3)] py-[var(--space-3)] transition-[background-color] duration-150 [transition-timing-function:var(--ease-smooth)] hover:bg-[var(--fill-tertiary)]"
+              className="flex min-h-[52px] items-center gap-[var(--space-3)] px-[var(--space-3)] py-[var(--space-2)] transition-[background-color] duration-150 [transition-timing-function:var(--ease-smooth)] hover:bg-surface-tertiary"
             >
-              <div className="size-8 shrink-0 rounded-full bg-[var(--fill-tertiary)] text-[var(--text-secondary)] flex items-center justify-center">
-                {isMobileDevice(device) ? <Smartphone size={15} /> : <Laptop size={15} />}
+              <div className="size-8 shrink-0 rounded-full bg-surface-secondary text-[var(--text-secondary)] flex items-center justify-center">
+                {isMobileDevice(device) ? <Smartphone size={15} aria-hidden /> : <Laptop size={15} aria-hidden />}
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 items-center gap-2">
@@ -157,12 +157,12 @@ export function RemoteAccessPanel({ authState, devices = [], onCreatePairingCode
                     {device.name}
                   </div>
                   {device.current && (
-                    <span className="rounded-full bg-[var(--accent-fill)] px-2 py-0.5 text-[length:var(--text-caption2)] font-[var(--weight-semibold)] text-[var(--accent)]">
+                    <span className="rounded-full bg-[var(--accent-fill)] px-2 py-px text-[length:var(--text-caption2)] font-[var(--weight-semibold)] text-[var(--accent-soft-foreground)]">
                       Current
                     </span>
                   )}
                 </div>
-                <div className="mt-0.5 truncate text-[length:var(--text-caption1)] tabular-nums text-[var(--text-tertiary)]">
+                <div className="mt-px truncate text-[length:var(--text-caption1)] tabular-nums text-[var(--text-tertiary)]">
                   {deviceMeta(device)}
                 </div>
               </div>
@@ -171,7 +171,7 @@ export function RemoteAccessPanel({ authState, devices = [], onCreatePairingCode
                   type="button"
                   onClick={() => { void unpairDevice(device) }}
                   disabled={Boolean(unpairingId)}
-                  className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] bg-[var(--fill-tertiary)] pl-2.5 pr-2 text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-secondary)] transition-[transform,background-color,opacity] duration-150 [transition-timing-function:var(--ease-snappy)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] active:scale-[0.96] disabled:opacity-50 disabled:active:scale-100"
+                  className="inline-flex h-11 shrink-0 items-center gap-[var(--space-2)] rounded-[var(--radius-sm)] bg-surface-secondary px-[var(--space-2)] text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-secondary)] transition-[transform,background-color,opacity] duration-150 [transition-timing-function:var(--ease-snappy)] hover:bg-surface-tertiary hover:text-[var(--text-primary)] active:scale-[0.96] disabled:opacity-50 disabled:active:scale-100"
                   aria-label={unpairingId === device.id ? `Unpairing ${device.name}` : `Unpair ${device.name}`}
                 >
                   <AuthStateIcon busy={unpairingId === device.id} idleIcon={Unlink} size={13} />

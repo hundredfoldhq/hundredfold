@@ -63,13 +63,13 @@ export function OwnerWarning({ understood, onChange, testId = "owner-invite-warn
   checkLabel?: string
 }) {
   return (
-    <div role="alert" data-testid={testId} className="flex flex-col gap-2 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--system-orange)_12%,transparent)] p-3">
-      <p className="text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--system-orange)]">This makes them a co-operator.</p>
+    <div role="alert" data-testid={testId} className="flex flex-col gap-2 rounded-[var(--radius-md)] bg-warning-soft p-3">
+      <p className="text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--warning-soft-foreground)]">This makes them a co-operator.</p>
       <p className={NOTE}>
         An owner has the same authority as you over this whole instance: every board, every employee, settings, and anything that starts or spends. {closing}
       </p>
       <label className="flex items-start gap-2 text-[length:var(--text-footnote)] text-[var(--text-primary)]">
-        <input type="checkbox" checked={understood} onChange={(e) => onChange(e.target.checked)} className="mt-0.5" />
+        <input type="checkbox" checked={understood} onChange={(e) => onChange(e.target.checked)} className="mt-1" />
         <span>{checkLabel}</span>
       </label>
     </div>
@@ -154,10 +154,10 @@ export function PendingInvites({ invites, loading, error }: { invites: PendingIn
               key={invite.id}
               data-testid={`pending-invite-${invite.id}`}
               data-owner-invite={owner ? "true" : undefined}
-              className={`flex items-center gap-2 rounded-[var(--radius-md)] p-3 ${owner ? "bg-[color-mix(in_srgb,var(--system-orange)_12%,transparent)] shadow-[inset_0_0_0_1px_var(--system-orange)]" : "bg-[var(--fill-quaternary)]"}`}
+              className={`flex items-center gap-2 rounded-[var(--radius-md)] p-3 ${owner ? "bg-warning-soft" : "bg-surface"}`}
             >
               <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-2">
                   {owner && <Badge variant="warning">Co-operator invite</Badge>}
                   <span className="break-all text-[length:var(--text-subheadline)] text-[var(--text-primary)]">{invite.email}</span>
                 </div>

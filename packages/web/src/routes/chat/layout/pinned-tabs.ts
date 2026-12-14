@@ -1,17 +1,16 @@
 import {
   closeSession,
-  openDocTab,
-  showTab,
   emptySplitLayout,
   groupOfSession,
   groupsOf,
-  isLastChatWithTabs,
   mapNodes,
   normalizeLayout,
   type LayoutGroup,
   type SplitLayout,
 } from './split-layout'
 import { isChatTabId } from './tab-kind'
+import { isAppTabId } from '@/components/shell/tabs/registry'
+import { pinnedFirst } from './pinned-order'
 
 /**
  * Pinned tabs. `SplitLayout.pinned` names them, whatever their kind, and each group keeps its pinned
@@ -42,20 +41,13 @@ function withGroupTabs(layout: SplitLayout, owner: LayoutGroup, tabs: string[], 
  * never replaced by the next ordinary open. */
 export function pinTab(layout: SplitLayout, tabId: string): SplitLayout {
   const owner = groupOfSession(layout, tabId)
-  if (!owner || !layout.root || isPinned(layout, tabId)) return layout
+  // An app page is not pinnable (plan D9): it is already first in its strip, and one of a kind.
+  if (!owner || !layout.root || isPinned(layout, tabId) || isAppTabId(tabId)) return layout
   const rest = owner.tabs.filter((id) => id !== tabId)
   const tabs = [...rest.filter((id) => isPinned(layout, id)), tabId, ...rest.filter((id) => !isPinned(layout, id))]
-  const group = reorderedGroup(owner, tabs, tabId)
-  return { ...layout, pinned: [...layout.pinned, tabId], root: mapNodes(layout.root, (node) => (node === owner ? group : node)) }
-}
-
-/** Opens a document tab (or shows it where it is open) and pins it, so it stays until the user unpins it. A tab not yet
- * open is pinned as it opens: on a layout with no pane, an unpinned document has nothing to keep it open and would be
- * normalised away before it could be pinned. */
-export function openPinnedDocTab(layout: SplitLayout, docTabId: string): SplitLayout {
-  if (groupOfSession(layout, docTabId)) return pinTab(showTab(layout, docTabId), docTabId)
-  const opened = openDocTab({ ...layout, pinned: [...layout.pinned, docTabId] }, null, docTabId)
-  return groupOfSession(opened, docTabId) ? opened : layout
+  const pinned = [...layout.pinned, tabId]
+  const group = reorderedGroup(owner, pinnedFirst(tabs, pinned), tabId)
+  return { ...layout, pinned, root: mapNodes(layout.root, (node) => (node === owner ? group : node)) }
 }
 
 /** Unpins a tab, to the start of its group's unpinned run. A layout the tab alone kept open (a pinned
@@ -69,12 +61,12 @@ export function unpinTab(layout: SplitLayout, tabId: string): SplitLayout {
   return normalizeLayout(withGroupTabs(layout, owner, tabs, pinned))
 }
 
-/** Whether the user can close the tab: not a pinned one, and not the only chat beside other documents. */
+/** Whether the user can close the tab: any but a pinned one. */
 export function canCloseTab(layout: SplitLayout, tabId: string): boolean {
-  return !isPinned(layout, tabId) && !isLastChatWithTabs(layout, tabId)
+  return !isPinned(layout, tabId)
 }
 
-/** Whether anything is left once the tab closes: only standalone tabs can be, when the tab is the last chat. */
+/** Whether anything is left once the tab closes. */
 export function holdsAfterClose(layout: SplitLayout, tabId: string): boolean {
   return closeSession(layout, tabId).root !== null
 }

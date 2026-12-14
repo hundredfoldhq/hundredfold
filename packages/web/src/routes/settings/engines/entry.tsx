@@ -120,9 +120,9 @@ function EnginesBody({ engines, sessions, onChange, registry }: EnginesSectionPr
     <AccountLabelsContext.Provider value={accountLabels}>
     <AccountProvidersContext.Provider value={builtInProviders}>
     <Section title="Engine Fallbacks">
-      <div className="flex flex-col gap-[var(--space-2)]">
+      <div>
         {Object.values(registry.engines).map((entry) => (
-          <div key={entry.name} className="flex flex-col gap-[var(--space-2)]">
+          <div key={entry.name} className="flex flex-col gap-[var(--space-3)] border-t border-[var(--separator)] py-[var(--space-3)] first:border-t-0">
             <EngineCard entry={entry} body={bodyForEngine(entry.name, ctx)} map={mapFor(entry.name, ctx)} />
             {entry.name === "opencode" && opencodeAccounts(engines).length > 0 && (
               <OpencodeAccountsList accounts={opencodeAccounts(engines)} />

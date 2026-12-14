@@ -46,10 +46,10 @@ export function ChainModelSelect({ registry, engine, value, noModelText, ariaLab
           title={value || undefined}
           className="select__trigger relative min-h-[40px] w-full cursor-pointer appearance-none pe-8 text-left text-[length:var(--text-footnote)] max-md:text-[length:max(1rem,var(--text-body))] md:min-h-0"
         >
-          <span className="flex min-w-0 items-center gap-1.5">
+          <span className="flex min-w-0 items-center gap-2">
             <span className="truncate">{shown}</span>
             {badge && (
-              <span data-account-badge={account} className="shrink-0 rounded-[5px] bg-[var(--fill-tertiary)] px-1 py-px text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">
+              <span data-account-badge={account} className="shrink-0 rounded-[var(--radius-sm)] bg-[var(--fill-tertiary)] px-1 py-px text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">
                 {badge}
               </span>
             )}
@@ -57,13 +57,13 @@ export function ChainModelSelect({ registry, engine, value, noModelText, ariaLab
           <ChevronDownIcon aria-hidden className="select__indicator pointer-events-none size-4" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" sideOffset={6} collisionPadding={16} className="w-72 max-w-[calc(100vw-2rem)] rounded-[var(--radius-lg)] p-1.5">
+      <DropdownMenuContent align="start" sideOffset={6} collisionPadding={16} className="w-72 max-w-[calc(100vw-2rem)] rounded-[var(--radius-lg)] p-2">
         <DropdownMenuItem
           onSelect={() => onChange("")}
-          className="justify-between rounded-[9px] py-1.5 pl-2 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]"
+          className="justify-between rounded-[var(--radius-md)] py-2 pl-2 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]"
         >
           <span className={value === "" ? "font-[var(--weight-semibold)] text-[var(--text-primary)]" : undefined}>{noModelText}</span>
-          {value === "" && <CheckIcon className="size-3.5 shrink-0 text-[var(--accent)]" />}
+          {value === "" && <CheckIcon className="size-3.5 shrink-0 text-[var(--accent-soft-foreground)]" />}
         </DropdownMenuItem>
         <DropdownMenuSeparator className="bg-[var(--separator)]" />
         <ModelListPanel engine={engine} modelId={value} list={list} onPickModel={onChange} />

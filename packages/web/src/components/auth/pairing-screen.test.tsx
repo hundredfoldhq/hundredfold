@@ -150,6 +150,6 @@ describe("PairingScreen", () => {
 
     expect(screen.getByRole("alert").textContent).toMatch(/Setup token was not accepted/i)
     expect(screen.getByRole("main").className).toContain("overflow-y-auto")
-    expect(screen.getByRole("button", { name: /use remote access code/i }).className).toContain("min-h-10")
+    expect(screen.getByRole("button", { name: /use remote access code/i }).className).toContain("min-h-11")
   })
 })

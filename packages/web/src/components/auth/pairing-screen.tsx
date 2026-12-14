@@ -56,8 +56,8 @@ export function PairingScreen({ authState, pairing, error, onPair, onSignIn }: P
   }
 
   return (
-    <main className="h-dvh overflow-y-auto bg-[var(--bg)] text-[var(--text-primary)] flex items-start sm:items-center justify-center px-[var(--space-4)] py-[max(var(--safe-top),var(--space-8))]">
-      <section className="w-full max-w-[560px] glass-card rounded-[var(--radius-xl)] p-[var(--space-6)]">
+    <main className="h-dvh overflow-y-auto bg-background text-[var(--text-primary)] flex items-start sm:items-center justify-center px-[var(--space-4)] py-[max(var(--safe-top),var(--space-8))]">
+      <section className="w-full max-w-[560px] rounded-[var(--radius-xl)] bg-surface p-[var(--space-6)] shadow-surface">
         <div className="mb-[var(--space-5)] flex items-center gap-[var(--space-3)] px-[var(--space-4)]">
           <BrandMark size={44} className="shrink-0" />
           <div>
@@ -65,8 +65,8 @@ export function PairingScreen({ authState, pairing, error, onPair, onSignIn }: P
             <h1 className="text-balance text-[length:var(--text-title3)] font-[var(--weight-semibold)] tracking-[var(--tracking-normal)]">
               {onSignIn ? "Sign In" : "Pair This Browser"}
             </h1>
-            <div className="mt-1 inline-flex items-center gap-1.5 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
-              <Wifi size={13} />
+            <div className="mt-1 inline-flex items-center gap-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+              <Wifi size={13} aria-hidden />
               {networkLabel}
             </div>
           </div>
@@ -81,7 +81,7 @@ export function PairingScreen({ authState, pairing, error, onPair, onSignIn }: P
           </div>
         )}
 
-        <div className="mb-[var(--space-5)] rounded-[var(--radius-lg)] bg-[var(--fill-quaternary)] p-[var(--space-4)]">
+        <div className="mb-[var(--space-5)] rounded-[var(--radius-lg)] bg-surface-secondary p-[var(--space-4)]">
           <p className="text-pretty text-[length:var(--text-subheadline)] leading-[var(--leading-relaxed)] text-[var(--text-secondary)]">
             This browser is not paired yet. Choose one way to get a one-time code.
           </p>
@@ -94,8 +94,8 @@ export function PairingScreen({ authState, pairing, error, onPair, onSignIn }: P
               onClick={() => toggleFlow("cli")}
             />
             {flow === "cli" && (
-              <div id="hundredfold-pair-cli-flow" className="animate-auth-reveal rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] px-[var(--space-3)] py-[var(--space-3)] shadow-[inset_0_0_0_1px_var(--separator)] text-[length:var(--text-footnote)] leading-[var(--leading-relaxed)] text-[var(--text-secondary)]">
-                <ol className="flex flex-col gap-1.5 text-pretty">
+              <div id="hundredfold-pair-cli-flow" className="animate-auth-reveal rounded-[var(--radius-md)] bg-surface px-[var(--space-3)] py-[var(--space-3)] text-[length:var(--text-footnote)] leading-[var(--leading-relaxed)] text-[var(--text-secondary)]">
+                <ol className="flex flex-col gap-[var(--space-2)] text-pretty">
                   <li>1. Run this on the computer where {PRODUCT_NAME} is running.</li>
                   <li>
                     2. <span className="font-[var(--font-code)] text-[var(--text-primary)]">{pairCommand}</span>
@@ -113,8 +113,8 @@ export function PairingScreen({ authState, pairing, error, onPair, onSignIn }: P
               onClick={() => toggleFlow("web")}
             />
             {flow === "web" && (
-              <div id="hundredfold-pair-web-flow" className="animate-auth-reveal rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] px-[var(--space-3)] py-[var(--space-3)] shadow-[inset_0_0_0_1px_var(--separator)] text-[length:var(--text-footnote)] leading-[var(--leading-relaxed)] text-[var(--text-secondary)]">
-                <ol className="flex flex-col gap-1.5 text-pretty">
+              <div id="hundredfold-pair-web-flow" className="animate-auth-reveal rounded-[var(--radius-md)] bg-surface px-[var(--space-3)] py-[var(--space-3)] text-[length:var(--text-footnote)] leading-[var(--leading-relaxed)] text-[var(--text-secondary)]">
+                <ol className="flex flex-col gap-[var(--space-2)] text-pretty">
                   <li>1. Open the already-paired local dashboard on the computer running {PRODUCT_NAME}.</li>
                   <li>2. Go to Settings &gt; Pairing and press Create pairing code.</li>
                   <li>3. Bring the code back here. Enter the code below.</li>
@@ -127,11 +127,11 @@ export function PairingScreen({ authState, pairing, error, onPair, onSignIn }: P
           </p>
         </div>
 
-        <form onSubmit={submit} className="flex flex-col gap-[var(--space-3)] rounded-[var(--radius-lg)] bg-[var(--fill-quaternary)] p-[var(--space-4)]">
+        <form onSubmit={submit} className="flex flex-col gap-[var(--space-3)] rounded-[var(--radius-lg)] bg-surface-secondary p-[var(--space-4)]">
           <label className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)]" htmlFor="hundredfold-pairing-code">
             {mode === "code" ? "Remote access code" : "Setup token"}
           </label>
-          <div className="flex h-12 w-full items-center gap-2 rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] px-3 shadow-[inset_0_0_0_1px_var(--separator)] transition-[box-shadow] duration-150 [transition-timing-function:var(--ease-smooth)] focus-within:shadow-[inset_0_0_0_1px_var(--accent),0_0_0_4px_var(--accent-fill)] sm:h-11">
+          <div className="flex h-12 w-full items-center gap-2 rounded-[var(--radius-md)] bg-surface px-3 shadow-[inset_0_0_0_1px_var(--separator)] transition-[box-shadow] duration-150 [transition-timing-function:var(--ease-smooth)] focus-within:shadow-[inset_0_0_0_1px_var(--accent),0_0_0_4px_var(--accent-fill)] sm:h-11">
             <KeyRound size={16} className="shrink-0 text-[var(--text-tertiary)]" />
             <input
               id="hundredfold-pairing-code"
@@ -151,13 +151,13 @@ export function PairingScreen({ authState, pairing, error, onPair, onSignIn }: P
           <button
             type="button"
             onClick={() => switchMode(mode === "code" ? "token" : "code")}
-            className="min-h-10 self-start rounded-[var(--radius-sm)] px-1 text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--accent)] transition-[transform,color,background-color] duration-150 [transition-timing-function:var(--ease-snappy)] hover:bg-[var(--accent-fill)] active:scale-[0.96]"
+            className="min-h-11 self-start rounded-[var(--radius-sm)] px-[var(--space-2)] text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--accent-soft-foreground)] transition-[transform,color,background-color] duration-150 [transition-timing-function:var(--ease-snappy)] hover:bg-[var(--accent-fill)] active:scale-[0.96]"
           >
             {mode === "code" ? "Use setup token instead" : "Use remote access code"}
           </button>
 
           {visibleError && (
-            <div id={errorId} role="alert" aria-live="polite" className="animate-auth-reveal rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--system-red)_12%,transparent)] px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-footnote)] text-[var(--system-red)]">
+            <div id={errorId} role="alert" aria-live="polite" className="animate-auth-reveal rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-footnote)] text-danger-soft-foreground">
               {visibleError}
             </div>
           )}
@@ -196,14 +196,15 @@ function FlowButton({
       onClick={onClick}
       aria-expanded={active}
       aria-controls={controls}
-      className="flex min-h-11 w-full items-center gap-[var(--space-3)] rounded-[var(--radius-md)] bg-[var(--material-thin)] px-[var(--space-3)] text-left text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--text-primary)] shadow-[inset_0_0_0_1px_var(--separator)] transition-[transform,background-color,box-shadow] duration-150 [transition-timing-function:var(--ease-snappy)] hover:bg-[var(--fill-secondary)] hover:shadow-[inset_0_0_0_1px_var(--separator),var(--shadow-subtle)] active:scale-[0.96]"
+      className="flex min-h-11 w-full items-center gap-[var(--space-3)] rounded-[var(--radius-md)] bg-surface px-[var(--space-3)] text-left text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--text-primary)] shadow-[inset_0_0_0_1px_var(--separator)] transition-[transform,background-color,box-shadow] duration-150 [transition-timing-function:var(--ease-snappy)] hover:bg-surface-tertiary hover:shadow-[inset_0_0_0_1px_var(--separator),var(--shadow-subtle)] active:scale-[0.96]"
     >
-      <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent-fill)] text-[var(--accent)]">
+      <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)]">
         {icon}
       </span>
       <span className="min-w-0 flex-1">{title}</span>
       <ChevronDown
         size={15}
+        aria-hidden
         className={`shrink-0 text-[var(--text-tertiary)] transition-transform ${active ? "rotate-180" : ""}`}
       />
     </button>

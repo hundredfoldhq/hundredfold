@@ -67,15 +67,15 @@ function EngineSwitchRow({ canSwitch, onSwitch, onRefresh }: { canSwitch: boolea
       {canSwitch ? (
         <DropdownMenuItem
           onSelect={(e) => { e.preventDefault(); onSwitch() }}
-          className="rounded-[9px] py-1.5 pl-2 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]"
+          className="rounded-[var(--radius-sm)] py-1.5 pl-2 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]"
         >
           <span className="flex-1">Switch engine…</span>
-          <ChevronRightIcon className="size-3.5 shrink-0 text-[var(--text-quaternary)]" />
+          <ChevronRightIcon className="size-3.5 shrink-0 text-[var(--text-tertiary)]" />
         </DropdownMenuItem>
       ) : (
         <DropdownMenuItem
           onSelect={(e) => { e.preventDefault(); onRefresh() }}
-          className="rounded-[9px] py-1.5 px-2 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]"
+          className="rounded-[var(--radius-sm)] py-1.5 px-2 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]"
         >
           ↻ Refresh models
         </DropdownMenuItem>

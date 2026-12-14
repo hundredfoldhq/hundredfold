@@ -8,6 +8,8 @@ import { ChatPane } from '../chat-pane'
 
 const live = vi.hoisted(() => ({ session: null as Record<string, unknown> | null, hydrating: false }))
 
+// The inspector reads its own queries; these tests are about the pane around it, so it shows only the controls the pane gives it.
+vi.mock('@/components/chat/inspector/chat-inspector', () => ({ ChatInspector: ({ modelControl, fallbackControl }: { modelControl?: import('react').ReactNode; fallbackControl?: import('react').ReactNode }) => <aside aria-label="Context inspector">{modelControl}{fallbackControl}</aside> }))
 vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, ChildSessionsList: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, byId: new Map(), hasChildren: false }) }))
 vi.mock('@/lib/api', () => ({ api: { updateSession: vi.fn(), sendMessage: vi.fn() } }))
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => ({ data: { employees: [] } }) }))

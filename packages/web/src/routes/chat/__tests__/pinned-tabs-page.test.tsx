@@ -1,8 +1,10 @@
 import "@/test/preload-menus"
+import { tabButton } from '../layout/__tests__/pane-tab-cell'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { SPLIT_LAYOUT_STORAGE_KEY } from '../layout/split-layout-storage'
 import { apiMocks, chatTabsMock, gateway, renderRoute, seededChatTabs, sessionIds } from './multi-pane-page-harness'
+import { tabPath } from '@/components/shell/tabs/registry'
 
 vi.mock('@/routes/todos/task-page/task-page', () => ({ TaskView: ({ todoId }: { todoId: string }) => <div data-testid="todo-view">{todoId}</div> }))
 
@@ -125,7 +127,7 @@ describe('pinned tabs on the chat page', () => {
 
   describe('closing the route\'s last chat beside a standalone tab', () => {
     // The layout then holds the standalone tab alone, which the route (naming a chat) cannot show over:
-    // the page leaves for the bare route, and what is left is the standalone tab, not a chat that is gone.
+    // the address becomes the standalone tab's own, and what is left is that tab, not a chat that is gone.
     const settled = () => new Promise((resolve) => setTimeout(resolve, 80))
     const chatPaneOf = (id: string) => document.querySelector(`[data-chat-pane-session="${id}"]`)
 
@@ -134,9 +136,9 @@ describe('pinned tabs on the chat page', () => {
       renderRoute('/?session=a')
       await waitFor(() => expect(tabIds()).toEqual([standalone, 'a']))
 
-      fireEvent.click(screen.getByRole('button', { name: 'Close tab Title a' }))
+      fireEvent.click(tabButton('Close tab Title a'))
 
-      await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/'))
+      await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe(tabPath(standalone, undefined)))
       await settled()
       expect(chatPaneOf('a')).toBeNull()
       expect(storedLayout().root).toMatchObject({ tabs: [standalone] })
@@ -150,7 +152,7 @@ describe('pinned tabs on the chat page', () => {
 
       fireEvent.keyDown(window, { key: 'w', metaKey: true })
 
-      await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/'))
+      await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe(tabPath(standalone, undefined)))
       await settled()
       expect(chatPaneOf('a')).toBeNull()
       expect(storedLayout().root).toMatchObject({ tabs: [standalone] })
@@ -163,7 +165,7 @@ describe('pinned tabs on the chat page', () => {
 
       fireEvent.click(await screen.findByRole('button', { name: 'Close Title a' }))
 
-      await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/'))
+      await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/todos/ACM-1'))
       await settled()
       expect(chatPaneOf('a')).toBeNull()
       expect(storedLayout().root).toMatchObject({ tabs: ['todo:ACM-1'] })

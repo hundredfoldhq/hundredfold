@@ -7,12 +7,13 @@ import { ChevronDown } from "@/components/ui/icon"
  * their picker is open. */
 
 export function RailKicker({ children, later }: { children: React.ReactNode; later?: boolean }) {
-  return <div className={`mb-1 text-[13px] font-semibold text-[var(--text-tertiary)] ${later ? "mt-8" : ""}`}>{children}</div>
+  return <div className={`mb-1 text-[length:var(--text-footnote)] font-semibold text-[var(--text-tertiary)] ${later ? "mt-6 border-t border-[var(--separator)] pt-4" : ""}`}>{children}</div>
 }
 
 /** One rail row. Interactive rows are buttons (tabbable, Enter/Space opens);
  *  read-only rows render without the hover affordance (§7.3). The open state
- *  keeps the wash + chevron while a picker superimposes the row. */
+ *  keeps the wash + chevron while a picker superimposes the row. An interactive
+ *  row takes a menu trigger's props (`asChild`) onto its button. */
 export const RailRow = forwardRef<HTMLButtonElement, {
   children: React.ReactNode
   quiet?: boolean
@@ -20,8 +21,8 @@ export const RailRow = forwardRef<HTMLButtonElement, {
   open?: boolean
   testId?: string
   label?: string
-}>(function RailRow({ children, quiet, onOpen, open, testId, label }, ref) {
-  const base = "relative -mx-2.5 flex min-h-[34px] items-center gap-[9px] rounded-[9px] px-2.5 text-[13.5px] font-medium"
+} & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "children" | "type" | "onClick">>(function RailRow({ children, quiet, onOpen, open, testId, label, ...trigger }, ref) {
+  const base = "relative -mx-2 flex min-h-[34px] items-center gap-2 rounded-[var(--radius-sm)] px-2 text-[length:var(--text-subheadline)] font-medium"
   const ink = quiet ? "text-[var(--text-secondary)]" : "text-[var(--text-primary)]"
   if (!onOpen) {
     return (
@@ -32,6 +33,7 @@ export const RailRow = forwardRef<HTMLButtonElement, {
   }
   return (
     <button
+      {...trigger}
       ref={ref}
       type="button"
       data-testid={testId}

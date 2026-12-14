@@ -13,7 +13,7 @@ export function PeopleEntry() {
   if (accountsEnabled === false) {
     return (
       <Section title="People">
-        <p data-testid="people-needs-auth" className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+        <p data-testid="people-needs-auth" className="py-3 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
           People and board sharing need gateway auth. Turn on gateway auth, then come back here to invite people.
         </p>
       </Section>

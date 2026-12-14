@@ -120,6 +120,13 @@ async function performShare(intent: PlatformIntent, environment: WebPlatformEnvi
   if (!share) return { status: "unsupported" }
   const input = intent as Extract<PlatformIntent, { kind: "sharing.share" }>
   try {
+    // A file share carries the files and no empty fields beside them: some platforms refuse a share that names both.
+    if (input.files?.length) {
+      const files = [...input.files]
+      if (typeof navigator !== "undefined" && typeof navigator.canShare === "function" && !navigator.canShare({ files })) return { status: "unsupported" }
+      await share({ files, ...(input.title ? { title: input.title } : {}) })
+      return { status: "performed", value: { method: "share" } }
+    }
     await share({ title: input.title, text: input.text, url: input.url })
     return { status: "performed", value: { method: "share" } }
   } catch (error) {

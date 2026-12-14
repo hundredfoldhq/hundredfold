@@ -40,10 +40,10 @@ function useTaggedSession(prefix: string): TaggedSession | null | undefined {
 
 function StatusDot({ status }: { status: string | null }) {
   if (isSessionWaiting(status)) {
-    return <span className="size-1.5 flex-none rounded-full" style={{ background: SESSION_WAITING_COLOR }} aria-label={SESSION_WAITING_LABEL} />
+    return <span role="img" className="size-1.5 flex-none rounded-full" style={{ background: SESSION_WAITING_COLOR }} aria-label={SESSION_WAITING_LABEL} />
   }
   if (status === "running") {
-    return <span className="size-1.5 flex-none rounded-full bg-[var(--system-blue)] motion-safe:animate-[hundredfold-pulse_1.4s_ease-in-out_infinite]" aria-label="Working" />
+    return <span role="img" className="size-1.5 flex-none rounded-full bg-[var(--system-blue)] motion-safe:animate-[hundredfold-pulse_1.4s_ease-in-out_infinite]" aria-label="Working" />
   }
   return null
 }
@@ -62,13 +62,13 @@ export function SessionTagChip({ prefix }: { prefix: string }) {
       data-session-id={session.id}
       title={`~${prefix}${session.title ? ` · ${session.title}` : ""}`}
       onClick={() => openSession(session.id)}
-      className="focus-outline inline-flex items-center gap-1 whitespace-nowrap rounded-[6px] bg-[var(--accent-fill)] px-1 align-baseline font-medium text-[var(--accent)] outline-none"
+      className="focus-outline inline-flex items-center gap-1 whitespace-nowrap rounded-[var(--radius-sm)] bg-[var(--accent-fill)] px-1 align-baseline font-medium text-[var(--accent-soft-foreground)] outline-none"
     >
       <span aria-hidden>~</span>
       {display}
       <StatusDot status={session.status} />
       {session.status && session.status !== "running" && !isSessionWaiting(session.status) && (
-        <span className="text-[11px] font-normal opacity-70" data-testid="session-tag-status">{session.status}</span>
+        <span className="text-[11px] font-normal" data-testid="session-tag-status">{session.status}</span>
       )}
     </button>
   )

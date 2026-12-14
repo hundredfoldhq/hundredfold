@@ -1,4 +1,4 @@
-import { authFetch, authUrl, isMemberSession } from "@/lib/auth"
+import { authFetch, isMemberSession } from "@/lib/auth"
 import { toolDetailFromWire, type ToolDetailView } from "@/lib/tool-summary"
 import { memberAttachmentPath } from "@/lib/member-source"
 import type { TodoStopCauseWire } from "@/lib/parked"
@@ -1012,11 +1012,11 @@ export const api = {
   },
   deleteWorkItemAttachment: (id: string, attachmentId: string) =>
     del<{ removed: boolean }>(`/api/work-items/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}`),
-  /** Integrity-checked download path (cookie-authenticated, usable as img src). */
+  /** Integrity-checked download path, root-relative: the native shell loads it through its transport (see useGatewayMediaSrc), a browser sends its session cookie. */
   workItemAttachmentUrl: (id: string, attachmentId: string): string =>
-    authUrl(isMemberSession()
+    isMemberSession()
       ? memberAttachmentPath(id, attachmentId)
-      : `/api/work-items/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}`),
+      : `/api/work-items/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}`,
   /** Todos v2 slice 3: relations (blocks is cycle-checked server-side). */
   addWorkItemRelation: (id: string, kind: WorkItemRelationKindWire, dstId: string) =>
     post<{ relation: unknown }>(`/api/work-items/${encodeURIComponent(id)}/relations`, { kind, dstId }),

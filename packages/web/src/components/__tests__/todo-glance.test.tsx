@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -230,6 +230,16 @@ describe("the hover glance on a Todo mention", () => {
     const tip = screen.getByRole("tooltip")
     expect(tip.textContent).toContain("Read with the link")
     expect(link.getAttribute("aria-describedby")).toBe(tip.id)
+  })
+
+  it("says the Todo's state once: the label is the words, the disc beside it says nothing", async () => {
+    rows.set("ISS-7114", { title: "Said once", status: "in_review" })
+    renderMentions(["ISS-7114"])
+    await openGlance("ISS-7114")
+
+    const tip = screen.getByRole("tooltip")
+    expect(within(tip).queryAllByRole("img", { name: "In review" })).toHaveLength(0)
+    expect(within(tip).getAllByText("In review")).toHaveLength(1)
   })
 
   it("opens when the keyboard reaches the mention", async () => {

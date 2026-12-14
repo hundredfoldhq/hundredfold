@@ -11,9 +11,11 @@ import {
   todoBoardTabId,
   todoTabId,
 } from '../tab-kind'
-import { closeAllUnpinned, closeUserTab, isPinned, openPinnedDocTab, unpinTab } from '../pinned-tabs'
+import { canCloseTab, closeAllUnpinned, closeUserTab, isPinned, pinTab, unpinTab } from '../pinned-tabs'
+import { openTodoBoardTab } from '../todos-tab'
+import { groupStripTabs, todoOfTab } from '../tab-groups'
 import { paneTabItems } from '../pane-tab-ops'
-import { createSplitLayout, emptySplitLayout, groupsOf, openDocTab, closeSession } from '../split-layout'
+import { createPreviewLayout, createSplitLayout, emptySplitLayout, groupsOf, openDocTab, openInFocusedGroup, closeSession } from '../split-layout'
 import { restoreSplitLayout, serializeSplitLayout } from '../split-layout-storage'
 
 const board = todoBoardTabId('ACM-7')
@@ -55,44 +57,59 @@ describe('a Todo board tab id', () => {
 })
 
 describe('a Todo board tab in a layout', () => {
-  it('opens beside the focused chat and pins, once however often it is asked for', () => {
+  it('opens beside the focused chat, unpinned, once however often it is asked for (plan D14)', () => {
     const layout = createSplitLayout(['a', 'b'], 'b')
-    const once = openPinnedDocTab(layout, board)
-    expect(tabsOf(once)).toEqual([['a'], [board, 'b']])
-    expect(isPinned(once, board)).toBe(true)
-    expect(openPinnedDocTab(once, board)).toEqual(once)
-  })
-
-  it('pins a board already open unpinned, rather than opening a second', () => {
-    const open = openDocTab(createSplitLayout(['a'], 'a'), null, board)
-    expect(isPinned(open, board)).toBe(false)
-    const pinned = openPinnedDocTab(open, board)
-    expect(isPinned(pinned, board)).toBe(true)
-    expect(tabsOf(pinned).flat().filter((id) => id === board)).toHaveLength(1)
+    const once = openTodoBoardTab(layout, 'ACM-7')
+    expect(tabsOf(once)).toEqual([['a'], ['b', board]])
+    expect(isPinned(once, board)).toBe(false)
+    expect(openTodoBoardTab(once, 'ACM-7')).toEqual(once)
   })
 
   it('opens in a pane of its own on a layout with none, as the Todos board does', () => {
-    expect(tabsOf(openPinnedDocTab(emptySplitLayout(), board))).toEqual([[board]])
+    expect(tabsOf(openTodoBoardTab(emptySplitLayout(), 'ACM-7'))).toEqual([[board]])
   })
 
-  it('is refused a user close until unpinned, survives Close all, and goes with unpinning when nothing else holds the layout', () => {
-    const layout = openPinnedDocTab(createSplitLayout(['a'], 'a'), board)
-    expect(closeUserTab(layout, board)).toBe(layout)
-    expect(tabsOf(closeAllUnpinned(layout)).flat()).toEqual([board])
-    const unpinned = unpinTab(layout, board)
-    expect(isPinned(unpinned, board)).toBe(false)
-    expect(tabsOf(closeUserTab(unpinned, board)).flat()).toEqual(['a'])
+  it('joins its Todo\'s run beside the Todo\'s own tab, which a pinned tab never does (plan D14)', () => {
+    const layout = openTodoBoardTab(openDocTab(createSplitLayout(['a'], 'a'), null, todoTabId('ACM-7')), 'ACM-7')
+    const [group] = groupsOf(layout)
+    const todoOf = (id: string) => todoOfTab(id, { sessionTodo: () => null, tabState: {} })
+    expect(groupStripTabs(group.tabs, layout.pinned, todoOf)).toContainEqual({ type: 'group', todoId: 'ACM-7', head: todoTabId('ACM-7'), members: [board] })
   })
 
-  it('stays when the chat it sits beside closes, being pinned', () => {
-    const layout = openPinnedDocTab(createSplitLayout(['a'], 'a'), board)
+  it('belongs to no chat: it stays when the chat it sits beside closes, as the Todos board does', () => {
+    const layout = openTodoBoardTab(createSplitLayout(['a'], 'a'), 'ACM-7')
     expect(tabsOf(closeSession(layout, 'a')).flat()).toEqual([board])
   })
 
-  it('shows in the strip as a board tab for its Todo', () => {
-    const layout = openPinnedDocTab(createSplitLayout(['a'], 'a'), board)
+  it('is not a preview tab: the next ordinary open of a chat adds beside it rather than replacing it', () => {
+    const layout = openTodoBoardTab(createPreviewLayout('a'), 'ACM-7')
+    expect(groupsOf(layout)[0].previewTab).not.toBe(board)
+    const next = openInFocusedGroup(layout, 'b')
+    expect(tabsOf(next).flat()).toContain(board)
+  })
+
+  it('persists: a stored layout reads back with the tab open and still unpinned', () => {
+    const layout = openTodoBoardTab(createSplitLayout(['a'], 'a'), 'ACM-7')
+    const restored = restoreSplitLayout(serializeSplitLayout(layout))
+    expect(tabsOf(restored)).toEqual(tabsOf(layout))
+    expect(isPinned(restored, board)).toBe(false)
+  })
+
+  it('closes like any unpinned tab: by the user, and with Close all; a user can still pin it', () => {
+    const layout = openTodoBoardTab(createSplitLayout(['a'], 'a'), 'ACM-7')
+    expect(tabsOf(closeUserTab(layout, board)).flat()).toEqual(['a'])
+    expect(tabsOf(closeAllUnpinned(layout)).flat()).toEqual([])
+    const pinned = pinTab(layout, board)
+    expect(isPinned(pinned, board)).toBe(true)
+    expect(closeUserTab(pinned, board)).toBe(pinned)
+    expect(tabsOf(unpinTab(pinned, board)).flat()).toContain(board)
+  })
+
+  it('shows in the strip as a board tab for its Todo, closable', () => {
+    const layout = openTodoBoardTab(createSplitLayout(['a'], 'a'), 'ACM-7')
     const [group] = groupsOf(layout)
-    expect(paneTabItems(group, () => undefined, layout.pinned)).toContainEqual({ id: board, kind: 'todo-board', title: 'ACM-7', pinned: true, closable: false })
+    expect(paneTabItems(group, () => undefined, layout.pinned)).toContainEqual({ id: board, kind: 'todo-board', title: 'ACM-7' })
+    expect(canCloseTab(layout, board)).toBe(true)
   })
 })
 

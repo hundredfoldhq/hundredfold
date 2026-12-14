@@ -42,18 +42,18 @@ export function EmployeeFallbackRow({ locked, ...props }: EmployeeFallbackFieldP
     <div className="flex flex-col gap-[var(--space-1)]" data-employee-fallback-row={locked ? "locked" : undefined}>
       {locked ? (
         <>
-          <span data-employee-fallback-locked className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">
+          <span data-employee-fallback-locked className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
             {LOCKED_NOTE}
           </span>
           <EmployeeFallbackSummary employee={props.employee} />
         </>
       ) : (
         <>
-          <span className="text-[length:var(--text-caption2)] font-[var(--weight-semibold)] uppercase tracking-[var(--tracking-wide)] text-[var(--text-tertiary)]">
+          <span className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)]">
             Fallback chain
           </span>
           <EmployeeFallbackField {...props} />
-          <span className="text-[length:var(--text-caption2)] text-[var(--text-quaternary)]">
+          <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
             Where this employee&apos;s sessions go when its own target reaches a limit.
           </span>
         </>
@@ -141,7 +141,7 @@ function InheritedRows({ links, engine, preview, source }: { links: ChainItem[];
   return (
     <>
       {links.length === 0 ? <NoFallback engine={engine} why={source === "none" ? "undeclared" : "default"} /> : <FallbackList links={links} />}
-      {preview && <p data-chain-preview className="m-0 text-[length:var(--text-caption2)] text-[var(--text-quaternary)]">(preview, until you save)</p>}
+      {preview && <p data-chain-preview className="m-0 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">(preview, until you save)</p>}
     </>
   )
 }
@@ -161,10 +161,10 @@ function NoFallback({ engine, why }: { engine: string; why: keyof typeof NO_FALL
 /** An ordered, read-only chain: the same words a row's label uses. */
 export function FallbackList({ links }: { links: ChainItem[] }) {
   return (
-    <ol data-fallback-list className="m-0 flex list-none flex-col gap-[2px] p-0 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+    <ol data-fallback-list className="m-0 flex list-none flex-col gap-[var(--space-1)] p-0 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
       {links.map((link, i) => (
         <li key={i}>
-          <span className="text-[var(--text-quaternary)] [font-variant-numeric:tabular-nums]">{i + 1}. </span>
+          <span className="text-[var(--text-tertiary)] [font-variant-numeric:tabular-nums]">{i + 1}. </span>
           {isGroupItem(link)
             ? <>Balanced group: {link.group.map((m) => [engineDisplayName(m.engine), m.profile, m.model].filter(Boolean).join(" · ")).join(", ")}</>
             : [engineDisplayName(link.engine), link.profile, link.model].filter(Boolean).join(" · ")}
@@ -192,8 +192,8 @@ export function EmployeeFallbackSummary({ employee }: { employee: Employee }) {
   const { from, why } = summaryOrigin(subject, employee.engine)
   return (
     <div className="mt-[var(--space-4)]" data-employee-fallback-summary>
-      <p className="mb-[var(--space-1)] text-[length:var(--text-caption2)] font-[var(--weight-semibold)] uppercase tracking-[var(--tracking-wide)] text-[var(--text-tertiary)]">
-        Fallback chain <span className="font-normal normal-case tracking-normal text-[var(--text-quaternary)]">· {from}</span>
+      <p className="m-0 mb-[var(--space-1)] text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)]">
+        Fallback chain <span className="font-normal text-[var(--text-tertiary)]">· {from}</span>
       </p>
       {links.length === 0 ? <NoFallback engine={employee.engine} why={why} /> : <FallbackList links={links} />}
       {links.length > 0 && <ChainFlowDisclosure links={resolveForFlow(subject.primary ?? { engine: employee.engine }, links, subject, undefined, opencode)} startPick={subject.startPick} />}

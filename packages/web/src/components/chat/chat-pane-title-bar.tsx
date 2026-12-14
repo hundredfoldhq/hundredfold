@@ -14,6 +14,7 @@ import { engineDisplayName } from '@/lib/engine-names'
 import { isTerminalSession } from '@/lib/terminal-session'
 import { TERMINAL_AVATAR } from '@/components/ui/employee-avatar'
 import type { ViewMode } from '@/lib/view-mode'
+import { SessionTodoLinks } from '@/components/chat/inspector/session-todo-links'
 
 const UUID_PATTERN = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i
 
@@ -242,6 +243,7 @@ export function ChatPaneTitleBar({ active, title, employee, session, backTo, onC
           </button>
         ) : null}
         {tabs ?? <LonePaneLabel active={active} employee={employee} title={visibleTitle} onUnpin={tabActions?.pinned ? tabActions.unpin : undefined} rename={edit.input} />}
+        <SessionTodoLinks sessionId={session.id} />
         <PaneTitleActions title={visibleTitle} session={session} onClose={onClose} sessionActions={sessionActions} onRenamed={setRenamedTitle} onStartRename={edit.start} viewMode={viewMode} cliModeAvailable={cliModeAvailable} viewSwitchLocked={viewSwitchLocked} cliTitle={cliTitle} active={active} hasStrip={tabs !== null} />
       </div>
       {tabMenu.menu}

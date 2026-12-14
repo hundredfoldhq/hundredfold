@@ -13,10 +13,10 @@ import { WORKBENCH_PREFIX, type TodoWorkbench } from "./use-todo-workbench"
  * both, at 1440 and at 390 alike. */
 
 const FIELD = "flex w-full min-h-[34px] items-center gap-3 rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] px-3 py-1.5 text-left outline-none focus-visible:bg-[var(--fill-secondary)]"
-const FIELD_LABEL = "flex-none text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-quaternary)]"
+const FIELD_LABEL = "flex-none text-[length:var(--text-caption1)] font-semibold text-[var(--text-tertiary)]"
 const FIELD_VALUE = "ml-auto flex min-w-0 items-center gap-1.5 truncate text-[13px] font-medium text-[var(--text-primary)]"
 const COMPOSER = "w-full resize-none rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] px-3 py-2 text-[13.5px] leading-[1.45] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)]"
-const SEND = "min-h-[34px] rounded-[var(--radius-md)] bg-[var(--accent-fill)] px-3.5 text-[12.5px] font-medium text-[var(--accent)] disabled:opacity-40"
+const SEND = "min-h-[34px] rounded-[var(--radius-md)] bg-[var(--accent-fill)] px-3.5 text-[12.5px] font-medium text-[var(--accent-soft-foreground)] disabled:opacity-40"
 const QUIET = "mt-4 text-[13px] text-[var(--text-tertiary)]"
 
 export function WorkbenchField({ field, label, value, workbench, primary = false }: {
@@ -110,7 +110,7 @@ export function Workbench({ workbench }: { workbench: TodoWorkbench }) {
         <WorkbenchField
           field="status"
           label="Status"
-          value={status ? <><StatusCircle status={status} size={14} />{STATUS_LABEL[status]}</> : "—"}
+          value={status ? <><StatusCircle status={status} size={14} decorative />{STATUS_LABEL[status]}</> : "—"}
           workbench={workbench}
         />
         <WorkbenchField

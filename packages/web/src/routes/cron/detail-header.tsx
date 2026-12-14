@@ -10,7 +10,7 @@ function CronBackLink() {
   return (
     <Link
       to="/cron"
-      className="mb-3.5 inline-flex items-center gap-1 text-[length:var(--text-footnote)] font-medium text-[var(--text-tertiary)] transition-colors hover:text-[var(--text-secondary)]"
+      className="mb-4 inline-flex min-h-[44px] items-center md:min-h-0 gap-1 text-[length:var(--text-footnote)] font-medium text-[var(--text-tertiary)] transition-colors hover:text-[var(--text-secondary)]"
     >
       <ChevronLeft size={13} aria-hidden />
       Cron
@@ -25,10 +25,7 @@ function CronJobSubtitle({ job }: { job: CronJobWire }) {
         {describeCron(job.schedule)}
         {job.timezone ? ` · ${job.timezone}` : ""}
       </p>
-      <div
-        className="mt-2.5 text-[length:var(--text-caption1)] leading-[1.7] text-[var(--text-quaternary)] [overflow-wrap:anywhere]"
-        style={{ fontFamily: "var(--font-code)" }}
-      >
+      <div className="mt-2 font-mono text-[length:var(--text-caption1)] leading-[1.7] text-[var(--text-tertiary)] [overflow-wrap:anywhere]">
         {job.schedule}
         <br />
         id: {job.id}
@@ -52,13 +49,13 @@ function CronJobTrailing({
 }) {
   const navigate = useNavigate()
   return (
-    <div className="flex flex-none items-center gap-3.5">
+    <div className="flex flex-none items-center gap-3">
       <Button
         variant={triggered ? "ghost" : "secondary"}
         data-testid="cron-run-now"
         disabled={triggerPending || triggered}
         onClick={onRun}
-        className={triggered ? "text-[var(--system-green)] [--button-bg:color-mix(in_srgb,var(--system-green)_13%,transparent)] disabled:opacity-80" : "disabled:opacity-80"}
+        className={triggered ? "text-[var(--success-soft-foreground)] [--button-bg:var(--success-soft)] disabled:opacity-100" : "disabled:opacity-80"}
       >
         {triggered ? (
           <>

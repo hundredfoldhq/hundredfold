@@ -151,14 +151,72 @@ function rowQueries(
   }
 }
 
+/**
+ * Bind the scroller the moment anything reads it, not the first time a test asks
+ * for it. Opt-in (`eagerBinding`): it changes when the virtualizer first measures,
+ * which a surface that renders from a layout effect does not tolerate. A test that opens the list at a saved position needs the scroll state
+ * to exist during the opening commit, before it has had a chance to call into
+ * the harness — the scroller is attached and written to inside that commit.
+ * Reads on the prototype find the node, bind it (which shadows these with own
+ * properties) and answer from there.
+ */
+function installEagerBinding(
+  targets: VirtualLayoutTargets,
+  bind: (node: HTMLDivElement) => void,
+): () => void {
+  const proto = Element.prototype as unknown as Record<string, unknown>
+  const names = ['scrollTop', 'scrollHeight', 'clientHeight', 'scrollTo'] as const
+  const originals = names.map((name) => [name, Object.getOwnPropertyDescriptor(proto, name)] as const)
+  const bindIfScroller = (el: Element) => {
+    if (el.matches(targets.scroller) && !Object.prototype.hasOwnProperty.call(el, 'scrollTop')) bind(el as HTMLDivElement)
+  }
+  for (const [name, original] of originals) {
+    if (name === 'scrollTo') {
+      Object.defineProperty(proto, name, {
+        configurable: true,
+        writable: true,
+        value(this: Element, ...args: unknown[]) {
+          bindIfScroller(this)
+          const own = (this as unknown as Record<string, unknown>)[name]
+          return typeof own === 'function' && own !== proto[name] ? (own as (...a: unknown[]) => unknown).apply(this, args) : original?.value?.apply(this, args)
+        },
+      })
+      continue
+    }
+    Object.defineProperty(proto, name, {
+      configurable: true,
+      get(this: Element) {
+        bindIfScroller(this)
+        return Object.prototype.hasOwnProperty.call(this, name) ? (this as unknown as Record<string, unknown>)[name] : original?.get?.call(this)
+      },
+      set(this: Element, value: unknown) {
+        bindIfScroller(this)
+        if (Object.prototype.hasOwnProperty.call(this, name)) (this as unknown as Record<string, unknown>)[name] = value
+        else original?.set?.call(this, value)
+      },
+    })
+  }
+  return () => {
+    for (const [name, original] of originals) {
+      if (original) Object.defineProperty(proto, name, original)
+      else delete proto[name]
+    }
+  }
+}
+
 export function installVirtualLayout(
   rowHeight: RowHeight,
   viewportHeight: number,
   targets: VirtualLayoutTargets,
   blockOffset: BlockOffset = () => 0,
+  { eagerBinding = false }: { eagerBinding?: boolean } = {},
 ): VirtualLayout {
   const state: ScrollState = { top: 0, contentHeight: () => 0 }
-  const release = installMeasurementSpies(rowHeight, viewportHeight, targets, state, blockOffset)
+  const releaseSpies = installMeasurementSpies(rowHeight, viewportHeight, targets, state, blockOffset)
+  const releaseBinding = eagerBinding
+    ? installEagerBinding(targets, (node) => bindScroller(node, viewportHeight, state, blockOffset))
+    : () => {}
+  const release = () => { releaseBinding(); releaseSpies() }
 
   // The scroller only exists once the list has rendered, so it is bound lazily.
   let bound: HTMLDivElement | null = null

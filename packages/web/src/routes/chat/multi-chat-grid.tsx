@@ -1,5 +1,6 @@
 import type { ComponentProps, ComponentType, ReactNode } from 'react'
 import { ChatPane } from '@/components/chat/chat-pane'
+import type { ReadAnchor } from '@/components/chat/transcript-virtualizer'
 import { resolvePaneTitle, safePaneTitle } from '@/components/chat/chat-pane-title-bar'
 import { PaneTabIdContext, usePaneTabsShown } from '@/components/chat/pane-tabs-context'
 import { FileLinkSessionContext } from '@/components/chat/file-link-session-context'
@@ -47,6 +48,8 @@ interface MultiChatGridProps {
   backToFor?: (sessionId: string) => PaneProps['paneBackTo']
   copiedSessionId?: string | null
   scrollTopFor: (sessionId: string) => number | undefined
+  /** Where the reader left a windowed transcript, as a row. Optional: `scrollTopFor` is the fallback. */
+  anchorFor?: (sessionId: string) => ReadAnchor | undefined
   viewModeFor: (sessionId: string) => ViewMode
   focusTriggerFor: (sessionId: string) => number
   delegatedActivityFor: (sessionId: string) => DelegatedActivity | null | undefined
@@ -57,7 +60,7 @@ interface MultiChatGridProps {
   onPeek: (sessionId: string, peek: CommsPeekData) => void
   onNewChat: PaneProps['onNewChat']
   onRefresh: PaneProps['onRefresh']
-  onContentReady: PaneProps['onContentReady']
+  onContentReady?: PaneProps['onContentReady']
   onStartFreshChat: PaneProps['onStartFreshChat']
   pickerPane?: {
     paneKey: string
@@ -70,6 +73,8 @@ interface MultiChatGridProps {
     /** The tab's first send made a session: it becomes that chat's tab, in place. */
     onSessionCreated: (tabId: string, sessionId: string, pending?: Parameters<NonNullable<PaneProps['onSessionCreated']>>[1]) => void
     onClose: (tabId: string) => void
+    /** The employee picked in the tab's composer, before its first send (the phone's header names them). */
+    onEmployeeChange?: (tabId: string, employee: string | null) => void
   }
   /** Lays the panes out in place of ChatGrid, with the same props (layout/split-chat-grid.tsx). */
   grid?: ComponentType<ComponentProps<typeof ChatGrid>>
@@ -170,6 +175,7 @@ function paneComposer(owner: MultiChatGridProps, gridId: string): Pick<PaneProps
   return {
     onSessionCreated: (createdId, pending) => owner.newChat?.onSessionCreated(gridId, createdId, pending),
     initialEmployee: newChatTab.employee ?? undefined,
+    onNewChatEmployeeChange: (employee) => owner.newChat?.onEmployeeChange?.(gridId, employee),
   }
 }
 
@@ -194,6 +200,7 @@ function GridChatPane({
       {...paneComposer(owner, gridId)}
       sessionId={sessionId}
       initialScrollTop={paneScrollTop(owner, sessionId)}
+      initialAnchor={sessionId ? owner.anchorFor?.(sessionId) : undefined}
       isActive={active}
       multiPane={multiPane || (tabbed && !owner.viewport.mobile)}
       {...paneIdentity(owner, sessionId)}

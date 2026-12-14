@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { revealInspectorSection, resetInspectorStoreForTest } from '@/components/chat/inspector/inspector-store'
 import { useEffect } from 'react'
-import type React from 'react'
 import { ChatPane } from '../chat-pane'
 
 const apiMocks = vi.hoisted(() => ({
@@ -20,21 +20,33 @@ const mounts = vi.hoisted(() => [] as string[])
 const live = vi.hoisted(() => ({ state: {} as Record<string, unknown> }))
 vi.mock('@/hooks/use-live-session', () => ({ useLiveSession: () => live.state }))
 
+const composer = vi.hoisted(() => ({ props: [] as Array<Record<string, unknown>> }))
 vi.mock('@/components/chat/chat-input', () => ({
-  ChatInput: ({ sessionStatusSlot }: { sessionStatusSlot?: React.ReactNode }) => (
-    <div data-testid="chat-input">{sessionStatusSlot}</div>
-  ),
+  ChatInput: (props: Record<string, unknown>) => {
+    composer.props.push(props)
+    return <div data-testid="chat-input" />
+  },
 }))
 vi.mock('@/components/chat/model-selector-row', () => ({ ModelSelectorRow: () => null }))
 vi.mock('@/components/chat/chat-messages', () => ({ ChatMessages: () => <div data-testid="messages" /> }))
 vi.mock('@/components/chat/chat-employee-picker', () => ({ ChatEmployeePicker: () => null }))
 vi.mock('@/components/chat/background-activity-status', () => ({ BackgroundActivityStatus: () => null }))
 vi.mock('@/components/chat/cli-keybar', () => ({ CliKeybar: () => null }))
-vi.mock('@/components/chat/session-status/session-status-cluster', () => ({
-  SessionStatusCluster: (props: Record<string, unknown>) => {
+vi.mock('@/components/chat/inspector/chat-inspector', () => ({
+  ChatInspector: (props: Record<string, unknown>) => {
     useEffect(() => { mounts.push(String(props.sessionId)) }, [])
-    return <div data-testid="cluster" data-props={JSON.stringify(props)} />
+    const { modelControl: _model, fallbackControl: _fallback, onClose: _close, ...figures } = props
+    return <aside data-testid="inspector" data-props={JSON.stringify(figures)} />
   },
+}))
+
+vi.mock('@/components/chat/inspector/inspector-sheet', () => ({
+  PhoneInspector: (props: { open: boolean; sessionId: string; onOpenChange: (open: boolean) => void }) => (
+    <>
+      <button type="button" data-testid="context-line" data-session={props.sessionId} onClick={() => props.onOpenChange(true)}>context</button>
+      {props.open ? <div data-testid="inspector-sheet" data-session={props.sessionId} /> : null}
+    </>
+  ),
 }))
 
 function renderPane(sessionId: string | null) {
@@ -43,7 +55,7 @@ function renderPane(sessionId: string | null) {
   )
 }
 
-describe('ChatPane session status cluster', () => {
+describe('the context figures of a chat', () => {
   beforeEach(() => {
     live.state = {
       messages: [],
@@ -61,28 +73,30 @@ describe('ChatPane session status cluster', () => {
       reset: vi.fn(),
     }
     localStorage.clear()
+    composer.props = []
   })
 
-  it('gives an existing session the meter with its status and token figures', () => {
+  it('go to the inspector, with the status and token figures; the composer has no meter', () => {
     renderPane('s1')
-    const props = JSON.parse(screen.getByTestId('cluster').getAttribute('data-props') ?? '{}')
-    expect(props).toEqual({
+    const props = JSON.parse(screen.getByTestId('inspector').getAttribute('data-props') ?? '{}')
+    expect(props).toMatchObject({
       sessionId: 's1',
       loading: false,
       status: 'idle',
       lastContextTokens: 42_000,
       liveContextTokens: 55_000,
     })
+    expect(composer.props.at(-1)?.sessionStatusSlot).toBeUndefined()
   })
 
   it('passes the pane turn flag so a running turn blocks the manual compact', () => {
     live.state = { ...live.state, loading: true }
     renderPane('s1')
-    const props = JSON.parse(screen.getByTestId('cluster').getAttribute('data-props') ?? '{}')
+    const props = JSON.parse(screen.getByTestId('inspector').getAttribute('data-props') ?? '{}')
     expect(props.loading).toBe(true)
   })
 
-  it('starts a fresh meter when the pane switches to another session', () => {
+  it('starts a fresh inspector (and meter) when the pane switches to another session', () => {
     mounts.length = 0
     const pane = (id: string) => (
       <ChatPane sessionId={id} isActive onFocus={() => {}} subscribe={() => () => {}} />
@@ -92,8 +106,43 @@ describe('ChatPane session status cluster', () => {
     expect(mounts).toEqual(['s1', 's2'])
   })
 
-  it('renders no cluster in the new-chat composer', () => {
+  it('has no inspector, and no meter, on a new chat', () => {
     renderPane(null)
-    expect(screen.queryByTestId('cluster')).toBeNull()
+    expect(screen.queryByTestId('inspector')).toBeNull()
+    expect(composer.props.at(-1)?.sessionStatusSlot).toBeUndefined()
+  })
+})
+
+describe('the context inspector on a phone (T407)', () => {
+  const wide = window.innerWidth
+  beforeEach(() => {
+    live.state = { ...live.state, session: { id: 's1', status: 'idle', engine: 'claude', model: 'opus', lastContextTokens: 42_000 } }
+    localStorage.clear()
+    resetInspectorStoreForTest()
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    return () => { Object.defineProperty(window, 'innerWidth', { configurable: true, value: wide }) }
+  })
+
+  it('is a context line above the composer, not a column or its toggle, and the line opens the sheet', () => {
+    renderPane('s1')
+    expect(screen.queryByTestId('inspector')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Show the context inspector' })).toBeNull()
+    expect(screen.queryByTestId('inspector-sheet')).toBeNull()
+    const line = screen.getByTestId('context-line')
+    // Above the composer, in document order.
+    expect(line.compareDocumentPosition(screen.getByTestId('chat-input')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(line)
+    expect(screen.getByTestId('inspector-sheet').getAttribute('data-session')).toBe('s1')
+  })
+
+  it('opens the sheet when a section is asked for (a header\'s +N, the Teammates menu entry)', () => {
+    renderPane('s1')
+    act(() => { revealInspectorSection('s1', 'todos') })
+    expect(screen.getByTestId('inspector-sheet')).toBeTruthy()
+  })
+
+  it('has no context line on a new chat', () => {
+    renderPane(null)
+    expect(screen.queryByTestId('context-line')).toBeNull()
   })
 })

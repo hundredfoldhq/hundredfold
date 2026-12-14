@@ -1,0 +1,174 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
+import type { ReactNode } from 'react'
+import { TodoOpenContext, ViewTabOpenContext } from '@/components/chat/file-open-context'
+import { usageFixture } from '@/components/chat/session-status/__tests__/fixtures'
+import type { ContextUsageWire } from '@/lib/api-context-usage'
+import { ChatInspector } from '../chat-inspector'
+import type { SessionInspectorWire } from '../inspector-api'
+import { resetInspectorStoreForTest, revealInspectorSection } from '../inspector-store'
+
+const fetchMock = vi.fn()
+vi.mock('@/lib/auth', async (orig) => ({ ...(await orig<typeof import('@/lib/auth')>()), authFetch: (...a: unknown[]) => fetchMock(...a) }))
+
+const json = (body: unknown) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body), headers: new Headers({ 'content-type': 'application/json' }) })
+
+function fixture(overrides: Partial<SessionInspectorWire> = {}): SessionInspectorWire {
+  return {
+    sessionId: 'S1',
+    todos: {
+      main: { id: 'OPS-12', title: 'Ship the export', status: 'executing' },
+      others: [{ id: 'OPS-9', title: 'Review the plan', status: 'in_review' }],
+    },
+    engine: { engine: 'claude', model: 'opus', effort: 'high', fallback: { active: false, chain: ['codex · gpt-5.5'] }, profile: null },
+    attachments: [{ name: 'shot.png', url: '/api/files/abc', kind: 'image', size: 2048 }],
+    skills: Array.from({ length: 15 }, (_, i) => `skill-${String(i).padStart(2, '0')}`),
+    mcpServers: ['browser'],
+    spendUsd: 1.5,
+    scheduledSends: null,
+    ...overrides,
+  }
+}
+
+let inspector: SessionInspectorWire
+let usage: ContextUsageWire
+let children: unknown[]
+const openTodo = vi.fn(() => true)
+const openView = vi.fn(() => true)
+
+beforeEach(() => {
+  localStorage.clear()
+  resetInspectorStoreForTest()
+  inspector = fixture()
+  usage = usageFixture()
+  children = []
+  openTodo.mockClear()
+  openView.mockClear()
+  fetchMock.mockReset()
+  fetchMock.mockImplementation(async (path: string) => {
+    if (path.endsWith('/inspector')) return json(inspector)
+    if (path.endsWith('/context-usage')) return json(usage)
+    if (path.endsWith('/children')) return json(children)
+    return json({ detachments: [], parentDetached: null, todoDetachment: null })
+  })
+})
+
+function renderInspector(extra: { loading?: boolean } = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const ui = (node: ReactNode) => (
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <TodoOpenContext.Provider value={openTodo}>
+          <ViewTabOpenContext.Provider value={openView}>{node}</ViewTabOpenContext.Provider>
+        </TodoOpenContext.Provider>
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  return render(ui(
+    <ChatInspector
+      sessionId="S1"
+      layout="column"
+      loading={extra.loading ?? false}
+      status="idle"
+      modelControl={<button type="button">Opus · High</button>}
+      fallbackControl={<button type="button">Fallback</button>}
+      onClose={() => {}}
+    />,
+  ))
+}
+
+const section = (name: string) => screen.findByRole('region', { name })
+
+describe('the context inspector', () => {
+  it('lists the main Todo first, marked, then the others, and opens one as a tab', async () => {
+    renderInspector()
+    const todos = await section('Todos')
+    const rows = within(todos).getAllByRole('link')
+    expect(rows.map((row) => row.getAttribute('data-inspector-todo'))).toEqual(['OPS-12', 'OPS-9'])
+    expect(within(rows[0]).getByText('Main')).toBeTruthy()
+    expect(within(rows[1]).queryByText('Main')).toBeNull()
+    fireEvent.click(rows[1])
+    expect(openTodo).toHaveBeenCalledWith('OPS-9', 'S1')
+  })
+
+  it("names each Todo's state once: in the row's words, not again by its disc", async () => {
+    renderInspector()
+    const todos = await section('Todos')
+    const [main, other] = within(todos).getAllByRole('link')
+    expect(within(main).queryAllByRole('img', { name: 'In progress' })).toHaveLength(0)
+    expect(within(main).getAllByText('In progress')).toHaveLength(1)
+    expect(within(other).queryAllByRole('img', { name: 'In review' })).toHaveLength(0)
+    expect(within(other).getAllByText('In review')).toHaveLength(1)
+  })
+
+  it('shows the engine, the chooser that switches the model, the fallback and the profile', async () => {
+    renderInspector()
+    const model = await section('Model')
+    await waitFor(() => expect(within(model).getByText('Claude')).toBeTruthy())
+    expect(within(model).getByRole('button', { name: 'Opus · High' })).toBeTruthy()
+    expect(within(model).getByRole('button', { name: 'Fallback' })).toBeTruthy()
+    expect(within(model).getByTestId('inspector-fallback-chain').textContent).toContain('codex · gpt-5.5')
+    expect(within(model).getByText('Own login')).toBeTruthy()
+  })
+
+  it('shows the context used with Compact now, and why it cannot run while the turn does', async () => {
+    renderInspector({ loading: true })
+    const context = await section('Context window')
+    expect(within(context).getByRole('button', { name: 'Compact now' }).hasAttribute('disabled')).toBe(true)
+    expect(within(context).getByTestId('compact-reason').textContent).toMatch(/busy/)
+  })
+
+  it('opens an attachment as a view tab', async () => {
+    renderInspector()
+    const attachments = await section('Attachments')
+    fireEvent.click(within(attachments).getByRole('button', { name: /Attachments/ }))
+    fireEvent.click(within(attachments).getByRole('link', { name: /shot\.png/ }))
+    expect(openView).toHaveBeenCalledWith({ url: '/api/files/abc', name: 'shot.png' }, 'S1')
+  })
+
+  it('shows the MCP servers and the first skills, with the rest on request', async () => {
+    renderInspector()
+    const tools = await section('Skills and MCP servers')
+    fireEvent.click(within(tools).getByRole('button', { name: /Skills and MCP servers/ }))
+    expect(within(tools).getByText('browser')).toBeTruthy()
+    expect(within(tools).queryByText('skill-14')).toBeNull()
+    fireEvent.click(within(tools).getByRole('button', { name: '3 more' }))
+    expect(within(tools).getByText('skill-14')).toBeTruthy()
+  })
+
+  it('shows the spend', async () => {
+    renderInspector()
+    expect((await screen.findByTestId('inspector-spend')).textContent).toBe('$1.50')
+  })
+
+  it('hides every section the gateway has nothing for, and invents nothing', async () => {
+    inspector = fixture({ todos: { main: null, others: [] }, attachments: [], skills: [], mcpServers: [], spendUsd: null, engine: { engine: 'codex', model: null, effort: null, fallback: null, profile: null } })
+    usage = usageFixture({ engine: 'codex', contextTokens: null, compact: { available: false, reason: { code: 'unsupported', message: 'no' } } })
+    renderInspector()
+    const model = await section('Model')
+    await waitFor(() => expect(within(model).getByText('Codex')).toBeTruthy())
+    for (const name of ['Todos', 'Attachments', 'Skills and MCP servers', 'Spend', 'Context window', 'Teammates']) {
+      expect(screen.queryByRole('region', { name })).toBeNull()
+    }
+    expect(within(model).queryByText('Own login')).toBeNull()
+    expect(within(model).queryByTestId('inspector-fallback-chain')).toBeNull()
+  })
+
+  it('lists the teammates when the chat has child sessions', async () => {
+    children = [{ id: 'C1', title: 'Builder' }]
+    renderInspector()
+    const teammates = await section('Teammates')
+    fireEvent.click(within(teammates).getByRole('button', { name: /Teammates/ }))
+    expect(within(teammates).getByTestId('session-detach-panel')).toBeTruthy()
+  })
+
+  it('opens a section another surface asked for', async () => {
+    renderInspector()
+    const attachments = await section('Attachments')
+    expect(within(attachments).queryByRole('link')).toBeNull()
+    act(() => { revealInspectorSection('S1', 'attachments') })
+    await waitFor(() => expect(within(attachments).getByRole('link', { name: /shot\.png/ })).toBeTruthy())
+  })
+})

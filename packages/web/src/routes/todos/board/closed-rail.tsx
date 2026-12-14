@@ -47,7 +47,7 @@ export function ClosedColumnGroup({ status, count, children, hasMore, loadMore, 
   return (
     <div data-testid={`board-closed-group-${status}`} className="flex flex-col gap-2">
       <div className="flex items-center gap-2 px-[13px] pt-1">
-        <StateCircle keyOf={status} size={20} />
+        <StateCircle keyOf={status} size={20} decorative />
         <span className="text-[13px] font-semibold text-[var(--text-secondary)]">{status === "done" ? "Done" : "Cancelled"}</span>
         <span className="text-[12px] tabular-nums text-[var(--text-quaternary)]">{count}</span>
         {action}

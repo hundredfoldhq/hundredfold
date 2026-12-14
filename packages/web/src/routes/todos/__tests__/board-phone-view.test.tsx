@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemCompactWire, WorkItemListWire, WorkItemStatusWire, WorkItemTreeWire } from "@/lib/api"
 import TodoBoardPage from "../board/board-page"
 import { clearBoardScrollCache } from "../board/board-route"
@@ -108,6 +108,16 @@ function renderTodos(path: string) {
     </QueryClientProvider>,
   )
 }
+
+// The board preloads these chunks as it mounts; under a loaded host their first imports compete with the board's own
+// render inside a query's timeout. They are loaded once here, so the waits below are for the board alone.
+beforeAll(async () => {
+  await Promise.all([
+    import("../new-todo-dialog"),
+    import("../quick-add/capture-bar"),
+    import("../todo-filter-sheet"),
+  ])
+})
 
 beforeEach(() => {
   vi.clearAllMocks()

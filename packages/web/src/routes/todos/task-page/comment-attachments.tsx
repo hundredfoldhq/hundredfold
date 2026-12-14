@@ -1,13 +1,16 @@
 import { FileText } from "@/components/ui/icon"
+import { useOpenGatewayFile } from "@/components/chat/file-open-context"
+import { gatewayFileRef } from "@/lib/gateway-file"
 import { api, type WorkItemAttachmentWire } from "@/lib/api"
 import { AttachmentTile, useAttachmentPreview } from "./attachment-preview"
 import { formatBytes } from "./attachments"
 
 /* The files a comment carries: previewable ones as tiles that open a lightbox,
- * the rest as download links. */
+ * the rest as links to the in-app viewer. */
 
 export function AttachmentChips({ attachments, workItemId }: { attachments: WorkItemAttachmentWire[]; workItemId: string }) {
   const preview = useAttachmentPreview()
+  const openFile = useOpenGatewayFile()
   if (attachments.length === 0) return null
   const images = attachments.filter((attachment) => preview.canPreview(attachment))
   return (
@@ -27,7 +30,12 @@ export function AttachmentChips({ attachments, workItemId }: { attachments: Work
           <a
             key={attachment.id}
             href={api.workItemAttachmentUrl(workItemId, attachment.id)}
-            download={attachment.filename}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(event) => {
+              const file = gatewayFileRef(api.workItemAttachmentUrl(workItemId, attachment.id), attachment.filename)
+              if (file) openFile(file, event)
+            }}
             data-testid={`comment-attachment-${attachment.id}`}
             className="focus-outline flex h-10 items-center gap-2 rounded-[10px] bg-[var(--fill-tertiary)] pl-2 pr-3 text-[12.5px] font-medium text-[var(--text-primary)] shadow-[var(--shadow-ambient)] outline-none"
           >

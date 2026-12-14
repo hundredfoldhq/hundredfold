@@ -29,8 +29,7 @@ export function OpencodeFallbackNotice({ entry }: { entry: EngineRegistryEntry }
     <p
       data-opencode-internal-fallback={status.neutralised ? "neutralised" : "active"}
       role="status"
-      className="mt-[var(--space-2)] rounded-[10px] px-[var(--space-2)] py-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--text-secondary)]"
-      style={{ background: "color-mix(in srgb, var(--system-orange) 12%, transparent)" }}
+      className="mt-[var(--space-2)] rounded-[var(--radius-md)] bg-warning-soft px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--text-primary)]"
     >
       {noticeSentence(status)}
       {!status.neutralised && (

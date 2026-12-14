@@ -221,13 +221,14 @@ export function ChatEmployeePicker({
         )}
       </div>
 
-      {/* Scrollable list — clean by default, borderless (separation via fill + spacing) */}
+      {/* Scrollable list — a well on the pane, its rows inset from its edge (separation via fill + spacing) */}
       <div
         ref={listRef}
         role="listbox"
+        aria-label="Employees"
         tabIndex={0}
         onKeyDown={handleListKeyDown}
-        className="w-full max-h-[max(10rem,min(360px,calc(100dvh-20rem)))] overflow-y-auto rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] outline-none"
+        className="w-full max-h-[max(10rem,min(360px,calc(100dvh-20rem)))] overflow-y-auto rounded-[var(--radius-lg)] bg-[var(--surface-secondary)] p-2 outline-none"
       >
         {/* COO row — always visible */}
         <div
@@ -238,11 +239,9 @@ export function ChatEmployeePicker({
           onClick={() => onSelect(null)}
           onMouseEnter={() => setHighlightIdx(-1)}
           className={cn(
-            'flex items-center gap-3 px-3 py-2.5 cursor-pointer transition-colors',
+            'flex items-center gap-3 rounded-[var(--radius-md)] px-3 py-2.5 cursor-pointer transition-colors',
             highlightIdx === -1 && 'bg-[var(--fill-secondary)]',
-            selectedEmployee === null
-              ? 'bg-[color-mix(in_srgb,var(--accent)_8%,transparent)]'
-              : ''
+            selectedEmployee === null && 'bg-[var(--fill-primary)]'
           )}
         >
           <span className="flex size-6 shrink-0 items-center justify-center text-title3">
@@ -253,7 +252,7 @@ export function ChatEmployeePicker({
               {portalName}
             </span>
           </div>
-          <span className="text-[length:var(--text-caption2)] text-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] rounded-[var(--radius-sm)] px-1.5 py-px font-[var(--weight-medium)] shrink-0">
+          <span className="text-[length:var(--text-caption2)] text-[var(--accent-soft-foreground)] bg-[var(--accent-fill)] rounded px-1.5 py-0.5 font-[var(--weight-medium)] shrink-0">
             COO
           </span>
         </div>
@@ -262,7 +261,7 @@ export function ChatEmployeePicker({
         {Array.from(groups.entries()).map(([dept, emps]) => (
           <div key={dept}>
             {/* Department header */}
-            <div className="px-3 py-1.5 text-[length:var(--text-caption2)] font-[var(--weight-semibold)] text-[var(--text-tertiary)] uppercase tracking-wider bg-[var(--fill-tertiary)]">
+            <div className="px-3 pt-3 pb-1 text-[length:var(--text-caption2)] font-[var(--weight-semibold)] text-[var(--text-tertiary)] uppercase tracking-wider">
               {dept}
             </div>
 
@@ -281,19 +280,19 @@ export function ChatEmployeePicker({
                   onClick={() => onSelect(emp.name)}
                   onMouseEnter={() => setHighlightIdx(empIdx)}
                   className={cn(
-                    'flex items-center gap-3 px-3 py-2 cursor-pointer transition-colors',
+                    'flex items-center gap-3 rounded-[var(--radius-md)] px-3 py-2 cursor-pointer transition-colors',
                     isHighlighted && 'bg-[var(--fill-secondary)]',
-                    isSelected && 'bg-[color-mix(in_srgb,var(--accent)_8%,transparent)]'
+                    isSelected && 'bg-[var(--fill-primary)]'
                   )}
                 >
                   <EmployeeAvatar name={emp.name} size={28} />
                   <div className="flex-1 min-w-0">
-                    <span className="text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-primary)] overflow-hidden text-ellipsis whitespace-nowrap block">
+                    <span className={cn('text-[length:var(--text-footnote)] text-[var(--text-primary)] overflow-hidden text-ellipsis whitespace-nowrap block', isSelected ? 'font-[var(--weight-semibold)]' : 'font-[var(--weight-medium)]')}>
                       {emp.displayName}
                     </span>
                   </div>
                   {RANK_LABELS[emp.rank] && (
-                    <span className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)] bg-[var(--fill-secondary)] rounded-[var(--radius-sm)] px-1.5 py-px shrink-0">
+                    <span className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)] bg-[var(--fill-tertiary)] rounded px-1.5 py-0.5 shrink-0">
                       {RANK_LABELS[emp.rank]}
                     </span>
                   )}

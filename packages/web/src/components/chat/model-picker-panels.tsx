@@ -21,7 +21,7 @@ export function BackRow({ onBack }: { onBack: () => void }) {
   return (
     <DropdownMenuItem
       onSelect={(e) => { e.preventDefault(); onBack() }}
-      className="gap-1 rounded-[9px] py-1.5 pl-1.5 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]"
+      className="gap-1 rounded-[var(--radius-sm)] py-1.5 pl-1.5 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]"
     >
       <ChevronLeftIcon className="size-3.5 shrink-0 text-[var(--text-tertiary)]" />
       <span className="flex-1">Back</span>
@@ -54,7 +54,7 @@ function ModelSearchBox({ list }: { list: ModelList }) {
         }}
         placeholder="Search models…"
         aria-label="Search models"
-        className="w-full rounded-[8px] bg-[var(--fill-tertiary)] px-2 py-1.5 text-[length:var(--text-footnote)] text-[var(--text-primary)] placeholder:text-[var(--text-quaternary)] outline-none focus:bg-[var(--fill-secondary)]"
+        className="w-full rounded-[var(--radius-sm)] bg-[var(--fill-tertiary)] px-2 py-1.5 text-[length:var(--text-footnote)] text-[var(--text-primary)] placeholder:text-[var(--text-quaternary)] outline-none focus:bg-[var(--fill-secondary)]"
       />
     </DropdownMenuLabel>
   )
@@ -71,14 +71,14 @@ function ModelRow({ model, selected, keepOpenOnPick }: { model: ModelInfo; selec
     <DropdownMenuRadioItem
       value={model.id}
       onSelect={keepOpenOnPick ? (e) => e.preventDefault() : undefined}
-      className="justify-between gap-2 rounded-[9px] py-1.5 pl-2 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)] data-[selected]:font-[var(--weight-semibold)] data-[selected]:text-[var(--text-primary)] [&>span:first-child]:hidden"
+      className="justify-between gap-2 rounded-[var(--radius-sm)] py-1.5 pl-2 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)] data-[selected]:font-[var(--weight-semibold)] data-[selected]:text-[var(--text-primary)] [&>span:first-child]:hidden"
     >
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
         <span className="truncate">{model.label}</span>
         {badge && (
           <span
             data-account-badge={account}
-            className="shrink-0 rounded-[5px] bg-[var(--fill-tertiary)] px-1 py-px text-[length:var(--text-caption2)] text-[var(--text-tertiary)]"
+            className="shrink-0 rounded bg-[var(--fill-tertiary)] px-1 py-0.5 text-[length:var(--text-caption2)] text-[var(--text-tertiary)]"
           >
             {badge}
           </span>
@@ -139,7 +139,7 @@ export function ModelListPanel({ engine, accountLabel, modelId, list, onPickMode
           {list.showExpandToggle && (
             <DropdownMenuItem
               onSelect={(e) => { e.preventDefault(); list.toggleExpanded() }}
-              className="rounded-[9px] py-1.5 px-2 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]"
+              className="rounded-[var(--radius-sm)] py-1.5 px-2 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]"
             >
               {list.expandLabel}
             </DropdownMenuItem>
@@ -156,7 +156,7 @@ function EngineRow({ label, on, onPick }: { label: string; on: boolean; onPick: 
     <DropdownMenuItem
       onSelect={(ev) => { ev.preventDefault(); onPick() }}
       aria-checked={on}
-      className="justify-between rounded-[9px] py-1.5 pl-2 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]"
+      className="justify-between rounded-[var(--radius-sm)] py-1.5 pl-2 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]"
     >
       <span className={on ? 'font-[var(--weight-semibold)] text-[var(--text-primary)]' : undefined}>
         {label}
@@ -234,7 +234,7 @@ export function EnginePanel({ engines, engine, onBack, onChoose, onRefresh, prof
       <DropdownMenuSeparator className="bg-[var(--separator)]" />
       <DropdownMenuItem
         onSelect={(e) => { e.preventDefault(); onRefresh() }}
-        className="rounded-[9px] py-1.5 px-2 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]"
+        className="rounded-[var(--radius-sm)] py-1.5 px-2 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]"
       >
         ↻ Refresh models
       </DropdownMenuItem>
