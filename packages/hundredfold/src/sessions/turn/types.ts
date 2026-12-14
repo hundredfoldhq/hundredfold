@@ -114,6 +114,10 @@ export interface TurnPlan {
   resumeSessionId?: string;
   /** Resume ref captured at turn start, so a mid-turn write cannot alter it. */
   resumeNativeId?: string;
+  /** The engine already refused to resume `resumeSessionId` this turn (the
+   *  cold auto-compaction met the refusal first), with this error: the turn goes
+   *  straight to a fresh conversation rather than being refused a second time. */
+  resumeRefused?: string;
   mcpConfigPath?: string;
   resolvedMcp?: import("../../shared/types.js").ResolvedMcpConfig;
   runtimeSource: string;

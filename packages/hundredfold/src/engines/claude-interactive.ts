@@ -1529,6 +1529,10 @@ interface ActiveTurn {
   /** A hook of this turn's own other than SessionStart has arrived: the process
    *  is running the turn, so it is past any dialog it could have opened at start. */
   runningOwnTurn?: boolean;
+  /** The process serving the turn was started by it (a cold spawn or a
+   *  respawn), so it may still open a start-up dialog. A warm PTY was checked
+   *  for one before the paste, and cannot open one now. */
+  startedByTurn?: boolean;
   onStream?: (d: StreamDelta) => void;
   boundProc?: pty.IPty;
   /** Suppresses auto-compaction summaries from leaking into the chat stream. */
@@ -2395,6 +2399,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       // Before the spawn, so a SessionStart from the new process cannot land
       // ahead of it: the old process's start says nothing about this one's.
       resolver.newProcess();
+      entry.startedByTurn = true;
+      entry.runningOwnTurn = false;
       handle = await this.spawn(hundredfoldSessionId, opts, settingsPath, () => resolver.isSettled);
     } catch (err) {
       // Not "Interrupted:" — that reads as a quiet stop downstream, and an
@@ -2944,6 +2950,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
           });
         }
       } else {
+        entry.startedByTurn = true;
         const handle = await this.spawn(hundredfoldSessionId, opts, settingsPath);
         this.lifecycle.adopt(hundredfoldSessionId, handle, { turnRunning: true, hostKey: ptyHostKey(opts) });
         this.lifecycle.turnStarted(hundredfoldSessionId);
@@ -2979,14 +2986,18 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       if (resumeId) {
         let checking = false;
         accountDialogTimer = setInterval(() => {
-          if (checking || resolver.isSettled || entry.runningOwnTurn) {
-            if (resolver.isSettled || entry.runningOwnTurn) clearInterval(accountDialogTimer);
+          if (resolver.isSettled) {
+            clearInterval(accountDialogTimer);
             return;
           }
+          // Only a process this turn started, until it runs the turn. A warm
+          // PTY was checked before the paste; watching it would risk taking a
+          // quoted dialog above a live prompt for the real thing.
+          if (checking || !entry.startedByTurn || entry.runningOwnTurn) return;
           checking = true;
           void this.screenMatches(hundredfoldSessionId, viewportShowsAccountDialog).then((shown) => {
             checking = false;
-            if (!shown || resolver.isSettled || entry.runningOwnTurn) return;
+            if (!shown || resolver.isSettled || !entry.startedByTurn || entry.runningOwnTurn) return;
             logger.warn(
               `InteractiveClaudeEngine: claude will not resume conversation ${resumeId} for ${hundredfoldSessionId}: `
               + `it was started on another account than the one its profile signs in as now. Leaving the dialog; the turn starts a fresh conversation.`,
@@ -3012,7 +3023,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
           })) return;
           // Quiet is also what a process stuck on the account dialog looks like:
           // that is a refusal for the check above to report, not a command done.
-          if (!resumeId) {
+          if (!resumeId || !entry.startedByTurn) {
             resolver.completeNativeCommand();
             return;
           }

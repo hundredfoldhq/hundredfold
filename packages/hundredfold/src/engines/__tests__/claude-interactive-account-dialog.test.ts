@@ -248,6 +248,31 @@ describe("InteractiveClaudeEngine — resuming a conversation owned by another a
     expect(ptys[0].kills).toBeGreaterThan(0);
   });
 
+  it("a warm turn is not watched for the dialog: text on its screen that looks like one is not answered", async () => {
+    vi.useFakeTimers();
+    const first = engine.run({ sessionId: "s-warm-quiet", prompt: "first", cwd: "/tmp", resumeSessionId: "c1" } as any);
+    await vi.advanceTimersByTimeAsync(20);
+    hookCb!({ hook_event_name: "SessionStart", session_id: "c1" });
+    hookCb!({ hook_event_name: "Stop", last_assistant_message: "done" });
+    expect((await first).error).toBeUndefined();
+    const warm = ptys[0];
+
+    const turn = track(engine.run({ sessionId: "s-warm-quiet", prompt: "second", cwd: "/tmp", resumeSessionId: "c1" } as any));
+    await vi.advanceTimersByTimeAsync(200);
+    // After the paste, and before the turn's first hook, the screen shows the
+    // dialog's words (a quoted capture, say). The process was running before
+    // this turn: it cannot open the dialog now, so nothing presses Esc.
+    warm.emit(`\x1b[2J\x1b[H${DIALOG_FRAME}`);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(warm.writes).not.toContain(ESC);
+    expect(turn.value).toBeUndefined();
+
+    hookCb!({ hook_event_name: "UserPromptSubmit", prompt: "second" });
+    hookCb!({ hook_event_name: "Stop", last_assistant_message: "second done" });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(turn.value?.result).toBe("second done");
+  });
+
   it("a resumed turn that shows no dialog runs exactly as before", async () => {
     vi.useFakeTimers();
     const turn = engine.run({ sessionId: "s-own", prompt: "hello", cwd: "/tmp", resumeSessionId: "c1" } as any);
