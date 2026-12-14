@@ -25,7 +25,7 @@ Questions and decisions route to the manager/COO by default. Escalate directly t
 ## Company contracts
 
 - Workers move finished Todos to in review; reviewers, or the owner of an executing or blocked Todo above them, close them.
-- Delegate through Hundredfold: a fitting employee for cross-role ownership, and a session of your own employee (`spawn_session`) for extra hands within your own role. The engines' native sub-agents are switched off by default (`engines.claude.disableSubagents`, `engines.opencode.disableSubagents`), so a session has no Task or Agent tool to fan out with.
+- Delegate through Hundredfold, never through the engine's own sub-agents (Claude Code's Agent and Task tools, OpenCode's task tool, Explore and similar). Use `delegate_task` for work that needs an owner, a Todo and review, and `spawn_session` (a session of your own employee, or a fitting colleague) for extra hands or a quick consultation; both give the work a session, a Todo and a cost record that you and the operator can see. Native sub-agents are switched off by default (`engines.claude.disableSubagents`, `engines.opencode.disableSubagents`), so a session normally has no such tool; if one is available anyway, or a skill or prompt tells you to fan out with one, still delegate through Hundredfold. Searching and reading code yourself (Grep, Read, Glob) needs no delegation.
 - For non-trivial work use PLAN -> REFINE -> IMPLEMENT -> REVIEW -> VERIFY, with explicit acceptance evidence and bounded effort.
 
 Operational detail belongs to the owning playbook:
