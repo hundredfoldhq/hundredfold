@@ -215,7 +215,6 @@ describe("what the app really writes", () => {
       "hundredfold-chat-list-open", "hundredfold-sidebar-focus-mode", "hundredfold-sidebar-older-expanded",
       "hundredfold-sidebar-pinned-expanded", "hundredfold-model-picker-expanded", "hundredfold-board-phone-view",
       "hundredfold-board-show-sub-todos", "hundredfold.chatSendDelivery", "hundredfold:voice-debug",
-      "hundredfold-onboarding-seed",
       // Drafts are kept under the origin of the gateway they were written for.
       "hundredfold-chat-draft:",
       "hundredfold:chunk-retry:",
@@ -254,6 +253,60 @@ describe("what the app really writes", () => {
       }
     }
     expect(unaccounted).toEqual([])
+  })
+})
+
+describe("nothing of one gateway is readable under another", () => {
+  const OWNER = "hundredfold.native.gateway-layout-owner"
+  const STASH = "hundredfold.native.gateway-layout:"
+  const MARK = "of-gateway-a"
+
+  /** Every key the app writes that names gateway content, holding something of gateway A. */
+  function seedA(storage: MemoryStorage): Record<string, string> {
+    sessionStorage.clear()
+    const written: Record<string, string> = {}
+    for (const key of PROFILE_BOUND_KEYS) written[key] = `${MARK}:${key}`
+    for (const prefix of PROFILE_BOUND_PREFIXES) written[`${prefix}x`] = `${MARK}:${prefix}`
+    for (const [key, value] of Object.entries(written)) storage.setItem(key, value)
+    const settings = { textScale: 1.1, ...Object.fromEntries(GATEWAY_SETTINGS_FIELDS.map((field) => [field, `${MARK}:${field}`])) }
+    storage.setItem(SETTINGS_KEY, JSON.stringify(settings))
+    for (const key of SESSION_BOUND_KEYS) sessionStorage.setItem(key, `${MARK}:${key}`)
+    storage.setItem(OWNER, "native:a")
+    return written
+  }
+
+  function readable(storage: MemoryStorage): string[] {
+    const found: string[] = []
+    for (let index = 0; index < storage.length; index += 1) {
+      const key = storage.key(index)!
+      if (key.startsWith(STASH)) continue
+      if (storage.getItem(key)!.includes(MARK)) found.push(key)
+    }
+    for (const key of SESSION_BOUND_KEYS) if (sessionStorage.getItem(key)?.includes(MARK)) found.push(`session:${key}`)
+    return found
+  }
+
+  it("switching A to B and back: B reads none of A, and A gets all of it back", () => {
+    const storage = new MemoryStorage()
+    const written = seedA(storage)
+    // What startup does when the page starts again on B.
+    reconcileProfileBoundStorage(storage, "native:b", ["native:a", "native:b"])
+    expect(readable(storage)).toEqual([])
+    expect(JSON.parse(storage.getItem(SETTINGS_KEY)!).textScale).toBe(1.1)
+
+    reconcileProfileBoundStorage(storage, "native:a", ["native:a", "native:b"])
+    for (const [key, value] of Object.entries(written)) expect(storage.getItem(key), key).toBe(value)
+    const settings = JSON.parse(storage.getItem(SETTINGS_KEY)!)
+    for (const field of GATEWAY_SETTINGS_FIELDS) expect(settings[field], field).toBe(`${MARK}:${field}`)
+  })
+
+  it("removing A while B is open leaves nothing of A anywhere", () => {
+    const storage = new MemoryStorage()
+    seedA(storage)
+    reconcileProfileBoundStorage(storage, "native:b", ["native:a", "native:b"])
+    forgetProfileBoundStorage(storage, "native:a")
+    const all = Array.from({ length: storage.length }, (_, index) => storage.getItem(storage.key(index)!)!)
+    expect(all.filter((value) => value.includes(MARK))).toEqual([])
   })
 })
 

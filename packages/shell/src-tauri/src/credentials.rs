@@ -685,6 +685,30 @@ mod tests {
     }
 
     #[test]
+    fn pairing_again_after_a_removal_reads_the_new_credential() {
+        let os = StubOsStore::new(true);
+        let selected = select_store(Some(os.clone() as SharedCredentialStore));
+        let (origin, credential) = sample();
+        selected.store.put(&origin, &credential).unwrap();
+        assert!(selected.store.get(&origin).unwrap().is_some());
+        assert!(selected.store.delete(&origin).unwrap());
+        assert!(selected.store.get(&origin).unwrap().is_none());
+        let fresh = GatewayCredential {
+            cookie_header: "auth=fresh".into(),
+            device_id: "device".into(),
+        };
+        selected.store.put(&origin, &fresh).unwrap();
+        assert_eq!(
+            selected.store.get(&origin).unwrap().unwrap().cookie_header,
+            "auth=fresh"
+        );
+        assert_eq!(
+            os.inner.get(&origin).unwrap().unwrap().cookie_header,
+            "auth=fresh"
+        );
+    }
+
+    #[test]
     fn a_read_that_overlapped_a_removal_does_not_bring_the_credential_back() {
         let (cached, origin) = write_while_a_read_is_out(|cached, origin| {
             assert!(cached.delete(origin).unwrap());

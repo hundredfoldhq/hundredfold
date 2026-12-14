@@ -76,7 +76,11 @@ export const GATEWAY_SETTINGS_FIELDS = [
 const STASHED_SETTINGS = `${SETTINGS_KEY}#gateway`
 
 /** Session-scoped keys that name gateway content too. Cleared, never stashed: they end with the window anyway. */
-export const SESSION_BOUND_KEYS = ["hundredfold-board-tree-open"] as const
+export const SESSION_BOUND_KEYS = [
+  "hundredfold-board-tree-open",
+  // The first message of a gateway's onboarding chat, waiting for that chat to open.
+  "hundredfold-onboarding-seed",
+] as const
 
 /** The stash of one gateway. Not a profile-bound key itself, so a stash is never stashed. */
 const STASH_PREFIX = "hundredfold.native.gateway-layout:"
