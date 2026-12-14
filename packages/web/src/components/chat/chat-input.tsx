@@ -5,7 +5,7 @@ import { MediaPreview } from './media-preview'
 import { useOrg } from '@/hooks/use-employees'
 import { useSkills } from '@/hooks/use-skills'
 import { EmployeeAvatar } from '@/components/ui/employee-avatar'
-import { composerCardPresentation } from './chat-composer-presentation'
+import { CHAT_COMPOSER_MEASURE, composerCardPresentation } from './chat-composer-presentation'
 import { useChatDraft } from './use-chat-draft'
 import { isCoarsePointer } from '@/lib/terminal-input'
 import { Clock, Send, X } from '@/components/ui/icon'
@@ -522,7 +522,7 @@ export function ChatInput({
           text (--chat-measure + the message rows' space-3/space-8 side insets), so
           the card lines up edge-for-edge with the thread content instead of
           spanning the full pane. Mobile stays effectively full-width. */}
-      <div data-chat-composer-measure className="relative mx-auto w-full max-w-[var(--chat-measure)] px-3 lg:px-8">
+      <div data-chat-composer-measure className={`relative ${CHAT_COMPOSER_MEASURE}`}>
       {/* Slash command autocomplete */}
       {showCommands && filteredCommands.length > 0 && (
         <div className="absolute bottom-full left-3 right-3 lg:left-8 lg:right-8 mb-1 bg-overlay shadow-overlay rounded-[var(--radius-lg)] p-1 max-h-60 overflow-y-auto z-10">

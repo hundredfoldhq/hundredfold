@@ -1,5 +1,10 @@
 import type { CSSProperties } from 'react'
 
+/** The centred column the composer card sits in: the message rows' measure and
+ *  side insets. Every strip stacked above the composer takes it too, so its ends
+ *  line up with the thread instead of the pane edges. */
+export const CHAT_COMPOSER_MEASURE = 'mx-auto w-full max-w-[var(--chat-measure)] px-3 lg:px-8'
+
 export function composerCardPresentation(isActive: boolean, loading: boolean): {
   className: string
   style: CSSProperties | undefined

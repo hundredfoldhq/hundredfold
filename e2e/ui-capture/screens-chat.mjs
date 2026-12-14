@@ -261,6 +261,9 @@ export const CHAT_SCREENS = [
         const out = []
         const b = box(barEl)
         if (b.bottom > box(composer).top + 0.5) out.push(`the bar ends at ${b.bottom}, below the composer's top ${box(composer).top}`)
+        const card = box(composer.querySelector('.composer-card'))
+        if (Math.abs(box(label).left - card.left) > 0.5) out.push(`the count starts at ${box(label).left}, the composer card at ${card.left}`)
+        if (Math.abs(box(button).right - card.right) > 0.5) out.push(`Send all now ends at ${box(button).right}, the composer card at ${card.right}`)
         for (const [name, el] of /** @type {[string, Element][]} */ ([['Send all now', button], ['the count', label]])) {
           const r = box(el)
           const cy = (r.top + r.bottom) / 2

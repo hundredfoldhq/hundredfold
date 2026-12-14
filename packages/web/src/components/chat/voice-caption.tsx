@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 import type { VoicePhase } from '@/lib/voice/state'
 import type { UseVoice } from './use-voice'
+import { CHAT_COMPOSER_MEASURE } from './chat-composer-presentation'
 
 /* The line above the composer while voice mode has something to say: what it
  * is doing (with the live transcript while the user speaks), a notice such as
@@ -85,7 +86,7 @@ export function VoiceCaption({ voice }: { voice: UseVoice }) {
       {/* The same centred column and side insets as the composer card and the
           message rows (--chat-measure, space-3 / space-8), so the line starts
           and ends where the thread text does instead of hugging the pane edge. */}
-      <div data-voice-caption-measure className="mx-auto flex w-full max-w-[var(--chat-measure)] flex-wrap items-center gap-x-[var(--space-3)] gap-y-[var(--space-1)] px-3 py-[var(--space-2)] lg:px-8">
+      <div data-voice-caption-measure className={`flex flex-wrap items-center gap-x-[var(--space-3)] gap-y-[var(--space-1)] py-[var(--space-2)] ${CHAT_COMPOSER_MEASURE}`}>
         {status && <StatusLine phase={voice.phase} text={status} />}
         {message && <Message voice={voice} text={message} />}
         {hint && <span data-voice-hint>{hint}</span>}
