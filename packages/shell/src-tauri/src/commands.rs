@@ -7,7 +7,7 @@ use tauri::{State, WebviewWindow};
 use url::Url;
 
 use crate::{
-    credentials::{platform_store, GatewayCredential, SharedCredentialStore},
+    credentials::{platform_store, GatewayCredential, PlatformStore, SharedCredentialStore},
     origin::{CanonicalOrigin, GatewayTarget},
     stream::{close_origin_streams, StreamRegistry},
 };
@@ -152,6 +152,8 @@ impl NativeError {
 pub struct NativeState {
     pub client: reqwest::Client,
     pub credentials: SharedCredentialStore,
+    /// Whether `credentials` survives the app being closed. False for the in-memory store.
+    pub credentials_persistent: bool,
     pub streams: StreamRegistry,
 }
 
@@ -163,9 +165,11 @@ impl NativeState {
             .timeout(std::time::Duration::from_secs(15))
             .build()
             .map_err(|_| NativeError::transport())?;
+        let PlatformStore { store, persistent } = platform_store();
         Ok(Self {
             client,
-            credentials: platform_store(),
+            credentials: store,
+            credentials_persistent: persistent,
             streams: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         })
     }
@@ -434,6 +438,25 @@ async fn revoke_with_credential(
         .send()
         .await
         .is_ok_and(|response| response.status().is_success())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CredentialStoreStatus {
+    pub persistent: bool,
+}
+
+/// Whether pairings outlive the app. False means they are held in memory only, so the
+/// person pairs again after a restart; the pairing screen says so.
+#[tauri::command]
+pub fn credential_store_status(
+    window: WebviewWindow,
+    state: State<'_, NativeState>,
+) -> Result<CredentialStoreStatus, NativeError> {
+    confine(&window)?;
+    Ok(CredentialStoreStatus {
+        persistent: state.credentials_persistent,
+    })
 }
 
 #[tauri::command]

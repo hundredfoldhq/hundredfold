@@ -23,6 +23,9 @@ const DURABLE_WRITE_ABANDON_MS = 5000
 export type { NativeGatewayProfile } from "./native-gateway-profile-storage"
 export { StaleGatewayGenerationError } from "./native-gateway-socket"
 
+/** What asking a paired gateway whether it answers found. `unpaired`: it answers but no longer accepts this app. */
+export type NativeGatewayProbe = "online" | "offline" | "unpaired"
+
 export type NativeGatewayStatus = "ready" | "checking" | "switching" | "unreachable"
 
 export interface NativeGatewayProfilesSnapshot {
@@ -48,7 +51,10 @@ export interface NativeGatewayProfilesSnapshot {
 interface NativeGatewayProfilesOptions {
   bridge: HundredfoldNativeBridge
   storage: Storage
-  beforeCommit?: () => void | Promise<void>
+  /** Runs before the active gateway changes, with the gateway being left and the one being opened. */
+  beforeCommit?: (change: { from?: string; to?: string }) => void | Promise<void>
+  /** Runs once a gateway has been removed, so what is held for it can go too. */
+  forgetProfile?: (id: string) => void
   /** Where a second copy of the record goes, to a place that survives the app being killed. */
   durable?: (document: string) => Promise<void>
 }
@@ -195,6 +201,7 @@ export class NativeGatewayProfiles {
       notice: fallback ? `Switched to ${fallback.name} because ${profile.name} was removed.` : this.#snapshot.notice,
     })
     await this.#flushDurable()
+    this.options.forgetProfile?.(id)
     await this.options.bridge.forget({ target: { origin: profile.origin } })
   }
 
@@ -208,6 +215,18 @@ export class NativeGatewayProfiles {
     const profile = this.#profile(id)
     await this.#authState(createNativeGatewayTransport(profile.origin, this.options.bridge))
     this.#update({ ...this.#snapshot, status: "ready", failedProfileId: undefined, error: undefined, activeReachable: true })
+  }
+
+  /** Ask a paired gateway whether it answers, for the menu's online state. Changes nothing. */
+  async probe(id: string): Promise<NativeGatewayProbe> {
+    try {
+      await this.#authState(createNativeGatewayTransport(this.#profile(id).origin, this.options.bridge))
+      return "online"
+    } catch (error) {
+      const code = error && typeof error === "object" ? (error as { code?: unknown }).code : undefined
+      const message = nativeErrorMessage(error, "")
+      return code === "not-paired" || message === "Gateway is not paired" || message.endsWith("(401)") ? "unpaired" : "offline"
+    }
   }
 
   dismissNotice(): void {
@@ -283,10 +302,26 @@ export class NativeGatewayProfiles {
     return instance?.trim() || new URL(transport.profile.origin).host
   }
 
+  /**
+   * Lets the host move what belongs to the gateway being left out of the way of the one being
+   * opened. If the gateway being opened was removed meanwhile, the host puts it all back.
+   */
+  async #prepareChange(to: string | undefined): Promise<void> {
+    const from = this.#snapshot.activeId
+    await this.options.beforeCommit?.({ from, to })
+    if (!to) return
+    try {
+      this.#profile(to)
+    } catch (error) {
+      await this.options.beforeCommit?.({ from: to, to: from })
+      this.options.forgetProfile?.(to)
+      throw error
+    }
+  }
+
   /** Makes `activeId` the active workspace and resolves with the generation that made it so. */
   async #commit(activeId: string | undefined, activeReachable = activeId !== undefined): Promise<number> {
-    await this.options.beforeCommit?.()
-    if (activeId) this.#profile(activeId)
+    await this.#prepareChange(activeId)
     const generation = this.#snapshot.generation + 1
     this.#snapshot = {
       ...this.#snapshot,

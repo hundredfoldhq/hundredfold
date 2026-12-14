@@ -67,6 +67,12 @@ export interface HundredfoldNativeBridge {
   stream(input: NativeStreamInput, onEvent: (event: NativeStreamEvent) => void): Promise<{ streamId: string }>
   forget(input: { target: NativeGatewayTarget }): Promise<{ localRemoved: boolean; remoteRevoked: boolean }>
   /**
+   * Whether a pairing outlives the app. `persistent: false` means the shell holds credentials in memory only
+   * (a Linux system with no Secret Service keyring), so the person pairs again after a restart.
+   * Absent on a shell that predates it.
+   */
+  credentialStoreStatus?(): Promise<{ persistent: boolean }>
+  /**
    * The paired-workspace record, kept in a file the shell syncs to disk. The page's
    * own `localStorage` is written behind the page by the WebView, so a selection made
    * just before the OS ends the app can be lost; this copy has reached the disk when

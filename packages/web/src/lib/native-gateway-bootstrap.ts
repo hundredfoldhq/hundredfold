@@ -7,25 +7,9 @@ import {
 import { queryClient } from "./query-client"
 import { nativeBridge } from "@/platform/native-bridge"
 import { restoreNativeGatewayRecord } from "./native-gateway-restore"
-
-const PROFILE_BOUND_KEYS = [
-  "hundredfold-chat-tabs",
-  "hundredfold-read-sessions",
-  "hundredfold-sidebar-collapsed",
-  "hundredfold-sidebar-expanded",
-  "hundredfold-notes-last-location",
-] as const
-const PROFILE_BOUND_PREFIXES = ["hundredfold-intermediate-", "hundredfold-view-mode-", "hundredfold-note-draft-"] as const
+import { forgetProfileBoundStorage, switchProfileBoundStorage } from "./native-gateway-layout"
 
 let manager: NativeGatewayProfiles | undefined
-
-function resetProfileBoundStorage(storage: Storage): void {
-  for (const key of PROFILE_BOUND_KEYS) storage.removeItem(key)
-  const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index)).filter((key): key is string => key !== null)
-  for (const key of keys) {
-    if (PROFILE_BOUND_PREFIXES.some((prefix) => key.startsWith(prefix))) storage.removeItem(key)
-  }
-}
 
 function createManager(): NativeGatewayProfiles | undefined {
   const bridge = nativeBridge()
@@ -34,11 +18,14 @@ function createManager(): NativeGatewayProfiles | undefined {
     bridge,
     storage: localStorage,
     durable: bridge.writeWorkspaceState ? (document) => bridge.writeWorkspaceState!({ document }) : undefined,
-    beforeCommit: async () => {
+    // Nothing of the gateway being left stays readable: its queries are dropped and its layout is
+    // stashed under its own key, and the gateway being opened gets its own layout back.
+    beforeCommit: async ({ from, to }) => {
       await queryClient.cancelQueries()
       queryClient.clear()
-      resetProfileBoundStorage(localStorage)
+      switchProfileBoundStorage(localStorage, from, to)
     },
+    forgetProfile: (id) => forgetProfileBoundStorage(localStorage, id),
   })
 }
 

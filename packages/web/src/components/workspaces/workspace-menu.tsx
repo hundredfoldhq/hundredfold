@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from "react"
-import { Check, ChevronRight, Layers3, LoaderCircle, Plus, X } from "@/components/ui/icon"
+import { Check, ChevronRight, ChevronDown, Layers3, LoaderCircle, Plus, X } from "@/components/ui/icon"
 import type { WorkspaceInfo } from "@/lib/api"
 import { useStartWorkspace, useWorkspaces } from "@/hooks/use-workspaces"
 import { cn } from "@/lib/utils"
@@ -21,6 +21,11 @@ const NativeWorkspaceSwitcher = lazy(async () => {
 })
 
 export type { WorkspaceInfo } from "@/lib/api"
+
+/** The launcher as the desktop sidebar shows it: the current workspace's name, the menu behind it. */
+function TitleLauncher(props: React.ComponentProps<typeof WorkspaceLauncher>) {
+  return <WorkspaceLauncher {...props} trigger="title" />
+}
 
 function WorkspaceRow({
   workspace,
@@ -138,6 +143,9 @@ export function WorkspaceLauncher({
   startingId,
   startError,
   className,
+  trigger = "icon",
+  addLabel = "Add workspace",
+  onOpenChange,
 }: {
   workspaces: WorkspaceInfo[]
   onAdd: () => void
@@ -147,8 +155,18 @@ export function WorkspaceLauncher({
   startingId?: string
   startError?: { id: string; message: string } | null
   className?: string
+  /**
+   * `icon` is the rail's workspaces button. `title` is the name of the current workspace with
+   * the menu behind it, for the top of the desktop sidebar.
+   */
+  trigger?: "icon" | "title"
+  /** What the last row is called: the native app pairs a gateway, the browser creates a workspace. */
+  addLabel?: string
+  /** Told when the menu opens or closes, so a host can refresh what the rows say. */
+  onOpenChange?: (open: boolean) => void
 }) {
   const [showOffline, setShowOffline] = useState(false)
+  const currentName = workspaces.find((workspace) => workspace.current)?.displayName
 
   // A workspace stays in the always-visible group while it is starting or is
   // showing a start error, so its row never vanishes mid-action when the
@@ -175,31 +193,49 @@ export function WorkspaceLauncher({
   )
 
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label="Switch workspace"
-          title="Switch workspace"
-          className={cn(
-            "group/row relative flex size-11 shrink-0 items-center justify-center rounded-[12px] text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] data-[menu-open]:bg-[var(--fill-secondary)] data-[menu-open]:text-[var(--text-primary)]",
-            className,
-          )}
-        >
-          <Layers3 size={20} aria-hidden />
-          {/* The rail's piano-reveal label. Named so a host with no room to its
-              right — the status bar — can suppress it and rely on `title`. */}
-          <span aria-hidden data-rail-label className="pointer-events-none absolute inset-y-0 left-full z-50 ml-2 flex items-center">
-            <span className="whitespace-nowrap rounded-full border-[0.5px] border-[var(--separator)] bg-[var(--bg-tertiary)] px-2.5 py-1 text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-primary)] opacity-0 shadow-[var(--shadow-subtle)] transition-[opacity,transform] duration-150 [transition-timing-function:var(--ease-snappy)] motion-safe:-translate-x-1.5 group-hover/row:translate-x-0 group-hover/row:opacity-100 group-focus-within/row:translate-x-0 group-focus-within/row:opacity-100 motion-reduce:transition-opacity">
-              Workspaces
+        {trigger === "title" ? (
+          <button
+            type="button"
+            aria-label="Switch workspace"
+            title={currentName ? `${currentName}: switch workspace` : "Switch workspace"}
+            data-testid="workspace-switcher-title"
+            className={cn(
+              "group/row flex h-9 min-w-0 max-w-full items-center gap-1.5 rounded-[var(--radius-md)] px-2 text-left text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--fill-secondary)] data-[state=open]:bg-[var(--fill-secondary)]",
+              className,
+            )}
+          >
+            <span className="min-w-0 flex-1 truncate text-[length:var(--text-subheadline)] font-[var(--weight-semibold)]">
+              {currentName ?? "Workspace"}
             </span>
-          </span>
-        </button>
+            <ChevronDown size={14} className="shrink-0 text-[var(--text-tertiary)]" aria-hidden />
+          </button>
+        ) : (
+          <button
+            type="button"
+            aria-label="Switch workspace"
+            title="Switch workspace"
+            className={cn(
+              "group/row relative flex size-11 shrink-0 items-center justify-center rounded-[12px] text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] data-[menu-open]:bg-[var(--fill-secondary)] data-[menu-open]:text-[var(--text-primary)]",
+              className,
+            )}
+          >
+            <Layers3 size={20} aria-hidden />
+            {/* The rail's piano-reveal label. Named so a host with no room to its
+                right — the status bar — can suppress it and rely on `title`. */}
+            <span aria-hidden data-rail-label className="pointer-events-none absolute inset-y-0 left-full z-50 ml-2 flex items-center">
+              <span className="whitespace-nowrap rounded-full border-[0.5px] border-[var(--separator)] bg-[var(--bg-tertiary)] px-2.5 py-1 text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-primary)] opacity-0 shadow-[var(--shadow-subtle)] transition-[opacity,transform] duration-150 [transition-timing-function:var(--ease-snappy)] motion-safe:-translate-x-1.5 group-hover/row:translate-x-0 group-hover/row:opacity-100 group-focus-within/row:translate-x-0 group-focus-within/row:opacity-100 motion-reduce:transition-opacity">
+                Workspaces
+              </span>
+            </span>
+          </button>
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        side="right"
-        align="end"
-        sideOffset={8}
+        side={trigger === "title" ? "bottom" : "right"}
+        align={trigger === "title" ? "start" : "end"}
+        sideOffset={trigger === "title" ? 4 : 8}
         className="w-[238px] rounded-[var(--radius-lg)] p-1.5"
       >
         <DropdownMenuLabel className="px-2.5 pb-1 pt-2 text-[length:var(--text-caption2)] font-[var(--weight-bold)] uppercase tracking-[0.08em] text-[var(--text-tertiary)]">
@@ -236,21 +272,21 @@ export function WorkspaceLauncher({
           className="min-h-10 rounded-[10px] px-2.5 text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-secondary)] focus:bg-[var(--fill-secondary)] focus:text-[var(--text-primary)]"
         >
           <Plus size={17} aria-hidden />
-          Add workspace
+          {addLabel}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
 }
 
-export function WorkspaceSwitcher({ className }: { className?: string }) {
+export function WorkspaceSwitcher({ className, trigger = "icon" }: { className?: string; trigger?: "icon" | "title" }) {
   if (nativeBridge()) {
-    return <Suspense fallback={null}><NativeWorkspaceSwitcher className={className} Launcher={WorkspaceLauncher} /></Suspense>
+    return <Suspense fallback={null}><NativeWorkspaceSwitcher className={className} Launcher={trigger === "title" ? TitleLauncher : WorkspaceLauncher} /></Suspense>
   }
-  return <BrowserWorkspaceSwitcher className={className} />
+  return <BrowserWorkspaceSwitcher className={className} trigger={trigger} />
 }
 
-function BrowserWorkspaceSwitcher({ className }: { className?: string }) {
+function BrowserWorkspaceSwitcher({ className, trigger }: { className?: string; trigger: "icon" | "title" }) {
   const { data = [] } = useWorkspaces()
   const startWorkspace = useStartWorkspace()
   const [creating, setCreating] = useState(false)
@@ -270,6 +306,7 @@ function BrowserWorkspaceSwitcher({ className }: { className?: string }) {
     <>
       <WorkspaceLauncher
         className={className}
+        trigger={trigger}
         workspaces={data}
         onAdd={() => setCreating(true)}
         onStart={(workspace) => void handleStart(workspace)}

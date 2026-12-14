@@ -280,4 +280,23 @@ describe("native gateway profiles", () => {
     await expect(selecting).rejects.toThrow(`Unknown native gateway profile: ${beta.id}`)
     expect(profiles.snapshot()).toMatchObject({ activeId: alpha.id, profiles: [alpha] })
   })
+
+  describe("probe", () => {
+    it("reports whether a paired gateway answers, changing nothing", async () => {
+      const { bridge, requests } = bridgeFixture()
+      const profiles = createNativeGatewayProfiles({ bridge, storage: new MemoryStorage() })
+      const alpha = await profiles.pair("http://127.0.0.1:7779", "alpha", { activate: true })
+      const beta = await profiles.pair("http://127.0.0.1:7780", "beta")
+      const before = profiles.snapshot()
+      expect(await profiles.probe(beta.id)).toBe("online")
+      requests.mockRejectedValueOnce({ code: "transport-failed", message: "The gateway request failed" })
+      expect(await profiles.probe(beta.id)).toBe("offline")
+      requests.mockRejectedValueOnce({ code: "not-paired", message: "This gateway profile is not paired" })
+      expect(await profiles.probe(beta.id)).toBe("unpaired")
+      requests.mockResolvedValueOnce(response({ authRequired: true, authenticated: false }))
+      expect(await profiles.probe(beta.id)).toBe("unpaired")
+      expect(profiles.snapshot()).toBe(before)
+      expect(profiles.snapshot().activeId).toBe(alpha.id)
+    })
+  })
 })
