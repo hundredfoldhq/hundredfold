@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { currentWindowChromeKind, currentWindowControls, type WindowChromeKind } from './window-chrome'
+import { currentWindowChromeKind, currentWindowControls, runWindowKeyAction, windowKeyAction, type WindowChromeKind } from './window-chrome'
 
 export interface WindowChromeState {
   kind: WindowChromeKind | null
@@ -45,12 +45,20 @@ export function startWindowChrome(): () => void {
   started = true
   snapshot = { kind, maximized: false, fullscreen: false }
   reflectOnDocument(snapshot)
+  const onKeyDown = (event: KeyboardEvent) => {
+    const action = windowKeyAction(event, kind)
+    if (!action) return
+    event.preventDefault()
+    runWindowKeyAction(action, controls)
+  }
+  window.addEventListener('keydown', onKeyDown)
   let alive = true
   const read = () => { void controls.state().then((state) => { if (alive) publish(state) }, () => {}) }
   read()
   void controls.onState(read).then((unlisten) => { if (alive) stop = unlisten; else unlisten() }, () => {})
   return () => {
     alive = false
+    window.removeEventListener('keydown', onKeyDown)
     stop?.()
     stop = undefined
     started = false

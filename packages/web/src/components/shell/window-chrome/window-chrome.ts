@@ -56,3 +56,35 @@ export function resetWindowChromeForTests(): void {
 export function dragRegionProps(kind: WindowChromeKind | null = currentWindowChromeKind(), enabled = true): { 'data-tauri-drag-region'?: '' } {
   return kind === null || !enabled ? {} : { 'data-tauri-drag-region': '' }
 }
+
+/** What a key does for the window itself, where the page has taken the native menu bar's place. */
+export type WindowKeyAction = 'reload' | 'close-window'
+
+/** Whether focus is in the embedded terminal (xterm), whose Ctrl+R is the shell's reverse search. */
+function focusInTerminal(): boolean {
+  const active = document.activeElement
+  return active instanceof Element && active.closest('.xterm') !== null
+}
+
+/**
+ * The window keys of the menu the shell hides on Windows and Linux (Reload, Close Window). A hidden native menu
+ * stops owning its accelerators on GTK, so the page answers them itself: Ctrl+R and Ctrl+Shift+R reload, Ctrl+Shift+W
+ * closes the window. Ctrl+R is left to the terminal while it has focus; Ctrl+Shift+R still reloads there.
+ */
+export function windowKeyAction(event: KeyboardEvent, kind: WindowChromeKind | null = currentWindowChromeKind()): WindowKeyAction | null {
+  if (kind !== 'custom-controls' || !isPlainControlChord(event)) return null
+  const key = event.key.toLowerCase()
+  if (key === 'r') return event.shiftKey || !focusInTerminal() ? 'reload' : null
+  return key === 'w' && event.shiftKey ? 'close-window' : null
+}
+
+/** Control held, with no Alt or Meta, on a key nothing else already handled. */
+function isPlainControlChord(event: KeyboardEvent): boolean {
+  return event.ctrlKey && !event.altKey && !event.metaKey && !event.defaultPrevented
+}
+
+/** Runs the window key's action; the reload and the close are the same ones the shell's menu items run. */
+export function runWindowKeyAction(action: WindowKeyAction, controls: NativeWindowControls | undefined = currentWindowControls()): void {
+  if (action === 'reload') window.location.reload()
+  else void controls?.close().catch(() => {})
+}

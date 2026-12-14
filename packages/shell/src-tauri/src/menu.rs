@@ -35,8 +35,12 @@ pub fn install<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) -> tau
 }
 
 /// Windows and Linux draw a menu bar inside the window, which would sit above the page's own top row
-/// (window_chrome.rs). Hidden, the menu still owns its accelerators: the tab shortcuts and Reload keep
-/// working. macOS keeps its menu bar at the top of the screen, outside the window.
+/// (window_chrome.rs). macOS keeps its menu bar at the top of the screen, outside the window.
+///
+/// A hidden menu bar does not keep its accelerators on GTK (checked: Close Window's key does nothing with
+/// the bar hidden and closes the window with it shown). So the keys the page does not already bind for
+/// itself, Reload and Close Window, are answered by the page where the bar is hidden
+/// (`window-chrome.ts`, `windowKeyAction`); the tab keys are the page's own (`shortcuts.rs`).
 ///
 /// Called when the page has loaded, not when the menu is installed: showing the window shows
 /// everything in it, the hidden bar included, and the window is shown after the menu is set.

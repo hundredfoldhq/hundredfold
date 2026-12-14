@@ -275,6 +275,10 @@ mod tests {
     #[cfg(desktop)]
     #[test]
     fn a_saved_window_frame_is_never_restored() {
+        // The plugin applies and records `decorated` only when DECORATIONS is in the flags it is
+        // given (checked against tauri-plugin-window-state's restore and save paths), so a file from
+        // an older build holding `decorated: true` is never applied. The mock window cannot report a
+        // frame change, so the flags are what this test can pin.
         use tauri_plugin_window_state::StateFlags;
         let flags = super::window_state_flags();
         assert!(!flags.contains(StateFlags::DECORATIONS));

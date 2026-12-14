@@ -9,6 +9,9 @@
  *           | dropdown and context menus (and their submenus), | inline, portalled
  *           | and the dismiss underlay of a modal popover or    | to the end of body
  *           | select                                             |
+ *   1000    | the desktop shell's window controls (minimise,     | window-controls.tsx
+ *           | maximise, close), above every dialog and sheet so |
+ *           | the window can always be moved out of the way     |
  *   200     | the chat header's menu (inside the header's own    | route class
  *           | stacking context, so it only has to beat siblings) |
  *   130     | the Todo page's toast                              | route class
