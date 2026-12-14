@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TRANSCRIPT_ACTIVITY_META_KEY } from "../external-turns.js";
 import { decideAutoCompaction } from "../../sessions/auto-compaction.js";
 import { useContextMeterHarness } from "./session-context-api-harness.js";
 
@@ -134,6 +135,23 @@ describe("GET /api/sessions/:id/context-usage", () => {
       expect(wire.contextTokens).toBe(tokens);
       expect(wire.autoCompact.coldTrigger).toEqual({ enabled: true, minContextTokens: 100_000, cacheWindowSeconds: 3600 });
       expect(wire.autoCompact.lastActivityAt).toBe(live.engineSessions?.claude?.lastSyncedAt);
+    });
+
+    it("reads terminal-typed activity as the idle clock, as the decision does", async () => {
+      const s = h.newSession("claude");
+      h.registry.updateSession(s.id, { lastContextTokens: 150_000 });
+      h.registry.recordEngineSessionId(s.id, "claude", "claude-pinned", { lastSyncedAt: idleFor(80 * 60) });
+      const typedAt = idleFor(2 * 60);
+      const live = h.registry.getSession(s.id)!;
+      h.registry.updateSession(s.id, { transportMeta: { ...(live.transportMeta ?? {}), [TRANSCRIPT_ACTIVITY_META_KEY]: typedAt } });
+      const withTyped = h.registry.getSession(s.id)!;
+      const decision = decideAutoCompaction({
+        config: { engines: { default: "claude", claude: {} } } as never, session: withTyped, engine: "claude", opencodeMode: undefined,
+        prompt: "carry on", compactionTurn: false, syncRequested: false, now: NOW,
+      });
+      expect(decision.compact && decision.trigger === "cold").toBe(false);
+      const wire = (await h.request("GET", `/api/sessions/${s.id}/context-usage`)).body;
+      expect(wire.autoCompact.lastActivityAt).toBe(typedAt);
     });
 
     it("reports no idle clock when nothing records the engine's activity", async () => {

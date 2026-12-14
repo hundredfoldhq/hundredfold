@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Clock, LoaderCircleIcon } from '@/components/ui/icon'
 import type { ContextUsageWire } from '@/lib/api-context-usage'
@@ -32,7 +32,8 @@ function barLabel(usage: ContextUsage, data: ContextUsageWire): string {
   const budget = enabledBudget(data)
   if (budget) return `${used}${usage.over ? ', past' : ' of'} the ${fmtK(budget)} compaction point; compacts between turns`
   if (data.autoCompact.enabled) return `${used} of the ${fmtK(usage.scale)} window; compacts when idle`
-  return `${used} of the ${fmtK(usage.scale)} window; auto-compact is off`
+  const off = data.autoCompact.coldTrigger ? '; auto-compact is off' : ''
+  return `${used} of the ${fmtK(usage.scale)} window${off}`
 }
 
 /** The fill is one segment: the gateway reports no per-source breakdown. Over the scale it is full and red. */
@@ -64,9 +65,16 @@ function useNow(active: boolean): number | null {
  * cache has gone cold (the gateway's cold trigger, see `coldIdleMs`). Not shown while a turn runs: the idle clock
  * moves when the turn ends, and the answer in hand is from before it.
  */
-function IdleNotice({ data, busy }: { data: ContextUsageWire; busy: boolean }) {
+function IdleNotice({ data, busy, turnRan }: { data: ContextUsageWire; busy: boolean; turnRan: boolean }) {
+  const clock = data.autoCompact.lastActivityAt
+  // The pane's turn flag clears before the refetch it triggers lands, and the answer in hand still carries the
+  // idle clock from before the turn. A turn moves that clock, so keep the notice out until an answer shows it moved.
+  const before = useRef<string | null | undefined>(undefined)
+  if (turnRan && before.current === undefined) before.current = clock
+  if (before.current !== undefined && !turnRan && clock !== before.current) before.current = undefined
+  const stale = busy || before.current !== undefined
   const watching = data.autoCompact.coldTrigger?.enabled === true && data.autoCompact.lastActivityAt != null
-  const now = useNow(watching && !busy)
+  const now = useNow(watching && !stale)
   const idleMs = now == null ? null : coldIdleMs(data, now)
   if (idleMs == null) return null
   return (
@@ -168,7 +176,7 @@ export function ContextUsageBody({ data, tokens, loading, phase, onCompact }: Co
         <span className={VALUE} style={color ? { color } : undefined}>{usageText(usage, tokens)}</span>
       </p>
       {usage && <UsageBar usage={usage} label={barLabel(usage, data)} />}
-      <IdleNotice data={data} busy={turnIsRunning(data, loading, compacting)} />
+      <IdleNotice data={data} busy={turnIsRunning(data, loading, compacting)} turnRan={loading || compacting} />
       <PolicyRows data={data} window={usage?.window || data.contextWindow} button={<CompactButton compacting={compacting} disabled={compacting || reason != null} onCompact={onCompact} />} />
       <CompactStatus reason={reason} compacting={compacting} phase={phase} />
     </div>

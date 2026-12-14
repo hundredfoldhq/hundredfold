@@ -2,7 +2,7 @@ import { afterEach, describe, it, expect, vi } from 'vitest'
 import { act, screen } from '@testing-library/react'
 import type { ContextUsageWire } from '@/lib/api-context-usage'
 import { usageFixture } from '@/components/chat/session-status/__tests__/fixtures'
-import { contextBody, renderContext, serve, useContextTestEnvironment } from './context-window-harness'
+import { api, contextBody, renderContext, serve, useContextTestEnvironment } from './context-window-harness'
 
 vi.mock('@/lib/api-context-usage', () => ({
   contextUsageApi: { getContextUsage: vi.fn(), compactSession: vi.fn() },
@@ -60,6 +60,26 @@ describe('the idle notice', () => {
     renderContext({ loading: true })
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     await contextBody()
+    expect(screen.queryByTestId('context-idle-notice')).toBeNull()
+  })
+
+  it('waits, after a turn ends, for an answer whose idle clock has moved', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: NOW })
+    serveIdle(80 * 60)
+    const view = renderContext({ loading: true })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    await contextBody()
+    // The turn ends; the answer in hand is still the one from before it, carrying the old clock.
+    view.update({ loading: false })
+    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+    expect(screen.queryByTestId('context-idle-notice')).toBeNull()
+    // The refetch lands with the clock moved by the turn: warm, so still no notice.
+    api.getContextUsage.mockResolvedValue(usageFixture({
+      contextTokens: 150_000, contextWindow: 1_000_000,
+      autoCompact: { enabled: true, budgetTokens: 400_000, coldTrigger: COLD, lastActivityAt: idleFor(1) },
+    }))
+    await view.client.invalidateQueries()
+    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
     expect(screen.queryByTestId('context-idle-notice')).toBeNull()
   })
 
