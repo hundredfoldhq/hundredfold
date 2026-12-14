@@ -277,16 +277,20 @@ function itemHasActiveDelegation(item: MessageItem): boolean {
   ))
 }
 
-/** For each row, the drawn row before it: one an exchange card moved away is not what the next follows. */
-export function previousDrawnRows(items: MessageItem[], length: number): number[] {
-  const drawn = new Set<number>()
-  for (const item of items) {
-    for (let row = itemFirstRawIndex(item); row <= itemLastRawIndex(item); row++) drawn.add(row)
-  }
+/** The rows an exchange card moved away: an earlier half, with nothing left to draw where it was. */
+function movedRows(items: MessageItem[]): Set<number> {
+  const drawnAt = new Set(items.map(itemFirstRawIndex))
+  const earlier = items.flatMap((item) => item.kind === 'exchange' && item.exchange.halves.length === 2 ? [item.exchange.halves[0].index] : [])
+  return new Set(earlier.filter((row) => !drawnAt.has(row)))
+}
+
+/** For each row, the one it follows on screen: the row before it, unless a card moved that one away. */
+export function previousRowsOf(items: MessageItem[], length: number): number[] {
+  const moved = movedRows(items)
   let last = -1
   return Array.from({ length }, (_, row) => {
     const previous = last
-    if (drawn.has(row)) last = row
+    if (!moved.has(row)) last = row
     return previous
   })
 }
@@ -1053,7 +1057,7 @@ export function ChatMessages({
   // Row-position facts, resolved once per commit instead of inside every row. A
   // memoised row that reads the whole message array re-renders on every append,
   // which on a long transcript is the whole transcript per message.
-  const previousRows = useMemo(() => previousDrawnRows(groupedMessages, messages.length), [groupedMessages, messages.length])
+  const previousRows = useMemo(() => previousRowsOf(groupedMessages, messages.length), [groupedMessages, messages.length])
   const rowMeta = useMemo(() => buildRowMeta(messages, pendingTurnId, previousRows), [messages, pendingTurnId, previousRows])
   // Only the newest answer can be waiting on anything: an earlier turn's work
   // either ended or carried on into a later turn. While a turn runs, its own

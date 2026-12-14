@@ -164,6 +164,19 @@ describe('the other chat', () => {
     expect(dividers()).toBe(waiting)
   })
 
+  it('draws no divider inside a run of calls that steps over a blank thought', () => {
+    const tool = (id: string, at: number): Message => ({ id, role: 'assistant', content: 'Used Bash', timestamp: T0 + at, toolCall: 'Bash' })
+    const messages: Message[] = [
+      tool('a', 0),
+      { id: 'blank', role: 'thinking', content: '', timestamp: T0 + 60_000 },
+      tool('b', 600_000),
+      { id: 'said', role: 'assistant', content: 'Done.', timestamp: T0 + 602_000 },
+    ]
+    const { container } = render(<ChatMessages messages={messages} loading={false} />)
+    // One over the first row of the transcript, and none above the answer two seconds after the last call.
+    expect(container.textContent!.match(/\d:\d\d [AP]M/g)).toHaveLength(1)
+  })
+
   it('falls back to opening it directly where there are no tabs to sit beside', async () => {
     const openSession = vi.fn()
     render(<ChatMessages messages={[asked]} loading={false} />, { openSession })
