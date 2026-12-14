@@ -53,7 +53,7 @@ describe('MessageMedia (multi-file)', () => {
     expect(link.getAttribute('rel')).toContain('noopener')
   })
 
-  it('opens the lightbox picture as a tab of the app beside its chat, and closes the viewer', () => {
+  it('opens a tapped picture straight into a tab of the app beside its chat, with no lightbox in between', () => {
     const openImage = vi.fn<OpenViewTab>(() => true)
     render(
       <FileLinkSessionContext.Provider value="chat-1">
@@ -63,11 +63,10 @@ describe('MessageMedia (multi-file)', () => {
       </FileLinkSessionContext.Provider>,
     )
     fireEvent.click(screen.getByLabelText('Open one.png'))
-    const link = screen.getByTestId('attachment-lightbox-new-tab') as HTMLAnchorElement
-    expect(link.getAttribute('title')).toBe('Open in a tab')
-    expect(fireEvent.click(link)).toBe(false)
+    expect(openImage).toHaveBeenCalledTimes(1)
     expect(openImage).toHaveBeenCalledWith({ url: '/api/files/a', name: 'one.png' }, 'chat-1')
     expect(screen.queryByTestId('attachment-lightbox')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('keeps the viewer open and the browser-tab link when the app has no tab for the picture', () => {

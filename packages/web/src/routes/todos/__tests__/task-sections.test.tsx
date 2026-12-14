@@ -1,7 +1,7 @@
 import "@/test/preload-dialogs"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
-import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type {
   WorkItemAttachmentWire,
@@ -127,6 +127,14 @@ function videoAttachment(
   return { ...imageAttachment(id, filename, commentId), mime: "video/mp4" }
 }
 
+/** Where an attachment opened in the in-app viewer lands outside the chat layout: its full-screen route. */
+function ViewerProbe() {
+  const location = useLocation()
+  return <span data-testid="viewer-route">{location.pathname}{location.search}</span>
+}
+
+const viewerRoute = (url: string, name: string) => `/view?${new URLSearchParams({ src: url, name }).toString()}`
+
 function renderTask(path = "/todos/TSK-12") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
@@ -135,6 +143,7 @@ function renderTask(path = "/todos/TSK-12") {
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/todos/:todoId" element={<TaskPage />} />
+          <Route path="/view" element={<ViewerProbe />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -316,7 +325,7 @@ describe("relations", () => {
 })
 
 describe("attachments + activity", () => {
-  it("previews and opens an item-level video in the shared player", async () => {
+  it("previews an item-level video and opens it in the in-app viewer, not a dialog", async () => {
     const video = videoAttachment("wia_video", "walkthrough.mp4")
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
     listWorkItemAttachments.mockResolvedValue({ attachments: [video] })
@@ -328,11 +337,12 @@ describe("attachments + activity", () => {
     expect((screen.getByAltText("walkthrough.mp4 preview") as HTMLImageElement).getAttribute("src"))
       .toBe("/api/work-items/TSK-12/attachments/wia_video?poster=1")
     fireEvent.click(tile)
-    const dialog = await screen.findByTestId("attachment-video-dialog")
-    expect(within(dialog).getByLabelText("Play walkthrough.mp4")).toBeTruthy()
+    expect((await screen.findByTestId("viewer-route")).textContent)
+      .toBe(viewerRoute("/api/work-items/TSK-12/attachments/wia_video", "walkthrough.mp4"))
+    expect(screen.queryByTestId("attachment-video-dialog")).toBeNull()
   })
 
-  it("previews a comment-level video with the same player", async () => {
+  it("opens a comment-level video in the in-app viewer too", async () => {
     const note = comment("wic_video", "Video attached", "2026-07-22T08:00:00.000Z")
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
     listWorkItemComments.mockResolvedValue({ comments: [note], total: 1 })
@@ -341,8 +351,9 @@ describe("attachments + activity", () => {
     await openTaskTab("Comments")
 
     fireEvent.click(await screen.findByTestId("comment-attachment-wia_comment_video"))
-    const dialog = await screen.findByTestId("attachment-video-dialog")
-    expect(within(dialog).getByLabelText("Play result.mp4")).toBeTruthy()
+    expect((await screen.findByTestId("viewer-route")).textContent)
+      .toBe(viewerRoute("/api/work-items/TSK-12/attachments/wia_comment_video", "result.mp4"))
+    expect(screen.queryByTestId("attachment-video-dialog")).toBeNull()
   })
 
   it("chips item-level attachments on the Files tab, uploads, and removes by id", async () => {
@@ -380,7 +391,7 @@ describe("attachments + activity", () => {
     expect(screen.queryByTestId("attachment-strip")).toBeNull()
   })
 
-  it("fetches the thumbnail variant for an image tile and the full original for the lightbox", async () => {
+  it("fetches the thumbnail variant for an image tile and opens the full original in the in-app viewer", async () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
     listWorkItemAttachments.mockResolvedValue({ attachments: [imageAttachment("wia_shot", "shot.png")] })
     renderTask()
@@ -391,11 +402,12 @@ describe("attachments + activity", () => {
       .toBe("/api/work-items/TSK-12/attachments/wia_shot?thumb=1")
 
     fireEvent.click(tile)
-    expect(screen.getByTestId("attachment-lightbox-image").getAttribute("src"))
-      .toBe("/api/work-items/TSK-12/attachments/wia_shot")
+    expect((await screen.findByTestId("viewer-route")).textContent)
+      .toBe(viewerRoute("/api/work-items/TSK-12/attachments/wia_shot", "shot.png"))
+    expect(screen.queryByTestId("attachment-lightbox")).toBeNull()
   })
 
-  it("navigates the item image gallery with wrapping arrow keys and buttons", async () => {
+  it("opens the image tapped, not a gallery: each tile is its own file in the viewer", async () => {
     const first = imageAttachment("wia_first", "first.png")
     const second = imageAttachment("wia_second", "second.png")
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
@@ -403,111 +415,30 @@ describe("attachments + activity", () => {
     renderTask()
     await openTaskTab("Files")
 
-    const firstTile = await screen.findByTestId("attachment-tile-wia_first")
-    fireEvent.click(firstTile)
-    expect(screen.getByTestId("attachment-lightbox-image").getAttribute("alt")).toBe("first.png")
-
-    fireEvent.keyDown(window, { key: "ArrowRight" })
-    expect(screen.getByTestId("attachment-lightbox-image").getAttribute("alt")).toBe("second.png")
-
-    fireEvent.click(screen.getByTestId("attachment-lightbox-prev"))
-    expect(screen.getByTestId("attachment-lightbox-image").getAttribute("alt")).toBe("first.png")
-
-    fireEvent.keyDown(window, { key: "ArrowLeft" })
-    expect(screen.getByTestId("attachment-lightbox-image").getAttribute("alt")).toBe("second.png")
-
-    fireEvent.click(screen.getByTestId("attachment-lightbox-next"))
-    expect(screen.getByTestId("attachment-lightbox-image").getAttribute("alt")).toBe("first.png")
-  })
-
-  it("hides gallery arrows when only one image can be previewed", async () => {
-    getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
-    listWorkItemAttachments.mockResolvedValue({ attachments: [imageAttachment("wia_only", "only.png")] })
-    renderTask()
-    await openTaskTab("Files")
-
-    fireEvent.click(await screen.findByTestId("attachment-tile-wia_only"))
+    fireEvent.click(await screen.findByTestId("attachment-tile-wia_second"))
+    expect((await screen.findByTestId("viewer-route")).textContent)
+      .toBe(viewerRoute("/api/work-items/TSK-12/attachments/wia_second", "second.png"))
     expect(screen.queryByTestId("attachment-lightbox-prev")).toBeNull()
     expect(screen.queryByTestId("attachment-lightbox-next")).toBeNull()
   })
 
-  it("closes from empty space or Escape, not the image, and restores tile focus", async () => {
-    getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
-    listWorkItemAttachments.mockResolvedValue({ attachments: [imageAttachment("wia_close", "close.png")] })
-    renderTask()
-    await openTaskTab("Files")
-
-    const tile = await screen.findByTestId("attachment-tile-wia_close")
-    fireEvent.click(tile)
-    fireEvent.pointerDown(screen.getByTestId("attachment-lightbox-image"), { pointerId: 1 })
-    expect(screen.getByTestId("attachment-lightbox")).toBeTruthy()
-
-    fireEvent.keyDown(document, { key: "Escape" })
-    await waitFor(() => expect(screen.queryByTestId("attachment-lightbox")).toBeNull())
-    await waitFor(() => expect(document.activeElement).toBe(tile))
-
-    fireEvent.click(tile)
-    fireEvent.pointerDown(screen.getByTestId("attachment-lightbox"), { pointerId: 1 })
-    fireEvent.click(screen.getByTestId("attachment-lightbox"))
-    await waitFor(() => expect(screen.queryByTestId("attachment-lightbox")).toBeNull())
-  })
-
-  it("toggles, adjusts, and pans zoom before navigation resets the image to fit", async () => {
-    const first = imageAttachment("wia_zoom", "zoom.png")
-    const second = imageAttachment("wia_after", "after.png")
-    getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
-    listWorkItemAttachments.mockResolvedValue({ attachments: [first, second] })
-    renderTask()
-    await openTaskTab("Files")
-
-    fireEvent.click(await screen.findByTestId("attachment-tile-wia_zoom"))
-    let image = screen.getByTestId("attachment-lightbox-image")
-    fireEvent.click(screen.getByTestId("attachment-lightbox-zoom"))
-    expect(image.dataset.zoom).toBe("2")
-
-    fireEvent.keyDown(window, { key: "0" })
-    expect(image.dataset.zoom).toBe("1")
-    fireEvent.keyDown(window, { key: "+" })
-    expect(image.dataset.zoom).toBe("1.5")
-    fireEvent.keyDown(window, { key: "-" })
-    expect(image.dataset.zoom).toBe("1")
-
-    fireEvent.doubleClick(image)
-    expect(image.dataset.zoom).toBe("2")
-    fireEvent.pointerDown(image, { pointerId: 1, clientX: 20, clientY: 30 })
-    fireEvent.pointerMove(image, { pointerId: 1, clientX: 45, clientY: 65 })
-    fireEvent.pointerUp(image, { pointerId: 1 })
-    expect(image.style.transform).toContain("translate(25px, 35px)")
-
-    fireEvent.click(screen.getByTestId("attachment-lightbox-next"))
-    image = screen.getByTestId("attachment-lightbox-image")
-    expect(image.getAttribute("alt")).toBe("after.png")
-    expect(image.dataset.zoom).toBe("1")
-    expect(image.style.transform).toContain("translate(0px, 0px)")
-  })
-
-  it("keeps each comment's image gallery isolated from item and sibling images", async () => {
+  it("opens a comment's image in the viewer, the one tapped", async () => {
     const rootComment = comment("wic_gallery", "Gallery", "2026-07-22T08:00:00.000Z")
-    const siblingComment = comment("wic_sibling", "Sibling", "2026-07-22T09:00:00.000Z")
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
-    listWorkItemComments.mockResolvedValue({ comments: [rootComment, siblingComment], total: 2 })
+    listWorkItemComments.mockResolvedValue({ comments: [rootComment], total: 1 })
     listWorkItemAttachments.mockResolvedValue({
       attachments: [
         imageAttachment("wia_item", "item.png"),
         imageAttachment("wia_comment_a", "comment-a.png", "wic_gallery"),
         imageAttachment("wia_comment_b", "comment-b.png", "wic_gallery"),
-        imageAttachment("wia_sibling", "sibling.png", "wic_sibling"),
       ],
     })
     renderTask()
     await openTaskTab("Comments")
 
-    fireEvent.click(await screen.findByTestId("comment-attachment-wia_comment_a"))
-    expect(screen.getByTestId("attachment-lightbox-image").getAttribute("alt")).toBe("comment-a.png")
-    fireEvent.keyDown(window, { key: "ArrowRight" })
-    expect(screen.getByTestId("attachment-lightbox-image").getAttribute("alt")).toBe("comment-b.png")
-    fireEvent.keyDown(window, { key: "ArrowRight" })
-    expect(screen.getByTestId("attachment-lightbox-image").getAttribute("alt")).toBe("comment-a.png")
+    fireEvent.click(await screen.findByTestId("comment-attachment-wia_comment_b"))
+    expect((await screen.findByTestId("viewer-route")).textContent)
+      .toBe(viewerRoute("/api/work-items/TSK-12/attachments/wia_comment_b", "comment-b.png"))
   })
 
   it("renders comments in the delegation grammar with their attachment chips, keeps field changes on Activity, and sends with pending files", async () => {

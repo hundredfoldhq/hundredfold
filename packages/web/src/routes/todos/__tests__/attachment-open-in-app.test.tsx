@@ -9,8 +9,8 @@ import { AttachmentChips } from "../task-page/comment-attachments"
 import { ViewTabOpenContext, type OpenViewTab } from "@/components/chat/file-open-context"
 import { installGatewayTransport, type GatewayTransport } from "@/lib/gateway-transport"
 
-/* Tapping a Todo's attachment opens it inside the app, never a browser tab: an image in the lightbox as it always
- * did, anything else in the viewer (a tab beside the chat on desktop in the layout, else the viewer route). */
+/* Tapping a Todo's attachment opens it inside the app, never a browser tab and never a modal: in the viewer, as a tab
+ * beside the chat on desktop in the layout, else the viewer route. An image too. */
 
 vi.mock("@/hooks/use-todo-capabilities", () => ({ useTodoCapabilities: () => ({ attach: true, operatorControls: true }) }))
 
@@ -78,10 +78,19 @@ describe("a Todo's attachments", () => {
     expect(screen.getByTestId("where").textContent).toContain("wia_000000000003")
   })
 
-  it("open an image in the lightbox, as before, and do not navigate", () => {
+  it("open an image in the viewer too, not a lightbox", () => {
     setup(<AttachmentsSection attachments={[shot]} onUpload={vi.fn()} onRemove={vi.fn()} />)
     fireEvent.click(screen.getByTestId("attachment-tile-wia_000000000002"))
-    expect(screen.getByTestId("attachment-lightbox")).toBeTruthy()
+    expect(screen.queryByTestId("attachment-lightbox")).toBeNull()
+    expect(screen.getByTestId("where").textContent).toBe("/view?src=%2Fapi%2Fwork-items%2FTSK-1%2Fattachments%2Fwia_000000000002&name=mock-up.png")
+  })
+
+  it("open an image as a tab beside the chat where the layout provides one", () => {
+    const layout = vi.fn<OpenViewTab>(() => true)
+    setup(<AttachmentsSection attachments={[shot]} onUpload={vi.fn()} onRemove={vi.fn()} />, layout)
+    fireEvent.click(screen.getByTestId("attachment-tile-wia_000000000002"))
+    expect(layout).toHaveBeenCalledWith({ url: "/api/work-items/TSK-1/attachments/wia_000000000002", name: "mock-up.png" }, null)
+    expect(screen.queryByRole("dialog")).toBeNull()
     expect(screen.getByTestId("where").textContent).toBe("/todos/TSK-1")
   })
 
