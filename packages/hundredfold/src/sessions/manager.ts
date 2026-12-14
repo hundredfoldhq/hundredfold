@@ -174,7 +174,8 @@ export class SessionManager {
       }) ?? session;
     }
 
-    recordRequester(initDb(), session.id, opts.requester);
+    // Only a session this source opened: a connector message reaching a cron or board-walk session does not adopt it.
+    if (session.source === msg.source) recordRequester(initDb(), session.id, opts.requester);
     session = maybeRevertEngineOverride(session, opts.employee, this.config);
     this.queue.clearCancelled(msg.sessionKey);
 

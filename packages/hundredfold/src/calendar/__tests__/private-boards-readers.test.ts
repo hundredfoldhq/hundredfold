@@ -81,6 +81,19 @@ describe("who is on a private board", () => {
     updateUser(db, viewer, { status: "active" });
   });
 
+  it("a disabled instance owner neither as themselves nor as the operator, in person or through a session", async () => {
+    const { updateUser } = await import("../../accounts/users.js");
+    requesters.recordRequester(db, "s-olive", requesters.startedRequester(owner));
+    const read = () => [see(person(owner)).canReadTodo(homeTodo), see(session("s-olive")).canReadTodo(homeTodo)];
+    for (const personalOwner of [undefined, `user:${owner}`, "@operator"]) {
+      makePrivate(db, "home", { personalOwner });
+      expect([personalOwner, read()]).toEqual([personalOwner, [true, true]]);
+      updateUser(db, owner, { status: "disabled" });
+      expect([personalOwner, read()]).toEqual([personalOwner, [false, false]]);
+      updateUser(db, owner, { status: "active" });
+    }
+  });
+
   it("the operator when the operator made it private, and an instance owner with them", () => {
     makePrivate(db, "home");
     expect([see(person()).canReadTodo(homeTodo), see(person(owner)).canReadTodo(homeTodo)]).toEqual([true, true]);

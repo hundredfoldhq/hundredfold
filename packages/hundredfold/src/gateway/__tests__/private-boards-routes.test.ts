@@ -79,15 +79,23 @@ const concrete = (route: string, todo: string) =>
   route.replace(":id", todo).replace(":sessionId", "s-1").replace(":cid", "wic_0a1b2c3d4e5f").replace(":aid", "wia_0a1b2c3d4e5f");
 
 describe("every route about one Todo", () => {
-  it("answers not found to a session that is not on the board, read or write", async () => {
+  it("answers a non-member exactly as it answers for a Todo that does not exist, read or write", async () => {
     const routes = await perTodoRoutes();
     expect(routes.length).toBeGreaterThan(25);
     for (const todo of [secret, secretChild]) {
-      for (const [method, route] of routes) {
-        const url = concrete(route, todo);
-        const reply = await call(method, url, method === "GET" ? undefined : {}, outsider.headers);
-        expect([method, url, reply.status]).toEqual([method, url, 404]);
-        expect(["Not found", `Todo ${todo} not found`], url).toContain(reply.body.error);
+      const missing = `${todo.slice(0, todo.lastIndexOf("-"))}-999999`;
+      for (const who of [outsider.headers, { [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE }, {}]) {
+        // With no tool headers the caller is the operator, who is on the board.
+        if (Object.keys(who).length === 0) continue;
+        for (const [method, route] of routes) {
+          const answer = async (id: string) => {
+            const reply = await call(method, concrete(route, id), method === "GET" ? undefined : {}, who);
+            return [method, route, reply.status, JSON.stringify(reply.body).replaceAll(id, "<id>")];
+          };
+          const hidden = await answer(todo);
+          expect(hidden).toEqual(await answer(missing));
+          expect(leaks(hidden[3]), `${method} ${route}`).toBe(false);
+        }
       }
     }
     expect(store.getWorkItem(secret)!.title).toBe("zebrafish mortgage");
@@ -148,6 +156,17 @@ describe("lists, trees and search", () => {
     expect((await get("/api/search/global?q=mortgage&scope=todo")).body.results.map((row: { id: string }) => row.id)).toEqual([secret]);
   });
 
+  it("fill global session search past a page of hidden matches", async () => {
+    const open = registry.createSession({ engine: "codex", source: "web", sourceRef: "web:narwhal", title: "narwhal open" } as never);
+    db.prepare("UPDATE sessions SET last_activity = '2020-01-01T00:00:00.000Z' WHERE id = ?").run(open.id);
+    for (let n = 0; n < 60; n += 1) {
+      const hidden = registry.createSession({ engine: "codex", source: "web", sourceRef: `web:narwhal-${n}`, title: "narwhal private" } as never);
+      markSession(db, hidden.id, "home");
+    }
+    const reply = (await get("/api/search/global?q=narwhal&scope=session", outsider)).body;
+    expect(reply.results.map((row: { id: string }) => row.id)).toEqual([open.id]);
+  });
+
   it("leave out a session that carries the board from global search", async () => {
     const session = registry.createSession({ engine: "codex", source: "web", sourceRef: "web:marked", title: "walrus notes" } as never);
     markSession(db, session.id, "home");
@@ -159,6 +178,19 @@ describe("lists, trees and search", () => {
 });
 
 describe("what another Todo's payload says about a private one", () => {
+  it("drops the ids a reparent event nests, for the parent the child left", async () => {
+    const before = store.createWorkItem({ title: "open parent", department: "platform", createdBy: "operator" }).id;
+    const moved = store.createWorkItem({ title: "moved away", department: "platform", parentId: before, createdBy: "operator" }).id;
+    const { reparentWorkItem } = await import("../../work-items/reparent.js");
+    reparentWorkItem(moved, secret);
+    const named = (body: unknown) => [secret, moved].filter((id) => JSON.stringify(body).includes(`"${id}"`));
+    expect(named((await get(`/api/work-items/${before}`, outsider)).body)).toEqual([]);
+    expect(named((await get(`/api/work-items?ids=${before}`, outsider)).body)).toEqual([]);
+    expect(named((await get(`/api/work-items/${before}`, insider)).body)).toEqual([secret, moved]);
+    reparentWorkItem(moved, null);
+    expect(named((await get(`/api/work-items/${moved}`, outsider)).body)).toEqual([moved]);
+  });
+
   it("drops the relation and its history for a non-member", async () => {
     const reply = (await get(`/api/work-items/${open}`, outsider)).body;
     expect(reply.relations).toEqual([]);
@@ -199,5 +231,15 @@ describe("a session's own views of its Todo", () => {
     expect(leaks(await inspector(outsider))).toBe(false);
     expect(leaks(await inspector())).toBe(true);
     expect(leaks((await get(`/api/sessions/${worker.id}/waits`, outsider)).body)).toBe(false);
+  });
+});
+
+describe("a plugin create", () => {
+  it("cannot mint a Todo on a private board", async () => {
+    const { todoVerbs } = await import("../../plugins/host/todos.js");
+    const before = store.listWorkItems().length;
+    expect(() => todoVerbs("demo-plugin", "plugin:demo-plugin").create({ title: "planted", department: "home" })).toThrow(/department home not found/);
+    expect(store.listWorkItems().length).toBe(before);
+    expect(todoVerbs("demo-plugin", "plugin:demo-plugin").create({ title: "welcome", department: "platform" }).department).toBe("platform");
   });
 });

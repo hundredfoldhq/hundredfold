@@ -3,11 +3,12 @@ import type { Visibility } from "../calendar/privacy/readable.js";
 import { isTodoId } from "../work-items/id.js";
 import { peekJsonObject } from "./department-scope/body.js";
 import { json, matchRoute, type ParsedRoute } from "./route-helpers.js";
+import { unknownTodoLike } from "./unknown-todo.js";
 
 /**
  * Private boards on the routes about one Todo (FR-073). One call in `handleApiRequest`, ahead of the department-scope
- * gate and every handler: a caller who is not on a Todo's private board is answered "not found", read or write, on
- * every `/api/work-items/:id/*` route and wherever a request body names such a Todo. Lists, searches and feeds are
+ * gate and every handler: a caller who is not on a Todo's private board is answered as for a Todo that does not exist,
+ * read or write, on every `/api/work-items/:id/*` route and wherever a request body names such a Todo. Lists, searches and feeds are
  * narrowed where they are queried. While no board is private this does nothing at all.
  */
 
@@ -45,12 +46,21 @@ function todoInPath(pathname: string): string | undefined {
   return id !== undefined && isTodoId(id) ? id : undefined;
 }
 
-function refuseHiddenPath(res: ServerResponse, pathname: string, visibility: Visibility): boolean {
-  const id = todoInPath(pathname);
+/**
+ * True once answered. A route whose unknown-id answer names the id is answered here; any other is left to run on an id
+ * no Todo has, so it answers exactly as for one that does not exist, whatever it checks first.
+ */
+function refuseHiddenPath(res: ServerResponse, route: ParsedRoute, visibility: Visibility): boolean {
+  const id = todoInPath(route.pathname);
   if (!id || visibility.canReadTodo(id)) return false;
-  const named = NAMED_NOT_FOUND.some((route) => matchRoute(route, pathname) !== null);
-  json(res, { error: named ? `Todo ${id} not found` : "Not found" }, 404);
-  return true;
+  if (NAMED_NOT_FOUND.some((named) => matchRoute(named, route.pathname) !== null)) {
+    json(res, { error: `Todo ${id} not found` }, 404);
+    return true;
+  }
+  const parts = route.url.pathname.split("/");
+  parts[3] = unknownTodoLike(id);
+  route.url.pathname = parts.join("/");
+  return false;
 }
 
 /** True once answered: the body named a Todo the caller may not read, or was too large to look at. */
@@ -71,5 +81,5 @@ export async function handlePrivateTodos(req: HttpRequest, res: ServerResponse, 
   if (!route.pathname.startsWith("/api/work-items") && route.pathname !== "/api/delegations") return false;
   const seen = visibility();
   if (!seen.active) return false;
-  return refuseHiddenPath(res, route.pathname, seen) || refuseHiddenBody(req, res, route, seen);
+  return refuseHiddenPath(res, route, seen) || refuseHiddenBody(req, res, route, seen);
 }

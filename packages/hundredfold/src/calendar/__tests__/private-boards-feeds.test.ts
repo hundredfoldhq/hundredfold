@@ -53,6 +53,12 @@ const sent = (event: string, payload: unknown, who: Reader | undefined) => {
 const changed = (id: string, extra: Record<string, unknown> = {}) => ({ entity: "todo", action: "updated", id, value: { id, title: "t" }, ...extra });
 
 describe("the operator's socket broadcast", () => {
+  it("goes to no one when the private boards cannot be checked", () => {
+    const unreadable = () => { throw new Error("database is locked"); };
+    const send = feed.operatorMessages(unreadable, "company:changed", changed(open));
+    expect([send(() => reader(holder)), send(() => reader()), send(undefined)]).toEqual([null, null, null]);
+  });
+
   it("sends a private board's frames only to sockets on it", () => {
     for (const [event, payload] of [
       ["company:changed", changed(secret)],

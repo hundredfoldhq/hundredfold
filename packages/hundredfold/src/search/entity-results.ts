@@ -207,6 +207,24 @@ function sessionCandidate(session: Session): Candidate {
   };
 }
 
+const SESSION_PAGE = 50;
+
+/**
+ * The newest `count` matches the searcher may see. A session's title can be its Todo's, so one carrying a private board
+ * they may not see is left out, and reading goes on past a page of those.
+ */
+function matchingSessions(filter: SearchSessionsFilter, count: number, visibility: Visibility): Session[] {
+  if (!visibility.active) return searchSessionsFiltered(filter, count);
+  const hidden = new Set(visibility.hiddenBoards());
+  const shown: Session[] = [];
+  for (let offset = 0; shown.length < count; offset += SESSION_PAGE) {
+    const page = searchSessionsFiltered(filter, SESSION_PAGE, offset);
+    shown.push(...page.filter((session) => privateBoardsCarried(initDb(), { sessions: [session] }).every((board) => !hidden.has(board))));
+    if (page.length < SESSION_PAGE) break;
+  }
+  return shown.slice(0, count);
+}
+
 /**
  * Sessions are filtered in SQL rather than in process — there are far too many
  * to enumerate — so an assignee facet becomes the employee filter and the free
@@ -221,10 +239,7 @@ export function searchSessions(parsed: ParsedQuery, limit: number, visibility: V
 
   // One row past the cap is how truncation is known without a second query, so
   // `total` is a floor for this kind rather than an exact count.
-  // A session's title can be its Todo's, so a session carrying a private board the searcher may not see is left out.
-  const hidden = visibility.active ? new Set(visibility.hiddenBoards()) : undefined;
-  const found = searchSessionsFiltered(filter, limit + 1);
-  const rows = hidden ? found.filter((session) => privateBoardsCarried(initDb(), { sessions: [session] }).every((board) => !hidden.has(board))) : found;
+  const rows = matchingSessions(filter, limit + 1, visibility);
   const words = textWords(parsed.freeText);
   const results = rows.slice(0, limit).map((session) => {
     const candidate = sessionCandidate(session);

@@ -41,10 +41,11 @@ const isInstanceOwner = (db: DatabaseType, userId: string): boolean => getUserBy
 
 /**
  * The person slots someone holds: the operator's alone without an account; a user's own, and for an instance owner the
- * operator's too (they stand in the operator's place).
+ * operator's too (they stand in the operator's place). A disabled account holds none, whatever still runs for it.
  */
 export function personSlots(db: DatabaseType, userId: string | undefined): string[] {
   if (!userId) return [OPERATOR_ASSIGNEE];
+  if (getUserById(db, userId)?.status !== "active") return [];
   return isInstanceOwner(db, userId) ? [`user:${userId}`, OPERATOR_ASSIGNEE] : [`user:${userId}`];
 }
 

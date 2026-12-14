@@ -39,6 +39,16 @@ describe("a connector session", () => {
     expect(requesterOf(db, first!.sessionId)?.person).toBe("@operator");
   });
 
+  it("does not hand the operator to a session something else opened", async () => {
+    const router = manager();
+    const cron = { ...connectorMessage("cron:digest", "tick"), source: "cron" };
+    const first = await router.route(cron, connectorStub());
+    await settled(first!.sessionId);
+    await router.route(connectorMessage("cron:digest", "reply"), connectorStub(), { requester: CONNECTOR_REQUESTER });
+    await settled(first!.sessionId);
+    expect(requesterOf(db, first!.sessionId)).toBeUndefined();
+  });
+
   it("is not what a cron or board-walk turn is: routed with no requester, it acts for nobody", async () => {
     const routed = await manager().route(connectorMessage("stub:cron", "tick"), connectorStub());
     await settled(routed!.sessionId);

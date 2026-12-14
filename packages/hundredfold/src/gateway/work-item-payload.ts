@@ -34,6 +34,14 @@ export function visibleRelations(todoId: string, canSee: CanSee | undefined): Wo
   return canSee ? relations.filter((relation) => canSee(relation.other.id)) : relations;
 }
 
+/** An event's detail without the ids of hidden Todos, however deeply it nests them. */
+function withoutHidden(value: unknown, canSee: CanSee): unknown {
+  if (Array.isArray(value)) return value.filter((entry) => !hiddenId(entry, canSee)).map((entry) => withoutHidden(entry, canSee));
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).filter(([, entry]) => !hiddenId(entry, canSee))
+    .map(([key, entry]) => [key, withoutHidden(entry, canSee)]));
+}
+
 /** A Todo's history without the Todos the reader may not see: a relation event naming one goes, others lose the id. */
 export function visibleEvents(events: WorkItemEvent[], canSee: CanSee | undefined): WorkItemEvent[] {
   if (!canSee) return events;
@@ -41,9 +49,7 @@ export function visibleEvents(events: WorkItemEvent[], canSee: CanSee | undefine
     if (!event.detail) return [event];
     const relation = event.kind === "relation_added" || event.kind === "relation_removed";
     if (relation && Object.values(event.detail).some((value) => hiddenId(value, canSee))) return [];
-    const detail = Object.entries(event.detail).filter(([, value]) => !hiddenId(value, canSee))
-      .map(([key, value]) => [key, Array.isArray(value) ? value.filter((entry) => !hiddenId(entry, canSee)) : value]);
-    return [{ ...event, detail: Object.fromEntries(detail) }];
+    return [{ ...event, detail: withoutHidden(event.detail, canSee) as typeof event.detail }];
   });
 }
 
