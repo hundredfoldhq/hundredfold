@@ -43,9 +43,10 @@ import { useSessionLifecycleActions } from './use-session-lifecycle-actions'
 import { useChatTabSync } from './use-chat-tab-sync'
 import { useRouteSelection, useRouteTabs } from './use-route-tabs'
 import { useWorkspaceSection } from './use-workspace-section'
+import { focusedTab } from './layout/route-tab'
 import { useDropGonePluginTabs } from './use-gone-plugin-tabs'
 import { CHATS_SECTION, ShellSectionProvider } from '@/components/shell/shell-section'
-import { TabStateContext } from '@/components/shell/tabs/tab-state'
+import { TabHostContext, TabStateContext } from '@/components/shell/tabs/tab-state'
 // Lazy so the file viewer's syntax-highlighter grammars + react-markdown are
 // fetched only when a file tab is actually opened — not on the landing route.
 const FileView = lazy(() =>
@@ -178,6 +179,8 @@ function ChatPage() {
   const showChatList = useCallback(() => setListOpenFromDrag(true), [setListOpenFromDrag])
   const shellSection = useWorkspaceSection(location, workingSet.split.layout, showChatList)
   useDropGonePluginTabs(workingSet.split.layout, workingSet.split.close)
+  const focusedTabId = focusedTab(workingSet.split.layout)?.tabId ?? null
+  const tabHost = useMemo(() => ({ focusedTabId, setTabState: workingSet.setTabState }), [focusedTabId, workingSet.setTabState])
   const chatsSection = shellSection.section === CHATS_SECTION
   const { pick: pickSection } = shellSection
   // The edge dragged open, from a page section, is the way back to Chats too.
@@ -1040,6 +1043,7 @@ function ChatPage() {
     <LayoutOpenProviders file={openFile} view={openView} todo={openTodo} subagent={openSubagent} session={handleOpenChat} todos={openTodosTab} todoBoard={pinTodoBoard}>
     <ShellSectionProvider value={shellSection}>
     <TabStateContext.Provider value={workingSet.split.layout.tabState}>
+    <TabHostContext.Provider value={tabHost}>
     <NavSurfaceProvider surface={todosFocused ? 'todos' : 'chat'} onShowChat={showChat}>
     <PageLayout chromeless>
       <div className="flex overflow-hidden h-full">
@@ -1229,6 +1233,7 @@ function ChatPage() {
       `}</style>
     </PageLayout>
     </NavSurfaceProvider>
+    </TabHostContext.Provider>
     </TabStateContext.Provider>
     </ShellSectionProvider>
     </LayoutOpenProviders>

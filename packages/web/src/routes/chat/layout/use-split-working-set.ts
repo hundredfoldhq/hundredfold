@@ -42,7 +42,7 @@ import { isChatTabId, isNewChatTabId, todoTabId } from './tab-kind'
 import { useTodosTabOpener } from './use-todos-tab-opener'
 import { useTodoBoardTabOpener } from './use-todo-board-tab-opener'
 import { useForgetClosedBoardTabs } from './use-forget-closed-board-tabs'
-import { openRouteTab, type RouteTab } from './route-tab'
+import { openRouteTab, withTabState, type RouteTab } from './route-tab'
 import { forgetNewChatDraft } from '@/components/chat/use-chat-draft'
 import { capWindowWidth, savedSidebarWidth } from '../sidebar-width-store'
 import { applySplitDrop, type SplitDropContext } from './split-drop'
@@ -284,8 +284,12 @@ function useTabOpeners(
   const openRoute = useCallback((tab: RouteTab) => {
     setLayout((current) => openRouteTab(project(current), tab))
   }, [project, setLayout])
+  /** A tab's inner state set where it is, focusing nothing: a page behind another settling its own address. */
+  const setTabState = useCallback((tabId: string, state: unknown) => {
+    setLayout((current) => withTabState(project(current), tabId, state))
+  }, [project, setLayout])
 
-  return { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, openRoute }
+  return { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, openRoute, setTabState }
 }
 
 /**
@@ -319,8 +323,8 @@ export function useSplitWorkingSet(
    * prediction (removeWorkingSetSession on `state`) cannot see a group's hidden tabs, which is
    * what the pane falls back to. */
   const afterRemove = useCallback((sessionId: string) => workingSetFromLayout(closeSession(shown, sessionId)), [shown])
-  const { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, openRoute } = useTabOpeners(shown, hydrated, project, setLayout)
+  const { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, openRoute, setTabState } = useTabOpeners(shown, hydrated, project, setLayout)
   useForgetClosedBoardTabs(layout)
 
-  return { state, add, focus, remove, drop, split, afterRemove, openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, openRoute, adoptRouteChat, hydrated }
+  return { state, add, focus, remove, drop, split, afterRemove, openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, openRoute, setTabState, adoptRouteChat, hydrated }
 }
