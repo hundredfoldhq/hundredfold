@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react"
-import { ChevronLeft, ChevronRight, Download, ExternalLink, X, ZoomIn } from "@/components/ui/icon"
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
+import { ChevronLeft, ChevronRight, Download, ExternalLink, X } from "@/components/ui/icon"
+import { ImageViewer, ImageZoomControls, preloadImageViewer, type ImageViewerHandle } from "@/components/ui/image-viewer"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
-import { useZoomPan } from "@/lib/use-zoom-pan"
 import { newTabHref, useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
 import { useOpenGatewayFile } from "@/components/chat/file-open-context"
 import { SaveLink } from "@/components/save-link"
@@ -68,15 +68,9 @@ function LightboxDialog({
   const pressedBackdrop = useRef(false)
   const media = useGatewayMediaSrc(image.url)
   const failureReported = useRef<string | null>(null)
-  const navigateRef = useRef<(direction: -1 | 1) => void>(() => {})
-  const zoomPan = useZoomPan({
-    keys: "window",
-    onSwipe: (swipe) => {
-      if (swipe === "down") onClose()
-      else navigateRef.current(swipe === "left" ? 1 : -1)
-    },
-  })
-  const { zoom, dragging, reset: resetView, toggleZoom } = zoomPan
+  const [handle, setHandle] = useState<ImageViewerHandle | null>(null)
+  const [zoom, setZoom] = useState(1)
+  useEffect(() => preloadImageViewer(), [])
 
   // A native fetch that fails is the same event as the picture failing to load.
   useEffect(() => {
@@ -85,19 +79,20 @@ function LightboxDialog({
     onError?.()
   }, [media.failed, image.url, onError])
 
-  useEffect(() => resetView(), [image.id, resetView])
+  // Each picture starts at fit: the stage is keyed by it, and the zoom the controls show starts over with it.
+  useEffect(() => setZoom(1), [image.id])
 
   const navigate = useCallback((direction: -1 | 1) => {
-    resetView()
     if (gallery.length < 2) return
     const current = gallery.findIndex((candidate) => candidate.id === image.id)
     const next = (current + direction + gallery.length) % gallery.length
     onNavigate(gallery[next])
-  }, [gallery, image.id, onNavigate, resetView])
-  navigateRef.current = navigate
+  }, [gallery, image.id, onNavigate])
 
+  // Zoomed in, the arrows move the picture (the stage's); at fit they step through the gallery.
+  const zoomed = zoom > 1.01
   useEffect(() => {
-    if (gallery.length < 2) return
+    if (gallery.length < 2 || zoomed) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
       event.preventDefault()
@@ -105,7 +100,15 @@ function LightboxDialog({
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [gallery.length, navigate])
+  }, [gallery.length, navigate, zoomed])
+
+  // The stage fills the screen, so a tap beside the picture (not on it) is a tap on the backdrop.
+  const closeOutsidePicture = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const picture = event.currentTarget.querySelector("img")?.getBoundingClientRect()
+    if (!picture) return
+    const inside = event.clientX >= picture.left && event.clientX <= picture.right && event.clientY >= picture.top && event.clientY <= picture.bottom
+    if (!inside) onClose()
+  }
 
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
@@ -120,18 +123,26 @@ function LightboxDialog({
         style={{ left: 0, top: 0, transform: "none", maxWidth: "none" }}
       >
         <DialogTitle className="sr-only">{image.name}</DialogTitle>
-        <img
-          ref={zoomPan.imageRef}
-          {...zoomPan.imageProps}
-          data-testid="attachment-lightbox-image"
-          src={media.src}
-          alt={image.name}
-          decoding="async"
-          onError={onError}
-          className={`block max-h-[calc(100dvh-112px)] w-auto max-w-[calc(100vw-24px)] select-none rounded-[var(--radius-lg)] bg-[var(--bg-secondary)] object-contain shadow-[var(--shadow-overlay)] sm:max-w-[calc(100vw-160px)] ${
-            zoom > 1 ? (dragging ? "cursor-grabbing" : "cursor-grab") : "cursor-zoom-in"
-          } ${dragging ? "" : "transition-transform duration-150 ease-out"}`}
-        />
+        <div
+          onClick={closeOutsidePicture}
+          className="absolute inset-x-3 bottom-[calc(max(16px,env(safe-area-inset-bottom))+128px)] top-3 sm:inset-x-20"
+        >
+          {media.src && <ImageViewer
+            key={image.id}
+            src={media.src}
+            alt={image.name}
+            keys="window"
+            label={`${image.name}, zoom with + and -`}
+            imageTestId="attachment-lightbox-image"
+            handleRef={setHandle}
+            onScaleChange={setZoom}
+            onSwipe={(swipe) => {
+              if (swipe === "down") onClose()
+              else navigate(swipe === "left" ? 1 : -1)
+            }}
+            onError={onError}
+          />}
+        </div>
         {gallery.length > 1 && (
           <>
             <button
@@ -154,20 +165,17 @@ function LightboxDialog({
             </button>
           </>
         )}
+        <ImageZoomControls
+          handle={handle}
+          zoom={zoom}
+          testIdPrefix="attachment-lightbox"
+          className="absolute bottom-[calc(max(16px,env(safe-area-inset-bottom))+56px)] left-1/2 -translate-x-1/2"
+        />
         <div
           className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] left-1/2 flex w-fit max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-1 rounded-full py-1.5 pl-4 pr-1.5"
           style={{ background: "var(--material-thick-opaque)", boxShadow: "var(--shadow-overlay)" }}
         >
           <span className="min-w-0 truncate pr-2 text-[13px] font-medium text-[var(--text-primary)]">{image.name}</span>
-          <button
-            type="button"
-            data-testid="attachment-lightbox-zoom"
-            aria-label={zoom === 1 ? "Zoom in" : "Reset zoom"}
-            onClick={toggleZoom}
-            className="focus-outline grid size-10 flex-none place-items-center rounded-full text-[var(--text-secondary)] outline-none transition-transform duration-150 ease-out hover:bg-[var(--fill-secondary)] active:scale-[0.96]"
-          >
-            <ZoomIn size={16} aria-hidden />
-          </button>
           <OpenInTab image={image} href={newTabHref(image.url, media)} label={openInNewTabLabel} onOpened={onClose} />
           <SaveLink
             href={media.src ?? image.url}

@@ -56,41 +56,68 @@ function expectNoFramedContent(container: HTMLElement) {
   for (const tag of ['iframe', 'object', 'embed', 'script', 'frame']) expect(container.querySelector(tag), tag).toBeNull()
 }
 
-/** The picture inside the viewer zooms the way the lightbox it replaced did: pinch, ctrl-wheel, keys, double-click. */
+/** The picture inside the viewer is shown by the shared image viewer: wheel, pinch, drag, double tap, keys, buttons. */
 describe('the gateway file viewer zooms a picture', () => {
-  async function picture() {
+  async function picture(natural?: { natural: number; drawn: number }) {
     respond = () => served('png', 'image/png')
     render(<GatewayFileView file={file('shot.png')} embedded />)
     const image = (await screen.findByTestId('gateway-file-image')) as HTMLImageElement
-    image.setPointerCapture = () => { throw new DOMException('Synthetic pointer') }
+    if (natural) {
+      Object.defineProperty(image, 'naturalWidth', { configurable: true, value: natural.natural })
+      Object.defineProperty(image, 'offsetWidth', { configurable: true, value: natural.drawn })
+    }
+    // The zoom controls enable once the viewer code has loaded and handed over its handle.
+    await waitFor(() => expect((screen.getByTestId('gateway-file-zoom-in') as HTMLButtonElement).disabled).toBe(false))
     return image
   }
+  const zoomOf = (image: HTMLElement) => Number(image.dataset.zoom)
 
-  it('fits the picture to start with', async () => {
-    expect((await picture()).dataset.zoom).toBe('1')
+  it('fits the picture to start with, on the tab\'s own surface: no grey panel around it', async () => {
+    const image = await picture()
+    expect(image.dataset.zoom).toBe('1')
+    const view = screen.getByTestId('gateway-file-view')
+    expect(view.querySelector('[class*="bg-surface-secondary"], [class*="bg-[var(--bg-secondary)]"]')).toBeNull()
   })
 
-  it('pinches between fit and 4x as two pointers move apart and together', async () => {
+  it('zooms with the buttons, and fit puts it back', async () => {
     const image = await picture()
-    fireEvent.pointerDown(image, { pointerId: 1, clientX: 0, clientY: 0 })
-    fireEvent.pointerDown(image, { pointerId: 2, clientX: 100, clientY: 0 })
-    fireEvent.pointerMove(image, { pointerId: 2, clientX: 200, clientY: 0 })
-    expect(Number(image.dataset.zoom)).toBeGreaterThan(1)
-    fireEvent.pointerMove(image, { pointerId: 2, clientX: 1000, clientY: 0 })
-    expect(image.dataset.zoom).toBe('4')
-    fireEvent.pointerMove(image, { pointerId: 2, clientX: 50, clientY: 0 })
+    expect((screen.getByTestId('gateway-file-zoom-out') as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByTestId('gateway-file-zoom-fit') as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    await waitFor(() => expect(image.dataset.zoom).toBe('1.5'))
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    await waitFor(() => expect(image.dataset.zoom).toBe('2'))
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }))
+    await waitFor(() => expect(image.dataset.zoom).toBe('1.5'))
+    fireEvent.click(screen.getByRole('button', { name: 'Fit to window' }))
+    await waitFor(() => expect(image.dataset.zoom).toBe('1'))
+  })
+
+  it('goes to the picture\'s own size with Actual size: one picture pixel per screen pixel', async () => {
+    const image = await picture({ natural: 4000, drawn: 1000 })
+    fireEvent.load(image)
+    fireEvent.click(screen.getByRole('button', { name: 'Actual size' }))
+    await waitFor(() => expect(image.dataset.zoom).toBe('4'))
+    fireEvent.click(screen.getByRole('button', { name: 'Fit to window' }))
+    await waitFor(() => expect(image.dataset.zoom).toBe('1'))
+  })
+
+  it('leaves a picture that already fits at its own size where it is on Actual size', async () => {
+    const image = await picture({ natural: 24, drawn: 24 })
+    fireEvent.click(screen.getByRole('button', { name: 'Actual size' }))
+    await new Promise((resolve) => setTimeout(resolve, 300))
     expect(image.dataset.zoom).toBe('1')
   })
 
-  it('zooms on ctrl-wheel and keeps the browser from zooming the page; a plain wheel still scrolls', async () => {
+  it('zooms on the wheel, around the pointer, and keeps the page from scrolling or zooming', async () => {
     const image = await picture()
-    const plain = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -120, clientX: 10, clientY: 10 })
-    fireEvent(image, plain)
-    expect(image.dataset.zoom).toBe('1')
-    expect(plain.defaultPrevented).toBe(false)
+    const stage = screen.getByTestId('gateway-file-image-stage')
+    const wheel = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -120, clientX: 10, clientY: 10 })
+    fireEvent(stage, wheel)
+    await waitFor(() => expect(zoomOf(image)).toBeGreaterThan(1))
+    expect(wheel.defaultPrevented).toBe(true)
     const pinch = new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -120, clientX: 10, clientY: 10 })
-    fireEvent(image, pinch)
-    expect(Number(image.dataset.zoom)).toBeGreaterThan(1)
+    fireEvent(stage, pinch)
     expect(pinch.defaultPrevented).toBe(true)
   })
 
@@ -98,14 +125,15 @@ describe('the gateway file viewer zooms a picture', () => {
     const image = await picture()
     const stage = screen.getByTestId('gateway-file-image-stage')
     stage.focus()
+    expect(document.activeElement).toBe(stage)
     fireEvent.keyDown(stage, { key: '+' })
-    expect(image.dataset.zoom).toBe('1.5')
+    await waitFor(() => expect(image.dataset.zoom).toBe('1.5'))
     fireEvent.keyDown(stage, { key: '=' })
-    expect(image.dataset.zoom).toBe('2')
+    await waitFor(() => expect(image.dataset.zoom).toBe('2'))
     fireEvent.keyDown(stage, { key: '-' })
-    expect(image.dataset.zoom).toBe('1.5')
+    await waitFor(() => expect(image.dataset.zoom).toBe('1.5'))
     fireEvent.keyDown(stage, { key: '0' })
-    expect(image.dataset.zoom).toBe('1')
+    await waitFor(() => expect(image.dataset.zoom).toBe('1'))
   })
 
   it('leaves keys typed elsewhere alone: a tab beside a chat must not zoom on the composer\'s "-"', async () => {
@@ -115,43 +143,47 @@ describe('the gateway file viewer zooms a picture', () => {
     elsewhere.focus()
     fireEvent.keyDown(elsewhere, { key: '+' })
     fireEvent.keyDown(window, { key: '+' })
+    fireEvent.keyDown(document.body, { key: '+' })
+    await new Promise((resolve) => setTimeout(resolve, 300))
     expect(image.dataset.zoom).toBe('1')
     elsewhere.remove()
   })
 
-  it('toggles 2x on double-click, and pans by dragging once zoomed', async () => {
+  it('toggles 2x on a double tap or double click, and back to fit on the next', async () => {
     const image = await picture()
-    fireEvent.doubleClick(image)
-    expect(image.dataset.zoom).toBe('2')
-    fireEvent.pointerDown(image, { pointerId: 1, clientX: 20, clientY: 30 })
-    fireEvent.pointerMove(image, { pointerId: 1, clientX: 45, clientY: 65 })
-    fireEvent.pointerUp(image, { pointerId: 1, clientX: 45, clientY: 65 })
-    expect(image.style.transform).toBe('translate(25px, 35px) scale(2)')
-    fireEvent.doubleClick(image)
+    const stage = screen.getByTestId('gateway-file-image-stage')
+    const tap = () => {
+      fireEvent.pointerDown(stage, { pointerId: 1, clientX: 50, clientY: 50 })
+      fireEvent.pointerUp(stage, { pointerId: 1, clientX: 50, clientY: 50 })
+    }
+    tap()
+    await new Promise((resolve) => setTimeout(resolve, 100))
     expect(image.dataset.zoom).toBe('1')
-    expect(image.style.transform).toBe('translate(0px, 0px) scale(1)')
+    tap()
+    await waitFor(() => expect(image.dataset.zoom).toBe('2'))
+    tap()
+    tap()
+    await waitFor(() => expect(image.dataset.zoom).toBe('1'))
   })
 
-  it('snaps a drag at fit back to centre: there is nothing to pan to', async () => {
+  it('does not take a drag, or taps far apart, for a double tap', async () => {
     const image = await picture()
-    fireEvent.pointerDown(image, { pointerId: 1, clientX: 20, clientY: 30 })
-    fireEvent.pointerMove(image, { pointerId: 1, clientX: 120, clientY: 30 })
-    fireEvent.pointerUp(image, { pointerId: 1, clientX: 120, clientY: 30 })
-    expect(image.style.transform).toBe('translate(0px, 0px) scale(1)')
+    const stage = screen.getByTestId('gateway-file-image-stage')
+    fireEvent.pointerDown(stage, { pointerId: 1, clientX: 50, clientY: 50 })
+    fireEvent.pointerUp(stage, { pointerId: 1, clientX: 50, clientY: 50 })
+    fireEvent.pointerDown(stage, { pointerId: 2, clientX: 300, clientY: 300 })
+    fireEvent.pointerUp(stage, { pointerId: 2, clientX: 300, clientY: 300 })
+    fireEvent.pointerDown(stage, { pointerId: 3, clientX: 20, clientY: 20 })
+    fireEvent.pointerUp(stage, { pointerId: 3, clientX: 120, clientY: 20 })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(image.dataset.zoom).toBe('1')
   })
 
   it('names the stage a reader focuses to zoom: a labelled group, so its name is read out', async () => {
     const image = await picture()
     const stage = screen.getByRole('group', { name: 'shot.png, zoom with + and -' })
     expect(stage.contains(image)).toBe(true)
-  })
-
-  it('offers a zoom control for a reader with no pinch or keyboard', async () => {
-    const image = await picture()
-    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
-    expect(image.dataset.zoom).toBe('2')
-    fireEvent.click(screen.getByRole('button', { name: 'Reset zoom' }))
-    expect(image.dataset.zoom).toBe('1')
+    expect(stage.getAttribute('tabindex')).toBe('0')
   })
 })
 
