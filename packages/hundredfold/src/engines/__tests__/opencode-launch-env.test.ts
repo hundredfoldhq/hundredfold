@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { cleanEnv, localOpencodeLaunch, opencodeDiscoveryEnv, opencodeProcessEnv } from "../opencode-launch.js";
+import { cleanEnv, localOpencodeLaunch, opencodeDiscoveryEnv, opencodeProcessEnv, withSubagentsDenied } from "../opencode-launch.js";
 import { cleanupOpencodeSessionConfig } from "../opencode-mcp.js";
 import { discoverOpencodeModels } from "../../shared/opencode-discovery.js";
 import type { HundredfoldConfig } from "../../shared/config-types.js";
@@ -97,8 +97,8 @@ describe("OPENCODE_DISABLE_FFF", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("is set when disableFff is on and not when it is off", () => {
-    expect(opencodeProcessEnv({ disableFff: true })).toEqual({ OPENCODE_DISABLE_AUTOUPDATE: "1", OPENCODE_DISABLE_FFF: "1" });
-    expect(opencodeProcessEnv({ disableFff: false })).toEqual({ OPENCODE_DISABLE_AUTOUPDATE: "1" });
+    expect(opencodeProcessEnv({ disableFff: true, disableSubagents: false })).toEqual({ OPENCODE_DISABLE_AUTOUPDATE: "1", OPENCODE_DISABLE_FFF: "1" });
+    expect(opencodeProcessEnv({ disableFff: false, disableSubagents: false })).toEqual({ OPENCODE_DISABLE_AUTOUPDATE: "1" });
   });
 
   it("reaches a local run's env only when on", () => {
@@ -151,5 +151,55 @@ describe("opencodeDiscoveryEnv", () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("OPENCODE_CONFIG_CONTENT — the subagent tool denied", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  const content = (env: Record<string, string>) => JSON.parse(env.OPENCODE_CONFIG_CONTENT!) as Record<string, unknown>;
+
+  it("denies the tool under both of its names by default, and not when off", () => {
+    expect(content(opencodeProcessEnv({ disableFff: true }))).toEqual({ permission: { subagent: "deny", task: "deny" } });
+    expect(content(opencodeProcessEnv({ disableFff: true, disableSubagents: true }))).toEqual({ permission: { subagent: "deny", task: "deny" } });
+    expect(opencodeProcessEnv({ disableFff: true, disableSubagents: false }).OPENCODE_CONFIG_CONTENT).toBeUndefined();
+  });
+
+  it("reaches a local run's env, and is absent when off", () => {
+    expect(content(localOpencodeLaunch(baseOpts(), "sess-B", { disableFff: true, disableSubagents: true }).env).permission).toEqual({ subagent: "deny", task: "deny" });
+    expect(localOpencodeLaunch(baseOpts(), "sess-B", { disableFff: true, disableSubagents: false }).env.OPENCODE_CONFIG_CONTENT).toBeUndefined();
+  });
+
+  it("keeps the operator's inline config and lets its own permissions stand, but not for the subagent tool", () => {
+    vi.stubEnv("OPENCODE_CONFIG_CONTENT", JSON.stringify({ model: "p/m", permission: { bash: "deny", subagent: "allow", task: "allow" } }));
+
+    expect(content(cleanEnv("sess-B", { disableFff: true, disableSubagents: true }))).toEqual({ model: "p/m", permission: { bash: "deny", subagent: "deny", task: "deny" } });
+    // Off: the operator's value passes through untouched.
+    expect(content(cleanEnv("sess-B", { disableFff: true, disableSubagents: false })).permission).toEqual({ bash: "deny", subagent: "allow", task: "allow" });
+  });
+
+  it("turns a blanket permission string into a map and appends a closing deny to an OpenCode 2 rule list", () => {
+    const blanket = JSON.parse(withSubagentsDenied(JSON.stringify({ permission: "allow" }))) as Record<string, unknown>;
+    expect(blanket.permission).toEqual({ "*": "allow", subagent: "deny", task: "deny" });
+
+    const rules = [{ action: "subagent", resource: "*", effect: "allow" }];
+    const listed = JSON.parse(withSubagentsDenied(JSON.stringify({ permissions: rules }))) as { permissions: unknown[] };
+    // The list is ordered and the last rule wins, so the deny has to close it.
+    expect(listed.permissions).toEqual([...rules, { action: "subagent", resource: "*", effect: "deny" }]);
+  });
+
+  it("replaces a value opencode could not read", () => {
+    for (const bad of ["not json", "[1]", "null", "7"]) expect(JSON.parse(withSubagentsDenied(bad))).toEqual({ permission: { subagent: "deny", task: "deny" } });
+  });
+
+  it("is set on a remote process too, from Hundredfold's setting alone", () => {
+    vi.stubEnv("OPENCODE_CONFIG_CONTENT", JSON.stringify({ model: "gateway-only" }));
+    // A remote process's env is built without the gateway's own: nothing inherited is read.
+    expect(content(opencodeProcessEnv({ disableFff: true }))).toEqual({ permission: { subagent: "deny", task: "deny" } });
+  });
+
+  it("is left off a model-discovery run, which runs no agent", () => {
+    const cfg = { engines: { opencode: {} } } as unknown as HundredfoldConfig;
+    expect(opencodeDiscoveryEnv(cfg).OPENCODE_CONFIG_CONTENT).toBeUndefined();
   });
 });

@@ -33,7 +33,16 @@ describe('ShortcutOverlay', () => {
     expect(screen.getByText('N')).toBeTruthy()
   })
 
+  it('renders Ctrl for the primary modifier on Windows and Linux', () => {
+    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Win32')
+    render(<ShortcutOverlay shortcuts={shortcuts} onClose={vi.fn()} />)
+    expect(screen.getByText('Ctrl+W')).toBeTruthy()
+    expect(screen.queryByText('⌘W')).toBeNull()
+    vi.restoreAllMocks()
+  })
+
   it('renders modifier symbols', () => {
+    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel')
     render(<ShortcutOverlay shortcuts={shortcuts} onClose={vi.fn()} />)
     const badges = screen.getAllByText((_, el) => el?.textContent?.includes('⌘') ?? false)
     expect(badges.length).toBeGreaterThan(0)

@@ -152,12 +152,16 @@ export function releaseClaudeAuthAlert(scope: string): void {
   writeStore({ ...store, outages: { ...store.outages, [scope]: rest } });
 }
 
-/** The operator has been told about the outage that is open for this scope. */
-export function markClaudeAuthAlerted(scope: string, now: Date = new Date()): void {
+/**
+ * The operator has been told about the outage that is open for this scope. `quietForExpiry` says the telling was the
+ * expiry warning for that date, not a message about this outage (see `quietForExpiry` on the record).
+ */
+export function markClaudeAuthAlerted(scope: string, now: Date = new Date(), quietForExpiry?: number): void {
   const store = readStore();
   const outage = store.outages[scope];
   if (!outage) return;
-  writeStore({ ...store, outages: { ...store.outages, [scope]: { ...outage, alertedAt: now.toISOString() } } });
+  const alerted = { ...outage, alertedAt: now.toISOString(), ...(quietForExpiry === undefined ? {} : { quietForExpiry }) };
+  writeStore({ ...store, outages: { ...store.outages, [scope]: alerted } });
 }
 
 /**
@@ -220,29 +224,98 @@ function provenDeadVerdict(status: ClaudeCredentialStatus, scope: string, hostna
     + ` Launches are skipped until then; the next automatic re-probe is at ${recheckAt}.`;
 }
 
+/** The ledger key of the gateway's own default Claude login, whose warning predates per-login keys and keeps its slot. */
+export const DEFAULT_LOGIN_WARNING_KEY = "claude";
+
 /**
- * Take the one warning this refresh-token expiry gets. A later login moves the
- * expiry, which re-arms the warning for the new one.
+ * Take the one warning this login's expiry gets. A later login moves the
+ * expiry, which re-arms the warning for the new one. `key` names the login
+ * (the account key, `engine-account.ts`); the default Claude login keeps the
+ * single slot it always had, so an upgrade does not warn about an expiry the
+ * operator has already been told about.
  *
  * Claimed rather than merely asked: the marker must be written before delivery
  * (the 15-minute tick would otherwise re-send while the first is in flight),
  * but burning it on a dropped alert spends the only heads-up on nobody — so a
  * failed send releases it.
  */
-export function claimRefreshExpiryWarning(status: ClaudeCredentialStatus, now: Date = new Date()): boolean {
-  const expiresAt = status.refreshExpiresAt;
-  if (expiresAt === undefined || status.state === "refresh-expired" || status.state === "env") return false;
-  if (expiresAt - now.getTime() > CLAUDE_REFRESH_EXPIRY_WARNING_MS) return false;
+export function claimLoginExpiryWarning(key: string, expiresAt: number): boolean {
   const store = readStore();
-  if (store.refreshExpiryWarnedFor === expiresAt) return false;
-  writeStore({ ...store, refreshExpiryWarnedFor: expiresAt });
+  if (key === DEFAULT_LOGIN_WARNING_KEY) {
+    if (store.refreshExpiryWarnedFor === expiresAt) return false;
+    writeStore({ ...store, refreshExpiryWarnedFor: expiresAt });
+    return true;
+  }
+  if (store.loginExpiryWarnedFor?.[key] === expiresAt) return false;
+  writeStore({ ...store, loginExpiryWarnedFor: { ...store.loginExpiryWarnedFor, [key]: expiresAt } });
   return true;
 }
 
 /** The warning did not land: let the next tick announce this expiry again. */
-export function releaseRefreshExpiryWarning(status: ClaudeCredentialStatus): void {
+export function releaseLoginExpiryWarning(key: string, expiresAt: number): void {
   const store = readStore();
-  if (store.refreshExpiryWarnedFor !== status.refreshExpiresAt) return;
-  const { refreshExpiryWarnedFor: _dropped, ...rest } = store;
-  writeStore(rest);
+  if (key === DEFAULT_LOGIN_WARNING_KEY) {
+    if (store.refreshExpiryWarnedFor !== expiresAt) return;
+    const { refreshExpiryWarnedFor: _dropped, ...rest } = store;
+    writeStore(rest);
+    return;
+  }
+  if (store.loginExpiryWarnedFor?.[key] !== expiresAt) return;
+  const { [key]: _dropped, ...kept } = store.loginExpiryWarnedFor;
+  writeStore({ ...store, loginExpiryWarnedFor: kept });
+}
+
+/** Whether the operator has already been warned about this login's expiry: a second message about the same fact is noise. */
+export function isLoginExpiryWarned(key: string, expiresAt: number): boolean {
+  const store = readStore();
+  return (key === DEFAULT_LOGIN_WARNING_KEY ? store.refreshExpiryWarnedFor : store.loginExpiryWarnedFor?.[key]) === expiresAt;
+}
+
+/**
+ * The login of this Claude outage scope is past `expiresAt`, and the operator has been told so: a turn refused on it
+ * now is that same fact, not news. Recorded by the login watch, which reads every Claude login; the turn path cannot
+ * read a named profile's or a remote host's expiry for itself without a stat or an ssh call per failed turn.
+ */
+export function noteClaudeExpiryTold(scope: string, expiresAt: number): void {
+  const store = readStore();
+  if (store.expiryToldFor?.[scope] === expiresAt) return;
+  writeStore({ ...store, expiryToldFor: { ...store.expiryToldFor, [scope]: expiresAt } });
+}
+
+/** The scope's login is no longer past a told expiry (renewed, signed out, or the warning did not land). */
+export function clearClaudeExpiryTold(scope: string, expiresAt?: number): void {
+  const store = readStore();
+  const told = store.expiryToldFor?.[scope];
+  if (told === undefined || (expiresAt !== undefined && told !== expiresAt)) return;
+  const { [scope]: _dropped, ...kept } = store.expiryToldFor ?? {};
+  writeStore({ ...store, expiryToldFor: kept });
+}
+
+/** The told expiry this scope's login was last seen past, if any. */
+export function claudeExpiryTold(scope: string): number | undefined {
+  return readStore().expiryToldFor?.[scope];
+}
+
+/**
+ * Take the one "has expired" message this login's expiry gets. Kept apart from the heads-up (`claimLoginExpiryWarning`):
+ * "expires in 20 h" is not "it has stopped working", and the operator must hear the second when the date passes.
+ */
+export function claimLoginExpiredNotice(key: string, expiresAt: number): boolean {
+  const store = readStore();
+  if (store.loginExpiredToldFor?.[key] === expiresAt) return false;
+  writeStore({ ...store, loginExpiredToldFor: { ...store.loginExpiredToldFor, [key]: expiresAt } });
+  return true;
+}
+
+/** The "has expired" message did not land: let the next pass, or a refused turn, say it. */
+export function releaseLoginExpiredNotice(key: string, expiresAt: number): void {
+  const store = readStore();
+  if (store.loginExpiredToldFor?.[key] !== expiresAt) return;
+  const { [key]: _dropped, ...kept } = store.loginExpiredToldFor;
+  writeStore({ ...store, loginExpiredToldFor: kept });
+}
+
+/** Whether the operator has been told this login is past this expiry (not merely warned that it is coming). */
+export function isLoginExpiredTold(key: string, expiresAt: number): boolean {
+  return readStore().loginExpiredToldFor?.[key] === expiresAt;
 }

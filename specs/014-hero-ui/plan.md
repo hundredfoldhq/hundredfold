@@ -148,9 +148,15 @@ No violations; Complexity Tracking is empty.
   are ordered first in a group.
 - **D9 App tabs.** Singletons, closeable, not pinnable, first in their strip, drawn as an icon with
   the name shown when active or hovered. A new one opens in the focused pane.
-- **D10 Section state.** The rail selects a section (Chats, Consoles, or a page). The section
-  decides which sidebar shows (chat list, consoles list, none) and is shell state, not layout.
-  Picking a page opens or focuses its app tab; picking Chats or Consoles changes only the sidebar.
+- **D10 Section state.** The rail selects a section: Chats or Consoles, the two items with a sidebar
+  of their own. The section decides which sidebar shows (chat list or consoles list) and which of the
+  two items reads as current, and is shell state, not layout. A page (Todos, Org, ...) is not a
+  section: picking one only opens or focuses its app tab, so the sidebar and the current item stay
+  as they are, a folded sidebar stays folded, and focusing or closing tabs and Back and Forward
+  never hide it. Picking Chats or Consoles changes only the sidebar. A link or reload on a page
+  address opens on the sidebar last used, Chats when none was kept (the chat address is Chats;
+  Consoles has no address). The phone has no rail and is unchanged. (Revised from "a page has no
+  sidebar": picking a page used to drop the sidebar and shift the layout.)
 - **D18 Inspector open state** is a small per-session store (`localStorage` key
   `hundredfold-chat-inspector`, a map of session id to open), not layout tab state. The inspector
   belongs to a chat, not to the tab it is shown in, so U4 does not wait on U2's `tabState`.

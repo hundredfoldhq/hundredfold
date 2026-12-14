@@ -620,6 +620,20 @@ function openTargetGroup(layout: SplitLayout): LayoutGroup | null {
 }
 
 /**
+ * A chat the operator closed, put back: a tab of its own in the focused group, shown, where `openInFocusedGroup`
+ * would make it the preview that the next ordinary open replaces (and replace the preview already there).
+ * Reopening is a deliberate act, so the tab it brings back is kept.
+ */
+export function reopenChatTab(layout: SplitLayout, rawSessionId: string): SplitLayout {
+  const sessionId = rawSessionId.trim()
+  if (!sessionId || !isChatTabId(sessionId)) return layout
+  if (groupOfSession(layout, sessionId)) return focusSession(layout, sessionId)
+  const target = openTargetGroup(layout)
+  if (!target) return groupsOf(layout).length === 0 ? createSplitLayout([sessionId], sessionId) : appendSession(layout, sessionId)
+  return placeTab(layout, target.id, sessionId)
+}
+
+/**
  * The layout for a chat the route opened by itself (a deep link, the newest chat on a bare visit):
  * a lone preview tab, so the next ordinary open replaces it rather than growing a strip.
  */

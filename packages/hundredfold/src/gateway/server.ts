@@ -647,6 +647,8 @@ export async function startGateway(
     gatewayPort: () => port,
     // Read live, like `remote`: whether a local session asks Claude Code for readable thinking.
     thinkingSummaries: () => currentConfig.engines.claude.thinkingSummaries !== false,
+    // Read live too: whether Claude Code's own subagent tools are offered.
+    disableSubagents: () => currentConfig.engines.claude.disableSubagents !== false,
   });
 
   // Codex has two modes: headless `codex exec --json` for chat/default work
@@ -697,6 +699,7 @@ export async function startGateway(
     limits: () => currentConfig.engines.opencode?.server,
     bin: () => currentConfig.engines.opencode?.bin,
     disableFff: () => currentConfig.engines.opencode?.disableFff !== false,
+    disableSubagents: () => currentConfig.engines.opencode?.disableSubagents !== false,
     commandTimeoutMs: () => resolveCommandTimeoutMs(currentConfig.engines.opencode),
     accounts: opencodeAccountsReaderFor(() => currentConfig),
   });
@@ -707,6 +710,7 @@ export async function startGateway(
     gatewayPort: () => port,
     mode: () => opencodeMode(currentConfig.engines.opencode),
     disableFff: () => currentConfig.engines.opencode?.disableFff !== false,
+    disableSubagents: () => currentConfig.engines.opencode?.disableSubagents !== false,
     commandTimeoutMs: () => resolveCommandTimeoutMs(currentConfig.engines.opencode),
     // The declared accounts, staged as provider blocks on every launch path.
     accounts: opencodeAccountsReaderFor(() => currentConfig),
@@ -718,6 +722,7 @@ export async function startGateway(
     mode: () => opencodeMode(currentConfig.engines.opencode),
     bin: () => currentConfig.engines.opencode?.bin,
     disableFff: () => currentConfig.engines.opencode?.disableFff !== false,
+    disableSubagents: () => currentConfig.engines.opencode?.disableSubagents !== false,
     accounts: opencodeAccountsReaderFor(() => currentConfig),
     // The MCP set a turn of this session would get, so a server the terminal
     // starts is the one the next turn reuses rather than replaces.

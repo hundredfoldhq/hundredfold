@@ -90,21 +90,3 @@ export function claudeAuthRecoveredNotice(scope: string, outage: ClaudeAuthOutag
   ].join(", ") || "no turns reached it";
   return `✅ Claude authentication recovered on ${describeScope(scope, hostname)} after ${lasted} (since ${outage.since}): ${cost}.`;
 }
-
-/** The heads-up before the refresh token lapses — the one expiry that is
- *  predictable from the file and that no launch can fix. */
-export function claudeRefreshExpiryWarning(status: ClaudeCredentialStatus, hostname: string, now: Date = new Date()): string {
-  const expiresAt = status.refreshExpiresAt ?? now.getTime();
-  const remaining = expiresAt - now.getTime();
-  // Already past, while the access token on disk still happens to be live: the
-  // login works this minute and cannot be renewed, so it is a deadline that has
-  // gone, not one approaching. Saying "expires in 1 min" for it read as a clock
-  // still running.
-  const when = remaining > 0
-    ? `expires in ${describeDuration(remaining)}`
-    : `expired ${describeDuration(remaining)} ago and cannot be renewed`;
-  const deadline = remaining > 0 ? " before then," : " now,";
-  return `⚠️ The Claude login on ${hostname} ${when}`
-    + ` (${new Date(expiresAt).toISOString()}). Run \`claude auth login\` there as the gateway user${deadline}`
-    + " or every Claude turn and cron job will fail.";
-}

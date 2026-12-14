@@ -141,6 +141,9 @@ export interface OpencodeServerPoolDeps {
   /** `engines.opencode.disableFff`, read per spawn. Absent means on. A server
    *  already running keeps the environment it started with. */
   disableFff?: () => boolean;
+  /** `engines.opencode.disableSubagents`, read per acquire. Absent means on. Unlike
+   *  `disableFff`, a change replaces a warm server (see {@link serverFingerprint}). */
+  disableSubagents?: () => boolean;
   /** `engines.opencode.commandTimeoutMs`, resolved, read per spawn; absent or
    *  0: no ceiling (see opencode-command-timeout.ts). */
   commandTimeoutMs?: () => number;
@@ -203,14 +206,16 @@ export function idleCapForHost(limits: OpencodeServerConfig | undefined, hostKey
 /** Which server a spec needs. Covers everything the server is STARTED with:
  *  where it runs, which binary, and the MCP set (with the session's identity in
  *  it). Model and prompt are per turn and are not part of it. */
-export function serverFingerprint(spec: OpencodeServerSpec, accounts?: OpencodeAccountStaging): string {
+export function serverFingerprint(spec: OpencodeServerSpec, accounts?: OpencodeAccountStaging, subagentsAllowed = false): string {
   const where = isRemoteTarget(spec)
     ? { host: spec.remoteHost, user: spec.remoteUser ?? "", cwd: spec.remoteCwd ?? "" }
     : { cwd: spec.cwd, bin: resolveBin("opencode", spec.bin) };
   const mcp = buildOpencodeSessionConfig(spec.resolvedMcp) ?? null;
   // The accounts' provider ids, model lists and a short hash of each key, so a rotated key restarts the warm server. Added only when there are accounts, so a server with none keeps its fingerprint.
   const staged = accounts ? { accounts: accounts.fingerprint } : {};
-  return crypto.createHash("sha256").update(JSON.stringify({ where, mcp, ...staged })).digest("hex");
+  // The deny rides in the server's environment, so a server started the other way must be replaced. Added only when the subagent tool is allowed: the default keeps the fingerprint a server had before the setting existed.
+  const subagents = subagentsAllowed ? { subagents: "allowed" } : {};
+  return crypto.createHash("sha256").update(JSON.stringify({ where, mcp, ...staged, ...subagents })).digest("hex");
 }
 
 /** What a local server starts with: the gateway's scrubbed environment, the server's password, the staged config's path and each account's key variable. The last is set explicitly, since the staged config names it as `{env:<keyEnv>}`. */
@@ -440,7 +445,7 @@ export class OpencodeServerPool {
     kind: HoldKind,
     signal?: AbortSignal,
   ): Promise<OpencodeServer> {
-    const fingerprint = serverFingerprint(spec, this.deps.accounts?.({ sessionId, ...(spec.model ? { model: spec.model } : {}) }));
+    const fingerprint = serverFingerprint(spec, this.deps.accounts?.({ sessionId, ...(spec.model ? { model: spec.model } : {}) }), !this.disableSubagents());
     const fits = (server: OpencodeServer) => kind === "view" || server.fingerprint === fingerprint;
     for (;;) {
       const found = await this.fittingServer(sessionId, fits);
@@ -726,10 +731,14 @@ export class OpencodeServerPool {
     return this.deps.disableFff?.() ?? true;
   }
 
+  private disableSubagents(): boolean {
+    return this.deps.disableSubagents?.() ?? true;
+  }
+
   /** What Hundredfold's settings put on the server's process (opencode-launch.ts). */
   private processOptions(): OpencodeProcessOptions {
     const commandTimeoutMs = this.deps.commandTimeoutMs?.() ?? 0;
-    return { disableFff: this.disableFff(), ...(commandTimeoutMs > 0 ? { commandTimeoutMs } : {}) };
+    return { disableFff: this.disableFff(), disableSubagents: this.disableSubagents(), ...(commandTimeoutMs > 0 ? { commandTimeoutMs } : {}) };
   }
 
   /** What takes every account's key variable out of a process's inherited environment. */

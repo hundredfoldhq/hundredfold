@@ -60,6 +60,8 @@ export interface NativeVoiceStopInput {
 
 export interface HundredfoldNativeBridge {
   readonly runtime: "tauri"
+  /** The OS the shell runs on, as the shell knows it. Absent on a shell that predates it (the page then reads the browser's own signals). */
+  readonly platform?: "macos" | "windows" | "linux" | "ios" | "android"
   pair(input: { target: NativeGatewayTarget; code: string }): Promise<{ origin: string; device: { id: string; name: string } }>
   request(input: NativeRequestInput): Promise<NativeResponsePayload>
   stream(input: NativeStreamInput, onEvent: (event: NativeStreamEvent) => void): Promise<{ streamId: string }>

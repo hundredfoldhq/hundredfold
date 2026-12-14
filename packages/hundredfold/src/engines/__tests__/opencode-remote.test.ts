@@ -180,8 +180,8 @@ import type { EngineRunOpts } from "../../shared/types.js";
 const REMOTE_CONFIG = { root: "/srv/agents", mount: "/mnt/hundredfold-home" };
 const GATEWAY_PORT = 8722;
 
-function engine(gatewayPort = GATEWAY_PORT, disableFff?: () => boolean): OpencodeEngine {
-  return new OpencodeEngine({ remote: () => REMOTE_CONFIG, gatewayPort: () => gatewayPort, ...(disableFff ? { disableFff } : {}) });
+function engine(gatewayPort = GATEWAY_PORT, disableFff?: () => boolean, disableSubagents?: () => boolean): OpencodeEngine {
+  return new OpencodeEngine({ remote: () => REMOTE_CONFIG, gatewayPort: () => gatewayPort, ...(disableFff ? { disableFff } : {}), ...(disableSubagents ? { disableSubagents } : {}) });
 }
 
 function runOpts(over: Partial<EngineRunOpts> = {}): EngineRunOpts {
@@ -327,7 +327,20 @@ describe("OpencodeEngine — a remote employee's turn runs on the other machine"
 
     await engine().run(runOpts());
 
-    expect(remoteCommand()).not.toContain("OPENCODE_CONFIG");
+    // The variable the staged file travels in, not OPENCODE_CONFIG_CONTENT (the subagent deny, which rides every remote process).
+    expect(remoteCommand()).not.toMatch(/OPENCODE_CONFIG=/);
+  });
+
+  it("denies opencode's subagent tool on the remote process", async () => {
+    await engine().run(runOpts());
+
+    expect(remoteCommand()).toContain(`OPENCODE_CONFIG_CONTENT='{"permission":{"subagent":"deny","task":"deny"}}'`);
+  });
+
+  it("leaves the subagent tool alone on the remote process when the setting is off", async () => {
+    await engine(GATEWAY_PORT, undefined, () => false).run(runOpts());
+
+    expect(remoteCommand()).not.toContain("OPENCODE_CONFIG_CONTENT");
   });
 
   it("sources the 0600 env file instead of putting secrets on the command line", async () => {

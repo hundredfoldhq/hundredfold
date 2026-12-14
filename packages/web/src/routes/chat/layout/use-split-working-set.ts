@@ -23,6 +23,8 @@ import {
   normalizeLayout,
   openDocTab,
   openNewChatTab,
+  openStandaloneTab,
+  reopenChatTab,
   openInFocusedGroup,
   keepTab,
   placeTab,
@@ -34,7 +36,7 @@ import {
   type SplitLayout,
 } from './split-layout'
 import { loadSplitLayout, persistSplitLayout } from './split-layout-storage'
-import { closeAllUnpinned, closeUserTab, pinTab, unpinTab } from './pinned-tabs'
+import { closeAllUnpinned, closeUserTab, isPinned, pinTab, unpinTab } from './pinned-tabs'
 import { fileTabId, type FileTabRef } from './file-tab'
 import { viewTabId, type ViewTabRef } from './view-tab'
 import { isChatTabId, isNewChatTabId, todoTabId } from './tab-kind'
@@ -49,6 +51,7 @@ import { applySplitDrop, type SplitDropContext } from './split-drop'
 import type { SplitDropHit } from './split-geometry'
 import { withOpenedFrom } from './tab-groups'
 import { snapLayout, type SnapId } from './layout-snap'
+import { closedTabs } from './closed-tabs'
 
 /** The most panes this window shows (grid-layout.ts capForViewport), with the chat list's width taken out. */
 export function viewportCap(): number {
@@ -255,7 +258,10 @@ function useSplitControls(
   const place = useCallback((groupId: string, sessionId: string, index: number) => {
     setLayout((current) => placeTab(project(current), groupId, sessionId, index))
   }, [project, setLayout])
-  const close = useCallback((sessionId: string) => setLayout((current) => closeUserTab(current, sessionId)), [setLayout])
+  const close = useCallback((sessionId: string) => {
+    if (groupOfSession(layout, sessionId) && !isPinned(layout, sessionId)) closedTabs.remember(sessionId)
+    setLayout((current) => closeUserTab(current, sessionId))
+  }, [layout, setLayout])
   const closeAll = useCallback(() => setLayout((current) => closeAllUnpinned(current)), [setLayout])
   const keep = useCallback((sessionId: string) => setLayout((current) => keepTab(current, sessionId)), [setLayout])
   const pin = useCallback((tabId: string) => setLayout((current) => pinTab(current, tabId)), [setLayout])
@@ -331,6 +337,36 @@ function useTabOpeners(
   return { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, openRoute, setTabState }
 }
 
+/** What bringing a closed tab back asks of the page: a chat is the route's to open, any other tab is already shown. */
+export type ReopenResult = { kind: 'chat'; sessionId: string } | { kind: 'tab'; tabId: string }
+
+/**
+ * The closed-tab history's two ends: a tab closed by the operator goes on it (`noteClosed`, for the closes that
+ * do not pass through `split.close`), and `reopenClosed` takes the newest back off. `canOpenChat` says which chats
+ * still exist. A chat is handed back for the page to open as it opens any chat (the route and the layout follow);
+ * a document is put back beside the chat in view, or in a pane of its own when no chat is.
+ */
+function useClosedTabControls(shown: SplitLayout, project: (layout: SplitLayout) => SplitLayout, setLayout: Dispatch<SetStateAction<SplitLayout>>) {
+  const noteClosed = useCallback((tabId: string) => {
+    if (groupOfSession(shown, tabId) && !isPinned(shown, tabId)) closedTabs.remember(tabId)
+  }, [shown])
+  const reopenClosed = useCallback((canOpenChat: (sessionId: string) => boolean): ReopenResult | null => {
+    const tabId = closedTabs.take((id) => !groupOfSession(shown, id) && (!isChatTabId(id) || canOpenChat(id)))
+    if (!tabId) return null
+    if (isChatTabId(tabId)) {
+      setLayout((current) => reopenChatTab(project(current), tabId))
+      return { kind: 'chat', sessionId: tabId }
+    }
+    setLayout((current) => {
+      const before = project(current)
+      const beside = openDocTab(before, null, tabId)
+      return beside === before ? openStandaloneTab(before, tabId) : beside
+    })
+    return { kind: 'tab', tabId }
+  }, [project, setLayout, shown])
+  return { noteClosed, reopenClosed }
+}
+
 /**
  * useChatWorkingSet's contract ({ state, add, focus, remove }) over the split layout, plus its
  * own controls, so the page's URL sync, eviction and phone path keep reading a working set
@@ -366,6 +402,7 @@ export function useSplitWorkingSet(
   useForgetClosedBoardTabs(layout)
   /** Tabs brought in from outside the layout (the phone's old list of chats), by an edit that adds them and moves nothing. */
   const adoptTabs = useCallback((edit: (layout: SplitLayout) => SplitLayout) => setLayout(edit), [])
+  const { noteClosed, reopenClosed } = useClosedTabControls(shown, project, setLayout)
 
-  return { state, add, focus, remove, drop, split, afterRemove, openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, openRoute, setTabState, adoptRouteChat, adoptTabs, releaseCommitted, hydrated }
+  return { state, add, focus, remove, drop, split, afterRemove, openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, openRoute, setTabState, adoptRouteChat, adoptTabs, noteClosed, reopenClosed, releaseCommitted, hydrated }
 }

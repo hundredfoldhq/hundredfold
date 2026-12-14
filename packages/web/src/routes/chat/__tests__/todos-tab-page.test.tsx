@@ -156,8 +156,8 @@ describe('the Todos tab on the chat page', () => {
   describe('the nav', () => {
     const current = (name: string) => railLink(name).getAttribute('aria-current')
 
-    // The rail's current item is the section it picked (plan D10), which a focus elsewhere does not move.
-    it('marks the section the rail picked, whatever tab is focused after', async () => {
+    // The rail's current item is the sidebar's section (plan D10): a page never takes it, nor does a focus elsewhere.
+    it('keeps Chats current when the Todos tab opens, and whatever tab is focused after', async () => {
       seedLayout([{ tabs: ['a'] }, { tabs: ['todos:'] }])
       renderRoute('/?session=a')
       await waitFor(() => expect(todosPanes()).toHaveLength(1))
@@ -165,20 +165,22 @@ describe('the Todos tab on the chat page', () => {
       expect(current('Todos')).toBeNull()
 
       fireEvent.click(railLink('Todos'))
-      await waitFor(() => expect(current('Todos')).toBe('page'))
       await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/todos'))
+      expect(current('Chat')).toBe('page')
+      expect(current('Todos')).toBeNull()
 
       fireEvent.click(document.querySelector('[data-chat-pane-session="a"]')!)
       await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/?session=a'))
-      expect(current('Todos')).toBe('page')
-      expect(current('Chat')).toBeNull()
+      expect(current('Chat')).toBe('page')
+      expect(current('Todos')).toBeNull()
     })
 
-    it('picks Chats from the Todos tab without moving a tab or the address', async () => {
+    it('opens on Chats at the Todos address, and picking Chats there moves no tab and not the address', async () => {
       seedLayout([{ tabs: ['a'] }, { tabs: ['todos:'] }])
       renderRoute('/todos')
       await waitFor(() => expect(todosPanes()).toHaveLength(1))
-      await waitFor(() => expect(current('Todos')).toBe('page'))
+      expect(current('Chat')).toBe('page')
+      expect(current('Todos')).toBeNull()
 
       fireEvent.click(railLink('Chat'))
 
