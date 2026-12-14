@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useRef } from "react"
 import { NavRibbon } from "./pill-nav"
 import { MobileTabBar } from "./chat/mobile-tab-bar"
 import { StatusBar } from "./status-bar"
@@ -8,6 +8,8 @@ import { cn } from "@/lib/utils"
 import { useOnboarding } from "@/hooks/use-onboarding"
 import { runAfterLoad, useLoadDeferredMount } from "@/hooks/use-idle-mount"
 import { SearchOverlayProvider, useSearchOverlay } from "./search-overlay-context"
+import { CommandDispatcher } from "./command-dispatcher"
+import { AppCommands } from "./app-commands"
 import { useMember } from "@/hooks/use-principal"
 import { useInTab } from "./shell/in-tab"
 // A board member's frame is its own chunk: the operator never loads it.
@@ -21,45 +23,31 @@ const GlobalSearch = lazy(() => loadGlobalSearch().then(m => ({ default: m.Globa
 const LiveStreamWidget = lazy(() => loadLiveStreamWidget().then(m => ({ default: m.LiveStreamWidget })))
 const OnboardingWizard = lazy(() => loadOnboardingWizard().then(m => ({ default: m.OnboardingWizard })))
 
-function isCommandPaletteShortcut(e: KeyboardEvent): boolean {
-  return (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k"
-}
-
 function DeferredGlobalSearch() {
-  const { request } = useSearchOverlay()
-  const [shortcutOpen, setShortcutOpen] = useState(false)
-  const mounted = shortcutOpen || request !== null
+  const { request, notifyClosed } = useSearchOverlay()
+  const mounted = request !== null
 
-  // Warm the Cmd-K chunk, but only well after load so the fetch stays out of
+  // Warm the palette chunk, but only well after load so the fetch stays out of
   // the first-paint / pre-interaction waterfall. A key press before this fires
-  // still opens instantly — the keydown handler mounts (and imports) on demand.
+  // still opens instantly — the request mounts (and imports) on demand.
   useEffect(() => runAfterLoad(() => {
     void loadGlobalSearch()
   }), [])
 
-  useEffect(() => {
-    if (mounted) return
-    function handleKeyDown(e: KeyboardEvent) {
-      if (!isCommandPaletteShortcut(e)) return
-      e.preventDefault()
-      setShortcutOpen(true)
-    }
-    window.addEventListener("keydown", handleKeyDown)
-    return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [mounted])
-
   if (!mounted) return null
 
-  // Every openSearch call remounts the palette so it re-enters with the scope
-  // and seed it asked for. Once open the palette owns its own state — Cmd-K
-  // included — so there is nothing to carry across requests.
+  // Every openSearch call remounts the palette so it re-enters with the mode,
+  // scope and seed it asked for. Once open the palette owns its own state;
+  // the keys that open and close it are commands (app-commands.tsx).
   return (
     <Suspense fallback={null}>
       <GlobalSearch
-        key={request?.id ?? "shortcut"}
+        key={request.id}
         initialOpen
-        initialScope={request?.scope}
-        initialQuery={request?.query}
+        initialMode={request.mode}
+        initialScope={request.scope}
+        initialQuery={request.query}
+        onClosed={notifyClosed}
       />
     </Suspense>
   )
@@ -158,6 +146,9 @@ function OperatorPageLayout({ children, chromeless, hideMobileTabBar }: { childr
   const coarsePointer = useCoarsePointer()
   return (
     <SearchOverlayProvider>
+      {/* The app's one keyboard dispatcher and the commands the shell itself owns. */}
+      <CommandDispatcher />
+      <AppCommands />
       <div data-shell="root" className="flex h-dvh overflow-hidden bg-background">
         <DeferredGlobalSearch />
         {/* Global desktop nav rail (hidden < lg from inside NavRibbon). Sibling of

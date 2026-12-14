@@ -1,0 +1,65 @@
+# Keyboard shortcuts and the command palette
+
+Every shortcut is a **command**. One catalog (`packages/web/src/lib/commands/catalog.ts`) names each
+command and the keys that run it; the keyboard dispatcher, the `?` card, Settings → Keyboard Shortcuts, the
+palette and the desktop app's menu all read that one list. The behaviour behind a command is registered by
+whichever part of the app owns it (`useRegisterCommands`), and a command with nothing registered, or one that
+is disabled, is left out of the palette and its key does nothing.
+
+`Mod` is Command on macOS and Control on Windows and Linux. A **chord** is two keys in turn: press the
+first, release, then press the second. While a chord waits, the app says so ("Ctrl+K was pressed. Waiting
+for the second key…"); an unknown second key cancels it and does nothing else.
+
+## Desktop app and browser
+
+| Command | Desktop app | Browser |
+|---|---|---|
+| Show All Commands | Mod+Shift+P, F1 | F1 |
+| Quick Open (search everything) | Mod+P | Mod+K |
+| Keyboard Shortcuts | `?`, Mod+K Mod+S | `?`, Mod+K Mod+S |
+| Open Settings | Mod+, | Mod+, |
+| Toggle Sidebar | Mod+B, Mod+Alt+S | Mod+B, Mod+Alt+S |
+| Split Right | Mod+\ | Mod+\ |
+| Focus Pane Left / Right | Mod+K Mod+← / → | Mod+K Mod+← / → |
+| Close All Tabs | Mod+K Mod+W | not bound |
+| Close Other Tabs | not bound | not bound |
+| New Tab, Reopen Closed Tab | Mod+T, Mod+Shift+T | not bound: the browser keeps them |
+| Close Tab | Mod+W | Mod+W (a browser keeps it for its own tab, so it rarely reaches the page) |
+| Next / Previous Tab | Ctrl+Tab, Ctrl+Shift+Tab, Mod+Shift+], Mod+Shift+[ | Mod+Shift+], Mod+Shift+[ |
+| Go to Tab 1–8, Last Tab | Mod+1 … Mod+8, Mod+9, Mod+Alt+1 … Mod+Alt+9 | Mod+Alt+1 … Mod+Alt+9 |
+| Reload Window | Mod+R | not offered |
+| Switch Gateway | palette only | not offered |
+| New Chat, Next / Previous Session, Next Employee, Copy Chat, Delete Session, Focus Chat | `N`, `J`, `K`, `E`, `C`, Backspace or Delete, `/` | the same |
+
+Single plain keys (`N`, `J`, `?` and the rest) are ignored while a text field has the focus. Keys with a
+modifier, F1 and Escape work from a composer or any other field.
+
+In a browser, **Mod+K opens Quick Open and also starts a chord**: pressing a chord's second key before
+typing anything closes the palette and runs the chord (so Mod+K Mod+S shows the shortcut card; pressing Mod+K a second time closes the palette and leaves the chord armed again). Any other key
+ends the chord and goes to the palette. On the desktop app Mod+K is only the chord prefix. Mod+K Mod+W cannot
+work in a browser, because the browser keeps Mod+W. Mod+P (print) and Mod+Shift+P (a private window in Firefox)
+are never bound in a browser.
+
+The embedded terminal keeps its own Ctrl keys. Mod+K, Mod+B, Mod+\ and the rest yield to it off macOS (the page's check; on Windows this has not been run); the
+desktop app's tab keys, Mod+P, Mod+Shift+P and F1 win there, as the tab keys do in a browser's tab strip.
+
+Palette-only commands (Todo: Assign…, Todo: Move…, Todo: New…, Cron: Run Now…, Switch Gateway, Close Other
+Tabs) have no key.
+
+## The desktop menu
+
+Single-key commands are also menu accelerators (Show All Commands, Quick Open and the tab keys everywhere; Toggle Sidebar, Split Right and
+Settings on macOS only, because Ctrl+B and Ctrl+\ are the terminal's keys elsewhere and the menu would take them before the page can yield), because a native menu sees a key before the page does and on macOS the stock
+Window menu would take Cmd+W. A menu toolkit has no chords, so Close All Tabs, Close Other Tabs and Keyboard
+Shortcuts are menu items with no accelerator; the page owns the chords. A menu activation reaches the page
+as a `hundredfold:menu-shortcut` event naming the command. While a chord is waiting, a menu event that
+completes it counts as its second key and the menu's own action does not run (this is how Cmd+K Cmd+W works
+on macOS, where Cmd+W never reaches the page as a key). The page ignores the same command arriving from the
+other source within 150 ms, so a platform that delivers a key to both the menu and the page does not act twice.
+
+## Not yet checked
+
+These browser bindings are **assumed to be deliverable to the page, not yet checked live** in Chrome and
+Firefox (part D of the command-palette work does that, and this table is corrected from it): F1, Mod+K
+(Firefox uses it to focus the search bar), Mod+B (Firefox toggles the bookmarks sidebar), Mod+, , Mod+\,
+Mod+Alt+S, Mod+Shift+] and [. Mod+T, Mod+Shift+T, Ctrl+Tab and Mod+1–9 are reserved by browsers and are not bound there; Mod+W is bound but a browser keeps it. On Windows the double delivery of a menu key and a page key has not been run.

@@ -8,7 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { usePins, useTogglePin } from '@/hooks/use-pins'
 import { openExternal } from '@/platform'
 import { isNativeShell } from '@/lib/app-shell'
-import { SHORTCUT_CATALOG, formatShortcutKeys } from '@/lib/shortcut-catalog'
+import { commandMeta, currentHost, formatKeybinding, keybindingsFor } from '@/lib/commands'
 import type { ViewMode } from '@/lib/view-mode'
 
 const EMPTY_PINS = new Set<string>()
@@ -136,12 +136,13 @@ export function ChatHeaderMenu(props: ChatHeaderMenuProps) {
 
 /** The close a lone pane has no title bar for. Its key is shown where it is live: a browser keeps ⌘W for its own tab. */
 function CloseTabItem({ onClose }: { onClose: () => void }) {
-  const meta = isNativeShell() ? SHORTCUT_CATALOG.find((candidate) => candidate.id === 'close-tab') : undefined
+  const meta = isNativeShell() ? commandMeta('close-tab') : undefined
+  const binding = meta ? keybindingsFor(meta, currentHost())[0] : undefined
   return (
     <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={onClose}>
       <X aria-hidden />
       <span className="flex-1">Close tab</span>
-      {meta && <kbd className="font-mono text-caption2 text-[var(--text-quaternary)]">{formatShortcutKeys(meta)}</kbd>}
+      {binding && <kbd className="font-mono text-caption2 text-[var(--text-quaternary)]">{formatKeybinding(binding)}</kbd>}
     </DropdownMenuItem>
   )
 }

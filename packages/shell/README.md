@@ -113,7 +113,11 @@ Linux**; the shell tells the page which OS it is (`window.__HUNDREDFOLD_NATIVE__
 | Mod+Shift+W | closes the window |
 
 All of them work with the cursor in the message composer or any other field. Each key is
-also a menu accelerator (File and Tabs menus, `src/shortcuts.rs`): a native menu sees a key
+also a menu accelerator (File and Tabs menus, `src/shortcuts.rs`), as are the palette's single-key
+commands (Show All Commands Cmd/Ctrl+Shift+P, Quick Open Cmd/Ctrl+P, Toggle Sidebar, Split Right and
+Settings, in the View, File and application menus); a command whose key is a chord (Close All Tabs,
+Keyboard Shortcuts) is a menu item with no accelerator, and the page's keyboard dispatcher owns the
+chord (`docs/keyboard-shortcuts.md`). A native menu sees a key
 before the page does (on macOS the stock Window menu would take Cmd+W to close the window),
 and a menu activation reaches the page as a `hundredfold:menu-shortcut` event that runs the
 same action as the key. On Linux, GTK keeps Ctrl+Shift+Tab for moving focus and never gives
