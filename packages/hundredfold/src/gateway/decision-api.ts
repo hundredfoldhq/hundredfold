@@ -44,34 +44,36 @@ async function readBody(req: IncomingMessage, res: ServerResponse): Promise<Reco
 type Handler = (req: IncomingMessage, res: ServerResponse, identity: CallerIdentity, id: string) => Promise<void>;
 
 const OPERATOR: DecisionReader = { kind: "operator" };
+/** The asking session reads its own decision as an agent: the same wire, but it can never answer. */
+const AGENT: DecisionReader = { kind: "agent" };
 
 /** Run a service call that returns a row; answer its refusal, or the decision, as the reader sees it. */
-async function respond(req: IncomingMessage, res: ServerResponse, status: number, run: (body: Record<string, unknown>) => DecisionRow): Promise<void> {
+async function respond(req: IncomingMessage, res: ServerResponse, status: number, reader: DecisionReader, run: (body: Record<string, unknown>) => DecisionRow): Promise<void> {
   const body = await readBody(req, res);
   if (!body) return;
   try {
-    json(res, { decision: toWire(initDb(), run(body), OPERATOR) }, status);
+    json(res, { decision: toWire(initDb(), run(body), reader) }, status);
   } catch (error) {
     if (!(error instanceof DecisionError)) throw error;
-    sendDecisionError(res, error, OPERATOR);
+    sendDecisionError(res, error, reader);
   }
 }
 
 const ask: Handler = async (req, res, identity) => {
   if (identity.kind !== "session") return json(res, { error: "only a verified agent session can ask a decision", code: "decision_session_only" }, 403);
-  await respond(req, res, 201, (body) => askDecision(identity.callerId, body).row);
+  await respond(req, res, 201, AGENT, (body) => askDecision(identity.callerId, body).row);
 };
 
 const withdraw: Handler = async (req, res, identity, id) => {
   if (identity.kind !== "session") return json(res, { error: "only the session that asked a decision can withdraw it", code: "decision_not_asker" }, 403);
-  await respond(req, res, 200, () => withdrawDecision(id, identity.callerId));
+  await respond(req, res, 200, AGENT, () => withdrawDecision(id, identity.callerId));
 };
 
 const answer: Handler = async (req, res, identity, id) => {
   if (identity.kind === "unauthenticated") return json(res, { error: UNIDENTIFIED_TOOL_CALL_ERROR }, 403);
   // Any agent, verified or not, is refused: a decision is answered by a person.
   if (identity.kind !== "operator") return json(res, { error: "agents cannot answer decisions; a person does", code: "decision_agents_cannot_answer" }, 403);
-  await respond(req, res, 200, (body) => answerDecision(id, { kind: "operator" }, body).row);
+  await respond(req, res, 200, OPERATOR, (body) => answerDecision(id, { kind: "operator" }, body).row);
 };
 
 const read: Handler = async (_req, res, identity, id) => {

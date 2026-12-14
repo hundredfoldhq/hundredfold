@@ -210,7 +210,7 @@ function memberWaitingOn(waitingOn: readonly string[] | undefined, viewer: Viewe
 /** One compact board row for a member. */
 function memberCompact(item: WorkItem, extras: CompactExtras, viewer: Viewer): Record<string, unknown> {
   // `sessionRef` is a session field: removed, not nulled.
-  const { sessionRef: _sessionRef, waitingOn, ...row } = compactWorkItem(item, extras, decisionReaderOf(viewer, item));
+  const { sessionRef: _sessionRef, waitingOn, ...row } = compactWorkItem(item, extras, () => decisionReaderOf(viewer, item));
   return {
     ...row,
     ...memberWaitingOn(waitingOn as string[] | undefined, viewer),
@@ -441,7 +441,7 @@ export function memberDetailPayload(viewer: Viewer, item: WorkItem): Record<stri
     // The reason a blocked Todo states. A member who reads this Todo reads its comments above, so the blocker comment's
     // text is theirs too; who stated it goes through the same actor rule as every other author.
     blockReason: memberBlockReason(item, viewer),
-    ...openDecisionField(item, decisionReaderOf(viewer, item)),
+    ...openDecisionField(item, () => decisionReaderOf(viewer, item)),
     ...stop,
     ...memberWaitingOn(dependencyWaitOn(item.id), viewer),
   };

@@ -388,7 +388,7 @@ import { resolveScopedCaller } from "./department-scope/caller.js";
 import { choosesAccount, namesClaudeProfile, namesOwnLogin, resolvePrimaryEngine } from "../sessions/primary-profile.js";
 import { handleDepartmentsApi } from "./departments-api.js";
 import { getWorkItemSprint } from "../work-items/sprints.js";
-import { workItemPageFor } from "./work-item-sprint-scope.js";
+import { decisionReaderOfHeaders, workItemPageFor } from "./work-item-sprint-scope.js";
 import { readCreateSprint } from "./work-item-create-sprint.js";
 import { mayOrganiseTags, mayRetagTodo } from "./work-item-standing.js";
 import { handleBoardWalkApi } from "./board-walk-api.js";
@@ -2459,7 +2459,7 @@ export async function handleApiRequest(
         const workItems = getWorkItems(ids);
         const eventsById = listWorkItemEventsForItems(workItems.map((item) => item.id));
         return json(res, {
-          workItems: workItems.map((item) => openWorkItemPayload(item, eventsById.get(item.id) ?? [])),
+          workItems: workItems.map((item) => openWorkItemPayload(item, eventsById.get(item.id) ?? [], decisionReaderOfHeaders(req.headers))),
         });
       }
       const parsedQuery = readWorkItemQueryParams(url);
@@ -2637,7 +2637,7 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       const item = getWorkItem(params.id);
       if (!item) return notFound(res);
-      return json(res, fullWorkItemPayload(item));
+      return json(res, fullWorkItemPayload(item, decisionReaderOfHeaders(req.headers)));
     }
 
     // PATCH /api/work-items/:id — the metadata pen. Authority is per-field and
@@ -3138,7 +3138,7 @@ export async function handleApiRequest(
         else offset = value;
       }
       const page = listComments(params.id, { limit, offset });
-      return json(res, { ...outwardCommentPage(page), limit, offset });
+      return json(res, { ...outwardCommentPage(page, decisionReaderOfHeaders(req.headers)), limit, offset });
     }
 
     // POST /api/work-items/:id/comments — add a comment (single-level threading).

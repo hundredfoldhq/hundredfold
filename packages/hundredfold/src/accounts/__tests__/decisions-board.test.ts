@@ -100,6 +100,27 @@ describe("who may answer a Todo decision", () => {
     await h.operator("PUT", `/api/work-items/${item.id}/status`, { status: "executing" });
   });
 
+  it("an agent reads the decision as an agent: the operator's wire, but it can never answer", async () => {
+    const { item, session } = executingTodo("Agent reads");
+    const asked = await ask(session.id, { workItemId: item.id });
+    expect(asked.body.decision.viewer).toEqual({ canAnswer: false, reason: "Agents can't answer decisions" });
+    const id = asked.body.decision.id as string;
+
+    const asAgent = (await h.request("GET", `/api/work-items/${item.id}`, { headers: headersOf(session.id) })).body;
+    expect(asAgent.openDecision).toMatchObject({ id, state: "open", viewer: { canAnswer: false, reason: "Agents can't answer decisions" }, asker: { sessionId: session.id } });
+    const comment = asAgent.comments.comments.find((c: any) => c.decision);
+    expect(comment.decision.viewer).toEqual({ canAnswer: false, reason: "Agents can't answer decisions" });
+    const comments = (await h.request("GET", `/api/work-items/${item.id}/comments`, { headers: headersOf(session.id) })).body;
+    expect(comments.comments.find((c: any) => c.decision).decision.viewer.canAnswer).toBe(false);
+    const listed = (await h.request("GET", `/api/work-items?ids=${item.id}`, { headers: headersOf(session.id) })).body;
+    expect(listed.workItems[0].openDecision.viewer.canAnswer).toBe(false);
+
+    // The operator, on the same Todo, may.
+    const asOperator = (await h.operator("GET", `/api/work-items/${item.id}`)).body;
+    expect(asOperator.openDecision.viewer).toEqual({ canAnswer: true });
+    await h.operator("PUT", `/api/work-items/${item.id}/status`, { status: "executing" });
+  });
+
   it("a chat decision is the operator's alone: a member is refused whatever their role", async () => {
     const session = registry.createSession({ engine: "claude", source: "web", sourceRef: `alice:${Math.random()}`, employee: "alice", connector: "web" });
     const id = (await ask(session.id)).body.decision.id as string;

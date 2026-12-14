@@ -50,6 +50,8 @@ export interface DecisionRow {
 /** Who is reading a decision: it decides `viewer` and how an answerer is named. */
 export type DecisionReader =
   | { kind: "operator" }
+  /** A session (an agent): sees what the operator sees, but never answers. */
+  | { kind: "agent" }
   | { kind: "member"; userId: string; /** Owner of the Todo's board: the only role that may answer. */ boardOwner: boolean };
 
 export interface DecisionViewer {
@@ -81,6 +83,8 @@ export type DecisionWire = {
   createdAt: string;
   viewer: DecisionViewer;
 };
+
+export const AGENTS_CANNOT_ANSWER_REASON = "Agents can't answer decisions";
 
 export const DECISION_ID_PATTERN = /^dec_[0-9a-f]{12}$/;
 

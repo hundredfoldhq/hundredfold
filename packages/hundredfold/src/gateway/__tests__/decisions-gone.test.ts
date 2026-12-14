@@ -124,4 +124,37 @@ describe("a Todo decision whose asker is gone", () => {
     expect(service.redeliverPendingOwnerAnswers(h.context)).toBe(0);
     expect(ownerSessions(item.id)).toHaveLength(1);
   });
+
+  describe("the boot sweep leaves an answer alone once it is not worth delivering", () => {
+    async function answeredUndelivered(title: string) {
+      const { item, session } = h.executingTodo("alpha", title);
+      const id = (await h.ask(session.id, { workItemId: item.id })).body.decision.id as string;
+      deleteAsker(session.id);
+      service.setDecisionContextProvider(undefined);
+      expect((await h.answer(id, { option: 1 })).status).toBe(200);
+      service.setDecisionContextProvider(() => h.context);
+      expect(h.rowOf(id)!.delivered_to).toBeNull();
+      return { item, id };
+    }
+
+    it("skips and stamps an answer whose Todo has been closed, once, without waking anyone", async () => {
+      const { item, id } = await answeredUndelivered("closed meanwhile");
+      h.run("UPDATE work_items SET status = 'done' WHERE id = ?", item.id);
+      expect(service.redeliverPendingOwnerAnswers(h.context)).toBe(0);
+      expect(h.rowOf(id)!.delivered_to).toBe("skipped:todo-closed");
+      expect(ownerSessions(item.id)).toHaveLength(0);
+      expect(service.redeliverPendingOwnerAnswers(h.context)).toBe(0);
+    });
+
+    it("skips and stamps an answer older than a week, and still delivers a recent one", async () => {
+      const old = await answeredUndelivered("answered long ago");
+      const recent = await answeredUndelivered("answered just now");
+      h.run("UPDATE decisions SET answered_at = ? WHERE id = ?", new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString(), old.id);
+      expect(service.redeliverPendingOwnerAnswers(h.context)).toBe(1);
+      expect(h.rowOf(old.id)!.delivered_to).toBe("skipped:expired");
+      expect(ownerSessions(old.item.id)).toHaveLength(0);
+      expect(h.rowOf(recent.id)!.delivered_to).toBeTruthy();
+      expect(h.rowOf(recent.id)!.delivered_to).not.toMatch(/^skipped:/);
+    });
+  });
 });

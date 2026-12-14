@@ -2,7 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { memberDisplayName, memberIdOf } from "../work-items/member-identity.js";
 import type { TextView } from "./text.js";
 import {
-  CHAT_ONLY_OPERATOR_REASON, TODO_OWNERS_ONLY_REASON,
+  AGENTS_CANNOT_ANSWER_REASON, CHAT_ONLY_OPERATOR_REASON, TODO_OWNERS_ONLY_REASON,
   type DecisionReader, type DecisionRow, type DecisionViewer, type DecisionWire,
 } from "./types.js";
 
@@ -21,6 +21,7 @@ export function answererName(row: Pick<DecisionRow, "answeredBy">): string {
 
 export function viewerOf(row: Pick<DecisionRow, "targetKind">, reader: DecisionReader): DecisionViewer {
   if (reader.kind === "operator") return { canAnswer: true };
+  if (reader.kind === "agent") return { canAnswer: false, reason: AGENTS_CANNOT_ANSWER_REASON };
   if (row.targetKind === "chat") return { canAnswer: false, reason: CHAT_ONLY_OPERATOR_REASON };
   return reader.boardOwner ? { canAnswer: true } : { canAnswer: false, reason: TODO_OWNERS_ONLY_REASON };
 }
@@ -54,7 +55,7 @@ function answererWire(row: DecisionRow, reader: DecisionReader): NonNullable<Dec
   const by = row.answeredBy;
   if (!by || by === "operator") return "operator";
   const userId = memberIdOf(by);
-  return reader.kind === "operator" && userId ? { userId, name: memberDisplayName(by) } : { name: memberDisplayName(by) };
+  return reader.kind !== "member" && userId ? { userId, name: memberDisplayName(by) } : { name: memberDisplayName(by) };
 }
 
 function answerWire(row: DecisionRow, reader: DecisionReader): Pick<DecisionWire, "answer"> {
@@ -75,7 +76,7 @@ export function toWire(db: DatabaseType, source: DecisionRow, reader: DecisionRe
   return {
     id: row.id,
     target: targetWire(row),
-    asker: reader.kind === "operator" ? { sessionId: row.askerSessionId, employee: row.askerEmployee } : { employee: row.askerEmployee },
+    asker: reader.kind !== "member" ? { sessionId: row.askerSessionId, employee: row.askerEmployee } : { employee: row.askerEmployee },
     question: row.question,
     options: row.options.map((option) => ({ n: option.n, label: option.label, ...(option.detail ? { detail: option.detail } : {}) })),
     recommended: row.recommended,

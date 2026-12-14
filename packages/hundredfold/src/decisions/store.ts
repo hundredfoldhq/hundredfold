@@ -194,6 +194,14 @@ export function setDeliveredTo(db: DatabaseType, id: string, sessionId: string):
   db.prepare("UPDATE decisions SET delivered_to = ? WHERE id = ? AND state = 'answered' AND delivered_to IS NULL").run(sessionId, id);
 }
 
+/**
+ * Mark an answer as one that will not be delivered (its Todo closed, or too much time passed), so the boot sweep stops
+ * retrying it. `delivered_to` holds a session id otherwise; this value is never one.
+ */
+export function stampOwnerAnswerSkipped(db: DatabaseType, id: string, reason: "todo-closed" | "expired"): void {
+  setDeliveredTo(db, id, `skipped:${reason}`);
+}
+
 /** Answered Todo decisions that no session has taken yet: their owner's wake was still to come when the gateway stopped. */
 export function undeliveredOwnerAnswers(db: DatabaseType): DecisionRow[] {
   ensureDecisionsTable(db);

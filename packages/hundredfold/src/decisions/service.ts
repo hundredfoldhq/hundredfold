@@ -23,7 +23,7 @@ import { writeCard, cardEnvelope } from "./cards.js";
 import { DecisionInputError, parseAnswer, parseAsk, type ParsedAnswer, type ParsedAsk } from "./input.js";
 import {
   decisionsTableExists, ensureDecisionsTable, getDecision, insertDecision, markAnswered, markWithdrawn, newDecisionId,
-  openDecisionForTarget, setDeliveredTo, targetKeyOf, undeliveredOwnerAnswers,
+  openDecisionForTarget, setDeliveredTo, stampOwnerAnswerSkipped, targetKeyOf, undeliveredOwnerAnswers,
 } from "./store.js";
 import { answerDeliveryMessage, answerPhrase, decisionFallbackText, withdrawnPhrase, optionName } from "./text.js";
 import type { DecisionAnswerer, DecisionReader, DecisionRow, DecisionSurface, DecisionWire } from "./types.js";
@@ -390,13 +390,31 @@ export function deliverAnswerToOwner(context: ApiContext, row: DecisionRow): str
   return sessionId;
 }
 
-/** At boot: an answer recorded for a Todo's owner whose wake never completed is delivered now. */
-export function redeliverPendingOwnerAnswers(context: ApiContext): number {
+/** An answer is not worth waking an owner for after this long: the work has moved on. */
+export const OWNER_ANSWER_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Why a recorded answer is no longer to be delivered to its Todo's owner, if it is not. */
+function ownerAnswerLapse(row: DecisionRow, now: number): "todo-closed" | "expired" | undefined {
+  const item = row.workItemId ? getWorkItem(row.workItemId) : undefined;
+  if (!item || item.status === "done" || item.status === "cancelled") return "todo-closed";
+  const answeredAt = row.answeredAt ? Date.parse(row.answeredAt) : NaN;
+  return Number.isFinite(answeredAt) && now - answeredAt > OWNER_ANSWER_MAX_AGE_MS ? "expired" : undefined;
+}
+
+/**
+ * At boot: an answer recorded for a Todo's owner whose wake never completed is delivered now, unless its Todo is
+ * closed or the answer is a week old. Those are stamped (and logged once) so they are not tried again every boot.
+ */
+export function redeliverPendingOwnerAnswers(context: ApiContext, now = Date.now()): number {
   const db = initDb();
   if (!decisionsTableExists(db)) return 0;
   let delivered = 0;
   for (const row of undeliveredOwnerAnswers(db)) {
-    if (deliverAnswerToOwner(context, row)) delivered += 1;
+    const lapse = ownerAnswerLapse(row, now);
+    if (lapse) {
+      stampOwnerAnswerSkipped(db, row.id, lapse);
+      logger.info(`decision ${row.id}: its answer is no longer delivered to the Todo's owner (${lapse})`);
+    } else if (deliverAnswerToOwner(context, row)) delivered += 1;
   }
   return delivered;
 }

@@ -19,8 +19,8 @@ export function withComments<T extends { id: string }>(db: DatabaseType, comment
   });
 }
 
-export function openDecisionOf(db: DatabaseType, workItemId: string, reader: DecisionReader): DecisionWire | undefined {
+export function openDecisionOf(db: DatabaseType, workItemId: string, reader: DecisionReader | (() => DecisionReader)): DecisionWire | undefined {
   if (!decisionsTableExists(db)) return undefined;
   const row = openDecisionOfTodo(db, workItemId);
-  return row ? openWireOf(db, row, reader) : undefined;
+  return row ? openWireOf(db, row, typeof reader === "function" ? reader() : reader) : undefined;
 }
