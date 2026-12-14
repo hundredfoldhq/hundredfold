@@ -90,7 +90,14 @@ describe("what a spoken conversation logs", () => {
   it("follows a reply from hello to the stored message, in order, with counts and timings and none of the words", async () => {
     const h = createHarness();
     const { attachment } = h.connect();
-    await h.say(attachment, "what is the secret launch code", { partial: "what is the" });
+    h.vad().start();
+    h.audio(attachment, 10);
+    h.stt.last().partial("what is the");
+    h.vad().end();
+    // The partial looks unfinished, so the end is held; the final comes once the hold has passed, as it does live.
+    h.clock.advance(1000);
+    h.stt.last().final("what is the secret launch code");
+    await settle();
     h.event("session:started");
     h.delta("text", "The code is hidden. ");
     h.delta("text", "Ask again later.");

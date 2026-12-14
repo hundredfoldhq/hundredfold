@@ -43,6 +43,7 @@ import { useRouteSelection, useRouteTabs } from './use-route-tabs'
 import { toggleWorkspaceSidebar, useWorkspaceSection } from './use-workspace-section'
 import { ConsolesSidebar } from '@/components/consoles/consoles-sidebar'
 import { useDeleteFromPhoneConsoles, usePhoneConsoles } from '@/components/consoles/use-phone-consoles'
+import { useIsConsole } from '@/components/consoles/use-is-console'
 import { focusedTab } from './layout/route-tab'
 import { useDropGonePluginTabs } from './use-gone-plugin-tabs'
 import { CHATS_SECTION, ShellSectionProvider } from '@/components/shell/shell-section'
@@ -558,6 +559,8 @@ function ChatPage() {
 
   const splitLayout = workingSet.split.layout
   const routeAfterTabClose = useCallback((sessionId: string) => routeAfterClose(splitLayout, sessionId), [splitLayout])
+  const isConsole = useIsConsole(sessionsQuery.data, paneState.metaById)
+  const markNoChat = useCallback(() => { newChatIntentRef.current = true }, [])
   // Delete/archive own the atomic fallback navigation and working-set cleanup.
   const {
     deleteSession: handleDeleteSession,
@@ -569,7 +572,9 @@ function ChatPage() {
     pendingNavRef,
     sidebarOrderRef,
     sessionRows: sessionsQuery.data,
+    isConsole,
     routeAfterClose: routeAfterTabClose,
+    markNoChat,
     tabs: chatTabs,
     navigate,
     selectSession: handleSelect,
@@ -937,7 +942,6 @@ function ChatPage() {
 
   const onMobileList = mobileView === 'sidebar'
   // The phone (plan D12): one pane drawing the layout's focused tab, and one strip holding every tab of the layout.
-  const markNoChat = useCallback(() => { newChatIntentRef.current = true }, [])
   const showPhonePane = useCallback(() => setMobileView('chat'), [])
   const phone = usePhoneWorkspace({
     mobile: viewport.mobile, workingSet, onList: viewport.mobile && onMobileList, onChatRoute, selectedIdRef, navigate, handleSelect,
@@ -949,7 +953,7 @@ function ChatPage() {
   const layoutTabActions = useLayoutTabActionsOf(workingSet.split)
   const deleteFromPhoneConsoles = useDeleteFromPhoneConsoles(handleDeleteSession, navigate)
   // The phone's list view holds the chat list or, asked for by More's Consoles, the consoles list; a console's back returns to it.
-  const phoneConsoles = usePhoneConsoles({ mobile: viewport.mobile, onList: onMobileList, location, navigationType, frontId: phone.frontId, sessions: sessionsQuery.data, showList: showPhoneList, showPane: showPhonePane })
+  const phoneConsoles = usePhoneConsoles({ mobile: viewport.mobile, onList: onMobileList, location, navigationType, frontId: phone.frontId, isConsole, showList: showPhoneList, showPane: showPhonePane })
   // The tab in front is no chat (a page, the Todos board, a file): its title is the tab's, and no chat's header actions apply.
   const frontIsDoc = viewport.mobile ? phone.frontDoc !== null : todosTabFocused(workingSet.split.layout)
   const todosFocused = viewport.mobile ? phone.frontDoc?.kind === 'todos' : todosTabFocused(workingSet.split.layout)
