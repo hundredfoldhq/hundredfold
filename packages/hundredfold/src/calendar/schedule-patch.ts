@@ -10,7 +10,7 @@ import { sessionActor } from "./request.js";
 import { ownsSchedule } from "./store.js";
 import { GRID_MIN, isOnGrid, localDate, readDateInput } from "./time.js";
 import {
-  readScheduleFields, SCHEDULE_COLUMNS, scheduleOwnerOf, writeScheduleFields, type ScheduleFields,
+  DEFAULT_ESTIMATE_MIN, readScheduleFields, SCHEDULE_COLUMNS, scheduleOwnerOf, writeScheduleFields, type ScheduleFields,
 } from "./todo-schedule.js";
 
 /** The write behind `PATCH /api/work-items/:id/schedule`: its body, its rules and its transaction. */
@@ -125,8 +125,11 @@ const ownerRule: Rule = ({ db, item, patch, current, ctx }) => {
 
 const estimateRule: Rule = ({ patch, current, next, ctx }) => {
   if (next.estimateMin === null) {
-    next.estimateKind = null;
-    return patch.estimateKind ? invalid("estimateKind needs an estimateMin") : undefined;
+    if (patch.estimateKind) return invalid("estimateKind needs an estimateMin");
+    // An auto-scheduled Todo is never left without a length: it falls back to the default (FR-013).
+    next.estimateMin = next.autoSchedule ? DEFAULT_ESTIMATE_MIN : null;
+    next.estimateKind = next.autoSchedule ? "default" : null;
+    return undefined;
   }
   // A new estimate takes its mark from who gave it; repeating the stored one leaves the mark alone.
   if (patch.estimateKind === undefined && next.estimateMin !== current.estimateMin) {

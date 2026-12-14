@@ -3,7 +3,7 @@ import { START_AT_COLUMN_SQL } from "../work-items/start-date.js";
 import { listBlocks, listBusy, listOverrides } from "./placement-store.js";
 import type { PlacerBuffers, PlacerDate, PlacerExternalEvent, PlacerSettings, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
 import { listSchedules, ownerTimeZone, readCalendarOwner, type CalendarConfigSource } from "./store.js";
-import { CALENDAR_OF_TODO_SQL } from "./todo-schedule.js";
+import { CALENDAR_OF_TODO_SQL, DEFAULT_ESTIMATE_MIN } from "./todo-schedule.js";
 
 /** The placer's input, filled from the tables (plan §2). The placer itself reads nothing. */
 
@@ -11,7 +11,7 @@ import { CALENDAR_OF_TODO_SQL } from "./todo-schedule.js";
 export const DEFAULT_BUFFERS: PlacerBuffers =
   { beforeMeetingMin: 0, afterMeetingMin: 10, betweenBlocksMin: 0, breakAfterMin: null, breakMin: null };
 export const DEFAULT_SETTINGS: PlacerSettings = {
-  defaultEstimateMin: 30, defaultMinChunkMin: 30, freezeWindowMin: 60, horizonDays: 14,
+  defaultEstimateMin: DEFAULT_ESTIMATE_MIN, defaultMinChunkMin: 30, freezeWindowMin: 60, horizonDays: 14,
   warnMarginDays: { soft: 1, hard: 2 }, dayLoadWarnPercent: 85,
 };
 

@@ -59,6 +59,10 @@ so a failed feature read leaves the rail and the phone tab bar as they are today
 | `GET /api/work-items/:id/schedule` | | `todoId, owner, estimateMin, estimateKind, progressMin, remainingMin, autoSchedule, minChunkMin, noChunks, dailyCapMin, scheduleId, deadlineKind, fixedStart, fixedDurationMin, seriesId, dueDateOnly, startDateOnly, deadlineState, riskReason, version` |
 | `PATCH /api/work-items/:id/schedule` | any of the fields above except derived ones, `expectedVersion`, `reason?` | the same keys |
 
+A write that leaves a Todo auto-scheduled with no estimate (turning `autoSchedule` on, or
+clearing `estimateMin`) stores the default estimate, 30 minutes, with `estimateKind: "default"`
+in the same write (FR-013, call C25). An estimate the caller sends always wins.
+
 Rules: `estimateKind` may be set to `confirmed` only with `estimateMin` or alone to confirm;
 `fixedStart` requires `fixedDurationMin`; `progressMin` ≤ `estimateMin` is not enforced
 (over-runs happen) but remaining is floored at 0. `409 todo_version_conflict` on a stale

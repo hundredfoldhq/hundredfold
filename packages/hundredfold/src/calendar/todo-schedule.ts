@@ -10,6 +10,9 @@ import { ownsSchedule } from "./store.js";
 export type EstimateKind = "confirmed" | "suggested" | "default";
 export type DeadlineKind = "soft" | "hard";
 
+/** What an auto-scheduled Todo with no estimate is given, marked `default` (FR-013). */
+export const DEFAULT_ESTIMATE_MIN = 30;
+
 export interface ScheduleFields {
   /** The calendar chosen for the Todo; null while it follows its person. */
   owner: string | null;
