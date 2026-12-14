@@ -223,7 +223,7 @@ export function ChatHeaderPills({
             </div>
           </div>
           {mobileWorkingSet ? (
-            <div data-mobile-session-tabs-row className="flex h-[var(--mobile-session-tabs-height)] items-stretch px-1.5">
+            <div data-mobile-session-tabs-row className="flex h-[var(--mobile-session-tabs-height)] items-stretch">
               {mobileWorkingSet}
             </div>
           ) : null}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { CloseAllTabsButton } from '@/components/chat/close-all-tabs-button'
+import { useScrollEdgeFade } from '@/hooks/use-scroll-edge-fade'
 import { activeChatSessionDrag, hasChatSessionDrag, readChatSessionDrop } from '../chat-session-dnd'
 import { useInlineRename } from './tab-rename'
 import { PaneTabFace } from './pane-tab-face'
@@ -395,6 +396,7 @@ export function PaneTabStrip(props: PaneTabStripProps) {
   const listRef = useRef<HTMLDivElement>(null)
   const drop = useStripDrop(listRef, props)
   const setFocusId = useTabVisibility(listRef, groupId, activeId, tabs)
+  useScrollEdgeFade(listRef)
 
   const onKeyDown = (event: KeyboardEvent, index: number) => handleTabKey(event, index, props, setFocusId)
 
@@ -413,7 +415,7 @@ export function PaneTabStrip(props: PaneTabStripProps) {
         onDragLeave={drop.onDragLeave}
         onDrop={drop.onDrop}
         onWheel={sidewaysWheel(listRef)}
-        className="flex h-full min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overflow-y-hidden px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="scroll-edge-fade flex h-full min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overflow-y-hidden pl-2 pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         <StripTabs {...props} tabStop={tabStop} dropSlot={drop.dropSlot} onKeyDown={onKeyDown} />
       </div>
