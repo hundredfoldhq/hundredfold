@@ -62,8 +62,14 @@ librsvg2-dev libssl-dev libxdo-dev patchelf`. Set `APPIMAGE_EXTRACT_AND_RUN=1` w
 FUSE is not available (a container, a CI runner). On Windows the WebView2 runtime is
 required to run the app (the installer fetches it when it is missing).
 
+With no Windows machine, the NSIS installer can be cross-built from Linux: install `nsis lld llvm clang`,
+`rustup target add x86_64-pc-windows-msvc`, `cargo install --locked cargo-xwin`, and run
+`cargo tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --config src-tauri/tauri.conf.json --bundles nsis`
+(`XWIN_ACCEPT_LICENSE=1` accepts the Windows SDK licence). That proves the Rust compiles and the installer
+assembles for Windows; it does not run it. macOS has no equivalent: build it on a Mac.
+
 The `desktop` workflow (`.github/workflows/desktop.yml`) builds all three, runs the
-crate's Rust tests on each, and keeps the installers as run artifacts. `desktop:build
+crate's Rust tests on each, and keeps the installers as run artifacts (GitHub Actions has to be enabled for the repository for it to run). `desktop:build
 --no-bundle` builds the binary alone.
 
 Signing, notarization, store distribution, and device deployment are release
