@@ -24,12 +24,12 @@ that materialises occurrence Todos. Boards become private-capable: every user ge
 private personal board, private-board content is filtered from every read surface for
 non-members, never dispatched from a personal board, and any session that receives it is
 told so and is marked; the gateway then refuses its writes to shared places. The web app
-gets a calendar view (phone day view first) built from the shared tokens, with no
-calendar library.
+gets a calendar view in the Hero design now on `main` (phone day view first), opened as a
+tab in the one tab system, with no calendar library.
 
 ## What already exists (Principle VII)
 
-Lines verified against `origin/main` at `ade98fa2d`. `G/` = `packages/hundredfold/src/`,
+Lines verified against `origin/main` at `5ae42c4f8` (after the Hero UI merge). `G/` = `packages/hundredfold/src/`,
 `W/` = `packages/web/src/`, `E/` = `packages/gateway-events/src/`, `T/` =
 `packages/hundredfold/template/`.
 
@@ -38,10 +38,10 @@ Lines verified against `origin/main` at `ade98fa2d`. `G/` = `packages/hundredfol
 | `path:line` | What it is | Used / rejected |
 |---|---|---|
 | `G/work-items/migrate.ts:60` | `WORK_ITEMS_TABLE_DDL` (`due_at` :72, `department` :66) | untouched: no column is added |
-| `G/work-items/migrate.ts:494` | `REQUIRED_TABLE_SQL`: exact shape of every table, checked at boot | every new table registered here |
-| `G/work-items/migrate.ts:534` | `V2_ADDITIVE_TABLES`: additive tables in ship order (the migration mechanism) | every new table appended here |
-| `G/work-items/migrate.ts:655` | `verifyCurrentWorkItemSchema`: refuses boot on drift | the reason all new data is side tables |
-| `G/work-items/migrate.ts:767` | boot row-soundness checks (`startDateRowsAreSound`) | pattern for each new table's check |
+| `G/work-items/migrate.ts:499` | `REQUIRED_TABLE_SQL`: exact shape of every table, checked at boot | every new table registered here |
+| `G/work-items/migrate.ts:539` | `V2_ADDITIVE_TABLES`: additive tables in ship order (the migration mechanism) | every new table appended here |
+| `G/work-items/migrate.ts:660` | `verifyCurrentWorkItemSchema`: refuses boot on drift | the reason all new data is side tables |
+| `G/work-items/migrate.ts:772` | boot row-soundness checks (`startDateRowsAreSound`) | pattern for each new table's check |
 | `G/work-items/migrate.ts:104` | `idx_work_items_due` | used by the calendar range read on deadlines |
 | `G/work-items/department-scopes-schema.ts:1` | `department_scopes`: "never a column on departments or work_items" | **template** for `board_privacy` |
 | `G/accounts/schema.ts:78` | `todo_people` side table (no foreign key) | **template** for per-Todo and per-person tables |
@@ -63,7 +63,7 @@ Lines verified against `origin/main` at `ade98fa2d`. `G/` = `packages/hundredfol
 
 | `path:line` | What it is | Used / rejected |
 |---|---|---|
-| `G/work-items/migrate.ts:300` | `departments` registry (slug, prefix) | personal boards are rows here |
+| `G/work-items/migrate.ts:305` | `departments` registry (slug, prefix) | personal boards are rows here |
 | `G/work-items/store.ts:494` | `ensureDepartmentRegistered`: boards are created implicitly | used to create personal boards |
 | `G/work-items/departments.ts:33` | `pickFreePrefix`: each board takes a 3-letter prefix | personal boards take one each |
 | `G/work-items/department-scope.ts:4` | `DepartmentScope` open/scoped/dedicated: confines employees | rejected as a privacy flag: it does not limit readers |
@@ -72,32 +72,32 @@ Lines verified against `origin/main` at `ade98fa2d`. `G/` = `packages/hundredfol
 | `G/accounts/member-access.ts:78` | `todoAccess`: the one member read rule | **extended** with the private flag |
 | `G/accounts/member-serialise.ts:387` | `visibleRelations`: drops relations a member cannot hold | **reused** for operator and employee payloads |
 | `G/work-items/store.ts:546` | `workItemWhere`: shared WHERE for list, search, global search (`rootDepartment` :590) | **extended** with a readable-boards clause |
-| `G/gateway/api.ts:2436` | `GET /api/work-items`: no reader filter | narrowed for private boards |
+| `G/gateway/api.ts:2447` | `GET /api/work-items`: no reader filter | narrowed for private boards |
 | `G/gateway/search-api.ts:155` | Todo search: no reader filter | narrowed |
 | `G/search/todo-results.ts:62` | global search Todos | narrowed |
 | `G/work-items/relations.ts:199` | `listRelations` returns the other Todo's title | filtered through `visibleRelations` |
 | `G/gateway/department-scope/redact.ts:36` | scoped redactor; leaves titles (:29) | rejected for privacy: titles leak |
-| `G/gateway/server.ts:827` | operator `company:changed` broadcast, unfiltered | filtered per private board |
+| `G/gateway/server.ts:832` | operator `company:changed` broadcast, unfiltered | filtered per private board |
 | `G/accounts/member-feed.ts:71` | `memberFrameFor`: member socket filter | **extended** |
 | `G/board-walk/board.ts:177` | `listOpenTodos`: every open Todo into the walk's prompt | private boards excluded |
 | `G/board-walk/board.ts:91` | `noAutoStartReason` (`@operator` skip :93) | personal-board reason added |
 | `G/gateway/todo-dispatch.ts:234` | `preSpawnRefusal`: Dispatcher choke point (button, walk, recovery, sweeps) | personal-board refusal added |
-| `G/gateway/api.ts:3812` | delegation to an existing Todo: bypasses `preSpawnRefusal` | refusal added |
+| `G/gateway/api.ts:3823` | delegation to an existing Todo: bypasses `preSpawnRefusal` | refusal added |
 | `G/gateway/todo-employee-session.ts:209` | `wakeOnTodo` (mention/reply wakes): bypasses the Dispatcher | refusal added |
 | `G/board-hooks/dispatcher.ts:46` | `processEvent` (gate point before `fireHook`) | private boards: no hook to non-members |
-| `G/gateway/api.ts:1404` | pre-route gate for identified (MCP) callers, before `handleScopedCaller` | **the private-mark gate goes here** |
+| `G/gateway/api.ts:1405` | pre-route gate for identified (MCP) callers, before `handleScopedCaller` | **the private-mark gate goes here** |
 | `G/gateway/department-scope/gate.ts:273` | `handleScopedCaller`: table-driven gate | **pattern followed** by the private-mark gate |
 | `G/gateway/department-scope/rules.ts:59` | `SCOPED_ROUTES`: write routes classified by kind | reused to classify refused routes |
-| `G/gateway/api.ts:2012` | GET session messages: checks existence only | narrowed for marked sessions |
-| `G/gateway/api.ts:3605` | GET session transcript | narrowed |
+| `G/gateway/api.ts:2034` | GET session messages: checks existence only | narrowed for marked sessions |
+| `G/gateway/api.ts:3616` | GET session transcript | narrowed |
 | `G/gateway/search-api.ts:77` | `searchMessagesRoute`: no scoping | narrowed |
 | `G/work-items/dispatch-config.ts:308` | `skillsPromptPrefix`: per-Todo instruction prefix | **carries the private-board notice** |
 | `G/board-hooks/actions.ts:11` | `runSpawnAction`: skips the per-Todo prefix | adds the notice |
-| `G/gateway/api.ts:3110` | Todo comments, any caller | narrowed |
-| `G/gateway/api.ts:2609` | `GET /api/work-items/trees`: reads by id, skips `workItemWhere` | narrowed |
-| `G/gateway/api.ts:3101` | `GET /api/work-items/:id/tree` | narrowed |
-| `G/gateway/api.ts:2023` | `GET /api/sessions/:id`: returns messages unless `messages=0` | narrowed (transcript) |
-| `G/gateway/api.ts:2401`, `:2414` | `/api/sessions/:id/children`, `/context` | narrowed |
+| `G/gateway/api.ts:3121` | Todo comments, any caller | narrowed |
+| `G/gateway/api.ts:2620` | `GET /api/work-items/trees`: reads by id, skips `workItemWhere` | narrowed |
+| `G/gateway/api.ts:3112` | `GET /api/work-items/:id/tree` | narrowed |
+| `G/gateway/api.ts:2034` | `GET /api/sessions/:id`: returns messages unless `messages=0` | narrowed (transcript) |
+| `G/gateway/api.ts:2412`, `:2425` | `/api/sessions/:id/children`, `/context` | narrowed |
 | `G/gateway/sessions-list-api.ts:59` | session list; a dispatched session's title is its Todo's | narrowed |
 | `G/gateway/search-api.ts:240` | `/api/search/sessions` | narrowed |
 | `G/gateway/session-file-read.ts:199` | session file reads | narrowed |
@@ -109,7 +109,7 @@ Lines verified against `origin/main` at `ade98fa2d`. `G/` = `packages/hundredfol
 | `G/gateway/work-item-reparent-api.ts:147` | reparent; the board is the root's, so this can change board | **board-change rule** |
 | `G/gateway/todo-capture-api.ts:211` | capture-landing binds an employee session to a Todo | refused on personal boards (it is dispatch) |
 | `G/shared/types.ts:533` | `Session.userId` (SSO only); no requester field | rejected: a session requester is added (data-model) |
-| `G/gateway/api.ts:3330` | Todo attachments, any caller | narrowed |
+| `G/gateway/api.ts:3341` | Todo attachments, any caller | narrowed |
 
 ### Scheduler runtime
 
@@ -131,7 +131,7 @@ Lines verified against `origin/main` at `ade98fa2d`. `G/` = `packages/hundredfol
 | `G/gateway/spawn-session.ts:289` | `spawnSession`: employee may be null | starts the run session |
 | `G/sessions/turn/preflight.ts:75` | budget enforced only when the session has an employee | the run cap is the calendar's own (FR-058) |
 | `G/mcp/toolsets.ts:12` | `board-walk` toolset | gains `calendar-run` |
-| `G/shared/types.ts:1080` | `HundredfoldToolset` | gains `"calendar-run"` |
+| `G/shared/types.ts:1082` | `HundredfoldToolset` | gains `"calendar-run"` |
 | `G/mcp/board-walk-tools.ts:57` | `buildBoardWalkTools`: gateway-checked tools for one system session | **template** for the run tools |
 | `G/migrations/sync-template-skills.ts:62` | shipped skills overwritten on boot | the skill ships here; the user's config never does |
 | `T/skills/cron-manager/SKILL.md:1` | skill format | followed by `calendar-scheduler` |
@@ -164,21 +164,32 @@ Lines verified against `origin/main` at `ade98fa2d`. `G/` = `packages/hundredfol
 | `path:line` | What it is | Used / rejected |
 |---|---|---|
 | `W/lib/app-routes.ts:17` | `APP_ROUTES` (before the plugin catch-all :39) | `calendar` route added |
-| `W/main.tsx:104` | `routeElements` (a missing entry is dropped silently, :148) | entry added |
-| `W/lib/nav.ts:56` | `BASE_NAV_ITEMS`; phone tab bar capped (`primaryHrefs` :95) | Calendar in the nav; on phones under More and in the board view switch |
-| `W/routes/chat/layout/tab-kind.ts:21` | `PaneTabKind`: Todos is a chat-pane tab on desktop | gains `calendar` |
+| `W/components/shell/page-routes.tsx:39` | `PAGE_ROUTE_ELEMENTS`, read at `W/main.tsx:104` | entry added |
+| `W/lib/nav.ts:56` | `BASE_NAV_ITEMS`; phone tab bar (`primaryHrefs` :95) | Calendar in the rail; on phones Calendar takes the tab bar slot Notes has, Notes moves to More (Hero handover; spec 014 A6) |
+| `W/routes/chat/layout/tab-kind.ts:31` | `PaneTabKind`, including `app` for app pages | the calendar opens as an `app` tab; no new tab kind |
+| `W/components/shell/tabs/app-tabs.ts:10` | `AppPageId`; `APP_PAGES` :79: every app destination is a tab in the one tab system | gains `calendar` |
+| `W/components/ui/dialog.tsx:29` | the one dialog primitive | used for every calendar dialog |
+| `W/components/ui/popover.tsx:343` | the shared popover | block detail, quick actions |
+| `W/components/ui/menu-root.tsx:87` | the shared menu | block and day menus |
+| `W/components/ui/tabs.tsx:142` | the shared tabs | Day / Week, settings sections |
+| `W/components/ui/state-line.tsx:19` | named states as text with colour | deadline and sync states |
 | `W/routes/member/member-routes.tsx:24` | members' own route tree | gains `/calendar` |
 | `W/routes/todos/board/board-view-switch.tsx:14` | phone Board/List switch | gains Calendar |
 | `W/routes/todos/board/phone-board.ts:11` | `useIsBoardMobile` (700 px) | the calendar's phone breakpoint |
 | `W/routes/todos/board/use-board-drag.ts:50` | pointer drag, long-press 300 ms (:16) | **pattern followed** for block drag on desktop |
 | `W/routes/todos/board/phone-board.ts:30` | phone drag off (`PHONE_CARD_MOVE = "menu"`) | phone moves blocks with a sheet, not drag |
-| `W/routes/glass-identity.css:83` | the one palette (`light-dark()`) | calendar uses tokens only (FR-007) |
-| `W/routes/globals.css:170` | spacing tokens | used |
+| `W/routes/globals.css:219` | the Hero token blocks (`:root`, `[data-theme]`) | calendar uses Hero tokens only (FR-007) |
+| `docs/design/hero-theme/mockups/site/hero-plus/calendar.html` | the Hero calendar screen (desktop 7-day view) | **the reference** for the desktop calendar |
+| `docs/design/hero-theme/mockups/site/hero-plus/m-calendar.html` | the Hero phone day view | **the reference** for the phone calendar |
+| `docs/design/hero-theme/mockups/site/hero-plus/settings.html` | Settings with the Calendar section open | **the reference** for calendar settings |
+| `docs/design/hero-theme/mockups/site/hero-plus/todo.html` | the Todo rail's Schedule group | **the reference** for scheduling fields |
+| `specs/014-hero-ui/spec.md:270` | the Hero spec leaves the calendar screens to this spec | this spec builds them |
+| `W/routes/globals.css:169` | spacing tokens | used |
 | `W/lib/cron-utils.ts:261` | `tzFormatter`: cached `Intl.DateTimeFormat` per zone | reused for zone display |
 | `W/lib/api.ts:616` | allowed list params (no date range) | calendar uses its own endpoint |
 | `W/hooks/use-query-invalidation.ts:83` | `company:changed` invalidates `['work-items']` | calendar keys sit under it |
 | `W/routes/todos/needs-you-support.ts:6` | `AttentionKind` | gains `deadline` |
-| `W/lib/settings.ts:37` | settings in localStorage (per device) | rejected for the time zone |
+| `W/lib/settings.ts:26` | settings in localStorage (per device) | rejected for the time zone |
 | `W/routes/settings/page.tsx:62` | settings page | gains a Calendar section |
 | `W/components/member/account-menu.tsx:15` | members' account screen | gains time zone |
 
@@ -221,7 +232,7 @@ instance in practice.
 | IV. Footprint Ladder | Scheduling fields on Todos: rung 3, a config-gated `calendar` tool, off unless the instance turns the calendar on, so the default manifest stays at 53 tools and 4760 tokens. Scheduler run: a confined toolset like the board walk's, on no other session's belt. Arithmetic in research R4. Rung 1 (extending `edit_work_item`) rejected: it taxes every session even with the calendar off. |
 | V. No speculative infrastructure | Each table and config key has a consumer in the spec. Owners are person slots (`@operator`, `user:<id>`) already used by `todo_people`; no owner abstraction is added for story 10. Only Google ships; no provider interface is extracted until a second provider exists (FR-066 asks only that adding one changes no scheduling code, which keeping Google behind `calendar/google/` meets). |
 | VI. Tests that can fail | Placer, deadline states, repeat rules, sync conflict rules and the privacy gates are branching logic with injected clocks and red tests (SC-007, SC-009, SC-010). No snapshot tests. |
-| VII. `file:line` table | Above, re-verified at `ade98fa2d`. |
+| VII. `file:line` table | Above, re-verified at `5ae42c4f8`. |
 | VIII. Comments | Comments made false by the change are fixed with it: `CronJob`'s comment on actions ignoring runner fields (`G/shared/types.ts:680`) and the board-hooks doc's "time-based events out of scope". |
 
 No violation needs Complexity Tracking, with one note: the number of new tables (19) is
@@ -389,13 +400,38 @@ requester.
 
 ### 7. Web
 
-A calendar view built in-house on CSS grid with the shared tokens: week and day layouts on
-desktop (a chat-pane tab kind, like Todos), a day layout on phones (under More, and as a
-third option in the board view switch). The deadline strip, at-risk drawer, unscheduled
-side list, desktop drag (the `useBoardDrag` pattern), a move sheet on phones, the
-date-or-time picker, a Calendar settings section (time zone, schedules, buffers, Google,
-config file editor), a `deadline` attention kind, and the private-board toggle. Theme
-follows FR-007: only tokens, no concept hard-wired.
+The calendar follows the Hero design now on `main` (FR-007, FR-007a). The references are
+the Hero mock-ups (`docs/design/hero-theme/`, `CONTRACT.md` with v4.1 winning) and
+`specs/014-hero-ui/`: `calendar.html` (desktop 7-day view), `m-calendar.html` (phone day
+view), `settings.html` (Calendar section) and `todo.html` (the Todo rail's Schedule group).
+
+- **One tab system.** The calendar is an app page (`AppPageId` gains `calendar`) and opens as
+  an `app` tab in the shared tab strip, opened from the rail. It never replaces the open
+  tab set. Settings → Calendar is a section of the Settings tab. There is no calendar page
+  outside the tab system and no screen that opens as a dialog.
+- **Phone.** The tab bar is Chat, Todos, Calendar, More: Calendar takes the slot Notes has
+  today, and Notes moves to the More sheet (Hero handover; spec 014 A6). The phone view is
+  the day view with the day switcher; block actions use the shared sheet and menu.
+- **Shared primitives only.** One dialog (`W/components/ui/dialog.tsx`), the shared popover,
+  menu, tabs, switch and select. Block detail is a popover or the side panel as drawn; no
+  calendar-only dialog or menu component.
+- **Hero tokens only.** No raw colours, no `.glass-*` classes, no blur. Every state (at
+  risk, will miss, missed, pinned, suggested estimate, skipped, sync failing) is shown with
+  text or an icon as well as colour.
+- **What the views carry** is FR-001 to FR-009 and FR-030 to FR-039: the deadline strip,
+  now line, work blocks with chunks ("2 of 3") and progress, pinned fixed times, busy blocks
+  and meetings, stacked must-do repeats ("×2"), suggested estimates ("~45m"), time off,
+  per-day load, at-risk and unscheduled side lists, the scheduler status (last run, next
+  run, Run now) and sync status. The mock-ups' "Scheduler proposes N changes · Review /
+  Accept" banner is drawn as "Scheduler moved N blocks · Review / Undo", because runs
+  apply their validated change set and are undone, not accepted (FR-034, FR-057; call C17).
+- **Built in-house** on CSS grid (no calendar library, call C2), desktop drag with the
+  `useBoardDrag` pattern, a move sheet on phones, the date-or-time picker, the private-board
+  toggle and a `deadline` attention kind.
+- **Quality bar for every calendar screen and state**: desktop 1440×900 and phone 390×844,
+  light and dark, zero AA contrast failures (4.5:1 text, 3:1 large), nothing clipped, no
+  document scroll, touch targets at least 44px on the phone, visible focus. Screenshots of
+  each state are compared with the matching mock-up.
 
 ## Calls made in planning
 
@@ -420,6 +456,7 @@ recommendations. research.md gives the reasoning for each.
 | C14 | Sessions carry a requester; a session acting for a member is a member; default lists leave private boards out unless named (R15). |
 | C15 | Run spend: per-user daily and monthly caps, an instance concurrency cap, and an operator allow-list of engines, models and employees for users' configs (R16). |
 | C16 | Users may create boards; a board a user creates is private by default (R12). |
+| C17 | The calendar follows the Hero design on `main`; the mock-ups' accept-a-proposal banner becomes a moved-blocks banner with Review / Undo, since runs apply and can be undone. |
 
 ## Phases
 

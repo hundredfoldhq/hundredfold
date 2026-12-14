@@ -26,8 +26,9 @@ three platforms, opaque results, and the session already adjusts. A model placin
 **Decision**: build the day and week grid in-house on CSS grid with the shared tokens.
 
 **Rationale**: the web app has no calendar, date or drag library (`W/` package.json), the
-theme forbids raw `backdrop-filter` outside the shared classes, and a calendar library
-brings its own styling that would fight FR-007. The views needed are two (day, week).
+Hero design forbids raw colours, `.glass-*` classes and blur, and a calendar library brings
+its own styling that would fight FR-007. The views needed are two (day, week), both drawn in
+the Hero mock-ups.
 
 **Alternatives**: FullCalendar or react-big-calendar, rejected for styling and bundle size;
 HeroUI's date components, possible for the picker only, checked in phase 4.

@@ -20,7 +20,11 @@ ordered; `[P]` marks tasks that touch different files and can be done in paralle
 - Every new table: DDL constant, `REQUIRED_TABLE_SQL`, `V2_ADDITIVE_TABLES`, a row-soundness
   check, and a frozen-shape test.
 - Anything under `T/` changed: regenerate and check the instance migration bundle.
-- UI tasks attach screenshots (light and dark, 390 px and 1440 px, each state) to the PR.
+- UI follows the Hero design on `main` (spec FR-007, FR-007a; plan §7): Hero tokens and
+  the shared primitives only (one dialog, popover, menu and tab system), every destination a
+  tab, no raw colours, no `.glass-*` classes, states shown with text as well as colour.
+  Each UI task attaches screenshots of every state at 1440×900 and 390×844, light and dark,
+  next to the matching Hero mock-up, with zero AA contrast failures and nothing clipped.
 - QA diffs every route the unit adds against contracts/calendar-api.md, endpoint by endpoint.
 - Docs the change makes false are fixed in the same PR (Principle VIII).
 
@@ -109,18 +113,20 @@ Independent test: quickstart §2.
 
 Independent test: spec stories 1 and 2; quickstart §6.
 
-- [ ] T040 [US1] Route and nav: `APP_ROUTES` (`W/lib/app-routes.ts`), `routeElements` (`W/main.tsx`), `BASE_NAV_ITEMS` (`W/lib/nav.ts`), `PaneTabKind` (`W/routes/chat/layout/tab-kind.ts`), member routes (`W/routes/member/member-routes.tsx`), Calendar in the phone board view switch (`W/routes/todos/board/board-view-switch.tsx`)
+- [ ] T040 [US1] Route, rail and tab: `AppPageId` and `APP_PAGES` gain `calendar` (`W/components/shell/tabs/app-tabs.ts`) so the calendar opens as an `app` tab in the one tab system; `APP_ROUTES` (`W/lib/app-routes.ts`), `PAGE_ROUTE_ELEMENTS` (`W/components/shell/page-routes.tsx`), `BASE_NAV_ITEMS` (`W/lib/nav.ts`), member routes (`W/routes/member/member-routes.tsx`); on the phone, Calendar takes the tab bar slot Notes has and Notes moves to More (`primaryHrefs`, `W/lib/nav.ts`)
 - [ ] T041 [US1] Calendar data hook under `['work-items', 'calendar', owner]` in `W/routes/calendar/use-calendar.ts`; invalidated by `company:changed`
-- [ ] T042 [US1] Day and week grid on CSS grid with tokens only in `W/routes/calendar/grid/` (FR-001 to FR-003, FR-007); zone arithmetic with `@internationalized/date`; opening an item opens its Todo the way the app already opens Todos (FR-005)
+- [ ] T042 [US1] Day and week grid on CSS grid in `W/routes/calendar/grid/`, drawn to `docs/design/hero-theme/mockups/site/hero-plus/calendar.html` with Hero tokens and shared primitives only (FR-001 to FR-003, FR-007); zone arithmetic with `@internationalized/date`; opening an item opens its Todo tab (FR-005)
 - [ ] T043 [P] [US1] Deadline strip at the top of each day, "Deadline: X" with the time when set (FR-004)
-- [ ] T044 [P] [US1] Phone day view at 700 px and below, no horizontal scroll (FR-002, SC-006); action sheet to mark done, move, re-plan (FR-008)
+- [ ] T044 [P] [US1] Phone day view drawn to `m-calendar.html`: day switcher, deadline strip, now line, no horizontal scroll (FR-002, SC-006); block actions in the shared sheet and menu: mark done, move, re-plan (FR-008)
 - [ ] T045 [US1] Desktop drag to move and resize blocks, and to place unscheduled Todos from the side list, using the `useBoardDrag` pattern (FR-006)
-- [ ] T046 [P] [US1] At-risk drawer, day load markers, "what moved" panel, why-here popover, sync status line (FR-030, FR-034, FR-035, FR-039, FR-009)
+- [ ] T046 [P] [US1] At-risk and unscheduled side lists, day load, the "Scheduler moved N blocks · Review / Undo" banner (call C17), why-here popover, scheduler and sync status (FR-030, FR-034, FR-035, FR-039, FR-009); every state named in text as well as colour
 - [ ] T047 [US2] Date-or-time picker replacing the 12:00/00:00 UTC writes (`W/routes/todos/pickers/picker-contents.tsx`); `formatDue`, `formatDueLong`, `matchesDueFilter` in the user's zone (`W/routes/todos/board/card.tsx`, `W/routes/todos/task-page/rail-rows.tsx`, `W/lib/todos.ts`)
-- [ ] T048 [US2] Scheduling fields on the Todo page: estimate (with suggested and default marks), progress, chunking, daily cap, schedule, deadline kind, fixed time, auto-schedule (`W/routes/todos/task-page/`)
+- [ ] T048 [US2] Scheduling fields in the Todo rail's Schedule group as drawn in `todo.html`: estimate (with suggested and default marks), progress, chunking, daily cap, schedule, deadline kind, fixed time, auto-schedule, Add to calendar (`W/routes/todos/task-page/`)
 - [ ] T049 [P] [US3] Busy blocks, time off and day override editors on the calendar
-- [ ] T050 [P] [US1] Calendar settings section: time zone, schedules, buffers, config file editor with problems (`W/routes/settings/page.tsx`); member time zone in `W/components/member/account-menu.tsx`
+- [ ] T050 [P] [US1] Settings → Calendar as a section of the Settings tab, drawn to `settings.html`: time zone, schedules, buffers, Google, the scheduler, config file editor with problems (`W/routes/settings/page.tsx`); member time zone in `W/components/member/account-menu.tsx`
 - [ ] T051 [P] [US4] `deadline` attention kind in `W/routes/todos/needs-you-support.ts` and the Needs-you view
+
+- [ ] T051a [US1] Hero conformance pass for unit D: render every calendar screen and state at 1440×900 and 390×844 in light and dark, run the contrast and overflow checks the Hero mock-ups use, and compare with `calendar.html`, `m-calendar.html`, `settings.html` and `todo.html`
 
 **Checkpoint D**: a user can plan a week by hand and see the placer's plan on phone and desktop.
 

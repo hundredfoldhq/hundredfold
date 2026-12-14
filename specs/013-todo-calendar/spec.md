@@ -21,7 +21,7 @@ comes later, and nothing in this spec may rule it out.
 ## Problem
 
 Todos already carry a start date, a deadline, a priority and a sprint. Nothing turns them
-into a plan for the day. Verified on `main` (ade98fa2d):
+into a plan for the day. Verified on `main` (5ae42c4f8):
 
 - `startAt` and `dueAt` are stored as UTC instants. The API accepts a time of day
   (`packages/hundredfold/src/gateway/work-item-query.ts:56`). The web date picker has no
@@ -499,10 +499,15 @@ non-member.
   way of opening a Todo (a tab beside a chat on desktop).
 - **FR-006**: The calendar MUST support dragging an unscheduled Todo onto a time, and moving
   or resizing a work block. Every such action pins the result.
-- **FR-007**: The calendar's visual design MUST follow the web theme direction the operator
-  chooses. The HeroUI-default concept is favoured but not final, so the view MUST be built
-  from the app's shared components and theme tokens, with no colours or layout that only fit
-  one concept.
+- **FR-007**: The calendar MUST follow the Hero design now on `main`: the design in
+  `docs/design/hero-theme/` (`CONTRACT.md`, where v4.1 wins, and the mock-ups in
+  `mockups/site`, which draw the calendar screens) and `specs/014-hero-ui/`. It MUST use
+  Hero tokens and the shared primitives only: one dialog, popover, menu and tab system. The
+  calendar and Settings → Calendar open as tabs in the one tab system, like every other
+  destination; nothing opens as a separate page or a dialog-only screen. No raw colours, no
+  `.glass-*` classes, and every state is shown with text or an icon as well as colour.
+- **FR-007a**: Every calendar screen and state MUST be checked at desktop 1440×900 and phone
+  390×844, in light and dark, with zero AA contrast failures and nothing clipped.
 - **FR-008**: On a phone the user MUST be able to mark a block done or partly done, move a
   block (with a sheet rather than a drag), and ask for a re-plan, each from the day view.
 - **FR-009**: The calendar MUST show when the external calendar last synced and, while sync
@@ -883,6 +888,14 @@ recorded as `- Q: … → A: …` and applied to the sections they change.
 
 - Deadline-at-risk warnings: added as FR-032 and FR-033.
 - Buffer time, around meetings among others: FR-025 extended.
+
+### Hero UI baseline (operator, 2026-12-14)
+
+The Hero design is on `main`, so the earlier "Hero favoured, not hard-wired" no longer
+applies. FR-007 is rewritten and FR-007a added: Hero tokens and shared primitives only,
+every destination a tab, no raw colours or `.glass-*` classes, state shown with text as
+well as colour, desktop 1440×900 and phone 390×844, light and dark, zero AA contrast
+failures, no clipping.
 
 ### Research on what users love and request (folded in 2026-12-13)
 
