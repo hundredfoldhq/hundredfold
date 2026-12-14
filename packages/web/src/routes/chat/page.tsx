@@ -644,18 +644,18 @@ function ChatPage() {
   const requestThreadPreview = useCallback((currentId: string, peek: CommsPeekData) => {
     const childId = peek.sessionId
     // A row with no chat behind it (a legacy callback) has nothing to open.
-    if (!childId || childId === currentId) return
+    if (!childId) return
     const escapedSessionId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
       ? CSS.escape(currentId)
       : currentId.replace(/["\\]/g, '\\$&')
     const scroller = document.querySelector<HTMLElement>(`[data-chat-pane-session="${escapedSessionId}"] .chat-messages-scroll`)
     const scrollTop = scroller?.clientHeight ? scroller.scrollTop : null
     const open = () => {
-      // The chat the reader is working in is kept, so the child opens beside it, never over it, and the source pane
-      // is the one the child opens in. A chat already in the layout is only shown, where it is.
+      // The chat the reader is working in is kept, so the child opens beside it, never over it. The selection opens
+      // it as any chosen chat opens (openInFocusedGroup): in the source pane, which as the address's is the focused one
+      // (or the focused pane holds no chat, and a chat opens in the address's), and a chat already in the layout is
+      // shown where it is.
       workingSet.split.keep(currentId)
-      workingSet.focus(currentId)
-      workingSet.split.show(childId)
       const meta = sessionMetaRef.current
       const employee = meta?.sessionId === currentId ? meta.employee : undefined
       handleSelect(childId, { from: { id: currentId, label: threadOriginLabel(employee, portalName) } })
@@ -669,19 +669,14 @@ function ChatPage() {
     // once that has landed: two navigations in one tick would be one, the router dropping the first, and Back would
     // skip the chat the card is in.
     peekAfterSourceRef.current = { sourceId: currentId, open }
-    workingSet.focus(currentId)
     handleSelect(currentId, { navigateMobile: false })
   }, [handleSelect, portalName, workingSet])
-  // The source chat landed (or the address went somewhere else, which drops the peek).
+  // The next landing after a parked peek: its source chat opens the child; any other address overtook it and drops it.
   useEffect(() => {
     const pending = peekAfterSourceRef.current
     if (!pending) return
-    if (selectedId !== pending.sourceId || !onChatRoute) {
-      if (pendingNavRef.current !== pending.sourceId) peekAfterSourceRef.current = null
-      return
-    }
     peekAfterSourceRef.current = null
-    pending.open()
+    if (selectedId === pending.sourceId && onChatRoute) pending.open()
   }, [location.key, onChatRoute, selectedId])
 
   // The in-app way back for a drill-in: POP the entry the jump pushed (never
