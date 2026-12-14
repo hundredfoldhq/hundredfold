@@ -1018,6 +1018,23 @@ h1, h2, h3, h4, h5, h6 {
   outline-offset: 2px;
 }
 
+/* A board card's ring: the card is a container and its title the one focus stop, so the ring follows the title's focus
+ * (keyboard only) round the whole card, as it did when the card itself held focus. */
+[data-board-card]:has([data-board-card-open]:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+/* What on a card carries a native tooltip sits above the title's stretched hit area, or that layer takes the hover and
+ * the tooltip never shows. A click on it bubbles to the card, which opens the Todo (card.tsx). */
+[data-board-card] [title]:not(button) {
+  position: relative;
+  z-index: 1;
+}
+/* The global ring below would draw a second one round the title alone. */
+[data-board-card] [data-board-card-open]:focus-visible {
+  outline: none;
+}
+
 /* Nav item */
 .nav-item {
   transition: background-color 150ms var(--ease-smooth), color 150ms var(--ease-smooth);
