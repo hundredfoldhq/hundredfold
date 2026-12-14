@@ -1,3 +1,4 @@
+import { externalLinkTarget } from "@/lib/app-shell"
 import type { EngineRegistryEntry, InternalFallbackStatus } from "@/lib/engine-registry"
 
 /** Where the host migration is written down. */
@@ -34,7 +35,7 @@ export function OpencodeFallbackNotice({ entry }: { entry: EngineRegistryEntry }
       {noticeSentence(status)}
       {!status.neutralised && (
         <>
-          <a href={FALLBACK_MIGRATION_URL} target="_blank" rel="noreferrer" className="underline">
+          <a href={FALLBACK_MIGRATION_URL} target={externalLinkTarget()} rel="noreferrer" className="underline">
             Move it into the chain
           </a>
           {", then run "}

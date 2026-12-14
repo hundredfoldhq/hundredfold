@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from "react"
 import { useOpenGatewayFile } from "@/components/chat/file-open-context"
 import { useOptionalNavigate } from "@/hooks/use-optional-navigate"
-import { wantsBrowserTab } from "@/lib/app-shell"
+import { externalLinkTarget, wantsBrowserTab } from "@/lib/app-shell"
 import { gatewayFileRef } from "@/lib/gateway-file"
 import { appRouteHref } from "@/lib/in-app-href"
 
@@ -10,7 +10,7 @@ import { appRouteHref } from "@/lib/in-app-href"
  *
  * - a gateway file (an attachment, a published file): the app's viewer, in a tab beside the chat or full screen;
  * - one of the app's own pages: the router, in this window, not a browser tab;
- * - anything else: a new browser tab, as an external link always was.
+ * - anything else: a new browser tab, or the system browser in the native shell (see `externalLinkTarget`).
  *
  * Each keeps its real `href`, so a modified or middle click, a copy of the address and assistive tech all work.
  */
@@ -51,7 +51,7 @@ export function InAppLink({ href, className, style, rel, children }: {
     )
   }
   return (
-    <a href={href} target="_blank" rel={rel ?? "noopener noreferrer"} className={className} style={style}>
+    <a href={href} target={externalLinkTarget()} rel={rel ?? "noopener noreferrer"} className={className} style={style}>
       {children}
     </a>
   )
