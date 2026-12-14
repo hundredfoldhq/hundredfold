@@ -54,6 +54,8 @@ const ATTACHMENT = re(`/${ID}/attachments/${ID}`)
 const LABELS = re(`/${ID}/labels`)
 const PERSON = re(`/${ID}/person`)
 const SESSIONS = re(`/${ID}/sessions`)
+// A decision is answered on its own route, not under `/api/work-items`; the member route has the same body and answers.
+const DECISION_ANSWER = new RegExp(`^/api/decisions/${ID}/answer(?:\\?.*)?$`)
 // A member Todo attachment's own route, the address `memberAttachmentPath` hands to an `<img>`, a link or the in-app viewer.
 const MEMBER_ATTACHMENT = new RegExp(`^/api/member/todos/${ID}/attachments/${ID}(?:\\?.*)?$`)
 
@@ -62,7 +64,8 @@ function query(path: string): URLSearchParams {
   return new URLSearchParams(at < 0 ? "" : path.slice(at + 1))
 }
 
-const EMPTY_SESSION_TREE = { roots: [], directory: {}, truncated: { depth: false, count: false }, totals: { nodes: 0, live: 0 } }
+// `detached` is read unguarded by the `~` session picker the Todo page's status menu builds, so the empty tree carries it.
+const EMPTY_SESSION_TREE = { roots: [], detached: [], directory: {}, truncated: { depth: false, count: false }, totals: { nodes: 0, live: 0 } }
 
 const EMPTY_LIST = { workItems: [], total: 0, nextOffset: null, totals: {} }
 
@@ -250,6 +253,7 @@ const RULES: Rule[] = [
     verbs: ["GET", "POST"],
     handle: (m, path, init) => forward(mine(m[1], `/attachments${method(init) === "GET" ? withQuery(path) : ""}`), init),
   },
+  { pattern: DECISION_ANSWER, verbs: ["POST"], handle: (m, _p, init) => forward(`/api/member/decisions/${m[1]}/answer`, init) },
   { pattern: PERSON, verbs: ["PUT"], handle: (m, _p, init) => forward(mine(m[1], "/person"), init) },
   {
     pattern: LABELS,

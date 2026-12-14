@@ -17,6 +17,8 @@ import { CommentAuthor, CommentAvatar } from "../attribution"
 import { AttachmentChips } from "./comment-attachments"
 import { CommentSessionLink } from "./session-ref"
 import { COMMENT_COLLAPSE_THRESHOLD, CommentBody } from "./comment-body"
+import { DecisionCard } from "@/components/decisions/decision-card"
+import { parseDecisionWire } from "@/lib/decision-wire"
 import { onComposerFocusRequest, takeComposerFocus } from "./composer-focus"
 import { commentThreads } from "./activity-feed"
 import { useCommentDraft } from "./comment-draft"
@@ -64,6 +66,10 @@ function CommentBlock({
   busy?: boolean
 }) {
   const tombstoned = comment.deletedAt !== null
+  // The gateway refuses to edit a decision comment, and to delete one while its decision is open; the controls are absent rather than offered and refused.
+  const canDelete = onDelete && comment.decision?.state !== "open"
+  // One parsed object per wire object, so the card tells a newer page from its own state. A decision the card cannot read falls back to the comment's text.
+  const decision = useMemo(() => parseDecisionWire(comment.decision), [comment.decision])
   const [expanded, setExpanded] = useState(false)
   // An edit in progress survives a switch to another tab and back (comment-draft.ts).
   const [editing, setEditing] = useCommentDraft(`${workItemId}:edit:${comment.id}`, false)
@@ -132,6 +138,11 @@ function CommentBlock({
             </button>
           </div>
         </div>
+      ) : decision && !tombstoned ? (
+        // A decision comment is the card, not Markdown: the thread's own rail is left off so the card is not a card beside a stripe.
+        <div className="ml-[26px] mt-[5px] max-w-[640px]" data-testid={`activity-decision-${comment.id}`}>
+          <DecisionCard decision={decision} surface="todo" />
+        </div>
       ) : (
         <div className="relative ml-[26px] mt-[5px] pl-3 text-[14.5px] leading-[1.5]">
           <span
@@ -164,7 +175,7 @@ function CommentBlock({
               Reply
             </button>
           )}
-          {onEdit && (
+          {onEdit && !comment.decision && (
             <button
               type="button"
               data-testid={`activity-edit-start-${comment.id}`}
@@ -179,7 +190,7 @@ function CommentBlock({
               Edit
             </button>
           )}
-          {onDelete && !confirmingDelete && (
+          {canDelete && !confirmingDelete && (
             <button
               ref={deleteRef}
               type="button"
@@ -192,7 +203,7 @@ function CommentBlock({
               Delete
             </button>
           )}
-          {onDelete && confirmingDelete && (
+          {canDelete && confirmingDelete && (
             <div
               role="group"
               aria-label="Confirm deleting this comment"
