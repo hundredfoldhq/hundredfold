@@ -55,7 +55,10 @@ in the implementation it hands off:
 2. **Switching section never swaps the open tabs.** The rail and the section sidebar (chat list,
    consoles list, and so on) change what you can *open*. The open tab set (panes, their tabs and
    splits) stays exactly the same when you move from Chats to Consoles to Calendar to Settings;
-   only the active tab changes, and only when you open something.
+   only the active tab changes, and only when you open something. Only Chats and Consoles have a
+   sidebar. Opening any other rail page leaves the sidebar (and its open or folded state) and the
+   active rail item exactly as they were, so nothing shifts; a link or reload on a page address
+   shows the last used sidebar, Chats if none.
 
 3. **Todo detail: one tab row.** No second row of tabs under Activity. The single top-level row is
    **Overview · Comments · Activity · Sub-tasks · Sessions · Files** (`todoTabsV41`). Comments is its
