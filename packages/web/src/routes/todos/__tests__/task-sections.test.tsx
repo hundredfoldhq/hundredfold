@@ -487,6 +487,7 @@ describe("attachments + activity", () => {
 
     await openTaskTab("Activity")
     const history = screen.getByTestId("task-activity")
+    fireEvent.click(within(history).getByRole("button", { name: "History" }))
     expect(history.textContent).toContain("created this todo")
     expect(history.textContent).toContain("changed the labels")
     expect(history.textContent).not.toContain("Form states are in")
@@ -521,7 +522,7 @@ describe("attachments + activity", () => {
     expect(block.querySelector("ol li")?.textContent?.replace(/\s+/g, " ").trim()).toBe("item text")
   })
 
-  it("shows threads oldest first with replies chronological, and the history oldest first with nothing folded", async () => {
+  it("shows threads oldest first with replies chronological, and the history oldest first, every change listed", async () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12"), {
       events: [
         event("e1", "created", "2026-07-20T08:00:00.000Z"),
@@ -554,6 +555,7 @@ describe("attachments + activity", () => {
     ])
 
     await openTaskTab("Activity")
+    fireEvent.click(within(screen.getByTestId("task-activity")).getByRole("button", { name: "History" }))
     const history = [...screen.getByTestId("task-activity").querySelectorAll('[data-testid^="whisper-"]')]
       .map((node) => node.getAttribute("data-testid"))
     expect(history).toEqual(["whisper-e1", "whisper-e2", "whisper-e3", "whisper-e4"])

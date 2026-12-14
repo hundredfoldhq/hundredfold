@@ -1,13 +1,14 @@
 import { ChevronRight, CornerDownRight, Flag, Link2, Paperclip, Pencil, Plus, RotateCw, Tags, UserRound } from "@/components/ui/icon"
 import type { Employee, WorkItemEventWire } from "@/lib/api"
 import { STATUS_LABEL } from "@/lib/todos"
-import { displayNameOf, formatRelativeTime, memberActorWord, OPERATOR_ASSIGNEE, type Viewer } from "../util"
+import { displayNameOf, memberActorWord, OPERATOR_ASSIGNEE, type Viewer } from "../util"
 import { EventActor, useViewer } from "../attribution"
+import { FeedLine } from "./feed-line"
 
 /* One audit event read back as a sentence: who did it, and what it was. A field
  * change reads old → new wherever the event carries both values (status, sprint);
  * an edit the gateway records by field name only says which fields. The history
- * that orders these lines lives in history.tsx. */
+ * that orders and folds these lines is in activity-feed.ts and history.tsx. */
 
 interface Whisper {
   Icon: typeof Pencil
@@ -53,7 +54,7 @@ const WHISPERS: Record<string, WhisperRule> = {
   }),
   // Naming the guard is the point: an unnamed hold reads as silence, and the
   // operator re-arms blind until they give up. Kept short so the name itself
-  // survives the line's truncation at 390px.
+  // reads on one line at 390px.
   respawn_guard_held: (detail) => ({
     Icon: CornerDownRight,
     text: `held the dispatch${typeof detail.guard === "string" ? ` — ${detail.guard}` : ""}`,
@@ -126,6 +127,43 @@ const FIELD_WORD: Record<string, string> = {
   startAt: "start date",
 }
 
+/** The one word a folded group of field changes lists for a kind of event. */
+const KIND_WORD: Record<string, string> = {
+  created: "created",
+  child_created: "sub-task",
+  status_change: "status",
+  escalated: "escalation",
+  respawn_guard_held: "dispatch",
+  availability_resumed: "dispatch",
+  person_changed: "person",
+  attachment_added: "attachment",
+  attachment_removed: "attachment",
+  label_changed: "labels",
+  sprint_changed: "sprint",
+  relation_added: "relation",
+  relation_removed: "relation",
+  session_detached: "session",
+  delegation_landed: "brief",
+}
+
+const editedWords = (detail: Record<string, unknown>): string[] => {
+  const fields = Array.isArray(detail.updatedFields) ? detail.updatedFields : []
+  return fields.length > 0 ? fields.map((field) => FIELD_WORD[String(field)] ?? "details") : ["details"]
+}
+
+const noteWord = (detail: Record<string, unknown>): string => {
+  if ("assignee" in detail) return "assignee"
+  return detail.reparented || detail.childReparented ? "parent" : "note"
+}
+
+/** What an event changed, for the summary under "5 field changes". */
+export function fieldWords(event: WorkItemEventWire): string[] {
+  const detail = event.detail ?? {}
+  if (event.kind === "metadata_edited") return editedWords(detail)
+  if (event.kind === "note") return [noteWord(detail)]
+  return [KIND_WORD[event.kind] ?? event.kind.replace(/_/g, " ")]
+}
+
 /** "changed the priority and due date": the gateway records which fields an edit touched, not their old values. */
 function editedFieldsText(fields: unknown): string {
   const words = Array.isArray(fields) ? [...new Set(fields.map((field) => FIELD_WORD[String(field)]).filter(Boolean))] : []
@@ -161,7 +199,7 @@ export function whisperOf(event: WorkItemEventWire): Whisper {
   return typeof rule === "function" ? rule(event.detail ?? {}, event) : rule
 }
 
-function actorLabel(actor: string | null, byName: Map<string, Employee>, viewer: Viewer): string {
+export function actorLabel(actor: string | null, byName: Map<string, Employee>, viewer: Viewer): string {
   const word = memberActorWord(actor, viewer)
   if (word) return word
   if (!actor || actor === "system") return viewer === "member" ? "System" : "The gateway"
@@ -169,21 +207,21 @@ function actorLabel(actor: string | null, byName: Map<string, Employee>, viewer:
   return displayNameOf(actor, byName, viewer)
 }
 
-export function WhisperLine({ event, byName }: { event: WorkItemEventWire; byName: Map<string, Employee> }) {
+export function WhisperLine({ event, byName, children }: {
+  event: WorkItemEventWire
+  byName: Map<string, Employee>
+  /** Follows the sentence: the session chip of a link row. */
+  children?: React.ReactNode
+}) {
   const whisper = whisperOf(event)
   const viewer = useViewer()
   return (
-    <div className="flex items-center gap-2 py-[7px] text-[12.5px] text-[var(--text-tertiary)]" data-testid={`whisper-${event.id}`}>
-      <span className="mr-1.5 grid w-4 flex-none place-items-center text-[var(--text-quaternary)]">
-        <whisper.Icon size={12} aria-hidden />
-      </span>
-      <span className="min-w-0 truncate">
-        <span className={`font-semibold ${whisper.tinted ? "text-[var(--system-red)]" : "text-[var(--text-secondary)]"}`}>
-          <EventActor actor={event.actor} byName={byName}>{actorLabel(event.actor, byName, viewer)}</EventActor>
-        </span>{" "}
-        {whisper.text}
-      </span>
-      <span className="flex-none text-[var(--text-quaternary)]">· {formatRelativeTime(event.createdAt)}</span>
-    </div>
+    <FeedLine icon={<whisper.Icon size={12} aria-hidden />} at={event.createdAt} testId={`whisper-${event.id}`}>
+      <span className={`font-semibold ${whisper.tinted ? "text-[var(--system-red)]" : "text-[var(--text-secondary)]"}`}>
+        <EventActor actor={event.actor} byName={byName}>{actorLabel(event.actor, byName, viewer)}</EventActor>
+      </span>{" "}
+      {whisper.text}
+      {children}
+    </FeedLine>
   )
 }

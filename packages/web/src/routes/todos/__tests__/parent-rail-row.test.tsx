@@ -22,7 +22,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 const { ApiError } = await import("@/lib/api")
 const { ParentRailRow } = await import("../task-page/parent-rail-row")
 const { whisperOf } = await import("../task-page/whisper")
-const { buildHistory } = await import("../task-page/activity-feed")
+const { buildActivity } = await import("../task-page/activity-feed")
 
 function node(id: string, title: string, children: WorkItemTreeNodeWire[] = [], parentId: string | null = null): WorkItemTreeNodeWire {
   return { id, title, parentId, rootId: "AAA-1", status: "backlog", children } as unknown as WorkItemTreeNodeWire
@@ -231,7 +231,7 @@ describe("history lines for a move", () => {
       [quiet("1", { updatedFields: ["a"] }), quiet("2", { reparented: { from: null, to: "AAA-1" } }), quiet("3", { updatedFields: ["b"] }), quiet("4", { updatedFields: ["c"] })],
       [],
     )
-    expect(entries.some((entry) => entry.kind === "event" && entry.event.id === "2")).toBe(true)
+    expect(entries.some((entry) => entry.kind === "field" && entry.event.id === "2")).toBe(true)
   })
 
   it("keeps the older note readings", () => {

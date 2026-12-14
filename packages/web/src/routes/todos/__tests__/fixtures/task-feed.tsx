@@ -4,11 +4,12 @@ import { HistorySection, useHistory } from "../../task-page/history"
 
 /** The Comments and Activity tabs side by side, for suites that read comments and audit lines together. */
 export function CommentsAndHistory(props: ComponentProps<typeof CommentsSection>) {
-  const entries = useHistory(props.detail)
+  // The History filter: comments are on the other half, and field groups load open.
+  const feed = { ...useHistory(props.detail), filter: "history" as const }
   return (
     <>
       <CommentsSection {...props} />
-      <HistorySection entries={entries} byName={props.byName} isDark={props.isDark ?? true} />
+      <HistorySection feed={feed} byName={props.byName} isDark={props.isDark ?? true} />
     </>
   )
 }
