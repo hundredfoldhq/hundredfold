@@ -47,12 +47,13 @@ export const TodoListRow = memo(function TodoListRow({
   onKeep?: (vars: { id: string; kept: boolean }) => void
 }) {
   return (
-    // `data-board-card` and `data-board-card-open` are what the shared card menu (board/card-menu.tsx) finds a row by:
+    // `data-todo-row` and `data-todo-row-open` are what the shared card menu (board/card-menu.tsx) finds a row by:
     // right-click anywhere on it, or Shift+F10 / the Menu key on its focused title, opens the same menu a board card has.
-    <div className="flex items-center gap-1" data-board-card={item.id}>
+    // (Not the board card's own attributes: the board's layout, drag and scroll code reads those to find cards.)
+    <div className="flex items-center gap-1" data-todo-row={item.id}>
     <button
       type="button"
-      data-board-card-open={item.id}
+      data-todo-row-open={item.id}
       data-testid={`todo-list-row-${item.id}`}
       data-anchor-id={item.id}
       onClick={() => onOpen(item.id, item)}

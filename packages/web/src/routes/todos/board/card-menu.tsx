@@ -41,6 +41,8 @@ export interface CardAnchors {
   open: string
 }
 const BOARD_ANCHORS: CardAnchors = { card: "data-board-card", open: "data-board-card-open" }
+/** A row of the Todo list (list/list-row.tsx): the same two anchors under their own names, so a list row is never taken for a board card. */
+export const LIST_ROW_ANCHORS: CardAnchors = { card: "data-todo-row", open: "data-todo-row-open" }
 
 const MENU_CLASS = "min-w-[220px] rounded-[var(--radius-xl)] p-1.5"
 
