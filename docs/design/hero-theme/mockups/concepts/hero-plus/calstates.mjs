@@ -78,7 +78,7 @@ ${btn("Move lowest-priority work", { v: "secondary", icon: ic("moveTo", 14), cls
 
   // The sidebar is on Mon 16 (a day away from today, so the Today button shows): the warning belongs there too,
   // on the scheduler line, on the block ("Will miss") and in the At risk list.
-  const side = { dayIndex: 3, focusAt: "09:30", sel: (d, it) => it.todo === R.todo,
+  const side = { dayIndex: 3, scrollToLists: true, sel: (d, it) => it.todo === R.todo,
     sched: p => schedLine(p, { mode: "warn", line: "2 Todos will miss their deadlines", sub: "ME-24 is short by 2h", reviewOpen: true }) };
   return calendarScreen(ctx, { C, bar, notice, card: "", leftExtra: card, dayHead, side, isSel: (d, it) => d.key === "mon16" && it.todo === R.todo });
 }

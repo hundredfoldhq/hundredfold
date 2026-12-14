@@ -260,10 +260,10 @@ whatever tabs they had. Top to bottom:
    warnings open it reads "N Todos will miss their deadlines" with Review.
 3. Day view: a deadline row (or "No deadlines today · Next: …") and the early row, then a time column over
    work hours with the now line, Todo blocks (at-risk flag, chunk "2 of 3"), busy and Google blocks, Done
-   blocks struck through. It scrolls on its own (a focusable region) and opens scrolled to now. A block is a
+   blocks struck through. It is drawn at a readable scale (52px an hour, 08:00 to 19:00) with no inner scroll. A block is a
    button that opens its Todo as a tab; the mock-up shows the hover and picked states, no popover.
-4. At risk (n), Unscheduled (n) and Repeating (n): the items and wording of the old bottom trays; Unscheduled
-   keeps its drag grip and "Add estimate". The whole sidebar scrolls if the lists do not fit.
+4. At risk (n), Unscheduled (n) and Repeating (n), further down the column: the items and wording of the old bottom
+   trays; Unscheduled keeps its drag grip and "Add estimate".
 5. View all: full-width button pinned to the bottom. It opens, or focuses, the Calendar tab.
 
 **B. The Calendar is a regular tab.** Same markup and styling as the Todo, chat and console tabs (icon, title
@@ -306,8 +306,7 @@ pane 1 tab strip, which no longer has the Calendar icon at the front (nothing be
    Calendar tab unchanged.
 4. *Sidebar day shown:* today by default; `cal-risk` shows Mon 16 so the Today button and a flagged block are
    drawn. The at-risk flag on today's own blocks needs an at-risk Todo scheduled today, which the sample data has none of.
-5. *Day view height and scroll:* a fixed 312px region (about 6 hours) opening about 70px above the now line;
-   the lists sit below it in one scroll. Shorter windows scroll the whole sidebar and keep View all pinned.
+5. *Day view and lists:* the sidebar is one scrolling column (header and scheduler line, then the day view, then the lists, with View all pinned outside the scroll). The day view takes the top of the column at 52px an hour so 08:00 to 19:00 shows without an inner scroll at 900px tall; shorter windows scroll the column. `cal-risk` is drawn scrolled to the At risk list.
 6. *Close button reachable:* the active tab's close button is a tab stop (the others stay out of the tab order,
    as before), for every tab kind.
 7. *Risk card:* the deadline warning card is one column, 372px, docked right so the Mon block it describes stays visible.

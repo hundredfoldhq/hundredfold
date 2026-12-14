@@ -58,16 +58,16 @@ function dayHead(p, day) {
   return `<div class="h-cs-dh"><div class="h-cs-dl">${dl}</div>${ec ? `<div class="h-cs-er">${ec}</div>` : ""}</div>`;
 }
 
-// The time column over work hours, now line, blocks. Opens scrolled to now (see the inline script).
+// The time column over work hours (08:00 to 19:00, no inner scroll: the whole sidebar column scrolls), now line, blocks.
 function timeline(p, day, o) {
   const { ic, C } = p;
-  const HH = o.hh || 40;
+  const HH = o.hh || 52;
   const Y = m => `${(((m - DAYSTART) / 60) * HH).toFixed(1)}px`;
   const nowM = toMin(C.now);
   const block = it => {
     const s = toMin(it.start), e = toMin(it.end), m = e - s;
     const risk = p.riskIds.has(it.todo) && !it.done;
-    const size = m >= 55 ? "l" : "s";
+    const size = m >= 40 ? "l" : "s";
     const hover = o.hover && o.hover(day, it), sel = o.sel && o.sel(day, it);
     const stateOn = risk || !!it.state || !!it.skipped;
     const title = `<span class="h-cal-b__t">${p.kindIcon(it)}<span class="h-cal-b__tt">${esc(it.title)}</span>${it.stack ? `<span class="h-cal-x h-num" aria-hidden="true">×${it.stack}</span>` : ""}</span>`;
@@ -101,11 +101,8 @@ function timeline(p, day, o) {
     + (day.today ? `<span class="h-cal-nowlbl h-num" style="top:${Y(nowM)}">${C.now}</span>` : "");
   const lines = hours.map(h => `<i style="top:${Y(h * 60)}"></i>`).join("");
   const now = day.today ? `<div class="h-cs-now" style="top:${Y(nowM)}" role="img" aria-label="Now, ${C.now}"><i></i></div>` : "";
-  // opens scrolled to now: about a quarter of the way down the visible window
-  const startAt = day.today ? Math.max(0, Math.round((nowM - DAYSTART) / 60 * HH - 70)) : Math.max(0, Math.round(((o.focusAt ? toMin(o.focusAt) : DAYSTART) - DAYSTART) / 60 * HH - 12));
-  return `<div class="h-cs-scroll" tabindex="0" role="region" aria-label="${esc(day.label)} schedule, scrolls">
-<div class="h-cs-tl ${day.off ? "is-off" : ""} ${day.today ? "is-today" : ""}" style="--hh:${HH}px"><div class="h-cs-gut" aria-hidden="true">${gut}</div><div class="h-cs-lines" aria-hidden="true">${lines}</div><div class="h-cs-items">${o.extra ? o.extra(day) : ""}${items}${now}</div></div>
-<script>document.currentScript.parentElement.scrollTop=${startAt}</script></div>`;
+  return `<div class="h-cs-scroll">
+<div class="h-cs-tl ${day.off ? "is-off" : ""} ${day.today ? "is-today" : ""}" style="--hh:${HH}px"><div class="h-cs-gut" aria-hidden="true">${gut}</div><div class="h-cs-lines" aria-hidden="true">${lines}</div><div class="h-cs-items">${o.extra ? o.extra(day) : ""}${items}${now}</div></div></div>`;
 }
 
 // calSidebar(ctx, p, o): o = { dayIndex, sched: html, hover(d,it), sel(d,it), focusAt }
@@ -120,7 +117,7 @@ export function calSidebar(ctx, p, o = {}) {
   const sched = typeof o.sched === "function" ? o.sched(p) : (o.sched ?? schedLine(p, {}));
   const secs = calSections(p);
   const dayView = `<section class="h-cs-day" aria-label="${title}, ${wk} ${dn} Dec">${dayHead(p, day)}${timeline(p, day, o)}</section>`;
-  return `<aside class="h-list surface h-cs" aria-label="Calendar">${top}${sched}<div class="h-list__scroll h-cs-main">${dayView}<div class="h-cs-secs">${secs.risk}${secs.uns}${secs.rep}</div></div>
+  return `<aside class="h-list surface h-cs" aria-label="Calendar">${top}${sched}<div class="h-list__scroll h-cs-main">${dayView}<div class="h-cs-secs">${secs.risk}${secs.uns}${secs.rep}</div>${o.scrollToLists ? `<script>(function(){var s=document.querySelector(".h-cs-secs"),m=s.parentElement;m.scrollTop+=s.getBoundingClientRect().top-m.getBoundingClientRect().top-4})()</script>` : ""}</div>
 <footer class="h-cs-foot"><a class="button button--secondary h-cs-all" href="${ctx.href("calendar")}" aria-label="View all: open the full Calendar tab">${ic("calendar", 16)}<span>View all</span>${ic("chevron", 14)}</a></footer></aside>`;
 }
 
@@ -153,7 +150,7 @@ export const css = px(String.raw`
 
 /* the day view: deadline row, early row, then the time column, which scrolls on its own */
 .h-cs-main{display:flex;flex-direction:column;gap:6px;padding-top:0}
-.h-cs-day{display:flex;flex-direction:column;flex:none;height:312px;min-width:0;border-radius:var(--r-lg);background:var(--surface-secondary);overflow:hidden}
+.h-cs-day{display:flex;flex-direction:column;flex:none;min-width:0;border-radius:var(--r-lg);background:var(--surface-secondary);overflow:hidden}
 .h-cs-dh{flex:none;display:flex;flex-direction:column;gap:3px;padding:4px;border-bottom:1px solid var(--separator);background:var(--surface-secondary)}
 .h-cs-dl{display:flex;flex-direction:column;gap:2px;min-width:0}
 .h-cs-nodl{display:flex;align-items:flex-start;gap:6px;padding:3px var(--s2);font-size:var(--fs-xs);line-height:1rem;color:var(--ink-2)}
@@ -162,8 +159,7 @@ export const css = px(String.raw`
 .h-cs-nodl strong{color:var(--foreground);font-weight:600}
 .h-cs-nodl>span>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .h-cs-er .h-cal-ec{height:24px}
-.h-cs-scroll{flex:1;min-height:0;overflow:auto;position:relative;scrollbar-width:thin}
-.h-cs-scroll:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.h-cs-scroll{position:relative}
 .h-cs-tl{position:relative;display:grid;grid-template-columns:44px minmax(0,1fr);height:calc(var(--hh) * 11 + 16px);padding-top:8px}
 .h-cs-gut{position:relative}
 .h-cs-lines{position:absolute;left:44px;right:0;top:8px;bottom:0;pointer-events:none}
@@ -182,7 +178,7 @@ export const css = px(String.raw`
 .h-cs-items .h-cal-offlabel{top:calc(var(--hh) * 1.2)}
 
 /* At risk, Unscheduled, Repeating */
-.h-cs-secs{display:flex;flex-direction:column;gap:6px}
+.h-cs-secs{flex:none;display:flex;flex-direction:column;gap:6px}
 .h-cs-secs .h-cal-tsec{flex:none}
 .h-cs-secs .h-cal-li{padding:4px var(--s2)}
 .h-cs-secs .h-cal-li--drag{padding-left:2px}

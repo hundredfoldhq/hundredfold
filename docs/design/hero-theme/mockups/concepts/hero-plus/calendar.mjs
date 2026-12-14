@@ -564,6 +564,8 @@ a.h-cal-li:hover{background:var(--surface-tertiary, var(--default))}
 .h-pane--cal .h-cal-col{overflow:visible}
 .h-pane--cal .h-cal-dl{min-height:0}
 .h-cal-dlc__h{white-space:nowrap}
+.h-cal-mk__t strong,.h-cal-mk__t>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h-pane--cal .h-cal-mk__tag{padding:3px 6px;gap:4px}
 .h-pane--cal .h-cal-b--l{padding:2px var(--s2);justify-content:center}
 .h-pane--cal .h-cal-tab,.h-cal-tab{--hh:39px}
 .h-cal-pop{position:absolute;left:calc(100% + 10px);width:300px;z-index:6;gap:var(--s2);padding:var(--s3)}

@@ -1686,6 +1686,8 @@ a.h-cal-li:hover{background:var(--surface-tertiary, var(--default))}
 .h-pane--cal .h-cal-col{overflow:visible}
 .h-pane--cal .h-cal-dl{min-height:0}
 .h-cal-dlc__h{white-space:nowrap}
+.h-cal-mk__t strong,.h-cal-mk__t>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h-pane--cal .h-cal-mk__tag{padding:3px 6px;gap:4px}
 .h-pane--cal .h-cal-b--l{padding:2px 8px;justify-content:center}
 .h-pane--cal .h-cal-tab,.h-cal-tab{--hh:39px}
 .h-cal-pop{position:absolute;left:calc(100% + 10px);width:300px;z-index:6;gap:8px;padding:12px}
@@ -2073,7 +2075,7 @@ a.h-cal-li:hover{background:var(--surface-tertiary, var(--default))}
 
 /* the day view: deadline row, early row, then the time column, which scrolls on its own */
 .h-cs-main{display:flex;flex-direction:column;gap:6px;padding-top:0}
-.h-cs-day{display:flex;flex-direction:column;flex:none;height:312px;min-width:0;border-radius:var(--r-lg);background:var(--surface-secondary);overflow:hidden}
+.h-cs-day{display:flex;flex-direction:column;flex:none;min-width:0;border-radius:var(--r-lg);background:var(--surface-secondary);overflow:hidden}
 .h-cs-dh{flex:none;display:flex;flex-direction:column;gap:3px;padding:4px;border-bottom:1px solid var(--separator);background:var(--surface-secondary)}
 .h-cs-dl{display:flex;flex-direction:column;gap:2px;min-width:0}
 .h-cs-nodl{display:flex;align-items:flex-start;gap:6px;padding:3px 8px;font-size:var(--fs-xs);line-height:1rem;color:var(--ink-2)}
@@ -2082,8 +2084,7 @@ a.h-cal-li:hover{background:var(--surface-tertiary, var(--default))}
 .h-cs-nodl strong{color:var(--foreground);font-weight:600}
 .h-cs-nodl>span>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .h-cs-er .h-cal-ec{height:24px}
-.h-cs-scroll{flex:1;min-height:0;overflow:auto;position:relative;scrollbar-width:thin}
-.h-cs-scroll:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.h-cs-scroll{position:relative}
 .h-cs-tl{position:relative;display:grid;grid-template-columns:44px minmax(0,1fr);height:calc(var(--hh) * 11 + 16px);padding-top:8px}
 .h-cs-gut{position:relative}
 .h-cs-lines{position:absolute;left:44px;right:0;top:8px;bottom:0;pointer-events:none}
@@ -2102,7 +2103,7 @@ a.h-cal-li:hover{background:var(--surface-tertiary, var(--default))}
 .h-cs-items .h-cal-offlabel{top:calc(var(--hh) * 1.2)}
 
 /* At risk, Unscheduled, Repeating */
-.h-cs-secs{display:flex;flex-direction:column;gap:6px}
+.h-cs-secs{flex:none;display:flex;flex-direction:column;gap:6px}
 .h-cs-secs .h-cal-tsec{flex:none}
 .h-cs-secs .h-cal-li{padding:4px 8px}
 .h-cs-secs .h-cal-li--drag{padding-left:2px}
