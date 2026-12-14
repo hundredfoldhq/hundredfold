@@ -51,10 +51,11 @@ import { onComposerFocusRequest } from "./composer-focus"
 import { TaskEmpty, TaskPageSkeleton } from "./task-page-fallbacks"
 import { Button } from "@/components/ui/button"
 
-/* Todo detail (spec 014 US3): the title and chips, the description in full, then
- * one tab row (Comments · Activity · Sub-tasks · Sessions · Files), beside a rail
- * of properties only. Under 720px of pane width, and on a phone, the rail folds
- * into a disclosure above the description. The URL is still the Todo, and back
+/* Todo detail (spec 014 US3): the title, the description in full, then one tab row
+ * (Comments · Activity · Sub-tasks · Sessions · Files), beside a rail of properties
+ * only; each property is drawn once. Under 720px of pane width, and on a phone, the
+ * rail folds into a disclosure above the description and the chips under the title
+ * stand in for it until it is opened. The URL is still the Todo, and back
  * restores the list/board scroll position. */
 
 interface TaskRouteState {
@@ -235,6 +236,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
       sessionTree={sessionTree}
       dispatchPending={dispatchTodo.isPending}
       onDispatch={caps.operatorControls ? () => dispatchTodo.mutate() : undefined}
+      working={hasLiveSession ? working : null}
+      waiting={onlyWaiting}
     />
   )
   const subTasks = itemNode?.children ?? []
@@ -378,7 +381,9 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                 </div>
               )}
 
-              {detail && (
+              {/* The chip row is the folded layouts' glance at the properties. A wide page has the rail beside it, and an
+                  opened fold is the rail itself: either way the same properties are not drawn a second time. */}
+              {detail && narrow && !properties.open && (
                 <ChipCluster
                   detail={detail}
                   byName={byName}
