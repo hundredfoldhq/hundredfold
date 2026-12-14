@@ -94,7 +94,7 @@ export function ImageZoomControls({
       role="toolbar"
       aria-label="Zoom"
       data-testid={`${testIdPrefix}-zoom-controls`}
-      className={cn("flex w-fit items-center gap-0.5 rounded-full bg-overlay p-1 shadow-overlay", className)}
+      className={cn("flex w-fit flex-none items-center gap-0.5", className)}
     >
       <button type="button" data-testid={`${testIdPrefix}-zoom-out`} aria-label="Zoom out" title="Zoom out" disabled={!handle || !zoomed} onClick={() => handle?.zoomOut()} className={CONTROL_BUTTON}>
         <ZoomOut size={16} aria-hidden />

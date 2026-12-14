@@ -72,6 +72,15 @@ describe('the gateway file viewer zooms a picture', () => {
   }
   const zoomOf = (image: HTMLElement) => Number(image.dataset.zoom)
 
+  it('puts the zoom controls in a row under the picture, with no background of their own', async () => {
+    await picture()
+    const controls = screen.getByTestId('gateway-file-zoom-controls')
+    expect(controls.className).toMatch(/\bflex\b/)
+    expect(controls.className).not.toMatch(/flex-col|absolute|\bbg-|shadow/)
+    expect(screen.getByTestId('gateway-file-image-stage').contains(controls)).toBe(false)
+    expect(controls.querySelectorAll('button')).toHaveLength(4)
+  })
+
   it('fits the picture to start with, on the tab\'s own surface: no grey panel around it', async () => {
     const image = await picture()
     expect(image.dataset.zoom).toBe('1')
@@ -326,6 +335,17 @@ describe('the gateway file viewer', () => {
     for (const element of container.querySelectorAll('[src],[href]')) {
       expect(`${element.getAttribute('src') ?? ''}${element.getAttribute('href') ?? ''}`).not.toMatch(/token|auth|key|secret|bearer/i)
     }
+  })
+
+  it('names the file in its header only on the full page: a tab already shows the name', async () => {
+    respond = () => served('png', 'image/png')
+    const tab = render(<GatewayFileView file={file('shot.png')} embedded />)
+    await screen.findByTestId('gateway-file-image')
+    expect(screen.getByTestId('gateway-file-name').className).toContain('sr-only')
+    tab.unmount()
+    render(<GatewayFileView file={file('shot.png')} />)
+    await screen.findByTestId('gateway-file-image')
+    expect(screen.getByTestId('gateway-file-name').className).not.toContain('sr-only')
   })
 
   it('has a back button only when given a way back, and an embedded view is the pane filling its parent', async () => {

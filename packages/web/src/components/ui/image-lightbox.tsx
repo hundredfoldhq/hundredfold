@@ -125,7 +125,7 @@ function LightboxDialog({
         <DialogTitle className="sr-only">{image.name}</DialogTitle>
         <div
           onClick={closeOutsidePicture}
-          className="absolute inset-x-3 bottom-[calc(max(16px,env(safe-area-inset-bottom))+128px)] top-3 sm:inset-x-20"
+          className="absolute inset-x-3 bottom-[calc(max(16px,env(safe-area-inset-bottom))+76px)] top-3 sm:inset-x-20"
         >
           {media.src && <ImageViewer
             key={image.id}
@@ -165,17 +165,12 @@ function LightboxDialog({
             </button>
           </>
         )}
-        <ImageZoomControls
-          handle={handle}
-          zoom={zoom}
-          testIdPrefix="attachment-lightbox"
-          className="absolute bottom-[calc(max(16px,env(safe-area-inset-bottom))+56px)] left-1/2 -translate-x-1/2"
-        />
         <div
           className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] left-1/2 flex w-fit max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-1 rounded-full py-1.5 pl-4 pr-1.5"
           style={{ background: "var(--material-thick-opaque)", boxShadow: "var(--shadow-overlay)" }}
         >
-          <span className="min-w-0 truncate pr-2 text-[13px] font-medium text-[var(--text-primary)]">{image.name}</span>
+          <span className="hidden min-w-0 truncate pr-2 text-[13px] font-medium text-[var(--text-primary)] min-[440px]:block">{image.name}</span>
+          <ImageZoomControls handle={handle} zoom={zoom} testIdPrefix="attachment-lightbox" />
           <OpenInTab image={image} href={newTabHref(image.url, media)} label={openInNewTabLabel} onOpened={onClose} />
           <SaveLink
             href={media.src ?? image.url}

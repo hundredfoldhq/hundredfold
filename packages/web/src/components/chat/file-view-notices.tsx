@@ -61,18 +61,20 @@ function ImagePreview({ src, name }: { src: string; name: string }) {
   useEffect(() => preloadImageViewer(), []);
   if (broken) return <p className="text-[length:var(--text-body)] text-[var(--text-secondary)]">{name} could not be loaded.</p>;
   return (
-    <div className="relative h-[70dvh] min-h-[240px] w-full">
-      <ImageViewer
-        key={src}
-        src={src}
-        alt={name}
-        keys="element"
-        label={`${name}, zoom with + and -`}
-        handleRef={setHandle}
-        onScaleChange={setZoom}
-        onError={() => setBroken(true)}
-      />
-      <ImageZoomControls handle={handle} zoom={zoom} testIdPrefix="file-preview" className="absolute bottom-3 right-3" />
+    <div className="flex h-[70dvh] min-h-[240px] w-full flex-col">
+      <div className="relative min-h-0 flex-1">
+        <ImageViewer
+          key={src}
+          src={src}
+          alt={name}
+          keys="element"
+          label={`${name}, zoom with + and -`}
+          handleRef={setHandle}
+          onScaleChange={setZoom}
+          onError={() => setBroken(true)}
+        />
+      </div>
+      <ImageZoomControls handle={handle} zoom={zoom} testIdPrefix="file-preview" className="mx-auto my-1" />
     </div>
   );
 }

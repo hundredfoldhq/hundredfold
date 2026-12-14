@@ -101,26 +101,23 @@ function ImageBody({ file }: { file: GatewayFileRef }) {
   if (broken || media.failed) return <Notice>{file.name} could not be loaded.</Notice>
   if (!media.src) return <p className="m-auto text-[length:var(--text-body)] text-[var(--text-tertiary)]">Loading image…</p>
   return (
-    <div className="relative min-h-0 flex-1">
-      <div className="absolute inset-3">
-        <ImageViewer
-          src={media.src}
-          alt={file.name}
-          keys="element"
-          label={`${file.name}, zoom with + and -`}
-          stageTestId="gateway-file-image-stage"
-          imageTestId="gateway-file-image"
-          handleRef={setHandle}
-          onScaleChange={setZoom}
-          onError={() => setBroken(true)}
-        />
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="relative min-h-0 flex-1">
+        <div className="absolute inset-x-3 bottom-0 top-3">
+          <ImageViewer
+            src={media.src}
+            alt={file.name}
+            keys="element"
+            label={`${file.name}, zoom with + and -`}
+            stageTestId="gateway-file-image-stage"
+            imageTestId="gateway-file-image"
+            handleRef={setHandle}
+            onScaleChange={setZoom}
+            onError={() => setBroken(true)}
+          />
+        </div>
       </div>
-      <ImageZoomControls
-        handle={handle}
-        zoom={zoom}
-        testIdPrefix="gateway-file"
-        className="absolute bottom-[max(12px,env(safe-area-inset-bottom))] right-3"
-      />
+      <ImageZoomControls handle={handle} zoom={zoom} testIdPrefix="gateway-file" className="mx-auto my-1 pb-[env(safe-area-inset-bottom)]" />
     </div>
   )
 }
@@ -259,7 +256,7 @@ function Header({ file, embedded, onBack, actions, save }: { file: GatewayFileRe
             <ArrowLeft size={18} aria-hidden />
           </button>
         )}
-        <h1 data-testid="gateway-file-name" className="min-w-0 flex-1 truncate px-1 text-[length:var(--text-headline)] font-semibold text-[var(--text-primary)]">
+        <h1 data-testid="gateway-file-name" className={`min-w-0 flex-1 truncate px-1 text-[length:var(--text-headline)] font-semibold text-[var(--text-primary)] ${embedded ? "sr-only" : ""}`}>
           {file.name}
         </h1>
       </div>

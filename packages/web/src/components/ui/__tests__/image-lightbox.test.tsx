@@ -50,6 +50,15 @@ describe("ImageLightbox zoom", () => {
     expect(screen.getByTestId("attachment-lightbox").querySelector('[class*="bg-[var(--bg-secondary)]"]')).toBeNull()
   })
 
+  it("keeps the zoom buttons in the one row of the picture's actions, not in a row of their own", async () => {
+    render(<LightboxHarness />)
+    await readyImage()
+    const controls = screen.getByTestId("attachment-lightbox-zoom-controls")
+    expect(controls.className).not.toMatch(/\bbg-|shadow|absolute/)
+    expect(controls.parentElement?.contains(screen.getByRole("button", { name: "Close preview" }))).toBe(true)
+    expect(controls.parentElement?.contains(screen.getByRole("button", { name: "Zoom in" }))).toBe(true)
+  })
+
   it("zooms with the buttons and fits again", async () => {
     render(<LightboxHarness />)
     const image = await previewImage()
