@@ -13,6 +13,7 @@ import type { Message } from "@/lib/conversations"
 import { NeedsYouDecisionEntry } from "@/routes/todos/needs-you-decision"
 import { BoardCard } from "@/routes/todos/board/card"
 import { CommentsSection } from "@/routes/todos/task-page/activity"
+import { PropsRail } from "@/routes/todos/task-page/props-rail"
 import { answered, decision, jsonResponse } from "./fixtures"
 import { blockedStatusText, DecisionStatusRow } from "../decision-status"
 
@@ -161,6 +162,37 @@ describe("the compact row: board card and Todo page", () => {
     withDecision.unmount()
     render(<BoardCard item={item} {...props} />)
     expect(screen.queryByTestId("decision-row-chip")).toBeNull()
+  })
+})
+
+describe("Todo page status", () => {
+  function rail(over: Partial<WorkItemDetailWire>) {
+    const workItem = {
+      id: "TSK-12", version: 1, title: "Item", body: null, status: "blocked", department: null, assignee: "scout", priority: 2, rank: null,
+      source: "human", sourceRef: null, rounds: 0, budgetUsd: null, createdBy: "operator", parentId: null, rootId: "TSK-12", depth: 0,
+      dueAt: null, createdAt: "2026-12-14T08:00:00.000Z", updatedAt: "2026-12-14T08:00:00.000Z", closedAt: null,
+    } as WorkItemFullWire
+    const detail = { workItem, spendUsd: 0, events: [], ...over } as unknown as WorkItemDetailWire
+    render(
+      <QueryClientProvider client={client()}>
+        <MemoryRouter><PropsRail detail={detail} byName={new Map()} departments={[]} /></MemoryRouter>
+      </QueryClientProvider>,
+    )
+    return screen.getByTestId("rail-status").textContent ?? ""
+  }
+
+  it("reads Blocked · Waiting on you for a reader who may answer, with the question under it and no second chip", () => {
+    expect(rail({ openDecision: open() })).toContain("Blocked · Waiting on you")
+    expect(screen.getByText("How should the export roll out?")).toBeTruthy()
+    expect(screen.queryByTestId("decision-row-chip")).toBeNull()
+  })
+
+  it("reads Blocked · Waiting on the operator for a reader who may not", () => {
+    expect(rail({ openDecision: open("q?", false) })).toContain("Blocked · Waiting on the operator")
+  })
+
+  it("keeps the plain status for a blocked Todo that waits on no decision", () => {
+    expect(rail({})).toBe("Blocked")
   })
 })
 
