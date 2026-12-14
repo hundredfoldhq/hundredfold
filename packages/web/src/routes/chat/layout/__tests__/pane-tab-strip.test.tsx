@@ -129,6 +129,29 @@ describe('PaneTabStrip', () => {
     expect(onActivate).toHaveBeenLastCalledWith('c')
   })
 
+  // The strip sits in the title bar of the pane drawing its shown tab: a chat moved to by the arrows is drawn by a
+  // pane of its own, whose strip is a new one. The keyboard has to land on that strip's tab, not on the page.
+  it('hands the arrow-key focus on to the strip drawn after the move', () => {
+    const first = setup({ activeId: 'a' })
+    fireEvent.keyDown(first.tab('a'), { key: 'ArrowRight' })
+    expect(first.onActivate).toHaveBeenLastCalledWith('b')
+    first.unmount()
+    const { container } = render(<PaneTabStrip groupId="g1" tabs={TABS} activeId="b" onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onMoveIn={vi.fn()} />)
+    expect(document.activeElement).toBe(container.querySelector('[data-pane-tab-id="b"]'))
+  })
+
+  it('owes no focus to a strip drawn later for no key: a click or another group', () => {
+    const first = setup({ activeId: 'a' })
+    fireEvent.click(first.tab('b'))
+    first.unmount()
+    const other = render(<PaneTabStrip groupId="g2" tabs={TABS} activeId="b" onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onMoveIn={vi.fn()} />)
+    expect(document.activeElement).toBe(document.body)
+    other.unmount()
+    const again = render(<PaneTabStrip groupId="g1" tabs={TABS} activeId="b" onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onMoveIn={vi.fn()} />)
+    expect(document.activeElement).toBe(document.body)
+    again.unmount()
+  })
+
   it('closes the focused tab on Delete and reorders on Alt+Arrow', () => {
     const { tab, onClose, onReorder } = setup()
     fireEvent.keyDown(tab('b'), { key: 'Delete' })
