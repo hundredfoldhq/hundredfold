@@ -107,7 +107,7 @@ interface ChatPaneTitleBarProps {
   employee: string
   session: Session
   backTo?: { label: string; onClick: () => void }
-  /** Closes the pane's chat; without it the pane offers no close button. */
+  /** Closes a pane with no tab strip (the "Open chat" picker); a pane with tabs closes them from the strip. */
   onClose?: () => void
   sessionActions?: PaneSessionActions
   viewMode?: ViewMode
@@ -146,7 +146,7 @@ function PaneTitleActions({ title, session, onClose, sessionActions, onRenamed, 
             cliTitle={cliTitle}
           />
         ) : null}
-        {/* The dot gives way to the close button on hover; with no close button it stays. */}
+        {/* A tabless pane's close button takes the dot's place on hover; a tabbed pane has no header close, so its dot stays. */}
         <span className={`grid size-[26px] place-items-center transition-opacity duration-[var(--duration-fast)] ${onClose ? 'group-hover/chat-pane:opacity-0 group-focus-within/title-actions:opacity-0' : ''}`}>
           {status ? <StatusDot data-testid="chat-pane-status-dot" color={status.color} pulse={status.pulse} title={status.label} className="size-2" /> : null}
         </span>
@@ -222,7 +222,7 @@ export function ChatPaneTitleBar({ active, title, employee, session, backTo, onC
       ) : null}
       {tabs ?? <LonePaneLabel active={active} employee={employee} title={visibleTitle} />}
       <SessionTodoLinks sessionId={session.id} />
-      <PaneTitleActions title={visibleTitle} session={session} onClose={onClose} sessionActions={sessionActions} onRenamed={setRenamedTitle} viewMode={viewMode} cliModeAvailable={cliModeAvailable} viewSwitchLocked={viewSwitchLocked} cliTitle={cliTitle} active={active} hasStrip={tabs !== null} />
+      <PaneTitleActions title={visibleTitle} session={session} onClose={tabs === null ? onClose : undefined} sessionActions={sessionActions} onRenamed={setRenamedTitle} viewMode={viewMode} cliModeAvailable={cliModeAvailable} viewSwitchLocked={viewSwitchLocked} cliTitle={cliTitle} active={active} hasStrip={tabs !== null} />
     </div>
   )
 }

@@ -5,6 +5,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { SPLIT_LAYOUT_STORAGE_KEY } from '../layout/split-layout-storage'
 import { apiMocks, chatTabsMock, gateway, openChatBeside, renderRoute, seededChatTabs, sessionIds } from './multi-pane-page-harness'
 import { tabPath } from '@/components/shell/tabs/registry'
+import { newChatTabId } from '../layout/tab-kind'
 
 vi.mock('@/routes/todos/task-page/task-page', () => ({ TaskView: ({ todoId }: { todoId: string }) => <div data-testid="todo-view">{todoId}</div> }))
 
@@ -83,14 +84,47 @@ describe('pinned tabs on the chat page', () => {
     expect(screen.queryByRole('button', { name: 'Close all tabs' })).toBeNull()
   })
 
-  it('draws no close button on the pane of a pinned chat, and one on the pane of an unpinned chat', async () => {
+  it('draws no header close button on any pane, and closes an unpinned tab from its own X', async () => {
     seedLayout([{ tabs: ['a'] }, { tabs: ['b'] }], ['a'])
     renderRoute('/?session=a')
     await waitFor(() => expect(panes()).toEqual(['a', 'b']))
-    const closeOf = (id: string) => document.querySelector(`[data-chat-pane-session="${id}"] [aria-label^="Close "]:not([data-close-all-tabs])`)
-    expect(closeOf('a')).toBeNull()
-    expect(closeOf('b')).not.toBeNull()
-    expect(document.querySelector('[data-chat-pane-session="a"] [data-pane-tab-unpin]')).not.toBeNull()
+    const headerCloseOf = (id: string) => document.querySelector(`[data-chat-pane-session="${id}"] [data-testid="chat-pane-title-actions"] button[aria-label^="Close "]`)
+    const paneOf = (id: string) => document.querySelector<HTMLElement>(`[data-chat-pane-session="${id}"]`)!
+    expect(headerCloseOf('a')).toBeNull()
+    expect(headerCloseOf('b')).toBeNull()
+    expect(paneOf('b').querySelector('[aria-label="Close tab Title b"]')).not.toBeNull()
+    expect(paneOf('a').querySelector('[data-pane-tab-unpin]')).not.toBeNull()
+    expect(paneOf('a').querySelector('[aria-label^="Close tab "]')).toBeNull()
+  })
+
+  it('draws no header close button for chat, new chat or document tabs, and each unpinned tab keeps its own', async () => {
+    const fresh = newChatTabId({ serial: 1, employee: null })
+    const doc = 'todo:ACM-1'
+    seedLayout([{ tabs: ['a', fresh, doc], activeTab: 'a' }], [])
+    renderRoute('/?session=a')
+    await waitFor(() => expect(tabIds()).toEqual(['a', fresh, doc]))
+    const headerClose = () => document.querySelector('[data-testid="chat-pane-title-actions"] button[aria-label^="Close "]')
+    expect(headerClose()).toBeNull()
+
+    for (const id of [fresh, doc, 'a']) {
+      fireEvent.click(document.querySelector<HTMLElement>(`[data-pane-tab-id="${id}"]`)!)
+      await waitFor(() => expect(document.querySelector(`[data-pane-tab-id="${id}"]`)?.getAttribute('aria-selected')).toBe('true'))
+      expect(headerClose()).toBeNull()
+    }
+    expect(document.querySelectorAll('[data-testid="pane-tab-strip"] [aria-label^="Close tab "]')).toHaveLength(3)
+  })
+
+  it('keeps the close control on the tabless Open chat picker pane', async () => {
+    seedLayout([{ tabs: ['a'] }], [])
+    renderRoute('/?session=a')
+    await waitFor(() => expect(panes()).toEqual(['a']))
+    await openChatBeside()
+    await waitFor(() => expect(document.querySelectorAll('[data-chat-grid-pane]')).toHaveLength(2))
+    const picker = document.querySelector<HTMLElement>('[data-testid="session-picker-search"]')!.closest<HTMLElement>('[data-chat-grid-pane]')!
+
+    fireEvent.click(within(picker).getByRole('button', { name: 'Close Open chat' }))
+
+    await waitFor(() => expect(document.querySelectorAll('[data-chat-grid-pane]')).toHaveLength(1))
   })
 
   it('pins a lone chat from its strip\'s menu, and unpins it again', async () => {
@@ -235,12 +269,13 @@ describe('pinned tabs on the chat page', () => {
       expect(storedLayout().root).toMatchObject({ tabs: [standalone] })
     })
 
-    it('leaves the route when the only chat pane is closed beside a pane of a pinned tab', async () => {
+    it('leaves the route when the only chat pane is closed from its tab beside a pane of a pinned tab', async () => {
       seedLayout([{ tabs: ['a'] }, { tabs: ['todo:ACM-1'] }], ['todo:ACM-1'])
       renderRoute('/?session=a')
       await waitFor(() => expect(chatPaneOf('a')).not.toBeNull())
+      await waitFor(() => expect(document.querySelector('[aria-label="Close tab Title a"]')).not.toBeNull())
 
-      fireEvent.click(await screen.findByRole('button', { name: 'Close Title a' }))
+      fireEvent.click(tabButton('Close tab Title a'))
 
       await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/todos/ACM-1'))
       await settled()

@@ -125,6 +125,22 @@ export const CHAT_SCREENS = [
     },
   },
   {
+    // The pane header's trailing controls with the actions cluster focused, so its focus-revealed controls show
+    // (headless capture has no hover media).
+    name: 'chat-pane-header-controls',
+    viewports: ['desktop'],
+    title: 'Pane header controls, actions cluster focused',
+    url: (f) => `/?session=${f.chatSession}`,
+    ready: PLAN_READY,
+    prepare: async (page) => {
+      const bar = page.getByTestId('chat-pane-title-bar').first()
+      await bar.waitFor({ timeout: 10_000 })
+      // Headless capture has no hover media, so focus a control inside the actions cluster to reveal its focus-within controls.
+      await bar.locator('button[aria-label^="Actions for "]').focus()
+      await page.waitForTimeout(300)
+    },
+  },
+  {
     // The list a phone shows at the chat route (the panel from lg up).
     name: 'chat-list',
     title: 'Chat list',

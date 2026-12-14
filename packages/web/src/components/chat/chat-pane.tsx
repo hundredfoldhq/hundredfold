@@ -40,7 +40,7 @@ import { useStaleChatNotice, type FreshChatSourceSession } from '@/components/ch
 import { useFileDrop } from '@/hooks/use-file-drop'
 import { FileDropOverlay } from '@/components/ui/file-drop-overlay'
 import { ChatPaneTitleBar, paneTitleBarState, paneViewControls } from '@/components/chat/chat-pane-title-bar'
-import { usePaneClosable, usePaneShownDoc, usePaneTabId, usePaneTabsKeep } from '@/components/chat/pane-tabs-context'
+import { usePaneShownDoc, usePaneTabId, usePaneTabsKeep } from '@/components/chat/pane-tabs-context'
 import { DocView } from '@/components/chat/doc-view'
 import { docViewTestId } from '@/components/chat/doc-view-test-id'
 import { ChatCopyToast } from '@/components/chat/chat-copy-toast'
@@ -576,7 +576,6 @@ export function ChatPane({
   const titleBar = multiPane && onClose
   const paneTabId = usePaneTabId(sessionId)
   const shownFile = usePaneShownDoc(titleBar ? paneTabId : null)
-  const closable = usePaneClosable(sessionId)
   const detachState = useSessionChildren(sessionId && !terminalPane ? sessionId : null)
   const { parentDetached, todoDetachment } = detachState
   // A lone chat's page header floats over the pane's top; the transcript clears it with a padded band.
@@ -677,7 +676,7 @@ export function ChatPane({
     >
       {fileDrop.dragOver && <FileDropOverlay />}
       {titleBar ? (
-        <ChatPaneTitleBar {...titleBarState} {...titleBarViewControls} active={isActive} backTo={paneBackTo} onClose={closable ? onClose : undefined} sessionActions={sessionId ? sessionActions : undefined} viewMode={viewMode} />
+        <ChatPaneTitleBar {...titleBarState} {...titleBarViewControls} active={isActive} backTo={paneBackTo} onClose={onClose} sessionActions={sessionId ? sessionActions : undefined} viewMode={viewMode} />
       ) : null}
       {multiPane && copyNotice ? <ChatCopyToast placement="pane" /> : null}
       {showSessionHydration && !shownFile && <ChatHydrationOverlay />}

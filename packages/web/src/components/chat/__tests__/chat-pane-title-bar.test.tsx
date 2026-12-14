@@ -111,7 +111,29 @@ describe('ChatPaneTitleBar', () => {
     expect(screen.queryByTestId('chat-pane-status-dot')).toBeNull()
   })
 
-  it('reveals a pane-labelled close control without bubbling pane focus', () => {
+  it('offers no header close button when the pane has a tab strip, and keeps the dot and menu', () => {
+    const onClose = vi.fn()
+    const actions = { pinnedIds: new Set<string>(), rename: vi.fn(), togglePin: vi.fn(), duplicate: vi.fn(), archive: vi.fn(), stop: vi.fn(), copyId: vi.fn(), delete: vi.fn() }
+    const binding: PaneTabsBinding = {
+      renderStrip: () => <span data-testid="pane-tab-strip-stub" />,
+      hasStrips: true,
+      keep: () => {},
+      shownDoc: () => null,
+    }
+    render(
+      <PaneTabsContext.Provider value={binding}>
+        <ChatPaneTitleBar active title="Tabbed chat" employee="operator" session={{ id: 'a', status: 'running' }} sessionActions={actions} onClose={onClose} />
+      </PaneTabsContext.Provider>,
+    )
+
+    expect(screen.getByTestId('pane-tab-strip-stub')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Actions for Tabbed chat' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Close Tabbed chat' })).toBeNull()
+    expect(screen.getByTestId('chat-pane-status-dot').parentElement!.className).not.toContain('group-hover/chat-pane:opacity-0')
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('reveals a tabless pane\'s close control without bubbling pane focus', () => {
     const onClose = vi.fn()
     const onPaneClick = vi.fn()
     render(
@@ -279,7 +301,7 @@ describe('paneViewControls', () => {
 describe('the close-all a pane with no strip carries', () => {
   /** The binding the layout gives a pane's bar; `strip` draws a tab strip for the pane. */
   function binding({ closeAll, strip = null }: { closeAll?: () => void; strip?: ReactNode | null }): PaneTabsBinding {
-    return { renderStrip: () => strip, hasStrips: strip !== null, keep: () => {}, shownDoc: () => null, closable: () => true, closeAll }
+    return { renderStrip: () => strip, hasStrips: strip !== null, keep: () => {}, shownDoc: () => null, closeAll }
   }
   const bar = (active: boolean) => (
     <ChatPaneTitleBar active={active} title="Chat" employee="op" session={{ id: 'a', status: 'idle' }} onClose={vi.fn()} />
