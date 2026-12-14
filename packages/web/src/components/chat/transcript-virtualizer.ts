@@ -1,5 +1,5 @@
 import { useCallback, useRef } from 'react'
-import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual'
+import { measureElement as measureRowElement, useVirtualizer, type Virtualizer } from '@tanstack/react-virtual'
 import type { MessageItem, RenderGroup } from './chat-messages'
 import { restoreVisibleAnchor, type ScrollAnchor } from '@/lib/scroll-anchor'
 import {
@@ -83,6 +83,30 @@ export function groupKey(group: RenderGroup): string {
 }
 
 export type TranscriptVirtualizer = Virtualizer<HTMLDivElement, Element>
+
+/**
+ * A row's height, as long as the scrollport it sits in is on screen.
+ *
+ * On a phone the thread stays mounted when the reader goes back to the chat list
+ * and is only display-hidden. Every row then reports a size of 0, and taking
+ * those as measurements throws away what the transcript had learned about its
+ * own heights: the total shrinks, the rows above the reader collapse to nothing
+ * and the same `scrollTop` points at different content when the pane returns.
+ * A scrollport with no height has nothing to measure, so the size the row
+ * already had stands.
+ */
+export function measureWhileShown(
+  element: Element,
+  entry: ResizeObserverEntry | undefined,
+  instance: TranscriptVirtualizer,
+): number {
+  if (instance.scrollElement?.clientHeight === 0) {
+    const index = Number((element as HTMLElement).dataset.index)
+    const known = instance.measurementsCache[index]
+    if (known) return known.size
+  }
+  return measureRowElement(element, entry, instance)
+}
 
 /**
  * Which virtualizers have a deliberate scroll of ours in flight.
@@ -187,6 +211,7 @@ export function useTranscriptVirtualizer(
     overscan: OVERSCAN,
     scrollMargin,
     scrollToFn: transcriptScrollTo,
+    measureElement: measureWhileShown,
   })
 }
 
@@ -223,16 +248,24 @@ export function captureVirtualAnchor(
 }
 
 /**
- * Where the reader left a windowed transcript, in terms that survive a
- * re-measure: the topmost visible group's key, and how far below the
- * scrollport's top edge that group began. The saved `scrollTop` is a number in
- * the coordinates of whatever heights were true when it was read; reopening
- * enters every unmeasured row at its estimate, so the same number lands on other
- * content. A key and an offset do not.
+ * Where the reader left a transcript, in terms that survive a re-measure: the
+ * topmost visible row's key, and how far below the scrollport's top edge that
+ * row began. The saved `scrollTop` is a number in the coordinates of whatever
+ * heights were true when it was read; reopening enters every unmeasured row at
+ * its estimate, and anything above the rows that has changed since — a tab strip
+ * that appeared under the header, a banner — moves every one of them. The same
+ * number lands on other content. A key and an offset do not.
+ *
+ * A windowed transcript names the row by its group (`data-group-key`); a plain
+ * one by its message (`data-message-id`), because it has no groups to name.
+ * `attribute` says which, and an anchor only restores a transcript that can
+ * find its key under that attribute.
  */
 export interface ReadAnchor {
   key: string
   offset: number
+  /** The DOM attribute carrying `key`. Absent means the windowed group key. */
+  attribute?: typeof GROUP_KEY_ATTRIBUTE | typeof MESSAGE_KEY_ATTRIBUTE
 }
 
 /** Names the virtual row's group in the DOM, so a reader of the DOM (the route,
@@ -240,17 +273,44 @@ export interface ReadAnchor {
  *  virtualizer or the keys in hand. */
 export const GROUP_KEY_ATTRIBUTE = 'data-group-key'
 
-/** The topmost windowed row still intersecting the scrollport, as an anchor.
- *  Null on a transcript that is not windowed — it restores by `scrollTop`, exact. */
+/** Names a message row in a transcript that is not windowed. */
+export const MESSAGE_KEY_ATTRIBUTE = 'data-message-id'
+
+function anchorAttribute(anchor: ReadAnchor): string {
+  return anchor.attribute ?? GROUP_KEY_ATTRIBUTE
+}
+
+/** The topmost row still intersecting the scrollport, as an anchor: a windowed
+ *  group where the transcript is windowed, else a message. Null when no row
+ *  carries either attribute. */
 export function readAnchorFromDom(node: HTMLElement): ReadAnchor | null {
   const containerTop = node.getBoundingClientRect().top
-  for (const row of node.querySelectorAll<HTMLElement>(`[${GROUP_KEY_ATTRIBUTE}]`)) {
-    const rect = row.getBoundingClientRect()
-    if (rect.bottom < containerTop) continue
-    const key = row.getAttribute(GROUP_KEY_ATTRIBUTE)
-    return key ? { key, offset: rect.top - containerTop } : null
+  for (const attribute of [GROUP_KEY_ATTRIBUTE, MESSAGE_KEY_ATTRIBUTE] as const) {
+    for (const row of node.querySelectorAll<HTMLElement>(`[${attribute}]`)) {
+      const rect = row.getBoundingClientRect()
+      if (rect.bottom < containerTop) continue
+      const key = row.getAttribute(attribute)
+      if (!key) return null
+      return { key, offset: rect.top - containerTop, ...(attribute === GROUP_KEY_ATTRIBUTE ? {} : { attribute }) }
+    }
   }
   return null
+}
+
+/**
+ * Put a plain transcript's row back under the pixel the reader left it at.
+ * Every row of a transcript that is not windowed is mounted at its real height,
+ * so one write is exact. True once the row was found, whether or not it had to
+ * move; false when it no longer exists, and the caller falls back to `scrollTop`.
+ */
+export function alignMessageAnchor(node: HTMLElement, anchor: ReadAnchor): boolean {
+  if (anchorAttribute(anchor) !== MESSAGE_KEY_ATTRIBUTE) return false
+  const target = Array.from(node.querySelectorAll<HTMLElement>(`[${MESSAGE_KEY_ATTRIBUTE}]`))
+    .find((row) => row.getAttribute(MESSAGE_KEY_ATTRIBUTE) === anchor.key)
+  if (!target) return false
+  const drift = target.getBoundingClientRect().top - node.getBoundingClientRect().top - anchor.offset
+  if (Math.abs(drift) > 0.5) node.scrollTop += drift
+  return true
 }
 
 /**
@@ -265,6 +325,7 @@ export function restoreReadAnchor(
   keys: string[],
   anchor: ReadAnchor,
 ): boolean {
+  if (anchorAttribute(anchor) !== GROUP_KEY_ATTRIBUTE) return false
   const index = keys.indexOf(anchor.key)
   if (index < 0) return false
   const start = virtualizer.getOffsetForIndex(index, 'start')?.[0]
@@ -289,6 +350,7 @@ export function alignReadAnchor(
   keys: string[],
   anchor: ReadAnchor,
 ): boolean {
+  if (anchorAttribute(anchor) !== GROUP_KEY_ATTRIBUTE) return false
   const target = Array.from(node.querySelectorAll<HTMLElement>(`[${GROUP_KEY_ATTRIBUTE}]`))
     .find((row) => row.getAttribute(GROUP_KEY_ATTRIBUTE) === anchor.key)
   if (!target) {

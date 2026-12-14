@@ -34,6 +34,7 @@ import { turnSpacerClass } from './turn-spacer'
 import { answerCaption, usePendingWork, type PendingWork } from './pending-work'
 import type { BackgroundActivity, DelegatedActivity } from '@/lib/api'
 import {
+  alignMessageAnchor,
   alignReadAnchor,
   applyTranscriptAnchor,
   captureVirtualAnchor,
@@ -47,6 +48,7 @@ import {
   type VirtualAnchor,
 } from './transcript-virtualizer'
 import type { OpenAnchor } from './transcript-open'
+import { useRestoreOnReveal } from './use-restore-on-reveal'
 import { OlderPageRow } from './older-page-row'
 import { useVirtualBlockOffset } from './virtual-block-offset'
 import { captureVisibleAnchor, OLDER_LOAD_THRESHOLD_PX, type ScrollAnchor } from '@/lib/scroll-anchor'
@@ -1006,14 +1008,28 @@ export function ChatMessages({
     }
     return { followedMessageCount: count, followedMessageKey: key }
   }, [messages])
-  const openAnchor = useMemo<OpenAnchor | undefined>(() => (
-    virtualized && initialAnchor
-      ? {
-        restore: () => restoreReadAnchor(virtualizer, groupKeysRef.current, initialAnchor),
-        align: (node) => alignReadAnchor(node, virtualizer, groupKeysRef.current, initialAnchor),
+  // A windowed transcript puts the row back through the virtualizer and holds it while the rows
+  // above it measure; a plain one has every row at its real height, so it is one measured write.
+  const openAnchor = useMemo<OpenAnchor | undefined>(() => {
+    if (!initialAnchor) return undefined
+    if (!virtualized) {
+      return {
+        restore: (node) => alignMessageAnchor(node, initialAnchor),
+        align: (node) => alignMessageAnchor(node, initialAnchor),
       }
-      : undefined
-  ), [virtualized, initialAnchor, virtualizer])
+    }
+    return {
+      restore: () => restoreReadAnchor(virtualizer, groupKeysRef.current, initialAnchor),
+      align: (node) => alignReadAnchor(node, virtualizer, groupKeysRef.current, initialAnchor),
+    }
+  }, [virtualized, initialAnchor, virtualizer])
+  // A thread that stays mounted while hidden (a phone, going back to the list) has no box to hold
+  // the position in; the row the reader was on is put back when it is shown again.
+  useRestoreOnReveal(scrollEl, useCallback((node: HTMLDivElement, anchor: ReadAnchor) => (
+    virtualizedRef.current
+      ? alignReadAnchor(node, virtualizer, groupKeysRef.current, anchor)
+      : alignMessageAnchor(node, anchor)
+  ), [virtualizer]))
   const { containerRef, showJump, unreadCount, scrollToBottom } = useStickToBottom({
     streamingText,
     // Reasoning grows in place and says nothing new: it is never an unread message, and
