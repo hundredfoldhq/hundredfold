@@ -489,6 +489,8 @@ recommendations. research.md gives the reasoning for each.
 | C23 | (Re-analysis.) Reading another owner's calendar redacts as the contract says: a block whose Todo the viewer cannot read carries no `title` or `todoId`; an external event carries `title` only for its owner and granted employees. This was in the contract with no task; it is now T039a. |
 | C24 | (Re-analysis.) Risk R-e's backup option was named but had no task; it is now T080a: the backup settings gain an option to leave `secrets/calendar/` out of the archive (`G/backup/archive.ts:9`), off by default so restores keep working as today, and the docs say what is lost (Google must be reconnected after a restore). |
 | C25 | (Task-list review.) "Add to calendar" in the Todo rail's Schedule group (`todo.html`) turns auto-scheduling on for the Todo, with the default estimate marked `default` when it has none, so the next repair places it; it never places a block itself. D2 builds it that way, on A's `/schedule` route. Switching it to "Open in calendar" once the Todo has a block, which opens or focuses the calendar tab on its first block, is D3's (T046a), because blocks are C2's and `/schedule` carries none. |
+| C29 | (Stream B1.) `@operator` is a member of a non-personal private board unless a user who is not an instance owner owns the board AND a user who is not an instance owner made it private. `board_privacy.changed_by` holds `@operator` or `user:<id>`, and a user-created board gives its creator an `owner` grant. |
+| C30 | (Stream B1.) An instance owner's personal board has `personal_owner = '@operator'`, consistent with C27, so connector sessions can read it. A member's personal board has `personal_owner = 'user:<id>'` plus an `owner` grant. |
 
 ## Phases
 
