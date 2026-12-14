@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { buildHistory, commentThreads, stripCommentMarkers } from "../task-page/activity-feed"
+import { buildActivity, commentThreads, filterActivity, stripCommentMarkers } from "../task-page/activity-feed"
 import { whisperOf } from "../task-page/whisper"
 import { comment, event, run } from "./fixtures/task-wire"
 
@@ -8,19 +8,22 @@ import { comment, event, run } from "./fixtures/task-wire"
  * the whisper line each event reads as, and the pipeline-marker strip. The
  * rendered sections that sit on top of them live in task-sections.test.tsx. */
 
+const buildHistory = (events: Parameters<typeof buildActivity>[0]["events"], runs: Parameters<typeof buildActivity>[0]["runs"]) =>
+  filterActivity(buildActivity({ events, runs }), "all")
+
 describe("the history model", () => {
-  it("keeps every field change, oldest first, folds nothing, and leaves comments to their own tab", () => {
+  it("keeps every field change, oldest first, and drops the audit shadows of comments", () => {
     const entries = buildHistory(
       [
         event("e1", "created", "2026-07-20T08:00:00.000Z"),
         event("e2", "metadata_edited", "2026-07-20T09:00:00.000Z"),
         event("e3", "label_changed", "2026-07-20T10:00:00.000Z"),
         event("e4", "relation_added", "2026-07-20T11:00:00.000Z"),
-        event("e5", "comment_added", "2026-07-21T10:00:00.000Z"), // hidden: the comment is on the Comments tab
+        event("e5", "comment_added", "2026-07-21T10:00:00.000Z"), // hidden: the comment is its own item
       ],
       [],
     )
-    expect(entries.map((entry) => (entry.kind === "event" ? entry.event.id : entry.kind))).toEqual(["e1", "e2", "e3", "e4"])
+    expect(entries.map((entry) => (entry.kind === "field" ? entry.event.id : entry.kind))).toEqual(["e1", "e2", "e3", "e4"])
   })
 
   it("places a settled run where it settled and an open one where it started, one entry each", () => {
@@ -31,7 +34,7 @@ describe("the history model", () => {
         run("wir_open", { startedAt: "2026-07-22T08:10:00.000Z", endedAt: null, outcome: null }),
       ],
     )
-    expect(entries.map((entry) => (entry.kind === "run" ? entry.run.id : entry.kind))).toEqual(["wir_open", "event", "wir_1"])
+    expect(entries.map((entry) => (entry.kind === "run" ? entry.run.id : entry.kind))).toEqual(["wir_open", "field", "wir_1"])
   })
 })
 
@@ -100,7 +103,7 @@ describe("whisper lines", () => {
 })
 
 describe("the person lines", () => {
-  const ids = (events: ReturnType<typeof event>[]) => buildHistory(events, []).flatMap((entry) => (entry.kind === "event" ? [entry.event] : [])).map((e) => e.id)
+  const ids = (events: ReturnType<typeof event>[]) => buildHistory(events, []).flatMap((entry) => (entry.kind === "field" ? [entry.event] : [])).map((e) => e.id)
   const person = (id: string, at: string, detail: Record<string, unknown>) => event(id, "person_changed" as never, at, { detail })
 
   it("leave the feed when the gateway marks them as the assignment's own (withAgent): one action, one line", () => {
@@ -128,7 +131,7 @@ describe("a reason stored on a move into Blocked", () => {
 
   it("is one comment-shaped entry ahead of the move's own whisper, at the move's time", () => {
     const blocks = buildHistory([move("m1", { note: "Waiting on keys" })], [])
-    expect(blocks.map((b) => b.kind)).toEqual(["blocked-note", "event"])
+    expect(blocks.map((b) => b.kind)).toEqual(["blocked-note", "field"])
     expect(blocks[0]).toMatchObject({ at: "2026-07-20T09:00:00.000Z", note: "Waiting on keys" })
   })
 
@@ -136,9 +139,9 @@ describe("a reason stored on a move into Blocked", () => {
     const annotate = event("a1", "note", "2026-07-21T09:00:00.000Z", { fromStatus: "blocked", toStatus: "blocked", detail: { note: " Chased " } })
     const kinds = (events: ReturnType<typeof event>[]) => buildHistory(events, []).map((b) => b.kind)
     expect(buildHistory([annotate], [])[0]).toMatchObject({ kind: "blocked-note", note: "Chased" })
-    expect(kinds([move("m2", { note: "   " })])).toEqual(["event"])
-    expect(kinds([move("m3", null)])).toEqual(["event"])
-    expect(kinds([event("m4", "status_change", "2026-07-20T09:00:00.000Z", { fromStatus: "executing", toStatus: "in_review", detail: { note: "Ready" } })])).toEqual(["event"])
+    expect(kinds([move("m2", { note: "   " })])).toEqual(["field"])
+    expect(kinds([move("m3", null)])).toEqual(["field"])
+    expect(kinds([event("m4", "status_change", "2026-07-20T09:00:00.000Z", { fromStatus: "executing", toStatus: "in_review", detail: { note: "Ready" } })])).toEqual(["field"])
   })
 
   it("covers a stop recorded as an escalation, and a move into the retired escalated status a boot migration later moved on", () => {
@@ -151,6 +154,6 @@ describe("a reason stored on a move into Blocked", () => {
 
   it("adds nothing when the move names its blocker comment", () => {
     const blocks = buildHistory([move("m5", { blockerCommentId: "wic_aaaaaaaaaaaa", note: "Waiting on keys" })], [])
-    expect(blocks.map((b) => b.kind)).toEqual(["event"])
+    expect(blocks.map((b) => b.kind)).toEqual(["field"])
   })
 })

@@ -63,6 +63,11 @@ function renderThread(comments: WorkItemCommentWire[], mentionRoot?: MentionRoot
   )
 }
 
+/** Replies are folded under their thread until its footer is opened. */
+async function openReplies(rootId = "root") {
+  fireEvent.click(await screen.findByTestId(`comment-replies-toggle-${rootId}`))
+}
+
 const T1 = "2026-07-20T09:00:00.000Z"
 const T2 = "2026-07-20T09:01:00.000Z"
 const T3 = "2026-07-20T09:02:00.000Z"
@@ -82,6 +87,7 @@ describe("replying", () => {
     const user = userEvent.setup()
     renderThread(thread())
 
+    await openReplies()
     await user.click(await screen.findByTestId("activity-reply-r1"))
     const row = screen.getByText(/Replying to/).parentElement as HTMLElement
     expect(row.textContent).toContain("Build Lead")
@@ -113,6 +119,7 @@ describe("who a flattened reply answers", () => {
       ...base,
       comment("r2", "follow-up", T3, { author: "test-lead", parentCommentId: "root", repliedToId: "r1" }),
     ])
+    await openReplies()
     const line = await screen.findByTestId("activity-replied-to-r2")
     expect(line.textContent).toContain("replying to")
     expect(line.textContent).toContain("Build Lead")
@@ -123,6 +130,7 @@ describe("who a flattened reply answers", () => {
       ...base.slice(0, 1),
       comment("r1", "answer", T2, { parentCommentId: "root", repliedToId: "root" }),
     ])
+    await openReplies()
     await screen.findByTestId("activity-comment-r1")
     expect(screen.queryByTestId("activity-replied-to-r1")).toBeNull()
   })
@@ -132,12 +140,14 @@ describe("who a flattened reply answers", () => {
       ...base,
       comment("r2", "follow-up", T3, { parentCommentId: "root", repliedToId: "not-loaded" }),
     ])
+    await openReplies()
     await screen.findByTestId("activity-comment-r2")
     expect(screen.queryByTestId("activity-replied-to-r2")).toBeNull()
   })
 
   it("shows nothing when the gateway recorded no target", async () => {
     renderThread([...base])
+    await openReplies()
     await screen.findByTestId("activity-comment-r1")
     expect(screen.queryByTestId("activity-replied-to-r1")).toBeNull()
   })

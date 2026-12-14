@@ -469,9 +469,11 @@ describe("attachments + activity", () => {
 
     const thread = screen.getByTestId("task-comments")
     await waitFor(() => expect(thread.textContent).toContain("Form states are in"))
-    // The reply is indented under the thread root, tombstone-shaped grammar intact.
-    expect(screen.getByTestId("activity-comment-wic_2").className).toContain("ml-[30px]")
-    // The comment's attachment renders as a chip aligned with the rail indent.
+    // The reply sits folded under the thread root until the card's footer opens it.
+    expect(screen.queryByTestId("activity-comment-wic_2")).toBeNull()
+    fireEvent.click(screen.getByTestId("comment-replies-toggle-wic_1"))
+    expect(screen.getByTestId("comment-replies-wic_1").contains(screen.getByTestId("activity-comment-wic_2"))).toBe(true)
+    // The comment's attachment renders as a chip under its message.
     expect(await screen.findByTestId("comment-attachment-wia_9")).toBeTruthy()
     // Field changes are Activity's, not the thread's.
     expect(thread.textContent).not.toContain("created this todo")
@@ -487,6 +489,7 @@ describe("attachments + activity", () => {
 
     await openTaskTab("Activity")
     const history = screen.getByTestId("task-activity")
+    fireEvent.click(within(history).getByRole("button", { name: "History" }))
     expect(history.textContent).toContain("created this todo")
     expect(history.textContent).toContain("changed the labels")
     expect(history.textContent).not.toContain("Form states are in")
@@ -521,7 +524,7 @@ describe("attachments + activity", () => {
     expect(block.querySelector("ol li")?.textContent?.replace(/\s+/g, " ").trim()).toBe("item text")
   })
 
-  it("shows threads oldest first with replies chronological, and the history oldest first with nothing folded", async () => {
+  it("shows threads oldest first with replies chronological, and the history oldest first, every change listed", async () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12"), {
       events: [
         event("e1", "created", "2026-07-20T08:00:00.000Z"),
@@ -543,6 +546,7 @@ describe("attachments + activity", () => {
     await openTaskTab("Comments")
 
     await screen.findByTestId("activity-comment-wic_newest")
+    fireEvent.click(screen.getByTestId("comment-replies-toggle-wic_parent"))
     const thread = screen.getByTestId("task-comments")
     const comments = [...thread.querySelectorAll('[data-testid^="activity-comment-"]')]
       .map((node) => node.getAttribute("data-testid"))
@@ -554,6 +558,7 @@ describe("attachments + activity", () => {
     ])
 
     await openTaskTab("Activity")
+    fireEvent.click(within(screen.getByTestId("task-activity")).getByRole("button", { name: "History" }))
     const history = [...screen.getByTestId("task-activity").querySelectorAll('[data-testid^="whisper-"]')]
       .map((node) => node.getAttribute("data-testid"))
     expect(history).toEqual(["whisper-e1", "whisper-e2", "whisper-e3", "whisper-e4"])
