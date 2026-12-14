@@ -328,6 +328,14 @@ withdrawn everywhere, and the Todo is `executing` again.
 - **FR-016**: On the phone layout, decision cards MUST stack options full-width with
   touch-sized targets, keep the free-text box usable with the on-screen keyboard, and never
   cause horizontal scroll.
+- **FR-016a**: Every new UI surface (the decision card in chat and in the Todo thread, its
+  resolved state, its rows on the board card, Todo page and Needs-you, and the voice
+  confirmation) MUST follow the Hero design on main: `docs/design/hero-theme/` (`CONTRACT.md`,
+  where the v4.1 section wins; `mockups/site`) and `specs/014-hero-ui/`. Decision prompts are
+  not mocked there, so the card matches the existing Hero chat and Todo screens. It MUST use
+  Hero tokens and the shared primitives only (the one dialog, popover, menu and tab system;
+  any new destination is a tab), no raw colours and no `.glass-*` classes, and MUST show state
+  (open, answered, withdrawn, recommended) in text as well as colour.
 - **FR-017**: In a voice call attached to session S, an open decision asked by S MUST be read
   out briefly (question, numbered options, the recommended one named, "or say something
   else" when allowed), when it is asked and again on request ("read the options").
@@ -377,6 +385,8 @@ withdrawn everywhere, and the Todo is `executing` again.
   path, as verified live in the sandbox.
 - **SC-006**: The new tool adds no more than 180 tokens to the MCP manifest of the largest
   wrapper, measured by the manifest budget test.
+- **SC-007**: Every new surface, at desktop 1440x900 and phone 390x844, in light and dark,
+  shows zero AA contrast failures and no clipped or overflowing text.
 
 ## Decisions for the gate
 
