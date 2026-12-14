@@ -116,6 +116,26 @@ test('on the phone a chat picture opens the viewer full screen, with a way back'
   await expect(page.getByTestId('gateway-file-back')).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.screenshot({ path: artifactPath('10-phone-pushed-view.png') })
+
+  // A real two-finger pinch on the picture zooms it, as the lightbox did; the zoom control puts it back.
+  const image = view.getByTestId('gateway-file-image')
+  const box = await image.boundingBox()
+  if (!box) throw new Error('the picture has no box')
+  const cx = box.x + box.width / 2
+  const cy = box.y + box.height / 2
+  const cdp = await context.newCDPSession(page)
+  const touch = (type: string, spread: number) => cdp.send('Input.dispatchTouchEvent', {
+    type,
+    touchPoints: type === 'touchEnd' ? [] : [{ x: cx - spread, y: cy, id: 1 }, { x: cx + spread, y: cy, id: 2 }],
+  })
+  await touch('touchStart', 20)
+  for (const spread of [40, 60, 80, 100]) await touch('touchMove', spread)
+  await touch('touchEnd', 0)
+  await expect.poll(async () => Number(await image.getAttribute('data-zoom'))).toBeGreaterThan(1.5)
+  await page.screenshot({ path: artifactPath('12-phone-viewer-pinched.png') })
+  await view.getByRole('button', { name: 'Reset zoom' }).click()
+  await expect(image).toHaveAttribute('data-zoom', '1')
+
   await page.getByTestId('gateway-file-back').click()
   await expect(view).toHaveCount(0)
   await context.close()
