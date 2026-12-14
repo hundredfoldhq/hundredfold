@@ -39,15 +39,21 @@ describe('contextMeterModel', () => {
     expect(m.kind === 'known' && m.usage.color).toBe(color)
   })
 
-  it('goes amber at 90% of an enabled budget, not of a disabled one', () => {
-    const budget = { enabled: true, budgetTokens: 100_000 }
-    const on = contextMeterModel(usageFixture({ contextTokens: 90_000, autoCompact: budget }), null)
-    expect(on.kind === 'known' && on.usage.color).toBe('var(--system-orange)')
+  it('measures against an enabled budget, and not against a disabled one', () => {
+    const on = { enabled: true, budgetTokens: 400_000, coldTrigger: null, lastActivityAt: null }
+    const m = contextMeterModel(usageFixture({ contextTokens: 312_000, contextWindow: 1_000_000, autoCompact: on }), null)
+    expect(m.kind === 'known' && [m.usage.label, m.percent, m.percentOf, m.usage.color]).toEqual(['312k / 400k', '78%', 'of the way to compaction', 'var(--system-orange)'])
     const off = contextMeterModel(
-      usageFixture({ contextTokens: 90_000, autoCompact: { ...budget, enabled: false } }),
+      usageFixture({ contextTokens: 312_000, contextWindow: 1_000_000, autoCompact: { ...on, enabled: false } }),
       null,
     )
-    expect(off.kind === 'known' && off.usage.color).toBeUndefined()
+    expect(off.kind === 'known' && [off.usage.label, off.percent, off.percentOf, off.usage.color]).toEqual(['312k / 1M', '31%', 'of the context window', undefined])
+  })
+
+  it('reads the real figure past the budget: red, and over 100%', () => {
+    const on = { enabled: true, budgetTokens: 400_000, coldTrigger: null, lastActivityAt: null }
+    const m = contextMeterModel(usageFixture({ contextTokens: 412_000, contextWindow: 1_000_000, autoCompact: on }), null)
+    expect(m.kind === 'known' && [m.usage.label, m.percent, m.usage.pct, m.usage.color]).toEqual(['412k / 400k', '103%', 1, 'var(--system-red)'])
   })
 
   it('draws the n/a ring when the window is unknown', () => {

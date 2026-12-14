@@ -30,7 +30,6 @@ export const PROFILE_BOUND_KEYS = [
   "hundredfold-chat-tabs",
   "hundredfold-chat-working-set",
   "hundredfold-chat-split-layout",
-  "hundredfold-chat-touch-order",
   "hundredfold-chat-inspector",
   "hundredfold-chat-new-session-selector",
   "hundredfold-tab-unread",

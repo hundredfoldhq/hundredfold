@@ -12,12 +12,11 @@
     "site:dev": "pnpm --filter @hundredfold/site site:dev",
     "site:build": "pnpm --filter @hundredfold/site site:build",
     "site:preview": "pnpm --filter @hundredfold/site site:preview",
-    "lint": "turbo run build --filter=@hundredfold/gateway-events && turbo run lint && pnpm lint:root",
-    "lint:root": "eslint e2e scripts tools",
+    "lint": "turbo run build --filter=@hundredfold/gateway-events && oxlint -c oxlint.config.mts --disable-nested-config --no-ignore=vcs,cli && node scripts/lint-baseline.mjs --check",
     "typecheck": "turbo typecheck && pnpm typecheck:root",
     "typecheck:root": "tsc --noEmit -p tsconfig.e2e.json && tsc --noEmit -p tsconfig.scripts.json",
     "test": "node scripts/run-package-tests.mjs && pnpm test:node && pnpm test:node:posix",
-    "test:node": "node scripts/low-priority.mjs node --test e2e/chat-grid-drop/verify-script.test.mjs e2e/departments/verify-script.test.mjs scripts/__tests__/check-footguns.test.mjs scripts/__tests__/ci-workflow.test.mjs scripts/__tests__/legacy-names.test.mjs scripts/__tests__/low-priority.test.mjs scripts/__tests__/publish-workflow.test.mjs scripts/__tests__/release-recovery.test.mjs scripts/__tests__/rename-codename.test.mjs scripts/__tests__/reap-gateways.test.mjs scripts/__tests__/reap-orphan-workers.test.mjs scripts/__tests__/test-core-budget.test.mjs scripts/__tests__/upgrade-verify.test.mjs scripts/__tests__/upgrade-verify-cleanup.test.mjs scripts/__tests__/vitest-flaky-retry.test.mjs tools/prerelease-todo-converter/__tests__/boundary.test.mjs tools/prerelease-todo-converter/__tests__/inventory.test.mjs",
+    "test:node": "node scripts/low-priority.mjs node --test e2e/chat-grid-drop/verify-script.test.mjs e2e/departments/verify-script.test.mjs scripts/__tests__/check-footguns.test.mjs scripts/__tests__/ci-workflow.test.mjs scripts/__tests__/legacy-names.test.mjs scripts/__tests__/lint-floor.test.mjs scripts/__tests__/low-priority.test.mjs scripts/__tests__/publish-workflow.test.mjs scripts/__tests__/release-recovery.test.mjs scripts/__tests__/rename-codename.test.mjs scripts/__tests__/reap-gateways.test.mjs scripts/__tests__/reap-orphan-workers.test.mjs scripts/__tests__/test-core-budget.test.mjs scripts/__tests__/upgrade-verify.test.mjs scripts/__tests__/upgrade-verify-cleanup.test.mjs scripts/__tests__/vitest-flaky-retry.test.mjs tools/prerelease-todo-converter/__tests__/boundary.test.mjs tools/prerelease-todo-converter/__tests__/inventory.test.mjs",
     "test:node:posix": "node scripts/low-priority.mjs node scripts/run-posix-suites.mjs",
     "footguns": "node scripts/check-footguns.mjs",
     "reap": "node scripts/reap-sandboxes.mjs",
@@ -50,10 +49,10 @@
     "@playwright/test": "^1.58.2",
     "@types/better-sqlite3": "^7.6.0",
     "@types/node": "^22.0.0",
-    "eslint": "^10.8.0",
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.0.2009",
     "turbo": "^2.4.0",
-    "typescript": "^5.8.0",
-    "typescript-eslint": "^8.66.0"
+    "typescript": "7.1.1-rc"
   },
   "dependencies": {
     "classic-level": "^2.0.0"

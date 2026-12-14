@@ -1,7 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { overflowForViewport } from './grid-layout'
-import { mobileWorkingSetIds } from './mobile-working-set-slots'
-import { useChatTouchOrder, type ChatTouchOrder } from './use-chat-touch-order'
 import { capWindowWidth, useSavedSidebarWidth } from './sidebar-width-store'
 import { useChatViewport } from './use-chat-viewport'
 import type { ChatWorkingSet } from './working-set'
@@ -30,25 +28,6 @@ export function withChatlessPanes(base: ChatWorkingSet, layout: SplitLayout | un
   const seen = layout.focusHistory.filter((id) => sessionIds.includes(id) && !recent.includes(id))
   const focusHistory = [...sessionIds.filter((id) => !seen.includes(id) && !recent.includes(id)), ...seen, ...recent]
   return { sessionIds, focusedId, focusHistory }
-}
-
-function useMobileSlots(
-  memberIds: readonly string[],
-  sessions: ReadonlyArray<{ id?: unknown }> | undefined,
-  focusedSessionId: string | null,
-  touchOrder: ChatTouchOrder,
-): string[] {
-  const [slots, setSlots] = useState<string[]>([])
-  useEffect(() => {
-    if (!touchOrder.hydrated) return
-    setSlots((current) => {
-      const next = mobileWorkingSetIds(memberIds, sessions ?? [], current, focusedSessionId, touchOrder.ids)
-      return next.length === current.length && next.every((id, index) => id === current[index])
-        ? current
-        : next
-    })
-  }, [focusedSessionId, memberIds, sessions, touchOrder])
-  return slots
 }
 
 function useVisibleWorkingSet(
@@ -83,22 +62,17 @@ function useShownSessions(committedId: string | null, workingSet: ChatWorkingSet
 export function useChatGridState({
   committedId,
   workingSet,
-  sessions,
   pickerOpen = false,
-  systemPrimedId = null,
   layout,
 }: {
   committedId: string | null
   workingSet: ChatWorkingSet
-  sessions: ReadonlyArray<{ id?: unknown }> | undefined
   pickerOpen?: boolean
-  systemPrimedId?: string | null
   /** The split layout, for the panes with no chat it holds beyond the working set's chats. */
   layout?: SplitLayout
 }) {
   const viewport = useChatViewport()
   const sidebarWidth = useSavedSidebarWidth()
-  const touchOrder = useChatTouchOrder(committedId, sessions, systemPrimedId)
   const { gridSessionIds, focusedSessionId } = useShownSessions(committedId, workingSet)
   const reservedPaneSlots = !viewport.mobile
     ? Number(!committedId && workingSet.sessionIds.length > 0) + Number(pickerOpen)
@@ -119,6 +93,5 @@ export function useChatGridState({
     ? (focusedSessionId ? [focusedSessionId] : [])
     : visibleChatIds
   const gridPaneKeys = viewport.mobile ? mountedSessionIds : visibleWorkingSet.sessionIds
-  const mobileSessionIds = useMobileSlots(visibleChatIds, sessions, focusedSessionId, touchOrder)
-  return { viewport, gridSessionIds, focusedSessionId, mountedSessionIds, gridPaneKeys, mobileSessionIds }
+  return { viewport, gridSessionIds, focusedSessionId, mountedSessionIds, gridPaneKeys }
 }

@@ -1,6 +1,6 @@
 import "@/test/preload-menus"
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState, type ReactElement } from 'react'
 import type { EngineRegistryEntry, EnginesResponse } from '@/lib/api'
@@ -33,7 +33,7 @@ vi.mock('@/hooks/use-model-registry', async (importActual) => {
 
 import { ModelSelectorRow, type SelectorValue } from '../model-selector-row'
 import { FallbackTargetPicker } from '../fallback-target-picker'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
 const DECLARED = {
   generatedAt: 'now', default: 'claude', engines: {},
@@ -62,6 +62,8 @@ beforeEach(() => {
   apiMocks.getEngineLimits.mockResolvedValue(DECLARED)
 })
 
+const engines = () => within(screen.getByRole('group', { name: 'Engines' }))
+
 function renderUi(ui: ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
@@ -72,14 +74,14 @@ function Harness({ initial, onChange }: { initial: SelectorValue; onChange?: (v:
   return <ModelSelectorRow mode="new" value={val} onChange={(v) => { setVal(v); onChange?.(v) }} />
 }
 const chip = () => screen.getByRole('button', { name: /model and effort/i })
-const openMenu = () => fireEvent.keyDown(chip(), { key: 'Enter' })
-const engineRows = () => screen.getAllByRole('menuitem').map((el) => el.textContent ?? '')
+const openMenu = () => fireEvent.click(chip())
+const engineRows = () => screen.getAllByRole('button').map((el) => el.textContent ?? '')
 async function openEnginePanel() {
   openMenu()
-  fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
-  await screen.findByRole('menuitem', { name: /^back$/i })
+  fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
+  await screen.findByRole('button', { name: /^back$/i })
 }
-const modelNames = () => screen.getAllByRole('menuitemradio').map((el) => el.textContent ?? '')
+const modelNames = () => screen.getAllByRole('option').map((el) => el.textContent ?? '')
 
 describe('Switch engine in the new-chat selector', () => {
   it('lists each declared opencode account on its own row, in place of the single opencode row', async () => {
@@ -109,7 +111,7 @@ describe('Switch engine in the new-chat selector', () => {
     renderUi(<Harness initial={{ engine: 'claude', model: 'opus' }} onChange={onChange} />)
     await waitFor(() => expect(apiMocks.getEngineLimits).toHaveBeenCalled())
     await openEnginePanel()
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'opencode · go-b' }))
+    fireEvent.click(await engines().findByRole('button', { name: 'opencode · go-b' }))
     // The engine's default model is go-a's, so go-b starts on its own first model.
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ engine: 'opencode', model: 'opencode-go-b/glm-5.3' }))
     expect(await screen.findByText(/Engine · opencode · go-b/)).toBeTruthy()
@@ -117,8 +119,8 @@ describe('Switch engine in the new-chat selector', () => {
     expect(chip().getAttribute('aria-label')).toBe('Model and effort: opencode · go-b · glm-5.3')
 
     // And back to go-a: the engine's default model is one of its own.
-    fireEvent.click(screen.getByRole('menuitem', { name: /switch engine/i }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'opencode · go-a' }))
+    fireEvent.click(screen.getByRole('button', { name: /switch engine/i }))
+    fireEvent.click(await engines().findByRole('button', { name: 'opencode · go-a' }))
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ engine: 'opencode', model: 'opencode-go/glm-5.3' }))
     expect(chip().getAttribute('aria-label')).toBe('Model and effort: opencode · go-a · glm-5.3')
   })
@@ -129,10 +131,10 @@ describe('Switch engine in the new-chat selector', () => {
     openMenu()
     expect(await screen.findByText(/Engine · opencode · go-b/)).toBeTruthy()
     expect(modelNames()).toHaveLength(2)
-    fireEvent.click(screen.getByRole('menuitem', { name: /switch engine/i }))
-    const goB = await screen.findByRole('menuitem', { name: 'opencode · go-b' })
-    expect(goB.getAttribute('aria-checked')).toBe('true')
-    expect(screen.getByRole('menuitem', { name: 'opencode · go-a' }).getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(screen.getByRole('button', { name: /switch engine/i }))
+    const goB = await engines().findByRole('button', { name: 'opencode · go-b' })
+    expect(goB.getAttribute('aria-pressed')).toBe('true')
+    expect(engines().getByRole('button', { name: 'opencode · go-a' }).getAttribute('aria-pressed')).toBe('false')
   })
 
   it('re-picking the account already shown only goes back: the chosen model is not replaced', async () => {
@@ -140,7 +142,7 @@ describe('Switch engine in the new-chat selector', () => {
     renderUi(<Harness initial={{ engine: 'opencode', model: 'opencode-go/kimi-k3', effortLevel: 'high' }} onChange={onChange} />)
     await waitFor(() => expect(apiMocks.getEngineLimits).toHaveBeenCalled())
     await openEnginePanel()
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'opencode · go-a' }))
+    fireEvent.click(await engines().findByRole('button', { name: 'opencode · go-a' }))
     expect(onChange).not.toHaveBeenCalled()
     expect(await screen.findByText(/Engine · opencode · go-a/)).toBeTruthy()
     expect(chip().getAttribute('aria-label')).toContain('kimi-k3')
@@ -154,8 +156,8 @@ describe('Switch engine in the new-chat selector', () => {
     openMenu()
     expect(await screen.findByText(/^Engine · opencode$/)).toBeTruthy()
     expect(modelNames()).toHaveLength(4)
-    fireEvent.click(screen.getByRole('menuitem', { name: /switch engine/i }))
-    await screen.findByRole('menuitem', { name: /^back$/i })
+    fireEvent.click(screen.getByRole('button', { name: /switch engine/i }))
+    await screen.findByRole('button', { name: /^back$/i })
     expect(engineRows().filter((r) => r.startsWith('opencode'))).toEqual(['opencode'])
   })
 
@@ -172,10 +174,10 @@ describe('the fallback chip\'s picker', () => {
   function renderPicker(onChoose: (c: { engine: string; model: string }) => void, own?: { engine: string; model: string }) {
     const view: SessionFallbackView = { mode: 'fallback', modeSource: 'session', target: own ? { ...own, label: own.model } : null, targetSource: own ? 'session' : 'config', allowedEngines: ['claude', 'opencode'] }
     return renderUi(
-      <DropdownMenu defaultOpen>
-        <DropdownMenuTrigger>open</DropdownMenuTrigger>
-        <DropdownMenuContent><FallbackTargetPicker view={view} onChoose={onChoose} onBack={() => {}} /></DropdownMenuContent>
-      </DropdownMenu>,
+      <Popover defaultOpen>
+        <PopoverTrigger>open</PopoverTrigger>
+        <PopoverContent aria-label="Fallback model"><FallbackTargetPicker view={view} onChoose={onChoose} onBack={() => {}} /></PopoverContent>
+      </Popover>,
     )
   }
 
@@ -183,24 +185,24 @@ describe('the fallback chip\'s picker', () => {
     const onChoose = vi.fn()
     renderPicker(onChoose)
     await waitFor(() => expect(apiMocks.getEngineLimits).toHaveBeenCalled())
-    fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
     await waitFor(() => expect(engineRows()).toContain('opencode · go-b'))
     expect(engineRows()).toContain('opencode · go-a')
     expect(engineRows()).not.toContain('opencode')
-    fireEvent.click(screen.getByRole('menuitem', { name: 'opencode · go-b' }))
+    fireEvent.click(engines().getByRole('button', { name: 'opencode · go-b' }))
     expect(await screen.findByText(/Engine · opencode · go-b/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('menuitemradio', { name: /^kimi-k3/ }))
+    fireEvent.click(screen.getByRole('option', { name: /^kimi-k3/ }))
     expect(onChoose).toHaveBeenCalledWith({ engine: 'opencode', model: 'opencode-go-b/kimi-k3' })
   })
 
   it('browses the account picked after leaving opencode and coming back, whatever the session\'s own target is', async () => {
     renderPicker(() => {}, { engine: 'opencode', model: 'opencode-go/glm-5.3' })
     expect(await screen.findByText(/Engine · opencode · go-a/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('menuitem', { name: /switch engine/i }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Claude' }))
+    fireEvent.click(screen.getByRole('button', { name: /switch engine/i }))
+    fireEvent.click(await engines().findByRole('button', { name: 'Claude' }))
     expect(await screen.findByText(/Engine · Claude/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('menuitem', { name: /switch engine/i }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'opencode · go-b' }))
+    fireEvent.click(screen.getByRole('button', { name: /switch engine/i }))
+    fireEvent.click(await engines().findByRole('button', { name: 'opencode · go-b' }))
     expect(await screen.findByText(/Engine · opencode · go-b/)).toBeTruthy()
     expect(modelNames().map((n) => n.replace(/go-b$/, ''))).toEqual(['glm-5.3', 'kimi-k3'])
   })
@@ -213,7 +215,7 @@ describe('the fallback chip\'s picker', () => {
   it('is the single "opencode" row with no accounts declared', async () => {
     apiMocks.getEngineLimits.mockResolvedValue({ generatedAt: 'now', default: 'claude', engines: {} })
     renderPicker(() => {})
-    fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
     expect(engineRows().filter((r) => r.startsWith('opencode'))).toEqual(['opencode'])
   })
 })

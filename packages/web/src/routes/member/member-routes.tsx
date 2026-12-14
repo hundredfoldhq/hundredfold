@@ -6,6 +6,7 @@ import { MemberHome } from "./member-home"
 import { BoardNotShared } from "./board-not-shared"
 
 const BoardPage = lazyRoute(() => import("@/routes/todos/board/board-page"), "member-board")
+const SubBoardPage = lazyRoute(() => import("./member-sub-board"), "member-sub-board")
 const TaskPage = lazyRoute(() => import("@/routes/todos/task-page/task-page"), "member-todo")
 
 function MemberBoardRoute() {
@@ -19,13 +20,14 @@ function MemberBoardRoute() {
   return <BoardPage />
 }
 
-/** A member has three places: their boards, a board, a Todo. Everything else, the operator's routes
+/** A member has four places: their boards, a board, a Todo, and a Todo's sub-board. Everything else, the operator's routes
  *  included, sends them back to their boards. */
 export function MemberRoutes() {
   return (
     <Routes>
       <Route path="/" element={<MemberHome />} />
       <Route path="/todos/b/:board" element={<MemberBoardRoute />} />
+      <Route path="/todos/:todoId/board" element={<SubBoardPage />} />
       <Route path="/todos/:todoId" element={<TaskPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

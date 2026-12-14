@@ -26,5 +26,7 @@ export interface TerminalHostsWire {
 /** Beside `api` rather than spread into it: api.ts is at its size budget. */
 export const terminalsApi = {
   listTerminalHosts: () => get<TerminalHostsWire>("/api/terminals/hosts"),
-  createTerminal: (hostId: string) => post<Record<string, unknown>>("/api/terminals", { hostId }),
+  /** `parentSessionId` is the chat the console is opened from; the gateway ignores one it does not know. */
+  createTerminal: (hostId: string, parentSessionId?: string) =>
+    post<Record<string, unknown>>("/api/terminals", parentSessionId ? { hostId, parentSessionId } : { hostId }),
 }

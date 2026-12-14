@@ -27,8 +27,8 @@ export interface Rect {
 }
 
 export interface SplitMetrics {
-  /** The grid's inset and the gutter between panes: the upstream grid's --space-2. */
-  padding: number
+  /** The gutter between panes: --space-2. There is no inset: the outer panes reach the grid's edges, so they
+   * sit level with the shell's own panels (globals.css, "Shell surfaces"). */
   gap: number
 }
 
@@ -89,15 +89,6 @@ export interface GeometryInput {
   box: Rect
   viewport: { width: number; height: number }
   metrics: SplitMetrics
-}
-
-function inset(box: Rect, by: number): Rect {
-  return {
-    left: box.left + by,
-    top: box.top + by,
-    width: Math.max(0, box.width - by * 2),
-    height: Math.max(0, box.height - by * 2),
-  }
 }
 
 function minimumExtent(node: LayoutNode, axis: SplitDirection, gap: number): number {
@@ -192,7 +183,7 @@ function autoGeometry(input: GeometryInput, resolved: ReturnType<typeof resolveK
     key,
     groupId,
     folded: false,
-    rect: cellRectForIndex(index, resolved.length, input.box, { w: input.viewport.width, h: input.viewport.height }, input.metrics),
+    rect: cellRectForIndex(index, resolved.length, input.box, { w: input.viewport.width, h: input.viewport.height }, { padding: 0, gap: input.metrics.gap }),
   }))
   // Handles come from the layout a resize would materialize. With a transient pane mounted, or
   // groups folded away by a narrower window, the cells no longer line up with the groups, so
@@ -207,7 +198,7 @@ function autoGeometry(input: GeometryInput, resolved: ReturnType<typeof resolveK
 
 function arrangedPlacement(root: LayoutNode, input: GeometryInput): Placement {
   const out: Placement = { groups: new Map(), handles: [] }
-  placeNode(root, inset(input.box, input.metrics.padding), input.metrics.gap, out)
+  placeNode(root, input.box, input.metrics.gap, out)
   return out
 }
 
@@ -256,24 +247,24 @@ function fitToBox(layout: SplitLayout, mounted: Set<string>, box: { width: numbe
 function arrangedGeometry(input: GeometryInput, resolved: ReturnType<typeof resolveKeys>): SplitGeometry {
   const mounted = new Set(resolved.flatMap((entry) => (entry.groupId ? [entry.groupId] : [])))
   const transient = resolved.filter((entry) => entry.groupId === null)
-  const inner = inset(input.box, input.metrics.padding)
+  const box = input.box
   const gap = input.metrics.gap
   const hasGroups = mounted.size > 0
   const sideShare = hasGroups && transient.length ? 1 / 3 : 1
-  const sideWidth = transient.length ? (inner.width - gap * (hasGroups ? transient.length : transient.length - 1)) * sideShare : 0
-  const mainWidth = hasGroups ? (transient.length ? inner.width - sideWidth - gap * transient.length : inner.width) : 0
-  const root = fitToBox(input.layout, mounted, { width: mainWidth, height: inner.height }, gap)
+  const sideWidth = transient.length ? (box.width - gap * (hasGroups ? transient.length : transient.length - 1)) * sideShare : 0
+  const mainWidth = hasGroups ? (transient.length ? box.width - sideWidth - gap * transient.length : box.width) : 0
+  const root = fitToBox(input.layout, mounted, { width: mainWidth, height: box.height }, gap)
   const out: Placement = { groups: new Map(), handles: [] }
-  if (root) placeNode(root, { ...inner, width: mainWidth }, gap, out)
+  if (root) placeNode(root, { ...box, width: mainWidth }, gap, out)
   const panes: PaneBox[] = resolved.map(({ key, groupId }) => {
     if (groupId) {
       const rect = out.groups.get(groupId)
-      return { key, groupId, folded: !rect, rect: rect ?? { left: inner.left, top: inner.top, width: 0, height: 0 } }
+      return { key, groupId, folded: !rect, rect: rect ?? { left: box.left, top: box.top, width: 0, height: 0 } }
     }
     const slot = transient.findIndex((entry) => entry.key === key)
     const width = sideWidth / transient.length
-    const left = inner.left + (hasGroups ? mainWidth + gap : 0) + slot * (width + gap)
-    return { key, groupId: null, folded: false, rect: { left, top: inner.top, width, height: inner.height } }
+    const left = box.left + (hasGroups ? mainWidth + gap : 0) + slot * (width + gap)
+    return { key, groupId: null, folded: false, rect: { left, top: box.top, width, height: box.height } }
   })
   return { panes, handles: out.handles, handleLayout: input.layout, columns: 0, rows: 0 }
 }

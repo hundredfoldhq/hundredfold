@@ -10,7 +10,9 @@ import { usePageVisibility } from "@/hooks/use-page-visibility"
  * request; each request abort-bounded so a hung fetch can never wedge the
  * guard; a failed refresh keeps the last-known data and surfaces the error
  * beside it; and a display clock that advances while the page stays open,
- * independent of whether a fetch ever completes.
+ * independent of whether a fetch ever completes. A source that answers before it
+ * has finished reading can ask to be read again soon (`followUpMs`), and take a
+ * deliberate refresh (`forceFetch`) that a read already in flight never swallows.
  *
  * What is NOT here is how a degraded response merges over the last-known one
  * — that is the caller's `merge`, because it is where the two pages differ.
@@ -19,6 +21,10 @@ import { usePageVisibility } from "@/hooks/use-page-visibility"
 export interface PolledReadOptions<T> {
   /** The read. Honour the signal: the timeout aborts through it. */
   fetch: (signal: AbortSignal) => Promise<T>
+  /** The deliberate refresh, when it is a different request from the poll. */
+  forceFetch?: (signal: AbortSignal) => Promise<T>
+  /** How soon to read again after this response, when it is not the whole answer. */
+  followUpMs?: (data: T) => number | undefined
   /** How a fresh response lands over the previous one. Default: replaces it. */
   merge?: (prev: T | null, next: T) => T
   /** Re-fetch cadence while the tab is visible. */
@@ -42,6 +48,8 @@ export interface PolledReadState<T> {
    *  while the page stays open, independent of fetch completion. */
   now: number
   refresh: () => void
+  /** The user's refresh: `forceFetch`, after any read already in flight. */
+  forceRefresh: () => void
 }
 
 interface ReadSetters<T> {
@@ -114,6 +122,18 @@ function useRefreshTriggers(refresh: () => void, visible: boolean, connectionSeq
   }, [connectionSeq, refresh])
 }
 
+/** Reads again shortly after a response that said more is coming. */
+function useFollowUp<T>(refresh: () => void, visible: boolean, followUpMs: PolledReadOptions<T>["followUpMs"], data: T | null, error: string | null): void {
+  const delay = useRef(followUpMs)
+  useEffect(() => { delay.current = followUpMs })
+  useEffect(() => {
+    const ms = visible && data !== null ? delay.current?.(data) : undefined
+    if (ms === undefined) return
+    const id = setTimeout(refresh, ms)
+    return () => clearTimeout(id)
+  }, [visible, data, error, refresh])
+}
+
 /** Advances `now` while visible so age labels move forward on their own, even
  *  if a fetch hangs or the data never changes. */
 function useDisplayClock(visible: boolean, tickMs: number): number {
@@ -135,6 +155,7 @@ export function usePolledRead<T>(options: PolledReadOptions<T>): PolledReadState
   const [refreshing, setRefreshing] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const inFlight = useRef(false)
+  const forceWanted = useRef(false)
   // The latest options, so `refresh` stays referentially stable across renders
   // (its identity is what every trigger effect depends on).
   const latest = useRef(options)
@@ -144,11 +165,25 @@ export function usePolledRead<T>(options: PolledReadOptions<T>): PolledReadState
     if (inFlight.current) return
     inFlight.current = true
     setRefreshing(true)
-    runRead(latest.current, inFlight, { setData, setError, setRefreshing, setLoaded })
+    const options = latest.current
+    const forced = forceWanted.current ? options.forceFetch : undefined
+    forceWanted.current = false
+    runRead(forced ? { ...options, fetch: forced } : options, inFlight, { setData, setError, setRefreshing, setLoaded })
   }, [])
 
+  const forceRefresh = useCallback(() => {
+    forceWanted.current = true
+    refresh()
+  }, [refresh])
+
+  // A forced refresh asked for while a read was in flight runs once that read settles.
+  useEffect(() => {
+    if (!refreshing && forceWanted.current) refresh()
+  }, [refreshing, refresh])
+
   useRefreshTriggers(refresh, visible, connectionSeq, options.intervalMs)
+  useFollowUp(refresh, visible, options.followUpMs, data, error)
   const now = useDisplayClock(visible, options.tickMs)
 
-  return { data, phase: loaded ? "ready" : "loading", refreshing, error, now, refresh }
+  return { data, phase: loaded ? "ready" : "loading", refreshing, error, now, refresh, forceRefresh }
 }

@@ -200,6 +200,35 @@ test("a green CLI exits zero with both PASS results and reports a guarded leak b
   assert.equal(fs.existsSync(path.join(child.leaked, NONCE_FILE)), true)
 })
 
+test("cleanup stops a detached writer that would recreate files under the disposable root", { skip: process.platform === "win32" }, async (t) => {
+  const root = disposable(t)
+  const lateDirectory = path.join(root, "stock", "cache")
+  const marker = path.join(lateDirectory, "late-write")
+  const child = spawn(process.execPath, ["--input-type=module", "-e", `
+    import fs from 'node:fs';
+    const directory = ${JSON.stringify(lateDirectory)};
+    const marker = ${JSON.stringify(marker)};
+    setInterval(() => {
+      fs.mkdirSync(directory, { recursive: true });
+      fs.writeFileSync(marker, 'late');
+    }, 50);
+  `], {
+    env: { ...process.env, HUNDREDFOLD_HOME: path.join(root, "stock", "home", ".hundredfold-verify") },
+    detached: true,
+    stdio: "ignore",
+  })
+  child.unref()
+  t.after(() => {
+    try { process.kill(-child.pid, "SIGKILL") } catch (error) { if (error.code !== "ESRCH") throw error }
+  })
+  const deadline = Date.now() + 5_000
+  while (!fs.existsSync(marker) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(fs.existsSync(marker), true, "the detached writer should run before cleanup")
+  await removeDisposableRoot(root)
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  assert.equal(fs.existsSync(root), false, "the detached writer must not recreate the deleted root")
+})
+
 test("a cleanup error preserves the original verification failure and nonzero exit", (t) => {
   const child = runCliWithLeak(t, true)
   assert.equal(child.status, 1, child.stderr)

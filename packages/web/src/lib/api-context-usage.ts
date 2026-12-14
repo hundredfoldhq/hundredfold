@@ -28,7 +28,14 @@ export interface ContextUsageWire {
   contextTokens: number | null
   /** Null = unknown. */
   contextWindow: number | null
-  autoCompact: { enabled: boolean; budgetTokens: number | null }
+  autoCompact: {
+    enabled: boolean
+    budgetTokens: number | null
+    /** The cold-cache trigger's settings; null for an engine that cannot compact. */
+    coldTrigger: { enabled: boolean; minContextTokens: number; cacheWindowSeconds: number } | null
+    /** ISO time the engine's prompt cache was last refreshed (the clock the cold trigger reads); null = nothing says. */
+    lastActivityAt: string | null
+  }
   compact: {
     available: boolean
     /** Present iff `!available`. */

@@ -153,6 +153,7 @@ test("relativeImports ignores import-looking text in comments, strings and templ
     '/* export * from "./gone.js" */',
     'const prompt = `use import x from "./nonexistent.js"`;',
     'const quoted = \'import y from "./also-gone.js"\';',
+    '/** @import { T } from "./types-only.js" */',
     'import real from "./real.js";',
   ].join("\n");
   assert.deepEqual(relativeImports(source), ["./real.js"]);
@@ -201,6 +202,8 @@ function scratchPackage(t) {
   fs.writeFileSync(path.join(pkg, "bin", "hundredfold.ts"), 'import { migrate } from "../src/work-items/migrate.js";\nconsole.log(migrate);\n');
   // The scratch build resolves typescript and the gateway-events package like the real one.
   fs.symlinkSync(path.join(packageRoot, "node_modules"), path.join(pkg, "node_modules"), "dir");
+  // gateway-events asks for `types: ["node"]`, which it resolves from the workspace root.
+  fs.symlinkSync(path.join(packageRoot, "../../node_modules"), path.join(root, "node_modules"), "dir");
   const events = path.join(root, "packages", "gateway-events");
   fs.mkdirSync(path.join(events, "src"), { recursive: true });
   fs.copyFileSync(path.join(packageRoot, "../gateway-events/tsconfig.json"), path.join(events, "tsconfig.json"));
