@@ -37,7 +37,8 @@ function CloseButton({ tab, onClose }: { tab: MobileSessionTab; onClose: (tabId:
 
 /**
  * The front tab's close for a screen reader and the keyboard, after the list: read straight after the tabs, and out
- * of sight until the keyboard focuses it, when it shows at the strip's end.
+ * of sight until the keyboard focuses it, when it shows at the strip's end as the same 44px square as the touch ×
+ * (not-sr-only resets the size to auto, so the reveal sets it again).
  */
 function NamedClose({ tab, onClose }: { tab: MobileSessionTab; onClose: (tabId: string) => void }) {
   return (
@@ -46,7 +47,7 @@ function NamedClose({ tab, onClose }: { tab: MobileSessionTab; onClose: (tabId: 
       aria-label={`Close ${tab.title}`}
       data-mobile-session-tab-close-named={tab.id}
       onClick={() => onClose(tab.id)}
-      className={cn('sr-only focus-visible:not-sr-only', CLOSE_CLASS)}
+      className={cn('sr-only focus-visible:not-sr-only focus-visible:size-11', CLOSE_CLASS)}
     >
       <X size={12} aria-hidden />
     </button>

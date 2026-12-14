@@ -45,6 +45,10 @@ describe('MobileSessionTabs', () => {
     expect(touch.tabIndex).toBe(-1)
     const named = screen.getByRole('button', { name: 'Close Beta' })
     expect(tablist.contains(named)).toBe(false)
+    // jsdom cannot measure it: not-sr-only resets the size to auto, so the keyboard's reveal has to restore the
+    // touch close's 44px square after it, or it shows as a 12px sliver.
+    const classes = named.className.split(' ')
+    expect(classes.indexOf('focus-visible:size-11')).toBeGreaterThan(classes.indexOf('focus-visible:not-sr-only'))
     fireEvent.click(touch)
     expect(onClose).toHaveBeenCalledWith('b')
   })

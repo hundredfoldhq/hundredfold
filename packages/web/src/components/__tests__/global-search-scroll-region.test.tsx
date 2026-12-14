@@ -30,4 +30,17 @@ describe("the search palette's result column", () => {
     expect(region.className).toContain("overflow-y-auto")
     expect(within(region).getByText("Nothing opened from here yet")).toBeTruthy()
   })
+
+  it("draws its focus ring inside itself, since the column sits flush with the dialog's clipped edges", async () => {
+    open()
+    // jsdom cannot paint it: the ring is the frame's inset shadow, shown while the column has keyboard focus, and the
+    // column's own outline (the app-wide ring, 2px outside it) is switched off.
+    const region = await screen.findByRole("region", { name: "Results" })
+    expect(region.className.split(" ")).toContain("outline-none!")
+    const frame = region.parentElement!
+    expect(frame.hasAttribute("data-scroll-frame")).toBe(true)
+    expect(frame.className).toContain("after:shadow-[inset_0_0_0_2px_var(--focus-ring)]")
+    expect(frame.className).toContain("has-[>[data-scrollable]:focus-visible]:after:block")
+    expect(region.hasAttribute("data-scrollable")).toBe(true)
+  })
 })
