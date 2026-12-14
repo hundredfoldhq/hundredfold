@@ -211,6 +211,23 @@ describe('the phone holds every kind of tab in one strip', () => {
     await waitFor(() => expect(address()).toBe('/?session=c'))
   })
 
+  it('(d) a chat closed beside a page tab opens again from the list', async () => {
+    chatTabsMock.tabs = seededChatTabs().filter((tab) => tab.sessionId === 'a')
+    seedLayout([{ tabs: ['a', 'app:settings'], activeTab: 'a' }])
+    renderRoute(['/?session=c', '/?session=a'])
+    await waitFor(() => expect(activeStripTab()).toBe('a'))
+    fireEvent.click(stripTab('a').parentElement!.querySelector<HTMLElement>('[data-mobile-session-tab-close]')!)
+    await waitFor(() => expect(address()).toBe('/settings'))
+    await settled()
+
+    fireEvent.click(screen.getAllByTestId('list-row-a').at(-1)!)
+
+    await waitFor(() => expect(address()).toBe('/?session=a'))
+    await waitFor(() => expect(storedTabs().flat()).toContain('a'))
+    await waitFor(() => expect(activeStripTab()).toBe('a'))
+    await waitFor(() => expect(chatPanes()).toEqual(['a']))
+  })
+
   it('(e) moves the chats the phone kept in its own store into the layout, then forgets the store', async () => {
     seedLayout([{ tabs: ['a', 'b'] }])
     localStorage.setItem(LEGACY_MOBILE_TABS_STORAGE_KEY, JSON.stringify({ version: 1, sessionIds: ['b', 'c', 'd'] }))
