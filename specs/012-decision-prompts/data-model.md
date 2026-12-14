@@ -99,8 +99,16 @@ interface DecisionWire {
 }
 ```
 
+`viewer.canAnswer` is authority, not state: whether this reader may answer this decision at all. It
+stays true for the operator on a resolved decision. A card shows answer controls only when
+`state === "open"` and `viewer.canAnswer`.
+
+An asker is gone when its session is missing, deleted or archived, or detached from the Todo (or an
+ancestor) for a Todo decision. A session that is idle, stopped or in error is not gone: the delivery
+wakes it like any other.
+
 Member serialisation (every place a member reads this shape: the outward comment, `openDecision`)
-shows `by` as the answerer's name, omits `asker.sessionId`, and carries no other raw id beyond what
+shows `by` as `{ name }` (the answerer's name), omits `asker.sessionId` (the key is absent, not empty), and carries no other raw id beyond what
 the member serialiser already exposes for that Todo and comment.
 
 ## Where the wire shape appears

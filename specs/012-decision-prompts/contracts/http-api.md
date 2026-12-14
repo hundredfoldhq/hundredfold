@@ -31,7 +31,7 @@ own chat.
 | 400 | `decision_invalid` | A limit or shape is broken. The message names the field and the limit |
 | 403 | `decision_session_only` | Not a verified session |
 | 403 | `decision_not_executing` | Todo target, and the caller is not the session executing it |
-| 403 | `department_scope` | Todo outside the caller's department scope (the scope gate's own refusal) |
+| 404 | `not_found` | Todo outside the caller's department scope: the same body as an unknown Todo, so scope does not reveal that it exists |
 | 404 | `not_found` | No such Todo |
 | 409 | `decision_open` | The target already has an open decision; `decision` is the open one |
 
