@@ -35,7 +35,7 @@ async function delegationChat(page: Page): Promise<{ source: string; reviewer: s
     const now = Date.now()
     const card = (id: string, employee: string, display: string, title: string, child: string) => ({
       id, type: 'delegation', version: 1, status: 'running', title,
-      payload: { employee, employeeDisplay: display, title, childSessionId: child, dispatchedAt: now - 4 * 60_000 },
+      payload: { employee, employeeDisplay: display, title, childSessionId: child, workItemId: `sample-${employee}`, dispatchedAt: now - 4 * 60_000 },
     })
     const insert = db.prepare('INSERT OR IGNORE INTO messages (id, session_id, role, content, timestamp, seq, blocks) VALUES (?, ?, ?, ?, ?, ?, ?)')
     insert.run('thread-peek-tab-user', source, 'user', 'Get the release candidate reviewed and its notes written.', now - 6 * 60_000, 1, null)

@@ -39,7 +39,7 @@ const hydrated = () => waitFor(() => expect(localStorage.getItem(SPLIT_LAYOUT_ST
 function delegationBlock(id: string, employee: string, childSessionId: string) {
   return {
     id, type: 'delegation', version: 1, status: 'running',
-    payload: { employee, employeeDisplay: employee[0]!.toUpperCase() + employee.slice(1), title: `Work for ${employee}`, childSessionId, dispatchedAt: Date.now() - 60_000 },
+    payload: { employee, employeeDisplay: employee[0]!.toUpperCase() + employee.slice(1), title: `Work for ${employee}`, childSessionId, workItemId: `sample-${employee}`, dispatchedAt: Date.now() - 60_000 },
   }
 }
 
