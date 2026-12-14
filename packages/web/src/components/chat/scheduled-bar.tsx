@@ -26,6 +26,16 @@ function senderLabel(row: ScheduledMessageWire): string | null {
   return row.from.kind === 'session' ? `from ${row.from.employee ?? 'a session'}` : null
 }
 
+/** The header line: how many are waiting and when the next goes, and how many did not go. */
+function summaryOf(items: readonly ScheduledMessageWire[], clock: () => Date): { text: string; failed: number; pending: number } {
+  const pending = items.filter((row) => row.status !== 'failed')
+  const failed = items.length - pending.length
+  const next = pending.find((row) => row.status === 'pending')
+  const waiting = pending.length > 0 ? `${pending.length} scheduled${next ? `, next ${formatWhen(next.sendAt, clock())}` : ''}` : null
+  const text = [waiting, failed > 0 ? `${failed} not sent` : null].filter(Boolean).join(' · ')
+  return { text, failed, pending: pending.length }
+}
+
 export function ScheduledBar({ scheduled, now }: ScheduledBarProps) {
   const { items } = scheduled
   // On a phone the strip opens as the mock-up's one line (the count and the next time) and expands on a tap, unless a message
@@ -33,13 +43,7 @@ export function ScheduledBar({ scheduled, now }: ScheduledBarProps) {
   const [open, setOpen] = useState(() => !isCoarsePointer() || items.some((row) => row.status === 'failed'))
   if (items.length === 0) return null
   const clock = now ?? (() => new Date())
-  const pending = items.filter((row) => row.status !== 'failed')
-  const failed = items.length - pending.length
-  const next = pending.find((row) => row.status === 'pending')
-  const summary = [
-    pending.length > 0 ? `${pending.length} scheduled${next ? `, next ${formatWhen(next.sendAt, clock())}` : ''}` : null,
-    failed > 0 ? `${failed} not sent` : null,
-  ].filter(Boolean).join(' · ')
+  const { text: summary, failed, pending } = summaryOf(items, clock)
   return (
     <section
       aria-label="Scheduled messages"
@@ -55,8 +59,8 @@ export function ScheduledBar({ scheduled, now }: ScheduledBarProps) {
           onClick={() => setOpen((v) => !v)}
           className="focus-outline flex min-h-9 max-md:min-h-11 w-full cursor-pointer items-center gap-[var(--space-2)] rounded-[var(--radius-lg)] border-none bg-transparent px-[var(--space-3)] text-left outline-none"
         >
-          <Clock size={14} aria-hidden className={`shrink-0 ${failed > 0 && pending.length === 0 ? 'text-[var(--danger-soft-foreground)]' : 'text-[var(--text-secondary)]'}`} />
-          <span data-testid="scheduled-summary" className={`min-w-0 flex-1 truncate text-[length:var(--text-caption1)] font-semibold tabular-nums ${failed > 0 && pending.length === 0 ? 'text-[var(--danger-soft-foreground)]' : 'text-[var(--text-secondary)]'}`}>{summary}</span>
+          <Clock size={14} aria-hidden className={`shrink-0 ${failed > 0 && pending === 0 ? 'text-[var(--danger-soft-foreground)]' : 'text-[var(--text-secondary)]'}`} />
+          <span data-testid="scheduled-summary" className={`min-w-0 flex-1 truncate text-[length:var(--text-caption1)] font-semibold tabular-nums ${failed > 0 && pending === 0 ? 'text-[var(--danger-soft-foreground)]' : 'text-[var(--text-secondary)]'}`}>{summary}</span>
           {open ? <ChevronDown size={14} aria-hidden className="shrink-0 text-[var(--text-quaternary)]" /> : <ChevronUp size={14} aria-hidden className="shrink-0 text-[var(--text-quaternary)]" />}
         </button>
         {open && (

@@ -291,10 +291,9 @@ export function PropsRail({
                   aria-label="Dispatch later"
                   aria-haspopup="menu"
                   aria-expanded={dispatchLaterPick.open}
-                  className="ml-auto max-md:min-h-11"
+                  className="ml-auto px-2 max-md:min-h-11"
                   onClick={dispatchLaterPick.onOpen}
                 >
-                  <Clock size={14} aria-hidden />
                   Dispatch later…
                 </Button>
                 {dispatchLaterPick.picker}
