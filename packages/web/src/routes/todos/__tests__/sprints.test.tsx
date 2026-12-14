@@ -1,12 +1,12 @@
-import "@/test/preload-dialogs"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { useState } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { SprintWire } from "@/lib/sprint-api"
 import { filtersFromSearchParams, filtersToSearchParams, activeFilterCount, MAX_SPRINT_FILTERS, MAX_SPRINT_FILTER_LENGTH } from "@/lib/todos"
 
 /* Sprints on the web: the `sprint` filter's URL round trip and chip label, and
- * the planner dialog's create and complete flows against a mocked gateway. */
+ * the planner panel's create and complete flows against a mocked gateway. */
 
 const sprintApi = vi.hoisted(() => ({
   listSprints: vi.fn(),
@@ -22,7 +22,7 @@ vi.mock("@/lib/sprint-api", async (importOriginal) => {
   return { ...actual, sprintApi: { ...actual.sprintApi, ...sprintApi } }
 })
 
-const { SprintsDialog } = await import("../sprints/sprints-dialog")
+const { SprintsPanel } = await import("../sprints/sprints-panel")
 const { resolveSprintFilter, sprintFilterLabel, sprintSelected, toggleSprintFilter, unlistedSprintEntries } = await import("../sprints/use-sprints")
 const { SprintRailRow } = await import("../sprints/sprint-rail-row")
 
@@ -45,12 +45,18 @@ const ACTIVE = sprint({ id: "spr_aaaaaaaaaaaa", name: "Sprint 1", status: "activ
 const NEXT = sprint({ id: "spr_bbbbbbbbbbbb", name: "Sprint 2", startsAt: "2026-10-12", endsAt: "2026-10-23" })
 const OLD = sprint({ id: "spr_cccccccccccc", name: "Sprint 0", status: "closed", open: 0, total: 4 })
 
-function renderDialog(props: Partial<React.ComponentProps<typeof SprintsDialog>> = {}) {
+/** The panel with its completing step held as the board's tab would hold it. */
+function Planner({ completing: initial = null, onShowOnBoard }: { completing?: string | null; onShowOnBoard: (id: string) => void }) {
+  const [completing, setCompleting] = useState<string | null>(initial)
+  return <SprintsPanel onClose={() => {}} onShowOnBoard={onShowOnBoard} completing={completing} onCompletingChange={setCompleting} />
+}
+
+function renderPlanner(props: { completing?: string | null } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const onShowOnBoard = vi.fn()
   render(
     <QueryClientProvider client={qc}>
-      <SprintsDialog open onOpenChange={() => {}} onShowOnBoard={onShowOnBoard} {...props} />
+      <Planner onShowOnBoard={onShowOnBoard} {...props} />
     </QueryClientProvider>,
   )
   return { onShowOnBoard }
@@ -145,7 +151,7 @@ describe("the sprint filter", () => {
 describe("the sprint planner", () => {
   it("lists sprints by state and creates a new one", async () => {
     sprintApi.createSprint.mockResolvedValue({ sprint: sprint({ id: "spr_eeeeeeeeeeee", name: "Sprint 3" }) })
-    renderDialog()
+    renderPlanner()
     expect(await screen.findByTestId(`sprint-row-${ACTIVE.id}`)).toBeTruthy()
     expect(screen.getByTestId(`sprint-row-${NEXT.id}`).textContent).toMatch(/Oct/)
     expect(screen.getByTestId(`sprint-row-${OLD.id}`).textContent).toContain("4 done")
@@ -163,7 +169,7 @@ describe("the sprint planner", () => {
       carried: ["TSK-1", "TSK-2", "TSK-3"],
       carriedTo: { ...NEXT, status: "active" },
     })
-    const { onShowOnBoard } = renderDialog()
+    const { onShowOnBoard } = renderPlanner()
     fireEvent.click(await screen.findByTestId(`sprint-complete-${ACTIVE.id}`))
     const panel = screen.getByTestId("sprint-complete-panel")
     expect(panel.textContent).toContain("3 unfinished Todos will move to:")
@@ -176,7 +182,7 @@ describe("the sprint planner", () => {
   it("can carry unfinished work into a sprint it creates on the spot, or out of any sprint", async () => {
     sprintApi.createSprint.mockResolvedValue({ sprint: sprint({ id: "spr_ffffffffffff", name: "Hotfix week" }) })
     sprintApi.completeSprint.mockResolvedValue({ sprint: { ...ACTIVE, status: "closed" }, carried: [], carriedTo: null })
-    renderDialog({ completing: ACTIVE.id })
+    renderPlanner({ completing: ACTIVE.id })
     await screen.findByTestId("sprint-complete-panel")
     fireEvent.click(screen.getByRole("radio", { name: /A new sprint/ }))
     fireEvent.change(screen.getByTestId("sprint-carry-new-name"), { target: { value: "Hotfix week" } })
@@ -189,7 +195,7 @@ describe("the sprint planner", () => {
   it("never carries into an existing sprint by typing its name: the create is refused and nothing moves", async () => {
     const { ApiError } = await import("@/lib/api")
     sprintApi.createSprint.mockRejectedValue(new ApiError(409, 'a sprint named "Sprint 2" already exists'))
-    renderDialog({ completing: ACTIVE.id })
+    renderPlanner({ completing: ACTIVE.id })
     await screen.findByTestId("sprint-complete-panel")
     fireEvent.click(screen.getByRole("radio", { name: /A new sprint/ }))
     fireEvent.change(screen.getByTestId("sprint-carry-new-name"), { target: { value: "sprint 2" } })
@@ -203,7 +209,7 @@ describe("the sprint planner", () => {
     sprintApi.completeSprint
       .mockRejectedValueOnce(new Error("network down"))
       .mockResolvedValueOnce({ sprint: { ...ACTIVE, status: "closed" }, carried: [], carriedTo: null })
-    renderDialog({ completing: ACTIVE.id })
+    renderPlanner({ completing: ACTIVE.id })
     await screen.findByTestId("sprint-complete-panel")
     fireEvent.click(screen.getByRole("radio", { name: /A new sprint/ }))
     // Two spaces: the server collapses them, so matching by name would miss.
@@ -218,7 +224,7 @@ describe("the sprint planner", () => {
 
   it("shows the gateway's refusal instead of closing", async () => {
     sprintApi.completeSprint.mockRejectedValue(new Error("only the active sprint can be completed"))
-    renderDialog({ completing: ACTIVE.id })
+    renderPlanner({ completing: ACTIVE.id })
     await screen.findByTestId("sprint-complete-panel")
     fireEvent.click(screen.getByRole("radio", { name: /No sprint/ }))
     fireEvent.click(screen.getByTestId("sprint-complete-confirm"))
