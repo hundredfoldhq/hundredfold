@@ -276,10 +276,12 @@ What it ends, and what it does not:
 
 A pause longer than `vad.silenceMs` ends your turn, and what you said so far goes to the session. If you start speaking again before any of the answer has played, the answer waits: nothing is spoken over you while you talk, and the client is not told to stop anything, because nothing has started. What happens next depends on what you said:
 
-- **Words:** the answer to the first part is dropped unheard, your new words go to the session as the next message, and the session is told that you heard none of its previous reply, so it answers the whole of what you said.
+- **Words:** the answer to the first part is dropped unheard, your new words go to the session as the next message, and the session is told that you heard none of its previous reply, so it answers the whole of what you said. On an engine that takes your words into the running turn (OpenCode), nothing is dropped: the turn goes on, and its answer is spoken from the start once your words are in.
 - **No words** (a cough, a door, background noise the detector took for speech, a failed recognition): the answer is spoken as it would have been, from the start.
 
-That second utterance is treated like one that cut in over the assistant, so it ends after `vad.afterInterruptSilenceMs` rather than `vad.silenceMs`: a second pause to think does not split it again. A turn that starts while you are mid-sentence (a report from a background job, say) waits for you the same way. Speech that starts once the answer is already playing is an ordinary barge-in: playback stops at once. All of this is part of barge-in, so `bargeIn.enabled: false` turns it off and the answer plays as soon as it is ready. The gateway log shows a held answer as `reply_hold`, then `reply_hold_dropped` or `reply_hold_released`.
+Until your words have been delivered (for Claude, the running turn is ended softly first, which can take a few seconds), nothing more of the old answer is spoken; the holding line still is. The same goes for words that cut in over the assistant while it was speaking.
+
+That second utterance is treated like one that cut in over the assistant, so it ends after `vad.afterInterruptSilenceMs` rather than `vad.silenceMs`: a second pause to think does not split it again. A turn that starts while you are mid-sentence, or in a pause the gateway is holding open because your words so far look unfinished (a report from a background job, say), waits for you the same way. Speech that starts once the answer is already playing is an ordinary barge-in: playback stops at once. All of this is part of barge-in, so `bargeIn.enabled: false` turns it off and the answer plays as soon as it is ready. The gateway log shows a held answer as `reply_hold`, then `reply_hold_released` (no words) or `reply_hold_settled` (words, once delivered).
 
 ## What happens when you speak over a long job
 

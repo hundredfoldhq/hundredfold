@@ -407,11 +407,14 @@ export class VoiceAttachment {
     }
   }
 
-  /** A turn started. If the person is speaking right now, what it says waits until their words are known. */
+  /**
+   * A turn started. If the person is mid-utterance (speaking, or in a pause the capture is holding open), what it says
+   * waits until their words are known.
+   */
   private onTurnStarted(userTurn: boolean): void {
     this.voice.onStarted({ userTurn });
-    const voiced = this.capture?.voicedId ?? null;
-    if (voiced !== null) this.bargeIn.replyStartedDuring(voiced);
+    const hearing = this.capture?.hearingId ?? null;
+    if (hearing !== null) this.bargeIn.replyStartedDuring(hearing);
   }
 
   private onDelta(payload: Record<string, unknown>): void {

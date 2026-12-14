@@ -101,22 +101,15 @@ export class BargeIn {
   /** Words came: the interruption is what they answer. */
   takeForWords(): BargeInState | null {
     const state = this.state;
-    // A hold that kept nothing back interrupted nothing: the reply, when it comes, is spoken as usual and the words
-    // go to the session with no note.
-    const keptNothing = state?.held === true && !this.options.voice.heldBackSpeech();
     if (state) {
       this.trace.info("barge_in_words", {
         utterance: state.utteranceId, heard_chars: state.heard.length, unheard_sentences: state.unheard.length, held: state.held === true,
-        since_begin_ms: this.sinceBegin(), outcome: keptNothing ? "nothing_held" : "new_message",
+        since_begin_ms: this.sinceBegin(), outcome: "new_message",
       });
     }
     this.state = null;
     this.origin = null;
     this.stopGrace();
-    if (keptNothing) {
-      this.options.voice.releaseSpeechHold();
-      return null;
-    }
     return state;
   }
 

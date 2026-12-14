@@ -3,6 +3,8 @@ import { interruptedNote } from "../envelope.js";
 import { createHarness, playedAll, type Harness } from "./hub-harness.js";
 import { settle } from "./fakes.js";
 import type { VoiceAttachment } from "../attachment.js";
+import type { SoftInterruptOutcome } from "../../shared/types.js";
+import { DEFAULT_HOLDING_LINE } from "../../shared/voice-config.js";
 
 /**
  * The person pauses, their words so far go to the session, and they carry on talking while the answer is still being
@@ -198,3 +200,144 @@ describe("a reply on its way while the person is still speaking", () => {
     expect(socket.ofType("stop_playback")).toEqual([{ type: "stop_playback", reason: "speech" }]);
   });
 });
+
+/** A soft interrupt that takes as long as the test says: the old turn can go on writing meanwhile. */
+function slowSoftInterrupt(h: Harness): () => void {
+  let finish: ((outcome: SoftInterruptOutcome) => void) | null = null;
+  (h.engine as unknown as { softInterrupt: unknown }).softInterrupt = (id: string, reason: string) => {
+    h.engine.softCalls.push(`${id}:${reason}`);
+    return new Promise<SoftInterruptOutcome>((resolve) => { finish = resolve; });
+  };
+  return () => finish?.({ ended: true, backgrounded: [] });
+}
+
+describe("while the words that followed are being delivered", () => {
+  it("text the old turn writes during a slow soft interrupt is not spoken, after a held reply", async () => {
+    const h = createHarness({ engine: { soft: { preserves: true } } });
+    const finish = slowSoftInterrupt(h);
+    const { socket, attachment } = h.connect();
+    await firstHalfSent(h, attachment);
+    resumeSpeaking(h, attachment);
+    h.delta("text", "Sure. Which restaurant ");
+    await stopSpeaking(h, "four people at eight");
+    h.delta("text", "would you like to book at? I can also check times. ");
+    await settle();
+    expect(socket.ofType("segment_start")).toHaveLength(0);
+    finish();
+    await settle();
+    expect(socket.ofType("segment_start")).toHaveLength(0);
+    expect(h.delivered[1].envelope).toContain(interruptedNote(""));
+    // The old turn ends; nothing of it is ever spoken, and the new turn's reply is.
+    h.state.turnRunning = false;
+    h.event("session:interrupted");
+    await settle();
+    expect(socket.ofType("segment_start")).toHaveLength(0);
+    h.state.turnRunning = true;
+    h.event("session:started");
+    h.delta("text", "Booked for four. ");
+    h.event("session:completed", { result: "Booked for four.", error: null });
+    await settle();
+    expect(socket.ofType("segment_start").map((f) => f.text)).toEqual(["Booked for four."]);
+    expect(h.merges).toContainEqual({ id: "assistant-1", patch: { voice: { spokenText: "", interrupted: true } } });
+  });
+
+  it("when the first text arrives only during the soft interrupt it is held and dropped too, and the session is told", async () => {
+    const h = createHarness({ engine: { soft: { preserves: true } } });
+    const finish = slowSoftInterrupt(h);
+    const { socket, attachment } = h.connect();
+    await firstHalfSent(h, attachment);
+    resumeSpeaking(h, attachment);
+    await stopSpeaking(h, "four people at eight");
+    h.delta("text", "Sure. Which restaurant would you like? ");
+    await settle();
+    expect(socket.ofType("segment_start")).toHaveLength(0);
+    finish();
+    await settle();
+    expect(socket.ofType("segment_start")).toHaveLength(0);
+    expect(h.delivered[1].envelope).toContain(interruptedNote(""));
+  });
+
+  it("the holding line still plays while the old turn's long work is moved to the background", async () => {
+    const h = createHarness({ engine: { soft: { preserves: true } } });
+    const finish = slowSoftInterrupt(h);
+    const { socket, attachment } = h.connect();
+    await firstHalfSent(h, attachment);
+    h.engine.work = { tool: "Bash", startedAt: h.clock.now() - 60_000, description: "build", backgroundable: true };
+    resumeSpeaking(h, attachment);
+    h.delta("text", "Sure. Which restaurant would you like? ");
+    await stopSpeaking(h, "four people at eight");
+    // The soft interrupt is still running: only the holding line goes out.
+    expect(socket.ofType("segment_start").map((f) => f.text)).toEqual([DEFAULT_HOLDING_LINE]);
+    finish();
+    await settle();
+    expect(socket.ofType("segment_start").map((f) => f.text)).toEqual([DEFAULT_HOLDING_LINE]);
+  });
+
+  it("words steered into the running turn let it go on from the start of what it wrote, never mid-sentence", async () => {
+    const h = createHarness({ engine: { steerable: true } });
+    const { socket, attachment } = h.connect();
+    await firstHalfSent(h, attachment);
+    resumeSpeaking(h, attachment);
+    h.delta("text", "Sure. Which restaurant ");
+    await stopSpeaking(h, "four people at eight");
+    expect(h.delivered[1].mode).toBe("steer");
+    // The turn goes on and is the answer to both: no interruption is claimed.
+    expect(h.delivered[1].envelope).not.toContain("interrupted by the user");
+    h.delta("text", "would you like to book at? ");
+    await settle();
+    expect(socket.ofType("segment_start").map((f) => f.text)).toEqual(["Sure.", "Which restaurant would you like to book at?"]);
+    playedAll(socket, attachment);
+    h.state.turnRunning = false;
+    h.event("session:completed", { result: "Sure. Which restaurant would you like to book at?", error: null });
+    await settle();
+    const voiceMeta = h.merges.map((m) => (m.patch as { voice: { interrupted?: boolean } }).voice);
+    expect(voiceMeta.some((v) => v.interrupted)).toBe(false);
+  });
+
+  it("an ordinary barge-in no longer lets the old turn's later text through during a slow soft interrupt", async () => {
+    const h = createHarness({ engine: { soft: { preserves: true } } });
+    const finish = slowSoftInterrupt(h);
+    const { socket, attachment } = h.connect();
+    await firstHalfSent(h, attachment);
+    h.delta("text", "Sure. ");
+    await settle();
+    expect(socket.ofType("segment_start")).toHaveLength(1);
+    resumeSpeaking(h, attachment);
+    await stopSpeaking(h, "four people at eight");
+    h.delta("text", "Which restaurant would you like? ");
+    await settle();
+    finish();
+    await settle();
+    expect(socket.ofType("segment_start").map((f) => f.text)).toEqual(["Sure."]);
+  });
+});
+
+describe("a pause the capture is holding open", () => {
+  it("a turn that starts inside it waits for the person, who then carries on", async () => {
+    const h = createHarness();
+    const { socket, attachment } = h.connect();
+    await h.say(attachment, "can you book a table for");
+    // They carry on before the turn starts, then pause on a word that looks unfinished.
+    h.vad().start();
+    h.audio(attachment, 10);
+    h.stt.last().partial("four people and");
+    h.vad().end();
+    expect(h.infos.some((line) => line.includes("utterance_end_held"))).toBe(true);
+    // The turn answering the first half starts inside that pause; they carry on.
+    h.state.turnRunning = true;
+    h.event("session:started");
+    h.vad().start();
+    h.audio(attachment, 10);
+    h.delta("text", "Sure, which restaurant? ");
+    await settle();
+    expect(socket.ofType("segment_start")).toHaveLength(0);
+    h.vad().end();
+    h.clock.advance(1000);
+    h.stt.last().final("four people and a high chair");
+    await settle();
+    // Only the holding line (this engine queues behind running work); the stale answer is never spoken.
+    expect(socket.ofType("segment_start").map((f) => f.text)).toEqual([DEFAULT_HOLDING_LINE]);
+    expect(h.delivered[1].text).toBe("four people and a high chair");
+  });
+});
+
