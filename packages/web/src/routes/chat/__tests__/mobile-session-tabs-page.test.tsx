@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { ApiError } from '@/lib/api'
 import { LEGACY_MOBILE_TABS_STORAGE_KEY } from '../phone-strip'
+import { resetTabUnreadForTests } from '../layout/tab-unread'
 import { apiMocks, chatTabsMock, emit, gateway, pane, renderRoute, sessionIds } from './multi-pane-page-harness'
 import { seedLayout, storedGroups } from './todos-tab-page-support'
 
@@ -16,6 +17,7 @@ describe('the phone strip on the routed page', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 })
     Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 844 })
     localStorage.clear()
+    resetTabUnreadForTests()
     gateway.listeners.clear()
     apiMocks.createSession.mockClear()
     chatTabsMock.tabs = []
@@ -151,7 +153,7 @@ describe('the phone strip on the routed page', () => {
     expect(tabIds()).toEqual(sessionIds)
   })
 
-  it('marks a background chat updated in place without touching the transcript in front', async () => {
+  it('counts a reply on a background chat as unread in place without touching the transcript in front', async () => {
     seedLayout([{ tabs: sessionIds }])
     renderRoute()
     await waitFor(() => expect(tabIds()).toEqual(sessionIds))
@@ -160,8 +162,10 @@ describe('the phone strip on the routed page', () => {
     const tabsBefore = sessionIds.map((id) => document.querySelector(`[data-mobile-session-tab="${id}"]`))
 
     emit('session:delta', { sessionId: 'c', type: 'text', content: 'background-mobile' })
+    emit('session:completed', { sessionId: 'c' })
 
-    await waitFor(() => expect(document.querySelector('[data-mobile-session-tab-cell="c"] [data-mobile-session-tab-moved]')).not.toBeNull())
+    await waitFor(() => expect(document.querySelector('[data-mobile-session-tab="c"] [data-tab-state="unread"]')?.textContent).toBe('1'))
+    expect(document.querySelector('[data-mobile-session-tab-moved]')).toBeNull()
     expect(sessionIds.map((id) => document.querySelector(`[data-mobile-session-tab="${id}"]`))).toEqual(tabsBefore)
     expect(pane('a').textContent).toBe(activeBefore)
     expect(document.querySelectorAll('[data-chat-pane-session]')).toHaveLength(1)

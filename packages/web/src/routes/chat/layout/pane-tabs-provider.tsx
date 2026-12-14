@@ -17,6 +17,7 @@ import { tabStatusOf } from './tab-status'
 import { LayoutMenu } from './layout-menu'
 import { snapLayout, type SnapId } from './layout-snap'
 import { useTabUnreadCounts, useTrackTabUnread, type UnreadCounts } from './tab-unread'
+import { useChatViewport } from '../use-chat-viewport'
 
 interface SessionRow {
   id?: unknown
@@ -53,13 +54,20 @@ function useGatewayIfMounted(): { subscribe?: ReturnType<typeof useGateway>['sub
   }
 }
 
-/** Counts the replies that land on a chat tab behind another (tab-unread.ts), from the gateway's events. */
+const NO_IDS: readonly string[] = []
+
+/**
+ * Counts the replies that land on a chat tab behind another (tab-unread.ts), from the gateway's events. A phone
+ * shows one tab at a time, not every pane's, so there its strip keeps the counts (use-mobile-session-tabs.tsx)
+ * and this keeps none: two counters would count every reply twice.
+ */
 function useUnreadTracking(layout: SplitLayout): UnreadCounts {
   const gateway = useGatewayIfMounted()
+  const { mobile } = useChatViewport()
   const groups = groupsOf(layout)
-  const open = groups.flatMap((group) => group.tabs.filter(isChatTabId))
-  const shown = groups.map((group) => group.activeTab).filter(isChatTabId)
-  useTrackTabUnread(gateway?.subscribe ?? null, open, shown)
+  const open = mobile ? NO_IDS : groups.flatMap((group) => group.tabs.filter(isChatTabId))
+  const shown = mobile ? NO_IDS : groups.map((group) => group.activeTab).filter(isChatTabId)
+  useTrackTabUnread(mobile ? null : gateway?.subscribe ?? null, open, shown)
   return useTabUnreadCounts()
 }
 

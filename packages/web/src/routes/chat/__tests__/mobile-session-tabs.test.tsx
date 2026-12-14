@@ -3,9 +3,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { MobileSessionTabs } from '../mobile-session-tabs'
 
 const tabs = [
-  { id: 'a', title: 'Alpha', moved: false },
-  { id: 'b', title: 'Beta', moved: true },
-  { id: 'c', title: 'A very long conversation title that must truncate rather than push the strip wider', moved: false },
+  { id: 'a', title: 'Alpha' },
+  { id: 'b', title: 'Beta' },
+  { id: 'c', title: 'A very long conversation title that must truncate rather than push the strip wider' },
 ]
 
 describe('MobileSessionTabs', () => {
@@ -35,11 +35,20 @@ describe('MobileSessionTabs', () => {
     expect(onClose).toHaveBeenCalledWith('b')
   })
 
-  it('shows the updated dot on a background tab, not the active one', () => {
-    const { container, rerender } = render(<MobileSessionTabs tabs={tabs} activeId="a" onSelect={vi.fn()} onClose={vi.fn()} />)
-    expect(container.querySelector('[data-mobile-session-tab-cell="b"] [data-mobile-session-tab-moved]')).not.toBeNull()
+  it('draws a chat running, failed and unread as the desktop strip does, says each in its name, and has no updated dot', () => {
+    const quiet = { activity: null, queued: 0, unread: 0 }
+    const states = [
+      { id: 'a', title: 'Alpha', state: { ...quiet, activity: 'running' as const } },
+      { id: 'b', title: 'Beta', state: { ...quiet, activity: 'failed' as const } },
+      { id: 'c', title: 'Gamma', state: { ...quiet, unread: 3 } },
+    ]
+    const { container } = render(<MobileSessionTabs tabs={states} activeId="a" onSelect={vi.fn()} onClose={vi.fn()} />)
+    const cell = (id: string) => container.querySelector(`[data-mobile-session-tab="${id}"]`)!
 
-    rerender(<MobileSessionTabs tabs={tabs} activeId="b" onSelect={vi.fn()} onClose={vi.fn()} />)
+    expect(cell('a').querySelector('[data-tab-run-ring]')).not.toBeNull()
+    expect(cell('b').querySelector('[data-tab-state="failed"]')).not.toBeNull()
+    expect(cell('c').querySelector('[data-tab-state="unread"]')!.textContent).toBe('3')
+    expect(screen.getAllByRole('tab').map((tab) => tab.getAttribute('aria-label'))).toEqual(['Alpha, running', 'Beta, failed', 'Gamma, 3 unread'])
     expect(container.querySelector('[data-mobile-session-tab-moved]')).toBeNull()
   })
 
@@ -76,9 +85,9 @@ describe('MobileSessionTabs', () => {
 
   it('draws every kind with the pane strip\'s label: a page is its glyph alone until it is in front', () => {
     const mixed = [
-      { id: 'a', title: 'Alpha', moved: false },
-      { id: 'todos:', kind: 'todos' as const, title: 'Todos', moved: false },
-      { id: 'app:settings', kind: 'app' as const, title: 'Settings', moved: false },
+      { id: 'a', title: 'Alpha' },
+      { id: 'todos:', kind: 'todos' as const, title: 'Todos' },
+      { id: 'app:settings', kind: 'app' as const, title: 'Settings' },
     ]
     const { container, rerender } = render(<MobileSessionTabs tabs={mixed} activeId="a" onSelect={vi.fn()} onClose={vi.fn()} />)
     const settings = () => container.querySelector('[data-mobile-session-tab="app:settings"]')!

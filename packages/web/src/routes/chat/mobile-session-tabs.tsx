@@ -1,17 +1,17 @@
 import { useEffect, useRef } from 'react'
 import { Pin, X } from '@/components/ui/icon'
 import { CloseAllTabsButton } from '@/components/chat/close-all-tabs-button'
-import { StatusDot } from '@/components/chat/session-signals'
 import { cn } from '@/lib/utils'
 import { PaneTabFace } from './layout/pane-tab-face'
 import type { PaneTabItem } from './layout/pane-tab-strip'
+import { QUIET_TAB_STATUS, tabAccessibleName } from './layout/tab-status'
 import './mobile-session-tabs.css'
 
-/** One tab of the phone's strip: the desktop strip's item (pane-tab-ops.ts paneTabItems), plus its updated mark. */
-export interface MobileSessionTab extends PaneTabItem {
-  /** A chat that received something while another tab was in front. */
-  moved: boolean
-}
+/**
+ * One tab of the phone's strip: the desktop strip's item (pane-tab-ops.ts paneTabItems), a chat's running,
+ * failed, waiting, queued and unread state with it.
+ */
+export type MobileSessionTab = PaneTabItem
 
 function CloseButton({ tab, onClose }: { tab: MobileSessionTab; onClose: (tabId: string) => void }) {
   return (
@@ -31,11 +31,6 @@ function CloseButton({ tab, onClose }: { tab: MobileSessionTab; onClose: (tabId:
 function tabInk(tab: MobileSessionTab, active: boolean): string {
   if (!active) return 'pr-2.5 text-[var(--text-secondary)]'
   return `${tab.pinned ? 'pr-2.5' : 'pr-0.5'} text-[var(--text-primary)]`
-}
-
-/** A tab behind whose chat moved since it was last in front. */
-function MovedDot({ title }: { title: string }) {
-  return <StatusDot color="var(--text-secondary)" title={`${title} updated`} data-mobile-session-tab-moved="" className="pointer-events-none absolute right-1.5 top-2.5 size-1.5" />
 }
 
 function TabCell({
@@ -65,7 +60,7 @@ function TabCell({
         type="button"
         role="tab"
         aria-selected={active}
-        aria-label={tab.title}
+        aria-label={tabAccessibleName(tab.title, tab.state ?? QUIET_TAB_STATUS, { pinned: tab.pinned })}
         title={tab.filePath ?? tab.title}
         data-mobile-session-tab={tab.id}
         data-mobile-session-tab-kind={tab.kind ?? 'chat'}
@@ -79,7 +74,6 @@ function TabCell({
         <PaneTabFace tab={tab} active={active} compact />
         {tab.pinned ? <Pin size={10} aria-label="Pinned" data-mobile-session-tab-pinned="" className="shrink-0 opacity-60" /> : null}
       </button>
-      {tab.moved && !active ? <MovedDot title={tab.title} /> : null}
       {active && !tab.pinned ? <CloseButton tab={tab} onClose={onClose} /> : null}
     </div>
   )
