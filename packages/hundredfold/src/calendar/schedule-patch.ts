@@ -2,10 +2,11 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { getUserById } from "../accounts/users.js";
 import { memberIdOf } from "../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
+import { writeWorkItemStartAt } from "../work-items/start-date.js";
 import { appendWorkItemEvent, getWorkItem, type WorkItem } from "../work-items/store.js";
-import { dateOnlyChanges, writeDateOnly, type DateField } from "./precision.js";
+import { dateOnlyChanges, readDateOnly, writeDateOnly, type DateField } from "./precision.js";
 import { ownsSchedule } from "./store.js";
-import { GRID_MIN, isOnGrid, readDateInput } from "./time.js";
+import { GRID_MIN, isOnGrid, localDate, readDateInput } from "./time.js";
 import {
   readScheduleFields, SCHEDULE_COLUMNS, scheduleOwnerOf, writeScheduleFields, type ScheduleFields,
 } from "./todo-schedule.js";
@@ -88,6 +89,8 @@ interface Draft {
   patch: SchedulePatch;
   current: ScheduleFields;
   next: ScheduleFields;
+  /** Dates a date-only flag moves. */
+  dates: { dueAt?: string; startAt?: string };
   ctx: ScheduleWriteContext;
 }
 
@@ -99,9 +102,12 @@ function isAvailablePerson(db: DatabaseType, owner: string): boolean {
   return id !== undefined && getUserById(db, id)?.status === "active";
 }
 
-const ownerRule: Rule = ({ db, patch, ctx }) => {
+/** A stored choice of calendar is changed only by someone who could have made it. */
+const ownerRule: Rule = ({ db, patch, current, ctx }) => {
   const owner = patch.owner;
-  if (!owner) return undefined;
+  if (owner === undefined || owner === current.owner) return undefined;
+  if (current.owner !== null && !ctx.mayChooseOwner(current.owner)) return forbidden("You may not take a Todo off that calendar");
+  if (owner === null) return undefined;
   if (!isAvailablePerson(db, owner)) return invalid("owner is not an available person");
   return ctx.mayChooseOwner(owner) ? undefined : forbidden("You may not put a Todo on that calendar");
 };
@@ -154,9 +160,34 @@ const scheduleRule: Rule = ({ db, patch, next, item }) => {
   return undefined;
 };
 
-const dateRule: Rule = ({ patch, item }) => {
+/** The instant a date keeps as a whole day: the day `zone` reads it as, which is the UTC date a date-only value is read by. */
+function wholeDayInstant(instant: string, zone: string): string {
+  const day = localDate(Date.parse(instant), zone);
+  return instant.startsWith(day) ? instant : `${day}T00:00:00.000Z`;
+}
+
+/** Whether the dates, once moved, would have the start after the due date. */
+function movedOutOfOrder({ item, dates }: Draft): boolean {
+  if (dates.dueAt === undefined && dates.startAt === undefined) return false;
+  const dueAt = dates.dueAt ?? item.dueAt;
+  const startAt = dates.startAt ?? item.startAt;
+  return startAt !== null && dueAt !== null && Date.parse(startAt) > Date.parse(dueAt);
+}
+
+/** Turning a flag on keeps the day the caller saw, moving the instant if it must. */
+function keepDays({ db, patch, item, next, dates, ctx }: Draft): void {
+  const flagged = readDateOnly(db, item.id);
+  const zone = () => ctx.zone(scheduleOwnerOf(next, item));
+  if (patch.dueDateOnly && !flagged.due) dates.dueAt = wholeDayInstant(item.dueAt!, zone());
+  if (patch.startDateOnly && !flagged.start) dates.startAt = wholeDayInstant(item.startAt!, zone());
+}
+
+const dateRule: Rule = (draft) => {
+  const { patch, item } = draft;
   if (patch.dueDateOnly !== undefined && item.dueAt === null) return invalid("dueDateOnly needs a due date");
-  return patch.startDateOnly !== undefined && item.startAt === null ? invalid("startDateOnly needs a start date") : undefined;
+  if (patch.startDateOnly !== undefined && item.startAt === null) return invalid("startDateOnly needs a start date");
+  keepDays(draft);
+  return movedOutOfOrder(draft) ? invalid("As a whole day, the start date would fall after the due date") : undefined;
 };
 
 /** In order: the calendar is settled first, because the zone and the schedules are that calendar's. */
@@ -174,15 +205,22 @@ function precisionChanges({ db, item, patch }: Draft): Array<[DateField, boolean
   });
 }
 
+function writeMovedDates({ db, item, dates }: Draft): void {
+  if (dates.startAt !== undefined) writeWorkItemStartAt(db, item.id, dates.startAt);
+  if (dates.dueAt !== undefined) db.prepare("UPDATE work_items SET due_at = ? WHERE id = ?").run(dates.dueAt, item.id);
+}
+
 /** Store what differs, and record it on the Todo, which advances its version. */
 function commit(draft: Draft): { item: WorkItem; updatedFields: string[] } {
   const { db, item, patch, current, next, ctx } = draft;
   const fields = SCHEDULE_COLUMNS.filter((key) => next[key] !== current[key]);
   const flags = precisionChanges(draft);
-  const updatedFields: string[] = [...fields, ...flags.map(([, , name]) => name)];
+  const moved = (["dueAt", "startAt"] as const).filter((key) => draft.dates[key] !== undefined && draft.dates[key] !== item[key]);
+  const updatedFields: string[] = [...fields, ...flags.map(([, , name]) => name), ...moved];
   if (updatedFields.length === 0) return { item, updatedFields };
   if (fields.length > 0) writeScheduleFields(db, item.id, next, new Date().toISOString());
   for (const [field, value] of flags) writeDateOnly(db, item.id, field, value);
+  writeMovedDates(draft);
   appendWorkItemEvent({
     workItemId: item.id,
     kind: "metadata_edited",
@@ -199,7 +237,7 @@ function draftFor(db: DatabaseType, item: WorkItem, patch: SchedulePatch, ctx: S
   const current = readScheduleFields(db, item.id);
   const { dueDateOnly: _due, startDateOnly: _start, reason: _reason, fixedStart: _fixed, ...fields } = patch;
   const next: ScheduleFields = { ...current, ...fields, ...(patch.fixedStart === null ? { fixedStart: null } : {}) };
-  return { db, item, patch, current, next, ctx };
+  return { db, item, patch, current, next, dates: {}, ctx };
 }
 
 export function writeSchedule(db: DatabaseType, todoId: string, patch: SchedulePatch, ctx: ScheduleWriteContext): ScheduleWrite {

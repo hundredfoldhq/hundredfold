@@ -61,6 +61,9 @@ describe("a member and a Todo's scheduling fields", () => {
   it("is told no more about another board's person than elsewhere", async () => {
     await h.operator("PATCH", `/api/work-items/${todo}/schedule`, { owner: `user:${outsider.userId}`, expectedVersion: version() });
     expect((await h.as(viewer, "GET", `/api/member/todos/${todo}/schedule`)).body.owner).toBe("member");
+    // Another person's calendar is not a collaborator's to take it off, by clearing or by naming their own.
+    for (const owner of [null, `user:${collab.userId}`]) expect([owner, (await patch(collab, { owner })).status]).toEqual([owner, 403]);
+    expect((await h.operator("GET", `/api/work-items/${todo}/schedule`)).body.owner).toBe(`user:${outsider.userId}`);
   });
 
   it("needs a current version", async () => {

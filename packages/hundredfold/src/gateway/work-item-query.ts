@@ -3,7 +3,7 @@ import { parseTodoId } from "../work-items/id.js";
 import { SPRINT_FILTER_ALL } from "../work-items/sprint-model.js";
 import { stripControlChars } from "../shared/sanitize.js";
 import type { SearchWorkItemsFilter, WorkItemSource, WorkItemStatus } from "../work-items/store.js";
-import { ISO_DATE_OR_INSTANT, isLocalDateTime, readDateInput } from "../calendar/time.js";
+import { isDate, isLocalDateTime, ISO_DATE_OR_INSTANT, readDateInput } from "../calendar/time.js";
 
 /**
  * Reading the Todo list/search surface off a URL: every query parameter the
@@ -67,7 +67,9 @@ export function readStoredDate(raw: string, zone: () => string, dateOnly?: boole
   const read = readDateInput(raw, zone);
   if (!read) return undefined;
   const wholeDay = dateOnly ?? read.dateOnly;
-  const instant = wholeDay && !read.instant.startsWith(read.date) ? `${read.date}T00:00:00.000Z` : read.instant;
+  // A date no calendar has (`2026-02-30`) is left as `new Date` rolled it, as it always has been.
+  const elsewhere = wholeDay && isDate(read.date) && !read.instant.startsWith(read.date);
+  const instant = elsewhere ? `${read.date}T00:00:00.000Z` : read.instant;
   return { instant, dateOnly: wholeDay };
 }
 

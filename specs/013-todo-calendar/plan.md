@@ -261,7 +261,7 @@ instants; zones are IANA names; dates without a time are kept with a `date_only`
 `todo_time_precision`, so a deadline with no time means "the whole day in the owner's zone".
 
 The existing date-only values are not rewritten. A one-time backfill marks a deadline at
-exactly 12:00 UTC or a start at 00:00 UTC (what the picker wrote) as date-only, which keeps
+exactly 12:00 or 00:00 UTC, or a start at 00:00 UTC (what the picker and a bare date wrote), as date-only, which keeps
 each Todo on the same calendar day (FR-011) and is reversible by deleting the rows.
 
 ### 2. The placer (deterministic, in the gateway)

@@ -66,6 +66,11 @@ describe("with the calendar off", () => {
     useCalendar(undefined);
     const item = await create({ title: "dated", dueAt: "2026-03-05", startAt: "2026-03-02T09:30:00+01:00" });
     expect([item.dueAt, item.startAt]).toEqual(["2026-03-05T00:00:00.000Z", "2026-03-02T08:30:00.000Z"]);
+    // A day no calendar has rolls over, as `new Date` reads it.
+    const impossible = await create({ title: "rolls over", dueAt: "2026-02-30" });
+    expect(impossible.dueAt).toBe("2026-03-02T00:00:00.000Z");
+    expect((await patch(impossible.id, { dueAt: "2026-04-31", startAt: "2026-02-29" })).body.workItem)
+      .toMatchObject({ dueAt: "2026-05-01T00:00:00.000Z", startAt: "2026-03-01T00:00:00.000Z" });
     const picked = await patch(item.id, { dueAt: "2026-03-06T12:00:00.000Z", startAt: "2026-03-03T00:00:00.000Z" });
     expect(picked.status).toBe(200);
     expect([picked.body.workItem.dueAt, picked.body.workItem.startAt]).toEqual(["2026-03-06T12:00:00.000Z", "2026-03-03T00:00:00.000Z"]);
@@ -134,6 +139,25 @@ describe("date-only flags", () => {
     const item = await create({ title: "same instant", dueAt: "2026-03-05T00:00:00.000Z" });
     const reply = await patch(item.id, { dueAt: "2026-03-05" });
     expect([reply.body.workItem.version, flags(item.id)]).toEqual([item.version + 1, ["due"]]);
+  });
+
+  it("turned on through /schedule, keep the day the caller sees", async () => {
+    await call("PATCH", "/api/calendar/settings", { timeZone: "Asia/Tokyo" });
+    const item = await create({ title: "morning", dueAt: "2026-01-10T08:00:00+09:00", startAt: "2026-01-09T07:00:00+09:00" });
+    expect(item.dueAt).toBe("2026-01-09T23:00:00.000Z");
+    const reply = await patchSchedule(item.id, { dueDateOnly: true, startDateOnly: true });
+    expect(reply.status, JSON.stringify(reply.body)).toBe(200);
+    const stored = store.getWorkItem(item.id)!;
+    expect([stored.dueAt, stored.startAt]).toEqual(["2026-01-10T00:00:00.000Z", "2026-01-09T00:00:00.000Z"]);
+    expect(store.listWorkItemEvents(item.id).at(-1)!.detail?.updatedFields).toEqual(["dueDateOnly", "startDateOnly", "dueAt", "startAt"]);
+    const listed = async (day: string) => ((await call("GET", `/api/calendar?from=${day}&to=${day}`)).body.deadlines as Array<{ todoId: string }>)
+      .some((deadline) => deadline.todoId === item.id);
+    expect([await listed("2026-01-09"), await listed("2026-01-10")]).toEqual([false, true]);
+    // 08:00 and 09:00 on the 10th in Tokyo: as a whole day the start would follow the deadline still timed on the 9th in UTC.
+    const tight = await create({ title: "tight", dueAt: "2026-01-09T23:30:00.000Z", startAt: "2026-01-09T23:00:00.000Z" });
+    expect((await patchSchedule(tight.id, { startDateOnly: true })).status).toBe(400);
+    expect([store.getWorkItem(tight.id)!.startAt, flags(tight.id)]).toEqual(["2026-01-09T23:00:00.000Z", []]);
+    await call("PATCH", "/api/calendar/settings", { timeZone: null });
   });
 
   it("need their date in the same request", async () => {
@@ -234,6 +258,7 @@ describe("/api/work-items/:id/schedule", () => {
     expect([refused.status, refused.body.code]).toEqual([403, "calendar_owner_forbidden"]);
     const operator = await patchSchedule(id, { owner: `user:${user.id}` });
     expect([operator.status, operator.body.owner]).toEqual([200, `user:${user.id}`]);
+    for (const owner of [null, "@operator"]) expect([owner, (await patchSchedule(id, { owner }, agent)).status]).toEqual([owner, 403]);
     expect((await patchSchedule(id, { owner: null })).body.owner).toBe("@operator");
   });
 

@@ -25,14 +25,15 @@ function boot(): void {
 }
 
 describe("the date-only backfill", () => {
-  it("flags what the date picker wrote, not times typed in, once", () => {
+  it("flags the values written without a time, not times typed in, once", () => {
     const picked = store.createWorkItem({ title: "picked", dueAt: "2026-03-05T12:00:00.000Z", startAt: "2026-03-02T00:00:00.000Z" }).id;
     const typed = store.createWorkItem({ title: "typed", dueAt: "2026-03-05T16:00:00.000Z", startAt: "2026-03-02T09:00:00.000Z" }).id;
     const nearly = store.createWorkItem({ title: "nearly noon", dueAt: "2026-03-05T12:00:00.500Z", startAt: "2026-03-01T00:30:00.000Z" }).id;
+    const bare = store.createWorkItem({ title: "bare date", dueAt: "2026-12-22T00:00:00.000Z" }).id;
     // A database from before the feature: rows written, no marker.
     dbModule.initDb().prepare("DELETE FROM meta WHERE key = ?").run(backfill.DATE_ONLY_BACKFILL_MARKER);
     boot();
-    expect(flags()).toEqual([`${picked}:due`, `${picked}:start`]);
+    expect(flags()).toEqual([`${picked}:due`, `${picked}:start`, `${bare}:due`].sort());
     const before = store.getWorkItem(picked)!;
     expect([before.dueAt, before.startAt]).toEqual(["2026-03-05T12:00:00.000Z", "2026-03-02T00:00:00.000Z"]);
     expect([store.getWorkItem(typed)!.dueAt, store.getWorkItem(nearly)!.dueAt]).toEqual(["2026-03-05T16:00:00.000Z", "2026-03-05T12:00:00.500Z"]);
