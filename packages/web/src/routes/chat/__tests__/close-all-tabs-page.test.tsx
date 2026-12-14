@@ -92,6 +92,27 @@ describe('closing every tab from the tab bar', () => {
     expect(stored(SPLIT_LAYOUT_STORAGE_KEY).root).toBeNull()
   })
 
+  it('keeps a pinned chat and shows no empty workspace when other tabs close with it', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 900 })
+    seedWorkingSet(['a', 'b'])
+    seedLayout([['a'], ['b']], 1)
+    const layout = stored(SPLIT_LAYOUT_STORAGE_KEY)
+    localStorage.setItem(SPLIT_LAYOUT_STORAGE_KEY, JSON.stringify({ ...layout, pinned: ['a'] }))
+    renderRoute()
+    await waitFor(() => expect(sessionPanes()).toHaveLength(2))
+
+    await pressCloseAll()
+
+    await waitFor(() => expect(sessionPanes()).toHaveLength(1))
+    expect(sessionPanes()[0].getAttribute('data-chat-pane-session')).toBe('a')
+    // Give a late empty-state or auto-select every chance to show before calling it stable.
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    expect(emptyScreen()).toBeNull()
+    expect(sessionPanes()).toHaveLength(1)
+    expect(stored(SPLIT_LAYOUT_STORAGE_KEY).root).not.toBeNull()
+  })
+
   it('closes every tab from the phone strip, leaving the chat list and an empty stored layout', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 })
     Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 844 })
