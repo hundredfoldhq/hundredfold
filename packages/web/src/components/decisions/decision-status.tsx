@@ -1,11 +1,11 @@
 import { Clock } from "@/components/ui/icon"
 import { Badge } from "@/components/ui/badge"
-import type { OpenDecisionWire } from "@/lib/decision-wire"
+import type { DecisionWire } from "@/lib/decision-wire"
 
 /** FR-026: where a Todo's status is shown with a decision open, it says whose move it is, in words. */
-export function blockedStatusText(decision: Pick<OpenDecisionWire, "viewer"> | null | undefined): string | null {
+export function blockedStatusText(decision: Pick<DecisionWire, "viewer"> | null | undefined): string | null {
   if (!decision) return null
-  return decision.viewer.canAnswer ? "Blocked · Waiting on you" : "Blocked · Waiting on the operator"
+  return decision.viewer?.canAnswer ? "Blocked · Waiting on you" : "Blocked · Waiting on the operator"
 }
 
 /**
@@ -14,23 +14,19 @@ export function blockedStatusText(decision: Pick<OpenDecisionWire, "viewer"> | n
  */
 export function DecisionStatusRow({
   decision,
-  lines = 2,
   className = "",
 }: {
-  decision: OpenDecisionWire
-  /** How many lines of the question show before it is cut (a board card is a fixed grid). */
-  lines?: 2 | 3
+  decision: DecisionWire
   className?: string
 }) {
   return (
     <div data-testid={`decision-row-${decision.id}`} className={`flex min-w-0 flex-col items-start gap-1 ${className}`}>
-      <Badge variant="warning" data-testid="decision-row-chip">
+      <Badge variant="warning" data-testid="decision-row-chip" className="h-auto min-h-5 max-w-full whitespace-normal py-0.5 text-left">
         <Clock aria-hidden size={12} />
         {blockedStatusText(decision)}
       </Badge>
-      <p className={`min-w-0 max-w-full ${lines === 3 ? "line-clamp-3" : "line-clamp-2"} text-[length:var(--text-footnote)] leading-[1.35] text-[var(--text-secondary)] [overflow-wrap:anywhere]`}>
-        {decision.question}
-      </p>
+      {/* Whole, never cut: the question is what the person has to answer, and the asker keeps it to 300 characters. */}
+      <p className="min-w-0 max-w-full text-[length:var(--text-footnote)] leading-[1.35] text-[var(--text-secondary)] [overflow-wrap:anywhere]">{decision.question}</p>
     </div>
   )
 }

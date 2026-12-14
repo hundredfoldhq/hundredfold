@@ -10,19 +10,17 @@ import { api } from "@/lib/api"
 import { answerText, type DecisionWire, type DecisionWithdrawReasonWire } from "@/lib/decision-wire"
 import { queryKeys } from "@/lib/query-keys"
 import { formatRelativeTime } from "@/routes/todos/util"
-import { useAnswerDecision, type DecisionNotice } from "./use-answer-decision"
+import { useAnswerDecision, type AnswerDecisionState, type DecisionNotice } from "./use-answer-decision"
 
 /**
  * The decision card: one component on every surface (concept A, stacked rows).
  *
  * The server says whether this reader may answer (`viewer.canAnswer`); the card draws controls only when it
  * does, and otherwise shows the server's reason as text. Every state is a word and an icon, never a colour alone.
- * Hero tokens and the shared primitives only: no raw colours, no glass, no blur.
+ * Hero tokens and the shared primitives only: no raw colours, no blur.
  */
 
 export type DecisionCardSurface = "chat" | "todo" | "needs-you"
-
-const PHONE = "max-[700px]"
 
 function clock(iso: string): string {
   const at = new Date(iso)
@@ -89,33 +87,37 @@ const WITHDRAWN_COPY: Record<DecisionWithdrawReasonWire, string> = {
   "todo-moved": "The Todo moved on",
 }
 
+const RESULT_LINE = "flex items-start gap-2 text-[length:var(--text-subheadline)] leading-5 text-[var(--text-primary)]"
+
+function AnswerResult({ answer }: { answer: NonNullable<DecisionWire["answer"]> }) {
+  const by = useByWho(answer.by)
+  return (
+    <p data-testid="decision-result" className={RESULT_LINE}>
+      <Check aria-hidden size={16} className="mt-0.5 flex-none text-[var(--system-green)]" />
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        <strong className="font-[var(--weight-semibold)]">Answered: {answerText(answer)}</strong>
+        , by {by}, at {clock(answer.at)}
+        {answer.surface === "voice" && <span className="text-[var(--text-secondary)]"> · from voice</span>}
+      </span>
+    </p>
+  )
+}
+
+function WithdrawnResult({ withdrawn }: { withdrawn: DecisionWire["withdrawn"] }) {
+  return (
+    <p data-testid="decision-result" className={RESULT_LINE}>
+      <X aria-hidden size={16} className="mt-0.5 flex-none text-[var(--text-secondary)]" />
+      <span className="min-w-0">
+        <strong className="font-[var(--weight-semibold)]">{WITHDRAWN_COPY[withdrawn?.reason ?? "asker"]}</strong>
+        {withdrawn?.at ? `, at ${clock(withdrawn.at)}` : ""}
+      </span>
+    </p>
+  )
+}
+
 function Result({ decision }: { decision: DecisionWire }) {
-  const answer = decision.answer
-  const by = useByWho(answer?.by ?? "operator")
-  if (decision.state === "answered" && answer) {
-    return (
-      <p data-testid="decision-result" className="flex items-start gap-2 text-[length:var(--text-subheadline)] leading-5 text-[var(--text-primary)]">
-        <Check aria-hidden size={16} className="mt-0.5 flex-none text-[var(--system-green)]" />
-        <span className="min-w-0 [overflow-wrap:anywhere]">
-          <strong className="font-[var(--weight-semibold)]">Answered: {answerText(answer)}</strong>
-          , by {by}, at {clock(answer.at)}
-          {answer.surface === "voice" && <span className="text-[var(--text-secondary)]"> · from voice</span>}
-        </span>
-      </p>
-    )
-  }
-  if (decision.state === "withdrawn") {
-    const reason = decision.withdrawn?.reason ?? "asker"
-    return (
-      <p data-testid="decision-result" className="flex items-start gap-2 text-[length:var(--text-subheadline)] leading-5 text-[var(--text-primary)]">
-        <X aria-hidden size={16} className="mt-0.5 flex-none text-[var(--text-secondary)]" />
-        <span className="min-w-0">
-          <strong className="font-[var(--weight-semibold)]">{WITHDRAWN_COPY[reason]}</strong>
-          {decision.withdrawn?.at ? `, at ${clock(decision.withdrawn.at)}` : ""}
-        </span>
-      </p>
-    )
-  }
+  if (decision.state === "answered" && decision.answer) return <AnswerResult answer={decision.answer} />
+  if (decision.state === "withdrawn") return <WithdrawnResult withdrawn={decision.withdrawn} />
   return null
 }
 
@@ -197,9 +199,9 @@ function OtherBox({ disabled, onSend }: { disabled: boolean; onSend: (text: stri
         autoComplete="off"
         maxLength={2000}
         disabled={disabled}
-        className={`min-w-0 flex-1 ${PHONE}:h-11`}
+        className="min-w-0 flex-1 max-[700px]:h-11"
       />
-      <Button type="submit" variant="secondary" size="sm" disabled={empty || disabled} data-testid="decision-send" className={`flex-none ${PHONE}:min-h-11`}>
+      <Button type="submit" variant="secondary" size="sm" disabled={empty || disabled} data-testid="decision-send" className="flex-none max-[700px]:min-h-11">
         <Send aria-hidden size={14} />
         <span>Send</span>
       </Button>
@@ -267,6 +269,74 @@ function Head({ decision, surface }: { decision: DecisionWire; surface: Decision
   )
 }
 
+function ReminderLine({ footer }: { footer?: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <p className="flex min-w-0 items-start gap-1.5 text-[length:var(--text-footnote)] leading-4 text-[var(--text-secondary)]">
+        <Info aria-hidden size={14} className="mt-px flex-none" />
+        <span>The first answer counts.</span>
+      </p>
+      {footer}
+    </div>
+  )
+}
+
+/** Open and answerable: the rows are buttons, then Other, then the reminder. */
+function OpenBody({ decision, answer, footer }: { decision: DecisionWire; answer: AnswerDecisionState; footer?: React.ReactNode }) {
+  return (
+    <>
+      <OptionRows decision={decision} pending={answer.pending} onPick={answer.answerOption} />
+      {decision.allowOther && <OtherBox disabled={answer.pending} onSend={answer.answerText} />}
+      <ReminderLine footer={footer} />
+    </>
+  )
+}
+
+/** Open, and this reader may not answer: the offer as text, and why they cannot. */
+function ReadOnlyBody({ decision, footer }: { decision: DecisionWire; footer?: React.ReactNode }) {
+  return (
+    <>
+      <StaticOptions decision={decision} chosen={null} />
+      <div data-testid="decision-readonly" className="flex items-start gap-2 text-[length:var(--text-subheadline)] leading-5">
+        <Lock aria-hidden size={16} className="mt-0.5 flex-none text-[var(--text-secondary)]" />
+        <div className="min-w-0 [overflow-wrap:anywhere]">
+          <p className="font-[var(--weight-semibold)] text-[var(--text-primary)]">You can read this, but not answer it</p>
+          <p data-testid="decision-reason" className="text-[var(--text-secondary)]">{decision.viewer.reason ?? "Only the operator can answer this decision."}</p>
+        </div>
+      </div>
+      {footer && <div className="flex justify-end">{footer}</div>}
+    </>
+  )
+}
+
+/** Answered or withdrawn: what happened, the chosen row marked, and no controls. */
+function ResolvedBody({ decision, footer }: { decision: DecisionWire; footer?: React.ReactNode }) {
+  return (
+    <>
+      <Result decision={decision} />
+      {decision.state === "answered" && <StaticOptions decision={decision} chosen={decision.answer?.option ?? null} />}
+      {footer && <div className="flex justify-end">{footer}</div>}
+    </>
+  )
+}
+
+/** The question as the card's heading, and the context line while it is still open. */
+function Question({ decision, level }: { decision: DecisionWire; level: 2 | 3 }) {
+  const Heading = level === 3 ? "h3" : "h2"
+  const tone = decision.state === "withdrawn" ? "text-[var(--text-secondary)]" : "text-[var(--text-primary)]"
+  const showContext = decision.state === "open" && decision.context
+  return (
+    <>
+      <Heading className={`text-[length:var(--text-body)] font-[var(--weight-semibold)] leading-6 text-pretty [overflow-wrap:anywhere] ${tone}`}>{decision.question}</Heading>
+      {showContext && <p className="-mt-1 text-[length:var(--text-subheadline)] leading-[1.5] text-[var(--text-secondary)] [overflow-wrap:anywhere]">{decision.context}</p>}
+    </>
+  )
+}
+
+function cardLabel(decision: DecisionWire): string {
+  return `Decision from ${decision.asker.employee ?? "the agent"}: ${decision.question}. ${decisionStateLabel(decision)}.`
+}
+
 export function DecisionCard({
   decision: base,
   surface,
@@ -282,69 +352,27 @@ export function DecisionCard({
   /** Beside the reminder line: Needs-you's "Open Todo" link. */
   footer?: React.ReactNode
 }) {
-  const { decision, notice, pending, answerOption, answerText: sendText } = useAnswerDecision(base, surface)
-  const Heading = headingLevel === 3 ? "h3" : "h2"
+  const answer = useAnswerDecision(base, surface)
+  const { decision, notice } = answer
   const open = decision.state === "open"
-  const interactive = open && decision.viewer.canAnswer
-  const chosen = decision.state === "answered" ? decision.answer?.option ?? null : null
-  const askerLabel = decision.asker.employee ?? "the agent"
+  const ground = bare ? "" : "rounded-[var(--radius-lg)] bg-[var(--surface-secondary)]"
 
   return (
     <article
       role="group"
-      aria-label={`Decision from ${askerLabel}: ${decision.question}. ${decisionStateLabel(decision)}.`}
+      aria-label={cardLabel(decision)}
       data-testid={`decision-card-${decision.id}`}
       data-decision-state={decision.state}
-      data-can-answer={decision.viewer.canAnswer ? "true" : "false"}
+      data-can-answer={String(decision.viewer.canAnswer)}
       data-surface={surface}
-      className={`flex w-full min-w-0 flex-col gap-3 p-4 text-left ${bare ? "" : "rounded-[var(--radius-lg)] bg-[var(--surface-secondary)]"}`}
+      className={`flex w-full min-w-0 flex-col gap-3 p-4 text-left ${ground}`}
     >
       <Head decision={decision} surface={surface} />
-      <Heading className={`text-[length:var(--text-body)] font-[var(--weight-semibold)] leading-6 text-pretty [overflow-wrap:anywhere] ${decision.state === "withdrawn" ? "text-[var(--text-secondary)]" : "text-[var(--text-primary)]"}`}>
-        {decision.question}
-      </Heading>
-      {open && decision.context && (
-        <p className="-mt-1 text-[length:var(--text-subheadline)] leading-[1.5] text-[var(--text-secondary)] [overflow-wrap:anywhere]">{decision.context}</p>
-      )}
-
+      <Question decision={decision} level={headingLevel} />
       {notice && <NoticeLine notice={notice} decision={decision} />}
-
-      {interactive && (
-        <>
-          <OptionRows decision={decision} pending={pending} onPick={answerOption} />
-          {decision.allowOther && <OtherBox disabled={pending} onSend={sendText} />}
-          <div className="flex items-center justify-between gap-3">
-            <p className="flex min-w-0 items-start gap-1.5 text-[length:var(--text-footnote)] leading-4 text-[var(--text-secondary)]">
-              <Info aria-hidden size={14} className="mt-px flex-none" />
-              <span>The first answer counts.</span>
-            </p>
-            {footer}
-          </div>
-        </>
-      )}
-
-      {open && !interactive && (
-        <>
-          <StaticOptions decision={decision} chosen={null} />
-          <div data-testid="decision-readonly" className="flex items-start gap-2 text-[length:var(--text-subheadline)] leading-5">
-            <Lock aria-hidden size={16} className="mt-0.5 flex-none text-[var(--text-secondary)]" />
-            <div className="min-w-0 [overflow-wrap:anywhere]">
-              <p className="font-[var(--weight-semibold)] text-[var(--text-primary)]">You can read this, but not answer it</p>
-              <p data-testid="decision-reason" className="text-[var(--text-secondary)]">{decision.viewer.reason ?? "Only the operator can answer this decision."}</p>
-            </div>
-          </div>
-          {footer && <div className="flex justify-end">{footer}</div>}
-        </>
-      )}
-
-      {!open && (
-        <>
-          <Result decision={decision} />
-          {decision.state === "answered" && <StaticOptions decision={decision} chosen={chosen} />}
-          {footer && <div className="flex justify-end">{footer}</div>}
-        </>
-      )}
+      {open && decision.viewer.canAnswer && <OpenBody decision={decision} answer={answer} footer={footer} />}
+      {open && !decision.viewer.canAnswer && <ReadOnlyBody decision={decision} footer={footer} />}
+      {!open && <ResolvedBody decision={decision} footer={footer} />}
     </article>
   )
 }
-

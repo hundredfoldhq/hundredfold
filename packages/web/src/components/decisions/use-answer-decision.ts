@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import type { DecisionSurfaceWire, DecisionWire } from "@/lib/decision-wire"
 import { optionText } from "@/lib/decision-wire"
@@ -38,50 +38,47 @@ function refreshAfterAnswer(queryClient: ReturnType<typeof useQueryClient>, deci
   if (lists) void queryClient.invalidateQueries({ queryKey: ["work-items"] })
 }
 
+/** What one failed attempt leaves on the card: the decision to draw and the notice beside it. A 409 is not an error:
+ *  the server's decision is the truth, and the card shows it with the choice that lost. */
+function afterRefusal(error: unknown, base: DecisionWire, shown: DecisionWire, tried: TriedAnswer): { decision: DecisionWire; notice: DecisionNotice } {
+  if (error instanceof DecisionApiError && error.status === 409) return { decision: error.decision ?? base, notice: { kind: "refused", tried } }
+  if (error instanceof DecisionApiError && error.status === 410) return { decision: error.decision ?? base, notice: { kind: "gone" } }
+  const message = error instanceof Error && error.message ? error.message : "The answer was not sent"
+  return { decision: shown, notice: { kind: "error", message } }
+}
+
 /**
  * Answers a decision from one surface and keeps what the server said back.
  *
  * `base` is the decision as the surface holds it (a chat block's payload, a comment's `decision`). A
  * response replaces it for as long as `base` is the same object; when the surface gets a newer one (a live
  * patch, a refetch) that wins, so a card is never held on an answer the surface has since replaced.
- * A 409 is not an error: the server's decision is the truth and the card shows it with the choice that lost.
+ * The card disables every control while a request is in flight, so a second click has nothing to press.
  */
 export function useAnswerDecision(base: DecisionWire, surface: DecisionSurfaceWire): AnswerDecisionState {
   const queryClient = useQueryClient()
   const [seen, setSeen] = useState<{ base: DecisionWire; decision: DecisionWire; notice: DecisionNotice | null } | null>(null)
   const [pending, setPending] = useState(false)
-  // A second click before the first settles must not send a second answer.
-  const inFlight = useRef(false)
 
   const current = seen && seen.base === base ? seen : null
   const decision = current?.decision ?? base
 
   const send = useCallback(
     async (input: { option: number } | { text: string }, tried: TriedAnswer) => {
-      if (inFlight.current) return
-      inFlight.current = true
       setPending(true)
       try {
         const answered = await decisionsApi.answer(base.id, { ...input, surface })
         setSeen({ base, decision: answered, notice: null })
         refreshAfterAnswer(queryClient, answered, true)
       } catch (error) {
-        if (error instanceof DecisionApiError && error.status === 409) {
-          const server = error.decision ?? base
-          setSeen({ base, decision: server, notice: { kind: "refused", tried } })
-          refreshAfterAnswer(queryClient, server, false)
-        } else if (error instanceof DecisionApiError && error.status === 410) {
-          setSeen({ base, decision: error.decision ?? base, notice: { kind: "gone" } })
-        } else {
-          const message = error instanceof Error && error.message ? error.message : "The answer was not sent"
-          setSeen({ base, decision: current?.decision ?? base, notice: { kind: "error", message } })
-        }
+        const next = afterRefusal(error, base, decision, tried)
+        setSeen({ base, ...next })
+        if (next.notice.kind === "refused") refreshAfterAnswer(queryClient, next.decision, false)
       } finally {
-        inFlight.current = false
         setPending(false)
       }
     },
-    [base, surface, queryClient, current],
+    [base, decision, surface, queryClient],
   )
 
   const answerOption = useCallback(
@@ -94,8 +91,7 @@ export function useAnswerDecision(base: DecisionWire, surface: DecisionSurfaceWi
   const answerText = useCallback(
     (text: string) => {
       const trimmed = text.trim()
-      if (!trimmed) return
-      void send({ text: trimmed }, { kind: "text", text: `“${trimmed}”` })
+      if (trimmed) void send({ text: trimmed }, { kind: "text", text: `“${trimmed}”` })
     },
     [send],
   )

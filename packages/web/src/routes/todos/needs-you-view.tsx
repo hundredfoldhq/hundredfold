@@ -336,7 +336,6 @@ export function NeedsYouView({
             <NeedsYouDecisionEntry
               key={item.id}
               item={item}
-              decision={item.openDecision}
               idLine={attentionIdLine(item, group.kind, detailById.get(item.id))}
               onOpen={onOpen}
             />

@@ -50,14 +50,6 @@ export interface DecisionWire {
   viewer: DecisionViewerWire
 }
 
-/** What a Todo carries while a decision is open: enough for the board card, the Todo page and the Needs-you list. */
-export interface OpenDecisionWire {
-  id: string
-  question: string
-  state: "open"
-  viewer: DecisionViewerWire
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value)
 }
@@ -66,34 +58,38 @@ const STATES = new Set<string>(["open", "answered", "withdrawn"])
 const SURFACES = new Set<string>(["chat", "todo", "needs-you", "voice"])
 const WITHDRAW_REASONS = new Set<string>(["asker", "todo-moved", "todo-closed"])
 
+const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined)
+const present = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined)
+
+function parseOption(raw: unknown): DecisionOptionWire | null {
+  if (!isRecord(raw) || typeof raw.n !== "number" || !Number.isInteger(raw.n) || raw.n < 1) return null
+  const label = present(raw.label)
+  if (!label) return null
+  const detail = present(raw.detail)
+  return { n: raw.n, label, ...(detail ? { detail } : {}) }
+}
+
 function parseOptions(value: unknown): DecisionOptionWire[] | null {
   if (!Array.isArray(value) || value.length === 0) return null
-  const options: DecisionOptionWire[] = []
-  for (const raw of value) {
-    if (!isRecord(raw) || typeof raw.n !== "number" || !Number.isInteger(raw.n) || raw.n < 1) return null
-    if (typeof raw.label !== "string" || !raw.label.trim()) return null
-    options.push({
-      n: raw.n,
-      label: raw.label,
-      ...(typeof raw.detail === "string" && raw.detail.trim() ? { detail: raw.detail } : {}),
-    })
-  }
-  return options
+  const options = value.map(parseOption)
+  return options.every((option) => option !== null) ? (options as DecisionOptionWire[]) : null
+}
+
+function parseBy(value: unknown): DecisionAnswerWire["by"] | null {
+  if (value === "operator") return "operator"
+  if (!isRecord(value) || typeof value.name !== "string") return null
+  return { name: value.name, ...(typeof value.userId === "string" ? { userId: value.userId } : {}) }
 }
 
 function parseAnswer(value: unknown): DecisionAnswerWire | undefined {
   if (!isRecord(value) || typeof value.at !== "string") return undefined
-  const by = value.by === "operator"
-    ? "operator" as const
-    : isRecord(value.by) && typeof value.by.name === "string"
-      ? { name: value.by.name, ...(typeof value.by.userId === "string" ? { userId: value.by.userId } : {}) }
-      : null
+  const by = parseBy(value.by)
   if (!by) return undefined
-  const surface = typeof value.surface === "string" && SURFACES.has(value.surface) ? value.surface as DecisionSurfaceWire : "chat"
+  const surface = typeof value.surface === "string" && SURFACES.has(value.surface) ? (value.surface as DecisionSurfaceWire) : "chat"
   return {
     option: typeof value.option === "number" ? value.option : null,
-    label: typeof value.label === "string" ? value.label : null,
-    text: typeof value.text === "string" ? value.text : null,
+    label: text(value.label) ?? null,
+    text: text(value.text) ?? null,
     by,
     surface,
     at: value.at,
@@ -103,42 +99,64 @@ function parseAnswer(value: unknown): DecisionAnswerWire | undefined {
 function parseViewer(value: unknown): DecisionViewerWire {
   // A reader the server did not describe gets no controls: a card never invents the right to answer.
   if (!isRecord(value)) return { canAnswer: false }
-  return {
-    canAnswer: value.canAnswer === true,
-    ...(typeof value.reason === "string" && value.reason.trim() ? { reason: value.reason } : {}),
+  const reason = present(value.reason)
+  return { canAnswer: value.canAnswer === true, ...(reason ? { reason } : {}) }
+}
+
+function parseTarget(value: unknown): DecisionWire["target"] {
+  const target = isRecord(value) ? value : {}
+  if (target.kind === "todo" && typeof target.workItemId === "string") {
+    return { kind: "todo", workItemId: target.workItemId, commentId: text(target.commentId) ?? "" }
   }
+  return { kind: "chat", sessionId: text(target.sessionId) ?? "" }
+}
+
+function parseWithdrawn(value: unknown): DecisionWire["withdrawn"] {
+  if (!isRecord(value) || typeof value.reason !== "string" || !WITHDRAW_REASONS.has(value.reason)) return undefined
+  return { reason: value.reason as DecisionWithdrawReasonWire, at: text(value.at) ?? "" }
+}
+
+/** What the state carries beyond itself: the answer of an answered decision, the reason of a withdrawn one. */
+function parseOutcome(value: Record<string, unknown>): Pick<DecisionWire, "answer" | "withdrawn"> {
+  if (value.state === "answered") {
+    const answer = parseAnswer(value.answer)
+    return answer ? { answer } : {}
+  }
+  if (value.state === "withdrawn") {
+    const withdrawn = parseWithdrawn(value.withdrawn)
+    return withdrawn ? { withdrawn } : {}
+  }
+  return {}
+}
+
+/** The four fields a card cannot be drawn without. */
+function parseRequired(value: Record<string, unknown>): { id: string; question: string; options: DecisionOptionWire[]; state: DecisionStateWire } | null {
+  const id = present(value.id)
+  const question = present(value.question)
+  const options = parseOptions(value.options)
+  const state = typeof value.state === "string" && STATES.has(value.state) ? (value.state as DecisionStateWire) : null
+  return id && question && options && state ? { id, question, options, state } : null
 }
 
 /** A `DecisionWire` from untrusted JSON, or null when it is not one the card can draw. */
 export function parseDecisionWire(value: unknown): DecisionWire | null {
   if (!isRecord(value)) return null
-  if (typeof value.id !== "string" || !value.id) return null
-  if (typeof value.question !== "string" || !value.question.trim()) return null
-  if (typeof value.state !== "string" || !STATES.has(value.state)) return null
-  const options = parseOptions(value.options)
-  if (!options) return null
-  const target = isRecord(value.target) && value.target.kind === "todo" && typeof value.target.workItemId === "string"
-    ? { kind: "todo" as const, workItemId: value.target.workItemId, commentId: typeof value.target.commentId === "string" ? value.target.commentId : "" }
-    : { kind: "chat" as const, sessionId: isRecord(value.target) && typeof value.target.sessionId === "string" ? value.target.sessionId : "" }
-  const asker = isRecord(value.asker)
-    ? { sessionId: typeof value.asker.sessionId === "string" ? value.asker.sessionId : "", employee: typeof value.asker.employee === "string" ? value.asker.employee : null }
-    : { sessionId: "", employee: null }
-  const withdrawn = isRecord(value.withdrawn) && typeof value.withdrawn.reason === "string" && WITHDRAW_REASONS.has(value.withdrawn.reason)
-    ? { reason: value.withdrawn.reason as DecisionWithdrawReasonWire, at: typeof value.withdrawn.at === "string" ? value.withdrawn.at : "" }
-    : undefined
+  const required = parseRequired(value)
+  if (!required) return null
+  const { id, question, options, state } = required
+  const asker = isRecord(value.asker) ? value.asker : {}
   return {
-    id: value.id,
-    target,
-    asker,
-    question: value.question,
+    id,
+    target: parseTarget(value.target),
+    asker: { sessionId: text(asker.sessionId) ?? "", employee: text(asker.employee) ?? null },
+    question,
     options,
     recommended: typeof value.recommended === "number" ? value.recommended : null,
     allowOther: value.allowOther === true,
-    context: typeof value.context === "string" && value.context.trim() ? value.context : null,
-    state: value.state as DecisionStateWire,
-    ...(value.state === "answered" && parseAnswer(value.answer) ? { answer: parseAnswer(value.answer) } : {}),
-    ...(value.state === "withdrawn" && withdrawn ? { withdrawn } : {}),
-    createdAt: typeof value.createdAt === "string" ? value.createdAt : "",
+    context: present(value.context) ?? null,
+    state,
+    ...parseOutcome(value),
+    createdAt: text(value.createdAt) ?? "",
     viewer: parseViewer(value.viewer),
   }
 }

@@ -1,6 +1,6 @@
 import type { ReactElement } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render } from "@testing-library/react"
+import { render, type RenderResult } from "@testing-library/react"
 import type { DecisionWire } from "@/lib/decision-wire"
 import { queryKeys } from "@/lib/query-keys"
 
@@ -39,7 +39,7 @@ export function jsonResponse(body: unknown, status = 200): Response {
 }
 
 /** The asker's display name is read from the org; seeding it keeps a card from asking the gateway. */
-export function renderWithClient(ui: ReactElement) {
+export function renderWithClient(ui: ReactElement): RenderResult & { client: QueryClient; rerenderWith: (next: ReactElement) => void } {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(queryKeys.org.all, { departments: [], employees: [{ name: "scout", displayName: "Scout" }], hierarchy: {} })
   const view = render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)

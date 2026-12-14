@@ -35,6 +35,24 @@ export function statusMark(status: string | undefined) {
 
 const INLINE_MAX_WIDTH = 'max-w-[min(620px,calc(100vw_-_var(--space-10)))]'
 
+function DelegationBlock({ block, onPeek, arrival }: { block: ChatBlock; onPeek?: (peek: CommsPeekData) => void; arrival?: LiveBlockArrival }) {
+  const card = (
+    <div className="w-[min(480px,calc(100vw-var(--space-6)))] max-w-full">
+      <HandoffCard block={block} onPeek={onPeek} />
+    </div>
+  )
+  if (!arrival) return card
+  return (
+    <div
+      className="delegation-arrival"
+      data-delegation-arrival={arrival.nonce}
+      style={{ '--delegation-arrival-delay': `${Math.min(120, Math.max(0, arrival.delayMs))}ms` } as CSSProperties}
+    >
+      <div className="delegation-arrival-inner">{card}</div>
+    </div>
+  )
+}
+
 export function ChatBlockInline({
   block,
   onPeek,
@@ -44,23 +62,7 @@ export function ChatBlockInline({
   onPeek?: (peek: CommsPeekData) => void
   arrival?: LiveBlockArrival
 }) {
-  if (block.type === 'delegation') {
-    const card = (
-      <div className="w-[min(480px,calc(100vw-var(--space-6)))] max-w-full">
-        <HandoffCard block={block} onPeek={onPeek} />
-      </div>
-    )
-    if (!arrival) return card
-    return (
-      <div
-        className="delegation-arrival"
-        data-delegation-arrival={arrival.nonce}
-        style={{ '--delegation-arrival-delay': `${Math.min(120, Math.max(0, arrival.delayMs))}ms` } as CSSProperties}
-      >
-        <div className="delegation-arrival-inner">{card}</div>
-      </div>
-    )
-  }
+  if (block.type === 'delegation') return <DelegationBlock block={block} onPeek={onPeek} arrival={arrival} />
 
   if (block.type === 'decision') return <ChatDecisionBlock block={block} />
 

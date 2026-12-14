@@ -112,7 +112,7 @@ export function PropsRail({
         </RailRow>
         {statusPick?.picker}
         {/* A waiting decision is the block's reason: its question and whose move it is, with the card itself in the thread. */}
-        {item.status === "blocked" && openDecision && <DecisionStatusRow decision={openDecision} lines={3} className="mb-1 ml-[26px]" />}
+        {item.status === "blocked" && openDecision && <DecisionStatusRow decision={openDecision} className="mb-1 ml-[26px]" />}
         {/* What a blocked Todo waits on and whose move it is, quiet under the status. The reason is a comment in the thread. */}
         {item.status === "blocked" && (
           <StopCauseLead

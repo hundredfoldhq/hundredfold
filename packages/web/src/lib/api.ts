@@ -2,7 +2,7 @@ import { authFetch, isMemberSession } from "@/lib/auth"
 import { toolDetailFromWire, type ToolDetailView } from "@/lib/tool-summary"
 import { memberAttachmentPath } from "@/lib/member-source"
 import type { TodoStopCauseWire } from "@/lib/parked"
-import type { OpenDecisionWire } from "@/lib/decision-wire"
+import type { DecisionWire } from "@/lib/decision-wire"
 import type {
   CreateNoteInput,
   NoteDocumentResponse,
@@ -436,8 +436,8 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   updatedAt: string
   /** Manual sort rank (design-todos §7.3). Null until the operator reorders. */
   rank?: number | null
-  /** While a decision is open on this Todo: its question and whether this reader may answer. Absent otherwise. */
-  openDecision?: OpenDecisionWire
+  /** While a decision is open on this Todo: the whole decision, with what this reader may do. Absent otherwise. */
+  openDecision?: DecisionWire
 }
 
 /** GET /api/work-items and /api/search/work-items page payload
@@ -598,7 +598,7 @@ export interface WorkItemDetailWire extends TodoStopCauseWire {
   /** Why it is blocked; null unless the Todo is blocked (optional: older gateways omit it). */
   blockReason?: WorkItemBlockReasonWire | null
   /** As on the compact row: present while a decision is open on this Todo. */
-  openDecision?: OpenDecisionWire
+  openDecision?: DecisionWire
 }
 
 /** Lightweight batch enrichment used by board/attention rows. */

@@ -4,10 +4,12 @@ import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemCompactWire, WorkItemDetailWire, WorkItemFullWire } from "@/lib/api"
 import { applyBlockEnvelopeToMessages, type ChatBlock } from "@/lib/blocks"
-import type { OpenDecisionWire } from "@/lib/decision-wire"
+import type { DecisionWire } from "@/lib/decision-wire"
 import { queryKeys } from "@/lib/query-keys"
 import { comment } from "@/routes/todos/__tests__/fixtures/task-wire"
 import { ChatBlockInline } from "@/components/chat/chat-blocks"
+import { ChatMessages } from "@/components/chat/chat-messages"
+import type { Message } from "@/lib/conversations"
 import { NeedsYouDecisionEntry } from "@/routes/todos/needs-you-decision"
 import { BoardCard } from "@/routes/todos/board/card"
 import { CommentsSection } from "@/routes/todos/task-page/activity"
@@ -36,8 +38,8 @@ function client() {
   return c
 }
 
-function open(question = "How should the export roll out?", canAnswer = true): OpenDecisionWire {
-  return { id: "dec_0123456789ab", question, state: "open", viewer: { canAnswer } }
+function open(question = "How should the export roll out?", canAnswer = true): DecisionWire {
+  return decision({ question, viewer: canAnswer ? { canAnswer } : { canAnswer, reason: "Only the operator and owners of this board can answer" } })
 }
 
 describe("chat", () => {
@@ -68,6 +70,23 @@ describe("chat", () => {
     render(<QueryClientProvider client={client()}><ChatBlockInline block={block} /></QueryClientProvider>)
     expect(screen.getByTestId("decision-result").textContent).toContain("Answered: 2 · Affected tenants first")
     expect(screen.queryAllByRole("button")).toHaveLength(0)
+  })
+})
+
+describe("a message that carries a decision block", () => {
+  it("shows the card and none of the plain-text rendering the gateway stored beside it", () => {
+    const messages: Message[] = [{
+      id: "block-dec_0123456789ab-1",
+      role: "assistant",
+      content: "How should the export roll out?\n1. Every tenant tonight (recommended)\n2. Affected tenants first\nOther answers are allowed.",
+      timestamp: 1,
+      blocks: [{ id: "dec_0123456789ab", type: "decision", version: 1, status: "waiting", payload: decision() as never }],
+    }]
+    render(<QueryClientProvider client={client()}><MemoryRouter><ChatMessages messages={messages} loading={false} /></MemoryRouter></QueryClientProvider>)
+    expect(screen.getByTestId("decision-card-dec_0123456789ab")).toBeTruthy()
+    // The question is the card's heading and nowhere else; the numbered text is not drawn.
+    expect(screen.getAllByText("How should the export roll out?")).toHaveLength(1)
+    expect(screen.queryByText(/Other answers are allowed/)).toBeNull()
   })
 })
 
@@ -147,34 +166,39 @@ describe("the compact row: board card and Todo page", () => {
 
 describe("Needs-you", () => {
   const item = { id: "TSK-9", version: 1, title: "Roll out the export", status: "blocked", assignee: "scout", department: "platform", source: "human", sourceRef: null, createdBy: "operator", updatedAt: "2026-12-14T08:00:00.000Z" } as WorkItemCompactWire
+  const todoTarget = { kind: "todo" as const, workItemId: "TSK-9", commentId: "wic_1" }
 
-  function entry() {
+  function entry(wire: DecisionWire) {
     return render(
       <QueryClientProvider client={client()}>
-        <NeedsYouDecisionEntry item={item} decision={open()} idLine="TSK-9 · blocked 1h" onOpen={vi.fn()} />
+        <NeedsYouDecisionEntry item={{ ...item, openDecision: wire }} idLine="TSK-9 · blocked 1h" onOpen={vi.fn()} />
       </QueryClientProvider>,
     )
   }
 
-  it("shows the full card inline for the operator and answers with the needs-you surface", async () => {
-    authFetch.mockImplementation(async (path: string, init: RequestInit) =>
-      init.method === "POST" ? jsonResponse({ decision: answered() }) : jsonResponse({ decision: decision({ target: { kind: "todo", workItemId: "TSK-9", commentId: "c" } }) }),
-    )
-    entry()
-    const row = await screen.findByRole("button", { name: /Choose option 3/ })
+  it("draws the answerable card from the Todo's own decision with no second read, and answers with the needs-you surface", async () => {
+    authFetch.mockResolvedValue(jsonResponse({ decision: answered() }))
+    entry(decision({ target: todoTarget }))
     expect(screen.getByRole("heading", { level: 3, name: "How should the export roll out?" })).toBeTruthy()
-    fireEvent.click(row)
+    fireEvent.click(screen.getByRole("button", { name: /Choose option 3/ }))
     await waitFor(() => expect(screen.getByTestId("decision-result")).toBeTruthy())
-    const post = authFetch.mock.calls.find(([, init]) => (init as RequestInit).method === "POST")!
-    expect(JSON.parse((post[1] as RequestInit).body as string)).toEqual({ option: 3, surface: "needs-you" })
+    expect(authFetch).toHaveBeenCalledTimes(1)
+    expect(JSON.parse((authFetch.mock.calls[0][1] as RequestInit).body as string)).toEqual({ option: 3, surface: "needs-you" })
   })
 
-  it("shows a member the question and the state in words, asks for nothing it cannot read, and offers the Todo", () => {
+  it("is the same card for a member: answerable when the server says so, read-only with the reason when it does not", () => {
     member.current = { user: { id: "usr_1" }, boards: [] }
-    entry()
+    entry(decision({ target: todoTarget, viewer: { canAnswer: false, reason: "Only the operator and owners of this board can answer" } }))
     expect(authFetch).not.toHaveBeenCalled()
-    expect(screen.getByTestId("decision-row-chip").textContent).toBe("Blocked · Waiting on you")
-    expect(screen.getByRole("button", { name: "Open Todo" })).toBeTruthy()
+    expect(screen.getByTestId("decision-reason").textContent).toBe("Only the operator and owners of this board can answer")
     expect(screen.queryByRole("button", { name: /Choose option/ })).toBeNull()
+    expect(screen.getByRole("button", { name: "Open Todo" })).toBeTruthy()
+  })
+
+  it("falls back to the question and state when the decision cannot be read, and still opens the Todo", () => {
+    entry({ id: "dec_x", question: "Which one?", viewer: { canAnswer: true } } as never)
+    expect(screen.getByTestId("decision-row-chip").textContent).toBe("Blocked · Waiting on you")
+    expect(screen.getByText("Which one?")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Open Todo" })).toBeTruthy()
   })
 })
