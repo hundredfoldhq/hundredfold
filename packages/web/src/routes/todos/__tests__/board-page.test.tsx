@@ -910,6 +910,30 @@ describe("the Todos dash on a phone", () => {
   })
 })
 
+describe("the department filter on the Everything board", () => {
+  it("names the set department by its display name on the filter chip", async () => {
+    getDepartments.mockResolvedValue({ departments: [{ slug: "platform", prefix: "TSK", createdAt: "2026-07-01", todoCount: 3, displayName: "Platform engineering" }] })
+    renderBoard("/todos/b/everything?department=platform")
+    expect(await screen.findByRole("button", { name: "Remove Platform engineering" })).toBeTruthy()
+  })
+
+  it("names it by its display name in the phone filter sheet", async () => {
+    getDepartments.mockResolvedValue({ departments: [{ slug: "platform", prefix: "TSK", createdAt: "2026-07-01", todoCount: 3, displayName: "Platform engineering" }] })
+    window.matchMedia = ((query: string) => ({
+      matches: query === "(max-width: 700px)", media: "", onchange: null, addEventListener: () => {}, removeEventListener: () => {},
+      addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia
+    try {
+      renderBoard("/todos/b/everything?department=platform")
+      fireEvent.click(await screen.findByTestId("todo-mobile-filters"))
+      await waitFor(() => expect(screen.getByTestId("todo-filter-sheet")).toBeTruthy())
+      await waitFor(() => expect(screen.getByLabelText("Department").textContent).toContain("Platform engineering"))
+    } finally {
+      delete (window as { matchMedia?: unknown }).matchMedia
+    }
+  })
+})
+
 describe("board states (states mock §6 — stage C)", () => {
   it("filtered-empty offers the way back: No todos match + Clear filters", async () => {
     rows = {}
