@@ -28,7 +28,7 @@ export function whoText(by: string | null): string {
   return !by || by === 'operator' ? 'you' : by
 }
 
-const BUTTON = 'min-h-11 min-w-11'
+const BUTTON = 'min-h-11 min-w-11 w-full sm:w-auto'
 
 function Header({ decision }: { decision: VoiceDecisionUi }) {
   switch (decision.phase) {
@@ -48,8 +48,8 @@ function Confirmation({ decision, reply }: { decision: VoiceDecisionUi; reply: (
       {reply ? (
         <div className="grid grid-cols-2 gap-[var(--space-2)] sm:flex sm:flex-wrap">
           <Button type="button" variant="default" className={BUTTON} data-testid="voice-decision-yes" onClick={() => reply('yes')}>Yes</Button>
-          <Button type="button" variant="outline" className={BUTTON} data-testid="voice-decision-no" onClick={() => reply('no')}>No</Button>
-          <Button type="button" variant="outline" className={`${BUTTON} col-span-2 sm:col-span-1`} data-testid="voice-decision-cancel" onClick={() => reply('cancel')}>Cancel, decide later</Button>
+          <Button type="button" variant="secondary" className={BUTTON} data-testid="voice-decision-no" onClick={() => reply('no')}>No</Button>
+          <Button type="button" variant="secondary" className={`${BUTTON} col-span-2 sm:col-span-1`} data-testid="voice-decision-cancel" onClick={() => reply('cancel')}>Cancel, decide later</Button>
         </div>
       ) : (
         <p className="text-[length:var(--text-footnote)] leading-[1.35] text-[var(--text-secondary)]">Say yes to send it, no to hear the options again, or cancel.</p>

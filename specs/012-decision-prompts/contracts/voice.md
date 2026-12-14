@@ -73,3 +73,31 @@ matching `decision_reply`. A client that does not know the frame ignores it: spo
   - sends `phase: "idle"`;
   - drops the pending choice.
 - Only decisions asked by the attached session are read (spec Assumptions).
+
+## Details the build settled
+
+These fill gaps the contract leaves open; none changes a frame or a spoken line above.
+
+- **Who hears it.** Only an operator's call reads and takes decisions. A member's call never does (a chat decision is
+  the operator's alone).
+- **When the read-out is spoken.** A decision put while the session's turn is running is read once that turn has ended and
+  its own speech is queued, so the read-out follows the turn and never cuts it. A client that is away hears it when it
+  comes back. `phase: "listening"` is sent as the read-out is queued, not after it has played, so an answer spoken over
+  the read-out (a barge-in) is already matched. A decision that was open before the call began is not read.
+- **After a cancel.** The decision stays open in the chat and the call carries on as ordinary conversation, so the next
+  utterance is a chat turn. "Read the options" brings it back to `listening`; nothing else does.
+- **At the confirmation.** Only a whole phrase counts: the yes, no and cancel words above. Anything else is not an answer:
+  the call says "Say yes to send it, no to hear the options again, or cancel." and the choice stays as it was. A
+  different option named now does not change the choice; say no, then name it.
+- **Matching.** An option named by number is also matched when the words around it vary ("I'll go with option two",
+  "the second one", "option one please"); a label wins over the cancel words, and two options whose labels read the same
+  cannot be matched by name.
+- **What an answer from the call sends.** A yes records the answer through the same service a click uses (surface
+  `voice`, by the operator), says "Sent." and sends `idle` with `choice`, `resolved: "answered"` and `by: "operator"`.
+  If the service refuses because the decision was resolved first, the call says who got there first (or that it was
+  withdrawn); if the asking session is gone it says so and leaves the decision open.
+- **Reconnecting.** A client that comes back while a decision is in the `listening` or `confirm` phase is sent the frame
+  again.
+- **The mobile shell.** It forwards the `decision` frame to the web layer untouched and ignores it natively. The shell
+  has no command to send a `decision_reply`, so there the screen shows the choice and the words to say, and the spoken
+  yes, no and cancel work.
