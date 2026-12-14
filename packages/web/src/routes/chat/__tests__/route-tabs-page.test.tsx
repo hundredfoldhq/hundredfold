@@ -97,7 +97,7 @@ describe('addresses and tabs in the workspace', () => {
     expect(stored().tabState['app:cron']).toEqual({ jobId: 'nightly' })
   })
 
-  it('puts the address of the tab left in front in place of a closed one\'s, and Back re-opens the closed tab', async () => {
+  it('puts the address of the tab left in front in place of a closed one\'s, and Back goes to the tab before it', async () => {
     renderRoute(['/?session=b', '/org'])
     await waitFor(() => expect(focusedGroup(stored())!.activeTab).toBe('app:org'))
     go('/limits')
@@ -108,6 +108,21 @@ describe('addresses and tabs in the workspace', () => {
     await waitFor(() => expect(address()).not.toBe('/limits'))
     const left = focusedGroup(stored())!.activeTab
     expect(address()).toBe(left === 'b' ? '/?session=b' : '/org')
+
+    back()
+    await waitFor(() => expect(focusedGroup(stored())!.activeTab).toBe('app:org'))
+    expect(address()).toBe('/org')
+  })
+
+  it('re-opens a tab focused before the one in front, closed since, when Back names it again', async () => {
+    renderRoute(['/?session=b', '/org'])
+    await waitFor(() => expect(focusedGroup(stored())!.activeTab).toBe('app:org'))
+    go('/limits')
+    await waitFor(() => expect(focusedGroup(stored())!.activeTab).toBe('app:limits'))
+
+    fireEvent.click(screen.getByRole('button', { name: /Close tab Org/ }))
+    await waitFor(() => expect(groupOfSession(stored(), 'app:org')).toBeNull())
+    expect(address()).toBe('/limits')
 
     back()
     await waitFor(() => expect(focusedGroup(stored())!.activeTab).toBe('app:org'))

@@ -99,6 +99,11 @@ test('a walk across every rail destination leaves every open tab where it was (S
     expect(focused(layout).id).toBe('g1')
     expect([...focused(layout).tabs].sort()).toEqual([a, ...RAIL_PAGES.slice(0, index + 1).map((page) => page.tab)].sort())
     await expect(page.locator(`[data-chat-pane-session="${b}"]`)).toBeVisible()
+    // A page draws inside its tab once its code has loaded: the tab body is not left blank.
+    if (destination.tab.startsWith('app:')) {
+      await expect(page.locator('[data-page-in-tab]:visible')).toHaveCount(1)
+      await expect.poll(() => page.locator('[data-page-in-tab]:visible').innerText(), { timeout: 15_000 }).not.toBe('')
+    }
     if (['Todos', 'Cron', 'Settings'].includes(destination.label)) {
       await page.screenshot({ path: artifactPath(`02-${destination.label.toLowerCase()}-tab.png`) })
     }
@@ -144,11 +149,15 @@ test('Back and Forward move focus between tabs, re-opening a closed one', async 
   await page.goForward()
   await expect.poll(async () => focused(await storedLayout(page)).activeTab).toBe('app:hooks')
 
-  // Closed, then Back: the address names it again, so it opens again.
-  await page.locator('[data-pane-tab-id="app:hooks"]').getByRole('button', { name: /Close tab/ }).click()
-  await expect.poll(async () => groupsOf((await storedLayout(page)).root).flatMap((group) => group.tabs)).not.toContain('app:hooks')
+  // Cron, focused before Hooks, is closed; Back names it again, so it opens again (spec, story 3 scenario 4).
+  const cronTab = page.locator('[data-pane-tab-id="app:cron"]')
+  await cronTab.hover()
+  await cronTab.getByRole('button', { name: /Close tab/ }).click()
+  await expect.poll(async () => groupsOf((await storedLayout(page)).root).flatMap((group) => group.tabs)).not.toContain('app:cron')
+  await expect.poll(() => address(page)).toBe('/hooks')
   await page.goBack()
-  await expect.poll(async () => focused(await storedLayout(page)).activeTab).toBe('app:hooks')
+  await expect.poll(async () => focused(await storedLayout(page)).activeTab).toBe('app:cron')
+  await expect.poll(() => address(page)).toBe('/cron')
   expect(focused(await storedLayout(page)).tabs).toContain(a)
   await context.close()
 })
