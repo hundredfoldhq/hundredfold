@@ -88,7 +88,7 @@ Lines verified against `origin/main` at `5ae42c4f8` (after the Hero UI merge). `
 | `G/gateway/api.ts:1405` | pre-route gate for identified (MCP) callers, before `handleScopedCaller` | **the private-mark gate goes here** |
 | `G/gateway/department-scope/gate.ts:273` | `handleScopedCaller`: table-driven gate | **pattern followed** by the private-mark gate |
 | `G/gateway/department-scope/rules.ts:59` | `SCOPED_ROUTES`: write routes classified by kind | reused to classify refused routes |
-| `G/gateway/api.ts:2034` | GET session messages: checks existence only | narrowed for marked sessions |
+| `G/gateway/api.ts:2023` | GET session messages: checks existence only | narrowed for marked sessions |
 | `G/gateway/api.ts:3616` | GET session transcript | narrowed |
 | `G/gateway/search-api.ts:77` | `searchMessagesRoute`: no scoping | narrowed |
 | `G/work-items/dispatch-config.ts:308` | `skillsPromptPrefix`: per-Todo instruction prefix | **carries the private-board notice** |
@@ -165,20 +165,20 @@ Lines verified against `origin/main` at `5ae42c4f8` (after the Hero UI merge). `
 |---|---|---|
 | `W/lib/app-routes.ts:17` | `APP_ROUTES` (before the plugin catch-all :39) | `calendar` route added |
 | `W/components/shell/page-routes.tsx:39` | `PAGE_ROUTE_ELEMENTS`, read at `W/main.tsx:104` | entry added |
-| `W/lib/nav.ts:56` | `BASE_NAV_ITEMS`; phone tab bar (`primaryHrefs` :95) | Calendar in the rail; on phones Calendar takes the tab bar slot Notes has, Notes moves to More (Hero handover; spec 014 A6) |
+| `W/lib/nav.ts:56` | `BASE_NAV_ITEMS`; phone tab bar (`primaryHrefs` :95) | Calendar in the rail when `calendar.enabled` is true; on phones it then takes the tab bar slot Notes has and Notes moves to More (Hero handover; spec 014 A6) |
 | `W/routes/chat/layout/tab-kind.ts:31` | `PaneTabKind`, including `app` for app pages | the calendar opens as an `app` tab; no new tab kind |
 | `W/components/shell/tabs/app-tabs.ts:10` | `AppPageId`; `APP_PAGES` :79: every app destination is a tab in the one tab system | gains `calendar` |
 | `W/components/ui/dialog.tsx:29` | the one dialog primitive | used for every calendar dialog |
 | `W/components/ui/popover.tsx:343` | the shared popover | block detail, quick actions |
 | `W/components/ui/menu-root.tsx:87` | the shared menu | block and day menus |
 | `W/components/ui/tabs.tsx:142` | the shared tabs | Day / Week, settings sections |
-| `W/components/ui/state-line.tsx:19` | named states as text with colour | deadline and sync states |
+| `W/components/ui/state-line.tsx:19` | the delegation state line: fixed states (`dispatched`, `working`, `waiting`, `replied`, `error`) as text with colour | **pattern followed** for the deadline and sync state lines, not used as is: it cannot carry those states |
 | `W/routes/member/member-routes.tsx:24` | members' own route tree | gains `/calendar` |
-| `W/routes/todos/board/board-view-switch.tsx:14` | phone Board/List switch | gains Calendar |
+| `W/routes/todos/board/board-view-switch.tsx:14` | phone Board/List switch | unchanged: the calendar is its own tab (FR-002), so it is not a third board view |
 | `W/routes/todos/board/phone-board.ts:11` | `useIsBoardMobile` (700 px) | the calendar's phone breakpoint |
 | `W/routes/todos/board/use-board-drag.ts:50` | pointer drag, long-press 300 ms (:16) | **pattern followed** for block drag on desktop |
 | `W/routes/todos/board/phone-board.ts:30` | phone drag off (`PHONE_CARD_MOVE = "menu"`) | phone moves blocks with a sheet, not drag |
-| `W/routes/globals.css:219` | the Hero token blocks (`:root`, `[data-theme]`) | calendar uses Hero tokens only (FR-007) |
+| `W/routes/globals.css:313` | the Hero token blocks (`:root, [data-theme]`; light :296, dark :304) | calendar uses Hero tokens only (FR-007) |
 | `docs/design/hero-theme/mockups/site/hero-plus/calendar.html` | the Hero calendar screen (desktop 7-day view) | **the reference** for the desktop calendar |
 | `docs/design/hero-theme/mockups/site/hero-plus/m-calendar.html` | the Hero phone day view | **the reference** for the phone calendar |
 | `docs/design/hero-theme/mockups/site/hero-plus/settings.html` | Settings with the Calendar section open | **the reference** for calendar settings |
@@ -190,7 +190,7 @@ Lines verified against `origin/main` at `5ae42c4f8` (after the Hero UI merge). `
 | `W/hooks/use-query-invalidation.ts:83` | `company:changed` invalidates `['work-items']` | calendar keys sit under it |
 | `W/routes/todos/needs-you-support.ts:6` | `AttentionKind` | gains `deadline` |
 | `W/lib/settings.ts:26` | settings in localStorage (per device) | rejected for the time zone |
-| `W/routes/settings/page.tsx:62` | settings page | gains a Calendar section |
+| `W/routes/settings/page.tsx:70` | `SettingsPage` | gains a Calendar section |
 | `W/components/member/account-menu.tsx:15` | members' account screen | gains time zone |
 
 ## Technical Context
@@ -409,8 +409,14 @@ view), `settings.html` (Calendar section) and `todo.html` (the Todo rail's Sched
   an `app` tab in the shared tab strip, opened from the rail. It never replaces the open
   tab set. Settings → Calendar is a section of the Settings tab. There is no calendar page
   outside the tab system and no screen that opens as a dialog.
-- **Phone.** The tab bar is Chat, Todos, Calendar, More: Calendar takes the slot Notes has
-  today, and Notes moves to the More sheet (Hero handover; spec 014 A6). The phone view is
+- **Phone.** The tab bar follows the instance switch `calendar.enabled`, read from the same
+  runtime feature query as `notesEnabled`, not the viewer's own calendar (call C18; the nav is built
+  before any per-user data loads, and one bar per instance is easier to support). With the
+  calendar off the bar is unchanged: Chat, Todos, Notes, More, or Chat, Todos, More with
+  Notes off. With it on, the bar is Chat, Todos, Calendar, More: Calendar takes the slot
+  Notes has, and Notes, when on, moves to the More sheet (Hero handover; spec 014 A6 ties
+  this to spec 013). A viewer whose own calendar is off sees the calendar tab's turn-on
+  state. The calendar is not a third view in the Board/List switch. The phone view is
   the day view with the day switcher; block actions use the shared sheet and menu.
 - **Shared primitives only.** One dialog (`W/components/ui/dialog.tsx`), the shared popover,
   menu, tabs, switch and select. Block detail is a popover or the side panel as drawn; no
@@ -457,6 +463,7 @@ recommendations. research.md gives the reasoning for each.
 | C15 | Run spend: per-user daily and monthly caps, an instance concurrency cap, and an operator allow-list of engines, models and employees for users' configs (R16). |
 | C16 | Users may create boards; a board a user creates is private by default (R12). |
 | C17 | The calendar follows the Hero design on `main`; the mock-ups' accept-a-proposal banner becomes a moved-blocks banner with Review / Undo, since runs apply and can be undone. |
+| C18 | The calendar's place in the rail and phone tab bar follows the instance switch `calendar.enabled`, not each viewer's own calendar; with it off the nav is unchanged, and the calendar is its own tab rather than a third Board/List view. |
 
 ## Phases
 

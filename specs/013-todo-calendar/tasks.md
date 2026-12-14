@@ -113,7 +113,7 @@ Independent test: quickstart §2.
 
 Independent test: spec stories 1 and 2; quickstart §6.
 
-- [ ] T040 [US1] Route, rail and tab: `AppPageId` and `APP_PAGES` gain `calendar` (`W/components/shell/tabs/app-tabs.ts`) so the calendar opens as an `app` tab in the one tab system; `APP_ROUTES` (`W/lib/app-routes.ts`), `PAGE_ROUTE_ELEMENTS` (`W/components/shell/page-routes.tsx`), `BASE_NAV_ITEMS` (`W/lib/nav.ts`), member routes (`W/routes/member/member-routes.tsx`); on the phone, Calendar takes the tab bar slot Notes has and Notes moves to More (`primaryHrefs`, `W/lib/nav.ts`)
+- [ ] T040 [US1] Route, rail and tab: `AppPageId` and `APP_PAGES` gain `calendar` (`W/components/shell/tabs/app-tabs.ts`) so the calendar opens as an `app` tab in the one tab system; `APP_ROUTES` (`W/lib/app-routes.ts`), `PAGE_ROUTE_ELEMENTS` (`W/components/shell/page-routes.tsx`), `BASE_NAV_ITEMS` (`W/lib/nav.ts`), member routes (`W/routes/member/member-routes.tsx`); `navigationFor` (`W/lib/nav.ts`) takes `calendarEnabled` beside `notesEnabled`: with it off the rail and phone bar are unchanged; with it on the rail gains Calendar and the phone bar is `/`, `/todos`, `/calendar`, More, with Notes (when on) in More. Tests cover all four combinations of the two switches. The Board/List switch is unchanged
 - [ ] T041 [US1] Calendar data hook under `['work-items', 'calendar', owner]` in `W/routes/calendar/use-calendar.ts`; invalidated by `company:changed`
 - [ ] T042 [US1] Day and week grid on CSS grid in `W/routes/calendar/grid/`, drawn to `docs/design/hero-theme/mockups/site/hero-plus/calendar.html` with Hero tokens and shared primitives only (FR-001 to FR-003, FR-007); zone arithmetic with `@internationalized/date`; opening an item opens its Todo tab (FR-005)
 - [ ] T043 [P] [US1] Deadline strip at the top of each day, "Deadline: X" with the time when set (FR-004)
@@ -126,7 +126,7 @@ Independent test: spec stories 1 and 2; quickstart §6.
 - [ ] T050 [P] [US1] Settings → Calendar as a section of the Settings tab, drawn to `settings.html`: time zone, schedules, buffers, Google, the scheduler, config file editor with problems (`W/routes/settings/page.tsx`); member time zone in `W/components/member/account-menu.tsx`
 - [ ] T051 [P] [US4] `deadline` attention kind in `W/routes/todos/needs-you-support.ts` and the Needs-you view
 
-- [ ] T051a [US1] Hero conformance pass for unit D: render every calendar screen and state at 1440×900 and 390×844 in light and dark, run the contrast and overflow checks the Hero mock-ups use, and compare with `calendar.html`, `m-calendar.html`, `settings.html` and `todo.html`
+- [ ] T051a [US1] Hero conformance pass for unit D: render every calendar screen and state at 1440×900 and 390×844 in light and dark, drive the screens with Playwright on a sandbox gateway seeded with calendar data and apply the rules of the mock-ups' `build/contrast.mjs` (WCAG AA: 4.5, or 3 for large text, backgrounds composited from ancestors) plus a check that no element is clipped or overflows its box (scrollWidth against clientWidth, ellipsis only where drawn); `build/check.mjs` itself checks only the static mock-ups, and compare with `calendar.html`, `m-calendar.html`, `settings.html` and `todo.html`
 
 **Checkpoint D**: a user can plan a week by hand and see the placer's plan on phone and desktop.
 
