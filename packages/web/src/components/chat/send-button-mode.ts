@@ -10,8 +10,7 @@ import type { SendDelivery } from './send-delivery'
  *
  * Derived from the composer's own state (the running flag, the draft and the
  * standing `SendDelivery` that `sendText` also reads), so the icon and the
- * send cannot disagree. Alt+Enter flips delivery for one keypress only and
- * never changes what the button does. */
+ * send cannot disagree. */
 export type SendButtonMode = 'idle' | 'send' | 'queue' | 'interrupt' | 'stop'
 
 export function sendButtonMode(input: {

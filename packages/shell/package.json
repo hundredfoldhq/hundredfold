@@ -6,7 +6,6 @@
   "scripts": {
     "build": "pnpm run prepare:frontend && tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "lint": "eslint .",
     "test": "vitest run --passWithNoTests && pnpm run prepare:frontend && node scripts/test-native.mjs",
     "clean": "node scripts/clean.mjs",
     "prepare:frontend": "node scripts/prepare-frontend.mjs",

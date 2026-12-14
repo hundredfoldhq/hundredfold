@@ -353,7 +353,7 @@ Open **[http://localhost:5173](http://localhost:5173)**. Vite proxies `/api` and
 pnpm build       # build every package (turbo) and sync web assets
 pnpm test        # run the test suites across packages
 pnpm typecheck   # type-check without emitting
-pnpm lint        # lint every package
+pnpm lint        # lint the repo and check the lint floor
 pnpm test:e2e    # Playwright end-to-end tests
 ```
 

@@ -109,7 +109,7 @@ Regions, left to right: rail (56px) | chat list | work area.
 ### Composer
 - **Shape:** a borderless floating card, centred in the reading column.
 - **Above it:** a Queued bar ("N queued · Send all now") and queued-message cards (edit, drop, move to front).
-- **While a turn is running:** a "Next message: [Queue] [Send now]" toggle (Alt+Enter flips).
+- **While a turn is running:** a "Next message: [Queue] [Send now]" toggle.
 - **Placeholder:** "Type a message..." / "Queue another message..." / "Send now, interrupting the reply...".
 - **Toolbar, left to right:**
   1. Attach (+)
