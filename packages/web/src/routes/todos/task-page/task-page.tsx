@@ -39,7 +39,7 @@ import { SubTasksSection } from "./subtasks"
 import { useSubBoardView } from "./use-sub-board-view"
 import { LazySubBoardDialog } from "../board/sub-board-dialog-lazy"
 import { useSubTaskMutations } from "./use-subtask-mutations"
-import { AttachmentDropSurface, AttachmentsSection } from "./attachments"
+import { AttachmentDropSurface, AttachmentsSection, currentFileCount } from "./attachments"
 import { useTaskAttachments } from "./use-task-attachments"
 import { CommentsSection } from "./activity"
 import { HistorySection, useHistory } from "./history"
@@ -128,7 +128,15 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     if (shownId.current === id) return
     shownId.current = id
     setTab("comments")
+    setCommentTarget(null)
   }, [id])
+  // A comment file's link: the Comments tab, with that comment brought into view.
+  const [commentTarget, setCommentTarget] = useState<string | null>(null)
+  const openComment = useCallback((commentId: string) => {
+    setCommentTarget(commentId)
+    setTab("comments")
+  }, [])
+  const clearCommentTarget = useCallback(() => setCommentTarget(null), [])
   useEffect(() => onComposerFocusRequest((requested) => { if (requested === id) setTab("comments") }), [id])
   const [paneRef, paneWidth] = usePaneWidth()
   const narrow = mobile || (paneWidth !== null && paneWidth < RAIL_FOLD_WIDTH)
@@ -243,7 +251,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     activity: history.length,
     subtasks: subTasks.length > 0 ? `${subTasks.filter((child) => child.status === "done" || child.status === "cancelled").length}/${subTasks.length}` : undefined,
     sessions: sessions?.length,
-    files: attachments.files.length,
+    files: currentFileCount(attachments.files),
   }
 
   // ── Not found / loading ───────────────────────────────────────────────────
@@ -346,7 +354,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
             data-testid="task-page-grid"
             className={
               mobile
-                ? `flex flex-col px-4 pt-1.5 ${tab === "comments" && caps.comment ? "pb-[calc(96px+var(--safe-bottom,0px))]" : "pb-[calc(24px+var(--safe-bottom,0px))]"}`
+                ? "flex flex-col px-4 pb-[calc(24px+var(--safe-bottom,0px))] pt-1.5"
                 : `mx-auto w-full max-w-[1080px] px-6 pb-8 pt-2 @2xl:px-10 ${narrow ? "" : "grid grid-cols-[minmax(0,1fr)_260px] gap-x-9"}`
             }
           >
@@ -422,6 +430,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                         announce={announce}
                         visibleToMembers={visibleToMembers}
                         creatorReader={creatorReader}
+                        focusCommentId={commentTarget}
+                        onCommentFocused={clearCommentTarget}
                       />
                     ),
                     activity: () => <HistorySection entries={history} byName={byName} isDark={isDark} />,
@@ -448,6 +458,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                           attachments={attachments.files}
                           onUpload={(files) => attachments.upload.mutate(files)}
                           onRemove={(attachment) => attachments.remove.mutate(attachment)}
+                          onOpenComment={openComment}
                         />
                       </div>
                     ),

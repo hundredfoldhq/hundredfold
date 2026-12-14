@@ -20,7 +20,14 @@ import type { WaitStartInfo } from "../remote-stage.js";
  * the mount. A FIFO stands in for the hung mount: `cat` on it blocks the same way.
  */
 
-const hoisted = vi.hoisted(() => ({ facts: "" }));
+const hoisted = vi.hoisted(() => ({
+  facts: "",
+  notify: vi.fn<(message: string, onResult?: (sent: boolean) => void) => void>(),
+  warn: vi.fn<(message: string) => void>(),
+}));
+
+vi.mock("../../sessions/operator-notification.js", () => ({ notifyOperatorChannel: hoisted.notify }));
+vi.mock("../../shared/logger.js", () => ({ logger: { info: vi.fn(), debug: vi.fn(), error: vi.fn(), warn: hoisted.warn } }));
 
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();
@@ -37,7 +44,7 @@ vi.mock("node:child_process", async (importOriginal) => {
 });
 
 const { ensureRemoteReady, clearRemoteFactsCache, clearRemoteStagingCache } = await import("../remote-stage.js");
-const { localSentinelValue, setSentinelReadTimeoutForTests } = await import("../remote-mount.js");
+const { clearRemoteExposureReports, localSentinelValue, setSentinelReadTimeoutForTests } = await import("../remote-mount.js");
 const { employeeRemoteTarget } = await import("../../shared/remote-target.js");
 const { getPackageVersion } = await import("../../shared/version.js");
 
@@ -84,6 +91,9 @@ const reasonOf = (r: Awaited<ReturnType<typeof ready>>) => (r.ready ? "" : r.rea
 beforeEach(() => {
   clearRemoteFactsCache();
   clearRemoteStagingCache();
+  clearRemoteExposureReports();
+  hoisted.notify.mockReset();
+  hoisted.warn.mockReset();
   tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "remote-mount-")));
   const host = path.join(tmp, "host");
   mount = path.join(tmp, "mount");
@@ -119,6 +129,43 @@ describe.skipIf(process.platform === "win32")("the remote mount check", { timeou
     // A reachable host whose mount is not up is announced, so the turn reads as
     // `waiting` (which the status reconciler leaves alone) rather than `running`.
     expect(announcements).toEqual([{ destination: "box", waking: false, waitingFor: "mount" }]);
+  });
+
+  const exposeRegistry = () => {
+    fs.mkdirSync(path.join(mount, "sessions"), { recursive: true });
+    // Unreadable on purpose: only its presence may be asked about.
+    fs.writeFileSync(path.join(mount, "sessions", "registry.db"), "not opened", { mode: 0o000 });
+  };
+  const exposureWarnings = () => hoisted.warn.mock.calls.filter(([message]) => message.includes("databases are exported"));
+
+  it("warns and alerts once per host when the registry shows through the mount, and still passes", async () => {
+    mountIt();
+    exposeRegistry();
+    expect((await ready()).ready).toBe(true);
+    expect((await ready()).ready).toBe(true);
+    expect(exposureWarnings()).toHaveLength(1);
+    expect(hoisted.notify).toHaveBeenCalledTimes(1);
+    expect(hoisted.notify.mock.calls[0]![0]).toContain("exported to box");
+    expect(hoisted.notify.mock.calls[0]![0]).toContain('docs/remote-execution.md, "Exporting a filtered home"');
+  });
+
+  it("tries the alert again, without a second warning, when it reached nobody", async () => {
+    mountIt();
+    exposeRegistry();
+    hoisted.notify.mockImplementationOnce((_message, onResult) => onResult?.(false));
+    await ready();
+    await ready();
+    await ready();
+    expect(hoisted.notify).toHaveBeenCalledTimes(2);
+    expect(exposureWarnings()).toHaveLength(1);
+  });
+
+  it("says nothing when the export leaves the databases out", async () => {
+    mountIt();
+    fs.mkdirSync(path.join(mount, "sessions"));
+    expect((await ready()).ready).toBe(true);
+    expect(exposureWarnings()).toEqual([]);
+    expect(hoisted.notify).not.toHaveBeenCalled();
   });
 
   it("announces nothing when the mount is already up", async () => {

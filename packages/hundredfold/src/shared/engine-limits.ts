@@ -336,6 +336,67 @@ function recordOpencodeReadings(config: HundredfoldConfig, buckets: EngineLimitB
   recordOpencodeAccountSamples(config, buckets);
 }
 
+function unknownEngine(name: string, refreshedAt: string): EngineLimitEngineSnapshot {
+  return { name, available: false, status: "unsupported", source: "model-registry", refreshedAt, models: [], unsupportedReason: "Unknown engine." };
+}
+
+function collectAntigravity(config: HundredfoldConfig, name: string): EngineLimitEngineSnapshot {
+  const snap = baseSnapshot(config, name);
+  return {
+    ...snap,
+    status: snap.available ? "static" : "unavailable",
+    source: "agy models + interactive /credits",
+    windows: [planWindow("5h", 300), planWindow("7d", 10_080)],
+    unsupportedReason: "Antigravity exposes plan windows and G1 credit controls through the interactive `/credits` and `/settings` UI, but no stable non-interactive JSON quota endpoint was found.",
+  };
+}
+
+/** OpenCode Go's own usage reading for this request's providers; empty when none is in use. Never rejects. */
+export function collectProviderUsage(
+  config: HundredfoldConfig,
+  names: readonly string[],
+  opts: Pick<CollectEngineLimitsOptions, "fresh" | "goUsage"> = {},
+): Promise<Map<string, ProviderUsage>> {
+  const defaultModel = getModelRegistry(config).opencode?.defaultModel;
+  if (!names.includes("opencode") || goProvidersInUse(config, { defaultModel }).length === 0) return Promise.resolve(new Map());
+  return (opts.goUsage ?? collectGoUsage)(config, { fresh: opts.fresh === true, defaultModel }).catch(() => new Map());
+}
+
+async function readEngine(config: HundredfoldConfig, name: string, goUsage: Promise<Map<string, ProviderUsage>>): Promise<EngineLimitEngineSnapshot> {
+  if (name === "claude") return collectClaudeLimits(config);
+  if (name === "codex") return collectCodexLimits(config);
+  if (name === "musecode") return collectMusecodeLimits(config);
+  if (name === "antigravity") return collectAntigravity(config, name);
+  if (name === "opencode" && meteringConfigured(config)) {
+    const metered = collectOpencodeLimits(config) ?? collectUnsupported(config, name, UNSUPPORTED_REASONS.opencode);
+    return withEngineUsage(metered, config, await goUsage);
+  }
+  if (!UNSUPPORTED_REASONS[name]) return collectUnsupported(config, name, "No limit collector is registered for this engine.");
+  const snap = collectUnsupported(config, name, UNSUPPORTED_REASONS[name]);
+  return name === "opencode" ? withEngineUsage(snap, config, await goUsage) : snap;
+}
+
+/**
+ * One engine's reading, written through to engine health. Engines are read independently, so a caller may
+ * run them one after another or side by side.
+ */
+export async function collectEngineSnapshot(
+  config: HundredfoldConfig,
+  name: string,
+  goUsage: Promise<Map<string, ProviderUsage>>,
+): Promise<EngineLimitEngineSnapshot> {
+  if (!getModelRegistry(config)[name]) return unknownEngine(name, nowIso());
+  const snap = await readEngine(config, name, goUsage);
+  if (!LIVE_LIMIT_ENGINES.has(name) && snap.status === "live") snap.status = "snapshot";
+  // Only a Claude reading carries every bucket the account is limited on (codex's leaves out all but its main
+  // bucket), so only it may clear a record; the others record a spent window and nothing more.
+  // opencode's readings are metered per provider and recorded under `opencode/<provider>`, never the engine's own key.
+  if (name === "claude") noteLimitReading(name, snap);
+  else if (name === "opencode") recordOpencodeReadings(config, providerHealthBuckets(snap.buckets, await goUsage));
+  else recordExhaustedWindows(name, snap.windows);
+  return snap;
+}
+
 export async function collectEngineLimits(
   config: HundredfoldConfig,
   opts: CollectEngineLimitsOptions = {},
@@ -345,59 +406,9 @@ export async function collectEngineLimits(
   const generatedAt = nowIso();
   const engines: Record<string, EngineLimitEngineSnapshot> = {};
   // OpenCode Go's own usage, asked for alongside the other engines' reads: its request is the slowest thing here.
-  const defaultModel = registry.opencode?.defaultModel;
-  const goUsage: Promise<Map<string, ProviderUsage>> = names.includes("opencode") && goProvidersInUse(config, { defaultModel }).length > 0
-    ? (opts.goUsage ?? collectGoUsage)(config, { fresh: opts.fresh === true, defaultModel }).catch(() => new Map())
-    : Promise.resolve(new Map());
+  const goUsage = collectProviderUsage(config, names, opts);
 
-  for (const name of names) {
-    if (!registry[name]) {
-      engines[name] = {
-        name,
-        available: false,
-        status: "unsupported",
-        source: "model-registry",
-        refreshedAt: generatedAt,
-        models: [],
-        unsupportedReason: "Unknown engine.",
-      };
-      continue;
-    }
-
-    if (name === "claude") {
-      engines[name] = await collectClaudeLimits(config);
-    } else if (name === "codex") {
-      engines[name] = await collectCodexLimits(config);
-    } else if (name === "opencode" && meteringConfigured(config)) {
-      engines[name] = collectOpencodeLimits(config)
-        ?? collectUnsupported(config, name, UNSUPPORTED_REASONS.opencode);
-      engines[name] = withEngineUsage(engines[name], config, await goUsage);
-    } else if (name === "musecode") {
-      engines[name] = collectMusecodeLimits(config);
-    } else if (name === "antigravity") {
-      const snap = baseSnapshot(config, name);
-      engines[name] = {
-        ...snap,
-        status: snap.available ? "static" : "unavailable",
-        source: "agy models + interactive /credits",
-        windows: [planWindow("5h", 300), planWindow("7d", 10_080)],
-        unsupportedReason: "Antigravity exposes plan windows and G1 credit controls through the interactive `/credits` and `/settings` UI, but no stable non-interactive JSON quota endpoint was found.",
-      };
-    } else if (UNSUPPORTED_REASONS[name]) {
-      engines[name] = collectUnsupported(config, name, UNSUPPORTED_REASONS[name]);
-      if (name === "opencode") engines[name] = withEngineUsage(engines[name], config, await goUsage);
-    } else {
-      engines[name] = collectUnsupported(config, name, "No limit collector is registered for this engine.");
-    }
-
-    if (!LIVE_LIMIT_ENGINES.has(name) && engines[name].status === "live") engines[name].status = "snapshot";
-    // Only a Claude reading carries every bucket the account is limited on (codex's leaves out all but its main
-    // bucket), so only it may clear a record; the others record a spent window and nothing more.
-    // opencode's readings are metered per provider and recorded under `opencode/<provider>`, never the engine's own key.
-    if (name === "claude") noteLimitReading(name, engines[name]);
-    else if (name === "opencode") recordOpencodeReadings(config, providerHealthBuckets(engines[name].buckets, await goUsage));
-    else recordExhaustedWindows(name, engines[name].windows);
-  }
+  for (const name of names) engines[name] = await collectEngineSnapshot(config, name, goUsage);
 
   // Every other Claude account, beside the default one (FR-073). Omitted with a
   // single account, so that response is unchanged (FR-078).

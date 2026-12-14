@@ -80,8 +80,14 @@ export function SidebarColumn({ open: chatsOpen, viewport, onOpenChange: onChats
     >
       {/* Folded, the list is out of reach as well as out of sight: aria-hidden alone would leave its controls focusable. */}
       <div className="h-full overflow-hidden" aria-hidden={collapsed} inert={collapsed} data-chat-list-column={collapsed ? "closed" : "open"}>
-        <div className="h-full" style={{ width: sidebar.width }} hidden={consoles}>{children}</div>
-        {consoles ? <div className="h-full" style={{ width: sidebar.width }}><ConsolesSidebar onOpenBeside={onOpenBeside} onDelete={onDeleteConsole} chatId={chatId} /></div> : null}
+        <div className="h-full" style={{ width: sidebar.width }}>
+          {/* The panel (globals.css, "Shell surfaces") belongs to the column, not to a list, so every
+              section's list sits on it. */}
+          <div data-shell="panel" className="relative z-10 h-full">
+            <div className="h-full" hidden={consoles}>{children}</div>
+            {consoles ? <ConsolesSidebar onOpenBeside={onOpenBeside} onDelete={onDeleteConsole} chatId={chatId} /> : null}
+          </div>
+        </div>
       </div>
       <SidebarResizeHandle
         width={collapsed ? 0 : sidebar.width}

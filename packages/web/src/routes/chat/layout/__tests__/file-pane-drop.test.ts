@@ -99,7 +99,7 @@ describe('applySplitDrop with a file tab', () => {
 describe('geometry and previews for a file-only pane', () => {
   const viewport = { width: 1440, height: 900 }
   const box = { left: 100, top: 50, width: 1200, height: 800 }
-  const metrics = { padding: 8, gap: 8 }
+  const metrics = { gap: 8 }
 
   it('places the file pane by its key beside the chats', () => {
     const layout = reportSplitOut()
