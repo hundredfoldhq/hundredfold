@@ -3,7 +3,7 @@ import { ArrowLeft, Check, ChevronRight, X } from "@/components/ui/icon"
 import type { Employee } from "@/lib/api"
 import { activeFilterCount, type TodoFilters } from "@/lib/todos"
 import { EmployeeAvatar } from "@/components/ui/employee-avatar"
-import { TodoDialog } from "./todo-dialog"
+import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { DATE_OPTIONS, DUE_OPTIONS, SOURCE_OPTIONS, STATUS_OPTIONS } from "./filter-options"
 import { useLabelRegistry } from "./use-todos"
 import { sprintChoices, sprintEntryLabel, sprintFilterLabel, sprintSelected, toggleSprintFilter, unlistedSprintEntries, useSprints } from "./sprints/use-sprints"
@@ -68,187 +68,188 @@ export function TodoFilterSheet({
   const toggleSprint = (entry: string) => onChange({ ...filters, sprints: toggleSprintFilter(filters.sprints, entry, sprints.data) })
 
   return (
-    <TodoDialog
-      label="Filter todos"
-      open={!leaving}
-      onRequestClose={leave}
-      onClosed={onClose}
-      testId="todo-filter-sheet"
-      motion="sheet"
-      className="inset-x-0 bottom-0 flex max-h-[82vh] min-w-0 flex-col overflow-hidden rounded-t-[var(--radius-2xl)] p-2 pb-[max(8px,env(safe-area-inset-bottom))]"
-    >
-      <div className="flex justify-center py-1.5">
-        <span className="h-[5px] w-9 rounded-full bg-[var(--fill-primary)]" aria-hidden />
-      </div>
-      <div className="flex min-h-11 items-center gap-1 px-1">
-        {panel !== "root" ? (
-          <button type="button" aria-label="Back to filters" onClick={() => setPanel("root")} className="grid min-h-11 min-w-11 place-items-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]">
-            <ArrowLeft size={18} aria-hidden />
+    <Dialog open={!leaving} onOpenChange={(next) => { if (!next) leave() }}>
+      <DialogContent
+        aria-label="Filter todos"
+        data-testid="todo-filter-sheet"
+        placement="sheet-bottom"
+        showCloseButton={false}
+        overlayClassName="md:bg-transparent"
+        onExited={onClose}
+        // The sheet itself takes focus, as it did; its rows are a tap away.
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        className="gap-0 overflow-hidden px-2 pb-[max(8px,env(safe-area-inset-bottom))]"
+      >
+        <div className="flex min-h-11 items-center gap-1 px-1">
+          {panel !== "root" ? (
+            <button type="button" aria-label="Back to filters" onClick={() => setPanel("root")} className="grid min-h-11 min-w-11 place-items-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]">
+              <ArrowLeft size={18} aria-hidden />
+            </button>
+          ) : <span className="min-w-11" aria-hidden />}
+          <h2 className="min-w-0 flex-1 text-center text-[length:var(--text-headline)] font-semibold text-[var(--text-primary)]">{title}</h2>
+          <button type="button" aria-label="Close filters" onClick={leave} className="grid min-h-11 min-w-11 place-items-center rounded-full bg-[var(--fill-tertiary)] text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)]">
+            <X size={14} aria-hidden />
           </button>
-        ) : <span className="min-w-11" aria-hidden />}
-        <h2 className="min-w-0 flex-1 text-center text-[length:var(--text-headline)] font-semibold text-[var(--text-primary)]">{title}</h2>
-        <button type="button" aria-label="Close filters" onClick={leave} className="grid min-h-11 min-w-11 place-items-center rounded-full bg-[var(--fill-tertiary)] text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)]">
-          <X size={14} aria-hidden />
-        </button>
-      </div>
+        </div>
 
-      <div className="min-h-0 overflow-y-auto px-1 pb-2" data-scrollable>
-        {panel === "root" && (
-          <div className="flex flex-col gap-1">
-            {([
-              ["status", "Status", STATUS_OPTIONS.find((option) => option.value === filters.status)?.label ?? "Open"],
-              ["person", "Person", personFilterLabel(filters.person, personChoices) ?? "Anyone"],
-              ["agent", "Agent", agentFilterLabel(filters.agent, byName) ?? "Anyone"],
-              ["label", "Label", filters.label ?? "Any"],
-              ["sprint", "Sprint", sprintFilterLabel(filters.sprints, sprints.data) ?? "Any"],
-              ["due", "Due", DUE_OPTIONS.find((option) => option.value === filters.due)?.label ?? "Any"],
-              ["department", "Department", filters.department ? filters.department.charAt(0).toUpperCase() + filters.department.slice(1) : "Any"],
-              ["source", "Source", SOURCE_OPTIONS.find((option) => option.value === filters.source)?.label ?? "Any"],
-              ["date", "Date", DATE_OPTIONS.find((option) => option.value === filters.date)?.label ?? "Any time"],
-            ] as const).filter(([value]) =>
-              !(hideStatus && value === "status")
-              && !(hideDepartment && value === "department")
-              && !(!showLabelDue && (value === "label" || value === "sprint" || value === "due")),
-            ).map(([value, label, current]) => (
-              <button key={value} type="button" aria-label={label} onClick={() => setPanel(value)} className={ROW_CLASS}>
-                <span>{label}</span>
-                <span className="ml-auto min-w-0 truncate text-[var(--text-tertiary)]">{current}</span>
-                <ChevronRight size={15} className="flex-none text-[var(--text-quaternary)]" aria-hidden />
-              </button>
-            ))}
-            {activeFilterCount(filters) > 0 && (
-              <button type="button" onClick={() => choose({ status: "open" })} className={`${ROW_CLASS} mt-1 justify-center text-[var(--text-secondary)]`}>
-                Clear all filters
-              </button>
-            )}
-          </div>
-        )}
+        <div className="min-h-0 overflow-y-auto px-1 pb-2" data-scrollable>
+          {panel === "root" && (
+            <div className="flex flex-col gap-1">
+              {([
+                ["status", "Status", STATUS_OPTIONS.find((option) => option.value === filters.status)?.label ?? "Open"],
+                ["person", "Person", personFilterLabel(filters.person, personChoices) ?? "Anyone"],
+                ["agent", "Agent", agentFilterLabel(filters.agent, byName) ?? "Anyone"],
+                ["label", "Label", filters.label ?? "Any"],
+                ["sprint", "Sprint", sprintFilterLabel(filters.sprints, sprints.data) ?? "Any"],
+                ["due", "Due", DUE_OPTIONS.find((option) => option.value === filters.due)?.label ?? "Any"],
+                ["department", "Department", filters.department ? filters.department.charAt(0).toUpperCase() + filters.department.slice(1) : "Any"],
+                ["source", "Source", SOURCE_OPTIONS.find((option) => option.value === filters.source)?.label ?? "Any"],
+                ["date", "Date", DATE_OPTIONS.find((option) => option.value === filters.date)?.label ?? "Any time"],
+              ] as const).filter(([value]) =>
+                !(hideStatus && value === "status")
+                && !(hideDepartment && value === "department")
+                && !(!showLabelDue && (value === "label" || value === "sprint" || value === "due")),
+              ).map(([value, label, current]) => (
+                <button key={value} type="button" aria-label={label} onClick={() => setPanel(value)} className={ROW_CLASS}>
+                  <span>{label}</span>
+                  <span className="ml-auto min-w-0 truncate text-[var(--text-tertiary)]">{current}</span>
+                  <ChevronRight size={15} className="flex-none text-[var(--text-quaternary)]" aria-hidden />
+                </button>
+              ))}
+              {activeFilterCount(filters) > 0 && (
+                <button type="button" onClick={() => choose({ status: "open" })} className={`${ROW_CLASS} mt-1 justify-center text-[var(--text-secondary)]`}>
+                  Clear all filters
+                </button>
+              )}
+            </div>
+          )}
 
-        {panel === "status" && STATUS_OPTIONS.map((option) => (
-          <button key={option.value} type="button" onClick={() => choose({ ...filters, status: option.value })} className={ROW_CLASS}>
-            {option.label}<Selection selected={filters.status === option.value} />
-          </button>
-        ))}
-        {panel === "person" && (
-          <>
-            <button type="button" onClick={() => choose({ ...filters, person: undefined })} className={ROW_CLASS}>
-              Anyone<Selection selected={!filters.person} />
+          {panel === "status" && STATUS_OPTIONS.map((option) => (
+            <button key={option.value} type="button" onClick={() => choose({ ...filters, status: option.value })} className={ROW_CLASS}>
+              {option.label}<Selection selected={filters.status === option.value} />
             </button>
-            <button type="button" onClick={() => choose({ ...filters, person: personChoices.me })} className={ROW_CLASS}>
-              {personChoices.meLabel ?? "Me"}<Selection selected={filters.person === personChoices.me} />
-            </button>
-            <button type="button" onClick={() => choose({ ...filters, person: UNASSIGNED_FILTER })} className={ROW_CLASS}>
-              No person<Selection selected={filters.person === UNASSIGNED_FILTER} />
-            </button>
-            {personChoices.offerOperator && (
-              <button type="button" onClick={() => choose({ ...filters, person: OPERATOR_ASSIGNEE })} className={ROW_CLASS}>
-                Operator<Selection selected={filters.person === OPERATOR_ASSIGNEE} />
+          ))}
+          {panel === "person" && (
+            <>
+              <button type="button" onClick={() => choose({ ...filters, person: undefined })} className={ROW_CLASS}>
+                Anyone<Selection selected={!filters.person} />
               </button>
-            )}
-            {personChoices.people.map((person) => (
-              <button key={person.id} type="button" onClick={() => choose({ ...filters, person: memberIdentity(person.id) })} className={ROW_CLASS}>
-                <HumanAvatar name={person.displayName} initials={person.initials} size={22} />
-                {person.displayName}<Selection selected={filters.person === memberIdentity(person.id)} />
+              <button type="button" onClick={() => choose({ ...filters, person: personChoices.me })} className={ROW_CLASS}>
+                {personChoices.meLabel ?? "Me"}<Selection selected={filters.person === personChoices.me} />
               </button>
-            ))}
-          </>
-        )}
-        {panel === "agent" && (
-          <>
-            <button type="button" onClick={() => choose({ ...filters, agent: undefined })} className={ROW_CLASS}>
-              Anyone<Selection selected={!filters.agent} />
-            </button>
-            <button type="button" onClick={() => choose({ ...filters, agent: UNASSIGNED_FILTER })} className={ROW_CLASS}>
-              No agent<Selection selected={filters.agent === UNASSIGNED_FILTER} />
-            </button>
-            {employees.map((employee) => (
-              <button key={employee.name} type="button" onClick={() => choose({ ...filters, agent: employee.name })} className={ROW_CLASS}>
-                <EmployeeAvatar name={employee.name} size={22} fontSize={11} className="bg-[var(--fill-secondary)]" />
-                {employee.displayName}<Selection selected={filters.agent === employee.name} />
+              <button type="button" onClick={() => choose({ ...filters, person: UNASSIGNED_FILTER })} className={ROW_CLASS}>
+                No person<Selection selected={filters.person === UNASSIGNED_FILTER} />
               </button>
-            ))}
-          </>
-        )}
-        {panel === "department" && (
-          <>
-            <button type="button" onClick={() => choose({ ...filters, department: undefined })} className={ROW_CLASS}>
-              Any department<Selection selected={!filters.department} />
-            </button>
-            {departments.map((department) => (
-              <button key={department} type="button" onClick={() => choose({ ...filters, department })} className={ROW_CLASS}>
-                {department.charAt(0).toUpperCase() + department.slice(1)}<Selection selected={filters.department === department} />
+              {personChoices.offerOperator && (
+                <button type="button" onClick={() => choose({ ...filters, person: OPERATOR_ASSIGNEE })} className={ROW_CLASS}>
+                  Operator<Selection selected={filters.person === OPERATOR_ASSIGNEE} />
+                </button>
+              )}
+              {personChoices.people.map((person) => (
+                <button key={person.id} type="button" onClick={() => choose({ ...filters, person: memberIdentity(person.id) })} className={ROW_CLASS}>
+                  <HumanAvatar name={person.displayName} initials={person.initials} size={22} />
+                  {person.displayName}<Selection selected={filters.person === memberIdentity(person.id)} />
+                </button>
+              ))}
+            </>
+          )}
+          {panel === "agent" && (
+            <>
+              <button type="button" onClick={() => choose({ ...filters, agent: undefined })} className={ROW_CLASS}>
+                Anyone<Selection selected={!filters.agent} />
               </button>
-            ))}
-          </>
-        )}
-        {panel === "source" && (
-          <>
-            <button type="button" onClick={() => choose({ ...filters, source: undefined })} className={ROW_CLASS}>
-              Any source<Selection selected={!filters.source} />
-            </button>
-            {SOURCE_OPTIONS.map((option) => (
-              <button key={option.value} type="button" onClick={() => choose({ ...filters, source: option.value })} className={ROW_CLASS}>
-                {option.label}<Selection selected={filters.source === option.value} />
+              <button type="button" onClick={() => choose({ ...filters, agent: UNASSIGNED_FILTER })} className={ROW_CLASS}>
+                No agent<Selection selected={filters.agent === UNASSIGNED_FILTER} />
               </button>
-            ))}
-          </>
-        )}
-        {panel === "date" && DATE_OPTIONS.map((option) => (
-          <button key={option.label} type="button" onClick={() => choose({ ...filters, date: option.value })} className={ROW_CLASS}>
-            {option.label}<Selection selected={filters.date === option.value} />
-          </button>
-        ))}
-        {panel === "label" && (
-          <>
-            <button type="button" onClick={() => choose({ ...filters, label: undefined })} className={ROW_CLASS}>
-              Any label<Selection selected={!filters.label} />
-            </button>
-            {(labelRegistry.data ?? []).map((label) => (
-              <button key={label.id} type="button" onClick={() => choose({ ...filters, label: label.name })} className={ROW_CLASS}>
-                <span className="size-[5px] flex-none rounded-full" style={{ background: label.color ?? "var(--text-quaternary)" }} />
-                {label.name}<Selection selected={filters.label === label.name || filters.label === label.id} />
+              {employees.map((employee) => (
+                <button key={employee.name} type="button" onClick={() => choose({ ...filters, agent: employee.name })} className={ROW_CLASS}>
+                  <EmployeeAvatar name={employee.name} size={22} fontSize={11} className="bg-[var(--fill-secondary)]" />
+                  {employee.displayName}<Selection selected={filters.agent === employee.name} />
+                </button>
+              ))}
+            </>
+          )}
+          {panel === "department" && (
+            <>
+              <button type="button" onClick={() => choose({ ...filters, department: undefined })} className={ROW_CLASS}>
+                Any department<Selection selected={!filters.department} />
               </button>
-            ))}
-          </>
-        )}
-        {panel === "sprint" && (
-          <>
-            <button type="button" onClick={() => choose({ ...filters, sprints: undefined })} className={ROW_CLASS}>
-              Any sprint<Selection selected={!filters.sprints?.length} />
-            </button>
-            <button type="button" onClick={() => toggleSprint("active")} className={ROW_CLASS}>
-              Active sprint<Selection selected={sprintSelected(filters.sprints, "active", sprints.data)} />
-            </button>
-            <button type="button" onClick={() => toggleSprint("none")} className={ROW_CLASS}>
-              Not in a sprint<Selection selected={sprintSelected(filters.sprints, "none", sprints.data)} />
-            </button>
-            {/* Open sprints, then the last five closed, as the desktop chip lists them. */}
-            {sprintChoices(sprints.data).map((sprint) => (
-              <button key={sprint.id} type="button" onClick={() => toggleSprint(sprint.id)} className={ROW_CLASS}>
-                <span className="min-w-0 truncate">{sprint.name}</span>
-                <span className="flex-none text-[12px] text-[var(--text-quaternary)]">{sprint.status}</span>
-                <Selection selected={sprintSelected(filters.sprints, sprint.id, sprints.data)} />
+              {departments.map((department) => (
+                <button key={department} type="button" onClick={() => choose({ ...filters, department })} className={ROW_CLASS}>
+                  {department.charAt(0).toUpperCase() + department.slice(1)}<Selection selected={filters.department === department} />
+                </button>
+              ))}
+            </>
+          )}
+          {panel === "source" && (
+            <>
+              <button type="button" onClick={() => choose({ ...filters, source: undefined })} className={ROW_CLASS}>
+                Any source<Selection selected={!filters.source} />
               </button>
-            ))}
-            {unlistedSprintEntries(filters.sprints, sprints.data).map((entry) => (
-              <button key={entry} type="button" onClick={() => toggleSprint(entry)} className={ROW_CLASS}>
-                <span className="min-w-0 truncate text-[var(--text-secondary)]">{sprintEntryLabel(entry, sprints.data)}</span>
-                <Selection selected />
+              {SOURCE_OPTIONS.map((option) => (
+                <button key={option.value} type="button" onClick={() => choose({ ...filters, source: option.value })} className={ROW_CLASS}>
+                  {option.label}<Selection selected={filters.source === option.value} />
+                </button>
+              ))}
+            </>
+          )}
+          {panel === "date" && DATE_OPTIONS.map((option) => (
+            <button key={option.label} type="button" onClick={() => choose({ ...filters, date: option.value })} className={ROW_CLASS}>
+              {option.label}<Selection selected={filters.date === option.value} />
+            </button>
+          ))}
+          {panel === "label" && (
+            <>
+              <button type="button" onClick={() => choose({ ...filters, label: undefined })} className={ROW_CLASS}>
+                Any label<Selection selected={!filters.label} />
               </button>
-            ))}
-            {onManageSprints && (
-              <button type="button" onClick={() => { leave(); onManageSprints() }} className={`${ROW_CLASS} text-[var(--accent)]`}>
-                Manage sprints…
+              {(labelRegistry.data ?? []).map((label) => (
+                <button key={label.id} type="button" onClick={() => choose({ ...filters, label: label.name })} className={ROW_CLASS}>
+                  <span className="size-[5px] flex-none rounded-full" style={{ background: label.color ?? "var(--text-quaternary)" }} />
+                  {label.name}<Selection selected={filters.label === label.name || filters.label === label.id} />
+                </button>
+              ))}
+            </>
+          )}
+          {panel === "sprint" && (
+            <>
+              <button type="button" onClick={() => choose({ ...filters, sprints: undefined })} className={ROW_CLASS}>
+                Any sprint<Selection selected={!filters.sprints?.length} />
               </button>
-            )}
-          </>
-        )}
-        {panel === "due" && DUE_OPTIONS.map((option) => (
-          <button key={option.label} type="button" onClick={() => choose({ ...filters, due: option.value })} className={ROW_CLASS}>
-            {option.label}<Selection selected={filters.due === option.value} />
-          </button>
-        ))}
-      </div>
-    </TodoDialog>
+              <button type="button" onClick={() => toggleSprint("active")} className={ROW_CLASS}>
+                Active sprint<Selection selected={sprintSelected(filters.sprints, "active", sprints.data)} />
+              </button>
+              <button type="button" onClick={() => toggleSprint("none")} className={ROW_CLASS}>
+                Not in a sprint<Selection selected={sprintSelected(filters.sprints, "none", sprints.data)} />
+              </button>
+              {/* Open sprints, then the last five closed, as the desktop chip lists them. */}
+              {sprintChoices(sprints.data).map((sprint) => (
+                <button key={sprint.id} type="button" onClick={() => toggleSprint(sprint.id)} className={ROW_CLASS}>
+                  <span className="min-w-0 truncate">{sprint.name}</span>
+                  <span className="flex-none text-[12px] text-[var(--text-quaternary)]">{sprint.status}</span>
+                  <Selection selected={sprintSelected(filters.sprints, sprint.id, sprints.data)} />
+                </button>
+              ))}
+              {unlistedSprintEntries(filters.sprints, sprints.data).map((entry) => (
+                <button key={entry} type="button" onClick={() => toggleSprint(entry)} className={ROW_CLASS}>
+                  <span className="min-w-0 truncate text-[var(--text-secondary)]">{sprintEntryLabel(entry, sprints.data)}</span>
+                  <Selection selected />
+                </button>
+              ))}
+              {onManageSprints && (
+                <button type="button" onClick={() => { leave(); onManageSprints() }} className={`${ROW_CLASS} text-[var(--accent)]`}>
+                  Manage sprints…
+                </button>
+              )}
+            </>
+          )}
+          {panel === "due" && DUE_OPTIONS.map((option) => (
+            <button key={option.label} type="button" onClick={() => choose({ ...filters, due: option.value })} className={ROW_CLASS}>
+              {option.label}<Selection selected={filters.due === option.value} />
+            </button>
+          ))}
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }

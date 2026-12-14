@@ -68,7 +68,7 @@ function listResponse(params: { status?: WorkItemStatusWire }): WorkItemListWire
   return { workItems: items, total: items.length, nextOffset: null }
 }
 
-const IDENTITY = readFileSync(path.resolve(__dirname, "../../glass-identity.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")
+const IDENTITY = readFileSync(path.resolve(__dirname, "../../globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")
 
 function renderBoard(path = "/todos/b/platform") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
@@ -142,7 +142,7 @@ describe("the glass board's stylesheet", () => {
 
   it("blurs nothing on the board: columns, headers and cards are tints", () => {
     const start = IDENTITY.indexOf('[data-shell="sheet"]:has([data-board-glass=""]')
-    const end = IDENTITY.indexOf(".glass-float, .glass-float-bar, .glass-tint, .glass-tint-bar {")
+    const end = IDENTITY.indexOf(".glass-float, .glass-tint {")
     expect(start).toBeGreaterThan(0)
     expect(end).toBeGreaterThan(start)
     expect(IDENTITY.slice(start, end)).not.toMatch(/backdrop-filter/)

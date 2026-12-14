@@ -45,6 +45,10 @@ const LUCIDE_PATH = {
   message: "Import icons from \"@/components/ui/icon\"; its modules are generated from Phosphor's duotone sources (pnpm --filter @hundredfold/web icons).",
 }
 const LUCIDE_PATTERN = { group: ["lucide-react/*"], message: "Import icons from \"@/components/ui/icon\"." }
+const ARIA_MESSAGE =
+  "Only `src/components/ui` imports React Aria's components: dialogs, popovers, menus and tabs each have one primitive there. Use it, or extend it there."
+const ARIA_PATH = { name: "react-aria-components", message: ARIA_MESSAGE }
+const ARIA_PATTERN = { group: ["react-aria-components/*"], message: ARIA_MESSAGE }
 
 // Every tree in `LINTED` names its tests, because a test left out of this list
 // is a test judged by the size caps the ones beside it are excused from. Each
@@ -146,19 +150,21 @@ export const enforcement = tseslint.config(
     // HeroUI reaches the app through `src/components/ui` only, so a control can
     // be swapped without touching its call sites, and always by deep path
     // (`@heroui/react/switch`): the barrel entry would put every component
-    // into whichever chunk imports it.
+    // into whichever chunk imports it. React Aria's components are held to the
+    // same layer, so each overlay and tab role keeps one primitive.
     files: WEB_SOURCES,
     rules: {
       "no-restricted-imports": [
         "error",
         {
-          paths: [HEROUI_BARREL, LUCIDE_PATH],
+          paths: [HEROUI_BARREL, LUCIDE_PATH, ARIA_PATH],
           patterns: [
             {
               group: ["@heroui/react/*"],
               message: "Only `src/components/ui` imports HeroUI. Wrap the control there and import that wrapper.",
             },
             LUCIDE_PATTERN,
+            ARIA_PATTERN,
           ],
         },
       ],
@@ -166,7 +172,8 @@ export const enforcement = tseslint.config(
   },
   {
     // `no-restricted-imports` replaces rather than merges, so the ui layer, which
-    // may import HeroUI by deep path, restates the barrel and icon-library bans.
+    // may import HeroUI by deep path and React Aria's components, restates the
+    // barrel and icon-library bans and leaves those two out.
     files: ["packages/web/src/components/ui/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": ["error", { paths: [HEROUI_BARREL, LUCIDE_PATH], patterns: [LUCIDE_PATTERN] }],

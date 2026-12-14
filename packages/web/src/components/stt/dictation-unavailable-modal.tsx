@@ -1,9 +1,11 @@
 import { Link } from "react-router-dom"
+import { Button, buttonVariants } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 
 /**
  * Shown when a dictation mic (Notes, Todo quick capture) is tapped while voice mode's speech engine is off or
  * not ready. Dictation has no engine of its own: it runs on the one voice mode is set up with, so the way out
- * is the voice settings. Shared by both mics.
+ * is the voice settings. Shared by both mics. A transient notice, so it is the app's dialog.
  */
 
 interface DictationUnavailableModalProps {
@@ -13,46 +15,22 @@ interface DictationUnavailableModalProps {
 }
 
 export function DictationUnavailableModal({ open, reason, onClose }: DictationUnavailableModalProps) {
-  if (!open) return null
-
   return (
-    <div
-      className="fixed inset-0 bg-black/50 z-[60] flex items-center justify-center"
-      onClick={onClose}
-    >
-      <div
-        role="dialog"
-        aria-labelledby="dictation-unavailable-title"
-        className="bg-[var(--bg)] rounded-[var(--radius-lg)] p-[var(--space-6)] max-w-[400px] w-[90%] shadow-[var(--shadow-overlay)]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h3
-          id="dictation-unavailable-title"
-          className="text-[length:var(--text-headline)] font-[var(--weight-bold)] text-[var(--text-primary)] mb-[var(--space-2)]"
-        >
-          Dictation needs voice mode
-        </h3>
-
-        <p className="text-[length:var(--text-body)] text-[var(--text-secondary)] mb-[var(--space-5)] leading-[var(--leading-relaxed)]">
-          {reason ?? "Dictation uses voice mode's speech engine."}
-        </p>
-
-        <div className="flex gap-[var(--space-3)] justify-end">
-          <button
-            onClick={onClose}
-            className="px-[var(--space-4)] py-[var(--space-2)] rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] text-[var(--text-primary)] border-none cursor-pointer text-[length:var(--text-body)]"
-          >
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose() }}>
+      <DialogContent showCloseButton={false} className="sm:max-w-[400px]">
+        <DialogHeader>
+          <DialogTitle>Dictation needs voice mode</DialogTitle>
+          <DialogDescription>{reason ?? "Dictation uses voice mode's speech engine."}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="secondary" onClick={onClose}>
             Close
-          </button>
-          <Link
-            to="/settings"
-            onClick={onClose}
-            className="px-[var(--space-4)] py-[var(--space-2)] rounded-[var(--radius-md)] bg-[var(--accent)] text-black no-underline text-[length:var(--text-body)] font-[var(--weight-semibold)]"
-          >
+          </Button>
+          <Link to="/settings" onClick={onClose} className={buttonVariants()}>
             Open settings
           </Link>
-        </div>
-      </div>
-    </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

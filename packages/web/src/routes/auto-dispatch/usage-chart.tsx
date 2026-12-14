@@ -76,7 +76,7 @@ function Markers({ model }: { model: ChartModel }) {
       )}
       <line data-marker="now" x1={model.nowX} x2={model.nowX} y1={top} y2={bottom} stroke="var(--separator)" strokeWidth={1} />
       {model.starts.map((start) => (
-        <circle key={start.start.id} data-marker="start" cx={start.x} cy={start.y} r={start.start.startedBy === "board-walk-dispatch" ? 5 : 3.5} fill={start.start.startedBy === "board-walk-dispatch" ? "var(--system-green)" : "var(--text-tertiary)"} stroke="var(--bg-secondary)" strokeWidth={2}>
+        <circle key={start.start.id} data-marker="start" cx={start.x} cy={start.y} r={start.start.startedBy === "board-walk-dispatch" ? 5 : 3.5} fill={start.start.startedBy === "board-walk-dispatch" ? "var(--system-green)" : "var(--text-tertiary)"} stroke="var(--surface-secondary)" strokeWidth={2}>
           <title>{start.start.title ?? start.start.id} — {STARTED_BY_LABEL[start.start.startedBy]}, {shortClock(Date.parse(start.start.createdAt))}</title>
         </circle>
       ))}
@@ -152,7 +152,7 @@ export function UsageChart({ samples, starts, projection, now }: {
         {hover && <line x1={model.x(hover.at)} x2={model.x(hover.at)} y1={INSET.top} y2={HEIGHT - INSET.bottom} stroke="var(--text-tertiary)" strokeWidth={1} />}
       </svg>
       {hover && (
-        <div role="status" className="pointer-events-none absolute left-[var(--space-2)] top-[var(--space-2)] rounded-[var(--radius-md)] bg-[var(--bg-primary)] px-[var(--space-2)] py-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--text-secondary)] shadow-[var(--shadow-card)]">
+        <div role="status" className="pointer-events-none absolute left-[var(--space-2)] top-[var(--space-2)] rounded-[var(--radius-md)] bg-overlay px-[var(--space-2)] py-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--text-secondary)] shadow-overlay">
           <span className="font-[var(--weight-semibold)] text-[var(--text-primary)]">{shortClock(hover.at)}</span>
           {hover.windows.map((window) => <span key={window.name} className="ml-[var(--space-2)]">{window.name} {window.usedPercent}%</span>)}
         </div>

@@ -1,5 +1,5 @@
-import { Button } from "@/components/ui/button"
 import { useMemo, useState } from "react"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Link } from "react-router-dom"
 import { STARTED_BY_LABEL, type StartedSession } from "@/lib/api-auto-dispatch"
 import { engineDisplayName } from "@/lib/engine-names"
@@ -17,27 +17,6 @@ const SHOWN = 50
 function engines(sessions: readonly StartedSession[]): string[] {
   const names = [...new Set(sessions.map((session) => session.engine))]
   return names.sort((a, b) => (a === "claude" ? -1 : b === "claude" ? 1 : a.localeCompare(b)))
-}
-
-function EngineTabs({ engines, engine, onPick }: { engines: string[]; engine: string | undefined; onPick: (name: string) => void }) {
-  if (engines.length < 2) return null
-  return (
-    <div role="tablist" aria-label="Engine" className="flex gap-[var(--space-1)]">
-      {engines.map((name) => (
-        <Button
-          key={name}
-          variant="ghost"
-          size="xs"
-          role="tab"
-          aria-selected={name === engine}
-          onClick={() => onPick(name)}
-          className={name === engine ? "[--button-bg:var(--accent-fill)] [--button-bg-hover:var(--accent-fill)] text-[var(--accent)]" : "[--button-bg:var(--fill-tertiary)] [--button-bg-hover:var(--fill-secondary)] text-[var(--text-secondary)]"}
-        >
-          {engineDisplayName(name)}
-        </Button>
-      ))}
-    </div>
-  )
 }
 
 function SessionRow({ session, now }: { session: StartedSession; now: number }) {
@@ -66,12 +45,9 @@ export function SessionsList({ sessions, now }: { sessions: StartedSession[]; no
   const [picked, setPicked] = useState<string | null>(null)
   const engine = picked && available.includes(picked) ? picked : available[0]
   const rows = sessions.filter((session) => session.engine === engine)
-  return (
-    <section data-testid="sessions" className="glass-card rounded-[var(--radius-xl)] p-[var(--space-5)]">
-      <div className="flex flex-wrap items-baseline justify-between gap-[var(--space-2)]">
-        <h2 className="text-[length:var(--text-body)] font-[var(--weight-semibold)] text-[var(--text-primary)]">Sessions started this week</h2>
-        <EngineTabs engines={available} engine={engine} onPick={setPicked} />
-      </div>
+  const title = <h2 className="text-[length:var(--text-body)] font-[var(--weight-semibold)] text-[var(--text-primary)]">Sessions started this week</h2>
+  const list = (
+    <>
       {rows.length === 0 ? (
         <p className="mt-[var(--space-2)] text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">No sessions started in the last week.</p>
       ) : (
@@ -81,6 +57,31 @@ export function SessionsList({ sessions, now }: { sessions: StartedSession[]; no
       )}
       {rows.length > SHOWN && (
         <p className="mt-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">and {rows.length - SHOWN} more</p>
+      )}
+    </>
+  )
+  return (
+    <section data-testid="sessions" className="rounded-[var(--radius-xl)] bg-surface-secondary p-[var(--space-5)]">
+      {available.length < 2 ? (
+        <>
+          {title}
+          {list}
+        </>
+      ) : (
+        // One engine at a time, in the app's in-page tabs.
+        <Tabs value={engine} onValueChange={setPicked}>
+          <div className="flex flex-wrap items-baseline justify-between gap-[var(--space-2)]">
+            {title}
+            <TabsList aria-label="Engine">
+              {available.map((name) => (
+                <TabsTrigger key={name} value={name}>
+                  {engineDisplayName(name)}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </div>
+          <TabsContent value={engine}>{list}</TabsContent>
+        </Tabs>
       )}
     </section>
   )

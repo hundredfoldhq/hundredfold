@@ -3,25 +3,27 @@
  * HeroUI's component CSS @applies Hundredfold's theme and HeroUI's utilities, which
  * only resolve inside the same compile.
  *
+ * HeroUI's stylesheet is the theme. Its default theme variables are the palette
+ * (light on :root and [data-theme="light"], dark on [data-theme="dark"], in
+ * @heroui/styles 3.2.6); globals.css aliases the product's token names to them
+ * and is unlayered, so its nudges win over HeroUI's layered values.
+ *
  * Order matters. HeroUI's theme map comes after globals.css so its colour names
  * (accent, muted …) win; the Hundredfold call sites that meant something else by them
- * were renamed to the fill tokens first. Its radius names would win too and move
- * every rounded corner, so they are put back straight after it.
+ * were renamed to the fill tokens first. Its radius names would win too, deriving
+ * every corner from --radius, so they are put back straight after it: sm to 2xl read
+ * Hero's 8 / 12 / 16 / 24 / 24px from globals.css, xs, 3xl and 4xl keep Tailwind's.
  *
- * Not imported, on purpose:
- *  - HeroUI's default theme variables: heroui-bridge.css defines every variable
- *    its components read from Hundredfold's tokens instead.
- *  - HeroUI's variants file: its dark variant falls back to prefers-color-scheme
- *    even when the app is set to light. globals.css keeps the data-theme one.
+ * Not imported, on purpose: HeroUI's variants file. Its dark variant falls back to
+ * prefers-color-scheme even when the app is set to light; globals.css keeps the
+ * data-theme one.
  */
 @import "./globals.css";
-/* An alias, not a path: the package exports this file under a pattern with two
-   wildcards that no resolver accepts. vite.config.ts defines the alias. */
-@import "heroui-theme-map";
-@import "./heroui-theme-restore.css";
+/* HeroUI's default theme: its theme map, then its variables in the theme layer
+   (its own entry file, the one export of either that a resolver accepts). */
+@import "@heroui/styles/themes/default";
 @import "@heroui/styles/utilities";
 @import "@heroui/styles/base/base.css" layer(base);
-@import "./heroui-bridge.css";
 /* One import per HeroUI component an adapter in components/ui draws. A control
    whose adapter is added later adds its line here. */
 @import "@heroui/styles/components/button.css" layer(components);
@@ -46,7 +48,78 @@
 @import "@heroui/styles/components/list-box.css" layer(components);
 @import "@heroui/styles/components/list-box-item.css" layer(components);
 @import "@heroui/styles/components/list-box-section.css" layer(components);
-@import "./heroui-glass.css";
+
+/* The radius put-back (see the header). */
+@theme inline {
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+  --radius-2xl: var(--radius-2xl);
+}
+@theme {
+  --radius-xs: 0.125rem;
+  --radius-3xl: 1.5rem;
+  --radius-4xl: 2rem;
+}
+
+/* What HeroUI's controls need beyond their own stylesheets. Button, Switch, Input
+   and Textarea are native elements in HeroUI's classes, so what React Aria would
+   mark with a data attribute is drawn from the element's own state here. */
+@layer components {
+  .switch:has(input:focus-visible) .switch__control {
+    @apply status-focused;
+  }
+  .input[aria-invalid="true"],
+  .textarea[aria-invalid="true"] {
+    @apply status-invalid-field;
+  }
+  /* A button that is one segment of a group (the cron lens, the appearance row):
+     the pressed or selected one wears what a tab's indicator wears. */
+  .button.segment {
+    --button-bg: transparent;
+    --button-bg-hover: var(--default-hover);
+    color: var(--muted);
+  }
+  .button.segment:is([aria-pressed="true"], [aria-selected="true"]) {
+    --button-bg: var(--segment);
+    --button-bg-hover: var(--segment);
+    color: var(--segment-foreground);
+    box-shadow: var(--surface-shadow);
+  }
+  /* A tab that is a native radio (the board's Board | List switch): the checked
+     one wears what the indicator wears, and the focus ring follows the input. */
+  .tabs__tab:has(> input[type="radio"]:checked) {
+    background: var(--segment);
+    color: var(--segment-foreground);
+    box-shadow: var(--surface-shadow);
+  }
+  .tabs__tab:has(> input[type="radio"]:focus-visible) {
+    @apply status-focused;
+  }
+  /* The switch is the app's 44 by 24 track with a round 20px thumb. HeroUI's
+     large size is a wider, flatter thumb, so its dimensions are restated here,
+     including the margin the thumb slides by. */
+  .switch.switch--lg {
+    .switch__control {
+      width: 44px;
+      height: 24px;
+      overflow: visible;
+    }
+    .switch__thumb {
+      width: 20px;
+      height: 20px;
+      border-radius: 9999px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+    }
+    &[data-selected="true"] .switch__control .switch__thumb,
+    &[aria-checked="true"] .switch__control .switch__thumb {
+      margin-inline-start: 22px;
+      background-color: white;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+    }
+  }
+}
 
 /* base.css gives every element's border the --border colour. Hundredfold's borders
    that name no colour have always drawn in the text colour (a red error box

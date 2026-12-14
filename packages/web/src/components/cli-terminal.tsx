@@ -27,57 +27,59 @@ import {
 /**
  * Theme-aware xterm color palettes. The app exposes exactly two visual themes
  * via `data-theme` on <html> ("dark" / "light"; "system" resolves through the
- * prefers-color-scheme media query). These ITheme palettes mirror the Aero
- * identity (glass-identity.css): the terminal sits on the reading sheet, so its
- * background is the opaque sheet colour, and its ANSI colours are the identity's
- * system colours, so the interactive `claude` TUI reads correctly in both themes.
+ * prefers-color-scheme media query). These ITheme palettes mirror the Hero
+ * theme (HeroUI's tokens and their aliases in globals.css): the terminal sits on
+ * the sheet, so its background is --surface, its ink --foreground, its cursor
+ * the accent and its ANSI colours the state colours, so the interactive `claude`
+ * TUI reads correctly in both themes. routes/__tests__/hero-theme.test.ts holds
+ * them to the tokens.
  */
 const XTERM_THEME_DARK: ITheme = {
-  background: "#0A121F",
-  foreground: "#E8F1FB",
-  cursor: "#62C6FF",
-  cursorAccent: "#0A121F",
-  selectionBackground: "rgba(98,198,255,0.30)",
-  black: "#0A121F",
-  red: "#FF7A82",
-  green: "#5FD69A",
-  yellow: "#F2CD4C",
-  blue: "#6AB0FF",
-  magenta: "#C3A2FF",
-  cyan: "#62C6FF",
-  white: "#E8F1FB",
-  brightBlack: "#5B6B80",
-  brightRed: "#FF9298",
-  brightGreen: "#7DE3AF",
-  brightYellow: "#F7DB78",
-  brightBlue: "#8CC1FF",
-  brightMagenta: "#D3B9FF",
-  brightCyan: "#8AD6FF",
-  brightWhite: "#F6FAFE",
+  background: "#18181B",
+  foreground: "#FCFCFC",
+  cursor: "#158BFE",
+  cursorAccent: "#18181B",
+  selectionBackground: "rgba(21,139,254,0.30)",
+  black: "#18181B",
+  red: "#EB7872",
+  green: "#74D88F",
+  yellow: "#F9CB86",
+  blue: "#66ADFF",
+  magenta: "#A590E2",
+  cyan: "#65B3B7",
+  white: "#FCFCFC",
+  brightBlack: "#9F9FA9",
+  brightRed: "#F2948D",
+  brightGreen: "#93E1A5",
+  brightYellow: "#FBD5A0",
+  brightBlue: "#86BEFF",
+  brightMagenta: "#B6A6E9",
+  brightCyan: "#8BC8CB",
+  brightWhite: "#FFFFFF",
 };
 
 const XTERM_THEME_LIGHT: ITheme = {
-  background: "#F8FBFF",
-  foreground: "#0C1A2B",
-  cursor: "#06659F",
-  cursorAccent: "#F8FBFF",
-  selectionBackground: "rgba(6,101,159,0.25)",
-  black: "#0C1A2B",
-  red: "#BE2C39",
-  green: "#007444",
-  yellow: "#806000",
-  blue: "#0E63C4",
-  magenta: "#784CC1",
-  cyan: "#0B7285",
-  white: "#0C1A2B",
-  brightBlack: "#5B6B80",
-  brightRed: "#D9505B",
-  brightGreen: "#2A9A66",
-  brightYellow: "#A98300",
-  brightBlue: "#3A86E0",
-  brightMagenta: "#9168D8",
-  brightCyan: "#1A8FA5",
-  brightWhite: "#0B1422",
+  background: "#FFFFFF",
+  foreground: "#18181B",
+  cursor: "#0068D8",
+  cursorAccent: "#FFFFFF",
+  selectionBackground: "rgba(0,104,216,0.22)",
+  black: "#18181B",
+  red: "#903231",
+  green: "#2A6A40",
+  yellow: "#684C2B",
+  blue: "#0C498A",
+  magenta: "#604A96",
+  cyan: "#136B71",
+  white: "#18181B",
+  brightBlack: "#5D5D65",
+  brightRed: "#AC605B",
+  brightGreen: "#5A8967",
+  brightYellow: "#887157",
+  brightBlue: "#4670A5",
+  brightMagenta: "#8070AE",
+  brightCyan: "#518A8F",
+  brightWhite: "#000000",
 };
 
 /** Resolve the active app theme to its xterm palette. "system" → media query. */
