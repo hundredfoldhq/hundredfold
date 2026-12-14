@@ -4,6 +4,7 @@ import type { StaleChatPolicy } from "@/lib/stale-chat"
 
 export interface Features {
   notesEnabled: boolean
+  calendarEnabled: boolean
   staleChat: StaleChatPolicy
 }
 
@@ -21,7 +22,7 @@ export function useFeatures() {
     let cancelled = false
     api.getFeatures()
       .then((next) => { if (!cancelled) setFeatures(next) })
-      .catch(() => { if (!cancelled) setFeatures({ notesEnabled: false, staleChat: DISABLED_STALE_CHAT }) })
+      .catch(() => { if (!cancelled) setFeatures({ notesEnabled: false, calendarEnabled: false, staleChat: DISABLED_STALE_CHAT }) })
       .finally(() => { if (!cancelled) setIsPending(false) })
     return () => { cancelled = true }
   }, [])

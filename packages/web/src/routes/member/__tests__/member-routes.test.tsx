@@ -29,6 +29,12 @@ vi.mock("@/lib/accounts-api", async (importOriginal) => {
   }
 })
 
+// What the member's app is told about the instance; its own source answers this from a stub, with the calendar off.
+const calendarEnabled = vi.hoisted(() => ({ current: false }))
+vi.mock("@/hooks/use-features", () => ({
+  useFeatures: () => ({ data: { notesEnabled: false, calendarEnabled: calendarEnabled.current, staleChat: { enabled: false, tokenThreshold: 300000, staleAfterMinutes: 60 } }, isPending: false }),
+}))
+
 import "@/test/preload-dialogs"
 import { MemberRoutes } from "../member-routes"
 import { BoardShareDialog } from "@/components/people/board-share-dialog"
@@ -49,6 +55,7 @@ const grant = (department: string, role: BoardRole = "viewer") => ({ department,
 
 beforeEach(() => {
   boardSlot.content = null
+  calendarEnabled.current = false
   principal = { kind: "member", user: { id: "me", email: "me@example.test", displayName: "Mia" }, boards: [grant("platform")] }
   listMemberBoards.mockResolvedValue([{ ...grant("platform"), prefix: "PLT" }, { ...grant("design"), prefix: "DES" }])
 })
@@ -71,6 +78,20 @@ describe("the member app's routes", () => {
     listMemberBoards.mockResolvedValue([])
     renderAt("/")
     expect(await screen.findByTestId("member-no-boards")).toBeTruthy()
+  })
+
+  it("has the calendar at /calendar where it is on", async () => {
+    calendarEnabled.current = true
+    renderAt("/calendar")
+    expect(await screen.findByText("Nothing scheduled today")).toBeTruthy()
+    expect(screen.getByTestId("where").textContent).toBe("/calendar")
+  })
+
+  it("sends /calendar home where the calendar is off, as an address they have no page at", async () => {
+    listMemberBoards.mockResolvedValue([{ ...grant("platform"), prefix: "PLT" }])
+    renderAt("/calendar")
+    expect(await screen.findByTestId("board-probe")).toBeTruthy()
+    expect(screen.getByTestId("where").textContent).toBe("/todos/b/platform")
   })
 
   it("shows a board they hold", async () => {

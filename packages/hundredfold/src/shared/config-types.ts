@@ -300,6 +300,8 @@ export interface HundredfoldConfig {
   workflows?: unknown;
   portal?: PortalConfig;
   context?: ContextConfig;
+  /** The calendar. Off unless `enabled` is true, which `GET /api/features` reports as `calendarEnabled`. */
+  calendar?: { enabled?: boolean };
   /**
    * Steers agents that search the instance's knowledge. Absent leaves the
    * built-in wording untouched.
