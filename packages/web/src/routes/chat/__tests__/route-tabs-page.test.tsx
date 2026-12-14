@@ -8,10 +8,17 @@ import { createSplitLayout, focusedGroup, groupOfSession, groupsOf, type SplitLa
 import { gateway, renderRoute, sessionIds, testNavigate } from './multi-pane-page-harness'
 import { railLink } from './todos-tab-page-support'
 
-// What a document tab draws is DocView's own business; here it says which tab it is drawing.
-vi.mock('@/components/chat/doc-view', () => ({
-  DocView: ({ doc }: { doc: { kind: string; tabId?: string } }) => <div data-testid="doc-view-probe" data-doc-tab={doc.tabId ?? doc.kind} />,
-}))
+// What a document tab draws is DocView's own business; here it says which tab it is drawing, and the
+// state the workspace hands that tab (what a page tab draws its section, job or filters from).
+vi.mock('@/components/chat/doc-view', async () => {
+  const { useTabState } = await import('@/components/shell/tabs/tab-state')
+  return {
+    DocView: function DocViewProbe({ doc }: { doc: { kind: string; tabId?: string } }) {
+      const state = useTabState(doc.tabId ?? '')
+      return <div data-testid="doc-view-probe" data-doc-tab={doc.tabId ?? doc.kind} data-tab-state={JSON.stringify(state ?? null)} />
+    },
+  }
+})
 
 const stored = () => loadSplitLayout(localStorage)
 const tabsOf = (layout: SplitLayout) => groupsOf(layout).map((group) => group.tabs)
@@ -44,6 +51,7 @@ describe('addresses and tabs in the workspace', () => {
     expect(stored().tabState).toEqual({ 'app:settings': { section: 'engines' } })
     expect(address()).toBe('/settings/engines')
     await waitFor(() => expect(screen.getByTestId('doc-view-probe').dataset.docTab).toBe('app:settings'))
+    expect(screen.getByTestId('doc-view-probe').dataset.tabState).toBe(JSON.stringify({ section: 'engines' }))
     // Both chats stay mounted: the page is drawn over b, which is still there under it.
     expect(chatPanes()).toEqual(['a', 'b'])
   })

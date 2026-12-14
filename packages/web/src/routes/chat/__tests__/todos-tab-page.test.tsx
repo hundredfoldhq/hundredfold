@@ -105,7 +105,7 @@ describe('the Todos tab on the chat page', () => {
       await settled()
       // The newest chat the bare route would open stays closed.
       expect(chatPanes()).toEqual([])
-      expect(screen.getByTestId('route-location').textContent).toBe('/todos')
+      await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/todos'))
     })
 
     it('shows a pinned document the same way', async () => {

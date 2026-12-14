@@ -44,6 +44,7 @@ import { useChatTabSync } from './use-chat-tab-sync'
 import { useRouteSelection, useRouteTabs } from './use-route-tabs'
 import { useWorkspaceSection } from './use-workspace-section'
 import { CHATS_SECTION, ShellSectionProvider } from '@/components/shell/shell-section'
+import { TabStateContext } from '@/components/shell/tabs/tab-state'
 // Lazy so the file viewer's syntax-highlighter grammars + react-markdown are
 // fetched only when a file tab is actually opened — not on the landing route.
 const FileView = lazy(() =>
@@ -1036,6 +1037,7 @@ function ChatPage() {
   return (
     <LayoutOpenProviders file={openFile} view={openView} todo={openTodo} subagent={openSubagent} session={handleOpenChat} todos={openTodosTab} todoBoard={pinTodoBoard}>
     <ShellSectionProvider value={shellSection}>
+    <TabStateContext.Provider value={workingSet.split.layout.tabState}>
     <NavSurfaceProvider surface={todosFocused ? 'todos' : 'chat'} onShowChat={showChat}>
     <PageLayout chromeless>
       <div className="flex overflow-hidden h-full">
@@ -1225,6 +1227,7 @@ function ChatPage() {
       `}</style>
     </PageLayout>
     </NavSurfaceProvider>
+    </TabStateContext.Provider>
     </ShellSectionProvider>
     </LayoutOpenProviders>
   )

@@ -86,7 +86,7 @@ describe('the sub-board tab opened by a link, on the chat page', () => {
     expect(await screen.findByTestId('sub-board-stub-TSK-1')).toBeTruthy()
     await settled()
     expect(composerPanes()).toHaveLength(0)
-    expect(route()).toBe('/?session=a')
+    await waitFor(() => expect(route()).toBe('/?session=a'))
   })
 
   it('drops a link that names no valid Todo from the address, as a valid one is dropped, and opens nothing', async () => {
