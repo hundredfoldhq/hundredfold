@@ -103,20 +103,26 @@ export function SessionActor({
   return <SessionRef sessionId={sessionId} byName={byName} inline />
 }
 
-/** The "session" link in a comment's header: the session that wrote the comment.
- *  Absent when the gateway did not record one (older comments, and comments
+/** A "session" link to the session that wrote a comment: on a stored Blocked reason, and in a
+ *  comment card's header when that session no longer exists. Absent when the gateway did not record one (older comments, and comments
  *  written from the browser). */
 export function CommentSessionLink({ sessionId, byName }: { sessionId: string | undefined; byName: Map<string, Employee> }) {
-  const detached = useContext(DetachedRoots)
   if (!sessionId) return null
   return (
     <span className="text-[10.5px] text-[var(--text-quaternary)]">
       <SessionRef sessionId={sessionId} byName={byName} inline label="session" />
-      {detached.has(sessionId) && (
-        <span data-testid={`comment-detached-${sessionId}`} title="This session has been detached from the Todo" className="ml-1.5 rounded-[9px] bg-[var(--fill-tertiary)] px-[6px] py-[1px] font-medium">
-          detached
-        </span>
-      )}
+      <DetachedBadge sessionId={sessionId} />
+    </span>
+  )
+}
+
+/** Says that the session named beside it has been detached from the Todo; nothing otherwise. */
+export function DetachedBadge({ sessionId }: { sessionId: string }) {
+  const detached = useContext(DetachedRoots)
+  if (!detached.has(sessionId)) return null
+  return (
+    <span data-testid={`comment-detached-${sessionId}`} title="This session has been detached from the Todo" className="ml-1.5 rounded-[9px] bg-[var(--fill-tertiary)] px-[6px] py-[1px] font-medium">
+      detached
     </span>
   )
 }
