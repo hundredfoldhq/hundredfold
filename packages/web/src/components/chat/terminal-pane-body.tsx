@@ -2,13 +2,24 @@ import { lazy, Suspense, useRef, useState, type RefObject } from 'react'
 import { CornerDownLeft } from '@/components/ui/icon'
 import { CliKeybar } from '@/components/chat/cli-keybar'
 import { ConsoleDetails } from '@/components/consoles/console-details'
+import { PhoneConsole } from '@/components/consoles/phone-console'
+import { useChatViewport } from '@/routes/chat/use-chat-viewport'
 import type { CliTerminalHandle } from '@/components/cli-terminal'
 import { isCoarsePointer } from '@/lib/terminal-input'
 
 const CliTerminal = lazy(() => import('@/components/cli-terminal').then((m) => ({ default: m.CliTerminal })))
 
 /**
- * A console's pane body (an operator terminal): its details, then the shell.
+ * A console's pane body (an operator terminal). On a phone it is the phone console (its details, output, a line
+ * input and the key row), under the page's own header and tab strip; wider, it is its details, then the shell.
+ */
+export function TerminalPaneBody({ sessionId }: { sessionId: string }) {
+  const { mobile } = useChatViewport()
+  return mobile ? <PhoneConsole sessionId={sessionId} /> : <DesktopConsole sessionId={sessionId} />
+}
+
+/**
+ * A console in a pane wider than a phone: its details, then the shell.
  * There is no composer — a terminal takes no messages — so on a desktop the
  * terminal itself is the input. A touch device keeps the display-only terminal
  * (swipe to scroll), so it gets a line input and the key bar instead.
@@ -17,7 +28,7 @@ const CliTerminal = lazy(() => import('@/components/cli-terminal').then((m) => (
  * header (`--cli-terminal-top-inset`), so the terminal below them needs only a
  * small one of its own.
  */
-export function TerminalPaneBody({ sessionId }: { sessionId: string }) {
+function DesktopConsole({ sessionId }: { sessionId: string }) {
   const terminalRef = useRef<CliTerminalHandle | null>(null)
   const [touch] = useState(() => isCoarsePointer())
   return (

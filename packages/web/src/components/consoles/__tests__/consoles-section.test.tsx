@@ -25,7 +25,7 @@ vi.mock('@/lib/route-prefetch', () => ({ prefetchRoute: vi.fn() }))
 import { NavRibbon } from '@/components/pill-nav'
 import { CHATS_SECTION, CONSOLES_SECTION, ShellSectionProvider } from '@/components/shell/shell-section'
 import { SidebarColumn } from '@/routes/chat/sidebar-column'
-import { useWorkspaceSection } from '@/routes/chat/use-workspace-section'
+import { toggleWorkspaceSidebar, useWorkspaceSection } from '@/routes/chat/use-workspace-section'
 import { createSplitLayout, showTab } from '@/routes/chat/layout/split-layout'
 import { serializeSplitLayout } from '@/routes/chat/layout/split-layout-storage'
 
@@ -40,7 +40,7 @@ function Workspace({ initialListOpen = true }: { initialListOpen?: boolean }) {
   const showChats = useCallback(() => setListOpen(true), [])
   const shell = useWorkspaceSection(location, layout, showChats)
   const chatsSection = shell.section === CHATS_SECTION
-  const toggleSidebar = () => { if (chatsSection) setListOpen((open) => !open); else shell.pick(CHATS_SECTION) }
+  const toggleSidebar = () => toggleWorkspaceSidebar(shell, () => setListOpen((open) => !open))
   const openListFromEdge = (next: boolean) => { if (next && !chatsSection) shell.pick(CHATS_SECTION); else setListOpen(next) }
   seen.push({ address: `${location.pathname}${location.search}`, layout: serializeSplitLayout(layout) })
   return (

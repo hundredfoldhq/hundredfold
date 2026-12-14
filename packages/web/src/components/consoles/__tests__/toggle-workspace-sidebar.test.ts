@@ -1,0 +1,41 @@
+import { describe, expect, it, vi } from 'vitest'
+import { CHATS_SECTION, CONSOLES_SECTION, type ShellSection } from '@/components/shell/shell-section'
+import { toggleWorkspaceSidebar } from '@/routes/chat/use-workspace-section'
+
+// The workspace's sidebar toggle (the rail's top button, and the toggle-chat-list shortcuts ⌘\ and ⌘⌥S): it folds
+// the sidebar the section shows, and from a page it goes back to Chats.
+
+function section(name: string, consolesOpen = true): ShellSection & { pick: ReturnType<typeof vi.fn>; setConsolesOpen: ReturnType<typeof vi.fn> } {
+  return { section: name, pick: vi.fn(), addressOf: (href) => href, consolesOpen, setConsolesOpen: vi.fn() }
+}
+
+describe('toggleWorkspaceSidebar', () => {
+  it('folds and unfolds the consoles list in Consoles, leaving the section where it is', () => {
+    const toggleChats = vi.fn()
+    const open = section(CONSOLES_SECTION, true)
+    toggleWorkspaceSidebar(open, toggleChats)
+    expect(open.setConsolesOpen).toHaveBeenCalledWith(false)
+    const folded = section(CONSOLES_SECTION, false)
+    toggleWorkspaceSidebar(folded, toggleChats)
+    expect(folded.setConsolesOpen).toHaveBeenCalledWith(true)
+    expect(open.pick).not.toHaveBeenCalled()
+    expect(folded.pick).not.toHaveBeenCalled()
+    expect(toggleChats).not.toHaveBeenCalled()
+  })
+
+  it('toggles the chat list in Chats', () => {
+    const toggleChats = vi.fn()
+    const chats = section(CHATS_SECTION)
+    toggleWorkspaceSidebar(chats, toggleChats)
+    expect(toggleChats).toHaveBeenCalledTimes(1)
+    expect(chats.pick).not.toHaveBeenCalled()
+  })
+
+  it('goes back to Chats from a page section', () => {
+    const toggleChats = vi.fn()
+    const page = section('/settings')
+    toggleWorkspaceSidebar(page, toggleChats)
+    expect(page.pick).toHaveBeenCalledWith(CHATS_SECTION)
+    expect(toggleChats).not.toHaveBeenCalled()
+  })
+})

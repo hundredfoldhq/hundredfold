@@ -182,12 +182,11 @@ function RibbonRow({
   )
 }
 
-/** What the rail's top toggle folds: the chat list, or in the Consoles section the consoles list, which keeps
- *  its own fold. */
+/** The sidebar the rail's top toggle folds, and whether it is open: the chat list, or in the Consoles section the
+ *  consoles list, which keeps its own fold. The toggle itself is the workspace's (`toggleWorkspaceSidebar`). */
 function useSidebarToggle(shell: ShellSection | null, listOpen: boolean, onToggleList: (() => void) | undefined) {
   if (shell?.section !== CONSOLES_SECTION) return { sidebarOpen: listOpen, toggleSidebar: onToggleList, sidebarName: "chats" }
-  const open = shell.consolesOpen !== false
-  return { sidebarOpen: open, toggleSidebar: () => shell.setConsolesOpen?.(!open), sidebarName: "consoles" }
+  return { sidebarOpen: shell.consolesOpen !== false, toggleSidebar: onToggleList, sidebarName: "consoles" }
 }
 
 /** The Consoles item, after Chat. In the workspace it picks the Consoles section; a section has no address, so

@@ -148,13 +148,13 @@ function KeyRow({ keys }: { keys: ReturnType<typeof useConsoleKeys> }) {
  * from the row or typed on the phone's keyboard, then lets go. Every key goes through the terminal's own input
  * path (`sendInput`), on the one socket its terminal holds.
  */
-export function PhoneConsole({ sessionId, title, onBack }: { sessionId: string; title: string; onBack: () => void }) {
+export function PhoneConsole({ sessionId, title, onBack }: { sessionId: string; title?: string; onBack?: () => void }) {
   const terminalRef = useRef<CliTerminalHandle | null>(null)
   const keys = useConsoleKeys((data) => terminalRef.current?.sendInput(data))
   return (
     <div data-phone-console className="flex h-full min-h-0 flex-col bg-[var(--bg)]">
-      <PhoneConsoleHeader title={title} onBack={onBack} />
-      <ConsoleDetails sessionId={sessionId} className="border-b border-[var(--separator)] px-4 pb-2 pt-1" />
+      {onBack ? <PhoneConsoleHeader title={title ?? "Console"} onBack={onBack} /> : null}
+      <ConsoleDetails sessionId={sessionId} className={cn("border-b border-[var(--separator)] px-4 pb-2", onBack ? "pt-1" : "pt-[var(--cli-terminal-top-inset,0.75rem)]")} />
       <div className="mx-3 mt-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl [--cli-terminal-top-inset:0.5rem]">
         <Suspense fallback={<div style={{ flex: 1, minHeight: 0, background: "var(--bg)" }} />}>
           <CliTerminal ref={terminalRef} sessionId={sessionId} shell />

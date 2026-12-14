@@ -10,12 +10,15 @@ the word "terminal" (`/api/terminals`, the `terminal:` block).
 The rail's **Consoles** item, just below **Chat**, shows the consoles sidebar in
 place of the chat list. Picking it changes only the sidebar: the open tabs,
 their order and the one in front stay as they were, and **Chat** brings the chat
-list back the same way. The chat list itself lists chats only.
+list back the same way. The chat list itself lists chats only. While Consoles is
+showing, the rail's top button and the toggle-chat-list shortcuts (⌘\, ⌘⌥S)
+fold and unfold the consoles list.
 
 The consoles sidebar has:
 
 - **New console**, a menu of every machine the gateway can open a shell on. The
-  new console opens as a tab in the focused pane.
+  new console opens as a tab in the focused pane, or, from the menu's second
+  group, beside the current chat.
 - A search over the consoles' names and hosts.
 - Pinned consoles first, in a **Pinned** section.
 - The other consoles, in one section per host (the gateway's host order, then any
@@ -39,9 +42,14 @@ when the session has a parent, the linked chat, which opens that chat's tab.
 On a desktop the terminal is a real terminal: click it, type, paste, scroll,
 select and copy (Ctrl/Cmd+C with a selection, Ctrl+Shift+C/V). The viewer
 that has focus answers the programs' terminal queries (cursor position,
-colours), so `vim`, `less` and friends work. On a touch device the terminal is
-display-only with swipe-to-scroll, plus a command line, a `^C` button and the
-key bar below it.
+colours), so `vim`, `less` and friends work.
+
+On a phone a console fills the screen under the header and tab strip: its
+details, the output (display-only, swipe to scroll), a command line and a key
+row of Esc, Tab, Ctrl, ↑, ↓ and ^C. Ctrl stays down for the next key only,
+whether that key is in the row or typed on the phone's keyboard. A wider touch
+device keeps the display-only terminal with a command line, a `^C` button and
+the key bar below it.
 
 The shell outlives its viewers. Closing the pane or reloading the page leaves
 it running; reopening shows the last screen and reattaches. It ends when it

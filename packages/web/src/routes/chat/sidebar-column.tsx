@@ -28,10 +28,12 @@ function commitAction(width: number, dragging: boolean, collapsed: boolean, view
  * In the Consoles section (plan D10) the column holds the consoles list instead, with its own fold. The chat
  * list stays mounted behind it, hidden: it reports the chat order the workspace's shortcuts walk.
  */
-export function SidebarColumn({ open: chatsOpen, viewport, onOpenChange: onChatsOpenChange, children }: {
+export function SidebarColumn({ open: chatsOpen, viewport, onOpenChange: onChatsOpenChange, onOpenBeside, children }: {
   open: boolean
   viewport: { width: number; height: number }
   onOpenChange: (open: boolean) => void
+  /** Puts a new console in the panes beside the current chat (the consoles list's New console). */
+  onOpenBeside?: (sessionId: string) => void
   children: ReactNode
 }) {
   const shell = useShellSection()
@@ -64,7 +66,7 @@ export function SidebarColumn({ open: chatsOpen, viewport, onOpenChange: onChats
     >
       <div className="h-full overflow-hidden" aria-hidden={collapsed} data-chat-list-column={collapsed ? "closed" : "open"}>
         <div className="h-full" style={{ width: sidebar.width }} hidden={consoles}>{children}</div>
-        {consoles ? <div className="h-full" style={{ width: sidebar.width }}><ConsolesSidebar /></div> : null}
+        {consoles ? <div className="h-full" style={{ width: sidebar.width }}><ConsolesSidebar onOpenBeside={onOpenBeside} /></div> : null}
       </div>
       <SidebarResizeHandle
         width={collapsed ? 0 : sidebar.width}
