@@ -1128,6 +1128,7 @@ function workItemCommentFailure(res: ServerResponse, err: unknown): void {
   if (err instanceof WorkItemCommentError) {
     if (err.code === 'comment-not-found') return notFound(res);
     if (err.code === 'comment-forbidden') return json(res, { error: err.message }, 403);
+    if (err.code === 'decision-open' || err.code === 'decision-comment') return json(res, { error: err.message, code: err.code.replace('-', '_') }, 409);
     return json(res, { error: err.message }, 409); // comment-deleted
   }
   if (err instanceof Error) return badRequest(res, err.message);

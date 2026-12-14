@@ -18,6 +18,43 @@ const askOn = (todoId: string, sessionId: string, body: Record<string, unknown> 
 const statusOf = (todoId: string) => h.store.getWorkItem(todoId)!.status;
 const operatorMove = (todoId: string, status: string) => h.call("PUT", `/api/work-items/${todoId}/status`, { status });
 
+describe("the comment that holds a decision", () => {
+  const commentUrl = (todoId: string, commentId: string) => `/api/work-items/${todoId}/comments/${commentId}`;
+
+  it("cannot be deleted while the decision is open, nor edited at any time; once resolved it deletes normally and the decision stays", async () => {
+    const { item, session } = h.executingTodo();
+    const asked = (await askOn(item.id, session.id)).body.decision;
+    const url = commentUrl(item.id, asked.target.commentId);
+
+    const refusedDelete = await h.call("DELETE", url, {});
+    expect(refusedDelete).toMatchObject({ status: 409, body: { code: "decision_open", error: "Withdraw or answer the decision first" } });
+    const refusedEdit = await h.call("PATCH", url, { body: "A different question?" });
+    expect(refusedEdit).toMatchObject({ status: 409, body: { code: "decision_comment" } });
+    // Nothing changed: the Todo still waits on a visible blocker and the decision is still open.
+    expect(statusOf(item.id)).toBe("blocked");
+    const detail = (await h.call("GET", `/api/work-items/${item.id}`, {})).body;
+    const comment = detail.comments.comments.find((c: any) => c.id === asked.target.commentId);
+    expect(comment.deletedAt ?? null).toBeNull();
+    expect(comment.body).toContain("2. Affected tenants first (recommended)");
+    expect(detail.openDecision).toMatchObject({ id: asked.id, state: "open" });
+
+    // Withdrawn: the comment may go, the decision row stays.
+    expect((await h.withdraw(session.id, asked.id)).status).toBe(200);
+    expect((await h.call("PATCH", url, { body: "Still not editable" })).status).toBe(409);
+    expect((await h.call("DELETE", url, {})).status).toBe(200);
+    expect(h.rowOf(asked.id)).toMatchObject({ state: "withdrawn" });
+    expect((await h.read(asked.id)).status).toBe(200);
+  });
+
+  it("deletes normally after an answer", async () => {
+    const { item, session } = h.executingTodo();
+    const asked = (await askOn(item.id, session.id)).body.decision;
+    expect((await h.answer(asked.id, { option: 1, surface: "needs-you" })).status).toBe(200);
+    expect((await h.call("DELETE", commentUrl(item.id, asked.target.commentId), {})).status).toBe(200);
+    expect(h.rowOf(asked.id)).toMatchObject({ state: "answered" });
+  });
+});
+
 describe("asking again and again on one Todo", () => {
   it("is the ordinary block-loop breaker: the third needs_input block is recorded as an escalation and the Todo still waits on the decision", async () => {
     const { item, session } = h.executingTodo();
