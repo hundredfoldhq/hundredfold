@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider, useLocation, type RouteObject } from 'react-router-dom'
 import { useState, type ReactNode } from 'react'
-import { sessionListFailed, useTodoBoardOpenIntent, useTodoBoardTabOpener } from '../use-layout-tab-openers'
+import { sessionListFailed, useTodoBoardOpenIntent, usePageTodoBoardTabOpener } from '../use-layout-tab-openers'
 
 /* The `?open=todo-board:<id>` link, on a data router: its navigations are asynchronous, so a drop of the intent that
  * raced another move would show here (a MemoryRouter would hide it). */
@@ -112,7 +112,7 @@ describe('the pinner the chat page hands the board pop-up', () => {
 
   it('pins on a desktop, and says so', () => {
     const pin = vi.fn(() => false)
-    const { result } = renderHook(() => useTodoBoardTabOpener(pin, { hydrated: true }), { wrapper })
+    const { result } = renderHook(() => usePageTodoBoardTabOpener(pin, { hydrated: true }), { wrapper })
     expect(result.current('ACM-7')).toBe(true)
     expect(pin).toHaveBeenCalledWith('ACM-7')
   })

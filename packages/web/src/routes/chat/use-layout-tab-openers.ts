@@ -198,7 +198,7 @@ export function useTodoBoardOpenIntent({ open, ready, failed = false }: { open: 
  * A Todo's sub-board opened as a tab, unpinned so it joins its Todo's run (plan D14): the page's opener for "View as
  * board", and the `?open=` link that asks for the same. A phone opens it as every width does: it is a tab of its strip.
  */
-export function useTodoBoardTabOpener(openTodoBoard: (todoId: string) => boolean, { hydrated, failed = false }: { hydrated: boolean; failed?: boolean }): OpenTodoBoardTab {
+export function usePageTodoBoardTabOpener(openTodoBoard: (todoId: string) => boolean, { hydrated, failed = false }: { hydrated: boolean; failed?: boolean }): OpenTodoBoardTab {
   useTodoBoardOpenIntent({ open: openTodoBoard, ready: hydrated, failed })
   return useCallback((todoId) => {
     openTodoBoard(todoId)
