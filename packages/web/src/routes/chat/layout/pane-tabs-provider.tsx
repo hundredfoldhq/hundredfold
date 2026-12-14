@@ -7,7 +7,7 @@ import type { Session } from '@/components/chat/session-signals'
 import { safePaneTitle } from '@/components/chat/chat-pane-title-bar'
 import { paneTabHandlers, paneTabItems, selectTab, type PaneTabSession } from './pane-tab-ops'
 import { PaneTabStrip } from './pane-tab-strip'
-import { closeSession, findGroup, focusedGroup, groupIdsByPaneKey, groupOfSession, groupsOf, hasTabbedGroup, paneSessionOf, routeSessionOf, workingSetFromLayout, type LayoutGroup, type SplitLayout } from './split-layout'
+import { closeSession, findGroup, focusedGroup, groupIdsByPaneKey, groupOfSession, groupsOf, hasPaneGroup, paneSessionOf, routeSessionOf, workingSetFromLayout, type LayoutGroup, type SplitLayout } from './split-layout'
 import { isChatTabId, parseDocTabId } from './tab-kind'
 import { DocPane } from './doc-pane'
 import { canCloseTab } from './pinned-tabs'
@@ -153,8 +153,8 @@ function useCloseTab(split: SplitLayoutControls, onSelect: (sessionId: string) =
     const next = closeSession(layout, sessionId)
     const replacement = chatAfterClose(next, owner.id)
     if (replacement) onSelect(replacement)
-    // The route's last chat closed beside standalone tabs: the route has no chat left to name.
-    else if (isChatTabId(sessionId) && next.root) onLeaveRoute?.()
+    // The route's last chat closed, beside standalone tabs or alone: the route has no chat left to name.
+    else if (isChatTabId(sessionId)) onLeaveRoute?.()
   }, [layout, onLeaveRoute, onSelect, split])
 }
 
@@ -229,7 +229,7 @@ export function PaneTabsProvider({ split, onSelect, onCloseAll, onLeaveRoute, ch
 
   const binding = useMemo<PaneTabsBinding>(() => {
     return {
-      hasStrips: hasTabbedGroup(layout),
+      hasStrips: hasPaneGroup(layout),
       closeAll: onCloseAll,
       keep,
       closable: (sessionId) => canCloseTab(layout, sessionId),

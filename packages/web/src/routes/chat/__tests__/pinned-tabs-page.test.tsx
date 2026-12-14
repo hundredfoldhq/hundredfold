@@ -3,7 +3,7 @@ import { tabButton } from '../layout/__tests__/pane-tab-cell'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { SPLIT_LAYOUT_STORAGE_KEY } from '../layout/split-layout-storage'
-import { apiMocks, chatTabsMock, gateway, renderRoute, seededChatTabs, sessionIds } from './multi-pane-page-harness'
+import { apiMocks, chatTabsMock, gateway, openChatBeside, renderRoute, seededChatTabs, sessionIds } from './multi-pane-page-harness'
 import { tabPath } from '@/components/shell/tabs/registry'
 
 vi.mock('@/routes/todos/task-page/task-page', () => ({ TaskView: ({ todoId }: { todoId: string }) => <div data-testid="todo-view">{todoId}</div> }))
@@ -122,8 +122,8 @@ describe('pinned tabs on the chat page', () => {
     fireEvent.click(tabB())
     await waitFor(() => expect(tabB().getAttribute('aria-selected')).toBe('true'))
     fireEvent.keyDown(window, { key: 'w', metaKey: true })
-    // Only the pinned tab is left, so its group has no strip any more.
-    await waitFor(() => expect(document.querySelector('[data-testid="pane-tab-strip"]')).toBeNull())
+    // Only the pinned tab is left, and its group keeps its strip with that one tab.
+    await waitFor(() => expect(tabIds()).toEqual(['a']))
     expect(storedLayout().pinned).toEqual(['a'])
   })
 
@@ -141,6 +141,65 @@ describe('pinned tabs on the chat page', () => {
     fireEvent.keyDown(window, { key: 'w', metaKey: true })
     await waitFor(() => expect(panes()).toEqual(['a']))
     expect(storedLayout().pinned).toEqual(['a'])
+  })
+
+  describe('a single group\'s pane header', () => {
+    /** What the pane's header is made of: its strip and title bar classes, and how many of each there are. */
+    const headerOf = () => ({
+      strips: document.querySelectorAll('[data-testid="pane-tab-strip"]').length,
+      bars: document.querySelectorAll('[data-testid="chat-pane-title-bar"]').length,
+      barClass: document.querySelector('[data-testid="chat-pane-title-bar"]')?.className,
+      stripClass: document.querySelector('[data-testid="pane-tab-strip"]')?.className,
+      floating: document.querySelector('[data-chat-desktop-title], [data-chat-top-scrim]') !== null,
+    })
+
+    it('is the same with one tab, two tabs, and back to one', async () => {
+      seedLayout([{ tabs: ['a'] }], [])
+      const lone = renderRoute('/?session=a')
+      await waitFor(() => expect(panes()).toEqual(['a']))
+      await waitFor(() => expect(headerOf().strips).toBe(1))
+      const one = headerOf()
+      expect(one).toMatchObject({ strips: 1, bars: 1, floating: false })
+      lone.unmount()
+
+      seedLayout([{ tabs: ['a', 'b'], activeTab: 'a' }], [])
+      renderRoute('/?session=a')
+      await waitFor(() => expect(tabIds()).toEqual(['a', 'b']))
+      expect(headerOf()).toEqual(one)
+
+      fireEvent.click(tabButton('Close tab Title b'))
+      await waitFor(() => expect(tabIds()).toEqual(['a']))
+      expect(headerOf()).toEqual(one)
+    })
+
+    it('closes its lone tab from the strip and leaves the route, as close all does', async () => {
+      seedLayout([{ tabs: ['a'] }], [])
+      renderRoute('/?session=a')
+      await waitFor(() => expect(tabIds()).toEqual(['a']))
+      await new Promise((resolve) => setTimeout(resolve, 150))
+
+      fireEvent.click(tabButton('Close tab Title a'))
+
+      await waitFor(() => expect(panes()).toEqual([]))
+      expect(screen.getByTestId('route-location').textContent).toBe('/')
+      expect(storedLayout().root).toBeNull()
+    })
+
+    it('lets Cmd+W close its lone tab while the Open chat picker is beside it', async () => {
+      seedLayout([{ tabs: ['a'] }], [])
+      renderRoute('/?session=a')
+      await waitFor(() => expect(panes()).toEqual(['a']))
+      await openChatBeside()
+      await waitFor(() => expect(document.querySelectorAll('[data-chat-grid-pane]')).toHaveLength(2))
+      expect(headerOf().strips).toBe(1)
+      // The picker's search box takes focus; shortcuts are off while typing in it.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+
+      fireEvent.keyDown(window, { key: 'w', metaKey: true })
+
+      await waitFor(() => expect(panes()).toEqual([]))
+      expect(storedLayout().root).toBeNull()
+    })
   })
 
   describe('closing the route\'s last chat beside a standalone tab', () => {

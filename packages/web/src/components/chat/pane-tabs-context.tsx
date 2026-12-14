@@ -9,7 +9,7 @@ export interface PaneTabsBinding {
   renderStrip: (sessionId: string) => ReactNode | null
   /** Closes every open tab, in every pane and on the phone's strip. Absent when there is nothing to close. */
   closeAll?: () => void
-  /** Whether any pane holds more than one tab, so a single-group layout with tabs still gets a title bar (and its strip). */
+  /** Whether the layout holds a pane group, so a single-group layout still gets its pane a title bar (and its strip). */
   hasStrips: boolean
   /** The operator is working in this chat: keep its tab if it is a preview. */
   keep: (sessionId: string) => void
