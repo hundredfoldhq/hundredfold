@@ -70,14 +70,14 @@ export function CommsLedgerRow({
       </span>
       {error && <AlertTriangle size={12} aria-hidden="true" className="shrink-0 text-[var(--system-red)]" />}
       {hopBadge && (
-        <span className="shrink-0 rounded-[var(--radius-sm)] bg-[var(--fill-secondary)] px-1.5 py-px text-[length:var(--text-caption2)] font-[var(--weight-medium)] text-[var(--text-tertiary)]">
+        <span className="shrink-0 rounded-[var(--radius-sm)] bg-[var(--fill-secondary)] px-1.5 py-0.5 text-[length:var(--text-caption2)] font-[var(--weight-medium)] text-[var(--text-tertiary)]">
           {hopBadge}
         </span>
       )}
       <span className={`min-w-0 flex-1 truncate text-[length:var(--text-footnote)] ${error ? 'text-[color-mix(in_srgb,var(--system-red)_55%,var(--text-tertiary))]' : 'text-[var(--text-tertiary)]'}`}>
         {hint}
       </span>
-      <span aria-hidden="true" className={`shrink-0 text-[length:var(--text-caption2)] text-[var(--text-quaternary)] [font-variant-numeric:tabular-nums] ${interactive ? 'opacity-0 transition-opacity duration-150 ease-[var(--ease-smooth)] group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100' : 'opacity-70'}`}>
+      <span aria-hidden="true" className={`shrink-0 text-[length:var(--text-caption2)] text-[var(--text-tertiary)] [font-variant-numeric:tabular-nums] ${interactive ? 'opacity-0 transition-opacity duration-150 ease-[var(--ease-smooth)] group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100' : 'opacity-70'}`}>
         {time}
       </span>
       {interactive && (
@@ -85,7 +85,7 @@ export function CommsLedgerRow({
       )}
     </>
   )
-  const rowClass = `comm-row group relative -ml-1.5 flex w-full items-center gap-[var(--space-2)] rounded-[8px] py-[3px] pl-1.5 pr-2 text-left font-[inherit] text-[length:inherit] text-[inherit] ${dense ? 'min-h-[30px]' : 'min-h-8'} [@media(hover:none)]:min-h-10`
+  const rowClass = `comm-row group relative -ml-1.5 flex w-full items-center gap-[var(--space-2)] rounded-[var(--radius-sm)] py-1 pl-1.5 pr-2 text-left font-[inherit] text-[length:inherit] text-[inherit] ${dense ? 'min-h-[30px]' : 'min-h-8'} [@media(hover:none)]:min-h-10`
   return (
     <div
       className={`min-w-0 ${arriving ? 'comm-arrive' : ''}`}
@@ -99,7 +99,7 @@ export function CommsLedgerRow({
           type="button"
           aria-label={ariaLabel}
           onClick={onOpen}
-          className={`${rowClass} cursor-pointer border-none bg-transparent outline-offset-1 transition-colors duration-150 ease-[var(--ease-smooth)] hover:bg-[var(--fill-quaternary)] focus-visible:bg-[var(--fill-quaternary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] active:bg-[var(--fill-tertiary)]`}
+          className={`${rowClass} cursor-pointer border-none bg-transparent outline-offset-1 transition-colors duration-150 ease-[var(--ease-smooth)] hover:bg-[var(--fill-secondary)] focus-visible:bg-[var(--fill-secondary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] active:bg-[var(--fill-primary)]`}
         >
           {content}
         </button>

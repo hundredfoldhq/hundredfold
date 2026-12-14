@@ -76,7 +76,7 @@ interface SessionLinkProps {
   className?: string
 }
 
-const LINK_CLASS = 'min-w-0 max-w-full cursor-pointer truncate rounded-[4px] border-none bg-transparent p-0 text-left font-[inherit] text-[inherit] underline decoration-[var(--separator)] underline-offset-2 outline-none transition-colors hover:decoration-[var(--text-tertiary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]'
+const LINK_CLASS = 'min-w-0 max-w-full cursor-pointer truncate rounded border-none bg-transparent p-0 text-left font-[inherit] text-[inherit] underline decoration-[var(--separator)] underline-offset-2 outline-none transition-colors hover:decoration-[var(--text-tertiary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]'
 
 export function SessionLink({ sessionId, fallbackLabel, className = '' }: SessionLinkProps) {
   const openSession = useOpenSession()

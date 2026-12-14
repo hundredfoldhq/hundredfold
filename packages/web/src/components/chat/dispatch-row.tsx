@@ -113,7 +113,7 @@ export function DispatchRow({ employee, employeeDisplay, preview, targetSessionI
         timestamp: timestamp ?? Date.now(),
         preview: preview || 'Followed up',
       })}
-      className={`${layout} cursor-pointer border-none bg-transparent text-left font-[inherit] text-[inherit] transition-colors duration-150 ease-[var(--ease-smooth)] hover:bg-[var(--fill-quaternary)]`}
+      className={`${layout} cursor-pointer border-none bg-transparent text-left font-[inherit] text-[inherit] transition-colors duration-150 ease-[var(--ease-smooth)] hover:bg-[var(--fill-secondary)]`}
       data-dispatch="linked"
       data-block-id={messageId}
     >

@@ -19,33 +19,18 @@ import { CONSOLES_LIST_STATE } from "@/components/consoles/use-phone-consoles"
 // lit while any of these children is open. Desktop reaches all of these from the
 // NavRibbon rail.
 
-// Per-row icon tint — a filled rounded square (iOS Settings vibe). Theme-aware
-// via the shared system tokens; the accent square uses the on-accent contrast
-// token for its glyph, the colored squares use white.
-const TINT: Record<string, { bg: string; fg: string }> = {
-  "/org": { bg: "var(--system-blue)", fg: "#fff" },
-  "/cron": { bg: "var(--system-orange)", fg: "#fff" },
-  "/skills": { bg: "var(--accent)", fg: "var(--accent-contrast)" },
-  "/logs": { bg: "var(--system-green)", fg: "#fff" },
-  "/limits": { bg: "var(--system-blue)", fg: "#fff" },
-  "/auto-dispatch": { bg: "var(--system-orange)", fg: "#fff" },
-  "/hooks": { bg: "var(--system-purple)", fg: "#fff" },
-  "/settings": { bg: "var(--text-tertiary)", fg: "var(--bg-secondary)" },
-  consoles: { bg: "var(--system-indigo)", fg: "#fff" },
-}
+// Every row leads with its glyph on a neutral tile, as the consoles list and the
+// chat list draw theirs: colour stays for selection and state.
+const ROW_TILE = "flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--fill-primary)] text-[var(--text-secondary)]"
 
 /** The workspace's consoles list (plan D10): no route of its own, so the row goes to the workspace asking for it. */
-const CONSOLES_ROW = { href: "/", label: "Consoles", icon: SquareTerminal, tint: "consoles", state: CONSOLES_LIST_STATE }
+const CONSOLES_ROW = { href: "/", label: "Consoles", icon: SquareTerminal, state: CONSOLES_LIST_STATE }
 
-type RowItem = Pick<NavItem, "href" | "label" | "icon"> & { tint?: string; state?: unknown }
+type RowItem = Pick<NavItem, "href" | "label" | "icon"> & { state?: unknown }
 
-function RowIcon({ Icon, tintKey }: { Icon: IconComponent; tintKey: string }) {
-  const tint = TINT[tintKey] ?? { bg: "var(--text-tertiary)", fg: "#fff" }
+function RowIcon({ Icon }: { Icon: IconComponent }) {
   return (
-    <span
-      className="flex size-[29px] shrink-0 items-center justify-center rounded-[8px]"
-      style={{ background: tint.bg, color: tint.fg }}
-    >
+    <span className={ROW_TILE}>
       <Icon size={17} className="shrink-0" aria-hidden />
     </span>
   )
@@ -60,22 +45,22 @@ function LinkRow({ item, first }: { item: RowItem; first: boolean }) {
       state={item.state}
       replace
       className={cn(
-        "flex min-h-[52px] flex-wrap items-center gap-3 py-1.5 px-3.5 text-[var(--text-primary)] transition-colors active:bg-[var(--fill-secondary)]",
-        !first && "border-t-[0.5px] border-[var(--separator)]",
+        "flex min-h-[52px] flex-wrap items-center gap-3 py-1.5 px-3.5 text-[var(--text-primary)] transition-colors hover:bg-[var(--fill-secondary)] active:bg-[var(--fill-secondary)]",
+        !first && "border-t border-[var(--separator)]",
       )}
     >
-      <RowIcon Icon={Icon} tintKey={item.tint ?? item.href} />
+      <RowIcon Icon={Icon} />
       <span className="flex-1 text-[length:var(--text-body)] font-[var(--weight-medium)] tracking-[-0.01em]">
         {item.label}
       </span>
-      <ChevronRight size={18} className="shrink-0 text-[var(--text-quaternary)]" aria-hidden />
+      <ChevronRight size={18} className="shrink-0 text-[var(--text-tertiary)]" aria-hidden />
     </Link>
   )
 }
 
 function Card({ children }: { children: React.ReactNode }) {
   return (
-    <div className="glass-card overflow-hidden rounded-[var(--radius-lg)]">
+    <div className="overflow-hidden rounded-[var(--radius-lg)] bg-surface-secondary">
       {children}
     </div>
   )
@@ -83,7 +68,7 @@ function Card({ children }: { children: React.ReactNode }) {
 
 function GroupLabel({ children }: { children: React.ReactNode }) {
   return (
-    <div className="px-2.5 pb-[7px] pt-4 text-[length:var(--text-caption1)] font-[var(--weight-bold)] uppercase tracking-[0.4px] text-[var(--text-quaternary)]">
+    <div className="px-2.5 pb-2 pt-4 text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)]">
       {children}
     </div>
   )
@@ -100,17 +85,14 @@ function ThemeIcon({ theme }: { theme: ThemeId }) {
 function AppearanceRow() {
   const { theme, setTheme } = useTheme()
   return (
-    <div className="flex min-h-[52px] flex-wrap items-center gap-3 py-1.5 border-t-[0.5px] border-[var(--separator)] px-3.5">
-      <span
-        className="flex size-[29px] shrink-0 items-center justify-center rounded-[8px]"
-        style={{ background: "var(--text-tertiary)", color: "var(--bg-secondary)" }}
-      >
+    <div className="flex min-h-[52px] flex-wrap items-center gap-3 py-1.5 border-t border-[var(--separator)] px-3.5">
+      <span className={ROW_TILE}>
         <ThemeIcon theme={theme} />
       </span>
       <span className="flex-1 text-[length:var(--text-body)] font-[var(--weight-medium)] tracking-[-0.01em] text-[var(--text-primary)]">
         Appearance
       </span>
-      <div className="flex items-center gap-0.5 rounded-full bg-[var(--fill-tertiary)] p-0.5 shadow-[inset_0_0_0_1px_var(--glass-edge)]" role="group" aria-label="Appearance">
+      <div className="flex items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--fill-tertiary)] p-0.5" role="group" aria-label="Appearance">
         {THEMES.map((t) => (
           <Button
             key={t.id}

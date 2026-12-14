@@ -49,7 +49,7 @@ export function HandoffCard({ block, onPeek }: HandoffCardProps) {
           <span className="truncate font-[var(--weight-semibold)] text-[var(--text-primary)]">{employeeDisplay}</span>
           <span className="shrink-0 font-[var(--weight-regular)] text-[var(--text-tertiary)]">handed off</span>
         </span>
-        <span className="mt-px line-clamp-2 text-pretty text-[length:var(--text-footnote)] leading-[var(--leading-normal)] text-[var(--text-secondary)]">
+        <span className="mt-0.5 line-clamp-2 text-pretty text-[length:var(--text-footnote)] leading-[var(--leading-normal)] text-[var(--text-secondary)]">
           {title}
         </span>
         <StateLine
@@ -88,7 +88,7 @@ export function HandoffCard({ block, onPeek }: HandoffCardProps) {
 
   return (
     <div
-      className={`${layout} glass-card rounded-[var(--radius-xl)]`}
+      className={`${layout} rounded-[var(--radius-xl)] bg-surface-secondary`}
       data-handoff-state={visual.state}
       data-handoff-interactive="false"
       data-block-id={block.id}

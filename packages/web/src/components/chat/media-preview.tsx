@@ -98,12 +98,12 @@ export function MediaPreview({ attachments, onRemove }: MediaPreviewProps) {
               width: 18,
               height: 18,
               borderRadius: '50%',
-              background: 'var(--material-thick)',
+              background: 'var(--overlay)',
               color: 'var(--text-primary)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              boxShadow: 'var(--shadow-subtle)',
+              boxShadow: 'var(--overlay-shadow)',
             }}>
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
                 <line x1="18" y1="6" x2="6" y2="18" />

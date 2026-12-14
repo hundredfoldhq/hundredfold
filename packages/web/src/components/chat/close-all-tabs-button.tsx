@@ -22,7 +22,7 @@ export function CloseAllTabsButton({ onClick, compact }: { onClick: () => void; 
       onClick={(event) => { event.stopPropagation(); onClick() }}
       onMouseDown={(event) => event.stopPropagation()}
       className={cn(
-        'grid shrink-0 self-center place-items-center rounded-[var(--radius-sm)] border border-[var(--glass-edge)] bg-[var(--fill-tertiary)] text-[var(--text-secondary)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--accent)]',
+        'grid shrink-0 self-center place-items-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--fill-tertiary)] text-[var(--text-secondary)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--accent)]',
         compact ? 'size-8' : 'size-6',
       )}
     >

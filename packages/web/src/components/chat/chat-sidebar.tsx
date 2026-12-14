@@ -234,7 +234,7 @@ function sortSessionsByActivity(sessions: Session[]): Session[] {
 // filled chip. Keep these constants the single source so the headers can't drift.
 const SECTION_LABEL_CLASS =
   "text-caption2 font-[var(--weight-medium)] tracking-[0.06em] text-[var(--text-tertiary)]"
-const SECTION_COUNT_CLASS = "text-caption2 tabular-nums text-[var(--text-quaternary)]"
+const SECTION_COUNT_CLASS = "text-caption2 tabular-nums text-[var(--text-tertiary)]"
 
 function SectionLabel({
   label,
@@ -244,7 +244,7 @@ function SectionLabel({
   count?: number
 }) {
   return (
-    <div className="flex items-center gap-2 px-4 py-2">
+    <div className="flex items-center gap-2 px-2 py-2">
       <span className={SECTION_LABEL_CLASS}>{label}</span>
       {typeof count === "number" && (
         <span className={cn("ml-auto", SECTION_COUNT_CLASS)}>{count}</span>
@@ -333,13 +333,13 @@ const SessionRow = React.memo(function SessionRow({
             onEmployeeSessionsAvailable?.(parentSessions ?? [session])
           }})}
           className={cn(
-            "group/session relative flex w-full items-center gap-2.5 border-l-2 px-4 py-2 text-left transition-colors",
+            "group/session relative flex w-full items-center gap-2.5 rounded-[var(--radius-md)] py-2 pr-2 text-left transition-colors",
             parentSessions
-              ? "pl-11"
-              : "pl-6",
+              ? "pl-9"
+              : "pl-4",
             sessionIsActive
-              ? "border-l-[var(--accent)] bg-[var(--accent-fill)]"
-              : "border-l-transparent hover:bg-[var(--fill-tertiary)]"
+              ? "bg-[var(--fill-primary)]"
+              : "hover:bg-[var(--fill-secondary)]"
           )}
         >
           {selectionMode ? <SessionSelectCheckbox checked={isSelected} /> : null}
@@ -357,8 +357,8 @@ const SessionRow = React.memo(function SessionRow({
               maxLength={200}
               defaultValue={displayTitle}
               className={cn(
-                "min-w-0 flex-1 truncate border-none bg-transparent text-subheadline outline-none ring-1 ring-[var(--text-quaternary)] rounded px-0.5",
-                sessionIsActive ? "font-medium text-foreground" : "text-[var(--text-secondary)]"
+                "min-w-0 flex-1 truncate border-none bg-transparent text-subheadline outline-none ring-1 ring-[var(--text-tertiary)] rounded px-0.5",
+                sessionIsActive ? "font-[var(--weight-semibold)] text-foreground" : "text-[var(--text-secondary)]"
               )}
               onFocus={(e) => e.target.select()}
               onClick={(e) => e.stopPropagation()}
@@ -386,7 +386,7 @@ const SessionRow = React.memo(function SessionRow({
             <span
               className={cn(
                 "min-w-0 flex-1 truncate text-subheadline",
-                sessionIsActive ? "font-medium text-foreground" : "text-[var(--text-secondary)]"
+                sessionIsActive ? "font-[var(--weight-semibold)] text-foreground" : "text-[var(--text-secondary)]"
               )}
             >
               {cleanPreview(sessionTitle) || "Untitled"}
@@ -396,14 +396,14 @@ const SessionRow = React.memo(function SessionRow({
           {isPinned ? (
             <Pin className="size-3 shrink-0 text-[var(--text-tertiary)] transition-opacity group-hover/session:lg:opacity-0 group-has-[[data-menu-open]]/session:lg:opacity-0" />
           ) : null}
-          <span className="shrink-0 text-caption2 tabular-nums text-[var(--text-quaternary)] transition-opacity group-hover/session:lg:opacity-0 group-has-[[data-menu-open]]/session:lg:opacity-0">{sessionTime}</span>
+          <span className="shrink-0 text-caption2 tabular-nums text-[var(--text-tertiary)] transition-opacity group-hover/session:lg:opacity-0 group-has-[[data-menu-open]]/session:lg:opacity-0">{sessionTime}</span>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
                 draggable={false}
                 onClick={(e) => e.stopPropagation()}
                 aria-label="Session actions"
-                className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground lg:absolute lg:right-2 lg:top-1/2 lg:size-7 lg:-translate-y-1/2 lg:hidden group-hover/session:lg:flex group-has-[[data-menu-open]]/session:lg:flex"
+                className="flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted-foreground transition-colors hover:text-foreground lg:absolute lg:right-2 lg:top-1/2 lg:size-7 lg:-translate-y-1/2 lg:hidden group-hover/session:lg:flex group-has-[[data-menu-open]]/session:lg:flex"
               >
                 <EllipsisVertical className="size-3.5" />
               </button>
@@ -523,11 +523,11 @@ const FlatSessionRow = React.memo(function FlatSessionRow({
           title={`${displayName} · ${displayTitle}`}
           data-tree-depth={tree?.depth}
           className={cn(
-            "group/flat relative flex w-full items-center gap-2.5 border-l-2 py-[7px] pl-3.5 pr-3 text-left transition-colors",
+            "group/flat relative flex min-h-9 w-full items-center gap-2.5 rounded-[var(--radius-md)] py-1.5 pl-1.5 pr-2 text-left transition-colors",
             tree && "gap-1.5",
             isActive
-              ? "border-l-[var(--accent)] bg-[var(--accent-fill)]"
-              : "border-l-transparent hover:bg-[var(--fill-tertiary)]"
+              ? "bg-[var(--fill-primary)]"
+              : "hover:bg-[var(--fill-secondary)]"
           )}
           style={tree ? { paddingLeft: treeRowPadding(tree.depth, "desktop") } : undefined}
         >
@@ -568,7 +568,7 @@ const FlatSessionRow = React.memo(function FlatSessionRow({
                 autoFocus
                 maxLength={200}
                 defaultValue={displayTitle}
-                className="min-w-0 flex-1 truncate rounded border-none bg-transparent px-0.5 text-subheadline text-[var(--text-secondary)] outline-none ring-1 ring-[var(--text-quaternary)]"
+                className="min-w-0 flex-1 truncate rounded border-none bg-transparent px-0.5 text-subheadline text-[var(--text-secondary)] outline-none ring-1 ring-[var(--text-tertiary)]"
                 onFocus={(e) => e.target.select()}
                 onClick={(e) => { e.stopPropagation(); e.preventDefault() }}
                 onKeyDown={(e) => {
@@ -587,7 +587,7 @@ const FlatSessionRow = React.memo(function FlatSessionRow({
                 className={cn(
                   "min-w-0 flex-1 truncate text-subheadline",
                   isUnread || isActive
-                    ? "font-medium text-foreground"
+                    ? "font-[var(--weight-semibold)] text-foreground"
                     : "text-[var(--text-secondary)]"
                 )}
               >
@@ -604,14 +604,14 @@ const FlatSessionRow = React.memo(function FlatSessionRow({
           {isPinned && !hidePin ? (
             <Pin className="size-3 shrink-0 text-[var(--text-tertiary)] transition-opacity group-hover/flat:lg:opacity-0 group-has-[[data-menu-open]]/flat:lg:opacity-0" />
           ) : null}
-          <span className="shrink-0 text-caption2 tabular-nums text-[var(--text-quaternary)] transition-opacity group-hover/flat:lg:opacity-0 group-has-[[data-menu-open]]/flat:lg:opacity-0">{time}</span>
+          <span className="shrink-0 text-caption2 tabular-nums text-[var(--text-tertiary)] transition-opacity group-hover/flat:lg:opacity-0 group-has-[[data-menu-open]]/flat:lg:opacity-0">{time}</span>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
                 draggable={false}
                 onClick={(e) => e.stopPropagation()}
                 aria-label="Chat actions"
-                className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground lg:absolute lg:right-2 lg:top-1/2 lg:size-7 lg:-translate-y-1/2 lg:hidden group-hover/flat:lg:flex group-has-[[data-menu-open]]/flat:lg:flex"
+                className="flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted-foreground transition-colors hover:text-foreground lg:absolute lg:right-2 lg:top-1/2 lg:size-7 lg:-translate-y-1/2 lg:hidden group-hover/flat:lg:flex group-has-[[data-menu-open]]/flat:lg:flex"
               >
                 <EllipsisVertical className="size-3.5" />
               </button>
@@ -747,75 +747,81 @@ const EmployeeRow = React.memo(function EmployeeRow({
     <div>
       <ContextMenu>
         <ContextMenuTrigger asChild>
-          <button
-            onClick={() => handleEmployeeClick(item)}
+          {/* The row holds two controls side by side, the row's own button and its actions menu: never one inside the other. */}
+          <div
             className={cn(
-              "group/emp relative flex w-full items-center gap-2.5 border-l-2 py-2 pl-3.5 pr-3 text-left transition-colors",
+              "group/emp relative flex w-full items-center rounded-[var(--radius-md)] transition-colors",
               isActive
-                ? "border-l-[var(--accent)] bg-[var(--accent-fill)]"
-                : "border-l-transparent hover:bg-[var(--fill-tertiary)]"
+                ? "bg-[var(--fill-primary)]"
+                : "hover:bg-[var(--fill-secondary)]"
             )}
           >
-            <div className="relative flex size-7 shrink-0 items-center justify-center">
-              <EmployeeAvatar name={empName} size={28} />
-              {empDot ? (
-                <StatusDot
-                  color={empDot.color}
-                  pulse={empDot.pulse}
-                  title={empDot.label}
-                  className="absolute -bottom-0.5 -right-0 size-2.5 border-2 border-[var(--sidebar-bg)]"
-                />
-              ) : null}
-            </div>
-
-            <div className="min-w-0 flex-1">
-              <div className="flex items-baseline gap-2 pr-9 lg:pr-0">
-                <span
-                  className={cn(
-                    "min-w-0 flex-1 truncate text-subheadline text-foreground",
-                    "font-medium"
-                  )}
-                >
-                  {displayName}
-                </span>
-                <span className="shrink-0 text-caption2 tabular-nums text-[var(--text-quaternary)] transition-opacity group-hover/emp:lg:opacity-0 group-has-[[data-menu-open]]/emp:lg:opacity-0">{timeLabel}</span>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      onClick={(e) => e.stopPropagation()}
-                      aria-label="Employee chat actions"
-                      className="absolute right-1 top-1/2 flex size-9 shrink-0 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground lg:right-2 lg:size-7 lg:hidden group-hover/emp:lg:flex group-has-[[data-menu-open]]/emp:lg:flex"
-                    >
-                      <EllipsisVertical className="size-3.5" />
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className={SESSION_MENU_CONTENT_CLASS}>
-                    <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={() => togglePin(item.pinKey)}>
-                      <Pin aria-hidden />
-                      {isPinned ? "Unpin" : "Pin"}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={() => handleMarkAllRead(empSessions)}>
-                      <Focus aria-hidden />
-                      Mark all as read
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator className={SESSION_MENU_SEPARATOR_CLASS} />
-                    <DropdownMenuItem className={`${SESSION_MENU_ITEM_CLASS} text-[var(--system-red)] focus:text-[var(--system-red)] [&_svg]:text-[var(--system-red)]`} variant="destructive" onClick={() => setDeleteTarget({ type: "employee", id: empName, label: displayName, sessions: empSessions })}>
-                      <Trash2 aria-hidden />
-                      Delete all chats
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-              <div className="flex items-center gap-1.5 overflow-hidden text-caption2 text-[var(--text-quaternary)]">
-                <span className="shrink-0 tabular-nums">
-                  {sessionCount === 1 ? "1 chat" : `${sessionCount} chats`}
-                </span>
-                {isPinned ? (
-                  <Pin className="size-3 shrink-0 text-[var(--text-tertiary)]" />
+            <button
+              type="button"
+              onClick={() => handleEmployeeClick(item)}
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[var(--radius-md)] py-2 pl-1.5 pr-2 text-left"
+            >
+              <div className="relative flex size-7 shrink-0 items-center justify-center">
+                <EmployeeAvatar name={empName} size={28} />
+                {empDot ? (
+                  <StatusDot
+                    color={empDot.color}
+                    pulse={empDot.pulse}
+                    title={empDot.label}
+                    className="absolute -bottom-0.5 -right-0 size-2.5 border-2 border-[var(--sidebar-bg)]"
+                  />
                 ) : null}
               </div>
-            </div>
-          </button>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline gap-2 pr-9 lg:pr-0">
+                  <span
+                    className={cn(
+                      "min-w-0 flex-1 truncate text-subheadline text-foreground",
+                      "font-medium"
+                    )}
+                  >
+                    {displayName}
+                  </span>
+                  <span className="shrink-0 text-caption2 tabular-nums text-[var(--text-tertiary)] transition-opacity group-hover/emp:lg:opacity-0 group-has-[[data-menu-open]]/emp:lg:opacity-0">{timeLabel}</span>
+                </div>
+                <div className="flex items-center gap-1.5 overflow-hidden text-caption2 text-[var(--text-tertiary)]">
+                  <span className="shrink-0 tabular-nums">
+                    {sessionCount === 1 ? "1 chat" : `${sessionCount} chats`}
+                  </span>
+                  {isPinned ? (
+                    <Pin className="size-3 shrink-0 text-[var(--text-tertiary)]" />
+                  ) : null}
+                </div>
+              </div>
+            </button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  onClick={(e) => e.stopPropagation()}
+                  aria-label="Employee chat actions"
+                  className="absolute right-1 top-1/2 flex size-9 shrink-0 -translate-y-1/2 items-center justify-center rounded-[var(--radius-sm)] text-muted-foreground transition-colors hover:text-foreground lg:right-2 lg:size-7 lg:hidden group-hover/emp:lg:flex group-has-[[data-menu-open]]/emp:lg:flex"
+                >
+                  <EllipsisVertical className="size-3.5" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className={SESSION_MENU_CONTENT_CLASS}>
+                <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={() => togglePin(item.pinKey)}>
+                  <Pin aria-hidden />
+                  {isPinned ? "Unpin" : "Pin"}
+                </DropdownMenuItem>
+                <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={() => handleMarkAllRead(empSessions)}>
+                  <Focus aria-hidden />
+                  Mark all as read
+                </DropdownMenuItem>
+                <DropdownMenuSeparator className={SESSION_MENU_SEPARATOR_CLASS} />
+                <DropdownMenuItem className={`${SESSION_MENU_ITEM_CLASS} text-[var(--system-red)] focus:text-[var(--system-red)] [&_svg]:text-[var(--system-red)]`} variant="destructive" onClick={() => setDeleteTarget({ type: "employee", id: empName, label: displayName, sessions: empSessions })}>
+                  <Trash2 aria-hidden />
+                  Delete all chats
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </ContextMenuTrigger>
         <ContextMenuContent className={SESSION_MENU_CONTENT_CLASS}>
           <ContextMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={() => togglePin(item.pinKey)}>
@@ -847,7 +853,7 @@ const EmployeeRow = React.memo(function EmployeeRow({
         <button
           onClick={() => onLoadMore(groupKey, loadedCount)}
           disabled={isLoadingMore}
-          className="w-full cursor-pointer px-4 pb-2 pl-11 text-left text-caption2 text-[var(--text-quaternary)] transition-colors hover:text-[var(--text-secondary)] disabled:opacity-50"
+          className="w-full cursor-pointer pb-2 pl-9 pr-2 text-left text-caption2 text-[var(--text-tertiary)] transition-colors hover:text-[var(--text-secondary)] disabled:opacity-50"
         >
           {isLoadingMore ? "Loading…" : `+${sessionCount - loadedCount} more`}
         </button>
@@ -1715,7 +1721,7 @@ export function ChatSidebar({
     switch (vi.kind) {
       case "section":
         return (
-          <div className="flex items-center gap-2 px-4 pb-1 pt-3">
+          <div className="flex items-center gap-2 px-2 pb-1 pt-3">
             <span className={SECTION_LABEL_CLASS}>{vi.label}</span>
             {typeof vi.count === "number" && (
               <span className={SECTION_COUNT_CLASS}>{vi.count}</span>
@@ -1762,7 +1768,7 @@ export function ChatSidebar({
         return (
           <button
             onClick={toggleOlderExpanded}
-            className="mt-1 flex w-full items-center gap-2 px-4 py-2.5 text-left text-caption1 text-[var(--text-tertiary)] transition-colors hover:bg-[var(--fill-tertiary)] hover:text-[var(--text-secondary)]"
+            className="mt-1 flex w-full items-center gap-2 rounded-[var(--radius-md)] px-2 py-2.5 text-left text-caption1 text-[var(--text-tertiary)] transition-colors hover:bg-[var(--fill-secondary)] hover:text-[var(--text-secondary)]"
           >
             <Clock3 className="size-3.5 shrink-0" />
             <span className="min-w-0 flex-1 truncate">{olderLineLabel}</span>
@@ -1773,7 +1779,7 @@ export function ChatSidebar({
         return (
           <button
             onClick={togglePinnedExpanded}
-            className="w-full cursor-pointer px-4 py-1.5 pl-12 text-left text-caption2 text-[var(--text-quaternary)] transition-colors hover:text-[var(--text-secondary)]"
+            className="w-full cursor-pointer py-1.5 pl-[38px] pr-2 text-left text-caption2 text-[var(--text-tertiary)] transition-colors hover:text-[var(--text-secondary)]"
           >
             {pinnedExpanded ? "Show fewer pinned" : `${pinnedRows.length - PINNED_VISIBLE} more pinned`}
           </button>
@@ -1782,11 +1788,11 @@ export function ChatSidebar({
         return (
           <button
             onClick={toggleOlderExpanded}
-            className="mt-1 flex w-full items-center gap-2 px-4 py-2 text-left transition-colors hover:bg-[var(--fill-tertiary)]"
+            className="mt-1 flex w-full items-center gap-2 rounded-[var(--radius-md)] px-2 py-2 text-left transition-colors hover:bg-[var(--fill-secondary)]"
           >
             <span className={SECTION_LABEL_CLASS}>Older</span>
             <span className={cn("ml-auto", SECTION_COUNT_CLASS)}>{olderCount}</span>
-            <ChevronDown className="size-3.5 shrink-0 text-[var(--text-quaternary)]" />
+            <ChevronDown className="size-3.5 shrink-0 text-[var(--text-tertiary)]" />
           </button>
         )
       case "employee":
@@ -1808,7 +1814,7 @@ export function ChatSidebar({
         return (
           <Link
             to="/cron"
-            className="mt-1 flex w-full items-center gap-2 px-4 py-2.5 text-left text-caption1 text-[var(--text-tertiary)] transition-colors hover:bg-[var(--fill-tertiary)] hover:text-[var(--text-secondary)]"
+            className="mt-1 flex w-full items-center gap-2 rounded-[var(--radius-md)] px-2 py-2.5 text-left text-caption1 text-[var(--text-tertiary)] transition-colors hover:bg-[var(--fill-secondary)] hover:text-[var(--text-secondary)]"
           >
             <CalendarClock className="size-3.5 shrink-0" />
             <span className="min-w-0 flex-1 truncate">
@@ -1873,7 +1879,7 @@ export function ChatSidebar({
               disabled={selectedIds.size === 0}
               title="Delete selected chats"
               aria-label="Delete selected chats"
-              className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-[var(--system-red)] transition-colors hover:bg-[color-mix(in_srgb,var(--system-red)_12%,transparent)] disabled:pointer-events-none disabled:opacity-40"
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-[var(--system-red)] transition-colors hover:bg-[var(--danger-fill)] disabled:pointer-events-none disabled:opacity-40"
             >
               <Trash2 className="size-[17px]" aria-hidden />
             </button>
@@ -2011,13 +2017,13 @@ export function ChatSidebar({
           className="pointer-events-none absolute inset-x-0 top-0 z-10 h-3"
           style={{ background: "linear-gradient(to bottom, var(--sidebar-bg), transparent)" }}
         />
-        <div ref={scrollContainerRef} data-chat-list-scroll data-scrollable onScroll={handleListScroll} className="h-full overflow-y-auto pb-[calc(49px+var(--safe-bottom))] lg:pb-0">
+        <div ref={scrollContainerRef} data-chat-list-scroll data-scrollable onScroll={handleListScroll} className="h-full overflow-y-auto px-2 pb-[calc(49px+var(--safe-bottom))] lg:pb-0">
         {loading ? (
-          <div className="px-4 py-8 text-center text-caption1 text-[var(--text-quaternary)]">
+          <div className="px-2 py-8 text-center text-caption1 text-[var(--text-tertiary)]">
             Loading chats…
           </div>
         ) : virtualItems.length === 0 ? (
-          <div className="px-4 py-8 text-center text-caption1 text-[var(--text-quaternary)]">
+          <div className="px-2 py-8 text-center text-caption1 text-[var(--text-tertiary)]">
             {search.trim() ? (
               "No matching chats"
             ) : focusMode === "focused" && hiddenAutomated > 0 ? (
@@ -2077,7 +2083,7 @@ export function ChatSidebar({
                 key={emp.name}
                 onClick={() => onContactEmployee(emp.name)}
                 title={`Start a chat with ${emp.displayName || titleCase(emp.name)}${emp.department ? ` · ${emp.department}` : ""}`}
-                className="group/contact relative flex w-full items-center gap-2.5 border-l-2 border-l-transparent py-[7px] pl-3.5 pr-3 text-left transition-colors hover:bg-[var(--fill-tertiary)]"
+                className="group/contact relative flex min-h-9 w-full items-center gap-2.5 rounded-[var(--radius-md)] py-1.5 pl-1.5 pr-2 text-left transition-colors hover:bg-[var(--fill-secondary)]"
               >
                 <span className="relative flex size-[22px] shrink-0 items-center justify-center">
                   <EmployeeAvatar name={emp.name} size={22} />
@@ -2085,7 +2091,7 @@ export function ChatSidebar({
                 <span className="min-w-0 flex-1 truncate text-subheadline text-[var(--text-secondary)]">
                   {emp.displayName || titleCase(emp.name)}
                 </span>
-                <Plus className="size-3.5 shrink-0 text-[var(--text-quaternary)] transition-colors group-hover/contact:text-[var(--accent)]" />
+                <Plus className="size-3.5 shrink-0 text-[var(--text-tertiary)] transition-colors group-hover/contact:text-[var(--accent)]" />
               </button>
             ))}
           </div>

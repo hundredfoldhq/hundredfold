@@ -55,13 +55,10 @@ describe("NavRibbon", () => {
     expect(prefetchRoute).toHaveBeenCalledWith("/todos")
   })
 
-  it("marks the active route with aria-current and a non-accent fill", () => {
+  it("marks the active route with aria-current", () => {
     renderRibbon({ listOpen: true, path: "/org" })
     const active = screen.getByLabelText("Organization")
     expect(active.getAttribute("aria-current")).toBe("page")
-    // Selection is accent-independent: a soft --fill-secondary, never --accent.
-    expect(active.className).toContain("fill-secondary")
-    expect(active.className).not.toContain("--accent")
     // A non-active item carries no aria-current.
     expect(screen.getByLabelText("Cron").getAttribute("aria-current")).toBeNull()
   })

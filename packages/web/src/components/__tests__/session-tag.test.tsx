@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useRef, useState } from "react"
 import { MemoryRouter } from "react-router-dom"
@@ -75,6 +75,12 @@ describe("a ~ tag in a rendered comment", () => {
     expect(chip.getAttribute("data-session-id")).toBe(WORKER)
     expect(chip.textContent).toContain("dev-a")
     expect(chip.getAttribute("title")).toContain("Fix the build")
+  })
+
+  it("names a running session's dot for assistive tech, not by colour alone", async () => {
+    view("ask ~1f6a1e8b about it")
+    const chip = await screen.findByTestId("session-tag")
+    expect(within(chip).getByRole("img", { name: /working/i })).toBeTruthy()
   })
 
   it("shows an idle session's status as a word", async () => {

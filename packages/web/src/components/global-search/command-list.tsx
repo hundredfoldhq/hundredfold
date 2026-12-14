@@ -4,8 +4,8 @@ import type { Verb, VerbName } from "./verbs"
 /* The verb list, in the pane the results usually sit in. It wears the result
  * row's shape on purpose: ↑↓ and ⏎ mean what they meant a keystroke ago. */
 
-const GROUP_HEAD = "px-[10px] pt-3 pb-[5px] text-[10.5px] font-semibold uppercase tracking-[0.07em] text-[var(--text-quaternary)]"
-const ROW = "flex min-h-[42px] cursor-default items-center gap-[11px] rounded-[var(--radius-md)] px-[10px] py-2"
+const GROUP_HEAD = "px-2.5 pt-3 pb-1 text-[length:var(--text-caption1)] font-semibold text-[var(--text-tertiary)]"
+const ROW = "flex min-h-[42px] cursor-default items-center gap-3 rounded-[var(--radius-md)] px-2.5 py-2"
 
 const VERB_ICON: Record<VerbName, IconComponent> = {
   assign: UserRoundPlus,
@@ -24,7 +24,7 @@ export interface CommandListProps {
 export function CommandList({ verbs, selectedIndex, onSelect, onPick }: CommandListProps) {
   if (verbs.length === 0) {
     return (
-      <p className="px-[10px] pt-4 text-[13.5px] text-[var(--text-tertiary)]" data-testid="command-list-empty">
+      <p className="px-2.5 pt-4 text-[13.5px] text-[var(--text-tertiary)]" data-testid="command-list-empty">
         No command by that name
       </p>
     )
@@ -43,9 +43,9 @@ export function CommandList({ verbs, selectedIndex, onSelect, onPick }: CommandL
             data-testid={`command-row-${verb.name}`}
             onPointerMove={() => onSelect(index)}
             onClick={() => onPick(verb)}
-            className={`${ROW} ${selected ? "bg-[var(--accent-fill)]" : ""}`}
+            className={`${ROW} ${selected ? "bg-[var(--fill-primary)]" : "hover:bg-[var(--fill-secondary)]"}`}
           >
-            <span className={`grid size-6 flex-none place-items-center rounded-[7px] ${selected ? "bg-[var(--accent)] text-[var(--accent-contrast)]" : "bg-[var(--fill-tertiary)] text-[var(--text-secondary)]"}`}>
+            <span className={`grid size-6 flex-none place-items-center rounded-[var(--radius-sm)] ${selected ? "bg-[var(--accent)] text-[var(--accent-contrast)]" : "bg-[var(--fill-tertiary)] text-[var(--text-secondary)]"}`}>
               <Icon size={13} aria-hidden="true" />
             </span>
             <span className="min-w-0 flex-1">

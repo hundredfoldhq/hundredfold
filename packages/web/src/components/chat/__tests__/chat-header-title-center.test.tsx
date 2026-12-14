@@ -1,6 +1,6 @@
 import { type ReactNode } from 'react'
 import { describe, expect, it, vi, afterEach } from 'vitest'
-import { render } from '@testing-library/react'
+import { render, within } from '@testing-library/react'
 
 import { ChatHeaderPills } from '../chat-tabs'
 
@@ -67,24 +67,23 @@ function sideTracks(row: HTMLElement): [string, string] {
   return [tracks[1], tracks[2]]
 }
 
-// One blurred surface carries the nav bar and the session tabs under it, so the thread blurs once behind
-// the two rows, not twice; the rows themselves paint nothing.
-describe('mobile chat header glass', () => {
-  it('puts a single glass bar behind both rows', () => {
+// One bar carries the nav bar and the session tabs under it: the two rows sit in the same header.
+describe('mobile chat header bar', () => {
+  it('holds the nav row and the session tabs row in one header', () => {
     renderNavBar({ backWidth: BARE_BACK_WIDTH, title: 'Standup', mobileWorkingSet: true })
-    const header = document.querySelector<HTMLElement>('[data-chat-mobile-header]')!
-    expect(header.classList.contains('glass-float-bar')).toBe(true)
-    expect(header.getAttribute('data-edge')).toBe('top')
-    const surfaces = header.querySelectorAll('.glass-float-bar, .glass-float, [class*="backdrop"]')
-    expect(surfaces).toHaveLength(0)
-    expect(header.querySelector('[data-mobile-session-tabs-row]')?.className).not.toMatch(/bg-|glass/)
+    const headers = document.querySelectorAll<HTMLElement>('[data-chat-mobile-header]')
+    expect(headers).toHaveLength(1)
+    const header = headers[0]
+    expect(within(header).getByText('Standup')).toBeTruthy()
+    expect(within(header).getByRole('button', { name: 'New chat' })).toBeTruthy()
+    expect(within(header).getByText('Working set').closest('[data-mobile-session-tabs-row]')).toBeTruthy()
   })
 
-  it('leaves the desktop pill tint only, because the scrim under it is the surface that blurs', () => {
+  it('puts the desktop actions in one pill: compose and more', () => {
     render(<ChatHeaderPills title="Standup" onBack={vi.fn()} onNew={vi.fn()} />)
-    const pill = document.querySelector<HTMLElement>('[data-chat-desktop-actions] > div')!
-    expect(pill.classList.contains('glass-tint')).toBe(true)
-    expect(pill.className).not.toMatch(/glass-float|backdrop/)
+    const actions = document.querySelector<HTMLElement>('[data-chat-desktop-actions]')!
+    expect(actions.children).toHaveLength(1)
+    expect(within(actions).getByRole('button', { name: 'New chat' })).toBeTruthy()
   })
 })
 

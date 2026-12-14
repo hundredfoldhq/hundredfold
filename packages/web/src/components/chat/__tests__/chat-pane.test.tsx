@@ -217,22 +217,23 @@ describe('ChatPane', () => {
     expect(onFocus).toHaveBeenCalledOnce()
   })
 
-  // glass-identity.css floats the composer over the transcript only where this attribute is set.
-  it('lets the composer float over a single plain transcript', () => {
+  // A single plain transcript marks its body (data-composer-float); the composer sits below it in flow, so the
+  // overlap the mark reserves is 0 (globals.css), but the mark is what tells the two layouts apart.
+  it('marks a single plain transcript as the composer\'s float region', () => {
     const { container } = renderPane()
 
     expect(container.querySelector('[data-chat-pane-body]')?.hasAttribute('data-composer-float')).toBe(true)
     expect(container.querySelector('[data-chat-multi-pane]')).toBeNull()
   })
 
-  it('keeps the composer flat beside other panes, and marks the pane so no glass control in it blurs', () => {
+  it('leaves the float mark off beside other panes, and marks the pane as one of several', () => {
     const { container } = renderPane({ multiPane: true })
 
     expect(container.querySelector('[data-chat-pane-body]')?.hasAttribute('data-composer-float')).toBe(false)
     expect(container.querySelector('[data-chat-multi-pane]')).toBeTruthy()
   })
 
-  it('keeps the composer flat under a terminal view, whose last rows it would cover', () => {
+  it('leaves the float mark off under a terminal view', () => {
     const { container } = renderPane({ viewMode: 'cli' })
 
     expect(container.querySelector('[data-chat-pane-body]')?.hasAttribute('data-composer-float')).toBe(false)

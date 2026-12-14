@@ -50,7 +50,7 @@ function Key({ label, pressed, onPress, wide, children }: {
       onClick={onPress}
       style={TARGET}
       className={cn(
-        "inline-flex items-center justify-center rounded-lg font-[family-name:var(--font-code)] text-[length:var(--text-footnote)] font-[var(--weight-semibold)] active:scale-[0.97]",
+        "inline-flex items-center justify-center rounded-[var(--radius-md)] font-[family-name:var(--font-code)] text-[length:var(--text-footnote)] font-[var(--weight-semibold)] active:scale-[0.97]",
         pressed ? "bg-[var(--accent)] text-[var(--accent-contrast)]" : "bg-[var(--fill-secondary)] text-[var(--text-primary)]",
         wide && "col-span-2",
       )}
@@ -137,7 +137,7 @@ export function PhoneConsole({ sessionId }: { sessionId: string }) {
   return (
     <div data-phone-console className="flex h-full min-h-0 flex-col bg-[var(--bg)]">
       <ConsoleDetails sessionId={sessionId} className="border-b border-[var(--separator)] px-4 pb-2 pt-[var(--cli-terminal-top-inset,0.75rem)]" />
-      <div className="mx-3 mt-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl [--cli-terminal-top-inset:0.5rem]">
+      <div className="mx-3 mt-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[var(--radius-xl)] [--cli-terminal-top-inset:0.5rem]">
         <Suspense fallback={<div style={{ flex: 1, minHeight: 0, background: "var(--bg)" }} />}>
           <CliTerminal ref={terminalRef} sessionId={sessionId} shell />
         </Suspense>

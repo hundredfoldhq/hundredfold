@@ -53,7 +53,7 @@ function SessionBody({ id, text, expanded, onToggle, error }: { id: string; text
           aria-expanded={expanded}
           aria-controls={id}
           onClick={onToggle}
-          className="mt-0.5 cursor-pointer rounded-[4px] border-none bg-transparent p-0 font-[inherit] text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--accent)] outline-none hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+          className="mt-0.5 cursor-pointer rounded border-none bg-transparent p-0 font-[inherit] text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--accent)] outline-none hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
         >
           {expanded ? 'Show less' : 'Show more'}
         </button>
@@ -123,7 +123,7 @@ export function InlineSessionMessage({
       data-comms-state={state}
       data-source-message-id={messageId}
     >
-      <div className="comm-row -ml-1.5 flex flex-col gap-[var(--space-1)] rounded-[8px] py-[var(--space-1)] pl-1.5 pr-2" role="group" aria-label={ariaLabel(sessionId ? sender.label : displayName, time)}>
+      <div className="comm-row -ml-1.5 flex flex-col gap-[var(--space-1)] rounded-[var(--radius-sm)] py-[var(--space-1)] pl-1.5 pr-2" role="group" aria-label={ariaLabel(sessionId ? sender.label : displayName, time)}>
         <SessionHeader sessionId={sessionId} displayName={displayName} employee={sender.employee || employee} icon={icon} verb={verb} badge={badge} error={error} time={time} />
         {text && <SessionBody id={`${state}-body-${messageId}`} text={text} expanded={expanded} onToggle={() => setExpanded(!expanded)} error={error} />}
       </div>

@@ -71,6 +71,7 @@ import { PRODUCT_NAME } from "@/lib/brand"
 import { hasTodosOpenIntent, todoBoardOpenIntent } from '@/lib/todos-tab-entry'
 import { setTodosTabFocused } from '@/lib/todos-tab-focus'
 import { NavSurfaceProvider } from '@/components/nav-surface'
+import { keyboardOnTabStrip } from '@/components/chat/strip-keyboard-focus'
 
 export default function ChatPageWrapper() {
   return (
@@ -427,8 +428,11 @@ function ChatPage() {
   // Auto-focus the input on any session change (sidebar click, tab switch,
   // keyboard nav, "+ New"). The bump lands after ChatPane has settled, so it
   // reaches the ChatInput whether the pane remounted or adopted the session.
+  // Not while the keyboard walks a tab strip: the arrows move from tab to tab,
+  // and a composer taking focus at each chat would end the walk.
   useEffect(() => {
     if (typeof window !== 'undefined' && !isTabLayoutWidth(window.innerWidth)) return
+    if (keyboardOnTabStrip(document.activeElement)) return
     if (preservePaneFocusRef.current) {
       const shouldPreserve = preservePaneFocusRef.current === selectedId
       preservePaneFocusRef.current = null
@@ -898,7 +902,7 @@ function ChatPage() {
     sessions: sessionsQuery.data, subscribe, onCloseAll: closeAllWorkspace,
   })
   // The phone's list view holds the chat list or, asked for by More's Consoles, the consoles list; a console's back returns to it.
-  const phoneConsoles = usePhoneConsoles({ mobile: viewport.mobile, onList: onMobileList, location, frontId: phone.frontId, sessions: sessionsQuery.data, showList: showPhoneList })
+  const phoneConsoles = usePhoneConsoles({ mobile: viewport.mobile, onList: onMobileList, location, navigationType, frontId: phone.frontId, sessions: sessionsQuery.data, showList: showPhoneList, showPane: showPhonePane })
   // The tab in front is no chat (a page, the Todos board, a file): its title is the tab's, and no chat's header actions apply.
   const frontIsDoc = viewport.mobile ? phone.frontDoc !== null : todosTabFocused(workingSet.split.layout)
   const todosFocused = viewport.mobile ? phone.frontDoc?.kind === 'todos' : todosTabFocused(workingSet.split.layout)
@@ -996,8 +1000,8 @@ function ChatPage() {
           // view clears them there and nowhere else (JIN-2; rule at the foot).
           data-floating-header={desktopMultiPane ? undefined : ''}
         >
-          {/* Single-pane content scrolls beneath the header scrim: a glass band from
-              lg up on a fine pointer, today's solid fade otherwise (glass-identity.css). */}
+          {/* Single-pane content scrolls beneath the header scrim: a solid fade in the
+              sheet's colour (globals.css, [data-chat-top-scrim]). */}
           {!desktopMultiPane && <div
             aria-hidden data-chat-top-scrim data-chat-scrim-flat={effectiveViewMode === 'cli' ? '' : undefined}
             className={cn(
@@ -1107,7 +1111,7 @@ function ChatPage() {
 
       {/* Mobile bottom tab bar — persistent nav on the chat-list screen; hidden on
           the thread (Apple hidesBottomBarWhenPushed: the composer owns the bottom). */}
-      {phone.showsBottomBar && <MobileTabBar />}
+      {phone.showsBottomBar && <MobileTabBar showing={phoneConsoles.shown ? 'consoles' : undefined} />}
 
       {showShortcutOverlay && (
         <ShortcutOverlay
@@ -1120,7 +1124,7 @@ function ChatPage() {
           and aligning scroll anchoring to the same offset. Driven by the shared
           token (pill height + gap + safe-area) so it auto-tracks notched devices —
           no fragile `:first-child` coupling or magic number. Content still scrolls
-          beneath the translucent scrim. A CLI or terminal view cannot scroll
+          beneath the fading scrim. A CLI or terminal view cannot scroll
           under it, so it starts below both (JIN-2): where the transcript's first
           message sits — this clearance plus its --chat-header-band — or the
           scrim's foot, whichever is lower (below lg the scrim outruns the band). */}

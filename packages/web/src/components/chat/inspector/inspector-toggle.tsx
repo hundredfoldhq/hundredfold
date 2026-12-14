@@ -34,7 +34,7 @@ export function InspectorToggle({ onOpen, topInset }: { onOpen: () => void; topI
     <div
       data-inspector-toggle
       data-pane-focus-preserving
-      className="flex w-10 shrink-0 flex-col items-center border-l border-[var(--separator)] bg-[var(--bg)] pt-1.5"
+      className="flex w-10 shrink-0 flex-col items-center border-l border-[var(--separator)] bg-surface pt-1.5"
       style={topInset ? { paddingTop: `calc(${topInset} + 6px)` } : undefined}
     >
       <Button variant="ghost" size="icon-sm" aria-label="Show the context inspector" title="Show the context inspector" onClick={onOpen}>

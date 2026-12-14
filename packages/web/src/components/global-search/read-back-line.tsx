@@ -1,7 +1,7 @@
 import type { GlobalSearchWire, QueryFacetWire } from "@/lib/search-api"
 
-const LINE = "flex flex-wrap items-center gap-[7px] px-5 pb-[13px] pl-[46px] text-[12.5px] text-[var(--text-quaternary)] max-[480px]:px-4 max-[480px]:pl-[42px]"
-const CHIP = "inline-flex items-center gap-[5px] rounded-[7px] px-2 py-[3px] text-[12px]"
+const LINE = "flex flex-wrap items-center gap-2 px-5 pb-3 pl-12 text-[12.5px] text-[var(--text-tertiary)] max-[480px]:px-4 max-[480px]:pl-11"
+const CHIP = "inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-2 py-1 text-[12px]"
 
 export interface ReadBackLineProps {
   parsed: GlobalSearchWire["parsed"]
@@ -18,7 +18,7 @@ function FacetChip({ facet, onRemove }: { facet: QueryFacetWire; onRemove: (face
       <span
         data-testid={`search-facet-${facet.kind}`}
         data-origin="token"
-        className={`${shared}bg-[var(--accent-fill)] text-[var(--accent)]`}
+        className={`${shared}bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)]`}
       >
         {facet.value}
       </span>
@@ -68,7 +68,7 @@ export function ReadBackLine({ parsed, onRemoveFacet, onToggleLiteral }: ReadBac
         onClick={onToggleLiteral}
         data-testid="search-literal-toggle"
         aria-pressed={parsed.literal}
-        className={`ml-auto ${CHIP} ${parsed.literal ? "bg-[var(--accent-fill)] text-[var(--accent)]" : "text-[var(--text-tertiary)]"}`}
+        className={`ml-auto ${CHIP} ${parsed.literal ? "bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)]" : "text-[var(--text-tertiary)]"}`}
       >
         {literalLabel}
         <kbd className="font-[family-name:var(--font-code)] text-[11px]">⌘⏎</kbd>
