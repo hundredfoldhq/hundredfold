@@ -25,7 +25,14 @@ QA diffs each route below, live, for status and response keys (department rule).
 | `GET /api/calendar/runs/:id` | | one run |
 
 `blocks[]`: `id, todoId, title, start, end, source, pinned, doneMin, deadlineState, private, reason`.
-`days[]`: `date, freeMin, plannedMin, loadPercent, level` (`ok`, `near`, `over`; FR-035).
+`days[]`: `date, freeMin, plannedMin, loadPercent, level` (`ok`, `near`, `over`; FR-035), for the
+days of the range inside the placement horizon.
+`busy[]`, one per occurrence: `id, title, start, end, allDay, repeat, bufferBeforeMin,
+bufferAfterMin, seriesStart, seriesEnd`. `overrides[]`: `date, kind, ranges, reason`.
+`atRisk[]`: `kind` (`deadline`, `unplaced`, `needs_estimate`, `conflict`), `todoId, title` and the
+kind's own fields (`state, shortfallMin, dueAt, reason`; `min, why`; `blockId, with`).
+`changedSinceSeen[]`: `kind` (`added`, `moved`, `removed`), `blockId, todoId, title, start, end,
+from, reason, actor, at`; it reaches back at most 14 days.
 `sync`: `connected, lastSyncAt, status, lastError` (FR-009). `changedSinceSeen`: the moved,
 added and removed blocks since `changes_seen_at` (FR-034); `POST /api/calendar/changes/seen`
 advances it.
@@ -70,16 +77,21 @@ routes and `company:changed` values) has `dueDateOnly` and `startDateOnly` besid
 
 ## Calendar edits
 
+A write answers with what it wrote and its new `version`, `{busy, version}`, `{override,
+version}`, `{schedule, version}` or `{block, version}` (the block with the `blocks[]` keys); a
+delete answers `{deleted: true, version}`. `replan-from-now` answers `{owner, released[], added,
+moved, removed}`. A block's version is its own; the others count the changes recorded for them.
+
 | Method and path | Body | Notes |
 |---|---|---|
 | `POST /api/calendar/busy` | `owner?, title, start, end, allDay?, repeat?, bufferBeforeMin?, bufferAfterMin?, reason?` | `201 {busy}`; triggers repair and a run request |
 | `PATCH /api/calendar/busy/:id` | any field, `reason?` | |
 | `DELETE /api/calendar/busy/:id` | `reason?` | |
 | `POST /api/calendar/time-off` | `owner?, from (date), to (date), reason?` | an all-day busy block |
-| `PUT /api/calendar/overrides/:date` | `owner?, kind, ranges?, reason?` | FR-029a |
-| `DELETE /api/calendar/overrides/:date` | | reset the day |
+| `PUT /api/calendar/overrides/:date` | `owner?, kind, ranges?, reason?` | FR-029a. `ranges` are `["HH:MM","HH:MM"]` pairs naming the parts of the day that stay **open** (a mask over every schedule): `start_later` takes one range ending `24:00`, `stop_early` one starting `00:00`, `off` none, `block` the open parts around what is blocked |
+| `DELETE /api/calendar/overrides/:date` | `owner?`, `reason?` (query or body) | reset the day; `404` when the date has none |
 | `POST /api/calendar/blocks` | `owner?, todoId, start, end, reason?` | a person-placed, pinned block |
-| `PATCH /api/calendar/blocks/:id` | `start?, end?, pinned?, doneMin?, reason?` | moving pins it |
+| `PATCH /api/calendar/blocks/:id` | `start?, end?, pinned?, doneMin?, reason?` | moving pins it unless `pinned: false` comes with it; `doneMin` moves the Todo's progress by the same amount. A `fixed` block can only be marked done (`409 calendar_fixed_block`) |
 | `DELETE /api/calendar/blocks/:id` | | |
 | `PUT /api/calendar/schedules/:id` | `name, timeZone?, weekly` | |
 | `DELETE /api/calendar/schedules/:id` | | `409` when Todos use it |
@@ -93,7 +105,10 @@ routes and `company:changed` values) has `dueDateOnly` and `startDateOnly` besid
 | `POST /api/calendar/runs` | `owner?, reason?` | `202 {runId}` or `200 {skipped: reason}`; when a run is in progress, `202 {followUp: true}` |
 | `POST /api/calendar/runs/:id/undo` | | `{restored[], notRestored[]}` |
 | `POST /api/calendar/replan-from-now` | `owner?, reason?` | FR-036: releases unfinished past blocks, repairs, requests a run |
-| `POST /api/calendar/day-load/:date/defer` | `owner?` | FR-035: moves the lowest-priority movable work to later days |
+| `POST /api/calendar/day-load/:date/defer` | `owner?, reason?` | FR-035: moves the lowest-priority movable work to later days. `{date, moved[], added[]}` |
+| `POST /api/calendar/changes/seen` | `owner?` | `{owner, seenAt}`; a person only (FR-034) |
+| `GET /api/work-items/:id/deadline-fixes` | | `todoId, deadlineState, riskReason, shortfallMin, fixes[], version` (FR-033). A fix is `{kind, state, shortfallMin}` plus what to send back: `move_deadline` `{dueAt, dateOnly}`, `make_hard`, `shorten_estimate` `{estimateMin}`, `free_block` `{busyId, title}` or `{blockId}`, `raise_priority` `{priority}`. Only fixes the placer checks to help are listed |
+| `POST /api/work-items/:id/deadline-fixes` | `kind` and that fix's fields | applies it and plans the calendar again; answers as the `GET`. The owner's choice: a session gets `403 calendar_fix_forbidden` |
 | `POST /api/calendar/changes/:id/undo` | | |
 
 ## Repeating Todos
