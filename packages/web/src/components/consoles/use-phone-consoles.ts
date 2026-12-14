@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { CONSOLES_SECTION } from "@/components/shell/shell-section"
-import { isTerminalSession } from "@/lib/terminal-session"
 import type { SessionDeleteOptions } from "@/components/chat/pane-session-actions"
 
 /** The history state of an address that asks the workspace for its consoles list: More's Consoles row, and the
@@ -26,8 +25,6 @@ export function consolesAsked(state: unknown): boolean {
   return (state as { section?: unknown } | null)?.section === CONSOLES_SECTION
 }
 
-type SessionRow = { id?: unknown; engine?: unknown; source?: unknown }
-
 export interface PhoneConsolesArgs {
   mobile: boolean
   /** The phone's list view is in front of the pane. */
@@ -37,7 +34,8 @@ export interface PhoneConsolesArgs {
   navigationType: string
   /** The tab in front. */
   frontId: string | null
-  sessions: ReadonlyArray<SessionRow> | undefined
+  /** Whether a session is a console, however far down the list it is (`useIsConsole`). */
+  isConsole: (sessionId: string) => boolean
   /** Puts the phone's list view in front of the pane. */
   showList: () => void
   /** Puts the pane in front of the list view. */
@@ -53,14 +51,10 @@ export interface PhoneConsoles {
   onBack: () => void
 }
 
-function isConsoleId(id: string, sessions: ReadonlyArray<SessionRow> | undefined): boolean {
-  return (sessions ?? []).some((session) => String(session.id ?? "") === id && isTerminalSession(session))
-}
-
 /** Whether an address's search names a console (`?session=<a console's id>`). */
-function namesConsole(search: string, sessions: ReadonlyArray<SessionRow> | undefined): boolean {
+function namesConsole(search: string, isConsole: (sessionId: string) => boolean): boolean {
   const id = new URLSearchParams(search).get("session")
-  return id !== null && isConsoleId(id, sessions)
+  return id !== null && isConsole(id)
 }
 
 /**
@@ -69,10 +63,10 @@ function namesConsole(search: string, sessions: ReadonlyArray<SessionRow> | unde
  * front goes back to it, under a "Consoles" back. Anything else shows the chat list: the header's back from a chat,
  * the bar's Chat (a bare address), and any way back to the list once the pane has been in front.
  */
-export function usePhoneConsoles({ mobile, onList, location, navigationType, frontId, sessions, showList, showPane }: PhoneConsolesArgs): PhoneConsoles {
+export function usePhoneConsoles({ mobile, onList, location, navigationType, frontId, isConsole, showList, showPane }: PhoneConsolesArgs): PhoneConsoles {
   const [asked, setAsked] = useState(() => consolesAsked(location.state))
-  const latest = useRef({ mobile, onList, location, navigationType, sessions, showList, showPane })
-  latest.current = { mobile, onList, location, navigationType, sessions, showList, showPane }
+  const latest = useRef({ mobile, onList, location, navigationType, isConsole, showList, showPane })
+  latest.current = { mobile, onList, location, navigationType, isConsole, showList, showPane }
   const landedRef = useRef(false)
   // The pane in front spends the ask: the next way back to the list chooses again. Declared before the address's
   // effect, so an address asking for the consoles while the pane is in front still wins.
@@ -82,7 +76,7 @@ export function usePhoneConsoles({ mobile, onList, location, navigationType, fro
   // history, so Forward lands on the console it left with the list still in front. A chat's address leaves the list
   // as it is, and the address the page loads on is no step (the page decides what it opens on).
   useEffect(() => {
-    const { mobile: phone, onList: listInFront, location: where, navigationType: how, sessions: rows, showList: show, showPane: pane } = latest.current
+    const { mobile: phone, onList: listInFront, location: where, navigationType: how, isConsole: consoleId, showList: show, showPane: pane } = latest.current
     const landed = landedRef.current
     landedRef.current = true
     if (consolesAsked(where.state)) {
@@ -90,12 +84,12 @@ export function usePhoneConsoles({ mobile, onList, location, navigationType, fro
       if (phone) show()
     } else if (where.pathname === "/" && !where.search) {
       setAsked(false)
-    } else if (phone && landed && how === "POP" && listInFront && namesConsole(where.search, rows)) {
+    } else if (phone && landed && how === "POP" && listInFront && namesConsole(where.search, consoleId)) {
       pane()
     }
   }, [location.key])
 
-  const frontIsConsole = useMemo(() => frontId !== null && isConsoleId(frontId, sessions), [frontId, sessions])
+  const frontIsConsole = useMemo(() => frontId !== null && isConsole(frontId), [frontId, isConsole])
   const showConsoles = useCallback(() => { setAsked(true); showList() }, [showList])
   const onBack = useCallback(() => { setAsked(false); showList() }, [showList])
   const backTo = useMemo(

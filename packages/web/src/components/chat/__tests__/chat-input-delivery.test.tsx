@@ -40,14 +40,24 @@ describe('composer delivery choice while a turn runs', () => {
     expect(screen.getByRole('button', { name: 'Send now' }).getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('Alt+Enter flips the standing choice for one send', async () => {
+  it('Alt+Enter sends with the selected delivery, the same as Enter', async () => {
     const onSend = vi.fn().mockResolvedValue(true)
     render(<ChatInput {...props} sessionId="s1" onSend={onSend} />)
 
     typeAndEnter('just this once', { altKey: true })
-
-    await waitFor(() => expect(onSend).toHaveBeenCalledWith('just this once', undefined, true))
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith('just this once', undefined, false))
     expect(screen.getByRole('button', { name: 'Queue' }).getAttribute('aria-pressed')).toBe('true')
+
+    onSend.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Send now' }))
+    typeAndEnter('and this', { altKey: true })
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith('and this', undefined, true))
+    expect(screen.getByRole('button', { name: 'Send now' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('does not show an Alt+Enter hint', () => {
+    render(<ChatInput {...props} sessionId="s1" onSend={vi.fn()} />)
+    expect(screen.queryByText(/Alt\+Enter/i)).toBeNull()
   })
 
   it('the placeholder says what Enter will do', () => {

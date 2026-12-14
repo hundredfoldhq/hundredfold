@@ -10,7 +10,7 @@ import { useChatDraft } from './use-chat-draft'
 import { isCoarsePointer } from '@/lib/terminal-input'
 import { Clock, Send, X } from '@/components/ui/icon'
 import { SEND_BUTTON_HINT, SEND_BUTTON_LABEL, sendButtonMode, type SendButtonMode } from './send-button-mode'
-import { deliveryForSend, readSendDelivery, writeSendDelivery, type SendDelivery } from './send-delivery'
+import { readSendDelivery, writeSendDelivery, type SendDelivery } from './send-delivery'
 
 interface Employee {
   name: string
@@ -179,7 +179,7 @@ export function ChatInput({
   const [commandIndex, setCommandIndex] = useState(0)
   const [pendingAttachments, setPendingAttachments] = useState<MediaAttachment[]>([])
   // While a turn runs, a sent message either waits for it or cuts it off.
-  // The standing choice is remembered; Alt+Enter flips it for one send.
+  // The standing choice is remembered across sessions.
   const [sendDelivery, setSendDelivery] = useState<SendDelivery>(() => readSendDelivery(typeof localStorage === 'undefined' ? null : localStorage))
   useEffect(() => { writeSendDelivery(typeof localStorage === 'undefined' ? null : localStorage, sendDelivery) }, [sendDelivery])
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -403,7 +403,7 @@ export function ChatInput({
       // keyboard docked to a tablet is honoured as soon as the pointer changes.
       if (isCoarsePointer()) return
       e.preventDefault()
-      handleSubmit(e.altKey)
+      handleSubmit()
     }
   }
 
@@ -456,8 +456,8 @@ export function ChatInput({
   }
   sendTextRef.current = sendText
 
-  function handleSubmit(flipDelivery = false) {
-    void sendText(value, pendingAttachments, deliveryForSend(sendDelivery, flipDelivery))
+  function handleSubmit() {
+    void sendText(value, pendingAttachments)
   }
 
   async function handleFileAttach(e: React.ChangeEvent<HTMLInputElement>) {
@@ -625,7 +625,6 @@ export function ChatInput({
               </button>
             ))}
             </span>
-            <span className="hidden text-[length:var(--text-caption2)] text-[var(--text-quaternary)] sm:inline">Alt+Enter flips</span>
           </div>
         )}
         {/* Textarea */}
