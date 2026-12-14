@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom'
-import { Calendar } from '@/components/ui/icon'
+import { Calendar, ChevronRight } from '@/components/ui/icon'
 import { Button } from '@/components/ui/button'
 import { openTabFromLink } from '@/components/nav-surface'
 import { CALENDAR_TAB_HREF } from '@/lib/todos-tab-entry'
@@ -26,7 +26,8 @@ export function CalendarSidebar() {
         <Button asChild variant="secondary" className="w-full">
           <Link to={CALENDAR_TAB_HREF} onClick={(event) => openTabFromLink(event, () => void navigate('/calendar'))} aria-label="View all: open the Calendar tab">
             <Calendar aria-hidden />
-            View all
+            <span className="flex-1 text-center">View all</span>
+            <ChevronRight aria-hidden />
           </Link>
         </Button>
       </footer>

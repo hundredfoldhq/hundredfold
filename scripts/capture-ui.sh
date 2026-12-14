@@ -78,6 +78,10 @@ fi
 if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && { [[ $# -eq 0 ]] || printf '%s\n' "$@" | grep -Eq '^(skills|skill-detail|cron|cron-detail|notes|notes-editor|hooks)$'; }; then
   export HUNDREDFOLD_CAPTURE_SEED_PAGES=1
 fi
+# The calendar screens read a sandbox with the calendar on (seed-calendar.mjs); every other screen keeps it off.
+if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && printf '%s\n' "$@" | grep -Eq '^calendar-(side|tab|phone|more)$'; then
+  export HUNDREDFOLD_CAPTURE_SEED_CALENDAR=1
+fi
 "$NODE_BIN" "$CAPTURE_DIR/seed.mjs" db "$SANDBOX_HOME" "$REPO"
 STARTED=1
 env HOME="$HOST_HOME" HUNDREDFOLD_REPO="$REPO" "$HELPER" start "$INSTANCE"
