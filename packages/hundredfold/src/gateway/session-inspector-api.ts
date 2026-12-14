@@ -80,7 +80,13 @@ function linkedTodos(session: Session, visible: (item: WorkItem) => boolean): Se
   const linked = session.workItemId ? getWorkItem(session.workItemId) : undefined;
   const isMain = linked && toWorkItemLinkRole(session.workItemRole) === "execute" && visible(linked);
   const main = isMain ? linked : undefined;
+  // The current link always counts, even with no event behind it (a link written before events were kept).
+  const ids = [...(linked && !isMain ? [linked.id] : []), ...linkEventTodoIds(session.id)];
+  return { main: main ? todoOf(main) : null, others: otherTodos(session.id, ids, main?.id, visible) };
+}
 
+/** The Todos whose link or delegation events name this session, newest first. */
+function linkEventTodoIds(sessionId: string): string[] {
   // `instr` before `json_extract`: a cheap filter, so only this session's rows are parsed.
   const rows = initDb().prepare(`
     SELECT work_item_id AS id, MAX(created_at) AS at, MAX(rowid) AS seq FROM work_item_events
@@ -89,24 +95,53 @@ function linkedTodos(session: Session, visible: (item: WorkItem) => boolean): Se
       AND CASE WHEN json_valid(detail) THEN json_extract(detail, '$.sessionId') END = ?
     GROUP BY work_item_id
     ORDER BY at DESC, seq DESC
-  `).all(session.id, session.id) as Array<{ id: string; at: string; seq: number }>;
+  `).all(sessionId, sessionId) as Array<{ id: string; at: string; seq: number }>;
+  return rows.map((row) => row.id);
+}
 
-  // The current link always counts, even with no event behind it (a link written before events were kept).
-  const ids = [...(linked && !isMain ? [linked.id] : []), ...rows.map((row) => row.id)];
+/** `ids` as Todos, once each and in order, without main, hidden ones or ones the session was detached from. */
+function otherTodos(
+  sessionId: string,
+  ids: string[],
+  mainId: string | undefined,
+  visible: (item: WorkItem) => boolean,
+): InspectorTodo[] {
   const others: InspectorTodo[] = [];
-  const seen = new Set(main ? [main.id] : []);
+  const seen = new Set(mainId ? [mainId] : []);
   for (const id of ids) {
     if (others.length >= INSPECTOR_OTHER_TODOS_MAX) break;
     if (seen.has(id)) continue;
     seen.add(id);
     const item = getWorkItem(id);
-    if (!item || !visible(item) || isDetachedFromTodo(session.id, item.id)) continue;
+    if (!item || !visible(item) || isDetachedFromTodo(sessionId, item.id)) continue;
     others.push(todoOf(item));
   }
-  return { main: main ? todoOf(main) : null, others };
+  return others;
 }
 
 const FILE_URL = /^\/api\/files\/[A-Za-z0-9_-]{1,128}$/;
+
+/** One media entry as an attachment, or null when it is not a file the gateway serves. */
+function attachmentOf(entry: Record<string, unknown> | null | undefined): InspectorAttachment | null {
+  const url = typeof entry?.url === "string" ? entry.url : "";
+  if (!entry || !FILE_URL.test(url)) return null;
+  return {
+    name: typeof entry.name === "string" && entry.name ? entry.name : "File",
+    url,
+    kind: entry.type === "image" ? "image" : "file",
+    size: typeof entry.size === "number" && Number.isFinite(entry.size) ? entry.size : null,
+  };
+}
+
+/** A message's stored media column as a list of entries; empty when it does not parse as one. */
+function mediaEntries(raw: string): Array<Record<string, unknown>> {
+  try {
+    const media: unknown = JSON.parse(raw);
+    return Array.isArray(media) ? (media as Array<Record<string, unknown>>) : [];
+  } catch {
+    return [];
+  }
+}
 
 /** The files uploaded into the session (attached to the messages sent to it), newest first, once each. */
 function uploadedAttachments(sessionId: string): InspectorAttachment[] {
@@ -117,22 +152,11 @@ function uploadedAttachments(sessionId: string): InspectorAttachment[] {
   `).all(sessionId) as Array<{ media: string }>;
   const out: InspectorAttachment[] = [];
   const seen = new Set<string>();
-  for (const row of rows) {
-    let media: unknown;
-    try { media = JSON.parse(row.media); } catch { continue; }
-    if (!Array.isArray(media)) continue;
-    for (const entry of media as Array<Record<string, unknown>>) {
-      const url = typeof entry?.url === "string" ? entry.url : "";
-      if (!FILE_URL.test(url) || seen.has(url)) continue;
-      seen.add(url);
-      out.push({
-        name: typeof entry.name === "string" && entry.name ? entry.name : "File",
-        url,
-        kind: entry.type === "image" ? "image" : "file",
-        size: typeof entry.size === "number" && Number.isFinite(entry.size) ? entry.size : null,
-      });
-      if (out.length >= INSPECTOR_ATTACHMENTS_MAX) return out;
-    }
+  for (const attachment of rows.flatMap((row) => mediaEntries(row.media).map(attachmentOf))) {
+    if (!attachment || seen.has(attachment.url)) continue;
+    seen.add(attachment.url);
+    out.push(attachment);
+    if (out.length >= INSPECTOR_ATTACHMENTS_MAX) break;
   }
   return out;
 }
