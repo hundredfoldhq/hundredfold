@@ -1033,7 +1033,12 @@ h1, h2, h3, h4, h5, h6 {
  * (keyboard only) round the whole card, as it did when the card itself held focus. */
 [data-board-card]:has([data-board-card-open]:focus-visible) {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+}
+/* Its offset is layered like the shared rings' below, so a utility can still move it. */
+@layer components {
+  [data-board-card]:has([data-board-card-open]:focus-visible) {
+    outline-offset: 2px;
+  }
 }
 /* What on a card carries a native tooltip sits above the title's stretched hit area, or that layer takes the hover and
  * the tooltip never shows. A click on it bubbles to the card, which opens the Todo (card.tsx). */
