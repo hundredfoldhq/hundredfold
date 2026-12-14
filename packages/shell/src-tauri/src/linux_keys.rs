@@ -34,7 +34,7 @@ pub fn install<R: Runtime>(window: &WebviewWindow<R>) {
         if !is_previous_tab_chord(*event.keyval(), state) {
             return glib::Propagation::Proceed;
         }
-        match shortcuts::shortcut_for_menu_id("tab:prev-tab-ctrl") {
+        match shortcuts::shortcut_for_menu_id("cmd:prev-tab-ctrl") {
             Some(shortcut) => {
                 if let Err(error) = target.eval(&shortcuts::dispatch_script(shortcut)) {
                     eprintln!("The page could not be reached: {error}");

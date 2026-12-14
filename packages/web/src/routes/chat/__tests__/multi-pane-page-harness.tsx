@@ -84,9 +84,22 @@ vi.mock('@/hooks/use-gateway', () => ({
   }),
 }))
 
-vi.mock('@/components/page-layout', () => ({
-  PageLayout: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}))
+// The shell reduced to what the page reacts to: the app's one keyboard dispatcher and the commands the shell owns,
+// which is where the page's shortcuts are read now (components/page-layout.tsx mounts them in the real app).
+vi.mock('@/components/page-layout', async () => {
+  const { SearchOverlayProvider } = await import('@/components/search-overlay-context')
+  const { CommandDispatcher } = await import('@/components/command-dispatcher')
+  const { AppCommands } = await import('@/components/app-commands')
+  return {
+    PageLayout: ({ children }: { children: React.ReactNode }) => (
+      <SearchOverlayProvider>
+        <CommandDispatcher />
+        <AppCommands />
+        {children}
+      </SearchOverlayProvider>
+    ),
+  }
+})
 
 /** The sidebar reduced to what the route reacts to: the loaded session list it
  *  primes the newest chat from, the computed order the pane suites navigate by,

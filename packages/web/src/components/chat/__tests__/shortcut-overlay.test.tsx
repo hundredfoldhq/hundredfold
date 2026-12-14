@@ -1,33 +1,39 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { ShortcutOverlay } from '../shortcut-overlay'
-import type { ShortcutDef } from '@/hooks/use-keyboard-shortcuts'
+import { COMMAND_CATALOG, keybindingsFor, type AvailableCommand, type CommandId } from '@/lib/commands'
 
-const shortcuts: ShortcutDef[] = [
-  { key: 'j', category: 'Navigation', description: 'Next session', action: vi.fn() },
-  { key: 'k', category: 'Navigation', description: 'Previous session', action: vi.fn() },
-  { key: 'n', category: 'Actions', description: 'New chat', action: vi.fn() },
-  { key: 'w', modifiers: ['meta'], category: 'Actions', description: 'Close tab', action: vi.fn() },
-  { key: '?', category: 'Help', description: 'Toggle shortcuts', action: vi.fn() },
-  { key: 'x', category: 'Actions', description: 'Disabled one', action: vi.fn(), enabled: false },
+/** A live command for a catalog id, with this host's keys, as the registry lists it. */
+function live(id: CommandId, host: 'desktop' | 'web' = 'web'): AvailableCommand {
+  const meta = COMMAND_CATALOG.find(candidate => candidate.id === id)!
+  return { meta, keybindings: keybindingsFor(meta, host), run: vi.fn() }
+}
+
+const commands: AvailableCommand[] = [
+  live('next-session'),
+  live('prev-session'),
+  live('new-chat'),
+  live('close-tab'),
+  live('keyboard-shortcuts'),
+  live('open-todos'),
 ]
 
 describe('ShortcutOverlay', () => {
   it('renders category headings', () => {
-    render(<ShortcutOverlay shortcuts={shortcuts} onClose={vi.fn()} />)
+    render(<ShortcutOverlay commands={commands} onClose={vi.fn()} />)
     expect(screen.getByText('Navigation')).toBeTruthy()
     expect(screen.getByText('Actions')).toBeTruthy()
     expect(screen.getByText('Help')).toBeTruthy()
   })
 
-  it('renders shortcut descriptions', () => {
-    render(<ShortcutOverlay shortcuts={shortcuts} onClose={vi.fn()} />)
-    expect(screen.getByText('Next session')).toBeTruthy()
-    expect(screen.getByText('New chat')).toBeTruthy()
+  it('renders command titles', () => {
+    render(<ShortcutOverlay commands={commands} onClose={vi.fn()} />)
+    expect(screen.getByText('Next Session')).toBeTruthy()
+    expect(screen.getByText('New Chat')).toBeTruthy()
   })
 
   it('renders key badges with uppercase letters', () => {
-    render(<ShortcutOverlay shortcuts={shortcuts} onClose={vi.fn()} />)
+    render(<ShortcutOverlay commands={commands} onClose={vi.fn()} />)
     expect(screen.getByText('J')).toBeTruthy()
     expect(screen.getByText('K')).toBeTruthy()
     expect(screen.getByText('N')).toBeTruthy()
@@ -35,7 +41,7 @@ describe('ShortcutOverlay', () => {
 
   it('renders Ctrl for the primary modifier on Windows and Linux', () => {
     vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Win32')
-    render(<ShortcutOverlay shortcuts={shortcuts} onClose={vi.fn()} />)
+    render(<ShortcutOverlay commands={commands} onClose={vi.fn()} />)
     expect(screen.getByText('Ctrl+W')).toBeTruthy()
     expect(screen.queryByText('⌘W')).toBeNull()
     vi.restoreAllMocks()
@@ -43,23 +49,42 @@ describe('ShortcutOverlay', () => {
 
   it('renders modifier symbols', () => {
     vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel')
-    render(<ShortcutOverlay shortcuts={shortcuts} onClose={vi.fn()} />)
+    render(<ShortcutOverlay commands={commands} onClose={vi.fn()} />)
     const badges = screen.getAllByText((_, el) => el?.textContent?.includes('⌘') ?? false)
     expect(badges.length).toBeGreaterThan(0)
+    vi.restoreAllMocks()
   })
 
-  it('hides disabled shortcuts', () => {
-    render(<ShortcutOverlay shortcuts={shortcuts} onClose={vi.fn()} />)
-    expect(screen.queryByText('Disabled one')).toBeNull()
+  it('shows every key a command has on this host, a chord as its keys in turn', () => {
+    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Linux x86_64')
+    render(<ShortcutOverlay commands={commands} onClose={vi.fn()} />)
+    const row = screen.getAllByText('Keyboard Shortcuts', { selector: 'span.pt-0\\.5' })[0].parentElement!
+    expect([...row.querySelectorAll('kbd')].map(kbd => kbd.textContent)).toEqual(['?', 'Ctrl+K Ctrl+S'])
+    vi.restoreAllMocks()
+  })
+
+  it('shows the desktop\'s keys in the desktop app and the web\'s in a browser', () => {
+    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Linux x86_64')
+    const { unmount } = render(<ShortcutOverlay commands={[live('quick-open', 'desktop')]} onClose={vi.fn()} />)
+    expect(screen.getByText('Ctrl+P')).toBeTruthy()
+    unmount()
+    render(<ShortcutOverlay commands={[live('quick-open', 'web')]} onClose={vi.fn()} />)
+    expect(screen.getByText('Ctrl+K')).toBeTruthy()
+    vi.restoreAllMocks()
+  })
+
+  it('leaves out a command with no key on this host', () => {
+    render(<ShortcutOverlay commands={commands} onClose={vi.fn()} />)
+    expect(screen.queryByText('Open Todos')).toBeNull()
   })
 
   it('has keyboard shortcuts heading', () => {
-    render(<ShortcutOverlay shortcuts={shortcuts} onClose={vi.fn()} />)
-    expect(screen.getByText('Keyboard Shortcuts')).toBeTruthy()
+    render(<ShortcutOverlay commands={commands} onClose={vi.fn()} />)
+    expect(screen.getAllByText('Keyboard Shortcuts').length).toBeGreaterThan(0)
   })
 
   it('has correct aria attributes', () => {
-    render(<ShortcutOverlay shortcuts={shortcuts} onClose={vi.fn()} />)
+    render(<ShortcutOverlay commands={commands} onClose={vi.fn()} />)
     const el = screen.getByRole('complementary')
     expect(el).toBeTruthy()
     expect(el.getAttribute('aria-label')).toBe('Keyboard shortcuts')

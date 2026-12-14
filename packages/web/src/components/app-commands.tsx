@@ -1,0 +1,49 @@
+import { useInRouterContext, useNavigate } from "react-router-dom"
+import { useOpenTodosTab } from "@/components/chat/file-open-context"
+import { ShortcutOverlay } from "@/components/chat/shortcut-overlay"
+import { openSearchResult } from "@/components/global-search/static-pages"
+import { closeShortcutOverlay, toggleShortcutOverlay, useShortcutOverlayOpen } from "@/lib/shortcut-overlay-store"
+import { useAvailableCommands, useRegisterCommands } from "@/lib/commands"
+import { useSearchOverlay } from "./search-overlay-context"
+
+/**
+ * The commands that belong to the app shell, not to a page: the palette's two doors, the shortcut card,
+ * reload, and the two places any page can send you (Settings, Todos). Page-owned commands are registered by
+ * their page; the registration mounted last wins an id, so a page may refine one of these.
+ */
+export function AppCommands() {
+  // Unit-rendered shells have no router: they get the commands that need none.
+  const routed = useInRouterContext()
+  return (
+    <>
+      <ShellCommands />
+      {routed && <RoutedCommands />}
+    </>
+  )
+}
+
+function ShellCommands() {
+  const { isOpen, openSearch, closeSearch } = useSearchOverlay()
+  const overlayOpen = useShortcutOverlayOpen()
+  const commands = useAvailableCommands()
+  useRegisterCommands({
+    'show-commands': { run: () => openSearch({ mode: "commands" }) },
+    // Quick open toggles, as the old Mod+K did: the key that opened the palette closes it.
+    'quick-open': { run: () => { if (isOpen) closeSearch(); else openSearch({ mode: "quick" }) } },
+    'keyboard-shortcuts': { run: toggleShortcutOverlay },
+    'close-overlay': { run: closeShortcutOverlay, enabled: overlayOpen },
+    'reload-window': { run: () => window.location.reload() },
+  })
+  return overlayOpen ? <ShortcutOverlay commands={commands} onClose={closeShortcutOverlay} /> : null
+}
+
+function RoutedCommands() {
+  const navigate = useNavigate()
+  const openTodosTab = useOpenTodosTab()
+  useRegisterCommands({
+    'open-settings': { run: () => openSearchResult("/settings", { openTodosTab, navigate }) },
+    // In the chat page the Todos tab opens in place; elsewhere it is the page.
+    'open-todos': { run: () => openSearchResult("/todos", { openTodosTab, navigate }) },
+  })
+  return null
+}

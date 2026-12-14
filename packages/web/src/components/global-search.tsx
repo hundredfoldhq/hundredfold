@@ -17,6 +17,7 @@ import { useCommandMode } from "./global-search/use-command"
 import { useGlobalSearch } from "./global-search/use-global-search"
 import { useSearchKeyboard } from "./global-search/use-search-keyboard"
 import { openSearchResult } from "./global-search/static-pages"
+import type { SearchMode } from "./search-overlay-context"
 import { useTodoWorkbench } from "./global-search/use-todo-workbench"
 import { activatePrimary, commandFor, parseCommand, type Verb } from "./global-search/verbs"
 import { PRODUCT_NAME } from "@/lib/brand"
@@ -49,9 +50,13 @@ export interface GlobalSearchProps {
   initialScope?: SearchKind
   /** Seeds the field, so the keystroke that opened the palette is not lost. */
   initialQuery?: string
+  /** Which way it was asked for: Quick Open, or the command list (whose seed is `>`). */
+  initialMode?: SearchMode
+  /** Told when the palette closes itself (Escape, a click outside, a pick), so the shell knows it is not showing. */
+  onClosed?: () => void
 }
 
-export function GlobalSearch({ initialOpen = false, initialScope, initialQuery }: GlobalSearchProps) {
+export function GlobalSearch({ initialOpen = false, initialScope, initialQuery, onClosed }: GlobalSearchProps) {
   const { settings } = useSettings()
   const portalName = settings.portalName ?? PRODUCT_NAME
   const [open, setOpen] = useState(initialOpen)
@@ -69,17 +74,8 @@ export function GlobalSearch({ initialOpen = false, initialScope, initialQuery }
     setQuery("")
     setLiteral(false)
     setScope(initialScope)
-  }, [initialScope])
-
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (!(e.metaKey || e.ctrlKey) || e.key !== "k") return
-      e.preventDefault()
-      changeOpen(!open)
-    }
-    window.addEventListener("keydown", handleKeyDown)
-    return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [open, changeOpen])
+    onClosed?.()
+  }, [initialScope, onClosed])
 
   useEffect(() => { if (open) setRecents(loadRecent()) }, [open])
 
