@@ -19,8 +19,8 @@ use crate::{
     },
     diag_debug, diag_info, diag_warn,
     protocol::{
-        clean_issue_detail, playback_issue_kind, ClientFrame, GatewayFrame, Mode, Onset,
-        OUTPUT_SAMPLE_RATE, PROTOCOL_VERSION,
+        clean_issue_detail, decision_reply_word, playback_issue_kind, valid_decision_id, ClientFrame,
+        GatewayFrame, Mode, Onset, OUTPUT_SAMPLE_RATE, PROTOCOL_VERSION,
     },
 };
 
@@ -194,6 +194,11 @@ pub enum Input {
     },
     Ptt {
         down: bool,
+    },
+    /// A tap on the decision confirmation's Yes, No or Cancel (`reply` is `yes`, `no` or `cancel`).
+    DecisionReply {
+        decision_id: String,
+        reply: String,
     },
     /// The user (or the system) asked to end voice mode.
     Stop {
@@ -1178,6 +1183,26 @@ impl Session {
                     .to_json(),
                 )]
             }
+            Input::DecisionReply { decision_id, reply } => {
+                // A tap is for the connection it was drawn on: while one is being got back there is nothing to
+                // send it on, and the gateway tells the page where the decision stands once it is back.
+                let Some(reply) = decision_reply_word(&reply) else {
+                    return Vec::new();
+                };
+                if self.phase != Phase::Running
+                    || self.reconnect.is_some()
+                    || !valid_decision_id(&decision_id)
+                {
+                    return Vec::new();
+                }
+                diag_info!(
+                    "event=decision_reply run={} reply={reply} t_ms={now_ms}",
+                    self.run_id
+                );
+                vec![Action::SendText(
+                    ClientFrame::DecisionReply { decision_id, reply }.to_json(),
+                )]
+            }
             Input::Ptt { down } => {
                 // While the connection is being got back the button is only remembered: the new connection
                 // is told on its `ready` if it is still held.
@@ -1782,6 +1807,53 @@ mod tests {
         );
         // Capture still flows: the frame did not pause, mute or stop anything.
         assert_eq!(session.handle(Input::Capture(vec![7; UP_FRAME_BYTES]), 2).len(), 1);
+    }
+
+    #[test]
+    fn a_decision_tap_is_sent_to_the_gateway_as_a_decision_reply_in_either_mode() {
+        for mode in [Mode::HandsFree, Mode::PushToTalk] {
+            let mut session = running(mode);
+            for reply in ["yes", "no", "cancel"] {
+                let sent = session.handle(
+                    Input::DecisionReply {
+                        decision_id: "dec_000000000001".into(),
+                        reply: reply.into(),
+                    },
+                    1,
+                );
+                assert_eq!(
+                    texts(&sent),
+                    vec![format!(
+                        r#"{{"type":"decision_reply","decisionId":"dec_000000000001","reply":"{reply}"}}"#
+                    )]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_decision_tap_that_cannot_be_sent_is_dropped_not_queued() {
+        let tap = |id: &str, reply: &str| Input::DecisionReply {
+            decision_id: id.into(),
+            reply: reply.into(),
+        };
+        // Before the gateway said ready there is no call to answer on.
+        let mut early = Session::new(Mode::HandsFree);
+        early.handle(Input::SocketOpened, 0);
+        assert!(early.handle(tap("dec_000000000001", "yes"), 0).is_empty());
+        // Nothing but the three words and a plain id is ever put in a frame.
+        let mut session = running(Mode::HandsFree);
+        for (id, reply) in [
+            ("dec_000000000001", "send it now"),
+            ("dec_000000000001", "Yes"),
+            ("", "yes"),
+            ("dec_1\"}", "yes"),
+        ] {
+            assert!(session.handle(tap(id, reply), 1).is_empty());
+        }
+        // While the connection is being got back there is nothing to send it on, and it is not held for the new one.
+        lost(&mut session, None, 0);
+        assert!(session.handle(tap("dec_000000000001", "yes"), 2).is_empty());
     }
 
     #[test]
