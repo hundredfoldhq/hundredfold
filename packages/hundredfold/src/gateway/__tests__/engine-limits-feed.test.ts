@@ -49,6 +49,23 @@ async function settled(feed: EngineLimitsFeed, employees: Employee[] = []) {
   });
 }
 
+describe("which engines are answered for", () => {
+  it("is the configured set with its accounts and logins, or the one engine asked for by name", async () => {
+    const sources = fakes();
+    const feed = new EngineLimitsFeed(sources);
+    feed.read(config);
+    const all = await settled(feed);
+    expect(Object.keys(all.engines)).toEqual(["claude", "codex"]);
+    expect(all.accounts).toBeUndefined();
+    expect(sources.engine.mock.calls.map(([, name]) => name)).toEqual(["claude", "codex"]);
+
+    const one = feed.read(config, { engine: "grok" });
+    expect(Object.keys(one.engines)).toEqual(["grok"]);
+    expect(one.logins).toEqual([]);
+    expect(feed.read(config, { engine: "nonesuch" }).engines.nonesuch).toMatchObject({ unsupportedReason: "Unknown engine." });
+  });
+});
+
 describe("a slow collector", () => {
   it("never delays an answer, and only its own card says it is loading", async () => {
     const sources = fakes({ engine: async (_config, name) => (name === "codex" ? never() : reading(name)) });
