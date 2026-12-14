@@ -67,6 +67,12 @@ export function useNewChatTabHandlers(workingSet: SplitWorkingSet, onSessionCrea
   }), [onSessionCreated, remove, split.close])
 }
 
+/** The query of the chat route, whose `open` and `employee` parameters are links to it; any other page's query
+ *  is that page's own (a page tab's filters), and names nothing here. */
+function chatRouteSearch(location: { pathname: string; search: string }): string {
+  return location.pathname === '/' ? location.search : ''
+}
+
 /**
  * The ?employee=<name> deep link: an INTENT (compose to that employee), not a location, so it is
  * consumed once and does not re-fire or stick. ?session= is never consumed: it IS the selection, and
@@ -77,15 +83,18 @@ export function useNewChatTabHandlers(workingSet: SplitWorkingSet, onSessionCrea
  */
 export function useEmployeeDeepLink(contactEmployee: (name: string) => void, waitForLayout: boolean) {
   const [searchParams, setSearchParams] = useSearchParams()
+  const onChatRoute = useLocation().pathname === '/'
   const [linked, setLinked] = useState<string | null>(null)
   useEffect(() => {
+    // Another page's query is that page's own (a tab's filters), never a link to the chat route.
+    if (!onChatRoute) return
     const link = resolveDeepLink(searchParams)
     if (link?.kind !== 'employee') return
     setLinked(link.name)
     const next = new URLSearchParams(searchParams)
     next.delete('employee')
     setSearchParams(next, { replace: true })
-  }, [searchParams, setSearchParams])
+  }, [onChatRoute, searchParams, setSearchParams])
   useEffect(() => {
     if (!linked || waitForLayout) return
     setLinked(null)
@@ -105,7 +114,7 @@ export function useTodosOpenIntent(open: () => boolean, ready: boolean, failed =
   const location = useLocation()
   const navigate = useNavigate()
   const consumed = useRef(false)
-  const intent = hasTodosOpenIntent(location.search)
+  const intent = hasTodosOpenIntent(chatRouteSearch(location))
   useEffect(() => {
     if (!intent) consumed.current = false
     if (!intent || consumed.current) return
@@ -130,7 +139,7 @@ export function useViewOpenIntent(open: (file: GatewayFileRef) => boolean, ready
   const navigate = useNavigate()
   const [held, setHeld] = useState<{ file: GatewayFileRef | null } | null>(null)
   const taken = useRef<string | null>(null)
-  const key = hasViewOpenParam(location.search) ? location.search : null
+  const key = hasViewOpenParam(chatRouteSearch(location)) ? location.search : null
   useEffect(() => {
     if (key === null || taken.current === key) {
       if (key === null) taken.current = null
@@ -171,8 +180,8 @@ export function useTodoBoardOpenIntent({ open, ready, mobile, failed = false }: 
   const location = useLocation()
   const navigate = useNavigate()
   const consumed = useRef<string | null>(null)
-  const todoId = todoBoardOpenIntent(location.search)
-  const stray = todoId === null && hasTodoBoardOpenParam(location.search)
+  const todoId = todoBoardOpenIntent(chatRouteSearch(location))
+  const stray = todoId === null && hasTodoBoardOpenParam(chatRouteSearch(location))
   useEffect(() => {
     if (stray) {
       void navigate({ pathname: location.pathname, search: withoutOpenIntent(location.search), hash: location.hash }, { replace: true, state: location.state })

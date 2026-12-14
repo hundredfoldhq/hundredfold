@@ -4,6 +4,7 @@ import { fileTabTitle, parseFileTabId } from './file-tab'
 import { parseSubagentTabId, subagentTabTitle } from './subagent-tab'
 import { parseViewTabId, viewTabTitle } from './view-tab'
 import { isNewChatTabId, isTodosTabId, parseTodoBoardTabId, parseTodoTabId, TODOS_TAB_TITLE } from './tab-kind'
+import { isAppTabId, tabTitle } from '@/components/shell/tabs/registry'
 
 /** What the strip shows for one session; supplied by whoever knows the session list. */
 export interface PaneTabSession {
@@ -50,6 +51,7 @@ function paneTabItemsOf(group: LayoutGroup, lookup: PaneTabSessionLookup): PaneT
     if (view) return { id: sessionId, kind: 'view', title: viewTabTitle(view) }
     if (isTodosTabId(sessionId)) return { id: sessionId, kind: 'todos', title: TODOS_TAB_TITLE }
     if (isNewChatTabId(sessionId)) return { id: sessionId, kind: 'new-chat', title: 'New chat' }
+    if (isAppTabId(sessionId)) return { id: sessionId, kind: 'app', title: tabTitle(sessionId, undefined) }
     return chatTabItem(sessionId, lookup(sessionId), group.previewTab === sessionId)
   })
 }

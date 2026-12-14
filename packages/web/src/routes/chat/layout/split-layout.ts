@@ -639,6 +639,12 @@ export function appendSession(layout: SplitLayout, rawSessionId: string): SplitL
   return appendGroup(layout, sessionId)
 }
 
+/** A tab of any kind in a pane of its own at the end of the layout, focused: a page a link opens with no
+ * pane to open it in. A tab already in the layout is only shown. */
+export function openStandaloneTab(layout: SplitLayout, tabId: string): SplitLayout {
+  return groupOfSession(layout, tabId) ? showTab(layout, tabId) : appendGroup(layout, tabId)
+}
+
 /** `sessionId` (a tab of any kind) as a new group at the end of the layout, focused. */
 function appendGroup(layout: SplitLayout, sessionId: string): SplitLayout {
   const [groupId, allocated] = allocate(layout, 'g')

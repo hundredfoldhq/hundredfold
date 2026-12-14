@@ -11,9 +11,11 @@ const TaskView = lazy(() => import('@/routes/todos/task-page/task-page').then((m
 const TodosTabView = lazy(() => import('@/routes/todos/board/todos-tab-view'))
 // A Todo's sub-board tab is the board again, in a chunk of its own: the chat's initial path never takes it.
 const SubBoardTabView = lazy(() => import('@/routes/todos/board/sub-board-tab-view'))
+// A page shown as a tab (Settings, Cron, a plugin's page): its own chunk, and each page's chunk behind it.
+const AppTabView = lazy(() => import('@/components/shell/tabs/app-tab-view'))
 
 /** A document tab's body, wherever it is shown: over its group's chat, or in a pane of its own. A Todo
- *  is the full Todo, as its page shows it. */
+ *  is the full Todo, as its page shows it, and a page tab the page its address shows. */
 export function DocView({ doc }: { doc: DocTabRef }) {
   const key = docKey(doc)
   return (
@@ -25,6 +27,7 @@ export function DocView({ doc }: { doc: DocTabRef }) {
         {doc.kind === 'todo' ? <TaskView todoId={doc.todoId} embedded /> : null}
         {doc.kind === 'file' ? <FileView path={doc.file.path} sessionId={doc.file.sessionId} embedded /> : null}
         {doc.kind === 'view' ? <GatewayFileView file={doc.view} embedded /> : null}
+        {doc.kind === 'app' ? <AppTabView tabId={doc.tabId} /> : null}
         {doc.kind === 'subagent' ? <SubagentChatView sessionId={doc.subagent.sessionId} agent={{ id: doc.subagent.agentId, description: doc.subagent.description, agentType: doc.subagent.agentType }} /> : null}
       </Suspense>
     </DocErrorBoundary>
@@ -36,11 +39,12 @@ function docKey(doc: DocTabRef): string {
   if (doc.kind === 'todo') return `todo:${doc.todoId}`
   if (doc.kind === 'todo-board') return `todo-board:${doc.todoId}`
   if (doc.kind === 'view') return `view:${doc.view.url}`
+  if (doc.kind === 'app') return doc.tabId
   if (doc.kind === 'subagent') return `subagent:${doc.subagent.sessionId}:${doc.subagent.agentId}`
   return `file:${doc.file.sessionId}:${doc.file.path}`
 }
 
-const DOC_NOUNS: Record<DocTabRef['kind'], string> = { file: 'file', todo: 'Todo', subagent: 'sub-agent', view: 'file', todos: 'Todos board', 'todo-board': 'Todo board' }
+const DOC_NOUNS: Record<DocTabRef['kind'], string> = { file: 'file', todo: 'Todo', subagent: 'sub-agent', view: 'file', todos: 'Todos board', 'todo-board': 'Todo board', app: 'page' }
 
 /** A document that fails to load or render — a chunk gone stale after a deploy, or a throw in the
  *  view — fails in its own tab, and the chat beside it stays up. */

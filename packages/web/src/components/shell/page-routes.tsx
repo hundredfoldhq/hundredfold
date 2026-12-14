@@ -1,0 +1,76 @@
+import type { ReactNode } from 'react'
+import { Navigate } from 'react-router-dom'
+import { lazyRoute } from '@/lib/lazy-route'
+import { RouteLoading } from '@/components/route-loading'
+import { useFeatures } from '@/hooks/use-features'
+import { TodosBoardRedirect, TodosIndexRedirect } from '@/routes/todos/board/todos-index-redirect'
+import { LegacyChatRedirect } from '@/routes/chat/legacy-chat-redirect'
+import { APP_ROUTES, type AppRouteId } from '@/lib/app-routes'
+import { reservedSegments } from '@/routes/contributed-route'
+
+/**
+ * The page bodies behind the app's addresses. One list serves twice: the router renders a page at its own
+ * address where the workspace does not take it (a phone, a page that is no tab), and a page tab renders the same
+ * element inside its pane (app-tab-view.tsx), so a page has one definition wherever it is shown.
+ */
+export const CronPage = lazyRoute(() => import('@/routes/cron/page'), 'cron')
+export const CronDetailPage = lazyRoute(() => import('@/routes/cron/detail'), 'cron-detail')
+export const TaskPage = lazyRoute(() => import('@/routes/todos/task-page/task-page'), 'todo-task')
+export const NotesPage = lazyRoute(() => import('@/routes/notes/page'), 'notes')
+export const LogsPage = lazyRoute(() => import('@/routes/logs/page'), 'logs')
+export const LimitsPage = lazyRoute(() => import('@/routes/limits/page'), 'limits')
+export const AutoDispatchPage = lazyRoute(() => import('@/routes/auto-dispatch/page'), 'auto-dispatch')
+export const HooksPage = lazyRoute(() => import('@/routes/hooks/page'), 'hooks')
+export const OrgPage = lazyRoute(() => import('@/routes/org/page'), 'org')
+export const SettingsPage = lazyRoute(() => import('@/routes/settings/page'), 'settings')
+export const PluginsSettingsPage = lazyRoute(() => import('@/routes/settings/plugins/page'), 'settings-plugins')
+export const SkillsPage = lazyRoute(() => import('@/routes/skills/page'), 'skills')
+export const SkillDetailPage = lazyRoute(() => import('@/routes/skills/detail'), 'skill-detail')
+export const FilePage = lazyRoute(() => import('@/routes/file/page'), 'file')
+export const ViewPage = lazyRoute(() => import('@/routes/view/page'), 'view')
+export const MorePage = lazyRoute(() => import('@/routes/more/page'), 'more')
+
+function NotesFeatureRoute() {
+  const { data: features, isPending } = useFeatures()
+  if (isPending) return <RouteLoading />
+  return features?.notesEnabled === true ? <NotesPage /> : <Navigate to="/" replace />
+}
+
+/** Every page route's element by its id. The chat route is the workspace's and has none here. */
+export const PAGE_ROUTE_ELEMENTS: Partial<Record<AppRouteId, ReactNode>> = {
+  'chat-redirect': <LegacyChatRedirect />,
+  'cron-list': <CronPage />,
+  'cron-detail': <CronDetailPage />,
+  // The board is a tab of the workspace: on a phone both board addresses open it through the chat route (see
+  // their loaders), and on a desktop the workspace opens the tab itself.
+  'todos-index': <TodosIndexRedirect />,
+  'todo-board': <TodosBoardRedirect />,
+  'todo-detail': <TaskPage />,
+  'notes-list': <NotesFeatureRoute />,
+  // Folder/note deep links: /notes/f/<folder>, /notes/n/<rel>, or both.
+  notes: <NotesFeatureRoute />,
+  // GRS-021d: Kanban became Todos. Old links redirect (loader-level on a phone, like todos-index).
+  'kanban-redirect': <Navigate to="/todos" replace />,
+  logs: <LogsPage />,
+  limits: <LimitsPage />,
+  'auto-dispatch': <AutoDispatchPage />,
+  hooks: <HooksPage />,
+  org: <OrgPage />,
+  settings: <SettingsPage />,
+  'settings-plugins': <PluginsSettingsPage />,
+  'skills-list': <SkillsPage />,
+  'skill-detail': <SkillDetailPage />,
+  file: <FilePage />,
+  view: <ViewPage />,
+  more: <MorePage />,
+}
+
+/** Addresses the app keeps for itself, outside APP_ROUTES: a person arriving on one has no session, so they are
+ *  not part of the authenticated surface that list describes. */
+export const PUBLIC_PATHS = ['/invite', '/reset'] as const
+
+/** The first segments the app's own routes claim, which no plugin page may take (contributed-route.tsx). */
+export const RESERVED_SEGMENTS = reservedSegments([
+  ...APP_ROUTES.filter((route) => route.id !== 'plugin-contributed').map((route) => route.path),
+  ...PUBLIC_PATHS,
+])

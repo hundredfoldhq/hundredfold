@@ -4,7 +4,6 @@ import { api } from '@/lib/api'
 import { isTabLayoutWidth } from '@/lib/tab-layout-width'
 import {
   initialMobileView,
-  parseSelectedSession,
   parseThreadOrigin,
   selectedDelegatedActivityFromList,
   sessionPath,
@@ -42,6 +41,7 @@ import { usePaneSessionActions } from './use-pane-session-actions'
 import { useCopyFeedback } from './use-copy-feedback'
 import { useSessionLifecycleActions } from './use-session-lifecycle-actions'
 import { useChatTabSync } from './use-chat-tab-sync'
+import { useRouteSelection, useRouteTabs } from './use-route-tabs'
 // Lazy so the file viewer's syntax-highlighter grammars + react-markdown are
 // fetched only when a file tab is actually opened — not on the landing route.
 const FileView = lazy(() =>
@@ -105,7 +105,10 @@ function ChatPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const navigationType = useNavigationType()
-  const selectedId = useMemo(() => parseSelectedSession(location.search), [location.search])
+  // On any other address (a page tab in front) the page keeps the chat it had: use-route-tabs.ts.
+  const { onChatRoute, selectedId, keptChat, setKeptChat } = useRouteSelection(location)
+  const onChatRouteRef = useRef(onChatRoute)
+  onChatRouteRef.current = onChatRoute
   const threadOrigin = useMemo(() => parseThreadOrigin(location.state), [location.state])
   const selectedIdRef = useRef<string | null>(selectedId)
   const preservePaneFocusRef = useRef<string | null>(null)
@@ -134,7 +137,8 @@ function ChatPage() {
   // When true, user explicitly started a new chat — don't auto-select first session
   // Also the state of a page that opens on standalone tabs alone (the Todos tab), which has no chat to
   // auto-select: the newest chat stays closed, as it does once the last chat is closed beside that tab.
-  const newChatIntentRef = useRef(loadsChatless(location.search, typeof window === 'undefined' ? null : window.localStorage))
+  // A page opened at another address (a page tab) names no chat either: the page takes the chat its tab covers.
+  const newChatIntentRef = useRef(!onChatRoute || loadsChatless(location.search, typeof window === 'undefined' ? null : window.localStorage))
   // A link to the Todos tab, or to a Todo's sub-board as a tab, names no chat, and nothing the page would select belongs in front of it.
   if (!selectedId && (hasTodosOpenIntent(location.search) || todoBoardOpenIntent(location.search))) newChatIntentRef.current = true
   const [systemPrimedId, setSystemPrimedId] = useState<string | null>(null)
@@ -146,6 +150,8 @@ function ChatPage() {
   const { paneKey, committedId, awaitingOpen, pendingMessage, paneSlotRef, revealSelection, adoptSession, startComposer } = usePaneIdentity(selectedId, pendingEmployee, { newChatIntent: newChatIntentRef.current, sessionsPending: sessionsQuery.isPending, sessionCount: sessionsQuery.data?.length ?? 0 })
   const { workingSet, gridPicker, gridState, releaseMobilePicker } = useSplitGridWorkspace(committedId, sessionsQuery.data, systemPrimedId)
   const { viewport, focusedSessionId, gridPaneKeys } = gridState
+  useRouteTabs({ location, navigate, workingSet, mobile: viewport.mobile, pendingNavRef, keptChat, setKeptChat })
+  const { adoptRouteChat } = workingSet
   const paneState = useChatPaneState(committedId, focusedSessionId)
   const sessionMeta = paneState.meta
   // Show-both: the slim nav ribbon is always mounted (desktop); only the chat
@@ -313,11 +319,18 @@ function ChatPage() {
       if (opts?.navigateMobile !== false) { revealSelection(id); setMobileView('chat') }
       // Open a tab — label will be updated once session meta loads
       chatTabs.openTab({ sessionId: id, label: 'Loading...', status: 'idle', unread: false })
+      // A page tab in front stays there through a pick nobody made in person (a replace: the page settling on a
+      // chat, a close's fallout): the page keeps that chat as its own, quietly, and the address stays the page's.
+      if (!onChatRouteRef.current && opts?.replace) {
+        if (id !== selectedIdRef.current) { adoptRouteChat(id); setKeptChat(id) }
+        return
+      }
       // Skip when already selected — and dedupe PUSH re-fires while the same
       // navigation is still in flight (double-click, repeated auto-select).
       // REPLACE navigations pass through: they are idempotent, and the delete
       // routine pre-claims the sentinel before issuing its replace.
-      if (id !== selectedIdRef.current && (opts?.replace || pendingNavRef.current !== id)) {
+      // Off the chat route (a page tab in front) the page's own chat is not the address: choosing it is a navigation too.
+      if ((id !== selectedIdRef.current || !onChatRouteRef.current) && (opts?.replace || pendingNavRef.current !== id)) {
         pendingNavRef.current = id
         pendingNavIsReadersRef.current = !opts?.system
         navigate(sessionPath(id), {
@@ -326,7 +339,7 @@ function ChatPage() {
         })
       }
     },
-    [chatTabs, navigate, releaseMobilePicker, revealSelection]
+    [adoptRouteChat, chatTabs, navigate, releaseMobilePicker, revealSelection, setKeptChat]
   )
 
   const handleFocusPane = useCallback((sessionId: string) => {

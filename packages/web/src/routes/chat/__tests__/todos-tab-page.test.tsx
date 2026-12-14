@@ -20,11 +20,11 @@ describe('the Todos tab on the chat page', () => {
   })
 
   describe('opened by a link', () => {
-    it('opens as a pane of its own on an empty layout, drops the one-shot parameter and keeps the rest of the address', async () => {
+    it('opens as a pane of its own on an empty layout, and the address becomes the board\'s own', async () => {
       renderRoute('/?open=todos&view=x')
 
       await waitFor(() => expect(todosPanes()).toHaveLength(1))
-      await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/?view=x'))
+      await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/todos'))
       expect(await screen.findByTestId('todos-board-stub')).toBeTruthy()
       // No chat opens behind it, and no composer beside it.
       expect(chatPanes()).toEqual([])
@@ -44,26 +44,26 @@ describe('the Todos tab on the chat page', () => {
       seedLayout([{ tabs: ['a'] }, { tabs: ['b'] }])
       renderRoute('/?open=todos')
 
-      // The tab joined the restored layout, in the focused pane, and the route went to that pane's chat.
+      // The tab joined the restored layout, in the focused pane, and the address is the board's.
       await waitFor(() => expect(storedGroups().map((group) => group.tabs)).toEqual([['a', 'todos:'], ['b']]))
-      await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/?session=a'))
+      await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/todos'))
       expect(chatPanes().sort()).toEqual(['a', 'b'])
       expect(await screen.findByTestId('todos-board-stub')).toBeTruthy()
     })
 
-    it('opens beside the chat of the focused pane, and leaves the route on that chat', async () => {
+    it('opens beside the chat of the focused pane, and the address is the board\'s', async () => {
       seedLayout([{ tabs: ['b'] }, { tabs: ['a'] }], { focused: 1 })
       renderRoute('/?session=a&open=todos')
 
       await waitFor(() => expect(storedGroups().map((group) => group.tabs)).toEqual([['b'], ['a', 'todos:']]))
-      await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/?session=a'))
+      await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/todos'))
     })
 
-    it('keeps the route on a chat when it opens the tab in a pane of its own beside chats, with no blank composer beside them', async () => {
+    it('keeps the page on a chat when it opens the tab in a pane of its own beside chats, with no blank composer beside them', async () => {
       seedLayout([{ tabs: ['a'] }, { tabs: ['todos:'] }], { focused: 1 })
       renderRoute('/?open=todos')
 
-      await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/?session=a'))
+      await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/todos'))
       await waitFor(() => expect(todosPanes()).toHaveLength(1))
       await settled()
       expect(chatPanes()).toEqual(['a'])
@@ -81,8 +81,8 @@ describe('the Todos tab on the chat page', () => {
       await settled()
 
       expect(storedGroups().flatMap((group) => group.tabs).filter((id) => id === 'todos:')).toHaveLength(1)
-      // The nav link opened it in place: no navigation to the route it is already on.
-      expect(screen.getByTestId('route-location').textContent).toBe('/?session=a')
+      // The nav link went to the board's address, which opens it where it is.
+      expect(screen.getByTestId('route-location').textContent).toBe('/todos')
     })
   })
 
@@ -95,7 +95,7 @@ describe('the Todos tab on the chat page', () => {
       await settled()
       expect(composerPanes()).toHaveLength(0)
       expect(chatPanes()).toEqual([])
-      expect(screen.getByTestId('route-location').textContent).toBe('/')
+      expect(screen.getByTestId('route-location').textContent).toBe('/todos')
       // It is the lone pane: its own title bar names it.
       expect(within(document.querySelector<HTMLElement>('[data-testid="doc-pane-title"]')!).getByText('Todos')).toBeTruthy()
       first.unmount()
@@ -105,7 +105,7 @@ describe('the Todos tab on the chat page', () => {
       await settled()
       // The newest chat the bare route would open stays closed.
       expect(chatPanes()).toEqual([])
-      expect(screen.getByTestId('route-location').textContent).toBe('/')
+      expect(screen.getByTestId('route-location').textContent).toBe('/todos')
     })
 
     it('shows a pinned document the same way', async () => {
@@ -146,7 +146,7 @@ describe('the Todos tab on the chat page', () => {
 
       fireEvent.click(await within(document.querySelector<HTMLElement>('[data-chat-pane-session="a"]')!).findByRole('button', { name: 'Close Title a' }))
 
-      await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/'))
+      await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/todos'))
       await waitFor(() => expect(chatPanes()).toEqual([]))
       expect(todosPanes()).toHaveLength(1)
       expect(composerPanes()).toHaveLength(0)

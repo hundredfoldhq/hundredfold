@@ -1,7 +1,11 @@
 import { Navigate, redirect, useLocation, type LoaderFunctionArgs } from "react-router-dom"
 import { TODOS_TAB_HREF } from "@/lib/todos-tab-entry"
 import { getAuthState, isMemberSession, isPrincipalResolved } from "@/lib/auth"
+import { isTabLayoutWidth } from "@/lib/tab-layout-width"
 import { boardPath, parseBoardParam, type BoardId } from "./board-route"
+
+/** The Todos tab's own address (plan D7): the board and its filters are the tab's, not the address's. */
+const TODOS_PATH = "/todos"
 
 /** Whether the person arriving is a board member. Their boards are not a tab of the chat page (they have no
  *  chat), so these loaders leave them where they are. Known at once after sign-in; on a cold load the gateway is
@@ -37,15 +41,23 @@ export function legacyTodosRedirectTarget(search: string): string {
   return `${boardPath(board)}${rest ? `?${rest}` : ""}`
 }
 
-/** Takes a board link into the Todos tab: the tab is pointed at the board and its filters, then the chat
- *  route is asked to open it. The tab's location store is loaded here, not at start-up, with the rest of
- *  the tab. `seed` null leaves the tab where it was. */
+/** Whether the window lays out tabs: there the workspace opens the Todos tab at `/todos` itself; a phone's
+ *  chat route opens it from its own link. */
+function tabbedWindow(): boolean {
+  return typeof window === "undefined" || isTabLayoutWidth(window.innerWidth)
+}
+
+/** Takes a board link into the Todos tab: the tab is pointed at the board and its filters, then opened, at
+ *  `/todos` where the workspace takes it, else through the chat route's link. The tab's location store is
+ *  loaded here, not at start-up, with the rest of the tab. `seed` null leaves the tab where it was, and on a
+ *  tabbed window renders `/todos` itself rather than redirect to it. */
 async function intoTodosTab(seed: { board: BoardId; search: string } | null) {
   if (seed) {
     const { seedTodosTabLocation } = await import("./todos-tab-location")
     seedTodosTabLocation(seed.board, seed.search)
   }
-  return redirect(TODOS_TAB_HREF)
+  if (!tabbedWindow()) return redirect(TODOS_TAB_HREF)
+  return seed ? redirect(TODOS_PATH) : null
 }
 
 /** Router-level redirect for /todos (and legacy /kanban): resolved during the

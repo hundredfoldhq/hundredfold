@@ -9,6 +9,7 @@ import { useTodosOpenIntent } from './use-layout-tab-openers'
 type SplitWorkingSet = ReturnType<typeof useSplitWorkingSet>
 
 const PHONE_TODOS_KEY = 'phoneTodos'
+const TODOS_PATH = '/todos'
 
 /** Whether a history entry says the phone was on the Todos screen: it is the chat route's, whose address
  * cannot, and the screen has to come back when a Todo opened from it is left by the browser's back. */
@@ -76,16 +77,11 @@ export function useTodosTabPage({ workingSet, selectedIdRef, handleSelect, newes
   /** The session list failed with nothing to hydrate the layout from: the `?open=todos` link is dropped, not held. */
   sessionListFailed?: boolean
 }) {
-  const { openTodosTab: openInLayout, split, state } = workingSet
-  const openTodosTab = useCallback((): boolean => {
-    const chat = routeChatForTodosOpen(split.layout)
-    openInLayout()
-    const moved = chat !== null && chat !== selectedIdRef.current
-    if (moved) handleSelect(chat, { replace: true, navigateMobile: false })
-    if (mobile) { setPhoneTodos(true); setMobileView('chat') }
-    return moved
-  }, [handleSelect, mobile, openInLayout, selectedIdRef, setMobileView, setPhoneTodos, split.layout])
-  useTodosOpenIntent(openTodosTab, workingSet.hydrated, sessionListFailed)
+  const { split, state } = workingSet
+  const openTodosTab = useOpenTodosTab({ workingSet, selectedIdRef, handleSelect, mobile, setMobileView, setPhoneTodos })
+  // The `?open=todos` link is spent once the board is open: on a desktop its address takes the link's place.
+  const openTodosFromIntent = useCallback(() => openTodosTab({ replace: true }), [openTodosTab])
+  useTodosOpenIntent(openTodosFromIntent, workingSet.hydrated, sessionListFailed)
 
   const showChat = useCallback((): boolean => {
     if (mobile) {
@@ -107,4 +103,24 @@ export function useTodosTabPage({ workingSet, selectedIdRef, handleSelect, newes
     setPhoneTodos(false)
   }, [setPhoneTodos, split])
   return { openTodosTab, showChat, closePhoneTodos }
+}
+
+/** Opening the Todos tab. On a desktop the board has an address of its own (plan D7): going there opens or focuses
+ *  its tab (use-route-tabs.ts), and the page keeps the chat it had. A phone, which has no panes, shows it as a
+ *  screen, and the route follows to the chat of the pane that takes it (routeChatForTodosOpen). */
+function useOpenTodosTab({ workingSet, selectedIdRef, handleSelect, mobile, setMobileView, setPhoneTodos }: Pick<Parameters<typeof useTodosTabPage>[0], 'workingSet' | 'selectedIdRef' | 'handleSelect' | 'mobile' | 'setMobileView' | 'setPhoneTodos'>) {
+  const { openTodosTab: openInLayout, split } = workingSet
+  const navigate = useNavigate()
+  return useCallback((options?: { replace?: boolean }): boolean => {
+    if (!mobile) {
+      void navigate(TODOS_PATH, { replace: options?.replace })
+      return true
+    }
+    const chat = routeChatForTodosOpen(split.layout)
+    openInLayout()
+    const moved = chat !== null && chat !== selectedIdRef.current
+    if (moved) handleSelect(chat, { replace: true, navigateMobile: false })
+    setPhoneTodos(true); setMobileView('chat')
+    return moved
+  }, [handleSelect, mobile, navigate, openInLayout, selectedIdRef, setMobileView, setPhoneTodos, split.layout])
 }

@@ -14,6 +14,8 @@ const board = (url = "http://x/todos/b/platform") => ({ request: new Request(url
 const index = () => ({ request: new Request("http://x/todos"), params: {}, context: {} }) as never
 
 beforeEach(() => {
+  // A phone: the operator's way into the board is the chat route's link (a tabbed window opens /todos in place).
+  Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 390 })
   auth.member = false
   auth.resolved = false
   auth.getAuthState.mockReset()
