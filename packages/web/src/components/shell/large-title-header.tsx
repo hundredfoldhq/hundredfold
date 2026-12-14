@@ -15,6 +15,12 @@ const INLINE_TITLE_CLASS =
 // and a hidden box takes its margin with it.
 const HEADER_GAP_CLASS = "mb-[22px]"
 
+// Where the title does not collapse (a page that scrolls its own body under the
+// header, like the Todos board), the header sits above controls rather than a
+// reading column, so it asks for the tighter gap those controls use between
+// their own rows.
+const NO_COLLAPSE_GAP_CLASS = "mb-3"
+
 function LargeTitle({ title }: { title: ReactNode }) {
   return (
     <div className={cn("hundredfold-large-title", LARGE_TITLE_CLASS)}>
@@ -89,7 +95,7 @@ export function LargeTitleHeader({
         <div className="min-w-0 flex-1">
           {leading}
           <LargeTitle title={title} />
-          {subtitle ? <Subtitle>{subtitle}</Subtitle> : null}
+          {subtitle ? <Subtitle className={bodyGap ? NO_COLLAPSE_GAP_CLASS : undefined}>{subtitle}</Subtitle> : null}
         </div>
         {trailingSlot}
       </header>
