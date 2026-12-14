@@ -12,6 +12,7 @@ vi.mock('@/hooks/use-sessions', () => ({
   useSessions: () => ({ data: [{ id: 'term-1', title: 'gateway-host', source: 'terminal', engine: 'terminal', sourceRef: 'local' }], isLoading: false }),
   useSessionSearch: () => ({ data: undefined }),
   usePinnedSessions: () => ({ data: [] }),
+  useUpdateSession: () => ({ mutateAsync: vi.fn().mockResolvedValue(undefined) }),
 }))
 vi.mock('@/hooks/use-pins', () => ({ usePins: () => ({ data: new Set<string>() }) }))
 vi.mock('@/lib/api-terminals', () => ({

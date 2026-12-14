@@ -3,6 +3,7 @@ import { ensureSessionCapability } from "../../mcp/identity.js";
 import { handleMcpRequest } from "../../mcp/server.js";
 import type { HundredfoldMcpTool } from "../../mcp/toolkit.js";
 import { logger } from "../../shared/logger.js";
+import { reportRegistryFault } from "../../shared/registry-fault.js";
 import { resolveRemoteMcpAuth, type ResolvedRemoteMcpAuth } from "../../shared/remote-mcp-config.js";
 import type { HundredfoldConfig } from "../../shared/types.js";
 import { createAccessJwtVerifier, type AccessJwtResult, type AccessJwtVerifier } from "./access-jwt.js";
@@ -244,6 +245,7 @@ export function createRemoteMcpHandler(deps: RemoteMcpHandlerDeps) {
         return undefined;
       }
       return handleMcp(state, req, res, config).catch((err: unknown) => {
+        reportRegistryFault(err, "remote MCP request");
         logger.warn(`[remote-mcp] handler error: ${err instanceof Error ? err.message : String(err)}`);
         if (!res.headersSent) send(res, 500, { error: "Internal error" });
       });

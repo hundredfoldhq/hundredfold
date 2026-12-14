@@ -11,11 +11,18 @@ export const LIMITS_FRESHNESS_MS = 30 * 60_000
 /** Abort a single refresh after this long so a hung request can never wedge the
  *  in-flight guard and discard every subsequent trigger. */
 export const LIMITS_REQUEST_TIMEOUT_MS = 8_000
+/** How soon to ask again while the gateway says it is still reading. */
+export const LIMITS_FOLLOW_UP_MS = 1_500
+/** A live reading older than this is shown with its age instead of as "Live": the
+ *  gateway answers from what it holds, so a response can carry an old one. */
+export const LIMITS_LIVE_MS = 2 * 60_000
 /** Display-clock cadence: advances the freshness labels/states while the page
  *  stays open, independent of whether a fetch ever completes. */
 export const LIMITS_TICK_MS = 30_000
 
 export type FreshnessKind =
+  | "pending"
+  | "outdated"
   | "live"
   | "fresh"
   | "stale"
@@ -45,6 +52,11 @@ function hasObservedWindows(engine: EngineLimitEngineSnapshot | undefined): bool
  */
 export function deriveFreshness(engine: EngineLimitEngineSnapshot, nowMs: number): FreshnessView {
   const hasObserved = hasObservedWindows(engine)
+  if (engine.pending) return { kind: "pending" }
+  if (engine.outOfDate) {
+    const t = engine.refreshedAt ? Date.parse(engine.refreshedAt) : NaN
+    return { kind: "outdated", ageMs: Number.isFinite(t) ? Math.max(0, nowMs - t) : undefined }
+  }
   // Retained last-known windows annotated with a current refresh failure (see
   // mergeAuthoritative): never fresh — surface as stale-last-known with its
   // real age so the current error can sit beside honest data.
@@ -55,9 +67,9 @@ export function deriveFreshness(engine: EngineLimitEngineSnapshot, nowMs: number
   if (engine.status === "error") return { kind: "error" }
   if (engine.status === "unavailable") return { kind: "unavailable" }
   if (engine.status === "unsupported") return { kind: "unsupported" }
-  if (engine.status === "live") return { kind: "live" }
-
   const t = engine.refreshedAt ? Date.parse(engine.refreshedAt) : NaN
+  if (engine.status === "live" && !(nowMs - t > LIMITS_LIVE_MS)) return { kind: "live" }
+
   if (!Number.isFinite(t)) {
     return hasObserved ? { kind: "stale" } : { kind: "nodata" }
   }
@@ -100,7 +112,10 @@ export function mergeAuthoritative(
   for (const [name, ne] of Object.entries(next.engines)) {
     if (hasObservedWindows(ne)) continue
     const pe = prev.engines[name]
-    if (pe && hasObservedWindows(pe)) {
+    if (pe && hasObservedWindows(pe) && ne.pending) {
+      // A gateway that has not read it yet (just restarted) has not failed to.
+      engines[name] = { ...pe, outOfDate: ne.outOfDate }
+    } else if (pe && hasObservedWindows(pe)) {
       engines[name] = {
         ...pe, // keep authoritative windows + original refreshedAt/status/plan
         error: `Couldn’t refresh — showing last-known values (${degradedClause(ne.status)}).`,
@@ -122,6 +137,8 @@ export type EngineLimitsState = PolledReadState<EngineLimitsResponse>
 export function useEngineLimits(): EngineLimitsState {
   return usePolledRead<EngineLimitsResponse>({
     fetch: (signal) => api.getEngineLimits(undefined, { signal }),
+    forceFetch: () => api.refreshEngineLimits(),
+    followUpMs: (data) => (data.refreshing ? LIMITS_FOLLOW_UP_MS : undefined),
     merge: mergeAuthoritative,
     intervalMs: LIMITS_REFRESH_INTERVAL_MS,
     timeoutMs: LIMITS_REQUEST_TIMEOUT_MS,

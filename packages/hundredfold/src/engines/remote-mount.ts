@@ -2,9 +2,10 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { logger } from "../shared/logger.js";
-import { HUNDREDFOLD_HOME } from "../shared/paths.js";
+import { HUNDREDFOLD_HOME, SESSIONS_DB } from "../shared/paths.js";
 import { MOUNT_SENTINEL } from "../shared/remote-target.js";
 import type { RemoteExecutionConfig } from "../shared/config-types.js";
+import { notifyOperatorChannel } from "../sessions/operator-notification.js";
 import { shq, sshRun, type SshRunResult } from "./remote-stage.js";
 
 /** Default for `remote.mountWaitMs`: how long a turn waits for the mount to come up. */
@@ -30,9 +31,15 @@ export function setSentinelReadTimeoutForTests(seconds: number | null): void {
  * killed there rather than left hanging on the host. `timeout(1)` is not on
  * every host (macOS), hence the watchdog. Exit 124 means the read timed out.
  * The watchdog's output goes to /dev/null so it cannot hold the ssh channel open.
+ *
+ * A live mount is then asked whether the registry shows through it, in the same
+ * command, by `test -e` alone: opening or reading the file from here is the
+ * thing that corrupts it. The answer goes to stderr, so stdout stays the
+ * sentinel, and cannot change the exit status.
  */
+const REGISTRY_VISIBLE = "registry-visible-through-mount";
 const SENTINEL_READ_SCRIPT = `
-f=$1; t=$2
+f=$1; t=$2; db=$3
 cat "$f" 2>/dev/null &
 p=$!
 ( sleep "$t"; kill -9 "$p" ) >/dev/null 2>&1 &
@@ -40,7 +47,14 @@ w=$!
 wait "$p"; rc=$?
 kill "$w" 2>/dev/null
 [ "$rc" -gt 128 ] && exit 124
-exit "$rc"
+[ "$rc" -eq 0 ] || exit "$rc"
+( test -e "$db" && echo ${REGISTRY_VISIBLE} >&2 ) &
+p=$!
+( sleep "$t"; kill -9 "$p" ) >/dev/null 2>&1 &
+w=$!
+wait "$p"
+kill "$w" 2>/dev/null
+exit 0
 `;
 
 type SentinelState = "ok" | "missing" | "mismatched" | "timed out";
@@ -67,14 +81,49 @@ function sentinelState(res: SshRunResult, expected: string): SentinelState {
   return seen ? "mismatched" : "missing";
 }
 
+const exposureLogged = new Set<string>();
+const exposureAlerted = new Set<string>();
+
+/** Exported for tests: forget which hosts were already reported. */
+export function clearRemoteExposureReports(): void {
+  exposureLogged.clear();
+  exposureAlerted.clear();
+}
+
+/** Warn and alert, once per host, that its mount shows the live databases.
+ *  The session still starts: the mount is the operator's to change. */
+function reportExposedRegistry(destination: string): void {
+  const host = destination.slice(destination.lastIndexOf("@") + 1);
+  const message = `The live Hundredfold databases are exported to ${host} through its mount. A SQLite open there, `
+    + `even a read-only one, can corrupt them. Export a filtered home instead: `
+    + `see docs/remote-execution.md, "Exporting a filtered home".`;
+  if (!exposureLogged.has(host)) {
+    exposureLogged.add(host);
+    logger.warn(`remote: ${message}`);
+  }
+  if (exposureAlerted.has(host)) return;
+  exposureAlerted.add(host);
+  // An alert that reached nobody is tried again at the next check.
+  notifyOperatorChannel(`⚠️ ${message}`, (sent) => { if (!sent) exposureAlerted.delete(host); });
+}
+
+/** Where the live registry would be on the remote if the mount shows it. */
+function registryThroughMount(mount: string): string {
+  return path.posix.join(mount, ...path.relative(HUNDREDFOLD_HOME, SESSIONS_DB).split(path.sep));
+}
+
 async function readRemoteSentinel(destination: string, mount: string, expected: string): Promise<SentinelState> {
-  const command = `sh -s ${shq(path.posix.join(mount, MOUNT_SENTINEL))} ${sentinelReadTimeoutS}`;
+  const sentinel = shq(path.posix.join(mount, MOUNT_SENTINEL));
+  const command = `sh -s ${sentinel} ${sentinelReadTimeoutS} ${shq(registryThroughMount(mount))}`;
   const res = await sshRun(destination, [command], {
     stdin: SENTINEL_READ_SCRIPT,
     connectTimeoutSeconds: SENTINEL_CONNECT_TIMEOUT_S,
-    timeoutMs: (sentinelReadTimeoutS + SENTINEL_CONNECT_TIMEOUT_S + 5) * 1000,
+    // Two watched steps on the host: the read, then the registry test.
+    timeoutMs: (2 * sentinelReadTimeoutS + SENTINEL_CONNECT_TIMEOUT_S + 5) * 1000,
   });
-  return sentinelState(res, expected);
+  const state = sentinelState(res, expected);
+  if (state === "ok" && res.stderr.includes(REGISTRY_VISIBLE)) reportExposedRegistry(destination);
+  return state;
 }
 
 async function runRemount(destination: string, command: string, timeoutMs: number): Promise<void> {

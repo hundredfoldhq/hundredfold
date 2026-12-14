@@ -1,6 +1,6 @@
 import type { WebSocket } from "ws";
 import type { PtyControlEvent, PtyIdleSpawnOpts, PtyViewEngine } from "../engines/pty-view-engine.js";
-import { getEngineSessionRef, getSession } from "../sessions/registry.js";
+import { getSession, terminalResumeId } from "../sessions/registry.js";
 import { orgRegistry } from "./org-registry.js";
 import { sessionClaudeProfile, sessionRemoteTarget } from "../sessions/session-account.js";
 import { remoteScopeFor, spawnCwd } from "../sessions/session-cwd.js";
@@ -136,7 +136,7 @@ export function attachPtyWebSocket(
     const refused = session && !remote ? localScopedClaudeRefusal(session) : null; // the PTY runs the PATH claude
     if (refused) throw new Error(refused);
     return {
-      engineSessionId: session ? getEngineSessionRef(session).id : undefined,
+      engineSessionId: session ? terminalResumeId(session) : undefined,
       model: session?.model ?? undefined,
       effortLevel: session?.effortLevel ?? undefined,
       cwd: spawnCwd(session, Boolean(remote)),

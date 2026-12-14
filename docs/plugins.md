@@ -176,7 +176,7 @@ The `AREAS` values are the contract, and the property names are only an ergonomi
 | `AREAS.sidebarNav` | `sidebar.nav` | A nav row (`data: { href, label, icon? }`, `icon` an `IconName`), visible on desktop, mobile, and overflow |
 | `AREAS.statusBarRight` | `statusbar.right` | A chip in the status bar, at its right edge |
 | `AREAS.todoDetailActions` | `todo.detail.actions` | A chip in the Todo detail crumb bar's right-hand action group, ahead of copy-link and ⋯ |
-| `AREAS.todoDetailSections` | `todo.detail.sections` | A section in the Todo detail body, after the app's own sections and before the properties rail and Activity |
+| `AREAS.todoDetailSections` | `todo.detail.sections` | A section in the Todo detail body, after the description and above the tab row (Comments, Activity and the rest), whichever tab is selected |
 | `AREAS.chatComposer` | `chat.composer` | A chip in the chat view, in a row directly above the composer |
 | `AREAS.homeWidgets` | `home.widgets` | A pane on the home surface — the chat sidebar, below its control band and above the chats — on both the desktop rail and the phone's home screen |
 

@@ -193,16 +193,19 @@ function refresh(account: ClaudeAccountInfo, read: (account: ClaudeAccountInfo) 
  * stale-while-revalidate, one SSH read per account at a time. A cached result
  * under a minute old is served as it is; an older one is served at once while
  * a fresh read runs behind it; with none yet, the caller waits up to
- * {@link REMOTE_FIRST_READ_BUDGET_MS} and otherwise sees "not read yet".
+ * {@link REMOTE_FIRST_READ_BUDGET_MS} and otherwise sees "not read yet". A
+ * caller that passes `wait` gets the read itself, however long it takes.
  */
 export function cachedRemoteAccountReader(
   read: (account: ClaudeAccountInfo) => Promise<RemoteResult> = (account) => readRemoteAccountUsage(account),
   budgetMs: number = REMOTE_FIRST_READ_BUDGET_MS,
 ): RemoteAccountReader {
-  return async (_config, account) => {
+  return async (_config, account, opts) => {
     const cached = results.get(account.key);
-    if (cached && Date.now() - cached.at < REMOTE_READING_TTL_MS) return cached.result;
+    const current = cached && Date.now() - cached.at < REMOTE_READING_TTL_MS;
+    if (cached && current && !(opts?.wait && opts.fresh)) return cached.result;
     const fresh = refresh(account, read).catch(() => ({ snapshot: asleep(account.key), reachable: false }));
+    if (opts?.wait) return fresh;
     if (cached) return cached.result;
     let timer: NodeJS.Timeout | undefined;
     const waiting = new Promise<RemoteResult>((resolve) => {

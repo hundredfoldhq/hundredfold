@@ -1,5 +1,13 @@
 import type { EngineLimitEngineSnapshot, EngineLimitWindow } from "@/lib/api"
 
+/** How current a reading is, as the gateway's limits feed says it. Both absent on a current one. */
+export interface EngineLimitReadState {
+  /** The first reading is still being taken. */
+  pending?: true
+  /** What is shown is not current: fixed copy from the gateway saying why. */
+  outOfDate?: string
+}
+
 /**
  * What the provider itself reports of a plan's usage (OpenCode Go's usage API), beside the figures hundredfold meters from
  * its own turn ledger. `unavailable` carries fixed copy saying why there is no reading: the card shows it instead of a zero.
@@ -74,6 +82,8 @@ export interface EngineLogin {
   expiresAt?: string
   /** ISO. When the gateway last read it. */
   checkedAt: string
+  /** Why this row is not current, when it is not. */
+  outOfDate?: string
   detail: string
   /** How to renew it, phrased for the host it runs on. */
   renew: string
@@ -88,4 +98,8 @@ export interface EngineLimitsResponse {
   accounts?: Record<string, EngineLimitAccountSnapshot[]>
   /** Every configured engine's logins, local and remote, with their state. */
   logins?: EngineLogin[]
+  /** The gateway is reading in the background; ask again for the result. */
+  refreshing?: true
+  /** Hosts whose logins have not been read yet. */
+  loginsPending?: string[]
 }

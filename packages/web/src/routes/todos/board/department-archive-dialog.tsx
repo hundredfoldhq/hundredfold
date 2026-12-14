@@ -3,7 +3,6 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { DIALOG_ACTION_CLASS, DIALOG_CANCEL_CLASS } from "@/components/ui/dialog-actions"
 import { DepartmentArchiveError, departmentApi } from "@/lib/department-api"
-import { departmentTitle } from "./board-switcher"
 
 /* The confirmation dialog behind the department board's `⋯` menu. It lives in its
  * own module so the board chunk only loads it once someone picks the action. */
@@ -68,12 +67,12 @@ function Failure({ error }: { error: unknown }) {
   )
 }
 
-export function ArchiveDialog({ slug, prefix, stage, onClose }: { slug: string; prefix: string | undefined; stage: ArchiveStage; onClose: () => void }) {
+export function ArchiveDialog({ slug, title, prefix, stage, onClose }: { slug: string; /** The department's name as the board shows it. */ title: string; prefix: string | undefined; stage: ArchiveStage; onClose: () => void }) {
   const change = useArchiveChange(slug, onClose)
   // Held in state, not read off the latest error: an "Archive anyway" that fails for some
   // other reason (a 500, the network) must not drop back to an unconfirmed archive.
   const [refusal, setRefusal] = useState<DepartmentArchiveError | null>(null)
-  const text = dialogText(stage, departmentTitle(slug), prefix)
+  const text = dialogText(stage, title, prefix)
   const submit = () =>
     change.mutate(
       { archived: stage === "archive", confirm: refusal !== null },

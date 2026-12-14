@@ -305,10 +305,11 @@ export function resetDisabledNotices(): void {
 
 /**
  * The line for a long session whose engine has the cold-cache trigger off.
- * Without it an engine left off — the default — compacts no cold session and
- * says nothing, and the only symptom is the bill. `config=absent` means the
- * engine has no `autoCompact` block at all; `config=off` means one is there
- * without `enabled: true`.
+ * Without it an engine left off (opencode by default, or any engine with
+ * `enabled: false`) compacts no cold session and says nothing, and the only
+ * symptom is the bill. `config=absent` means the engine has no `autoCompact`
+ * block at all (opencode only); `config=off` means one is there that leaves
+ * the trigger off: `enabled: false`, or for opencode no `enabled: true`.
  * No key may contain "token" (see {@link autoCompactLogLine}).
  */
 export function autoCompactDisabledLogLine(fields: {

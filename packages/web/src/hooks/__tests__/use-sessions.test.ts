@@ -187,9 +187,19 @@ describe('patchRenamedSession', () => {
     expect(data.sessions.map((s) => s.title)).toEqual(['New', 'Other'])
   })
 
+  it('retitles the row in the pinned sessions too, which may be on no loaded page', () => {
+    const qc = new QueryClient()
+    qc.setQueryData([...queryKeys.pins, 'sessions'], [session('a', { title: 'Old' }), session('b', { title: 'Other' })])
+
+    patchRenamedSession(qc, 'a', 'New')
+
+    expect(qc.getQueryData<Record<string, unknown>[]>([...queryKeys.pins, 'sessions'])!.map((s) => s.title)).toEqual(['New', 'Other'])
+  })
+
   it('leaves an unloaded list and an unknown id alone', () => {
     const qc = new QueryClient()
     patchRenamedSession(qc, 'a', 'New')
+    expect(qc.getQueryData([...queryKeys.pins, 'sessions'])).toBeUndefined()
     expect(qc.getQueryData(queryKeys.sessions.all)).toBeUndefined()
     const loaded = resp([session('a', { title: 'Old' })])
     qc.setQueryData(queryKeys.sessions.all, loaded)

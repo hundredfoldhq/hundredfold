@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { WorkItemDetailWire, WorkItemFullWire, WorkItemTreeNodeWire } from "@/lib/api"
+import { api, type WorkItemDetailWire, type WorkItemFullWire, type WorkItemTreeNodeWire } from "@/lib/api"
 import TaskPage from "../task-page/task-page"
 import { clearComposerFocusRequests, requestComposerFocus } from "../task-page/composer-focus"
 import { event, openTaskTab } from "./fixtures/task-wire"
@@ -170,7 +170,9 @@ describe("the task page", () => {
 
     expect(screen.getByTestId("task-page-skeleton")).toBeTruthy()
     expect(screen.queryByTestId("task-details-toggle")).toBeNull()
-    expect(screen.getByTestId("task-tabs-skeleton")).toBeTruthy()
+    // The description's lines hold their place above the tab row, as they will on arrival.
+    const tabsSkeleton = screen.getByTestId("task-tabs-skeleton")
+    expect(screen.getByTestId("task-document-skeleton").compareDocumentPosition(tabsSkeleton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
     await act(async () => {
       resolveDetail(detailOf(full("TSK-12")))
@@ -263,6 +265,26 @@ describe("the task page", () => {
     await waitFor(() => expect(screen.getByTestId("task-crumb-TSK-12")).toBeTruthy())
     expect(screen.getByTestId("task-crumb-TSK-14")).toBeTruthy()
     expect(getWorkItemTree).toHaveBeenCalledWith("TSK-12")
+  })
+
+  it("names the crumb's board by its display name, falling back to the slug", async () => {
+    const getDepartments = vi.mocked(api.getDepartments)
+    const plain = { slug: "platform", prefix: "TSK", createdAt: "2026-07-01T00:00:00.000Z", todoCount: 4 }
+    getDepartments.mockResolvedValue({ departments: [{ ...plain, displayName: "Platform engineering" }] } as never)
+    try {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
+      renderTask("/todos/TSK-12", { fromBoard: "platform" })
+      await waitFor(() => expect(screen.getByTestId("task-crumb-board").textContent).toContain("Platform engineering"))
+      cleanup()
+
+      getDepartments.mockResolvedValue({ departments: [plain] } as never)
+      renderTask("/todos/TSK-12", { fromBoard: "platform" })
+      await waitFor(() => expect(screen.getByTestId("task-title")).toBeTruthy())
+      expect(screen.getByTestId("task-crumb-board").textContent).toContain("Platform")
+      expect(screen.getByTestId("task-crumb-board").textContent).not.toContain("engineering")
+    } finally {
+      getDepartments.mockResolvedValue({ departments: [plain] } as never)
+    }
   })
 
   it("copies the bare desktop ID from the crumb and keeps the menu copy path", async () => {
@@ -696,12 +718,34 @@ describe("the task page", () => {
     expect(screen.queryByTestId("task-composer-mobile")).toBeNull()
   })
 
+  it.each([
+    ["the live editor", "One paragraph.", "task-body-editor"],
+    ["the raw field", "* a starred list", "task-body-raw-edit"],
+  ])("a phone's comment bar stands aside while the description is edited in %s", async (_, body, editorId) => {
+    stubMobileViewport()
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { body })))
+    renderTask()
+    const bar = await screen.findByTestId("task-composer-mobile")
+    expect(bar.hidden).toBe(false)
+
+    fireEvent.click(screen.getByTestId("task-body-read"))
+    await screen.findByTestId(editorId, {}, { timeout: 5000 })
+    expect(bar.hidden).toBe(true)
+
+    // Both editors take focus as they open; leaving them is a real blur. The live editor swaps its first
+    // element as it mounts, so it is asked for again each time.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId(editorId)))
+    act(() => screen.getByTestId(editorId).blur())
+    await waitFor(() => expect(bar.hidden).toBe(false))
+  }, 10000)
+
   it("mobile is a full-screen push (§8): the tab bar yields and the fixed comment bar owns the bottom edge", async () => {
     stubMobileViewport()
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
     renderTask()
     await screen.findByTestId("task-chip-cluster")
-    // A phone has no room beside the tabs: the properties lead Overview.
+    // A phone has no room beside the tabs: the properties fold into a disclosure above them.
+    fireEvent.click(screen.getByTestId("task-properties-toggle"))
     for (const testId of [
       "rail-status",
       "rail-priority",
@@ -725,7 +769,5 @@ describe("the task page", () => {
     expect(screen.getByTestId("composer-attach").getAttribute("aria-label")).toBe("Attach")
     expect(screen.getByTestId("composer-send").getAttribute("aria-label")).toBe("Send")
     expect(screen.queryByTestId("task-composer")).toBeNull()
-    // The rail folded into Overview, so it is not on Comments.
-    expect(screen.queryByTestId("task-props-rail")).toBeNull()
   })
 })

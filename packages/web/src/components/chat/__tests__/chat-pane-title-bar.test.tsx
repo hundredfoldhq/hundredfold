@@ -170,6 +170,18 @@ describe('ChatPaneTitleBar', () => {
     childMenu.item = null
   })
 
+  it.each([
+    ['a console', { id: 'pane-t', status: 'idle', engine: 'terminal', source: 'terminal' }, true],
+    ['a chat', { id: 'pane-c', status: 'idle', engine: 'claude' }, false],
+  ])('says whether the session it deletes is a console when it is %s', async (_kind, session, isConsole) => {
+    const actions = { pinnedIds: new Set<string>(), rename: vi.fn(), togglePin: vi.fn(), duplicate: vi.fn(), archive: vi.fn(), stop: vi.fn(), copyId: vi.fn(), delete: vi.fn() }
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<ChatPaneTitleBar active title="Pane" employee="platform-lead" session={session as unknown as Session} sessionActions={actions} onClose={vi.fn()} />)
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Actions for Pane' }), { button: 0, ctrlKey: false })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete session' }))
+    expect(actions.delete).toHaveBeenCalledWith(session.id, { console: isConsole })
+  })
+
   it('renames the owning pane immediately through its dropdown', async () => {
     const actions = {
       pinnedIds: new Set<string>(),
@@ -287,6 +299,16 @@ describe('the close-all a lone pane carries', () => {
 
     expect(screen.getByTestId('strip')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Close all tabs' })).toBeNull()
+  })
+
+  it('lets the strip run to the bar\'s left edge, where a lone tab keeps its inset', () => {
+    const { unmount } = render(
+      <PaneTabsContext.Provider value={binding({ strip: <span data-testid="strip" /> })}>{bar(true)}</PaneTabsContext.Provider>,
+    )
+    expect(screen.getByTestId('chat-pane-title-bar').className).toContain('pl-0')
+    unmount()
+    render(<PaneTabsContext.Provider value={binding({})}>{bar(true)}</PaneTabsContext.Provider>)
+    expect(screen.getByTestId('chat-pane-title-bar').className).toContain('pl-[12px]')
   })
 
   it('is offered by the focused pane only', () => {

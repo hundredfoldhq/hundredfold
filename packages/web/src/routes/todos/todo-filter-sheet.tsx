@@ -1,4 +1,6 @@
 import { useCallback, useState } from "react"
+import { departmentNameIn } from "@/lib/department-name"
+import type { DepartmentRowWire } from "@/lib/department-api"
 import { ArrowLeft, Check, ChevronRight, X } from "@/components/ui/icon"
 import type { Employee } from "@/lib/api"
 import { activeFilterCount, type TodoFilters } from "@/lib/todos"
@@ -26,6 +28,7 @@ export function TodoFilterSheet({
   onChange,
   employees,
   departments,
+  departmentRows,
   byName,
   onClose,
   hideStatus,
@@ -38,6 +41,8 @@ export function TodoFilterSheet({
   onChange: (next: TodoFilters) => void
   employees: Employee[]
   departments: string[]
+  /** The department rows, for the display names the department filter shows; a slug without a row shows its slug read as words. */
+  departmentRows?: DepartmentRowWire[]
   byName: Map<string, Employee>
   onClose: () => void
   /** Board scopes own these dimensions (columns/segments = status, a
@@ -102,7 +107,7 @@ export function TodoFilterSheet({
                 ["label", "Label", filters.label ?? "Any"],
                 ["sprint", "Sprint", sprintFilterLabel(filters.sprints, sprints.data) ?? "Any"],
                 ["due", "Due", DUE_OPTIONS.find((option) => option.value === filters.due)?.label ?? "Any"],
-                ["department", "Department", filters.department ? filters.department.charAt(0).toUpperCase() + filters.department.slice(1) : "Any"],
+                ["department", "Department", filters.department ? departmentNameIn(departmentRows, filters.department) : "Any"],
                 ["source", "Source", SOURCE_OPTIONS.find((option) => option.value === filters.source)?.label ?? "Any"],
                 ["date", "Date", DATE_OPTIONS.find((option) => option.value === filters.date)?.label ?? "Any time"],
               ] as const).filter(([value]) =>
@@ -176,7 +181,7 @@ export function TodoFilterSheet({
               </button>
               {departments.map((department) => (
                 <button key={department} type="button" onClick={() => choose({ ...filters, department })} className={ROW_CLASS}>
-                  {department.charAt(0).toUpperCase() + department.slice(1)}<Selection selected={filters.department === department} />
+                  {departmentNameIn(departmentRows, department)}<Selection selected={filters.department === department} />
                 </button>
               ))}
             </>

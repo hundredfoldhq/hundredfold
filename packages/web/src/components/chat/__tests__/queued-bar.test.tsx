@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { CHAT_COMPOSER_MEASURE } from '../chat-composer-presentation'
 import { QueuedBar } from '../queued-bar'
 
 describe('QueuedBar', () => {
@@ -15,6 +16,13 @@ describe('QueuedBar', () => {
     // and it stacks above the composer's scrim. Real geometry is checked by the chat-queued capture screen.
     expect(bar?.className).toContain('mb-[var(--composer-overlap,0px)]')
     expect(bar?.className).toContain('z-[12]')
+  })
+
+  it('keeps the count and button inside the composer column', () => {
+    const { container } = render(<QueuedBar count={2} onSendAllNow={vi.fn()} />)
+    const column = container.querySelector('[data-queued-bar] > div')
+    expect(column?.className).toContain(CHAT_COMPOSER_MEASURE)
+    expect(column?.contains(screen.getByRole('button', { name: 'Send all now' }))).toBe(true)
   })
 
   it('shows the count and force-sends on click', async () => {

@@ -203,6 +203,25 @@ describe("FileView requests opened from chat", () => {
     expect(screen.getByText(/on build-box/)).toBeTruthy();
   });
 
+  it("shows a previewed image in the shared viewer: a zoomable stage with zoom controls", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ path: "/srv/work/shot.png", mime: "image/png", size: 2048, binary: true, tooLarge: false, previewable: true }),
+    } as Response);
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, blob: async () => new Blob(["png"]) } as Response);
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:shot"), revokeObjectURL: vi.fn() }));
+
+    render(<FileView path="/srv/work/shot.png" sessionId="session-1" />);
+
+    const image = await screen.findByRole("img", { name: "shot.png" });
+    const stage = screen.getByRole("group", { name: "shot.png, zoom with + and -" });
+    expect(stage.contains(image)).toBe(true);
+    await waitFor(() => expect((screen.getByRole("button", { name: "Zoom in" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    await waitFor(() => expect(image.getAttribute("data-zoom")).toBe("1.5"));
+  });
+
   it("describes a binary session file the gateway will not serve raw", async () => {
     const svg = { path: "/srv/work/a.svg", mime: "image/svg+xml", size: 10, binary: true, tooLarge: false, previewable: false };
     fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => svg } as Response);

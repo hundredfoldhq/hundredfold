@@ -164,7 +164,7 @@ No violations; Complexity Tracking is empty.
   box, `min-h-0 overflow-y-auto` on the body) so the handle stays put. The 85dvh cap stays: the
   More sheet and the inspector sheet hold no text input, so the on-screen keyboard does not cover them.
 - **D11 Widths.** Desktop panes have a 360px minimum (split handle, drop logic, layout menu). Todo
-  detail folds its rail into Overview under 720px of pane width; the chat inspector collapses to
+  detail folds its rail into a disclosure above the description under 720px of pane width; the chat inspector collapses to
   a toggle under 640px.
 - **D12 Phone.** One pane, whose strip holds every kind. The tab bar is Chat · Todos · Notes ·
   More, and the More sheet opens or focuses tabs. Files open as the viewer's pushed view.

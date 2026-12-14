@@ -42,6 +42,20 @@ export const SCREENS = [
     ready: 'Draft the release checklist',
   },
   {
+    // The board scrolled down, its column headers stuck and cards passing under them. The window is
+    // short so the seeded cards overflow it.
+    name: 'board-scrolled',
+    viewports: ['desktop'],
+    title: 'Todos board, scrolled',
+    url: () => '/todos',
+    ready: 'Draft the release checklist',
+    prepare: async (page) => {
+      await page.setViewportSize({ width: 1440, height: 460 })
+      await page.getByTestId('todo-board-scroll').evaluate((strip) => { strip.scrollTop = 170 })
+      await page.waitForTimeout(500)
+    },
+  },
+  {
     // The board on a phone: columns swiped one at a time, the next peeking in, a Board | List switch
     // beside Filters. (Before the glass board a phone showed the grouped list here.)
     name: 'board-phone',

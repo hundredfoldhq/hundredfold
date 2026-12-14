@@ -2,7 +2,8 @@ import { Zap } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import { preloadQuickCapture } from "../quick-add/capture-bar-lazy"
 import { LargeTitleHeader } from "@/components/shell/large-title-header"
-import type { DepartmentSummaryWire } from "@/lib/api"
+import type { DepartmentRowWire } from "@/lib/department-api"
+import { departmentTitleOf } from "@/lib/department-name"
 import type { BoardId } from "./board-route"
 import { ShareBoardButton } from "@/components/people/share-board-button"
 import { useNavigate } from "react-router-dom"
@@ -21,13 +22,13 @@ type BoardCounts = {
 type BoardHeaderProps = BoardCounts & {
   board: BoardId
   title: string
-  departments: DepartmentSummaryWire[] | undefined
+  departments: DepartmentRowWire[] | undefined
   deptPrefix: string | undefined
   onQuickCapture: () => void
 }
 
 /** The department board's department, when there is one. */
-function boardDepartment(board: BoardId, departments: DepartmentSummaryWire[] | undefined): DepartmentSummaryWire | undefined {
+function boardDepartment(board: BoardId, departments: DepartmentRowWire[] | undefined): DepartmentRowWire | undefined {
   return board.kind === "department" ? departments?.find((dept) => dept.slug === board.slug) : undefined
 }
 
@@ -101,7 +102,7 @@ function BoardSubtitle({
 
 /** Who may share this board and in which mode. Sharing needs accounts, which exist only where gateway auth is on;
  *  the operator shares as the operator, and a member who owns the board shares in member mode. */
-function BoardShare({ department }: { department: DepartmentSummaryWire }) {
+function BoardShare({ department }: { department: DepartmentRowWire }) {
   const auth = useAuthOptional()
   const member = useMember()
   const abilities = useBoardAbilities(department.slug)
@@ -124,7 +125,7 @@ export function BoardHeader({ board, title, departments, deptPrefix, onQuickCapt
       trailing={
         <div className="flex items-center gap-2">
           {department && <BoardShare department={department} />}
-          {department && !member && <DepartmentArchiveMenu slug={department.slug} prefix={department.prefix} archived={department.archived === true} />}
+          {department && !member && <DepartmentArchiveMenu slug={department.slug} title={departmentTitleOf(department, department.slug)} prefix={department.prefix} archived={department.archived === true} />}
           {!member && <QuickCaptureButton onClick={onQuickCapture} />}
         </div>
       }

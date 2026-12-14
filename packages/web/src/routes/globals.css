@@ -1012,10 +1012,21 @@ h1, h2, h3, h4, h5, h6 {
   color: var(--text-primary);
 }
 
-/* Focus ring — keyboard only */
+/* Focus ring — keyboard only. The outline itself is unlayered here (it must
+   beat HeroUI's base layer and an `outline-none` utility on the same element),
+   but its offset is not: an unlayered declaration beats every Tailwind utility
+   whatever the specificity, so the offset lives in the components layer, with
+   the same 2px default, and a utility such as `focus-visible:outline-offset-[-2px]`
+   or `focus-visible:-outline-offset-2` overrides it. A row that fills an
+   `overflow-hidden` list well needs the ring drawn inside (negative offset),
+   or the well clips its sides. */
 .focus-outline:focus-visible {
   outline: 2px solid var(--system-blue);
-  outline-offset: 2px;
+}
+@layer components {
+  .focus-outline:focus-visible {
+    outline-offset: 2px;
+  }
 }
 
 /* Nav item */
@@ -1335,7 +1346,13 @@ h1, h2, h3, h4, h5, h6 {
    token), so the HeroUI classes are left out. */
 :where(a, summary, button, [tabindex], [role="button"], [role="tab"], [role="menuitem"], [role="option"]):focus-visible:not(.button, .tabs__tab) {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+}
+/* The offset is layered for the same reason as .focus-outline's: utilities
+   can then move the ring. */
+@layer components {
+  :where(a, summary, button, [tabindex], [role="button"], [role="tab"], [role="menuitem"], [role="option"]):focus-visible:not(.button, .tabs__tab) {
+    outline-offset: 2px;
+  }
 }
 
 /* ============================================
@@ -1392,12 +1409,28 @@ body { background: var(--background); }
   background-color: var(--surface-tertiary);
 }
 /* A desktop column header sticks, so cards scroll under it: it is the well's
-   own colour and spans the well's width. */
+   own colour and spans the well's width. Stuck, the well's own top is gone and
+   its straight sides are behind the header's corners, so the header paints
+   both layers itself: the colour behind the well, square, and over it the
+   rounded top. */
 @media (min-width: 701px) {
   [data-board-surface] [data-board-column-head] {
     margin: -12px -8px 0;
     padding: 12px 20px 8px;
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  }
+  [data-board-surface] [data-board-column-head]::before,
+  [data-board-surface] [data-board-column-head]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+  }
+  [data-board-surface] [data-board-column-head]::before {
+    background: var(--bg);
+  }
+  [data-board-surface] [data-board-column-head]::after {
+    border-radius: inherit;
     background: var(--surface-secondary);
   }
 }
@@ -1426,6 +1459,21 @@ body { background: var(--background); }
 }
 [data-label-dismissed] .rail-reveal {
   opacity: 0 !important;
+}
+
+/* A sideways-scrolling strip whose ends fade where content runs past them (use-scroll-edge-fade.ts, which sets the
+   two widths and marks a faded end). A mask fades by alpha, so it is right over any fill behind the strip (the bar's
+   tint, a tab's hover and active fill) in both themes. An end with nothing past it has width 0 and is not faded.
+   The scroll padding is the widest a fade gets (EDGE_FADE_PX), so a tab scrolled into view stops short of the fade
+   rather than flush against the edge where the mask is clear. It costs nothing at the ends: the first tab still sits
+   at scroll 0 and the last at the far end. */
+.scroll-edge-fade {
+  scroll-padding-inline: 32px;
+}
+.scroll-edge-fade[data-fade-start],
+.scroll-edge-fade[data-fade-end] {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--edge-fade-start, 0px), #000 calc(100% - var(--edge-fade-end, 0px)), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 var(--edge-fade-start, 0px), #000 calc(100% - var(--edge-fade-end, 0px)), transparent 100%);
 }
 
 /* The fade under the chat's header pills: solid to clear in the sheet colour. */

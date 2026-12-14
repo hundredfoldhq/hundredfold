@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, CornerDownLeft } from "@/components/ui/icon"
 import type { CliTerminalHandle } from "@/components/cli-terminal"
 import { CLI_KEYS } from "@/components/chat/cli-keybar"
 import { cn } from "@/lib/utils"
-import { ConsoleDetails } from "./console-details"
+import { PhoneConsoleInspector } from "./console-inspector"
 
 const CliTerminal = lazy(() => import("@/components/cli-terminal").then((m) => ({ default: m.CliTerminal })))
 
@@ -125,8 +125,8 @@ function KeyRow({ keys }: { keys: ReturnType<typeof useConsoleKeys> }) {
 }
 
 /**
- * The console drawn full screen on a phone (the m-console mock-up): its details, its output, a line input and the key
- * row Esc, Tab, Ctrl, ↑, ↓ and ^C. It sits under the page's header, whose back reads "‹ Consoles" and goes to the
+ * The console drawn full screen on a phone (the m-console mock-up): its output, its context line (which opens its
+ * details as a sheet, as a chat's does), a line input and the key row Esc, Tab, Ctrl, ↑, ↓ and ^C. It sits under the page's header, whose back reads "‹ Consoles" and goes to the
  * consoles list (use-phone-consoles.ts), and whose tab strip holds the console's tab: one back, not two. Ctrl latches: it modifies the next key,
  * from the row or typed on the phone's keyboard, then lets go. Every key goes through the terminal's own input
  * path (`sendInput`), on the one socket its terminal holds.
@@ -136,12 +136,15 @@ export function PhoneConsole({ sessionId }: { sessionId: string }) {
   const keys = useConsoleKeys((data) => terminalRef.current?.sendInput(data))
   return (
     <div data-phone-console className="flex h-full min-h-0 flex-col bg-[var(--bg)]">
-      <ConsoleDetails sessionId={sessionId} className="border-b border-[var(--separator)] px-4 pb-2 pt-[var(--cli-terminal-top-inset,0.75rem)]" />
-      <div className="mx-3 mt-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[var(--radius-xl)] [--cli-terminal-top-inset:0.5rem]">
-        <Suspense fallback={<div style={{ flex: 1, minHeight: 0, background: "var(--bg)" }} />}>
-          <CliTerminal ref={terminalRef} sessionId={sessionId} shell />
-        </Suspense>
+      {/* The page's header floats over the console's top: the output starts below it, as the details used to. */}
+      <div className="flex min-h-0 flex-1 flex-col pt-[var(--cli-terminal-top-inset,0.75rem)]">
+        <div className="mx-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[var(--radius-xl)] [--cli-terminal-top-inset:0.5rem]">
+          <Suspense fallback={<div style={{ flex: 1, minHeight: 0, background: "var(--bg)" }} />}>
+            <CliTerminal ref={terminalRef} sessionId={sessionId} shell />
+          </Suspense>
+        </div>
       </div>
+      <PhoneConsoleInspector sessionId={sessionId} />
       <footer className="flex shrink-0 flex-col gap-2 px-3 pb-[max(0.75rem,var(--safe-bottom,0px))] pt-2">
         <LineInput keys={keys} />
         <KeyRow keys={keys} />
