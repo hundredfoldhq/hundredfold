@@ -126,7 +126,7 @@ export function BoardColumn({
             data-testid={`board-show-more-${status}`}
             onClick={loadMore}
             disabled={loadingMore}
-            className="focus-outline min-h-9 rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] px-3 text-left text-[calc(12px*var(--text-scale))] font-medium text-[var(--text-tertiary)] transition-colors hover:bg-[var(--fill-tertiary)] hover:text-[var(--text-secondary)]"
+            className="focus-outline min-h-9 rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] px-3 text-left text-[calc(12px*var(--text-scale))] font-medium text-[var(--text-tertiary)] transition-colors hover:bg-[var(--fill-secondary)] hover:text-[var(--text-secondary)]"
           >
             {loadingMore ? "Loading…" : `Show ${Math.min(BOARD_PAGE_SIZE, remaining)} more`}
           </button>

@@ -788,7 +788,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
             onKeyDown={cardMenu.onKeyDown}
             hidden={mobile && mobileView !== "board"}
             data-testid="todo-board-scroll"
-            data-board-surface={subtree ? undefined : embedded ? "tab" : ""}
+            data-board-surface={embedded ? "tab" : ""}
             data-scrollable
             className="min-h-0 flex-1 overflow-auto pb-[var(--hundredfold-scaffold-bottom)] max-[700px]:snap-x max-[700px]:snap-mandatory max-[700px]:scroll-px-4 lg:pb-10"
           >

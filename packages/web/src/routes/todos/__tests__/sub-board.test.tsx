@@ -163,6 +163,12 @@ describe("the sub-board's data", () => {
 })
 
 describe("the sub-board's chrome", () => {
+  it("draws on the board's surface, a tab like the Todos board, so its columns are wells and its cards panels", async () => {
+    renderSubBoard()
+    await screen.findByTestId("board-card-TSK-2")
+    expect(screen.getByTestId("todo-board-scroll").getAttribute("data-board-surface")).toBe("tab")
+  })
+
   it("is headed by the root Todo, with no board switcher, quick capture or New Todo button", async () => {
     renderSubBoard()
     await screen.findByTestId("board-card-TSK-2")
