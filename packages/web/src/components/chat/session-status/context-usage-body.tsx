@@ -65,14 +65,17 @@ function useNow(active: boolean): number | null {
  * cache has gone cold (the gateway's cold trigger, see `coldIdleMs`). Not shown while a turn runs: the idle clock
  * moves when the turn ends, and the answer in hand is from before it.
  */
-function IdleNotice({ data, busy, turnRan }: { data: ContextUsageWire; busy: boolean; turnRan: boolean }) {
-  const clock = data.autoCompact.lastActivityAt
-  // The pane's turn flag clears before the refetch it triggers lands, and the answer in hand still carries the
-  // idle clock from before the turn. A turn moves that clock, so keep the notice out until an answer shows it moved.
+/** True from a turn's start until an answer shows the idle clock moved: the answer in hand predates the turn. */
+function useClockPending(clock: string | null, turnRan: boolean): boolean {
   const before = useRef<string | null | undefined>(undefined)
   if (turnRan && before.current === undefined) before.current = clock
-  if (before.current !== undefined && !turnRan && clock !== before.current) before.current = undefined
-  const stale = busy || before.current !== undefined
+  if (!turnRan && before.current !== undefined && clock !== before.current) before.current = undefined
+  return before.current !== undefined
+}
+
+function IdleNotice({ data, busy, turnRan }: { data: ContextUsageWire; busy: boolean; turnRan: boolean }) {
+  // The pane's turn flag clears before the refetch it triggers lands; a turn moves the clock, so wait for that.
+  const stale = useClockPending(data.autoCompact.lastActivityAt, turnRan) || busy
   const watching = data.autoCompact.coldTrigger?.enabled === true && data.autoCompact.lastActivityAt != null
   const now = useNow(watching && !stale)
   const idleMs = now == null ? null : coldIdleMs(data, now)
