@@ -223,7 +223,7 @@ function useLayoutSync(
 
 /**
  * The page's chat, closed while the page still names it: the pane holds a chat it leaves until the next one can
- * paint (selection-commit.ts), and projecting the held chat would put the closed tab back in front. Released, it
+ * paint (selection-commit.ts), and projecting the chat it still has committed would put the closed tab back in front. Released, it
  * stays out of the shown layout until the page names another chat.
  */
 function useReleasedCommitted(committedId: string | null) {

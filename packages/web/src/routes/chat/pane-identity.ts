@@ -10,8 +10,11 @@ import { isOpenSelectionInbound, useCommittedSelection } from './selection-commi
  * The pane runs one step behind the URL: `committedId`, not the selection the
  * URL carries, is the session it is mounted for. A bare `/` withholds the mount
  * until the auto-select lands, so the new-chat composer never paints only to be
- * replaced; a switch keeps the outgoing transcript up until the incoming one can
- * paint. `selection-commit.ts` owns that lag and explains both halves.
+ * replaced; a switch to a chat the layout has yet to open keeps the outgoing
+ * transcript up until the incoming one can paint. A chat the layout already holds
+ * is shown at once while the pane is held (`routeChatShown`,
+ * layout/use-split-working-set.ts). `selection-commit.ts` owns that lag and
+ * explains both halves.
  *
  * This hook owns only the URL-backed primary pane. Selecting a *different*
  * primary session tears the old pane down. Session-backed grid companions do
