@@ -39,10 +39,10 @@ function renderRail(department: string | null, departments: DepartmentRowWire[])
 
 describe("the rail's Department row", () => {
   it("shows the department's display name, not its slug", () => {
-    const row = renderRail("marid", [dept("marid", "MAR", "Hundredfold")])
-    expect(row.textContent).toContain("Hundredfold")
-    expect(row.textContent).not.toContain("Marid")
-    expect(screen.getByTestId("rail-department-prefix").textContent).toBe("MAR")
+    const row = renderRail("platform", [dept("platform", "PLT", "Engineering")])
+    expect(row.textContent).toContain("Engineering")
+    expect(row.textContent).not.toContain("Platform")
+    expect(screen.getByTestId("rail-department-prefix").textContent).toBe("PLT")
   })
 
   it("falls back to the capitalised slug when there is no display name", () => {
