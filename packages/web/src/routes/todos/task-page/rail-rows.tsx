@@ -1,5 +1,6 @@
 import { forwardRef } from "react"
 import { ChevronDown } from "@/components/ui/icon"
+import type { DepartmentRowWire } from "@/lib/department-api"
 
 /* The rail's shared row vocabulary, lifted out of props-rail.tsx when that file
  * reached the 300-line limit. Rows are flat at rest; interactive rows wash on
@@ -75,4 +76,23 @@ export function formatDueLong(iso: string): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ""
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" })
+}
+
+/** The name the department row shows: its display name, else its slug with the first letter capitalised. */
+export function departmentTitleOf(dept: Pick<DepartmentRowWire, "displayName"> | undefined, slug: string): string {
+  const name = dept?.displayName?.trim()
+  return name || slug.charAt(0).toUpperCase() + slug.slice(1)
+}
+
+/** A department's prefix in the rail's icon column. It grows with its text instead of sitting in a fixed box, so the row's own gap always separates it from the name. */
+export function DepartmentPrefix({ prefix }: { prefix: string | undefined }) {
+  return (
+    <span
+      data-testid="rail-department-prefix"
+      className="inline-block min-w-4 flex-none text-center text-[10px] font-normal text-[var(--text-quaternary)]"
+      style={{ fontFamily: "var(--font-code)", letterSpacing: ".04em" }}
+    >
+      {prefix ?? "—"}
+    </span>
+  )
 }
