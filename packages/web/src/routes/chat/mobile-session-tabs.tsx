@@ -1,22 +1,19 @@
 import { useEffect, useRef } from 'react'
-import { ListChecks, Pin, X } from '@/components/ui/icon'
+import { Pin, X } from '@/components/ui/icon'
 import { CloseAllTabsButton } from '@/components/chat/close-all-tabs-button'
 import { StatusDot } from '@/components/chat/session-signals'
 import { cn } from '@/lib/utils'
+import { PaneTabFace } from './layout/pane-tab-face'
+import type { PaneTabItem } from './layout/pane-tab-strip'
 import './mobile-session-tabs.css'
 
-export interface MobileSessionTab {
-  id: string
-  title: string
-  /** The chat received something while another one was in front. */
+/** One tab of the phone's strip: the desktop strip's item (pane-tab-ops.ts paneTabItems), plus its updated mark. */
+export interface MobileSessionTab extends PaneTabItem {
+  /** A chat that received something while another tab was in front. */
   moved: boolean
-  /** Set on the Todos tab, which is no chat: it carries its glyph. */
-  kind?: 'todos'
-  /** A pinned tab: first in the strip, and closed only by unpinning it. */
-  pinned?: boolean
 }
 
-function CloseButton({ tab, onClose }: { tab: MobileSessionTab; onClose: (sessionId: string) => void }) {
+function CloseButton({ tab, onClose }: { tab: MobileSessionTab; onClose: (tabId: string) => void }) {
   return (
     <button
       type="button"
@@ -30,21 +27,15 @@ function CloseButton({ tab, onClose }: { tab: MobileSessionTab; onClose: (sessio
   )
 }
 
-/** What a tab says: its title, and what kind of tab it is (the Todos glyph, the pin). */
-function TabLabel({ tab }: { tab: MobileSessionTab }) {
-  return (
-    <>
-      {tab.kind === 'todos' ? <ListChecks size={12} aria-hidden className="shrink-0" /> : null}
-      <span className="min-w-0 truncate">{tab.title}</span>
-      {tab.pinned ? <Pin size={10} aria-label="Pinned" data-mobile-session-tab-pinned="" className="shrink-0 opacity-60" /> : null}
-    </>
-  )
-}
-
 /** The focused tab leaves room on its right for the close control, which a pinned tab has none of. */
 function tabInk(tab: MobileSessionTab, active: boolean): string {
   if (!active) return 'pr-2.5 text-[var(--text-secondary)]'
   return `${tab.pinned ? 'pr-2.5' : 'pr-0.5'} text-[var(--text-primary)]`
+}
+
+/** A tab behind whose chat moved since it was last in front. */
+function MovedDot({ title }: { title: string }) {
+  return <StatusDot color="var(--text-secondary)" title={`${title} updated`} data-mobile-session-tab-moved="" className="pointer-events-none absolute right-1.5 top-2.5 size-1.5" />
 }
 
 function TabCell({
@@ -57,8 +48,8 @@ function TabCell({
   tab: MobileSessionTab
   active: boolean
   cellRef?: (node: HTMLDivElement | null) => void
-  onSelect: (sessionId: string) => void
-  onClose: (sessionId: string) => void
+  onSelect: (tabId: string) => void
+  onClose: (tabId: string) => void
 }) {
   return (
     <div
@@ -66,7 +57,7 @@ function TabCell({
       role="presentation"
       data-mobile-session-tab-cell={tab.id}
       className={cn(
-        'relative flex h-11 shrink-0 items-center rounded-lg transition-colors duration-[var(--duration-fast)]',
+        'group/pane-tab relative flex h-11 shrink-0 items-center rounded-lg transition-colors duration-[var(--duration-fast)]',
         active ? 'bg-[var(--fill-secondary)]' : 'bg-transparent',
       )}
     >
@@ -74,7 +65,10 @@ function TabCell({
         type="button"
         role="tab"
         aria-selected={active}
+        aria-label={tab.title}
+        title={tab.filePath ?? tab.title}
         data-mobile-session-tab={tab.id}
+        data-mobile-session-tab-kind={tab.kind ?? 'chat'}
         data-mobile-session-tab-active={active ? 'true' : 'false'}
         onClick={() => onSelect(tab.id)}
         className={cn(
@@ -82,25 +76,19 @@ function TabCell({
           tabInk(tab, active),
         )}
       >
-        <TabLabel tab={tab} />
+        <PaneTabFace tab={tab} active={active} compact />
+        {tab.pinned ? <Pin size={10} aria-label="Pinned" data-mobile-session-tab-pinned="" className="shrink-0 opacity-60" /> : null}
       </button>
-      {tab.moved && !active ? (
-        <StatusDot
-          color="var(--text-secondary)"
-          title={`${tab.title} updated`}
-          data-mobile-session-tab-moved=""
-          className="pointer-events-none absolute right-1.5 top-2.5 size-1.5"
-        />
-      ) : null}
+      {tab.moved && !active ? <MovedDot title={tab.title} /> : null}
       {active && !tab.pinned ? <CloseButton tab={tab} onClose={onClose} /> : null}
     </div>
   )
 }
 
 /**
- * Labelled, horizontally scrollable tabs for the phone's open chats. Every
- * target is 44px tall; the focused tab carries the close control and is kept in
- * view as the focus moves.
+ * The phone's strip: every tab the layout holds, of every kind, labelled as the desktop strip labels them and
+ * scrolled sideways. Every target is 44px tall; the tab in front carries the close control and is kept in view as
+ * the focus moves.
  */
 export function MobileSessionTabs({
   tabs,
@@ -111,8 +99,8 @@ export function MobileSessionTabs({
 }: {
   tabs: MobileSessionTab[]
   activeId: string | null
-  onSelect: (sessionId: string) => void
-  onClose: (sessionId: string) => void
+  onSelect: (tabId: string) => void
+  onClose: (tabId: string) => void
   onCloseAll?: () => void
 }) {
   const activeRef = useRef<HTMLDivElement | null>(null)
@@ -128,7 +116,7 @@ export function MobileSessionTabs({
   }, [activeId, tabs.length, labels])
 
   return (
-    <nav data-mobile-session-tabs aria-label="Open chats" className="flex min-w-0 flex-1">
+    <nav data-mobile-session-tabs aria-label="Open tabs" className="flex min-w-0 flex-1">
       <div
         role="tablist"
         aria-orientation="horizontal"

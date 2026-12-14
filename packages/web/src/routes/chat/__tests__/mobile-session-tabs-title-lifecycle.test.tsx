@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useState } from 'react'
+import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { ChatHeaderPills } from '@/components/chat/chat-tabs'
-import { useMobileSessionTabs } from '../use-mobile-session-tabs'
-import { MOBILE_TABS_STORAGE_KEY } from '../mobile-session-tabs-model'
+import { usePhoneStrip } from '../use-mobile-session-tabs'
+import { stripLayout } from './phone-strip-support'
 
 // The tabs' preview fetch says nothing about the entrance, and one that never
 // settles keeps its state update from landing outside `act`.
@@ -19,21 +20,24 @@ const sessions = [
   { id: 'b', title: 'Weekly digest', employee: 'reviewer' },
 ]
 
-/** The nav bar with the page's own wiring: the tabs hook decides from the chats
- *  opened so far whether the strip gets its row, and the header renders it there
- *  while the centred title stays where it is. */
-function NavBar({ title, openedId, loaded = true }: { title: string; openedId: string; loaded?: boolean }) {
-  const tabs = useMobileSessionTabs({
-    committedId: openedId,
-    systemPrimedId: null,
-    activeId: openedId,
+/** The nav bar with the page's own wiring: the strip hook decides from the layout's tabs whether the strip gets
+ *  its row, and the header renders it there while the centred title stays where it is. Opening a chat puts it in
+ *  the layout, as the page's selection does; closing one takes it out. */
+function NavBar({ title, openedId, loaded = true, initial = [] }: { title: string; openedId: string; loaded?: boolean; initial?: string[] }) {
+  const [closed, setClosed] = useState<string[]>([])
+  const ids = [...new Set([...initial, openedId])].filter((id) => !closed.includes(id) || id === openedId)
+  const strip = usePhoneStrip({
+    enabled: true,
+    layout: stripLayout(ids, openedId),
+    frontId: openedId,
     sessions: loaded ? sessions : undefined,
     subscribe,
     connectionSeq: 0,
     onSelect: noop,
-    onCloseAll: noop,
+    onClose: (id) => setClosed((current) => [...current, id]),
+    dropChat: noop,
   })
-  return <ChatHeaderPills title={title} onNew={noop} onBack={noop} mobileWorkingSet={tabs.strip} />
+  return <ChatHeaderPills title={title} onNew={noop} onBack={noop} mobileWorkingSet={strip} />
 }
 
 const entering = (container: HTMLElement) => container.querySelectorAll('[data-title-enter]')
@@ -42,15 +46,12 @@ const tabsUp = (container: HTMLElement) => container.querySelector('[data-mobile
 const centredTitle = (container: HTMLElement) => container.querySelector('span.text-center')
 
 describe('chat title entrance while the session strip comes and goes', () => {
-  beforeEach(() => localStorage.clear())
-
   it('waits for the session list before showing the strip, so no tab ever reads "Chat"', () => {
-    localStorage.setItem(MOBILE_TABS_STORAGE_KEY, JSON.stringify({ version: 1, sessionIds: ['a', 'b'] }))
-    const { container, rerender } = render(<NavBar title="Release plan" openedId="a" loaded={false} />)
+    const { container, rerender } = render(<NavBar title="Release plan" openedId="a" initial={['a', 'b']} loaded={false} />)
     expect(tabsUp(container)).toBe(false)
 
-    rerender(<NavBar title="Release plan" openedId="a" />)
-    expect(Array.from(container.querySelectorAll('[data-mobile-session-tab]')).map((tab) => tab.textContent)).toEqual(['Release plan', 'Weekly digest'])
+    rerender(<NavBar title="Release plan" openedId="a" initial={['a', 'b']} />)
+    expect(Array.from(container.querySelectorAll('[data-mobile-session-tab] [data-pane-tab-title]')).map((tab) => tab.textContent)).toEqual(['Release plan', 'Weekly digest'])
   })
 
   it('keeps the one centred title mounted, so a strip appearing never interrupts or replays its entrance', () => {
@@ -65,7 +66,7 @@ describe('chat title entrance while the session strip comes and goes', () => {
 
     // A second chat is opened: the strip takes its own row and the title stays
     // put, still mid-entrance, instead of being unmounted under it.
-    rerender(<NavBar title="Weekly digest" openedId="b" />)
+    rerender(<NavBar title="Weekly digest" openedId="b" initial={['a']} />)
     expect(tabsUp(container)).toBe(true)
     expect(centredTitle(container)).toBe(title)
     expect(entering(container)).toHaveLength(1)
@@ -73,7 +74,7 @@ describe('chat title entrance while the session strip comes and goes', () => {
     // The second tab is closed and the first chat is back in front: the strip
     // stands down, and the title is the same node with nothing replayed.
     fireEvent.click(screen.getByRole('button', { name: 'Close Weekly digest' }))
-    rerender(<NavBar title="Weekly digest" openedId="a" />)
+    rerender(<NavBar title="Weekly digest" openedId="a" initial={['a']} />)
     expect(tabsUp(container)).toBe(false)
     expect(centredTitle(container)).toBe(title)
     expect(entering(container)).toHaveLength(1)
