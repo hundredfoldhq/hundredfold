@@ -1,4 +1,4 @@
-import { useCallback, useState, type Dispatch, type SetStateAction } from "react"
+import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react"
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 
 /* What someone has started writing on a Todo's Comments tab: the composer's text, the comment it
@@ -19,10 +19,13 @@ function draftsOf(client: QueryClient): Map<string, unknown> {
   return drafts
 }
 
-/** A `useState` whose value is kept under `key` across unmounts. A new key starts from what is kept under it. */
+/** A `useState` whose value is kept under `key` across unmounts. A new key starts from what is kept under it.
+ *  The setter writes the store at once, not inside React's updater, so a write made after the section
+ *  has unmounted (a send that settles once its tab is gone) still lands. */
 export function useCommentDraft<T>(key: string, initial: T): [T, Dispatch<SetStateAction<T>>] {
   const drafts = draftsOf(useQueryClient())
-  const read = (): T => (drafts.has(key) ? (drafts.get(key) as T) : initial)
+  const initialRef = useRef(initial)
+  const read = useCallback((): T => (drafts.has(key) ? (drafts.get(key) as T) : initialRef.current), [drafts, key])
   const [state, setState] = useState(() => ({ key, value: read() }))
   // Another Todo on the same mounted section: take up its draft, not the last one's.
   let current = state
@@ -31,11 +34,9 @@ export function useCommentDraft<T>(key: string, initial: T): [T, Dispatch<SetSta
     setState(current)
   }
   const set = useCallback<Dispatch<SetStateAction<T>>>((next) => {
-    setState((previous) => {
-      const value = typeof next === "function" ? (next as (value: T) => T)(previous.value) : next
-      drafts.set(key, value)
-      return { key, value }
-    })
-  }, [key, drafts])
+    const value = typeof next === "function" ? (next as (value: T) => T)(read()) : next
+    drafts.set(key, value)
+    setState({ key, value })
+  }, [drafts, key, read])
   return [current.value, set]
 }

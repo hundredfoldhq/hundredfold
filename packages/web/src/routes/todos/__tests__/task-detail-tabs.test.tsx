@@ -16,8 +16,9 @@ vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { childr
 vi.mock("@/routes/settings-provider", () => ({ useSettings: () => ({ settings: { employeeOverrides: {} } }) }))
 vi.mock("@/routes/providers", () => ({ useTheme: () => ({ theme: "dark" }) }))
 
-const { state } = vi.hoisted(() => ({
+const { state, writes } = vi.hoisted(() => ({
   state: { detail: undefined as unknown, tree: undefined as unknown, sessionTree: undefined as unknown, attachments: [] as unknown[] },
+  writes: { addComment: undefined as unknown as (...args: unknown[]) => Promise<unknown>, upload: undefined as unknown as (...args: unknown[]) => Promise<unknown>, editComment: undefined as unknown as (...args: unknown[]) => Promise<unknown> },
 }))
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -29,6 +30,9 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getWorkItemTree: () => Promise.resolve(state.tree),
       listWorkItemAttachments: () => Promise.resolve({ attachments: state.attachments }),
       listWorkItemComments: vi.fn(),
+      addWorkItemComment: (...args: unknown[]) => writes.addComment(...args),
+      uploadWorkItemAttachment: (...args: unknown[]) => writes.upload(...args),
+      editWorkItemComment: (...args: unknown[]) => writes.editComment(...args),
       workItemAttachmentUrl: (id: string, aid: string) => `/api/work-items/${id}/attachments/${aid}`,
       updateWorkItem: vi.fn(),
       listWorkItemSessions: () => Promise.resolve([]),
@@ -128,7 +132,39 @@ async function openTab(name: RegExp) {
   await waitFor(() => expect(tab.getAttribute("aria-selected")).toBe("true"))
 }
 
-beforeEach(() => seed())
+beforeEach(() => {
+  seed()
+  writes.addComment = () => Promise.resolve({ comment: comment("c9", "sent", "2026-07-23T08:00:00.000Z") })
+  writes.upload = () => Promise.resolve({ attachment: attachment("att-9", "trace.txt") })
+  writes.editComment = () => Promise.resolve({ comment: comment("c2", "edited", "2026-07-21T10:00:00.000Z") })
+})
+
+/** A write the test settles by hand, after whatever it does in between. */
+function held() {
+  let settle!: (ok: boolean) => void
+  const promise = new Promise<unknown>((resolve, reject) => {
+    settle = (ok) => (ok ? resolve({ comment: comment("c9", "sent", "2026-07-23T08:00:00.000Z") }) : reject(new Error("gateway down")))
+  })
+  return { promise, settle }
+}
+
+function twoComments() {
+  const detail = state.detail as WorkItemDetailWire
+  state.detail = { ...detail, comments: { comments: [
+    comment("c1", "A comment body", "2026-07-21T09:00:00.000Z"),
+    comment("c2", "My own words", "2026-07-21T10:00:00.000Z", { authorKind: "operator", author: "operator" }),
+  ], total: 2 } }
+}
+
+/** Comments, with a reply to c1 begun: text typed and a file staged. */
+async function writeReply(text: string) {
+  renderTask()
+  await screen.findByTestId("task-props-rail")
+  await openTab(/^Comments/)
+  fireEvent.click(await screen.findByTestId("activity-reply-c1"))
+  fireEvent.change(screen.getByTestId("composer-input"), { target: { value: text } })
+  fireEvent.change(screen.getByTestId("composer-file-input"), { target: { files: [new File(["log"], "trace.txt", { type: "text/plain" })] } })
+}
 
 describe("Todo detail: one tab row", () => {
   it("has exactly one tab row, with the six tabs in order", async () => {
@@ -171,11 +207,7 @@ describe("Todo detail: one tab row", () => {
 
 describe("Todo detail: a draft on Comments", () => {
   it("survives a switch to another tab and back: the text, the reply target, the staged files and an edit", async () => {
-    const detail = state.detail as WorkItemDetailWire
-    state.detail = { ...detail, comments: { comments: [
-      comment("c1", "A comment body", "2026-07-21T09:00:00.000Z"),
-      comment("c2", "My own words", "2026-07-21T10:00:00.000Z", { authorKind: "operator", author: "operator" }),
-    ], total: 2 } }
+    twoComments()
     renderTask()
     await screen.findByTestId("task-props-rail")
     await openTab(/^Comments/)
@@ -195,6 +227,60 @@ describe("Todo detail: a draft on Comments", () => {
     expect(screen.getByTestId("composer-input").getAttribute("aria-label")).toBe("Reply")
     expect(screen.getByTestId("composer-pending").textContent).toContain("trace.txt")
     expect((screen.getByTestId("activity-edit-c2") as HTMLTextAreaElement).value).toBe("My edited words")
+  })
+})
+
+describe("Todo detail: a send that settles after its tab has gone", () => {
+  it("leaves an empty composer once it lands, with no reply target or staged files", async () => {
+    twoComments()
+    const send = held()
+    writes.addComment = () => send.promise
+    await writeReply("sent while switching")
+    fireEvent.click(screen.getByTestId("composer-send"))
+
+    await openTab(/^Activity/)
+    await act(async () => { send.settle(true) })
+    await openTab(/^Comments/)
+
+    expect((screen.getByTestId("composer-input") as HTMLTextAreaElement).value).toBe("")
+    expect(screen.getByTestId("composer-input").getAttribute("aria-label")).toBe("Add a comment")
+    expect(screen.queryByTestId("composer-pending")).toBeNull()
+  })
+
+  it("puts a failed send's draft back, reply target and files with it", async () => {
+    twoComments()
+    const send = held()
+    writes.addComment = () => send.promise
+    await writeReply("this one fails")
+    fireEvent.click(screen.getByTestId("composer-send"))
+    expect((screen.getByTestId("composer-input") as HTMLTextAreaElement).value).toBe("")
+
+    await openTab(/^Activity/)
+    await act(async () => { send.settle(false) })
+    await openTab(/^Comments/)
+
+    expect((screen.getByTestId("composer-input") as HTMLTextAreaElement).value).toBe("this one fails")
+    expect(screen.getByTestId("composer-input").getAttribute("aria-label")).toBe("Reply")
+    expect(screen.getByTestId("composer-pending").textContent).toContain("trace.txt")
+    expect(screen.getByTestId("task-callout").textContent).toBeTruthy()
+  })
+
+  it("closes a saved edit, even when the tab switches before the save settles", async () => {
+    twoComments()
+    const save = held()
+    writes.editComment = () => save.promise
+    renderTask()
+    await screen.findByTestId("task-props-rail")
+    await openTab(/^Comments/)
+    fireEvent.click(await screen.findByTestId("activity-edit-start-c2"))
+    fireEvent.change(screen.getByTestId("activity-edit-c2"), { target: { value: "My edited words" } })
+    fireEvent.click(screen.getByTestId("activity-edit-save-c2"))
+
+    await openTab(/^Activity/)
+    await act(async () => { save.settle(true) })
+    await openTab(/^Comments/)
+
+    expect(screen.queryByTestId("activity-edit-c2")).toBeNull()
   })
 })
 

@@ -338,14 +338,28 @@ export function CommentsSection({
   const submit = () => {
     const body = draft.trim()
     if (!body || send.isPending) return
-    send.mutate({ body, parentCommentId: replyTo?.id, files: pending.map((p) => p.file) }, {
-      onSuccess: () => {
-        setDraft("")
-        setReplyTo(null)
-        setPending([])
-      },
-      onError: (error) => announce(operatorSafeTodoError(error, "Couldn't post the comment")),
+    // Cleared as it goes and put back if the send fails. The answer can land after this tab has
+    // unmounted, where a per-call mutate callback never runs; the promise settles either way.
+    const sent = { draft, replyTo, pending }
+    setDraft("")
+    setReplyTo(null)
+    setPending([])
+    void send.mutateAsync({ body, parentCommentId: sent.replyTo?.id, files: sent.pending.map((p) => p.file) }).catch((error: unknown) => {
+      announce(operatorSafeTodoError(error, "Couldn't post the comment"))
+      restoreDraft(sent)
     })
+  }
+  /** A failed send's draft comes back, unless something new has been written since. */
+  const restoreDraft = (sent: { draft: string; replyTo: WorkItemCommentWire | null; pending: PendingFile[] }) => {
+    let restored = false
+    setDraft((current) => {
+      if (current.trim()) return current
+      restored = true
+      return sent.draft
+    })
+    if (!restored) return
+    setReplyTo(sent.replyTo)
+    setPending((current) => [...sent.pending, ...current])
   }
   // A move into Blocked asks for the composer, whether this thread mounts after the ask or was
   // already on screen; the textarea is absent for a reader who cannot comment, so the ask waits.
