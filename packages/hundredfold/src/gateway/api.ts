@@ -3346,11 +3346,11 @@ export async function handleApiRequest(
       return json(res, { attachments: listAttachments(params.id, { includeSuperseded }) });
     }
 
-    // GET /api/work-items/:id/attachments/:aid — stream or download. Uploads are
+    // GET|HEAD /api/work-items/:id/attachments/:aid — stream or download (HEAD: the headers alone). Uploads are
     // hash-verified into content-addressed storage; reads keep the cheap size
     // guard so byte ranges never require loading and hashing the whole blob.
     params = matchRoute("/api/work-items/:id/attachments/:aid", pathname);
-    if (method === "GET" && params) {
+    if ((method === "GET" || method === "HEAD") && params) {
       if (!requireTodoRouteId(res, params.id)) return;
       const attachment = getAttachment(params.aid);
       if (!attachment || attachment.workItemId !== params.id) return notFound(res);

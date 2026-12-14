@@ -70,10 +70,13 @@ describe("VideoPlayer", () => {
     expect(play).not.toHaveBeenCalled()
   })
 
-  it("falls back to metadata-preload playback when the poster is unavailable", () => {
+  it("keeps the no-poster Play state when the poster is unavailable, and loads the video only on Play", () => {
     render(<VideoPlayer src="/api/files/clip" name="clip.mp4" />)
     fireEvent.error(screen.getByAltText("clip.mp4 preview"))
 
+    expect(screen.queryByTestId("video-player-element")).toBeNull()
+    expect(screen.queryByLabelText("Video quality")).toBeNull()
+    fireEvent.click(screen.getByLabelText("Play clip.mp4"))
     const video = screen.getByTestId("video-player-element") as HTMLVideoElement
     expect(video.getAttribute("preload")).toBe("metadata")
     expect(video.getAttribute("src")).toBe("/api/files/clip?quality=low")
@@ -154,15 +157,24 @@ describe("VideoPlayer in the native shell", () => {
     expect(request).toHaveBeenCalledWith("/api/files/clip?quality=low", {})
   })
 
-  it("falls back to the player, still through the transport, when the poster cannot be fetched", async () => {
+  it("fetches nothing but the poster when the poster is a 404 (a gateway without ffmpeg), until the reader presses Play", async () => {
     const request = vi.fn(async (path: string) => (path.includes("poster")
       ? new Response("missing", { status: 404 })
       : new Response(new Blob(["x"], { type: "video/mp4" }), { status: 200 })))
     native(request)
     render(<VideoPlayer src="/api/files/missing" name="clip.mp4" />)
 
-    await waitFor(() => expect((screen.getByTestId("video-player-element") as HTMLVideoElement).getAttribute("src")).toMatch(/^blob:/))
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1))
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(request.mock.calls.map(([path]) => path)).toEqual(["/api/files/missing?poster=1"])
+    expect(screen.queryByTestId("video-player-element")).toBeNull()
     expect(screen.queryByAltText("clip.mp4 preview")).toBeNull()
+    expect(screen.queryByLabelText("Video quality")).toBeNull()
+
+    fireEvent.click(screen.getByLabelText("Play clip.mp4"))
+    await waitFor(() => expect((screen.getByTestId("video-player-element") as HTMLVideoElement).getAttribute("src")).toMatch(/^blob:/))
+    expect(request.mock.calls.map(([path]) => path)).toEqual(["/api/files/missing?poster=1", "/api/files/missing?quality=low"])
+    expect(screen.queryByLabelText("Video quality")).toBeNull()
   })
 
   it("keeps the poster and shows a loading state while the video downloads, then plays it", async () => {

@@ -91,6 +91,13 @@ declare global {
   interface Window { __HUNDREDFOLD_NATIVE__?: HundredfoldNativeBridge }
 }
 
+/**
+ * The most a native `request` returns: the shell reads the whole response into memory as base64 and refuses one
+ * larger. It is `MAX_RESPONSE_BYTES` in the shell's `commands.rs` (a test keeps the two equal). A read of a gateway
+ * file past this fails in the shell, so a viewer must not try one.
+ */
+export const NATIVE_MAX_RESPONSE_BYTES = 32 * 1024 * 1024
+
 export function nativeBridge(): HundredfoldNativeBridge | undefined {
   return typeof window === "undefined" ? undefined : window.__HUNDREDFOLD_NATIVE__
 }

@@ -3,6 +3,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { GatewayFileView } from '../gateway-file-view'
 import { DocView } from '../chat/doc-view'
 import { installGatewayTransport, type GatewayTransport } from '@/lib/gateway-transport'
+import { HIGHLIGHT_LIMIT_BYTES, HIGHLIGHT_LIMIT_LINES, TEXT_LIMIT_BYTES } from '@/lib/gateway-file-kind'
+import { NATIVE_MAX_RESPONSE_BYTES } from '@/platform/native-bridge'
+import { probeGatewayFile } from '@/lib/gateway-file-probe'
 
 vi.mock('@/routes/providers', () => ({ useTheme: () => ({ theme: 'light' }) }))
 vi.mock('@/components/markdown-view', () => ({
@@ -13,7 +16,11 @@ vi.mock('@/components/markdown-view', () => ({
 }))
 
 const requests: string[] = []
-let respond: (path: string) => Response
+/** Every request as `METHOD path`, to tell a HEAD from a body read. */
+const calls: string[] = []
+/** The `Range` header of each request that sent one, to tell a bounded read from a whole one. */
+const ranges: string[] = []
+let respond: (path: string, method: string) => Response
 let restore: (() => void) | null = null
 
 function transport(): GatewayTransport {
@@ -22,7 +29,7 @@ function transport(): GatewayTransport {
     httpUrl: (path) => `http://localhost${path}`,
     socketUrl: (path) => `ws://localhost${path}`,
     openSocket: () => { throw new Error('unused') },
-    request: async (path) => { requests.push(path); return respond(path) },
+    request: async (path, init) => { requests.push(path); const range = new Headers(init?.headers).get('range'); if (range) ranges.push(range); calls.push(`${init?.method ?? 'GET'} ${path}`); return respond(path, init?.method ?? 'GET') },
     navigate: () => {},
   }
 }
@@ -32,6 +39,8 @@ const file = (name: string, id = 'f1') => ({ url: `/api/files/${id}`, name })
 
 beforeEach(() => {
   requests.length = 0
+  calls.length = 0
+  ranges.length = 0
   restore = installGatewayTransport(transport())
   vi.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:test/1')
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
@@ -312,5 +321,291 @@ describe('the gateway file viewer', () => {
     render(<GatewayFileView file={{ url: '/api/work-items/TSK-1/attachments/wia_0123456789ab', name: 'mock.png' }} />)
     const image = (await screen.findByTestId('gateway-file-image')) as HTMLImageElement
     await waitFor(() => expect(image.getAttribute('src')).toBe('blob:test/1'))
+  })
+})
+
+describe('a large text', () => {
+  const plain = () => screen.getByTestId('gateway-file-plain')
+
+  it('is highlighted with line numbers at the byte cap and below, and plain one byte over', async () => {
+    respond = () => served('x'.repeat(HIGHLIGHT_LIMIT_BYTES), 'text/javascript')
+    const under = render(<GatewayFileView file={file('a.js')} />)
+    expect(await screen.findByTestId('highlighted')).toBeTruthy()
+    expect(screen.queryByTestId('gateway-file-plain')).toBeNull()
+    under.unmount()
+    respond = () => served('x'.repeat(HIGHLIGHT_LIMIT_BYTES + 1), 'text/javascript')
+    render(<GatewayFileView file={file('b.js', 'f2')} />)
+    await screen.findByTestId('gateway-file-plain')
+    expect(screen.queryByTestId('highlighted')).toBeNull()
+  })
+
+  it('counts bytes, not characters: a text of multi-byte characters under the character cap can be over the byte cap', async () => {
+    const text = '\u00e9'.repeat(HIGHLIGHT_LIMIT_BYTES / 2 + 1)
+    expect(text.length).toBeLessThan(HIGHLIGHT_LIMIT_BYTES)
+    respond = () => served(text, 'text/plain')
+    render(<GatewayFileView file={file('utf.txt')} />)
+    await screen.findByTestId('gateway-file-plain')
+  })
+
+  it('is highlighted at the line cap and plain one line over', async () => {
+    respond = () => served(Array.from({ length: HIGHLIGHT_LIMIT_LINES }, () => 'a').join('\n'), 'text/plain')
+    const under = render(<GatewayFileView file={file('lines.txt')} />)
+    expect(await screen.findByTestId('highlighted')).toBeTruthy()
+    under.unmount()
+    respond = () => served(Array.from({ length: HIGHLIGHT_LIMIT_LINES + 1 }, () => 'a').join('\n'), 'text/plain')
+    render(<GatewayFileView file={file('lines2.txt', 'f2')} />)
+    await screen.findByTestId('gateway-file-plain')
+  })
+
+  it('is one escaped text node in one <pre> with a note, whatever it contains, at the largest size the viewer reads', async () => {
+    const body = '<img src=x onerror="window.pwned=1">\n'.repeat(Math.ceil(TEXT_LIMIT_BYTES / 38)).slice(0, TEXT_LIMIT_BYTES)
+    respond = () => served(body, 'text/javascript')
+    const { container } = render(<GatewayFileView file={file('huge.js')} />)
+    const pre = await screen.findByTestId('gateway-file-plain')
+    expect(pre.tagName).toBe('PRE')
+    expect(pre.childNodes).toHaveLength(1)
+    expect(pre.firstChild?.nodeType).toBe(Node.TEXT_NODE)
+    expect(pre.textContent).toBe(body)
+    expect(pre.querySelector('*')).toBeNull()
+    expect(container.querySelector('img')).toBeNull()
+    expect(screen.getByTestId('gateway-file-plain-note').textContent).toBe('Large file: shown without highlighting')
+    expect((window as { pwned?: number }).pwned).toBeUndefined()
+    expect(plain().style.whiteSpace).toBe('pre')
+  })
+
+  it('does not run the markdown renderer over a large markdown file: it is the same plain text', async () => {
+    const body = '# Title\n'.repeat(HIGHLIGHT_LIMIT_LINES + 1)
+    respond = () => served(body, 'text/markdown')
+    render(<GatewayFileView file={file('big.md')} />)
+    expect((await screen.findByTestId('gateway-file-plain')).textContent).toBe(body)
+    expect(screen.queryByTestId('rendered-markdown')).toBeNull()
+    expect(screen.getByTestId('gateway-file-plain-note')).toBeTruthy()
+  })
+
+  it('still renders a small markdown file as markdown', async () => {
+    respond = () => served('# Small', 'text/markdown')
+    render(<GatewayFileView file={file('small.md')} />)
+    expect((await screen.findByTestId('rendered-markdown')).textContent).toBe('# Small')
+    expect(screen.queryByTestId('gateway-file-plain')).toBeNull()
+  })
+})
+
+describe('the viewer in the native shell, where a read of the body cannot be cut short', () => {
+  const MB = 1024 * 1024
+  const head = (type: string, headers: Record<string, string> = {}) => new Response(null, { status: 200, headers: { 'content-type': type, ...headers } })
+  /** HEAD answers `onHead`; any body read answers `onGet`. */
+  const gateway = (onHead: () => Response, onGet: (path: string) => Response) => {
+    respond = (path, method) => (method === 'HEAD' ? onHead() : onGet(path))
+  }
+  beforeEach(() => {
+    ;(window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {}
+  })
+
+  it('opens a picture with a HEAD and then one body read, by its element', async () => {
+    gateway(() => head('image/png', { 'content-length': '4' }), () => served('png', 'image/png'))
+    render(<GatewayFileView file={file('shot.png')} />)
+    const image = (await screen.findByTestId('gateway-file-image')) as HTMLImageElement
+    await waitFor(() => expect(image.getAttribute('src')).toBe('blob:test/1'))
+    expect(calls).toEqual(['HEAD /api/files/f1', 'GET /api/files/f1'])
+  })
+
+  it('opens a video with a HEAD and the poster only, handing the player the gateway address rather than a blob', async () => {
+    gateway(() => head('video/mp4', { 'content-length': String(20 * MB) }), (path) => served('jpg', path.includes('poster') ? 'image/jpeg' : 'video/mp4'))
+    render(<GatewayFileView file={file('clip.mp4')} />)
+    await waitFor(() => expect(screen.getByAltText('clip.mp4 preview').getAttribute('src')).toBe('blob:test/1'))
+    expect(calls).toEqual(['HEAD /api/files/f1', 'GET /api/files/f1?poster=1'])
+    fireEvent.click(screen.getByLabelText('Play clip.mp4'))
+    await screen.findByTestId('video-player-element')
+    expect(calls).toEqual(['HEAD /api/files/f1', 'GET /api/files/f1?poster=1', 'GET /api/files/f1?quality=low'])
+  })
+
+  it('plays a video through the transport with no credential in the path of the poster, the playback source or the element', async () => {
+    gateway(() => head('video/mp4', { 'content-length': String(20 * MB) }), (path) => served('jpg', path.includes('poster') ? 'image/jpeg' : 'video/mp4'))
+    const { container } = render(<GatewayFileView file={file('clip.mp4', 'f9')} />)
+    await waitFor(() => expect(screen.getByAltText('clip.mp4 preview').getAttribute('src')).toBe('blob:test/1'))
+    fireEvent.click(screen.getByLabelText('Play clip.mp4'))
+    const element = (await screen.findByTestId('video-player-element')) as HTMLVideoElement
+    await waitFor(() => expect(element.getAttribute('src')).toBe('blob:test/1'))
+    await waitFor(() => expect(calls).toContain('GET /api/files/f9?quality=low'))
+    for (const path of calls) expect(path).not.toMatch(/token|auth|key|secret|bearer|credential/i)
+    for (const node of container.querySelectorAll('[src],[href],[poster]')) {
+      expect(`${node.getAttribute('src') ?? ''}${node.getAttribute('href') ?? ''}${node.getAttribute('poster') ?? ''}`).not.toMatch(/token|auth|key|secret|bearer|credential/i)
+    }
+  })
+
+  it('makes a file card of a file past the bridge limit without reading its body', async () => {
+    gateway(() => head('application/zip', { 'content-length': String(NATIVE_MAX_RESPONSE_BYTES + 1) }), () => { throw new Error('the body must not be read') })
+    render(<GatewayFileView file={file('backup.zip')} />)
+    const card = await screen.findByTestId('gateway-file-card')
+    expect(card.textContent).toContain('backup.zip')
+    expect(card.textContent).toContain('32.0 MB')
+    expect(calls).toEqual(['HEAD /api/files/f1'])
+  })
+
+  it('makes a file card of text past the bridge limit too, by its HEAD', async () => {
+    gateway(() => head('text/plain', { 'content-length': String(NATIVE_MAX_RESPONSE_BYTES + 1) }), () => { throw new Error('the body must not be read') })
+    render(<GatewayFileView file={file('huge.log')} />)
+    await screen.findByTestId('gateway-file-card')
+    expect(calls).toEqual(['HEAD /api/files/f1'])
+  })
+
+  it('reads text once after the HEAD, by a range of no more than the limit', async () => {
+    gateway(() => head('text/plain', { 'content-length': '5' }), () => served('hello', 'text/plain'))
+    render(<GatewayFileView file={file('a.txt')} />)
+    expect((await screen.findByTestId('highlighted')).textContent).toBe('hello')
+    expect(calls).toEqual(['HEAD /api/files/f1', 'GET /api/files/f1'])
+    expect(ranges).toEqual([`bytes=0-${TEXT_LIMIT_BYTES}`])
+  })
+
+  it('holds a small file for Save with one GET after the HEAD, where a share sheet can save it', async () => {
+    vi.stubGlobal('navigator', { ...navigator, canShare: () => true, share: async () => {} })
+    try {
+      gateway(() => head('application/pdf', { 'content-length': '5' }), () => served('hello', 'application/pdf'))
+      render(<GatewayFileView file={file('a.pdf')} />)
+      await screen.findByTestId('gateway-file-card')
+      expect(calls).toEqual(['HEAD /api/files/f1', 'GET /api/files/f1'])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('reads nothing of a file it cannot save: with no share sheet a small PDF is one HEAD and a card', async () => {
+    gateway(() => head('application/pdf', { 'content-length': '193' }), () => { throw new Error('the body must not be read') })
+    render(<GatewayFileView file={file('spec.pdf')} />)
+    const card = await screen.findByTestId('gateway-file-card')
+    expect(card.textContent).toContain('spec.pdf')
+    expect(calls).toEqual(['HEAD /api/files/f1'])
+  })
+
+  it('makes a card of a video past the bridge limit: the bridge would refuse its body, so Play could never load it', async () => {
+    gateway(() => head('video/webm', { 'content-length': String(NATIVE_MAX_RESPONSE_BYTES + 1) }), () => { throw new Error('the body must not be read') })
+    render(<GatewayFileView file={file('huge.webm')} />)
+    await screen.findByTestId('gateway-file-card')
+    expect(screen.queryByLabelText('Play huge.webm')).toBeNull()
+    expect(calls).toEqual(['HEAD /api/files/f1'])
+  })
+
+  it('takes the name the gateway served on a HEAD', async () => {
+    gateway(() => head('image/png', { 'content-disposition': 'attachment; filename="real.png"' }), () => served('png', 'image/png'))
+    render(<GatewayFileView file={file('link text')} />)
+    await screen.findByTestId('gateway-file-image')
+    expect(screen.getByTestId('gateway-file-name').textContent).toBe('real.png')
+  })
+
+  describe('when the HEAD tells nothing usable, the body is never read whole', () => {
+    const refused = () => new Response('no', { status: 405 })
+
+    it('a 405 leaves a picture to its element by its name: the one body read is the element\'s own', async () => {
+      respond = (_path, method) => (method === 'HEAD' ? refused() : served('png', 'image/png'))
+      render(<GatewayFileView file={file('shot.png', 'f7')} />)
+      const image = (await screen.findByTestId('gateway-file-image')) as HTMLImageElement
+      await waitFor(() => expect(image.getAttribute('src')).toBe('blob:test/1'))
+      expect(calls).toEqual(['HEAD /api/files/f7', 'GET /api/files/f7'])
+      expect(ranges).toEqual([])
+    })
+
+    it('a 405 reads text by a bounded range only', async () => {
+      respond = (_path, method) => (method === 'HEAD' ? refused() : served('hello', 'text/plain'))
+      render(<GatewayFileView file={file('a.txt', 'f2')} />)
+      expect((await screen.findByTestId('highlighted')).textContent).toBe('hello')
+      expect(calls).toEqual(['HEAD /api/files/f2', 'GET /api/files/f2'])
+      expect(ranges).toEqual([`bytes=0-${TEXT_LIMIT_BYTES}`])
+    })
+
+    it('a 405 makes a card of anything else, with no body read', async () => {
+      respond = (_path, method) => (method === 'HEAD' ? refused() : (() => { throw new Error('no GET expected') })())
+      render(<GatewayFileView file={file('a.pdf')} />)
+      await screen.findByTestId('gateway-file-card')
+      expect(calls).toEqual(['HEAD /api/files/f1'])
+    })
+
+    it('a network failure on the HEAD is handled the same way', async () => {
+      respond = (_path, method) => { if (method === 'HEAD') throw new Error('offline'); return served('hello', 'text/plain') }
+      render(<GatewayFileView file={file('a.txt')} />)
+      expect((await screen.findByTestId('highlighted')).textContent).toBe('hello')
+      expect(ranges).toEqual([`bytes=0-${TEXT_LIMIT_BYTES}`])
+    })
+
+    it('a HEAD with no Content-Length still reads text by range, leaves media to its element and makes a card of the rest', async () => {
+      respond = (_path, method) => (method === 'HEAD' ? head('text/plain') : served('hello', 'text/plain'))
+      const text = render(<GatewayFileView file={file('a.txt', 'f1')} />)
+      expect((await screen.findByTestId('highlighted')).textContent).toBe('hello')
+      expect(ranges).toEqual([`bytes=0-${TEXT_LIMIT_BYTES}`])
+      text.unmount()
+      calls.length = 0
+      respond = (path, method) => (method === 'HEAD' ? head('video/mp4') : served('jpg', path.includes('poster') ? 'image/jpeg' : 'video/mp4'))
+      const video = render(<GatewayFileView file={file('clip.mp4', 'f2')} />)
+      await screen.findByTestId('gateway-file-video')
+      await waitFor(() => expect(calls).toEqual(['HEAD /api/files/f2', 'GET /api/files/f2?poster=1']))
+      video.unmount()
+      calls.length = 0
+      respond = (_path, method) => (method === 'HEAD' ? head('application/zip') : (() => { throw new Error('no GET expected') })())
+      render(<GatewayFileView file={file('backup.zip', 'f3')} />)
+      await screen.findByTestId('gateway-file-card')
+      expect(calls).toEqual(['HEAD /api/files/f3'])
+    })
+
+    it('a server that ignores the range and sends more than the limit gives a card, not text', async () => {
+      respond = (_path, method) => (method === 'HEAD' ? head('text/plain') : served('x'.repeat(TEXT_LIMIT_BYTES + 10), 'text/plain'))
+      render(<GatewayFileView file={file('big.log')} />)
+      await screen.findByTestId('gateway-file-card')
+      expect(screen.queryByTestId('highlighted')).toBeNull()
+      expect(ranges).toEqual([`bytes=0-${TEXT_LIMIT_BYTES}`])
+    })
+
+    it('a server that honours the range but has more than the limit gives a card sized from Content-Range', async () => {
+      respond = (_path, method) => (method === 'HEAD' ? refused() : new Response('x'.repeat(TEXT_LIMIT_BYTES + 1), { status: 206, headers: { 'content-type': 'text/plain', 'content-range': `bytes 0-${TEXT_LIMIT_BYTES}/5000000` } }))
+      render(<GatewayFileView file={file('big.log')} />)
+      const card = await screen.findByTestId('gateway-file-card')
+      expect(card.textContent).toContain('4.8 MB')
+    })
+
+    it('an empty file, which a range cannot be satisfied for, is empty text', async () => {
+      respond = (_path, method) => (method === 'HEAD' ? head('text/plain', { 'content-length': '0' }) : new Response('', { status: 416 }))
+      render(<GatewayFileView file={file('empty.txt')} />)
+      expect((await screen.findByTestId('highlighted')).textContent).toBe('')
+    })
+  })
+
+  it('says a file that is gone no longer exists, once a one-byte read agrees, with no whole body read', async () => {
+    respond = () => new Response('no', { status: 404 })
+    render(<GatewayFileView file={file('gone.png')} />)
+    expect((await screen.findByTestId('gateway-file-error')).textContent).toContain('no longer exists')
+    expect(calls).toEqual(['HEAD /api/files/f1', 'GET /api/files/f1'])
+    expect(ranges).toEqual(['bytes=0-0'])
+  })
+
+  it('does not take a 404 on HEAD as the file being gone: a gateway older than its HEAD route answers that for a file it has', async () => {
+    respond = (_path, method) => {
+      if (method === 'HEAD') return new Response('no', { status: 404 })
+      return served('hello', 'text/plain')
+    }
+    render(<GatewayFileView file={file('a.txt', 'f5')} />)
+    expect((await screen.findByTestId('highlighted')).textContent).toBe('hello')
+    expect(ranges).toEqual(['bytes=0-0', `bytes=0-${TEXT_LIMIT_BYTES}`])
+  })
+
+  it('in an installed app with no share sheet, drops a file\'s body once its headers are in rather than holding it for a Save', async () => {
+    delete (window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__
+    const matchMedia = window.matchMedia
+    window.matchMedia = ((query: string) => ({ matches: query === '(display-mode: standalone)', media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
+    try {
+      let cancelled = false
+      respond = () => new Response(new ReadableStream({ cancel() { cancelled = true } }), { status: 200, headers: { 'content-type': 'application/octet-stream', 'content-length': String(40 * MB) } })
+      const probe = await probeGatewayFile(file('huge.bin'), new AbortController().signal)
+      expect(probe).toMatchObject({ status: 'ready', kind: 'file', size: 40 * MB })
+      expect((probe as { bytes?: Blob }).bytes).toBeUndefined()
+      expect(cancelled).toBe(true)
+    } finally {
+      window.matchMedia = matchMedia
+    }
+  })
+
+  it('in a browser never sends a HEAD: it reads the body and drops it for media', async () => {
+    delete (window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__
+    respond = () => served('png', 'image/png')
+    render(<GatewayFileView file={file('shot.png')} />)
+    await screen.findByTestId('gateway-file-image')
+    expect(calls).toEqual(['GET /api/files/f1'])
   })
 })
