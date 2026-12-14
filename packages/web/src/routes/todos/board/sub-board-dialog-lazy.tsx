@@ -25,11 +25,12 @@ export const SUB_BOARD_PRELOAD = {
   onTouchStart: preloadSubBoardDialog,
 } as const
 
-/**
- * Asks the layout once per Todo whether it takes the sub-board as a tab. Undecided (null) until the effect has asked,
- * so neither the pop-up nor its scrim flashes up before the tab opens; true when the tab opened.
- */
-function useOpenedAsTab(rootId: string, onClose: () => void): boolean | null {
+/** How the layout answered for this Todo: `tab` (it opened as one), `refused` (the layout would not take it), `none` (there
+ *  is no layout to ask), or null while undecided, so neither the pop-up nor its scrim flashes up before the tab opens. */
+type TabAnswer = "tab" | "refused" | "none" | null
+
+/** Asks the layout once per Todo whether it takes the sub-board as a tab, and closes this when it does. */
+function useOpenedAsTab(rootId: string, onClose: () => void): TabAnswer {
   const openTab = usePinTodoBoardTab()
   const [opened, setOpened] = useState<{ rootId: string; tab: boolean } | null>(null)
   const asked = useRef<string | null>(null)
@@ -42,17 +43,18 @@ function useOpenedAsTab(rootId: string, onClose: () => void): boolean | null {
     setOpened({ rootId, tab })
     if (tab) latestClose.current()
   }, [openTab, rootId])
-  if (!openTab) return false
-  return opened?.rootId === rootId ? opened.tab : null
+  if (!openTab) return "none"
+  if (opened?.rootId !== rootId) return null
+  return opened.tab ? "tab" : "refused"
 }
 
 export function LazySubBoardDialog({ rootId, onClose, closeOnOpenTodo }: { rootId: string; onClose: () => void; closeOnOpenTodo?: boolean }) {
-  const asTab = useOpenedAsTab(rootId, onClose)
-  if (asTab !== false) return null
+  const answer = useOpenedAsTab(rootId, onClose)
+  if (answer === null || answer === "tab") return null
   return (
     <LoadBoundary what="The sub-board" onFailed={onClose}>
       <Suspense fallback={<LoadingScrim testId="sub-board-loading" />}>
-        <SubBoardDialog rootId={rootId} onClose={onClose} closeOnOpenTodo={closeOnOpenTodo} />
+        <SubBoardDialog rootId={rootId} onClose={onClose} closeOnOpenTodo={closeOnOpenTodo} pinRefused={answer === "refused"} />
       </Suspense>
     </LoadBoundary>
   )

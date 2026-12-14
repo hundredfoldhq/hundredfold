@@ -6,9 +6,10 @@ import { usePinSubBoard } from "./use-pin-sub-board"
 /** A Todo's sub-Todos as a board, over whatever page opened it. Large on a desktop; a phone gets the whole screen,
  *  where the board's own phone columns and "Move to…" menu apply unchanged. Lazily loaded (sub-board-dialog-lazy.tsx),
  *  so the Todo page does not carry the board. Escape, a press outside and the corner button close it.
- *  `closeOnOpenTodo` is false where the page closes it by the move itself (sub-board-location.tsx). */
-export default function SubBoardDialog({ rootId, onClose, closeOnOpenTodo }: { rootId: string; onClose: () => void; closeOnOpenTodo?: boolean }) {
-  const onPin = usePinSubBoard(rootId, onClose)
+ *  `closeOnOpenTodo` is false where the page closes it by the move itself (sub-board-location.tsx). `pinRefused`: the layout
+ *  has just refused this board as a tab, so the pop-up does not offer to pin it there (use-pin-sub-board.ts). */
+export default function SubBoardDialog({ rootId, onClose, closeOnOpenTodo, pinRefused }: { rootId: string; onClose: () => void; closeOnOpenTodo?: boolean; pinRefused?: boolean }) {
+  const onPin = usePinSubBoard(rootId, onClose, pinRefused)
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent
