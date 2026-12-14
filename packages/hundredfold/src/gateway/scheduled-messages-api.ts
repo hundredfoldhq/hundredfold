@@ -242,7 +242,10 @@ async function sendNowRoute(res: ServerResponse, id: string, options: ScheduledM
   const actor = actorOf(res, options.resolveCaller());
   if (!actor || !mayChange(res, actor, row, "send")) return;
   if (row.status !== "pending") return json(res, { error: `Only a pending message can be sent now; this one is ${row.status}.` }, 409);
-  const fired = await fireScheduledMessage(id, { onChanged: (message) => tellViews(options, message) });
+  const fired = await fireScheduledMessage(id, {
+    onChanged: (message) => tellViews(options, message),
+    onTargetUnarchived: (sessionId) => options.emit("session:updated", { sessionId }),
+  });
   if (!fired) return json(res, { error: "This message is already being sent or was changed; look again." }, 409);
   const scheduledMessage = serializeScheduledMessage(fired.message);
   if (fired.sent) return json(res, { scheduledMessage });

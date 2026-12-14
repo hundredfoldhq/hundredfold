@@ -1334,7 +1334,10 @@ export async function startGateway(
 
   // Send-later messages: whatever fell due while the gateway was down fires now, late; a row a stopped gateway
   // left mid-send is failed, never sent again. After the recovery above, since the sends go through this server.
-  const stopScheduledMessages = startScheduledMessageTicker({ emit: (sessionId) => apiContext.emit("scheduled-messages:updated", { sessionId }) });
+  const stopScheduledMessages = startScheduledMessageTicker({
+    emit: (sessionId) => apiContext.emit("scheduled-messages:updated", { sessionId }),
+    onTargetUnarchived: (sessionId) => apiContext.emit("session:updated", { sessionId }),
+  });
 
   // Prevent macOS from sleeping while the gateway is running
   let caffeinate: ChildProcess | null = null;

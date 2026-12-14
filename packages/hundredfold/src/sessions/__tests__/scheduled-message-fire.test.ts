@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initDb } from "../../shared/db.js";
-import { deleteSession, createSession } from "../registry.js";
+import { deleteSession, createSession, archiveSession, getSession } from "../registry.js";
+import { addPendingArchive, getPendingArchive } from "../todo-archive-pending.js";
 import { clearSessionStopped, markSessionStopped } from "../stopped-marker.js";
 import {
   CALLER_SESSION_CAPABILITY_HEADER,
@@ -97,6 +98,48 @@ describe("firing a scheduled message", () => {
       [CALLER_SESSION_CAPABILITY_HEADER]: `cap-${sender.id}`,
     });
     expect(seen[0].body).toEqual({ message: "hello later", delivery: "queue", idempotencyKey: row.id });
+  });
+
+  it("unarchives an archived target once the message route has taken the send, and clears the Todo-done archive's wait for it", async () => {
+    const unarchived: string[] = [];
+    let archivedAtSend: string | null | undefined = "unset";
+    const { seen, deps } = gateway((entry) => {
+      archivedAtSend = getSession(entry.url.split("/")[5])?.archivedAt;
+      return new Response("{}", { status: 200 });
+    });
+    const { target, row } = await scheduled("operator");
+    archiveSession(target.id);
+    addPendingArchive(target.id, "TSK-1");
+    const result = await fireScheduledMessage(row.id, { ...deps, onTargetUnarchived: (id) => unarchived.push(id) });
+    expect(result).toMatchObject({ sent: true, status: 200 });
+    expect(seen).toHaveLength(1);
+    expect(archivedAtSend).toBeTruthy(); // the route judged it as it stood; the unarchive follows the 2xx
+    expect(getSession(target.id)?.archivedAt).toBeNull();
+    expect(getPendingArchive(target.id)).toBeUndefined();
+    expect(unarchived).toEqual([target.id]);
+  });
+
+  it("leaves an archived target archived when the route refuses the send or the request dies", async () => {
+    for (const respond of [() => new Response(JSON.stringify({ error: "no" }), { status: 400 }), () => { throw new Error("socket hang up"); }]) {
+      const unarchived: string[] = [];
+      const { deps } = gateway(respond);
+      const { target, row } = await scheduled("operator");
+      archiveSession(target.id);
+      addPendingArchive(target.id, "TSK-1");
+      const result = await fireScheduledMessage(row.id, { ...deps, onTargetUnarchived: (id) => unarchived.push(id) });
+      expect(result?.sent).toBe(false);
+      expect(getSession(target.id)?.archivedAt).toBeTruthy();
+      expect(getPendingArchive(target.id)).toBeDefined();
+      expect(unarchived).toEqual([]);
+    }
+  });
+
+  it("tells nobody about the session list when the target was not archived", async () => {
+    const unarchived: string[] = [];
+    const { deps } = gateway();
+    const { row } = await scheduled("operator");
+    await fireScheduledMessage(row.id, { ...deps, onTargetUnarchived: (id) => unarchived.push(id) });
+    expect(unarchived).toEqual([]);
   });
 
   it("sends an operator's attachments as the file ids it was given", async () => {

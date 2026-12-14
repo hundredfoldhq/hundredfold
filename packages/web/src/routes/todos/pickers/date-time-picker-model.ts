@@ -52,7 +52,17 @@ export function useTimeDraft(opts: { initial: Date | null; time: boolean; picked
   const [invalid, setInvalid] = useState(false)
   const typed = parseClock(text)
   const chosen = time && picked && typed ? new Date(picked.y, picked.m, picked.d, typed.hour, typed.minute) : null
-  const refusal = chosen ? scheduleRefusal(chosen, clock(), max) : null
+  // The refusal is judged at render, and a picker can sit open past the minute it named: `recheck` judges the same instant against
+  // the clock at confirm time, and holds its answer only for the instant it judged (a changed time starts clean).
+  const [late, setLate] = useState<{ at: number; text: string } | null>(null)
+  const current = chosen ? scheduleRefusal(chosen, clock(), max) : null
+  const refusal = current ?? (chosen && late?.at === chosen.getTime() ? late.text : null)
+  const recheck = (): string | null => {
+    if (!chosen) return null
+    const text = scheduleRefusal(chosen, clock(), max)
+    if (text) setLate({ at: chosen.getTime(), text })
+    return text
+  }
   const set = (hour: number, minute: number) => {
     setText(`${pad2(hour)}:${pad2(minute)}`)
     setInvalid(false)
@@ -68,7 +78,7 @@ export function useTimeDraft(opts: { initial: Date | null; time: boolean; picked
     if (typed) set(typed.hour, typed.minute)
     else setInvalid(true)
   }
-  return { text, setText, invalid, setInvalid, step, settle, chosen, refusal }
+  return { text, setText, invalid, setInvalid, step, settle, chosen, refusal, recheck }
 }
 
 export type TimeDraft = ReturnType<typeof useTimeDraft>

@@ -178,7 +178,9 @@ export function ChatPane({
     loadRetrying,
   } = live
   const sessionQueue = useSessionQueue(sessionId, subscribe)
-  const scheduled = useScheduledMessages(sessionId, subscribe)
+  const principal = usePrincipal()
+  // A board member cannot schedule (the composer offers nothing) and the gateway refuses them the list: they do not ask for it.
+  const scheduled = useScheduledMessages(principal?.kind === 'member' ? null : sessionId, subscribe)
   useReloadOnDelivery(scheduled.items, sessionId, () => { if (sessionId) void reloadSession(sessionId) })
   // A new chat can start voice: the first tap creates the chat. The starter is stable; what it reads is kept current below.
   const voiceStarterRef = useRef<VoiceSessionStarter | null>(null)
@@ -187,7 +189,6 @@ export function ChatPane({
     bind: (id, controller) => voiceStarterRef.current?.bind(id, controller),
     discard: (id) => voiceStarterRef.current?.discard(id),
   }), [])
-  const principal = usePrincipal()
   const voice = useVoice(
     sessionId, backgroundActivity, () => { if (sessionId) void reloadSession(sessionId) },
     !sessionId && principal?.kind !== 'member' ? voiceStarter : null,

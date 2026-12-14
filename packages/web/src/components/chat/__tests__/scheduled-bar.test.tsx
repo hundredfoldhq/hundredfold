@@ -19,7 +19,7 @@ function scheduledOf(items: ScheduledMessageWire[], over: Partial<ScheduledMessa
   return {
     items, pendingCount: items.filter((r) => r.status === 'pending').length,
     reload: vi.fn().mockResolvedValue(undefined), edit: vi.fn().mockResolvedValue(undefined),
-    sendNow: vi.fn().mockResolvedValue(undefined), remove: vi.fn().mockResolvedValue(undefined), ...over,
+    sendNow: vi.fn().mockResolvedValue(undefined), remove: vi.fn().mockResolvedValue(undefined), trackEdit: vi.fn(), ...over,
   }
 }
 
@@ -133,5 +133,62 @@ describe('the scheduled strip', () => {
     expect(within(sending).getByTestId('scheduled-when').textContent).toBe('Sending…')
     expect(within(sending).queryByTestId('scheduled-cancel')).toBeNull()
     expect(screen.getByTestId('scheduled-row-y').textContent).toContain('from builder')
+  })
+})
+
+describe('the strip beside the composer, with an edit open', () => {
+  it('caps its height and keeps the editor in view while the time picker is open, so the composer is not pushed off the pane', () => {
+    const scrollIntoView = vi.fn()
+    Element.prototype.scrollIntoView = scrollIntoView
+    render(<ScheduledBar scheduled={scheduledOf([row({ id: 'a' })])} now={clock} />)
+    const list = screen.getByTestId('scheduled-list')
+    expect(list.className).toContain('max-h-[50dvh]')
+    expect(list.className).toContain('overflow-y-auto')
+    fireEvent.click(screen.getByTestId('scheduled-edit'))
+    fireEvent.click(screen.getByTestId('scheduled-edit-when'))
+    expect(screen.getAllByTestId('scheduled-edit-picker').length).toBeGreaterThan(0)
+    // The cap holds while the picker is open (it used to be lifted, and the strip grew past the pane).
+    expect(list.className).toContain('max-h-[50dvh]')
+    expect(list.className).not.toContain('max-h-none')
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+    expect(scrollIntoView.mock.contexts.at(-1)).toBe(screen.getByTestId('scheduled-editor'))
+  })
+
+  it('takes focus into the time picker when it opens', async () => {
+    render(<ScheduledBar scheduled={scheduledOf([row({ id: 'a' })])} now={clock} />)
+    fireEvent.click(screen.getByTestId('scheduled-edit'))
+    fireEvent.click(screen.getByTestId('scheduled-edit-when'))
+    const picker = screen.getAllByTestId('scheduled-edit-picker')[0]
+    await waitFor(() => expect(picker.contains(document.activeElement)).toBe(true))
+  })
+
+  it('reports the text being edited, and stops reporting once it is saved or discarded', async () => {
+    const trackEdit = vi.fn()
+    const edit = vi.fn().mockResolvedValue(undefined)
+    render(<ScheduledBar scheduled={scheduledOf([row({ id: 'a', message: 'original' })], { trackEdit, edit })} now={clock} />)
+    fireEvent.click(screen.getByTestId('scheduled-edit'))
+    fireEvent.change(screen.getByTestId('scheduled-edit-text'), { target: { value: 'changed' } })
+    expect(trackEdit).toHaveBeenLastCalledWith('a', { text: 'changed', original: 'original' })
+    fireEvent.click(screen.getByTestId('scheduled-edit-save'))
+    await waitFor(() => expect(trackEdit).toHaveBeenLastCalledWith('a', null))
+    fireEvent.click(screen.getByTestId('scheduled-edit'))
+    fireEvent.click(screen.getByTestId('scheduled-edit-discard'))
+    expect(trackEdit).toHaveBeenLastCalledWith('a', null)
+  })
+
+  it("the edit's time picker refuses, at confirm, a time that passed while it was open", () => {
+    let now = new Date(2026, 11, 9, 10, 58)
+    render(<ScheduledBar scheduled={scheduledOf([row({ id: 'a' })])} now={() => now} />)
+    fireEvent.click(screen.getByTestId('scheduled-edit'))
+    fireEvent.click(screen.getByTestId('scheduled-edit-when'))
+    fireEvent.click(screen.getByTestId('scheduled-edit-day-9'))
+    fireEvent.change(screen.getByTestId('scheduled-edit-time'), { target: { value: '11:00' } })
+    expect((screen.getByTestId('scheduled-edit-confirm') as HTMLButtonElement).disabled).toBe(false)
+    now = new Date(2026, 11, 9, 11, 0, 30)
+    fireEvent.click(screen.getByTestId('scheduled-edit-confirm'))
+    expect(screen.getByRole('alert').textContent).toBe('That time has passed.')
+    // Nothing was picked: the editor still shows the row's own time and has nothing to save.
+    expect(screen.getAllByTestId('scheduled-edit-picker').length).toBeGreaterThan(0)
+    expect((screen.getByTestId('scheduled-edit-save') as HTMLButtonElement).disabled).toBe(true)
   })
 })

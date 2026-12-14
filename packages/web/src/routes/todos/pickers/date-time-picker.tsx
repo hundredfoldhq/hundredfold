@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp } from "@/components/ui/icon"
 import { formatClock, formatWhen, schedulePresets, scheduleRefusal } from "@/lib/schedule-time"
 import { PickerRow } from "./picker-shell"
@@ -39,7 +39,7 @@ export interface DateTimePickerProps {
   now?: () => Date
 }
 
-const arrow = "focus-outline grid size-7 place-items-center rounded-lg text-[var(--text-tertiary)] outline-none hover:bg-[var(--fill-tertiary)]"
+const arrow = "focus-outline grid size-7 max-md:size-11 place-items-center rounded-lg text-[var(--text-tertiary)] outline-none hover:bg-[var(--fill-tertiary)]"
 /** What a disabled control adds, in the time mode only: the date-only picker's markup is what it always was. */
 const dim = "disabled:opacity-30 disabled:hover:bg-transparent"
 
@@ -55,6 +55,7 @@ function dayClass(opts: { time: boolean; picked: boolean; current: boolean; shee
 
 function PresetList(props: Pick<DateTimePickerProps, "sheet" | "testPrefix" | "onCommit" | "onDone" | "max"> & { clock: () => Date }) {
   const { sheet, testPrefix, onCommit, onDone, max, clock } = props
+  const [, refresh] = useState(0)
   const list = schedulePresets(clock()).filter((p) => !scheduleRefusal(p.at, clock(), max))
   if (list.length === 0) return null
   return (
@@ -66,6 +67,9 @@ function PresetList(props: Pick<DateTimePickerProps, "sheet" | "testPrefix" | "o
           label={preset.label}
           trailing={preset.id === "hour" ? <span className="tabular-nums text-[12px] text-[var(--text-tertiary)]">{formatClock(preset.at)}</span> : undefined}
           onSelect={() => {
+            // The list was drawn a while ago: a choice that has gone by since (This evening, once it is evening) is judged by the clock
+            // now, dropped from the list, and not committed.
+            if (scheduleRefusal(preset.at, clock(), max)) return refresh((n) => n + 1)
             onCommit(preset.at.toISOString())
             onDone()
           }}
@@ -77,15 +81,16 @@ function PresetList(props: Pick<DateTimePickerProps, "sheet" | "testPrefix" | "o
   )
 }
 
-function MonthHeader({ view, move, backDisabled }: { view: View; move: (delta: number) => void; backDisabled: boolean }) {
+function MonthHeader({ view, move, backDisabled, sheet }: { view: View; move: (delta: number) => void; backDisabled: boolean; sheet?: boolean }) {
+  const target = sheet ? "size-11" : ""
   const label = new Date(Date.UTC(view.year, view.month, 1)).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })
   return (
     <div className="flex items-center justify-between px-1.5 py-1">
-      <button type="button" aria-label="Previous month" disabled={backDisabled} onClick={() => move(-1)} className={backDisabled ? `${arrow} ${dim}` : arrow}>
+      <button type="button" aria-label="Previous month" disabled={backDisabled} onClick={() => move(-1)} className={backDisabled ? `${arrow} ${target} ${dim}` : `${arrow} ${target}`}>
         <ChevronLeft size={13} aria-hidden />
       </button>
       <span className="text-[12.5px] font-semibold text-[var(--text-secondary)]">{label}</span>
-      <button type="button" aria-label="Next month" onClick={() => move(1)} className={arrow}>
+      <button type="button" aria-label="Next month" onClick={() => move(1)} className={`${arrow} ${target}`}>
         <ChevronRight size={13} aria-hidden />
       </button>
     </div>
@@ -144,7 +149,7 @@ function TimeInput({ testPrefix, sheet, draft, onConfirm, autoFocus }: {
   const input = useRef<HTMLInputElement>(null)
   // Opening with a bare time row hands the keyboard to the time, the part most often changed.
   useEffect(() => { if (autoFocus) input.current?.focus({ preventScroll: true }) }, [autoFocus])
-  const stepper = `${arrow} ${sheet ? "size-9" : ""}`
+  const stepper = `${arrow} ${sheet ? "size-11" : ""}`
   return (
     <div className="flex items-center gap-2">
       <label htmlFor={`${testPrefix}-time`} className="text-[12.5px] text-[var(--text-secondary)]">Time</label>
@@ -161,7 +166,7 @@ function TimeInput({ testPrefix, sheet, draft, onConfirm, autoFocus }: {
         onChange={(e) => { draft.setText(e.target.value); draft.setInvalid(false) }}
         onBlur={draft.settle}
         onKeyDown={(e) => timeKey(e, draft, onConfirm)}
-        className={`h-9 w-[84px] rounded-[9px] bg-[var(--fill-tertiary)] px-2.5 text-center text-[16px] tabular-nums text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)] focus-visible:shadow-[0_0_0_2px_var(--accent)] sm:text-[13.5px] ${draft.invalid ? "shadow-[0_0_0_1.5px_var(--system-red)]" : ""}`}
+        className={`h-9 max-md:h-11 w-[84px] rounded-[9px] bg-[var(--fill-tertiary)] px-2.5 text-center text-[16px] tabular-nums text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)] focus-visible:shadow-[0_0_0_2px_var(--accent)] sm:text-[13.5px] ${draft.invalid ? "shadow-[0_0_0_1.5px_var(--system-red)]" : ""}`}
       />
       <button type="button" aria-label="Later by 15 minutes" data-testid={`${testPrefix}-time-up`} onClick={() => draft.step(1)} className={stepper}>
         <ChevronUp size={14} aria-hidden />
@@ -251,7 +256,7 @@ export function DateTimePicker(props: DateTimePickerProps) {
   const today = partsOf(clock(), true)
 
   const confirm = () => {
-    if (!draft.chosen || draft.refusal) return
+    if (!draft.chosen || draft.refusal || draft.recheck()) return
     onCommit(draft.chosen.toISOString())
     onDone()
   }
@@ -266,7 +271,7 @@ export function DateTimePicker(props: DateTimePickerProps) {
   return (
     <div className="px-1" data-testid={`${testPrefix}-picker`}>
       {time && props.presets && <PresetList sheet={sheet} testPrefix={testPrefix} onCommit={onCommit} onDone={onDone} max={max} clock={clock} />}
-      <MonthHeader view={cal.view} move={cal.move} backDisabled={time && cal.view.year === today.y && cal.view.month === today.m} />
+      <MonthHeader sheet={sheet} view={cal.view} move={cal.move} backDisabled={time && cal.view.year === today.y && cal.view.month === today.m} />
       <DayGrid view={cal.view} time={time} sheet={sheet} testPrefix={testPrefix} picked={cal.picked} current={cal.current} clock={clock} onTap={tapDay} />
       {time && <TimeRow testPrefix={testPrefix} sheet={sheet} draft={draft} confirmLabel={props.confirmLabel ?? "Confirm"} clock={clock} onConfirm={confirm} autoFocus={!props.presets} />}
       <ClearRow props={props} />

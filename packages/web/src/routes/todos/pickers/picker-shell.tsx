@@ -46,6 +46,9 @@ function usePickerKeyboard(containerRef: React.RefObject<HTMLDivElement | null>,
     if (!container) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return
+      // A text field in the picker owns its arrows (the time row steps with them). This listener is native, on the container, so it
+      // runs before any React handler on the field and cannot be stopped by one: the field is left out here instead.
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
       const rows = [...container.querySelectorAll<HTMLElement>("[data-picker-row]")]
       if (rows.length === 0) return
       event.preventDefault()
@@ -187,6 +190,10 @@ export function PickerSheet({
 }) {
   const ref = useRef<HTMLDivElement>(null)
   usePickerKeyboard(ref, onClose)
+  // A sheet that opens under a finger (a long press on a button at the screen's edge) puts its own controls where that finger
+  // lifts. The release is not a tap on them: a press-generated click (detail > 0) counts only after a press began inside the sheet.
+  // A keyboard or assistive click carries no detail and is never held back.
+  const pressBegan = useRef(false)
   // A modal of its own, so one opened from inside a dialog or another sheet nests in it: the sheet below goes
   // inert behind this one and keeps its place when this closes. Above the app's other phone sheets (z-100): a
   // picker opened from inside one is the sheet you are answering, so it has to be the one on top.
@@ -199,6 +206,13 @@ export function PickerSheet({
       overlayClassName="z-[120]"
       aria-label={title}
       data-testid={testId}
+      onPointerDownCapture={() => { pressBegan.current = true }}
+      onClickCapture={(event) => {
+        if (event.detail === 0) return
+        if (pressBegan.current) { pressBegan.current = false; return }
+        event.preventDefault()
+        event.stopPropagation()
+      }}
       className="glass-overlay absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-t-[18px] p-3 pb-[max(12px,env(safe-area-inset-bottom))]"
     >
       <div className="flex justify-center pb-1.5 pt-0.5">

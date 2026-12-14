@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@/test/preload-dialogs'
 import { ChatInput } from '../chat-input'
+import { restoreDraft } from '../use-chat-draft'
 import { canScheduleSend, SCHEDULE_LONG_PRESS_MS } from '../send-button-mode'
 
 /* Schedule message in the composer: the chevron beside Send on a pointer device, the long press on Send and the + menu on
@@ -21,6 +22,11 @@ function setPointer(kind: 'coarse' | 'fine') {
 }
 const composer = () => document.querySelector('textarea[data-chat-textarea]') as HTMLTextAreaElement
 const draft = (text: string) => fireEvent.change(composer(), { target: { value: text } })
+const attach = async (name: string) => {
+  const input = document.querySelector('input[type="file"]') as HTMLInputElement
+  fireEvent.change(input, { target: { files: [new File(['x'], name, { type: 'text/plain' })] } })
+  await waitFor(() => expect(screen.getAllByRole('button', { name: 'Remove attachment' })).toHaveLength(1))
+}
 const sendButton = () => document.querySelector('button[data-send-mode]') as HTMLButtonElement
 
 beforeEach(() => { sessionStorage.clear(); localStorage.clear(); setPointer('fine'); Element.prototype.scrollIntoView = vi.fn() })
@@ -28,13 +34,14 @@ afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
 describe('canScheduleSend', () => {
   it('needs a draft and a chat, and is not a typed client command', () => {
-    expect(canScheduleSend({ mode: 'send', hasSession: true, clientCommand: false })).toBe(true)
-    expect(canScheduleSend({ mode: 'queue', hasSession: true, clientCommand: false })).toBe(true)
-    expect(canScheduleSend({ mode: 'interrupt', hasSession: true, clientCommand: false })).toBe(true)
-    expect(canScheduleSend({ mode: 'idle', hasSession: true, clientCommand: false })).toBe(false)
-    expect(canScheduleSend({ mode: 'stop', hasSession: true, clientCommand: false })).toBe(false)
-    expect(canScheduleSend({ mode: 'send', hasSession: false, clientCommand: false })).toBe(false)
-    expect(canScheduleSend({ mode: 'send', hasSession: true, clientCommand: true })).toBe(false)
+    expect(canScheduleSend({ mode: 'send', hasSession: true, clientCommand: false, hasText: true })).toBe(true)
+    expect(canScheduleSend({ mode: 'queue', hasSession: true, clientCommand: false, hasText: true })).toBe(true)
+    expect(canScheduleSend({ mode: 'interrupt', hasSession: true, clientCommand: false, hasText: true })).toBe(true)
+    expect(canScheduleSend({ mode: 'idle', hasSession: true, clientCommand: false, hasText: true })).toBe(false)
+    expect(canScheduleSend({ mode: 'stop', hasSession: true, clientCommand: false, hasText: true })).toBe(false)
+    expect(canScheduleSend({ mode: 'send', hasSession: false, clientCommand: false, hasText: true })).toBe(false)
+    expect(canScheduleSend({ mode: 'send', hasSession: true, clientCommand: true, hasText: true })).toBe(false)
+    expect(canScheduleSend({ mode: 'send', hasSession: true, clientCommand: false, hasText: false })).toBe(false)
   })
 })
 
@@ -89,6 +96,34 @@ describe('the chevron beside Send', () => {
     expect(bar.className).not.toContain('z-[13]')
   })
 
+  it('returns focus to the chevron when Escape closes the picker', async () => {
+    render(<ChatInput {...base} onSend={vi.fn()} onSchedule={vi.fn()} />)
+    draft('later')
+    const chevron = screen.getByTestId('schedule-chevron')
+    fireEvent.click(chevron)
+    const popover = await screen.findByTestId('schedule-popover')
+    await waitFor(() => expect(popover.contains(document.activeElement)).toBe(true))
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByTestId('schedule-popover')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(chevron))
+  })
+
+  it('refuses, at confirm, a time that passed while the Schedule picker was open', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 9, 10, 58) })
+    const onSchedule = vi.fn().mockResolvedValue(undefined)
+    render(<ChatInput {...base} onSend={vi.fn()} onSchedule={onSchedule} />)
+    draft('later')
+    fireEvent.click(screen.getByTestId('schedule-chevron'))
+    await screen.findByTestId('schedule-popover')
+    fireEvent.change(screen.getByTestId('schedule-time'), { target: { value: '11:00' } })
+    expect((screen.getByTestId('schedule-confirm') as HTMLButtonElement).disabled).toBe(false)
+    vi.setSystemTime(new Date(2026, 11, 9, 11, 0, 30))
+    fireEvent.click(screen.getByTestId('schedule-confirm'))
+    expect(screen.getByRole('alert').textContent).toBe('That time has passed.')
+    expect(onSchedule).not.toHaveBeenCalled()
+    expect(composer().value).toBe('later')
+  })
+
   it('closes the picker when Attach is pressed', async () => {
     render(<ChatInput {...base} onSend={vi.fn()} onSchedule={vi.fn().mockResolvedValue(undefined)} />)
     draft('later')
@@ -124,6 +159,17 @@ describe('the chevron beside Send', () => {
     expect((await screen.findByTestId('schedule-error')).textContent).toBe('You already have 100 messages scheduled.')
     expect(composer().value).toBe('keep me')
     expect(screen.getByTestId('schedule-popover')).toBeTruthy()
+  })
+
+  it('stays disabled for a draft of files alone, and says that text is needed', async () => {
+    render(<ChatInput {...base} onSend={vi.fn()} onSchedule={vi.fn()} />)
+    await attach('notes.txt')
+    const chevron = screen.getByTestId('schedule-chevron') as HTMLButtonElement
+    expect(chevron.disabled).toBe(true)
+    expect(chevron.title).toBe('Add some text to schedule a message')
+    draft('with words')
+    expect(chevron.disabled).toBe(false)
+    expect(chevron.title).toBe('Schedule message…')
   })
 
   it('is not offered for a typed client command', () => {
@@ -165,6 +211,37 @@ describe('on touch', () => {
     expect(screen.queryByTestId('plus-menu')).toBeNull()
   })
 
+  it('holds Schedule in the + menu for files alone, with the line that says text is needed', async () => {
+    render(<ChatInput {...base} onSend={vi.fn()} onSchedule={vi.fn()} />)
+    await attach('notes.txt')
+    fireEvent.click(screen.getByLabelText('Attach or schedule'))
+    const row = await screen.findByTestId('plus-menu-schedule')
+    expect(row.getAttribute('aria-disabled')).toBe('true')
+    expect(row.textContent).toContain('Add some text to schedule a message')
+  })
+
+  it('ignores the release of the long press that opened the sheet: only a fresh press inside it can confirm', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const onSchedule = vi.fn().mockResolvedValue(undefined)
+    render(<ChatInput {...base} onSend={vi.fn()} onSchedule={onSchedule} />)
+    draft('hold me')
+    fireEvent.pointerDown(sendButton(), { pointerType: 'touch' })
+    act(() => { vi.advanceTimersByTime(SCHEDULE_LONG_PRESS_MS + 20) })
+    const confirm = await screen.findByTestId('schedule-confirm')
+    // The finger lifts where the sheet now has its confirm: a press-generated click (detail 1) with no press begun inside the sheet.
+    fireEvent.pointerUp(confirm, { pointerType: 'touch' })
+    fireEvent.click(confirm, { detail: 1 })
+    fireEvent.click(screen.getByTestId('schedule-preset-tomorrow'), { detail: 1 })
+    expect(onSchedule).not.toHaveBeenCalled()
+    expect(screen.getByTestId('schedule-sheet')).toBeTruthy()
+    // A tap of its own commits.
+    fireEvent.pointerDown(confirm, { pointerType: 'touch' })
+    fireEvent.pointerUp(confirm, { pointerType: 'touch' })
+    fireEvent.click(confirm, { detail: 1 })
+    await waitFor(() => expect(onSchedule).toHaveBeenCalledTimes(1))
+    expect(onSchedule.mock.calls[0][0]).toBe('hold me')
+  })
+
   it('keeps + as plain attach when there is nothing to schedule to', () => {
     render(<ChatInput {...base} sessionId={null} onSend={vi.fn()} />)
     expect(screen.getByLabelText('Attach file')).toBeTruthy()
@@ -200,5 +277,23 @@ describe('on touch', () => {
     fireEvent.pointerDown(sendButton(), { pointerType: 'touch' })
     act(() => { vi.advanceTimersByTime(SCHEDULE_LONG_PRESS_MS + 20) })
     expect(screen.queryByTestId('schedule-sheet')).toBeNull()
+  })
+})
+
+describe('an edit handed back to the draft', () => {
+  it('shows the edited text ahead of what is already typed, with a one-line notice that clears on typing', async () => {
+    render(<ChatInput {...base} sessionId="restore-1" onSend={vi.fn()} onSchedule={vi.fn()} />)
+    draft('already here')
+    act(() => restoreDraft('restore-1', 'my edit'))
+    await waitFor(() => expect(composer().value).toBe('my edit\n\nalready here'))
+    expect(screen.getByTestId('draft-restored-notice').textContent).toBe('That scheduled message is no longer scheduled. Your edit is back here as a draft.')
+    draft('my edit\n\nalready here!')
+    expect(screen.queryByTestId('draft-restored-notice')).toBeNull()
+  })
+
+  it('writes to the stored draft when no composer is showing that chat', () => {
+    restoreDraft('restore-2', 'kept for later')
+    render(<ChatInput {...base} sessionId="restore-2" onSend={vi.fn()} onSchedule={vi.fn()} />)
+    expect(composer().value).toBe('kept for later')
   })
 })

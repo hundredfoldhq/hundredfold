@@ -5,6 +5,10 @@ import type { Session } from "../../shared/types.js";
 import { TOOL_CALL_HEADER, TOOL_CALL_HEADER_VALUE } from "../../mcp/identity.js";
 import { SCHEDULED_MESSAGES_PENDING_CAP, claimScheduledMessage, getScheduledMessage, insertScheduledMessage, markScheduledMessageFailed } from "../../sessions/scheduled-messages.js";
 import { readSendAt } from "../scheduled-messages-api.js";
+import { archiveSession, getSession } from "../../sessions/registry.js";
+import { archiveDoneTodoTree, archiveSettledSession, createBusyCheck, recheckPendingArchives } from "../../sessions/todo-archive.js";
+import { getPendingArchive } from "../../sessions/todo-archive-pending.js";
+import { transition } from "../../work-items/transitions.js";
 import { sweepScheduledMessages, stopScheduledMessageTicker } from "../../sessions/scheduled-message-ticker.js";
 
 /**
@@ -15,6 +19,7 @@ import { sweepScheduledMessages, stopScheduledMessageTicker } from "../../sessio
  */
 
 let registry: Awaited<ReturnType<typeof startScopedHarness>>["registry"];
+let workItems: Awaited<ReturnType<typeof startScopedHarness>>["workItems"];
 let coo: Session; // an unscoped session
 let target: Session; // an unscoped session to message
 let dev: Session; // side-dev, scoped to side-project
@@ -43,7 +48,7 @@ function dueNow(id: string): void {
 const delivered = (session: Session, text: string) => registry.getMessages(session.id).some((message) => message.content.includes(text));
 
 beforeAll(async () => {
-  ({ registry } = await startScopedHarness());
+  ({ registry, workItems } = await startScopedHarness());
   coo = await sessionOf(null);
   target = await sessionOf(null);
   dev = await sessionOf("side-dev");
@@ -435,5 +440,82 @@ describe("a route does not skip the claim", () => {
     const refused = await operator("POST", `/api/scheduled-messages/${made.id}/send`);
     expect(refused.status).toBe(409);
     expect(delivered(target, "later")).toBe(false);
+  });
+});
+
+describe("a send to an archived chat", () => {
+  it("send-now brings the chat back, delivers into it, and tells the session list", async () => {
+    const archived = await sessionOf(null);
+    archiveSession(archived.id);
+    const made = row({ target: archived });
+    const sent = await operator("POST", `/api/scheduled-messages/${made.id}/send`);
+    expect(sent.status).toBe(200);
+    expect(getSession(archived.id)?.archivedAt).toBeNull();
+    expect(delivered(archived, "later")).toBe(true);
+    expect(events).toContainEqual(["session:updated", { sessionId: archived.id }]);
+  });
+
+  it("the sweep does the same for a row that fell due", async () => {
+    const archived = await sessionOf(null);
+    archiveSession(archived.id);
+    const made = row({ target: archived });
+    dueNow(made.id);
+    await sweepScheduledMessages({ onTargetUnarchived: (sessionId) => context.emit("session:updated", { sessionId }) });
+    expect(getSession(archived.id)?.archivedAt).toBeNull();
+    expect(delivered(archived, "later")).toBe(true);
+  });
+});
+
+describe("a send to a chat the Todo-done archive took, and that archive's sweeps", () => {
+  const queued = new Set<string>();
+  const env = () => {
+    const pendingInMemory = (key: string) => (queued.has(key) ? 1 : 0);
+    return { emit: (() => {}) as never, pendingInMemory, busyCheck: createBusyCheck({ pendingInMemory }) };
+  };
+  /** A done top-level Todo with a session of its own, archived by the done trigger (or waiting to be, when `busy`). */
+  async function doneTodoSession(busy: boolean) {
+    const root = workItems.createWorkItem({ title: "Finished work", status: "executing" });
+    const session = await sessionOf("eng-dev");
+    workItems.linkSession(root.id, session.id, "delegation", "execute", { via: "delegation" });
+    if (busy) queued.add(session.sessionKey || session.sourceRef);
+    transition(root.id, "done", "operator", { human: true });
+    archiveDoneTodoTree(root.id, env());
+    return { root, session };
+  }
+  /** Every pass the archive makes on its own: the periodic re-check, and the settle of the turn the message started. */
+  const sweep = (session: Session) => {
+    queued.clear();
+    recheckPendingArchives(env());
+    archiveSettledSession(session, env());
+  };
+
+  it("keeps an auto-archived chat unarchived through the sweep once a scheduled message was delivered into it", async () => {
+    const { session } = await doneTodoSession(false);
+    expect(getSession(session.id)?.archivedAt).toBeTruthy();
+    const made = row({ target: session });
+    expect((await operator("POST", `/api/scheduled-messages/${made.id}/send`)).status).toBe(200);
+    expect(getSession(session.id)?.archivedAt).toBeNull();
+    sweep(session);
+    expect(getSession(session.id)?.archivedAt).toBeNull();
+  });
+
+  it("does not let the sweep archive a chat that was waiting for its turn to end when a scheduled message arrived", async () => {
+    const { session } = await doneTodoSession(true);
+    expect(getPendingArchive(session.id)).toBeDefined();
+    expect(getSession(session.id)?.archivedAt).toBeFalsy();
+    const made = row({ target: session });
+    expect((await operator("POST", `/api/scheduled-messages/${made.id}/send`)).status).toBe(200);
+    expect(getPendingArchive(session.id)).toBeUndefined();
+    sweep(session);
+    expect(getSession(session.id)?.archivedAt).toBeFalsy();
+  });
+
+  it("leaves it archived when the send was refused", async () => {
+    const { session } = await doneTodoSession(false);
+    const made = row({ target: session, sender: qa }); // a session sender outside the target's reach: the route refuses it
+    dueNow(made.id);
+    await sweepScheduledMessages({});
+    expect(getScheduledMessage(made.id)?.status).toBe("failed");
+    expect(getSession(session.id)?.archivedAt).toBeTruthy();
   });
 });

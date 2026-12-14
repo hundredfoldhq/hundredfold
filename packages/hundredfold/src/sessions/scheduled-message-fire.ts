@@ -6,7 +6,8 @@ import {
   ensureSessionCapability,
 } from "../mcp/identity.js";
 import { internalGatewayConnection, internalGatewayHeaders } from "./callback-connection.js";
-import { getSession } from "./registry.js";
+import { getSession, unarchiveSession } from "./registry.js";
+import { deletePendingArchive } from "./todo-archive-pending.js";
 import { isStoppedByUser } from "./stopped-marker.js";
 import {
   claimScheduledMessage,
@@ -45,6 +46,8 @@ export interface ScheduledMessageFireDeps {
   now?: () => Date;
   /** A row changed: tell every view of the target session. */
   onChanged?: (message: ScheduledMessage) => void;
+  /** A delivery took its target out of the archive (or out of the Todo-done archive's queue): tell every view of the session list, as an operator unarchive does. */
+  onTargetUnarchived?: (sessionId: string) => void;
 }
 
 export interface ScheduledMessageFireResult {
@@ -113,6 +116,20 @@ function missingParty(message: ScheduledMessage): string | undefined {
   return isStoppedByUser(sender) ? SENDER_STOPPED_ERROR : undefined;
 }
 
+/**
+ * A scheduled delivery that the message route took (any 2xx) unarchives its target. The sender asked for that conversation to
+ * continue, and a chat archived while the send was pending would otherwise take the message into a chat nobody sees. Never on a
+ * refused or failed send: nothing continued. It has an operator unarchive's standing, as `POST /api/sessions/:id/unarchive`
+ * gives it: the registry's own unarchive, and the Todo-done archive's wait for this session cleared, so the sweep that archives a
+ * busy session once it settles does not take it back when the turn this message started ends.
+ */
+function continueTarget(sessionId: string, deps: ScheduledMessageFireDeps): void {
+  const wasArchived = !!getSession(sessionId)?.archivedAt;
+  if (wasArchived) unarchiveSession(sessionId);
+  const wasWaiting = deletePendingArchive(sessionId);
+  if (wasArchived || wasWaiting) deps.onTargetUnarchived?.(sessionId);
+}
+
 async function postToRoute(message: ScheduledMessage, deps: ScheduledMessageFireDeps): Promise<{ response?: Response; error?: string }> {
   const gateway = (deps.connection ?? internalGatewayConnection)();
   const controller = new AbortController();
@@ -148,6 +165,7 @@ export async function fireScheduledMessage(id: string, deps: ScheduledMessageFir
   if (!response) return settle(deps, id, { sent: false, error: error! });
   if (response.ok) {
     await response.text().catch(() => "");
+    continueTarget(claimed.targetSessionId, deps);
     return settle(deps, id, { sent: true }, response.status);
   }
   return settle(deps, id, { sent: false, error: await refusalText(response) }, response.status);
