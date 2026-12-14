@@ -1,5 +1,5 @@
 import "@/test/preload-dialogs"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -99,6 +99,14 @@ describe("the search workbench", () => {
     // Both surfaces read that one cache, so the move shows in both.
     await waitFor(() => expect(rowText()).toContain("in_review"))
     expect(previewText()).toContain("in_review")
+  })
+
+  it("names the status once on its field: in words, with the disc beside them silent", async () => {
+    await openOnTheTodo()
+
+    const field = await screen.findByTestId("workbench-row-status")
+    await waitFor(() => expect(within(field).getAllByText("In progress")).toHaveLength(1))
+    expect(within(field).queryAllByRole("img", { name: "In progress" })).toHaveLength(0)
   })
 
   it("reassigns against the live org roster", async () => {

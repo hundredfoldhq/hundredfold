@@ -118,7 +118,7 @@ export function NewConsoleMenu({
             disabled={pending || hosts.length === 0}
             data-new-console
             className={cn(
-              "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[length:var(--text-footnote)] font-[var(--weight-medium)]",
+              "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[length:var(--text-footnote)] font-[var(--weight-medium)]",
               "bg-[var(--fill-tertiary)] text-[var(--text-primary)] transition-colors hover:bg-[var(--fill-secondary)] disabled:opacity-50",
               className,
             )}

@@ -13,17 +13,31 @@ import { consoleLiveLabel, useConsoleLiveMap, type ConsoleLive } from "./console
 
 const EMPTY_HOSTS: TerminalHostWire[] = []
 
+/** The words a screen reader gets for an exit: the short "Exit 1" on screen spelled out. */
+function exitSentence(live: ConsoleLive): string | null {
+  return live.state === "exited" && live.code !== null ? `Exited with code ${live.code}` : null
+}
+
+function statusTone(live: ConsoleLive): string {
+  if (live.state === "running") return "text-[var(--accent-soft-foreground)]"
+  if (live.state !== "exited" || live.code === null) return "text-[var(--text-tertiary)]"
+  return live.code === 0 ? "text-[var(--success-soft-foreground)]" : "text-[var(--danger-soft-foreground)]"
+}
+
 /** A console's state in words, with a dot that only repeats them. Nothing when nothing is known. */
 export function ConsoleStatus({ live, className }: { live: ConsoleLive | undefined; className?: string }) {
   const label = consoleLiveLabel(live)
   if (!label || !live) return null
-  const tone = live.state === "running"
-    ? "text-[var(--system-green)]"
-    : live.state === "exited" && live.code !== 0 ? "text-[var(--system-red)]" : "text-[var(--text-tertiary)]"
+  const spelled = exitSentence(live)
   return (
-    <span data-console-status={live.state} className={cn("inline-flex items-center gap-1 whitespace-nowrap text-[length:var(--text-caption2)] font-[var(--weight-medium)]", tone, className)}>
+    <span
+      data-console-status={live.state}
+      title={spelled ?? undefined}
+      className={cn("inline-flex items-center gap-1 whitespace-nowrap text-[length:var(--text-caption2)] font-[var(--weight-medium)]", statusTone(live), className)}
+    >
       <span aria-hidden className="size-1.5 rounded-full bg-current" />
-      {label}
+      <span aria-hidden={spelled ? true : undefined}>{label}</span>
+      {spelled ? <span className="sr-only">{spelled}</span> : null}
     </span>
   )
 }
@@ -46,13 +60,14 @@ function ConsoleRow({ session, host, live, current, onOpen }: {
       draggable
       {...chatSessionDragProps(session.id)}
       className={cn(
-        "flex min-h-11 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors",
-        current ? "bg-[var(--fill-secondary)]" : "hover:bg-[var(--fill-tertiary)]",
+        "flex min-h-11 w-full items-center gap-2 rounded-[var(--radius-md)] py-1.5 pl-1.5 pr-2 text-left transition-colors",
+        current ? "bg-[var(--fill-primary)]" : "hover:bg-[var(--fill-secondary)]",
       )}
     >
       <span aria-hidden className={cn(
-        "grid size-7 shrink-0 place-items-center rounded-md bg-[var(--fill-tertiary)]",
-        live?.state === "running" ? "text-[var(--accent)]" : "text-[var(--text-secondary)]",
+        "grid size-7 shrink-0 place-items-center rounded-[var(--radius-sm)]",
+        current ? "bg-[var(--surface)]" : "bg-[var(--fill-primary)]",
+        live?.state === "running" ? "text-[var(--accent-soft-foreground)]" : "text-[var(--text-secondary)]",
       )}>
         <SquareTerminal className="size-4" />
       </span>
@@ -109,7 +124,7 @@ function useConsoleList(query: string) {
 
 function ConsoleSearch({ value, onChange, phone }: { value: string; onChange: (value: string) => void; phone: boolean }) {
   return (
-    <label className={cn("mx-3 mb-2 flex items-center", phone ? "h-11" : "h-9", " gap-2 rounded-lg bg-[var(--fill-tertiary)] px-2.5 text-[var(--text-tertiary)] focus-within:outline focus-within:outline-2 focus-within:outline-[var(--accent)]")}>
+    <label className={cn("mx-3 mb-2 flex items-center", phone ? "h-11" : "h-9", " gap-2 rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] px-2.5 text-[var(--text-tertiary)] focus-within:outline focus-within:outline-2 focus-within:outline-[var(--accent)]")}>
       <Search aria-hidden className="size-3.5 shrink-0" />
       <input
         type="search"
@@ -136,7 +151,7 @@ function HostSection({ section, hosts, focusedTabId, onOpen }: {
     <section aria-label={section.label} data-console-host={section.hostId} className="pb-2">
       <h3 className="flex items-center gap-2 px-2 pb-1 pt-2 text-[length:var(--text-caption2)] font-[var(--weight-medium)] text-[var(--text-tertiary)]">
         <span className="truncate">{section.label}</span>
-        <span className="ml-auto tabular-nums text-[var(--text-quaternary)]">{section.consoles.length}</span>
+        <span className="ml-auto tabular-nums text-[var(--text-tertiary)]">{section.consoles.length}</span>
       </h3>
       {section.consoles.map((session) => (
         <ConsoleRow

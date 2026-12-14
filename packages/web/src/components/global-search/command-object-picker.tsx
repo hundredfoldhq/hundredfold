@@ -13,7 +13,7 @@ const PROMPT: Record<"todo" | "cron", string> = {
   cron: "Which cron job?",
 }
 
-const LABEL = "text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-quaternary)]"
+const LABEL = "text-[length:var(--text-caption1)] font-semibold text-[var(--text-tertiary)]"
 const INPUT = "mt-1.5 w-full rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] px-3 py-2 text-[13.5px] text-[var(--text-primary)] outline-none focus-visible:bg-[var(--fill-secondary)] placeholder:text-[var(--text-quaternary)]"
 
 export function CommandObjectPicker({ kind, onPick }: {

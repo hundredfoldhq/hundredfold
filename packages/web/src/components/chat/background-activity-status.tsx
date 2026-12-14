@@ -208,7 +208,7 @@ export function BackgroundActivityStatus({
               data-pane-focus-preserving
               data-testid="background-activity-trigger"
               onPointerDown={(event) => event.stopPropagation()}
-              className="-mx-1 inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-[6px] border-none bg-transparent px-1 py-0.5 font-[inherit] text-[length:inherit] text-inherit transition-colors duration-150 hover:bg-[var(--fill-tertiary)] hover:text-[var(--text-secondary)] focus-visible:bg-[var(--fill-tertiary)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+              className="-mx-1 inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] border-none bg-transparent px-1 py-0.5 font-[inherit] text-[length:inherit] text-inherit transition-colors duration-150 hover:bg-[var(--fill-tertiary)] hover:text-[var(--text-secondary)] focus-visible:bg-[var(--fill-tertiary)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
             >
               {label}
             </button>

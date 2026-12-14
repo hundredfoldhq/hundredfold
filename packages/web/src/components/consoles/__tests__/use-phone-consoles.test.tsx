@@ -13,11 +13,12 @@ function at(key: string, pathname = '/', search = '', state: unknown = null) {
 
 function setup(overrides: Partial<PhoneConsolesArgs> = {}) {
   const showList = vi.fn()
+  const showPane = vi.fn()
   const initialProps: PhoneConsolesArgs = {
-    mobile: true, onList: true, location: at('a'), frontId: null, sessions: SESSIONS, showList, ...overrides,
+    mobile: true, onList: true, location: at('a'), navigationType: 'PUSH', frontId: null, sessions: SESSIONS, showList, showPane, ...overrides,
   }
   const hook = renderHook((props: PhoneConsolesArgs) => usePhoneConsoles(props), { initialProps })
-  return { ...hook, showList, props: initialProps }
+  return { ...hook, showList, showPane, props: initialProps }
 }
 
 describe('usePhoneConsoles: the phone list view, chats or consoles', () => {
@@ -76,6 +77,32 @@ describe('usePhoneConsoles: the phone list view, chats or consoles', () => {
     // The Todos tab in front, then the bar's Chat: the page shows its list without a new address.
     rerender({ ...props, location: at('a', '/', '', CONSOLES_LIST_STATE), onList: true })
     expect(result.current.shown).toBe(false)
+  })
+
+  // "‹ Consoles" shows the list without a step of history, so Forward can land on the console's address with the
+  // list still in front: the address names the console, so the console comes to the front.
+  it('Back or Forward to an address naming a console, with the list in front, brings that console to the front', () => {
+    const { rerender, showPane, props } = setup({ location: at('a', '/', '', CONSOLES_LIST_STATE), navigationType: 'POP' })
+    rerender({ ...props, location: at('b', '/', '?session=term-1'), navigationType: 'POP' })
+    expect(showPane).toHaveBeenCalledTimes(1)
+  })
+
+  it('Back or Forward to an address naming a chat leaves the list in front', () => {
+    const { rerender, showPane, props } = setup({ location: at('a', '/', '', CONSOLES_LIST_STATE), navigationType: 'POP' })
+    rerender({ ...props, location: at('b', '/', '?session=chat-1'), navigationType: 'POP' })
+    expect(showPane).not.toHaveBeenCalled()
+  })
+
+  it('the address the page loads on, or a new one the page pushed, is not a step back or forward', () => {
+    const { rerender, showPane, props } = setup({ location: at('a', '/', '?session=term-1'), navigationType: 'POP' })
+    rerender({ ...props, location: at('b', '/', '?session=term-1'), navigationType: 'PUSH' })
+    expect(showPane).not.toHaveBeenCalled()
+  })
+
+  it('a console already in front is left there', () => {
+    const { rerender, showPane, props } = setup({ onList: false, navigationType: 'POP' })
+    rerender({ ...props, onList: false, location: at('b', '/', '?session=term-1'), navigationType: 'POP' })
+    expect(showPane).not.toHaveBeenCalled()
   })
 
   it('does nothing beyond the phone', () => {

@@ -137,6 +137,26 @@ describe('a tool call with detail', () => {
     expect(screen.getByText('Error')).toBeTruthy()
   })
 
+  it("names a chip's state in the name of the button that opens it", () => {
+    renderChat([
+      toolRow('t1', 'Read', { input: { file_path: '/nope' }, output: 'File does not exist.', isError: true }),
+      toolRow('t2', 'Bash', { input: { command: 'ls' }, output: 'a.txt' }),
+      answer,
+    ])
+    openGroup(2)
+    expect(screen.getByRole('button', { name: "Show the Read call's input and result, Failed" })).toBeTruthy()
+    expect(screen.getByRole('button', { name: "Show the Bash call's input and result, Done" })).toBeTruthy()
+  })
+
+  it('names a running chip Running in the name of its button', () => {
+    renderChat([
+      { id: 'u', role: 'user', content: 'go', timestamp: 50 },
+      toolRow('t1', 'Bash', { input: { command: 'sleep 30' } }, 'Using Bash'),
+    ], undefined, true)
+    fireEvent.click(screen.getByRole('button', { name: /1 tool running/i }))
+    expect(screen.getByRole('button', { name: "Show the Bash call's input and result, Running" })).toBeTruthy()
+  })
+
   it('shows a running call with its input and no result yet', () => {
     renderChat([
       { id: 'u', role: 'user', content: 'go', timestamp: 50 },
@@ -469,5 +489,24 @@ describe('a tool call whose text names a picture file', () => {
   it('links only picture files, and never part of a web address', () => {
     renderOutput('/tmp/notes.txt\nhttps://example.com/a/b.png\n/tmp/dir/photo.webp:12 matched')
     expect((screen.queryAllByRole('link') as HTMLAnchorElement[]).map((a) => a.textContent)).toEqual(['/tmp/dir/photo.webp'])
+  })
+})
+
+describe('a todo list call', () => {
+  it('names each todo state for assistive tech', () => {
+    render(
+      <ToolCallCard
+        toolCall="TodoWrite"
+        detail={{ input: { todos: [
+          { content: 'Read code', status: 'completed' },
+          { content: 'Patch UI', status: 'in_progress' },
+          { content: 'Ship it', status: 'pending' },
+        ] } }}
+        running={false}
+      />,
+    )
+    expect(screen.getByRole('img', { name: 'Done' })).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'In progress' })).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'To do' })).toBeTruthy()
   })
 })

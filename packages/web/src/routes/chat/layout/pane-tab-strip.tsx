@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { CloseAllTabsButton } from '@/components/chat/close-all-tabs-button'
 import { activeChatSessionDrag, hasChatSessionDrag, readChatSessionDrop } from '../chat-session-dnd'
 import { useInlineRename } from './tab-rename'
@@ -138,9 +138,39 @@ function useStripDrop(listRef: RefObject<HTMLElement | null>, handlers: DropHand
   }
 }
 
-/** Keeps the active tab visible in an overflowing strip, and moves DOM focus after a keyboard reorder. */
-function useTabVisibility(listRef: RefObject<HTMLElement | null>, activeId: string | null, tabs: readonly PaneTabItem[]) {
+/**
+ * Focus a strip owes after a key moved it, held outside the strip. The strip sits in the title bar of the pane that
+ * draws its shown tab, and a chat the arrows move to is drawn by a pane of its own, with a new strip: the strip that
+ * took the key is then gone before the keyboard can land. A strip of the same group drawn after it takes the focus
+ * over. A pointer press anywhere, a click on a tab, or a second going by drops what is owed.
+ */
+let owedFocus: { groupId: string; tabId: string; from: object; at: number } | null = null
+const OWED_FOCUS_MS = 1000
+
+function dropOwedFocus() {
+  owedFocus = null
+}
+
+function oweFocus(groupId: string, tabId: string, from: object) {
+  owedFocus = { groupId, tabId, from, at: Date.now() }
+  window.addEventListener('pointerdown', dropOwedFocus, { once: true, capture: true })
+}
+
+/** Pays focus owed to this strip's group: a strip other than the one that owed it is the one drawn after the move. */
+function payOwedFocus(groupId: string, list: HTMLElement | null, self: object) {
+  const owed = owedFocus
+  if (!owed || owed.groupId !== groupId || owed.from === self) return
+  if (Date.now() - owed.at > OWED_FOCUS_MS) return dropOwedFocus()
+  const node = tabNodes(list).find((tab) => tab.dataset.paneTabId === owed.tabId)
+  if (!node) return
+  node.focus()
+  dropOwedFocus()
+}
+
+/** Keeps the active tab visible in an overflowing strip, and moves DOM focus after a keyboard move or reorder. */
+function useTabVisibility(listRef: RefObject<HTMLElement | null>, groupId: string, activeId: string | null, tabs: readonly PaneTabItem[]) {
   const [focusId, setFocusId] = useState<string | null>(null)
+  const self = useRef({}).current
   useEffect(() => {
     const node = tabNodes(listRef.current).find((tab) => tab.dataset.paneTabId === activeId)
     node?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
@@ -150,7 +180,12 @@ function useTabVisibility(listRef: RefObject<HTMLElement | null>, activeId: stri
     tabNodes(listRef.current).find((tab) => tab.dataset.paneTabId === focusId)?.focus()
     setFocusId(null)
   }, [listRef, focusId, tabs])
-  return setFocusId
+  useEffect(() => payOwedFocus(groupId, listRef.current, self), [listRef, groupId, self, activeId, tabs])
+  const moveFocus = useCallback((tabId: string) => {
+    oweFocus(groupId, tabId, self)
+    setFocusId(tabId)
+  }, [groupId, self])
+  return moveFocus
 }
 
 interface PaneTabProps {
@@ -321,7 +356,7 @@ function StripTabs(props: PaneTabStripProps & { tabStop: number; dropSlot: numbe
           focused={props.focused ?? false}
           tabStop={index === tabStop}
           dropEdge={dropEdgeFor(dropSlot, index, tabs.length)}
-          onActivate={() => onActivate(tab.id)}
+          onActivate={() => { dropOwedFocus(); onActivate(tab.id) }}
           onClose={() => onClose(tab.id)}
           onKeep={onKeep ? () => onKeep(tab.id) : undefined}
           onPin={onPin ? () => onPin(tab.id) : undefined}
@@ -343,7 +378,7 @@ export function PaneTabStrip(props: PaneTabStripProps) {
   const { groupId, tabs, activeId, onCloseAll } = props
   const listRef = useRef<HTMLDivElement>(null)
   const drop = useStripDrop(listRef, props)
-  const setFocusId = useTabVisibility(listRef, activeId, tabs)
+  const setFocusId = useTabVisibility(listRef, groupId, activeId, tabs)
 
   const onKeyDown = (event: KeyboardEvent, index: number) => handleTabKey(event, index, props, setFocusId)
 

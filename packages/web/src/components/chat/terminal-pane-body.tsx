@@ -44,7 +44,7 @@ function DesktopConsole({ sessionId }: { sessionId: string }) {
   )
 }
 
-const KEY_BUTTON_CLASS = 'h-9 shrink-0 rounded-lg px-2 font-[family-name:var(--font-code)] text-footnote text-[var(--text-secondary)] active:scale-[0.96]'
+const KEY_BUTTON_CLASS = 'h-9 shrink-0 rounded-[var(--radius-sm)] px-2 font-[family-name:var(--font-code)] text-footnote text-[var(--text-secondary)] active:scale-[0.96]'
 
 function TerminalTouchInput({ terminalRef }: { terminalRef: RefObject<CliTerminalHandle | null> }) {
   const [line, setLine] = useState('')
@@ -70,10 +70,10 @@ function TerminalTouchInput({ terminalRef }: { terminalRef: RefObject<CliTermina
         enterKeyHint="send"
         aria-label="Type into the terminal"
         placeholder="Type a command"
-        className="min-w-0 flex-1 rounded-lg bg-[var(--fill-tertiary)] px-3 py-2 font-[family-name:var(--font-code)] text-footnote text-[var(--text-primary)] outline-none"
+        className="min-w-0 flex-1 rounded-[var(--radius-sm)] bg-surface-secondary px-3 py-2 font-[family-name:var(--font-code)] text-footnote text-[var(--text-primary)] outline-none"
       />
       <button type="button" aria-label="Send to the terminal" onClick={sendLine}
-        className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--accent)] text-[var(--accent-contrast)] active:scale-[0.96]">
+        className="grid size-9 shrink-0 place-items-center rounded-[var(--radius-sm)] bg-[var(--accent)] text-[var(--accent-contrast)] active:scale-[0.96]">
         <CornerDownLeft className="size-4" aria-hidden />
       </button>
       <button type="button" aria-label="Send Ctrl-C" onClick={() => send('\x03')} className={KEY_BUTTON_CLASS}>^C</button>

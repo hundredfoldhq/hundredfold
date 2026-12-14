@@ -20,7 +20,7 @@ export function thinkingPreview(content: string): string {
  *
  * Collapsed it reads "Thought" (or "Thinking…", shimmering, while it is the block being written)
  * with the first line trailing off in tertiary colour. Open, the whole text sits in secondary colour
- * as plain text beside a hairline rule: line breaks kept, markdown left as written, because it is
+ * as plain text indented under its toggle: line breaks kept, markdown left as written, because it is
  * the model talking to itself and not a reply to be formatted.
  */
 export const ThinkingRow = React.memo(function ThinkingRow({ msg, index, live, prevRole, showTimestamp, formattedTimestamp }: {
@@ -53,7 +53,7 @@ export const ThinkingRow = React.memo(function ThinkingRow({ msg, index, live, p
         {open && (
           <div
             id={panelId}
-            className="mt-1 ml-[7px] whitespace-pre-wrap border-l border-[var(--separator)] pl-3 text-[length:var(--text-body)] leading-[var(--leading-relaxed)] text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+            className="mt-1 whitespace-pre-wrap pl-5 text-[length:var(--text-body)] leading-[var(--leading-relaxed)] text-[var(--text-secondary)] [overflow-wrap:anywhere]"
           >
             {text}
           </div>

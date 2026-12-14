@@ -7,28 +7,29 @@ import { cn } from "@/lib/utils"
 import { useFeatures } from "@/hooks/use-features"
 
 // ---------------------------------------------------------------------------
-// MobileTabBar — GRS-022. The SOLE mobile nav: an icon-only iOS-style bottom tab
-// bar carrying the 4 primary destinations (Chat · Todos · Notes · More).
-// Mobile only (lg:hidden); the parent decides when to mount it. --material-thick
-// over content with the single 0.5px top hairline iOS tab bars are allowed (the
-// one sanctioned exception to "no hairlines at rest"). Frosted on pointer:fine;
-// coarse pointers get the same material composited to alpha 1
-// (--material-thick-opaque) instead, so the backdrop filter stops re-rasterising
-// over the scrolling thread.
+// MobileTabBar — GRS-022. The SOLE mobile nav: an icon-only bottom tab bar
+// carrying the primary destinations (Chat · Todos · Notes · More). Mobile only
+// (lg:hidden); the parent decides when to mount it. A solid panel bar (the
+// surface) with a separator along its top edge.
 //
 // Icons-only (HIG icons-over-labels): the glyphs are self-explanatory, so the
-// bar carries no text. The "you are here" cue is the active tab's --accent tint
-// (the sanctioned exception to the desktop rail's "never --accent" rule, scoped
-// to THIS component only — the desktop NavRibbon is untouched). Every tab keeps
-// an aria-label (no visible text ≠ no accessible name) and a ≥49px tap target so
-// a label-free bar stays fully accessible and thumb-friendly.
+// bar carries no text. The "you are here" cue is the active tab in the accent's
+// soft foreground (the sanctioned exception to the desktop rail's "never
+// --accent" rule, scoped to THIS component only). Every tab keeps an aria-label
+// (no visible text ≠ no accessible name) and a ≥49px tap target so a label-free
+// bar stays fully accessible and thumb-friendly.
 //
 // The More tab stays lit while the operator is on any of its overflow children
-// (Org/Cron/Skills/Activity/Limits/Settings), so the bar always shows where you
-// are even after a one-tap dive out of the overflow list.
+// (Org/Cron/Skills/Activity/Limits/Settings), and while the chat route shows a
+// More destination of its own (the consoles list), so the bar always shows
+// where you are.
 // ---------------------------------------------------------------------------
 
-function isTabActive(href: string, pathname: string, overflowHrefs: string[], surface: NavSurface | null): boolean {
+/** What the chat route shows at "/" that belongs to another tab: the consoles list is a More destination. */
+export type MobileTabBarShowing = "consoles"
+
+function isTabActive(href: string, pathname: string, overflowHrefs: string[], surface: NavSurface | null, showing: MobileTabBarShowing | undefined): boolean {
+  if (showing === "consoles") return href === MORE_NAV_ITEM.href
   if (href === MORE_NAV_ITEM.href) {
     return (
       pathname === MORE_NAV_ITEM.href ||
@@ -38,7 +39,9 @@ function isTabActive(href: string, pathname: string, overflowHrefs: string[], su
   return isNavLinkActive(href, pathname, surface)
 }
 
-export function MobileTabBar() {
+/** `showing` names a More destination the chat route draws at its own address (the consoles list), which the path
+ *  cannot tell apart from the chat list. */
+export function MobileTabBar({ showing }: { showing?: MobileTabBarShowing } = {}) {
   const pathname = useLocation().pathname
   const surface = useNavSurface()
   const openTodosTab = useOpenTodosTab()
@@ -55,14 +58,12 @@ export function MobileTabBar() {
         // Named so a route change snapshots the bar on its own rather than
         // cross-fading the one surface that is on both sides of every tap.
         "[view-transition-name:hundredfold-tab-bar]",
-        // Floating glass: blurs the page that scrolls beneath it on a fine
-        // pointer; a coarse pointer gets the same tint opaque.
-        "glass-float-bar border-t-[0.5px]",
+        "border-t border-[var(--separator)] bg-surface",
         "py-1.5 pb-[max(var(--safe-bottom),6px)]",
       )}
     >
       {navigation.mobileItems.map((item) => {
-        const isActive = isTabActive(item.href, pathname, navigation.overflowHrefs, surface)
+        const isActive = isTabActive(item.href, pathname, navigation.overflowHrefs, surface, showing)
         const Icon = item.icon
         return (
           <Link
@@ -90,7 +91,7 @@ export function MobileTabBar() {
               "min-h-[49px] min-w-0 flex-1 flex items-center justify-center",
               "transition-colors",
               isActive
-                ? "text-[var(--accent)]"
+                ? "text-[var(--accent-soft-foreground)]"
                 : "text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]",
             )}
           >

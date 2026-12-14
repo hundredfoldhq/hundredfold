@@ -1,6 +1,6 @@
 import { Check } from '@/components/ui/icon'
 
-const TOAST_CLASS = 'z-10 flex items-center gap-1 rounded-full bg-[var(--material-thick)] px-2.5 py-1 text-caption1 font-medium text-[var(--accent)] shadow-[var(--shadow-overlay)]'
+const TOAST_CLASS = 'z-10 flex items-center gap-1 rounded-full bg-overlay px-2.5 py-1 text-caption1 font-medium text-[var(--accent)] shadow-overlay'
 
 export function ChatCopyToast({ placement }: { placement: 'page' | 'pane' }) {
   if (placement === 'page') {

@@ -66,7 +66,7 @@ function TodoChip({ todo, sessionId, size, main }: { todo: InspectorTodo; sessio
       className={cn(
         CHIP_HEIGHT[size],
         'inline-flex shrink-0 items-center rounded-[var(--radius-sm)] px-1.5 font-[family-name:var(--font-mono)] text-[length:var(--text-caption1)] no-underline transition-colors hover:bg-[var(--fill-secondary)]',
-        main ? 'bg-[var(--accent-fill)] text-[var(--accent)]' : 'text-[var(--text-secondary)]',
+        main ? 'bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)]' : 'text-[var(--text-secondary)]',
       )}
     >
       {todo.id}

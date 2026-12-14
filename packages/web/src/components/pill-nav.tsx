@@ -13,14 +13,12 @@ import { PortalMark } from "@/components/brand-mark"
 import { CHATS_SECTION, CONSOLES_SECTION, useShellSection, type ShellSection } from "@/components/shell/shell-section"
 
 // ---------------------------------------------------------------------------
-// Frosted pill primitives (mockup _shared.css `.pill` recipe)
+// Pill primitives
 // ---------------------------------------------------------------------------
-// Glass material (.glass-tint, glass-identity.css): the float tint, lit edge and
-// specular highlight, full radius, flipping with the theme. These pills sit on
-// the chat's top scrim, which is the surface that blurs the scrolling thread
-// behind them, so they are tint only: blur does not nest. Coarse pointers and
-// reduced transparency get the same material composited to alpha 1.
-const PILL_MATERIAL = "glass-tint border-[0.5px] border-[var(--pill-border)]"
+// A pill floats over the content beneath it (the chat's top scrim and thread),
+// so it is drawn as an overlay: the solid overlay surface and its shadow, full
+// radius, flipping with the theme.
+const PILL_MATERIAL = "bg-overlay shadow-overlay"
 
 // The cross-page pill system and the chat header pills share this primitive; the
 // nav popover reuses the EXACT same material, only the radius differs.
@@ -71,18 +69,17 @@ export { isNavItemActive } from "@/components/nav-surface"
 // NavRibbon — the chat route's permanent slim icon rail (~56px). Always mounted
 // (desktop only). Icons-only at rest; the rail NEVER widens, so the chat list is
 // never covered. Hovering/focusing a single icon springs ONLY that icon's label
-// out as a small frosted pill to its right — a per-key "piano" reveal — while the
+// out as a small overlay pill to its right — a per-key "piano" reveal — while the
 // icon itself lifts a touch (Dock-style). The top slot shows the Hundredfold logo at
 // rest and cross-fades to the sidebar toggle on hover (ChatGPT-style). Active
-// item = soft --fill-secondary, NEVER --accent.
+// item = the neutral --fill-primary, NEVER --accent.
 // ---------------------------------------------------------------------------
 
 // The floating label that springs out beside a hovered/focused icon. It is the
 // rail's tooltip, drawn with no script at all (the rail is in the always-loaded
 // shell, where a positioned React Aria tooltip would not fit the initial
-// budget): CSS hover and focus-within show it, `.rail-reveal` gives it the
-// overlay glass (glass-identity.css), blurred only while it shows so one label
-// is one blurred surface, and Escape hides it (see `useDismissLabelOnEscape`).
+// budget): CSS hover and focus-within show it, `.rail-reveal` (globals.css)
+// draws it as an overlay, and Escape hides it (see `useDismissLabelOnEscape`).
 // The icon carries the real aria-label, so the pill is decorative (aria-hidden).
 // Under reduced motion it fades only (no slide).
 const RIBBON_LABEL_PILL =
@@ -141,9 +138,9 @@ function RibbonRow({
   onClick?: (e: ReactMouseEvent) => void
 }) {
   const cls = cn(
-    "group/row relative flex size-11 shrink-0 items-center justify-center rounded-[12px] transition-colors duration-150 [transition-timing-function:var(--ease-smooth)]",
+    "group/row relative flex size-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] transition-colors duration-150 [transition-timing-function:var(--ease-smooth)]",
     isActive
-      ? "bg-[var(--fill-secondary)] text-[var(--text-primary)]"
+      ? "bg-[var(--fill-primary)] text-[var(--text-primary)]"
       : "text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]",
   )
   const inner = (
@@ -252,7 +249,7 @@ export function NavRibbon({
         className="absolute inset-y-0 left-0 z-30 flex w-14 flex-col items-center gap-0.5 px-1.5 pb-2.5 pt-3.5 [view-transition-name:hundredfold-nav-rail]"
       >
         {/* Top slot — a plain, button-sized Hundredfold brand mark that fills the rail
-            top (no frosted-pill chrome). It morphs to the sidebar.left toggle
+            top (no pill chrome). It morphs to the sidebar.left toggle
             while the pointer is anywhere over the LEFT region — the rail AND the
             chat-list column (ChatGPT-style, via group/sidebar on the region
             wrapper in chat/page.tsx) — or while the button is focused after a
@@ -268,9 +265,9 @@ export function NavRibbon({
               title={`${sidebarOpen ? "Hide" : "Show"} ${sidebarName}`}
               aria-label={`${sidebarOpen ? "Hide" : "Show"} ${sidebarName}`}
               aria-expanded={sidebarOpen}
-              className="relative flex size-11 items-center justify-center rounded-[12px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]"
+              className="relative flex size-11 items-center justify-center rounded-[var(--radius-md)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]"
             >
-              {/* The glass mark, or the operator's own glyph. A glyph gets
+              {/* The brand mark, or the operator's own glyph. A glyph gets
                   full-strength brand color (NOT the button's --text-secondary)
                   and forced color-emoji presentation, so a custom monochrome or
                   letter mark reads crisp at rest in BOTH themes. */}
@@ -295,7 +292,7 @@ export function NavRibbon({
               onFocus={() => prefetchRoute("/")}
               aria-label={portalName}
               title={portalName}
-              className="relative flex size-11 items-center justify-center rounded-[12px] transition-colors hover:bg-[var(--fill-secondary)]"
+              className="relative flex size-11 items-center justify-center rounded-[var(--radius-md)] transition-colors hover:bg-[var(--fill-secondary)]"
             >
               <span
                 aria-hidden

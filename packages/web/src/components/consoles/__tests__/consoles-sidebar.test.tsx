@@ -128,6 +128,17 @@ describe('the Consoles sidebar', () => {
     expect(b.querySelector('[data-console-status]')).toBeNull()
   })
 
+  it('names each state in the row\'s accessible name, exit codes spelled out', async () => {
+    renderSidebar()
+    const local = await screen.findByRole('region', { name: 'gateway-host' })
+    act(() => {
+      reportConsoleLive('term-new', { state: 'running' })
+      reportConsoleLive('term-old', { state: 'exited', code: 1 })
+    })
+    expect(within(local).getByRole('button', { name: /Running/ })).toBeTruthy()
+    expect(within(local).getByRole('button', { name: /Exited with code 1/ })).toBeTruthy()
+  })
+
   it('searches by title and host', async () => {
     renderSidebar()
     const search = await screen.findByRole('searchbox', { name: 'Search consoles' })

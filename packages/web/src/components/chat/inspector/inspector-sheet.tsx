@@ -39,7 +39,8 @@ function modelOf(inspector: SessionInspectorWire | undefined, usage: ContextUsag
   return usage?.modelLabel ?? inspector?.engine.model ?? usage?.model ?? null
 }
 
-/** The line's words: the model and its effort, and the label a screen reader hears for the whole line. */
+/** The line's words: the model and its effort, and the label a screen reader hears for the whole line. A running
+ *  compaction is named in the label too, since on screen only the ring's pulse shows it. */
 function contextLineWords(inspector: SessionInspectorWire | undefined, flow: CompactFlow): { text: string; label: string } {
   const model = modelOf(inspector, flow.data)
   const effort = inspector?.engine.effort ?? null
@@ -50,6 +51,7 @@ function contextLineWords(inspector: SessionInspectorWire | undefined, flow: Com
     ['Context', model].filter(Boolean).join(': '),
     effort && `${effort} effort`,
     percent && `${percent} of the context window`,
+    flow.phase.kind === 'compacting' && 'compacting',
   ].filter(Boolean).join(', ')
   return { text, label: `${label}. Open the context sheet` }
 }

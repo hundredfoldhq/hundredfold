@@ -242,7 +242,7 @@ export function getStatusDot(
   return null
 }
 
-const NEUTRAL_CHIP = "shrink-0 rounded-sm bg-[var(--fill-secondary)] px-1 text-caption2 font-medium tabular-nums text-[var(--text-secondary)]"
+const NEUTRAL_CHIP = "shrink-0 rounded bg-[var(--fill-secondary)] px-1 text-caption2 font-medium tabular-nums text-[var(--text-secondary)]"
 
 function StallChip({ stall }: { stall: { stalledForMs: number; awaitingSubmit: boolean } }) {
   return (
@@ -253,7 +253,7 @@ function StallChip({ stall }: { stall: { stalledForMs: number; awaitingSubmit: b
           : `The turn is still in flight but has produced no output for ${formatStallAge(stall.stalledForMs)}.`
       }
       style={{ background: "color-mix(in srgb, var(--system-orange) 14%, transparent)" }}
-      className="shrink-0 rounded-sm px-1 text-caption2 font-medium tabular-nums text-[var(--system-orange)]"
+      className="shrink-0 rounded px-1 text-caption2 font-medium tabular-nums text-[var(--system-orange)]"
     >
       {stall.awaitingSubmit ? "not accepted" : `stalled ${formatStallAge(stall.stalledForMs)}`}
     </span>

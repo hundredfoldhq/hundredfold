@@ -37,7 +37,7 @@ function ChipButton({ local, disabled }: { local: SessionFallbackView; disabled?
         disabled={disabled}
         title={fallbackChipTitle(local)}
         aria-label={`${fallbackChipTitle(local)}. Change fallback mode`}
-        className="group inline-flex min-h-[40px] md:min-h-0 min-w-[28px] shrink-[100] items-center gap-1 rounded-lg border-none bg-transparent px-1.5 py-1 text-[length:var(--text-footnote)] transition-colors hover:bg-[var(--fill-secondary)] disabled:cursor-default disabled:opacity-60 cursor-pointer"
+        className="group inline-flex min-h-11 md:min-h-0 min-w-[28px] shrink-[100] items-center gap-1 rounded-[var(--radius-sm)] border-none bg-transparent px-1.5 py-1 text-[length:var(--text-footnote)] transition-colors hover:bg-[var(--fill-secondary)] disabled:cursor-default disabled:opacity-60 cursor-pointer"
       >
         <ArrowRightLeftIcon aria-hidden className="size-3 shrink-0 text-[var(--text-tertiary)]" />
         {/* One truncating span, so the children marker clips with the text (never on its own) and hides with it. */}
@@ -47,7 +47,7 @@ function ChipButton({ local, disabled }: { local: SessionFallbackView; disabled?
             <span
               data-testid="fallback-children-marker"
               title="Child sessions inherit this fallback"
-              className="ml-1 text-[length:var(--text-caption2)] text-[var(--text-quaternary)]"
+              className="ml-1 text-[length:var(--text-caption2)] text-[var(--text-tertiary)]"
             >
               + children
             </span>

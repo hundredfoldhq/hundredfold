@@ -141,3 +141,28 @@ describe('ChatBlockInline', () => {
     expect(title.classList).not.toContain('[display:-webkit-box]')
   })
 })
+
+describe('task-list state marks', () => {
+  it('names every item state for assistive tech, not by colour alone', () => {
+    const block: ChatBlock = {
+      id: 'plan-states',
+      type: 'task-list',
+      version: 1,
+      title: 'Plan',
+      status: 'running',
+      payload: {
+        items: [
+          { id: 'a', text: 'Read code', status: 'done' },
+          { id: 'b', text: 'Patch UI', status: 'running' },
+          { id: 'c', text: 'Run tests', status: 'failed' },
+          { id: 'd', text: 'Ship it', status: 'queued' },
+        ],
+      },
+    }
+    render(<ChatBlockInline block={block} />)
+    expect(screen.getByRole('img', { name: 'Done' })).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'Running' })).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'Failed' })).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'Queued' })).toBeTruthy()
+  })
+})

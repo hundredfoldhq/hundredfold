@@ -38,7 +38,7 @@ export function StaleChatNotice({
   return (
     <div
       data-stale-chat-notice
-      className="rounded-[var(--radius-xl)] bg-[var(--fill-tertiary)] p-[var(--space-4)] shadow-[var(--shadow-subtle)]"
+      className="rounded-[var(--radius-xl)] bg-surface-secondary p-[var(--space-4)]"
     >
       <div className="flex items-start gap-[var(--space-3)]">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--fill-secondary)] text-[var(--text-secondary)]">

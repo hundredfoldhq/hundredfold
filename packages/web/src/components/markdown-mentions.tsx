@@ -29,7 +29,7 @@ function employeeMentionComponent(roster: Map<string, Employee>): Components {
       <span
         data-testid="employee-mention"
         title={`@${name ?? ""}`}
-        className="whitespace-nowrap rounded-[6px] bg-[var(--accent-fill)] px-1 font-medium text-[var(--accent)]"
+        className="whitespace-nowrap rounded bg-[var(--accent-fill)] px-1 font-medium text-[var(--accent-soft-foreground)]"
       >
         {roster.get(name ?? "")?.displayName ?? name}
       </span>

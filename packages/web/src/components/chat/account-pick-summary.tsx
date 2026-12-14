@@ -21,7 +21,7 @@ export function AccountPickSummary({ pick }: { pick: AccountPick }) {
         <span data-testid="account-pick-reason" className="text-[length:var(--text-caption1)] text-[var(--text-secondary)]">{pickReasonText(pick)}</span>
         <span data-testid="account-pick-when" className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">{pickTriggerText(pick)}</span>
         {pick.candidates.length > 1 && (
-          <ul data-testid="account-pick-candidates" className="m-0 mt-[2px] flex list-none flex-col gap-[1px] p-0">
+          <ul data-testid="account-pick-candidates" className="m-0 mt-[2px] flex list-none flex-col gap-0.5 p-0">
             {pick.candidates.map((candidate) => (
               <li
                 key={candidate.account}
