@@ -27,7 +27,8 @@ export function installVirtualLayout(
   rowHeight: RowHeight,
   viewportHeight: number,
   blockOffset?: BlockOffset,
+  options?: { eagerBinding?: boolean },
 ): VirtualLayout {
-  const { mountedRowIds, visibleRowIds, ...layout } = install(rowHeight, viewportHeight, TRANSCRIPT, blockOffset)
+  const { mountedRowIds, visibleRowIds, ...layout } = install(rowHeight, viewportHeight, TRANSCRIPT, blockOffset, options)
   return { ...layout, mountedMessageIds: mountedRowIds, visibleMessageIds: visibleRowIds }
 }

@@ -14,6 +14,7 @@ import { TerminalPaneBody } from '@/components/chat/terminal-pane-body'
 import { isTerminalSession } from '@/lib/terminal-session'
 import { ChatEmployeePicker } from '@/components/chat/chat-employee-picker'
 import { ScrollingEmptyState } from '@/components/chat/chat-transcript-empty'
+import type { ReadAnchor } from '@/components/chat/transcript-virtualizer'
 import { ChatHydrationOverlay, useHydrationSpinner } from '@/components/chat/chat-hydration'
 import { SessionQueueContext, useSessionQueue } from '@/components/chat/use-session-queue'
 import { useVoice } from '@/components/chat/use-voice'
@@ -98,6 +99,8 @@ interface ChatPaneProps {
   onContentReady?: (sessionId: string) => void
   /** Where the reader left this transcript. Opens there rather than at the bottom. */
   initialScrollTop?: number
+  /** The same position as a row, for a transcript long enough to be windowed. */
+  initialAnchor?: ReadAnchor
   /** Live list-derived descendant activity. `null` is authoritative rest;
    *  `undefined` falls back to the session detail payload. */
   delegatedActivity?: DelegatedActivity | null
@@ -132,6 +135,7 @@ export function ChatPane({
   onPeek,
   onContentReady,
   initialScrollTop,
+  initialAnchor,
   delegatedActivity,
   onStartFreshChat,
   newChatEmptyState,
@@ -689,6 +693,7 @@ export function ChatPane({
           <ChatMessages
             covered={Boolean(shownFile)}
             initialScrollTop={initialScrollTop}
+            initialAnchor={initialAnchor}
             messages={threadMessages}
             parkedMessages={parkedMessages}
             loading={loading}

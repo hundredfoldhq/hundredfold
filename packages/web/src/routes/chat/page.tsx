@@ -19,6 +19,7 @@ import { newestVisibleSessionId } from '@/components/chat/session-sources'
 import { NavRibbon } from '@/components/pill-nav'
 import { MobileTabBar } from '@/components/chat/mobile-tab-bar'
 import type { FreshChatSourceSession } from '@/components/chat/chat-pane'
+import { readAnchorFromDom, type ReadAnchor } from '@/components/chat/transcript-virtualizer'
 import { cliUnavailableTitle, viewSwitchLockedEngine, viewSwitchLockedTitle } from '@/components/chat/chat-pane-title-bar'
 import type { CommsPeekData } from '@/components/chat/thread-peek'
 import { ChatErrorBoundary } from './chat-error-boundary'
@@ -72,6 +73,11 @@ import { hasTodosOpenIntent, todoBoardOpenIntent } from '@/lib/todos-tab-entry'
 import { setTodosTabFocused } from '@/lib/todos-tab-focus'
 import { NavSurfaceProvider } from '@/components/nav-surface'
 import { keyboardOnTabStrip } from '@/components/chat/strip-keyboard-focus'
+
+/** An attribute value safe inside a `[name="…"]` selector. */
+function escapeAttributeValue(value: string): string {
+  return typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(value) : value.replace(/["\\]/g, '\\$&')
+}
 
 export default function ChatPageWrapper() {
   return (
@@ -176,6 +182,14 @@ function ChatPage() {
   // The ribbon's list toggle, from a page section, is the way back to Chats.
   const toggleSidebar = useCallback(() => toggleWorkspaceSidebar(shellSection, toggleList), [shellSection, toggleList])
   const sessionScrollRef = useRef(new Map<string, number>())
+  // Beside the number, never instead of it: an unwindowed transcript restores exactly by `scrollTop`.
+  const sessionAnchorRef = useRef(new Map<string, ReadAnchor>())
+  const saveReadPosition = useCallback((sessionId: string, scroller: HTMLElement) => {
+    sessionScrollRef.current.set(sessionId, scroller.scrollTop)
+    const anchor = readAnchorFromDom(scroller)
+    if (anchor) sessionAnchorRef.current.set(sessionId, anchor)
+    else sessionAnchorRef.current.delete(sessionId)
+  }, [])
 
   const viewMode = paneState.viewMode
   const [showMoreMenu, setShowMoreMenu] = useState(false)
@@ -306,7 +320,7 @@ function ChatPage() {
       overtakenSelectionRef.current = null
       const currentId = selectedIdRef.current
       const currentScroller = document.querySelector<HTMLElement>('.chat-messages-scroll') // display-toggled away on a phone, where it reports scrollTop 0
-      if (currentId && currentScroller?.clientHeight) sessionScrollRef.current.set(currentId, currentScroller.scrollTop)
+      if (currentId && currentScroller?.clientHeight) saveReadPosition(currentId, currentScroller)
       newChatIntentRef.current = false; setSystemPrimedId(opts?.system ? id : null); releaseMobilePicker()
       // On mobile, opening a session pushes from the list into the thread, and the
       // pane arrives with it (see revealSelection). The one exception is the
@@ -336,7 +350,7 @@ function ChatPage() {
         })
       }
     },
-    [adoptRouteChat, chatTabs, navigate, releaseMobilePicker, revealSelection, setKeptChat]
+    [adoptRouteChat, chatTabs, navigate, releaseMobilePicker, revealSelection, saveReadPosition, setKeptChat]
   )
 
   const handleFocusPane = useCallback((sessionId: string) => {
@@ -501,12 +515,18 @@ function ChatPage() {
   // The Todos tab: opened or shown, and the way back to a chat from it (on a phone, the chat list).
   const newestChatId = useCallback(() => newestVisibleSessionId(sessionsQuery.data), [sessionsQuery.data])
   // Mobile: pop from the pane back to the chat list (the tab bar's Chat screen), the header's back and the bar's Chat alike.
+  // The thread is hidden from here on and reports no position, so this is the last moment it can be read.
   const showPhoneList = useCallback(() => {
+    const leaving = selectedIdRef.current
+    const scroller = leaving
+      ? document.querySelector<HTMLElement>(`[data-chat-pane-session="${escapeAttributeValue(leaving)}"] .chat-messages-scroll`)
+      : null
+    if (leaving && scroller?.clientHeight) saveReadPosition(leaving, scroller)
     releaseMobilePicker()
     setMobileView('sidebar')
     // The list is the chat route's: away from it (a page in front) the address moves there, as a step Back undoes.
     if (!onChatRouteRef.current) { pendingNavRef.current = null; navigate('/') }
-  }, [navigate, releaseMobilePicker])
+  }, [navigate, releaseMobilePicker, saveReadPosition])
   const { openTodosTab, showChat } = useTodosTabPage({ workingSet, selectedIdRef, handleSelect, newestChatId, mobile: viewport.mobile, showList: showPhoneList, sessionListFailed: sessionListFailed(sessionsQuery) })
 
   // A chat chosen from the list is the operator asking for that chat: shown even
@@ -660,6 +680,7 @@ function ChatPage() {
       : currentId.replace(/["\\]/g, '\\$&')
     const scroller = document.querySelector<HTMLElement>(`[data-chat-pane-session="${escapedSessionId}"] .chat-messages-scroll`)
     const scrollTop = scroller?.clientHeight ? scroller.scrollTop : null
+    const anchor = scroller?.clientHeight ? readAnchorFromDom(scroller) : null
     const open = () => {
       // The chat the reader is working in is kept, so the child opens beside it, never over it. The selection opens
       // it as any chosen chat opens (openInFocusedGroup): in the source pane, which as the address's is the focused one
@@ -670,7 +691,11 @@ function ChatPage() {
       const employee = meta?.sessionId === currentId ? meta.employee : undefined
       handleSelect(childId, { from: { id: currentId, label: threadOriginLabel(employee, portalName) } })
       // After the selection, which records the scroll of the first pane on the page: here the source pane's own wins.
-      if (scrollTop !== null) sessionScrollRef.current.set(currentId, scrollTop)
+      if (scrollTop !== null) {
+        sessionScrollRef.current.set(currentId, scrollTop)
+        if (anchor) sessionAnchorRef.current.set(currentId, anchor)
+        else sessionAnchorRef.current.delete(currentId)
+      }
     }
     peekAfterSourceRef.current = null
     if (currentId === selectedIdRef.current && onChatRouteRef.current) return open()
@@ -1098,6 +1123,7 @@ function ChatPage() {
                 backToFor={backToFor}
                 copiedSessionId={desktopMultiPane ? copiedPaneId : null}
                 scrollTopFor={(sessionId) => sessionScrollRef.current.get(sessionId)}
+                anchorFor={(sessionId) => sessionAnchorRef.current.get(sessionId)}
                 viewModeFor={paneState.viewModeFor}
                 focusTriggerFor={paneState.focusTriggerFor}
                 delegatedActivityFor={(sessionId) => selectedDelegatedActivityFromList(sessionsQuery.data, sessionId)}
