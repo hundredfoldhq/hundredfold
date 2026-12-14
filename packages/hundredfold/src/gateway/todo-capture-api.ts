@@ -114,6 +114,12 @@ function readyShaper(
   return { shaper, engine: preflight.engine };
 }
 
+/** A capture is a person's sentence in the app, so its Shaper acts for them; a tool call names no person here. */
+function actForCapturer(req: HttpRequest, context: ApiContext, sessionId: string): void {
+  if (req.headers[CALLER_SESSION_HEADER] !== undefined || req.headers[TOOL_CALL_HEADER] !== undefined) return;
+  recordRequester(initDb(), sessionId, startedRequester(requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts)));
+}
+
 async function startCapture(req: HttpRequest, res: ServerResponse, context: ApiContext): Promise<void> {
   const capture = await readCapture(req, res);
   if (!capture) return;
@@ -149,10 +155,7 @@ async function startCapture(req: HttpRequest, res: ServerResponse, context: ApiC
     portalName: config.portal?.portalName,
   });
   chargeAccountStart(pin);
-  // A capture is a person's sentence in the app, so its Shaper acts for them; a tool call names no person here.
-  if (req.headers[CALLER_SESSION_HEADER] === undefined && req.headers[TOOL_CALL_HEADER] === undefined) {
-    recordRequester(initDb(), session.id, startedRequester(requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts)));
-  }
+  actForCapturer(req, context, session.id);
   insertMessage(session.id, "user", visible);
   updateSession(session.id, { status: "running", lastActivity: new Date().toISOString() });
   session.status = "running";

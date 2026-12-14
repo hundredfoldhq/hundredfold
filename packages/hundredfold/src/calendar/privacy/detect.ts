@@ -31,12 +31,15 @@ function addTree(ids: Set<string>, row: TreeRow): void {
 }
 
 function carriedTodoIds(content: CarriedContent): Set<string> {
-  const ids = new Set<string>();
-  for (const todo of content.todos ?? []) ids.add(typeof todo === "string" ? todo : todo.id);
-  for (const session of content.sessions ?? []) if (session.workItemId) ids.add(session.workItemId);
-  for (const comment of content.comments ?? []) ids.add(comment.workItemId);
-  for (const relation of content.relations ?? []) ids.add(relation.other.id);
-  for (const tree of content.trees ?? []) addTree(ids, tree);
+  const { todos = [], sessions = [], comments = [], relations = [], trees = [] } = content;
+  const ids = new Set<string>([
+    ...Array.from(todos, (todo) => (typeof todo === "string" ? todo : todo.id)),
+    ...Array.from(sessions, (session) => session.workItemId ?? ""),
+    ...Array.from(comments, (comment) => comment.workItemId),
+    ...Array.from(relations, (relation) => relation.other.id),
+  ]);
+  ids.delete("");
+  for (const tree of trees) addTree(ids, tree);
   return ids;
 }
 

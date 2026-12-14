@@ -54,9 +54,7 @@ export function creatorAccess(
 ): { canComment: boolean; board: string } | undefined {
   if (!isOpenRootOf(db, userId, rootId, opts.asRoot === true, opts.openBeforeWrite === true)) return undefined;
   if (getUserById(db, userId)?.status !== "active") return undefined;
-  // Having filed a Todo gives no access once it sits on a private board the creator is not on. The two "as it stood
-  // before the write" questions only decide whether to tell them a card is gone, so they are not asked it.
-  if (!opts.asRoot && !opts.openBeforeWrite && !boardsOf(db, userId).canReadTodo(rootId)) return undefined;
+  if (nowPrivateFrom(db, userId, rootId, opts)) return undefined;
   const board = createdOnBoard(db, rootId);
   const grant = board ? getGrant(db, userId, board) : undefined;
   if (!board || !grant) return undefined;
@@ -64,6 +62,14 @@ export function creatorAccess(
 }
 
 const boardsOf = (db: DatabaseType, userId: string): Visibility => new Visibility(db, () => ({ kind: "person", slots: personSlots(db, userId) }));
+
+/**
+ * Whether the Todo now sits on a private board the creator is not on, which ends what filing it gave them. The two "as
+ * it stood before the write" questions only decide whether to tell them a card is gone, so they are never refused here.
+ */
+function nowPrivateFrom(db: DatabaseType, userId: string, rootId: string, opts: { asRoot?: boolean; openBeforeWrite?: boolean }): boolean {
+  return !opts.asRoot && !opts.openBeforeWrite && !boardsOf(db, userId).canReadTodo(rootId);
+}
 
 /**
  * Whether the Todo is open (or, `openBeforeWrite`, was open until the write being announced) and was created by this user, and
