@@ -1603,6 +1603,7 @@ dependencies = [
  "base64 0.22.1",
  "cookie",
  "futures-util",
+ "gtk",
  "http",
  "hundredfold-voice-core",
  "jni",

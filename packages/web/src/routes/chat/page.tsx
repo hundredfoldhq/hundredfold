@@ -28,7 +28,7 @@ import { MultiChatGrid } from './multi-chat-grid'
 import { deriveChatGridIds } from './grid-placement'
 import { usePaneIdentity } from './pane-identity'
 import { useChatPaneState } from './use-chat-pane-state'
-import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, focusedGroupTabs, hasTabbedGroup, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForTodoBoardOpen, selectTab, todosTabFocused, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
+import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, closedTabs, focusedGroupTabs, hasTabbedGroup, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForTodoBoardOpen, selectTab, todosTabFocused, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
 import { ChatPageHeader } from './chat-page-header'
 import { SidebarColumn } from './sidebar-column'
 import { chatHeaderEmployee, chatHeaderEmployeeLine, chatHeaderTitle } from './header-title'
@@ -48,6 +48,7 @@ import { useDropGonePluginTabs } from './use-gone-plugin-tabs'
 import { CHATS_SECTION, ShellSectionProvider } from '@/components/shell/shell-section'
 import { TabHostContext, TabStateContext } from '@/components/shell/tabs/tab-state'
 import { LayoutOpenProviders, type OpenFile } from '@/components/chat/file-open-context'
+import { desktopTabBindings } from './desktop-tab-shortcuts'
 import { useEmployeeDeepLink, useNewChatTabHandlers, useNewChatTabOpener, sessionListFailed, useViewOpenIntent, useViewTabOpener, useSubagentTabOpener, useTodoBoardTabPinner, useTodoTabOpener } from './use-layout-tab-openers'
 import { useTodosTabPage } from './use-todos-tab-page'
 import { ShortcutOverlay } from '@/components/chat/shortcut-overlay'
@@ -219,6 +220,7 @@ function ChatPage() {
   const handleSessionsRemoved = useCallback((ids: string[]) => {
     for (const id of ids) {
       removedSessionIdsRef.current.add(id)
+      closedTabs.forget(id)
       if (pendingNavRef.current === id) overtakenSelectionRef.current = id
       removeWorkingSetPane(id); closeSessionTab(id)
     }
@@ -277,6 +279,7 @@ function ChatPage() {
           updateTabStatus(sid, { status: 'idle' })
           break
         case 'session:deleted':
+          closedTabs.forget(sid)
           closeTabBySessionId(sid)
           break
         case 'session:updated':
@@ -759,6 +762,7 @@ function ChatPage() {
   const handleRemovePane = useCallback((sessionId: string) => {
     // A pane's own close is the user's, and a pinned tab stays: a deleted session leaves through handleSessionsRemoved.
     if (isPinned(workingSet.split.layout, sessionId)) return
+    workingSet.noteClosed(sessionId)
     const next = workingSet.afterRemove(sessionId)
     const standaloneLeft = holdsAfterClose(workingSet.split.layout, sessionId)
     workingSet.remove(sessionId)
@@ -802,6 +806,13 @@ function ChatPage() {
     activateTab((chatTabs.activeIndex + direction + count) % count)
   }, [chatTabs, groupTabs, groupShownTab, selectGroupTab, activateTab])
 
+  // The desktop app's browser-style keys (Mod+T, Mod+Shift+T, Ctrl+Tab, Mod+1-9): bindings in desktop-tab-shortcuts.ts.
+  const reopenClosedTab = useCallback(() => {
+    const reopened = workingSet.reopenClosed(() => true)
+    if (reopened?.kind === 'chat') handleSelect(reopened.sessionId)
+  }, [handleSelect, workingSet])
+  const tabCount = useCallback(() => (groupTabs ? groupTabs.tabs.length : chatTabs.tabs.length), [chatTabs.tabs.length, groupTabs])
+
   // Centralized keyboard shortcut registry. SHORTCUT_CATALOG describes the keys
   // (and is what Settings lists); this map is the behaviour behind each one.
   const shortcuts = useMemo<ShortcutDef[]>(() => {
@@ -835,8 +846,9 @@ function ChatPage() {
       'tab-7': { action: () => activateTab(6) },
       'tab-8': { action: () => activateTab(7) },
       'tab-9': { action: () => activateTab(8) },
+      ...desktopTabBindings({ newTab: handleNewChat, reopenTab: reopenClosedTab, cycleTab, activateTab, tabCount }),
     })
-  }, [handleNewChat, navigateSession, cycleEmployee, copyChat, focusedSessionId, handleDeleteSession, showShortcutOverlay, showMoreMenu, chatTabs, toggleSidebar, activateTab, cycleTab, groupTabs, groupShownTab, handleRemovePane, workingSet.split.layout])
+  }, [reopenClosedTab, tabCount, handleNewChat, navigateSession, cycleEmployee, copyChat, focusedSessionId, handleDeleteSession, showShortcutOverlay, showMoreMenu, chatTabs, toggleSidebar, activateTab, cycleTab, groupTabs, groupShownTab, handleRemovePane, workingSet.split.layout])
 
   useKeyboardShortcuts(shortcuts)
 

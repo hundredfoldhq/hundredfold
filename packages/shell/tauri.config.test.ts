@@ -24,7 +24,8 @@ describe("bundled Tauri shell", () => {
   it("is the one cross-platform shell package and builds the web bundle first", () => {
     expect(packageJson.name).toBe("@hundredfold/shell")
     expect(existsSync(resolve(here, "../shell-ios"))).toBe(false)
-    expect(packageJson.scripts["desktop:build"]).toMatch(/^pnpm --filter @hundredfold\/web build .*cargo tauri build/)
+    expect(packageJson.scripts["desktop:build"]).toMatch(/^pnpm --filter @hundredfold\/web build .*node scripts\/desktop-build\.mjs$/)
+    expect(readFileSync(resolve(here, "scripts/desktop-build.mjs"), "utf8")).toContain('"tauri", "build"')
     expect(packageJson.scripts["desktop:build"]).not.toContain("HUNDREDFOLD_SHELL_SERVER_URL")
     // The native leg runs through a runner rather than inline `cargo test`: the crate
     // targets Apple platforms, so it must run on macOS and be skipped, loudly, elsewhere.
