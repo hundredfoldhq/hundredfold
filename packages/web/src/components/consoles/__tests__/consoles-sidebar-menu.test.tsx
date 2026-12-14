@@ -1,13 +1,15 @@
 import "@/test/preload-menus"
+import "@/test/preload-dialogs"
 import { useReducer, useSyncExternalStore, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 
 // A console's row in the Consoles sidebar opens its tab's menu: the same items as a right-click on its tab, from the
-// same code, with Pin tab / Unpin tab and Close tab only while the tab is open. Renaming from either shows on both.
+// same code, with Pin tab / Unpin tab only while the tab is open, never Close tab (a list row closes no tab), and
+// Delete console of its own. Renaming from either shows on both.
 
 const store = vi.hoisted(() => {
   let sessions: Record<string, unknown>[] = []
@@ -80,12 +82,12 @@ function Strip({ sessionId }: { sessionId: string }) {
   return <div data-testid="strip">{usePaneTabsStrip(sessionId)}</div>
 }
 
-/** The page's wiring: the layout's tab actions for the sidebar beside the panes' own strip. */
-function Page({ h, close, children }: { h: ReturnType<typeof harness>; close: (tabId: string) => void; children: ReactNode }) {
+/** The page's wiring: the layout's tab actions (with no close) for the sidebar beside the panes' own strip. */
+function Page({ h, children }: { h: ReturnType<typeof harness>; children: ReactNode }) {
   const [, force] = useReducer((n: number) => n + 1, 0)
   h.bind(force)
   const split = h.controls()
-  const actions = useLayoutTabActionsOf(split, close)
+  const actions = useLayoutTabActionsOf(split)
   return (
     <LayoutTabActionsContext.Provider value={actions}>
       <PaneTabsProvider split={split} onSelect={vi.fn()}>{children}</PaneTabsProvider>
@@ -94,27 +96,26 @@ function Page({ h, close, children }: { h: ReturnType<typeof harness>; close: (t
 }
 
 /** A layout with the console `term-a` open beside the chat `chat-1`; `term-b` is listed but has no tab. */
-function mount({ pinned = false } = {}) {
+function mount({ pinned = false, onDelete = undefined as ((sessionId: string) => void) | undefined } = {}) {
   let layout = openInFocusedGroup(createSplitLayout(['chat-1'], 'chat-1'), 'term-a')
   layout = keepTab(layout, 'term-a')
   if (pinned) layout = pinTab(layout, 'term-a')
   const h = harness(layout)
-  const close = vi.fn((tabId: string) => h.controls().close(tabId))
   const open = vi.fn()
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={qc}>
       <MemoryRouter>
         <SessionOpenContext.Provider value={open}>
-          <Page h={h} close={close}>
-            <ConsolesSidebar />
+          <Page h={h}>
+            <ConsolesSidebar onDelete={onDelete} />
             <Strip sessionId="chat-1" />
           </Page>
         </SessionOpenContext.Provider>
       </MemoryRouter>
     </QueryClientProvider>,
   )
-  return { h, close, open }
+  return { h, open }
 }
 
 const row = async (id: string) => {
@@ -148,7 +149,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('a console row\'s menu in the Consoles sidebar', () => {
-  it('offers on a right-click the items its open tab offers, in the same order', async () => {
+  it('offers on a right-click the items its open tab offers, in the same order, but Close tab', async () => {
     mount()
     fireEvent.contextMenu(tab('term-a'), { clientX: 10, clientY: 10 })
     const fromTab = await menuItems()
@@ -156,8 +157,8 @@ describe('a console row\'s menu in the Consoles sidebar', () => {
 
     fireEvent.contextMenu(await row('term-a'), { clientX: 10, clientY: 10 })
 
-    expect(await menuItems()).toEqual(fromTab)
     expect(fromTab).toEqual(['Rename', 'Pin tab', 'Close tab'])
+    expect(await menuItems()).toEqual(['Rename', 'Pin tab'])
     expect(screen.getByRole('menu', { name: 'Tab menu' })).toBeTruthy()
   })
 
@@ -175,18 +176,7 @@ describe('a console row\'s menu in the Consoles sidebar', () => {
     expect(h.layout.pinned ?? []).not.toContain('term-a')
   })
 
-  it('closes the console\'s tab through the page\'s close, as its tab\'s own menu does', async () => {
-    const { close, h } = mount()
-    fireEvent.contextMenu(await row('term-a'), { clientX: 10, clientY: 10 })
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Close tab' }))
-    expect(close).toHaveBeenCalledExactlyOnceWith('term-a')
-    expect(JSON.stringify(h.layout.root)).not.toContain('term-a')
-    // With the tab gone, the row offers only what acts on the console itself.
-    fireEvent.contextMenu(await row('term-a'), { clientX: 10, clientY: 10 })
-    expect(await menuItems()).toEqual(['Rename'])
-  })
-
-  it('offers only Rename for a console with no tab open: pinning and closing act on a tab', async () => {
+  it('offers only Rename for a console with no tab open: pinning acts on a tab', async () => {
     mount()
     fireEvent.contextMenu(await row('term-b'), { clientX: 10, clientY: 10 })
     expect(await menuItems()).toEqual(['Rename'])
@@ -196,7 +186,7 @@ describe('a console row\'s menu in the Consoles sidebar', () => {
     mount()
     ;(await row('term-a')).focus()
     await userEvent.keyboard(keys)
-    expect(await menuItems()).toEqual(['Rename', 'Pin tab', 'Close tab'])
+    expect(await menuItems()).toEqual(['Rename', 'Pin tab'])
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Rename' })))
   })
 
@@ -271,5 +261,43 @@ describe('renaming a console from its row', () => {
     fireEvent.keyDown(await row('term-b'), { key: 'F2' })
     fireEvent.click(await screen.findByLabelText('Rename console'))
     expect(open).not.toHaveBeenCalled()
+  })
+})
+
+describe('deleting a console from its row', () => {
+  it('offers Delete console last, with its tab open or not, and deletes once it is confirmed', async () => {
+    const onDelete = vi.fn()
+    mount({ onDelete })
+    fireEvent.contextMenu(await row('term-a'), { clientX: 10, clientY: 10 })
+    expect(await menuItems()).toEqual(['Rename', 'Pin tab', 'Delete console'])
+    await closeMenu()
+    fireEvent.contextMenu(await row('term-b'), { clientX: 10, clientY: 10 })
+    expect(await menuItems()).toEqual(['Rename', 'Delete console'])
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete console' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Delete "build logs"?' })
+    expect(onDelete).not.toHaveBeenCalled()
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Delete' })))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+    expect(onDelete).toHaveBeenCalledExactlyOnceWith('term-b')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('deletes nothing when the confirmation is cancelled', async () => {
+    const onDelete = vi.fn()
+    mount({ onDelete })
+    fireEvent.contextMenu(await row('term-a'), { clientX: 10, clientY: 10 })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete console' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Delete "deploy watch"?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(onDelete).not.toHaveBeenCalled()
+  })
+
+  it('offers no Delete console where the page gives it no delete', async () => {
+    mount()
+    fireEvent.contextMenu(await row('term-b'), { clientX: 10, clientY: 10 })
+    expect(await menuItems()).toEqual(['Rename'])
   })
 })

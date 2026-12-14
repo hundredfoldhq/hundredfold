@@ -1,7 +1,7 @@
 import { useState, type MouseEvent, type ReactNode, type RefObject, type WheelEvent } from 'react'
 import { Pencil, Pin, X } from '@/components/ui/icon'
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger, PointMenu } from '@/components/ui/context-menu'
-import { SESSION_MENU_CONTENT_CLASS, SESSION_MENU_ITEM_CLASS } from '@/components/chat/session-row-menu'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger, PointMenu } from '@/components/ui/context-menu'
+import { SESSION_MENU_CONTENT_CLASS, SESSION_MENU_ITEM_CLASS, SESSION_MENU_SEPARATOR_CLASS } from '@/components/chat/session-row-menu'
 import type { PaneTabActions } from '@/components/chat/pane-tabs-context'
 import type { PaneTabItem } from './pane-tab-strip'
 
@@ -79,9 +79,10 @@ export function PaneTitleTabButton({ title, actions, onClose }: { title: string;
 
 /**
  * The items of a tab's menu: Rename when there is a way to rename (`onRename`), and with a tab open (`actions`)
- * Pin tab / Unpin tab, and Close tab unless the tab cannot be closed.
+ * Pin tab / Unpin tab, and Close tab unless the tab cannot be closed. `after` is what the element that opens it adds
+ * of its own (a console row's Delete console), set apart below.
  */
-function TabMenuContent({ actions, onRename }: { actions: PaneTabActions | null; onRename?: () => void }) {
+function TabMenuContent({ actions, onRename, after }: { actions: PaneTabActions | null; onRename?: () => void; after?: ReactNode }) {
   return (
     <ContextMenuContent className={SESSION_MENU_CONTENT_CLASS} aria-label="Tab menu">
       {onRename ? (
@@ -102,6 +103,7 @@ function TabMenuContent({ actions, onRename }: { actions: PaneTabActions | null;
           Close tab
         </ContextMenuItem>
       ) : null}
+      {after ? <><ContextMenuSeparator className={SESSION_MENU_SEPARATOR_CLASS} />{after}</> : null}
     </ContextMenuContent>
   )
 }
@@ -113,12 +115,12 @@ const tabRename = (actions: PaneTabActions, onRename?: () => void) => (actions.r
  * The tab menu around the one element that opens it, for whatever stands for a tab: a strip's tab (PaneTabMenu), or a
  * row in a list that names a tab by its id, open or not (the consoles list). With nothing to offer it is no menu.
  */
-export function TabContextMenu({ actions, onRename, children }: { actions: PaneTabActions | null; onRename?: () => void; children: ReactNode }) {
-  if (!actions && !onRename) return <>{children}</>
+export function TabContextMenu({ actions, onRename, after, children }: { actions: PaneTabActions | null; onRename?: () => void; after?: ReactNode; children: ReactNode }) {
+  if (!actions && !onRename && !after) return <>{children}</>
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
-      <TabMenuContent actions={actions} onRename={onRename} />
+      <TabMenuContent actions={actions} onRename={onRename} after={after} />
     </ContextMenu>
   )
 }

@@ -48,8 +48,8 @@ import { useDropGonePluginTabs } from './use-gone-plugin-tabs'
 import { CHATS_SECTION, ShellSectionProvider } from '@/components/shell/shell-section'
 import { TabHostContext, TabStateContext } from '@/components/shell/tabs/tab-state'
 import { LayoutTabActionsContext } from '@/components/chat/pane-tabs-context'
-import { useCloseTab, useLayoutTabActionsOf } from './layout/pane-tabs-provider'
-import { useOutsideTabClose, type LeaveRouteTo } from './use-outside-tab-close'
+import { useLayoutTabActionsOf } from './layout/pane-tabs-provider'
+import { CONSOLES_LIST_STATE } from '@/components/consoles/use-phone-consoles'
 import { LayoutOpenProviders, type OpenFile } from '@/components/chat/file-open-context'
 import { desktopTabBindings } from './desktop-tab-shortcuts'
 import { useEmployeeDeepLink, useNewChatTabHandlers, useNewChatTabOpener, sessionListFailed, useViewOpenIntent, useViewTabOpener, useSubagentTabOpener, useTodoBoardTabPinner, useTodoTabOpener } from './use-layout-tab-openers'
@@ -747,8 +747,7 @@ function ChatPage() {
   // tabs; file tabs stay a pure tab-model switch (they live outside the URL).
   // Beside a visible strip the tab shortcuts act on that strip's tabs, not on the separate
   // open-chats list (use-chat-tabs), which holds one preview and the chats made here.
-  // `to` is how the address leaves: the consoles list's close keeps its list in front (use-outside-tab-close.ts).
-  const leaveRoute = useCallback((to?: LeaveRouteTo) => {
+  const leaveRoute = useCallback(() => {
     // The beside-picker is a pane the layout does not hold, so emptying the layout leaves it
     // standing: close it here, on the desktop as well as the phone (releaseMobilePicker is a
     // no-op off mobile). Anything else and "the normal empty state" is two composers.
@@ -757,7 +756,7 @@ function ChatPage() {
     newChatIntentRef.current = true
     pendingNavRef.current = null
     setMobileView('sidebar')
-    if (selectedIdRef.current) navigate('/', to)
+    if (selectedIdRef.current) navigate('/')
   }, [gridPicker, navigate, startComposer])
 
   const handleRemovePane = useCallback((sessionId: string) => {
@@ -943,11 +942,15 @@ function ChatPage() {
     selectChat: selectPhoneChat, setKeptChat, markNoChat, leaveRoute, showPane: showPhonePane,
     sessions: sessionsQuery.data, subscribe, onCloseAll: closeAllWorkspace,
   })
-  // A tab's actions for what names it from outside the panes (the consoles list's menu): a strip's own close on the
-  // desktop, which moves the route as the strip's does, and the phone strip's close on the phone.
-  const closeDesktopTab = useCloseTab(workingSet.split, handlePaneFocus, leaveRoute)
-  const closeFromOutside = useOutsideTabClose({ mobile: viewport.mobile, workingSet, selectedIdRef, frontId: phone.frontId, closeDesktopTab, leaveRoute })
-  const layoutTabActions = useLayoutTabActionsOf(workingSet.split, closeFromOutside)
+  // A tab's actions for what names it from outside the panes (the consoles list's menu): its rename and its pin.
+  // A list row closes no tab, so none is offered.
+  const layoutTabActions = useLayoutTabActionsOf(workingSet.split)
+  // A console deleted from the phone's consoles list: the page's own delete, then the list stays the consoles list. The
+  // delete of the page's own console with no chat to fall back to leaves a bare address, which asks for the chat list.
+  const deleteFromPhoneConsoles = useCallback(async (sessionId: string) => {
+    await handleDeleteSession(sessionId)
+    if (window.location.pathname === '/' && !window.location.search) navigate('/', { replace: true, state: CONSOLES_LIST_STATE })
+  }, [handleDeleteSession, navigate])
   // The phone's list view holds the chat list or, asked for by More's Consoles, the consoles list; a console's back returns to it.
   const phoneConsoles = usePhoneConsoles({ mobile: viewport.mobile, onList: onMobileList, location, navigationType, frontId: phone.frontId, sessions: sessionsQuery.data, showList: showPhoneList, showPane: showPhonePane })
   // The tab in front is no chat (a page, the Todos board, a file): its title is the tab's, and no chat's header actions apply.
@@ -1027,7 +1030,7 @@ function ChatPage() {
             The sibling thread therefore owns the remaining width throughout. */}
         {!viewport.mobile && <div className="group/sidebar hidden h-full shrink-0 lg:flex">
           <NavRibbon listOpen={listOpen && chatsSection} onToggleList={toggleSidebar} />
-          <SidebarColumn open={listOpen && chatsSection} viewport={viewport} onOpenChange={setListOpenFromDrag} onOpenBeside={gridAdd.addPane}>
+          <SidebarColumn open={listOpen && chatsSection} viewport={viewport} onOpenChange={setListOpenFromDrag} onOpenBeside={gridAdd.addPane} onDeleteConsole={handleDeleteSession}>
             <ChatSidebar
               selectedId={selectedId}
               onSelect={handleOpenChat}
@@ -1096,7 +1099,7 @@ function ChatPage() {
                 onSessionsRemoved={handleSessionsRemoved}
               />
             </div>
-            {phoneConsoles.shown && <ConsolesSidebar phone />}
+            {phoneConsoles.shown && <ConsolesSidebar phone onDelete={(sessionId) => { void deleteFromPhoneConsoles(sessionId) }} />}
           </div>}
 
           <div

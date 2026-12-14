@@ -12,6 +12,7 @@ import { TabRenameInput, useInlineRename } from "@/routes/chat/layout/tab-rename
 import type { TerminalHostWire } from "@/lib/api-terminals"
 import { cn } from "@/lib/utils"
 import { NewConsoleMenu, useTerminalHosts } from "./console-hosts"
+import { ConsoleDeleteDialog, DeleteConsoleItem, type ConsoleDeleteTarget } from "./console-delete"
 import { consoleCommand, consoleHost, consoleSections, consoleTitle, matchesConsoleSearch, terminalSessions, type ConsoleSection, type ConsoleSession } from "./console-info"
 import { consoleLiveLabel, useConsoleLiveMap, type ConsoleLive } from "./console-live"
 
@@ -81,15 +82,16 @@ function useConsoleRename(sessionId: string) {
 
 /**
  * One console in the list. Its menu (right-click, Shift+F10 or the Menu key, a held touch) is its tab's menu: Rename
- * always, as the title is the console's own; Pin tab or Unpin tab, and Close tab, only while its tab is open, as
- * they act on the tab. F2 renames, as on the tab.
+ * always, as the title is the console's own; Pin tab or Unpin tab only while its tab is open, as it acts on the tab.
+ * A row closes no tab (the page offers none: page.tsx), and adds Delete console of its own. F2 renames, as on the tab.
  */
-function ConsoleRow({ session, host, live, current, onOpen }: {
+function ConsoleRow({ session, host, live, current, onOpen, onAskDelete }: {
   session: ConsoleSession
   host: TerminalHostWire | undefined
   live: ConsoleLive | undefined
   current: boolean
   onOpen: (sessionId: string) => void
+  onAskDelete?: (target: ConsoleDeleteTarget) => void
 }) {
   const command = consoleCommand(host)
   const title = consoleTitle(session)
@@ -106,7 +108,7 @@ function ConsoleRow({ session, host, live, current, onOpen }: {
     )
   }
   return (
-    <TabContextMenu actions={tab} onRename={edit.start}>
+    <TabContextMenu actions={tab} onRename={edit.start} after={onAskDelete ? <DeleteConsoleItem onSelect={() => onAskDelete({ id: session.id, title })} /> : undefined}>
       <button
         ref={rowRef}
         type="button"
@@ -190,11 +192,12 @@ function ConsoleSearch({ value, onChange, phone }: { value: string; onChange: (v
   )
 }
 
-function HostSection({ section, hosts, focusedTabId, onOpen }: {
+function HostSection({ section, hosts, focusedTabId, onOpen, onAskDelete }: {
   section: ConsoleSection
   hosts: readonly TerminalHostWire[]
   focusedTabId: string | null
   onOpen: (sessionId: string) => void
+  onAskDelete?: (target: ConsoleDeleteTarget) => void
 }) {
   const live = useConsoleLiveMap()
   return (
@@ -211,6 +214,7 @@ function HostSection({ section, hosts, focusedTabId, onOpen }: {
           live={live.get(session.id)}
           current={focusedTabId === session.id}
           onOpen={onOpen}
+          onAskDelete={onAskDelete}
         />
       ))}
     </section>
@@ -223,11 +227,17 @@ function HostSection({ section, hosts, focusedTabId, onOpen }: {
  * where it is already open, through the workspace's session opener: a console tab is a session tab, bare id and
  * all. It changes nothing else: no tab is opened, closed or moved by showing this list. On the phone (`phone`) it is
  * the list view More's Consoles opens (use-phone-consoles.ts): full width, under the safe area, with 44px targets.
+ * `onDelete` is the page's delete, which a row's Delete console runs once it is confirmed; absent, no row offers it.
  */
-export function ConsolesSidebar({ onOpenBeside, phone = false }: { onOpenBeside?: (sessionId: string) => void; phone?: boolean }) {
+export function ConsolesSidebar({ onOpenBeside, onDelete, phone = false }: {
+  onOpenBeside?: (sessionId: string) => void
+  onDelete?: (sessionId: string) => void
+  phone?: boolean
+}) {
   const open = useOpenSession()
   const focusedTabId = useContext(TabHostContext)?.focusedTabId ?? null
   const [query, setQuery] = useState("")
+  const [deleting, setDeleting] = useState<ConsoleDeleteTarget | null>(null)
   const { sections, hosts, emptyText } = useConsoleList(useDeferredValue(query))
   return (
     <aside aria-label="Consoles" data-consoles-sidebar className={cn("flex h-full min-w-0 flex-col", phone && "bg-[var(--sidebar-bg)]")}>
@@ -238,10 +248,13 @@ export function ConsolesSidebar({ onOpenBeside, phone = false }: { onOpenBeside?
       <ConsoleSearch value={query} onChange={setQuery} phone={phone} />
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {sections.map((section) => (
-          <HostSection key={section.hostId} section={section} hosts={hosts} focusedTabId={focusedTabId} onOpen={open} />
+          <HostSection key={section.hostId} section={section} hosts={hosts} focusedTabId={focusedTabId} onOpen={open} onAskDelete={onDelete ? setDeleting : undefined} />
         ))}
         {sections.length === 0 ? <p className="px-2 pt-2 text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">{emptyText}</p> : null}
       </div>
+      {onDelete ? (
+        <ConsoleDeleteDialog target={deleting} onCancel={() => setDeleting(null)} onConfirm={(sessionId) => { setDeleting(null); onDelete(sessionId) }} />
+      ) : null}
     </aside>
   )
 }

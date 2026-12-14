@@ -85,25 +85,25 @@ function useEmployeeNames(): ReadonlyMap<string, string> {
 }
 
 
-/** What a tab's menu and a lone title bar's pin glyph act on, by tab id; null for a tab not in the layout. */
-function paneTabActions(layout: SplitLayout, split: SplitLayoutControls, closeTab: (tabId: string) => void, renameChat: (sessionId: string, title: string) => Promise<void>) {
+/** What a tab's menu and a lone title bar's pin glyph act on, by tab id; null for a tab not in the layout. With no
+ *  `closeTab` the tab cannot be closed from there (Close tab is not offered). */
+function paneTabActions(layout: SplitLayout, split: SplitLayoutControls, closeTab: ((tabId: string) => void) | undefined, renameChat: (sessionId: string, title: string) => Promise<void>) {
   return (tabId: string): PaneTabActions | null => (groupOfSession(layout, tabId) ? {
     pinned: isPinned(layout, tabId),
-    canClose: canCloseTab(layout, tabId),
+    canClose: closeTab !== undefined && canCloseTab(layout, tabId),
     pin: () => split.pin(tabId),
     unpin: () => split.unpin(tabId),
-    close: () => closeTab(tabId),
+    close: () => closeTab?.(tabId),
     // Only a chat's tab has a title of its own to change: it is its session's.
     rename: isChatTabId(tabId) ? (title) => renameChat(tabId, title) : undefined,
   } : null)
 }
 
 /**
- * The layout's tab actions by tab id, as the strips and title bars offer them, for what acts on a tab from outside
- * the panes (the consoles list): `close` is the page's own close (the desktop's, which moves the route as a strip's
- * close does, or the phone's).
+ * The layout's tab actions by tab id, as the strips and title bars offer them. `close` is how a tab closes from
+ * there; without it the actions offer no close, as for what names a tab from outside the panes (the consoles list).
  */
-export function useLayoutTabActionsOf(split: SplitLayoutControls, close: (tabId: string) => void): (tabId: string) => PaneTabActions | null {
+export function useLayoutTabActionsOf(split: SplitLayoutControls, close?: (tabId: string) => void): (tabId: string) => PaneTabActions | null {
   const renameChat = useRenameChat()
   return useMemo(() => paneTabActions(split.layout, split, close, renameChat), [close, renameChat, split])
 }
@@ -160,7 +160,7 @@ function chatAfterClose(next: SplitLayout, ownerId: string): string {
   return (pane ? routeSessionOf(pane, next.focusHistory) : '') || workingSetFromLayout(next).focusedId || ''
 }
 
-export function useCloseTab(split: SplitLayoutControls, onSelect: (sessionId: string) => void, onLeaveRoute?: () => void) {
+function useCloseTab(split: SplitLayoutControls, onSelect: (sessionId: string) => void, onLeaveRoute?: () => void) {
   const { layout } = split
   return useCallback((sessionId: string) => {
     if (!canCloseTab(layout, sessionId)) return
