@@ -250,6 +250,18 @@ describe('PaneTabsProvider', () => {
       expect(screen.queryByTestId('doc-pane-title')).toBeNull()
     })
 
+    it('draws the same header bar on a lone file pane that is not the focused one', async () => {
+      const arranged = splitOut()
+      const h = harness({ ...arranged, focusedGroupId: groupOfSession(arranged, 'a')!.id })
+      render(<MountFile h={h} paneKey={report} />)
+      const pane = await screen.findByTestId('file-pane')
+      expect(pane.getAttribute('data-doc-pane-active')).toBe('false')
+      const bar = pane.firstElementChild as HTMLElement
+      expect(bar.hasAttribute('data-pane-bar')).toBe(true)
+      expect(bar.className).not.toContain('bg-transparent')
+      expect(bar.contains(screen.getByTestId('pane-tab-strip'))).toBe(true)
+    })
+
     it('shows a strip once the pane holds a second document', () => {
       const notes = fileTabId({ path: 'docs/notes.md', sessionId: 'a' })
       const layout = splitOut()
