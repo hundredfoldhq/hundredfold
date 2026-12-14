@@ -1,7 +1,5 @@
 import {
   closeSession,
-  openDocTab,
-  showTab,
   emptySplitLayout,
   groupOfSession,
   groupsOf,
