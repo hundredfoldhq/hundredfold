@@ -116,25 +116,36 @@ export function usePhoneWorkspace(args: PhoneWorkspaceArgs) {
     onSelect: select, onClose: close, onCloseAll, dropChat,
   })
 
-  const back = useMemo(() => {
+  const back = usePhoneBack(layout, frontId, frontDoc, sessions, select)
+  return { frontId, strip, back, ...phoneFront(mobile, onList, frontId, frontDoc, front?.state) }
+}
+
+/** A pushed view in front (a gateway file in the viewer) has a back control: to the tab before it. */
+function usePhoneBack(layout: SplitLayout, frontId: string | null, frontDoc: DocTabRef | null, sessions: ReadonlyArray<TabSession> | undefined, select: (tabId: string) => void) {
+  return useMemo(() => {
     if (!frontId || !isPushedView(frontDoc)) return undefined
     const to = previousTab(layout, frontId)
     if (!to) return undefined
     return { label: isChatTabId(to) ? chatLabel(sessions, to) : tabTitle(to, layout.tabState[to]), onClick: () => select(to) }
   }, [frontDoc, frontId, layout, select, sessions])
+}
 
+function phoneFront(mobile: boolean, onList: boolean, frontId: string | null, frontDoc: DocTabRef | null, frontState: Parameters<typeof tabTitle>[1]) {
+  const shown = mobile && !onList
+  const newChat = frontId && isNewChatTabId(frontId) ? frontId : null
   return {
-    frontId,
     /** The tab in front when it is no chat or composer: the one pane draws it on its own. */
-    frontDoc: mobile && !onList ? frontDoc : null,
+    frontDoc: shown ? frontDoc : null,
     /** The tab in front is a new chat's composer: the one pane draws that composer. */
-    frontNewChat: mobile && frontId && isNewChatTabId(frontId) ? frontId : null,
-    strip,
-    back,
+    frontNewChat: mobile ? newChat : null,
     showsBottomBar: mobile && (onList || keepsBottomBar(frontId)),
     /** The header's title for a tab in front that is no chat; null for a chat, whose own title the page knows. */
-    title: mobile && !onList && frontId && (frontDoc || isNewChatTabId(frontId)) ? tabTitle(frontId, front?.state) : null,
+    title: shown ? frontTitle(frontId, frontDoc !== null || newChat !== null, frontState) : null,
   }
+}
+
+function frontTitle(frontId: string | null, notChat: boolean, frontState: Parameters<typeof tabTitle>[1]): string | null {
+  return frontId && notChat ? tabTitle(frontId, frontState) : null
 }
 
 function chatLabel(sessions: ReadonlyArray<TabSession> | undefined, sessionId: string): string {
@@ -148,7 +159,7 @@ function chatLabel(sessions: ReadonlyArray<TabSession> | undefined, sessionId: s
  * close control on the phone.
  */
 function closePhoneTab(args: PhoneWorkspaceArgs, tabId: string): void {
-  const { workingSet, onChatRoute, selectedIdRef, handleSelect, navigate, setKeptChat, markNoChat, leaveRoute } = args
+  const { workingSet, leaveRoute } = args
   const { layout } = workingSet.split
   const next = closeUserTab(layout, tabId)
   if (next === layout) return
@@ -158,18 +169,23 @@ function closePhoneTab(args: PhoneWorkspaceArgs, tabId: string): void {
   workingSet.split.show(neighbour)
   // The address moves with the layout, in this same handler: left on the closed tab's address for a commit, the
   // workspace would read it as a request to open that tab again (use-route-tabs.ts).
-  const toChat = (chat: string) => {
-    if (onChatRoute) return handleSelect(chat, { replace: true, navigateMobile: false })
-    // Off the chat route the page's chat is the one it kept, which the layout would otherwise bring back in front.
-    setKeptChat(chat)
-    void navigate(sessionPath(chat), { replace: true })
-  }
-  if (isChatTabId(neighbour)) return toChat(neighbour)
-  // A tab that is no chat: the page keeps a chat the layout still holds (the one the tab covers, else the one it had).
-  const after = showTab(next, neighbour)
+  if (isChatTabId(neighbour)) return addressToChat(args, neighbour)
+  addressToDocTab(args, showTab(next, neighbour), neighbour)
+}
+
+function addressToChat(args: PhoneWorkspaceArgs, chat: string): void {
+  if (args.onChatRoute) return args.handleSelect(chat, { replace: true, navigateMobile: false })
+  // Off the chat route the page's chat is the one it kept, which the layout would otherwise bring back in front.
+  args.setKeptChat(chat)
+  void args.navigate(sessionPath(chat), { replace: true })
+}
+
+/** A tab that is no chat came in front: the page keeps a chat the layout still holds (the one the tab covers, else the one it had). */
+function addressToDocTab(args: PhoneWorkspaceArgs, after: SplitLayout, tabId: string): void {
+  const { workingSet, onChatRoute, selectedIdRef, navigate, setKeptChat, markNoChat } = args
   const current = selectedIdRef.current && groupOfSession(after, selectedIdRef.current) ? selectedIdRef.current : null
-  const chat = routeChatForTab(after, neighbour, current)
-  const own = tabPath(neighbour, after.tabState[neighbour])
+  const chat = routeChatForTab(after, tabId, current)
+  const own = tabPath(tabId, after.tabState[tabId])
   if (own) {
     if (chat !== selectedIdRef.current) workingSet.adoptRouteChat(chat)
     setKeptChat(chat)
@@ -179,13 +195,14 @@ function closePhoneTab(args: PhoneWorkspaceArgs, tabId: string): void {
   }
   // No address of its own (a file, a new chat): the address is the chat route, on the page's chat.
   if (onChatRoute && chat && chat === selectedIdRef.current) return
-  if (chat) {
-    // The chat stays under the tab in front: following it must not bring it in front.
-    workingSet.adoptRouteChat(chat)
-    return toChat(chat)
+  if (!chat) {
+    markNoChat()
+    void navigate('/', { replace: true })
+    return
   }
-  markNoChat()
-  void navigate('/', { replace: true })
+  // The chat stays under the tab in front: following it must not bring it in front.
+  workingSet.adoptRouteChat(chat)
+  addressToChat(args, chat)
 }
 
 /**

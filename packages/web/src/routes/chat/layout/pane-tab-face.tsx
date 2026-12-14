@@ -20,21 +20,29 @@ export interface PaneTabRename {
 
 /** A chat's label: its employee's emoji (a console's screen), its title with a "#12" id set apart, and its status dot. */
 function ChatTabLabel({ tab, active, rename, numbered }: { tab: PaneTabItem; active: boolean; rename?: PaneTabRename; numbered: boolean }) {
-  const { id: numericId, rest } = splitTitleId(tab.title)
   const dot = tab.status ? STATUS_DOT[tab.status] : null
   return (
     <>
       <span aria-hidden data-pane-tab-emoji className={`shrink-0 leading-none transition-[max-width,margin,opacity] hoverable:-mr-1.5 hoverable:max-w-0 hoverable:overflow-hidden hoverable:opacity-0 hoverable:group-hover/pane-tab:mr-0 hoverable:group-hover/pane-tab:max-w-6 hoverable:group-hover/pane-tab:opacity-100 hoverable:group-focus-visible/pane-tab:mr-0 hoverable:group-focus-visible/pane-tab:max-w-6 hoverable:group-focus-visible/pane-tab:opacity-100 ${active ? 'opacity-100' : 'opacity-50'}`}>
-        {tab.employee === TERMINAL_AVATAR ? '\u{1F5A5}️' : emojiForName(tab.employee ?? 'chat')}
+        {chatEmoji(tab.employee)}
       </span>
-      {rename ? <TabRenameInput value={tab.title} onCommit={rename.onCommit} onCancel={rename.onCancel} /> : (
-        <span data-pane-tab-title className={`min-w-0 flex-1 truncate ${tab.preview ? 'italic' : ''}`}>
-          {numericId && numbered ? <span data-pane-tab-number>{numericId} </span> : null}
-          {rest || 'Chat'}
-        </span>
-      )}
+      {rename ? <TabRenameInput value={tab.title} onCommit={rename.onCommit} onCancel={rename.onCancel} /> : <ChatTabTitle title={tab.title} preview={tab.preview} numbered={numbered} />}
       {dot ? <StatusDot color={dot.color} pulse={dot.pulse} title={dot.label} data-pane-tab-status={tab.status} className="size-1.5" /> : null}
     </>
+  )
+}
+
+function chatEmoji(employee: string | undefined): string {
+  return employee === TERMINAL_AVATAR ? '\u{1F5A5}️' : emojiForName(employee ?? 'chat')
+}
+
+function ChatTabTitle({ title, preview, numbered }: { title: string; preview?: boolean; numbered: boolean }) {
+  const { id: numericId, rest } = splitTitleId(title)
+  return (
+    <span data-pane-tab-title className={`min-w-0 flex-1 truncate ${preview ? 'italic' : ''}`}>
+      {numericId && numbered ? <span data-pane-tab-number>{numericId} </span> : null}
+      {rest || 'Chat'}
+    </span>
   )
 }
 

@@ -33,6 +33,11 @@ function tabInk(tab: MobileSessionTab, active: boolean): string {
   return `${tab.pinned ? 'pr-2.5' : 'pr-0.5'} text-[var(--text-primary)]`
 }
 
+/** A tab behind whose chat moved since it was last in front. */
+function MovedDot({ title }: { title: string }) {
+  return <StatusDot color="var(--text-secondary)" title={`${title} updated`} data-mobile-session-tab-moved="" className="pointer-events-none absolute right-1.5 top-2.5 size-1.5" />
+}
+
 function TabCell({
   tab,
   active,
@@ -74,14 +79,7 @@ function TabCell({
         <PaneTabFace tab={tab} active={active} compact />
         {tab.pinned ? <Pin size={10} aria-label="Pinned" data-mobile-session-tab-pinned="" className="shrink-0 opacity-60" /> : null}
       </button>
-      {tab.moved && !active ? (
-        <StatusDot
-          color="var(--text-secondary)"
-          title={`${tab.title} updated`}
-          data-mobile-session-tab-moved=""
-          className="pointer-events-none absolute right-1.5 top-2.5 size-1.5"
-        />
-      ) : null}
+      {tab.moved && !active ? <MovedDot title={tab.title} /> : null}
       {active && !tab.pinned ? <CloseButton tab={tab} onClose={onClose} /> : null}
     </div>
   )

@@ -62,23 +62,7 @@ function useStripSessions({ chatIds, sessions, subscribe, dropChat }: {
   return useCallback((id: string) => byId.get(id) ?? offList[id], [byId, offList])
 }
 
-/**
- * The phone's tab strip (plan D12): every tab of the shared layout, of every kind, in reading order with the pinned
- * ones first, and the layout's focused tab in front. The strip is `undefined` while the layout holds fewer than two
- * tabs, so the header keeps its plain centred title, and everywhere but a phone (`enabled`), where nothing of it runs.
- */
-export function usePhoneStrip({
-  enabled,
-  layout,
-  frontId,
-  sessions,
-  subscribe,
-  connectionSeq,
-  onSelect,
-  onClose,
-  onCloseAll,
-  dropChat,
-}: {
+export interface PhoneStripArgs {
   enabled: boolean
   layout: SplitLayout
   /** The tab in front: the layout's focused tab. */
@@ -92,7 +76,15 @@ export function usePhoneStrip({
   onCloseAll?: () => void
   /** Takes a chat that is gone out of the layout. */
   dropChat: (sessionId: string) => void
-}): ReactNode | undefined {
+}
+
+/**
+ * The phone's tab strip (plan D12): every tab of the shared layout, of every kind, in reading order with the pinned
+ * ones first, and the layout's focused tab in front. The strip is `undefined` while the layout holds fewer than two
+ * tabs, so the header keeps its plain centred title, and everywhere but a phone (`enabled`), where nothing of it runs.
+ */
+export function usePhoneStrip(args: PhoneStripArgs): ReactNode | undefined {
+  const { enabled, layout, frontId, sessions, subscribe, connectionSeq, onSelect, onClose, onCloseAll, dropChat } = args
   const ids = useMemo(() => (enabled ? phoneStripIds(layout) : NO_IDS), [enabled, layout])
   const chatIds = useMemo(() => ids.filter(isChatTabId), [ids])
   const lookup = useStripSessions({ chatIds, sessions, subscribe, dropChat })
