@@ -12,7 +12,8 @@ import { todoBoardTabHref } from "@/lib/todos-tab-entry"
  *   (lib/todos-tab-entry.ts). That REPLACES the entry the page is on rather than pushing over it: the page's own close is a
  *   Back off the `?view=board` entry it pushed, which would land on that entry again and send you straight back here. The
  *   page unmounts as the route moves, so there is nothing left to close;
- * - a board member's app has no chat route (the address is their home), so for them it only closes. */
+ * - a board member's app has no chat route (the address is their home), so for them it only closes. Their Todo page does
+ *   not offer "View as board" at all (subtasks.tsx shows it only under a tab host); this is the guard behind that. */
 
 const load = () => import("./sub-board-tab-view")
 
