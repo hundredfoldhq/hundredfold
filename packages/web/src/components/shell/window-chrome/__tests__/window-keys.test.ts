@@ -1,3 +1,6 @@
+import { createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { act } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { startWindowChrome } from '../window-chrome-state'
 import { fakeWindow, installBridge, removeBridge } from './bridge'
@@ -88,5 +91,23 @@ describe('the menu keys the page answers where the native menu bar is hidden', (
     stop = undefined
     press({ key: 'r', ctrlKey: true })
     expect(reload).not.toHaveBeenCalled()
+  })
+  it('keeps reloading after React is gone: the listener lives on the window, not in the tree', async () => {
+    start('linux')
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    const Boom = () => { throw new Error('render failed') }
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const onError = (event: ErrorEvent) => event.preventDefault()
+    window.addEventListener('error', onError)
+    // An uncaught render error, with no boundary, unmounts the whole tree (as the app's "too many updates" error does).
+    try { await act(async () => { root.render(createElement(Boom)) }) } catch { /* the render error, as expected */ }
+    try { await act(async () => { root.unmount() }) } catch { /* already unmounted */ }
+    window.removeEventListener('error', onError)
+    quiet.mockRestore()
+    expect(host.childElementCount).toBe(0)
+    press({ key: 'r', ctrlKey: true })
+    expect(reload).toHaveBeenCalledTimes(1)
   })
 })
