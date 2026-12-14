@@ -6,7 +6,7 @@ import { useTodoPreview } from '@/lib/todo-preview'
 import { STATUS_LABEL } from '@/lib/todos'
 import { formatRelativeTime } from '@/routes/todos/util'
 import { getSessionActivity, type Session } from '@/components/chat/session-signals'
-import { tabIcon, tabKindOf } from '@/components/shell/tabs/registry'
+import { tabKindOf } from '@/components/shell/tabs/registry'
 import { parseTodoBoardTabId, parseTodoTabId } from './core-tab-ids'
 import { parseViewTabId } from './view-tab'
 import { TabLead } from './tab-face'
@@ -84,7 +84,7 @@ function ChatPreview({ tab, session }: { tab: TabPreviewTab; session: Session | 
   const todo = typeof session?.workItemId === 'string' ? session.workItemId : null
   return (
     <>
-      <Heading lead={<TabLead icon={tabIcon(tab.id)} employee={session?.employee} running={status.activity === 'running'} active />} title={tab.title} sub={[employee, state].filter(Boolean).join(' · ')} />
+      <Heading lead={<TabLead tabId={tab.id} employee={session?.employee} running={status.activity === 'running'} active />} title={tab.title} sub={[employee, state].filter(Boolean).join(' · ')} />
       {when ? <Row label="Last active" value={when === 'just now' ? when : `${when} ago`} /> : null}
       {todo ? <Row label="Todo" value={todo} mono /> : null}
     </>
@@ -97,7 +97,7 @@ function TodoPreview({ tab, todoId }: { tab: TabPreviewTab; todoId: string }) {
   const status = item?.status ? STATUS_LABEL[item.status] ?? item.status : null
   return (
     <>
-      <Heading lead={<TabLead icon={tabIcon(tab.id)} active />} title={item?.title || todoId} sub={[todoId, status].filter(Boolean).join(' · ')} />
+      <Heading lead={<TabLead tabId={tab.id} active />} title={item?.title || todoId} sub={[todoId, status].filter(Boolean).join(' · ')} />
       {tabKindOf(tab.id) === 'todo-board' ? <Row label="Shows" value="Its sub-Todos as a board" /> : null}
     </>
   )
@@ -118,7 +118,7 @@ export function TabPreviewBody({ tab }: { tab: TabPreviewTab }) {
   const path = tab.filePath ?? view?.name
   return (
     <>
-      <Heading lead={<TabLead icon={tabIcon(tab.id)} active />} title={tab.title} />
+      <Heading lead={<TabLead tabId={tab.id} active />} title={tab.title} />
       {path ? <Row label={view ? 'File' : 'Path'} value={path} mono /> : null}
     </>
   )

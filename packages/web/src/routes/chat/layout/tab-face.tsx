@@ -1,8 +1,8 @@
 import { CircleAlert, Clock3, Pin } from '@/components/ui/icon'
 import { TERMINAL_AVATAR } from '@/components/ui/employee-avatar'
 import { emojiForName } from '@/lib/emoji-pool'
-import type { TabIconName } from '@/components/shell/tabs/registry'
-import { TAB_ICONS } from './tab-icons'
+import { tabIcon } from '@/components/shell/tabs/registry'
+import { tabIconComponent } from './tab-icons'
 import type { TabStatus } from './tab-status'
 
 /**
@@ -25,8 +25,8 @@ function RunRing() {
 }
 
 export interface TabLeadProps {
-  /** The glyph the registry gives the tab. */
-  icon: TabIconName
+  /** The tab, whose glyph is the one the registry gives its kind. */
+  tabId: string
   /** A chat's employee: drawn as their emoji in a disc, as the sidebar draws them. */
   employee?: string
   running?: boolean
@@ -36,9 +36,9 @@ export interface TabLeadProps {
 }
 
 /** The glyph before a tab's title, with the running ring around it while it works. */
-export function TabLead({ icon, employee, running = false, active, focused = false }: TabLeadProps) {
+export function TabLead({ tabId, employee, running = false, active, focused = false }: TabLeadProps) {
   const tone = active && focused ? 'text-[var(--accent-soft-foreground)]' : active ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'
-  if (icon === 'chat') {
+  if (tabIcon(tabId) === 'chat') {
     return (
       <span aria-hidden data-tab-lead="chat" className={`relative grid size-5 shrink-0 place-items-center rounded-full ${active ? 'bg-[var(--surface-secondary)]' : 'bg-[var(--default)]'}`}>
         <span className="text-[12px] leading-none">{employee === TERMINAL_AVATAR ? '\u{1F5A5}️' : emojiForName(employee ?? 'chat')}</span>
@@ -46,9 +46,9 @@ export function TabLead({ icon, employee, running = false, active, focused = fal
       </span>
     )
   }
-  const Icon = TAB_ICONS[icon]
+  const Icon = tabIconComponent(tabId)
   return (
-    <span aria-hidden data-tab-lead={icon} className={`relative grid size-5 shrink-0 place-items-center rounded-full ${tone}`}>
+    <span aria-hidden data-tab-lead={tabIcon(tabId)} className={`relative grid size-5 shrink-0 place-items-center rounded-full ${tone}`}>
       <Icon size={15} />
       {running ? <RunRing /> : null}
     </span>
