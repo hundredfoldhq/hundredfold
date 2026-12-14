@@ -77,21 +77,28 @@ function OwnedScroll({
 }) {
   return (
     <ScaffoldScrollContext.Provider value={scrollEl}>
-      {/* A named, focusable region: a page with nothing focusable inside it still scrolls from the keyboard. */}
+      {/* The focus ring is drawn by this non-scrolling frame, over the scrollport: an outline on the scroll
+          container itself paints beneath its own scrolled content, so on most pages nothing of it shows. */}
       <div
-        ref={attachScroll}
-        data-scrollable
-        role="region"
-        aria-label={label}
-        tabIndex={0}
-        style={padStyle}
-        className={cn(
-          "hundredfold-scrollport min-h-0 flex-1 overflow-y-auto outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)]",
-          "pb-[var(--hundredfold-scaffold-bottom)] lg:pb-10",
-        )}
+        data-scroll-frame
+        className="relative flex min-h-0 flex-1 flex-col after:pointer-events-none after:absolute after:inset-0 after:z-50 after:hidden after:shadow-[inset_0_0_0_2px_var(--focus-ring)] has-[>[data-scrollable]:focus-visible]:after:block"
       >
-        {header}
-        {children}
+        {/* A named, focusable region: a page with nothing focusable inside it still scrolls from the keyboard. */}
+        <div
+          ref={attachScroll}
+          data-scrollable
+          role="region"
+          aria-label={label}
+          tabIndex={0}
+          style={padStyle}
+          className={cn(
+            "hundredfold-scrollport min-h-0 flex-1 overflow-y-auto outline-none",
+            "pb-[var(--hundredfold-scaffold-bottom)] lg:pb-10",
+          )}
+        >
+          {header}
+          {children}
+        </div>
       </div>
     </ScaffoldScrollContext.Provider>
   )
