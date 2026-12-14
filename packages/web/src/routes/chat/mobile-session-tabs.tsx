@@ -105,6 +105,20 @@ function TabCell({
   )
 }
 
+/** Keeps the tab in front in view. A title arriving widens its tab, which can push the focused one back out of
+ *  view, so the labels are as much a trigger as the focus and the count. */
+function useFrontInView(tabs: MobileSessionTab[], activeId: string | null) {
+  const activeRef = useRef<HTMLDivElement | null>(null)
+  const labels = tabs.map((tab) => tab.title).join('\u0000')
+  useEffect(() => {
+    const node = activeRef.current
+    if (node && typeof node.scrollIntoView === 'function') {
+      node.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+    }
+  }, [activeId, tabs.length, labels])
+  return activeRef
+}
+
 /**
  * The phone's strip: every tab the layout holds, of every kind, labelled as the desktop strip labels them and
  * scrolled sideways. Every target is 44px tall; the tab in front carries the close control (and a named one follows
@@ -123,18 +137,8 @@ export function MobileSessionTabs({
   onClose: (tabId: string) => void
   onCloseAll?: () => void
 }) {
-  const activeRef = useRef<HTMLDivElement | null>(null)
+  const activeRef = useFrontInView(tabs, activeId)
   const front = tabs.find((tab) => tab.id === activeId)
-
-  // A title arriving widens its tab, which can push the focused one back out of
-  // view, so the labels are as much a trigger as the focus and the count.
-  const labels = tabs.map((tab) => tab.title).join('\u0000')
-  useEffect(() => {
-    const node = activeRef.current
-    if (node && typeof node.scrollIntoView === 'function') {
-      node.scrollIntoView({ inline: 'nearest', block: 'nearest' })
-    }
-  }, [activeId, tabs.length, labels])
 
   return (
     <nav data-mobile-session-tabs aria-label="Open tabs" className="flex min-w-0 flex-1">

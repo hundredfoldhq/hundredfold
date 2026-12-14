@@ -233,15 +233,24 @@ function tabName(tab: PaneTabItem, titleId: string, renaming: boolean) {
   return renaming ? { 'aria-label': tab.title } : { 'aria-labelledby': titleId }
 }
 
-function PaneTab({ tab, groupId, active, focused, tabStop, dropEdge, dividerAfter, appLast, onActivate, onClose, onKeep, onPin, onUnpin, onRename, onKeyDown }: PaneTabProps) {
-  const tabRef = useRef<HTMLDivElement>(null)
-  // Middle-click closes; suppress the browser's autoscroll on mousedown.
-  const onMouseDown = (event: MouseEvent) => {
+/** Middle-click closes a tab that can be closed; the browser's autoscroll on that mousedown is suppressed. */
+function middleClickCloses(tab: PaneTabItem, onClose: () => void) {
+  return (event: MouseEvent) => {
     if (event.button !== 1) return
     event.preventDefault()
     event.stopPropagation()
     if (tab.closable !== false) onClose()
   }
+}
+
+/**
+ * One tab of a strip. The pill is a presentational cell holding the tab and, beside it, its pin and close buttons: a
+ * tab's children are presentational, so a button inside one would be focusable and still unnamed to assistive tech
+ * (as the mock-ups draw it). The cell takes the pointer (click, drag, middle-click, right-click) and carries the flags
+ * it is drawn by; the tab takes the keyboard, the name and the tooltip.
+ */
+function PaneTab({ tab, groupId, active, focused, tabStop, dropEdge, dividerAfter, appLast, onActivate, onClose, onKeep, onPin, onUnpin, onRename, onKeyDown }: PaneTabProps) {
+  const tabRef = useRef<HTMLDivElement>(null)
   const actions = menuActions(tab, { onPin, onUnpin, onClose, onRename })
   // Ending an edit hands focus back to the tab, whose arrows and menu key the keyboard goes on with.
   const edit = useInlineRename(actions?.rename, () => tabRef.current?.focus())
@@ -250,10 +259,6 @@ function PaneTab({ tab, groupId, active, focused, tabStop, dropEdge, dividerAfte
     else onKeyDown(event)
   }
   const titleId = `pane-tab-${groupId}-${tab.id}-title`
-  // The pill is a presentational cell holding the tab and, beside it, its pin and close buttons: a tab's
-  // children are presentational, so a button inside one would be focusable and still unnamed to assistive tech
-  // (as the mock-ups draw it). The cell takes the pointer (click, drag, middle-click, right-click) and carries the
-  // flags it is drawn by; the tab takes the keyboard, the name and the tooltip.
   return (
     <TabPreview tab={tab}>
       <PaneTabMenu actions={actions} onRename={edit.start}>
@@ -265,7 +270,7 @@ function PaneTab({ tab, groupId, active, focused, tabStop, dropEdge, dividerAfte
           {...paneTabDragProps({ groupId, tabId: tab.id })}
           onClick={onActivate}
           onDoubleClick={tab.preview ? onKeep : undefined}
-          onMouseDown={onMouseDown}
+          onMouseDown={middleClickCloses(tab, onClose)}
           className={tabClassName(tab, active, dividerAfter, appLast)}
         >
           <TabPreviewTrigger>
