@@ -93,7 +93,7 @@ function measure(event: DragEvent, { layout, sessionId, context, sessionForKey }
     context: dropContext(panes.length, context),
     gridRect,
     viewport: context.viewport,
-    metrics: { padding: spacing, gap: spacing },
+    metrics: { gap: spacing },
     pickerPaneKey: context.pickerPaneKey,
   })
   if (!preview) return null
