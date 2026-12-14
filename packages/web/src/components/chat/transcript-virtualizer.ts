@@ -92,20 +92,18 @@ export type TranscriptVirtualizer = Virtualizer<HTMLDivElement, Element>
  * those as measurements throws away what the transcript had learned about its
  * own heights: the total shrinks, the rows above the reader collapse to nothing
  * and the same `scrollTop` points at different content when the pane returns.
- * A scrollport with no height has nothing to measure, so the size the row
- * already had stands.
+ * A scrollport with no height has nothing to measure, so a row that reports
+ * nothing there keeps the size it already had.
  */
 export function measureWhileShown(
   element: Element,
   entry: ResizeObserverEntry | undefined,
   instance: TranscriptVirtualizer,
 ): number {
-  if (instance.scrollElement?.clientHeight === 0) {
-    const index = Number((element as HTMLElement).dataset.index)
-    const known = instance.measurementsCache[index]
-    if (known) return known.size
-  }
-  return measureRowElement(element, entry, instance)
+  const size = measureRowElement(element, entry, instance)
+  if (size > 0 || instance.scrollElement?.clientHeight !== 0) return size
+  const known = instance.measurementsCache[Number((element as HTMLElement).dataset.index)]
+  return known ? known.size : size
 }
 
 /**
