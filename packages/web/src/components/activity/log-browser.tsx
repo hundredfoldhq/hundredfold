@@ -165,7 +165,7 @@ export function LogBrowser({ lines }: LogBrowserProps) {
                       setExpandedId(isExpanded ? null : entry.id)
                     }
                   }}
-                  className="flex items-center hover-bg focus-outline min-h-11 px-[var(--space-4)]"
+                  className="flex items-center hover-bg focus-outline min-h-11 px-[var(--space-4)] focus-visible:outline-offset-[-2px]"
                   style={{
                     cursor: isLong ? "pointer" : "default",
                     background: entry.level === "error" ? "var(--danger-soft)" : undefined,
