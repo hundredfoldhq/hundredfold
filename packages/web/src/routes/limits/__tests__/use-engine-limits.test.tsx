@@ -16,9 +16,11 @@ import { renderHook, act } from "@testing-library/react"
 import type { EngineLimitEngineSnapshot, EngineLimitsResponse } from "@/lib/api"
 
 const getEngineLimits = vi.fn()
+const refreshEngineLimits = vi.fn()
 vi.mock("@/lib/api", () => ({
   api: {
     getEngineLimits: (...args: unknown[]) => getEngineLimits(...args),
+    refreshEngineLimits: (...args: unknown[]) => refreshEngineLimits(...args),
   },
 }))
 
@@ -35,6 +37,9 @@ import {
   LIMITS_FRESHNESS_MS,
   LIMITS_REQUEST_TIMEOUT_MS,
   LIMITS_TICK_MS,
+  LIMITS_FOLLOW_UP_MS,
+  LIMITS_LIVE_MS,
+  mergeAuthoritative,
 } from "../use-engine-limits"
 
 function snapshot(over: Partial<EngineLimitEngineSnapshot> = {}): EngineLimitEngineSnapshot {
@@ -100,13 +105,20 @@ describe("deriveFreshness — honest display-time classification", () => {
     expect(deriveFreshness(engine, now).kind).toBe("fresh")
   })
 
-  it("reports live for a genuinely live source and never marks it stale", () => {
+  it("reports a live source as live while its reading is recent, and by its age after that", () => {
+    // The gateway answers from readings it holds, so a `live` one can be old.
     const now = Date.now()
-    const engine = snapshot({
-      status: "live",
-      refreshedAt: new Date(now - 19 * 60 * 60_000).toISOString(),
-    })
-    expect(deriveFreshness(engine, now).kind).toBe("live")
+    const read = (ageMs: number) => snapshot({ status: "live", refreshedAt: new Date(now - ageMs).toISOString() })
+    expect(deriveFreshness(read(60_000), now).kind).toBe("live")
+    expect(deriveFreshness(read(LIMITS_LIVE_MS + 1_000), now).kind).toBe("fresh")
+    expect(deriveFreshness(read(19 * 60 * 60_000), now).kind).toBe("stale")
+  })
+
+  it("says a reading is out of date or still pending when the gateway does", () => {
+    const now = Date.now()
+    const held = snapshot({ status: "live", refreshedAt: new Date(now - 60_000).toISOString(), outOfDate: "The latest read failed." })
+    expect(deriveFreshness(held, now)).toEqual({ kind: "outdated", ageMs: 60_000 })
+    expect(deriveFreshness(snapshot({ pending: true, windows: [] }), now).kind).toBe("pending")
   })
 
   it("distinguishes unavailable (CLI missing) from unsupported (no quota endpoint)", () => {
@@ -299,5 +311,64 @@ describe("useEngineLimits — timeout recovery + display clock", () => {
     expect(result.current.now).toBeGreaterThan(before)
     // The clock tick must not itself trigger a network refresh.
     expect(getEngineLimits.mock.calls.length).toBe(callsAfterMount)
+  })
+})
+
+describe("useEngineLimits — a gateway that answers before it has finished reading", () => {
+  const reading = (): EngineLimitsResponse => ({ ...response(), refreshing: true })
+
+  async function advance(ms: number) {
+    await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    refreshEngineLimits.mockReset()
+    refreshEngineLimits.mockResolvedValue(reading())
+  })
+
+  it("asks again shortly while the gateway says it is reading, and stops once it is done", async () => {
+    getEngineLimits.mockResolvedValueOnce(reading()).mockResolvedValueOnce(reading())
+    renderHook(() => useEngineLimits())
+    await advance(0)
+    await advance(LIMITS_FOLLOW_UP_MS)
+    await advance(LIMITS_FOLLOW_UP_MS)
+    expect(getEngineLimits).toHaveBeenCalledTimes(3)
+    await advance(LIMITS_FOLLOW_UP_MS * 4)
+    expect(getEngineLimits).toHaveBeenCalledTimes(3)
+  })
+
+  it("forces a fresh read for the manual refresh, then follows it up", async () => {
+    const { result } = renderHook(() => useEngineLimits())
+    await advance(0)
+    await act(async () => { result.current.forceRefresh() })
+    await advance(0)
+    expect(refreshEngineLimits).toHaveBeenCalledTimes(1)
+    expect(result.current.data?.refreshing).toBe(true)
+    await advance(LIMITS_FOLLOW_UP_MS)
+    expect(getEngineLimits).toHaveBeenCalledTimes(2)
+    expect(result.current.data?.refreshing).toBeUndefined()
+  })
+
+  it("does not lose a manual refresh asked for while a read is in flight", async () => {
+    let answer!: (value: EngineLimitsResponse) => void
+    getEngineLimits.mockReturnValueOnce(new Promise<EngineLimitsResponse>((resolve) => { answer = resolve }))
+    const { result } = renderHook(() => useEngineLimits())
+    await act(async () => { result.current.forceRefresh() })
+    expect(refreshEngineLimits).not.toHaveBeenCalled()
+    await act(async () => { answer(response()) })
+    await advance(0)
+    expect(refreshEngineLimits).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("mergeAuthoritative — a gateway that has only just restarted", () => {
+  it("keeps the figures on screen without reporting a failed refresh while the first read is pending", () => {
+    const prev = response()
+    const next = response([snapshot({ status: "static", windows: [], pending: true })])
+    const merged = mergeAuthoritative(prev, next).engines.claude!
+    expect(merged.windows).toEqual(prev.engines.claude!.windows)
+    expect(merged.error).toBeUndefined()
+    expect(merged.pending).toBeUndefined()
   })
 })

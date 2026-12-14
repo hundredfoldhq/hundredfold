@@ -70,6 +70,15 @@ State lives in `$HUNDREDFOLD_HOME/tmp/claude-auth-outage.json` (the Claude ledge
 
 ## API
 
+The route never starts a CLI or opens an SSH connection before answering. It answers from readings the gateway takes
+in the background (at boot, on the 15-minute tick, and behind a request whose readings are over 30 seconds old), one
+per engine, per extra Claude account and per machine's logins. A response that is not the whole, current answer says
+so: `refreshing` while anything is being read (ask again for the result), `pending: true` on a card not read yet,
+`loginsPending` for hosts whose logins are not in yet, and `outOfDate` (fixed text saying why) on a card or login
+row that is showing an older reading. A read that fails, or comes back without figures, never replaces figures
+already held. `POST /api/engine-limits/refresh` reads everything again, cached readings included, and also answers at
+once.
+
 `GET /api/engine-limits` carries `logins`, one record per login: `key`, `engine`, `account`, `host`,
 `location` (`local` | `remote`), `auth` (`oauth` | `api-key` | `env` | `unknown`), `state`, `expiresAt` (ISO, only
 when stated), `checkedAt`, `detail`, `renew`. Only configured engines' logins are listed unless `?engine=` asks
