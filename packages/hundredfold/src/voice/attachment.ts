@@ -183,6 +183,7 @@ export class VoiceAttachment {
       return this.badFrame("The first frame must be hello.");
     }
     if (frame.type === "ping") return this.onPing(frame);
+    if (frame.type === "decision_reply") return this.onDecisionReply(frame);
     this.onFrame(frame);
   }
 
@@ -449,6 +450,12 @@ export class VoiceAttachment {
     this.readOutWhenFree();
   }
 
+  /** A decision asked while the client was away is read out now, and one still pending is shown to the client again. */
+  private decisionsAfterHello(): void {
+    this.decisions?.clientBack();
+    this.readOutWhenFree();
+  }
+
   /**
    * The read-out waits for the turn that asked to end (its speech is queued by then, so the read-out comes after it and
    * never cuts it), and for a client that is there to hear it.
@@ -521,9 +528,7 @@ export class VoiceAttachment {
     this.traceReady(ready);
     this.send(ready);
     this.startKeepalive();
-    // A decision asked while the client was away is read out now, and a pending one is shown to the client again.
-    this.decisions?.clientBack();
-    this.readOutWhenFree();
+    this.decisionsAfterHello();
   }
 
   private traceReady(ready: VoiceServerFrame): void {
@@ -577,7 +582,7 @@ export class VoiceAttachment {
     this.cancelKeepalive = null;
   }
 
-  private onFrame(frame: Exclude<VoiceClientFrame, { type: "hello" | "ping" }>): void {
+  private onFrame(frame: Exclude<VoiceClientFrame, { type: "hello" | "ping" | "decision_reply" }>): void {
     switch (frame.type) {
       case "ptt_down": return this.capture?.pttDown();
       case "ptt_up": return this.capture?.pttUp();
@@ -591,7 +596,6 @@ export class VoiceAttachment {
         this.voice.markPlayed(frame.segmentId);
         return this.tryEnd();
       case "playback_issue": return this.onPlaybackIssue(frame);
-      case "decision_reply": return this.onDecisionReply(frame);
       case "resume": return this.onResume();
       case "bye":
         this.byeReceived = true;

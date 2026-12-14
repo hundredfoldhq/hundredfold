@@ -1773,6 +1773,18 @@ mod tests {
     }
 
     #[test]
+    fn a_decision_frame_is_forwarded_to_the_web_ui_and_changes_nothing_else() {
+        let mut session = running(Mode::HandsFree);
+        let frame = r#"{"type":"decision","decisionId":"dec_000000000001","phase":"listening","question":"Which?"}"#;
+        assert_eq!(
+            session.handle(Input::GatewayText(frame.into()), 1),
+            vec![Action::Forward(frame.into())]
+        );
+        // Capture still flows: the frame did not pause, mute or stop anything.
+        assert_eq!(session.handle(Input::Capture(vec![7; UP_FRAME_BYTES]), 2).len(), 1);
+    }
+
+    #[test]
     fn hands_free_capture_is_sent_continuously_in_exact_frames() {
         let mut session = running(Mode::HandsFree);
         let actions = session.handle(Input::Capture(vec![7; UP_FRAME_BYTES * 2 + 10]), 1);

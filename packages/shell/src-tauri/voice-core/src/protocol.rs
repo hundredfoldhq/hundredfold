@@ -294,6 +294,12 @@ mod tests {
     }
 
     #[test]
+    fn a_decision_frame_is_an_unknown_type_the_client_ignores() {
+        let text = r#"{"type":"decision","decisionId":"dec_000000000001","phase":"confirm","question":"Which?","choice":{"option":2,"label":"Two","text":null}}"#;
+        assert_eq!(GatewayFrame::parse(text), Some(GatewayFrame::Other));
+    }
+
+    #[test]
     fn ready_with_a_keepalive_interval_parses_as_before() {
         let text = r#"{"type":"ready","protocol":1,"input":{"encoding":"pcm16","sampleRate":16000},"output":{"encoding":"pcm16","sampleRate":24000},"keepaliveMs":10000}"#;
         let Some(GatewayFrame::Ready(ready)) = GatewayFrame::parse(text) else {
