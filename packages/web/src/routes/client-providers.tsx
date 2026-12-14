@@ -8,6 +8,7 @@ import { useQueryInvalidation } from '@/hooks/use-query-invalidation'
 import { BrandFavicon } from '@/components/brand-favicon'
 import { GatewayProvider } from '@/hooks/use-gateway'
 import { AuthGate, AuthProvider, useAuth } from "@/routes/auth-provider"
+import { TimeZoneProvider } from "@/hooks/use-time-zone"
 import { RouteLoading } from "@/components/route-loading"
 import { TodoPrefixContext } from "@/components/chat/todo-prefix-context"
 import { useTodoPrefixes } from "@/hooks/use-todo-prefixes"
@@ -73,7 +74,9 @@ export function ClientProviders({ children }: { children: ReactNode }) {
       <ThemeProvider>
         <AuthProvider>
           <AuthGate>
-            <SignedIn>{children}</SignedIn>
+            <TimeZoneProvider>
+              <SignedIn>{children}</SignedIn>
+            </TimeZoneProvider>
           </AuthGate>
         </AuthProvider>
       </ThemeProvider>

@@ -46,6 +46,8 @@ function usePickerKeyboard(containerRef: React.RefObject<HTMLDivElement | null>,
     if (!container) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return
+      // In a time, date or number field the arrows step the value.
+      if (event.target instanceof HTMLInputElement && ["time", "date", "number"].includes(event.target.type)) return
       const rows = [...container.querySelectorAll<HTMLElement>("[data-picker-row]")]
       if (rows.length === 0) return
       event.preventDefault()

@@ -13,6 +13,8 @@ import {
   type WorkItemStatusWire,
 } from "@/lib/api"
 import { operatorSafeTodoError } from "@/lib/todos"
+import { shownDate, wireDate, type DatedTodo, type TodoDateField, type TodoDateValue } from "@/lib/todo-dates"
+import { useTimeZone } from "@/hooks/use-time-zone"
 import type { CloseGateCounts } from "@/lib/legal-targets"
 import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
 import { newTodoEditRequest, invalidateTodoCaches, saveTodoDetailRemote } from "../todo-edit-request"
@@ -23,10 +25,10 @@ import { requestComposerFocus } from "./composer-focus"
 import {
   AssigneePickerContent,
   DepartmentPickerContent,
-  DuePickerContent,
   LabelsPickerContent,
   PriorityPickerContent,
 } from "../pickers/picker-contents"
+import { DatePickerContent } from "../pickers/date-picker-content"
 import { StatusPickerContent } from "../pickers/status-picker-content"
 import { PersonPickerContent } from "../pickers/person-picker-content"
 import { offeredDepartments } from "../pickers/department-filters"
@@ -132,8 +134,9 @@ export function useTaskPickers({
     [id, commitStatus],
   )
 
+  /** `shown` is what the page draws until the gateway answers, where that differs from what it is sent. */
   const patchField = useCallback(
-    (patch: WorkItemEditPatch) => {
+    (patch: WorkItemEditPatch, shown?: DatedTodo) => {
       if (!id || !detail) return
       const version = detail.workItem.version
       if (!isPositiveTodoVersion(version)) {
@@ -141,7 +144,7 @@ export function useTaskPickers({
         return
       }
       qc.setQueryData<WorkItemDetailWire>(["work-item", id], (current) =>
-        current ? { ...current, workItem: { ...current.workItem, ...patch } } : current,
+        current ? { ...current, workItem: { ...current.workItem, ...patch, ...shown } } : current,
       )
       void saveTodoDetailRemote(qc, id, newTodoEditRequest(patch, version)).catch((error) => {
         announce(operatorSafeTodoError(error, "Couldn't save this Todo"))
@@ -150,6 +153,11 @@ export function useTaskPickers({
     },
     [id, detail, qc, announce],
   )
+
+  const zone = useTimeZone()
+  const commitDate = useCallback((field: TodoDateField, value: TodoDateValue | null) => {
+    patchField({ [field]: value && wireDate(value) }, shownDate(field, value, zone))
+  }, [patchField, zone])
 
   /** Granting ownership is the assign lane's alone — roster check, status unchanged,
    *  live notify; the pen is the one lane that can clear it. Peek ships the same split. */
@@ -210,13 +218,13 @@ export function useTaskPickers({
         assignee: () => <AssigneePickerContent {...shared} employees={employees} commit={commitAssignee} />,
         person: () => <PersonPickerContent detail={detail} sheet={sheet} onDone={close} commit={commitPerson} board={board} />,
         labels: () => <LabelsPickerContent {...shared} commit={commitLabels} />,
-        start: () => <DuePickerContent {...shared} field="startAt" commit={(startAt) => patchField({ startAt })} />,
-        due: () => <DuePickerContent {...shared} commit={(dueAt) => patchField({ dueAt })} />,
+        start: () => <DatePickerContent {...shared} field="startAt" commit={(value) => commitDate("startAt", value)} />,
+        due: () => <DatePickerContent {...shared} commit={(value) => commitDate("dueAt", value)} />,
         department: () => <DepartmentPickerContent {...shared} departments={offeredDepartments(departments, detail.workItem.department)} commit={(department) => patchField({ department })} />,
       }
       return renderers[key]()
     },
-    [detail, close, memberCreator, openChildren, openDescendants, transitionTo, patchField, commitAssignee, commitPerson, employees, departments, commitLabels, board],
+    [detail, close, memberCreator, openChildren, openDescendants, transitionTo, patchField, commitDate, commitAssignee, commitPerson, employees, departments, commitLabels, board],
   )
 
   /** The superimposed row index (law 1): the current value's option row sits

@@ -566,13 +566,13 @@ describe("Dispatch on a card's menu", () => {
     expect(cardDispatchRow(compact("TSK-9", "executing"), false, now)).toBeNull()
     expect(cardDispatchRow(compact("TSK-9", "backlog"), false, now)).toEqual({ disabled: false })
     expect(cardDispatchRow({ ...compact("TSK-9", "backlog"), startAt: "2026-11-19T00:00:00.000Z" }, false, now)).toEqual({ disabled: false })
-    expect(cardDispatchRow({ ...compact("TSK-9", "backlog"), startAt: "2026-12-24T12:00:00.000Z" }, false, now)).toEqual({ disabled: true, reason: "Starts Dec 24" })
+    expect(cardDispatchRow({ ...compact("TSK-9", "backlog"), startAt: "2026-12-24T00:00:00.000Z", startDateOnly: true }, false, now)).toEqual({ disabled: true, reason: "Starts Dec 24" })
     expect(cardDispatchRow(compact("TSK-9", "backlog"), true, now)).toEqual({ disabled: true, reason: "Starting Dispatcher…" })
   })
 
   it("shows a Todo that starts later disabled, with the reason, and does not dispatch it", async () => {
     const later = new Date(Date.now() + 30 * 86_400_000).toISOString()
-    rows = { backlog: [{ ...compact("TSK-1", "backlog"), startAt: later }] }
+    rows = { backlog: [{ ...compact("TSK-1", "backlog"), startAt: later, startDateOnly: true }] }
     renderBoard()
     rightClick(await screen.findByTestId("board-card-TSK-1"))
     const row = (await menuOf()).getByTestId("board-card-dispatch")
