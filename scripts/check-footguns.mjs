@@ -186,7 +186,9 @@ function collectChildProcessBindings(ts, source) {
   const direct = new Set()
   const namespaces = new Set()
   for (const statement of source.statements) {
-    if (!ts.isImportDeclaration(statement)) continue
+    // The kind, not ts.isImportDeclaration: TypeScript 7 also answers true for the
+    // node it synthesises from a JSDoc `@import` comment, which binds no value.
+    if (statement.kind !== ts.SyntaxKind.ImportDeclaration) continue
     if (!ts.isStringLiteral(statement.moduleSpecifier)) continue
     if (!CHILD_PROCESS_MODULE.test(statement.moduleSpecifier.text)) continue
     const clause = statement.importClause
@@ -221,13 +223,13 @@ function declaresStdio(ts, call) {
   if (call.arguments.length <= 1) return false
   const options = call.arguments[call.arguments.length - 1]
   if (!ts.isObjectLiteralExpression(options)) {
-    return !ts.isStringLiteralLike(options) && !ts.isArrayLiteralExpression(options) && !ts.isTemplateExpression(options)
+    return !ts.isStringLiteralLikeNode(options) && !ts.isArrayLiteralExpression(options) && !ts.isTemplateExpression(options)
   }
   return options.properties.some(
     (property) =>
       ts.isSpreadAssignment(property) ||
       (property.name !== undefined &&
-        (ts.isIdentifier(property.name) || ts.isStringLiteralLike(property.name)) &&
+        (ts.isIdentifier(property.name) || ts.isStringLiteralLikeNode(property.name)) &&
         property.name.text === "stdio"),
   )
 }
@@ -236,8 +238,10 @@ function findSpawnsWithoutStdio(text, relPath, context) {
   // Parsing every file in the tree costs seconds; almost none of them mention a
   // spawn at all.
   if (![...SPAWN_CALLS].some((name) => text.includes(name))) return []
-  const ts = context.typescript
-  const source = ts.createSourceFile(relPath, text, ts.ScriptTarget.Latest, true, scriptKindFor(ts, relPath))
+  return context.typescript.parse(relPath, text, (source) => spawnLinesWithoutStdio(context.typescript.ast, source))
+}
+
+function spawnLinesWithoutStdio(ts, source) {
   const bindings = collectChildProcessBindings(ts, source)
   if (bindings.direct.size === 0 && bindings.namespaces.size === 0) return []
 
@@ -246,9 +250,9 @@ function findSpawnsWithoutStdio(text, relPath, context) {
     if (ts.isCallExpression(node) && isSpawnCall(ts, node, bindings) && !declaresStdio(ts, node)) {
       found.push(source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1)
     }
-    ts.forEachChild(node, visit)
+    node.forEachChild(visit)
   }
-  ts.forEachChild(source, visit)
+  source.forEachChild(visit)
   return found
 }
 
@@ -342,9 +346,32 @@ function selectFiles(mode, ref) {
   return { files, read }
 }
 
+// TypeScript 7 parses in its own executable, not in this process, so one API
+// connection serves the whole run. It starts on the first file that needs
+// parsing and has to be closed, or its child process keeps this one alive.
+function typeScriptParser(API, ast) {
+  let api
+  return {
+    ast,
+    /** Returns what `read` makes of the parsed file, which is released afterwards. */
+    parse(relPath, text, read) {
+      api ??= new API()
+      const lease = api.createSourceFile(relPath, text, { scriptKind: scriptKindFor(ast, relPath) })
+      try {
+        return read(lease.sourceFile)
+      } finally {
+        lease.dispose()
+      }
+    },
+    close() {
+      api?.close()
+    },
+  }
+}
+
 function loadTypeScript() {
-  return import("typescript").then(
-    (module) => module.default,
+  return Promise.all([import("typescript/sync"), import("typescript/ast")]).then(
+    ([{ API }, ast]) => typeScriptParser(API, ast),
     () => {
       throw new Error(
         "The spawn-without-stdio rule parses TypeScript and the `typescript` package is not resolvable. Run `pnpm install`.",
@@ -432,6 +459,18 @@ async function main() {
   const context = { privateTerms: loadPrivateTerms(), typescript: await loadTypeScript() }
   const { files, read } = selectFiles(mode, ref)
 
+  let found
+  try {
+    found = scan(files, read, context)
+  } finally {
+    context.typescript.close()
+  }
+
+  report(found.violations, found.suppressions, found.scanned, context.privateTerms)
+  return found.violations.length > 0 ? 1 : 0
+}
+
+function scan(files, read, context) {
   const violations = []
   const suppressions = []
   let scanned = 0
@@ -452,8 +491,7 @@ async function main() {
     suppressions.push(...found.suppressions)
   }
 
-  report(violations, suppressions, scanned, context.privateTerms)
-  return violations.length > 0 ? 1 : 0
+  return { violations, suppressions, scanned }
 }
 
 process.exitCode = await main()

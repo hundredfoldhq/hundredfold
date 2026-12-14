@@ -208,7 +208,7 @@ export async function allocateLabPort(rootInput) {
     server.close()
     throw new Error(`Failed to reserve deterministic lab port ${port}`)
   }
-  return { port: address.port, release: () => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())) }
+  return { port: address.port, release: () => /** @type {Promise<void>} */ (new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))) }
 }
 
 export async function allocateSafeEphemeralServer(createServer, dependencies = {}) {
@@ -217,9 +217,9 @@ export async function allocateSafeEphemeralServer(createServer, dependencies = {
     server.listen(0, "127.0.0.1", resolve)
   }))
   const address = dependencies.address ?? ((server) => server.address())
-  const close = dependencies.close ?? ((server) => new Promise((resolve, reject) => {
+  const close = dependencies.close ?? ((server) => /** @type {Promise<void>} */ (new Promise((resolve, reject) => {
     server.close((error) => error ? reject(error) : resolve())
-  }))
+  })))
   for (let attempt = 0; attempt < 16; attempt++) {
     const server = createServer()
     await listen(server)
@@ -336,7 +336,7 @@ async function probePortAvailable(port) {
       server.listen(port, "127.0.0.1", resolve)
     }))
   } finally {
-    if (server.listening) await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+    if (server.listening) await /** @type {Promise<void>} */ (new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())))
   }
 }
 

@@ -153,6 +153,7 @@ test("relativeImports ignores import-looking text in comments, strings and templ
     '/* export * from "./gone.js" */',
     'const prompt = `use import x from "./nonexistent.js"`;',
     'const quoted = \'import y from "./also-gone.js"\';',
+    '/** @import { T } from "./types-only.js" */',
     'import real from "./real.js";',
   ].join("\n");
   assert.deepEqual(relativeImports(source), ["./real.js"]);
