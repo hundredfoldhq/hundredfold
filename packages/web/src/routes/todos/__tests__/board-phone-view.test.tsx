@@ -116,7 +116,6 @@ beforeAll(async () => {
     import("../new-todo-dialog"),
     import("../quick-add/capture-bar"),
     import("../todo-filter-sheet"),
-    import("../board/sub-board-dialog"),
   ])
 })
 

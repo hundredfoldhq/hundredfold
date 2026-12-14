@@ -54,10 +54,9 @@ import { ShowSubTodosToggle, useShowSubTodos } from "./show-sub-todos"
 import { useBoardMemberView } from "./use-board-member-view"
 import { MovedOffBoard } from "./moved-off-board"
 import { useBoardSprints } from "../sprints/use-board-sprints"
-import { focusCardSoon, useBoardCardMenu } from "./card-menu"
+import { useBoardCardMenu } from "./card-menu"
 import type { MoveOptions } from "./move-menu"
 import { useCardSubBoard } from "./use-card-sub-board"
-import { LazySubBoardDialog } from "./sub-board-dialog-lazy"
 import { GroupSkeleton } from "./group-skeleton"
 import { requestComposerFocus } from "../task-page/composer-focus"
 
@@ -105,7 +104,7 @@ export default function TodoBoardPage() {
 /** The board over whatever location it is given (board-location.tsx). `embedded` is the chat layout
  *  tab: its pane supplies the chrome, so the route's shell is left out. */
 export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
-  const { board, setBoard, searchParams, setSearchParams, navigationType, openTodo, pinAsTab, routed } = useBoardLocation()
+  const { board, setBoard, searchParams, setSearchParams, navigationType, openTodo } = useBoardLocation()
   const key = boardKey(board)
   const Frame = embedded ? TAB_FRAME : ROUTE_FRAME
   const isAttention = board.kind === "attention"
@@ -531,18 +530,10 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
   }, [data.columns, itemsByStatus, filters.due])
   const keep = useKeepWorkItem(announce)
   const dispatchTodo = useDispatchWorkItem(announce)
-  // "View as board" opens the card's sub-Todos in the pop-up the Todo page opens, over this board; closing it puts focus back on the card. On a phone (and at
-  // the board's own route) Back closes it, as it does the Todo page's; a desktop tab holds it in memory, as the page does there.
-  const cardSubBoard = useCardSubBoard(routed === true || (mobile && !subtree))
-  const viewAsBoard = gate.member ? undefined : cardSubBoard.show
+  // "View as board" opens the card's sub-Todos as a `todo-board:` tab (use-card-sub-board.ts), never a pop-up over this board.
+  const openCardSubBoard = useCardSubBoard()
+  const viewAsBoard = gate.member ? undefined : openCardSubBoard
   const scopeOfBoard = useCallback(() => boardScrollRef.current, [boardScrollRef])
-  // However it closes (Escape, the corner button, Back), focus goes back to the card that opened it.
-  const subBoardOpenId = cardSubBoard.openId
-  const lastSubBoardId = useRef<string | null>(subBoardOpenId)
-  useEffect(() => {
-    if (!subBoardOpenId && lastSubBoardId.current) focusCardSoon(lastSubBoardId.current, scopeOfBoard)
-    lastSubBoardId.current = subBoardOpenId
-  }, [subBoardOpenId])
   // Right-click (or Shift+F10 / the Menu key on a focused card) opens the card's actions. A member's board has none of the operator's controls, so none of these.
   const cardMenu = useBoardCardMenu({
     itemsByStatus,
@@ -643,7 +634,6 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
             depth={subtree.depth}
             onDepth={(depth) => setBoard({ ...subtree, depth })}
             onOpenRoot={() => openTodo(subtree.rootId, { fromBoard: key })}
-            onPin={pinAsTab}
           />
         ) : (
           <BoardHeader
@@ -924,7 +914,6 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
       )}
 
       {cardMenu.menu}
-      {cardSubBoard.openId && !gate.member && <LazySubBoardDialog rootId={cardSubBoard.openId} onClose={cardSubBoard.hide} closeOnOpenTodo={!cardSubBoard.pushes} />}
     </Frame>
   )
 }
