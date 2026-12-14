@@ -1,59 +1,103 @@
 import { render, screen, waitFor } from "@testing-library/react"
-import { beforeAll, describe, expect, it, vi } from "vitest"
+import { createMemoryRouter, MemoryRouter, RouterProvider, useLocation } from "react-router-dom"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { TodoBoardTabContext } from "@/components/chat/file-open-context"
 
-/* The sub-board's own export decides where it opens: as a `todo-board:` tab where the chat layout takes one, so every
- * caller (a board card, the Todo page) gets the tab without changing; the pop-up only where no tab can hold it. */
+/* The sub-board's own export decides where it opens, and it is never a pop-up: a `todo-board:` tab where the chat layout
+ * takes one, else the chat route asked for that tab with its one-shot address. Every caller (a board card, the Todo page)
+ * gets the tab without changing. */
 
-vi.mock("../board/sub-board-dialog", () => ({
-  default: ({ rootId, onClose, pinRefused }: { rootId: string; onClose: () => void; pinRefused?: boolean }) => (
-    <div data-testid="sub-board-dialog" data-root={rootId} data-pin-refused={String(!!pinRefused)}><button type="button" onClick={onClose}>Close</button></div>
-  ),
-}))
+let member: object | null = null
+vi.mock("@/hooks/use-principal", () => ({ useMember: () => member }))
 
-const { LazySubBoardDialog } = await import("../board/sub-board-dialog-lazy")
+const { LazySubBoardDialog, preloadSubBoardDialog, SUB_BOARD_PRELOAD } = await import("../board/sub-board-dialog-lazy")
 
-beforeAll(async () => {
-  await import("../board/sub-board-dialog")
+function Where() {
+  const location = useLocation()
+  return <div data-testid="where" data-path={`${location.pathname}${location.search}`} />
+}
+
+/** The Todo page at its route with the board asked for, as the button leaves it: a pushed `?view=board` over the page. */
+function mount(element: React.ReactNode) {
+  const router = createMemoryRouter(
+    [
+      { path: "/", element: <Where /> },
+      { path: "/todos/:todoId", element: <>{element}<Where /></> },
+    ],
+    { initialEntries: ["/todos/TSK-7", "/todos/TSK-7?view=board"], initialIndex: 1 },
+  )
+  render(<RouterProvider router={router} />)
+  return router
+}
+
+beforeEach(() => {
+  member = null
 })
 
 describe("LazySubBoardDialog", () => {
-  it("opens the sub-board as a tab and closes itself when the layout takes it, drawing no pop-up", async () => {
+  it("opens the sub-board as a tab and closes itself where the layout takes it, drawing nothing", async () => {
     const pin = vi.fn(() => true)
     const onClose = vi.fn()
     const { container } = render(
-      <TodoBoardTabContext.Provider value={pin}>
-        <LazySubBoardDialog rootId="TSK-7" onClose={onClose} />
-      </TodoBoardTabContext.Provider>,
+      <MemoryRouter>
+        <TodoBoardTabContext.Provider value={pin}>
+          <LazySubBoardDialog rootId="TSK-7" onClose={onClose} />
+        </TodoBoardTabContext.Provider>
+      </MemoryRouter>,
     )
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     expect(pin).toHaveBeenCalledTimes(1)
     expect(pin).toHaveBeenCalledWith("TSK-7")
-    expect(screen.queryByTestId("sub-board-dialog")).toBeNull()
-    expect(screen.queryByTestId("sub-board-loading")).toBeNull()
     expect(container.innerHTML).toBe("")
+    expect(screen.queryByRole("dialog")).toBeNull()
   })
 
-  it("falls back to the pop-up where the layout cannot take a tab", async () => {
+  it("draws nothing even when the layout's opener says no", async () => {
     const pin = vi.fn(() => false)
     const onClose = vi.fn()
-    render(
-      <TodoBoardTabContext.Provider value={pin}>
-        <LazySubBoardDialog rootId="TSK-7" onClose={onClose} />
-      </TodoBoardTabContext.Provider>,
+    const { container } = render(
+      <MemoryRouter>
+        <TodoBoardTabContext.Provider value={pin}>
+          <LazySubBoardDialog rootId="TSK-7" onClose={onClose} />
+        </TodoBoardTabContext.Provider>
+      </MemoryRouter>,
     )
-    const dialog = await screen.findByTestId("sub-board-dialog")
-    expect(dialog.getAttribute("data-root")).toBe("TSK-7")
-    // The layout has just said no: the pop-up does not offer to pin it there.
-    expect(dialog.getAttribute("data-pin-refused")).toBe("true")
-    expect(pin).toHaveBeenCalledWith("TSK-7")
+    // Not even a loading scrim stands in: there is no pop-up to load.
+    expect(screen.queryByTestId("sub-board-loading")).toBeNull()
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(container.innerHTML).toBe("")
+    expect(screen.queryByTestId("sub-board-loading")).toBeNull()
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("asks the chat route for the tab where there is no layout, in place of the page's board entry", async () => {
+    const onClose = vi.fn()
+    const router = mount(<LazySubBoardDialog rootId="TSK-7" onClose={onClose} />)
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"))
+    expect(`${router.state.location.pathname}${router.state.location.search}`).toBe("/?open=todo-board:TSK-7")
+    expect(screen.queryByRole("dialog")).toBeNull()
+    // The `?view=board` entry is replaced, not stacked on: Back is the Todo page, which does not send you on again.
+    await router.navigate(-1)
+    await waitFor(() => expect(router.state.location.search).toBe(""))
+    expect(router.state.location.pathname).toBe("/todos/TSK-7")
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it("is the pop-up outside the chat layout, where there is no opener at all", async () => {
+  it("only closes for a board member, whose app has no chat route to send them to", async () => {
+    member = { user: { id: "u1" } }
     const onClose = vi.fn()
-    render(<LazySubBoardDialog rootId="TSK-7" onClose={onClose} />)
-    expect((await screen.findByTestId("sub-board-dialog")).getAttribute("data-pin-refused")).toBe("false")
-    expect(onClose).not.toHaveBeenCalled()
+    const router = mount(<LazySubBoardDialog rootId="TSK-7" onClose={onClose} />)
+    expect(screen.queryByTestId("sub-board-loading")).toBeNull()
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(router.state.location.pathname).toBe("/todos/TSK-7")
+    expect(screen.queryByTestId("sub-board-loading")).toBeNull()
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("keeps its preload exports, which fetch the tab's chunk", async () => {
+    expect(() => preloadSubBoardDialog()).not.toThrow()
+    expect(SUB_BOARD_PRELOAD.onPointerEnter).toBe(preloadSubBoardDialog)
+    expect(SUB_BOARD_PRELOAD.onFocus).toBe(preloadSubBoardDialog)
+    expect(SUB_BOARD_PRELOAD.onTouchStart).toBe(preloadSubBoardDialog)
   })
 })

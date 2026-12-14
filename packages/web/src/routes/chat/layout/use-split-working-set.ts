@@ -37,10 +37,10 @@ import { loadSplitLayout, persistSplitLayout } from './split-layout-storage'
 import { closeAllUnpinned, closeUserTab, pinTab, unpinTab } from './pinned-tabs'
 import { fileTabId, type FileTabRef } from './file-tab'
 import { viewTabId, type ViewTabRef } from './view-tab'
-import { subagentTabId, type SubagentTabRef } from './subagent-tab'
 import { isChatTabId, isNewChatTabId, todoTabId } from './tab-kind'
 import { useTodosTabOpener } from './use-todos-tab-opener'
 import { useTodoBoardTabOpener } from './use-todo-board-tab-opener'
+import { useSubagentTabOpener } from './use-subagent-tab-opener'
 import { useForgetClosedBoardTabs } from './use-forget-closed-board-tabs'
 import { openRouteTab, withTabState, type RouteTab } from './route-tab'
 import { forgetNewChatDraft } from '@/components/chat/use-chat-draft'
@@ -282,8 +282,8 @@ function useTabOpeners(
   const openView = useCallback((ownerSessionId: string | null, file: ViewTabRef) => openDoc(ownerSessionId, viewTabId(file)), [openDoc])
   /** A Todo opened as a tab beside the chat that linked it, as openFile does for a file. */
   const openTodo = useCallback((ownerSessionId: string | null, todoId: string) => openDoc(ownerSessionId, todoTabId(todoId)), [openDoc])
-  /** A background sub-agent's conversation as a tab beside the chat that launched it. */
-  const openSubagent = useCallback((ownerSessionId: string | null, subagent: SubagentTabRef) => openDoc(ownerSessionId, subagentTabId(subagent)), [openDoc])
+  /** A background sub-agent's conversation as a tab beside the chat that launched it: always, held until the layout loads. */
+  const openSubagent = useSubagentTabOpener(hydrated, project, setLayout)
   /** A new chat (addressed to `employee`, if given) as a tab of the focused pane, or a pane of its own
    *  beside standalone tabs. False when the layout holds nothing to open it beside, or has yet to load,
    *  so the caller falls back to the route's own composer. */

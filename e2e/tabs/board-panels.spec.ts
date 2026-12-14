@@ -5,7 +5,7 @@ import { gatewayToken, seededSessionIds } from '../chat-grid-drop/chat-grid-drop
 /**
  * Board screens are tabs and in-tab panels, not dialogs (spec 014, U2, research R3): the sprint planner opens inside
  * the Todos tab and survives a reload, at full width and in a 360px pane; a card's "View as board" opens a
- * `todo-board:` tab. Run against a throwaway sandbox by scripts/verify-tabs.sh.
+ * `todo-board:` tab, at every width, the phone's included. Run against a throwaway sandbox by scripts/verify-tabs.sh.
  */
 
 const LAYOUT_KEY = 'hundredfold-chat-split-layout'
@@ -97,7 +97,6 @@ test('View as board on a card opens the sub-board as a tab', async ({ browser })
   await card.click({ button: 'right' })
   await page.getByTestId('board-card-view-board').click()
   await expect(page.getByTestId('sub-board-tab-view')).toBeVisible()
-  await expect(page.getByTestId('sub-board-dialog')).toHaveCount(0)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByTestId('sub-board-tab-view').locator('[data-board-card]', { hasText: 'Sprint planner as an in-tab panel' })).toBeVisible()
   await page.screenshot({ path: artifactPath('14-sub-board-tab.png') })
@@ -112,8 +111,34 @@ test('View as board on a Todo page opens the sub-board as a tab', async ({ brows
   await page.getByRole('tab', { name: /Sub-tasks/ }).click()
   await page.getByTestId('subtasks-view-board').click()
   await expect(page.getByTestId('sub-board-tab-view')).toBeVisible()
-  await expect(page.getByTestId('sub-board-dialog')).toHaveCount(0)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.screenshot({ path: artifactPath('15-sub-board-tab-from-todo-page.png') })
+  await context.close()
+})
+
+test('View as board on the phone (390x844) opens a todo-board tab, never a dialog', async ({ browser }) => {
+  const PHONE = { width: 390, height: 844 }
+  const context = await browser.newContext({
+    viewport: PHONE, screen: PHONE, isMobile: true, hasTouch: true,
+    extraHTTPHeaders: { authorization: `Bearer ${gatewayToken()}` },
+  })
+  await context.addInitScript(() => localStorage.setItem('hundredfold-onboarded', 'true'))
+  const page = await context.newPage()
+  await page.goto('/', { waitUntil: 'networkidle' })
+  const parent = await post(page, '/api/work-items', { title: 'Phone sub-board parent' })
+  const id = parent.workItem.id as string
+  for (const title of ['Phone child one', 'Phone child two']) await post(page, '/api/work-items', { title, parentId: id })
+
+  await page.goto(`/todos/${id}`, { waitUntil: 'networkidle' })
+  await page.getByRole('tab', { name: /Sub-tasks/ }).click()
+  await page.getByTestId('subtasks-view-board').click()
+
+  const view = page.getByTestId('sub-board-tab-view')
+  await expect(view).toBeVisible()
+  await expect(view.locator('[data-board-card]', { hasText: 'Phone child one' })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const tabs = await page.evaluate((key) => JSON.stringify(JSON.parse(localStorage.getItem(key) ?? 'null')), LAYOUT_KEY)
+  expect(tabs).toContain(`todo-board:${id}`)
+  await page.screenshot({ path: artifactPath('16-sub-board-tab-phone-390.png') })
   await context.close()
 })
