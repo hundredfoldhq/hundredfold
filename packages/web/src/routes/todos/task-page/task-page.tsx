@@ -132,7 +132,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   useEffect(() => onComposerFocusRequest((requested) => { if (requested === id) setTab("comments") }), [id])
   const [paneRef, paneWidth] = usePaneWidth()
   const narrow = mobile || (paneWidth !== null && paneWidth < RAIL_FOLD_WIDTH)
-  const history = useHistory(detail)
+  const history = useHistory(detail, sessions)
 
   // ── Transient refusal callout — always the gateway's words; renders above the picker sheet, which is where the refusals it reports come from ──
   const [callout, setCallout] = useState<string | null>(null)
@@ -240,7 +240,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const subTasks = itemNode?.children ?? []
   const tabCounts: TaskTabCounts = {
     comments: detail?.comments?.total ?? detail?.comments?.comments.length,
-    activity: history.length,
+    activity: history.count,
     subtasks: subTasks.length > 0 ? `${subTasks.filter((child) => child.status === "done" || child.status === "cancelled").length}/${subTasks.length}` : undefined,
     sessions: sessions?.length,
     files: attachments.files.length,
@@ -424,7 +424,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                         creatorReader={creatorReader}
                       />
                     ),
-                    activity: () => <HistorySection entries={history} byName={byName} isDark={isDark} />,
+                    activity: () => <HistorySection feed={history} byName={byName} isDark={isDark} />,
                     subtasks: () => (
                       <SubTasksSection
                         node={itemNode}
