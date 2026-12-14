@@ -49,6 +49,7 @@ import { CHATS_SECTION, ShellSectionProvider } from '@/components/shell/shell-se
 import { TabHostContext, TabStateContext } from '@/components/shell/tabs/tab-state'
 import { LayoutTabActionsContext } from '@/components/chat/pane-tabs-context'
 import { useCloseTab, useLayoutTabActionsOf } from './layout/pane-tabs-provider'
+import { useOutsideTabClose, type LeaveRouteTo } from './use-outside-tab-close'
 import { LayoutOpenProviders, type OpenFile } from '@/components/chat/file-open-context'
 import { useEmployeeDeepLink, useNewChatTabHandlers, useNewChatTabOpener, sessionListFailed, useViewOpenIntent, useViewTabOpener, useSubagentTabOpener, useTodoBoardTabPinner, useTodoTabOpener } from './use-layout-tab-openers'
 import { useTodosTabPage } from './use-todos-tab-page'
@@ -746,7 +747,8 @@ function ChatPage() {
   // tabs; file tabs stay a pure tab-model switch (they live outside the URL).
   // Beside a visible strip the tab shortcuts act on that strip's tabs, not on the separate
   // open-chats list (use-chat-tabs), which holds one preview and the chats made here.
-  const leaveRoute = useCallback(() => {
+  // `to` is how the address leaves: the consoles list's close keeps its list in front (use-outside-tab-close.ts).
+  const leaveRoute = useCallback((to?: LeaveRouteTo) => {
     // The beside-picker is a pane the layout does not hold, so emptying the layout leaves it
     // standing: close it here, on the desktop as well as the phone (releaseMobilePicker is a
     // no-op off mobile). Anything else and "the normal empty state" is two composers.
@@ -755,7 +757,7 @@ function ChatPage() {
     newChatIntentRef.current = true
     pendingNavRef.current = null
     setMobileView('sidebar')
-    if (selectedIdRef.current) navigate('/')
+    if (selectedIdRef.current) navigate('/', to)
   }, [gridPicker, navigate, startComposer])
 
   const handleRemovePane = useCallback((sessionId: string) => {
@@ -935,7 +937,8 @@ function ChatPage() {
   // A tab's actions for what names it from outside the panes (the consoles list's menu): a strip's own close on the
   // desktop, which moves the route as the strip's does, and the phone strip's close on the phone.
   const closeDesktopTab = useCloseTab(workingSet.split, handlePaneFocus, leaveRoute)
-  const layoutTabActions = useLayoutTabActionsOf(workingSet.split, viewport.mobile ? phone.close : closeDesktopTab)
+  const closeFromOutside = useOutsideTabClose({ mobile: viewport.mobile, workingSet, selectedIdRef, frontId: phone.frontId, closeDesktopTab, leaveRoute })
+  const layoutTabActions = useLayoutTabActionsOf(workingSet.split, closeFromOutside)
   // The phone's list view holds the chat list or, asked for by More's Consoles, the consoles list; a console's back returns to it.
   const phoneConsoles = usePhoneConsoles({ mobile: viewport.mobile, onList: onMobileList, location, navigationType, frontId: phone.frontId, sessions: sessionsQuery.data, showList: showPhoneList, showPane: showPhonePane })
   // The tab in front is no chat (a page, the Todos board, a file): its title is the tab's, and no chat's header actions apply.

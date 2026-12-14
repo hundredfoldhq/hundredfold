@@ -106,8 +106,15 @@ export function patchStoppedSession(qc: QueryClient, id: string) {
   })
 }
 
-/** Show a rename immediately; the authoritative refetch follows. */
+/** The pinned sessions, which the lists add to their loaded page (a pinned row may be on no page). */
+const PINNED_SESSIONS_KEY = [...queryKeys.pins, 'sessions'] as const
+
+/** Show a rename immediately, in the sessions list and in the pinned ones; the authoritative refetch follows. */
 export function patchRenamedSession(qc: QueryClient, id: string, title: string) {
+  qc.setQueryData<Record<string, unknown>[]>(PINNED_SESSIONS_KEY, (old) => {
+    if (!old || !old.some((session) => sessionId(session) === id)) return old
+    return old.map((session) => (sessionId(session) === id ? { ...session, title } : session))
+  })
   qc.setQueryData<SessionsResponse>(queryKeys.sessions.all, (old) => {
     if (!old) return old
     let changed = false
@@ -131,7 +138,7 @@ export function useSessions() {
 
 export function usePinnedSessions() {
   return useQuery({
-    queryKey: [...queryKeys.pins, 'sessions'] as const,
+    queryKey: PINNED_SESSIONS_KEY,
     queryFn: api.getPinnedSessions,
   })
 }
@@ -163,8 +170,10 @@ export function useUpdateSession() {
     mutationFn: ({ id, data }: { id: string; data: { title?: string } }) =>
       api.updateSession(id, data),
     onMutate: ({ id, data }) => { if (data.title !== undefined) patchRenamedSession(qc, id, data.title) },
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.sessions.all }),
-    onError: () => qc.invalidateQueries({ queryKey: queryKeys.sessions.all }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
+      void qc.invalidateQueries({ queryKey: PINNED_SESSIONS_KEY })
+    },
   })
 }
 
