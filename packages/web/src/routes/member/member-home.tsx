@@ -28,7 +28,7 @@ export function MemberHome() {
               <li key={board.department}>
                 <Link
                   to={boardPath({ kind: "department", slug: board.department })}
-                  className="focus-outline flex min-h-[52px] items-center justify-between gap-[var(--space-3)] px-[var(--space-4)] text-[length:var(--text-subheadline)] text-[var(--text-primary)] hover:bg-surface-tertiary"
+                  className="focus-outline flex min-h-[52px] items-center justify-between gap-[var(--space-3)] px-[var(--space-4)] text-[length:var(--text-subheadline)] text-[var(--text-primary)] hover:bg-surface-tertiary focus-visible:outline-offset-[-2px]"
                 >
                   <span className="font-[var(--weight-semibold)]">{memberBoardTitle(board)}</span>
                   <span className="flex items-center gap-[var(--space-2)] text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">

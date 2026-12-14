@@ -14,6 +14,7 @@ import type {
 } from "./types.js";
 import { noteLimitReading, recordExhaustedWindows } from "./engine-health.js";
 import { collectClaudeAccounts } from "./engine-limits-accounts.js";
+import { collectEngineLogins } from "./engine-logins.js";
 import { getModelRegistry } from "./models.js";
 import { resolveBin } from "./resolve-bin.js";
 import { collectClaudeLimits } from "./engine-limits-claude.js";
@@ -404,5 +405,7 @@ export async function collectEngineLimits(
   // And each declared opencode account, read after the meter has written its health.
   const opencodeAccounts = engines.opencode ? collectOpencodeAccounts(config, engines.opencode, { providerUsage: await goUsage }) : undefined;
   const accounts = { ...(claudeAccounts ? { claude: claudeAccounts } : {}), ...(opencodeAccounts ? { opencode: opencodeAccounts } : {}) };
-  return { generatedAt, default: config.engines.default, engines, ...(Object.keys(accounts).length > 0 ? { accounts } : {}) };
+  // Each engine's login, read from its own store without a turn; an engine that is not in the registry has none.
+  const logins = await collectEngineLogins(config, Object.keys(engines).filter((name) => registry[name]));
+  return { generatedAt, default: config.engines.default, engines, ...(Object.keys(accounts).length > 0 ? { accounts } : {}), logins };
 }

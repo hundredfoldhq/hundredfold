@@ -170,17 +170,14 @@ function ChatPage() {
   const setListOpenFromDrag = useCallback((next: boolean) => {
     setListOpen((prev) => { if (prev === next) return prev; persistListOpen(next); return next })
   }, [persistListOpen])
-  // The rail's section (plan D10): the chat list shows for Chats alone; a page section has no sidebar.
+  // The rail's section (plan D10): the chat list shows for Chats, the consoles list for Consoles; a page is no section.
   const showChatList = useCallback(() => setListOpenFromDrag(true), [setListOpenFromDrag])
   const shellSection = useWorkspaceSection(location, workingSet.split.layout, showChatList)
   useDropGonePluginTabs(workingSet.split.layout, workingSet.split.close)
   const focusedTabId = focusedTab(workingSet.split.layout)?.tabId ?? null
   const tabHost = useMemo(() => ({ focusedTabId, setTabState: workingSet.setTabState }), [focusedTabId, workingSet.setTabState])
   const chatsSection = shellSection.section === CHATS_SECTION
-  const { pick: pickSection } = shellSection
-  // The edge dragged open, from a page section, is the way back to Chats too.
-  const openListFromEdge = useCallback((next: boolean) => { if (next && !chatsSection) pickSection(CHATS_SECTION); else setListOpenFromDrag(next) }, [chatsSection, pickSection, setListOpenFromDrag])
-  // The ribbon's list toggle, from a page section, is the way back to Chats.
+  // The ribbon's toggle folds the sidebar the section shows.
   const toggleSidebar = useCallback(() => toggleWorkspaceSidebar(shellSection, toggleList), [shellSection, toggleList])
   const sessionScrollRef = useRef(new Map<string, number>())
   // Beside the number, never instead of it: an unwindowed transcript restores exactly by `scrollTop`.
@@ -1020,7 +1017,7 @@ function ChatPage() {
             The sibling thread therefore owns the remaining width throughout. */}
         {!viewport.mobile && <div className="group/sidebar hidden h-full shrink-0 lg:flex">
           <NavRibbon listOpen={listOpen && chatsSection} onToggleList={toggleSidebar} />
-          <SidebarColumn open={listOpen && chatsSection} viewport={viewport} onOpenChange={openListFromEdge} onOpenBeside={gridAdd.addPane}>
+          <SidebarColumn open={listOpen && chatsSection} viewport={viewport} onOpenChange={setListOpenFromDrag} onOpenBeside={gridAdd.addPane}>
             <ChatSidebar
               selectedId={selectedId}
               onSelect={handleOpenChat}

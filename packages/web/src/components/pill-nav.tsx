@@ -308,14 +308,15 @@ export function NavRibbon({
         {navItems.map((item) => (
           <Fragment key={item.href}>
           {shell ? (
-            // A page opens or focuses its tab where it was left; the section moves with the pick.
+            // A page opens or focuses its tab where it was left. It is no section: the sidebar and the current
+            // item stay as they are.
             <RibbonRow
               Icon={item.icon}
               label={item.label}
               href={item.href}
               to={item.href === CHATS_SECTION ? item.href : shell.addressOf(item.href)}
               isActive={shell.section === item.href}
-              onClick={item.href === CHATS_SECTION ? onChatIconClick : (event) => { if (!(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) shell.pick(item.href) }}
+              onClick={item.href === CHATS_SECTION ? onChatIconClick : undefined}
             />
           ) : (
             <RibbonRow

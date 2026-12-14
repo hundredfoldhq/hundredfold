@@ -135,10 +135,12 @@ describe('reopening a windowed transcript', () => {
     vp.release()
   })
 
-  it('leaves no anchor on a transcript that is not windowed, which restores by its number', () => {
+  it('names a plain transcript\'s row by its message, which a windowed restore does not take', () => {
     const vp = installVirtualLayout(heightOf, VIEWPORT_H, undefined, EAGER)
     render(<ChatMessages messages={messages.slice(0, 20)} loading={false} />)
-    expect(readAnchorFromDom(document.querySelector<HTMLElement>('.chat-messages-scroll')!)).toBeNull()
+    const anchor = readAnchorFromDom(document.querySelector<HTMLElement>('.chat-messages-scroll')!)
+    expect(anchor?.attribute).toBe('data-message-id')
+    expect(anchor?.key).toMatch(/^m\d+$/)
     vp.release()
   })
 })
