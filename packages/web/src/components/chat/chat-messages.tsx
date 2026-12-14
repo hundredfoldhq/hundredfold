@@ -1074,7 +1074,7 @@ export function ChatMessages({
         <div key={`ex-${exchange.id}`} data-message-id={later.blockId ?? later.messageId}>
           {shouldShowTimestamp(messages, index) && <TimestampDivider label={formatTimestamp(msg.timestamp)} />}
           {!shouldShowTimestamp(messages, index) && index > 0 && (
-            <div className={turnSpacerClass(messages[index - 1].role, 'assistant')} />
+            <div className={turnSpacerClass(messages[index - 1].role, msg.role)} />
           )}
           <div className="assistant-msg-row mb-[var(--space-1)] min-w-0">
             <ExchangeCard exchange={exchange} onPeek={onPeek} arrival={arrival} />

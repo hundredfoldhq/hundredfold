@@ -133,7 +133,7 @@ function PeerTab({ peer, failed, onOpen }: { peer: Peer; failed: boolean; onOpen
     <span className={`inline-flex h-8 min-w-0 max-w-[min(100%,24rem)] items-center gap-1.5 rounded-[var(--radius-sm)] border bg-[var(--surface)] pl-1.5 text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-primary)] shadow-[var(--shadow-subtle)] ${RULE} ${openable ? '' : 'pr-2'}`}>
       <EmployeeAvatar name={peer.employee || peer.name} size={20} fontSize={12} className="bg-[var(--fill-secondary)]" />
       {peer.id
-        ? <SessionLink sessionId={peer.id} fallbackLabel={peer.fallbackName} className="no-underline hover:underline" />
+        ? <SessionLink sessionId={peer.id} fallbackLabel={peer.fallbackName} className="no-underline! hover:underline!" />
         : <span className="min-w-0 truncate">{peer.label}</span>}
       {failed && <AlertTriangle size={12} aria-hidden="true" className="shrink-0 text-[var(--system-red)]" />}
       {openable && (

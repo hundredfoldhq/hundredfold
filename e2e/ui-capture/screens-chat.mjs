@@ -28,19 +28,19 @@ export const CHAT_SCREENS = [
     ready: 'Ask the changelog reviewer for a wording pass',
   },
   {
-    // The message this session sent, scrolled into view: its text under "Messaged session", long ones clipped.
+    // The message this session sent, scrolled into view.
     name: 'chat-session-messages-sent',
-    title: 'Chat with a session-to-session message sent, long text clipped',
+    title: 'Chat with a session-to-session message sent',
     url: (f) => `/?session=${f.sessionMessagesSession}`,
     ready: 'Ask the changelog reviewer for a wording pass',
     prepare: async (page) => {
       // A build before the named row has only the generic line.
-      await page.getByText('Messaged session').or(page.getByText(/another session/)).first().scrollIntoViewIfNeeded()
+      await page.locator('[data-exchange]').or(page.getByText('Messaged session')).or(page.getByText(/another session/)).first().scrollIntoViewIfNeeded()
       await page.waitForTimeout(500)
     },
   },
   {
-    // A follow-up into a delegated session, recorded by the gateway as a dispatch block: the same inline row as the others.
+    // A follow-up into a delegated session, recorded by the gateway as a dispatch block: the same card as the others.
     name: 'chat-session-messages-followup',
     title: 'Chat with a follow-up into a delegated session',
     url: (f) => `/?session=${f.sessionMessagesSession}`,
@@ -52,13 +52,15 @@ export const CHAT_SCREENS = [
     },
   },
   {
-    // The long reply opened in place with Show more; the row stays where it is.
+    // The exchange cards opened, and the long reply opened in place with Show more.
     name: 'chat-session-messages-expanded',
     title: 'Chat with session-to-session messages, long reply expanded',
     url: (f) => `/?session=${f.sessionMessagesSession}`,
     ready: 'Ask the changelog reviewer for a wording pass',
     prepare: async (page) => {
-      // A build before the inline rows has no Show more: the screen is then the click-through it always was.
+      // A build before the exchange cards has no chevron, and one before the inline rows no Show more either.
+      const closed = page.getByRole('button', { name: /^Show the exchange with/ })
+      while (await closed.count()) await closed.first().click()
       const more = page.getByRole('button', { name: 'Show more' })
       while (await more.count()) await more.first().click()
       await page.waitForTimeout(500)
