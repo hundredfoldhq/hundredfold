@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp } from "@/components/ui/icon"
 import { formatClock, formatWhen, schedulePresets, scheduleRefusal } from "@/lib/schedule-time"
 import { PickerRow } from "./picker-shell"
@@ -55,6 +55,7 @@ function dayClass(opts: { time: boolean; picked: boolean; current: boolean; shee
 
 function PresetList(props: Pick<DateTimePickerProps, "sheet" | "testPrefix" | "onCommit" | "onDone" | "max"> & { clock: () => Date }) {
   const { sheet, testPrefix, onCommit, onDone, max, clock } = props
+  const [, refresh] = useState(0)
   const list = schedulePresets(clock()).filter((p) => !scheduleRefusal(p.at, clock(), max))
   if (list.length === 0) return null
   return (
@@ -66,6 +67,9 @@ function PresetList(props: Pick<DateTimePickerProps, "sheet" | "testPrefix" | "o
           label={preset.label}
           trailing={preset.id === "hour" ? <span className="tabular-nums text-[12px] text-[var(--text-tertiary)]">{formatClock(preset.at)}</span> : undefined}
           onSelect={() => {
+            // The list was drawn a while ago: a choice that has gone by since (This evening, once it is evening) is judged by the clock
+            // now, dropped from the list, and not committed.
+            if (scheduleRefusal(preset.at, clock(), max)) return refresh((n) => n + 1)
             onCommit(preset.at.toISOString())
             onDone()
           }}

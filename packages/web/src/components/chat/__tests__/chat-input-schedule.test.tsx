@@ -108,6 +108,22 @@ describe('the chevron beside Send', () => {
     await waitFor(() => expect(document.activeElement).toBe(chevron))
   })
 
+  it('refuses, at confirm, a time that passed while the Schedule picker was open', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 9, 10, 58) })
+    const onSchedule = vi.fn().mockResolvedValue(undefined)
+    render(<ChatInput {...base} onSend={vi.fn()} onSchedule={onSchedule} />)
+    draft('later')
+    fireEvent.click(screen.getByTestId('schedule-chevron'))
+    await screen.findByTestId('schedule-popover')
+    fireEvent.change(screen.getByTestId('schedule-time'), { target: { value: '11:00' } })
+    expect((screen.getByTestId('schedule-confirm') as HTMLButtonElement).disabled).toBe(false)
+    vi.setSystemTime(new Date(2026, 11, 9, 11, 0, 30))
+    fireEvent.click(screen.getByTestId('schedule-confirm'))
+    expect(screen.getByRole('alert').textContent).toBe('That time has passed.')
+    expect(onSchedule).not.toHaveBeenCalled()
+    expect(composer().value).toBe('later')
+  })
+
   it('closes the picker when Attach is pressed', async () => {
     render(<ChatInput {...base} onSend={vi.fn()} onSchedule={vi.fn().mockResolvedValue(undefined)} />)
     draft('later')

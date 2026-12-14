@@ -228,10 +228,16 @@ export function useTaskPickers({
     (key: PickerKey, sheet: boolean): React.ReactNode => {
       if (!detail) return null
       const shared = { detail, sheet, onDone: close, ...(memberCreator ? { memberCreator } : {}) }
-      const dispatchPicker = () => (
+      // From the Start date row (`clearable`), the picker also clears the date: for an armed Todo that one write disarms it, the
+      // same write the rail's Cancel makes.
+      const dispatchPicker = (clearable = false) => (
         <DateTimePicker
           value={detail.scheduledDispatch?.at ?? null}
-          onCommit={(at) => { if (at) commitDispatchLater(at) }}
+          onCommit={(at) => {
+            if (at) commitDispatchLater(at)
+            else if (clearable) void patchField({ startAt: null }).then((saved) => { if (saved) announce("Scheduled dispatch cancelled") })
+          }}
+          {...(clearable ? { clearLabel: "Clear start date" } : {})}
           onDone={close}
           sheet={sheet}
           testPrefix="dispatch"
@@ -249,14 +255,14 @@ export function useTaskPickers({
         labels: () => <LabelsPickerContent {...shared} commit={commitLabels} />,
         // An armed Todo's start date IS its dispatch time: the date-only picker would commit midnight and move the dispatch
         // hours early, so the row opens the dispatch picker (seeded with the armed time, a picked day keeps its time of day).
-        start: () => armedAt(detail) ? dispatchPicker() : <DuePickerContent {...shared} field="startAt" commit={(startAt) => patchField({ startAt })} />,
+        start: () => armedAt(detail) ? dispatchPicker(true) : <DuePickerContent {...shared} field="startAt" commit={(startAt) => patchField({ startAt })} />,
         due: () => <DuePickerContent {...shared} commit={(dueAt) => patchField({ dueAt })} />,
-        dispatchLater: dispatchPicker,
+        dispatchLater: () => dispatchPicker(),
         department: () => <DepartmentPickerContent {...shared} departments={offeredDepartments(departments, detail.workItem.department)} commit={(department) => patchField({ department })} />,
       }
       return renderers[key]()
     },
-    [detail, close, memberCreator, openChildren, openDescendants, transitionTo, patchField, commitAssignee, commitPerson, employees, departments, commitLabels, commitDispatchLater, board],
+    [detail, close, memberCreator, openChildren, openDescendants, transitionTo, patchField, commitAssignee, commitPerson, employees, departments, commitLabels, commitDispatchLater, board, announce],
   )
 
   /** The superimposed row index (law 1): the current value's option row sits

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ApiError, type WorkItemDetailWire, type WorkItemFullWire } from "@/lib/api"
 import TaskPage from "../task-page/task-page"
 import { clearComposerFocusRequests } from "../task-page/composer-focus"
@@ -68,6 +68,8 @@ function renderTask() {
     </QueryClientProvider>,
   )
 }
+
+afterEach(() => { vi.useRealTimers() })
 
 beforeEach(() => {
   clearComposerFocusRequests()
@@ -211,5 +213,65 @@ describe("Dispatch later", () => {
     fireEvent.click(await screen.findByTestId("rail-start"))
     expect(await screen.findByTestId("start-picker")).toBeTruthy()
     expect(screen.queryByTestId("dispatch-picker")).toBeNull()
+  })
+
+  /** The picker sat open past the minute it named: only the clock moves (timers stay real), between the typing and the confirm. */
+  const pickPastTimeAndConfirm = async (confirmId: string, day?: number) => {
+    if (day !== undefined) fireEvent.click(screen.getByTestId(`dispatch-day-${day}`))
+    fireEvent.change(screen.getByTestId("dispatch-time"), { target: { value: "11:00" } })
+    expect((screen.getByTestId(confirmId) as HTMLButtonElement).disabled).toBe(false)
+    vi.setSystemTime(new Date(2026, 11, 9, 11, 0, 30))
+    fireEvent.click(screen.getByTestId(confirmId))
+    expect((await screen.findByRole("alert")).textContent).toBe("That time has passed.")
+    expect(scheduleDispatch).not.toHaveBeenCalled()
+  }
+
+  it("Dispatch later refuses, at confirm, a time that passed while the picker was open", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 9, 10, 58) })
+    getWorkItem.mockResolvedValue(detailOf(full()))
+    renderTask()
+    fireEvent.click(await screen.findByTestId("rail-dispatchLater"))
+    await screen.findByTestId("dispatch-picker")
+    await pickPastTimeAndConfirm("dispatch-confirm")
+  })
+
+  it("Change on an armed Todo refuses, at confirm, a time that passed while the picker was open", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 9, 10, 58) })
+    const at = new Date(2026, 11, 12, 15, 45).toISOString()
+    getWorkItem.mockResolvedValue(detailOf(full({ startAt: at }), { at, by: "operator" }))
+    renderTask()
+    fireEvent.click(await screen.findByTestId("rail-scheduled-dispatch-change"))
+    await screen.findByTestId("dispatch-picker")
+    await pickPastTimeAndConfirm("dispatch-confirm", 9)
+  })
+
+  it("the Start date row of an armed Todo refuses it the same way", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 9, 10, 58) })
+    const at = new Date(2026, 11, 12, 15, 45).toISOString()
+    getWorkItem.mockResolvedValue(detailOf(full({ startAt: at }), { at, by: "operator" }))
+    renderTask()
+    fireEvent.click(await screen.findByTestId("rail-start"))
+    await screen.findByTestId("dispatch-picker")
+    await pickPastTimeAndConfirm("dispatch-confirm", 9)
+  })
+
+  it("clearing the Start date of an armed Todo clears it with the one write that disarms it", async () => {
+    const at = new Date(Date.now() + 3 * 86_400_000).toISOString()
+    getWorkItem.mockResolvedValue(detailOf(full({ startAt: at }), { at, by: "operator" }))
+    updateWorkItem.mockResolvedValue({ workItem: full({ version: 4 }), replayed: false })
+    renderTask()
+    fireEvent.click(await screen.findByTestId("rail-start"))
+    fireEvent.click(await screen.findByTestId("dispatch-clear"))
+    await waitFor(() => expect(updateWorkItem).toHaveBeenCalledWith("TSK-12", expect.objectContaining({ patch: { startAt: null } })))
+    expect(scheduleDispatch).not.toHaveBeenCalled()
+    expect(await screen.findByText("Scheduled dispatch cancelled")).toBeTruthy()
+  })
+
+  it("offers no clear row from Dispatch later itself (Cancel is the rail's)", async () => {
+    getWorkItem.mockResolvedValue(detailOf(full()))
+    renderTask()
+    fireEvent.click(await screen.findByTestId("rail-dispatchLater"))
+    await screen.findByTestId("dispatch-picker")
+    expect(screen.queryByTestId("dispatch-clear")).toBeNull()
   })
 })

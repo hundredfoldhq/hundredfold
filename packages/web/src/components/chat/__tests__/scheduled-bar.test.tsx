@@ -175,4 +175,20 @@ describe('the strip beside the composer, with an edit open', () => {
     fireEvent.click(screen.getByTestId('scheduled-edit-discard'))
     expect(trackEdit).toHaveBeenLastCalledWith('a', null)
   })
+
+  it("the edit's time picker refuses, at confirm, a time that passed while it was open", () => {
+    let now = new Date(2026, 11, 9, 10, 58)
+    render(<ScheduledBar scheduled={scheduledOf([row({ id: 'a' })])} now={() => now} />)
+    fireEvent.click(screen.getByTestId('scheduled-edit'))
+    fireEvent.click(screen.getByTestId('scheduled-edit-when'))
+    fireEvent.click(screen.getByTestId('scheduled-edit-day-9'))
+    fireEvent.change(screen.getByTestId('scheduled-edit-time'), { target: { value: '11:00' } })
+    expect((screen.getByTestId('scheduled-edit-confirm') as HTMLButtonElement).disabled).toBe(false)
+    now = new Date(2026, 11, 9, 11, 0, 30)
+    fireEvent.click(screen.getByTestId('scheduled-edit-confirm'))
+    expect(screen.getByRole('alert').textContent).toBe('That time has passed.')
+    // Nothing was picked: the editor still shows the row's own time and has nothing to save.
+    expect(screen.getAllByTestId('scheduled-edit-picker').length).toBeGreaterThan(0)
+    expect((screen.getByTestId('scheduled-edit-save') as HTMLButtonElement).disabled).toBe(true)
+  })
 })

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 import { DateTimePicker, type DateTimePickerProps } from "../date-time-picker"
 import { PickerPopover } from "../picker-shell"
 
-const local = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min)
+const local = (y: number, m: number, d: number, h = 0, min = 0, sec = 0) => new Date(y, m - 1, d, h, min, sec)
 const NOW = local(2026, 12, 9, 10, 20) // a Wednesday morning
 
 function open(props: Partial<DateTimePickerProps> = {}) {
@@ -195,5 +195,16 @@ describe("DateTimePicker, with a time", () => {
     fireEvent.keyDown(input, { key: "ArrowDown" })
     expect(input.value).toBe("11:45")
     expect(document.activeElement).toBe(input)
+  })
+
+  it("does not commit a quick choice that has gone by since the list was drawn", () => {
+    let clock = local(2026, 12, 9, 16, 59)
+    const { onCommit, onDone } = open({ ...timed, now: () => clock })
+    expect(screen.getByTestId("when-preset-evening")).toBeTruthy()
+    clock = local(2026, 12, 9, 18, 0, 30) // it is evening now: This evening 18:00 is behind us
+    fireEvent.click(screen.getByTestId("when-preset-evening"))
+    expect(onCommit).not.toHaveBeenCalled()
+    expect(onDone).not.toHaveBeenCalled()
+    expect(screen.queryByTestId("when-preset-evening")).toBeNull()
   })
 })
