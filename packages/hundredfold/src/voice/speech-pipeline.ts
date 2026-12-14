@@ -119,6 +119,8 @@ export class SpeechPipeline {
   private held = false;
   /** The reply's own sentences wait while this is set; a holding line still goes out (see `holdReplies`). */
   private repliesHeld = false;
+  /** The segment `drain` is sending now: it goes out whole or is cut, never dropped from under the send. */
+  private sending: Segment | null = null;
   private running = false;
   private closed = false;
   private idleWaiters: Array<() => void> = [];
@@ -196,7 +198,7 @@ export class SpeechPipeline {
    * it was heard. A holding line queued among them stays, and so does a sentence already going out.
    */
   discardQueuedReplies(): boolean {
-    const dropped = this.queue.filter((s) => !s.holding && s.state !== "sent");
+    const dropped = this.queue.filter((s) => !s.holding && s.state !== "sent" && s !== this.sending);
     if (dropped.length === 0 && !this.splitter.hasPending()) return false;
     for (const segment of dropped) {
       segment.state = "cut";
@@ -441,7 +443,12 @@ export class SpeechPipeline {
       const generation = this.generation;
       this.ensureJob(segment);
       if (next) this.ensureJob(next);
-      await this.send(segment, generation);
+      this.sending = segment;
+      try {
+        await this.send(segment, generation);
+      } finally {
+        this.sending = null;
+      }
       if (generation === this.generation) this.queue = this.queue.filter((s) => s !== segment);
     }
   }
