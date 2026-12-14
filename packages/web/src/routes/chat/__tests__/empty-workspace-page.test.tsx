@@ -172,6 +172,36 @@ describe('the empty workspace in the chat page', () => {
       expect(document.querySelector('[data-lone-composer-close]')).toBeNull()
     })
 
+    it('closes the route\'s own composer with Mod+W when it is all there is, to the same place', async () => {
+      sessionIds.splice(0, sessionIds.length)
+      chatTabsMock.tabs = []
+      localStorage.setItem(WORKING_SET_STORAGE_KEY, JSON.stringify({ version: 1, sessionIds: [], focusedId: null, focusHistory: [] }))
+      renderRoute('/')
+      await waitFor(() => expect(document.querySelector('[data-chat-pane-session="new"]')).not.toBeNull())
+      await settle()
+      expect(emptyScreen()).toBeNull()
+
+      modW()
+      await waitFor(() => expect(emptyScreen()).not.toBeNull())
+      expect(mark()).toBe('1')
+      expect(document.querySelector('[data-chat-pane-session]')).toBeNull()
+    })
+
+    it('leaves the route\'s own composer to a phone', async () => {
+      setWidth(390, 844)
+      sessionIds.splice(0, sessionIds.length)
+      chatTabsMock.tabs = []
+      localStorage.setItem(WORKING_SET_STORAGE_KEY, JSON.stringify({ version: 1, sessionIds: [], focusedId: null, focusHistory: [] }))
+      renderRoute('/?new=1')
+      await waitFor(() => expect(document.querySelector('[data-chat-pane-session="new"]')).not.toBeNull())
+      await settle()
+
+      modW()
+      await settle()
+      expect(emptyScreen()).toBeNull()
+      expect(mark()).toBeNull()
+    })
+
     it('closes a lone new chat with Mod+W as well, to the same place', async () => {
       await emptied()
       fireEvent.click(within(emptyScreen()!).getByRole('button', { name: /New chat/ }))

@@ -38,6 +38,21 @@ describe('closing a lone chat from its own title bar in the desktop shell', () =
     expect(layout.root ?? null).toBeNull()
   })
 
+  it('closes a new chat opened from the empty workspace from its own bar, with no second close by the window controls', async () => {
+    localStorage.setItem(WORKING_SET_STORAGE_KEY, JSON.stringify({ version: 1, sessionIds: ['a'], focusedId: 'a', focusHistory: ['a'] }))
+    renderRoute()
+    await waitFor(() => expect(sessionPanes()).toHaveLength(1))
+    fireEvent.click(within(await screen.findByTestId('chat-pane-title-bar')).getByRole('button', { name: /^Close (?!all tabs)/ }))
+    const empty = await waitFor(() => { const node = document.querySelector<HTMLElement>('[data-empty-workspace]'); expect(node).not.toBeNull(); return node! })
+
+    fireEvent.click(within(empty).getByRole('button', { name: /New chat/ }))
+    const bar = await screen.findByTestId('chat-pane-title-bar')
+    expect(document.querySelector('[data-lone-composer-close]')).toBeNull()
+
+    fireEvent.click(within(bar).getByRole('button', { name: /^Close (?!all tabs)/ }))
+    await waitFor(() => expect(document.querySelector('[data-empty-workspace]')).not.toBeNull())
+  })
+
   it('drops the floating page header for the bar the pane draws', async () => {
     localStorage.setItem(WORKING_SET_STORAGE_KEY, JSON.stringify({ version: 1, sessionIds: ['a'], focusedId: 'a', focusHistory: ['a'] }))
     renderRoute()
@@ -45,14 +60,16 @@ describe('closing a lone chat from its own title bar in the desktop shell', () =
     expect(document.querySelector('[data-floating-header]')).toBeNull()
   })
 
-  it('offers no close on a lone new chat, which has nothing to close back to', async () => {
+  it('closes the route\'s own composer, alone in the window, into the empty workspace', async () => {
     sessionIds.splice(0, sessionIds.length)
     chatTabsMock.tabs = []
     localStorage.setItem(WORKING_SET_STORAGE_KEY, JSON.stringify({ version: 1, sessionIds: [], focusedId: null, focusHistory: [] }))
     renderRoute('/')
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Start empty chat' }))[0])
     const bar = await screen.findByTestId('chat-pane-title-bar')
-    expect(within(bar).queryByRole('button', { name: /^Close (?!all tabs)/ })).toBeNull()
+    fireEvent.click(within(bar).getByRole('button', { name: /^Close (?!all tabs)/ }))
+
+    await waitFor(() => expect(document.querySelector('[data-empty-workspace]')).not.toBeNull())
+    expect(document.querySelector('[data-chat-pane-session]')).toBeNull()
   })
 
   describe('a new chat tab', () => {

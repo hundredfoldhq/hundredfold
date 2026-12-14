@@ -784,6 +784,11 @@ function ChatPage() {
     if (selectedIdRef.current || !onChatRouteRef.current) navigate('/', { replace: true })
   }, [chatTabs, emptyWorkspace, gridPicker, navigate, setKeptChat, startComposer])
 
+  // The route's own composer with nothing else open (no chat on the route, no tab in the layout): a wide window
+  // closes it into the empty workspace, as it would the last tab. A phone keeps its composer.
+  const routeComposerAlone = !viewport.mobile && !emptyWorkspace.active && !selectedId && !committedId && !awaitingOpen && !pendingMessage && workingSet.split.layout.root === null
+  const closeRouteComposer = routeComposerAlone ? enterEmptyWorkspace : undefined
+
   const handleRemovePane = useCallback((sessionId: string) => {
     // A pane's own close is the user's, and a pinned tab stays: a deleted session leaves through handleSessionsRemoved.
     if (isPinned(workingSet.split.layout, sessionId)) return
@@ -871,6 +876,7 @@ function ChatPage() {
         // The tab in front of the focused pane, a lone one included (a wide window); the phone and a layout with no pane use the open-chats list.
         const shown = groupTabs ? groupShownTab(groupTabs.tabs, groupTabs.active) : viewport.mobile ? null : focusedTab(workingSet.split.layout)?.tabId ?? null
         if (shown) { if (canCloseTab(workingSet.split.layout, shown)) handleRemovePane(shown) }
+        else if (closeRouteComposer) closeRouteComposer()
         else if (!emptyWorkspace.active && chatTabs.activeIndex >= 0) chatTabs.closeTab(chatTabs.activeIndex)
       } },
       'prev-tab': { action: () => cycleTab(-1) },
@@ -888,7 +894,7 @@ function ChatPage() {
       'tab-9': { action: () => activateTab(8) },
       ...desktopTabBindings({ newTab: handleNewChat, reopenTab: reopenClosedTab, cycleTab, activateTab, tabCount }),
     })
-  }, [reopenClosedTab, tabCount, handleNewChat, navigateSession, cycleEmployee, copyChat, focusedSessionId, handleDeleteSession, showShortcutOverlay, showMoreMenu, chatTabs, toggleSidebar, activateTab, cycleTab, groupTabs, groupShownTab, handleRemovePane, workingSet.split.layout, viewport.mobile, emptyWorkspace.active])
+  }, [reopenClosedTab, tabCount, handleNewChat, navigateSession, cycleEmployee, copyChat, focusedSessionId, handleDeleteSession, showShortcutOverlay, showMoreMenu, chatTabs, toggleSidebar, activateTab, cycleTab, groupTabs, groupShownTab, handleRemovePane, workingSet.split.layout, viewport.mobile, emptyWorkspace.active, closeRouteComposer])
 
   useKeyboardShortcuts(shortcuts)
 
@@ -1176,7 +1182,7 @@ function ChatPage() {
                   initialEmployee: committedId ? undefined : pendingEmployee,
                   onSessionCreated: handleSessionCreated,
                   onNewChatEmployeeChange: (employee) => setPickedEmployee({ paneKey, employee }),
-                  onClose: workingSet.state.focusedId ? () => handleFocusPane(workingSet.state.focusedId as string) : undefined,
+                  onClose: workingSet.state.focusedId ? () => handleFocusPane(workingSet.state.focusedId as string) : closeRouteComposer,
                   viewMode: effectiveViewMode,
                   focusTrigger: paneState.focusTriggerFor(committedId),
                   delegatedActivity: focusedDelegatedActivity,
@@ -1207,7 +1213,8 @@ function ChatPage() {
               </SplitGridContext.Provider>
             )}
             <SplitDropOverlay placement={gridAdd.drop.placement} />
-            {loneComposerClose && !emptyWorkspace.active && !awaitingOpen ? <LoneComposerClose onClose={loneComposerClose} /> : null}
+            {/* Where the panes draw the window's title bar, the composer's own bar carries its close: no second X by the window controls. */}
+            {loneComposerClose && !ownsWindowTitleBar && !emptyWorkspace.active && !awaitingOpen ? <LoneComposerClose onClose={loneComposerClose} /> : null}
           </div>
 
         </div>
