@@ -74,6 +74,7 @@ function LoginRow({ login, now }: { login: EngineLogin; now: number }) {
         <div className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{agoLabel(login.checkedAt, now)}</div>
       </Fact>
       <div className="col-span-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)] [overflow-wrap:anywhere] sm:col-span-4">
+        {login.outOfDate ? <span className="text-[var(--warning-soft-foreground)]">{login.outOfDate} </span> : null}
         {login.detail}
         {needsAction(login.state) ? <span className="font-[var(--weight-medium)] text-[var(--text-primary)]"> Renew: {login.renew}.</span> : null}
       </div>
@@ -86,8 +87,8 @@ function LoginRow({ login, now }: { login: EngineLogin; now: number }) {
  * the gateway's own and each remote host's. Beneath the usage cards: usage is how much is left,
  * this is whether the login will still work.
  */
-export function LoginsSection({ logins, now }: { logins: EngineLogin[] | undefined; now: number }) {
-  if (!logins?.length) return null
+export function LoginsSection({ logins = [], pending = [], now }: { logins: EngineLogin[] | undefined; pending?: string[]; now: number }) {
+  if (logins.length === 0 && pending.length === 0) return null
   return (
     <section className="mt-[var(--space-8)]" aria-labelledby="logins-heading" data-testid="logins-section">
       <h2 id="logins-heading" className="text-[length:var(--text-headline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">
@@ -99,6 +100,11 @@ export function LoginsSection({ logins, now }: { logins: EngineLogin[] | undefin
       {/* A well on the tab's panel, like the usage cards above: surface-secondary, no border or shadow. */}
       <ul className="mt-[var(--space-4)] divide-y divide-[var(--separator)] rounded-[var(--radius-xl)] bg-surface-secondary p-[var(--space-5)]">
         {logins.map((login) => <LoginRow key={login.key} login={login} now={now} />)}
+        {pending.map((host) => (
+          <li key={`pending-${host}`} role="status" data-testid="login-pending" className="py-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
+            Reading the logins on {host}…
+          </li>
+        ))}
       </ul>
     </section>
   )

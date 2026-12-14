@@ -59,7 +59,6 @@ if (residue) {
     if (/^packages\/hundredfold\/template\/migrations\//.test(file)) return "released migration bundle (merge base, byte-identical)";
     if (/^(?:packages\/[^/]+\/)?(?:LICENSE|NOTICE)$/.test(file)) return "licence attribution";
     if (/^packages\/shell\/src-tauri\/gen\//.test(file)) return "generated app project (bundle id and crate names kept)";
-    if (file === "CHANGELOG.md") return "released history";
     if (/\/__tests__\/|\.test\.[cm]?[jt]sx?$/.test(file)) return "test of how an old install is read";
     if (/^docs\/|\.md$/.test(file)) return "documentation of the old names or the attribution";
     return "code that reads the old names";
