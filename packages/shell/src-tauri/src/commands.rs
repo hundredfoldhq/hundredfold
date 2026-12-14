@@ -481,10 +481,19 @@ pub async fn forget(
     // Local removal is the authoritative operation. An unreachable gateway
     // must not retain a keychain credential merely because best-effort remote
     // revocation could not finish.
+    // A failed read only costs the remote revocation; the removal is still attempted.
     let (credential, local_removed) = {
         let (store, origin) = (state.credentials.clone(), origin.clone());
-        blocking(move || Ok((store.get(&origin)?, store.delete(&origin)?))).await?
+        blocking(move || {
+            let credential = store.get(&origin).ok().flatten();
+            Ok((credential, store.delete(&origin)?))
+        })
+        .await?
     };
+    // A stream that read the credential before the removal and registered after the first
+    // close is closed here; one that registers later finds the credential gone and closes
+    // itself (see `open_gateway_stream`).
+    close_origin_streams(&state.streams, &origin);
     let remote_revoked = match credential {
         Some(credential) => revoke_with_credential(&state.client, &origin, &credential).await,
         None => false,

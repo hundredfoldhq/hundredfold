@@ -3,9 +3,11 @@ import { join, resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import { createNativeGatewayProfiles } from "../native-gateway-profiles"
 import {
+  GATEWAY_SETTINGS_FIELDS,
   PROFILE_BOUND_KEYS,
   PROFILE_BOUND_PREFIXES,
   SESSION_BOUND_KEYS,
+  SETTINGS_KEY,
   forgetProfileBoundStorage,
   onGatewayLayoutSwitch,
   reconcileProfileBoundStorage,
@@ -20,6 +22,7 @@ import { TODOS_TAB_LOCATION_KEY } from "@/routes/todos/board/todos-tab-location"
 import { SPLIT_LAYOUT_STORAGE_KEY } from "@/routes/chat/layout/split-layout-storage"
 import { WORKING_SET_STORAGE_KEY } from "@/routes/chat/working-set"
 import { MemoryStorage, bridgeFixture, deferred } from "./native-gateway-fixtures"
+import { DEFAULTS, type HundredfoldSettings } from "../settings"
 
 const TABS = "hundredfold-chat-tabs"
 const SPLIT = SPLIT_LAYOUT_STORAGE_KEY
@@ -208,7 +211,7 @@ describe("what the app really writes", () => {
   it("accounts for every key a storage writer in the app uses", () => {
     // Keys that are the person's, or that already name their gateway, and so stay put on a switch.
     const neutral = [
-      "hundredfold-onboarded", "hundredfold-theme", "hundredfold-settings", "hundredfold-chat-sidebar-width",
+      "hundredfold-theme", "hundredfold-chat-sidebar-width",
       "hundredfold-chat-list-open", "hundredfold-sidebar-focus-mode", "hundredfold-sidebar-older-expanded",
       "hundredfold-sidebar-pinned-expanded", "hundredfold-model-picker-expanded", "hundredfold-board-phone-view",
       "hundredfold-board-show-sub-todos", "hundredfold.chatSendDelivery", "hundredfold:voice-debug",
@@ -225,6 +228,8 @@ describe("what the app really writes", () => {
       (PROFILE_BOUND_KEYS as readonly string[]).includes(literal) ||
       PROFILE_BOUND_PREFIXES.some((prefix) => literal.startsWith(prefix)) ||
       sessionBound.includes(literal) ||
+      // Split field by field: see "the stored display settings".
+      literal === SETTINGS_KEY ||
       neutral.some((key) => literal === key || literal.startsWith(key))
     const root = resolve(__dirname, "../..")
     const files: string[] = []
@@ -249,6 +254,73 @@ describe("what the app really writes", () => {
       }
     }
     expect(unaccounted).toEqual([])
+  })
+})
+
+describe("the stored display settings", () => {
+  const settingsOf = (storage: MemoryStorage) => JSON.parse(storage.getItem(SETTINGS_KEY) ?? "{}") as Partial<HundredfoldSettings>
+  const ALPHA_SETTINGS = {
+    ...DEFAULTS,
+    textScale: 1.1,
+    accentColor: "#336699",
+    companyName: "Alpha Works",
+    portalName: "Alpha",
+    portalSubtitle: "Alpha subtitle",
+    portalEmoji: "🅰️",
+    operatorName: "Alpha Operator",
+    operatorEmoji: "🦊",
+    employeeOverrides: { "alpha-coo": { emoji: "🐙" } },
+  }
+
+  it("never shows one gateway's names under another, and keeps the person's own settings", () => {
+    const storage = seeded()
+    storage.setItem(SETTINGS_KEY, JSON.stringify(ALPHA_SETTINGS))
+    switchProfileBoundStorage(storage, "native:a", "native:b")
+    const onBeta = settingsOf(storage)
+    for (const field of GATEWAY_SETTINGS_FIELDS) expect(onBeta, field).not.toHaveProperty(field)
+    expect(onBeta.textScale).toBe(1.1)
+    expect(onBeta.accentColor).toBe("#336699")
+    expect(storage.getItem(SETTINGS_KEY)).not.toContain("Alpha")
+  })
+
+  it("brings a gateway's names back with it, and the person's latest settings with them", () => {
+    const storage = seeded()
+    storage.setItem(SETTINGS_KEY, JSON.stringify(ALPHA_SETTINGS))
+    switchProfileBoundStorage(storage, "native:a", "native:b")
+    // On beta: its own name arrives, and the person changes the text size.
+    storage.setItem(SETTINGS_KEY, JSON.stringify({ ...settingsOf(storage), portalName: "Beta", textScale: 1.25 }))
+    switchProfileBoundStorage(storage, "native:b", "native:a")
+    const onAlpha = settingsOf(storage)
+    for (const field of GATEWAY_SETTINGS_FIELDS) expect(onAlpha[field], field).toEqual(ALPHA_SETTINGS[field])
+    expect(onAlpha.textScale).toBe(1.25)
+    switchProfileBoundStorage(storage, "native:a", "native:b")
+    expect(settingsOf(storage).portalName).toBe("Beta")
+  })
+
+  it("drops a removed gateway's names with it", () => {
+    const storage = seeded()
+    storage.setItem(SETTINGS_KEY, JSON.stringify(ALPHA_SETTINGS))
+    switchProfileBoundStorage(storage, "native:a", "native:b")
+    forgetProfileBoundStorage(storage, "native:a")
+    const everything = Array.from({ length: storage.length }, (_, index) => {
+      const key = storage.key(index)!
+      return `${key}=${storage.getItem(key)}`
+    }).join("\n")
+    expect(everything).not.toContain("Alpha")
+  })
+
+  it("does not carry settings it cannot read to the next gateway", () => {
+    const storage = seeded()
+    storage.setItem(SETTINGS_KEY, "{not json")
+    switchProfileBoundStorage(storage, "native:a", "native:b")
+    expect(storage.getItem(SETTINGS_KEY)).toBeNull()
+  })
+
+  it("puts every settings field on one side: the gateway's or the person's", () => {
+    // The person's: how this screen reads, whichever gateway is open.
+    const person = ["accentColor", "iconBgHidden", "emojiOnly", "language", "textScale"]
+    const gateway: readonly string[] = GATEWAY_SETTINGS_FIELDS
+    expect([...person, ...gateway].sort()).toEqual(Object.keys(DEFAULTS).sort())
   })
 })
 
@@ -334,5 +406,35 @@ describe("quick successive switches", () => {
     expect(JSON.parse(storage.getItem(`hundredfold.native.gateway-layout:${alpha.id}`)!)[TABS]).toBe('["a-tab"]')
     expect(JSON.parse(storage.getItem(`hundredfold.native.gateway-layout:${beta.id}`)!)[TABS]).toBe('["b-tab"]')
     expect(storage.getItem(TABS)).toBeNull()
+  })
+
+  it("end on the gateway picked last, even when it is the one being left", async () => {
+    const storage = new MemoryStorage()
+    const { bridge } = bridgeFixture()
+    const gate = deferred<void>()
+    const profiles = createNativeGatewayProfiles({
+      bridge,
+      storage,
+      beforeCommit: async ({ from, to }) => {
+        if (to?.endsWith(":7780")) await gate.promise
+        switchProfileBoundStorage(storage, from, to)
+      },
+      forgetProfile: (id) => forgetProfileBoundStorage(storage, id),
+    })
+    const alpha = await profiles.pair("http://127.0.0.1:7779", "alpha", { activate: true })
+    const beta = await profiles.pair("http://127.0.0.1:7780", "beta")
+    storage.setItem(TABS, '["a-tab"]')
+
+    // Beta is picked, then alpha again while the switch to beta is still under way.
+    const toBeta = profiles.select(beta.id)
+    const backToAlpha = profiles.select(alpha.id)
+    gate.resolve()
+    await Promise.allSettled([toBeta, backToAlpha])
+
+    expect(profiles.snapshot().activeId).toBe(alpha.id)
+    expect(storage.getItem(TABS)).toBe('["a-tab"]')
+    // Settled on alpha, picking it again changes nothing.
+    await profiles.select(alpha.id)
+    expect(profiles.snapshot().activeId).toBe(alpha.id)
   })
 })

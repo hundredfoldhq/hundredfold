@@ -66,25 +66,76 @@ pub async fn put_off_runtime(
 /// and key exchange per call). Reads are answered from memory after the first; a write or a
 /// removal goes to the OS first and is remembered only once it has succeeded, so what is
 /// remembered never claims more than the OS holds. A call that fails is never remembered.
+///
+/// A read that misses goes to the OS without holding the lock, so a write may land while it
+/// is out. Every write moves the entry's generation on, before and after its OS call, and a
+/// read is remembered only if the generation it started under is still current: a read that
+/// overlapped a write is returned to its caller but never replaces what the write left.
+/// Writes are serialised, so the order they are remembered in is the order the OS saw.
+///
 /// The shell is the only writer of its entries, so nothing else changes them under it. The
 /// memory holds the same credentials the process already reads per request, for its life.
 pub struct CachedStore {
     inner: SharedCredentialStore,
-    seen: Mutex<HashMap<String, Option<GatewayCredential>>>,
+    seen: Mutex<Seen>,
+    writes: Mutex<()>,
+}
+
+#[derive(Default)]
+struct Seen {
+    values: HashMap<String, Option<GatewayCredential>>,
+    generations: HashMap<String, u64>,
+}
+
+impl Seen {
+    fn generation(&self, key: &str) -> u64 {
+        self.generations.get(key).copied().unwrap_or(0)
+    }
+
+    /// Forgets the entry and invalidates any read that is out.
+    fn invalidate(&mut self, key: &str) {
+        self.values.remove(key);
+        *self.generations.entry(key.to_owned()).or_insert(0) += 1;
+    }
 }
 
 impl CachedStore {
     pub fn new(inner: SharedCredentialStore) -> Self {
         Self {
             inner,
-            seen: Mutex::new(HashMap::new()),
+            seen: Mutex::new(Seen::default()),
+            writes: Mutex::new(()),
         }
     }
 
-    fn remember(&self, origin: &CanonicalOrigin, value: Option<GatewayCredential>) {
-        if let Ok(mut seen) = self.seen.lock() {
-            seen.insert(account(origin), value);
+    fn seen(&self) -> Result<std::sync::MutexGuard<'_, Seen>, NativeError> {
+        self.seen
+            .lock()
+            .map_err(|_| NativeError::credential_store())
+    }
+
+    /// Runs one write against the OS. Whatever it returns, the entry is invalidated before
+    /// and after, so no read that overlapped it is remembered; on success the written value
+    /// is remembered.
+    fn write<T>(
+        &self,
+        origin: &CanonicalOrigin,
+        call: impl FnOnce() -> Result<T, NativeError>,
+        remembered: Option<GatewayCredential>,
+    ) -> Result<T, NativeError> {
+        let _serial = self
+            .writes
+            .lock()
+            .map_err(|_| NativeError::credential_store())?;
+        let key = account(origin);
+        self.seen()?.invalidate(&key);
+        let result = call();
+        let mut seen = self.seen()?;
+        seen.invalidate(&key);
+        if result.is_ok() {
+            seen.values.insert(key, remembered);
         }
+        result
     }
 }
 
@@ -94,16 +145,19 @@ impl CredentialStore for CachedStore {
     }
 
     fn get(&self, origin: &CanonicalOrigin) -> Result<Option<GatewayCredential>, NativeError> {
-        if let Some(held) = self
-            .seen
-            .lock()
-            .map_err(|_| NativeError::credential_store())?
-            .get(&account(origin))
-        {
-            return Ok(held.clone());
-        }
+        let key = account(origin);
+        let started = {
+            let seen = self.seen()?;
+            if let Some(held) = seen.values.get(&key) {
+                return Ok(held.clone());
+            }
+            seen.generation(&key)
+        };
         let read = self.inner.get(origin)?;
-        self.remember(origin, read.clone());
+        let mut seen = self.seen()?;
+        if seen.generation(&key) == started {
+            seen.values.insert(key, read.clone());
+        }
         Ok(read)
     }
 
@@ -112,22 +166,15 @@ impl CredentialStore for CachedStore {
         origin: &CanonicalOrigin,
         credential: &GatewayCredential,
     ) -> Result<(), NativeError> {
-        // A write that may have half landed leaves nothing remembered: the next read asks the OS.
-        if let Ok(mut seen) = self.seen.lock() {
-            seen.remove(&account(origin));
-        }
-        self.inner.put(origin, credential)?;
-        self.remember(origin, Some(credential.clone()));
-        Ok(())
+        self.write(
+            origin,
+            || self.inner.put(origin, credential),
+            Some(credential.clone()),
+        )
     }
 
     fn delete(&self, origin: &CanonicalOrigin) -> Result<bool, NativeError> {
-        if let Ok(mut seen) = self.seen.lock() {
-            seen.remove(&account(origin));
-        }
-        let removed = self.inner.delete(origin)?;
-        self.remember(origin, None);
-        Ok(removed)
+        self.write(origin, || self.inner.delete(origin), None)
     }
 }
 
@@ -573,6 +620,91 @@ mod tests {
         assert!(selected.store.put(&origin, &credential).is_err());
         os.refusing.store(false, Ordering::SeqCst);
         assert!(selected.store.get(&origin).unwrap().is_none());
+    }
+
+    /// An OS store whose reads stop after reading, until the test lets them go: a read that
+    /// is out while a write lands, without timing guesses.
+    struct HeldReadStore {
+        inner: SessionCredentialStore,
+        read_done: std::sync::Mutex<std::sync::mpsc::Sender<()>>,
+        release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+        holding: AtomicBool,
+    }
+
+    impl CredentialStore for HeldReadStore {
+        fn get(
+            &self,
+            origin: &CanonicalOrigin,
+        ) -> Result<Option<GatewayCredential>, crate::commands::NativeError> {
+            let read = self.inner.get(origin);
+            if self.holding.swap(false, Ordering::SeqCst) {
+                self.read_done.lock().unwrap().send(()).unwrap();
+                self.release.lock().unwrap().recv().unwrap();
+            }
+            read
+        }
+        fn put(
+            &self,
+            origin: &CanonicalOrigin,
+            credential: &GatewayCredential,
+        ) -> Result<(), crate::commands::NativeError> {
+            self.inner.put(origin, credential)
+        }
+        fn delete(&self, origin: &CanonicalOrigin) -> Result<bool, crate::commands::NativeError> {
+            self.inner.delete(origin)
+        }
+    }
+
+    /// Starts a read through the cache that has read the OS's old value and is held there,
+    /// runs `write` while it is out, then lets the read finish.
+    fn write_while_a_read_is_out(
+        write: impl FnOnce(&SharedCredentialStore, &CanonicalOrigin),
+    ) -> (SharedCredentialStore, CanonicalOrigin) {
+        let (read_done_tx, read_done) = std::sync::mpsc::channel();
+        let (release, release_rx) = std::sync::mpsc::channel();
+        let os = Arc::new(HeldReadStore {
+            inner: SessionCredentialStore::default(),
+            read_done: std::sync::Mutex::new(read_done_tx),
+            release: std::sync::Mutex::new(release_rx),
+            holding: AtomicBool::new(true),
+        });
+        let (origin, credential) = sample();
+        os.inner.put(&origin, &credential).unwrap();
+        let cached: SharedCredentialStore =
+            Arc::new(super::CachedStore::new(os as SharedCredentialStore));
+        let reader = {
+            let (cached, origin) = (cached.clone(), origin.clone());
+            std::thread::spawn(move || cached.get(&origin).unwrap())
+        };
+        read_done.recv().unwrap();
+        write(&cached, &origin);
+        release.send(()).unwrap();
+        // The overlapping read still answers its own caller with what it read.
+        assert_eq!(reader.join().unwrap().unwrap().cookie_header, "auth=sample");
+        (cached, origin)
+    }
+
+    #[test]
+    fn a_read_that_overlapped_a_removal_does_not_bring_the_credential_back() {
+        let (cached, origin) = write_while_a_read_is_out(|cached, origin| {
+            assert!(cached.delete(origin).unwrap());
+        });
+        assert!(cached.get(&origin).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_read_that_overlapped_a_re_pairing_does_not_bring_the_old_cookie_back() {
+        let (cached, origin) = write_while_a_read_is_out(|cached, origin| {
+            let fresh = GatewayCredential {
+                cookie_header: "auth=fresh".into(),
+                device_id: "device".into(),
+            };
+            cached.put(origin, &fresh).unwrap();
+        });
+        assert_eq!(
+            cached.get(&origin).unwrap().unwrap().cookie_header,
+            "auth=fresh"
+        );
     }
 
     #[test]

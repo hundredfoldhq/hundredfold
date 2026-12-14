@@ -91,6 +91,9 @@ export class NativeGatewayProfiles {
   #durable: Promise<void> = Promise.resolve()
   /** Changes of the active gateway wait for the one before, so each hands over the layout of the gateway that is open by then. */
   #changes: Promise<unknown> = Promise.resolve()
+  /** Changes queued and not yet settled, and the gateway the latest of them makes active. */
+  #queued = 0
+  #queuedTarget: string | undefined
 
   constructor(private readonly options: NativeGatewayProfilesOptions) {
     const stored = loadNativeGatewayProfiles(options.storage)
@@ -140,7 +143,9 @@ export class NativeGatewayProfiles {
   }
 
   async select(id: string): Promise<void> {
-    if (id === this.#snapshot.activeId) return
+    // Already where the queue ends. Compared with the last change queued rather than the active
+    // gateway: picking A again while a switch to B is still running has to come back to A.
+    if (id === this.#endOfQueue()) return
     const profile = this.#profile(id)
     this.#update({ ...this.#snapshot, status: "switching", switchingProfileId: id, failedProfileId: undefined, error: undefined, notice: undefined })
     // The generation this selection created, taken before any await: a later
@@ -341,9 +346,20 @@ export class NativeGatewayProfiles {
 
   /** Makes `activeId` the active workspace and resolves with the generation that made it so. Changes run one at a time. */
   #commit(activeId: string | undefined, activeReachable = activeId !== undefined): Promise<number> {
-    const run = this.#changes.then(() => this.#commitNow(activeId, activeReachable))
+    this.#queued += 1
+    this.#queuedTarget = activeId
+    const run = this.#changes
+      .then(() => this.#commitNow(activeId, activeReachable))
+      .finally(() => {
+        this.#queued -= 1
+      })
     this.#changes = run.catch(() => {})
     return run
+  }
+
+  /** The gateway that will be active once every queued change has run. */
+  #endOfQueue(): string | undefined {
+    return this.#queued > 0 ? this.#queuedTarget : this.#snapshot.activeId
   }
 
   async #commitNow(activeId: string | undefined, activeReachable: boolean): Promise<number> {

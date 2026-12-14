@@ -4,7 +4,9 @@
  * Every paired gateway is opened by the same bundled page, so they share one
  * `localStorage`. What that storage holds about a gateway (its open tabs and
  * split layout, read positions, drafts of notes, which sections are folded)
- * names sessions and Todos of that gateway and means nothing under another.
+ * names sessions and Todos of that gateway and means nothing under another. The stored
+ * display settings carry the gateway's identity too (its name, its COO's and operator's
+ * names), and those fields of them are handed over the same way.
  *
  * The live keys always belong to the active gateway. Switching moves them into
  * a stash held under the outgoing gateway's own key and brings the incoming
@@ -42,6 +44,8 @@ export const PROFILE_BOUND_KEYS = [
   "hundredfold-todos-tab-location",
   "hundredfold-board-filters",
   "hundredfold-command-recent",
+  // Whether this gateway has been through onboarding: another gateway may not have.
+  "hundredfold-onboarded",
 ] as const
 
 export const PROFILE_BOUND_PREFIXES = [
@@ -52,6 +56,24 @@ export const PROFILE_BOUND_PREFIXES = [
   // A plugin is served by the gateway, and so is what it remembers.
   "hundredfold.plugin.",
 ] as const
+
+/**
+ * One stored key holds the person's display settings and the gateway's identity together. These fields of
+ * it come from the gateway (its name, its COO's and operator's names, overrides keyed by its employees) and
+ * are stashed with the gateway; the rest (text size, accent, language, emoji style) stays the person's.
+ */
+export const SETTINGS_KEY = "hundredfold-settings"
+export const GATEWAY_SETTINGS_FIELDS = [
+  "companyName",
+  "portalName",
+  "portalSubtitle",
+  "portalEmoji",
+  "operatorName",
+  "operatorEmoji",
+  "employeeOverrides",
+] as const
+/** Where a stash keeps the gateway's settings fields. Never a live key. */
+const STASHED_SETTINGS = `${SETTINGS_KEY}#gateway`
 
 /** Session-scoped keys that name gateway content too. Cleared, never stashed: they end with the window anyway. */
 export const SESSION_BOUND_KEYS = ["hundredfold-board-tree-open"] as const
@@ -82,7 +104,7 @@ function readStash(storage: Storage, profileId: string): StashedState {
     const state: StashedState = {}
     for (const [key, value] of Object.entries(parsed)) {
       // A stash restores only what is profile-bound, so a hand-edited one cannot write anything else.
-      if (typeof value === "string" && isProfileBound(key)) state[key] = value
+      if (typeof value === "string" && (isProfileBound(key) || key === STASHED_SETTINGS)) state[key] = value
     }
     return state
   } catch {
@@ -135,7 +157,7 @@ export function switchProfileBoundStorage(storage: Storage, from: string | undef
   announceSwitch()
 }
 
-/** Every live profile-bound key and its value, removed from storage. */
+/** Every live profile-bound key and its value, and the gateway's settings fields, removed from storage. */
 function takeLiveKeys(storage: Storage): StashedState {
   const live: StashedState = {}
   for (const key of storedKeys(storage)) {
@@ -144,7 +166,64 @@ function takeLiveKeys(storage: Storage): StashedState {
     if (value !== null) live[key] = value
     storage.removeItem(key)
   }
+  const settings = takeGatewaySettings(storage)
+  if (settings !== undefined) live[STASHED_SETTINGS] = settings
   return live
+}
+
+function readSettingsObject(storage: Storage): Record<string, unknown> | undefined {
+  try {
+    const parsed: unknown = JSON.parse(storage.getItem(SETTINGS_KEY) ?? "{}")
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The gateway's fields of the stored settings, removed from them, as JSON; undefined when there are none.
+ * Settings that cannot be read are dropped whole: they may hold the gateway's name, and the defaults
+ * are what a fresh install shows.
+ */
+function takeGatewaySettings(storage: Storage): string | undefined {
+  const settings = readSettingsObject(storage)
+  if (!settings) {
+    storage.removeItem(SETTINGS_KEY)
+    return undefined
+  }
+  const taken: Record<string, unknown> = {}
+  for (const field of GATEWAY_SETTINGS_FIELDS) {
+    if (!(field in settings)) continue
+    taken[field] = settings[field]
+    delete settings[field]
+  }
+  if (Object.keys(taken).length === 0) return undefined
+  try {
+    storage.setItem(SETTINGS_KEY, JSON.stringify(settings))
+  } catch {
+    storage.removeItem(SETTINGS_KEY)
+  }
+  return JSON.stringify(taken)
+}
+
+/** Put a gateway's stashed settings fields back into the stored settings, leaving the person's as they are. */
+function restoreGatewaySettings(storage: Storage, stashed: string): void {
+  let taken: unknown
+  try {
+    taken = JSON.parse(stashed)
+  } catch {
+    return
+  }
+  if (typeof taken !== "object" || taken === null || Array.isArray(taken)) return
+  const settings = readSettingsObject(storage) ?? {}
+  for (const field of GATEWAY_SETTINGS_FIELDS) {
+    if (field in taken) settings[field] = (taken as Record<string, unknown>)[field]
+  }
+  try {
+    storage.setItem(SETTINGS_KEY, JSON.stringify(settings))
+  } catch {
+    // Nothing to restore into; the gateway's own names come back from it once it answers.
+  }
 }
 
 function stashLiveKeys(storage: Storage, profileId: string, live: StashedState): void {
@@ -158,6 +237,10 @@ function stashLiveKeys(storage: Storage, profileId: string, live: StashedState):
 
 function restoreStash(storage: Storage, profileId: string): void {
   for (const [key, value] of Object.entries(readStash(storage, profileId))) {
+    if (key === STASHED_SETTINGS) {
+      restoreGatewaySettings(storage, value)
+      continue
+    }
     try {
       storage.setItem(key, value)
     } catch {
