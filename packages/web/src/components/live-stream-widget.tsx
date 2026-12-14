@@ -19,9 +19,9 @@ const LEVEL_STYLE: Record<string, { tone: string; label: string; word: string }>
 
 function formatTime(ts: string): string {
   if (!ts) return ""
-  // Already formatted as "2026-03-07 12:00:00", show just the time portion
-  const parts = ts.split(" ")
-  return parts.length > 1 ? parts[1] : ts
+  // "2026-12-14T06:01:57.126Z" or "2026-03-07 12:00:00": show the time of day, to the second.
+  const time = ts.split(/T|\s+/)[1]
+  return time ? time.slice(0, 8) : ts
 }
 
 function formatCopyLine(entry: ParsedLogEntry): string {

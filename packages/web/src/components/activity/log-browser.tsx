@@ -39,8 +39,8 @@ const PILLS: { key: FilterKey; label: string }[] = [
 ]
 
 export function parseLogLine(raw: string, index: number): ParsedLogEntry {
-  // Expected format: "2026-03-07 12:00:00 [INFO] message here"
-  const match = raw.match(/^(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})\s+\[(\w+)\]\s*(.*)$/)
+  // "2026-12-14T06:01:57.126Z [INFO] message" (the gateway's ISO form) or "2026-03-07 12:00:00 [INFO] message".
+  const match = raw.match(/^(\d{4}-\d{2}-\d{2}(?:T|\s+)\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?)\s+\[(\w+)\]\s*(.*)$/)
   if (match) {
     return {
       id: `log-${index}`,
