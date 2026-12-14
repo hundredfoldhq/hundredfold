@@ -7,6 +7,7 @@ import { SessionRowMenu, SESSION_MENU_CONTENT_CLASS, SESSION_MENU_ITEM_CLASS, SE
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import type { Session } from '@/components/chat/session-signals'
 import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
+import { isTerminalSession } from '@/lib/terminal-session'
 import { openExternal } from '@/platform'
 import type { ViewMode } from '@/lib/view-mode'
 
@@ -116,7 +117,7 @@ function PaneMenuContent({ title, session, actions, onRenamed, onStartRename }: 
       onStop={() => actions.stop(session.id)}
       onCopyId={() => actions.copyId(session.id)}
       beforeDelete={<PaneDeveloperItems session={session} actions={actions} />}
-      onDelete={() => { if (window.confirm('Delete this session?')) actions.delete(session.id) }}
+      onDelete={() => { if (window.confirm('Delete this session?')) actions.delete(session.id, { console: isTerminalSession(session) }) }}
     />
   )
 }

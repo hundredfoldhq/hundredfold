@@ -49,6 +49,18 @@ export interface PaneTitleDrag {
 export const PaneTabsContext = createContext<PaneTabsBinding | null>(null)
 
 /**
+ * The layout's tab actions by tab id, for what sits outside the panes and acts on a tab by its id (the consoles
+ * list's rows): the same actions a tab's own menu offers, or null for a tab the layout does not hold. The page
+ * provides it, on the desktop and the phone alike.
+ */
+export const LayoutTabActionsContext = createContext<((tabId: string) => PaneTabActions | null) | null>(null)
+
+/** The actions of the layout's tab for `tabId`, or null when it has none open (or nothing provides the layout). */
+export function useLayoutTabActions(tabId: string): PaneTabActions | null {
+  return useContext(LayoutTabActionsContext)?.(tabId) ?? null
+}
+
+/**
  * The layout tab a pane renders, when that is not its session: a new chat's composer has no session
  * yet, but its tab id finds its strip and the document shown over it. Null everywhere else, where the
  * pane's session id is its tab id.
