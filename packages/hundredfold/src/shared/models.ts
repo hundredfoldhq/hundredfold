@@ -434,6 +434,12 @@ export function invalidateModelRegistry(): void {
   cached = null;
 }
 
+/** Drop the cached registry when a CLI has appeared or gone since it was built, so `available` is what is installed now. */
+export function syncInstalledEngines(config: HundredfoldConfig): void {
+  const registry = getModelRegistry(config);
+  if (ENGINE_NAMES.some((name) => registry[name] !== undefined && registry[name].available !== engineAvailable(config, name))) invalidateModelRegistry();
+}
+
 /** Resolve the registry (cached). Pass the current config; cache is keyed by
  *  invalidation, not by config identity — call invalidateModelRegistry() to refresh. */
 export function getModelRegistry(config: HundredfoldConfig): ModelRegistry {

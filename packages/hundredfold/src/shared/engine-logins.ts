@@ -8,7 +8,7 @@ import { readMacosKeychainCredentials } from "./claude-models.js";
 import { activeClaudeAuthOutage, CLAUDE_REFRESH_EXPIRY_WARNING_MS, LOCAL_CLAUDE_AUTH_SCOPE } from "./claude-auth-outage.js";
 import { claudeKeychainService, type ClaudeProfile } from "./claude-profile.js";
 import { fallbackEngines } from "./engine-limits-configured.js";
-import { engineAvailable, engineBinaries, isKnownEngine } from "./models.js";
+import { engineAvailable, engineBinaries, engineSupportsRemote, isKnownEngine, REMOTE_ENGINE_NAMES } from "./models.js";
 import { readEngineHealth, type EngineHealthReading } from "./engine-health.js";
 import { DEFAULT_CLAUDE_ACCOUNT } from "./engine-account.js";
 import { rosterClaudeAccounts, rosterEmployees, type ClaudeAccountInfo } from "./engine-limits-accounts.js";
@@ -185,7 +185,10 @@ export function remoteClaudeLogin(
   unread: string = UNREACHABLE,
 ): EngineLogin {
   const base = { key: info.key, engine: "claude", account: info.remote?.configDir ? info.label : "default", host, location: "remote" as const, checkedAt: now.toISOString(), renew: claudeRenew(host, info.remote?.configDir, true) };
-  if (!facts) return { ...base, auth: "unknown", state: "unknown", detail: unread };
+  if (!facts) {
+    const seen = info.remote ? signedInBefore(info.remote.destination, (last) => last.claude[info.remote!.configDir ?? ""]?.found === true) : {};
+    return { ...base, ...seen, auth: "unknown", state: "unknown", detail: unread };
+  }
   // No credentials file is not "signed out": a remote session may authenticate by an environment token, which cannot be read from here.
   if (!facts.found) return refusedByLedger({ ...base, auth: "unknown", state: "unknown", detail: "No Claude credentials file on the host. Claude Code may authenticate there by an environment token, which is not read from here." }, claudeOutageScope(info));
   // The same verdict the local reader reaches, from the same classifier; the host reported presence, never the secrets.
@@ -387,19 +390,20 @@ let remoteReader: RemoteLoginReader | undefined;
 
 export function registerRemoteLoginReader(reader: RemoteLoginReader | undefined): void {
   remoteReader = reader;
-  lastInstalled.clear();
+  lastAnswers.clear();
 }
 
-/** What each host last said it has installed, so a host that stops answering does not take its engines with it. */
-const lastInstalled = new Map<string, readonly string[]>();
+/** What each host last answered, so one that stops answering does not take its engines with it. */
+const lastAnswers = new Map<string, RemoteLoginFacts>();
 
 interface RemoteHost { destination: string; host: string; /** The engines employees there can put a turn on. */ runs: Set<string> }
 
-/** The engines an employee's turns can land on: its own, and those of its chain or the one it inherits. */
+/** The engines an employee's turns can land on a remote host with: its own, and those of its chain (or the one it
+ *  inherits) that can run there. A chain link with no remote support is never handed a remote employee's work. */
 function enginesRunBy(employee: Employee, config: HundredfoldConfig): Set<string> {
   const engine = employee.engine ?? config.engines.default;
   const inherited = (config.engines as unknown as Record<string, { fallback?: unknown } | undefined>)[engine]?.fallback;
-  return new Set([engine, ...fallbackEngines(employee.fallback ?? inherited)]);
+  return new Set([engine, ...[...fallbackEngines(employee.fallback ?? inherited)].filter(engineSupportsRemote)]);
 }
 
 /** Every host employees run on, with what they run there. A declared remote Claude account is a host claude runs on. */
@@ -453,12 +457,29 @@ function remoteFactsOf(c: Collection, destination: string): RemoteLoginFacts | u
 
 /** What the host has installed, as it says now or said last; undefined when it has never said. */
 function installedOn(c: Collection, destination: string): readonly string[] | undefined {
-  return remoteFactsOf(c, destination)?.installed ?? lastInstalled.get(destination);
+  return remoteFactsOf(c, destination)?.installed ?? lastAnswers.get(destination)?.installed;
 }
 
-/** Whether the host has the engine. A host that has never said counts as having what employees run there. */
+/** Whether the host has the engine. A host that has never said counts as having what employees run there. An engine
+ *  with no remote support counts only where an employee there is set to it: nothing else reaches it on that host. */
 function hostHas(c: Collection, host: RemoteHost, engine: string): boolean {
+  if (!engineSupportsRemote(engine) && !host.runs.has(engine)) return false;
   return installedOn(c, host.destination)?.includes(engine) ?? host.runs.has(engine);
+}
+
+/** The sign-in the host's last answer showed, kept for the reading where it gives none. */
+function signedInBefore(destination: string, found: (facts: RemoteLoginFacts) => boolean): { signedIn?: true } {
+  const facts = lastAnswers.get(destination);
+  return facts && found(facts) ? SIGNED_IN : {};
+}
+
+/**
+ * The engines a remote host employees run on has, or may have: a host that has
+ * not been read rules nothing out. Reads what is already known; asks no host.
+ */
+export function enginesOnRemoteHosts(config: HundredfoldConfig, employees: Iterable<Employee>): Set<string> {
+  const hosts = remoteHostsOf(config, [...employees], []);
+  return new Set(REMOTE_ENGINE_NAMES.filter((engine) => hosts.some((host) => lastAnswers.get(host.destination)?.installed?.includes(engine) ?? true)));
 }
 
 /** The hosts whose login of `engine` is listed: those that have it and either run it or are the only place it is. */
@@ -559,7 +580,7 @@ function codexLogins(c: Collection): EngineLogin[] {
       key: remoteLoginKey("codex", target.destination), engine: "codex", account: "codex", host: target.host, location: "remote",
       checkedAt: c.now.toISOString(), renew: renewFor("codex", target.host),
       ...(facts ? codexLoginVerdict(facts) : { auth: "unknown" as const, state: "unknown" as const, detail: unreadReason(c, target.destination) }),
-      ...(facts?.found ? SIGNED_IN : {}),
+      ...(facts ? (facts.found ? SIGNED_IN : {}) : signedInBefore(target.destination, (last) => last.codex?.found === true)),
     });
   });
   return [...local, ...remote];
@@ -571,7 +592,10 @@ function opencodeAllLogins(c: Collection): EngineLogin[] {
     const facts = remoteFactsOf(c, target.destination)?.opencode;
     out.push(...(facts
       ? opencodeLogins(facts, target.host, target, c)
-      : [genericLogin({ engine: "opencode", host: target.host, location: "remote", key: remoteLoginKey("opencode", target.destination), detail: unreadReason(c, target.destination) }, c.now)]));
+      : [{
+        ...genericLogin({ engine: "opencode", host: target.host, location: "remote", key: remoteLoginKey("opencode", target.destination), detail: unreadReason(c, target.destination) }, c.now),
+        ...signedInBefore(target.destination, (last) => (last.opencode?.length ?? 0) > 0),
+      }]));
   }
   return out;
 }
@@ -592,9 +616,12 @@ export interface EngineLoginReading {
   installed: Set<string>;
 }
 
-function rememberInstalled(remote: Collection["remote"]): void {
+/** Kept per field: a reading that did not ask about an engine's login leaves what was known of it. */
+function rememberAnswers(remote: Collection["remote"]): void {
   for (const [destination, facts] of remote) {
-    if (typeof facts === "object" && facts.installed) lastInstalled.set(destination, facts.installed);
+    if (typeof facts !== "object") continue;
+    const before = lastAnswers.get(destination);
+    lastAnswers.set(destination, { ...before, ...facts, claude: { ...before?.claude, ...facts.claude } });
   }
 }
 
@@ -609,7 +636,7 @@ async function collectionFor(config: HundredfoldConfig, engines: readonly string
     hosts: remoteHostsOf(config, employees, claudeAccounts),
   };
   const remote = await readRemoteHosts(remoteRequests(partial, engines));
-  rememberInstalled(remote);
+  rememberAnswers(remote);
   return { now, env: options.env ?? env, health: options.health ?? readEngineHealth(now), local: hostName(), ...partial, remote };
 }
 

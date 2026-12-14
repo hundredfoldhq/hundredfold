@@ -99,6 +99,17 @@ describe("shownEngineNames", () => {
     })).toEqual(["claude", "codex", "grok", "opencode"]);
   });
 
+  it("does not take opencode's metered estimate as a sign-in", () => {
+    expect(shown({ readings: { opencode: snapshot("opencode") } }, [])).toEqual(["claude"]);
+  });
+
+  it("takes a declared opencode account whose key is set as a sign-in", () => {
+    const account = response(["opencode"], { opencode: ["opencode:extra"] });
+    Object.assign(account.accounts!.opencode![0]!, { keySet: true });
+    const scoped = scopeEngineLimitsToConfigured(account, blocks, [], EVERY);
+    expect(Object.keys(scoped.engines)).toEqual(["opencode"]);
+  });
+
   it("shows an engine in use whatever its login says, through a fallback chain too", () => {
     expect(shown({}, [employee({ fallback: [{ engine: "codex" }] })])).toEqual(["claude", "codex"]);
   });

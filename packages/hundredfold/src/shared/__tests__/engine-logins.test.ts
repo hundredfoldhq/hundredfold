@@ -24,6 +24,7 @@ import {
   codexFactsFromAuthJson,
   codexLoginVerdict,
   collectEngineLogins,
+  enginesOnRemoteHosts,
   isLoginRefusal,
   loginOutageScope,
   opencodeFactsFromAuthJson,
@@ -342,6 +343,42 @@ describe("readEngineLogins: where an engine is installed", () => {
     expect(keys((await readEngineLogins(config, ["claude"], { ...options, onGateway: () => true })).logins)).toEqual(["claude"]);
     answers(["claude"]);
     expect(keys((await readEngineLogins(config, ["claude"], { ...options, onGateway: () => false })).logins)).toEqual(["claude:r"]);
+  });
+
+  it("a chain link with no remote support is never counted on a remote host", async () => {
+    const chained = { engines: { default: "claude", claude: { fallback: ["codex"] } } } as unknown as HundredfoldConfig;
+    const options = { now: NOW, employees: [remote("claude")], env: env(), onGateway: () => false };
+    registerRemoteLoginReader(async () => ({ claude: {}, installed: ["claude", "codex"], codex: { found: true, mode: "chatgpt", tokens: {} } }));
+    let reading = await readEngineLogins(chained, ["codex"], options);
+    expect(reading.logins).toEqual([]);
+    expect(reading.installed.has("codex")).toBe(false);
+    registerRemoteLoginReader(async () => undefined);
+    reading = await readEngineLogins(chained, ["codex"], options);
+    expect(reading.logins).toEqual([]);
+    expect(reading.installed.has("codex")).toBe(false);
+  });
+
+  it("a host that stops answering keeps the sign-in it last showed", async () => {
+    let answer: RemoteLoginFacts | undefined = { claude: {}, installed: ["opencode"], opencode: [{ provider: "openrouter", type: "api" }] };
+    registerRemoteLoginReader(async () => answer);
+    const signedIn = async () => (await read(["opencode"], [remote("claude")], [])).logins.map((login) => [login.key.split("@")[0], login.signedIn ?? false]);
+    expect(await signedIn()).toEqual([["opencode/openrouter", true]]);
+    answer = undefined;
+    expect(await signedIn()).toEqual([["opencode", true]]);
+    // A later answer with no credential is news, not something to remember over.
+    answer = { claude: {}, installed: ["opencode"], opencode: [] };
+    expect(await signedIn()).toEqual([["opencode", false]]);
+    answer = undefined;
+    expect(await signedIn()).toEqual([["opencode", false]]);
+  });
+
+  it("says which engines a remote host has or may have, without asking one", async () => {
+    const employees = [remote("claude")];
+    expect([...enginesOnRemoteHosts(config, employees)].sort()).toEqual(["claude", "musecode", "opencode", "pi"]);
+    answers(["claude", "pi"]);
+    await read(["claude"], employees, []);
+    expect([...enginesOnRemoteHosts(config, employees)].sort()).toEqual(["claude", "pi"]);
+    expect([...enginesOnRemoteHosts(config, [])]).toEqual([]);
   });
 
   it("marks a login signed in only where something shows a sign-in", async () => {

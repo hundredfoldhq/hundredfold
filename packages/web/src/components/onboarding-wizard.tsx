@@ -536,7 +536,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                 <div className="text-[length:var(--text-subheadline)] text-[var(--text-tertiary)] py-[var(--space-4)] text-center">
                   Loading engine options…
                 </div>
-              ) : !enginesData || Object.values(enginesData.engines ?? {}).every(e => !e.models?.length) ? (
+              ) : !enginesData || engineList(enginesData).every(e => !e.models?.length) ? (
                 /* Registry fetch failed or no models available — safe fallback */
                 <div className="px-[var(--space-4)] py-[var(--space-3)] rounded-[var(--radius-md)] bg-surface-secondary text-[length:var(--text-subheadline)] text-[var(--text-secondary)]">
                   Using your default engine. You can configure models in Settings anytime.

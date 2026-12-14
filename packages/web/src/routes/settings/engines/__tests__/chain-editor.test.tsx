@@ -90,6 +90,12 @@ describe('the engines a row offers', () => {
     expect(offered(1)).toEqual(['claude', 'codex'])
     expect(offered(2)).toEqual(['claude', 'codex', 'pi'])
   })
+
+  it('offers one only a remote host has, since a remote employee can inherit the chain', () => {
+    const registry: EnginesResponse = { default: 'claude', engines: { claude: entry('claude'), pi: { ...entry('pi'), available: false, onRemoteHost: true } } }
+    render(<ChainEditor chainName="Claude chain" ownEngine="claude" self={{ engine: 'claude' }} where="engines.claude.fallback" links={[{ engine: 'claude' }]} expanded={[false]} fields={{ registry, profiles: [] }} waitsAs="Claude" onChange={() => {}} />)
+    expect(Array.from(screen.getByRole('combobox', { name: 'Engine of link 1 of the Claude chain' }).querySelectorAll('option'), (o) => o.value)).toEqual(['claude', 'pi'])
+  })
 })
 
 describe('the gateway sentences about a chain', () => {

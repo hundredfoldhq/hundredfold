@@ -40,6 +40,8 @@ export interface InternalFallbackStatus {
 export interface EngineRegistryEntry {
   name: string;
   available: boolean;
+  /** A remote host employees run on has this engine, or has not been read and may. */
+  onRemoteHost?: boolean;
   defaultModel: string;
   effortMechanism: EffortMechanism;
   models: ModelInfo[];
@@ -54,7 +56,8 @@ export interface EnginesResponse {
   engines: Record<string, EngineRegistryEntry>;
 }
 
-/** The engines a picker offers: the installed ones, and the one already chosen, so a stored choice is never shown as another. */
-export function engineChoices(reg: EnginesResponse | undefined, chosen: string | undefined): EngineRegistryEntry[] {
-  return Object.values(reg?.engines ?? {}).filter((e) => e.available || e.name === chosen)
+/** The engines a picker offers: the installed ones (on a remote host too, where the choice can run there), and the
+ *  one already chosen, so a stored choice is never shown as another. */
+export function engineChoices(reg: EnginesResponse | undefined, chosen: string | undefined, remoteToo = false): EngineRegistryEntry[] {
+  return Object.values(reg?.engines ?? {}).filter((e) => e.available || (remoteToo && e.onRemoteHost) || e.name === chosen)
 }

@@ -55,9 +55,10 @@ export interface EngineEvidence {
 export function shownEngineNames(config: HundredfoldConfig, employees: Iterable<Employee>, evidence: EngineEvidence): Set<string> {
   const roster = [...employees];
   const used = usedEngineNames(config, roster);
-  // A quota reading is as good as a stored login: only a signed-in CLI reports one.
+  // A quota reading shows a sign-in too: only a signed-in CLI reports one. Not opencode's, which can be an estimate
+  // from Hundredfold's own ledger that exists with no credential at all; its logins are read directly.
   const signedIn = (name: string) => evidence.logins?.some((login) => login.engine === name && login.signedIn)
-    || ["live", "snapshot"].includes(evidence.readings?.[name]?.status ?? "");
+    || (name !== "opencode" && ["live", "snapshot"].includes(evidence.readings?.[name]?.status ?? ""));
   return new Set([...configuredEngineNames(config, roster)].filter((name) => evidence.installed.has(name) && (used.has(name) || signedIn(name))));
 }
 
@@ -72,7 +73,9 @@ export function scopeEngineLimitsToConfigured(
   employees: Iterable<Employee>,
   installed: ReadonlySet<string>,
 ): EngineLimitsResponse {
-  const names = shownEngineNames(config, employees, { installed, logins: response.logins, readings: response.engines });
+  // A declared opencode account whose key is set is signed in, though opencode stores nothing for it.
+  const keyed = response.accounts?.opencode?.some((account) => (account as { keySet?: boolean }).keySet) ? [{ engine: "opencode", signedIn: true }] : [];
+  const names = shownEngineNames(config, employees, { installed, logins: [...(response.logins ?? []), ...keyed], readings: response.engines });
   const engines = Object.fromEntries(Object.entries(response.engines)
     .filter(([name]) => names.has(name))
     .map(([name, snap]) => [name, snap.available ? snap : { ...snap, unsupportedReason: REMOTE_ONLY_REASON }]));

@@ -18,13 +18,18 @@ The Limits page (usage cards and Logins) and the alerts cover an engine only whe
 - **It is in use or signed in.** In use means the default engine, an employee's engine or a fallback chain names it;
   such an engine is listed whatever its login says, so a missing, expired or refused one still shows. An installed
   engine nothing uses is listed only once something shows a sign-in: a stored Claude, Codex or opencode
-  credential, `XAI_API_KEY` (Grok) or `META_API_KEY` (Muse Code), a quota reading, or a refused request. The
-  other engines' stored logins are not read, so signing in to one that nothing uses does not list it.
+  credential, a declared opencode account whose key is set, `XAI_API_KEY` (Grok) or `META_API_KEY` (Muse Code), a
+  quota reading (opencode's metered estimate apart), or a refused request. The other engines' stored logins are not read, so signing in to one that nothing uses does not list it.
 
 An engine nobody uses still needs its block under `engines` to be listed, as before. Installing or signing in
-needs no config change. A host that does not answer keeps the engines employees run there, and the ones it last
-reported. The engine pickers offer what the gateway itself has installed; **Settings > Engines** still lists
-every engine, marked "Not installed", so one can be set up.
+needs no config change. A host that does not answer keeps the engines employees run there, and what it last
+reported, installed and signed in; that memory is lost when the gateway restarts. An engine with no remote support
+never counts as on a remote host through a fallback chain.
+
+The engine pickers offer what the gateway has installed. Fallback-chain rows also offer what a remote host has (or
+may have, until it has been read), except in the chain of an employee who runs on the gateway. **Settings >
+Engines** still lists every engine, marked "Not installed", so one can be set up. `?engine=` and
+`hundredfold limits` show engines whatever their state.
 
 ## What is read, per engine
 

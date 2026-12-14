@@ -17,7 +17,7 @@ import { noteLimitReading, recordExhaustedWindows } from "./engine-health.js";
 import { collectClaudeAccounts } from "./engine-limits-accounts.js";
 import { readEngineLogins } from "./engine-logins.js";
 import { scopeEngineLimitsToConfigured } from "./engine-limits-configured.js";
-import { getModelRegistry } from "./models.js";
+import { getModelRegistry, syncInstalledEngines } from "./models.js";
 import { resolveBin } from "./resolve-bin.js";
 import { collectClaudeLimits } from "./engine-limits-claude.js";
 import { collectMusecodeLimits } from "./engine-limits-musecode.js";
@@ -359,6 +359,7 @@ async function collectWithPresence(
   config: HundredfoldConfig,
   opts: CollectEngineLimitsOptions,
 ): Promise<{ response: EngineLimitsResponse; installed: Set<string> }> {
+  syncInstalledEngines(config);
   const registry = getModelRegistry(config);
   const names = opts.engine ? [opts.engine] : Object.keys(registry);
   const generatedAt = nowIso();
@@ -425,7 +426,9 @@ async function collectWithPresence(
   const opencodeAccounts = engines.opencode ? collectOpencodeAccounts(config, engines.opencode, { providerUsage: await goUsage }) : undefined;
   const accounts = { ...(claudeAccounts ? { claude: claudeAccounts } : {}), ...(opencodeAccounts ? { opencode: opencodeAccounts } : {}) };
   // Each engine's login, read from its own store without a turn; an engine that is not in the registry has none.
-  const { logins, installed } = await readEngineLogins(config, Object.keys(engines).filter((name) => registry[name]));
+  // Asking for one engine by name lists the gateway's login of it, installed or not.
+  const asked = opts.engine ? { onGateway: () => true } : {};
+  const { logins, installed } = await readEngineLogins(config, Object.keys(engines).filter((name) => registry[name]), asked);
   const response = { generatedAt, default: config.engines.default, engines, ...(Object.keys(accounts).length > 0 ? { accounts } : {}), logins };
   return { response, installed };
 }
