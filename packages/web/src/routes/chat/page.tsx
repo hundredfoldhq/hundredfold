@@ -47,6 +47,8 @@ import { focusedTab } from './layout/route-tab'
 import { useDropGonePluginTabs } from './use-gone-plugin-tabs'
 import { CHATS_SECTION, ShellSectionProvider } from '@/components/shell/shell-section'
 import { TabHostContext, TabStateContext } from '@/components/shell/tabs/tab-state'
+import { LayoutTabActionsContext } from '@/components/chat/pane-tabs-context'
+import { useCloseTab, useLayoutTabActionsOf } from './layout/pane-tabs-provider'
 import { LayoutOpenProviders, type OpenFile } from '@/components/chat/file-open-context'
 import { useEmployeeDeepLink, useNewChatTabHandlers, useNewChatTabOpener, sessionListFailed, useViewOpenIntent, useViewTabOpener, useSubagentTabOpener, useTodoBoardTabPinner, useTodoTabOpener } from './use-layout-tab-openers'
 import { useTodosTabPage } from './use-todos-tab-page'
@@ -930,6 +932,10 @@ function ChatPage() {
     selectChat: selectPhoneChat, setKeptChat, markNoChat, leaveRoute, showPane: showPhonePane,
     sessions: sessionsQuery.data, subscribe, onCloseAll: closeAllWorkspace,
   })
+  // A tab's actions for what names it from outside the panes (the consoles list's menu): a strip's own close on the
+  // desktop, which moves the route as the strip's does, and the phone strip's close on the phone.
+  const closeDesktopTab = useCloseTab(workingSet.split, handlePaneFocus, leaveRoute)
+  const layoutTabActions = useLayoutTabActionsOf(workingSet.split, viewport.mobile ? phone.close : closeDesktopTab)
   // The phone's list view holds the chat list or, asked for by More's Consoles, the consoles list; a console's back returns to it.
   const phoneConsoles = usePhoneConsoles({ mobile: viewport.mobile, onList: onMobileList, location, navigationType, frontId: phone.frontId, sessions: sessionsQuery.data, showList: showPhoneList, showPane: showPhonePane })
   // The tab in front is no chat (a page, the Todos board, a file): its title is the tab's, and no chat's header actions apply.
@@ -997,6 +1003,7 @@ function ChatPage() {
     <ShellSectionProvider value={shellSection}>
     <TabStateContext.Provider value={workingSet.split.layout.tabState}>
     <TabHostContext.Provider value={tabHost}>
+    <LayoutTabActionsContext.Provider value={layoutTabActions}>
     {/* On a phone any tab in front that is no chat takes the bar's Chat link: the link shows the chat list. */}
     <NavSurfaceProvider surface={(viewport.mobile ? frontIsDoc && !onMobileList : todosFocused) ? 'todos' : 'chat'} onShowChat={showChat}>
     <PageLayout chromeless>
@@ -1174,6 +1181,7 @@ function ChatPage() {
       `}</style>
     </PageLayout>
     </NavSurfaceProvider>
+    </LayoutTabActionsContext.Provider>
     </TabHostContext.Provider>
     </TabStateContext.Provider>
     </ShellSectionProvider>

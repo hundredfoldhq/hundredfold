@@ -116,7 +116,7 @@ export function usePhoneWorkspace(args: PhoneWorkspaceArgs) {
   })
 
   const back = usePhoneBack(layout, frontId, frontDoc, sessions, select)
-  return { frontId, strip, back, ...phoneFront(mobile, onList, frontId, frontDoc, front?.state) }
+  return { frontId, strip, back, close, ...phoneFront(mobile, onList, frontId, frontDoc, front?.state) }
 }
 
 /** A pushed view in front (a gateway file in the viewer) has a back control: to the tab before it. */

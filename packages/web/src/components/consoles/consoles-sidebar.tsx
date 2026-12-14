@@ -1,10 +1,14 @@
-import { useContext, useDeferredValue, useMemo, useState } from "react"
+import { useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 import { Search, SquareTerminal } from "@/components/ui/icon"
 import { useOpenSession } from "@/components/chat/file-open-context"
+import { useLayoutTabActions } from "@/components/chat/pane-tabs-context"
 import { TabHostContext } from "@/components/shell/tabs/tab-state"
 import { usePinnedSessions, useSessionSearch, useSessions } from "@/hooks/use-sessions"
 import { usePins } from "@/hooks/use-pins"
 import { chatSessionDragProps } from "@/routes/chat/chat-session-dnd"
+import { TabContextMenu } from "@/routes/chat/layout/pane-tab-controls"
+import { useRenameChat } from "@/routes/chat/layout/use-rename-chat"
+import { TabRenameInput, useInlineRename } from "@/routes/chat/layout/tab-rename"
 import type { TerminalHostWire } from "@/lib/api-terminals"
 import { cn } from "@/lib/utils"
 import { NewConsoleMenu, useTerminalHosts } from "./console-hosts"
@@ -42,6 +46,44 @@ export function ConsoleStatus({ live, className }: { live: ConsoleLive | undefin
   )
 }
 
+const ROW_CLASS = "flex min-h-11 w-full items-center gap-2 rounded-[var(--radius-md)] py-1.5 pl-1.5 pr-2 text-left transition-colors"
+
+function ConsoleGlyph({ current, live }: { current: boolean; live: ConsoleLive | undefined }) {
+  return (
+    <span aria-hidden className={cn(
+      "grid size-7 shrink-0 place-items-center rounded-[var(--radius-sm)]",
+      current ? "bg-[var(--surface)]" : "bg-[var(--fill-primary)]",
+      live?.state === "running" ? "text-[var(--accent-soft-foreground)]" : "text-[var(--text-secondary)]",
+    )}>
+      <SquareTerminal className="size-4" />
+    </span>
+  )
+}
+
+/**
+ * A console's rename, from its row: the same save as its tab's (its session's title), so the row and the tab
+ * show the new title together, whether or not the tab is open. An edit ended by the keyboard hands focus back to
+ * the row, once the row is drawn again in place of the field.
+ */
+function useConsoleRename(sessionId: string) {
+  const renameSession = useRenameChat()
+  const rowRef = useRef<HTMLButtonElement>(null)
+  const refocus = useRef(false)
+  const save = useCallback((title: string) => renameSession(sessionId, title).catch(() => {}), [renameSession, sessionId])
+  const edit = useInlineRename(save, () => { refocus.current = true })
+  useEffect(() => {
+    if (edit.renaming || !refocus.current) return
+    refocus.current = false
+    rowRef.current?.focus()
+  }, [edit.renaming])
+  return { edit, rowRef }
+}
+
+/**
+ * One console in the list. Its menu (right-click, Shift+F10 or the Menu key, a held touch) is its tab's menu: Rename
+ * always, as the title is the console's own; Pin tab or Unpin tab, and Close tab, only while its tab is open, as
+ * they act on the tab. F2 renames, as on the tab.
+ */
 function ConsoleRow({ session, host, live, current, onOpen }: {
   session: ConsoleSession
   host: TerminalHostWire | undefined
@@ -50,33 +92,41 @@ function ConsoleRow({ session, host, live, current, onOpen }: {
   onOpen: (sessionId: string) => void
 }) {
   const command = consoleCommand(host)
+  const title = consoleTitle(session)
+  const tab = useLayoutTabActions(session.id)
+  const { edit, rowRef } = useConsoleRename(session.id)
+  const status = <ConsoleStatus live={live} className="shrink-0" />
+  if (edit.input) {
+    return (
+      <div data-console-row={session.id} data-console-renaming="" className={cn(ROW_CLASS, current && "bg-[var(--fill-primary)]")}>
+        <ConsoleGlyph current={current} live={live} />
+        <TabRenameInput value={title} label="Rename console" {...edit.input} className="text-[length:var(--text-subheadline)]" />
+        {status}
+      </div>
+    )
+  }
   return (
-    <button
-      type="button"
-      data-console-row={session.id}
-      aria-current={current ? "true" : undefined}
-      onClick={() => onOpen(session.id)}
-      // A console drags into the panes like a chat row: it is a session.
-      draggable
-      {...chatSessionDragProps(session.id)}
-      className={cn(
-        "flex min-h-11 w-full items-center gap-2 rounded-[var(--radius-md)] py-1.5 pl-1.5 pr-2 text-left transition-colors",
-        current ? "bg-[var(--fill-primary)]" : "hover:bg-[var(--fill-secondary)]",
-      )}
-    >
-      <span aria-hidden className={cn(
-        "grid size-7 shrink-0 place-items-center rounded-[var(--radius-sm)]",
-        current ? "bg-[var(--surface)]" : "bg-[var(--fill-primary)]",
-        live?.state === "running" ? "text-[var(--accent-soft-foreground)]" : "text-[var(--text-secondary)]",
-      )}>
-        <SquareTerminal className="size-4" />
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className={cn("truncate text-[length:var(--text-subheadline)] text-[var(--text-primary)]", current && "font-[var(--weight-semibold)]")}>{consoleTitle(session)}</span>
-        {command ? <span className="truncate font-[family-name:var(--font-code)] text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">{command}</span> : null}
-      </span>
-      <ConsoleStatus live={live} className="shrink-0" />
-    </button>
+    <TabContextMenu actions={tab} onRename={edit.start}>
+      <button
+        ref={rowRef}
+        type="button"
+        data-console-row={session.id}
+        aria-current={current ? "true" : undefined}
+        onClick={() => onOpen(session.id)}
+        onKeyDown={(event) => { if (event.key === "F2" && edit.start) { event.preventDefault(); edit.start() } }}
+        // A console drags into the panes like a chat row: it is a session.
+        draggable
+        {...chatSessionDragProps(session.id)}
+        className={cn(ROW_CLASS, current ? "bg-[var(--fill-primary)]" : "hover:bg-[var(--fill-secondary)]")}
+      >
+        <ConsoleGlyph current={current} live={live} />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className={cn("truncate text-[length:var(--text-subheadline)] text-[var(--text-primary)]", current && "font-[var(--weight-semibold)]")}>{title}</span>
+          {command ? <span className="truncate font-[family-name:var(--font-code)] text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">{command}</span> : null}
+        </span>
+        {status}
+      </button>
+    </TabContextMenu>
   )
 }
 

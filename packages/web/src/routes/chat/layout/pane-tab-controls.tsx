@@ -77,21 +77,26 @@ export function PaneTitleTabButton({ title, actions, onClose }: { title: string;
   )
 }
 
-/** The items of a tab's menu: Rename for a chat's, Pin tab / Unpin tab, and Close tab unless the tab cannot be closed. */
-function TabMenuContent({ actions, onRename }: { actions: PaneTabActions; onRename?: () => void }) {
+/**
+ * The items of a tab's menu: Rename when there is a way to rename (`onRename`), and with a tab open (`actions`)
+ * Pin tab / Unpin tab, and Close tab unless the tab cannot be closed.
+ */
+function TabMenuContent({ actions, onRename }: { actions: PaneTabActions | null; onRename?: () => void }) {
   return (
     <ContextMenuContent className={SESSION_MENU_CONTENT_CLASS} aria-label="Tab menu">
-      {actions.rename && onRename ? (
+      {onRename ? (
         <ContextMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={onRename}>
           <Pencil aria-hidden />
           Rename
         </ContextMenuItem>
       ) : null}
-      <ContextMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={actions.pinned ? actions.unpin : actions.pin}>
-        <Pin aria-hidden />
-        {actions.pinned ? 'Unpin tab' : 'Pin tab'}
-      </ContextMenuItem>
-      {actions.canClose ? (
+      {actions ? (
+        <ContextMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={actions.pinned ? actions.unpin : actions.pin}>
+          <Pin aria-hidden />
+          {actions.pinned ? 'Unpin tab' : 'Pin tab'}
+        </ContextMenuItem>
+      ) : null}
+      {actions?.canClose ? (
         <ContextMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={actions.close}>
           <X aria-hidden />
           Close tab
@@ -101,15 +106,27 @@ function TabMenuContent({ actions, onRename }: { actions: PaneTabActions; onRena
   )
 }
 
-/** A tab's context menu around the one element that opens it (a tab of a strip, which the keyboard can reach). */
-export function PaneTabMenu({ actions, onRename, children }: { actions: PaneTabActions | null; onRename?: () => void; children: ReactNode }) {
-  if (!actions) return <>{children}</>
+/** Rename is offered on a tab only when the tab has a title of its own to change. */
+const tabRename = (actions: PaneTabActions, onRename?: () => void) => (actions.rename ? onRename : undefined)
+
+/**
+ * The tab menu around the one element that opens it, for whatever stands for a tab: a strip's tab (PaneTabMenu), or a
+ * row in a list that names a tab by its id, open or not (the consoles list). With nothing to offer it is no menu.
+ */
+export function TabContextMenu({ actions, onRename, children }: { actions: PaneTabActions | null; onRename?: () => void; children: ReactNode }) {
+  if (!actions && !onRename) return <>{children}</>
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <TabMenuContent actions={actions} onRename={onRename} />
     </ContextMenu>
   )
+}
+
+/** A tab's context menu around the one element that opens it (a tab of a strip, which the keyboard can reach). */
+export function PaneTabMenu({ actions, onRename, children }: { actions: PaneTabActions | null; onRename?: () => void; children: ReactNode }) {
+  if (!actions) return <>{children}</>
+  return <TabContextMenu actions={actions} onRename={tabRename(actions, onRename)}>{children}</TabContextMenu>
 }
 
 /**
@@ -124,7 +141,7 @@ export function useTabPointMenu(actions: PaneTabActions | null, onRename?: () =>
     onContextMenu: (event) => { event.preventDefault(); setPoint({ x: event.clientX, y: event.clientY }) },
     menu: point ? (
       <PointMenu point={point} onOpenChange={(open) => { if (!open) setPoint(null) }}>
-        <TabMenuContent actions={actions} onRename={onRename} />
+        <TabMenuContent actions={actions} onRename={tabRename(actions, onRename)} />
       </PointMenu>
     ) : null,
   }
