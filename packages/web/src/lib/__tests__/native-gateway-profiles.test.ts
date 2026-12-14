@@ -281,6 +281,104 @@ describe("native gateway profiles", () => {
     expect(profiles.snapshot()).toMatchObject({ activeId: alpha.id, profiles: [alpha] })
   })
 
+  describe("starting the page again after a switch", () => {
+    it("asks once the switch has finished, and not for the first gateway paired", async () => {
+      const { bridge } = bridgeFixture()
+      const afterSwitch = vi.fn()
+      const profiles = createNativeGatewayProfiles({ bridge, storage: new MemoryStorage(), afterSwitch })
+      const alpha = await profiles.pair("http://127.0.0.1:7779", "alpha", { activate: true })
+      const beta = await profiles.pair("http://127.0.0.1:7780", "beta")
+      expect(afterSwitch).not.toHaveBeenCalled()
+      expect(profiles.leavingPage()).toBe(false)
+      // Picking the gateway already open changes nothing.
+      await profiles.select(alpha.id)
+      expect(afterSwitch).not.toHaveBeenCalled()
+      await profiles.select(beta.id)
+      expect(afterSwitch).toHaveBeenCalledTimes(1)
+      // Until the page starts again it stays the old gateway's, and shows nothing of the app.
+      expect(profiles.leavingPage()).toBe(true)
+    })
+
+    it("leaves checking the new gateway to the page that starts on it", async () => {
+      const { bridge, requests } = bridgeFixture()
+      const profiles = createNativeGatewayProfiles({ bridge, storage: new MemoryStorage(), afterSwitch: vi.fn() })
+      await profiles.pair("http://127.0.0.1:7779", "alpha", { activate: true })
+      const beta = await profiles.pair("http://127.0.0.1:7780", "beta")
+      requests.mockClear()
+      await profiles.select(beta.id)
+      expect(requests).not.toHaveBeenCalled()
+      // Never marked as answering, so the app is not shown on it from this page.
+      expect(profiles.snapshot()).toMatchObject({ activeId: beta.id, activeReachable: false })
+    })
+
+    it("keeps the page its own once a switch without a restart has finished", async () => {
+      const { bridge } = bridgeFixture()
+      const profiles = createNativeGatewayProfiles({ bridge, storage: new MemoryStorage() })
+      await profiles.pair("http://127.0.0.1:7779", "alpha", { activate: true })
+      const beta = await profiles.pair("http://127.0.0.1:7780", "beta")
+      await profiles.select(beta.id)
+      expect(profiles.leavingPage()).toBe(false)
+    })
+
+    it("waits for a removal to delete the credential before asking", async () => {
+      const { bridge } = bridgeFixture()
+      const forgotten: string[] = []
+      vi.mocked(bridge.forget).mockImplementation(async ({ target }) => {
+        forgotten.push(target.origin)
+        return { localRemoved: true, remoteRevoked: true }
+      })
+      const seen: string[][] = []
+      const profiles = createNativeGatewayProfiles({ bridge, storage: new MemoryStorage(), afterSwitch: () => seen.push([...forgotten]) })
+      const alpha = await profiles.pair("http://127.0.0.1:7779", "alpha", { activate: true })
+      await profiles.pair("http://127.0.0.1:7780", "beta")
+      await profiles.remove(alpha.id)
+      expect(seen).toEqual([[alpha.origin]])
+    })
+
+    it("waits for a removal still deleting another gateway's credential when a switch finishes first", async () => {
+      const { bridge } = bridgeFixture()
+      const gate = deferred<void>()
+      vi.mocked(bridge.forget).mockImplementation(async () => {
+        await gate.promise
+        return { localRemoved: true, remoteRevoked: true }
+      })
+      const afterSwitch = vi.fn()
+      const profiles = createNativeGatewayProfiles({ bridge, storage: new MemoryStorage(), afterSwitch })
+      await profiles.pair("http://127.0.0.1:7779", "alpha", { activate: true })
+      const beta = await profiles.pair("http://127.0.0.1:7780", "beta")
+      const gamma = await profiles.pair("http://127.0.0.1:7781", "gamma")
+      const removing = profiles.remove(gamma.id)
+      await profiles.select(beta.id)
+      expect(afterSwitch).not.toHaveBeenCalled()
+      gate.resolve()
+      await removing
+      expect(afterSwitch).toHaveBeenCalledTimes(1)
+    })
+
+    it("asks once for quick successive switches, when the last has finished", async () => {
+      const { bridge } = bridgeFixture()
+      const afterSwitch = vi.fn()
+      const profiles = createNativeGatewayProfiles({ bridge, storage: new MemoryStorage(), afterSwitch })
+      await profiles.pair("http://127.0.0.1:7779", "alpha", { activate: true })
+      const beta = await profiles.pair("http://127.0.0.1:7780", "beta")
+      const gamma = await profiles.pair("http://127.0.0.1:7781", "gamma")
+      await Promise.allSettled([profiles.select(beta.id), profiles.select(gamma.id)])
+      expect(afterSwitch).toHaveBeenCalledTimes(1)
+      expect(profiles.snapshot().activeId).toBe(gamma.id)
+    })
+
+    it("does not ask when a switch ends back on the page's own gateway", async () => {
+      const { bridge } = bridgeFixture()
+      const afterSwitch = vi.fn()
+      const profiles = createNativeGatewayProfiles({ bridge, storage: new MemoryStorage(), afterSwitch })
+      const alpha = await profiles.pair("http://127.0.0.1:7779", "alpha", { activate: true })
+      const beta = await profiles.pair("http://127.0.0.1:7780", "beta")
+      await Promise.allSettled([profiles.select(beta.id), profiles.select(alpha.id)])
+      expect(profiles.snapshot().activeId).toBe(alpha.id)
+      expect(afterSwitch).not.toHaveBeenCalled()
+    })
+  })
+
   describe("probe", () => {
     it("reports whether a paired gateway answers, changing nothing", async () => {
       const { bridge, requests } = bridgeFixture()

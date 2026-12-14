@@ -23,6 +23,7 @@ import './routes/app.css'
 let profiles: NativeGatewayProfiles | undefined
 let initialNativeOrigin: string | undefined
 let PairingScreen: ComponentType<Record<string, never>> | undefined
+let SwitchingScreen: ComponentType<Record<string, never>> | undefined
 
 const ChatPage = lazyRoute(() => import('./routes/chat/page'), 'chat')
 const InvitePage = lazyRoute(() => import('./routes/auth/invite-page'), 'invite')
@@ -145,14 +146,24 @@ function nativeGatewayBlocked(snapshot: NativeGatewayProfilesSnapshot | undefine
   return snapshot ? !snapshot.activeReachable : false
 }
 
+/** The native window's own screen to show in place of the app, if any. */
+function nativeGateScreen(snapshot: NativeGatewayProfilesSnapshot | undefined): ComponentType<Record<string, never>> | undefined {
+  if (!nativeBridge()) return undefined
+  // A switch away from this page's gateway is finished by starting the page again; until then nothing of
+  // the app is shown, so nothing of the old gateway runs against the new one.
+  if (profiles?.leavingPage()) return SwitchingScreen
+  const nativeOrigin = snapshot?.profiles.find((profile) => profile.id === snapshot.activeId)?.origin ?? initialNativeOrigin
+  return nativeGatewayBlocked(snapshot, nativeOrigin) ? PairingScreen : undefined
+}
+
 function App() {
   const snapshot = useSyncExternalStore(
     profiles?.subscribe ?? (() => () => {}),
     () => profiles?.snapshot(),
     () => undefined,
   )
-  const nativeOrigin = snapshot?.profiles.find((profile) => profile.id === snapshot.activeId)?.origin ?? initialNativeOrigin
-  if (nativeBridge() && PairingScreen && nativeGatewayBlocked(snapshot, nativeOrigin)) return <PairingScreen />
+  const Gate = nativeGateScreen(snapshot)
+  if (Gate) return <Gate />
   return (
     <AppErrorBoundary>
       <RouterProvider router={router} />
@@ -191,6 +202,7 @@ async function mount(): Promise<void> {
     initialNativeOrigin = bootstrap.installSavedNativeGateway()
     profiles = bootstrap.nativeGatewayProfiles()
     PairingScreen = pairing.NativePairingScreen
+    SwitchingScreen = pairing.NativeSwitchingScreen
     // Synchronous up to its first await, so the first paint is already the
     // connecting state rather than a router mounted on an origin nobody proved.
     void profiles?.verifyActive()

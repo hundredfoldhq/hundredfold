@@ -266,6 +266,12 @@ function useGatewayScreen() {
   return { manager, profiles, activeId, active, unreachable, checking: status === "checking", gatewayError: error, notice }
 }
 
+/** Shown from the moment a switch commits until the page starts again on the gateway switched to. */
+export function NativeSwitchingScreen() {
+  const { active } = useGatewayScreen()
+  return <ConnectingScreen name={active?.name ?? "the gateway"} />
+}
+
 /** Busy key plus error, shared by every action this screen can start. */
 function useGatewayAction() {
   const [busy, setBusy] = useState<string>()
