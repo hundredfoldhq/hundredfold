@@ -126,6 +126,7 @@ import {
 import { CONFIG_TOP_LEVEL_KEYS, saveConfigAtomic, gatewayEnvOverrides, validateConfigShape } from "../shared/config.js";
 import { messageBodyError } from "../shared/message-body.js";
 import { logger } from "../shared/logger.js";
+import { registryStatus, reportRegistryFault } from "../shared/registry-fault.js";
 import { redactText } from "../shared/redact.js";
 import { CODEX_HOMES_DIR, HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { collectEngineLimits } from "../shared/engine-limits.js";
@@ -1641,12 +1642,16 @@ export async function handleApiRequest(
       // Only running rows can be "live running" (isSessionLiveRunning short-circuits
       // on status!=='running'), so hydrate just those (~handful, idx_sessions_status)
       // instead of materializing + JSON-parsing every session to count them.
-      const running = listSessions({ status: "running" }).filter((s) => isSessionLiveRunning(s, context)).length;
+      const registry = registryStatus(() => {
+        const running = listSessions({ status: "running" }).filter((s) => isSessionLiveRunning(s, context)).length;
+        return { total: countSessions(), running, active: running };
+      });
       const connectors = Object.fromEntries(
         Array.from(context.connectors.values()).map((connector) => [connector.name, connector.getHealth()]),
       );
       return json(res, {
-        status: "ok",
+        status: registry.status,
+        database: registry.database,
         version: getPackageVersion(),
         uptime: Math.floor((Date.now() - context.startTime) / 1000),
         port: config.gateway.port || 7777,
@@ -1658,7 +1663,7 @@ export async function handleApiRequest(
             name, { model: entry.defaultModel, available: entry.available, health: entry.health },
           ])),
         },
-        sessions: { total: countSessions(), running, active: running },
+        sessions: registry.sessions,
         connectors,
       });
     }
@@ -5220,6 +5225,7 @@ export async function handleApiRequest(
 
     return notFound(res);
   } catch (err) {
+    reportRegistryFault(err, `${method} ${pathname}`);
     const msg = err instanceof Error ? err.message : String(err);
     // A route that failed after its status line went out (a stream that broke
     // mid-body) cannot be answered with an error status: a second writeHead

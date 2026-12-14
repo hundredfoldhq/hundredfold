@@ -119,6 +119,7 @@ notifications:
 | `claudeAuth` | A login outage or expiry warning for any engine (Claude's also sends its recovery). |
 | `remoteHost` | A remote host waking, coming up, or staying unavailable (`remote.notifyWake` still governs the wake notices). |
 | `mcpAttach` | The hundredfold toolset is detached because the boot smoke test keeps failing, and its recovery. |
+| `registryFault` | The session registry reads as corrupted or not a database. Recovery is manual: see [`remote-execution.md`](remote-execution.md), "Recovering a corrupted registry". |
 
 Muting only stops the operator-channel message. The notice in the session's
 transcript, the fallback hop record on it, and the session's status are written
