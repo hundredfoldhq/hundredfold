@@ -96,17 +96,19 @@ describe('the Todos tab on a data router', () => {
   describe('on the desktop', () => {
     beforeEach(() => setViewport(1440, 900))
 
-    // The rail picks a section (plan D10): Chats changes only the sidebar, so no chat opens and the address stays.
-    it('shows the chat list from the nav\'s Chat link, opening no chat and leaving the address and the tabs alone', async () => {
+    // A page is no section (plan D10): the Todos address opens on Chats, and the Chat link changes only the sidebar,
+    // so no chat opens and the address stays.
+    it('opens on Chats at the Todos address, and the nav\'s Chat link opens no chat and leaves the address and the tabs alone', async () => {
       seedLayout([{ tabs: ['todos:'] }])
       renderDataRoute('/todos')
       await waitFor(() => expect(todosPanes()).toHaveLength(1))
-      expect(railLink('Todos').getAttribute('aria-current')).toBe('page')
+      expect(railLink('Todos').getAttribute('aria-current')).toBeNull()
+      expect(railLink('Chat').getAttribute('aria-current')).toBe('page')
 
       fireEvent.click(railLink('Chat'))
 
-      await waitFor(() => expect(railLink('Chat').getAttribute('aria-current')).toBe('page'))
       await settled()
+      expect(railLink('Chat').getAttribute('aria-current')).toBe('page')
       expect(chatPanes()).toEqual([])
       expect(routeLocation()).toBe('/todos')
       expect(storedGroups().map((group) => group.tabs)).toEqual([['todos:']])
