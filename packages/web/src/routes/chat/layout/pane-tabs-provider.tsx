@@ -156,6 +156,14 @@ function chatAfterClose(next: SplitLayout, ownerId: string): string {
   return (pane ? routeSessionOf(pane, next.focusHistory) : '') || workingSetFromLayout(next).focusedId || ''
 }
 
+/** The route after a tab of `ownerId`'s pane that was the route's closed: the chat that takes its place, or off the route when none is left beside standalone tabs. */
+function followRouteAfterClose(next: SplitLayout, ownerId: string, closedId: string, onSelect: (sessionId: string) => void, onLeaveRoute?: () => void): void {
+  const replacement = chatAfterClose(next, ownerId)
+  if (replacement) onSelect(replacement)
+  // The route's last chat closed beside standalone tabs: the route has no chat left to name.
+  else if (isChatTabId(closedId) && next.root) onLeaveRoute?.()
+}
+
 function useCloseTab(split: SplitLayoutControls, onSelect: (sessionId: string) => void, onLeaveRoute?: () => void, onEmptied?: () => void) {
   const { layout } = split
   return useCallback((sessionId: string) => {
@@ -168,11 +176,7 @@ function useCloseTab(split: SplitLayoutControls, onSelect: (sessionId: string) =
     const next = closeSession(layout, sessionId)
     // The last tab of the last pane: nothing is left to take the route, which the empty workspace leaves.
     if (owner && next.root === null && onEmptied) { onEmptied(); return }
-    if (!owner || !wasRoute) return
-    const replacement = chatAfterClose(next, owner.id)
-    if (replacement) onSelect(replacement)
-    // The route's last chat closed beside standalone tabs: the route has no chat left to name.
-    else if (isChatTabId(sessionId) && next.root) onLeaveRoute?.()
+    if (owner && wasRoute) followRouteAfterClose(next, owner.id, sessionId, onSelect, onLeaveRoute)
   }, [layout, onEmptied, onLeaveRoute, onSelect, split])
 }
 

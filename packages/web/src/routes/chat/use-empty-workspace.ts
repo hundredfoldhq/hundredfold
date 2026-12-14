@@ -26,6 +26,23 @@ export interface EmptyWorkspace {
   enter: (leftChatId: string | null) => void
 }
 
+/** What the route, the pane and the layout say about a marked empty workspace, given the chat the close left behind. */
+export interface EmptyWorkspaceFacts {
+  /** The route and the pane have not both let go of the chat that closed yet. */
+  stale: boolean
+  /** The route names a chat other than the one that closed: one was chosen. */
+  onChosenChat: boolean
+  /** A pane exists again (a new chat's tab, the Todos board, a reopened tab) with the route and the pane on no chat. */
+  reopened: boolean
+}
+
+export function emptyWorkspaceFacts({ layoutEmpty, hydrated, selectedId, committedId }: Omit<EmptyWorkspaceInput, 'wide'>, left: string | null): EmptyWorkspaceFacts {
+  const stale = left !== null && (selectedId === left || committedId === left)
+  const onChosenChat = selectedId !== null && selectedId !== left
+  const reopened = hydrated && !layoutEmpty && selectedId === null && committedId === null && !stale
+  return { stale, onChosenChat, reopened }
+}
+
 /**
  * The empty workspace (layout/empty-workspace.ts): a mark the page sets when the operator closes the last tab, and that
  * ends the moment a pane exists again with the route on no chat (a new chat tab, the Todos board, a reopened tab). A chat
@@ -43,18 +60,16 @@ export function useEmptyWorkspace({ layoutEmpty, hydrated, selectedId, committed
   }, [])
 
   // The route and the pane have both let go of the chat that closed: from here a chat either names was chosen.
-  const stale = left !== null && (selectedId === left || committedId === left)
+  const { stale, onChosenChat, reopened } = emptyWorkspaceFacts({ layoutEmpty, hydrated, selectedId, committedId }, left)
   useEffect(() => { if (left !== null && !stale) setLeft(null) }, [left, stale])
 
-  // Anything that is on the page again ends it: the route on a chat that was not the one closed, or a pane (a new
-  // chat's tab, the Todos board, a reopened tab) with the route and the pane on no chat.
-  const onChosenChat = selectedId !== null && selectedId !== left
-  const reopened = hydrated && !layoutEmpty && selectedId === null && committedId === null && !stale
+  // Anything that is on the page again ends it: the route on a chat that was not the one closed, or a pane.
+  const ends = onChosenChat || reopened
   useEffect(() => {
-    if (!marked || !(onChosenChat || reopened)) return
+    if (!marked || !ends) return
     writeEmptyWorkspace(storage(), false)
     setMarked(false)
-  }, [marked, onChosenChat, reopened])
+  }, [marked, ends])
 
   const holdsEmpty = marked && wide && !onChosenChat && (layoutEmpty || stale)
   return { active: holdsEmpty && hydrated, pending: holdsEmpty && !hydrated, enter }
