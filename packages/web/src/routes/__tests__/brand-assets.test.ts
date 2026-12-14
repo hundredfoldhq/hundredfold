@@ -3,6 +3,8 @@ import { createRequire } from "node:module"
 import path, { join } from "node:path"
 import { describe, expect, it } from "vitest"
 
+import { BRAND_MARK_SRC } from "@/lib/brand"
+import { stale } from "../../../scripts/brand-icons.mjs"
 import { hex, resolve } from "./css-colour"
 
 const root = join(__dirname, "..", "..", "..")
@@ -13,7 +15,6 @@ const SVGS = [
   "public/icons/hundredfold-mark.svg",
   "public/icons/hundredfold-mark-maskable.svg",
   "public/icons/hundredfold-mark-mono.svg",
-  "public/icons/hundredfold-favicon.svg",
 ]
 
 const png = (path: string) => {
@@ -37,6 +38,10 @@ describe("brand assets", () => {
   ])("%s is %i px square", (path, size) => {
     expect(png(path)).toEqual({ width: size, height: size })
   })
+
+  it("derives every app icon from the sidebar's mark (pnpm --filter @hundredfold/web icons:brand)", async () => {
+    expect(await stale()).toEqual([])
+  }, 60_000)
 
   it("keeps the maskable tile full-bleed", () => {
     expect(text("public/icons/hundredfold-mark-maskable.svg")).not.toContain("rx=")
@@ -64,9 +69,10 @@ describe("brand assets", () => {
     expect(html).toContain(`<meta name="theme-color" content="${dark}" media="(prefers-color-scheme: dark)" />`)
   })
 
-  it("points the tab icon at the lead delta, with a PNG fallback", () => {
+  it("points the tab icon at the sidebar's mark, with a PNG fallback", () => {
     const html = text("index.html")
-    expect(html).toContain('href="/icons/hundredfold-favicon.svg"')
+    expect(html).toContain('href="/icons/hundredfold-mark.svg"')
+    expect(html).toContain(`href="${BRAND_MARK_SRC}"`)
     expect(html).toContain('href="/icons/favicon-32.png"')
   })
 
