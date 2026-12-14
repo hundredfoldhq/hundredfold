@@ -67,6 +67,11 @@ describe("matching the next utterance to a decision", () => {
     ["yes but only on tuesday", { kind: "text", text: "yes but only on tuesday" }],
     ["goodbye cruel tuesday", { kind: "text", text: "goodbye cruel tuesday" }],
     ["by the way ship it", { kind: "text", text: "by the way ship it" }],
+    // Nor are words that merely end in one: only the whole phrase is leaving.
+    ["say goodbye", { kind: "text", text: "say goodbye" }],
+    ["don't hang up", { kind: "text", text: "don't hang up" }],
+    ["tell him goodbye", { kind: "text", text: "tell him goodbye" }],
+    ["hang up on them", { kind: "text", text: "hang up on them" }],
     // Anything else is the operator's own words when Other is allowed.
     ["ship it on tuesday", { kind: "text", text: "ship it on tuesday" }],
     ["  Two weeks from now  ", { kind: "text", text: "Two weeks from now" }],
@@ -96,6 +101,7 @@ describe("matching the next utterance to a decision", () => {
     expect(matchUtterance("goodbye", CLOSED)).toEqual({ kind: "hangup" });
     expect(isHangup("Goodbye, hang up.")).toBe(true);
     expect(isHangup("goodbye cruel tuesday")).toBe(false);
+    for (const words of ["say goodbye", "don't hang up", "tell him goodbye", "hang up on them"]) expect(isHangup(words)).toBe(false);
   });
 
   it("matches nothing when Other is not allowed and the words name no option", () => {
