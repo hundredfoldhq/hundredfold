@@ -1,4 +1,4 @@
-import { findGroup, groupOfSession, materializeLayout, showTab, splitGroup, type LayoutGroup, type SplitLayout, type SplitSide } from './split-layout'
+import { findGroup, groupOfSession, groupsOf, materializeLayout, showTab, splitGroup, type LayoutGroup, type SplitLayout, type SplitSide } from './split-layout'
 import { MIN_PANE_HEIGHT, MIN_PANE_WIDTH, paneMinWidth } from './split-geometry'
 
 /**
@@ -20,10 +20,11 @@ export interface SnapOption {
   reason?: string
 }
 
-const SNAPS: ReadonlyArray<{ id: SnapId; label: string; tabs: number }> = [
-  { id: 'split-right', label: 'Split right', tabs: 2 },
-  { id: 'split-down', label: 'Split down', tabs: 2 },
-  { id: 'grid-2x2', label: '2 × 2', tabs: 4 },
+/** Each snap, the tabs the pane needs for it, and the panes it adds. */
+const SNAPS: ReadonlyArray<{ id: SnapId; label: string; tabs: number; adds: number }> = [
+  { id: 'split-right', label: 'Split right', tabs: 2, adds: 1 },
+  { id: 'split-down', label: 'Split down', tabs: 2, adds: 1 },
+  { id: 'grid-2x2', label: '2 × 2', tabs: 4, adds: 3 },
 ]
 
 /** The pane's tabs in the order a snap takes them out: the shown one, then the most recently used. */
@@ -102,12 +103,18 @@ function misfit(id: SnapId, order: readonly string[], box: { width: number; heig
   return fitsDown(box.height, 2, gap) ? null : SHORT
 }
 
-/** What the menu offers for the pane `groupId`, drawn `box` big, with `gap` between panes. */
-export function snapOptions(layout: SplitLayout, groupId: string, box: { width: number; height: number }, gap: number): SnapOption[] {
+/**
+ * What the menu offers for the pane `groupId`, drawn `box` big, with `gap` between panes, in a window that shows
+ * `cap` panes at most (grid-layout.ts capForViewport): a snap that would make more is off, since the page would
+ * push a pane out of view to show it.
+ */
+export function snapOptions(layout: SplitLayout, groupId: string, box: { width: number; height: number }, gap: number, cap = Infinity): SnapOption[] {
   const group = findGroup(layout, groupId)
   const order = group ? byRecency(group, layout.focusHistory) : []
-  return SNAPS.map(({ id, label, tabs }): SnapOption => {
-    const reason = !group ? 'No pane is focused' : group.tabs.length < tabs ? `Needs ${tabs} tabs in this pane` : misfit(id, order, box, gap)
+  const panes = groupsOf(layout).length
+  const noRoom = `No room: this window shows ${cap} pane${cap === 1 ? '' : 's'} at most`
+  return SNAPS.map(({ id, label, tabs, adds }): SnapOption => {
+    const reason = !group ? 'No pane is focused' : group.tabs.length < tabs ? `Needs ${tabs} tabs in this pane` : panes + adds > cap ? noRoom : misfit(id, order, box, gap)
     return reason ? { id, label, disabled: true, reason } : { id, label, disabled: false }
   })
 }

@@ -50,7 +50,8 @@ import type { SplitDropHit } from './split-geometry'
 import { withOpenedFrom } from './tab-groups'
 import { snapLayout, type SnapId } from './layout-snap'
 
-function viewportCap(): number {
+/** The most panes this window shows (grid-layout.ts capForViewport), with the chat list's width taken out. */
+export function viewportCap(): number {
   if (typeof window === 'undefined') return 4
   return capForViewport(capWindowWidth(window.innerWidth, savedSidebarWidth()), window.innerHeight)
 }

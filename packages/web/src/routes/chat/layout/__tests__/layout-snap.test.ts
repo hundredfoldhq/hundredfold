@@ -105,6 +105,15 @@ describe('snapOptions: each option says whether it fits the pane, and why not', 
     expect(byId(snapOptions(lone.layout, lone.groupId, wide, GAP))['split-right']).toMatchObject({ disabled: true, reason: 'Needs 2 tabs in this pane' })
   })
 
+  it('disables what would make more panes than the window shows, so no pane is pushed out of view', () => {
+    const { layout, groupId } = onePane(['a', 'b', 'c', 'd'])
+    // One pane now; a window that shows two has room for a split but not for a 2 × 2.
+    const options = byId(snapOptions(layout, groupId, wide, GAP, 2))
+    expect(options['split-right'].disabled).toBe(false)
+    expect(options['grid-2x2']).toMatchObject({ disabled: true, reason: 'No room: this window shows 2 panes at most' })
+    expect(byId(snapOptions(layout, groupId, wide, GAP, 1))['split-down']).toMatchObject({ disabled: true, reason: 'No room: this window shows 1 pane at most' })
+  })
+
   it('offers nothing for a pane that is gone', () => {
     const { layout } = onePane(['a', 'b'])
     expect(snapOptions(layout, 'gone', wide, GAP).every((option) => option.disabled)).toBe(true)

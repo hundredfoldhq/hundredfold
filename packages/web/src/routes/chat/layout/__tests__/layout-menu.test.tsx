@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { preloadMenuPopup } from '@/components/ui/menu-root'
@@ -7,6 +7,15 @@ import { createSplitLayout, groupsOf, placeTab, type SplitLayout } from '../spli
 import { MIN_PANE_WIDTH } from '../split-geometry'
 
 beforeAll(async () => { await preloadMenuPopup() })
+
+// A desktop window, which shows four panes (grid-layout.ts capForViewport); jsdom's own is narrower.
+const jsdomWindow = { width: window.innerWidth, height: window.innerHeight }
+const resize = (width: number, height: number) => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width })
+  Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: height })
+}
+beforeEach(() => resize(1440, 900))
+afterEach(() => resize(jsdomWindow.width, jsdomWindow.height))
 
 function pane(tabs: string[]): { layout: SplitLayout; groupId: string } {
   let layout = createSplitLayout([tabs[0]], tabs[0])
@@ -49,6 +58,14 @@ describe('LayoutMenu', () => {
     expect(item(/^Split down/).getAttribute('aria-disabled')).not.toBe('true')
     await userEvent.click(item(/^Split right/))
     expect(onSnap).not.toHaveBeenCalled()
+  })
+
+  it('turns off what would make more panes than the window shows', async () => {
+    resize(1024, 768)
+    mount(['a', 'b', 'c', 'd'], 1100, 800)
+    await userEvent.click(screen.getByRole('button', { name: 'Layout: split and snap' }))
+    expect(item(/^2 × 2/).getAttribute('aria-disabled')).toBe('true')
+    expect(item(/^2 × 2/).textContent).toMatch(/No room: this window shows \d+ panes? at most/)
   })
 
   it('says why 2 × 2 is off for a pane with too few tabs', async () => {

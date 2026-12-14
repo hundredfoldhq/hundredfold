@@ -3,12 +3,13 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { layoutFor } from '../grid-layout'
 import { groupsOf, type SplitLayout } from './split-layout'
 import { snapOptions, type SnapId, type SnapOption } from './layout-snap'
+import { viewportCap } from './use-split-working-set'
 
 /**
  * The layout menu at the end of the focused pane's strip (T505, FR-034): split right, split down, or
  * 2 × 2, in the shared menu primitive. What the pane can hold is read when the menu opens, from the pane
- * as drawn: an option that would take a pane under the 360px minimum (or the minimum height) is shown
- * disabled, with the reason under it.
+ * as drawn: an option that would take a pane under the 360px minimum (or the minimum height), or make more
+ * panes than the window shows, is shown disabled, with the reason under it.
  */
 
 /** The glyph of a layout: a pane outline divided as the option divides it. */
@@ -59,7 +60,7 @@ export function LayoutMenu({ layout, groupId, onSnap }: LayoutMenuProps) {
     const pane = measure(anchorRef.current, layout)
     // Outside a measured grid (a test, a pane mid-mount) nothing is known to fit: every option says so.
     setOptions({
-      list: snapOptions(layout, groupId, pane?.box ?? { width: 0, height: 0 }, pane?.gap ?? 0),
+      list: snapOptions(layout, groupId, pane?.box ?? { width: 0, height: 0 }, pane?.gap ?? 0, viewportCap()),
       columns: pane?.columns ?? 1,
     })
   }
