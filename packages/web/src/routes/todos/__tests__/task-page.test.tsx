@@ -170,7 +170,9 @@ describe("the task page", () => {
 
     expect(screen.getByTestId("task-page-skeleton")).toBeTruthy()
     expect(screen.queryByTestId("task-details-toggle")).toBeNull()
-    expect(screen.getByTestId("task-tabs-skeleton")).toBeTruthy()
+    // The description's lines hold their place above the tab row, as they will on arrival.
+    const tabsSkeleton = screen.getByTestId("task-tabs-skeleton")
+    expect(screen.getByTestId("task-document-skeleton").compareDocumentPosition(tabsSkeleton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
     await act(async () => {
       resolveDetail(detailOf(full("TSK-12")))
@@ -696,12 +698,34 @@ describe("the task page", () => {
     expect(screen.queryByTestId("task-composer-mobile")).toBeNull()
   })
 
+  it.each([
+    ["the live editor", "One paragraph.", "task-body-editor"],
+    ["the raw field", "* a starred list", "task-body-raw-edit"],
+  ])("a phone's comment bar stands aside while the description is edited in %s", async (_, body, editorId) => {
+    stubMobileViewport()
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { body })))
+    renderTask()
+    const bar = await screen.findByTestId("task-composer-mobile")
+    expect(bar.hidden).toBe(false)
+
+    fireEvent.click(screen.getByTestId("task-body-read"))
+    await screen.findByTestId(editorId, {}, { timeout: 5000 })
+    expect(bar.hidden).toBe(true)
+
+    // Both editors take focus as they open; leaving them is a real blur. The live editor swaps its first
+    // element as it mounts, so it is asked for again each time.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId(editorId)))
+    act(() => screen.getByTestId(editorId).blur())
+    await waitFor(() => expect(bar.hidden).toBe(false))
+  }, 10000)
+
   it("mobile is a full-screen push (§8): the tab bar yields and the fixed comment bar owns the bottom edge", async () => {
     stubMobileViewport()
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
     renderTask()
     await screen.findByTestId("task-chip-cluster")
-    // A phone has no room beside the tabs: the properties lead Overview.
+    // A phone has no room beside the tabs: the properties fold into a disclosure above them.
+    fireEvent.click(screen.getByTestId("task-properties-toggle"))
     for (const testId of [
       "rail-status",
       "rail-priority",
@@ -725,7 +749,5 @@ describe("the task page", () => {
     expect(screen.getByTestId("composer-attach").getAttribute("aria-label")).toBe("Attach")
     expect(screen.getByTestId("composer-send").getAttribute("aria-label")).toBe("Send")
     expect(screen.queryByTestId("task-composer")).toBeNull()
-    // The rail folded into Overview, so it is not on Comments.
-    expect(screen.queryByTestId("task-props-rail")).toBeNull()
   })
 })

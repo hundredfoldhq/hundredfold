@@ -11,8 +11,9 @@ requirements, which win over the mock-ups where they differ:
 2. Switching between chats, consoles and other sections never swaps or resets the set of open tabs.
 3. Settings uses the tabbed layout.
 4. UI primitives are shared wherever possible: one dialog primitive, not several.
-5. Todo detail has one top-level tab row (Overview · Comments · Activity · Sub-tasks · Sessions ·
-   Files), no sub-tabs or filter bar under Activity; Activity is the history with runs inline in
+5. Todo detail has one top-level tab row (Comments · Activity · Sub-tasks · Sessions · Files; the
+   Overview tab it first had was removed, and the description sits above the row), no sub-tabs or
+   filter bar under Activity; Activity is the history with runs inline in
    plain wording.
 6. Todo detail's right-hand rail repeats nothing that has its own tab (no Sessions list there).
 
@@ -74,18 +75,19 @@ turn, and compare the layout (panes, tabs, order, split sizes) before and after;
 
 ### User Story 3 - Todo detail is one tab row with a properties-only rail (Priority: P1)
 
-The operator opens a Todo (as a tab, or on the phone). It has one tab row: Overview · Comments ·
-Activity · Sub-tasks · Sessions · Files. Activity is the history: field changes as old → new and
-runs as plain lines ("Kavya worked on this · Completed" with its handoff). The right rail holds only
-properties.
+The operator opens a Todo (as a tab, or on the phone). Under its title and chips is the description,
+in full and editable, then one tab row: Comments · Activity · Sub-tasks · Sessions · Files, with
+Comments selected. The description stays there whichever tab is selected. Activity is the history:
+field changes as old → new and runs as plain lines ("Kavya worked on this · Completed" with its
+handoff). The right rail holds only properties.
 
 **Independent Test**: open a Todo with comments, runs, sub-tasks, sessions and files at desktop and
 phone widths; check each tab and that the rail holds none of them.
 
 **Acceptance Scenarios**:
 
-1. **Given** a Todo, **When** it renders, **Then** there is exactly one tab row with those six tabs
-   and no filter bar or second row anywhere under them.
+1. **Given** a Todo, **When** it renders, **Then** there is exactly one tab row with those five tabs,
+   Comments selected, the description above it, and no filter bar or second row anywhere under them.
 2. **Given** the Activity tab, **When** the Todo has runs, **Then** each run is one plain line naming
    who worked on it and the outcome, with its handoff, never "Run N".
 3. **Given** the right rail, **When** it renders, **Then** it shows status, people, priority, labels,
@@ -225,15 +227,20 @@ its key row, the in-app file view, touch targets of at least 44px.
 
 **Todo detail (FR-040–FR-045)**
 
-- **FR-040**: Todo detail MUST have one tab row: Overview · Comments · Activity · Sub-tasks ·
-  Sessions · Files, the same in a route-free Todo tab, a Todo tab at pane width and on the phone.
+- **FR-040**: Todo detail MUST have one tab row: Comments · Activity · Sub-tasks · Sessions · Files,
+  with Comments selected by default, the same in a route-free Todo tab, a Todo tab at pane width and
+  on the phone. The description MUST sit under the title and chips and above the tab row, shown in
+  full and editable, whichever tab is selected. Contributed sections follow the description on the
+  Todo's own page.
 - **FR-041**: Comments MUST be its own tab with the comment composer.
 - **FR-042**: Activity MUST be the history feed: field changes as old → new, and runs as plain lines
   ("<who> worked on this · <outcome>" with its handoff). It MUST NOT carry a filter bar or sub-tabs.
 - **FR-043**: The right rail MUST hold properties only: status, people, priority, labels, dates, a
   Schedule group (start, deadline, Dispatch later when available), Dispatch (held by, Open / Detach),
   Auto-start and Spend. Nothing with its own tab may repeat there.
-- **FR-044**: Below 720px of pane width the rail MUST fold into the Overview tab.
+- **FR-044**: Below 720px of pane width, and on a phone, the rail MUST fold into a collapsed
+  Properties disclosure ("All properties") above the description. A chip that opens a picker drawn in
+  the rail MUST open it.
 - **FR-045**: The board MUST show the clock chip ("Starts Mon 09:00") on a Todo with a scheduled
   dispatch, once scheduled dispatch is on `main` (A4).
 

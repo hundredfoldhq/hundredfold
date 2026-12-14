@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
 
-/** Under this pane width Todo detail folds its properties rail into the top of Overview (spec 014 D11). */
+/** Under this pane width Todo detail folds its properties rail into a disclosure above the description (spec 014 D11). */
 export const RAIL_FOLD_WIDTH = 720
 
 /**
