@@ -1,9 +1,14 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { startWindowChrome } from '../window-chrome-state'
 import { WindowControls, WindowDragStrip } from '../window-controls'
 import { fakeWindow, installBridge, removeBridge } from './bridge'
+
+const chromeCss = readFileSync(path.resolve(__dirname, '../window-chrome.css'), 'utf8')
+const globalsCss = readFileSync(path.resolve(__dirname, '../../../../routes/globals.css'), 'utf8')
 
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve() })
 
@@ -95,5 +100,51 @@ describe('WindowControls', () => {
     expect(strip.style.right).toBe('var(--window-controls-inset-right)')
     stop?.(); removeBridge()
     expect(render(<WindowDragStrip />).container.querySelector('[data-window-drag-strip]')).toBeNull()
+  })
+
+  it('sits in a cutout of the window canvas that carries the top-right pane\'s ring round it', async () => {
+    const { container } = await mount('linux')
+    const group = screen.getByRole('group', { name: 'Window controls' })
+    const cutout = container.querySelector<SVGElement>('[data-window-controls-cutout]')!
+    expect(group.contains(cutout)).toBe(true)
+    expect(cutout.getAttribute('aria-hidden')).toBe('true')
+    // Under the buttons, never in the way of a press on them.
+    expect(cutout.getAttribute('class')).toMatch(/pointer-events-none/)
+    expect(cutout.getAttribute('class')).toMatch(/-z-10/)
+    const [fill, ring] = Array.from(cutout.querySelectorAll('path'))
+    expect(fill.style.fill).toBe('var(--background)')
+    expect(ring.getAttribute('fill')).toBe('none')
+    expect(ring.style.stroke).toBe('var(--window-controls-cutout-ring)')
+    // The gutter before the buttons moves the window; a press on a button does not reach the group's attribute.
+    expect(group.getAttribute('data-tauri-drag-region')).toBe('')
+    expect(Array.from(group.querySelectorAll('button')).some((button) => button.hasAttribute('data-tauri-drag-region'))).toBe(false)
+  })
+
+  it('draws the cutout to the sizes the stylesheets give the row, the buttons, the gutter and the pane corners', async () => {
+    const { container } = await mount('linux')
+    const px = (css: string, name: string) => Number(new RegExp(`${name}:\\s*(\\d+)px`).exec(css)?.[1])
+    const row = px(chromeCss, '--window-top-row-height')
+    const gutter = px(chromeCss, '--window-controls-gutter')
+    const corner = px(globalsCss, '--radius-lg')
+    const buttons = 3 * 44
+    expect(chromeCss).toContain('--window-controls-inset-right: calc(3 * 44px)')
+    expect([row, gutter, corner]).toEqual([42, 8, 16])
+    const cutout = container.querySelector<SVGElement>('[data-window-controls-cutout]')!
+    expect(cutout.getAttribute('width')).toBe(String(buttons + gutter + corner))
+    expect(cutout.getAttribute('height')).toBe(String(row + corner))
+    const [fill, ring] = Array.from(cutout.querySelectorAll('path')).map((path) => path.getAttribute('d')!)
+    // The row ends at the gutter (x 16, rounded by the gutter), the pane's top is 8 down, its right edge 8 in.
+    expect(fill).toBe(`M0 0H156V58H148A16 16 0 0 0 132 42H24A8 8 0 0 1 16 34V24A16 16 0 0 0 0 8Z`)
+    expect(ring).toBe('M0 7.5A16.5 16.5 0 0 1 16.5 24V34A7.5 7.5 0 0 0 24 41.5H132A16.5 16.5 0 0 1 148.5 58')
+  })
+
+  it('gives a narrow window\'s workspace the strip as well, and a wide one none', async () => {
+    const { container } = await mount('linux')
+    expect(container.querySelector('[data-window-drag-strip]')!.getAttribute('class')).not.toMatch(/lg:hidden/)
+    const narrow = render(<WindowDragStrip narrowOnly />).container.querySelector('[data-window-drag-strip]')!
+    expect(narrow.getAttribute('class')).toMatch(/lg:hidden/)
+    // Below 64rem the phone layout clears the row through its top inset; above it the cutout shows.
+    expect(chromeCss).toMatch(/@media \(max-width: 63\.999rem\) \{\s*html\[data-window-chrome="custom-controls"\] \{\s*--safe-top: var\(--window-top-row-height\);/)
+    expect(chromeCss).toMatch(/@media \(min-width: 64rem\) \{[^@]*\[data-window-controls-cutout\] \{\s*display: block;/)
   })
 })

@@ -19,6 +19,9 @@
 /* Windows and Linux: three 44px caption buttons. */
 html[data-window-chrome="custom-controls"] {
   --window-controls-inset-right: calc(3 * 44px);
+  /* The cutout they sit in: the buttons plus a gutter as wide as the one between panes. */
+  --window-controls-gutter: 8px;
+  --window-controls-cutout-width: calc(var(--window-controls-inset-right) + var(--window-controls-gutter));
 }
 
 /* The top row, per kind of window. */
@@ -27,14 +30,51 @@ html[data-window-chrome="custom-controls"] [data-window-control] {
   padding-top: 8px;
 }
 
-/* The pane whose top row reaches the top-right corner leaves room for them (its grid is inset 8px from the edge). */
-html[data-window-chrome="custom-controls"] [data-pane-top-right] [data-window-top-row] {
-  padding-right: calc(var(--window-controls-inset-right) - 8px);
+/*
+ * Below 64rem the workspace is the phone's, edge to edge, and its headers fill the top row. The controls get a row of
+ * their own there: the phone's top inset, which every phone surface already clears for a notch, becomes that row.
+ */
+@media (max-width: 63.999rem) {
+  html[data-window-chrome="custom-controls"] {
+    --safe-top: var(--window-top-row-height);
+  }
 }
 
-/* The sidebar's header is a row of its own with the 8px inset above it: its middle is the bars' middle too. */
-html[data-window-chrome] [data-chat-list-controls] {
-  padding-top: 0;
+/*
+ * Where the panes are panels on the window's canvas (wide windows), the controls belong to the window, not to the
+ * pane under them: they sit in a cutout of the canvas colour, notched out of that pane's top-right corner. The pane's
+ * row stops a gutter short of them with a rounded corner, and the pane picks up again below them with another
+ * (the cutout's shape is in window-controls.tsx). The pane's row leaves the cutout's width free.
+ */
+@media (min-width: 64rem) {
+  html[data-window-chrome="custom-controls"] {
+    /* A lone pane is the sheet, which has no ring; split panes carry theirs, accented on the focused one (globals.css). */
+    --window-controls-cutout-ring: transparent;
+  }
+  html[data-window-chrome="custom-controls"]:has([data-single-pane="false"] [data-pane-top-right]) {
+    --window-controls-cutout-ring: var(--border);
+  }
+  html[data-window-chrome="custom-controls"]:has([data-single-pane="false"] [data-pane-top-right][data-grid-active="true"]) {
+    --window-controls-cutout-ring: color-mix(in oklab, var(--accent) 50%, var(--border));
+  }
+  html[data-window-chrome="custom-controls"] [data-window-controls] {
+    isolation: isolate;
+    padding-left: var(--window-controls-gutter);
+  }
+  html[data-window-chrome="custom-controls"] [data-window-controls-cutout] {
+    display: block;
+  }
+  html[data-window-chrome="custom-controls"] [data-pane-top-right] [data-window-top-row] {
+    padding-right: var(--window-controls-cutout-width);
+  }
+}
+
+/* The sidebar's header is a row of its own with the 8px inset above it: its middle is the bars' middle too. (The phone
+   list below 64rem keeps its top inset, which clears the controls' row.) */
+@media (min-width: 64rem) {
+  html[data-window-chrome] [data-chat-list-controls] {
+    padding-top: 0;
+  }
 }
 html[data-window-chrome="custom-controls"] nav[aria-label="Primary"] {
   padding-top: 4px;

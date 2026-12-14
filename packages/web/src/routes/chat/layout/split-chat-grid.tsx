@@ -95,13 +95,15 @@ function useBox(node: HTMLDivElement | null): { box: Rect; spacing: number; meas
 
 /**
  * Whether a placed pane's top row reaches the grid's top-right corner. The desktop shell draws the window's controls
- * there, so that pane's bar leaves room for them (window-chrome.css). The grid is inset by `spacing` on every side,
- * and panes that touch the corner sit exactly on that inset; a lone pane fills the grid.
+ * there, so that pane's bar leaves room for them (window-chrome.css). Outer panes sit flush with the grid's edges
+ * (split-geometry.ts has no inset); a pane up to `spacing` in from them still counts, as an inset grid places its
+ * corner pane there. A lone pane fills the grid.
  */
 export function touchesTopRight(rect: Rect, box: Rect, spacing: number, singlePane: boolean): boolean {
   if (singlePane) return true
   const edge = 1.5
-  return Math.abs(rect.top - (box.top + spacing)) <= edge && Math.abs(rect.left + rect.width - (box.left + box.width - spacing)) <= edge
+  const within = (offset: number) => offset >= -edge && offset <= spacing + edge
+  return within(rect.top - box.top) && within(box.left + box.width - (rect.left + rect.width))
 }
 
 interface DragOverride {

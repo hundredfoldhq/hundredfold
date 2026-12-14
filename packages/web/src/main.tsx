@@ -167,14 +167,15 @@ function App() {
   )
   const Gate = nativeGateScreen(snapshot)
   // Where the desktop shell has no OS title bar the window controls are the page's, on every screen. The
-  // pairing and switching screens have no top row to move the window by, so they get a strip; the workspace's
-  // rows are the strips.
+  // pairing and switching screens have no top row to move the window by, so they get a strip; so does a narrow
+  // workspace, whose phone layout leaves the top row to the controls. A wide workspace's rows are the strips.
   if (Gate) return <><WindowDragStrip /><Gate /><WindowControls /></>
   return (
     <>
       <AppErrorBoundary>
         <RouterProvider router={router} />
       </AppErrorBoundary>
+      <WindowDragStrip narrowOnly />
       <WindowControls />
     </>
   )
