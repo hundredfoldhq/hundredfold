@@ -42,7 +42,9 @@ import { useCopyFeedback } from './use-copy-feedback'
 import { useSessionLifecycleActions } from './use-session-lifecycle-actions'
 import { useChatTabSync } from './use-chat-tab-sync'
 import { useRouteSelection, useRouteTabs } from './use-route-tabs'
-import { useWorkspaceSection } from './use-workspace-section'
+import { toggleWorkspaceSidebar, useWorkspaceSection } from './use-workspace-section'
+import { ConsolesSidebar } from '@/components/consoles/consoles-sidebar'
+import { usePhoneConsoles } from '@/components/consoles/use-phone-consoles'
 import { focusedTab } from './layout/route-tab'
 import { useDropGonePluginTabs } from './use-gone-plugin-tabs'
 import { CHATS_SECTION, ShellSectionProvider } from '@/components/shell/shell-section'
@@ -174,7 +176,7 @@ function ChatPage() {
   // The edge dragged open, from a page section, is the way back to Chats too.
   const openListFromEdge = useCallback((next: boolean) => { if (next && !chatsSection) pickSection(CHATS_SECTION); else setListOpenFromDrag(next) }, [chatsSection, pickSection, setListOpenFromDrag])
   // The ribbon's list toggle, from a page section, is the way back to Chats.
-  const toggleSidebar = useCallback(() => { if (chatsSection) toggleList(); else pickSection(CHATS_SECTION) }, [chatsSection, pickSection, toggleList])
+  const toggleSidebar = useCallback(() => toggleWorkspaceSidebar(shellSection, toggleList), [shellSection, toggleList])
   const [threadPreview, setThreadPreview] = useState<CommsPeekData | null>(() => parseHistoryPreview(location.state))
   const previewHandoffTargetRef = useRef<string | null>(null)
   const previewAbortRef = useRef<AbortController | null>(null)
@@ -968,6 +970,8 @@ function ChatPage() {
     selectChat: selectPhoneChat, setKeptChat, markNoChat, leaveRoute, showPane: showPhonePane,
     sessions: sessionsQuery.data, subscribe, connectionSeq, onCloseAll: closeAllWorkspace,
   })
+  // The phone's list view holds the chat list or, asked for by More's Consoles, the consoles list; a console's back returns to it.
+  const phoneConsoles = usePhoneConsoles({ mobile: viewport.mobile, onList: onMobileList, location, frontId: phone.frontId, sessions: sessionsQuery.data, showList: showPhoneList })
   // The tab in front is no chat (a page, the Todos board, a file): its title is the tab's, and no chat's header actions apply.
   const frontIsDoc = viewport.mobile ? phone.frontDoc !== null : todosTabFocused(workingSet.split.layout)
   const todosFocused = viewport.mobile ? phone.frontDoc?.kind === 'todos' : todosTabFocused(workingSet.split.layout)
@@ -1039,7 +1043,7 @@ function ChatPage() {
             The sibling thread therefore owns the remaining width throughout. */}
         {!viewport.mobile && <div className="group/sidebar hidden h-full shrink-0 lg:flex">
           <NavRibbon listOpen={listOpen && chatsSection} onToggleList={toggleSidebar} />
-          <SidebarColumn open={listOpen && chatsSection} viewport={viewport} onOpenChange={openListFromEdge}>
+          <SidebarColumn open={listOpen && chatsSection} viewport={viewport} onOpenChange={openListFromEdge} onOpenBeside={gridAdd.addPane}>
             <ChatSidebar
               selectedId={selectedId}
               onSelect={handleOpenChat}
@@ -1079,8 +1083,8 @@ function ChatPage() {
           <ChatPageHeader
             hideOnMobile={onMobileList}
             title={headerTitle} subtitle={frontIsDoc ? undefined : chatHeaderEmployeeLine(headerTitle, headerEmployee)} chatId={frontIsDoc ? (viewport.mobile ? phone.frontId : TODOS_TAB_ID) : focusedSessionId}
-            backTo={phone.back ?? backTo}
-            onBack={showPhoneList}
+            backTo={phone.back ?? backTo ?? phoneConsoles.backTo}
+            onBack={phoneConsoles.onBack}
             onNew={handleNewChat}
             moreMenu={moreMenu}
             mobileWorkingSet={phone.strip}
@@ -1089,23 +1093,26 @@ function ChatPage() {
           />
 
           {viewport.mobile && <div className={onMobileList ? 'flex-1 overflow-hidden lg:hidden' : 'hidden'}>
-            {/* Mobile: the chat list is the full-width body; the bottom tab bar
-                (rendered below) is the persistent nav. */}
-            <ChatSidebar
-              variant="mobile"
-              selectedId={selectedId}
-              onSelect={handleOpenChat}
-              onNewChat={handleNewChat}
-              onDelete={handleDeleteSession}
-              onArchive={handleArchiveSession}
-              onUnarchive={handleUnarchiveSession}
-              onDuplicate={handleDuplicateFromSidebar}
-              onSessionsLoaded={handleSessionsLoaded}
-              onEmployeeSessionsAvailable={handleEmployeeSessionsAvailable}
-              onOrderComputed={handleOrderComputed}
-              onContactEmployee={contactEmployee}
-              onSessionsRemoved={handleSessionsRemoved}
-            />
+            {/* Mobile: the chat list (or the consoles list, use-phone-consoles.ts) is the
+                full-width body; the bottom tab bar (rendered below) is the persistent nav. */}
+            <div hidden={phoneConsoles.shown} className="h-full">
+              <ChatSidebar
+                variant="mobile"
+                selectedId={selectedId}
+                onSelect={handleOpenChat}
+                onNewChat={handleNewChat}
+                onDelete={handleDeleteSession}
+                onArchive={handleArchiveSession}
+                onUnarchive={handleUnarchiveSession}
+                onDuplicate={handleDuplicateFromSidebar}
+                onSessionsLoaded={handleSessionsLoaded}
+                onEmployeeSessionsAvailable={handleEmployeeSessionsAvailable}
+                onOrderComputed={handleOrderComputed}
+                onContactEmployee={contactEmployee}
+                onSessionsRemoved={handleSessionsRemoved}
+              />
+            </div>
+            {phoneConsoles.shown && <ConsolesSidebar phone />}
           </div>}
 
           <div
