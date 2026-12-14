@@ -6,7 +6,7 @@ import { css as conCss, consoleScreen, mConsoleScreen } from "./console.mjs";
 import { css as viewCss, viewerScreen, mViewerScreen } from "./viewer.mjs";
 import { css as pagesCss } from "./pages41.mjs";
 import { css as csCss } from "./calside.mjs";
-import { css as stCss, calSideScreen, calRiskScreen, calMovedScreen, calGoogleScreen, calSeriesScreen, calDayoffScreen, boardPrivateScreen, mCalSheetScreen, mCalRiskScreen } from "./calstates.mjs";
+import { css as stCss, calSideScreen, calRiskScreen, calMovedScreen, calGoogleScreen, calSeriesScreen, calDayoffScreen, boardPrivateScreen, mCalSheetScreen, mCalRiskScreen, mCalHomeScreen } from "./calstates.mjs";
 const css = [baseCss, viewCss, conCss, calCss, pagesCss, stCss, csCss].join("\n");
 
 export default {
@@ -61,6 +61,7 @@ export default {
     "cal-series": calSeriesScreen,
     "cal-dayoff": calDayoffScreen,
     "board-private": boardPrivateScreen,
+    "m-cal-home": mCalHomeScreen,
     "m-cal-sheet": mCalSheetScreen,
     "m-cal-risk": mCalRiskScreen,
   },

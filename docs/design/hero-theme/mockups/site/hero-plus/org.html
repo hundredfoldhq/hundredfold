@@ -1686,6 +1686,11 @@ a.h-cal-li:hover{background:var(--surface-tertiary, var(--default))}
 .h-pane--cal .h-cal-col{overflow:visible}
 .h-pane--cal .h-cal-dl{min-height:0}
 .h-cal-dlc__h{white-space:nowrap}
+.h-cal-tab .h-cal-ec{overflow:hidden}
+.h-cal-tab .h-cal-ec__t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.h-cal-tab .h-cal-ec .h-num{flex:none}
+.h-cal-tab .h-cal-ec__k{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.h-cal-tab .h-cal-ec{position:relative}
 .h-cal-mk__t strong,.h-cal-mk__t>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .h-pane--cal .h-cal-mk__tag{padding:3px 6px;gap:4px}
 .h-pane--cal .h-cal-b--l{padding:2px 8px;justify-content:center}

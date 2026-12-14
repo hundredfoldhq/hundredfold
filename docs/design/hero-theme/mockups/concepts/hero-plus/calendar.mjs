@@ -297,7 +297,7 @@ ${it.stack ? `<span class="h-cal-stack h-mcal-stack" aria-hidden="true"></span>`
   const secs = calSections(p, { mobile: true });
   return `<div class="h-m h-mcal ${o.cls || ""}">${nav}${daysBar}${top}
 <main class="h-mcal-tl"><ol class="h-mcal-list">${rows.map(row).join("")}</ol>
-<div class="h-mcal-secs">${secs.risk}${secs.uns}${secs.rep}<a class="button button--secondary h-mcal-all" href="#" aria-label="View all: open the week view">${ic("calendar", 20)}<span>View all</span><span class="h-mcal-all__h">Week view</span>${ic("chevron", 16)}</a></div>${o.scrollSel ? `<script>(function(){var r=document.getElementById("h-mcal-picked");if(r){var m=r.closest("main");m.scrollTop+=r.getBoundingClientRect().top-m.getBoundingClientRect().top-6}})()</script>` : ""}</main>
+<div class="h-mcal-secs">${secs.risk}${secs.uns}${secs.rep}<a class="button button--secondary h-mcal-all" href="#" aria-label="View all: open the week view">${ic("calendar", 20)}<span>View all</span><span class="h-mcal-all__h">Week view</span>${ic("chevron", 16)}</a></div>${o.scrollLists ? `<script>(function(){var m=document.querySelector("main.h-mcal-tl"),go=function(){m.scrollTop=m.scrollHeight};go();addEventListener("load",go);if(document.fonts&&document.fonts.ready)document.fonts.ready.then(go)})()</script>` : ""}${o.scrollSel ? `<script>(function(){var r=document.getElementById("h-mcal-picked");if(r){var m=r.closest("main");m.scrollTop+=r.getBoundingClientRect().top-m.getBoundingClientRect().top-6}})()</script>` : ""}</main>
 ${k.tabBar("calendar")}${o.overlay || ""}
 </div>`;
 }
@@ -564,6 +564,11 @@ a.h-cal-li:hover{background:var(--surface-tertiary, var(--default))}
 .h-pane--cal .h-cal-col{overflow:visible}
 .h-pane--cal .h-cal-dl{min-height:0}
 .h-cal-dlc__h{white-space:nowrap}
+.h-cal-tab .h-cal-ec{overflow:hidden}
+.h-cal-tab .h-cal-ec__t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.h-cal-tab .h-cal-ec .h-num{flex:none}
+.h-cal-tab .h-cal-ec__k{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.h-cal-tab .h-cal-ec{position:relative}
 .h-cal-mk__t strong,.h-cal-mk__t>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .h-pane--cal .h-cal-mk__tag{padding:3px 6px;gap:4px}
 .h-pane--cal .h-cal-b--l{padding:2px var(--s2);justify-content:center}

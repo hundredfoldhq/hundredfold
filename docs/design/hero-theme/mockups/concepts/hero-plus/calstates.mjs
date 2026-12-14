@@ -54,7 +54,7 @@ export function calRiskScreen(ctx) {
 <div class="h-cal-cap__bar" aria-hidden="true"><i class="h-cal-cap__p" style="width:82%"></i><i class="h-cal-cap__b" style="width:16%"></i></div>
 <p class="h-cal-cap__t h-num" aria-hidden="true"><span>${O.planned}</span><span class="h-cal-over">${ic("warn", 12)}Over ${O.by}</span></p></div></div>`;
 
-  const bar = p => schedBar(p, { mode: "warn", warnN: R.atRisk.length, line: "2 Todos will miss their deadlines", sub: "ME-24 is short by 2h · ME-37 has no room on Mon 16", reviewOpen: true });
+  const bar = p => schedBar(p, { mode: "warn", warnN: R.atRisk.length, line: `${R.atRisk.length} Todos will miss their deadlines`, sub: `${R.atRisk[0].todo} is short by ${R.short} · ${R.atRisk[1].todo} has no room on ${O.day}`, reviewOpen: true });
 
   const notice = `<section class="h-cal-notice" aria-label="Day over capacity"><span class="h-cal-notice__ic">${ic("warn", 16)}</span>
 <p class="h-cal-notice__t"><strong>${O.day} is over capacity by ${O.by}.</strong> ${esc(O.why)} Moving ${esc(O.moves)} makes room.</p>
@@ -79,7 +79,7 @@ ${btn("Move lowest-priority work", { v: "secondary", icon: ic("moveTo", 14), cls
   // The sidebar is on Mon 16 (a day away from today, so the Today button shows): the warning belongs there too,
   // on the scheduler line, on the block ("Will miss") and in the At risk list.
   const side = { dayIndex: 3, scrollToLists: true, sel: (d, it) => it.todo === R.todo,
-    sched: p => schedLine(p, { mode: "warn", line: "2 Todos will miss their deadlines", sub: "ME-24 is short by 2h", reviewOpen: true }) };
+    sched: p => schedLine(p, { mode: "warn", line: `${R.atRisk.length} Todos will miss their deadlines`, sub: `${R.atRisk[0].todo} is short by ${R.short}`, reviewOpen: true }) };
   return calendarScreen(ctx, { C, bar, notice, card: "", leftExtra: card, dayHead, side, isSel: (d, it) => d.key === "mon16" && it.todo === R.todo });
 }
 
@@ -262,6 +262,13 @@ ${PB.boards.mine.map(x => row(x, { lock: true, cur: x.current })).join("")}
   const body1 = `<div class="h-page h-page--board h-intab h-pboard">${header}${b.filters}${b.board}${sw1}${conf}</div>`;
   void chip; void circle;
   return shell(ctx, { rail: "todos", a1: "todos", focus: 1, label1: "Todos board", body1 });
+}
+
+// ============================================================== phone: the daily home, drawn scrolled to the lists
+// Same screen as m-calendar (which opens at the top of the day); this one is scrolled to the end: At risk,
+// Unscheduled, Repeating and View all, the way cal-risk is drawn scrolled to the At risk list on desktop.
+export function mCalHomeScreen(ctx) {
+  return mCalendarScreen(ctx, { scrollLists: true });
 }
 
 // ============================================================== phone: block action sheet

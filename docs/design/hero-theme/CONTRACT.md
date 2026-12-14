@@ -59,6 +59,10 @@ in the implementation it hands off:
    (section 9) have a sidebar. Opening any other rail page leaves the sidebar (and its open or folded state) and the
    active rail item exactly as they were, so nothing shifts; a link or reload on a page address
    shows the last used sidebar, Chats if none.
+   The Calendar tab is opened by View all in the Calendar sidebar: `calendar`, `cal-risk`, `cal-moved`, `cal-dayoff` and `cal-series` draw the tab
+   set after that, with the Calendar tab at the end of pane 1's strip. Every other screen, `cal-side` included, is drawn
+   before it was opened, so its strip has no Calendar tab. In the product, switching section keeps an open
+   Calendar tab like any other tab; nothing here removes it.
 
 3. **Todo detail: one tab row.** No second row of tabs under Activity. The single top-level row is
    **Overview · Comments · Activity · Sub-tasks · Sessions · Files** (`todoTabsV41`). Comments is its
@@ -188,7 +192,7 @@ short). Every screen here is an **Operate** surface. In particular:
   `overused-font` (Inter is HeroUI's pinned face). Any other finding you
   keep must be argued in your report, one line each.
 
-- 36 renders (18 screens × light/dark): zero page errors, zero failed requests, no
+- 56 renders (28 screens × light/dark): zero page errors, zero failed requests, no
   document scroll (`HSCROLL`/`VSCROLL` flags), zero AA contrast failures (4.5:1 text, 3:1
   large). Exceptions only for decorative glyphs, explained in your report.
 - Look at every PNG yourself (`shots/<id>/*.png`): nothing clipped, overlapping, cut off or
@@ -225,7 +229,7 @@ list of direct links; every page also works opened on its own.
 
 Eight more screens draw the calendar states the first 18 do not. They use the same shell, open tab
 set, tab strip and primitives (one dialog, popover, menu, tabs, switch, select), Hero tokens only,
-and meet the same quality bar (`node build/check.mjs hero-plus` covers all 27 screens). Where they
+and meet the same quality bar (`node build/check.mjs hero-plus` covers all 28 screens). Where they
 differ from an earlier item, this section wins. In particular the scheduler banner reads
 **"Scheduler moved N blocks · Review / Undo"** everywhere (runs apply their change set and are
 undone, spec call C17); the earlier "proposes … Accept all" wording no longer applies.
@@ -276,7 +280,8 @@ banner (C17), grid, deadline rows and block popover stay. The At risk / Unschedu
 from the tab; they live in the sidebar.
 
 **C. Phone.** No sidebar. `m-calendar` is the same daily home: the day view, then At risk / Unscheduled /
-Repeating, then View all (opens the week view). The bottom tab bar is unchanged (C18). `m-cal-sheet` opens over
+Repeating, then View all (opens the week view). The bottom tab bar is unchanged (C18). `m-cal-home` draws the home scrolled to the lists
+(the first viewport of `m-calendar` is the day view); `m-cal-sheet` opens over
 the home with the picked block behind the scrim; `m-cal-risk` carries an "At risk · 1 of 2" row back to the list.
 
 | Screen | Shows |
@@ -287,7 +292,7 @@ the home with the picked block behind the scrim; `m-cal-risk` carries an "At ris
 | `cal-moved` | Sidebar scheduler line with Review open; today's moved block flagged. The tab holds the review panel. |
 | `cal-dayoff` | Sidebar day view shows the early-stop hours; the tab holds the hours menu and the busy block editor. |
 | `cal-series` | The series dialog over the sidebar and tab; the skipped Gym is in the sidebar's early row. |
-| `m-calendar`, `m-cal-sheet`, `m-cal-risk` | The phone home and its sheet and warning. |
+| `m-calendar`, `m-cal-home`, `m-cal-sheet`, `m-cal-risk` | The phone home at the top of the day; the same home scrolled to At risk / Unscheduled / Repeating / View all (`m-cal-home`, new); the block sheet over it; the warning. |
 
 `cal-google` and `board-private` are unchanged. Every other screen is pixel-identical to before except its
 pane 1 tab strip, which no longer has the Calendar icon at the front (nothing below the strip changes).
