@@ -299,6 +299,47 @@ describe("native gateway profiles", () => {
       expect(profiles.leavingPage()).toBe(true)
     })
 
+    it("says on the new page why it moved, once, when the gateway in use was removed", async () => {
+      const { bridge } = bridgeFixture()
+      const storage = new MemoryStorage()
+      const profiles = createNativeGatewayProfiles({ bridge, storage, afterSwitch: vi.fn() })
+      const alpha = await profiles.pair("http://127.0.0.1:7779", "alpha", { activate: true })
+      await profiles.pair("http://127.0.0.1:7780", "beta")
+      await profiles.remove(alpha.id)
+      // The page starts again.
+      const restarted = createNativeGatewayProfiles({ bridge, storage, afterSwitch: vi.fn() })
+      expect(restarted.snapshot().notice).toBe("Switched to beta because alpha was removed.")
+      // Said once: the next start does not repeat it.
+      expect(createNativeGatewayProfiles({ bridge, storage }).snapshot().notice).toBeUndefined()
+    })
+
+    it("stops the old page reaching any gateway, and shows the switch, before the record is on disk", async () => {
+      const { bridge, requests } = bridgeFixture()
+      let hold: Promise<void> | undefined
+      const gate = deferred<void>()
+      const profiles = createNativeGatewayProfiles({
+        bridge,
+        storage: new MemoryStorage(),
+        durable: async () => { await hold },
+        afterSwitch: vi.fn(),
+      })
+      await profiles.pair("http://127.0.0.1:7779", "alpha", { activate: true })
+      const beta = await profiles.pair("http://127.0.0.1:7780", "beta")
+      const seen: boolean[] = []
+      profiles.subscribe(() => seen.push(profiles.leavingPage()))
+      hold = gate.promise
+      const switching = profiles.select(beta.id)
+      await vi.waitFor(() => expect(seen).toContain(true))
+      requests.mockClear()
+      await expect(profiles.transport.request("/api/sessions/alpha-session")).rejects.toBeInstanceOf(StaleGatewayGenerationError)
+      const socket = profiles.transport.openSocket("/ws")
+      expect(socket.readyState).toBe(3)
+      expect(requests).not.toHaveBeenCalled()
+      expect(bridge.stream).not.toHaveBeenCalledWith(expect.objectContaining({ action: "open", target: { origin: beta.origin } }), expect.anything())
+      gate.resolve()
+      await switching
+    })
+
     it("leaves checking the new gateway to the page that starts on it", async () => {
       const { bridge, requests } = bridgeFixture()
       const profiles = createNativeGatewayProfiles({ bridge, storage: new MemoryStorage(), afterSwitch: vi.fn() })

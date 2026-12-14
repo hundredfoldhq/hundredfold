@@ -4,7 +4,7 @@ import {
   type GatewaySocketConnection,
   type GatewayTransport,
 } from "./gateway-transport"
-import { GuardedSocket, StaleGatewayGenerationError } from "./native-gateway-socket"
+import { GuardedSocket, StaleGatewayGenerationError, quietSocket } from "./native-gateway-socket"
 import { nativeErrorMessage } from "./native-error"
 import { createNativeGatewayTransport, pairNativeGateway } from "./native-gateway-transport"
 import {
@@ -19,6 +19,11 @@ import {
 const DURABLE_WRITE_TIMEOUT_MS = 1500
 /** The longest one write to the shell may take before the next is let through behind it. */
 const DURABLE_WRITE_ABANDON_MS = 5000
+/**
+ * A notice the app owes the person, carried across the page starting again after a switch (one read, then
+ * gone): removing the gateway in use moves the app to another, and the page that opens on it says why.
+ */
+const NOTICE_HANDOFF_KEY = "hundredfold.native.gateway-notice"
 /** How long the menu waits for a paired gateway to answer its online check. */
 const PROBE_TIMEOUT_MS = 4000
 
@@ -119,6 +124,8 @@ export class NativeGatewayProfiles {
     }
     this.#revision = stored.revision
     this.#pageActive = stored.activeId
+    const handedOver = takeNoticeHandoff(options.storage, stored.activeId)
+    if (handedOver && !this.#snapshot.notice) this.#snapshot = { ...this.#snapshot, notice: handedOver }
     // A record read from the old key is not yet written under the new one.
     this.#written = stored.migrated ? "" : recordKey(stored.activeId, stored.profiles)
     this.transport = this.#createTransport()
@@ -162,6 +169,11 @@ export class NativeGatewayProfiles {
    */
   leavingPage = (): boolean => this.#pageActive !== undefined && this.#snapshot.activeId !== this.#pageActive
 
+  /** Whether this page will start again on another gateway: it shows nothing, and reaches no gateway, until then. */
+  #restarting(): boolean {
+    return this.options.afterSwitch !== undefined && this.leavingPage()
+  }
+
   /** Once nothing the person asked for is still running: if the page's gateway is no longer the active one, say so. */
   #settleSwitch(): void {
     if (!this.leavingPage() || !this.options.afterSwitch) {
@@ -169,7 +181,9 @@ export class NativeGatewayProfiles {
       this.#pageActive = this.#snapshot.activeId
       return
     }
-    // The page is left as the old gateway's until it starts again, so it keeps showing the switch.
+    // The page is left as the old gateway's until it starts again, so it keeps showing the switch. What it
+    // still has to tell the person goes over to the page that starts on the new gateway.
+    if (this.#snapshot.notice) handNoticeOver(this.options.storage, this.#snapshot.activeId, this.#snapshot.notice)
     this.options.afterSwitch()
   }
 
@@ -322,6 +336,7 @@ export class NativeGatewayProfiles {
       httpUrl(path) { return manager.#activeTransport().httpUrl(path) },
       socketUrl(path) { return manager.#activeTransport().socketUrl(path) },
       openSocket(path) {
+        if (manager.#restarting()) return quietSocket()
         const generation = manager.#snapshot.generation
         const inner = manager.#activeTransport().openSocket(path)
         let socket!: GuardedSocket
@@ -334,6 +349,8 @@ export class NativeGatewayProfiles {
         return socket
       },
       async request(path, init) {
+        // A page about to start again on another gateway reaches neither: its ids are the old gateway's.
+        if (manager.#restarting()) throw new StaleGatewayGenerationError()
         const generation = manager.#snapshot.generation
         const response = await manager.#activeTransport().request(path, init)
         if (stale(manager, generation)) throw new StaleGatewayGenerationError()
@@ -434,6 +451,10 @@ export class NativeGatewayProfiles {
     }
     this.#sockets.clear()
     this.#persist()
+    // A page that will start again is told at once, so it stops showing the app before the old tree can act
+    // on the new gateway. The record still reaches disk before the page starts again: that waits for the
+    // whole operation.
+    if (this.#restarting()) this.#emit()
     // The selection is what the person will find on the next launch, so it is on
     // disk before the app shows it as made.
     await this.#flushDurable()
@@ -476,4 +497,27 @@ export class NativeGatewayProfiles {
 
 export function createNativeGatewayProfiles(options: NativeGatewayProfilesOptions): NativeGatewayProfiles {
   return new NativeGatewayProfiles(options)
+}
+
+function handNoticeOver(storage: Storage, activeId: string | undefined, notice: string): void {
+  try {
+    storage.setItem(NOTICE_HANDOFF_KEY, JSON.stringify({ activeId, notice }))
+  } catch {
+    // Storage that cannot be written loses the notice, never the switch.
+  }
+}
+
+/** The notice handed over for the gateway now active, if any. Read once: it is removed whatever it says. */
+function takeNoticeHandoff(storage: Storage, activeId: string | undefined): string | undefined {
+  try {
+    const raw = storage.getItem(NOTICE_HANDOFF_KEY)
+    if (raw === null) return undefined
+    storage.removeItem(NOTICE_HANDOFF_KEY)
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== "object" || parsed === null) return undefined
+    const { activeId: target, notice } = parsed as { activeId?: unknown; notice?: unknown }
+    return target === activeId && typeof notice === "string" ? notice : undefined
+  } catch {
+    return undefined
+  }
 }

@@ -220,6 +220,7 @@ describe("what the app really writes", () => {
       "hundredfold:chunk-retry:",
       "hundredfold:menu-shortcut",
       "hundredfold.native.gateway-profiles.v1",
+      "hundredfold.native.gateway-notice",
       "hundredfold.native.gateway-layout",
     ]
     const sessionBound: readonly string[] = SESSION_BOUND_KEYS
