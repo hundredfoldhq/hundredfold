@@ -41,11 +41,16 @@ type NavigationContextValue = React.ContextType<typeof UNSAFE_NavigationContext>
 type Navigator = NavigationContextValue['navigator']
 
 /**
- * The navigator a tab's page navigates with. A page settling its own address (a `replace` to an address of its
- * own tab, as Notes does when it picks a note) while its tab sits behind another sets the tab's state instead:
- * the window's address is the tab in front's (plan D7), and a pane behind must not pull it away. Anything else,
- * and everything while the tab is in front, goes to the window as before. Only `replace` is taken: a page that
- * pushed from an effect while behind would still move the window (none does; a push is an operator's click).
+ * The navigator a tab's page navigates with, for a tab that sits behind another (while it is in front, everything
+ * goes to the window as before):
+ * - A `replace` to an address of its own tab (a page settling its own address, as Notes does when it picks a note)
+ *   sets the tab's state instead: the window's address is the tab in front's (plan D7), and a pane behind must not
+ *   pull it away.
+ * - A `push` to an address of its own tab is the operator's click in that pane. The pane comes in front on the same
+ *   click (its frame focuses as the click bubbles) and the window then follows the tab in front, so the tab is set
+ *   to where the click went before the window moves: else that follow takes the window back to where the tab was,
+ *   and the click is lost.
+ * - Anything else (a link to another page) goes to the window, which the workspace turns into that page's tab.
  */
 function useTabNavigation(tabId: string, focused: boolean, host: TabHost | null): NavigationContextValue {
   const navigation = useContext(UNSAFE_NavigationContext)
@@ -54,20 +59,29 @@ function useTabNavigation(tabId: string, focused: boolean, host: TabHost | null)
   latest.current = { focused, host, contributed }
   return useMemo(() => {
     const windowNavigator = navigation.navigator
-    const replace: Navigator['replace'] = (to, state, options) => {
+    /** The state the address gives this tab, when it is an address of this tab and the tab sits behind. */
+    const ownStateBehind = (to: Parameters<Navigator['push']>[0]) => {
       const { focused: inFront, host: workspace, contributed: pages } = latest.current
       const path = typeof to === 'string' ? to : createPath(to)
-      if (!inFront && workspace && path.startsWith('/')) {
-        const url = new URL(path, 'http://tab.invalid')
-        const match = routeTabFor({ pathname: url.pathname, search: url.search }, pages)
-        if (match?.tabId === tabId) {
-          workspace.setTabState(tabId, match.state)
-          return
-        }
-      }
-      windowNavigator.replace(to, state, options)
+      if (inFront || !workspace || !path.startsWith('/')) return null
+      const url = new URL(path, 'http://tab.invalid')
+      const match = routeTabFor({ pathname: url.pathname, search: url.search }, pages)
+      return match?.tabId === tabId ? { workspace, state: match.state } : null
     }
-    return { ...navigation, navigator: Object.create(windowNavigator, { replace: { value: replace } }) as Navigator }
+    const replace: Navigator['replace'] = (to, state, options) => {
+      const own = ownStateBehind(to)
+      if (own) own.workspace.setTabState(tabId, own.state)
+      else windowNavigator.replace(to, state, options)
+    }
+    const push: Navigator['push'] = (to, state, options) => {
+      const own = ownStateBehind(to)
+      if (own) own.workspace.setTabState(tabId, own.state)
+      windowNavigator.push(to, state, options)
+    }
+    return {
+      ...navigation,
+      navigator: Object.create(windowNavigator, { replace: { value: replace }, push: { value: push } }) as Navigator,
+    }
   }, [navigation, tabId])
 }
 
