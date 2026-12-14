@@ -17,7 +17,7 @@ const tabsOf = () => storedGroups().map((group) => group.tabs)
 const boardPanes = () => document.querySelectorAll('[data-doc-pane-kind="todo-board"]')
 const route = () => screen.getByTestId('route-location').textContent
 
-/* A sub-board pinned from a link (`/?open=todo-board:<id>`), landing on a layout that already holds a chat, which is the
+/* A sub-board opened from a link (`/?open=todo-board:<id>`), landing on a layout that already holds a chat, which is the
  * normal case: the tab has to be in front the moment the link is followed, with no composer of the route's drawn over it. */
 describe('the sub-board tab opened by a link, on the chat page', () => {
   beforeEach(() => {
@@ -36,7 +36,7 @@ describe('the sub-board tab opened by a link, on the chat page', () => {
 
     expect(await screen.findByTestId('sub-board-stub-TSK-1')).toBeTruthy()
     await waitFor(() => expect(route()).toBe('/?session=a'))
-    await waitFor(() => expect(tabsOf()).toEqual([['todo-board:TSK-1', 'a']]))
+    await waitFor(() => expect(tabsOf()).toEqual([['a', 'todo-board:TSK-1']]))
     expect(composerPanes()).toHaveLength(0)
     expect(screen.getByTestId('sub-board-stub-TSK-1')).toBeTruthy()
   })
@@ -47,7 +47,7 @@ describe('the sub-board tab opened by a link, on the chat page', () => {
 
     expect(await screen.findByTestId('sub-board-stub-TSK-1')).toBeTruthy()
     await waitFor(() => expect(route()).toBe('/?session=a'))
-    await waitFor(() => expect(tabsOf()).toEqual([['a'], ['todo-board:TSK-1', 'todos:']]))
+    await waitFor(() => expect(tabsOf()).toEqual([['a'], ['todos:', 'todo-board:TSK-1']]))
     expect(chatPanes()).toEqual(['a'])
     expect(composerPanes()).toHaveLength(0)
   })
