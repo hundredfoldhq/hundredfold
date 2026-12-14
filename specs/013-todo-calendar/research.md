@@ -129,8 +129,9 @@ straight away") must work with no configuration; hooks stay the user's tool.
 ## R9. Date-only values (call C7)
 
 **Decision**: a `todo_time_precision` side table flags a deadline or start as date-only. A
-one-time backfill flags every deadline at exactly 12:00:00 UTC and every start at
-00:00:00 UTC, which is what the picker wrote. No `work_items` value is changed.
+one-time backfill flags every deadline at exactly 12:00:00 or 00:00:00 UTC and every start
+at 00:00:00 UTC: the picker wrote noon and midnight, and a bare date given to the API was
+stored at midnight (FR-011). No `work_items` value is changed.
 
 **Rationale**: rewriting stored instants is irreversible and would move Todos for users in
 other zones; a flag keeps each Todo on its calendar day and can be removed.

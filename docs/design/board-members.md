@@ -629,8 +629,12 @@ Where the build had to pick a reading, or the contract was silent, it did this:
 - **Member PATCH needs a version, except for labels.** A change to title, body or priority carries `expectedVersion`
   (or `If-Match`) as the operator's edit does. A labels-only call replaces a set, like the operator's labels route,
   and needs none. Labels fold into the idempotency key, because the store's fingerprint does not cover them.
-- **Fields only the operator sets** (`assignee`, `department`, `rank`, `dueAt`, `startAt`, `status` on PATCH,
-  `autoStart`, `sprint`, source fields) answer 403 on create and PATCH; any other unknown field answers 400.
+- **Fields only the operator sets** (`assignee`, `department`, `rank`, `dueAt`, `startAt`, `dueDateOnly`,
+  `startDateOnly`, `status` on PATCH, `autoStart`, `sprint`, source fields) answer 403 on create and PATCH; any
+  other unknown field answers 400.
+- **Scheduling fields are not among them.** With the calendar on, a member reads a Todo's scheduling fields with
+  `GET /api/member/todos/:id/schedule`, and a collaborator or owner on its board changes them with `PATCH`, in any
+  tree (specs/013-todo-calendar, research R11). `GET`/`PATCH /api/member/time-zone` is a member's own time zone.
 - **Idempotency keys are scoped to the member** (`user:<id>:<key>`), so two people's identical keys never replay one another.
 - **Attachments upload as multipart only.** The operator's JSON form names a path on the gateway's disk; a member never gets it.
   Member attachment rows omit `storagePath`. There is no member route to delete an attachment.

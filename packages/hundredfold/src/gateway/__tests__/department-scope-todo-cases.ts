@@ -1,6 +1,6 @@
 import { expect } from "vitest";
 import type { WorkItem } from "../../work-items/store.js";
-import { as } from "./department-scope-harness.js";
+import { as, context } from "./department-scope-harness.js";
 import { seedAttachment, seedComment, todoRoute, unknownOf, type CaseBuilder, type Req } from "./department-scope-matrix-cases.js";
 
 /** The Todo rows of the scoped-caller table, keyed `${method} ${route}` as `SCOPED_ROUTES` has them. */
@@ -143,6 +143,13 @@ const patch: CaseBuilder = (fx) => {
   return { allow: ["PATCH", `/api/work-items/${mine.id}`, { title: "renamed", expectedVersion: mine.version }], allowStatus: 200, refuse: { kind: "unknown", req: at(theirs.id), like: at(unknownOf(theirs.id)), ids: [theirs.id, unknownOf(theirs.id)] } };
 };
 
+/** The schedule rows answer only with the calendar on; no other row reads the switch. */
+const schedule = (method: "GET" | "PATCH", body?: unknown): CaseBuilder => (fx) => {
+  const before = context.getConfig;
+  context.getConfig = () => ({ ...before(), calendar: { enabled: true } });
+  return todoRoute(method, "/schedule", 200, body)(fx);
+};
+
 export const TODO_CASES: Record<string, CaseBuilder> = {
   "GET /api/work-items": list("/api/work-items?ids=", (item) => item.id, "workItems"),
   "GET /api/search/work-items": list("/api/search/work-items?q=", (item) => item.title, "workItems"),
@@ -150,6 +157,8 @@ export const TODO_CASES: Record<string, CaseBuilder> = {
   "POST /api/work-items": created,
   "GET /api/work-items/:id": todoRoute("GET", "", 200),
   "PATCH /api/work-items/:id": patch,
+  "GET /api/work-items/:id/schedule": schedule("GET"),
+  "PATCH /api/work-items/:id/schedule": schedule("PATCH", { autoSchedule: true, expectedVersion: 1 }),
   "POST /api/work-items/:id/status": todoRoute("POST", "/status", 200, { status: "executing" }),
   "PUT /api/work-items/:id/status": todoRoute("PUT", "/status", 403, { status: "executing" }, 403),
   "GET /api/work-items/:id/tree": todoRoute("GET", "/tree", 200),

@@ -59,8 +59,9 @@ Remaining minutes = `max(0, estimate_min − progress_min)`.
 | date_only | int 1 | row present = the stored instant is a whole day |
 | PK (todo_id, field) | | |
 
-Backfill (once, at boot, marker in state): deadlines at `T12:00:00.000Z` and starts at
-`T00:00:00.000Z` written before the feature are flagged (research R9).
+Backfill (once, at boot, marker in state): deadlines at `T12:00:00.000Z` or
+`T00:00:00.000Z` and starts at `T00:00:00.000Z` written before the feature are flagged
+(research R9).
 
 ## The calendar
 

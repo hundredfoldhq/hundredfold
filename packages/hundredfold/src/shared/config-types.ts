@@ -17,6 +17,7 @@ import type { EngineName } from "./models.js";
 import type { MusecodeEngineConfig } from "./musecode-config.js";
 import type { TalkConfig } from "./voice.js";
 import type { VoiceConfig } from "./voice-config.js";
+import type { CalendarConfig } from "./calendar-config.js";
 import type {
   ConnectorInstance,
   CronDelivery,
@@ -51,6 +52,8 @@ export type OperatorAlertEvent = "fallback" | "paused" | "stopped" | "resumed" |
 export type OperatorAlertEvents = Partial<Record<OperatorAlertEvent, boolean>>;
 
 export interface HundredfoldConfig {
+  /** The Todo calendar. Off unless `enabled` is true. */
+  calendar?: CalendarConfig;
   /** The instance's own record, keyed by the codename in either spelling: version, and the built-in MCP server's name. */
   hundredfold?: { version?: string; mcpServerName?: string };
   gateway: {
@@ -300,8 +303,6 @@ export interface HundredfoldConfig {
   workflows?: unknown;
   portal?: PortalConfig;
   context?: ContextConfig;
-  /** The calendar. Off unless `enabled` is true, which `GET /api/features` reports as `calendarEnabled`. */
-  calendar?: { enabled?: boolean };
   /**
    * Steers agents that search the instance's knowledge. Absent leaves the
    * built-in wording untouched.
@@ -465,3 +466,5 @@ export interface OpencodeAccountConfig {
   /** Keys are model ids without the provider, or `*`. Absent = the engine-level limits of the base apply. */
   usageLimits?: OpencodeUsageLimitsConfig;
 }
+
+export type { CalendarConfig } from "./calendar-config.js";
