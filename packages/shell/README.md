@@ -50,6 +50,8 @@ Every `cargo tauri build`, `cargo tauri ios build` and `cargo tauri android buil
 `build:frontend` (the `beforeBuildCommand` in `tauri.conf.json`): it builds `@hundredfold/web` and
 atomically stages that output with the refresh probe. The bundle is embedded in the binary, so
 this is what keeps an app from shipping a dashboard older than the checkout it was built from.
+A build started from Xcode itself (`cargo tauri ios open`, then Build or Archive) does not run the
+hook and embeds whatever is staged, so run `pnpm --filter @hundredfold/shell build:frontend` first.
 
 `desktop:build` creates the unsigned installers for the OS it runs on
 (`scripts/desktop-build.mjs`). A desktop installer is built on its own OS:
