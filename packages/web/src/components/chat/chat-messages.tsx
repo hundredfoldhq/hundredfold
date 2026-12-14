@@ -284,13 +284,23 @@ function movedRows(items: MessageItem[]): Set<number> {
   return new Set(earlier.filter((row) => !drawnAt.has(row)))
 }
 
-/** For each row, the one it follows on screen: the row before it, unless a card moved that one away. */
+/**
+ * For each row, the one it follows on screen: the row before it, unless a card
+ * moved that one away. Hidden rows after a moved one are passed over too, or a
+ * blank thought there would take the gap the next drawn row has to show.
+ */
 export function previousRowsOf(items: MessageItem[], length: number): number[] {
   const moved = movedRows(items)
+  const drawnAt = new Set(items.map(itemFirstRawIndex))
   let last = -1
+  let gap = false
   return Array.from({ length }, (_, row) => {
     const previous = last
-    if (!moved.has(row)) last = row
+    if (moved.has(row)) gap = true
+    else if (!gap || drawnAt.has(row)) {
+      last = row
+      gap = false
+    }
     return previous
   })
 }

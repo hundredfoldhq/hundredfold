@@ -164,6 +164,20 @@ describe('the other chat', () => {
     expect(dividers()).toBe(waiting)
   })
 
+  it('keeps the divider when a blank thought follows the message that moved down', () => {
+    const hour = 3_600_000
+    const messages: Message[] = [
+      { id: 'prose', role: 'assistant', content: 'Waiting on them.', timestamp: T0 - 30 * hour },
+      { ...answered, id: 'question', timestamp: T0 },
+      { id: 'blank', role: 'thinking', content: '', timestamp: T0 + 5_000 },
+      { ...asked, id: 'reply', timestamp: T0 + 60_000 },
+    ]
+    const { container } = render(<ChatMessages messages={messages} loading={false} />)
+    // The card sits thirty hours after the row above it, so its own row opens with a date.
+    const row = container.querySelector('[data-exchange]')!.closest('[data-message-id]')!
+    expect(row.firstElementChild!.textContent).toMatch(/\d:\d\d [AP]M$/)
+  })
+
   it('draws no divider inside a run of calls that steps over a blank thought', () => {
     const tool = (id: string, at: number): Message => ({ id, role: 'assistant', content: 'Used Bash', timestamp: T0 + at, toolCall: 'Bash' })
     const messages: Message[] = [
