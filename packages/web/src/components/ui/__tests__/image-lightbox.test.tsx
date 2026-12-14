@@ -55,8 +55,7 @@ describe("ImageLightbox zoom", () => {
     await readyImage()
     const controls = screen.getByTestId("attachment-lightbox-zoom-controls")
     expect(controls.className).not.toMatch(/\bbg-|shadow|absolute/)
-    expect(controls.parentElement?.contains(screen.getByRole("button", { name: "Close preview" }))).toBe(true)
-    expect(controls.parentElement?.contains(screen.getByRole("button", { name: "Zoom in" }))).toBe(true)
+    expect(controls.parentElement).toBe(screen.getByRole("button", { name: "Close preview" }).parentElement)
   })
 
   it("zooms with the buttons and fits again", async () => {

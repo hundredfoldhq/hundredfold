@@ -71,7 +71,7 @@ export function ImageViewer(props: ImageViewerStageProps) {
 }
 
 const CONTROL_BUTTON =
-  "focus-outline grid size-10 flex-none place-items-center rounded-full text-[var(--text-secondary)] outline-none transition-colors hover:bg-[var(--fill-secondary)] active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40"
+  "focus-outline grid size-10 flex-none max-[359px]:size-9 place-items-center rounded-full text-[var(--text-secondary)] outline-none transition-colors hover:bg-[var(--fill-secondary)] active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40"
 
 /**
  * Zoom out, zoom in, fit, actual size. `handle` is null until the viewer code has loaded, which leaves them

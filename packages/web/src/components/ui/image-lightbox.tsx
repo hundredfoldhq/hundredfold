@@ -166,7 +166,7 @@ function LightboxDialog({
           </>
         )}
         <div
-          className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] left-1/2 flex w-fit max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-1 rounded-full py-1.5 pl-4 pr-1.5"
+          className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] left-1/2 flex w-fit max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-1 rounded-full py-1.5 pl-4 pr-1.5 max-[359px]:gap-0 max-[359px]:pl-1.5"
           style={{ background: "var(--material-thick-opaque)", boxShadow: "var(--shadow-overlay)" }}
         >
           <span className="hidden min-w-0 truncate pr-2 text-[13px] font-medium text-[var(--text-primary)] min-[440px]:block">{image.name}</span>
@@ -185,7 +185,7 @@ function LightboxDialog({
             type="button"
             aria-label={closeLabel}
             onClick={onClose}
-            className="focus-outline grid size-10 flex-none place-items-center rounded-full text-[var(--text-secondary)] outline-none transition-transform duration-150 ease-out hover:bg-[var(--fill-secondary)] active:scale-[0.96]"
+            className="focus-outline grid size-10 flex-none max-[359px]:size-9 place-items-center rounded-full text-[var(--text-secondary)] outline-none transition-transform duration-150 ease-out hover:bg-[var(--fill-secondary)] active:scale-[0.96]"
           >
             <X size={16} aria-hidden />
           </button>
@@ -195,7 +195,7 @@ function LightboxDialog({
   )
 }
 
-const TOOL_BUTTON = "focus-outline grid size-10 flex-none place-items-center rounded-full text-[var(--text-secondary)] outline-none transition-transform duration-150 ease-out hover:bg-[var(--fill-secondary)] active:scale-[0.96]"
+const TOOL_BUTTON = "focus-outline grid size-10 flex-none max-[359px]:size-9 place-items-center rounded-full text-[var(--text-secondary)] outline-none transition-transform duration-150 ease-out hover:bg-[var(--fill-secondary)] active:scale-[0.96]"
 
 /**
  * Opens the picture where the reader works, inside the app: as a tab beside the chat that showed it when the chat
