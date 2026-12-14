@@ -32,6 +32,17 @@ reads as busy. `external[]` carries `title` only for the owner and granted emplo
 `deadlines[]`: `todoId, title, dueAt, dateOnly, kind, state`. `unscheduled[]`: auto-scheduled
 Todos with remaining work and no block, with `reason`.
 
+## Feature flag (existing route, one added key)
+
+| Method and path | Query / body | 200 response keys |
+|---|---|---|
+| `GET /api/features` | | `notesEnabled, staleChat` (unchanged) and the added `calendarEnabled: boolean` |
+
+`calendarEnabled` is `config.calendar.enabled === true`: false when the switch is off or
+missing. It is the instance switch, not the viewer's own calendar (call C18), and needs no
+sign-in beyond what the route already asks. The web hook's error fallback sets it to false,
+so a failed feature read leaves the rail and the phone tab bar as they are today.
+
 ## Todo scheduling fields
 
 | Method and path | Body | Response |

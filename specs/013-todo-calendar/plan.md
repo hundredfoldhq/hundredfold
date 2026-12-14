@@ -165,6 +165,8 @@ Lines verified against `origin/main` at `5ae42c4f8` (after the Hero UI merge). `
 |---|---|---|
 | `W/lib/app-routes.ts:17` | `APP_ROUTES` (before the plugin catch-all :39) | `calendar` route added |
 | `W/components/shell/page-routes.tsx:39` | `PAGE_ROUTE_ELEMENTS`, read at `W/main.tsx:104` | entry added |
+| `G/gateway/api.ts:1440` | `GET /api/features`: `notesEnabled`, `staleChat` from config | gains `calendarEnabled` (contracts/calendar-api.md, "Feature flag") |
+| `W/hooks/use-features.ts:6` | `Features`; error fallback `notesEnabled: false` (:24) | gains `calendarEnabled`, false in the fallback |
 | `W/lib/nav.ts:56` | `BASE_NAV_ITEMS`; phone tab bar (`primaryHrefs` :95) | Calendar in the rail when `calendar.enabled` is true; on phones it then takes the tab bar slot Notes has and Notes moves to More (Hero handover; spec 014 A6) |
 | `W/routes/chat/layout/tab-kind.ts:31` | `PaneTabKind`, including `app` for app pages | the calendar opens as an `app` tab; no new tab kind |
 | `W/components/shell/tabs/app-tabs.ts:10` | `AppPageId`; `APP_PAGES` :79: every app destination is a tab in the one tab system | gains `calendar` |
