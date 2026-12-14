@@ -474,7 +474,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
         <div
           role="status"
           data-testid="task-callout"
-          className="pointer-events-none fixed bottom-6 left-1/2 z-[130] -translate-x-1/2 rounded-[var(--radius-lg)] glass-overlay px-4 py-2.5 text-[length:var(--text-footnote)] text-[var(--text-primary)]"
+          className="pointer-events-none fixed bottom-6 left-1/2 z-[130] -translate-x-1/2 rounded-[var(--radius-lg)] bg-overlay px-4 py-2.5 shadow-overlay text-[length:var(--text-footnote)] text-[var(--text-primary)]"
         >
           {callout}
         </div>

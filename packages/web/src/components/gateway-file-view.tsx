@@ -126,7 +126,7 @@ function ImageBody({ file }: { file: GatewayFileRef }) {
         aria-label={zoom === 1 ? "Zoom in" : "Reset zoom"}
         title={zoom === 1 ? "Zoom in" : "Reset zoom"}
         onClick={toggleZoom}
-        className={`${ICON_BUTTON} absolute bottom-[max(12px,env(safe-area-inset-bottom))] right-3 bg-[var(--material-thick-opaque)] shadow-[var(--shadow-overlay)]`}
+        className={`${ICON_BUTTON} absolute bottom-[max(12px,env(safe-area-inset-bottom))] right-3 bg-overlay shadow-[var(--shadow-overlay)]`}
       >
         <ZoomIn size={16} aria-hidden />
       </button>

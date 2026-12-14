@@ -45,7 +45,7 @@ export function TaskEmpty({ message, onBack, backLabel = "Back to Todos" }: { me
         <button
           type="button"
           onClick={onBack}
-          className="focus-outline rounded-full px-4 py-2 text-[13px] font-semibold text-[var(--accent)] outline-none hover:bg-[var(--accent-fill)]"
+          className="focus-outline rounded-full px-4 py-2 text-[13px] font-semibold text-[var(--accent-soft-foreground)] outline-none hover:bg-[var(--accent-fill)]"
         >
           {backLabel}
         </button>

@@ -13,10 +13,10 @@ import DialogPopup from "@/components/ui/dialog-popup"
  *    anchor when the viewport allows (law 3).
  *  - Mobile: a bottom sheet rising from the edge (law 4 — sheets never
  *    superimpose): grabber, sheet title, 44px rows, safe-area padding,
- *    material-thick, top radius 18. One sheet at a time.
+ *    the overlay surface, top radius --radius-xl. One sheet at a time.
  *
- * Material: --material-thick + blur 20 + --shadow-overlay; its 0.5px ring is
- * the only border (law 22). */
+ * Surface: HeroUI's overlay and its shadow, which is the only edge (law 22);
+ * the popover's corners are --radius-md. */
 
 const ROW_H = 36
 
@@ -121,13 +121,8 @@ export function PickerPopover({
       role="menu"
       aria-label={label}
       data-testid={testId}
-      className="absolute z-30 w-[314px] cursor-default rounded-[14px] p-1.5"
-      style={{
-        top: -7 - currentIndex * ROW_H + shift,
-        left: -6,
-        background: "var(--material-thick-opaque)",
-        boxShadow: "var(--shadow-overlay)",
-      }}
+      className="absolute z-30 w-[314px] cursor-default rounded-[var(--radius-md)] bg-overlay p-1.5 shadow-overlay"
+      style={{ top: -7 - currentIndex * ROW_H + shift, left: -6 }}
     >
       {children}
     </div>
@@ -159,7 +154,7 @@ export function PickerSheet({
       overlayClassName="z-[120]"
       aria-label={title}
       data-testid={testId}
-      className="glass-overlay absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-t-[18px] p-3 pb-[max(12px,env(safe-area-inset-bottom))]"
+      className="absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-t-[var(--radius-xl)] bg-overlay p-3 shadow-overlay pb-[max(12px,env(safe-area-inset-bottom))]"
     >
       <div className="flex justify-center pb-1.5 pt-0.5">
         <span aria-hidden className="h-[5px] w-9 rounded-full bg-[var(--fill-primary)]" />

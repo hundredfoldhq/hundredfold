@@ -7,9 +7,10 @@ import { NEW_TODO_PRELOAD } from "../new-todo-dialog-lazy"
 import { BOARD_PAGE_SIZE } from "./use-board"
 import type { BoardDragState } from "./use-board-drag"
 
-/* Todos v2 slice 6 — one status column (design-doc §2). The column is a glass
- * panel on the board (glass-identity.css), and its header sticks on the desktop
- * with the panel's own opaque tint so cards scroll under it; on a phone the
+/* Todos v2 slice 6 — one status column (design-doc §2). The column is a
+ * surface panel on the board's canvas (globals.css, `[data-board-glass]`), and
+ * its header sticks on the desktop in the panel's own colour so cards scroll
+ * under it; on a phone the
  * header scrolls with the column, which is 84vw wide and snaps. The `+` lives on
  * To do only: creation is birth, never a teleport into mid-pipeline. During a
  * drag, an illegal/gated column recedes to 38% and renders no slot. */
