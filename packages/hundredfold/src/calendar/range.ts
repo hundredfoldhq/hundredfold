@@ -1,0 +1,106 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { HUMAN_ASSIGNEE_EXPR_SQL } from "../work-items/todo-people.js";
+import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
+import { listSchedules, ownerTimeZone, type CalendarConfigSource } from "./store.js";
+import { addDays, DAY_MS, localDate, MINUTE_MS, readDateInput, startOfDay } from "./time.js";
+import { remainingMinutes, type DeadlineKind, type EstimateKind } from "./todo-schedule.js";
+
+/** `GET /api/calendar`: what a calendar holds between two instants. */
+
+export const MAX_RANGE_DAYS = 42;
+
+export interface Range { from: number; to: number }
+
+/** One end of the range: an instant, a date-time read in `zone`, or a date, which takes in the whole of that day. */
+function readBound(raw: string | null, zone: string, end: boolean): number | undefined {
+  const read = raw ? readDateInput(raw.trim(), () => zone) : undefined;
+  if (!read) return undefined;
+  if (!read.dateOnly) return Date.parse(read.instant);
+  return startOfDay(end ? addDays(read.date, 1) : read.date, zone);
+}
+
+export function readRange(from: string | null, to: string | null, zone: string): { ok: true; range: Range } | { ok: false; error: string } {
+  const start = readBound(from, zone, false);
+  const end = readBound(to, zone, true);
+  if (start === undefined || end === undefined) return { ok: false, error: "from and to must be ISO 8601 dates or date-times" };
+  if (end <= start) return { ok: false, error: "to must be after from" };
+  // An hour of slack: a range of whole days across an autumn clock change is that much longer.
+  if (end - start > MAX_RANGE_DAYS * DAY_MS + 60 * MINUTE_MS) return { ok: false, error: `a range may cover at most ${MAX_RANGE_DAYS} days` };
+  return { ok: true, range: { from: start, to: end } };
+}
+
+/** The open Todos on one calendar, by the order `scheduleOwnerOf` gives. */
+const ON_CALENDAR_SQL = `
+  FROM work_items LEFT JOIN todo_schedule ts ON ts.todo_id = work_items.id
+  WHERE work_items.status NOT IN ('done', 'cancelled')
+    AND COALESCE(ts.owner, ${HUMAN_ASSIGNEE_EXPR_SQL}, '${OPERATOR_ASSIGNEE}') = ?`;
+
+interface DeadlineRow { todoId: string; title: string; dueAt: string; dateOnly: number; kind: DeadlineKind | null }
+
+/**
+ * Deadlines that fall in the range: a timed one by its instant, a date-only one by its day, which is the UTC
+ * date of its instant and may sit up to a day outside the range as an instant in the owner's zone.
+ */
+function deadlines(db: DatabaseType, owner: string, range: Range, zone: string) {
+  const rows = db.prepare(
+    `SELECT work_items.id AS todoId, work_items.title AS title, work_items.due_at AS dueAt, ts.deadline_kind AS kind,
+            EXISTS (SELECT 1 FROM todo_time_precision p WHERE p.todo_id = work_items.id AND p.field = 'due') AS dateOnly
+     ${ON_CALENDAR_SQL} AND work_items.due_at >= ? AND work_items.due_at < ?
+     ORDER BY work_items.due_at, work_items.id`,
+  ).all(owner, new Date(range.from - 2 * DAY_MS).toISOString(), new Date(range.to + 2 * DAY_MS).toISOString()) as DeadlineRow[];
+  const firstDay = localDate(range.from, zone);
+  const lastDay = localDate(range.to - 1, zone);
+  return rows
+    .filter((row) => {
+      if (row.dateOnly === 1) return row.dueAt.slice(0, 10) >= firstDay && row.dueAt.slice(0, 10) <= lastDay;
+      const at = Date.parse(row.dueAt);
+      return at >= range.from && at < range.to;
+    })
+    .map((row) => ({
+      todoId: row.todoId, title: row.title, dueAt: row.dueAt, dateOnly: row.dateOnly === 1,
+      kind: row.kind ?? ("soft" as DeadlineKind), state: null as string | null,
+    }));
+}
+
+interface UnscheduledRow {
+  todoId: string; title: string; dueAt: string | null; estimateMin: number | null; estimateKind: EstimateKind | null; progressMin: number;
+}
+
+/** Auto-scheduled Todos with work left that have no block. Until blocks exist, that is all of them. */
+function unscheduled(db: DatabaseType, owner: string) {
+  const rows = db.prepare(
+    `SELECT work_items.id AS todoId, work_items.title AS title, work_items.due_at AS dueAt, ts.estimate_min AS estimateMin,
+            ts.estimate_kind AS estimateKind, ts.progress_min AS progressMin
+     ${ON_CALENDAR_SQL} AND ts.auto_schedule = 1 AND ts.fixed_start IS NULL
+     ORDER BY work_items.created_at, work_items.id`,
+  ).all(owner) as UnscheduledRow[];
+  return rows
+    .map((row) => ({
+      todoId: row.todoId, title: row.title, dueAt: row.dueAt, estimateKind: row.estimateKind,
+      remainingMin: remainingMinutes(row), reason: null as string | null,
+    }))
+    .filter((row) => row.remainingMin !== 0);
+}
+
+/** The `GET /api/calendar` body. Blocks, busy time, external events and run state come with the units that store them. */
+export function calendarView(db: DatabaseType, owner: string, range: Range, config: CalendarConfigSource) {
+  const timeZone = ownerTimeZone(db, owner, config);
+  return {
+    owner,
+    timeZone,
+    from: new Date(range.from).toISOString(),
+    to: new Date(range.to).toISOString(),
+    schedules: listSchedules(db, owner),
+    overrides: [],
+    busy: [],
+    external: [],
+    blocks: [],
+    deadlines: deadlines(db, owner, range, timeZone),
+    unscheduled: unscheduled(db, owner),
+    atRisk: [],
+    days: [],
+    lastRun: null,
+    sync: { connected: false, lastSyncAt: null, status: null, lastError: null },
+    changedSinceSeen: [],
+  };
+}

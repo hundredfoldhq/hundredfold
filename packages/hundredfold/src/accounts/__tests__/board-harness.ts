@@ -62,8 +62,9 @@ const idleSessionManager = () => {
   return { getEngines: () => new Map([["claude", engine]]), getEngine: () => engine, getQueue: () => queue };
 };
 
-/** `sessions`: give the gateway an idle session manager, for tests that drive a route which starts a session. */
-export async function startBoardHarness(opts: { sessions?: boolean } = {}): Promise<BoardHarness> {
+/** `sessions`: give the gateway an idle session manager, for tests that drive a route which starts a session.
+ *  `calendar`: the instance's `calendar` block. */
+export async function startBoardHarness(opts: { sessions?: boolean; calendar?: { enabled: boolean; timeZone?: string } } = {}): Promise<BoardHarness> {
   const { initDb } = await import("../../shared/db.js");
   const db = initDb();
   // One employee on the roster, so a name can be told from an identifier a member must not see.
@@ -78,7 +79,7 @@ export async function startBoardHarness(opts: { sessions?: boolean } = {}): Prom
   const { isKnownDepartmentSlug } = await import("../../gateway/departments-api.js");
   const { setTodoLiveEmitter } = await import("../../work-items/live-events.js");
   const home = process.env.HUNDREDFOLD_HOME!;
-  const config = { gateway: { host: "0.0.0.0" } as Record<string, unknown> };
+  const config = { gateway: { host: "0.0.0.0" } as Record<string, unknown>, ...(opts.calendar ? { calendar: opts.calendar } : {}) };
   const broadcasts: BoardHarness["broadcasts"] = [];
   const rt = createAccountsRuntime({
     getDb: () => db, home, gatewayAuthToken: GATEWAY_TOKEN,
