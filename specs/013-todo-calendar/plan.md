@@ -168,8 +168,11 @@ Lines verified against `origin/main` at `5ae42c4f8` (after the Hero UI merge). `
 | `G/gateway/api.ts:1440` | `GET /api/features`: `notesEnabled`, `staleChat` from config | gains `calendarEnabled` (contracts/calendar-api.md, "Feature flag") |
 | `W/hooks/use-features.ts:6` | `Features`; error fallback `notesEnabled: false` (:24) | gains `calendarEnabled`, false in the fallback |
 | `W/lib/nav.ts:56` | `BASE_NAV_ITEMS`; phone tab bar (`primaryHrefs` :95) | Calendar in the rail when `calendar.enabled` is true; on phones it then takes the tab bar slot Notes has and Notes moves to More (Hero handover; spec 014 A6) |
-| `W/routes/chat/layout/tab-kind.ts:31` | `PaneTabKind`, including `app` for app pages | the calendar opens as an `app` tab; no new tab kind |
-| `W/components/shell/tabs/app-tabs.ts:10` | `AppPageId`; `APP_PAGES` :79: every app destination is a tab in the one tab system | gains `calendar` |
+| `W/routes/chat/layout/tab-kind.ts:31` | `PaneTabKind`; `app` tabs collapse to an icon when inactive (`W/routes/chat/layout/pane-kind-tab-label.tsx:30`) | gains `calendar`, a doc tab kind like `todos`, so the calendar is an ordinary titled tab (call C19) |
+| `W/routes/chat/layout/core-tab-ids.ts:11` | `TODOS_TAB_ID`, `TODOS_TAB_TITLE` :14, `isTodosTabId` :20: the Todos board as a singleton doc tab | **pattern followed** for `CALENDAR_TAB_ID` |
+| `W/components/shell/tabs/app-tabs.ts:10` | `AppPageId`; `APP_PAGES` :79 | unchanged: the calendar is not an app page |
+| `W/components/shell/shell-section.tsx:8` | `CONSOLES_SECTION`; `ShellSection` :17; `lastSidebarSection` :41 | gains `CALENDAR_SECTION`, a third rail section with a sidebar of its own |
+| `W/routes/chat/sidebar-column.tsx:24` | picks the consoles list or the chat list by section | shows the Calendar sidebar in the Calendar section |
 | `W/components/ui/dialog.tsx:29` | the one dialog primitive | used for every calendar dialog |
 | `W/components/ui/popover.tsx:343` | the shared popover | block detail, quick actions |
 | `W/components/ui/menu-root.tsx:87` | the shared menu | block and day menus |
@@ -181,8 +184,9 @@ Lines verified against `origin/main` at `5ae42c4f8` (after the Hero UI merge). `
 | `W/routes/todos/board/use-board-drag.ts:50` | pointer drag, long-press 300 ms (:16) | **pattern followed** for block drag on desktop |
 | `W/routes/todos/board/phone-board.ts:30` | phone drag off (`PHONE_CARD_MOVE = "menu"`) | phone moves blocks with a sheet, not drag |
 | `W/routes/globals.css:313` | the Hero token blocks (`:root, [data-theme]`; light :296, dark :304) | calendar uses Hero tokens only (FR-007) |
-| `docs/design/hero-theme/mockups/site/hero-plus/calendar.html` | the Hero calendar screen (desktop 7-day view) | **the reference** for the desktop calendar |
-| `docs/design/hero-theme/mockups/site/hero-plus/m-calendar.html` | the Hero phone day view | **the reference** for the phone calendar |
+| `docs/design/hero-theme/mockups/site/hero-plus/cal-side.html` | the Calendar sidebar: today's day view, the lists, View all | **the reference** for the sidebar |
+| `docs/design/hero-theme/mockups/site/hero-plus/calendar.html` | the full calendar as an ordinary tab beside the sidebar | **the reference** for the desktop calendar tab |
+| `docs/design/hero-theme/mockups/site/hero-plus/m-calendar.html` | the phone daily home (`m-cal-home.html` scrolled to the lists) | **the reference** for the phone calendar |
 | `docs/design/hero-theme/mockups/site/hero-plus/settings.html` | Settings with the Calendar section open | **the reference** for calendar settings |
 | `docs/design/hero-theme/mockups/site/hero-plus/todo.html` | the Todo rail's Schedule group | **the reference** for scheduling fields |
 | `specs/014-hero-ui/spec.md:270` | the Hero spec leaves the calendar screens to this spec | this spec builds them |
@@ -404,12 +408,16 @@ requester.
 
 The calendar follows the Hero design now on `main` (FR-007, FR-007a). The references are
 the Hero mock-ups (`docs/design/hero-theme/`, `CONTRACT.md` with v4.1 winning) and
-`specs/014-hero-ui/`: `calendar.html` (desktop 7-day view), `m-calendar.html` (phone day
-view), `settings.html` (Calendar section) and `todo.html` (the Todo rail's Schedule group).
+`specs/014-hero-ui/`: `cal-side.html` (the Calendar sidebar), `calendar.html` (the full calendar
+tab), `m-calendar.html` and `m-cal-home.html` (the phone daily home), `settings.html` (Calendar section) and `todo.html` (the Todo rail's Schedule group).
 
-- **One tab system.** The calendar is an app page (`AppPageId` gains `calendar`) and opens as
-  an `app` tab in the shared tab strip, opened from the rail. It never replaces the open
-  tab set. Settings → Calendar is a section of the Settings tab. There is no calendar page
+- **Sidebar and one tab system.** The rail's Calendar item is a section with a sidebar, like
+  Chats and Consoles (`CALENDAR_SECTION`): today's day view, the scheduler line, then the
+  at-risk, unscheduled and repeating lists, and View all pinned at the bottom (`cal-side.html`).
+  View all, the `/calendar` address and a block's "open in calendar" open or focus the full
+  calendar, an ordinary doc tab (`calendar` kind, like `todos`) with a title and close in the
+  shared strip, never collapsed to an icon (call C19; `calendar.html`). It never replaces the
+  open tab set, and switching section keeps it open. Settings → Calendar is a section of the Settings tab. There is no calendar page
   outside the tab system and no screen that opens as a dialog.
 - **Phone.** The tab bar follows the instance switch `calendar.enabled`, read from the same
   runtime feature query as `notesEnabled`, not the viewer's own calendar (call C18; the nav is built
@@ -466,6 +474,7 @@ recommendations. research.md gives the reasoning for each.
 | C16 | Users may create boards; a board a user creates is private by default (R12). |
 | C17 | The calendar follows the Hero design on `main`; the mock-ups' accept-a-proposal banner becomes a moved-blocks banner with Review / Undo, since runs apply and can be undone. |
 | C18 | The calendar's place in the rail and phone tab bar follows the instance switch `calendar.enabled`, not each viewer's own calendar; with it off the nav is unchanged, and the calendar is its own tab rather than a third Board/List view. |
+| C19 | (Operator, 2026-12-14.) The rail's Calendar item opens a Calendar sidebar with today's day view and the at-risk, unscheduled and repeating lists; View all opens the full calendar as an ordinary doc tab (`calendar` kind, like `todos`), not an `app` page that collapses to an icon. "View all" opens the calendar, not the Todos board. |
 
 ## Phases
 

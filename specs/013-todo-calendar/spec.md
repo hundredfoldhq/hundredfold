@@ -487,10 +487,14 @@ non-member.
 
 - **FR-001**: The web app MUST provide a calendar view of Todos with day and week layouts, a
   side list of unscheduled and at-risk Todos, and a jump to today.
-- **FR-002**: On a phone the calendar MUST default to a day layout that fits the screen
-  width, with day-to-day navigation. It MUST be reachable as its own tab: from the rail, and
-  on a phone from the tab bar, where it takes the slot Notes has while the calendar is turned
-  on for the instance. It is not a third view beside Board and List.
+- **FR-002**: On desktop the rail's Calendar item MUST open a Calendar sidebar, like the
+  Chats and Consoles sidebars: today's day view first, then the at-risk, unscheduled and
+  repeating lists further down, and a View all button that opens the full calendar. The
+  full calendar MUST be an ordinary tab in the shared strip (icon, title, close, like a Todo
+  tab), not a pinned page icon. On a phone the calendar MUST default to the same daily home in
+  a day layout that fits the screen width, with day-to-day navigation, reached from the tab
+  bar, where it takes the slot Notes has while the calendar is turned on for the instance;
+  its View all opens the week. It is not a third view beside Board and List.
 - **FR-003**: The calendar MUST show external busy time, busy blocks, time off, fixed-time
   Todos, work blocks (auto-placed and pinned, visibly different), and at-risk markers.
 - **FR-004**: Deadlines MUST appear in a strip at the top of their day as
