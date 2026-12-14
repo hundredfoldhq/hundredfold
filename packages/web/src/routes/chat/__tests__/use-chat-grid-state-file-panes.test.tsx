@@ -20,7 +20,7 @@ describe('the grid state with a file-only pane in the layout', () => {
   const original = { width: window.innerWidth, height: window.innerHeight }
   beforeEach(() => {
     localStorage.clear()
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1500 })
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
   })
   afterEach(() => {
@@ -65,7 +65,7 @@ describe('the grid state with a file-only pane in the layout', () => {
     }))
     expect(result.current.gridPaneKeys).toHaveLength(5)
 
-    // The widest list leaves room for four panes at 1440: five (four chats and the file) no longer fit.
+    // The widest list leaves room for four panes at 1500: five (four chats and the file) no longer fit.
     act(() => storeSidebarWidth(MAX_SIDEBAR_WIDTH))
     expect(result.current.gridPaneKeys).toHaveLength(4)
     expect(result.current.gridPaneKeys).toContain(report)

@@ -18,9 +18,23 @@ describe('chat grid layout', () => {
   // counts from capForViewport rather than from literals. A silent change to MIN_PANE_WIDTH
   // moves the cap, and an e2e matrix that no longer reaches it would keep passing while
   // testing nothing at the cap -- which is exactly what a 480 -> 340 change did once.
-  it('holds six panes at 1440x900 and eight at 1920x1080', () => {
-    expect(capForViewport(1440, 900)).toBe(6)
+  // Plan D11: no desktop pane is narrower than 360px, so the cap counts 360px columns. Three of them
+  // do not fit beside the chrome at 1440, which holds four panes now, not six.
+  it('holds four panes at 1440x900 and eight at 1920x1080', () => {
+    expect(capForViewport(1440, 900)).toBe(4)
     expect(capForViewport(1920, 1080)).toBe(8)
+  })
+
+  it('never lays a pane out narrower than 360px at any desktop window', () => {
+    for (const [width, height] of [[1024, 640], [1024, 768], [1100, 900], [1280, 800], [1440, 900], [1680, 1050], [1920, 1080], [2560, 1440]]) {
+      const cap = capForViewport(width, height)
+      for (let count = 1; count <= cap; count += 1) {
+        const { columns } = layoutFor(count, width, height)
+        // The thread beside the rail and the chat list at its default width, less the grid's inset and gutters.
+        const paneWidth = (width - 56 - 280 - 16 - 8 * (columns - 1)) / columns
+        expect(columns === 1 || paneWidth >= 360, `${count} panes at ${width}x${height}: ${columns} columns of ${paneWidth}px`).toBe(true)
+      }
+    }
   })
 
   it('grows on an ultrawide and shrinks again around 1100px', () => {
@@ -32,8 +46,9 @@ describe('chat grid layout', () => {
     expect(narrow).toBe(4)
   })
 
-  it('never falls below the four-pane desktop floor', () => {
-    expect(capForViewport(1024, 640)).toBe(4)
+  it('never falls below the two-pane desktop floor, stacked where two columns do not fit', () => {
+    expect(capForViewport(1024, 640)).toBe(2)
+    expect(layoutFor(2, 1024, 640)).toEqual({ columns: 1, rows: 2 })
   })
 
   it('folds least-recently-focused members without folding the focused pane', () => {
@@ -48,14 +63,14 @@ describe('chat grid layout', () => {
   })
 
   it('reserves a capped pane for the composer without mutating the stored set', () => {
-    const state = createWorkingSet(['a', 'b', 'c', 'd', 'e', 'f'], 'a')
+    const state = createWorkingSet(['a', 'b', 'c', 'd'], 'a')
 
     const composing = overflowForViewport(state, 1440, 900, 1)
 
-    expect(capForViewport(1440, 900)).toBe(6)
-    expect(composing.visible.sessionIds).toHaveLength(5)
+    expect(capForViewport(1440, 900)).toBe(4)
+    expect(composing.visible.sessionIds).toHaveLength(3)
     expect(composing.foldedIds).toHaveLength(1)
-    expect(state.sessionIds).toEqual(['a', 'b', 'c', 'd', 'e', 'f'])
+    expect(state.sessionIds).toEqual(['a', 'b', 'c', 'd'])
     expect(overflowForViewport(state, 1440, 900).visible.sessionIds).toEqual(state.sessionIds)
   })
 })
