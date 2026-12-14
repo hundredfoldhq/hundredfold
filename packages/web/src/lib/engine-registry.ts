@@ -53,3 +53,8 @@ export interface EnginesResponse {
   default: string;
   engines: Record<string, EngineRegistryEntry>;
 }
+
+/** The engines a picker offers: the installed ones, and the one already chosen, so a stored choice is never shown as another. */
+export function engineChoices(reg: EnginesResponse | undefined, chosen: string | undefined): EngineRegistryEntry[] {
+  return Object.values(reg?.engines ?? {}).filter((e) => e.available || e.name === chosen)
+}

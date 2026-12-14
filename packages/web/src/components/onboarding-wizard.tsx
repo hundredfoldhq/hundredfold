@@ -17,7 +17,7 @@ import { useTheme } from "@/routes/providers"
 import { THEMES } from "@/lib/themes"
 import { engineDisplayName } from "@/lib/engine-names"
 import { api, type ModelInfo } from "@/lib/api"
-import { useModelRegistry, effortLevelsFor, defaultEffort, DEFAULT_EFFORT } from "@/hooks/use-model-registry"
+import { useModelRegistry, engineList, effortLevelsFor, defaultEffort, DEFAULT_EFFORT } from "@/hooks/use-model-registry"
 import { buildNewSessionParams } from "@/components/chat/new-chat-helpers"
 import { resolveTodoIdPrefix } from "@/lib/todo-id"
 import { PRODUCT_NAME } from "@/lib/brand"
@@ -157,7 +157,9 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
   // Select the default engine/model once the shared registry is available.
   useEffect(() => {
     if (engineChoice.engine || !enginesData) return
-    const defaultEng = enginesData.default
+    // A default that is not installed is not offered below, so start on the first engine that is.
+    const installed = engineList(enginesData)
+    const defaultEng = installed.some((e) => e.name === enginesData.default) ? enginesData.default : (installed[0]?.name ?? enginesData.default)
     const defaultEntry = enginesData.engines?.[defaultEng]
     const models: ModelInfo[] = defaultEntry?.models ?? []
     if (models.length === 0) return
@@ -547,9 +549,9 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                       Engine
                     </p>
                     <div className="flex flex-col gap-[var(--space-2)]">
-                      {Object.entries(enginesData!.engines)
-                        .filter(([, entry]) => entry.models?.length > 0)
-                        .map(([key]) => {
+                      {engineList(enginesData)
+                        .filter((entry) => entry.models?.length > 0)
+                        .map(({ name: key }) => {
                           const isActive = engineChoice.engine === key
                           return (
                             <button

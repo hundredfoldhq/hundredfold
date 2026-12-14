@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   configuredEngineNames,
   scopeEngineLimitsToConfigured,
+  shownEngineNames,
 } from "../engine-limits-configured.js";
 import type { Employee, EngineLimitsResponse, HundredfoldConfig } from "../types.js";
 
@@ -75,11 +76,58 @@ describe("configuredEngineNames", () => {
   });
 });
 
+const EVERY = new Set(["claude", "codex", "grok", "hermes", "musecode", "opencode", "pi"]);
+const inUse = (engine: string) => [employee({ engine })];
+
+describe("shownEngineNames", () => {
+  const blocks = config({ codex: {}, grok: {}, hermes: {}, opencode: {} });
+  const shown = (evidence: Partial<Parameters<typeof shownEngineNames>[2]>, employees: Employee[] = inUse("opencode")) =>
+    [...shownEngineNames(blocks, employees, { installed: EVERY, ...evidence })].sort();
+
+  it("hides engines that only have a config block and are not installed", () => {
+    expect(shown({ installed: new Set(["claude", "opencode", "musecode"]) })).toEqual(["claude", "opencode"]);
+  });
+
+  it("hides an installed engine that was never signed in and nothing uses", () => {
+    expect(shown({ logins: [{ engine: "codex" }, { engine: "grok" }] })).toEqual(["claude", "opencode"]);
+  });
+
+  it("shows an installed engine that is signed in, or has a quota reading, though nothing uses it", () => {
+    expect(shown({
+      logins: [{ engine: "codex", signedIn: true }],
+      readings: { grok: snapshot("grok"), hermes: { ...snapshot("hermes"), status: "static" } },
+    })).toEqual(["claude", "codex", "grok", "opencode"]);
+  });
+
+  it("shows an engine in use whatever its login says, through a fallback chain too", () => {
+    expect(shown({}, [employee({ fallback: [{ engine: "codex" }] })])).toEqual(["claude", "codex"]);
+  });
+
+  it("hides an engine in use that is installed nowhere", () => {
+    expect(shown({ installed: new Set(["claude"]) }, inUse("codex"))).toEqual(["claude"]);
+  });
+
+  it("shows no engine that is neither configured nor used, signed in or not", () => {
+    expect(shown({ logins: [{ engine: "pi", signedIn: true }] })).not.toContain("pi");
+  });
+});
+
 describe("scopeEngineLimitsToConfigured", () => {
+  it("says an engine only a remote host has is not on the gateway, and drops the gateway's Claude accounts", () => {
+    const body = response(["claude"], { claude: ["claude", "claude:remote"] });
+    body.engines.claude = { ...body.engines.claude!, available: false, status: "unavailable", unsupportedReason: "Claude CLI is not installed." };
+    body.accounts!.claude![1]!.location = { kind: "remote", host: "buildbox" };
+    const scoped = scopeEngineLimitsToConfigured(body, config({}), [], new Set(["claude"]));
+    expect(scoped.engines.claude!.unsupportedReason).toMatch(/Not installed on the gateway/);
+    expect(scoped.accounts!.claude!.map((account) => account.account)).toEqual(["claude:remote"]);
+  });
+
   it("keeps exactly the configured engines and their accounts", () => {
     const scoped = scopeEngineLimitsToConfigured(
       response(["claude", "codex", "grok", "musecode"], { claude: ["claude", "claude:ab12cd34"], grok: ["grok"] }),
       config({ codex: {} }),
+      inUse("codex"),
+      EVERY,
     );
     expect(Object.keys(scoped.engines).sort()).toEqual(["claude", "codex"]);
     expect(Object.keys(scoped.accounts ?? {})).toEqual(["claude"]);
@@ -88,7 +136,7 @@ describe("scopeEngineLimitsToConfigured", () => {
   });
 
   it("leaves a response with no accounts block free of one", () => {
-    const scoped = scopeEngineLimitsToConfigured(response(["claude", "grok"]), config({}));
+    const scoped = scopeEngineLimitsToConfigured(response(["claude", "grok"]), config({}), [], EVERY);
     expect(Object.keys(scoped.engines)).toEqual(["claude"]);
     expect(scoped.accounts).toBeUndefined();
   });
@@ -97,6 +145,8 @@ describe("scopeEngineLimitsToConfigured", () => {
     const scoped = scopeEngineLimitsToConfigured(
       response(["claude", "grok"], { grok: ["grok", "grok:ab12cd34"] }),
       config({}),
+      [],
+      EVERY,
     );
     expect(Object.keys(scoped.engines)).toEqual(["claude"]);
     expect(scoped.accounts).toBeUndefined();

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type {
+  Employee,
   EngineLimitBucket,
   EngineLimitCredits,
   EngineLimitEngineSnapshot,
@@ -14,7 +15,8 @@ import type {
 } from "./types.js";
 import { noteLimitReading, recordExhaustedWindows } from "./engine-health.js";
 import { collectClaudeAccounts } from "./engine-limits-accounts.js";
-import { collectEngineLogins } from "./engine-logins.js";
+import { readEngineLogins } from "./engine-logins.js";
+import { scopeEngineLimitsToConfigured } from "./engine-limits-configured.js";
 import { getModelRegistry } from "./models.js";
 import { resolveBin } from "./resolve-bin.js";
 import { collectClaudeLimits } from "./engine-limits-claude.js";
@@ -340,6 +342,23 @@ export async function collectEngineLimits(
   config: HundredfoldConfig,
   opts: CollectEngineLimitsOptions = {},
 ): Promise<EngineLimitsResponse> {
+  return (await collectWithPresence(config, opts)).response;
+}
+
+/** The dashboard's Limits: only the engines this instance has and uses. */
+export async function collectDashboardEngineLimits(
+  config: HundredfoldConfig,
+  employees: Iterable<Employee>,
+  opts: Omit<CollectEngineLimitsOptions, "engine"> = {},
+): Promise<EngineLimitsResponse> {
+  const { response, installed } = await collectWithPresence(config, opts);
+  return scopeEngineLimitsToConfigured(response, config, employees, installed);
+}
+
+async function collectWithPresence(
+  config: HundredfoldConfig,
+  opts: CollectEngineLimitsOptions,
+): Promise<{ response: EngineLimitsResponse; installed: Set<string> }> {
   const registry = getModelRegistry(config);
   const names = opts.engine ? [opts.engine] : Object.keys(registry);
   const generatedAt = nowIso();
@@ -406,6 +425,7 @@ export async function collectEngineLimits(
   const opencodeAccounts = engines.opencode ? collectOpencodeAccounts(config, engines.opencode, { providerUsage: await goUsage }) : undefined;
   const accounts = { ...(claudeAccounts ? { claude: claudeAccounts } : {}), ...(opencodeAccounts ? { opencode: opencodeAccounts } : {}) };
   // Each engine's login, read from its own store without a turn; an engine that is not in the registry has none.
-  const logins = await collectEngineLogins(config, Object.keys(engines).filter((name) => registry[name]));
-  return { generatedAt, default: config.engines.default, engines, ...(Object.keys(accounts).length > 0 ? { accounts } : {}), logins };
+  const { logins, installed } = await readEngineLogins(config, Object.keys(engines).filter((name) => registry[name]));
+  const response = { generatedAt, default: config.engines.default, engines, ...(Object.keys(accounts).length > 0 ? { accounts } : {}), logins };
+  return { response, installed };
 }

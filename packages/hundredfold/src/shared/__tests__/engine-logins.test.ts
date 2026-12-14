@@ -11,6 +11,12 @@ vi.mock("../paths.js", async (importOriginal) => ({
   HUNDREDFOLD_HOME: path.join(os.tmpdir(), "hundredfold-engine-logins-test"),
 }));
 
+// Which CLIs this machine has is not what these tests are about: every engine counts as installed unless one says otherwise.
+vi.mock("../models.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../models.js")>()),
+  engineAvailable: () => true,
+}));
+
 import { noteClaudeAuthFailure } from "../claude-auth-outage.js";
 import {
   FIRST_READ_PENDING,
@@ -21,6 +27,7 @@ import {
   isLoginRefusal,
   loginOutageScope,
   opencodeFactsFromAuthJson,
+  readEngineLogins,
   registerRemoteLoginReader,
   UNREACHABLE,
   type EngineLogin,
@@ -275,6 +282,80 @@ describe("collectEngineLogins: engines whose login is not read", () => {
     noteClaudeAuthFailure(loginOutageScope("grok"), "401 unauthorized", undefined, NOW);
     const [refused] = await collectEngineLogins(config, ["grok"], { now: NOW, employees: [], env: env() });
     expect(refused.state).toBe("refused");
+  });
+});
+
+describe("readEngineLogins: where an engine is installed", () => {
+  const remote = (engine: string, extra: Partial<Employee> = {}) => ({ name: "r", department: "d", rank: "senior", engine, persona: "", remoteHost: "buildbox", remoteUser: "dev", ...extra }) as Employee;
+  const read = (engines: string[], employees: Employee[], onGateway: string[]) =>
+    readEngineLogins(config, engines, { now: NOW, employees, env: env(), onGateway: (engine) => onGateway.includes(engine) });
+  const answers = (installed: string[]) => registerRemoteLoginReader(async () => ({ claude: {}, installed }));
+  const keys = (logins: EngineLogin[]) => logins.map((login) => login.key);
+
+  it("lists no login for an engine installed nowhere, even with a credential left on disk", async () => {
+    fs.mkdirSync(path.join(dir, "codex"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "codex", "auth.json"), JSON.stringify({ auth_mode: "apikey" }));
+    const reading = await read(["codex", "grok"], [], []);
+    expect(reading.logins).toEqual([]);
+    expect([...reading.installed]).toEqual([]);
+  });
+
+  it("an engine installed only on a remote host is listed for that host alone", async () => {
+    answers(["musecode"]);
+    const reading = await read(["musecode"], [remote("musecode")], []);
+    expect(keys(reading.logins)).toEqual(["musecode@dev@buildbox"]);
+    expect(reading.installed.has("musecode")).toBe(true);
+  });
+
+  it("an engine a host has that nobody there runs is listed there only when the gateway lacks it", async () => {
+    answers(["pi"]);
+    const employees = [remote("claude")];
+    expect(keys((await read(["pi"], employees, [])).logins)).toEqual(["pi@dev@buildbox"]);
+    expect(keys((await read(["pi"], employees, ["pi"])).logins)).toEqual(["pi"]);
+  });
+
+  it("a host that does not answer keeps what employees there run, chains included, and nothing else", async () => {
+    registerRemoteLoginReader(async () => undefined);
+    const reading = await read(["musecode", "pi", "grok"], [remote("musecode", { fallback: [{ engine: "pi" }] })], []);
+    expect([...reading.installed].sort()).toEqual(["musecode", "pi"]);
+  });
+
+  it("a host that stops answering keeps what it last said it had", async () => {
+    let answer: RemoteLoginFacts | undefined = { claude: {}, installed: ["pi"] };
+    registerRemoteLoginReader(async () => answer);
+    await read(["pi"], [remote("claude")], []);
+    answer = undefined;
+    expect((await read(["pi"], [remote("claude")], [])).installed.has("pi")).toBe(true);
+  });
+
+  it("a host that says it lacks an engine employees run there does not count as having it", async () => {
+    answers(["claude"]);
+    const reading = await read(["musecode"], [remote("musecode")], []);
+    expect(reading.logins).toEqual([]);
+    expect(reading.installed.has("musecode")).toBe(false);
+  });
+
+  it("a remote Claude login is left out when its host has no claude, and the gateway's when the gateway has none", async () => {
+    const info: ClaudeAccountInfo = { key: "claude:r", label: "dev@buildbox", location: { kind: "remote", host: "buildbox" }, profile: null, remote: { destination: "dev@buildbox" }, employees: ["r"] };
+    const options = { now: NOW, employees: [remote("claude")], claudeAccounts: [DEFAULT_ACCOUNT, info], env: env() };
+    answers([]);
+    expect(keys((await readEngineLogins(config, ["claude"], { ...options, onGateway: () => true })).logins)).toEqual(["claude"]);
+    answers(["claude"]);
+    expect(keys((await readEngineLogins(config, ["claude"], { ...options, onGateway: () => false })).logins)).toEqual(["claude:r"]);
+  });
+
+  it("marks a login signed in only where something shows a sign-in", async () => {
+    const signedIn = async (engine: string, extra: NodeJS.ProcessEnv = {}) =>
+      (await readEngineLogins(config, [engine], { now: NOW, employees: [], env: { ...env(), ...extra }, claudeAccounts: [DEFAULT_ACCOUNT] })).logins[0]!.signedIn ?? false;
+    for (const engine of ["claude", "codex", "opencode", "grok", "hermes"]) expect([engine, await signedIn(engine)]).toEqual([engine, false]);
+    expect(await signedIn("grok", { XAI_API_KEY: "k" })).toBe(true);
+    fs.mkdirSync(path.join(dir, "codex"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "codex", "auth.json"), JSON.stringify({ auth_mode: "chatgpt", tokens: {} }));
+    expect(await signedIn("codex")).toBe(true);
+    writeClaude(path.join(dir, "claude"), claudePair(90 * DAY));
+    expect(await signedIn("claude")).toBe(true);
+    noteClaudeAuthFailure(loginOutageScope("hermes"), "401 unauthorized", undefined, NOW);
+    expect(await signedIn("hermes")).toBe(true);
   });
 });
 

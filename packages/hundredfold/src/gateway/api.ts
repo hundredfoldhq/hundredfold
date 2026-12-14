@@ -128,8 +128,7 @@ import { messageBodyError } from "../shared/message-body.js";
 import { logger } from "../shared/logger.js";
 import { redactText } from "../shared/redact.js";
 import { CODEX_HOMES_DIR, HUNDREDFOLD_HOME } from "../shared/paths.js";
-import { collectEngineLimits } from "../shared/engine-limits.js";
-import { scopeEngineLimitsToConfigured } from "../shared/engine-limits-configured.js";
+import { collectDashboardEngineLimits, collectEngineLimits } from "../shared/engine-limits.js";
 import { supersedeRunningTurn } from "../sessions/turn/superseded.js";
 import { dispatchWebSessionRun, resolveAttachmentPaths } from "./web-session-dispatch.js";
 import { spawnSession } from "./spawn-session.js";
@@ -4856,8 +4855,8 @@ export async function handleApiRequest(
     if (method === "GET" && pathname === "/api/engine-limits") {
       const engine = url.searchParams.get("engine") || undefined;
       const config = context.getConfig();
-      const limits = await collectEngineLimits(config, { engine });
-      return json(res, engine ? limits : scopeEngineLimitsToConfigured(limits, config, orgRegistry(config).values()));
+      const limits = engine ? await collectEngineLimits(config, { engine }) : await collectDashboardEngineLimits(config, orgRegistry(config).values());
+      return json(res, limits);
     }
 
     if (await handleBoardWalkApi(req, res, { method, pathname, url }, context)) return;
@@ -4869,8 +4868,8 @@ export async function handleApiRequest(
     if (method === "POST" && pathname === "/api/engine-limits/refresh") {
       const engine = url.searchParams.get("engine") || undefined;
       const config = context.getConfig();
-      const limits = await collectEngineLimits(config, { engine, fresh: true });
-      return json(res, engine ? limits : scopeEngineLimitsToConfigured(limits, config, orgRegistry(config).values()));
+      const limits = engine ? await collectEngineLimits(config, { engine, fresh: true }) : await collectDashboardEngineLimits(config, orgRegistry(config).values(), { fresh: true });
+      return json(res, limits);
     }
 
     // GET /api/config

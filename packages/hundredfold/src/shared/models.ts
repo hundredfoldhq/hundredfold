@@ -183,6 +183,11 @@ function engineBinOverride(config: HundredfoldConfig, name: EngineName): string 
   return (config.engines as unknown as Record<string, { bin?: string } | undefined>)[name]?.bin;
 }
 
+/** Each engine's CLI by its default name: what a remote host is searched for, where `engines.<name>.bin` does not apply. */
+export function engineBinaries(): Record<string, string> {
+  return { ...ENGINE_BIN };
+}
+
 /** Whether an engine's binary is installed (gates UI visibility). */
 export function engineAvailable(config: HundredfoldConfig, name: EngineName): boolean {
   const bin = ENGINE_BIN[name];

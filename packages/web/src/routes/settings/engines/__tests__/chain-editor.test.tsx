@@ -82,6 +82,16 @@ describe('moving a link with the buttons', () => {
   })
 })
 
+describe('the engines a row offers', () => {
+  it('leaves out one that is not installed, unless the row already names it', () => {
+    const registry: EnginesResponse = { default: 'claude', engines: { claude: entry('claude'), codex: entry('codex'), grok: { ...entry('grok'), available: false }, pi: { ...entry('pi'), available: false } } }
+    render(<ChainEditor chainName="Claude chain" ownEngine="claude" self={{ engine: 'claude' }} where="engines.claude.fallback" links={[{ engine: 'codex' }, { engine: 'pi' }]} expanded={[false, false]} fields={{ registry, profiles: [] }} waitsAs="Claude" onChange={() => {}} />)
+    const offered = (row: number) => Array.from(screen.getByRole('combobox', { name: `Engine of link ${row} of the Claude chain` }).querySelectorAll('option'), (o) => o.value)
+    expect(offered(1)).toEqual(['claude', 'codex'])
+    expect(offered(2)).toEqual(['claude', 'codex', 'pi'])
+  })
+})
+
 describe('the gateway sentences about a chain', () => {
   it('shows each once, and not again when the editor already shows it under a row', () => {
     const duplicate = 'engines.claude.fallback[1] duplicates engines.claude.fallback[0] (codex): a chain tries each target once, so list it once'
