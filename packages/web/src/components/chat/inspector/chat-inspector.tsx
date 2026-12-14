@@ -125,7 +125,7 @@ function Section({ id, title, icon, count, defaultOpen = false, sessionId, revea
   return (
     <section ref={ref} aria-label={title} data-inspector-section={id} className="border-b border-[var(--separator)] last:border-b-0">
       {/* The row's own padding keeps its rounded highlight off the dividers above and below. */}
-      <h3 className="m-0 py-1">
+      <h3 className="m-0 py-1.5">
         <button
           type="button"
           aria-expanded={open}

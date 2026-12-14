@@ -97,7 +97,7 @@ describe('the context inspector', () => {
     renderInspector()
     for (const name of ['Todos', 'Model', 'Attachments', 'Spend']) {
       const heading = (await section(name)).querySelector('h3')
-      expect(heading?.className).toContain('py-1')
+      expect(heading?.className).toContain('py-1.5')
     }
   })
 
