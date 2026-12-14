@@ -1,4 +1,5 @@
 import { render, screen, fireEvent } from "@testing-library/react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { describe, expect, it, vi } from "vitest"
 import type { Employee } from "@/lib/api"
@@ -288,7 +289,20 @@ describe("the session tree's department badge", () => {
 
     const badges = screen.getAllByTestId("session-department-badge")
     expect(badges).toHaveLength(1)
-    expect(badges[0].textContent).toBe("side-project")
+    // No department rows to hand here, so the badge names it by the slug in words.
+    expect(badges[0].textContent).toBe("Side Project")
     expect(screen.getByTestId("session-tree-node-s-2").contains(badges[0])).toBe(true)
+  })
+
+  it("names the department by its display name when the rows carry one", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(["departments"], [{ slug: "side-project", displayName: "Side Quests" }])
+    const child = node({ id: "s-2", isRootLink: false, scopeDepartment: "side-project" })
+    mount(
+      <QueryClientProvider client={client}>
+        <SessionTreePanel tree={tree({ roots: [node({ id: "s-1", children: [child] })] })} byName={byName} todoId="TST-81" />
+      </QueryClientProvider>,
+    )
+    expect(screen.getByTestId("session-department-badge").textContent).toBe("Side Quests")
   })
 })
