@@ -6,7 +6,7 @@ const artifacts = process.env.HUNDREDFOLD_VERIFY_ARTIFACTS ?? path.join('/tmp', 
 
 export default defineConfig({
   testDir: './e2e/tabs',
-  testMatch: ['tabs.spec.ts'],
+  testMatch: ['tabs.spec.ts', 'board-panels.spec.ts'],
   fullyParallel: false,
   workers: 1,
   retries: 0,
