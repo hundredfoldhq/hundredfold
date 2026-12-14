@@ -151,6 +151,23 @@ describe("Todo progressive filters", () => {
     expect(screen.queryByRole("dialog", { name: "Filter todos" })).toBeNull()
   })
 
+  it("names the set department by its display name in the phone sheet it opens", async () => {
+    setMobile(true)
+    render(
+      <FilterBar
+        filters={{ status: "open", department: "platform" }}
+        onChange={vi.fn()}
+        employees={[]}
+        departments={["platform"]}
+        departmentRows={[{ slug: "platform", prefix: "TSK", createdAt: "2026-07-01", todoCount: 1, displayName: "Platform engineering" }]}
+        byName={new Map()}
+      />,
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Filter todos" }))
+    await screen.findByRole("dialog", { name: "Filter todos" })
+    expect(screen.getByRole("button", { name: /^Department/ }).textContent).toContain("Platform engineering")
+  })
+
   it("uses an accessible bottom sheet instead of a popover on mobile", async () => {
     setMobile(true)
     render(
