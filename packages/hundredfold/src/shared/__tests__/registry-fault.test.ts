@@ -31,7 +31,11 @@ describe("isDatabaseCorruptionError", () => {
     expect((malformed as { code: string }).code).toMatch(/^SQLITE_CORRUPT/);
     expect(isDatabaseCorruptionError(notADatabase)).toBe(true);
     expect(isDatabaseCorruptionError(malformed)).toBe(true);
-    expect(isDatabaseCorruptionError({ code: "SQLITE_CORRUPT_VTAB", message: "x" })).toBe(true);
+    expect(isDatabaseCorruptionError({ code: "SQLITE_CORRUPT_INDEX", message: "x" })).toBe(true);
+  });
+
+  it("leaves a desynced search index alone: rebuilding the index repairs it, a restart does not", () => {
+    expect(isDatabaseCorruptionError({ code: "SQLITE_CORRUPT_VTAB", message: "database disk image is malformed" })).toBe(false);
   });
 
   it("falls back to the message only when there is no code", () => {

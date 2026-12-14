@@ -18,7 +18,11 @@ export const REGISTRY_ALERT_WINDOW_MS = 30 * 60_000;
 export const REGISTRY_ALERT_RETRY_MS = 60_000;
 
 const RUNBOOK = 'docs/remote-execution.md, section "Recovering a corrupted registry"';
-const CORRUPTION_CODE = /^SQLITE_(NOTADB|CORRUPT(_[A-Z]+)?)$/;
+// SQLITE_CORRUPT_VTAB is left out: it means a virtual table (the full-text search index) is out of
+// step with its content, which a rebuild of that index repairs. Raising it as a damaged registry
+// would tell the operator to kill and restart a gateway whose database is fine, and the restart
+// would not repair the index.
+const CORRUPTION_CODE = /^SQLITE_(NOTADB|CORRUPT(_(?!VTAB$)[A-Z]+)?)$/;
 const CORRUPTION_MESSAGE = /file is not a database|database disk image is malformed/i;
 
 export interface RegistryFault {
