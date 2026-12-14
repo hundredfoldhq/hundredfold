@@ -14,6 +14,8 @@ import { isRecoverySweptStatus, isReviewAddresseeReason } from "../work-items/re
 import { addresseeOfParent, reviewAddressee, type ReviewAddressee } from "../work-items/review-addressee.js";
 import { dependencyWaitOn, dependencyWaitsFor } from "../work-items/dependency-wait.js";
 import { initDb } from "../shared/db.js";
+import { openDecisionOf, withComments } from "../decisions/readers.js";
+import type { DecisionReader, DecisionWire } from "../decisions/types.js";
 
 /** The wire projections of a Todo the API routes return: one compact shape for
  *  lists, one enriched shape for the board, one full shape for the detail route. */
@@ -64,6 +66,19 @@ function reviewLaneOf(item: WorkItem, recovery: { lane: string; reason: string }
   return isReviewAddresseeReason(recovery.reason) ? "operator" : recovery.lane;
 }
 
+const OPERATOR_READER: DecisionReader = { kind: "operator" };
+/** A reader, or how to get one when it turns out to be needed. */
+export type ReaderSource = DecisionReader | (() => DecisionReader);
+
+/** The decision open on a blocked Todo, as the reader sees it; absent for every other Todo (only a blocked one can have one). */
+export function openDecisionField(item: Pick<WorkItem, "id" | "status">, reader: ReaderSource = OPERATOR_READER): { openDecision?: NonNullable<ReturnType<typeof openDecisionOf>> } {
+  if (item.status !== "blocked") return {};
+  const db = initDb();
+  // The reader is only worked out (a member's costs a grant lookup) for a Todo that has a decision open.
+  const open = openDecisionOf(db, item.id, () => (typeof reader === "function" ? reader() : reader));
+  return open ? { openDecision: open } : {};
+}
+
 export function compactWorkItem(
   item: WorkItem,
   extras?: {
@@ -75,6 +90,8 @@ export function compactWorkItem(
     /** What each dependency wait on the page waits on (`dependencyWaitsFor`). */
     waitingOn?: Map<string, string[]>;
   },
+  /** Whose view of a decision the row carries; a board member's rows pass their own, and the operator's is the default. */
+  reader?: ReaderSource,
 ): Record<string, unknown> {
   const waitingOn = waitingOnOf(item, extras);
   return {
@@ -104,13 +121,14 @@ export function compactWorkItem(
     reviewAddressee: reviewAddressee(item),
     ...stopCause(item),
     ...waitingOnField(waitingOn),
+    ...openDecisionField(item, reader),
     updatedAt: item.updatedAt,
   };
 }
 
 /** One page of compact rows, with every batched projection they read taken in
  *  ONE query each across the whole page rather than per item. */
-export function workItemPagePayload(page: ReturnType<typeof queryWorkItems>): Record<string, unknown> {
+export function workItemPagePayload(page: ReturnType<typeof queryWorkItems>, reader: DecisionReader = OPERATOR_READER): Record<string, unknown> {
   const ids = page.workItems.map((item) => item.id);
   const extras = {
     blocked: blockedSet(ids),
@@ -123,7 +141,7 @@ export function workItemPagePayload(page: ReturnType<typeof queryWorkItems>): Re
   };
   const members = membersNamed(page.workItems.map((item) => item.humanAssignee));
   return {
-    workItems: page.workItems.map((item) => compactWorkItem(item, extras)),
+    workItems: page.workItems.map((item) => compactWorkItem(item, extras, reader)),
     ...(Object.keys(members).length > 0 ? { members } : {}),
     total: page.total,
     totals: page.totals,
@@ -156,8 +174,8 @@ function sessionRef(item: WorkItem): Record<string, string> | null {
 }
 
 /** A comment page as every outward serialiser shows it: a board member's comment is of the `member` kind, not the `system` it is stored as. */
-export function outwardCommentPage<T extends CommentPage>(page: T): Omit<T, "comments"> & { comments: Array<ReturnType<typeof outwardComment>> } {
-  return { ...page, comments: page.comments.map((comment) => outwardComment(comment)) };
+export function outwardCommentPage<T extends CommentPage>(page: T, reader: DecisionReader = OPERATOR_READER): Omit<T, "comments"> & { comments: Array<ReturnType<typeof outwardComment> & { decision?: DecisionWire }> } {
+  return { ...page, comments: withComments(initDb(), page.comments.map((comment) => outwardComment(comment)), reader) };
 }
 
 type NamedMember = { kind: "member"; displayName: string; owner?: true };
@@ -182,7 +200,7 @@ function isInstanceOwner(identity: string): boolean {
   }
 }
 
-export function fullWorkItemPayload(item: WorkItem): Record<string, unknown> {
+export function fullWorkItemPayload(item: WorkItem, reader: DecisionReader = OPERATOR_READER): Record<string, unknown> {
   const waitingOn = dependencyWaitOn(item.id);
   const events = listWorkItemEvents(item.id);
   const comments = commentsTail(item.id);
@@ -191,7 +209,7 @@ export function fullWorkItemPayload(item: WorkItem): Record<string, unknown> {
     workItem: item,
     spendUsd: getWorkItemSpend(item.id),
     events,
-    comments: outwardCommentPage(comments),
+    comments: outwardCommentPage(comments, reader),
     ...(Object.keys(members).length > 0 ? { members } : {}),
     relations: listRelations(item.id),
     labels: getWorkItemLabels(item.id),
@@ -210,6 +228,8 @@ export function fullWorkItemPayload(item: WorkItem): Record<string, unknown> {
     // Additive: the reason a blocked Todo states, from the blocker comment its move rested on
     // (or the note an earlier move carried); null while it is not blocked.
     blockReason: blockReasonOf(item, events),
+    // Additive: the decision a blocked Todo is waiting on, with whether this reader may answer it.
+    ...openDecisionField(item, reader),
     // Additive: the attempt ledger, oldest first. Status says where the
     // Todo is; runs say what each attempt at it actually did.
     runs: listWorkItemRuns(item.id),
@@ -224,12 +244,13 @@ export function fullWorkItemPayload(item: WorkItem): Record<string, unknown> {
  * behind the single-item detail route. `blockReason` rides along because cards and the
  * needs-you view show why a Todo stopped; the events are already in hand, so a Todo
  * that is not blocked costs nothing and a blocked one costs one comment read. */
-export function openWorkItemPayload(item: WorkItem, events = listWorkItemEvents(item.id)): Record<string, unknown> {
+export function openWorkItemPayload(item: WorkItem, events = listWorkItemEvents(item.id), reader: DecisionReader = OPERATOR_READER): Record<string, unknown> {
   return {
     workItem: item,
     events,
     reviewAddressee: reviewAddressee(item),
     blockReason: blockReasonOf(item, events),
+    ...openDecisionField(item, reader),
   };
 }
 

@@ -354,6 +354,7 @@ import {
   type RestartDetachedOptions,
 } from "./lifecycle.js";
 import { handleHeartbeatApi } from "./heartbeat-api.js";
+import { handleDecisionApi } from "./decision-api.js";
 import { armChildWatch } from "../heartbeats/child-watch.js";
 import { blockingTodosForCreation, notifyParentRefusal, parseNotifyParent, refusalForBlockingTodos, refusalForDetachedLanding } from "./session-detach-api.js";
 import { activeDetachment, detach as detachSession } from "../sessions/detachments.js";
@@ -387,7 +388,7 @@ import { resolveScopedCaller } from "./department-scope/caller.js";
 import { choosesAccount, namesClaudeProfile, namesOwnLogin, resolvePrimaryEngine } from "../sessions/primary-profile.js";
 import { handleDepartmentsApi } from "./departments-api.js";
 import { getWorkItemSprint } from "../work-items/sprints.js";
-import { workItemPageFor } from "./work-item-sprint-scope.js";
+import { decisionReaderOfHeaders, workItemPageFor } from "./work-item-sprint-scope.js";
 import { readCreateSprint } from "./work-item-create-sprint.js";
 import { mayOrganiseTags, mayRetagTodo } from "./work-item-standing.js";
 import { handleBoardWalkApi } from "./board-walk-api.js";
@@ -1127,6 +1128,7 @@ function workItemCommentFailure(res: ServerResponse, err: unknown): void {
   if (err instanceof WorkItemCommentError) {
     if (err.code === 'comment-not-found') return notFound(res);
     if (err.code === 'comment-forbidden') return json(res, { error: err.message }, 403);
+    if (err.code === 'decision-open' || err.code === 'decision-comment') return json(res, { error: err.message, code: err.code.replace('-', '_') }, 409);
     return json(res, { error: err.message }, 409); // comment-deleted
   }
   if (err instanceof Error) return badRequest(res, err.message);
@@ -1414,6 +1416,7 @@ export async function handleApiRequest(
     if (await handleTtsApi(req, res, pathname, context.getConfig())) return;
     if (!identifiedCaller && rejectUnverifiedIdentifiedApiCaller(req, res, method, pathname, context)) return;
     if (await handleHeartbeatApi(req, res, { method, pathname, url }, { resolveCaller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
+    if (await handleDecisionApi(req, res, { method, pathname, url }, { resolveCaller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
     if (await handleSelfCompactionApi(req, res, { method, pathname, url }, {
       resolveCaller: () => resolveScopedWriteCallerIdentity(req, context),
       opencodeMode: () => context.getConfig().engines.opencode?.mode,
@@ -2456,7 +2459,7 @@ export async function handleApiRequest(
         const workItems = getWorkItems(ids);
         const eventsById = listWorkItemEventsForItems(workItems.map((item) => item.id));
         return json(res, {
-          workItems: workItems.map((item) => openWorkItemPayload(item, eventsById.get(item.id) ?? [])),
+          workItems: workItems.map((item) => openWorkItemPayload(item, eventsById.get(item.id) ?? [], decisionReaderOfHeaders(req.headers))),
         });
       }
       const parsedQuery = readWorkItemQueryParams(url);
@@ -2634,7 +2637,7 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       const item = getWorkItem(params.id);
       if (!item) return notFound(res);
-      return json(res, fullWorkItemPayload(item));
+      return json(res, fullWorkItemPayload(item, decisionReaderOfHeaders(req.headers)));
     }
 
     // PATCH /api/work-items/:id — the metadata pen. Authority is per-field and
@@ -3135,7 +3138,7 @@ export async function handleApiRequest(
         else offset = value;
       }
       const page = listComments(params.id, { limit, offset });
-      return json(res, { ...outwardCommentPage(page), limit, offset });
+      return json(res, { ...outwardCommentPage(page, decisionReaderOfHeaders(req.headers)), limit, offset });
     }
 
     // POST /api/work-items/:id/comments — add a comment (single-level threading).

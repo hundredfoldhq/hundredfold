@@ -20,7 +20,7 @@ export function serveTodoRead(g: GateRequest): boolean {
   const id = g.rule.params.id;
   const item = isTodoId(id) ? getWorkItem(id) : undefined;
   if (!item) return false;
-  const payload = fullWorkItemPayload(item);
+  const payload = fullWorkItemPayload(item, { kind: "agent" });
   const relations = (payload.relations ?? []) as WorkItemRelationView[];
   const visible = relations.filter((relation) => todoInDepartment(relation.other.id, g.caller.department));
   json(g.res, { ...payload, relations: visible, hiddenRelations: relations.length - visible.length });

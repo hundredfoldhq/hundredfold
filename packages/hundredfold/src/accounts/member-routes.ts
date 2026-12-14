@@ -10,6 +10,7 @@ import {
 import { addTodoComment, deleteTodoComment, editTodoComment, uploadAttachment } from "./member-comments.js";
 import { createTodo, patchTodo, setStatus } from "./member-writes.js";
 import { setPerson } from "./member-person.js";
+import { answerMemberDecision } from "./member-decisions.js";
 import { shareRoutes } from "./member-share.js";
 import { currentPasswordRight } from "./routes-account.js";
 import { hashOrBusy, readObjectBody } from "./routes-common.js";
@@ -85,6 +86,7 @@ export const MEMBER_ROUTES: readonly MemberRoute[] = [
   { method: "PUT", pattern: "/api/member/todos/:id/person", run: setPerson },
   { method: "GET", pattern: "/api/member/todos/:id/tree", run: showTree },
   { method: "POST", pattern: "/api/member/todos/:id/status", run: setStatus },
+  { method: "POST", pattern: "/api/member/decisions/:id/answer", run: answerMemberDecision },
   { method: "GET", pattern: "/api/member/todos/:id/comments", run: listTodoComments },
   { method: "POST", pattern: "/api/member/todos/:id/comments", run: addTodoComment },
   { method: "PATCH", pattern: "/api/member/todos/:id/comments/:cid", run: editTodoComment },

@@ -8,7 +8,7 @@ import { EXPECTED_ENUMS, EXPECTED_REQUIRED, EXPECTED_TOOL_NAMES } from "./tool-m
 // concise rather than growing into this ceiling. Rebased down when the
 // Experiments and Workflow tools were removed, so the ceiling again sits ON
 // the largest wrapper (Pi).
-const MAX_MANIFEST_TOKENS = 4760;
+const MAX_MANIFEST_TOKENS = 4902;
 // Exact gate: js-tiktoken 1.0.21 with its local o200k_base ranks. The provider
 // projection is the OpenAI Responses API function-tool request shape pinned on 2026-07-12.
 const ATTESTED = {
@@ -363,9 +363,13 @@ const ATTESTED = {
   // that a sprint is the default and where the scope is reported. A new public capability, not prose growth: an agent that
   // does not know the default reads a scoped page as the whole board. Measured: +102 on every wrapper (rpc 4254 -> 4356,
   // Pi 4658 -> 4760, OpenAI 4400 -> 4502), so the ceiling moves by exactly the Pi 102 and Pi sits 0 under it.
-  rpc: { tokens: 4356, sha256: "2c8fa9918b81f20b4bdbea0f57cd1f041ba8de02d1e13fd231b6dda0414f690b" },
-  pi: { tokens: 4760, sha256: "f27fb08e68896ba6e4988cf4c8643aecaa530dd671b12d3721a3b37773950b34" },
-  openai: { tokens: 4502, sha256: "64d2d1649abe88c2e52da32e5c9830c442472c453b13e5541a64c2b035b13489" },
+  // Rebased for `ask_decision`, the one tool that lets any session put a choice to the operator in its own chat or on a Todo
+  // and withdraw it (rung 5 of the footprint ladder, justified in specs/012-decision-prompts/plan.md). Measured: rpc +135,
+  // Pi +142, OpenAI +137 (rpc 4356 -> 4491, Pi 4760 -> 4902, OpenAI 4502 -> 4639), under the 180-token cap the spec sets.
+  // The ceiling moves by exactly Pi's 142 and Pi sits 0 under it.
+  rpc: { tokens: 4491, sha256: "ab47ef165907e61d0094f8d95f589c2d4441dbe011983858d4037c1cdbc4c2d7" },
+  pi: { tokens: 4902, sha256: "14fb620710ceaa76994d9419452ba5df4bd514d54083a54c5c26e2622beb7ef3" },
+  openai: { tokens: 4639, sha256: "b4300f8a480d28eaaa11d555d23c2ea10e19cf051936c9aafbc9d5ce29cd2b24" },
 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;
@@ -432,7 +436,7 @@ describe("tool manifest budget", () => {
   it("keeps tool names, required arrays, and enum arrays stable", () => {
     const tools = buildTools();
     expect(tools.map((t) => t.name).sort()).toEqual([...EXPECTED_TOOL_NAMES].sort());
-    expect(tools).toHaveLength(53);
+    expect(tools).toHaveLength(54);
 
     const required = Object.fromEntries(tools.map((t) => [t.name, t.inputSchema.required ?? []]));
     expect(required).toEqual(EXPECTED_REQUIRED);

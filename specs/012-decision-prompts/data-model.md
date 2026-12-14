@@ -101,7 +101,8 @@ interface DecisionWire {
 
 `viewer.canAnswer` is authority, not state: whether this reader may answer this decision at all. It
 stays true for the operator on a resolved decision. A card shows answer controls only when
-`state === "open"` and `viewer.canAnswer`.
+`state === "open"` and `viewer.canAnswer`. A session (agent) reader always gets `canAnswer: false` with a reason, since agents never
+answer.
 
 An asker is gone when its session is missing, deleted or archived, or detached from the Todo (or an
 ancestor) for a Todo decision. A session that is idle, stopped or in error is not gone: the delivery
