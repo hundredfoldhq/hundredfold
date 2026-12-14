@@ -44,6 +44,19 @@ describe("remote live-database refusal", () => {
     `sqlite3 "$${HOME_VAR}"/sessions/registry.db`,
     `sqlite3 "\${${HOME_VAR}:-$HOME/.instance}/sessions/registry.db"`,
     `export ${HOME_VAR}=${MOUNT}; sqlite3 $${HOME_VAR}/sessions/registry.db`,
+    // An assignment that does not change what the path expands to.
+    `${HOME_VAR}=/tmp/demo sqlite3 $${HOME_VAR}/sessions/registry.db`,
+    `sqlite3 $${HOME_VAR}/sessions/registry.db; ${HOME_VAR}=/tmp/demo hundredfold start`,
+    `${HOME_VAR}=$${HOME_VAR} sqlite3 $${HOME_VAR}/sessions/registry.db`,
+    `export ${HOME_VAR}="$${HOME_VAR}"; sqlite3 $${HOME_VAR}/sessions/registry.db`,
+    `env | grep ${HOME_VAR}=; sqlite3 $${HOME_VAR}/sessions/registry.db`,
+    // A default is a path the command may well use.
+    `sqlite3 "\${DB:-${DB}}"`,
+    `sqlite3 ${MOUNT}/sessions/\${NAME:-registry}.db`,
+    // A quote in a comment, or one left open, must not hide the next line.
+    `ssh gateway uptime # check it's up\nsqlite3 ${DB} .tables`,
+    `ssh gateway uptime # say "hello\nsqlite3 ${DB}`,
+    `ssh gateway echo $'it\\'s'\nsqlite3 ${DB}`,
   ])("refuses %s", (command) => {
     const decision = evaluateCommandPolicy(command, REMOTE);
     expect(decision.action).toBe("block");

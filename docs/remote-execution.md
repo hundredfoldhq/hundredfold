@@ -893,10 +893,12 @@ and keep the copies from step 4 for diagnosis.
   path to a `.db`, `-wal`, `-shm` or `-journal` file under the mount, the
   gateway's home or the session's staged home, quoted code included. It does not
   see a relative path after a `cd`, a path assembled at runtime, or a script
-  file that opens one. An `ssh` command is not judged at all, its redirections
-  included, since the paths in it name files on the host it connects to. The
-  rule applies to `claude` sessions only. The filtered export is what actually
-  keeps the databases out of reach.
+  file that opens one, and a glob that leaves off `.db` (`sessions/reg*`) gets
+  past it. An `ssh` command is not judged at all, its redirections included,
+  since the paths in it name files on the host it connects to. The lines of a
+  heredoc fed to `ssh`, and `scp` from the gateway's home, are judged as local
+  and so may be refused. The rule applies to `claude` sessions only. The
+  filtered export is what actually keeps the databases out of reach.
 - **Only the `claude`, `pi`, `opencode` and `musecode` engines can go remote.** Every other
   engine ignores `remoteHost`, so a remote employee configured with one has its turns
   refused rather than silently run on the gateway. `hundredfold remote status` says so

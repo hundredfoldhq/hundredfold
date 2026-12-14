@@ -474,10 +474,17 @@ function offendingHomePath(raw: string, mount: string, opts: CommandPolicyOption
 const SQLITE_FILE = /\.db(?:-(?:wal|shm|journal))?(?:$|[?*#[{])|\.db-[*?[{]/i;
 /** `$HUNDREDFOLD_HOME` (either codename's) at the start of a path: on a remote host, the session's staged home. */
 const HOME_VARIABLE = new RegExp(`^\\$\\{?(?:${nameAliases((n) => n.upper).join("|")})_HOME\\}?(?=/)`);
-/** A command's own assignment to that variable, which then says where the paths after it lead. */
-const HOME_ASSIGNMENT = new RegExp(`(?:^|[\\s;&|(])(?:${nameAliases((n) => n.upper).join("|")})_HOME=["']?([^\\s"';&|()]*)`);
-/** `${VAR:-default}` and its kin, read as `$VAR`: the variables judged here are set in a remote session. */
-const PARAMETER_DEFAULT = /\$\{([A-Za-z_]\w*):?[-=?+][^{}]*\}/g;
+/** An assignment to that variable; the value is captured. */
+const HOME_ASSIGNMENT = new RegExp(`^(?:${nameAliases((n) => n.upper).join("|")})_HOME=(.*)$`);
+/** A value built from the variable itself, which leads nowhere new. */
+const HOME_REFERENCE = new RegExp(`\\$\\{?(?:${nameAliases((n) => n.upper).join("|")})_HOME`);
+/** `${VAR:-default}` and its kin: the variable's name and the default are captured. */
+const PARAMETER_DEFAULT = /\$\{([A-Za-z_]\w*):?[-=?+]([^{}]*)\}/g;
+/** A quoted string, an escape, a comment (captured) or one other character,
+ *  read across lines so that a quote inside a comment opens no string. */
+const SCRIPT_COMMENT_SCAN = /'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?<![^\s;&|()])#[^\n]*)|[\s\S]/g;
+/** Text whose every quote is closed. */
+const QUOTES_CLOSED = /^(?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]?|[^'"\\])*$/;
 /** What separates a path from the shell or program text around it. */
 const PATH_DELIMITERS = /[\s'"`;|&<>()=,:@]+/;
 /** The start of a path this layer can place: absolute, or rooted at a home. */
@@ -492,12 +499,12 @@ interface DatabaseRoots {
   stagedHome: string;
 }
 
-function databaseRoots(text: string, mount: string, opts: CommandPolicyOptions): DatabaseRoots {
+function databaseRoots(mount: string, opts: CommandPolicyOptions): DatabaseRoots {
   return {
     mount: normalizeRemotePath(mount),
     gatewayHome: opts.gatewayHome ? normalizeRemotePath(opts.gatewayHome) : "",
     remoteHome: opts.remoteHome,
-    stagedHome: HOME_ASSIGNMENT.exec(text)?.[1] ?? `/${REMOTE_STAGE_DIR_NAME}`,
+    stagedHome: `/${REMOTE_STAGE_DIR_NAME}`,
   };
 }
 
@@ -510,28 +517,45 @@ function namesLiveDatabase(raw: string, roots: DatabaseRoots): boolean {
 }
 
 /**
+ * What `$HUNDREDFOLD_HOME` stands for after this command. Only a bare or
+ * exported assignment changes it: one in front of a command does not change
+ * what that command's own words expand to.
+ */
+function homeAfter(segment: string, current: string): string {
+  const words = commandWords(segment, true);
+  const assignments = words[0] === "export" ? words.slice(1) : words;
+  if (!assignments.every((word) => ENV_ASSIGNMENT.test(word))) return current;
+  const values = assignments.map((word) => HOME_ASSIGNMENT.exec(word)?.[1]?.replace(/['"]/g, ""));
+  return values.filter((value) => value && !HOME_REFERENCE.test(value)).pop() ?? current;
+}
+
+/**
  * The paths one command names, quoted code (`python3 -c "…connect('/x.db')"`)
  * included. Read twice: split at quotes, to reach a path inside a string, and
- * with quotes removed, so `"$HOME"/x.db` stays one path.
+ * with quotes removed, so `"$HOME"/x.db` stays one path. A `${VAR:-default}`
+ * is read both as `$VAR` and as its default.
  */
 function namedPaths(segment: string): string[] {
   const text = segment.replace(PARAMETER_DEFAULT, "$$$1");
-  return [text, text.replace(/['"]/g, "")]
+  const defaults = [...segment.matchAll(PARAMETER_DEFAULT)].map((match) => match[2]!);
+  return [text, text.replace(/['"]/g, ""), ...defaults]
     .flatMap((reading) => reading.split(PATH_DELIMITERS))
     .map((word) => word.replace(/\\/g, "").replace(/^[[{]+/, ""))
     .filter((word) => ROOTED_WORD.test(word));
 }
 
 /** Whether this command is an `ssh`, whose paths name files on its target: the
- *  supported way to query the registry is to run the query on the gateway. */
+ *  supported way to query the registry is to run the query on the gateway.
+ *  An unclosed quote may have swallowed local lines, so such a text is judged. */
 function runsOverSsh(segment: string): boolean {
+  if (!QUOTES_CLOSED.test(segment)) return false;
   const { words } = stripCommandPrefix(commandWords(segment, true));
   const skip = commandName(words[0] ?? "") === "timeout" ? words.findIndex((word, i) => i > 0 && /^\d/.test(word)) + 1 : 0;
   return commandName(words[skip] ?? "") === "ssh";
 }
 
 function liveDatabaseReason(named: string): string {
-  return `Refusing "${named}":the gateway's live databases must not be opened from a remote host, not even read-only. `
+  return `Refusing "${named}": the gateway's live databases must not be opened from a remote host, not even read-only. `
     + `Use the gateway API, or run the query on the gateway host; see docs/remote-execution.md, "Querying the registry from a remote host"`;
 }
 
@@ -543,11 +567,14 @@ function liveDatabaseReason(named: string): string {
 function remoteDatabaseReason(text: string, opts: CommandPolicyOptions | undefined): string | undefined {
   const mount = opts?.remoteMountRoot?.trim();
   if (!mount) return undefined;
-  const roots = databaseRoots(text, mount, opts!);
-  for (const segment of quotedCommandSegments(text)) {
+  const roots = databaseRoots(mount, opts!);
+  // Comments go first: a quote in one would otherwise join the next line to it.
+  const script = text.replace(SCRIPT_COMMENT_SCAN, (piece, comment: string | undefined) => (comment ? "" : piece));
+  for (const segment of quotedCommandSegments(script)) {
     if (runsOverSsh(segment)) continue;
-    const named = namedPaths(withoutComment(segment)).find((word) => namesLiveDatabase(word, roots));
+    const named = namedPaths(segment).find((word) => namesLiveDatabase(word, roots));
     if (named) return liveDatabaseReason(named);
+    roots.stagedHome = homeAfter(segment, roots.stagedHome);
   }
   return undefined;
 }
@@ -562,7 +589,7 @@ export function evaluateWritePathPolicy(filePath: string, opts?: CommandPolicyOp
   if (!mount) return { action: "allow" };
   const raw = String(filePath ?? "").trim();
   if (!raw) return { action: "allow" };
-  const reason = namesLiveDatabase(raw, databaseRoots("", mount, opts!))
+  const reason = namesLiveDatabase(raw, databaseRoots(mount, opts!))
     ? liveDatabaseReason(raw)
     : offendingHomePath(raw, mount, opts!);
   return reason ? { action: "block", reason } : { action: "allow" };
