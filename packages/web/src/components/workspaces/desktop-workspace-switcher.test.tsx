@@ -176,7 +176,7 @@ describe("DesktopWorkspaceSwitcher", () => {
     it("names the current workspace and offers the others as links", async () => {
       workspaces.mockReturnValue({
         data: [
-          { id: "m", name: "main", displayName: "Main company", port: 7777, running: true, current: true, switchUrl: "https://machine.example/" },
+          { id: "m", name: "main", displayName: "Main company", port: 7701, running: true, current: true, switchUrl: "https://machine.example/" },
           { id: "t", name: "team", displayName: "Team company", port: 7801, running: true, current: false, switchUrl: "https://machine.example:7801/" },
         ],
       })
