@@ -14,6 +14,12 @@ export interface CommittedSelection {
    * reader already left. Only the caller can see which it is.
    */
   commitWithoutHold: (sessionId: string) => void
+  /**
+   * The URL's selection while the pane is held on the chat before it (the hold below): null when the commit is
+   * the URL's, ahead of it (`commitWithoutHold`), or there is nothing to hold. A layout that already holds this chat
+   * shows it at once (use-split-working-set.ts): the hold is for a chat that has yet to be laid out.
+   */
+  heldId: string | null
 }
 
 /**
@@ -47,10 +53,17 @@ export function isOpenSelectionInbound(state: {
  */
 function useUrlOvertake(selectedId: string | null) {
   const selectedIdRef = useRef(selectedId)
-  useEffect(() => { selectedIdRef.current = selectedId }, [selectedId])
   const overtakenRef = useRef<{ selectedId: string | null } | null>(null)
+  // State as well as the ref, so the render that commits ahead of the URL already knows it is ahead; it retires
+  // once the URL moves, as the ref does, so a later return to that selection is not read as still overtaken.
+  const [overtakenAt, setOvertakenAt] = useState<{ selectedId: string | null } | null>(null)
+  useEffect(() => {
+    selectedIdRef.current = selectedId
+    setOvertakenAt((at) => (at && at.selectedId !== selectedId ? null : at))
+  }, [selectedId])
   const overtake = useCallback(() => {
     overtakenRef.current = { selectedId: selectedIdRef.current }
+    setOvertakenAt(overtakenRef.current)
   }, [])
   /** True while the URL still names the selection the commit went past. */
   const awaitingUrl = useCallback(() => {
@@ -59,7 +72,9 @@ function useUrlOvertake(selectedId: string | null) {
     overtakenRef.current = null
     return false
   }, [selectedId])
-  return { overtake, awaitingUrl }
+  /** The commit went past the URL, which still names the selection it left. */
+  const aheadOfUrl = overtakenAt !== null && overtakenAt.selectedId === selectedId
+  return { overtake, awaitingUrl, aheadOfUrl }
 }
 
 /**
@@ -94,7 +109,7 @@ export function useCommittedSelection(
   const [commit, setCommit] = useState<{ id: string | null } | null>(
     () => (awaitingSelection ? null : { id: selectedId }),
   )
-  const { overtake, awaitingUrl } = useUrlOvertake(selectedId)
+  const { overtake, awaitingUrl, aheadOfUrl } = useUrlOvertake(selectedId)
   const commitWithoutHold = useCallback((sessionId: string) => {
     overtake()
     setCommit({ id: sessionId })
@@ -126,5 +141,6 @@ export function useCommittedSelection(
     }
   }, [selectedId, awaitingSelection, commit, awaitingUrl])
 
-  return { committedId: commit?.id ?? null, awaitingOpen: !commit, commitWithoutHold }
+  const held = Boolean(commit && commit.id !== null && selectedId !== null && commit.id !== selectedId && !aheadOfUrl && !awaitingSelection)
+  return { committedId: commit?.id ?? null, awaitingOpen: !commit, commitWithoutHold, heldId: held ? selectedId : null }
 }
