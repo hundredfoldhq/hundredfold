@@ -11,8 +11,8 @@
  * Order matters. HeroUI's theme map comes after globals.css so its colour names
  * (accent, muted …) win; the Hundredfold call sites that meant something else by them
  * were renamed to the fill tokens first. Its radius names would win too, deriving
- * every corner from --radius, so they are put back straight after it: sm to xl read
- * Hero's 8 / 12 / 16 / 24px from globals.css, xs and 2xl to 4xl keep Tailwind's.
+ * every corner from --radius, so they are put back straight after it: sm to 2xl read
+ * Hero's 8 / 12 / 16 / 24 / 24px from globals.css, xs, 3xl and 4xl keep Tailwind's.
  *
  * Not imported, on purpose: HeroUI's variants file. Its dark variant falls back to
  * prefers-color-scheme even when the app is set to light; globals.css keeps the
@@ -55,10 +55,10 @@
   --radius-md: var(--radius-md);
   --radius-lg: var(--radius-lg);
   --radius-xl: var(--radius-xl);
+  --radius-2xl: var(--radius-2xl);
 }
 @theme {
   --radius-xs: 0.125rem;
-  --radius-2xl: 1rem;
   --radius-3xl: 1.5rem;
   --radius-4xl: 2rem;
 }

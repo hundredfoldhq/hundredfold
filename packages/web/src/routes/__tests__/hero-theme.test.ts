@@ -55,7 +55,10 @@ describe("app.css", () => {
 
   it("puts the radius names back after HeroUI's theme map", () => {
     const putBack = APP.match(/@theme inline\s*\{([^}]*)\}/)?.[1] ?? ""
-    for (const step of ["sm", "md", "lg", "xl"]) expect(putBack).toContain(`--radius-${step}: var(--radius-${step})`)
+    for (const step of ["sm", "md", "lg", "xl", "2xl"]) expect(putBack).toContain(`--radius-${step}: var(--radius-${step})`)
+    // globals.css defines 2xl, so a Tailwind value for it here would only be a name it never takes.
+    const tailwind = APP.match(/@theme\s*\{([^}]*)\}/)?.[1] ?? ""
+    expect(tailwind).not.toContain("--radius-2xl")
   })
 })
 
