@@ -173,7 +173,8 @@ describe("Dialog placements", () => {
   })
 
   it("lets a caller's motion override the placement's", async () => {
-    const { mover } = await open({ placement: "sheet-bottom", motion: "pop" })
+    const { box, mover } = await open({ placement: "sheet-bottom", motion: "pop" })
+    expect(box.getAttribute("data-placement")).toBe("sheet-bottom")
     expect(mover.className).toContain("animate-pop-in")
     expect(mover.className).not.toContain("animate-sheet-in")
   })

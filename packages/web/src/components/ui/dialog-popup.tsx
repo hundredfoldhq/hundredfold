@@ -42,7 +42,8 @@ export type DialogMotion = keyof typeof MOTION
  * (the Todo dialogs, the pickers) gives no placement and keeps its classes; `DialogContent` defaults to `center`.
  *   center        in the middle, at most `lg` wide.
  *   sheet-bottom  docked to the bottom edge at full width (at most `lg`, centred, from `sm` up), above the home
- *                 indicator, with a drawn handle; slides up. The phone's sheets.
+ *                 indicator, with a drawn handle; slides up. The phone's sheets. A long sheet scrolls an inner body
+ *                 (`overflow-hidden` on the box, `min-h-0 overflow-y-auto` on the body), so the handle stays put.
  *   sheet-side    docked to the end edge at full height, at most 420px wide; slides in from the side.
  */
 const PLACEMENT = {
