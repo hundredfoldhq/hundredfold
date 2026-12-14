@@ -25,7 +25,8 @@ import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import { VisibleToCreatorHint, VisibleToMembersHint } from "../visibility-hint"
 import { useMember } from "@/hooks/use-principal"
 
-/* The Comments tab: every thread, oldest first, and the composer below them. (The file keeps
+/* The Comments tab: the composer on desktop, then every thread, newest first; replies
+ * inside a thread run newest first under their top-level comment. (The file keeps
  * its old name from when comments and history shared one feed; the history is
  * history.tsx.) Long comments collapse independently to a clamped preview; the
  * preview renders the same Markdown as the expanded body so links stay
@@ -371,6 +372,12 @@ export function CommentsSection({
     }
   }
 
+  // The desktop composer heads the list, so a reply to a comment further down brings it into view.
+  const startReply = (target: WorkItemCommentWire) => {
+    setReplyTo(target)
+    if (!mobile) requestAnimationFrame(() => composerRef.current?.focus())
+  }
+
   const submit = () => {
     const body = draft.trim()
     if (!body || send.isPending) return
@@ -558,6 +565,16 @@ export function CommentsSection({
 
   return (
     <div data-testid="task-comments" className="pt-2">
+      {/* Desktop: the composer heads the list, so a new comment lands right under it. Mobile owns
+          the viewport bottom above the safe area. */}
+      {!caps.comment ? null : !mobile ? (
+        <div className="pb-3 pt-1" data-testid="task-composer">
+          {composerCore}
+        </div>
+      ) : (
+        mobileBar
+      )}
+
       {threads.length === 0 && <p className="py-2 text-[13px] text-[var(--text-tertiary)]">No comments yet.</p>}
       <div>
         {threads.map((node) => (
@@ -570,7 +587,7 @@ export function CommentsSection({
               workItemId={id}
               flash={flashId === node.comment.id}
               repliedTo={repliedToOf(node.comment)}
-              onReply={caps.comment ? () => setReplyTo(node.comment) : undefined}
+              onReply={caps.comment ? () => startReply(node.comment) : undefined}
               {...commentActions(node.comment)}
             />
             {node.replies.map((replyComment) => (
@@ -585,7 +602,7 @@ export function CommentsSection({
                 reply
                 repliedTo={repliedToOf(replyComment)}
                 // The gateway flattens this to the thread root and records the comment answered.
-                onReply={caps.comment ? () => setReplyTo(replyComment) : undefined}
+                onReply={caps.comment ? () => startReply(replyComment) : undefined}
                 {...commentActions(replyComment)}
               />
             ))}
@@ -608,20 +625,6 @@ export function CommentsSection({
           if (files.length > 0) stageFiles(files)
         }}
       />
-
-      {/* Desktop sticks to the inner scroll edge; mobile owns the viewport
-          bottom above the safe area. */}
-      {!caps.comment ? null : !mobile ? (
-        <div
-          className="sticky bottom-0 z-10 -mx-2 mt-6 px-2 pb-5 pt-5"
-          data-testid="task-composer"
-          style={{ background: "linear-gradient(to bottom, transparent, var(--bg) 18%)" }}
-        >
-          {composerCore}
-        </div>
-      ) : (
-        mobileBar
-      )}
     </div>
   )
 }
