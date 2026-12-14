@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { StartedSession, UsageSample } from "@/lib/api-auto-dispatch"
-import { buildChartModel, fiveHourResets } from "../usage-chart-model"
+import { buildChartModel, endLabelYs, fiveHourResets } from "../usage-chart-model"
 
 const NOW = Date.parse("2026-09-21T12:00:00Z")
 const H = 3_600_000
@@ -71,5 +71,14 @@ describe("buildChartModel", () => {
     const model = buildChartModel({ samples: [sample(60, [fiveHour(5, RESET_B)]), sample(0, [fiveHour(12, RESET_B)])], starts: [start], now: NOW, frame })
     expect(model.starts).toEqual([])
     expect(model.ticks.length).toBeGreaterThan(0)
+  })
+})
+
+describe("the chart's end labels", () => {
+  it("are nudged apart when two series end at nearly the same height", () => {
+    const ys = endLabelYs([{ name: "5h", y: 100 }, { name: "7d", y: 103 }])
+    expect(Math.abs(ys.get("5h")! - ys.get("7d")!)).toBeGreaterThanOrEqual(16)
+    // Far apart, each sits just above its own line.
+    expect(endLabelYs([{ name: "5h", y: 40 }, { name: "7d", y: 120 }]).get("7d")).toBe(116)
   })
 })
