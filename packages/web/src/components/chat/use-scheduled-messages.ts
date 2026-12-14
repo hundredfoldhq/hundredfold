@@ -41,6 +41,24 @@ export function orderScheduled(rows: readonly ScheduledMessageWire[]): Scheduled
   return [...live, ...failed]
 }
 
+type OpenEdit = { text: string; original: string }
+
+/** The edits open on rows, and what becomes of one whose row stops being pending (it fired, or was cancelled elsewhere): its
+ *  text goes back to the chat's draft, once. A saved or discarded edit reports null and is forgotten. */
+function useHandBackEdits(rows: readonly ScheduledMessageWire[], sessionId: string | null) {
+  const edits = useRef(new Map<string, OpenEdit>())
+  useEffect(() => { edits.current.clear() }, [sessionId])
+  useEffect(() => {
+    if (!sessionId) return
+    for (const [id, edit] of [...edits.current]) {
+      if (rows.some((row) => row.id === id && row.status === 'pending')) continue
+      edits.current.delete(id)
+      if (edit.text.trim() && edit.text.trim() !== edit.original.trim()) restoreDraft(sessionId, edit.text)
+    }
+  }, [rows, sessionId])
+  return useCallback((id: string, edit: OpenEdit | null) => { if (edit) edits.current.set(id, edit); else edits.current.delete(id) }, [])
+}
+
 export function useScheduledMessages(
   sessionId: string | null,
   subscribe: (fn: GatewayEventListener) => () => void,
@@ -49,7 +67,6 @@ export function useScheduledMessages(
   // The chat this hook is reading now: an answer for one the pane has since left is not this chat's list.
   const current = useRef(sessionId)
   current.current = sessionId
-  const edits = useRef(new Map<string, { text: string; original: string }>())
 
   const refresh = useCallback(async () => {
     if (!sessionId) return setRows([])
@@ -64,19 +81,10 @@ export function useScheduledMessages(
 
   useEffect(() => {
     setRows([])
-    edits.current.clear()
     void refresh()
   }, [refresh])
 
-  // An edit still open on a row that is no longer pending: the text goes back to the draft, once.
-  useEffect(() => {
-    if (!sessionId) return
-    for (const [id, edit] of [...edits.current]) {
-      if (rows.some((row) => row.id === id && row.status === 'pending')) continue
-      edits.current.delete(id)
-      if (edit.text.trim() && edit.text.trim() !== edit.original.trim()) restoreDraft(sessionId, edit.text)
-    }
-  }, [rows, sessionId])
+  const trackEdit = useHandBackEdits(rows, sessionId)
 
   useEffect(() => subscribe((frame) => {
     if (frame.event !== 'scheduled-messages:updated' || frame.payload.sessionId !== sessionId) return
@@ -98,8 +106,8 @@ export function useScheduledMessages(
     edit: (id, patch) => act(() => api.updateScheduledMessage(id, patch)),
     sendNow: (id) => act(() => api.sendScheduledMessageNow(id)),
     remove: (id) => act(() => api.deleteScheduledMessage(id)),
-    trackEdit: (id, edit) => { if (edit) edits.current.set(id, edit); else edits.current.delete(id) },
-  }, [sessionId, rows, act, refresh])
+    trackEdit,
+  }, [sessionId, rows, act, refresh, trackEdit])
 }
 
 /** A scheduled message that leaves the list without failing was delivered (or cancelled): the transcript is re-read, so a

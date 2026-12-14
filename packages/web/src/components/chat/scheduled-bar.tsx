@@ -241,7 +241,7 @@ function ScheduledEditor({ row, clock, onText, onSave, onCancel, busy, error }: 
   const area = useRef<HTMLTextAreaElement>(null)
   const editor = useRef<HTMLDivElement>(null)
   useEffect(() => { area.current?.focus() }, [])
-  useEffect(() => { onText(text) }, [text]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onText(text) }, [text, onText])
   // The picker is taller than the strip's cap on a short pane: the strip scrolls, and the editor is kept in view as it opens.
   useEffect(() => { editor.current?.scrollIntoView?.({ block: 'nearest' }) }, [picking])
 

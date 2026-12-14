@@ -66,6 +66,27 @@ export function forgetNewChatDraft(tabId: string): void {
   writeDraft(draftScope() + tabId, '')
 }
 
+/** Text handed back by `restoreDraft` goes ahead of the current draft, and the composer says where it came from. */
+function useRestoredDraft(key: string, setValue: Dispatch<SetStateAction<string>>) {
+  const [restored, setRestored] = useState(false)
+  useEffect(() => {
+    const listeners = restoreListeners.get(key) ?? new Set<(text: string) => void>()
+    const listen = (text: string) => {
+      setValue((current) => (current.trim() ? `${text}\n\n${current}` : text))
+      setRestored(true)
+    }
+    listeners.add(listen)
+    restoreListeners.set(key, listeners)
+    return () => {
+      listeners.delete(listen)
+      if (!listeners.size) restoreListeners.delete(key)
+      setRestored(false)
+    }
+  }, [key, setValue])
+  const clearRestored = useCallback(() => setRestored(false), [])
+  return { restored, clearRestored }
+}
+
 /** Text survives pane/route remounts and reload in this tab, scoped to its gateway. A composer with
  *  no session yet keeps one shared draft, except a new chat tab of the layout, which keeps its own
  *  under its tab id: several can be open at once. */
@@ -94,22 +115,7 @@ export function useChatDraft(sessionId: string | null) {
     writeDraft(current.key, current.value)
     updateValue(current.value)
   }, [])
-  // Text handed back by `restoreDraft`: it goes ahead of the current draft, and the composer says where it came from.
-  const [restored, setRestored] = useState(false)
-  useEffect(() => {
-    const listeners = restoreListeners.get(key) ?? new Set<(text: string) => void>()
-    const listen = (text: string) => {
-      setValue((current) => (current.trim() ? `${text}\n\n${current}` : text))
-      setRestored(true)
-    }
-    listeners.add(listen)
-    restoreListeners.set(key, listeners)
-    return () => {
-      listeners.delete(listen)
-      if (!listeners.size) restoreListeners.delete(key)
-      setRestored(false)
-    }
-  }, [key, setValue])
+  const { restored, clearRestored } = useRestoredDraft(key, setValue)
   function pendingSend() {
     const current = owner.current
     const sentValue = current.value
@@ -125,5 +131,5 @@ export function useChatDraft(sessionId: string | null) {
       if (owner.current === current) updateValue('')
     }
   }
-  return { value, setValue, pendingSend, restored, clearRestored: () => setRestored(false) }
+  return { value, setValue, pendingSend, restored, clearRestored }
 }
