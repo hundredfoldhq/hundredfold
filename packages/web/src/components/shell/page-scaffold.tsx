@@ -66,21 +66,27 @@ function OwnedScroll({
   padStyle,
   scrollEl,
   attachScroll,
+  label,
 }: {
   header?: ReactNode
   children: ReactNode
   padStyle: CSSProperties
   scrollEl: HTMLElement | null
   attachScroll: (node: HTMLDivElement | null) => void
+  label: string
 }) {
   return (
     <ScaffoldScrollContext.Provider value={scrollEl}>
+      {/* A named, focusable region: a page with nothing focusable inside it still scrolls from the keyboard. */}
       <div
         ref={attachScroll}
         data-scrollable
+        role="region"
+        aria-label={label}
+        tabIndex={0}
         style={padStyle}
         className={cn(
-          "hundredfold-scrollport min-h-0 flex-1 overflow-y-auto",
+          "hundredfold-scrollport min-h-0 flex-1 overflow-y-auto outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)]",
           "pb-[var(--hundredfold-scaffold-bottom)] lg:pb-10",
         )}
       >
@@ -129,15 +135,7 @@ function useChrome(collapse: boolean, hideMobileTabBar: boolean, primaryAction?:
   )
 }
 
-export function PageScaffold({
-  header,
-  primaryAction,
-  children,
-  scroll = "owned",
-  hideMobileTabBar = false,
-  contentWidth,
-  className,
-}: {
+interface PageScaffoldProps {
   header?: ReactNode
   primaryAction?: ReactNode
   children: ReactNode
@@ -147,7 +145,20 @@ export function PageScaffold({
    *  it through its own gutter, so the header shares the body's left edge. */
   contentWidth?: string
   className?: string
-}) {
+  /** What the scrollport holds, its name as a keyboard stop (owned scroll only). */
+  scrollLabel?: string
+}
+
+export function PageScaffold({
+  header,
+  primaryAction,
+  children,
+  scroll = "owned",
+  hideMobileTabBar = false,
+  contentWidth,
+  className,
+  scrollLabel = "Page content",
+}: PageScaffoldProps) {
   const [scrollEl, setScrollEl] = useState<HTMLElement | null>(null)
   const attachScroll = useCallback((node: HTMLDivElement | null) => setScrollEl(node), [])
   const chrome = useChrome(scroll !== "external", hideMobileTabBar, primaryAction)
@@ -169,7 +180,7 @@ export function PageScaffold({
       <div className={cn("relative flex h-full min-h-0 flex-col", className)}>
         {scroll === "external"
           ? <ExternalColumn header={header} padStyle={padStyle}>{children}</ExternalColumn>
-          : <OwnedScroll header={header} padStyle={padStyle} scrollEl={scrollEl} attachScroll={attachScroll}>{children}</OwnedScroll>}
+          : <OwnedScroll header={header} padStyle={padStyle} scrollEl={scrollEl} attachScroll={attachScroll} label={scrollLabel}>{children}</OwnedScroll>}
         {primaryAction ? (
           <PrimaryActionPlacementProvider placement="fab" hideMobileTabBar={hideMobileTabBar}>
             {primaryAction}

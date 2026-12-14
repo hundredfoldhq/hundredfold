@@ -54,7 +54,7 @@ export function SettingsFrame({ section, status, children }: { section: Settings
         </Link>
         {shown === "plugins" ? children : (
           // Forms read best narrow, so the column is 640px.
-          <PageScaffold contentWidth="640px">
+          <PageScaffold contentWidth="640px" scrollLabel={SETTINGS_SECTION_TITLES[shown]}>
             <div>
               {status}
               {children}
