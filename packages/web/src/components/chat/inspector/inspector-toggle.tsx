@@ -1,0 +1,45 @@
+import { useCallback, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { PanelRightOpen } from '@/components/ui/icon'
+
+/** Under this pane width the inspector is a toggle that opens over the chat, not a column beside it (plan D11). */
+export const INSPECTOR_MIN_PANE_WIDTH = 640
+
+const measured = (width: number): number | null => (width > 0 ? Math.round(width) : null)
+
+/**
+ * The pane's own width, measured, since a pane in a split is narrow on a wide screen. Null until measured, and
+ * while the pane has no width at all (not laid out, or hidden), so neither reads as narrow. A callback ref, so the
+ * observer follows the element when it is replaced.
+ */
+export function usePaneWidth(): [(node: HTMLElement | null) => void, number | null] {
+  const [width, setWidth] = useState<number | null>(null)
+  const [observer] = useState(() => (typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((entries) => {
+    const entry = entries[entries.length - 1]
+    if (entry) setWidth(measured(entry.contentRect.width))
+  })))
+  const ref = useCallback((node: HTMLElement | null) => {
+    if (!observer) return
+    observer.disconnect()
+    if (!node) return
+    setWidth(measured(node.getBoundingClientRect().width))
+    observer.observe(node)
+  }, [observer])
+  return [ref, width]
+}
+
+/** The folded inspector: a slim strip at the chat's right edge with the one button that shows it. */
+export function InspectorToggle({ onOpen, topInset }: { onOpen: () => void; topInset?: string }) {
+  return (
+    <div
+      data-inspector-toggle
+      data-pane-focus-preserving
+      className="flex w-10 shrink-0 flex-col items-center border-l border-[var(--separator)] bg-[var(--bg)] pt-1.5"
+      style={topInset ? { paddingTop: `calc(${topInset} + 6px)` } : undefined}
+    >
+      <Button variant="ghost" size="icon-sm" aria-label="Show the context inspector" title="Show the context inspector" onClick={onOpen}>
+        <PanelRightOpen aria-hidden />
+      </Button>
+    </div>
+  )
+}

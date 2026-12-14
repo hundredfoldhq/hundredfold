@@ -40,7 +40,7 @@ vi.mock('@/hooks/use-gateway', () => ({ useGateway: () => ({ subscribe }) }))
 
 import { useLiveSession, __clearLiveSessionSnapshotCacheForTests } from '../use-live-session'
 import { useQueryInvalidation } from '../use-query-invalidation'
-import { SessionStatusCluster } from '@/components/chat/session-status/session-status-cluster'
+import { ContextProbe } from '@/components/chat/inspector/__tests__/context-window-harness'
 
 const SID = 'sess-1'
 const WINDOW = 1_000_000
@@ -57,7 +57,7 @@ function Pane() {
   const session = live.session as { status?: string; lastContextTokens?: number | null } | null
   return (
     <>
-      <SessionStatusCluster
+      <ContextProbe
         sessionId={SID}
         loading={live.loading}
         status={session?.status}
@@ -109,7 +109,7 @@ describe('the context meter after a compaction inside a running turn', () => {
     emit('session:compacted', { sessionId: SID, preTokens: 182_000, postTokens: 31_000 })
 
     await waitFor(() => expect(ringText()).toBe('3%'))
-    expect(screen.getByTestId('context-meter').getAttribute('title')).toContain('31k')
+    expect(screen.getByTestId('context-meter-text').getAttribute('title')).toContain('31k')
   })
 
   it('stays on the new size when the turn then ends', async () => {

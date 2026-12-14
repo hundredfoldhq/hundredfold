@@ -63,15 +63,13 @@ interface ChatInputProps {
   onDroppedFilesConsumed?: () => void
   /** Incrementing counter that triggers textarea focus when changed */
   focusTrigger?: number
-  /** Optional Engine/Model/Effort selector row, rendered just above the input. */
+  /** A new chat's model chooser and fallback control, in the toolbar. An existing chat's are in its context inspector. */
   selectorSlot?: React.ReactNode
   /** Optional ambient status (e.g. background-activity StateLine), rendered in
    *  the toolbar's flexible middle so it never shifts layout. */
   statusSlot?: React.ReactNode
   /** Optional terminal-key control, rendered in the toolbar beside Send. */
   terminalActionsSlot?: React.ReactNode
-  /** Optional per-session status items (context meter), right after the model chip. */
-  sessionStatusSlot?: React.ReactNode
   /** Voice-mode control, beside Send. Absent unless the gateway has voice on. */
   voiceSlot?: React.ReactNode
 }
@@ -81,9 +79,10 @@ interface ChatInputProps {
 /**
  * Minimum widths that keep the model chip's icons (48px) and the waiting-on status (24px for the
  * dot and count, 40px, then 72px for the short label) visible in a narrow composer. A floor only
- * applies once the composer row has room for it. The parts of the row that never shrink (attach,
- * context ring, Send and the gaps) take 146px with phone-sized buttons and 148px on desktop, so
- * each threshold is 148px + the floors that would apply + 2px of slack: a busy row of any width
+ * applies once the composer row has room for it. The thresholds were sized when the parts of the
+ * row that never shrink were attach, a context ring, Send and the gaps (146px with phone-sized
+ * buttons, 148px on desktop): each is 148px + the floors that would apply + 2px of slack. The ring
+ * has since moved to the context inspector, which leaves more slack, not less: a busy row of any width
  * never overflows and never pushes Send out. Sized from the composer container, never the
  * viewport, because a chat-grid pane is phone-narrow on a wide screen. A row that also shows the
  * CLI keys or the voice control has less to spare, so it gets no floors (TOOLBAR_FLOORS is only
@@ -166,7 +165,6 @@ export function ChatInput({
   selectorSlot,
   statusSlot,
   terminalActionsSlot,
-  sessionStatusSlot,
   voiceSlot,
 }: ChatInputProps) {
   const { value, setValue, pendingSend } = useChatDraft(sessionId)
@@ -685,15 +683,6 @@ export function ChatInput({
               onPointerDown={(e) => e.stopPropagation()}
             >
               {selectorSlot}
-            </div>
-          )}
-
-          {/* display: contents, so the wrapper has no box of its own (the slot's
-              own root collapses when it has nothing to show, and no gap is left);
-              React's pointer events still bubble through it. */}
-          {sessionStatusSlot && (
-            <div className="contents" onPointerDown={(e) => e.stopPropagation()}>
-              {sessionStatusSlot}
             </div>
           )}
 
