@@ -24,9 +24,14 @@ export function RailStatus({ detail, byName, pick, working, waiting }: {
       <RailRow testId="rail-status" label="Status" onOpen={pick?.onOpen} open={pick?.open}>
         <StatusCircle status={item.status} size={18} decorative />
         {STATUS_LABEL[item.status]}
-        {reviewFor && <ReviewForChip employee={reviewFor} byName={byName} />}
       </RailRow>
       {pick?.picker}
+      {/* On its own line: the rail is 260px, and a reviewer's full display name beside the label would push past its edge. */}
+      {reviewFor && (
+        <div className="mb-1 ml-[26px] flex min-w-0">
+          <ReviewForChip employee={reviewFor} byName={byName} className="max-w-full truncate" />
+        </div>
+      )}
       {working && (
         <div className="mb-1 ml-[26px] text-[length:var(--text-footnote)] font-medium">
           <ElapsedChip working={working} waiting={!!waiting} />

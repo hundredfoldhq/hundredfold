@@ -99,7 +99,11 @@ describe("the rail's status row, where a wide page now says it", () => {
 
   it("says who an employee-addressed review is for", () => {
     renderRail(detail("in_review", { kind: "employee", employee: "owner-dev" }))
-    expect(within(screen.getByTestId("rail-status")).getByTestId("review-for-chip").textContent).toBe("for Owner Dev")
+    const chip = screen.getByTestId("review-for-chip")
+    expect(chip.textContent).toBe("for Owner Dev")
+    expect(chip.getAttribute("title")).toBe("for Owner Dev")
+    // Under the status label, not beside it: a long reviewer name must not push past the narrow rail.
+    expect(screen.getByTestId("rail-status").contains(chip)).toBe(false)
   })
 
   it("says nothing for the operator's review, or a Todo that is not in review", () => {
