@@ -1,5 +1,8 @@
 import { Component, lazy, Suspense, type ErrorInfo, type ReactNode } from 'react'
 import type { DocTabRef } from '@/routes/chat/layout/tab-kind'
+import { ExternalLink } from '@/components/ui/icon'
+import { isInstalledApp } from '@/lib/app-shell'
+import { browserHref, type GatewayFileRef } from '@/lib/gateway-file'
 
 const FileView = lazy(() => import('@/components/chat/file-view').then((m) => ({ default: m.FileView })))
 // The task page's own chunk, so the chat pays for it only once a Todo tab opens.
@@ -26,11 +29,33 @@ export function DocView({ doc }: { doc: DocTabRef }) {
         {doc.kind === 'todo-board' ? <SubBoardTabView todoId={doc.todoId} /> : null}
         {doc.kind === 'todo' ? <TaskView todoId={doc.todoId} embedded /> : null}
         {doc.kind === 'file' ? <FileView path={doc.file.path} sessionId={doc.file.sessionId} embedded /> : null}
-        {doc.kind === 'view' ? <GatewayFileView file={doc.view} embedded /> : null}
+        {doc.kind === 'view' ? <GatewayFileView file={doc.view} embedded actions={<BrowserTabLink file={doc.view} />} /> : null}
         {doc.kind === 'app' ? <AppTabView tabId={doc.tabId} /> : null}
         {doc.kind === 'subagent' ? <SubagentChatView sessionId={doc.subagent.sessionId} agent={{ id: doc.subagent.agentId, description: doc.subagent.description, agentType: doc.subagent.agentType }} /> : null}
       </Suspense>
     </DocErrorBoundary>
+  )
+}
+
+/**
+ * A view tab's "open in a browser tab", which the lightbox it replaced had: the file's own address, shown inline. Only
+ * a published file (`/api/files/`) has one a browser can open by itself; a Todo attachment answers only with the
+ * app's credentials. The native shell and an installed app have no browser tab to give, as the lightbox found.
+ */
+function BrowserTabLink({ file }: { file: GatewayFileRef }) {
+  if (!file.url.startsWith('/api/files/') || isInstalledApp()) return null
+  return (
+    <a
+      href={browserHref(file, true)}
+      target="_blank"
+      rel="noopener noreferrer"
+      data-testid="gateway-file-browser-tab"
+      aria-label={`Open ${file.name} in a browser tab`}
+      title="Open in a browser tab"
+      className="focus-outline pointer-events-auto grid size-10 flex-none place-items-center rounded-full text-[var(--text-secondary)] outline-none transition-colors hover:bg-[var(--fill-secondary)] active:scale-[0.96]"
+    >
+      <ExternalLink size={16} aria-hidden />
+    </a>
   )
 }
 

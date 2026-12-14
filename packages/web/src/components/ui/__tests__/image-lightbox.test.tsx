@@ -126,6 +126,34 @@ describe("ImageLightbox gestures", () => {
   })
 })
 
+/* The lightbox is what a picture with no gateway address still opens in (image-lightbox-view-tab.test.tsx has the
+ * rest): its keyboard stays as it was. */
+describe("ImageLightbox keyboard", () => {
+  it("steps through the gallery with arrow keys, wrapping at either end", () => {
+    render(<LightboxHarness />)
+    expect(previewImage().getAttribute("alt")).toBe("one.png")
+    fireEvent.keyDown(window, { key: "ArrowRight" })
+    expect(previewImage().getAttribute("alt")).toBe("two.png")
+    fireEvent.keyDown(window, { key: "ArrowRight" })
+    expect(previewImage().getAttribute("alt")).toBe("one.png")
+    fireEvent.keyDown(window, { key: "ArrowLeft" })
+    expect(previewImage().getAttribute("alt")).toBe("two.png")
+  })
+
+  it("zooms with + and -, and resets with 0", () => {
+    render(<LightboxHarness />)
+    const image = previewImage()
+    fireEvent.keyDown(window, { key: "+" })
+    expect(image.dataset.zoom).toBe("1.5")
+    fireEvent.keyDown(window, { key: "-" })
+    expect(image.dataset.zoom).toBe("1")
+    fireEvent.doubleClick(image)
+    expect(image.dataset.zoom).toBe("2")
+    fireEvent.keyDown(window, { key: "0" })
+    expect(image.dataset.zoom).toBe("1")
+  })
+})
+
 describe("ImageLightbox close controls", () => {
   it("unmounts from the close button", async () => {
     render(<LightboxHarness />)
@@ -164,6 +192,8 @@ describe("ImageLightbox close controls", () => {
 })
 
 
+/* A gateway picture outside any router has no viewer to open in (a transcript preview, a test harness): it keeps the
+ * lightbox, which reads its bytes the way the viewer would. */
 describe("ImageLightbox gateway media", () => {
   const item: ImageLightboxItem = { id: "lb", url: "/api/files/lightbox-img", name: "shot.png" }
   const setNative = () => { (window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {} }
