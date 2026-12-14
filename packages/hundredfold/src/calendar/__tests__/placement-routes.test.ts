@@ -7,9 +7,10 @@ import {
 let db: import("better-sqlite3").Database;
 let registry: Awaited<ReturnType<typeof startCalendar>>["registry"];
 let repair: Awaited<ReturnType<typeof startCalendar>>["repair"];
+let context: Awaited<ReturnType<typeof startCalendar>>["context"];
 
 beforeAll(async () => {
-  ({ db, registry, repair } = await startCalendar());
+  ({ db, registry, repair, context } = await startCalendar());
 });
 afterAll(stopCalendar);
 beforeEach(() => {
@@ -328,5 +329,29 @@ describe("lightening a day", () => {
   it("refuses a day outside what is placed", async () => {
     expect((await call("POST", "/api/calendar/day-load/2027-03-01/defer", {})).body.code).toBe("calendar_day_out_of_range");
     expect((await call("POST", "/api/calendar/day-load/soon/defer", {})).status).toBe(400);
+  });
+});
+
+describe("an external event linked to a Todo's fixed time", () => {
+  const event = (id: string, linkedTodoId: string | null) => ({
+    id, linkedTodoId, start: at(MONDAY, "10:00"), end: at(MONDAY, "11:00"), allDay: false, busy: true, ignored: false,
+    bufferBeforeMin: null, bufferAfterMin: null,
+  });
+
+  it("is passed to the placer as ignored, so the Todo's own block is no conflict", async () => {
+    const { buildSnapshot } = await import("../snapshot.js");
+    const { place } = await import("../placer/place.js");
+    const fixed = await createTodo({ title: "meeting" });
+    await schedule(fixed, { fixedStart: at(MONDAY, "10:00"), fixedDurationMin: 60 });
+    const plain = await planned("plain", { estimateMin: 30 });
+    await settle();
+    const events = [event("linked", fixed), event("unfixed", plain), event("unlinked", null)];
+    const { snapshot } = buildSnapshot(db, "@operator", context.getConfig(), events);
+    expect(snapshot.external.map((item) => [item.id, item.ignored])).toEqual([["linked", true], ["unfixed", false], ["unlinked", false]]);
+    const conflicts = (external: typeof snapshot.external) => place({ ...snapshot, external }, at(MONDAY, "08:00"), "repair").atRisk
+      .flatMap((item) => (item.kind === "conflict" ? [item.with.id] : []));
+    const [linked] = snapshot.external;
+    expect(conflicts([linked!])).toEqual([]);
+    expect(conflicts([{ ...linked!, ignored: false }])).toContain("linked");
   });
 });

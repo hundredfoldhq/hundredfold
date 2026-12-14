@@ -1,0 +1,159 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  at, blocksOf, call, emptyCalendar, expectStatus, MONDAY, planned, readCalendar, schedule, sent, setDelivered, settle,
+  spans, startCalendar, stopCalendar,
+} from "./placement-harness.js";
+
+let db: import("better-sqlite3").Database;
+let repair: Awaited<ReturnType<typeof startCalendar>>["repair"];
+
+beforeAll(async () => {
+  ({ db, repair } = await startCalendar());
+});
+afterAll(stopCalendar);
+beforeEach(() => {
+  vi.setSystemTime(new Date(at(MONDAY, "08:00")));
+  emptyCalendar(db);
+  sent.length = 0;
+  setDelivered(true);
+});
+
+const state = (todoId: string) => db.prepare(
+  "SELECT state, shortfall_min AS shortfallMin, told_state AS toldState, why FROM calendar_deadline_states WHERE todo_id = ?",
+).get(todoId) as { state: string; shortfallMin: number; toldState: string | null; why: string | null } | undefined;
+
+/** Ten hours of work due at the end of a Monday whose Work hours hold eight and a half. */
+const tooMuch = (title = "too much") => planned(title, { estimateMin: 600 }, { dueAt: at(MONDAY, "18:00") });
+
+const dueAt = async (id: string, value: string) => {
+  const current = await expectStatus(call("GET", `/api/work-items/${id}/schedule`), 200);
+  await expectStatus(call("PATCH", `/api/work-items/${id}`, { expectedVersion: current.version, dueAt: value }), 200);
+};
+const fixesOf = async (id: string) => expectStatus(call("GET", `/api/work-items/${id}/deadline-fixes`), 200);
+const apply = async (id: string, fix: Record<string, unknown>) =>
+  expectStatus(call("POST", `/api/work-items/${id}/deadline-fixes`, fix), 200);
+
+describe("deadline states", () => {
+  it("shows on the Todo, its blocks, its deadline and the at-risk list", async () => {
+    const id = await tooMuch();
+    const view = await readCalendar();
+    expect(view.deadlines).toEqual([expect.objectContaining({ todoId: id, state: "will_miss" })]);
+    expect(view.blocks.every((block: { deadlineState: string }) => block.deadlineState === "will_miss")).toBe(true);
+    expect(view.atRisk).toContainEqual(expect.objectContaining({
+      kind: "deadline", todoId: id, title: "too much", state: "will_miss", shortfallMin: 90, reason: expect.stringContaining("needs 10 h"),
+    }));
+    expect(await expectStatus(call("GET", `/api/work-items/${id}/schedule`), 200)).toMatchObject({
+      deadlineState: "will_miss", riskReason: expect.stringContaining("8 h 30 min free"),
+    });
+  });
+
+  it("is missed once the time passes, on the sweep", async () => {
+    const id = await tooMuch();
+    await settle();
+    vi.setSystemTime(new Date(at(MONDAY, "18:05")));
+    repair.sweep();
+    expect(state(id)).toMatchObject({ state: "missed" });
+  });
+});
+
+describe("warnings", () => {
+  it("tells the operator once per change of state, naming the shortfall and fixes", async () => {
+    const id = await tooMuch("report");
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain(`Deadline will be missed: ${id} report`);
+    expect(sent[0]).toContain("short by 1 h 30 min");
+    expect(sent[0]).toContain("Quick fixes: move the deadline to");
+    repair.run("@operator");
+    repair.sweep();
+    expect(sent).toHaveLength(1);
+    expect(state(id)).toMatchObject({ toldState: "will_miss" });
+
+    await dueAt(id, at("2027-01-08", "18:00"));
+    await settle();
+    expect(state(id)).toMatchObject({ state: "on_track", toldState: null });
+    await dueAt(id, at(MONDAY, "18:00"));
+    await settle();
+    expect(sent).toHaveLength(2);
+  });
+
+  it("releases the told marker when delivery fails, and sends again", async () => {
+    setDelivered(false);
+    const id = await tooMuch();
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(state(id)).toMatchObject({ toldState: null });
+    setDelivered(true);
+    repair.sweep();
+    repair.sweep();
+    expect(sent).toHaveLength(2);
+    expect(state(id)).toMatchObject({ toldState: "will_miss" });
+  });
+
+  it("puts the Todo in the operator's attention queue while it is at risk", async () => {
+    const id = await tooMuch();
+    await settle();
+    const queue = async () => (await expectStatus(call("GET", "/api/work-items?needsAttentionFor=me&status=backlog"), 200)).workItems;
+    expect(await queue()).toEqual([expect.objectContaining({ id, attentionLane: "deadline" })]);
+    await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: false }), 200);
+    await settle();
+    expect(await queue()).toEqual([]);
+    await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: true }), 200);
+  });
+});
+
+describe("quick fixes", () => {
+  it("offers only fixes the placer finds help, and applying one plans again", async () => {
+    const id = await tooMuch();
+    const listed = await fixesOf(id);
+    expect(listed).toMatchObject({ todoId: id, deadlineState: "will_miss", shortfallMin: 90 });
+    const kinds = listed.fixes.map((fix: { kind: string }) => fix.kind);
+    expect(kinds).toEqual(expect.arrayContaining(["move_deadline", "make_hard", "shorten_estimate"]));
+    expect(kinds).not.toContain("raise_priority");
+
+    const move = listed.fixes.find((fix: { kind: string }) => fix.kind === "move_deadline");
+    expect(move).toMatchObject({ state: "on_track", dateOnly: false });
+    const after = await apply(id, { kind: "move_deadline", dueAt: move.dueAt });
+    expect(after).toMatchObject({ deadlineState: "on_track", fixes: [] });
+  });
+
+  it("makes a deadline hard, so the work goes outside the schedule before it", async () => {
+    const id = await planned("hard", { estimateMin: 600 }, { dueAt: at(MONDAY, "20:00") });
+    await settle();
+    expect((await apply(id, { kind: "make_hard" })).deadlineState).not.toBe("will_miss");
+    expect((await blocksOf(id)).every((block) => block.end <= at(MONDAY, "20:00"))).toBe(true);
+    expect((await expectStatus(call("GET", `/api/work-items/${id}/schedule`), 200)).deadlineKind).toBe("hard");
+  });
+
+  it("offers to free the busy block or pinned work in the way", async () => {
+    const lunch = await expectStatus(call("POST", "/api/calendar/busy", { title: "Lunch", start: at(MONDAY, "12:00"), end: at(MONDAY, "14:00") }), 201);
+    const other = await planned("pinned", { estimateMin: 120 });
+    const [pin] = await blocksOf(other);
+    await expectStatus(call("PATCH", `/api/calendar/blocks/${pin!.id}`, { pinned: true }), 200);
+    const id = await planned("squeezed", { estimateMin: 360 }, { dueAt: at(MONDAY, "17:30") });
+    const listed = await fixesOf(id);
+    const freed = listed.fixes.filter((fix: { kind: string }) => fix.kind === "free_block");
+    expect(freed).toEqual(expect.arrayContaining([
+      expect.objectContaining({ busyId: lunch.busy.id, title: "Lunch" }), expect.objectContaining({ blockId: pin!.id }),
+    ]));
+    await apply(id, { kind: "free_block", busyId: lunch.busy.id });
+    expect((await readCalendar()).busy).toEqual([]);
+    expect(spans(await blocksOf(id))).toEqual(["04 11:00-17:00"]);
+  });
+
+  it("is the operator's to apply, and refuses what it does not know", async () => {
+    const id = await tooMuch();
+    const identity = await import("../../mcp/identity.js");
+    const registry = await import("../../sessions/registry.js");
+    const session = registry.createSession({ engine: "codex", source: "web", sourceRef: "web:fix", employee: "route-worker" } as never);
+    const headers = {
+      [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
+      [identity.CALLER_SESSION_HEADER]: session.id,
+      [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(session.id),
+    };
+    expect((await call("POST", `/api/work-items/${id}/deadline-fixes`, { kind: "make_hard" }, headers)).body.code).toBe("calendar_fix_forbidden");
+    expect((await call("POST", `/api/work-items/${id}/deadline-fixes`, { kind: "delete_todo" })).status).toBe(400);
+    expect((await call("POST", `/api/work-items/${id}/deadline-fixes`, { kind: "free_block", blockId: "blk_none" })).status).toBe(404);
+    expect((await call("GET", "/api/work-items/JIN-999999/deadline-fixes")).status).toBe(404);
+  });
+});
