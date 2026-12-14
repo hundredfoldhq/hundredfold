@@ -1,4 +1,5 @@
 import { vi } from "vitest";
+import type { Database as DatabaseType } from "better-sqlite3";
 import { call, config, context, startRouteHarness, stopRouteHarness } from "../../gateway/__tests__/todo-route-harness.js";
 
 /**
@@ -23,7 +24,7 @@ export async function startCalendar() {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(at(MONDAY, "08:00")));
   const harness = await startRouteHarness();
-  const db = (await import("../../shared/db.js")).initDb();
+  const db: DatabaseType = (await import("../../shared/db.js")).initDb();
   const { CalendarRepair } = await import("../repair-service.js");
   (context as { getConfig: typeof config }).getConfig = () => ({ ...config(), calendar });
   const repair = new CalendarRepair({
@@ -81,7 +82,7 @@ export const spans = (blocks: readonly { start: string; end: string }[]): string
 export const settle = (): Promise<void> => new Promise((resolve) => setTimeout(() => setImmediate(resolve), 60));
 
 /** Take every Todo and calendar entry off, so the next test starts on an empty calendar. */
-export function emptyCalendar(db: import("better-sqlite3").Database): void {
+export function emptyCalendar(db: DatabaseType): void {
   db.prepare("UPDATE work_items SET status = 'cancelled' WHERE status NOT IN ('done', 'cancelled')").run();
   for (const table of ["calendar_work_blocks", "calendar_busy_blocks", "calendar_day_overrides", "calendar_deadline_states", "calendar_changes"]) {
     db.prepare(`DELETE FROM ${table}`).run();
