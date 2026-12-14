@@ -356,7 +356,7 @@ describe("attachments + activity", () => {
     expect(screen.queryByTestId("attachment-video-dialog")).toBeNull()
   })
 
-  it("chips item-level attachments on the Files tab, uploads, and removes by id", async () => {
+  it("chips the Todo's and its comments' attachments on the Files tab, uploads, and removes by id", async () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
     listWorkItemAttachments.mockResolvedValue({ attachments: [
       imageAttachment("wia_1", "checkout-flow.png"),
@@ -367,13 +367,15 @@ describe("attachments + activity", () => {
     await openTaskTab("Files")
 
     await screen.findByTestId("task-attachments")
-    // Files holds the Todo's own files only: the description sits above the tabs, and no sub-tasks come beside them.
+    // Files holds the Todo's own files and its comments': the description sits above the tabs, and no sub-tasks come beside them.
     expect(screen.getByTestId("task-tab-files").contains(screen.getByTestId("task-body"))).toBe(false)
     expect(screen.queryByTestId("task-subtasks")).toBeNull()
     expect(screen.getByTestId("attachment-caption-wia_1").textContent).toBe("checkout-flow.png")
     expect(screen.getByTestId("attachment-chip-wia_3").textContent).toBe("release-notes.pdf")
-    // The comment-level attachment stays out of the item row.
-    expect(screen.queryByTestId("attachment-tile-wia_2")).toBeNull()
+    // The comment-level attachment is listed too, apart from the item row, and says where it came from.
+    expect(within(screen.getByTestId("attachment-strip")).queryByTestId("attachment-tile-wia_2")).toBeNull()
+    expect(within(screen.getByTestId("attachment-comment-files")).getByTestId("attachment-tile-wia_2")).toBeTruthy()
+    expect(screen.getByTestId("attachment-comment-link-wia_2").textContent).toBe("From a comment")
     const file = new File(["bytes"], "spec.md", { type: "text/markdown" })
     fireEvent.change(screen.getByTestId("attachment-file-input"), { target: { files: [file] } })
     await waitFor(() => expect(uploadWorkItemAttachment).toHaveBeenCalledWith("TSK-12", file))
