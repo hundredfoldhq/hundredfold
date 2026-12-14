@@ -121,6 +121,17 @@ describe("DesktopWorkspaceSwitcher", () => {
       expect(screen.queryByRole("menuitem", { name: /gamma/i })).toBeNull()
     })
 
+    it("never leaves the menu waiting on a gateway whose check has not answered", async () => {
+      native("a")
+      probe.mockImplementation(() => new Promise(() => {}))
+      render(<DesktopWorkspaceSwitcher />)
+      await openMenu()
+      // Both checks are still pending: the gateways are listed as usual and can be opened.
+      fireEvent.click(await screen.findByRole("menuitem", { name: /open beta/i }))
+      await waitFor(() => expect(select).toHaveBeenCalledWith("b"))
+      expect(screen.queryByText("Pair again")).toBeNull()
+    })
+
     it("tells a gateway that no longer accepts this app from one that is down", async () => {
       native("a")
       probe.mockImplementation(async (id) => (id === "b" ? "unpaired" : "online"))

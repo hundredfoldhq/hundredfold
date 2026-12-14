@@ -298,5 +298,42 @@ describe("native gateway profiles", () => {
       expect(profiles.snapshot()).toBe(before)
       expect(profiles.snapshot().activeId).toBe(alpha.id)
     })
+
+    it("sends one tokenless GET to the probed gateway's own origin and nothing to any other", async () => {
+      const { bridge, requests } = bridgeFixture()
+      const profiles = createNativeGatewayProfiles({ bridge, storage: new MemoryStorage() })
+      await profiles.pair("http://127.0.0.1:7779", "alpha", { activate: true })
+      const beta = await profiles.pair("http://127.0.0.1:7780", "beta")
+      requests.mockClear()
+      await profiles.probe(beta.id)
+      expect(requests).toHaveBeenCalledTimes(1)
+      const input = requests.mock.calls[0][0]
+      expect(input.target).toEqual({ origin: "http://127.0.0.1:7780" })
+      expect(input).toMatchObject({ method: "GET", path: "/api/auth/state" })
+      const names = (input.headers ?? []).map((header) => header.name.toLowerCase())
+      expect(names).not.toContain("cookie")
+      expect(names).not.toContain("authorization")
+      expect(JSON.stringify(input)).not.toMatch(/auth=|token/i)
+    })
+
+    it("reads a gateway that never answers as offline after a short wait", async () => {
+      vi.useFakeTimers()
+      try {
+        const { bridge, requests } = bridgeFixture()
+        const profiles = createNativeGatewayProfiles({ bridge, storage: new MemoryStorage() })
+        await profiles.pair("http://127.0.0.1:7779", "alpha", { activate: true })
+        const beta = await profiles.pair("http://127.0.0.1:7780", "beta")
+        requests.mockImplementationOnce(() => new Promise(() => {}))
+        let result: string | undefined
+        void profiles.probe(beta.id).then((value) => { result = value })
+        await vi.advanceTimersByTimeAsync(3900)
+        expect(result).toBeUndefined()
+        await vi.advanceTimersByTimeAsync(200)
+        expect(result).toBe("offline")
+        expect(vi.getTimerCount()).toBe(0)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
   })
 })

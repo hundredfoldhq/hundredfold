@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{Arc, Condvar, Mutex},
 };
 
 use crate::{commands::NativeError, origin::CanonicalOrigin};
@@ -168,7 +168,7 @@ pub struct PlatformStore {
 }
 
 /// The OS store when this target has one, `None` where it has none (Android).
-fn os_store() -> Option<SharedCredentialStore> {
+pub fn os_store() -> Option<SharedCredentialStore> {
     #[cfg(any(target_vendor = "apple", target_os = "windows", target_os = "linux"))]
     {
         Some(Arc::new(OsCredentialStore))
@@ -194,11 +194,76 @@ pub fn select_store(os: Option<SharedCredentialStore>) -> PlatformStore {
     }
 }
 
-/// The credential store for this platform: Keychain on Apple platforms, Credential
-/// Manager on Windows, Secret Service on Linux, the process-lifetime store elsewhere or
-/// when Linux has no Secret Service.
-pub fn platform_store() -> PlatformStore {
-    select_store(os_store())
+/// The credential store for this platform, chosen off the calling thread: Keychain on
+/// Apple platforms, Credential Manager on Windows, Secret Service on Linux, the
+/// process-lifetime store elsewhere or when Linux has no Secret Service. Asking the Linux Secret Service
+/// whether it exists can take its full deadline when a daemon is half started, and the
+/// shell must not hold window creation (or the UI thread) for that. `start` returns at
+/// once; the choice is made on a background thread, and only a call that needs the
+/// store (a pairing, a request, `persistent`) waits for it, and only until the choice
+/// is made, which the probe's own deadline bounds.
+pub struct DeferredStore {
+    chosen: Arc<(Mutex<Option<PlatformStore>>, Condvar)>,
+}
+
+impl DeferredStore {
+    pub fn start(os: Option<SharedCredentialStore>) -> Self {
+        let chosen = Arc::new((Mutex::new(None), Condvar::new()));
+        let slot = chosen.clone();
+        std::thread::spawn(move || {
+            // A panic in the probe must not leave callers waiting for ever: it counts as
+            // "no OS store", the same answer a missing Secret Service gives.
+            let platform =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| select_store(os)))
+                    .unwrap_or_else(|_| select_store(None));
+            let (lock, ready) = &*slot;
+            if let Ok(mut guard) = lock.lock() {
+                *guard = Some(platform);
+                ready.notify_all();
+            }
+        });
+        Self { chosen }
+    }
+
+    /// The store the platform chose, and whether it survives the app being closed.
+    /// Blocks until the choice is made.
+    fn resolved(&self) -> Result<(SharedCredentialStore, bool), NativeError> {
+        let (lock, ready) = &*self.chosen;
+        let mut guard = lock.lock().map_err(|_| NativeError::credential_store())?;
+        loop {
+            if let Some(platform) = guard.as_ref() {
+                return Ok((platform.store.clone(), platform.persistent));
+            }
+            guard = ready
+                .wait(guard)
+                .map_err(|_| NativeError::credential_store())?;
+        }
+    }
+
+    /// Whether pairings outlive the app. Blocks until the platform has chosen.
+    pub fn persistent(&self) -> bool {
+        self.resolved()
+            .map(|(_, persistent)| persistent)
+            .unwrap_or(false)
+    }
+}
+
+impl CredentialStore for DeferredStore {
+    fn get(&self, origin: &CanonicalOrigin) -> Result<Option<GatewayCredential>, NativeError> {
+        self.resolved()?.0.get(origin)
+    }
+
+    fn put(
+        &self,
+        origin: &CanonicalOrigin,
+        credential: &GatewayCredential,
+    ) -> Result<(), NativeError> {
+        self.resolved()?.0.put(origin, credential)
+    }
+
+    fn delete(&self, origin: &CanonicalOrigin) -> Result<bool, NativeError> {
+        self.resolved()?.0.delete(origin)
+    }
 }
 
 #[cfg(test)]
@@ -210,7 +275,7 @@ pub mod test_store {
 mod tests {
     use super::{
         account, os_store, select_store, test_store::MemoryCredentialStore, CredentialStore,
-        GatewayCredential, SessionCredentialStore, SharedCredentialStore,
+        DeferredStore, GatewayCredential, SessionCredentialStore, SharedCredentialStore,
     };
     use crate::origin::CanonicalOrigin;
     use std::sync::{
@@ -222,14 +287,23 @@ mod tests {
     /// test can see that a fallback never reached it.
     struct StubOsStore {
         available: bool,
+        /// How long `available` takes to answer, as a half-started daemon would.
+        delay: std::time::Duration,
+        panics: bool,
         writes: AtomicUsize,
         inner: SessionCredentialStore,
     }
 
     impl StubOsStore {
         fn new(available: bool) -> Arc<Self> {
+            Self::slow(available, std::time::Duration::ZERO)
+        }
+
+        fn slow(available: bool, delay: std::time::Duration) -> Arc<Self> {
             Arc::new(Self {
                 available,
+                delay,
+                panics: false,
                 writes: AtomicUsize::new(0),
                 inner: SessionCredentialStore::default(),
             })
@@ -238,6 +312,10 @@ mod tests {
 
     impl CredentialStore for StubOsStore {
         fn available(&self) -> bool {
+            if self.panics {
+                panic!("the probe crashed");
+            }
+            std::thread::sleep(self.delay);
             self.available
         }
         fn get(
@@ -293,6 +371,126 @@ mod tests {
         assert_eq!(os.writes.load(Ordering::SeqCst), 0);
     }
 
+    fn second_sample() -> (CanonicalOrigin, GatewayCredential) {
+        (
+            CanonicalOrigin::parse("http://127.0.0.1:7780").unwrap(),
+            GatewayCredential {
+                cookie_header: "auth=second".into(),
+                device_id: "device-two".into(),
+            },
+        )
+    }
+
+    /// One entry per gateway: pairing a second gateway must not replace the first, and
+    /// removing one must delete only its own entry.
+    fn assert_one_entry_per_gateway(store: &dyn CredentialStore) {
+        let (first, first_credential) = sample();
+        let (second, second_credential) = second_sample();
+        store.put(&first, &first_credential).unwrap();
+        store.put(&second, &second_credential).unwrap();
+        assert_eq!(
+            store.get(&first).unwrap().unwrap().cookie_header,
+            "auth=sample"
+        );
+        assert_eq!(
+            store.get(&second).unwrap().unwrap().cookie_header,
+            "auth=second"
+        );
+        assert!(store.delete(&first).unwrap());
+        assert!(store.get(&first).unwrap().is_none());
+        assert_eq!(
+            store.get(&second).unwrap().unwrap().cookie_header,
+            "auth=second"
+        );
+        assert!(!store.delete(&first).unwrap());
+        assert!(store.delete(&second).unwrap());
+        assert!(store.get(&second).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_second_gateway_never_overwrites_the_first_and_removal_deletes_only_its_entry() {
+        assert_one_entry_per_gateway(&SessionCredentialStore::default());
+        // The same through the store the app holds, whichever store it chose.
+        let deferred = DeferredStore::start(Some(StubOsStore::new(true) as SharedCredentialStore));
+        assert_one_entry_per_gateway(&deferred);
+        let deferred = DeferredStore::start(None);
+        assert_one_entry_per_gateway(&deferred);
+    }
+
+    #[test]
+    fn choosing_the_store_never_holds_up_the_caller() {
+        // The probe answers after 600 ms; starting must return well before that.
+        let os = StubOsStore::slow(false, std::time::Duration::from_millis(600));
+        let started = std::time::Instant::now();
+        let deferred = DeferredStore::start(Some(os.clone() as SharedCredentialStore));
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(150),
+            "start waited for the probe: {:?}",
+            started.elapsed()
+        );
+        // A caller that needs the store waits for the choice and gets the fallback.
+        assert!(!deferred.persistent());
+        let (origin, credential) = sample();
+        deferred.put(&origin, &credential).unwrap();
+        assert_eq!(deferred.get(&origin).unwrap().unwrap().device_id, "device");
+        assert_eq!(os.writes.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_deferred_store_that_finds_the_os_store_persists() {
+        let os = StubOsStore::slow(true, std::time::Duration::from_millis(50));
+        let deferred = DeferredStore::start(Some(os.clone() as SharedCredentialStore));
+        assert!(deferred.persistent());
+        let (origin, credential) = sample();
+        deferred.put(&origin, &credential).unwrap();
+        assert_eq!(os.writes.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_crashing_probe_falls_back_to_memory_instead_of_leaving_callers_waiting() {
+        let os = Arc::new(StubOsStore {
+            available: true,
+            delay: std::time::Duration::ZERO,
+            panics: true,
+            writes: AtomicUsize::new(0),
+            inner: SessionCredentialStore::default(),
+        });
+        let deferred = DeferredStore::start(Some(os.clone() as SharedCredentialStore));
+        assert!(!deferred.persistent());
+        let (origin, credential) = sample();
+        deferred.put(&origin, &credential).unwrap();
+        assert_eq!(os.writes.load(Ordering::SeqCst), 0);
+    }
+
+    /// The token must never reach a log, an error or a status. `GatewayCredential` has no
+    /// `Debug` (nothing can format it), errors carry fixed text, and this module's
+    /// production code names no logging macro.
+    #[test]
+    fn the_credential_is_never_logged_or_put_in_an_error() {
+        let source = include_str!("credentials.rs");
+        let production = source.split("#[cfg(test)]").next().unwrap();
+        for sink in [
+            "println!",
+            "eprintln!",
+            "print!",
+            "dbg!",
+            "log::",
+            "tracing::",
+            "format!(\"{:?}",
+            "#[derive(Clone, Debug",
+            "#[derive(Debug",
+        ] {
+            assert!(
+                !production.contains(sink),
+                "credentials.rs must not use {sink}: a token could reach a log"
+            );
+        }
+        assert!(production.contains("pub struct GatewayCredential"));
+        let error = crate::commands::NativeError::credential_store();
+        assert!(!format!("{error:?}").contains("auth="));
+        assert!(!serde_json::to_string(&error).unwrap().contains("auth="));
+    }
+
     #[test]
     fn a_target_with_no_os_store_uses_memory() {
         let selected = select_store(None);
@@ -326,7 +524,7 @@ mod tests {
     #[test]
     #[ignore = "needs a running Secret Service in a D-Bus session"]
     fn the_secret_service_is_selected_and_round_trips_when_one_runs() {
-        let selected = super::platform_store();
+        let selected = select_store(os_store());
         assert!(selected.persistent, "no Secret Service answered");
         let origin = CanonicalOrigin::parse("http://127.0.0.1:59999").unwrap();
         let credential = GatewayCredential {
@@ -340,12 +538,39 @@ mod tests {
         assert!(selected.store.get(&origin).unwrap().is_none());
     }
 
+    /// Run with a Secret Service (`--ignored`): in the real OS store a second gateway
+    /// gets its own entry, and removing a gateway deletes its entry from the service
+    /// (read back through a separate handle, not through the store under test).
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs a running Secret Service in a D-Bus session"]
+    fn the_secret_service_keeps_one_entry_per_gateway_and_removal_deletes_it() {
+        let selected = select_store(os_store());
+        assert!(selected.persistent, "no Secret Service answered");
+        let (first, first_credential) = sample();
+        let (second, second_credential) = second_sample();
+        selected.store.put(&first, &first_credential).unwrap();
+        selected.store.put(&second, &second_credential).unwrap();
+        let direct = |origin: &CanonicalOrigin| {
+            keyring::Entry::new("run.hundredfold.shell.gateway", &account(origin))
+                .unwrap()
+                .get_password()
+        };
+        assert!(direct(&first).unwrap().contains("auth=sample"));
+        assert!(direct(&second).unwrap().contains("auth=second"));
+        assert!(selected.store.delete(&first).unwrap());
+        assert!(matches!(direct(&first), Err(keyring::Error::NoEntry)));
+        assert!(direct(&second).unwrap().contains("auth=second"));
+        assert!(selected.store.delete(&second).unwrap());
+        assert!(matches!(direct(&second), Err(keyring::Error::NoEntry)));
+    }
+
     /// Run with no D-Bus session (`--ignored`): the platform falls back to memory.
     #[cfg(target_os = "linux")]
     #[test]
     #[ignore = "needs an environment with no Secret Service"]
     fn without_a_secret_service_linux_falls_back_to_memory() {
-        let selected = super::platform_store();
+        let selected = select_store(os_store());
         assert!(!selected.persistent, "a Secret Service answered");
         let (origin, credential) = sample();
         selected.store.put(&origin, &credential).unwrap();

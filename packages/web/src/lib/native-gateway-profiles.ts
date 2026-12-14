@@ -19,6 +19,8 @@ import {
 const DURABLE_WRITE_TIMEOUT_MS = 1500
 /** The longest one write to the shell may take before the next is let through behind it. */
 const DURABLE_WRITE_ABANDON_MS = 5000
+/** How long the menu waits for a paired gateway to answer its online check. */
+const PROBE_TIMEOUT_MS = 4000
 
 export type { NativeGatewayProfile } from "./native-gateway-profile-storage"
 export { StaleGatewayGenerationError } from "./native-gateway-socket"
@@ -217,15 +219,31 @@ export class NativeGatewayProfiles {
     this.#update({ ...this.#snapshot, status: "ready", failedProfileId: undefined, error: undefined, activeReachable: true })
   }
 
-  /** Ask a paired gateway whether it answers, for the menu's online state. Changes nothing. */
+  /**
+   * Ask a paired gateway whether it answers, for the menu's online state. Changes nothing.
+   * It sends one `GET /api/auth/state` to that gateway's own origin, through the shell, which
+   * attaches only that origin's stored credential: the token stays in the shell and never goes
+   * to another origin. It gives up after `PROBE_TIMEOUT_MS` and reads as offline, so a gateway that
+   * does not answer cannot hold the menu on "checking".
+   */
   async probe(id: string): Promise<NativeGatewayProbe> {
+    const transport = createNativeGatewayTransport(this.#profile(id).origin, this.options.bridge)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<NativeGatewayProbe>((resolve) => {
+      timer = setTimeout(() => resolve("offline"), PROBE_TIMEOUT_MS)
+    })
+    const answer = this.#authState(transport).then(
+      (): NativeGatewayProbe => "online",
+      (error): NativeGatewayProbe => {
+        const code = error && typeof error === "object" ? (error as { code?: unknown }).code : undefined
+        const message = nativeErrorMessage(error, "")
+        return code === "not-paired" || message === "Gateway is not paired" || message.endsWith("(401)") ? "unpaired" : "offline"
+      },
+    )
     try {
-      await this.#authState(createNativeGatewayTransport(this.#profile(id).origin, this.options.bridge))
-      return "online"
-    } catch (error) {
-      const code = error && typeof error === "object" ? (error as { code?: unknown }).code : undefined
-      const message = nativeErrorMessage(error, "")
-      return code === "not-paired" || message === "Gateway is not paired" || message.endsWith("(401)") ? "unpaired" : "offline"
+      return await Promise.race([answer, timeout])
+    } finally {
+      clearTimeout(timer)
     }
   }
 

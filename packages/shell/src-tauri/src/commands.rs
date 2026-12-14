@@ -7,7 +7,7 @@ use tauri::{State, WebviewWindow};
 use url::Url;
 
 use crate::{
-    credentials::{platform_store, GatewayCredential, PlatformStore, SharedCredentialStore},
+    credentials::{DeferredStore, GatewayCredential, SharedCredentialStore},
     origin::{CanonicalOrigin, GatewayTarget},
     stream::{close_origin_streams, StreamRegistry},
 };
@@ -152,8 +152,9 @@ impl NativeError {
 pub struct NativeState {
     pub client: reqwest::Client,
     pub credentials: SharedCredentialStore,
-    /// Whether `credentials` survives the app being closed. False for the in-memory store.
-    pub credentials_persistent: bool,
+    /// The same store as `credentials`, kept to ask whether it survives the app being
+    /// closed. Chosen off the startup path: see [`DeferredStore`].
+    pub credential_choice: Arc<DeferredStore>,
     pub streams: StreamRegistry,
 }
 
@@ -165,11 +166,11 @@ impl NativeState {
             .timeout(std::time::Duration::from_secs(15))
             .build()
             .map_err(|_| NativeError::transport())?;
-        let PlatformStore { store, persistent } = platform_store();
+        let credential_choice = Arc::new(DeferredStore::start(crate::credentials::os_store()));
         Ok(Self {
             client,
-            credentials: store,
-            credentials_persistent: persistent,
+            credentials: credential_choice.clone(),
+            credential_choice,
             streams: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         })
     }
@@ -449,14 +450,18 @@ pub struct CredentialStoreStatus {
 /// Whether pairings outlive the app. False means they are held in memory only, so the
 /// person pairs again after a restart; the pairing screen says so.
 #[tauri::command]
-pub fn credential_store_status(
+pub async fn credential_store_status(
     window: WebviewWindow,
     state: State<'_, NativeState>,
 ) -> Result<CredentialStoreStatus, NativeError> {
     confine(&window)?;
-    Ok(CredentialStoreStatus {
-        persistent: state.credentials_persistent,
-    })
+    // The answer may have to wait for the keyring probe, so it is asked off the UI thread
+    // and the async runtime's workers.
+    let choice = state.credential_choice.clone();
+    let persistent = tauri::async_runtime::spawn_blocking(move || choice.persistent())
+        .await
+        .map_err(|_| NativeError::credential_store())?;
+    Ok(CredentialStoreStatus { persistent })
 }
 
 #[tauri::command]
@@ -487,7 +492,7 @@ pub async fn forget(
 mod tests {
     use super::{
         append_bounded, decode_request, forbidden_header, pair_status_error, parse_pair_parts,
-        trusted_document, HeaderPair, RequestInput,
+        trusted_document, CredentialStoreStatus, HeaderPair, RequestInput,
     };
     use crate::origin::GatewayTarget;
     use reqwest::header::{HeaderMap, HeaderValue, SET_COOKIE};
@@ -582,5 +587,13 @@ mod tests {
         assert_eq!(body, b"123456");
         assert!(append_bounded(&mut body, b"7", 6).is_err());
         assert_eq!(body, b"123456");
+    }
+
+    /// `credential_store_status` tells the page one fact and carries nothing of any
+    /// credential: the page never sees a token.
+    #[test]
+    fn the_credential_store_status_carries_only_whether_it_persists() {
+        let json = serde_json::to_string(&CredentialStoreStatus { persistent: true }).unwrap();
+        assert_eq!(json, r#"{"persistent":true}"#);
     }
 }
