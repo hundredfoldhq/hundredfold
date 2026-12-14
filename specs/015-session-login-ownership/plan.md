@@ -46,7 +46,7 @@ Verified against `main` at 5ae42c4f8.
 | `packages/hundredfold/src/gateway/api.ts:2342` / `:2345` | `POST /api/sessions/:id/duplicate`: forks `source.engineSessionId` (the mirror) and files the forked id | Reads through the slot, checks the owner, stamps the source owner on the fork (FR-011, FR-011a) |
 | `packages/hundredfold/src/sessions/fork.ts:70` / `:140` / `:166` | `forkClaudeSession`: `--resume <id> --fork-session` on the source profile, no proxy; waits 60 s for the new transcript | Not reached on a mismatch (today it meets the account dialog and the route 500s) |
 | `packages/hundredfold/src/sessions/fork.ts:253` | `forkCodexSession`: rollout copy | Phase 6 |
-| `packages/hundredfold/src/connectors/telegram/auth-providers.ts:60` / `:72` | `/auth_claude` and `/auth_codex` run `claude auth login --claudeai` and `codex login --device-auth` on the gateway's own profile | The pre-login handoff hooks here (FR-032) |
+| `packages/hundredfold/src/connectors/telegram/auth-providers.ts:60` / `:74` | `/auth_claude` and `/auth_codex` run `claude auth login --claudeai` and `codex login --device-auth` on the gateway's own profile | The pre-login handoff hooks here (FR-032) |
 | `packages/hundredfold/src/engines/claude-transcript-path.ts:36` | Transcripts live under each profile's own config dir | Why the owner-profile compaction copies the transcript, and why it is same-host only |
 | `packages/hundredfold/src/sessions/turn/preflight.ts:144` | Turn plan reads `resumeRef` for the resume id | Check + handoff decision |
 | `packages/hundredfold/src/sessions/turn/preflight.ts:336` | Fresh start after a lost conversation: pastes a transcript of the session | Replaced for the other-login case (FR-023) |
