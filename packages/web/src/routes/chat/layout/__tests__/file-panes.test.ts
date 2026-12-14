@@ -8,7 +8,6 @@ import {
   groupIdsByPaneKey,
   groupOfSession,
   groupsOf,
-  isLastChatWithTabs,
   materializeLayout,
   openDocTab,
   openInFocusedGroup,
@@ -115,13 +114,11 @@ describe('closing, moving and pruning around a file-only pane', () => {
     expect(tabsOf(closeSession(layout, 'b'))).toEqual([['a'], [report]])
   })
 
-  it('closes the whole layout with its last chat, file panes and all', () => {
+  it('closes the last chat with the files in its group, and leaves the file panes standing', () => {
     const lone = openDocTab(createSplitLayout(['a'], 'a'), 'a', report)
     const wide = splitGroup(materializeLayout(openDocTab(lone, 'a', notes), 1), groupId(lone, 'a'), 'right', report)
     expect(tabsOf(wide)).toEqual([['a', notes], [report]])
-    const closed = closeSession(wide, 'a')
-    expect(closed.root).toBeNull()
-    expect(groupsOf(closed)).toEqual([])
+    expect(tabsOf(closeSession(wide, 'a'))).toEqual([[report]])
   })
 
   it('closing a file-only pane\'s tab closes the pane and leaves the chats', () => {
@@ -150,9 +147,9 @@ describe('closing, moving and pruning around a file-only pane', () => {
     const pruned = pruneSessions(layout, (id) => id === 'a')
     expect(tabsOf(pruned)).toEqual([['a'], [report]])
     expect(pruned.focusHistory).toContain(report)
-    // Without the chat they sat beside, the lone chat's files go; a file-only pane stays while any chat does.
+    // Without the chat they sat beside, the lone chat's files go; a file-only pane stays, chats or none.
     expect(pruneSessions(layout, (id) => id !== 'a').root).not.toBeNull()
-    expect(pruneSessions(layout, () => false).root).toBeNull()
+    expect(tabsOf(pruneSessions(layout, () => false))).toEqual([[report]])
   })
 })
 
@@ -189,15 +186,12 @@ describe('opening a chat while a file-only pane has focus', () => {
   })
 })
 
-describe('isLastChatWithTabs with a file-only pane', () => {
-  it('holds for the only chat while a file tab is open anywhere in the layout', () => {
+describe('the only chat beside a file-only pane', () => {
+  it('closes and leaves the file pane standing: every tab anchors the layout', () => {
     const lone = createSplitLayout(['a'], 'a')
-    expect(isLastChatWithTabs(lone, 'a')).toBe(false)
     const layout = splitGroup(materializeLayout(openDocTab(lone, 'a', report), 1), groupId(lone, 'a'), 'right', report)
     expect(tabsOf(layout)).toEqual([['a'], [report]])
-    expect(isLastChatWithTabs(layout, 'a')).toBe(true)
-    expect(isLastChatWithTabs(layout, report)).toBe(false)
-    expect(isLastChatWithTabs(reportSplitOut(), 'a')).toBe(false)
+    expect(tabsOf(closeSession(layout, 'a'))).toEqual([[report]])
   })
 })
 
@@ -210,13 +204,12 @@ describe('eviction with a file-only pane', () => {
     expect(tabsOf(evicted)).toEqual([[report], ['b']])
   })
 
-  it('never evicts the last chat group, which would close every file pane with it', () => {
+  it('evicts the last chat group like any other: the file pane it leaves still holds the layout', () => {
     let layout = reportSplitOut()
     layout = closeSession(layout, 'a')
     layout = showTab(layout, report)
     const evicted = evictToCap(layout, 1)
-    expect(groupOfSession(evicted, 'b')).not.toBeNull()
-    expect(evicted.root).not.toBeNull()
+    expect(tabsOf(evicted)).toEqual([[report]])
   })
 })
 

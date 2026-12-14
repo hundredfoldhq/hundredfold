@@ -19,7 +19,6 @@ import {
   focusSession,
   groupOfSession,
   groupsOf,
-  isLastChatWithTabs,
   openDocTab,
   openInFocusedGroup,
   openNewChatTab,
@@ -138,7 +137,7 @@ describe('a new chat in the layout', () => {
 
   it('keeps the last chat open beside it, and survives hydration pruning', () => {
     const lone = openNewChatTab(createSplitLayout(['a'], 'a'))
-    expect(isLastChatWithTabs(lone, 'a')).toBe(true)
+    expect(groupsOf(closeSession(lone, 'a')).flatMap((group) => group.tabs).some(isNewChatTabId)).toBe(true)
     const pruned = pruneSessions(openNewChatTab(twoPanes()), (id) => id !== 'a')
     expect(groupsOf(pruned).flatMap((group) => group.tabs).some(isNewChatTabId)).toBe(true)
   })

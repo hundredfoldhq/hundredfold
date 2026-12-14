@@ -1,6 +1,7 @@
 import type { ChatWorkingSet } from '../working-set'
 import { isChatTabId, isDocTabId, isTodoBoardTabId, isTodosTabId, newChatTabId, parseNewChatTabId } from './tab-kind'
 import { evictionVictim, isStandaloneTab, normalizeGroup, pinnedAfterReplace, pinnedFirst } from './pinned-order'
+import { isAppTabId } from '@/components/shell/tabs/registry'
 
 /**
  * The editor-group layout: a tree of row/column splits whose leaves are groups, each holding an
@@ -17,11 +18,13 @@ import { evictionVictim, isStandaloneTab, normalizeGroup, pinnedAfterReplace, pi
  * A group usually holds a chat, which is the pane's chat whichever tab it shows (paneSessionOf), and
  * the documents opened beside it. A new chat is a pane of its own in the same way a chat is, and
  * becomes that chat, in place, when its first send creates it (replaceSession). A document dragged
- * out to its own pane makes a document-only group, whose pane key is its shown tab (paneKeyOf). The
- * layout as a whole must hold at least one chat — the route needs one — or a standalone tab (the Todos
- * board, a pinned tab: pinned-order.ts), so it empties when the last of those goes, taking every other
- * pane with it. The working set and the URL only ever see chats
- * (workingSetFromLayout); the grid sees every pane (paneKeysFromLayout).
+ * out to its own pane makes a document-only group, whose pane key is its shown tab (paneKeyOf). Every
+ * tab anchors the layout: it lives in the app shell, which needs no chat, so it empties only when its last
+ * tab closes (and the shell then shows the new-chat empty pane). Closing a group's only chat still closes
+ * the documents opened beside it in that group (strandedFiles), but never a standalone tab (the Todos
+ * board, an app page, a pinned tab: pinned-order.ts) and never another pane. The working set only ever
+ * sees chats (workingSetFromLayout), and feeds session pruning; the URL follows the focused tab, whatever
+ * its kind (components/shell/tabs/registry.ts). The grid sees every pane (paneKeysFromLayout).
  */
 
 export type SplitDirection = 'row' | 'column'
@@ -62,10 +65,12 @@ export interface SplitLayout {
   pinned: string[]
   /** Next id suffix. Ids are allocated from the layout so the ops stay pure and replayable. */
   nextId: number
+  /** Each tab's inner state (a Settings section, a cron job), by tab id. Dropped with its tab. */
+  tabState: Record<string, unknown>
 }
 
 export function emptySplitLayout(): SplitLayout {
-  return { root: null, auto: true, focusedGroupId: null, focusHistory: [], pinned: [], nextId: 1 }
+  return { root: null, auto: true, focusedGroupId: null, focusHistory: [], pinned: [], nextId: 1, tabState: {} }
 }
 
 export function groupsOf(layout: SplitLayout): LayoutGroup[] {
@@ -153,19 +158,6 @@ export function paneKeysFromLayout(layout: SplitLayout): string[] {
   return groupsOf(layout).map((group) => paneKeyOf(group, layout.focusHistory))
 }
 
-/**
- * Whether `tabId` is the layout's only chat while a tab of another kind (a document, a new chat) is
- * open anywhere in it. Closing it would take every such tab with it and leave the route on a chat no
- * pane holds, so it stays. A lone chat with nothing else open closes as it always has (beside the
- * "Open chat" picker, which is a pane the layout does not hold). A standalone tab does not count: it
- * outlives the chat.
- */
-export function isLastChatWithTabs(layout: SplitLayout, tabId: string): boolean {
-  const tabs = groupsOf(layout).flatMap((group) => group.tabs)
-  const chats = tabs.filter(isChatTabId)
-  return chats.length === 1 && chats[0] === tabId && tabs.some((id) => !isChatTabId(id) && !isStandaloneTab(layout.pinned, id))
-}
-
 /** Each group's id by its pane's key: how a pane key (a session id, or a file tab id) finds its group. */
 export function groupIdsByPaneKey(layout: SplitLayout): Map<string, string> {
   return new Map(groupsOf(layout).map((group) => [paneKeyOf(group, layout.focusHistory), group.id]))
@@ -225,8 +217,7 @@ export function normalizeSizes(sizes: readonly number[], count: number): number[
 }
 
 /** Restores the structural invariants after any edit: no empty groups, pinned tabs first in each group,
- * no single-child or same-direction-nested splits, sizes that sum to 1. (That the layout holds a chat
- * or a standalone tab is withRoot's.) */
+ * no single-child or same-direction-nested splits, sizes that sum to 1. */
 function normalizeNode(node: LayoutNode, pinned: readonly string[]): LayoutNode | null {
   if (node.type === 'group') return normalizeGroup(node, pinned)
   const children: LayoutNode[] = []
@@ -259,38 +250,34 @@ export function mapNodes(node: LayoutNode, fn: (node: LayoutNode) => LayoutNode)
     : { ...mapped, children }
 }
 
-/** Whether the tree holds a chat or a standalone tab, either of which keeps a layout worth having. */
-function holdsAnchor(root: LayoutNode, pinned: readonly string[]): boolean {
-  return groupsOf({ ...emptySplitLayout(), root }).some((group) => group.tabs.some((id) => isChatTabId(id) || isStandaloneTab(pinned, id)))
-}
-
-/** The route needs a chat, or a standalone tab to stand in for one: without either no pane is worth
- * keeping, document and new-chat panes included. */
-function normalizedRoot(root: LayoutNode | null, pinned: readonly string[], requireChat: boolean): LayoutNode | null {
-  const kept = root ? normalizeNode(root, pinned) : null
-  return kept && (!requireChat || holdsAnchor(kept, pinned)) ? kept : null
-}
-
-/** `requireChat` is false only mid-move: a chat in flight (detachForMove, detachForSplit) is on
- * its way to a group of the same layout, so the layout is not yet without one. */
-function withRoot(layout: SplitLayout, root: LayoutNode | null, requireChat = true): SplitLayout {
-  const normalized = normalizedRoot(root, layout.pinned, requireChat)
+/** `settled` is false only mid-move: a tab in flight (detachForMove, detachForSplit) is on its way to a
+ * group of the same layout, so its pin and its state stay until it lands. */
+function withRoot(layout: SplitLayout, root: LayoutNode | null, settled = true): SplitLayout {
+  const normalized = root ? normalizeNode(root, layout.pinned) : null
   const groupCount = normalized ? countGroups(normalized) : 0
-  const focusedStillThere = normalized && layout.focusedGroupId
-    && groupsOf({ ...layout, root: normalized }).some((g) => g.id === layout.focusedGroupId)
+  const groups = groupsOf({ ...layout, root: normalized })
+  const focusedStillThere = groups.some((g) => g.id === layout.focusedGroupId)
   // A tab that is no chat and went with its group leaves history too: nothing will ever focus it again.
-  const members = new Set(normalized ? groupsOf({ ...layout, root: normalized }).flatMap((g) => g.tabs) : [])
+  const members = new Set(groups.flatMap((g) => g.tabs))
   // A single pane has no geometry worth keeping; dropping back to auto lets the next pane
   // arrive through the ordinary auto grid rather than a remembered 50/50 split.
   return {
     ...layout,
     root: normalized,
-    // A tab in flight (requireChat false) is not in the tree yet, and keeps its pin until it lands.
-    pinned: requireChat ? layout.pinned.filter((id) => members.has(id)) : layout.pinned,
+    // A tab in flight (settled false) is not in the tree yet, and keeps its pin and state until it lands.
+    pinned: settled ? layout.pinned.filter((id) => members.has(id)) : layout.pinned,
+    tabState: settled ? keptState(layout.tabState, members) : layout.tabState,
     auto: groupCount <= 1 ? true : layout.auto,
     focusedGroupId: focusedStillThere ? layout.focusedGroupId : null,
     focusHistory: layout.focusHistory.filter((id) => isChatTabId(id) || members.has(id)),
   }
+}
+
+/** `state` without the entries of tabs the layout no longer holds; `state` itself when it has none. */
+function keptState(state: Record<string, unknown>, members: ReadonlySet<string>): Record<string, unknown> {
+  const ids = Object.keys(state)
+  if (ids.every((id) => members.has(id))) return state
+  return Object.fromEntries(ids.filter((id) => members.has(id)).map((id) => [id, state[id]]))
 }
 
 /** Re-establishes every invariant on a layout from outside the ops (storage). */
@@ -320,7 +307,7 @@ function refocus(layout: SplitLayout): SplitLayout {
 
 /** Removes one tab without touching focus history. An emptied group disappears; a group that
  * loses its shown tab falls back to its most recently focused remaining tab. */
-function detach(layout: SplitLayout, sessionId: string, requireChat = true): SplitLayout {
+function detach(layout: SplitLayout, sessionId: string, settled = true): SplitLayout {
   const owner = groupOfSession(layout, sessionId)
   if (!owner || !layout.root) return layout
   const tabs = owner.tabs.filter((id) => id !== sessionId)
@@ -331,7 +318,7 @@ function detach(layout: SplitLayout, sessionId: string, requireChat = true): Spl
     activeTab = recent ?? tabs[Math.min(index, tabs.length - 1)] ?? ''
   }
   const root = mapNodes(layout.root, (node) => (node === owner ? { ...owner, tabs, activeTab } : node))
-  return withRoot(layout, root, requireChat)
+  return withRoot(layout, root, settled)
 }
 
 /** An unarranged layout of one single-tab group per session, in the given order. */
@@ -430,7 +417,7 @@ function focusGroupOn(layout: SplitLayout, owner: LayoutGroup, activeTab: string
  * Opens a document (a file preview, a Todo) as a tab beside a chat: in the group holding
  * `ownerSessionId`, else the focused group, just after its shown tab, and shows it. A document
  * already open anywhere is shown where it is. With no group to hold it the layout is returned
- * unchanged, except for the Todos board and a Todo's sub-board, which make a group of their own.
+ * unchanged, except for the Todos board, a Todo's sub-board and an app page, which make a group of their own.
  */
 export function openDocTab(layout: SplitLayout, ownerSessionId: string | null, docTabId: string): SplitLayout {
   if (!isDocTabId(docTabId)) return layout
@@ -439,8 +426,8 @@ export function openDocTab(layout: SplitLayout, ownerSessionId: string | null, d
   const base = ownerSessionId && groupOfSession(layout, ownerSessionId) ? showTab(layout, ownerSessionId) : layout
   const owner = focusedGroup(base) ?? groupsOf(base).at(-1)
   if (owner) return placeTab(base, owner.id, docTabId)
-  // The Todos board and a Todo's sub-board need no chat to sit beside: they open a layout of their own.
-  return isTodosTabId(docTabId) || isTodoBoardTabId(docTabId) ? appendGroup(layout, docTabId) : layout
+  // The Todos board, a Todo's sub-board and an app page need no chat to sit beside: they open a pane of their own.
+  return isTodosTabId(docTabId) || isTodoBoardTabId(docTabId) || isAppTabId(docTabId) ? appendGroup(layout, docTabId) : layout
 }
 
 /**
@@ -462,9 +449,9 @@ export function openNewChatTab(layout: SplitLayout, employee: string | null = nu
   return placeTab(numbered, target.id, tabId)
 }
 
-/** Whether the layout has a chat or a standalone tab to open a new chat's tab beside. */
+/** Whether the layout has a pane to open a new chat's tab in (else the shell's own composer is the new chat). */
 export function canOpenNewChatTab(layout: SplitLayout): boolean {
-  return layout.root !== null && holdsAnchor(layout.root, layout.pinned)
+  return layout.root !== null
 }
 
 /** The new chat tab addressed to `employee` (or to no one) the layout holds, if any. */
@@ -838,10 +825,7 @@ export function evictToCap(layout: SplitLayout, cap: number, protectedIds: reado
   let next = layout
   const recency = (g: LayoutGroup) => Math.max(...g.tabs.map((id) => next.focusHistory.indexOf(id)))
   while (groupsOf(next).length > limit) {
-    // The layout's last chat (or standalone tab) group stays: closing it would close every other pane with it (withRoot).
-    const anchorGroups = groupsOf(next).filter((g) => g.tabs.some((id) => isChatTabId(id) || isStandaloneTab(next.pinned, id)))
-    const evictable = groupsOf(next).filter((g) => anchorGroups.length > 1 || g !== anchorGroups[0])
-    const open = evictable.filter((g) => g.id !== next.focusedGroupId).sort((a, b) => recency(a) - recency(b))
+    const open = groupsOf(next).filter((g) => g.id !== next.focusedGroupId).sort((a, b) => recency(a) - recency(b))
     const victim = evictionVictim(open, protectedIds, next.pinned) ?? (limit === 0 ? groupsOf(next)[0] : undefined)
     if (!victim) break
     next = closeGroup(next, victim.id)
