@@ -81,6 +81,19 @@ mkdir -p "$HOST_HOME"
 env HOME="$HOST_HOME" HUNDREDFOLD_REPO="$REPO" "$HELPER" create "$INSTANCE" --port "$PORT" --build --seed
 # The chats the journey opens are the chat-grid-drop seed's (its helpers find them by title).
 "$NODE_BIN" "$REPO/scripts/seed-chat-grid-drop.mjs" "$SANDBOX_HOME" "$REPO"
+# Notes is off by default; the journey visits it as a tab, so this sandbox turns it on in its own config.
+SANDBOX_CONFIG="$SANDBOX_HOME/config.yaml" "$NODE_BIN" -e '
+const fs = require("node:fs")
+const file = process.env.SANDBOX_CONFIG
+const lines = fs.readFileSync(file, "utf8").split(/\r?\n/)
+const at = lines.findIndex((line) => /^gateway:\s*$/.test(line))
+if (at < 0) { console.error("Sandbox config.yaml has no gateway section"); process.exit(1) }
+const indent = (lines[at + 1] ?? "").match(/^\s*/)[0] || "  "
+const set = lines.findIndex((line, index) => index > at && /^\s+notesEnabled:/.test(line))
+if (set > at) lines[set] = lines[set].replace(/notesEnabled:.*/, "notesEnabled: true")
+else lines.splice(at + 1, 0, `${indent}notesEnabled: true`)
+fs.writeFileSync(file, lines.join("\n"))'
+
 # The sandbox must be bound by its own config.yaml, checked before the daemon reads it. This
 # is the other half of the scrub at the top: if an inherited HUNDREDFOLD_PORT ever slips past it,
 # applyGatewayEnvOverrides() would silently rebind the gateway away from $PORT and the run
