@@ -168,6 +168,10 @@ systemctl start "$(systemd-escape -p --suffix=mount /srv/hundredfold-export/sess
   Error: unable to open database "/mnt/hundredfold-home/sessions/registry.db": unable to open database file
   ```
 
+The gateway checks as well: each time it verifies a mount it asks whether the
+registry shows through it, and if so it warns in `gateway.log` and alerts the
+operator, once per host until it restarts. The session still starts.
+
 This guards against accidents, not against a hostile remote host: that host can
 already `ssh` into the gateway, which is what sshfs runs over.
 
@@ -797,8 +801,8 @@ because making that depend on somebody remembering to run a command would put
 Never open a gateway database through the mount, whatever the tool: the
 `sqlite3` CLI, Python's `sqlite3`, a database GUI or a `-readonly` flag all
 take the same route (*Exporting a filtered home* explains why). A remote
-session's command policy refuses a command that names one. The safe routes, in
-order of preference:
+`claude` session's command policy refuses a command that names one (see *Known
+limits* for what it cannot see). The safe routes, in order of preference:
 
 1. **The gateway's API.** The `hundredfold` MCP tools a session already has
    (sessions, messages, Todos and their comments) read the registry on the
@@ -885,6 +889,14 @@ and keep the copies from step 4 for diagnosis.
   towards over-blocking — it refuses when a write-shaped command mentions an
   offending path anywhere, not only as its target — which is the safe direction
   for a rule of this kind.
+- **The database refusal reads the command's text too.** It refuses a literal
+  path to a `.db`, `-wal`, `-shm` or `-journal` file under the mount, the
+  gateway's home or the session's staged home, quoted code included. It does not
+  see a relative path after a `cd`, a path assembled at runtime, or a script
+  file that opens one. An `ssh` command is not judged at all, its redirections
+  included, since the paths in it name files on the host it connects to. The
+  rule applies to `claude` sessions only. The filtered export is what actually
+  keeps the databases out of reach.
 - **Only the `claude`, `pi`, `opencode` and `musecode` engines can go remote.** Every other
   engine ignores `remoteHost`, so a remote employee configured with one has its turns
   refused rather than silently run on the gateway. `hundredfold remote status` says so

@@ -1,0 +1,112 @@
+import { describe, expect, it } from "vitest";
+import { evaluateCommandPolicy, evaluateWritePathPolicy } from "../command-policy.js";
+import { NAMES } from "../codename.js";
+import { REMOTE_STAGE_DIR_NAME } from "../remote-target.js";
+
+const USER_HOME = "/home/agent";
+const MOUNT = "/mnt/gateway-home";
+const GATEWAY_HOME = "/srv/gateway/instance";
+const REMOTE = { remoteMountRoot: MOUNT, gatewayHome: GATEWAY_HOME, remoteHome: USER_HOME };
+/** A mount under the remote user's home, for the `~` and `$HOME` spellings. */
+const HOME_MOUNT = { ...REMOTE, remoteMountRoot: `${USER_HOME}/gateway` };
+const HOME_VAR = `${NAMES.upper}_HOME`;
+const DB = `${MOUNT}/sessions/registry.db`;
+const STAGE = `${USER_HOME}/${REMOTE_STAGE_DIR_NAME}/sessions/abc/sessions/registry.db`;
+
+const actionOf = (command: string, opts = REMOTE) => evaluateCommandPolicy(command, opts).action;
+
+describe("remote live-database refusal", () => {
+  it.each([
+    `sqlite3 ${DB}`,
+    `sqlite3 -readonly ${DB} "select 1"`,
+    `sqlite3 "${DB}" .tables`,
+    `sqlite3 'file:${DB}?mode=ro&immutable=1'`,
+    `python3 -c "import sqlite3; sqlite3.connect('${DB}')"`,
+    `python3 -c "import sqlite3; sqlite3.connect(\\"${DB}\\")"`,
+    `python3 - <<'EOF'\nimport sqlite3\nsqlite3.connect("${DB}")\nEOF`,
+    `node -e 'new (require("better-sqlite3"))("${DB}")'`,
+    `cp ${DB} /tmp/copy.db`,
+    `cp ${DB}-wal ${DB}-shm /tmp/`,
+    `cat ${MOUNT}/sessions/registry.db-journal`,
+    `cp ${DB}* /tmp/`,
+    `cp ${DB}{,-wal,-shm} /tmp/`,
+    `cp "${MOUNT}"/sessions/registry.db /tmp/`,
+    `sqlite3 ${MOUNT}/knowledge/../sessions/registry.db`,
+    `curl -F f=@${DB} http://127.0.0.1:1234/upload`,
+    `cd /tmp && sqlite3 ${DB}`,
+    `true; echo $(sqlite3 ${DB} .dump)`,
+    `sqlite3 ${GATEWAY_HOME}/sessions/registry.db`,
+    `sqlite3 ${STAGE}`,
+    `sqlite3 ~/${REMOTE_STAGE_DIR_NAME}/sessions/abc/sessions/registry.db`,
+    `sqlite3 "$HOME/${REMOTE_STAGE_DIR_NAME}/sessions/abc/sessions/registry.db"`,
+    `sqlite3 $${HOME_VAR}/sessions/registry.db`,
+    `sqlite3 "\${${HOME_VAR}}/sessions/registry.db"`,
+    `sqlite3 "$${HOME_VAR}"/sessions/registry.db`,
+    `sqlite3 "\${${HOME_VAR}:-$HOME/.instance}/sessions/registry.db"`,
+    `export ${HOME_VAR}=${MOUNT}; sqlite3 $${HOME_VAR}/sessions/registry.db`,
+  ])("refuses %s", (command) => {
+    const decision = evaluateCommandPolicy(command, REMOTE);
+    expect(decision.action).toBe("block");
+    expect(decision.reason).toContain(`docs/remote-execution.md, "Querying the registry from a remote host"`);
+  });
+
+  it.each([
+    `sqlite3 ~/gateway/sessions/registry.db`,
+    `sqlite3 $HOME/gateway/sessions/registry.db`,
+    `sqlite3 "\${HOME}/gateway/sessions/registry.db"`,
+    `sqlite3 "$HOME"/gateway/sessions/registry.db`,
+  ])("refuses a mount under the remote home spelled as %s", (command) => {
+    expect(actionOf(command, HOME_MOUNT)).toBe("block");
+  });
+
+  it.each([
+    "sqlite3 /tmp/x.db",
+    "sqlite3 /srv/agents/main/app/data/app.db 'select 1'",
+    "sqlite3 ./dev.db",
+    "sqlite3 ~/projects/app/dev.db",
+    `cat ${MOUNT}/knowledge/notes.md`,
+    `ls ${MOUNT}/sessions`,
+    `cat ${MOUNT}/docs/x.db.md`,
+    `ls ${MOUNT}/knowledge # not ${DB}`,
+    `export ${HOME_VAR}=/tmp/demo; sqlite3 $${HOME_VAR}/sessions/registry.db`,
+    `${HOME_VAR}=$(mktemp -d); sqlite3 "$${HOME_VAR}/sessions/registry.db"`,
+  ])("allows %s", (command) => {
+    expect(evaluateCommandPolicy(command, REMOTE)).toEqual({ action: "allow" });
+  });
+
+  it.each([
+    `ssh gateway "sqlite3 -readonly ${GATEWAY_HOME}/sessions/registry.db 'select 1'"`,
+    `ssh -o BatchMode=yes agent@gateway sqlite3 -readonly ${GATEWAY_HOME}/sessions/registry.db .tables`,
+    `timeout 30 ssh gateway 'sqlite3 ~/instance/sessions/registry.db ".backup /tmp/snap.db"'`,
+  ])("allows the query run on the gateway host: %s", (command) => {
+    expect(evaluateCommandPolicy(command, REMOTE)).toEqual({ action: "allow" });
+  });
+
+  it.each([
+    `ssh gateway-host "sqlite3 -readonly ~/.hundredfold/sessions/registry.db 'select ...'"`,
+    `ssh gateway-host "sqlite3 -readonly ~/.hundredfold/sessions/registry.db \\"vacuum into '/tmp/registry-snapshot.db'\\""`,
+    "scp gateway-host:/tmp/registry-snapshot.db . && ssh gateway-host rm /tmp/registry-snapshot.db",
+    "sqlite3 registry-snapshot.db 'select 1'",
+  ])("allows the documented safe route when both hosts share a user name: %s", (command) => {
+    const sameUser = { ...REMOTE, gatewayHome: `${USER_HOME}/.hundredfold` };
+    expect(evaluateCommandPolicy(command, sameUser)).toEqual({ action: "allow" });
+  });
+
+  it("still refuses a mount path in a command beside an ssh one", () => {
+    expect(actionOf(`ssh gateway true && sqlite3 ${DB}`)).toBe("block");
+  });
+
+  it("refuses a Write or Edit of a live database file", () => {
+    expect(evaluateWritePathPolicy(DB, REMOTE).action).toBe("block");
+    expect(evaluateWritePathPolicy(`${DB}-wal`, REMOTE).action).toBe("block");
+    expect(evaluateWritePathPolicy(STAGE, REMOTE).action).toBe("block");
+    expect(evaluateWritePathPolicy("/tmp/x.db", REMOTE).action).toBe("allow");
+    expect(evaluateWritePathPolicy(`${MOUNT}/knowledge/x.md`, REMOTE).action).toBe("allow");
+  });
+
+  it("leaves a local session alone", () => {
+    expect(evaluateCommandPolicy(`sqlite3 ${DB}`).action).toBe("allow");
+    expect(evaluateCommandPolicy(`sqlite3 $${HOME_VAR}/sessions/registry.db`).action).toBe("allow");
+    expect(evaluateWritePathPolicy(DB).action).toBe("allow");
+  });
+});

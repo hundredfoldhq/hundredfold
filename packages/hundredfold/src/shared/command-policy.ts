@@ -468,6 +468,90 @@ function offendingHomePath(raw: string, mount: string, opts: CommandPolicyOption
   return undefined;
 }
 
+/** A SQLite database by file name, or the WAL, shared-memory or journal file
+ *  beside it: written out, globbed (`x.db*`, `x.db{,-wal}`) or as a `file:`
+ *  URI with a query (`x.db?mode=ro`). */
+const SQLITE_FILE = /\.db(?:-(?:wal|shm|journal))?(?:$|[?*#[{])|\.db-[*?[{]/i;
+/** `$HUNDREDFOLD_HOME` (either codename's) at the start of a path: on a remote host, the session's staged home. */
+const HOME_VARIABLE = new RegExp(`^\\$\\{?(?:${nameAliases((n) => n.upper).join("|")})_HOME\\}?(?=/)`);
+/** A command's own assignment to that variable, which then says where the paths after it lead. */
+const HOME_ASSIGNMENT = new RegExp(`(?:^|[\\s;&|(])(?:${nameAliases((n) => n.upper).join("|")})_HOME=["']?([^\\s"';&|()]*)`);
+/** `${VAR:-default}` and its kin, read as `$VAR`: the variables judged here are set in a remote session. */
+const PARAMETER_DEFAULT = /\$\{([A-Za-z_]\w*):?[-=?+][^{}]*\}/g;
+/** What separates a path from the shell or program text around it. */
+const PATH_DELIMITERS = /[\s'"`;|&<>()=,:@]+/;
+/** The start of a path this layer can place: absolute, or rooted at a home. */
+const ROOTED_WORD = /^(?:\/|~|\$\{?[A-Za-z_])/;
+
+/** What a database path is judged against. */
+interface DatabaseRoots {
+  mount: string;
+  gatewayHome: string;
+  remoteHome?: string;
+  /** What `$HUNDREDFOLD_HOME` stands for in this command. */
+  stagedHome: string;
+}
+
+function databaseRoots(text: string, mount: string, opts: CommandPolicyOptions): DatabaseRoots {
+  return {
+    mount: normalizeRemotePath(mount),
+    gatewayHome: opts.gatewayHome ? normalizeRemotePath(opts.gatewayHome) : "",
+    remoteHome: opts.remoteHome,
+    stagedHome: HOME_ASSIGNMENT.exec(text)?.[1] ?? `/${REMOTE_STAGE_DIR_NAME}`,
+  };
+}
+
+/** Whether `raw` names a SQLite file that leads to the gateway's home. */
+function namesLiveDatabase(raw: string, roots: DatabaseRoots): boolean {
+  const expanded = raw.replace(HOME_VARIABLE, () => roots.stagedHome);
+  const candidate = normalizeRemotePath(expanded, roots.remoteHome);
+  if (!path.posix.isAbsolute(candidate) || !SQLITE_FILE.test(path.posix.basename(candidate))) return false;
+  return isUnderRoot(candidate, roots.mount) || isUnderRoot(candidate, roots.gatewayHome) || STAGE_FARM_SEGMENT.test(candidate);
+}
+
+/**
+ * The paths one command names, quoted code (`python3 -c "…connect('/x.db')"`)
+ * included. Read twice: split at quotes, to reach a path inside a string, and
+ * with quotes removed, so `"$HOME"/x.db` stays one path.
+ */
+function namedPaths(segment: string): string[] {
+  const text = segment.replace(PARAMETER_DEFAULT, "$$$1");
+  return [text, text.replace(/['"]/g, "")]
+    .flatMap((reading) => reading.split(PATH_DELIMITERS))
+    .map((word) => word.replace(/\\/g, "").replace(/^[[{]+/, ""))
+    .filter((word) => ROOTED_WORD.test(word));
+}
+
+/** Whether this command is an `ssh`, whose paths name files on its target: the
+ *  supported way to query the registry is to run the query on the gateway. */
+function runsOverSsh(segment: string): boolean {
+  const { words } = stripCommandPrefix(commandWords(segment, true));
+  const skip = commandName(words[0] ?? "") === "timeout" ? words.findIndex((word, i) => i > 0 && /^\d/.test(word)) + 1 : 0;
+  return commandName(words[skip] ?? "") === "ssh";
+}
+
+function liveDatabaseReason(named: string): string {
+  return `Refusing "${named}":the gateway's live databases must not be opened from a remote host, not even read-only. `
+    + `Use the gateway API, or run the query on the gateway host; see docs/remote-execution.md, "Querying the registry from a remote host"`;
+}
+
+/**
+ * A SQLite open over the mount, a read included, writes the database's
+ * shared-memory index from a second host and corrupts the live file. So a
+ * remote session may not name one at all, whatever the command does with it.
+ */
+function remoteDatabaseReason(text: string, opts: CommandPolicyOptions | undefined): string | undefined {
+  const mount = opts?.remoteMountRoot?.trim();
+  if (!mount) return undefined;
+  const roots = databaseRoots(text, mount, opts!);
+  for (const segment of quotedCommandSegments(text)) {
+    if (runsOverSsh(segment)) continue;
+    const named = namedPaths(withoutComment(segment)).find((word) => namesLiveDatabase(word, roots));
+    if (named) return liveDatabaseReason(named);
+  }
+  return undefined;
+}
+
 /**
  * Judge a Write/Edit target. Separate from {@link evaluateCommandPolicy}
  * because the Write and Edit hooks hand over a path, not a command line, and
@@ -478,7 +562,9 @@ export function evaluateWritePathPolicy(filePath: string, opts?: CommandPolicyOp
   if (!mount) return { action: "allow" };
   const raw = String(filePath ?? "").trim();
   if (!raw) return { action: "allow" };
-  const reason = offendingHomePath(raw, mount, opts ?? {});
+  const reason = namesLiveDatabase(raw, databaseRoots("", mount, opts!))
+    ? liveDatabaseReason(raw)
+    : offendingHomePath(raw, mount, opts!);
   return reason ? { action: "block", reason } : { action: "allow" };
 }
 
@@ -490,8 +576,8 @@ export function evaluateCommandPolicy(command: string, opts?: CommandPolicyOptio
   if (SECRET_PATH.test(text) && EXFIL.test(text)) {
     return { action: "block", reason: "Refusing command that appears to exfiltrate secret files" };
   }
-  const containment = remoteContainmentReason(text, opts);
-  if (containment) return { action: "block", reason: containment };
+  const remote = remoteDatabaseReason(text, opts) ?? remoteContainmentReason(text, opts);
+  if (remote) return { action: "block", reason: remote };
   return { action: "allow" };
 }
 
