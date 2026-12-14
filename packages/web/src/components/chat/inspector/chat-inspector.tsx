@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useState, type MouseEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
-import { ChevronRight, DollarSign, Gauge, ListTodo, Paperclip, PanelRightOpen, Plug, Users, Bot, FileText, Image as ImageIcon } from '@/components/ui/icon'
+import { DollarSign, Gauge, ListTodo, Paperclip, Plug, Users, Bot, FileText, Image as ImageIcon } from '@/components/ui/icon'
 import { ChildSessionsList, useSessionChildren } from '@/components/chat/session-detach-panel'
 import { useOpenGatewayFile, useOpenTodo } from '@/components/chat/file-open-context'
 import { FileLinkSessionContext } from '@/components/chat/file-link-session-context'
@@ -15,7 +15,8 @@ import { engineDisplayName } from '@/lib/engine-names'
 import { gatewayFileRef, viewHref } from '@/lib/gateway-file'
 import { cn } from '@/lib/utils'
 import { useSessionInspector, type InspectorAttachment, type InspectorTodo, type SessionInspectorWire } from './inspector-api'
-import { takeInspectorReveal, useInspectorReveal, type InspectorSection } from './inspector-store'
+import { useInspectorReveal } from './inspector-store'
+import { InspectorFrame, INSPECTOR_LABEL as LABEL, InspectorRow as Row, InspectorSectionBlock as Section, type InspectorLayout, type InspectorReveal as Reveal } from './inspector-frame'
 
 /**
  * The chat's context inspector (spec 014 US4): everything about the session that is not the
@@ -38,15 +39,12 @@ export interface ChatInspectorProps {
   fallbackControl: ReactNode
   onClose: () => void
   /** `column` beside the chat; `overlay` over a narrow pane's right side; `sheet` in a phone's sheet. */
-  layout: 'column' | 'overlay' | 'sheet'
+  layout: InspectorLayout
   /** Space kept clear at the top for a header floating over the pane. */
   topInset?: string
   /** The compact flow when something beside the inspector shows it too (the phone's context line); else its own. */
   compactFlow?: CompactFlow
 }
-
-const LABEL = 'text-[var(--text-tertiary)]'
-const VALUE = 'min-w-0 text-[var(--text-secondary)]'
 
 function isStatus(status: string): status is WorkItemStatusWire {
   return Object.prototype.hasOwnProperty.call(STATUS_LABEL, status)
@@ -58,89 +56,21 @@ export function ChatInspector(props: ChatInspectorProps) {
   const children = useSessionChildren(sessionId)
   const reveal = useInspectorReveal(sessionId)
   return (
-    <aside
-      aria-label="Context inspector"
-      data-chat-inspector={layout}
-      data-pane-focus-preserving
-      className={cn(
-        'flex min-h-0 flex-col text-[length:var(--text-footnote)]',
-        layout === 'column' && 'w-[288px] shrink-0 border-l border-[var(--separator)] bg-surface',
-        layout === 'overlay' && 'absolute inset-y-0 right-0 z-[8] w-[min(320px,100%)] bg-overlay shadow-overlay',
-        // In the sheet the box draws the surface; the inspector fills what is left under its title and scrolls (D19).
-        layout === 'sheet' && 'w-full flex-1',
-      )}
-      style={topInset ? { paddingTop: topInset } : undefined}
-    >
-      {layout !== 'sheet' && (
-        <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--separator)] pl-4 pr-1.5">
-          <h2 className="text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">Context</h2>
-          <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Hide the context inspector" title="Hide the context inspector" onClick={onClose}>
-            <PanelRightOpen aria-hidden />
-          </Button>
-        </header>
-      )}
+    <InspectorFrame layout={layout} onClose={onClose} topInset={topInset}>
       <FileLinkSessionContext.Provider value={sessionId}>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3 pt-1">
-          <TodosSection data={data} reveal={reveal} sessionId={sessionId} />
-          <ModelSection data={data} {...props} reveal={reveal} />
-          <ContextSection {...props} reveal={reveal} />
-          {children.hasChildren && (
-            <Section id="teammates" title="Teammates" icon={<Users aria-hidden />} count={children.byId.size} sessionId={sessionId} reveal={reveal}>
-              <ChildSessionsList sessionId={sessionId} state={children} />
-            </Section>
-          )}
-          <AttachmentsSection attachments={data?.attachments ?? []} sessionId={sessionId} reveal={reveal} />
-          <ToolsSection data={data} sessionId={sessionId} reveal={reveal} />
-          <SpendSection data={data} sessionId={sessionId} reveal={reveal} />
-        </div>
+        <TodosSection data={data} reveal={reveal} sessionId={sessionId} />
+        <ModelSection data={data} {...props} reveal={reveal} />
+        <ContextSection {...props} reveal={reveal} />
+        {children.hasChildren && (
+          <Section id="teammates" title="Teammates" icon={<Users aria-hidden />} count={children.byId.size} sessionId={sessionId} reveal={reveal}>
+            <ChildSessionsList sessionId={sessionId} state={children} />
+          </Section>
+        )}
+        <AttachmentsSection attachments={data?.attachments ?? []} sessionId={sessionId} reveal={reveal} />
+        <ToolsSection data={data} sessionId={sessionId} reveal={reveal} />
+        <SpendSection data={data} sessionId={sessionId} reveal={reveal} />
       </FileLinkSessionContext.Provider>
-    </aside>
-  )
-}
-
-type Reveal = ReturnType<typeof useInspectorReveal>
-
-interface SectionProps {
-  id: InspectorSection
-  title: string
-  icon: ReactNode
-  count?: number
-  defaultOpen?: boolean
-  sessionId: string
-  reveal: Reveal
-  children: ReactNode
-}
-
-/** A collapsible section. A reveal naming it opens it and scrolls it into view, once. */
-function Section({ id, title, icon, count, defaultOpen = false, sessionId, reveal, children }: SectionProps) {
-  const [open, setOpen] = useState(defaultOpen)
-  const bodyId = useId()
-  const ref = useRef<HTMLElement>(null)
-  useEffect(() => {
-    if (!reveal || reveal.section !== id) return
-    setOpen(true)
-    ref.current?.scrollIntoView?.({ block: 'nearest' })
-    takeInspectorReveal(sessionId, reveal.seq)
-  }, [reveal, id, sessionId])
-  return (
-    <section ref={ref} aria-label={title} data-inspector-section={id} className="border-b border-[var(--separator)] last:border-b-0">
-      {/* The row's own padding keeps its rounded highlight off the dividers above and below. */}
-      <h3 className="m-0 py-1.5">
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={bodyId}
-          onClick={() => setOpen((was) => !was)}
-          className="flex min-h-11 w-full items-center gap-2 rounded-[var(--radius-md)] px-2 text-left text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] md:min-h-9 [&_svg]:size-4 [&_svg]:shrink-0"
-        >
-          <span className="text-[var(--text-tertiary)]">{icon}</span>
-          <span className="flex-1">{title}</span>
-          {count !== undefined && count > 0 && <span className={cn(LABEL, 'tabular-nums font-[var(--weight-regular)]')}>{count}</span>}
-          <ChevronRight aria-hidden className={cn('text-[var(--text-tertiary)] transition-transform', open && 'rotate-90')} />
-        </button>
-      </h3>
-      {open && <div id={bodyId} className="px-2 pb-3 pt-0.5">{children}</div>}
-    </section>
+    </InspectorFrame>
   )
 }
 
@@ -197,15 +127,6 @@ function TodoRow({ todo, main = false, sessionId }: { todo: InspectorTodo; main?
 }
 
 /* ── Model ─────────────────────────────────────────────── */
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-h-8 items-center justify-between gap-3">
-      <dt className={LABEL}>{label}</dt>
-      <dd className={cn(VALUE, 'm-0 flex min-w-0 justify-end')}>{children}</dd>
-    </div>
-  )
-}
 
 function ModelSection({ data, modelControl, fallbackControl, sessionId, reveal }: { data?: SessionInspectorWire; sessionId: string; reveal: Reveal } & Pick<ChatInspectorProps, 'modelControl' | 'fallbackControl'>) {
   const engine = data?.engine
