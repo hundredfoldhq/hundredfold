@@ -74,6 +74,7 @@ async function createBlock(r: CalendarRequest): Promise<void> {
   if (!write || !owner) return;
   onlyFields(write.body, ["owner", "todoId", "start", "end", "reason"]);
   const item = todoForBlock(write.db, write.body.todoId, owner);
+  if (r.deps.refuseDetached(item.id)) return;
   const start = readAt(write, write.body.start, "start", owner);
   const end = readAt(write, write.body.end, "end", owner);
   checkSpan(start, end);
@@ -83,11 +84,12 @@ async function createBlock(r: CalendarRequest): Promise<void> {
   json(r.res, { block: blockView(write.db, block), version: block.version }, 201);
 }
 
-/** The stored block a route names, if this caller may use its calendar. */
+/** The stored block a route names, if this caller may use its calendar and was not detached from its Todo. */
 function namedBlock(write: Write): WorkBlock | undefined {
   const block = readBlock(write.db, write.r.params.id!);
   if (!block) throw missing("work block");
-  return ownerFor(write.r, write.caller, block.owner) ? block : undefined;
+  if (!ownerFor(write.r, write.caller, block.owner)) return undefined;
+  return write.r.deps.refuseDetached(block.todoId) ? undefined : block;
 }
 
 /** A fixed block is its Todo's fixed time: placed by repair, so only the Todo's own field moves it. */

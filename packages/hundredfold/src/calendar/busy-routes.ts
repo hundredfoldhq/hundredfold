@@ -120,8 +120,8 @@ async function patchBusy(r: CalendarRequest): Promise<void> {
   const write = await writeOf(r);
   const block = write && namedBusy(write);
   if (!write || !block) return;
-  const { owner: _owner, ...body } = write.body;
-  commitBusy(write, applyBusy(body, block, zoneOfOwner(write, block.owner)), 200);
+  if (write.body.owner !== undefined && write.body.owner !== block.owner) throw invalid("A busy block stays on its calendar: leave owner out");
+  commitBusy(write, applyBusy(write.body, block, zoneOfOwner(write, block.owner)), 200);
 }
 
 async function removeBusy(r: CalendarRequest): Promise<void> {

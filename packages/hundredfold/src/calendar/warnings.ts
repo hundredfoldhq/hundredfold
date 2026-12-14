@@ -12,7 +12,8 @@ import { formatDuration } from "./time.js";
  * itself; the operator is also told through their channel, and counted as told only when it got there.
  *
  * What is newly at risk goes in one message, so a calendar turned on over old deadlines does not send a hundred.
- * Fixes cost many placements each, so only the first few deadlines are given them; the Todo lists the rest.
+ * Fixes cost many placements each, so only the first few deadlines are given them; the Todo lists the rest. For the
+ * same reason a warning that did not get through is not rebuilt at every placement, only once a while has passed.
  */
 
 export type Notify = typeof notifyOperatorChannel;
@@ -20,6 +21,7 @@ export type Notify = typeof notifyOperatorChannel;
 /** Deadlines named in one message; any more wait for the next placement or sweep. */
 const NAMED = 20;
 const WITH_FIXES = 3;
+const RETRY_AFTER_MS = 5 * 60_000;
 
 interface UntoldRow { todoId: string; title: string; state: "at_risk" | "will_miss"; shortfallMin: number; why: string | null }
 
@@ -41,6 +43,8 @@ export interface WarnContext {
   notify: Notify;
   /** Warnings on their way, so a second placement does not send one again before the first is answered. */
   sending: Set<string>;
+  /** Set after a failed delivery: nothing is tried again before then. */
+  retry: { after: number };
 }
 
 /** A line of quick fixes for each of the Todos named, on the calendar as it stands. */
@@ -75,10 +79,11 @@ const keyOf = (row: UntoldRow): string => `${row.todoId} ${row.state}`;
 function tellOperator(context: WarnContext, untold: readonly UntoldRow[]): void {
   const fresh = untold.filter((row) => !context.sending.has(keyOf(row)));
   const named = fresh.slice(0, NAMED);
-  if (named.length === 0) return;
+  if (named.length === 0 || context.now < context.retry.after) return;
   const message = warningText(context, named, fresh.length - named.length);
   for (const row of named) context.sending.add(keyOf(row));
   context.notify(message, (sent) => {
+    context.retry.after = sent ? 0 : context.now + RETRY_AFTER_MS;
     for (const row of named) {
       context.sending.delete(keyOf(row));
       if (sent) markTold(context.db, row);

@@ -81,6 +81,8 @@ describe("repair with no session", () => {
     await expectStatus(call("PUT", `/api/calendar/overrides/${MONDAY}`, { kind: "off" }), 200);
     await expectStatus(call("POST", "/api/calendar/replan-from-now", {}), 200);
     expect(await held()).toEqual(["04 10:00-11:00", "04 14:00-14:45"]);
+    // Placing a plan that already holds again changes nothing.
+    expect(repair.run("@operator")).toMatchObject({ added: 0, moved: 0, removed: 0 });
     // The movable work left the day; what could not move is listed as a conflict.
     expect(spans(await blocksOf(auto))).toEqual(["05 09:00-10:00"]);
     const conflicts = (await readCalendar()).atRisk.filter((item: { kind: string }) => item.kind === "conflict");
@@ -147,6 +149,8 @@ describe("busy time", () => {
     }
     expect((await call("POST", "/api/calendar/time-off", { from: MONDAY, to: "2027-01-03" })).status).toBe(400);
     expect((await call("PATCH", "/api/calendar/busy/busy_none", { title: "y" })).status).toBe(404);
+    const made = await expectStatus(call("POST", "/api/calendar/busy", ok), 201);
+    expect((await call("PATCH", `/api/calendar/busy/${made.busy.id}`, { owner: "user:other", title: "y" })).status).toBe(400);
   });
 
   it("applies the calendar's owner rules, and records a session's writes as its employee's", async () => {

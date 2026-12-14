@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  at, blocksOf, call, emptyCalendar, expectStatus, MONDAY, planned, readCalendar, schedule, sent, setDelivered, settle,
+  at, blocksOf, call, emptyCalendar, expectStatus, MONDAY, planned, readCalendar, sent, setDelivered, settle,
   spans, startCalendar, stopCalendar,
 } from "./placement-harness.js";
 
@@ -16,6 +16,8 @@ beforeEach(() => {
   emptyCalendar(db);
   sent.length = 0;
   setDelivered(true);
+  // Past any wait a failed delivery left behind.
+  vi.setSystemTime(new Date(at(MONDAY, "08:00")));
 });
 
 const state = (todoId: string) => db.prepare(
@@ -85,6 +87,10 @@ describe("warnings", () => {
     expect(sent).toHaveLength(1);
     expect(state(id)).toMatchObject({ toldState: null });
     setDelivered(true);
+    repair.sweep();
+    await settle();
+    expect(sent).toHaveLength(1);
+    vi.setSystemTime(new Date(at(MONDAY, "08:06")));
     repair.sweep();
     await settle();
     repair.sweep();

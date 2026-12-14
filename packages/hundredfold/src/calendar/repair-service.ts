@@ -38,6 +38,7 @@ export class CalendarRepair {
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private readonly sending = new Set<string>();
   private readonly warnings = new Map<string, NodeJS.Immediate>();
+  private readonly retry = { after: 0 };
   private readonly unsubscribe: Array<() => void>;
   private sweeping: NodeJS.Timeout | undefined;
 
@@ -108,7 +109,7 @@ export class CalendarRepair {
 
   private warn(owner: string): void {
     const notify = this.options.notify ?? notifyOperatorChannel;
-    const context = { db: initDb(), config: this.options.config(), now: this.options.now?.() ?? Date.now(), notify, sending: this.sending };
+    const context = { db: initDb(), config: this.options.config(), now: this.options.now?.() ?? Date.now(), notify, sending: this.sending, retry: this.retry };
     sendDeadlineWarnings(context, owner);
   }
 
