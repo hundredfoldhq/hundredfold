@@ -61,9 +61,9 @@ export function ConsoleDetails({ sessionId, className }: { sessionId: string; cl
       role="group"
       aria-label="Console details"
       data-console-details
-      className={cn("m-0 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 px-4 pb-2 pt-3 text-caption1", className)}
+      className={cn("m-0 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 px-4 pb-2 pt-3 text-[length:var(--text-caption1)]", className)}
     >
-      {live ? <ConsoleStatus live={live} className="text-caption1" /> : null}
+      {live ? <ConsoleStatus live={live} /> : null}
       {cwd ? (
         <Field term="Working directory">
           <Folder aria-hidden className="size-3.5 shrink-0" />

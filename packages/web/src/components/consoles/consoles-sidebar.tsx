@@ -20,7 +20,7 @@ export function ConsoleStatus({ live, className }: { live: ConsoleLive | undefin
     ? "text-[var(--system-green)]"
     : live.state === "exited" && live.code !== 0 ? "text-[var(--system-red)]" : "text-[var(--text-tertiary)]"
   return (
-    <span data-console-status={live.state} className={cn("inline-flex items-center gap-1 whitespace-nowrap text-caption2 font-[var(--weight-medium)]", tone, className)}>
+    <span data-console-status={live.state} className={cn("inline-flex items-center gap-1 whitespace-nowrap text-[length:var(--text-caption2)] font-[var(--weight-medium)]", tone, className)}>
       <span aria-hidden className="size-1.5 rounded-full bg-current" />
       {label}
     </span>
@@ -56,8 +56,8 @@ function ConsoleRow({ session, host, live, current, onOpen }: {
         <SquareTerminal className="size-4" />
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className={cn("truncate text-subheadline text-[var(--text-primary)]", current && "font-[var(--weight-semibold)]")}>{consoleTitle(session)}</span>
-        {command ? <span className="truncate font-[family-name:var(--font-code)] text-caption2 text-[var(--text-tertiary)]">{command}</span> : null}
+        <span className={cn("truncate text-[length:var(--text-subheadline)] text-[var(--text-primary)]", current && "font-[var(--weight-semibold)]")}>{consoleTitle(session)}</span>
+        {command ? <span className="truncate font-[family-name:var(--font-code)] text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">{command}</span> : null}
       </span>
       <ConsoleStatus live={live} className="shrink-0" />
     </button>
@@ -98,7 +98,7 @@ export function ConsolesSidebar({ onOpenBeside }: { onOpenBeside?: (sessionId: s
   return (
     <aside aria-label="Consoles" data-consoles-sidebar className="flex h-full min-w-0 flex-col">
       <div className="flex flex-wrap items-center gap-2 px-4 pb-2 pt-3">
-        <h2 className="flex-1 text-headline font-[var(--weight-semibold)] text-[var(--text-primary)]">Consoles</h2>
+        <h2 className="flex-1 text-[length:var(--text-headline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">Consoles</h2>
         <NewConsoleMenu hosts={hosts} onOpen={open} onOpenBeside={onOpenBeside} />
       </div>
       <label className="mx-3 mb-2 flex h-9 items-center gap-2 rounded-lg bg-[var(--fill-tertiary)] px-2.5 text-[var(--text-tertiary)] focus-within:outline focus-within:outline-2 focus-within:outline-[var(--accent)]">
@@ -111,13 +111,13 @@ export function ConsolesSidebar({ onOpenBeside }: { onOpenBeside?: (sessionId: s
           placeholder="Search consoles"
           autoComplete="off"
           spellCheck={false}
-          className="min-w-0 flex-1 bg-transparent text-subheadline text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)]"
+          className="min-w-0 flex-1 bg-transparent text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)]"
         />
       </label>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {sections.map((section) => (
           <section key={section.hostId} aria-label={section.label} data-console-host={section.hostId} className="pb-2">
-            <h3 className="flex items-center gap-2 px-2 pb-1 pt-2 text-caption2 font-[var(--weight-medium)] text-[var(--text-tertiary)]">
+            <h3 className="flex items-center gap-2 px-2 pb-1 pt-2 text-[length:var(--text-caption2)] font-[var(--weight-medium)] text-[var(--text-tertiary)]">
               <span className="truncate">{section.label}</span>
               <span className="ml-auto tabular-nums text-[var(--text-quaternary)]">{section.consoles.length}</span>
             </h3>
@@ -134,7 +134,7 @@ export function ConsolesSidebar({ onOpenBeside }: { onOpenBeside?: (sessionId: s
           </section>
         ))}
         {empty ? (
-          <p className="px-2 pt-2 text-footnote text-[var(--text-tertiary)]">
+          <p className="px-2 pt-2 text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
             {searching
               ? "No consoles match."
               : hostList && !hostList.enabled

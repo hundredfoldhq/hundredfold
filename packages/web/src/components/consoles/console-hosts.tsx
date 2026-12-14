@@ -47,9 +47,9 @@ function HostItem({ host, beside, onPick }: { host: TerminalHostWire; beside?: b
     <DropdownMenuItem className={cn(SESSION_MENU_ITEM_CLASS, "items-start")} onClick={() => onPick(host)}>
       <Icon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
       <span className="min-w-0">
-        <span className="block truncate text-subheadline">{host.label}</span>
+        <span className="block truncate text-[length:var(--text-subheadline)]">{host.label}</span>
         {host.detail && !beside ? (
-          <span className="block truncate text-caption2 text-[var(--text-tertiary)]">{host.detail}</span>
+          <span className="block truncate text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">{host.detail}</span>
         ) : null}
       </span>
     </DropdownMenuItem>
@@ -93,7 +93,7 @@ export function NewConsoleMenu({
             disabled={createTerminal.isPending || hosts.length === 0}
             data-new-console
             className={cn(
-              "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-footnote font-[var(--weight-medium)]",
+              "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[length:var(--text-footnote)] font-[var(--weight-medium)]",
               "bg-[var(--fill-tertiary)] text-[var(--text-primary)] transition-colors hover:bg-[var(--fill-secondary)] disabled:opacity-50",
             )}
           >
@@ -102,18 +102,18 @@ export function NewConsoleMenu({
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className={cn(SESSION_MENU_CONTENT_CLASS, "w-64")}>
-          <DropdownMenuLabel className="text-caption2 text-[var(--text-tertiary)]">Open a console on</DropdownMenuLabel>
+          <DropdownMenuLabel className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">Open a console on</DropdownMenuLabel>
           {hosts.map((host) => <HostItem key={host.id} host={host} onPick={(h) => open(h, false)} />)}
           {onOpenBeside ? (
             <>
               <DropdownMenuSeparator className={SESSION_MENU_SEPARATOR_CLASS} />
-              <DropdownMenuLabel className="text-caption2 text-[var(--text-tertiary)]">Open beside the current chat</DropdownMenuLabel>
+              <DropdownMenuLabel className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">Open beside the current chat</DropdownMenuLabel>
               {hosts.map((host) => <HostItem key={host.id} host={host} beside onPick={(h) => open(h, true)} />)}
             </>
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
-      {error ? <p role="alert" className="basis-full text-caption2 text-[var(--system-red)]">{error}</p> : null}
+      {error ? <p role="alert" className="basis-full text-[length:var(--text-caption2)] text-[var(--system-red)]">{error}</p> : null}
     </>
   )
 }

@@ -48,7 +48,7 @@ function Key({ label, pressed, onPress, wide, children }: {
       onClick={onPress}
       style={TARGET}
       className={cn(
-        "inline-flex items-center justify-center rounded-lg font-[family-name:var(--font-code)] text-footnote font-[var(--weight-semibold)] active:scale-[0.97]",
+        "inline-flex items-center justify-center rounded-lg font-[family-name:var(--font-code)] text-[length:var(--text-footnote)] font-[var(--weight-semibold)] active:scale-[0.97]",
         pressed ? "bg-[var(--accent)] text-[var(--accent-contrast)]" : "bg-[var(--fill-secondary)] text-[var(--text-primary)]",
         wide && "col-span-2",
       )}
@@ -93,12 +93,12 @@ export function PhoneConsole({ sessionId, title, onBack }: { sessionId: string; 
           aria-label="Back to Consoles"
           onClick={onBack}
           style={TARGET}
-          className="inline-flex shrink-0 items-center rounded-lg pr-2 text-body text-[var(--accent)]"
+          className="inline-flex shrink-0 items-center rounded-lg pr-2 text-[length:var(--text-body)] text-[var(--accent)]"
         >
           <ChevronLeft aria-hidden className="size-5" />
           <span aria-hidden>Consoles</span>
         </button>
-        <h1 className="min-w-0 flex-1 truncate pr-12 text-center text-headline font-[var(--weight-semibold)] text-[var(--text-primary)]">{title}</h1>
+        <h1 className="min-w-0 flex-1 truncate pr-12 text-center text-[length:var(--text-headline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">{title}</h1>
       </header>
       <ConsoleDetails sessionId={sessionId} className="border-b border-[var(--separator)] px-4 pb-2 pt-1" />
       <div className="mx-3 mt-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl [--cli-terminal-top-inset:0.5rem]">
@@ -115,7 +115,7 @@ export function PhoneConsole({ sessionId, title, onBack }: { sessionId: string; 
             setLine("")
           }}
         >
-          <span aria-hidden className="font-[family-name:var(--font-code)] text-footnote font-[var(--weight-semibold)] text-[var(--accent)]">$</span>
+          <span aria-hidden className="font-[family-name:var(--font-code)] text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--accent)]">$</span>
           <input
             value={line}
             onChange={(event) => type(event.target.value, event.target.selectionStart)}
@@ -126,7 +126,7 @@ export function PhoneConsole({ sessionId, title, onBack }: { sessionId: string; 
             enterKeyHint="send"
             aria-label="Type into the console"
             placeholder={ctrl ? "Ctrl + the next key" : "Type a command"}
-            className="min-h-11 min-w-0 flex-1 bg-transparent font-[family-name:var(--font-code)] text-subheadline text-[var(--text-primary)] outline-none placeholder:font-[family-name:var(--font-ui)] placeholder:text-[var(--text-tertiary)]"
+            className="min-h-11 min-w-0 flex-1 bg-transparent font-[family-name:var(--font-code)] text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none placeholder:font-[family-name:var(--font-ui)] placeholder:text-[var(--text-tertiary)]"
           />
           <button type="submit" aria-label="Run" style={TARGET} className="grid shrink-0 place-items-center rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] active:scale-[0.97]">
             <CornerDownLeft aria-hidden className="size-4" />
