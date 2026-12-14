@@ -29,7 +29,7 @@ describe("a decision being answered by voice", () => {
   it("keeps the choice it was sent with, and says who answered", () => {
     const state = after(
       { type: "decision", decisionId: ID, phase: "confirm", question: "Which?", choice: CHOICE },
-      { type: "decision", decisionId: ID, phase: "idle", question: "Which?", resolved: "answered", by: "operator" },
+      { type: "decision", decisionId: ID, phase: "idle", question: "Which?", choice: CHOICE, resolved: "answered", by: "operator" },
     )
     expect(state.decision).toEqual({ decisionId: ID, phase: "answered", question: "Which?", choice: CHOICE, by: "operator" })
   })
@@ -38,7 +38,7 @@ describe("a decision being answered by voice", () => {
     expect(after(
       { type: "decision", decisionId: ID, phase: "confirm", question: "Which?", choice: CHOICE },
       { type: "decision", decisionId: ID, phase: "idle", question: "Which?", resolved: "answered", by: "Dana" },
-    ).decision).toMatchObject({ phase: "answered", by: "Dana" })
+    ).decision).toEqual({ decisionId: ID, phase: "answered", question: "Which?", choice: null, by: "Dana" })
     expect(after(
       { type: "decision", decisionId: ID, phase: "listening", question: "Which?" },
       { type: "decision", decisionId: ID, phase: "idle", question: "Which?", resolved: "withdrawn" },

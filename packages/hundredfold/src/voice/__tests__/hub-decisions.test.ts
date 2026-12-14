@@ -241,9 +241,14 @@ describe("a decision asked in a call", () => {
     // Nothing asked yet.
     reply(attachment, ID, "yes");
     await ask(h);
-    // Listening, not confirming.
+    // Listening, not confirming: a stale Yes or Cancel tap changes nothing, and the call still takes the next answer.
     reply(attachment, ID, "yes");
+    reply(attachment, ID, "cancel");
+    await settle();
+    expect(phases(socket)).toEqual(["listening"]);
+    expect(h.answers).toEqual([]);
     await h.say(attachment, "two");
+    expect(phases(socket)).toEqual(["listening", "confirm"]);
     const spoken = h.tts.calls.length;
     // The confirmation is for another decision.
     reply(attachment, "dec_00000000ffff", "yes");

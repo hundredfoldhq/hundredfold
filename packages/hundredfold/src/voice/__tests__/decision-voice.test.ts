@@ -272,10 +272,14 @@ describe("a call's decision state", () => {
   it("ignores a reply that is not for the pending confirmation", () => {
     const { call, said, frames, answers } = harness();
     const before = { said: [...said], frames: [...frames] };
-    // Listening, not confirming.
+    // Listening, not confirming: a stale Yes or Cancel tap changes nothing, and the call still takes the next answer.
     call.reply(VIEW.id, "yes");
+    call.reply(VIEW.id, "cancel");
+    expect({ said, frames }).toEqual(before);
+    expect(answers).toEqual([]);
     // Another decision.
     call.hear("two");
+    expect(frames.at(-1)).toMatchObject({ phase: "confirm" });
     const confirming = { said: [...said], frames: [...frames] };
     call.reply("dec_00000000ffff", "yes");
     expect(answers).toEqual([]);

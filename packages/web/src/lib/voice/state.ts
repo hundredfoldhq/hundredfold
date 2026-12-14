@@ -239,7 +239,7 @@ function onDecision(state: VoiceUiState, f: FrameOf<"decision">): VoiceUiState {
   // Only the decision on screen is ended by its own idle frame: a late one for an earlier decision changes nothing.
   if (state.decision && state.decision.decisionId !== f.decisionId) return state
   if (!f.resolved) return { ...state, decision: null }
-  return { ...state, decision: decisionUi(f, f.resolved, state.decision?.choice ?? f.choice ?? null) }
+  return { ...state, decision: decisionUi(f, f.resolved, f.choice ?? null) }
 }
 
 const FRAME_HANDLERS: FrameHandlers = {
