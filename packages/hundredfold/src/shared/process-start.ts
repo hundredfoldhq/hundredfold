@@ -110,7 +110,27 @@ export function isLostConversationFailure(error: string, id: string | undefined)
   return /^\S+ has no conversation (\S+) to resume$/.exec(error)?.[1] === id;
 }
 
-/** Whether `error` says the conversation `id` is gone, in either of the ways an engine reports it. */
+/**
+ * The failure an adapter reports when the engine will not resume conversation
+ * `id` because it was started while signed in to another account (Claude Code's
+ * "This session belongs to another account"). The conversation still exists,
+ * but only under that account: carrying it over would share its history with
+ * the account signed in now, which is not the gateway's decision to make. So it
+ * is treated as a conversation this session can no longer resume.
+ */
+export function conversationOnAnotherAccountFailure(engine: string, id: string): string {
+  return `${engine} conversation ${id} belongs to another account`;
+}
+
+/** Whether `error` is {@link conversationOnAnotherAccountFailure} for the conversation `id`. */
+export function isConversationOnAnotherAccount(error: string, id: string | undefined): boolean {
+  if (!id) return false;
+  return /^\S+ conversation (\S+) belongs to another account$/.exec(error)?.[1] === id;
+}
+
+/** Whether `error` says the conversation `id` cannot be resumed, in any of the ways an engine reports it. */
 export function isLostConversationError(error: string, id: string | undefined): boolean {
-  return isLostConversationFailure(error, id) || (isProcessStartFailure(error) && isMissingConversationOutput(error, id));
+  return isLostConversationFailure(error, id)
+    || isConversationOnAnotherAccount(error, id)
+    || (isProcessStartFailure(error) && isMissingConversationOutput(error, id));
 }
