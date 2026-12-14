@@ -6,6 +6,7 @@ import type { WorkItemFullWire, WorkItemRunWire } from "@/lib/api"
 import { AREAS } from "@/contrib/types"
 import { contributeProbes, describeHostedArea } from "@/contrib/__tests__/hosted-area"
 import TaskPage from "../task-page/task-page"
+import { openTaskTab } from "./fixtures/task-wire"
 
 /* The task page hosts `todo.detail.sections`. Contributed sections
  * close the document, after the app's own sections and before the properties
@@ -67,8 +68,7 @@ const ITEM = {
   closedAt: null,
 } as unknown as WorkItemFullWire
 
-/** The contributed area is anchored after Runs, and a Todo nobody has attempted
- *  renders no Runs section to sit after — so the fixture carries one attempt. */
+/** One attempt, so the page has history on its Activity tab beside the contributed section on Overview. */
 const RUN = {
   id: "wir_000000000001",
   workItemId: "TSK-12",
@@ -113,7 +113,7 @@ describeHostedArea("the task page", {
   area: AREAS.todoDetailSections,
   variant: "pane",
   renderHost: renderTaskPage,
-  findHostContent: async () => screen.findByTestId("task-subtasks"),
+  findHostContent: async () => screen.findByTestId("task-body"),
 })
 
 let dispose: (() => void) | null = null
@@ -123,19 +123,17 @@ afterEach(() => {
   dispose = null
 })
 
-it("puts a contributed section in the page body, after Sub-tasks and before Activity", async () => {
+it("puts a contributed section on Overview, after the description", async () => {
   dispose = contributeProbes(AREAS.todoDetailSections, [{ id: "widget" }])
 
   await renderTaskPage()
 
   const contributed = screen.getByTestId("probe-widget")
-  const subtasks = await screen.findByTestId("task-subtasks")
-  const activity = await screen.findByTestId("task-activity")
+  const body = screen.getByTestId("task-body")
+  expect(screen.getByTestId("task-tab-overview").contains(contributed)).toBe(true)
+  expect(body.compareDocumentPosition(contributed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
-  expect(contributed.closest("main")).toBe(subtasks.closest("main"))
-  expect(subtasks.compareDocumentPosition(contributed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  expect(contributed.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  // Activity closes the document: nothing renders after it inside <main>.
-  expect(activity.parentElement?.tagName).toBe("MAIN")
-  expect(activity.nextElementSibling).toBeNull()
+  // It belongs to Overview: the other tabs do not carry it.
+  await openTaskTab("Activity")
+  expect(screen.queryByTestId("probe-widget")).toBeNull()
 })

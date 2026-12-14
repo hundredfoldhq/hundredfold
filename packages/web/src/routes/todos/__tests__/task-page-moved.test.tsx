@@ -6,6 +6,7 @@ import type { WorkItemFullWire, WorkItemTreeNodeWire } from "@/lib/api"
 import type { BoardRole } from "@/lib/accounts-api"
 import TaskPage from "../task-page/task-page"
 import "@/test/preload-menus"
+import { openTaskTab } from "./fixtures/task-wire"
 
 type Principal = { kind: "operator" } | { kind: "member"; user: { id: string; email: string; displayName: string }; boards: { department: string; role: BoardRole }[] }
 let principal: Principal = { kind: "operator" }
@@ -118,12 +119,15 @@ describe("a member's Todo that left their boards", () => {
     principal = member({ department: "design", role: "collaborator" })
     setup(moved(), [full("PLT-2", { parentId: "PLT-1", department: "design", createdBy: "user:me", movedToAnotherBoard: true })])
     expect((await screen.findByTestId("task-moved-label")).textContent).toBe(MOVED)
-    expect(await screen.findByTestId("task-composer")).toBeTruthy()
-    await waitFor(() => expect(screen.queryByTestId("subtask-row-PLT-2")).toBeTruthy())
-    for (const id of ["task-mark-done", "subtask-add", "task-title-edit"]) expect(screen.queryByTestId(id), id).toBeNull()
+    for (const id of ["task-mark-done", "task-title-edit"]) expect(screen.queryByTestId(id), id).toBeNull()
     expect(screen.getByTestId("rail-priority").closest("button")).toBeNull()
     // The board it left is not offered as where it is, and "visible to this board" would be untrue of it.
     expect(screen.queryByTestId("task-visibility-hint")).toBeNull()
+    await openTaskTab("Sub-tasks")
+    await waitFor(() => expect(screen.queryByTestId("subtask-row-PLT-2")).toBeTruthy())
+    expect(screen.queryByTestId("subtask-add")).toBeNull()
+    await openTaskTab("Comments")
+    expect(await screen.findByTestId("task-composer")).toBeTruthy()
     expect(screen.queryByTestId("composer-visibility-hint")).toBeNull()
     expect(document.body.textContent).not.toMatch(/Platform board|moved to platform/i)
   })
@@ -140,14 +144,16 @@ describe("a member's Todo that left their boards", () => {
     principal = member({ department: "design", role: "viewer" })
     setup(moved({ memberCanComment: false }))
     expect((await screen.findByTestId("task-moved-label")).textContent).toBe(MOVED)
-    expect(screen.queryByTestId("task-composer")).toBeNull()
     expect(screen.queryByTestId("task-mark-done")).toBeNull()
+    await openTaskTab("Comments")
+    expect(screen.queryByTestId("task-composer")).toBeNull()
   })
 
   it("comments by what the gateway says their role on the board they filed it on allows, whatever else they hold", async () => {
     principal = member({ department: "design", role: "viewer" }, { department: "platform", role: "owner" })
     setup(moved({ memberCanComment: false }))
     await screen.findByTestId("task-moved-label")
+    await openTaskTab("Comments")
     expect(screen.queryByTestId("task-composer")).toBeNull()
   })
 
@@ -164,6 +170,7 @@ describe("the members-can-read hint", () => {
     principal = member({ department: "platform", role: "collaborator" })
     setup(full("PLT-1"))
     expect((await screen.findByTestId("task-visibility-hint")).textContent).toBe(HINT)
+    await openTaskTab("Comments")
     expect((await screen.findByTestId("composer-visibility-hint")).textContent).toBe(HINT)
     expect(screen.queryByRole("dialog")).toBeNull()
   })
@@ -173,11 +180,13 @@ describe("the members-can-read hint", () => {
     getBoardRoster.mockResolvedValue({ members: [{ userId: "me", displayName: "Mia Member", email: "m@example.test", initials: "MM", role: "viewer" }], invites: [] })
     const first = setup(full("PLT-1", { createdBy: "operator" }))
     expect((await screen.findByTestId("task-visibility-hint")).textContent).toBe(HINT)
+    await openTaskTab("Comments")
     expect((await screen.findByTestId("composer-visibility-hint")).textContent).toBe(HINT)
     expect(getBoardRoster).toHaveBeenCalledWith("platform")
     first.unmount()
     getBoardRoster.mockResolvedValue({ members: [], invites: [] })
     setup(full("PLT-1", { createdBy: "operator" }))
+    await openTaskTab("Comments")
     await screen.findByTestId("task-composer")
     await waitFor(() => expect(getBoardRoster).toHaveBeenCalledTimes(2))
     expect(screen.queryByTestId("task-visibility-hint")).toBeNull()
@@ -269,6 +278,7 @@ describe("the operator assigning or moving a Todo a member created", () => {
   it("is told for a sub-task too, since its root is the member's", async () => {
     principal = { kind: "operator" }
     setup(full("PLT-1"), [full("PLT-2", { parentId: "PLT-1", createdBy: "operator" })])
+    await openTaskTab("Sub-tasks")
     const row = await screen.findByTestId("subtask-row-PLT-2")
     fireEvent.mouseEnter(row)
     fireEvent.click(within(row).getByLabelText(/assign/i))
@@ -280,6 +290,7 @@ describe("the operator assigning or moving a Todo a member created", () => {
     principal = { kind: "operator" }
     const first = setup(full("PLT-1", { department: null }))
     await waitFor(() => expect(screen.getByTestId("task-creator-hint").textContent).toBe("Visible to Mia Member, who created it"))
+    await openTaskTab("Comments")
     expect(screen.getByTestId("composer-creator-hint").textContent).toBe("Visible to Mia Member, who created it")
     expect(screen.queryByTestId("task-visibility-hint")).toBeNull() // the company board has no members of its own
     first.unmount()

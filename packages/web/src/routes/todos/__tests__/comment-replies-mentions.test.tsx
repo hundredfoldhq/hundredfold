@@ -28,7 +28,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 })
 vi.mock("@/routes/settings-provider", () => ({ useSettings: () => ({ settings: { employeeOverrides: {} } }) }))
 
-import { ActivitySection } from "../task-page/activity"
+import { CommentsSection } from "../task-page/activity"
 
 const item = {
   id: "TSK-12", version: 1, title: "Item", body: null, status: "executing", department: null,
@@ -58,7 +58,7 @@ function renderThread(comments: WorkItemCommentWire[], mentionRoot?: MentionRoot
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <ActivitySection detail={detail} byName={withMentionRootByName(roster, mentionRoot)} mobile={false} announce={vi.fn()} />
+      <CommentsSection detail={detail} byName={withMentionRootByName(roster, mentionRoot)} mobile={false} announce={vi.fn()} />
     </QueryClientProvider>,
   )
 }

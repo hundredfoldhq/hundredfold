@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemAttachmentWire, WorkItemDetailWire, WorkItemFullWire, WorkItemTreeNodeWire } from "@/lib/api"
 import TaskPage from "../task-page/task-page"
+import { openTaskTab } from "./fixtures/task-wire"
 
 /* The whole Todo detail view takes a file drag, and every file in a
  * drop is its own upload: one refusal reports itself by name and the rest of
@@ -133,9 +134,10 @@ function renderTask() {
   )
 }
 
-/** The loaded page — the skeleton is not a drop target — and its scroll body. */
+/** The loaded page on its Files tab — the skeleton is not a drop target — and its scroll body. */
 async function mountedTask(): Promise<HTMLElement> {
   renderTask()
+  await openTaskTab("Files")
   await screen.findByTestId("task-attachments")
   return screen.getByTestId("task-page-scroll")
 }
@@ -222,8 +224,9 @@ describe("dropping files on the Todo detail view", () => {
     expect(callouts[0].textContent).toBe("Couldn't attach b.pdf")
   })
 
-  it("takes a drop from the Activity feed and from the properties rail", async () => {
+  it("takes a drop on another tab, Activity, and on the properties rail", async () => {
     await mountedTask()
+    await openTaskTab("Activity")
 
     fireDrag(screen.getByTestId("task-activity"), "drop", fileTransfer([pdf("activity.pdf")]))
     await waitFor(() => expect(uploadWorkItemAttachment).toHaveBeenCalledTimes(1))

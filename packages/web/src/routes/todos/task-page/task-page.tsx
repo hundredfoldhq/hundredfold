@@ -41,16 +41,23 @@ import { LazySubBoardDialog } from "../board/sub-board-dialog-lazy"
 import { useSubTaskMutations } from "./use-subtask-mutations"
 import { AttachmentDropSurface, AttachmentsSection } from "./attachments"
 import { useTaskAttachments } from "./use-task-attachments"
-import { ActivitySection } from "./activity"
+import { CommentsSection } from "./activity"
+import { HistorySection, useHistory } from "./history"
+import { SessionTreePanel } from "./session-tree"
+import { TodoDetachProvider } from "./todo-detach"
+import { TaskTabs, type TaskTabCounts, type TaskTabId } from "./task-tabs"
+import { RAIL_FOLD_WIDTH, usePaneWidth } from "./use-pane-width"
+import { hasComposerFocusRequest, onComposerFocusRequest } from "./composer-focus"
 import { TaskEmpty, TaskPageSkeleton } from "./task-page-fallbacks"
 import { Button } from "@/components/ui/button"
 import { Slot } from "@/contrib/slot"
 import { AREAS } from "@/contrib/types"
 
-/* Variant A reads like a work document: the editable spine is always present,
- * with a persistent property rail on wide screens and the same properties
- * following the document on mobile. The URL is still the Todo, and back
- * restores the list/board scroll position. */
+/* Todo detail (spec 014 US3): the title and chips, then one tab row (Overview ·
+ * Comments · Activity · Sub-tasks · Sessions · Files), beside a rail of
+ * properties only. Under 720px of pane width, and on a phone, the rail folds
+ * into the top of Overview. The URL is still the Todo, and back restores the
+ * list/board scroll position. */
 
 interface TaskRouteState {
   fromBoard?: string
@@ -115,6 +122,19 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
 
   // `treeQuery` above is the Todo relations tree; this one is the sessions working it.
   const { tree: sessionTree, hasLiveSession, railSession, idleSession, sessions } = useTodoSessions(id, item)
+
+  // ── The tab row: Overview unless a move into Blocked asked for the composer, which is on Comments ──
+  const [tab, setTab] = useState<TaskTabId>(() => (id && hasComposerFocusRequest(id) ? "comments" : "overview"))
+  const shownId = useRef(id)
+  useEffect(() => {
+    if (shownId.current === id) return
+    shownId.current = id
+    setTab(id && hasComposerFocusRequest(id) ? "comments" : "overview")
+  }, [id])
+  useEffect(() => onComposerFocusRequest((requested) => { if (requested === id) setTab("comments") }), [id])
+  const [paneRef, paneWidth] = usePaneWidth()
+  const narrow = mobile || (paneWidth !== null && paneWidth < RAIL_FOLD_WIDTH)
+  const history = useHistory(detail)
 
   // ── Transient refusal callout — always the gateway's words; renders above the picker sheet, which is where the refusals it reports come from ──
   const [callout, setCallout] = useState<string | null>(null)
@@ -203,6 +223,28 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   // A tab's own close is the way out of it; leaving for the Todos page would take the chat with it.
   const backToTodos = embedded ? undefined : () => navigate("/todos")
 
+  const rail = detail && (
+    <PropsRail
+      detail={detail}
+      byName={byName}
+      departments={departments.data}
+      rowFor={rowFor}
+      railSession={railSession}
+      idleSession={idleSession}
+      sessionTree={sessionTree}
+      dispatchPending={dispatchTodo.isPending}
+      onDispatch={caps.operatorControls ? () => dispatchTodo.mutate() : undefined}
+    />
+  )
+  const subTasks = itemNode?.children ?? []
+  const tabCounts: TaskTabCounts = {
+    comments: detail?.comments?.total ?? detail?.comments?.comments.length,
+    activity: history.length,
+    subtasks: subTasks.length > 0 ? `${subTasks.filter((child) => child.status === "done" || child.status === "cancelled").length}/${subTasks.length}` : undefined,
+    sessions: sessions?.length,
+    files: attachments.files.length,
+  }
+
   // ── Not found / loading ───────────────────────────────────────────────────
   if (!id) {
     return (
@@ -251,6 +293,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
               onOpenAncestor={openTodo}
               onCopyId={copyId}
               mobile={mobile}
+              mobileBackLabel={routeState.returnBack ? "Back" : "Todos"}
               pageSlots={!embedded}
             />
             <div
@@ -277,6 +320,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     <TodoCapabilitiesProvider value={caps}>
       <MemberCreatorProvider value={memberCreator}>
     <SessionDirectoryProvider directory={sessionTree?.directory} detached={sessionTree?.detached}>
+    {/* One detach controller for the rail's holder line (Open / Detach) and the Sessions tab's tree. */}
+    <TodoDetachProvider todoId={id}>
     <TaskFrame embedded={embedded} hideMobileTabBar={mobile}>
       <AttachmentDropSurface className="flex h-full min-h-0 flex-col" onUpload={(files) => caps.attach && attachments.upload.mutate(files)}>
         <div ref={scrollRef} className={scrollClass} data-scrollable data-testid="task-page-scroll">
@@ -291,15 +336,17 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
             onOpenAncestor={openTodo}
             onCopyId={copyId}
             mobile={mobile}
+            mobileBackLabel={routeState.returnBack ? "Back" : "Todos"}
             pageSlots={!embedded}
           />
 
           <div
+            ref={paneRef}
             data-testid="task-page-grid"
             className={
               mobile
-                ? "flex flex-col px-4 pb-[calc(96px+var(--safe-bottom,0px))] pt-1.5"
-                : "mx-auto grid w-full max-w-[1080px] grid-cols-1 gap-x-9 px-6 pb-8 pt-2 @2xl:px-10 @4xl:grid-cols-[minmax(0,1fr)_260px]"
+                ? `flex flex-col px-4 pt-1.5 ${tab === "comments" && caps.comment ? "pb-[calc(96px+var(--safe-bottom,0px))]" : "pb-[calc(24px+var(--safe-bottom,0px))]"}`
+                : `mx-auto w-full max-w-[1080px] px-6 pb-8 pt-2 @2xl:px-10 ${narrow ? "" : "grid grid-cols-[minmax(0,1fr)_260px] gap-x-9"}`
             }
           >
             <main className="min-w-0">
@@ -344,91 +391,78 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                 <MemberCloseControl status={detail.workItem.status} openChildren={closeGate.openChildren} onSet={pickers.transitionTo} />
               )}
 
-              <div
-                className="-mx-2 mt-7 rounded-[10px] px-2 py-1.5 transition-colors hover:bg-[var(--fill-quaternary)] focus-within:bg-[var(--fill-quaternary)]"
-                data-testid="task-body"
-              >
-                {item && (
-                  <BodyEditor
-                    body={item.body}
-                    editable={caps.edit}
-                    isDark={isDark}
-                    onCommit={(markdown) => pickers.patchField({ body: markdown })}
-                  />
-                )}
-              </div>
-
-              {item && (
-                <>
-                  <AttachmentsSection
-                    attachments={attachments.files}
-                    onUpload={(files) => attachments.upload.mutate(files)}
-                    onRemove={(attachment) => attachments.remove.mutate(attachment)}
-                  />
-                  <SubTasksSection
-                    node={itemNode}
-                    parentDepth={item.depth ?? 0}
-                    employees={org.data?.employees ?? []}
-                    byName={byName}
-                    mobile={mobile}
-                    onOpenChild={openTodo}
-                    onChildStatus={(childId, status, cascade) => runConfirmingCascade(cascade, childId, status, () => childStatus.mutate({ childId, status, cascade }))}
-                    onChildAssign={(childId, assignee) => childAssign.mutate({ childId, assignee })}
-                    onAddSubTask={(nextTitle) => addSubTask.mutate(nextTitle)}
-                    onViewBoard={subBoard.show}
-                  />
-                  {subBoard.open && <LazySubBoardDialog rootId={item.id} onClose={subBoard.hide} closeOnOpenTodo={embedded} />}
-                </>
-              )}
-
-              {/* Contributed sections close the document, after the app's own
-                  sections and before the properties rail and Activity — the
-                  same reading order a reviewer already walks. */}
-              {!embedded && <Slot area={AREAS.todoDetailSections} variant="pane" className="mt-8 flex flex-col gap-4" />}
-
-              {mobile && detail && (
-                <div className="mt-8 border-t border-[var(--separator)] pt-5">
-                  <PropsRail
-                    detail={detail}
-                    byName={byName}
-                    departments={departments.data}
-                    rowFor={rowFor}
-                    railSession={railSession}
-                    idleSession={idleSession}
-                    sessionTree={sessionTree}
-                    dispatchPending={dispatchTodo.isPending}
-                    onDispatch={caps.operatorControls ? () => dispatchTodo.mutate() : undefined}
-                  />
-                </div>
-              )}
-
-              {detail && (
-                <ActivitySection
-                  detail={detail}
-                  byName={withMentionRootByName(byName, org.data?.virtualRoot)}
+              {detail && item && (
+                <TaskTabs
+                  value={tab}
+                  onChange={setTab}
                   mobile={mobile}
-                  isDark={isDark}
-                  announce={announce}
-                  visibleToMembers={visibleToMembers}
-                  creatorReader={creatorReader}
+                  counts={tabCounts}
+                  panels={{
+                    overview: () => (
+                      <>
+                        {/* A narrow pane has no room beside the tabs: the properties lead Overview instead. */}
+                        {narrow && <div className="mb-5 border-b border-[var(--separator)] pb-5">{rail}</div>}
+                        <div
+                          className="-mx-2 mt-4 rounded-[10px] px-2 py-1.5 transition-colors hover:bg-[var(--fill-quaternary)] focus-within:bg-[var(--fill-quaternary)]"
+                          data-testid="task-body"
+                        >
+                          <BodyEditor
+                            body={item.body}
+                            editable={caps.edit}
+                            isDark={isDark}
+                            onCommit={(markdown) => pickers.patchField({ body: markdown })}
+                          />
+                        </div>
+                        {/* Contributed sections close the document, after the app's own. */}
+                        {!embedded && <Slot area={AREAS.todoDetailSections} variant="pane" className="mt-8 flex flex-col gap-4" />}
+                      </>
+                    ),
+                    comments: () => (
+                      <CommentsSection
+                        detail={detail}
+                        byName={withMentionRootByName(byName, org.data?.virtualRoot)}
+                        mobile={mobile}
+                        isDark={isDark}
+                        announce={announce}
+                        visibleToMembers={visibleToMembers}
+                        creatorReader={creatorReader}
+                      />
+                    ),
+                    activity: () => <HistorySection entries={history} byName={byName} isDark={isDark} />,
+                    subtasks: () => (
+                      <SubTasksSection
+                        node={itemNode}
+                        parentDepth={item.depth ?? 0}
+                        employees={org.data?.employees ?? []}
+                        byName={byName}
+                        mobile={mobile}
+                        onOpenChild={openTodo}
+                        onChildStatus={(childId, status, cascade) => runConfirmingCascade(cascade, childId, status, () => childStatus.mutate({ childId, status, cascade }))}
+                        onChildAssign={(childId, assignee) => childAssign.mutate({ childId, assignee })}
+                        onAddSubTask={(nextTitle) => addSubTask.mutate(nextTitle)}
+                        onViewBoard={subBoard.show}
+                      />
+                    ),
+                    sessions: () => (sessionTree && (sessionTree.roots.length > 0 || (sessionTree.detached?.length ?? 0) > 0)
+                      ? <div className="pt-3"><SessionTreePanel tree={sessionTree} byName={byName} todoId={item.id} /></div>
+                      : <p className="py-4 text-[13px] text-[var(--text-tertiary)]" data-testid="task-sessions-empty">No session has worked on this yet.</p>),
+                    files: () => (
+                      <div className="pt-2">
+                        <AttachmentsSection
+                          attachments={attachments.files}
+                          onUpload={(files) => attachments.upload.mutate(files)}
+                          onRemove={(attachment) => attachments.remove.mutate(attachment)}
+                        />
+                      </div>
+                    ),
+                  }}
                 />
               )}
+              {item && subBoard.open && <LazySubBoardDialog rootId={item.id} onClose={subBoard.hide} closeOnOpenTodo={embedded} />}
             </main>
 
-            {!mobile && detail && (
-              <aside className="min-w-0 pt-1 @4xl:sticky @4xl:top-3 @4xl:self-start">
-                <PropsRail
-                  detail={detail}
-                  byName={byName}
-                  departments={departments.data}
-                  rowFor={rowFor}
-                  railSession={railSession}
-                  idleSession={idleSession}
-                  sessionTree={sessionTree}
-                  dispatchPending={dispatchTodo.isPending}
-                  onDispatch={caps.operatorControls ? () => dispatchTodo.mutate() : undefined}
-                />
-              </aside>
+            {!narrow && rail && (
+              <aside className="min-w-0 pt-1 sticky top-3 self-start">{rail}</aside>
             )}
           </div>
         </div>
@@ -446,6 +480,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
         </div>
       )}
     </TaskFrame>
+    </TodoDetachProvider>
     </SessionDirectoryProvider>
       </MemberCreatorProvider>
     </TodoCapabilitiesProvider>

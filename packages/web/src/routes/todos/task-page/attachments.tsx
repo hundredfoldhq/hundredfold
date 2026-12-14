@@ -9,16 +9,14 @@ import { FileDropOverlay } from "@/components/ui/file-drop-overlay"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import { AttachmentTile, isImageMime, useAttachmentPreview } from "./attachment-preview"
 
-/* Todos v2 — attachments are one quiet action under the description, not a
- * titled section: a paperclip that opens the picker, and whatever is already
+/* The Files tab: a paperclip that opens the picker, and whatever is already
  * attached riding beside it as chips. Previewable files reuse the same dense
- * tile the activity feed renders, so the page speaks one visual language about
+ * tile the Comments tab renders, so the page speaks one visual language about
  * an attachment wherever it appears. Item-level only — comment-level
- * attachments belong to their comment in the feed. */
+ * attachments belong to their comment on the Comments tab. */
 
-/* The other way in: the whole detail surface takes a file drag, so a drop over
- * the description, the sub-tasks, the props rail or the activity feed attaches
- * exactly as the paperclip does. Drags that carry no files — a sub-task
+/* The other way in: the whole detail surface takes a file drag, so a drop on
+ * any tab or on the props rail attaches exactly as the paperclip does. Drags that carry no files — a sub-task
  * reorder, a board card — pass straight through to whoever owns them. */
 
 export function AttachmentDropSurface({
