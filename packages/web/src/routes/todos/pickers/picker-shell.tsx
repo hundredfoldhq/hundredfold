@@ -74,6 +74,14 @@ function useDismissOutside(containerRef: React.RefObject<HTMLElement | null>, on
   }, [containerRef, onClose])
 }
 
+/** The right edge a popover under `el` can be drawn to: its nearest ancestor that clips, else the window's. */
+function clippingRight(el: HTMLElement): number {
+  for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+    if (getComputedStyle(node).overflowX !== "visible") return Math.min(node.getBoundingClientRect().right, window.innerWidth)
+  }
+  return window.innerWidth
+}
+
 export function PickerPopover({
   onClose,
   currentIndex = 0,
@@ -94,6 +102,7 @@ export function PickerPopover({
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [shift, setShift] = useState(0)
+  const [shiftLeft, setShiftLeft] = useState(0)
   usePickerKeyboard(ref, onClose)
   useDismissOutside(ref, onClose)
 
@@ -104,6 +113,8 @@ export function PickerPopover({
     if (!el) return
     const rect = el.getBoundingClientRect()
     if (rect.height === 0) return // unmeasured layout (jsdom) — keep the law's offsets
+    // A rail near the pane's edge is narrower than the menu: pull it back inside.
+    setShiftLeft(Math.max(0, rect.right - (clippingRight(el) - 8)))
     const overflowBottom = rect.bottom - (window.innerHeight - 8)
     const overflowTop = 8 - rect.top
     if (overflowBottom > 0) setShift(-Math.min(overflowBottom, Math.max(0, rect.top - 8)))
@@ -124,7 +135,7 @@ export function PickerPopover({
       aria-label={label}
       data-testid={testId}
       className="absolute z-30 w-[314px] cursor-default rounded-[var(--radius-md)] bg-overlay p-1.5 shadow-overlay"
-      style={{ top: -7 - currentIndex * ROW_H + shift, left: -6 }}
+      style={{ top: -7 - currentIndex * ROW_H + shift, left: -6 - shiftLeft }}
     >
       {children}
     </div>
