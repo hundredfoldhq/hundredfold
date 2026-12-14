@@ -60,6 +60,16 @@ describe("matching the next utterance to a decision", () => {
     expect(matchUtterance(words, VIEW)).toEqual(expected);
   });
 
+  // Every number said every way: a phrase that works for "two" has to work for "one" and "three" too (the trailing
+  // "one" of "the second one" is also the number in "option one").
+  const NUMBERS: Array<[number, string[]]> = [[1, ["one", "first", "1", "1st"]], [2, ["two", "second", "2", "2nd"]], [3, ["three", "third", "3", "3rd"]]];
+  const FRAMES = ["%", "option %", "number %", "choice %", "the % one", "% one", "option % please", "go with %", "i'll take number %", "let's go with option %", "the %", "% please"];
+  const sayings = NUMBERS.flatMap(([n, names]) => names.flatMap((name) => FRAMES.map((frame): [string, number] => [frame.replace("%", name), n])));
+  it.each(sayings)("%j names option %i", (words, n) => {
+    // "the one" and "one one" style frames that make no sense for an ordinal are still read as the number they hold.
+    expect(matchUtterance(words, VIEW)).toEqual(option(n));
+  });
+
   it("matches nothing when Other is not allowed and the words name no option", () => {
     expect(matchUtterance("ship it on tuesday", CLOSED)).toEqual(NONE);
     expect(matchUtterance("five", CLOSED)).toEqual(NONE);

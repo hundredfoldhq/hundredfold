@@ -53,7 +53,7 @@ const DIGITS = /^(\d{1,2})(?:st|nd|rd|th)?$/;
 
 /** What may come before an option ("I'll go with the") or after it ("one", "please"). */
 const LEAD = /^(?:(?:i will|ill|i would|id|lets|let us|please)\s+)*(?:(?:go with|take|pick|choose|select|do|want)\s+)?(?:the\s+)?/;
-const TAIL = /(?:\s+(?:one|option|please))+$/;
+const TAIL = /\s+(?:one|option|please)$/;
 const NUMBER_FRAME = /^(?:(?:option|number|choice|answer)\s+)?(\S+)$/;
 
 function numberOf(word: string): number | null {
@@ -62,20 +62,37 @@ function numberOf(word: string): number | null {
   return NUMBER_WORDS[word] ?? null;
 }
 
+/**
+ * What an utterance may be once the words around an option are taken off: as said, without what leads it ("I'll go with
+ * the"), and then without what trails it ("one", "please"), a word at a time. Each stage is read, since the trailing
+ * "one" of "the second one" is also the number in "option one".
+ */
+function readings(spoken: string): string[] {
+  const led = spoken.replace(LEAD, "");
+  const stages = [spoken, led];
+  for (let rest = led; TAIL.test(rest); ) {
+    rest = rest.replace(TAIL, "");
+    stages.push(rest);
+  }
+  return stages;
+}
+
 /** An option named by its number or ordinal: "two", "2", "number two", "option two", "the second one", "second". */
 function matchNumber(spoken: string, view: VoiceDecisionView): number | null {
-  const core = spoken.replace(LEAD, "").replace(TAIL, "");
-  const named = NUMBER_FRAME.exec(core);
-  const n = named ? numberOf(named[1]) : null;
-  return n !== null && view.options.some((option) => option.n === n) ? n : null;
+  for (const reading of readings(spoken)) {
+    const named = NUMBER_FRAME.exec(reading);
+    const n = named ? numberOf(named[1]) : null;
+    if (n !== null && view.options.some((option) => option.n === n)) return n;
+  }
+  return null;
 }
 
 /** An option named by its label: the whole label, case-folded and without punctuation, or "the <label> one". */
 function matchLabel(spoken: string, view: VoiceDecisionView): number | null {
-  const stripped = spoken.replace(LEAD, "").replace(TAIL, "");
+  const names = readings(spoken);
   const hits = view.options.filter((option) => {
     const label = fold(option.label);
-    return label !== "" && (spoken === label || stripped === label);
+    return label !== "" && names.includes(label);
   });
   // Two options that fold to one string cannot be told apart by their name.
   return hits.length === 1 ? hits[0].n : null;
