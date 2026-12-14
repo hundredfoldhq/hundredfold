@@ -27,6 +27,7 @@ function sprint(over: Partial<SprintWire> & { id: string; name: string }): Sprin
 
 const ACTIVE = sprint({ id: "spr_aaaaaaaaaaaa", name: "Sprint 1", status: "active", open: 3, total: 5 })
 const NEXT = sprint({ id: "spr_bbbbbbbbbbbb", name: "Sprint 2" })
+const CLOSED = sprint({ id: "spr_dddddddddddd", name: "Sprint 0", status: "closed", closedAt: "2026-09-30T09:00:00.000Z" })
 
 function mount(filter: string, sprints: SprintWire[]) {
   sprintApi.listSprints.mockResolvedValue({ sprints })
@@ -117,6 +118,20 @@ describe("the sprint strip's actions menu", () => {
     expect(screen.queryByTestId("sprint-strip-start")).toBeNull()
     expect(screen.queryByTestId("sprint-strip-complete")).toBeNull()
     fireEvent.click(await screen.findByTestId("sprint-strip-manage"))
+    expect(onManage).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ["a completed sprint", CLOSED.id, [CLOSED, ACTIVE]],
+    ["a sprint that no longer exists", "spr_cccccccccccc", [ACTIVE]],
+  ])("offers only Manage sprints for %s", async (_label, filter, sprints) => {
+    const { onManage } = mount(filter, sprints)
+    await openMenu()
+    await screen.findByTestId("sprint-strip-manage")
+    expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual(["Manage sprints…"])
+    expect(screen.queryByTestId("sprint-strip-start")).toBeNull()
+    expect(screen.queryByTestId("sprint-strip-complete")).toBeNull()
+    fireEvent.click(screen.getByTestId("sprint-strip-manage"))
     expect(onManage).toHaveBeenCalledTimes(1)
   })
 

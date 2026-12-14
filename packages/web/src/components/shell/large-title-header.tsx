@@ -18,7 +18,9 @@ const HEADER_GAP_CLASS = "mb-[22px]"
 // Where the title does not collapse (a page that scrolls its own body under the
 // header, like the Todos board), the header sits above controls rather than a
 // reading column, so it asks for the tighter gap those controls use between
-// their own rows.
+// their own rows. The header carries it, not the subtitle: when the trailing
+// actions wrap under the title in a narrow pane, the gap has to land after the
+// wrapped row, not between the count and the actions.
 const NO_COLLAPSE_GAP_CLASS = "mb-3"
 
 function LargeTitle({ title }: { title: ReactNode }) {
@@ -91,11 +93,11 @@ export function LargeTitleHeader({
   )
   if (!chrome.collapse) {
     return (
-      <header data-slot="large-title-header" className="flex items-start gap-3">
+      <header data-slot="large-title-header" className={cn("flex items-start gap-3", bodyGap && NO_COLLAPSE_GAP_CLASS)}>
         <div className="min-w-0 flex-1">
           {leading}
           <LargeTitle title={title} />
-          {subtitle ? <Subtitle className={bodyGap ? NO_COLLAPSE_GAP_CLASS : undefined}>{subtitle}</Subtitle> : null}
+          {subtitle ? <Subtitle>{subtitle}</Subtitle> : null}
         </div>
         {trailingSlot}
       </header>
