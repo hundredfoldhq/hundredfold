@@ -170,7 +170,7 @@ import { clearDelegationCompletionContract, DELEGATION_COMPLETION_TRACKED_META_K
 import { callerMayActOnSession, coordinatorSessionId, isAboveSession, sessionIsWithinReach } from "./session-reach-guard.js";
 import { handleAccountsApi } from "../accounts/routes.js";
 import { buildAuthState } from "../accounts/state.js";
-import { accountEmailOf, requestUserId } from "../accounts/request-account.js";
+import { accountEmailOf, requestAccountId, requestUserId } from "../accounts/request-account.js";
 import { PUBLIC_ACCOUNT_POST_PATHS } from "../accounts/public-paths.js";
 import { signOutUserSession } from "../accounts/logout.js";
 import type { AccountsRuntime } from "../accounts/runtime.js";
@@ -255,7 +255,7 @@ import { readWriteOrigin, writeDetail, WRITE_ORIGIN_HEADER, type WriteOrigin } f
 import { workItemActor, workItemActorEmployee, type WorkItemCaller } from "./work-item-arming.js";
 import { DISPATCH_PRESSED_BY_META_KEY, authorizeAssignOverSubTasks, authorizeWorkItemDelegation, authorizeWorkItemOwnerManagerOrRoot, isSpentDispatcher, SPENT_DISPATCHER_MESSAGE_REFUSAL } from "./work-item-authority.js";
 import { fullWorkItemPayload, openWorkItemPayload, outwardCommentPage, workItemTreePayload, workItemTreesPayload } from "./work-item-payload.js";
-import { outwardComment } from "../work-items/member-identity.js";
+import { memberIdentity, outwardComment } from "../work-items/member-identity.js";
 import { departmentBefore } from "../work-items/board-of.js";
 import { TodoDepartmentNotAllowedError } from "../shared/todo-departments-config.js";
 import { DepartmentArchivedError, isDepartmentArchived } from "../work-items/department-archive.js";
@@ -292,8 +292,9 @@ import { resolveTodoDispatch, setTodoDispatchConfig } from "../work-items/dispat
 import { writeAutoStartRow } from "../work-items/auto-start.js";
 import { TodoDateOrderError } from "../work-items/start-date.js";
 import {
-  ISO_DATE_OR_INSTANT,
+  readDateOnlyFlags,
   readStartAtField,
+  readStoredDate,
   readCleanSearchParam,
   readWorkItemQueryParams,
   SEARCH_QUERY_ROUTE_CHAR_CAP,
@@ -391,6 +392,9 @@ import { workItemPageFor } from "./work-item-sprint-scope.js";
 import { readCreateSprint } from "./work-item-create-sprint.js";
 import { mayOrganiseTags, mayRetagTodo } from "./work-item-standing.js";
 import { handleBoardWalkApi } from "./board-walk-api.js";
+import { entryTimeZone, type CalendarCaller } from "../calendar/caller.js";
+import { handleCalendarApi, type CalendarApiDeps } from "../calendar/routes.js";
+import { readScheduleFields, scheduleOwnerOf } from "../calendar/todo-schedule.js";
 import { handleBoardHooksApi } from "./board-hooks-api.js";
 import { opencodeDiscoveryEnv } from "../engines/opencode-launch.js";
 
@@ -605,6 +609,35 @@ function resolveWorkItemCaller(req: HttpRequest, res: ServerResponse, context: A
     return undefined;
   }
   return { kind: 'session', callerId: identity.callerId, session, origin: readWriteOrigin(req.headers[WRITE_ORIGIN_HEADER]) };
+}
+
+/** The calendar's view of a Todo caller: a person with a slot of their own, or a session. */
+function calendarCallerOf(req: HttpRequest, caller: WorkItemCaller, context: ApiContext): CalendarCaller {
+  const { actor } = resolveTodoEditAuthority(caller);
+  if (caller.kind === "session") return { kind: "session", employee: caller.session.employee ?? null, actor };
+  const account = requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts);
+  return { kind: "person", slot: account ? memberIdentity(account) : OPERATOR_ASSIGNEE, operator: true, actor };
+}
+
+/** The zone a date-time without an offset is read in on a Todo route; `todoId` is undefined on create. */
+function dateEntryZone(req: HttpRequest, context: ApiContext, caller: WorkItemCaller, todoId: string | undefined): string {
+  const db = initDb();
+  const item = todoId ? getWorkItem(todoId) : undefined;
+  const owner = item ? scheduleOwnerOf(readScheduleFields(db, item.id), item) : OPERATOR_ASSIGNEE;
+  return entryTimeZone(db, context.getConfig(), calendarCallerOf(req, caller, context), owner);
+}
+
+function calendarDeps(req: HttpRequest, res: ServerResponse, context: ApiContext): CalendarApiDeps {
+  let caller: WorkItemCaller | undefined;
+  return {
+    getConfig: context.getConfig,
+    caller: () => {
+      caller = resolveWorkItemCaller(req, res, context);
+      return caller && calendarCallerOf(req, caller, context);
+    },
+    refuseDetached: (todoId) => !!caller && refuseDetachedCaller(res, caller, todoId),
+    announce: (item) => void persistTodoMutationActivity(req, context, item, "metadata-updated"),
+  };
 }
 
 function resolveNeedsAttentionTarget(req: HttpRequest, res: ServerResponse, requested: string, context: ApiContext): NeedsAttentionTarget | undefined {
@@ -1437,6 +1470,10 @@ export async function handleApiRequest(
     })) return;
     if (pathname.startsWith("/api/terminals") && await handleTerminalApi(req, res, { method, pathname, url }, terminalApiOptions(req, context))) return;
 
+    // The calendar's routes, all behind `calendar.enabled` (calendar/routes.ts).
+    if ((pathname.startsWith("/api/calendar") || matchRoute("/api/work-items/:id/schedule", pathname))
+      && await handleCalendarApi(req, res, { method, pathname, url }, calendarDeps(req, res, context))) return;
+
     if (method === "GET" && pathname === "/api/features") {
       const config = context.getConfig();
       return json(res, {
@@ -1488,6 +1525,7 @@ export async function handleApiRequest(
       accounts: context.accounts,
       isOperator: (r) => scopedOperatorAuthenticated(r as HttpRequest, context),
       rejectIdentityGrant: (r, response, action) => rejectScopedIdentityGrant(r as HttpRequest, response, action, context),
+      getConfig: context.getConfig,
     })) return;
 
     // GET /api/auth/state — safe browser boot metadata. Never includes the token.
@@ -2496,14 +2534,12 @@ export async function handleApiRequest(
       const parentId = typeof body.parentId === 'string' && body.parentId.trim() ? body.parentId.trim() : null;
       // Placing work under a Todo is working it: a session detached from that Todo, or one above it, may not (T5).
       if (parentId && refuseDetachedCaller(res, caller, parentId)) return;
-      let dueAt = typeof body.dueAt === 'string' && body.dueAt.trim() ? body.dueAt.trim() : null;
-      if (dueAt !== null) {
-        if (!ISO_DATE_OR_INSTANT.test(dueAt) || Number.isNaN(Date.parse(dueAt))) {
-          return badRequest(res, 'dueAt must be an ISO 8601 timestamp');
-        }
-        dueAt = new Date(dueAt).toISOString();
-      }
-      const startAt = readStartAtField(body, { blankIsNone: true }); // like dueAt: blank on create is no date
+      const zone = () => dateEntryZone(req, context, caller, undefined);
+      const dueRaw = typeof body.dueAt === 'string' ? body.dueAt.trim() : '';
+      const due = dueRaw ? readStoredDate(dueRaw, zone) : undefined;
+      if (dueRaw && !due) return badRequest(res, 'dueAt must be an ISO 8601 timestamp');
+      const dueAt = due?.instant ?? null;
+      const startAt = readStartAtField(body, { blankIsNone: true, zone }); // like dueAt: blank on create is no date
       if (!startAt.ok) return badRequest(res, startAt.error);
       let priority: number | undefined;
       if (body.priority !== undefined) {
@@ -2565,7 +2601,9 @@ export async function handleApiRequest(
           : null,
         parentId,
         dueAt,
+        ...(due?.dateOnly ? { dueDateOnly: true } : {}),
         ...(startAt.value ? { startAt: startAt.value } : {}),
+        ...(startAt.dateOnly ? { startDateOnly: true } : {}),
         ...(priority !== undefined ? { priority } : {}),
         // Slice-5 decision 7: a session with a resolved employee creates AS
         // that employee (the comments identity model); `session:<uuid>` remains
@@ -2686,7 +2724,7 @@ export async function handleApiRequest(
       const retired = retiredTodoFieldError(body);
       if (retired) return todoEditValidationError(res, retired);
       const metadataFields = ["title", "body", "assignee", "humanAssignee", "department", "priority", "rank", "dueAt", "startAt"] as const;
-      const allowed = new Set([...metadataFields, "expectedVersion", "idempotencyKey"]);
+      const allowed = new Set([...metadataFields, "dueDateOnly", "startDateOnly", "expectedVersion", "idempotencyKey"]);
       const unsupported = Object.keys(body).filter((key) => !allowed.has(key));
       if (unsupported.length > 0) {
         return todoEditValidationError(res, "Todo edit request contains unsupported fields.");
@@ -2763,23 +2801,26 @@ export async function handleApiRequest(
         }
         patch.rank = body.rank as number | null;
       }
+      const flags = readDateOnlyFlags(body);
+      if (!flags.ok) return todoEditValidationError(res, flags.error);
+      const zone = () => dateEntryZone(req, context, caller, params!.id);
       if (Object.prototype.hasOwnProperty.call(body, "dueAt")) {
         if (body.dueAt !== null && typeof body.dueAt !== "string") {
           return todoEditValidationError(res, "dueAt must be an ISO 8601 timestamp or null");
         }
         if (typeof body.dueAt === "string") {
-          const dueAt = body.dueAt.trim();
-          if (!ISO_DATE_OR_INSTANT.test(dueAt) || Number.isNaN(Date.parse(dueAt))) {
-            return todoEditValidationError(res, "dueAt must be an ISO 8601 timestamp or null");
-          }
-          patch.dueAt = new Date(dueAt).toISOString(); // normalized like the create route
+          const due = readStoredDate(body.dueAt.trim(), zone, flags.dueDateOnly); // normalized like the create route
+          if (!due) return todoEditValidationError(res, "dueAt must be an ISO 8601 timestamp or null");
+          patch.dueAt = due.instant;
+          if (due.dateOnly) patch.dueDateOnly = true;
         } else {
           patch.dueAt = null;
         }
       }
-      const startAt = readStartAtField(body);
+      const startAt = readStartAtField(body, { zone, dateOnly: flags.startDateOnly });
       if (!startAt.ok) return todoEditValidationError(res, startAt.error);
       if (startAt.value !== undefined) patch.startAt = startAt.value;
+      if (startAt.dateOnly) patch.startDateOnly = true;
 
       const item = getWorkItem(params.id);
       if (!item) return notFound(res);

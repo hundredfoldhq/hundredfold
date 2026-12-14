@@ -49,7 +49,7 @@ export async function readObject(ctx: MemberRouteContext, opts: { strict?: boole
 }
 
 /** Fields only the operator may set: asking for one is a refusal, not a typo. */
-const OPERATOR_ONLY_FIELDS = new Set(["assignee", "department", "rank", "dueAt", "startAt", "status", "autoStart", "sprint", "provenance", "source", "sourceRef", "createdBy", "budgetUsd"]);
+const OPERATOR_ONLY_FIELDS = new Set(["assignee", "department", "rank", "dueAt", "startAt", "dueDateOnly", "startDateOnly", "status", "autoStart", "sprint", "provenance", "source", "sourceRef", "createdBy", "budgetUsd"]);
 
 /** The first field the body carries that this route does not take, answered; true when one was. */
 export function refuseUnsupported(ctx: MemberRouteContext, body: Record<string, unknown>, allowed: ReadonlySet<string>): boolean {

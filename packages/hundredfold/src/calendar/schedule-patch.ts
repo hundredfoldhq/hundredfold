@@ -1,0 +1,221 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { getUserById } from "../accounts/users.js";
+import { memberIdOf } from "../work-items/member-identity.js";
+import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
+import { appendWorkItemEvent, getWorkItem, type WorkItem } from "../work-items/store.js";
+import { dateOnlyChanges, writeDateOnly, type DateField } from "./precision.js";
+import { ownsSchedule } from "./store.js";
+import { GRID_MIN, isOnGrid, readDateInput } from "./time.js";
+import {
+  readScheduleFields, SCHEDULE_COLUMNS, scheduleOwnerOf, writeScheduleFields, type ScheduleFields,
+} from "./todo-schedule.js";
+
+/** The write behind `PATCH /api/work-items/:id/schedule`: its body, its rules and its transaction. */
+
+export interface Refusal { ok: false; status: 400 | 403 | 404 | 409; error: string; code: string; currentVersion?: number }
+
+const invalid = (error: string): Refusal => ({ ok: false, status: 400, code: "todo_invalid_patch", error });
+const forbidden = (error: string): Refusal => ({ ok: false, status: 403, code: "calendar_owner_forbidden", error });
+
+export interface SchedulePatch extends Partial<Omit<ScheduleFields, "seriesId">> {
+  dueDateOnly?: boolean;
+  startDateOnly?: boolean;
+  reason?: string;
+}
+
+/** More minutes than any Todo takes, and small enough to add up safely. */
+const MAX_MINUTES = 1_000_000;
+
+const minutes = (min: number) => (value: unknown): boolean =>
+  Number.isInteger(value) && (value as number) >= min && (value as number) <= MAX_MINUTES;
+const orNull = (ok: (value: unknown) => boolean) => (value: unknown): boolean => value === null || ok(value);
+const oneOf = (...values: string[]) => (value: unknown): boolean => values.includes(value as string);
+const isBoolean = (value: unknown): boolean => typeof value === "boolean";
+const isText = (value: unknown): boolean => typeof value === "string" && value.trim() !== "" && value.length <= 500;
+
+/** Each field a body may carry: what it accepts, and how to say so. */
+const FIELDS: Readonly<Record<keyof SchedulePatch, readonly [(value: unknown) => boolean, string]>> = {
+  owner: [orNull(isText), "@operator, user:<id> or null"],
+  estimateMin: [orNull(minutes(1)), "a whole number of minutes of at least 1, or null"],
+  estimateKind: [oneOf("confirmed", "suggested", "default"), "confirmed, suggested or default"],
+  progressMin: [minutes(0), "a whole number of minutes of at least 0"],
+  autoSchedule: [isBoolean, "a boolean"],
+  minChunkMin: [orNull(minutes(5)), "a whole number of minutes of at least 5, or null"],
+  noChunks: [isBoolean, "a boolean"],
+  dailyCapMin: [orNull(minutes(1)), "a whole number of minutes of at least 1, or null"],
+  scheduleId: [orNull(isText), "a schedule id or null"],
+  deadlineKind: [oneOf("soft", "hard"), "soft or hard"],
+  fixedStart: [orNull(isText), "an ISO 8601 date and time, or null"],
+  fixedDurationMin: [orNull(minutes(5)), "a whole number of minutes of at least 5, or null"],
+  dueDateOnly: [isBoolean, "a boolean"],
+  startDateOnly: [isBoolean, "a boolean"],
+  reason: [isText, "a non-empty string of at most 500 characters"],
+};
+
+export const SCHEDULE_PATCH_FIELDS: ReadonlySet<string> = new Set(Object.keys(FIELDS));
+
+/** Check a body's fields; `expectedVersion` is read by the route and skipped here. */
+export function parseSchedulePatch(body: Record<string, unknown>): { ok: true; patch: SchedulePatch } | Refusal {
+  const patch: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(body)) {
+    if (key === "expectedVersion") continue;
+    if (!SCHEDULE_PATCH_FIELDS.has(key)) return invalid(`Unsupported field: ${key}`);
+    const [accepts, wanted] = FIELDS[key as keyof SchedulePatch];
+    if (!accepts(value)) return invalid(`${key} must be ${wanted}`);
+    patch[key] = value;
+  }
+  if (Object.keys(patch).every((key) => key === "reason")) return invalid("The request must name at least one scheduling field.");
+  return { ok: true, patch: patch as SchedulePatch };
+}
+
+export interface ScheduleWriteContext {
+  expectedVersion: number;
+  actor: string;
+  /** A person's estimate is confirmed by giving it; a tool call's is a suggestion unless it says otherwise. */
+  person: boolean;
+  /** The zone a `fixedStart` without an offset is read in, given the calendar the Todo is on. */
+  zone(owner: string): string;
+  /** Whether this caller may put the Todo on that calendar. */
+  mayChooseOwner(owner: string): boolean;
+  /** Read again inside the transaction, for a caller whose authority can be withdrawn. */
+  refuse?(item: WorkItem): Refusal | undefined;
+}
+
+/** A step of the write: the fields as the body would leave them, or why it may not. */
+interface Draft {
+  db: DatabaseType;
+  item: WorkItem;
+  patch: SchedulePatch;
+  current: ScheduleFields;
+  next: ScheduleFields;
+  ctx: ScheduleWriteContext;
+}
+
+type Rule = (draft: Draft) => Refusal | undefined;
+
+function isAvailablePerson(db: DatabaseType, owner: string): boolean {
+  if (owner === OPERATOR_ASSIGNEE) return true;
+  const id = memberIdOf(owner);
+  return id !== undefined && getUserById(db, id)?.status === "active";
+}
+
+const ownerRule: Rule = ({ db, patch, ctx }) => {
+  const owner = patch.owner;
+  if (!owner) return undefined;
+  if (!isAvailablePerson(db, owner)) return invalid("owner is not an available person");
+  return ctx.mayChooseOwner(owner) ? undefined : forbidden("You may not put a Todo on that calendar");
+};
+
+const estimateRule: Rule = ({ patch, current, next, ctx }) => {
+  if (next.estimateMin === null) {
+    next.estimateKind = null;
+    return patch.estimateKind ? invalid("estimateKind needs an estimateMin") : undefined;
+  }
+  // A new estimate takes its mark from who gave it; repeating the stored one leaves the mark alone.
+  if (patch.estimateKind === undefined && next.estimateMin !== current.estimateMin) {
+    next.estimateKind = ctx.person ? "confirmed" : "suggested";
+  }
+  return undefined;
+};
+
+/** `fixedStart` as the store keeps it, or why it cannot be one. */
+function readFixedStart(raw: string, zone: () => string): { ok: true; value: string } | Refusal {
+  const read = readDateInput(raw.trim(), zone);
+  if (!read || read.dateOnly) return invalid("fixedStart must be an ISO 8601 date and time");
+  if (!isOnGrid(Date.parse(read.instant))) return invalid("fixedStart must be on a 5-minute step");
+  return { ok: true, value: read.instant };
+}
+
+/** Put the body's `fixedStart` into the draft, read and checked. */
+const fixedStartRule: Rule = ({ patch, next, item, ctx }) => {
+  if (typeof patch.fixedStart !== "string") {
+    // Clearing the time clears the duration with it, unless the body says otherwise.
+    if (patch.fixedStart === null && patch.fixedDurationMin === undefined) next.fixedDurationMin = null;
+    return undefined;
+  }
+  const read = readFixedStart(patch.fixedStart, () => ctx.zone(scheduleOwnerOf(next, item)));
+  if (!read.ok) return read;
+  next.fixedStart = read.value;
+  return undefined;
+};
+
+/** A fixed time is a start and a duration together. */
+const fixedPairRule: Rule = ({ next }) => {
+  if (next.fixedStart !== null && next.fixedDurationMin === null) return invalid("fixedStart requires fixedDurationMin");
+  if (next.fixedStart === null && next.fixedDurationMin !== null) return invalid("fixedDurationMin requires fixedStart");
+  return (next.fixedDurationMin ?? 0) % GRID_MIN === 0 ? undefined : invalid(`fixedDurationMin must be a multiple of ${GRID_MIN}`);
+};
+
+const scheduleRule: Rule = ({ db, patch, next, item }) => {
+  if (next.scheduleId === null || ownsSchedule(db, scheduleOwnerOf(next, item), next.scheduleId)) return undefined;
+  if (patch.scheduleId !== undefined) return invalid("scheduleId is not one of that calendar's schedules");
+  // The Todo moved calendar, leaving its old calendar's schedule behind.
+  next.scheduleId = null;
+  return undefined;
+};
+
+const dateRule: Rule = ({ patch, item }) => {
+  if (patch.dueDateOnly !== undefined && item.dueAt === null) return invalid("dueDateOnly needs a due date");
+  return patch.startDateOnly !== undefined && item.startAt === null ? invalid("startDateOnly needs a start date") : undefined;
+};
+
+/** In order: the calendar is settled first, because the zone and the schedules are that calendar's. */
+const RULES: readonly Rule[] = [ownerRule, estimateRule, fixedStartRule, fixedPairRule, scheduleRule, dateRule];
+
+/** The date flags the body changes, as `[field, value]`. */
+function precisionChanges({ db, item, patch }: Draft): Array<[DateField, boolean, string]> {
+  const stored: Array<[DateField, boolean | undefined, string]> = [
+    ["due", patch.dueDateOnly, "dueDateOnly"], ["start", patch.startDateOnly, "startDateOnly"],
+  ];
+  return stored.flatMap(([field, value, name]) => {
+    if (value === undefined) return [];
+    const write = field === "due" ? { dueAt: item.dueAt, dueDateOnly: value } : { startAt: item.startAt, startDateOnly: value };
+    return dateOnlyChanges(db, item.id, write) ? [[field, value, name] as [DateField, boolean, string]] : [];
+  });
+}
+
+/** Store what differs, and record it on the Todo, which advances its version. */
+function commit(draft: Draft): { item: WorkItem; updatedFields: string[] } {
+  const { db, item, patch, current, next, ctx } = draft;
+  const fields = SCHEDULE_COLUMNS.filter((key) => next[key] !== current[key]);
+  const flags = precisionChanges(draft);
+  const updatedFields: string[] = [...fields, ...flags.map(([, , name]) => name)];
+  if (updatedFields.length === 0) return { item, updatedFields };
+  if (fields.length > 0) writeScheduleFields(db, item.id, next, new Date().toISOString());
+  for (const [field, value] of flags) writeDateOnly(db, item.id, field, value);
+  appendWorkItemEvent({
+    workItemId: item.id,
+    kind: "metadata_edited",
+    actor: ctx.actor,
+    detail: { updatedFields, ...(patch.reason ? { reason: patch.reason } : {}) },
+    versionEffect: "state",
+  });
+  return { item: getWorkItem(item.id)!, updatedFields };
+}
+
+export type ScheduleWrite = { ok: true; item: WorkItem; updatedFields: string[] } | Refusal;
+
+function draftFor(db: DatabaseType, item: WorkItem, patch: SchedulePatch, ctx: ScheduleWriteContext): Draft {
+  const current = readScheduleFields(db, item.id);
+  const { dueDateOnly: _due, startDateOnly: _start, reason: _reason, fixedStart: _fixed, ...fields } = patch;
+  const next: ScheduleFields = { ...current, ...fields, ...(patch.fixedStart === null ? { fixedStart: null } : {}) };
+  return { db, item, patch, current, next, ctx };
+}
+
+export function writeSchedule(db: DatabaseType, todoId: string, patch: SchedulePatch, ctx: ScheduleWriteContext): ScheduleWrite {
+  return db.transaction((): ScheduleWrite => {
+    const item = getWorkItem(todoId);
+    if (!item) return { ok: false, status: 404, code: "todo_not_found", error: "Not found" };
+    const refused = ctx.refuse?.(item);
+    if (refused) return refused;
+    if (item.version !== ctx.expectedVersion) {
+      return { ok: false, status: 409, code: "todo_version_conflict", error: "Todo changed since it was loaded.", currentVersion: item.version };
+    }
+    const draft = draftFor(db, item, patch, ctx);
+    for (const rule of RULES) {
+      const problem = rule(draft);
+      if (problem) return problem;
+    }
+    return { ok: true, ...commit(draft) };
+  }).immediate();
+}

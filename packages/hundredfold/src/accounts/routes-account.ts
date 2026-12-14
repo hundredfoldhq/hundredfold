@@ -2,6 +2,10 @@ import {
   authSessionUserId, currentAuthDeviceId, linkAuthSessionToUser, revokeAuthSessionsForUser,
 } from "../gateway/auth.js";
 import { json } from "../gateway/route-helpers.js";
+import { memberIdentity } from "../work-items/member-identity.js";
+import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
+import { requestAccountId } from "./request-account.js";
+import { timeZoneBody, writeTimeZone } from "./time-zone.js";
 import { checkAttemptLimits, releaseAttempt, reserveAttempt } from "./login-attempts.js";
 import { PASSWORD_MAX_LENGTH, passwordProblem, verifyPassword } from "./passwords.js";
 import { revokeUserSessionsForUser } from "./user-sessions.js";
@@ -102,7 +106,30 @@ const ROUTES: readonly OperatorRoute[] = [
   { method: "POST", pattern: "/api/account/password", run: changeOwnPassword },
 ];
 
-/** `POST /api/account/setup` and `POST /api/account/password`, operator only. */
-export function handleAccountRoute(ctx: AccountRouteContext): Promise<boolean> {
+/**
+ * `GET`/`PATCH /api/account/time-zone`: the operator's own zone, their account's when this browser is signed in
+ * as one, else `@operator`'s. Unlike the account routes it needs no gateway auth: an operator without accounts
+ * has a zone too.
+ */
+async function ownTimeZone(ctx: AccountRouteContext): Promise<void> {
+  if (!ctx.deps.isOperator(ctx.req)) return json(ctx.res, { error: "Only the operator can set this time zone" }, 403);
+  const account = requestAccountId(ctx.req, ctx.rt.home, ctx.rt);
+  const owner = account ? memberIdentity(account) : OPERATOR_ASSIGNEE;
+  if (ctx.route.method === "PATCH") {
+    const body = await readObjectBody(ctx);
+    if (!body) return;
+    const problem = writeTimeZone(owner, body);
+    if (problem) return json(ctx.res, { error: problem }, 400);
+  }
+  json(ctx.res, timeZoneBody(owner, ctx.deps.getConfig?.() ?? {}));
+}
+
+/** `POST /api/account/setup`, `POST /api/account/password` and the operator's time zone, operator only. */
+export async function handleAccountRoute(ctx: AccountRouteContext): Promise<boolean> {
+  const { method, pathname } = ctx.route;
+  if (pathname === "/api/account/time-zone" && (method === "GET" || method === "PATCH")) {
+    await ownTimeZone(ctx);
+    return true;
+  }
   return runOperatorRoutes(ROUTES, ctx);
 }

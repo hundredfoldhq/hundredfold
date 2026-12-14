@@ -3,6 +3,7 @@ import { parseTodoId } from "../work-items/id.js";
 import { SPRINT_FILTER_ALL } from "../work-items/sprint-model.js";
 import { stripControlChars } from "../shared/sanitize.js";
 import type { SearchWorkItemsFilter, WorkItemSource, WorkItemStatus } from "../work-items/store.js";
+import { ISO_DATE_OR_INSTANT, isLocalDateTime, readDateInput } from "../calendar/time.js";
 
 /**
  * Reading the Todo list/search surface off a URL: every query parameter the
@@ -53,16 +54,44 @@ function readWorkItemSourceParam(url: URL): WorkItemSource | undefined | null {
 
 const WORK_ITEM_PAGE_DEFAULT_LIMIT = 20;
 const WORK_ITEM_PAGE_MAX_LIMIT = 100;
-export const ISO_DATE_OR_INSTANT = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
+
+/** A date as a Todo stores it, and whether it names a whole day rather than a time. */
+export interface StoredDate { instant: string; dateOnly: boolean }
+
+/**
+ * Read a `dueAt` or `startAt` value: an ISO date, an instant with an offset, or a date-time without one, read in
+ * `zone`. A value with no time of day is a whole day unless `dateOnly` says otherwise. A whole day is the UTC
+ * date of its instant, so one written with a time that falls on another UTC date keeps the day as written.
+ */
+export function readStoredDate(raw: string, zone: () => string, dateOnly?: boolean): StoredDate | undefined {
+  const read = readDateInput(raw, zone);
+  if (!read) return undefined;
+  const wholeDay = dateOnly ?? read.dateOnly;
+  const instant = wholeDay && !read.instant.startsWith(read.date) ? `${read.date}T00:00:00.000Z` : read.instant;
+  return { instant, dateOnly: wholeDay };
+}
 
 /** `startAt` in a create or edit body: absent, null (none, or clear on edit),
- *  or an ISO date or timezone-qualified instant, normalized to an ISO instant. */
-export function readStartAtField(body: Record<string, unknown>, opts: { blankIsNone?: boolean } = {}): { ok: true; value?: string | null } | { ok: false; error: string } {
+ *  or a date or date-time, normalized to an ISO instant. */
+export function readStartAtField(
+  body: Record<string, unknown>,
+  opts: { blankIsNone?: boolean; zone: () => string; dateOnly?: boolean },
+): { ok: true; value?: string | null; dateOnly?: boolean } | { ok: false; error: string } {
   if (!Object.prototype.hasOwnProperty.call(body, 'startAt') || body.startAt === null) return { ok: true, value: body.startAt as null | undefined };
   if (opts.blankIsNone && typeof body.startAt === 'string' && !body.startAt.trim()) return { ok: true, value: null };
-  const raw = typeof body.startAt === 'string' ? body.startAt.trim() : '';
-  if (!ISO_DATE_OR_INSTANT.test(raw) || Number.isNaN(Date.parse(raw))) return { ok: false, error: 'startAt must be an ISO 8601 timestamp or null' };
-  return { ok: true, value: new Date(raw).toISOString() };
+  const read = typeof body.startAt === 'string' ? readStoredDate(body.startAt.trim(), opts.zone, opts.dateOnly) : undefined;
+  if (!read) return { ok: false, error: 'startAt must be an ISO 8601 timestamp or null' };
+  return { ok: true, value: read.instant, dateOnly: read.dateOnly };
+}
+
+/** `dueDateOnly` and `startDateOnly` in an edit body: a boolean, and only beside the date it describes. */
+export function readDateOnlyFlags(body: Record<string, unknown>): { ok: true; dueDateOnly?: boolean; startDateOnly?: boolean } | { ok: false; error: string } {
+  for (const [flag, date] of [['dueDateOnly', 'dueAt'], ['startDateOnly', 'startAt']] as const) {
+    if (body[flag] === undefined) continue;
+    if (typeof body[flag] !== 'boolean') return { ok: false, error: `${flag} must be a boolean` };
+    if (!Object.prototype.hasOwnProperty.call(body, date)) return { ok: false, error: `${flag} needs ${date} in the same request` };
+  }
+  return { ok: true, dueDateOnly: body.dueDateOnly as boolean | undefined, startDateOnly: body.startDateOnly as boolean | undefined };
 }
 
 function readWorkItemIntegerParam(
@@ -89,7 +118,8 @@ function readWorkItemDateParam(
 ): { ok: true; value?: string } | { ok: false; error: string } {
   const raw = readCleanSearchParam(url, name);
   if (!raw) return { ok: true };
-  if (!ISO_DATE_OR_INSTANT.test(raw)) {
+  // A window bound has no zone to be read in, so a time in one still needs its offset.
+  if (!ISO_DATE_OR_INSTANT.test(raw) || isLocalDateTime(raw)) {
     return { ok: false, error: `${name} must be an ISO date or timezone-qualified ISO timestamp` };
   }
   const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(raw);

@@ -25,6 +25,7 @@ import { tapBoardEvent } from './board-event-tap.js';
 import { REVIEW_ADDRESSEE_REASON_PREFIX } from './recovery.js';
 import { dependencyWaitSql } from './dependency-wait.js';
 import { DETACHED_SPEND_ROWS_SQL } from './todo-detachments-schema.js';
+import { applyDateOnly, dateOnlyChanges } from '../calendar/precision.js';
 import { LEGACY_PORTAL_NAME } from "../shared/brand.js";
 
 /**
@@ -124,6 +125,9 @@ export interface CreateWorkItemInput {
   dueAt?: string | null;
   /** Optional ISO 8601 instant before which nothing starts it. */
   startAt?: string | null;
+  /** `dueAt` or `startAt` names a whole day, not a time (calendar/precision.ts). */
+  dueDateOnly?: boolean;
+  startDateOnly?: boolean;
   priority?: number;
   source?: WorkItemSource;
   /**
@@ -448,6 +452,7 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
       throw err;
     }
     if (startAt) writeWorkItemStartAt(db, id, startAt);
+    applyDateOnly(db, id, input);
     appendWorkItemEvent({ workItemId: id, kind: 'created', toStatus: status, actor: source, detail: createdEventDetail(sourceRef, input.origin, input.createdOnBoard) });
     // Only a Todo this call inserted is placed: the early returns above hand back an existing one untouched.
     if (!parent) placeNewTodoInTxn(db, id, input.sprint, todoDefaultSprintEnabled, { actor: input.sprintActor ?? input.createdBy ?? source, origin: input.origin });
@@ -781,6 +786,9 @@ export interface UpdateWorkItemInput {
   startAt?: string | null;
   /** The person responsible, `@operator` or `user:<id>`; held in `todo_people` (todo-people.ts). Changes nothing about the agent. */
   humanAssignee?: string | null;
+  /** The date written beside it names a whole day; held in `todo_time_precision` (calendar/precision.ts). A write that names the date without this clears it. */
+  dueDateOnly?: boolean;
+  startDateOnly?: boolean;
 }
 
 export interface ConditionalWorkItemUpdateOptions {
@@ -852,7 +860,7 @@ export function updateWorkItemConditional(
     }
 
     let item = current;
-    if (updateChangesItem(current, input)) {
+    if (updateChangesItem(current, input) || dateOnlyChanges(db, id, input)) {
       // Both slots move by the ownership rules (person-write.ts): an edit of one can move the other, never by a second writer.
       const plan = planOwnership(current, storedTodoPerson(db, id), input);
       const assignee = plan.assignee !== current.assignee ? plan.assignee : undefined;
@@ -862,6 +870,7 @@ export function updateWorkItemConditional(
         .map((key) => ({ column: UPDATE_FIELD_COLUMNS[key], name: key, value: owned[key] }));
       guardWorkItemUpdate(db, current, owned, opts.actor, appendWorkItemEvent);
       const startDateEdited = applyStartAtEdit(db, current, input);
+      applyDateOnly(db, id, input);
       if (typeof input.department === 'string') ensureDepartmentRegistered(input.department);
       const now = new Date().toISOString();
       const result = db
@@ -910,7 +919,7 @@ export function updateWorkItemConditional(
  * absent: lifecycle changes belong to the guarded transitions module. */
 export function updateWorkItem(id: string, input: UpdateWorkItemInput, actor?: string | null): WorkItem | undefined {
   const db = initDb();
-  const fields: Array<{ column: string; name: keyof UpdateWorkItemInput; value: unknown }> = [];
+  const fields: Array<{ column: string; name: keyof typeof UPDATE_FIELD_COLUMNS; value: unknown }> = [];
   if (input.title !== undefined) fields.push({ column: 'title', name: 'title', value: input.title });
   if (input.body !== undefined) fields.push({ column: 'body', name: 'body', value: input.body });
   if (input.assignee !== undefined) fields.push({ column: 'assignee', name: 'assignee', value: input.assignee });
