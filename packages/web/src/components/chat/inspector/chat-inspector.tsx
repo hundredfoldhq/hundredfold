@@ -62,10 +62,11 @@ export function ChatInspector(props: ChatInspectorProps) {
       data-chat-inspector={layout}
       data-pane-focus-preserving
       className={cn(
-        'flex min-h-0 flex-col bg-[var(--bg)] text-[length:var(--text-footnote)]',
-        layout === 'column' && 'w-[288px] shrink-0 border-l border-[var(--separator)]',
-        layout === 'overlay' && 'absolute inset-y-0 right-0 z-[8] w-[min(320px,100%)] border-l border-[var(--separator)] shadow-xl',
-        layout === 'sheet' && 'w-full',
+        'flex min-h-0 flex-col text-[length:var(--text-footnote)]',
+        layout === 'column' && 'w-[288px] shrink-0 border-l border-[var(--separator)] bg-[var(--bg)]',
+        layout === 'overlay' && 'absolute inset-y-0 right-0 z-[8] w-[min(320px,100%)] border-l border-[var(--separator)] bg-[var(--bg)] shadow-xl',
+        // In the sheet the box draws the surface; the inspector fills what is left under its title and scrolls (D19).
+        layout === 'sheet' && 'w-full flex-1',
       )}
       style={topInset ? { paddingTop: topInset } : undefined}
     >

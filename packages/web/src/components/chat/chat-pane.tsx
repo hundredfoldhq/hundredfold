@@ -7,6 +7,8 @@ import { ChatInput } from '@/components/chat/chat-input'
 import { ChatInspector } from '@/components/chat/inspector/chat-inspector'
 import { InspectorToggle, INSPECTOR_MIN_PANE_WIDTH, usePaneWidth } from '@/components/chat/inspector/inspector-toggle'
 import { useInspectorOpen, useInspectorReveal } from '@/components/chat/inspector/inspector-store'
+import { InspectorContextLine, InspectorSheet } from '@/components/chat/inspector/inspector-sheet'
+import { useCanHoldTab } from '@/lib/tab-layout-width'
 import { CliKeybar } from '@/components/chat/cli-keybar'
 import { TerminalPaneBody } from '@/components/chat/terminal-pane-body'
 import { isTerminalSession } from '@/lib/terminal-session'
@@ -608,30 +610,37 @@ export function ChatPane({
   const inspectorSessionId = sessionId && !terminalPane && principal?.kind !== 'member' ? sessionId : null
   const [inspectorOpen, setInspectorOpen] = useInspectorOpen(inspectorSessionId)
   const [paneRef, paneWidth] = usePaneWidth()
+  // The phone (the page's mobile layout) has no column: a context line above the composer opens it as a sheet (T407).
+  const phone = !useCanHoldTab()
   // Under the threshold the column folds to its toggle, and opens over the chat rather than beside it.
-  const narrowPane = paneWidth !== null && paneWidth < INSPECTOR_MIN_PANE_WIDTH
-  const [inspectorOverlay, setInspectorOverlay] = useState(false)
-  useEffect(() => { setInspectorOverlay(false) }, [inspectorSessionId, narrowPane])
-  // A section asked for from a menu (Teammates) opens the overlay too; the column opens through the store.
+  const narrowPane = !phone && paneWidth !== null && paneWidth < INSPECTOR_MIN_PANE_WIDTH
+  // The overlay (a narrow pane) and the sheet (a phone) are open only while asked for; the column's state is stored.
+  const [inspectorTransient, setInspectorTransient] = useState(false)
+  useEffect(() => { setInspectorTransient(false) }, [inspectorSessionId, narrowPane, phone])
+  // A section asked for from a menu (Teammates) or a header's "+N" opens the overlay or the sheet too; the column opens through the store.
   const inspectorReveal = useInspectorReveal(inspectorSessionId)
-  useEffect(() => { if (inspectorReveal && narrowPane) setInspectorOverlay(true) }, [inspectorReveal, narrowPane])
+  useEffect(() => { if (inspectorReveal && (narrowPane || phone)) setInspectorTransient(true) }, [inspectorReveal, narrowPane, phone])
   const inspectorTopInset = floatingHeader ? 'var(--chat-header-band)' : undefined
-  const inspectorShown = inspectorSessionId !== null && (narrowPane ? inspectorOverlay : inspectorOpen)
+  const inspectorShown = inspectorSessionId !== null && !phone && (narrowPane ? inspectorTransient : inspectorOpen)
+  const inspectorData = {
+    loading,
+    status: currentSession?.status as string | undefined,
+    lastContextTokens: currentSession?.lastContextTokens as number | null | undefined,
+    liveContextTokens,
+  }
   const inspector = inspectorSessionId && inspectorShown ? (
     <ChatInspector
       key={inspectorSessionId}
       sessionId={inspectorSessionId}
       layout={narrowPane ? 'overlay' : 'column'}
       topInset={inspectorTopInset}
-      loading={loading}
-      status={currentSession?.status as string | undefined}
-      lastContextTokens={currentSession?.lastContextTokens as number | null | undefined}
-      liveContextTokens={liveContextTokens}
+      {...inspectorData}
       modelControl={modelControl}
       fallbackControl={fallbackControl}
-      onClose={() => { if (narrowPane) setInspectorOverlay(false); else setInspectorOpen(false) }}
+      onClose={() => { if (narrowPane) setInspectorTransient(false); else setInspectorOpen(false) }}
     />
   ) : null
+  const phoneInspector = inspectorSessionId && phone ? inspectorSessionId : null
 
   return (
     <div
@@ -728,6 +737,9 @@ export function ChatPane({
           in order, without hunting for each card in the transcript. */}
       {sessionId ? <QueuedBar count={sessionQueue.pendingCount} onSendAllNow={sessionQueue.sendAllNow} /> : null}
       <VoiceCaption voice={voice} />
+      {phoneInspector ? (
+        <InspectorContextLine sessionId={phoneInspector} {...inspectorData} onOpen={() => setInspectorTransient(true)} />
+      ) : null}
 
       {/* Input — chat-style composer for every view, including CLI (the PTY engine
           accepts attachments + the prompt is injected into xterm via bracketed-paste). */}
@@ -772,10 +784,21 @@ export function ChatPane({
       />
       </>)}
       </div>
-      {inspectorSessionId && !inspectorShown ? (
-        <InspectorToggle topInset={inspectorTopInset} onOpen={() => { if (narrowPane) setInspectorOverlay(true); else setInspectorOpen(true) }} />
+      {inspectorSessionId && !phone && !inspectorShown ? (
+        <InspectorToggle topInset={inspectorTopInset} onOpen={() => { if (narrowPane) setInspectorTransient(true); else setInspectorOpen(true) }} />
       ) : null}
       {inspector}
+      {phoneInspector ? (
+        <InspectorSheet
+          key={phoneInspector}
+          open={inspectorTransient}
+          onOpenChange={setInspectorTransient}
+          sessionId={phoneInspector}
+          {...inspectorData}
+          modelControl={modelControl}
+          fallbackControl={fallbackControl}
+        />
+      ) : null}
       {shownFile ? (
         <div data-testid={docViewTestId(shownFile)} className="absolute inset-0 z-[6] flex flex-col bg-[var(--bg)]">
           <DocView doc={shownFile} />

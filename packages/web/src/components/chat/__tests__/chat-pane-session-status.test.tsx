@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { revealInspectorSection, resetInspectorStoreForTest } from '@/components/chat/inspector/inspector-store'
 import { useEffect } from 'react'
 import { ChatPane } from '../chat-pane'
 
@@ -37,6 +38,13 @@ vi.mock('@/components/chat/inspector/chat-inspector', () => ({
     const { modelControl: _model, fallbackControl: _fallback, onClose: _close, ...figures } = props
     return <aside data-testid="inspector" data-props={JSON.stringify(figures)} />
   },
+}))
+
+vi.mock('@/components/chat/inspector/inspector-sheet', () => ({
+  InspectorContextLine: (props: { sessionId: string; onOpen: () => void }) => (
+    <button type="button" data-testid="context-line" data-session={props.sessionId} onClick={props.onOpen}>context</button>
+  ),
+  InspectorSheet: (props: { open: boolean; sessionId: string }) => (props.open ? <div data-testid="inspector-sheet" data-session={props.sessionId} /> : null),
 }))
 
 function renderPane(sessionId: string | null) {
@@ -100,5 +108,39 @@ describe('the context figures of a chat', () => {
     renderPane(null)
     expect(screen.queryByTestId('inspector')).toBeNull()
     expect(composer.props.at(-1)?.sessionStatusSlot).toBeUndefined()
+  })
+})
+
+describe('the context inspector on a phone (T407)', () => {
+  const wide = window.innerWidth
+  beforeEach(() => {
+    live.state = { ...live.state, session: { id: 's1', status: 'idle', engine: 'claude', model: 'opus', lastContextTokens: 42_000 } }
+    localStorage.clear()
+    resetInspectorStoreForTest()
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    return () => { Object.defineProperty(window, 'innerWidth', { configurable: true, value: wide }) }
+  })
+
+  it('is a context line above the composer, not a column or its toggle, and the line opens the sheet', () => {
+    renderPane('s1')
+    expect(screen.queryByTestId('inspector')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Show the context inspector' })).toBeNull()
+    expect(screen.queryByTestId('inspector-sheet')).toBeNull()
+    const line = screen.getByTestId('context-line')
+    // Above the composer, in document order.
+    expect(line.compareDocumentPosition(screen.getByTestId('chat-input')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(line)
+    expect(screen.getByTestId('inspector-sheet').getAttribute('data-session')).toBe('s1')
+  })
+
+  it('opens the sheet when a section is asked for (a header\'s +N, the Teammates menu entry)', () => {
+    renderPane('s1')
+    act(() => { revealInspectorSection('s1', 'todos') })
+    expect(screen.getByTestId('inspector-sheet')).toBeTruthy()
+  })
+
+  it('has no context line on a new chat', () => {
+    renderPane(null)
+    expect(screen.queryByTestId('context-line')).toBeNull()
   })
 })

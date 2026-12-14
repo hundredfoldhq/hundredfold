@@ -204,14 +204,18 @@ export function ChatHeaderPills({
               >
                 {navTitle}
               </span>
-              {subtitle ? (
-                <span
-                  data-chat-mobile-employee
-                  className="max-w-full truncate text-center text-[length:var(--text-caption1)] leading-tight text-[var(--text-tertiary)]"
-                >
-                  {subtitle}
-                </span>
-              ) : null}
+              {/* The employee, and the session's main Todo with a "+N" for the rest (FR-054), on one line. */}
+              <div className="flex max-w-full min-w-0 items-center justify-center gap-1.5">
+                {subtitle ? (
+                  <span
+                    data-chat-mobile-employee
+                    className="min-w-0 truncate text-center text-[length:var(--text-caption1)] leading-tight text-[var(--text-tertiary)]"
+                  >
+                    {subtitle}
+                  </span>
+                ) : null}
+                <SessionTodoLinks sessionId={chatId ?? null} size="sm" />
+              </div>
             </div>
             <div ref={setActions} className="flex shrink-0 items-center justify-self-end">
               <PillButton onClick={onNew} title="New chat (N)" ariaLabel="New chat">

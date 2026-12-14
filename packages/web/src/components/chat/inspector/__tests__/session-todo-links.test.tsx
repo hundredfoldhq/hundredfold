@@ -61,4 +61,15 @@ describe('the header Todo links', () => {
     const { container } = render(<MemoryRouter><SessionTodoLinks sessionId="S1" /></MemoryRouter>)
     expect(container.innerHTML).toBe('')
   })
+
+  it('renders nothing for a header showing another kind of tab, and asks for nothing', () => {
+    const { container } = seeded({ main: todo('OPS-1'), others: [] })(<SessionTodoLinks sessionId="todos:" />)
+    expect(container.querySelector('[data-session-todo-links]')).toBeNull()
+  })
+
+  it('draws the phone header\'s smaller chips', () => {
+    seeded({ main: todo('OPS-1'), others: [todo('OPS-2')] })(<SessionTodoLinks sessionId="S1" size="sm" />)
+    expect(screen.getByRole('link', { name: 'OPS-1' }).className).toContain('h-5')
+    expect(screen.getByRole('button', { name: '1 more Todo' }).className).toContain('h-5')
+  })
 })
