@@ -74,14 +74,16 @@ function RetryAction({ onRetry }: { onRetry: () => void }) {
   )
 }
 
-function RootLine({ rootId, tree, missing, error, onRetry, onOpenRoot }: {
+function RootLine({ rootId, tree, missing, error, onRetry, onOpenRoot, pageHeading }: {
   rootId: string
   tree: WorkItemTreeWire | undefined
   missing: boolean
   error: boolean
   onRetry: () => void
   onOpenRoot: () => void
+  pageHeading: boolean
 }) {
+  const Heading = pageHeading ? "h1" : "h2"
   const root = tree?.root
   const rollup = rollupOf(tree, root?.status ?? "backlog")
   return (
@@ -94,12 +96,12 @@ function RootLine({ rootId, tree, missing, error, onRetry, onOpenRoot }: {
       >
         {rootId}
       </span>
-      <h2
+      <Heading
         data-testid="sub-board-root-title"
         className="min-w-0 truncate text-[calc(17px*var(--text-scale))] font-semibold text-[var(--text-primary)]"
       >
         {rootHeading(root, missing, error)}
-      </h2>
+      </Heading>
       {rollup && (
         <span data-testid="sub-board-rollup" className="flex-none text-[calc(12px*var(--text-scale))] tabular-nums text-[var(--text-tertiary)]">
           {rollup.closed}/{rollup.total} done
@@ -117,6 +119,7 @@ function RootLine({ rootId, tree, missing, error, onRetry, onOpenRoot }: {
 export function SubBoardHeader({
   depth,
   onDepth,
+  pageHeading = false,
   ...root
 }: {
   rootId: string
@@ -129,10 +132,12 @@ export function SubBoardHeader({
   depth: SubBoardDepth
   onDepth: (depth: SubBoardDepth) => void
   onOpenRoot: () => void
+  /** The sub-board is a page of its own (a board member's), so its Todo's title is the page's heading, not a section's. */
+  pageHeading?: boolean
 }) {
   return (
     <div data-testid="sub-board-header" className="flex flex-wrap items-center gap-x-4 gap-y-2 pr-10 max-[700px]:pr-12">
-      <RootLine {...root} />
+      <RootLine {...root} pageHeading={pageHeading} />
       <DepthToggle value={depth} onChange={onDepth} />
     </div>
   )

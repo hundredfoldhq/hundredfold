@@ -11,6 +11,7 @@ import { LazySubBoardDialog } from "../board/sub-board-dialog-lazy"
 import SubBoardTabView from "../board/sub-board-tab-view"
 import { clearSubBoardTabState, readSubBoardTabState, writeSubBoardTabState } from "../board/sub-board-tab-state"
 import { useSubBoardView } from "../task-page/use-sub-board-view"
+import { titleOf } from "@/test/board-card"
 
 /* A Todo's sub-board as a pinned tab, and as a pop-up at the Todo's route: the stored variant of the sub-board
  * location, the tab's calm "not available" state, the pop-up's Pin as tab, and the `?view=board` address. */
@@ -157,7 +158,7 @@ describe("the pinned sub-board tab", () => {
 
   it("opens a card as the Todo's page where the layout cannot take a tab, and stays where it is", async () => {
     const router = mount("/", tabRoutes())
-    fireEvent.click(await screen.findByTestId("board-card-TSK-2"))
+    fireEvent.click(titleOf(await screen.findByTestId("board-card-TSK-2")))
     await waitFor(() => expect(where()).toBe("/todos/TSK-2"))
     expect(router.state.historyAction).toBe("PUSH")
   })
@@ -168,6 +169,34 @@ describe("the pinned sub-board tab", () => {
     const note = await screen.findByTestId("sub-board-tab-unavailable")
     expect(note.textContent).toContain("This Todo's board isn't available")
     expect(screen.queryByTestId("todo-board-scroll")).toBeNull()
+    expect(note.textContent).toContain("close or unpin this tab")
+  })
+
+  it("says nothing of a tab to close when the board is a page of its own", async () => {
+    rootMissing = true
+    mount("/", [{ path: "/", element: <SubBoardTabView todoId="TSK-1" page /> }])
+    const note = await screen.findByTestId("sub-board-tab-unavailable")
+    expect(note.textContent).toContain("This Todo's board isn't available")
+    expect(note.textContent).not.toMatch(/tab/i)
+  })
+
+  it("heads a page of its own with an h1, its Todo's title, where a layout tab has a section heading", async () => {
+    mount("/", [{ path: "/", element: <SubBoardTabView todoId="TSK-1" page /> }])
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Ship the importer"))
+    expect(screen.getByTestId("sub-board-root-title").tagName).toBe("H1")
+  })
+
+  it("heads the 'not available' page with an h1 as well", async () => {
+    rootMissing = true
+    mount("/", [{ path: "/", element: <SubBoardTabView todoId="TSK-1" page /> }])
+    const note = await screen.findByTestId("sub-board-tab-unavailable")
+    expect(within(note).getByRole("heading", { level: 1 }).textContent).toContain("This Todo's board isn't available")
+  })
+
+  it("keeps a layout tab's title a section heading, not a second h1", async () => {
+    mount("/", tabRoutes())
+    await waitFor(() => expect(screen.getByTestId("sub-board-root-title").tagName).toBe("H2"))
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull()
   })
 })
 

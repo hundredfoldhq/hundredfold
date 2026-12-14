@@ -202,12 +202,12 @@ importers:
       '@heroui/styles':
         specifier: 3.2.6
         version: 3.2.6(tailwind-merge@3.5.0)(tailwindcss@4.2.1)
-      '@internationalized/date':
-        specifier: ^3.12.4
-        version: 3.12.4
       '@hundredfold/gateway-events':
         specifier: workspace:*
         version: link:../gateway-events
+      '@internationalized/date':
+        specifier: ^3.12.4
+        version: 3.12.4
       '@react-aria/ssr':
         specifier: ^3.10.1
         version: 3.10.1(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -326,6 +326,9 @@ importers:
       '@vitejs/plugin-react-swc':
         specifier: ^4
         version: 4.3.1(@swc/helpers@0.5.23)(vite@7.3.3(@types/node@22.19.15)(jiti@2.6.1)(lightningcss@1.33.0)(terser@5.50.0)(yaml@2.9.0))
+      axe-core:
+        specifier: 4.14.0
+        version: 4.14.0
       jsdom:
         specifier: ^29.0.0
         version: 29.0.0

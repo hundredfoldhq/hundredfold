@@ -36,6 +36,8 @@ interface SidebarColumnProps {
   onOpenBeside?: (sessionId: string) => void
   /** Deletes a console, once its row's Delete console is confirmed: the page's own delete. */
   onDeleteConsole?: (sessionId: string, options: SessionDeleteOptions) => void
+  /** The chat in front, which a console opened from the consoles list is linked to. */
+  chatId?: string | null
   children: ReactNode
 }
 
@@ -47,9 +49,10 @@ interface SidebarColumnProps {
  * the list is folded, at the ribbon's edge, so dragging back out reopens it.
  *
  * In the Consoles section (plan D10) the column holds the consoles list instead, with its own fold. The chat
- * list stays mounted behind it, hidden: it reports the chat order the workspace's shortcuts walk.
+ * list stays mounted behind it, hidden: it reports the chat order the workspace's shortcuts walk. `chatId` is the
+ * chat in front, which a console opened from that list is linked to.
  */
-export function SidebarColumn({ open: chatsOpen, viewport, onOpenChange: onChatsOpenChange, onOpenBeside, onDeleteConsole, children }: SidebarColumnProps) {
+export function SidebarColumn({ open: chatsOpen, viewport, onOpenChange: onChatsOpenChange, onOpenBeside, onDeleteConsole, chatId, children }: SidebarColumnProps) {
   const { consoles, open, onOpenChange } = useSectionFold(chatsOpen, onChatsOpenChange)
   const sidebar = useSidebarWidth(viewport.width)
   // While dragging the pointer decides; otherwise the persisted state does. A previewed collapse
@@ -82,7 +85,7 @@ export function SidebarColumn({ open: chatsOpen, viewport, onOpenChange: onChats
               section's list sits on it. */}
           <div data-shell="panel" className="relative z-10 h-full">
             <div className="h-full" hidden={consoles}>{children}</div>
-            {consoles ? <ConsolesSidebar onOpenBeside={onOpenBeside} onDelete={onDeleteConsole} /> : null}
+            {consoles ? <ConsolesSidebar onOpenBeside={onOpenBeside} onDelete={onDeleteConsole} chatId={chatId} /> : null}
           </div>
         </div>
       </div>
