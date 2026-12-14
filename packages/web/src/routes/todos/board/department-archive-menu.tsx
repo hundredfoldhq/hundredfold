@@ -14,7 +14,7 @@ import type { ArchiveStage } from "./department-archive-dialog"
 
 const ArchiveDialog = lazy(() => import("./department-archive-dialog").then((module) => ({ default: module.ArchiveDialog })))
 
-export function DepartmentArchiveMenu({ slug, prefix, archived }: { slug: string; prefix: string | undefined; archived: boolean }) {
+export function DepartmentArchiveMenu({ slug, title, prefix, archived }: { slug: string; title: string; prefix: string | undefined; archived: boolean }) {
   const [stage, setStage] = useState<ArchiveStage | "closed">("closed")
   return (
     <>
@@ -37,7 +37,7 @@ export function DepartmentArchiveMenu({ slug, prefix, archived }: { slug: string
       {stage !== "closed" && (
         <LoadBoundary what="The archive dialog" onFailed={() => setStage("closed")}>
           <Suspense fallback={null}>
-            <ArchiveDialog key={stage} slug={slug} prefix={prefix} stage={stage} onClose={() => setStage("closed")} />
+            <ArchiveDialog key={stage} slug={slug} title={title} prefix={prefix} stage={stage} onClose={() => setStage("closed")} />
           </Suspense>
         </LoadBoundary>
       )}

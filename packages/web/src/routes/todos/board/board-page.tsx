@@ -34,7 +34,7 @@ import { FilteredEmptyCard } from "./board-empty"
 import { BoardColumn, DragSlot } from "./column"
 import { ClosedColumnGroup, ClosedColumnHeader, ClosedRail } from "./closed-rail"
 import { ArchiveDoneButton, type ArchiveDoneScope } from "../archive-done/archive-done-button"
-import { departmentTitle } from "./board-switcher"
+import { departmentNameIn } from "@/lib/department-name"
 import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
 import { boardDetailIds, useBoardData, useBoardRank, useBoardTransition, useBoardTrees, useCreateSubTask, useDispatchWorkItem, useKeepWorkItem } from "./use-board"
 import {
@@ -483,7 +483,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
   // Whose people the Person filter offers: a department board's, and a sub-board's is the board its root Todo is on.
   const personBoard = board.kind === "department" ? board.slug : subtree ? subRoot.department : null
   const deptSummary = board.kind === "department" ? departments.data?.find((d) => d.slug === board.slug) : undefined
-  const title = board.kind === "department" ? departmentTitle(board.slug)
+  const title = board.kind === "department" ? departmentNameIn(departments.data, board.slug)
     : board.kind === "attention" ? "Attention"
     : board.kind === "subtree" ? board.rootId
     : "Everything"
@@ -674,6 +674,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
               onChange={setFilters}
               employees={org.data?.employees ?? []}
               departments={board.kind === "everything" ? org.data?.departments ?? [] : []}
+              departmentRows={departments.data}
               byName={byName}
               hideStatus
               hideDepartment={board.kind === "department" || !!subtree}
@@ -903,6 +904,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
           onChange={setFilters}
           employees={org.data?.employees ?? []}
           departments={board.kind === "everything" ? org.data?.departments ?? [] : []}
+          departmentRows={departments.data}
           byName={byName}
           onClose={() => setMobileFilterOpen(false)}
           hideStatus

@@ -24,9 +24,11 @@ import { withLeftBackgroundNote } from "../left-background-tasks.js";
 import { backgroundSessionMayHoldPrompt, isConversationOnAnotherAccount, isLostConversationError, isProcessStartFailure } from "../../shared/process-start.js";
 import { isRawEngineCommand } from "../../shared/skill-commands.js";
 import { ensureRemoteHostReady } from "./remote-ready.js";
+import { settleHundredfoldAttachGate } from "../../mcp/attachment.js";
 import { runRateLimitTurn } from "./rate-limit-turn.js";
 import {
   clearDeadEngineSession,
+  markConversationOnAnotherAccount,
   settleAnsweredTurn,
   settleDeclinedTurn,
   settleRateLimitedCompaction,
@@ -69,6 +71,7 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   const terminalFields = (): UpdateSessionFields => input.terminalFields?.() ?? {};
 
   await awaitEffortLevels(input.config, input.session.engine, input.session, input.employee);
+  if (!await awaitCompanyToolset(input)) return undefined;
   const plan = preflightTurn(input);
   if (!plan.ok) {
     if (plan.declined) await settleDeclinedTurn(input, surface, plan.error, terminalFields);
@@ -104,6 +107,27 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   markTurnOutput(sessionId, run.turnStartedAt);
 
   return await runPlannedTurn(run);
+}
+
+/**
+ * Preflight fixes the turn's MCP servers, and a turn replayed right after a boot can
+ * get there before the MCP health probe has passed, so wait for its verdict. False
+ * when the turn was stopped or replaced during the wait: it must not be run. The
+ * attempt's terminal version says so, not the status: a message sent after a stop
+ * sets the session `running` again while the stopped turn still holds its lane.
+ */
+async function awaitCompanyToolset(input: TurnInput): Promise<boolean> {
+  const settling = settleHundredfoldAttachGate();
+  if (!settling) return true;
+  // Kept fresh, or a slow probe reads to the status reconciler as a dead turn.
+  const heartbeat = armTurnHeartbeat(input.session.id, input.attemptToken);
+  try {
+    await settling;
+  } finally {
+    heartbeat.stop();
+  }
+  const live = getSession(input.session.id);
+  return live?.attemptToken === input.attemptToken && live.attemptTerminalVersion === 0;
 }
 
 /** From the engine run to the terminal receipt, or to the hand-back's re-run. */
@@ -149,6 +173,19 @@ async function compactFirstIfCold(run: TurnRun): Promise<boolean> {
  * stays owed to the session's next turn.
  */
 async function runEngineOrStartAfresh(run: TurnRun): Promise<{ attempt: EngineAttempt; model: string | undefined }> {
+  // The session's account changed and has no conversation of its own: the thread the mirror names is another
+  // account's, which this login would refuse. Start the fresh one now, rather than spend a start on the refusal.
+  const elsewhere = run.plan.threadOnAnotherAccount;
+  if (elsewhere && turnStillOwnsSession(run)) {
+    logger.warn(
+      `Session ${run.input.session.id}: ${run.plan.engineName} conversation ${elsewhere} was started on another account than the one the session runs on now`
+      + ", which has none of its own; starting a fresh one with the session's recent messages",
+    );
+    markConversationOnAnotherAccount(run.input.session.id, run.plan.engineName);
+    await startAfresh(run, "other-account");
+    return await runEngineWithModelFallback(run);
+  }
+
   // The cold auto-compaction already met the engine's refusal to resume this
   // conversation: go straight to a fresh one.
   let lostError = refusedBeforeTurn(run);
@@ -173,10 +210,20 @@ async function runEngineOrStartAfresh(run: TurnRun): Promise<{ attempt: EngineAt
     + "; starting a fresh one with the session's recent messages",
   );
   clearDeadEngineSession(sessionId, run.plan.engineName, { lostConversation: true });
+  await startAfresh(run, otherAccount ? "other-account" : "gone");
+  return await runEngineWithModelFallback(run);
+}
+
+/**
+ * Point the turn at a fresh conversation, once the session is marked as having lost its own: the plan resumes
+ * nothing and carries the lost-conversation prompt, which stays owed until a turn settles cleanly with it.
+ */
+async function startAfresh(run: TurnRun, why: "gone" | "other-account"): Promise<void> {
+  const sessionId = run.input.session.id;
   // Say so in the chat: the engine now holds a rebuilt copy of the session, not the
   // conversation it had, and the operator should not have to infer that from the
   // answers. The messages above stay as they are.
-  await run.surface.notice(lostConversationNotice(run.plan.engineName, otherAccount ? "other-account" : "gone"), { kind: LOST_CONVERSATION_NOTICE_KIND }).catch((err: unknown) => {
+  await run.surface.notice(lostConversationNotice(run.plan.engineName, why), { kind: LOST_CONVERSATION_NOTICE_KIND }).catch((err: unknown) => {
     logger.warn(`Session ${sessionId}: could not post the lost-conversation notice: ${err instanceof Error ? err.message : String(err)}`);
   });
   deletePartialMessages(sessionId);
@@ -187,12 +234,12 @@ async function runEngineOrStartAfresh(run: TurnRun): Promise<{ attempt: EngineAt
     resumeSessionId: undefined,
     resumeNativeId: undefined,
     resumeRefused: undefined,
-    // clearDeadEngineSession marked the conversation lost, so this is the
-    // lost-conversation prompt, owed until a turn settles cleanly with it. The
-    // note about tasks left behind is recomposed with it: the first attempt's is gone.
+    threadOnAnotherAccount: undefined,
+    // The session is marked as having lost the conversation, so this is the
+    // lost-conversation prompt. The note about tasks left behind is recomposed
+    // with it: the plan's own is gone.
     ...withLeftBackgroundNote(session, resolveTurnPrompt(session, run.plan.engineName, run.input.prompt, false)),
   };
-  return await runEngineWithModelFallback(run);
 }
 
 /**

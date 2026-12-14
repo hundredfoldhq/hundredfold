@@ -1,8 +1,9 @@
 import type { CSSProperties } from 'react'
 
-/** The composer's column: the message text's measure plus the message rows' side insets. Anything stacked on the composer
- *  (the scheduled strip) uses the same box, so it lines up edge for edge with the composer card. */
-export const COMPOSER_MEASURE_CLASS = 'mx-auto w-full max-w-[var(--chat-measure)] px-3 lg:px-8'
+/** The centred column the composer card sits in: the message rows' measure and
+ *  side insets. The voice caption, queued strip, scheduled strip and plugin chip
+ *  row above the composer take it too, so their ends line up with the thread, not the pane. */
+export const CHAT_COMPOSER_MEASURE = 'mx-auto w-full max-w-[var(--chat-measure)] px-3 lg:px-8'
 
 export function composerCardPresentation(isActive: boolean, loading: boolean): {
   className: string

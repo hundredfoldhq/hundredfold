@@ -398,13 +398,23 @@ export class VoiceAttachment {
   private onTurnEvent(event: string, payload: Record<string, unknown>): void {
     switch (event) {
       // A payload that does not say is taken as a person's message, which is what cuts an unfinished reply.
-      case "session:started": return this.voice.onStarted({ userTurn: payload.userTurn !== false });
+      case "session:started": return this.onTurnStarted(payload.userTurn !== false);
       case "session:completed": return this.onTurnEnded(true, typeof payload.result === "string" ? payload.result : "");
       case "session:interrupted": return this.onTurnEnded(false, "");
       case "session:compacted": return this.dispatcher.promptOwed();
       case "session:background": return this.announceBackground();
       default:
     }
+  }
+
+  /**
+   * A turn started. If the person is mid-utterance (speaking, or in a pause the capture is holding open), what it says
+   * waits until their words are known.
+   */
+  private onTurnStarted(userTurn: boolean): void {
+    this.voice.onStarted({ userTurn });
+    const hearing = this.capture?.hearingId ?? null;
+    if (hearing !== null) this.bargeIn.replyStartedDuring(hearing);
   }
 
   private onDelta(payload: Record<string, unknown>): void {
@@ -651,9 +661,11 @@ export class VoiceAttachment {
   private onUtteranceStart(id: string): void {
     this.holdHangup();
     const spoke = this.voice.speaking();
-    this.trace.info("utterance_start", { utterance: id, over_playback: spoke, barge_in_enabled: this.config.bargeIn.enabled, barge_in_active: this.bargeIn.active });
+    // A reply still being written (the person paused, it went to the session, and they carried on): held back, not cut.
+    const pending = !spoke && this.voice.replyPending();
+    this.trace.info("utterance_start", { utterance: id, over_playback: spoke, reply_pending: pending, barge_in_enabled: this.config.bargeIn.enabled, barge_in_active: this.bargeIn.active });
     if (spoke && this.config.bargeIn.enabled && !this.bargeIn.active) this.send({ type: "stop_playback", reason: "speech" });
-    this.bargeIn.utteranceStarted(id, spoke);
+    this.bargeIn.utteranceStarted(id, spoke, pending);
   }
 
   private onUtteranceFailed(id: string): void {

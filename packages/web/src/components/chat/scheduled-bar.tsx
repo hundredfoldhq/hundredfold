@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import type { ScheduledMessages } from './use-scheduled-messages'
 import { takeScheduledEdit, useScheduledEditRequest } from './scheduled-edit-request'
-import { COMPOSER_MEASURE_CLASS } from './chat-composer-presentation'
+import { CHAT_COMPOSER_MEASURE } from './chat-composer-presentation'
 
 /* The strip above the composer while messages are scheduled for later: every pending one and any that failed in the
  * last week, each with the time it is due, its text, and what can be done with it. A pending row can be edited (its text
@@ -70,7 +70,7 @@ export function ScheduledBar({ scheduled, sessionId = null, now }: ScheduledBarP
       className="relative z-[12] mb-[var(--composer-overlap,0px)] shrink-0 py-[var(--space-2)]"
     >
       {/* The composer's own measure box, so the strip lines up edge for edge with the composer card below it. */}
-      <div data-scheduled-measure className={COMPOSER_MEASURE_CLASS}>
+      <div data-scheduled-measure className={CHAT_COMPOSER_MEASURE}>
       {/* The Hero strip: a secondary surface, a clock and the summary on its header, one row per message below. */}
       <div className="w-full rounded-[var(--radius-lg)] bg-surface-secondary">
         <button

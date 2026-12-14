@@ -5,14 +5,14 @@ import { MediaPreview } from './media-preview'
 import { useOrg } from '@/hooks/use-employees'
 import { useSkills } from '@/hooks/use-skills'
 import { EmployeeAvatar } from '@/components/ui/employee-avatar'
-import { COMPOSER_MEASURE_CLASS, composerCardPresentation } from './chat-composer-presentation'
+import { CHAT_COMPOSER_MEASURE, composerCardPresentation } from './chat-composer-presentation'
 import { useChatDraft } from './use-chat-draft'
 import { isCoarsePointer } from '@/lib/terminal-input'
 import { ChevronUp, Clock, Send, X } from '@/components/ui/icon'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { canScheduleSend, scheduleHint, SCHEDULE_LONG_PRESS_MS, SCHEDULE_NEEDS_TEXT, SEND_BUTTON_HINT, SEND_BUTTON_LABEL, sendButtonMode, type SendButtonMode } from './send-button-mode'
-import { deliveryForSend, readSendDelivery, writeSendDelivery, type SendDelivery } from './send-delivery'
+import { readSendDelivery, writeSendDelivery, type SendDelivery } from './send-delivery'
 
 // The calendar and the picker load when the first one is opened, not with every chat.
 const SchedulePopoverBody = lazy(() => import('./schedule-surfaces').then((m) => ({ default: m.SchedulePopoverBody })))
@@ -202,7 +202,7 @@ export function ChatInput({
   const [commandIndex, setCommandIndex] = useState(0)
   const [pendingAttachments, setPendingAttachments] = useState<MediaAttachment[]>([])
   // While a turn runs, a sent message either waits for it or cuts it off.
-  // The standing choice is remembered; Alt+Enter flips it for one send.
+  // The standing choice is remembered across sessions.
   const [sendDelivery, setSendDelivery] = useState<SendDelivery>(() => readSendDelivery(typeof localStorage === 'undefined' ? null : localStorage))
   useEffect(() => { writeSendDelivery(typeof localStorage === 'undefined' ? null : localStorage, sendDelivery) }, [sendDelivery])
   // The schedule picker: a popover from the chevron on a pointer device, a sheet from a long press or the + menu on touch.
@@ -434,7 +434,7 @@ export function ChatInput({
       // keyboard docked to a tablet is honoured as soon as the pointer changes.
       if (isCoarsePointer()) return
       e.preventDefault()
-      handleSubmit(e.altKey)
+      handleSubmit()
     }
   }
 
@@ -487,8 +487,8 @@ export function ChatInput({
   }
   sendTextRef.current = sendText
 
-  function handleSubmit(flipDelivery = false) {
-    void sendText(value, pendingAttachments, deliveryForSend(sendDelivery, flipDelivery))
+  function handleSubmit() {
+    void sendText(value, pendingAttachments)
   }
 
   /** Schedules the draft for `at`. The draft stays until the gateway has taken it, and is then cleared as a send clears it
@@ -624,7 +624,7 @@ export function ChatInput({
           text (--chat-measure + the message rows' space-3/space-8 side insets), so
           the card lines up edge-for-edge with the thread content instead of
           spanning the full pane. Mobile stays effectively full-width. */}
-      <div data-chat-composer-measure className={`relative ${COMPOSER_MEASURE_CLASS}`}>
+      <div data-chat-composer-measure className={`relative ${CHAT_COMPOSER_MEASURE}`}>
       {/* Slash command autocomplete */}
       {showCommands && filteredCommands.length > 0 && (
         <div className="absolute bottom-full left-3 right-3 lg:left-8 lg:right-8 mb-1 bg-overlay shadow-overlay rounded-[var(--radius-lg)] p-1 max-h-60 overflow-y-auto z-10">
@@ -735,7 +735,6 @@ export function ChatInput({
               </button>
             ))}
             </span>
-            <span className="hidden text-[length:var(--text-caption2)] text-[var(--text-quaternary)] sm:inline">Alt+Enter flips</span>
           </div>
         )}
         {restored && (

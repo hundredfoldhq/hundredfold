@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react'
-import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
+import type { PaneSessionActions, SessionDeleteOptions } from '@/components/chat/pane-session-actions'
 import { usePins, useTogglePin } from '@/hooks/use-pins'
 import { useStopSession, useUpdateSession } from '@/hooks/use-sessions'
 import type { ViewMode } from '@/lib/view-mode'
@@ -9,7 +9,7 @@ const EMPTY_PINNED_IDS = new Set<string>()
 export function usePaneSessionActions({ archive: archiveSession, unarchive, delete: deleteSession, copyId, duplicate, openBeside, setViewMode, copyCliResume, shareDebugLog, clearDebugLog }: {
   archive: (sessionId: string) => void
   unarchive: (sessionId: string) => void
-  delete: (sessionId: string) => void
+  delete: (sessionId: string, options?: SessionDeleteOptions) => void
   copyId: (sessionId: string) => void
   duplicate: (sessionId: string) => void
   openBeside: () => void
