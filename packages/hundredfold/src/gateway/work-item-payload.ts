@@ -14,6 +14,8 @@ import { isRecoverySweptStatus, isReviewAddresseeReason } from "../work-items/re
 import { addresseeOfParent, reviewAddressee, type ReviewAddressee } from "../work-items/review-addressee.js";
 import { dependencyWaitOn, dependencyWaitsFor } from "../work-items/dependency-wait.js";
 import { initDb } from "../shared/db.js";
+import { openDecisionOf, withComments } from "../decisions/readers.js";
+import type { DecisionReader, DecisionWire } from "../decisions/types.js";
 
 /** The wire projections of a Todo the API routes return: one compact shape for
  *  lists, one enriched shape for the board, one full shape for the detail route. */
@@ -64,6 +66,13 @@ function reviewLaneOf(item: WorkItem, recovery: { lane: string; reason: string }
   return isReviewAddresseeReason(recovery.reason) ? "operator" : recovery.lane;
 }
 
+/** The decision open on a blocked Todo, as the reader sees it; absent for every other Todo (only a blocked one can have one). */
+export function openDecisionField(item: Pick<WorkItem, "id" | "status">, reader: DecisionReader): { openDecision?: NonNullable<ReturnType<typeof openDecisionOf>> } {
+  if (item.status !== "blocked") return {};
+  const open = openDecisionOf(initDb(), item.id, reader);
+  return open ? { openDecision: open } : {};
+}
+
 export function compactWorkItem(
   item: WorkItem,
   extras?: {
@@ -75,6 +84,8 @@ export function compactWorkItem(
     /** What each dependency wait on the page waits on (`dependencyWaitsFor`). */
     waitingOn?: Map<string, string[]>;
   },
+  /** Whose view of a decision the row carries; a board member's rows pass their own. */
+  reader: DecisionReader = { kind: "operator" },
 ): Record<string, unknown> {
   const waitingOn = waitingOnOf(item, extras);
   return {
@@ -104,6 +115,7 @@ export function compactWorkItem(
     reviewAddressee: reviewAddressee(item),
     ...stopCause(item),
     ...waitingOnField(waitingOn),
+    ...openDecisionField(item, reader),
     updatedAt: item.updatedAt,
   };
 }
@@ -156,8 +168,8 @@ function sessionRef(item: WorkItem): Record<string, string> | null {
 }
 
 /** A comment page as every outward serialiser shows it: a board member's comment is of the `member` kind, not the `system` it is stored as. */
-export function outwardCommentPage<T extends CommentPage>(page: T): Omit<T, "comments"> & { comments: Array<ReturnType<typeof outwardComment>> } {
-  return { ...page, comments: page.comments.map((comment) => outwardComment(comment)) };
+export function outwardCommentPage<T extends CommentPage>(page: T): Omit<T, "comments"> & { comments: Array<ReturnType<typeof outwardComment> & { decision?: DecisionWire }> } {
+  return { ...page, comments: withComments(initDb(), page.comments.map((comment) => outwardComment(comment)), { kind: "operator" }) };
 }
 
 type NamedMember = { kind: "member"; displayName: string; owner?: true };
@@ -210,6 +222,8 @@ export function fullWorkItemPayload(item: WorkItem): Record<string, unknown> {
     // Additive: the reason a blocked Todo states, from the blocker comment its move rested on
     // (or the note an earlier move carried); null while it is not blocked.
     blockReason: blockReasonOf(item, events),
+    // Additive: the decision a blocked Todo is waiting on, with whether this reader may answer it.
+    ...openDecisionField(item, { kind: "operator" }),
     // Additive: the attempt ledger, oldest first. Status says where the
     // Todo is; runs say what each attempt at it actually did.
     runs: listWorkItemRuns(item.id),
@@ -230,6 +244,7 @@ export function openWorkItemPayload(item: WorkItem, events = listWorkItemEvents(
     events,
     reviewAddressee: reviewAddressee(item),
     blockReason: blockReasonOf(item, events),
+    ...openDecisionField(item, { kind: "operator" }),
   };
 }
 
