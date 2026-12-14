@@ -258,4 +258,11 @@ describe('the strip beside the composer, with an edit open', () => {
     rerender(<ScheduledBar scheduled={scheduledOf([row({ id: 'a' }), row({ id: 'gone' })])} sessionId="s2" now={clock} />)
     expect(screen.queryByTestId('scheduled-editor')).toBeNull()
   })
+
+  it('does not open the editor for a message that failed after the inspector listed it', () => {
+    render(<ScheduledBar scheduled={scheduledOf([row({ id: 'f', status: 'failed', error: 'Could not deliver' })])} sessionId="s3" now={clock} />)
+    act(() => { requestScheduledEdit('s3', 'f') })
+    expect(screen.queryByTestId('scheduled-editor')).toBeNull()
+    expect(screen.getByTestId('scheduled-dismiss')).toBeTruthy()
+  })
 })
