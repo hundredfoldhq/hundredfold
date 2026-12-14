@@ -133,9 +133,9 @@ export interface SplitLayoutControls {
  * pane showing no chat (a document-only pane, a new chat) may leave the route on another chat while
  * it holds focus: the chat the URL names is already in the layout, and is not focused over it.
  */
-function useProjection(committedId: string | null, hydratedRef: { current: boolean }, deadRef: { current: ReadonlySet<string> }) {
+function useProjection(committedId: string | null, hydratedRef: { current: boolean }, deadRef: { current: ReadonlySet<string> }, releasedRef: { current: string | null }) {
   return useCallback((current: SplitLayout) => {
-    if (!hydratedRef.current || !committedId || deadRef.current.has(committedId)) return current
+    if (!hydratedRef.current || !committedId || deadRef.current.has(committedId) || releasedRef.current === committedId) return current
     return chatlessFocused(current) && groupOfSession(current, committedId) ? current : openInFocusedGroup(current, committedId)
   }, [committedId, deadRef, hydratedRef])
 }
@@ -188,7 +188,8 @@ function useLayoutSync(
   // shows it (use-chat-grid-state.ts substitutes it synchronously). Rendering from the
   // projected layout keeps that one commit from laying the newcomer out as a stray column.
   useForgetClosedNewChats(layout)
-  const project = useProjection(committedId, hydratedRef, deadRef)
+  const { releasedRef, releaseCommitted } = useReleasedCommitted(committedId)
+  const project = useProjection(committedId, hydratedRef, deadRef, releasedRef)
   const shown = useMemo(() => project(layout), [layout, project])
   const state = useMemo(() => workingSetFromLayout(shown), [shown])
   useEffect(() => {
@@ -196,7 +197,21 @@ function useLayoutSync(
     persistSplitLayout(window.localStorage, layout)
     persistWorkingSet(window.localStorage, workingSetFromLayout(layout))
   }, [layout])
-  return { shown, state, project, hydrated: hydratedRef.current, adoptRouteChat }
+  return { shown, state, project, hydrated: hydratedRef.current, adoptRouteChat, releaseCommitted }
+}
+
+/**
+ * The page's chat, closed while the page still names it: the pane holds a chat it leaves until the next one can
+ * paint (selection-commit.ts), and projecting the held chat would put the closed tab back in front. Released, it
+ * stays out of the shown layout until the page names another chat.
+ */
+function useReleasedCommitted(committedId: string | null) {
+  const releasedRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (releasedRef.current !== committedId) releasedRef.current = null
+  }, [committedId])
+  const releaseCommitted = useCallback((sessionId: string) => { releasedRef.current = sessionId }, [])
+  return { releasedRef, releaseCommitted }
 }
 
 /**
@@ -304,7 +319,7 @@ export function useSplitWorkingSet(
   const [layout, setLayout] = useState<SplitLayout>(() => (
     committedId ? createPreviewLayout(committedId) : emptySplitLayout()
   ))
-  const { shown, state, project, hydrated, adoptRouteChat } = useLayoutSync(committedId, sessions, layout, setLayout)
+  const { shown, state, project, hydrated, adoptRouteChat, releaseCommitted } = useLayoutSync(committedId, sessions, layout, setLayout)
   const split = useSplitControls(shown, setLayout, project)
 
   const add = useCallback((sessionId: string) => {
@@ -325,6 +340,8 @@ export function useSplitWorkingSet(
   const afterRemove = useCallback((sessionId: string) => workingSetFromLayout(closeSession(shown, sessionId)), [shown])
   const { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, openRoute, setTabState } = useTabOpeners(shown, hydrated, project, setLayout)
   useForgetClosedBoardTabs(layout)
+  /** Tabs brought in from outside the layout (the phone's old list of chats), by an edit that adds them and moves nothing. */
+  const adoptTabs = useCallback((edit: (layout: SplitLayout) => SplitLayout) => setLayout(edit), [])
 
-  return { state, add, focus, remove, drop, split, afterRemove, openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, openRoute, setTabState, adoptRouteChat, hydrated }
+  return { state, add, focus, remove, drop, split, afterRemove, openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, openRoute, setTabState, adoptRouteChat, adoptTabs, releaseCommitted, hydrated }
 }

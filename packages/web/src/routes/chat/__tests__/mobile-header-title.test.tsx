@@ -30,7 +30,7 @@ vi.mock('@/components/chat/chat-tabs', async (importOriginal) => {
 import { __clearLiveSessionSnapshotCacheForTests } from '@/hooks/use-live-session'
 import { apiMocks, gateway, renderRoute, sessionIds } from './multi-pane-page-harness'
 import { WORKING_SET_STORAGE_KEY } from '../working-set'
-import { MOBILE_TABS_STORAGE_KEY } from '../mobile-session-tabs-model'
+import { LEGACY_MOBILE_TABS_STORAGE_KEY } from '../phone-strip'
 
 const ALL_TITLES = ['Title a', 'Title b', 'Title c']
 const listSessions = apiMocks.getSessions.getMockImplementation()
@@ -53,7 +53,8 @@ beforeEach(() => {
   gateway.listeners.clear()
   __clearLiveSessionSnapshotCacheForTests()
   seedWorkingSet('a')
-  localStorage.setItem(MOBILE_TABS_STORAGE_KEY, JSON.stringify({ version: 1, sessionIds: ['a', 'b', 'c'] }))
+  // The three chats arrive in the layout from the phone's old store, which a first load moves there.
+  localStorage.setItem(LEGACY_MOBILE_TABS_STORAGE_KEY, JSON.stringify({ version: 1, sessionIds: ['a', 'b', 'c'] }))
 })
 
 /** No frame names a chat other than the one it has on screen. A chat still

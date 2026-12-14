@@ -113,7 +113,9 @@ test('on the phone a chat picture opens the viewer full screen, with a way back'
   const view = page.locator('[data-testid="gateway-file-view"]')
   await expect(view).toBeVisible()
   await expect(view.getByTestId('gateway-file-image')).toBeVisible()
-  await expect(page.getByTestId('gateway-file-back')).toBeVisible()
+  // The way back is the phone header's, to the tab before the view: the chat that showed the picture.
+  const back = page.getByRole('button', { name: /^Back to / })
+  await expect(back).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.screenshot({ path: artifactPath('10-phone-pushed-view.png') })
 
@@ -136,7 +138,8 @@ test('on the phone a chat picture opens the viewer full screen, with a way back'
   await view.getByRole('button', { name: 'Reset zoom' }).click()
   await expect(image).toHaveAttribute('data-zoom', '1')
 
-  await page.getByTestId('gateway-file-back').click()
+  await back.click()
   await expect(view).toHaveCount(0)
+  await expect.poll(() => new URL(page.url()).search).toBe(`?session=${sessionId}`)
   await context.close()
 })

@@ -12,9 +12,9 @@ describe('MobileSessionTabs', () => {
   it('labels every tab and marks only the active one selected', () => {
     render(<MobileSessionTabs tabs={tabs} activeId="a" onSelect={vi.fn()} onClose={vi.fn()} />)
 
-    expect(screen.getByRole('navigation', { name: 'Open chats' })).toBeTruthy()
+    expect(screen.getByRole('navigation', { name: 'Open tabs' })).toBeTruthy()
     const all = screen.getAllByRole('tab')
-    expect(all.map((tab) => tab.textContent)).toEqual(tabs.map((tab) => tab.title))
+    expect(all.map((tab) => tab.querySelector('[data-pane-tab-title]')?.textContent)).toEqual(tabs.map((tab) => tab.title))
     expect(all.map((tab) => tab.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false'])
   })
 
@@ -72,5 +72,29 @@ describe('MobileSessionTabs', () => {
       // @ts-expect-error jsdom does not implement it; restore that
       delete Element.prototype.scrollIntoView
     }
+  })
+
+  it('draws every kind with the pane strip\'s label: a page is its glyph alone until it is in front', () => {
+    const mixed = [
+      { id: 'a', title: 'Alpha', moved: false },
+      { id: 'todos:', kind: 'todos' as const, title: 'Todos', moved: false },
+      { id: 'app:settings', kind: 'app' as const, title: 'Settings', moved: false },
+    ]
+    const { container, rerender } = render(<MobileSessionTabs tabs={mixed} activeId="a" onSelect={vi.fn()} onClose={vi.fn()} />)
+    const settings = () => container.querySelector('[data-mobile-session-tab="app:settings"]')!
+    expect(settings().getAttribute('data-mobile-session-tab-kind')).toBe('app')
+    expect(settings().querySelector('[data-pane-tab-title]')!.className).toContain('sr-only')
+    expect(screen.getByRole('tab', { name: 'Settings' })).toBe(settings())
+    expect(container.querySelector('[data-mobile-session-tab="todos:"] [data-pane-tab-title]')!.textContent).toBe('Todos')
+
+    rerender(<MobileSessionTabs tabs={mixed} activeId="app:settings" onSelect={vi.fn()} onClose={vi.fn()} />)
+    expect(settings().querySelector('[data-pane-tab-title]')!.className).not.toContain('sr-only')
+    expect(screen.getByRole('button', { name: 'Close Settings' })).toBeTruthy()
+  })
+
+  it('keeps every target 44px tall', () => {
+    const { container } = render(<MobileSessionTabs tabs={tabs} activeId="a" onSelect={vi.fn()} onClose={vi.fn()} />)
+    for (const tab of container.querySelectorAll('[data-mobile-session-tab]')) expect(tab.className).toContain('h-11')
+    expect(container.querySelector('[data-mobile-session-tab-close]')!.className).toContain('size-11')
   })
 })
