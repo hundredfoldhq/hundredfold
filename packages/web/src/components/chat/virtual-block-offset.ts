@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 
 /**
  * How far the layout of `node` is scaled on screen by a transform on it or on one of its ancestors
@@ -16,6 +16,14 @@ export function layoutScale(node: HTMLElement, rect: DOMRect): number {
   const scale = rect.height / layoutHeight
   return Math.abs(scale - 1) < 0.01 ? 1 : scale
 }
+
+/**
+ * The most re-measures in a row, in one task, that may still change the answer. A measure that agrees with the
+ * last settles in one or two; this is far above that, and far below the 50 nested updates React allows before it
+ * gives up on the page. Whatever else can make the measure read differently pass after pass, the loop ends here
+ * with the last answer kept, and the next ordinary render measures again.
+ */
+export const MAX_REMEASURES = 8
 
 /**
  * How far the virtual block starts below the scrollport's top — the header
@@ -40,13 +48,18 @@ export function useVirtualBlockOffset(
   getScrollElement: () => HTMLDivElement | null,
 ): number {
   const [offset, setOffset] = useState(0)
+  const passes = useRef(0)
   useLayoutEffect(() => {
     const block = blockRef.current
     const node = getScrollElement()
     if (!block || !node) return
     const nodeRect = node.getBoundingClientRect()
     const next = (block.getBoundingClientRect().top - nodeRect.top) / layoutScale(node, nodeRect) + node.scrollTop
-    setOffset((prev) => (Math.abs(prev - next) > 0.5 ? next : prev))
+    if (Math.abs(offset - next) <= 0.5) { passes.current = 0; return }
+    // The nested updates of one commit all run inside one task: the count starts over once it has ended.
+    if (passes.current === 0) setTimeout(() => { passes.current = 0 }, 0)
+    if (++passes.current > MAX_REMEASURES) return
+    setOffset(next)
   })
   return offset
 }

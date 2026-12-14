@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { renderHook } from '@testing-library/react'
-import { layoutScale, useVirtualBlockOffset } from '../virtual-block-offset'
+import { MAX_REMEASURES, layoutScale, useVirtualBlockOffset } from '../virtual-block-offset'
 
 const PANE_TOP = 50
 const PANE_HEIGHT = 680
@@ -79,5 +79,43 @@ describe('layoutScale', () => {
   it('is 1 where nothing is laid out', () => {
     expect(layoutScale(nodeWith(0), { height: 0 } as DOMRect)).toBe(1)
     expect(layoutScale(nodeWith(680), { height: 0 } as DOMRect)).toBe(1)
+  })
+})
+
+describe('a measure that never settles', () => {
+  it('ends after a few passes with the last answer, rather than looping until React gives up', () => {
+    // A block that moves by a whole 10px with every margin it is given: no scale to correct, nothing to converge on.
+    const scroll = { top: 0 }
+    const { node, block } = scaledPane(1, scroll)
+    let given = 0
+    block.getBoundingClientRect = () => ({ top: PANE_TOP + TRUE_OFFSET + given * 10 }) as DOMRect
+    let renders = 0
+    const { result } = renderHook(() => {
+      renders += 1
+      const offset = useVirtualBlockOffset({ current: block }, () => node)
+      given = offset
+      return offset
+    })
+    expect(result.current).toBeGreaterThan(0)
+    expect(renders).toBeLessThanOrEqual(MAX_REMEASURES + 2)
+  })
+
+  it('measures again in the next task, so a pane that settles late is still read', async () => {
+    const scroll = { top: 0 }
+    const { node, block } = scaledPane(1, scroll)
+    let given = 0
+    let settled = false
+    block.getBoundingClientRect = () => ({ top: settled ? PANE_TOP + 40 : PANE_TOP + TRUE_OFFSET + given * 10 }) as DOMRect
+    const { result, rerender } = renderHook(() => {
+      const offset = useVirtualBlockOffset({ current: block }, () => node)
+      given = offset
+      return offset
+    })
+    // The loop above has ended at its cap, with an answer that is not the settled one.
+    expect(result.current).not.toBe(40)
+    settled = true
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    rerender()
+    expect(result.current).toBe(40)
   })
 })
