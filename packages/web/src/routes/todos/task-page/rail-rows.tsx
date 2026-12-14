@@ -85,11 +85,11 @@ export function departmentTitleOf(dept: Pick<DepartmentRowWire, "displayName"> |
 }
 
 /** A department's prefix in the rail's icon column. It grows with its text instead of sitting in a fixed box, so the row's own gap always separates it from the name. */
-export function DepartmentPrefix({ prefix }: { prefix: string | undefined }) {
+export function DepartmentPrefix({ prefix, minWidth = "min-w-4", testId = "rail-department-prefix" }: { prefix: string | undefined; minWidth?: string; testId?: string }) {
   return (
     <span
-      data-testid="rail-department-prefix"
-      className="inline-block min-w-4 flex-none text-center text-[10px] font-normal text-[var(--text-quaternary)]"
+      data-testid={testId}
+      className={`inline-block ${minWidth} flex-none text-center text-[10px] font-normal text-[var(--text-quaternary)]`}
       style={{ fontFamily: "var(--font-code)", letterSpacing: ".04em" }}
     >
       {prefix ?? "—"}
