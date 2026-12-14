@@ -325,12 +325,13 @@
   --bg-tertiary: var(--surface-secondary);
 
   /* Ink. Secondary sits between the foreground and --muted; tertiary is
-     --muted, which clears AA on every ground; quaternary is for what is
-     disabled or decorative and is not body text. */
+     --muted. Quaternary is a touch fainter, and only a touch: it carries
+     timestamps, counts and hints, which are text, and Hero has no step below
+     muted, so every ink clears AA on every ground (hero-theme.test.ts). */
   --text-primary: var(--foreground);
   --text-secondary: color-mix(in oklab, var(--foreground) 30%, var(--muted));
   --text-tertiary: var(--muted);
-  --text-quaternary: color-mix(in oklab, var(--muted) 60%, transparent);
+  --text-quaternary: color-mix(in oklab, var(--muted) 92%, transparent);
 
   /* The accent (a picked swatch replaces these three inline on <html>). */
   --accent-fill: var(--accent-soft);

@@ -105,6 +105,8 @@ describe.each(SCHEMES)("the %s palette", (scheme) => {
     "--text-primary",
     "--text-secondary",
     "--text-tertiary",
+    // Timestamps, counts and hints are text too, so the faintest ink is held to AA as well.
+    "--text-quaternary",
     "--accent",
     "--accent-soft-foreground",
     "--system-blue",
@@ -117,7 +119,7 @@ describe.each(SCHEMES)("the %s palette", (scheme) => {
   ]
 
   it("defines every product token as a colour", () => {
-    for (const name of [...INK, ...GROUNDS, "--text-quaternary", "--fill-primary", "--fill-secondary", "--fill-tertiary", "--fill-quaternary", "--separator", "--separator-opaque", "--scrim", "--accent-fill", "--accent-contrast", "--danger-fill", "--material-thick", "--material-thick-opaque", "--code-bg"]) {
+    for (const name of [...INK, ...GROUNDS, "--fill-primary", "--fill-secondary", "--fill-tertiary", "--fill-quaternary", "--separator", "--separator-opaque", "--scrim", "--accent-fill", "--accent-contrast", "--danger-fill", "--material-thick", "--material-thick-opaque", "--code-bg"]) {
       expect(() => colour(name), name).not.toThrow()
     }
   })
@@ -130,7 +132,10 @@ describe.each(SCHEMES)("the %s palette", (scheme) => {
 
   it("puts the accent's own text on the accent at AA, and accent text on its soft fill", () => {
     expect(contrast(colour("--accent-contrast"), colour("--accent"), canvas)).toBeGreaterThanOrEqual(AA)
-    expect(contrast(colour("--accent-soft-foreground"), colour("--accent-fill"), colour("--surface"))).toBeGreaterThanOrEqual(AA)
+    // Text on the accent's soft fill is the soft foreground: the accent itself falls short there on the raised grounds.
+    for (const ground of GROUNDS) {
+      expect(contrast(colour("--accent-soft-foreground"), colour("--accent-fill"), colour(ground)), `on the fill over ${ground}`).toBeGreaterThanOrEqual(AA)
+    }
   })
 
   it("keeps the xterm palette on the sheet, the ink, the accent and the state colours", () => {

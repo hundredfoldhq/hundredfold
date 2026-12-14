@@ -38,7 +38,7 @@ const PALETTE = [
 ].join(" ")
 
 const SCRIM = "bg-[var(--scrim)]"
-const PILL = "inline-flex flex-none items-center gap-1.5 rounded-lg bg-[var(--accent-fill)] px-[9px] py-1 text-[13px] font-medium text-[var(--accent)]"
+const PILL = "inline-flex flex-none items-center gap-1.5 rounded-lg bg-[var(--accent-fill)] px-[9px] py-1 text-[13px] font-medium text-[var(--accent-soft-foreground)]"
 const FOOTER = "flex items-center gap-[15px] bg-[var(--material-thin)] px-5 py-[9px] text-[11.5px] text-[var(--text-quaternary)] max-[480px]:hidden"
 const FOOTER_KEY = "font-medium text-[var(--text-tertiary)]"
 

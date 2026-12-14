@@ -256,7 +256,7 @@ export default function CronPage() {
                         onClick={() => setFilter(f.id)}
                         className={`h-[28px] gap-[5px] px-[13px] md:h-[28px] ${
                           active
-                            ? "font-semibold text-[var(--accent)] [--button-bg:var(--accent-fill)] [--button-bg-hover:var(--accent-fill)]"
+                            ? "font-semibold text-[var(--accent-soft-foreground)] [--button-bg:var(--accent-fill)] [--button-bg-hover:var(--accent-fill)]"
                             : "text-[var(--text-secondary)] [--button-bg:var(--fill-tertiary)] [--button-bg-hover:var(--fill-secondary)]"
                         }`}
                       >
