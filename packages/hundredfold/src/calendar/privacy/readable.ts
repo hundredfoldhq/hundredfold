@@ -11,6 +11,7 @@ import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { getWorkItem, type ListWorkItemsFilter } from "../../work-items/store.js";
 import { privateBoardsCarried, type CarriedContent } from "./detect.js";
 import { requesterOf } from "./requesters.js";
+import { startedForTodo } from "./started-for.js";
 
 /**
  * Who may read a private board (FR-073, research R12 and R15). A board that is not private is read by whoever could
@@ -135,9 +136,13 @@ export class Visibility {
     return !this.active || privateBoardsCarried(this.db, content).every((board) => this.canReadBoard(board));
   }
 
-  /** Whether a Todo may be shown to the reader; an id that names no Todo is left for the route to answer. */
+  /**
+   * Whether a Todo may be shown to the reader: on a board they are on, or the one Todo their session was started for.
+   * An id that names no Todo is left for the route to answer.
+   */
   canReadTodo(id: string): boolean {
-    return this.canReadContent({ todos: [id] });
+    return this.canReadContent({ todos: [id] })
+      || (this.reader.kind === "session" && startedForTodo(this.reader.sessionId, id));
   }
 
   /** The filter payloads apply to the other Todos they name; undefined while no board is private. */

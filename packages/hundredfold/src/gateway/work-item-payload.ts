@@ -316,12 +316,20 @@ const nodeIds = (node: WorkItemTreeNode): string[] => [node.id, ...node.children
 
 type TreePayload = Omit<WorkItemTree, "root"> & { root: WorkItemTreeNodePayload };
 
+/** A subtree for a reader who may not see all of it (a grant on one Todo): that Todo alone, counted and priced alone. */
+function visibleTree(tree: WorkItemTree, canSee: CanSee | undefined): WorkItemTree {
+  if (!canSee || nodeIds(tree.root).every(canSee)) return tree;
+  const totals = Object.fromEntries(Object.keys(tree.totals).map((status) => [status, Number(status === tree.root.status)]));
+  return { root: { ...tree.root, children: [] }, totals: totals as WorkItemTree["totals"], spendUsd: getWorkItemSpend(tree.root.id) };
+}
+
 /** Subtrees with `reviewAddressee` and the date flags on every node, additive to the store shape. One flag query for them all. */
-export function workItemTreesPayload(trees: Record<string, WorkItemTree>): Record<string, TreePayload> {
+export function workItemTreesPayload(stored: Record<string, WorkItemTree>, canSee?: CanSee): Record<string, TreePayload> {
+  const trees = Object.fromEntries(Object.entries(stored).map(([id, tree]) => [id, visibleTree(tree, canSee)]));
   const dateOnly = readDateOnlyOf(initDb(), Object.values(trees).flatMap((tree) => nodeIds(tree.root)));
   return Object.fromEntries(Object.entries(trees).map(([id, tree]) => [id, { ...tree, root: treeNodePayload(tree.root, dateOnly) }]));
 }
 
-export function workItemTreePayload(tree: WorkItemTree): TreePayload {
-  return workItemTreesPayload({ tree }).tree!;
+export function workItemTreePayload(tree: WorkItemTree, canSee?: CanSee): TreePayload {
+  return workItemTreesPayload({ tree }, canSee).tree!;
 }

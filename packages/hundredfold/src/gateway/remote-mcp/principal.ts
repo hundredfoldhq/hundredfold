@@ -1,4 +1,4 @@
-import { CONNECTOR_REQUESTER, recordRequester } from "../../calendar/privacy/requesters.js";
+import { recordRemoteConnectorRequester } from "../../calendar/privacy/requesters.js";
 import { createSession, getSessionBySourceRef } from "../../sessions/registry.js";
 import { initDb } from "../../shared/db.js";
 import { REMOTE_MCP_SESSION_SOURCE } from "../../sessions/remote-mcp-session.js";
@@ -21,6 +21,6 @@ export function ensureRemoteMcpAnchor(email: string, engine: string): Session {
     connector: null,
     title: `Remote MCP connector (${email})`,
   });
-  recordRequester(initDb(), anchor.id, CONNECTOR_REQUESTER);
+  recordRemoteConnectorRequester(initDb(), anchor.id, email);
   return anchor;
 }

@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { getUserByEmail } from "../../accounts/users.js";
 import type { CallerIdentity } from "../../gateway/session-comm-guards.js";
 import { boardOfTodo } from "../../work-items/board-of.js";
 import { memberIdentity } from "../../work-items/member-identity.js";
@@ -25,7 +26,7 @@ export function startedRequester(accountUserId: string | undefined): Requester {
   return { person: accountUserId ? memberIdentity(accountUserId) : OPERATOR_ASSIGNEE, source: "started", scopeBoard: null };
 }
 
-/** A connector message, connector voice call or connector tool door: connectors are the operator's. */
+/** A connector message or connector voice call: connectors are the operator's. */
 export const CONNECTOR_REQUESTER: Requester = { person: OPERATOR_ASSIGNEE, source: "connector", scopeBoard: null };
 
 /**
@@ -44,6 +45,19 @@ export function requesterFromCaller(db: DatabaseType, caller: CallerIdentity, ac
 export function dispatchRequester(item: Pick<WorkItem, "id" | "rootId" | "department" | "humanAssignee">): Requester | undefined {
   const board = boardOfTodo(item);
   return item.humanAssignee && board ? { person: item.humanAssignee, source: "dispatch", scopeBoard: board } : undefined;
+}
+
+/**
+ * A remote MCP call is verified by email, so it acts for the account behind it (plan call C32): the operator for an
+ * instance owner or an email with no account. Unlike any other requester it is set on every call, since the account can
+ * be created, demoted or disabled after the connector's session was.
+ */
+export function recordRemoteConnectorRequester(db: DatabaseType, sessionId: string, email: string): void {
+  const user = getUserByEmail(db, email);
+  const operator = !user || (user.instanceRole === "owner" && user.status === "active");
+  db.prepare(`INSERT INTO session_requesters (session_id, person, source, scope_board, created_at) VALUES (?, ?, 'connector', NULL, ?)
+    ON CONFLICT(session_id) DO UPDATE SET person = excluded.person`)
+    .run(sessionId, operator ? OPERATOR_ASSIGNEE : memberIdentity(user.id), new Date().toISOString());
 }
 
 export function requesterOf(db: DatabaseType, sessionId: string): Requester | undefined {

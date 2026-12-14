@@ -55,3 +55,29 @@ describe("a connector session", () => {
     expect(requesterOf(db, routed!.sessionId)).toBeUndefined();
   });
 });
+
+describe("the remote MCP connector", () => {
+  it("acts as the account behind the verified email: the operator only for an instance owner or nobody's account", async () => {
+    const { ensureRemoteMcpAnchor } = await import("../../gateway/remote-mcp/principal.js");
+    const { createUser, updateUser } = await import("../../accounts/users.js");
+    const user = (email: string, instanceRole: "member" | "owner") =>
+      createUser(db, { email, displayName: email, passwordHash: null, createdBy: "@operator", instanceRole }).id;
+    makePrivate(db, "personal", { personalOwner: "@operator" });
+    const diary = createWorkItem({ title: "diary", department: "personal", createdBy: "operator" }).id;
+    const anchor = (email: string) => {
+      const id = ensureRemoteMcpAnchor(email, "claude").id;
+      return [requesterOf(db, id)?.person, new Visibility(db, { kind: "session", sessionId: id, employee: null }).canReadTodo(diary)];
+    };
+    expect(anchor("nobody@example.test")).toEqual(["@operator", true]);
+    user("boss@example.test", "owner");
+    expect(anchor("Boss@example.test")).toEqual(["@operator", true]);
+    const guest = user("guest@example.test", "member");
+    expect(anchor("guest@example.test")).toEqual([`user:${guest}`, false]);
+    // A connector opened before the account existed follows it from its next call, and a disabled one holds nothing.
+    const late = user("nobody@example.test", "member");
+    expect(anchor("nobody@example.test")).toEqual([`user:${late}`, false]);
+    const boss = db.prepare("SELECT id FROM users WHERE email = 'boss@example.test'").pluck().get() as string;
+    updateUser(db, boss, { status: "disabled" });
+    expect(anchor("boss@example.test")).toEqual([`user:${boss}`, false]);
+  });
+});

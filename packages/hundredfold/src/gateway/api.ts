@@ -709,11 +709,12 @@ function terminalApiOptions(req: HttpRequest, context: ApiContext): TerminalApiO
 }
 
 /** The Todo's session tree with its runtime activity and the Dispatch answer the Todo page renders. */
-function readSessionTreeOf(todoId: string, context: ApiContext) {
+function readSessionTreeOf(todoId: string, context: ApiContext, canSee?: (todoId: string) => boolean) {
   return readTodoSessionTree(
     todoId,
     (all) => sessionTreeActivity(buildSessionDelegatedActivityIndex(all, context), (session) => currentRuntimeActivity(session, context)),
     (item) => todoDispatchVerdict(item),
+    canSee,
   );
 }
 
@@ -2694,7 +2695,7 @@ export async function handleApiRequest(
         return badRequest(res, "ids must be a comma-separated list of Todo IDs in <AAA>-N format");
       }
       const visibility = requestVisibility(req, context);
-      return json(res, { trees: workItemTreesPayload(getWorkItemTrees(ids.filter((id) => visibility.canReadTodo(id)))) });
+      return json(res, { trees: workItemTreesPayload(getWorkItemTrees(ids.filter((id) => visibility.canReadTodo(id))), visibility.canSee) });
     }
 
     // GET /api/work-items/:id — full Todo detail.
@@ -3125,7 +3126,7 @@ export async function handleApiRequest(
     if (method === "GET" && params) {
       if (!requireTodoRouteId(res, params.id)) return;
       // Opt-in: the flat shape stays the default so its existing callers keep parsing.
-      if (url.searchParams.get("tree") === "1") return json(res, readSessionTreeOf(params.id, context));
+      if (url.searchParams.get("tree") === "1") return json(res, readSessionTreeOf(params.id, context, requestVisibility(req, context).canSee));
       const linked = listSessionsByWorkItem(params.id);
       // `stopped` lets the Todo page tell an idle session that is waiting between turns from one stopped on purpose, which takes no message.
       return json(res, serializeSessionList(linked, context).map((session) => ({ ...session, stopped: isStoppedByUser(session) })));
@@ -3186,7 +3187,7 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       const tree = getWorkItemTree(params.id);
       if (!tree) return notFound(res);
-      return json(res, { tree: workItemTreePayload(tree) });
+      return json(res, { tree: workItemTreePayload(tree, requestVisibility(req, context).canSee) });
     }
 
     // GET /api/work-items/:id/comments — chronological thread page (any caller).
