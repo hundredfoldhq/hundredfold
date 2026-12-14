@@ -175,9 +175,9 @@ function wholeDayInstant(instant: string, zone: string): string {
   return instant.startsWith(day) ? instant : `${day}T00:00:00.000Z`;
 }
 
-/** Whether the dates, once moved, would have the start after the due date. */
+/** Whether the dates, once moved or read by their new flags, would have the start after the due date. */
 function movedOutOfOrder({ db, item, patch, next, dates, ctx }: Draft): boolean {
-  if (dates.dueAt === undefined && dates.startAt === undefined) return false;
+  if (patch.dueDateOnly === undefined && patch.startDateOnly === undefined) return false;
   const stored = readDateOnly(db, item.id);
   return startsAfterDue({
     startAt: dates.startAt ?? item.startAt,
@@ -200,7 +200,7 @@ const dateRule: Rule = (draft) => {
   if (patch.dueDateOnly !== undefined && item.dueAt === null) return invalid("dueDateOnly needs a due date");
   if (patch.startDateOnly !== undefined && item.startAt === null) return invalid("startDateOnly needs a start date");
   keepDays(draft);
-  return movedOutOfOrder(draft) ? invalid("As a whole day, the start date would fall after the due date") : undefined;
+  return movedOutOfOrder(draft) ? invalid("The start date would fall after the due date") : undefined;
 };
 
 /** In order: the calendar is settled first, because the zone and the schedules are that calendar's. */

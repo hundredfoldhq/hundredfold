@@ -420,4 +420,11 @@ describe("start and due dates on one day, where either is a whole day (FR-010)",
     expect(reply.status, JSON.stringify(reply.body)).toBe(200);
     expect(flags(id)).toEqual(["due"]);
   });
+
+  it("does not turn a whole-day deadline into a time that falls before the start", async () => {
+    // The bare date is stored at 00:00, so read as a time it comes before the 09:00 start.
+    const { id } = await create({ title: "back to a time", startAt: "2026-12-22T09:00", dueAt: "2026-12-22" });
+    expect((await patchSchedule(id, { dueDateOnly: false })).status).toBe(400);
+    expect(flags(id)).toEqual(["due"]);
+  });
 });
