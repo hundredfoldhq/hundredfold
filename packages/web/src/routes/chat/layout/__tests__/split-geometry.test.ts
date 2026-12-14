@@ -17,7 +17,7 @@ import { todoTabId } from '../tab-kind'
 
 const VIEWPORT = { width: 1440, height: 900 }
 const BOX = { left: 100, top: 50, width: 1200, height: 800 }
-const METRICS = { padding: 8, gap: 8 }
+const METRICS = { gap: 8 }
 
 function geometry(layout: SplitLayout, keys = workingSetFromLayout(layout).sessionIds, extra: Partial<GeometryInput> = {}) {
   return splitGeometry({ layout, keys, sessionForKey: (key) => key, box: BOX, viewport: VIEWPORT, metrics: METRICS, ...extra })
@@ -42,7 +42,7 @@ describe('split geometry', () => {
       const ids = Array.from({ length: count }, (_, index) => `s${index}`)
       const { panes } = geometry(createSplitLayout(ids))
       panes.forEach((pane, index) => {
-        expect(pane.rect).toEqual(cellRectForIndex(index, count, BOX, { w: VIEWPORT.width, h: VIEWPORT.height }, METRICS))
+        expect(pane.rect).toEqual(cellRectForIndex(index, count, BOX, { w: VIEWPORT.width, h: VIEWPORT.height }, { padding: 0, ...METRICS }))
       })
     }
   })
@@ -50,13 +50,13 @@ describe('split geometry', () => {
   it('places arranged panes by their sizes, with a handle in each gutter', () => {
     const result = geometry(arranged(['a', 'b'], [0.625, 0.375]))
 
-    // 1200 wide, 8px inset each side, one 8px gutter: 1176px shared 5:3.
+    // 1200 wide, no inset, one 8px gutter: 1192px shared 5:3. The outer panes reach the grid's edges.
     expect(result.panes.map((pane) => pane.rect)).toEqual([
-      { left: 108, top: 58, width: 735, height: 784 },
-      { left: 851, top: 58, width: 441, height: 784 },
+      { left: 100, top: 50, width: 745, height: 800 },
+      { left: 853, top: 50, width: 447, height: 800 },
     ])
     expect(result.handles).toHaveLength(1)
-    expect(result.handles[0].rect).toEqual({ left: 843, top: 58, width: 8, height: 784 })
+    expect(result.handles[0].rect).toEqual({ left: 845, top: 50, width: 8, height: 800 })
   })
 
   it('holds every pane at its minimum width when the stored share would starve it', () => {
@@ -73,7 +73,7 @@ describe('split geometry', () => {
     const layout = arranged(['a', 'b', 'c'])
     const rect = rectOf(layout, 'a', ['a', 'b'])
 
-    expect(rect.width).toBeCloseTo((1184 - 8) / 2)
+    expect(rect.width).toBeCloseTo((1200 - 8) / 2)
   })
 
   it('offers no splitters while a narrower window has folded groups away', () => {
@@ -84,7 +84,7 @@ describe('split geometry', () => {
   })
 
   it('folds the least recently focused panes when the window cannot give every pane its minimum', () => {
-    // Four side by side need 4 x 360 + 3 gutters = 1464px; this grid offers 1184.
+    // Four side by side need 4 x 360 + 3 gutters = 1464px; this grid offers 1200.
     let layout = arranged(['a', 'b', 'c', 'd'])
     layout = focusSession(focusSession(focusSession(layout, 'd'), 'c'), 'b')
     const result = geometry(layout)
@@ -95,7 +95,7 @@ describe('split geometry', () => {
   })
 
   it('folds a chatless pane before the route\'s chat when a pane with no chat holds focus', () => {
-    // The chat beside three Todo panes, worked in after it: four side by side do not fit 1184px. The
+    // The chat beside three Todo panes, worked in after it: four side by side do not fit 1200px. The
     // chat is the least recent, but it is the route's, so the oldest Todo pane folds instead.
     let layout = arranged(['a'])
     const todos = ['ACM-1', 'ACM-2', 'ACM-3'].map(todoTabId)
@@ -122,8 +122,8 @@ describe('split geometry', () => {
     const result = geometry(layout, ['a', 'b', '__picker__:1'], { sessionForKey: (key) => (key.startsWith('__') ? null : key) })
     const picker = result.panes.find((pane) => pane.key === '__picker__:1')!
 
-    expect(picker.rect.left + picker.rect.width).toBeCloseTo(BOX.left + BOX.width - METRICS.padding)
-    expect(picker.rect.width).toBeCloseTo((1184 - 8) / 3)
+    expect(picker.rect.left + picker.rect.width).toBeCloseTo(BOX.left + BOX.width)
+    expect(picker.rect.width).toBeCloseTo((1200 - 8) / 3)
   })
 })
 
@@ -205,7 +205,7 @@ describe('applying a drop', () => {
   })
 
   it('folds another pane, not the one dropped beside, when a split overfills its row', () => {
-    // Four 360px panes do not fit 1184px; the least recent other than the target folds.
+    // Four 360px panes do not fit 1200px; the least recent other than the target folds.
     const layout = arranged(['a', 'b', 'c'])
     const next = applySplitDrop(layout, 'x', { region: 'right', key: 'b', groupId: groupOfSession(layout, 'b')!.id }, { columns: 3, cap: 6 })
     const folded = geometry(next).panes.filter((pane) => pane.folded).map((pane) => pane.key)
