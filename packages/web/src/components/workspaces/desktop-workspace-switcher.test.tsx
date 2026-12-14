@@ -106,6 +106,21 @@ describe("DesktopWorkspaceSwitcher", () => {
       expect(screen.queryByRole("button", { name: /remove alpha/i })).toBeNull()
     })
 
+    it("removing a gateway with a real pointer press never also opens it", async () => {
+      native("a")
+      render(<DesktopWorkspaceSwitcher />)
+      await openMenu()
+      const button = await screen.findByRole("button", { name: /remove gamma/i })
+      // A pointer press is pointerdown, pointerup, then click: the row must see none of it.
+      fireEvent.pointerDown(button, { pointerType: "mouse", button: 0 })
+      fireEvent.mouseDown(button, { button: 0 })
+      fireEvent.pointerUp(button, { pointerType: "mouse", button: 0 })
+      fireEvent.mouseUp(button, { button: 0 })
+      fireEvent.click(button)
+      expect(remove).toHaveBeenCalledWith("c")
+      expect(select).not.toHaveBeenCalled()
+    })
+
     it("asks the other gateways whether they answer when the menu opens, and says so", async () => {
       native("a")
       probe.mockImplementation(async (id) => (id === "b" ? "online" : "offline"))

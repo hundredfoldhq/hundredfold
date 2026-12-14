@@ -80,6 +80,9 @@ function WorkspaceRow({
               tabIndex={-1}
               aria-label={`Remove ${workspace.displayName}`}
               onPointerDown={(event) => event.stopPropagation()}
+              onPointerUp={(event) => event.stopPropagation()}
+              onMouseDown={(event) => event.stopPropagation()}
+              onMouseUp={(event) => event.stopPropagation()}
               onKeyDown={(event) => event.stopPropagation()}
               onClick={(event) => {
                 event.stopPropagation()
