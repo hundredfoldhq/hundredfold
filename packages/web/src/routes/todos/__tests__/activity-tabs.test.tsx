@@ -34,17 +34,17 @@ const detail = {
 
 const byName = new Map([["mason", { name: "mason", displayName: "Mason" } as never]])
 
-function Tab() {
-  const feed = useHistory(detail, [{ id: "s1" } as LinkedSessionWire])
+function Tab({ of = detail }: { of?: WorkItemDetailWire }) {
+  const feed = useHistory(of, [{ id: "s1" } as LinkedSessionWire])
   return <HistorySection feed={feed} byName={byName} isDark />
 }
 
-function renderTab() {
+function renderTab(of?: WorkItemDetailWire) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <SessionDirectoryProvider directory={directory}><Tab /></SessionDirectoryProvider>
+        <SessionDirectoryProvider directory={directory}><Tab of={of} /></SessionDirectoryProvider>
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -110,5 +110,15 @@ describe("a group", () => {
     fireEvent.click(toggle)
     expect(screen.getByTestId("feed-comment-c1").textContent).toContain("First")
     expect(screen.getByTestId("feed-comment-c2").textContent).toContain("Second")
+  })
+
+  it("names a session author as text, so the toggle holds no second button", () => {
+    renderTab({ ...detail, comments: { comments: [comment("c1", "```ts\n```\n## **Pass.** see [the PR](https://x.test/1)", today(5), { author: "session:s1" }), comment("c2", "Second", today(6))], total: 2 } })
+    const toggle = within(screen.getByTestId("feed-group-c1")).getByRole("button", { name: /2 comments/ })
+    expect(toggle.textContent).toContain("Mason")
+    expect(toggle.querySelector("button")).toBeNull()
+    fireEvent.click(toggle)
+    expect(screen.getByTestId("feed-comment-c1").textContent).toContain("Pass. see the PR")
+    expect(screen.getByTestId("feed-comment-c1").textContent).not.toMatch(/[#*`\]]/)
   })
 })

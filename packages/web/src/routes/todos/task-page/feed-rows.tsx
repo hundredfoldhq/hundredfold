@@ -1,13 +1,15 @@
 import { useState } from "react"
 import { ChevronRight, Link2, MessageSquare, Pencil } from "@/components/ui/icon"
 import type { Employee, WorkItemCommentWire } from "@/lib/api"
+import { sessionIdFromActor } from "@/lib/session-tree-api"
+import { stripMarkdown } from "@/lib/strip-markdown"
 import { CommentAuthor } from "../attribution"
 import { formatRelativeTime } from "../util"
 import { stripCommentMarkers, type ActivityItem, type ActivityRow, type GroupKind } from "./activity-feed"
 import { FeedLine } from "./feed-line"
 import { LegacyBlockedNote } from "./legacy-note"
 import { RunCard } from "./runs"
-import { SessionChip } from "./session-ref"
+import { SessionChip, sessionRefLabel, useSessionDirectory } from "./session-ref"
 import { fieldWords, WhisperLine } from "./whisper"
 
 /* The Activity feed's rows. A group of consecutive field changes, or comments,
@@ -18,7 +20,23 @@ export interface RowContext {
   isDark: boolean
 }
 
-const firstLine = (body: string): string => stripCommentMarkers(body).split("\n").find((line) => line.trim())?.trim() ?? ""
+/** The first line with words in it, its Markdown syntax removed; a code fence or a marker alone has none. */
+function firstLine(body: string): string {
+  for (const line of stripCommentMarkers(body).split("\n")) {
+    const text = stripMarkdown(line)
+    if (text) return text
+  }
+  return ""
+}
+
+/** A commenter's name as text only, for inside the group's button: a session
+ *  author is otherwise drawn as a button of its own. */
+function AuthorName({ comment, byName }: { comment: WorkItemCommentWire; byName: Map<string, Employee> }) {
+  const directory = useSessionDirectory()
+  const sessionId = sessionIdFromActor(comment.author)
+  if (sessionId) return <>{sessionRefLabel(sessionId, directory, byName)}</>
+  return <CommentAuthor comment={comment} byName={byName} />
+}
 
 function CommentLine({ comment, byName }: { comment: WorkItemCommentWire; byName: Map<string, Employee> }) {
   return (
@@ -58,7 +76,7 @@ function GroupSummary({ items, byName }: { items: ActivityItem[]; byName: Map<st
   return (
     <>
       {[...authors.values()].map((comment, index) => (
-        <span key={comment.author}>{index > 0 && ", "}<CommentAuthor comment={comment} byName={byName} /></span>
+        <span key={comment.author}>{index > 0 && ", "}<AuthorName comment={comment} byName={byName} /></span>
       ))}
     </>
   )

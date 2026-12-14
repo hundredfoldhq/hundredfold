@@ -125,7 +125,17 @@ export type ActivityRow =
   | { kind: "item"; item: ActivityItem }
   | { kind: "group"; group: GroupKind; id: string; items: ActivityItem[] }
 
-const groupKindOf = (item: ActivityItem): GroupKind | null => (item.kind === "field" || item.kind === "comment" ? item.kind : null)
+/** The events that change one of the Todo's fields. Anything else the gateway records (an escalation, a held
+ *  dispatch, a recovery) keeps its own line, where its words can be read. */
+const FIELD_CHANGE_KINDS = new Set([
+  "created", "child_created", "status_change", "metadata_edited", "note", "person_changed", "label_changed",
+  "sprint_changed", "attachment_added", "attachment_removed", "relation_added", "relation_removed",
+])
+
+function groupKindOf(item: ActivityItem): GroupKind | null {
+  if (item.kind === "comment") return "comment"
+  return item.kind === "field" && FIELD_CHANGE_KINDS.has(item.event.kind) ? "field" : null
+}
 
 /** Two or more field changes, or comments, in a row fold into one group; anything else between them ends it. */
 export function groupRows(items: ActivityItem[]): ActivityRow[] {

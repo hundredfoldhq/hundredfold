@@ -132,9 +132,6 @@ const KIND_WORD: Record<string, string> = {
   created: "created",
   child_created: "sub-task",
   status_change: "status",
-  escalated: "escalation",
-  respawn_guard_held: "dispatch",
-  availability_resumed: "dispatch",
   person_changed: "person",
   attachment_added: "attachment",
   attachment_removed: "attachment",
@@ -142,8 +139,6 @@ const KIND_WORD: Record<string, string> = {
   sprint_changed: "sprint",
   relation_added: "relation",
   relation_removed: "relation",
-  session_detached: "session",
-  delegation_landed: "brief",
 }
 
 const editedWords = (detail: Record<string, unknown>): string[] => {

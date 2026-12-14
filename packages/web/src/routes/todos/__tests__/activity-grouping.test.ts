@@ -57,6 +57,12 @@ describe("grouping", () => {
     })).toEqual(["comment×2", "run", "run"])
   })
 
+  it("keeps an escalation, a held dispatch and other non-field events on their own lines", () => {
+    const kinds = ["status_change", "escalated", "respawn_guard_held", "recovery_started", "delegation_landed", "label_changed", "sprint_changed"]
+    expect(rowsOf({ events: kinds.map((kind, i) => event(`e${i}`, kind, at(22, 1, i))), runs: [] }))
+      .toEqual(["field", "field", "field", "field", "field", "field×2"])
+  })
+
   it("names what each kind of change touched", () => {
     expect(fieldWords(event("e", "metadata_edited", "t", { detail: { updatedFields: ["priority", "dueAt"] } }))).toEqual(["priority", "due date"])
     expect(fieldWords(event("e", "note", "t", { detail: { assignee: null } }))).toEqual(["assignee"])
