@@ -51,6 +51,7 @@ vi.mock("@/hooks/use-gateway", () => ({
 import { ApiError } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { NotePage } from "../page"
+import { InTab } from "@/components/shell/in-tab"
 import { noteDraftKey, persistNoteDraft } from "../note-content"
 
 const summaries = [
@@ -95,14 +96,14 @@ function setMobile(matches: boolean) {
   })
 }
 
-function renderPage(entry = "/notes") {
+function renderPage(entry = "/notes", { inTab = false }: { inTab?: boolean } = {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   const rendered = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[entry]}>
-        <NotePage />
+        {inTab ? <InTab><NotePage /></InTab> : <NotePage />}
         <LocationProbe />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -314,6 +315,46 @@ describe("Notes page", () => {
     // Assert against the component's own formatter so this is timezone-agnostic
     // (both render in the ambient TZ; CI runs UTC, dev machines do not).
     expect(screen.getByText(formatEditedAt("2026-07-14T10:20:00.000Z"))).toBeTruthy()
+  })
+
+  describe("as a tab, it lays out by the width of its pane, not the window's", () => {
+    let restore: (() => void) | null = null
+    function paneWidth(width: number) {
+      const original = HTMLElement.prototype.getBoundingClientRect
+      HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+        if (this.hasAttribute("data-notes-box")) return { width, height: 800, top: 0, left: 0, right: width, bottom: 800, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
+        return original.call(this)
+      }
+      restore = () => { HTMLElement.prototype.getBoundingClientRect = original }
+    }
+    afterEach(() => { restore?.(); restore = null })
+
+    it("stacks folders, list and editor in a pane too narrow for three columns, on a wide window", async () => {
+      setMobile(false)
+      paneWidth(500)
+      renderPage("/notes", { inTab: true })
+      expect(await screen.findByRole("heading", { name: "Folders" })).toBeTruthy()
+      fireEvent.click(await screen.findByRole("button", { name: "Product" }))
+      expect(await screen.findByRole("heading", { name: "Product" })).toBeTruthy()
+      expect(screen.getByTestId("location").textContent).toBe("/notes/f/product")
+    })
+
+    it("reaches a note's body in a 360px pane, and goes back to its list", async () => {
+      setMobile(false)
+      paneWidth(360)
+      renderPage("/notes/f/product/n/product/principles", { inTab: true })
+      expect(await screen.findByText("Objects get cards. Voices get text.")).toBeTruthy()
+      expect(document.querySelector("[data-notes-columns]")).toBeNull()
+      fireEvent.click(screen.getByRole("button", { name: "Back to Product" }))
+      expect(await screen.findByRole("heading", { name: "Product" })).toBeTruthy()
+    })
+
+    it("keeps three columns in a pane wide enough for them", async () => {
+      setMobile(false)
+      paneWidth(1200)
+      const { container } = renderPage("/notes", { inTab: true })
+      await waitFor(() => expect(container.querySelector("[data-notes-columns]")).toBeTruthy())
+    })
   })
 
   it("uses a reversible folder to list to editor stack on mobile", async () => {

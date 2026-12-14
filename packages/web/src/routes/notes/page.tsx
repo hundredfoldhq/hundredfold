@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { FileText } from "@/components/ui/icon"
 import { useLocation, useNavigate, useNavigationType } from "react-router-dom"
 import { useQueryClient } from "@tanstack/react-query"
 import { PageLayout } from "@/components/page-layout"
+import { useInTab } from "@/components/shell/in-tab"
 import { useTheme } from "@/routes/providers"
 import { queryKeys } from "@/lib/query-keys"
 import { NoteSidebar } from "./note-sidebar"
@@ -18,20 +19,52 @@ import {
 } from "./notes-route"
 import type { NoteDocument, NoteSummary } from "./types"
 
-function useMobileNotesLayout(): boolean {
-  const [mobile, setMobile] = useState(() => (
+/** The narrowest box the three columns fit in: folders (212px), list (320px) and an editor of at least 368px. */
+const NOTES_COLUMNS_MIN_WIDTH = 900
+
+function useNarrowWindow(): boolean {
+  const [narrow, setNarrow] = useState(() => (
     typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches
   ))
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 1023px)")
-    const update = () => setMobile(media.matches)
+    const update = () => setNarrow(media.matches)
     update()
     media.addEventListener("change", update)
     return () => media.removeEventListener("change", update)
   }, [])
 
-  return mobile
+  return narrow
+}
+
+/** The box's own width, followed as it changes; null until measured. */
+function useBoxWidth(box: RefObject<HTMLElement | null>, enabled: boolean): number | null {
+  const [width, setWidth] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    const node = box.current
+    if (!enabled || !node) return
+    const measure = () => setWidth(node.getBoundingClientRect().width)
+    measure()
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [box, enabled])
+  return width
+}
+
+/**
+ * Whether Notes stacks folders, list and editor one at a time instead of showing three columns. On a page of
+ * its own that follows the window; drawn as a tab it follows the pane it is in, which can be far narrower than
+ * the window (plan D11: every kind is usable at 360px).
+ */
+function useStackedNotesLayout(box: RefObject<HTMLElement | null>): boolean {
+  const inTab = useInTab()
+  const narrowWindow = useNarrowWindow()
+  const width = useBoxWidth(box, inTab)
+  if (inTab && width !== null) return width < NOTES_COLUMNS_MIN_WIDTH
+  return narrowWindow
 }
 
 function useIsDark(): boolean {
@@ -46,7 +79,8 @@ function useIsDark(): boolean {
 }
 
 export function NotePage() {
-  const mobile = useMobileNotesLayout()
+  const box = useRef<HTMLDivElement | null>(null)
+  const mobile = useStackedNotesLayout(box)
   const isDark = useIsDark()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -194,17 +228,19 @@ export function NotePage() {
 
   return (
     <PageLayout>
-      {mobile ? (
-        <div className="h-full overflow-hidden bg-[var(--bg)]">
-          {!listOpen ? sidebar : selectedPath ? editor : list}
-        </div>
-      ) : (
-        <div className="grid h-full min-w-0 grid-cols-[212px_320px_minmax(0,1fr)] overflow-hidden">
-          {sidebar}
-          {list}
-          {editor}
-        </div>
-      )}
+      <div ref={box} data-notes-box="" className="h-full min-w-0">
+        {mobile ? (
+          <div className="h-full overflow-hidden bg-[var(--bg)]">
+            {!listOpen ? sidebar : selectedPath ? editor : list}
+          </div>
+        ) : (
+          <div data-notes-columns="" className="grid h-full min-w-0 grid-cols-[212px_320px_minmax(0,1fr)] overflow-hidden">
+            {sidebar}
+            {list}
+            {editor}
+          </div>
+        )}
+      </div>
     </PageLayout>
   )
 }
