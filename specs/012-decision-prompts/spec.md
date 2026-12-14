@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-10
 
-**Status**: Draft, waiting on the spec gate
+**Status**: Approved at the spec gate on 2026-12-14 (see Gate decisions); design concept A adopted
 
 **Input**: When an agent needs a decision from the operator, the decision should be quick to
 give. The agent posts a **decision prompt**: a question with two to four clickable options
@@ -56,9 +56,9 @@ comment*, and the Todo uses the ordinary `blocked` status while it waits (Decisi
 
 An agent working in a chat with the operator reaches a choice it should not make alone. It
 asks a decision with three options, one recommended. The chat shows a decision card: the
-question, a short context line, three buttons (the recommended one marked), and an "Other"
-box. The operator clicks an option. The card turns resolved ("Answered: Option B, by you,
-just now"), and the agent wakes with a structured answer and carries on.
+question, a short context line, three numbered option rows (the recommended one marked), and
+an "Other" box. The operator clicks an option. The card turns resolved ("Answered: 2 · Affected
+tenants first, by you, just now"), and the agent wakes with a structured answer and carries on.
 
 **Why this priority**: it is the core loop, and it is the smallest slice that delivers value.
 
@@ -71,8 +71,8 @@ id, option id and label. The card looks the same after a reload.
 
 1. **Given** an agent asks a decision in its own chat, **When** the chat renders, **Then** the
    decision shows as a distinct card (not markdown), with the question, the context if given,
-   one button per option, a "Recommended" mark on at most one, and a free-text box only if the
-   asker allowed "Other".
+   one numbered row per option (1 to N, the number shown on screen), a "Recommended" mark on at
+   most one, and a free-text box only if the asker allowed "Other".
 2. **Given** an open decision, **When** the operator clicks an option, **Then** the answer is
    recorded with the operator as the answerer, the time and the surface; the card shows the
    chosen option and who answered and when, and its controls are gone; the asker receives a
@@ -138,14 +138,15 @@ The asker is woken once.
 **Acceptance Scenarios**:
 
 1. **Given** an answered decision, **When** another answer arrives from any surface, **Then**
-   it is refused with a clear message ("Already answered: Option A, by …, at …") and nothing
-   is delivered.
+   it is refused with a clear message ("Already answered: 1 · Every tenant tonight, by …, at
+   …") and nothing is delivered.
 2. **Given** two answers arrive at the same moment, **Then** exactly one is recorded, and
    only that one is delivered.
 3. **Given** a decision was withdrawn, **When** an answer arrives, **Then** it is refused with
    "This decision was withdrawn by the agent" (or "…closed with the Todo").
 4. **Given** a client shows a stale open card, **When** its answer is refused, **Then** the card
-   refreshes to the resolved state and shows the refusal text.
+   refreshes to the resolved state and shows the refusal text, naming the choice the operator
+   tried ("Your choice, 3 · Wait for the regression test, was not sent").
 
 ---
 
@@ -154,8 +155,9 @@ The asker is woken once.
 The operator is on a voice call with a session. The session asks a decision. The voice reads
 it out briefly: the question and the numbered options, with the recommended one named. The
 operator says "the second one" (or the option's name, or, if "Other" is allowed, an answer in
-their own words). The voice confirms ("Send: Option B?"). The operator says "yes" and the
-answer is recorded and delivered exactly as a click would be, with surface `voice`.
+their own words). The voice confirms ("Send: option 2, Affected tenants first?"), and the
+screen shows Yes / No / "Cancel, decide later" buttons. The operator says "yes" (or taps Yes)
+and the answer is recorded and delivered exactly as a click would be, with surface `voice`.
 
 **Why this priority**: it was asked for, but chat and Todo answering are useful without it.
 
@@ -169,23 +171,25 @@ confirmation sends nothing and re-reads the options.
 
 1. **Given** a voice call attached to session S, **When** S asks a decision (in its chat, or on
    a Todo), **Then** the voice reads out the question, then the options numbered, naming the
-   recommended one, then "or say something else" when "Other" is allowed. The read-out is
-   short: the context line is not read.
+   recommended one ("I'd go with option 2, Affected tenants first."), then "Or say something
+   else." when "Other" is allowed. The read-out is short: the context line is not read.
 2. **Given** a decision was read out, **When** the operator's next utterance names an option
    by number ("two", "the second one", "option two") or by its label, **Then** the voice asks
    for confirmation naming that option, and sends nothing yet.
 3. **Given** "Other" is allowed and the utterance matches no option, **Then** the voice
    confirms it as free text ("Send as your answer: '…'?"). If "Other" is not allowed, the
    voice says it did not match an option and reads the options again.
-4. **Given** a confirmation is pending, **When** the operator says yes, **Then** the answer is
-   recorded (surface `voice`) and delivered; **When** they say no, **Then** nothing is sent and
-   the options are read again; **When** they say "cancel" or "later", **Then** nothing is sent,
-   the decision stays open, and the call returns to ordinary conversation.
+4. **Given** a confirmation is pending, **When** the operator says yes or taps Yes, **Then** the
+   answer is recorded (surface `voice`) and delivered; **When** they say no or tap No, **Then**
+   nothing is sent and the options are read again; **When** they say "cancel" or "later", or tap
+   "Cancel, decide later", **Then** nothing is sent, the decision stays open, and the call
+   returns to ordinary conversation.
 5. **Given** a decision is waiting for a spoken answer, **When** it is answered elsewhere
    first, **Then** the voice says it was answered and by whom, and a pending confirmation is
    dropped.
 6. **Given** any open decision in a call, **Then** no utterance is ever recorded as an answer
-   without a spoken "yes" to the confirmation for that exact option or text.
+   without a "yes" (spoken, or a tap on Yes) to the confirmation for that exact option or
+   text. A tap on Yes is the same act as a spoken yes (Gate decision G3).
 
 ---
 
@@ -196,16 +200,20 @@ A board member without access to the Todo, or any member on a session chat, cann
 **Why this priority**: an answer wakes an agent and directs work. It is an operator-level act.
 
 **Independent Test**: a sandbox with auth on, an owner and two members. A member with no
-grant on T's department gets 403/404 answering T's decision; a member with the agreed grant
-(Decision D3) succeeds; no member can answer a chat decision.
+grant on T's department gets 403/404 answering T's decision; an owner of T's department
+board (D3) succeeds; no member can answer a chat decision.
 
 **Acceptance Scenarios**:
 
 1. **Given** a chat decision, **When** a member tries to answer it, **Then** it is refused.
    Members cannot chat with sessions today, so chat decisions are operator-only.
-2. **Given** a Todo decision, **When** a member without the agreed grant on that Todo answers,
-   **Then** it is refused and the decision stays open. A member who cannot see the Todo gets
-   the same "not found" as for any other Todo route.
+2. **Given** a Todo decision, **When** a member who is not an owner of the Todo's department
+   board answers, **Then** it is refused and the decision stays open. A member who cannot see
+   the Todo gets the same "not found" as for any other Todo route.
+2a. **Given** a member who can see the Todo but may not answer, **When** the card renders,
+   **Then** it shows the question and options read-only, with no answer controls, and says why
+   in text ("Only the operator and owners of this board can answer"). The reason comes from
+   the server with the decision (FR-024), not from client guesswork.
 3. **Given** a department-scoped session, **When** it asks a decision on a Todo outside its
    department, **Then** it is refused as any other out-of-scope Todo write is.
 4. **Given** a session, **When** it asks a decision on a Todo it neither owns nor executes,
@@ -241,12 +249,13 @@ withdrawn everywhere, and the Todo is `executing` again.
 ### Edge Cases
 
 - **Asker gone.** The asker was deleted, or is otherwise unable to receive a message (error
-  state, archived). The answer is refused with "The session that asked this is gone", and the
-  card says so (Decision D2 decides whether a Todo decision instead goes to the Todo's
-  owner). A session the operator merely *stopped* is not gone: a deliberate answer is
-  delivered and resumes it, as a deliberate message does today.
+  state, archived). For a **chat** decision the answer is refused with "The session that asked
+  this is gone", and the card says so. For a **Todo** decision the answer is recorded and
+  delivered to the Todo's owner instead, the way a Todo delegation is delivered today (its live
+  session, or a new linked one) (D2). A session the operator merely *stopped* is not gone: a
+  deliberate answer is delivered and resumes it, as a deliberate message does today.
 - **Asker detached from the Todo** (session-detach on Todos): treated as gone for that
-  decision.
+  decision, so the answer goes to the Todo's owner (D2).
 - **One open decision per target.** A second ask on the same chat or the same Todo while one is
   open is refused, naming the open one, so the agent withdraws first. This keeps "what is the
   Todo waiting on" and "what is the voice reading" unambiguous.
@@ -262,7 +271,8 @@ withdrawn everywhere, and the Todo is `executing` again.
 - **Option labels**: 2 to 4 options; labels non-empty, distinct (case-insensitive), at most 80
   characters; detail at most 200; question at most 300; context at most 1,000. Over-long or
   duplicate input is refused with the limit named, never truncated.
-- **Free text**: at most 2,000 characters; empty or whitespace is refused.
+- **Free text**: at most 2,000 characters; empty or whitespace is refused ("Write an answer, or
+  pick an option"). The card keeps Send disabled until the box has text.
 - **Free text when "Other" is off**: refused.
 - **Transcript read-back**: when the agent (or a later agent) reads the transcript, a decision
   appears as plain text: the question, the numbered options with the recommended one marked,
@@ -309,8 +319,9 @@ withdrawn everywhere, and the Todo is `executing` again.
 - **FR-011**: A recorded answer MUST be delivered to the asker as a structured message (decision
   id, option id and label, or text; answerer; surface) through the durable outbox, waking the
   asker if idle and reaching a running turn as an operator @mention does. Delivery happens once.
-- **FR-012**: An answer to a decision whose asker is gone (Edge Cases) MUST be refused with a
-  clear message, unless D2 is decided otherwise for Todo decisions.
+- **FR-012**: An answer to a **chat** decision whose asker is gone (Edge Cases) MUST be refused
+  with a clear message. An answer to a **Todo** decision whose asker is gone MUST be recorded
+  and delivered to the Todo's owner (D2).
 - **FR-013**: Agent sessions MUST NOT be able to answer decisions.
 
 **Todo lifecycle (wraps the blocked flow, D1)**
@@ -318,7 +329,8 @@ withdrawn everywhere, and the Todo is `executing` again.
 - **FR-014**: Asking on a Todo MUST, in one step, add the decision comment and move the Todo to
   `blocked` with `needs_input`, the decision comment recorded as the blocker comment and the
   addressee `@operator`. While open, the Todo is on the operator's desk (Needs-you) as waiting
-  on a decision.
+  on a decision. The decision card shows where waiting Todos already appear (the Needs-you /
+  Attention list, in its Blocked group); no new Needs-you tab or destination is added (G2).
 - **FR-015**: Answering MUST move the Todo from `blocked` to `executing` and deliver the answer.
   Withdrawing MUST move it to `executing`. Any other move out of `blocked` (or a close) MUST
   withdraw the open decision with that reason.
@@ -331,30 +343,46 @@ withdrawn everywhere, and the Todo is `executing` again.
 - **FR-016a**: Every new UI surface (the decision card in chat and in the Todo thread, its
   resolved state, its rows on the board card, Todo page and Needs-you, and the voice
   confirmation) MUST follow the Hero design on main: `docs/design/hero-theme/` (`CONTRACT.md`,
-  where the v4.1 section wins; `mockups/site`) and `specs/014-hero-ui/`. Decision prompts are
-  not mocked there, so the card matches the existing Hero chat and Todo screens. It MUST use
+  where the v4.1 section wins; `mockups/site`) and `specs/014-hero-ui/`, and MUST match
+  **concept A, stacked rows**, in `concepts/` (G1): full-width numbered option rows with the
+  detail under each label and a Recommended chip; the card header names the asker, the time
+  and the state chip; one reminder line ("The first answer counts."). It MUST use
   Hero tokens and the shared primitives only (the one dialog, popover, menu and tab system;
   any new destination is a tab), no raw colours and no `.glass-*` classes, and MUST show state
   (open, answered, withdrawn, recommended) in text as well as colour.
 - **FR-017**: In a voice call attached to session S, an open decision asked by S MUST be read
-  out briefly (question, numbered options, the recommended one named, "or say something
-  else" when allowed), when it is asked and again on request ("read the options").
+  out briefly (question, numbered options, the recommended one named as "I'd go with option N,
+  <label>.", "Or say something else." when allowed), when it is asked and again on request
+  ("read the options").
 - **FR-018**: The next utterance after a read-out MUST be matched to an option (by number or by
   label) or, when allowed, taken as free text, and MUST be confirmed by voice before anything
   is sent. Yes sends; no re-reads; cancel or later leaves the decision open and returns to
-  normal conversation. An utterance taken as an answer is never also delivered as a chat turn.
+  normal conversation. The voice screen MUST also show Yes, No and "Cancel, decide later"
+  buttons for the pending confirmation (touch targets of at least 44px); a tap is the same act
+  as the spoken word (G3). An utterance taken as an answer is never also delivered as a chat
+  turn.
 - **FR-019**: A voice answer MUST be recorded and delivered exactly as a click is, with surface
   `voice`, and the call MUST say so when the decision is resolved elsewhere mid-flow.
 
 **Permissions and scope**
 
 - **FR-020**: Chat decisions MUST be answerable by the operator only.
-- **FR-021**: Todo decisions MUST be answerable by the operator and by members with the grant
-  agreed at D3; everyone else is refused.
+- **FR-021**: Todo decisions MUST be answerable by the operator and by members with the
+  `owner` role on the Todo's department board (D3); everyone else is refused.
 - **FR-022**: Department-scoped sessions MUST only ask on Todos within their scope; every new
   route MUST be classified in the department-scope route tables.
 
-**Out of this release (see Decisions)**
+- **FR-024**: Every decision the server returns MUST carry, for the reader, whether they may
+  answer it and, when not, a short reason to show ("Only the operator can answer chat
+  decisions", "Only the operator and owners of this board can answer"). Clients render
+  answer controls only when the server says the reader may answer.
+- **FR-025**: Options MUST be numbered 1 to N on every surface, and the number MUST be the one
+  voice reads and matches (G4). Answer text everywhere reads "<n> · <label>".
+- **FR-026**: Where the Todo's status is shown with a decision open, it MUST read "Blocked ·
+  Waiting on you" for the reader who may answer, and "Blocked · Waiting on the operator" for
+  a reader who may not; text, not only colour.
+
+**Out of this release (see Gate decisions)**
 
 - **FR-023**: No Telegram or push buttons, no multi-select, no editing after asking, no
   expiry timer. Withdraw-and-re-ask replaces editing.
@@ -388,12 +416,20 @@ withdrawn everywhere, and the Todo is `executing` again.
 - **SC-007**: Every new surface, at desktop 1440x900 and phone 390x844, in light and dark,
   shows zero AA contrast failures and no clipped or overflowing text.
 
-## Decisions for the gate
+## Gate decisions
 
-Recommendations for the operator's spec review. Each is a product call; the rest of the spec
-assumes the recommendation.
+Approved by the operator at the spec gate on 2026-12-14, with design concept A. Each item below
+was the recommendation and is now the decision; D2 deliberately departs from the original
+request (refuse) for Todo decisions only.
 
-- **D1 — How decisions relate to `blocked` + `needs_input` + `@operator`. Recommended: wrap.**
+- **G1 — Design: concept A, stacked rows** (`concepts/README.md`, renders attached to the pull
+  request). Concepts B and C are not built.
+- **G2 — No separate Needs-you tab.** Decision cards show where waiting Todos already appear.
+- **G3 — Voice confirmation offers tap Yes / No / "Cancel, decide later"** as well as the spoken
+  answer; a tap is the same act as the word.
+- **G4 — Options are numbered 1 to N**, not lettered, so a spoken "two" matches the screen.
+
+- **D1 — How decisions relate to `blocked` + `needs_input` + `@operator`: wrap.**
   A Todo decision *is* the blocker comment of an ordinary `needs_input` block addressed to
   `@operator`; the gateway does the comment and the move in one step and undoes the block on
   answer or withdrawal. Everything that already understands `blocked` (Needs-you, recovery,
@@ -401,23 +437,21 @@ assumes the recommendation.
   blockers that are not a choice. *Replace* would force every block into options. *Alongside*
   (a separate waiting state) is what the removed approvals subsystem was, and it would need
   every reader of `blocked` taught a second state.
-- **D2 — A Todo decision whose asker is gone. Recommended: deliver to the Todo, not refuse.**
+- **D2 — A Todo decision whose asker is gone: deliver to the Todo, not refuse.**
   The request says refuse. For a chat decision that stands: there is nobody else to tell. A
   Todo outlives its sessions, though: if the asker is gone, the answer is recorded and the
   Todo's owner gets it the way a Todo delegation is delivered today (its live session, or a new
   linked one). Refusing would leave the operator unable to unblock the Todo except by prose.
-  Alternative: refuse as asked, and the operator unblocks by hand.
-- **D3 — Which members may answer a Todo decision. Recommended: owner of the Todo's department
-  board (board role `owner`), plus the operator.** Members' comments today wake nobody; an
+- **D3 — Which members may answer a Todo decision: owners of the Todo's department board
+  (board role `owner`), plus the operator.** Members' comments today wake nobody; an
   answer wakes an agent and directs work, so it should need more than the collaborator role
-  that lets a member comment. Alternatives: collaborator and up; or the operator only for the
-  first release.
-- **D4 — Voice confirmation. Recommended: always confirm**, including for a clearly spoken
+  that lets a member comment.
+- **D4 — Voice confirmation: always confirm**, including for a clearly spoken
   option number. Speech recognition errors on short words are common, and an answer cannot be
   taken back.
-- **D5 — Withdraw in this release, no expiry. Recommended.** The asker can withdraw; a Todo that
+- **D5 — Withdraw in this release, no expiry.** The asker can withdraw; a Todo that
   leaves `blocked` withdraws its decision. A timer expiry has no consumer yet (Constitution V).
-- **D6 — Telegram and push buttons. Recommended: a later phase**, not in this release. No
+- **D6 — Telegram and push buttons: a later phase**, not in this release. No
   connector supports buttons today; it would be new connector work on its own.
 - **D7 — Out: multi-select and editing after asking.** Withdraw and re-ask covers editing;
   multi-select has no consumer yet.
@@ -434,3 +468,9 @@ assumes the recommendation.
   demo; the native shell uses the same voice socket, so the phone layout check is the web
   phone layout plus the Android shell if it builds on the host.
 - Once this ships, later Spec Kit gates can be asked through it.
+- The concepts mock the chat, the Todo thread, Needs-you, the member view, phone chat and Todo,
+  and voice. The decision's row on the board card and the Todo page's block reason are not
+  mocked; they reuse concept A's card header (asker, state chip, question) and are checked
+  against SC-007 like every other new surface.
+- No new chat-list or tab status for "waiting on a decision" in this release: the card arrives
+  as a message, so the existing unread marks cover it.
