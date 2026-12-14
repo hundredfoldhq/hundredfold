@@ -36,6 +36,7 @@ vi.mock('@/lib/todo-preview', () => ({
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => ({ data: { employees: [{ name: 'op', displayName: 'Operator' }] } }) }))
 
 vi.mock('@/hooks/use-sessions', () => ({
+  useRenamedTitles: () => ({}),
   useUpdateSession: () => ({ mutateAsync: vi.fn().mockResolvedValue(undefined) }),
   useSessions: () => ({
     data: [

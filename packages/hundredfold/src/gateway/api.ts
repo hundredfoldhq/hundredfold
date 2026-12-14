@@ -13,6 +13,7 @@ import { resolveStaleChatPolicy } from "../shared/stale-chat.js";
 export { compactEmployeeRole } from "../shared/employee-role.js";
 import {
   getModelRegistry,
+  syncInstalledEngines,
   invalidateModelRegistry,
   refreshAntigravityModels,
   refreshClaudeModels,
@@ -24,6 +25,7 @@ import {
   refreshMusecodeModels,
 } from "../shared/models.js";
 import { withEngineHealth } from "../shared/engine-health.js";
+import { enginesOnRemoteHosts } from "../shared/engine-logins.js";
 import { withInternalFallback } from "../engines/opencode-internal-fallback.js";
 import { validateNewSessionSelection, validateSessionPatch } from "../sessions/session-patch.js";
 import { chargeAccountStart, metaWithAccountPick } from "../sessions/account-pin.js";
@@ -126,6 +128,7 @@ import {
 import { CONFIG_TOP_LEVEL_KEYS, saveConfigAtomic, gatewayEnvOverrides, validateConfigShape } from "../shared/config.js";
 import { messageBodyError } from "../shared/message-body.js";
 import { logger } from "../shared/logger.js";
+import { registryStatus, reportRegistryFault } from "../shared/registry-fault.js";
 import { redactText } from "../shared/redact.js";
 import { CODEX_HOMES_DIR, HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { engineLimitsFeed } from "./engine-limits-feed.js";
@@ -403,6 +406,17 @@ const AUTH_BODY_MAX_BYTES = 16 * 1024;
 const DISPATCH_MESSAGE_MAX_CHARS = 6000;
 /** The block cap counts JSON-escaped characters (a control character is six), so the text is dropped past this. */
 const DISPATCH_BLOCK_BUDGET_CHARS = 30_000;
+
+/** The `/api/engines` body. `onRemoteHost` marks an engine a remote host employees run on has, or may have. */
+function enginesPayload(config: HundredfoldConfig): { default: string; engines: Record<string, unknown> } {
+  syncInstalledEngines(config);
+  const remote = enginesOnRemoteHosts(config, orgRegistry(config).values());
+  const engines = withInternalFallback(withEngineHealth(getModelRegistry(config), config));
+  return {
+    default: config.engines.default,
+    engines: Object.fromEntries(Object.entries(engines).map(([name, entry]) => [name, remote.has(name) ? { ...entry, onRemoteHost: true } : entry])),
+  };
+}
 
 function clipDispatchMessage(text: string): string {
   if (text.length <= DISPATCH_MESSAGE_MAX_CHARS) return text;
@@ -1640,12 +1654,16 @@ export async function handleApiRequest(
       // Only running rows can be "live running" (isSessionLiveRunning short-circuits
       // on status!=='running'), so hydrate just those (~handful, idx_sessions_status)
       // instead of materializing + JSON-parsing every session to count them.
-      const running = listSessions({ status: "running" }).filter((s) => isSessionLiveRunning(s, context)).length;
+      const registry = registryStatus(() => {
+        const running = listSessions({ status: "running" }).filter((s) => isSessionLiveRunning(s, context)).length;
+        return { total: countSessions(), running, active: running };
+      });
       const connectors = Object.fromEntries(
         Array.from(context.connectors.values()).map((connector) => [connector.name, connector.getHealth()]),
       );
       return json(res, {
-        status: "ok",
+        status: registry.status,
+        database: registry.database,
         version: getPackageVersion(),
         uptime: Math.floor((Date.now() - context.startTime) / 1000),
         port: config.gateway.port || 7777,
@@ -1657,7 +1675,7 @@ export async function handleApiRequest(
             name, { model: entry.defaultModel, available: entry.available, health: entry.health },
           ])),
         },
-        sessions: { total: countSessions(), running, active: running },
+        sessions: registry.sessions,
         connectors,
       });
     }
@@ -4810,8 +4828,7 @@ export async function handleApiRequest(
     // for the UI model/effort selectors). Synthesized from engines.<name>.model
     // when no `models:` block is configured.
     if (method === "GET" && pathname === "/api/engines") {
-      const config = context.getConfig();
-      return json(res, { default: config.engines.default, engines: withInternalFallback(withEngineHealth(getModelRegistry(config), config)) });
+      return json(res, enginesPayload(context.getConfig()));
     }
 
     // GET /api/fallback-preview?engine=&model=&employee= — the fallback view a new session
@@ -4844,7 +4861,7 @@ export async function handleApiRequest(
         refreshHermesModels(config),
       ]);
       context.emit("engines:updated", {});
-      return json(res, { default: config.engines.default, engines: withInternalFallback(withEngineHealth(getModelRegistry(config), config)) });
+      return json(res, enginesPayload(config));
     }
 
     // GET /api/engine-limits — live/snapshot quota windows and static capability
@@ -5219,6 +5236,7 @@ export async function handleApiRequest(
 
     return notFound(res);
   } catch (err) {
+    reportRegistryFault(err, `${method} ${pathname}`);
     const msg = err instanceof Error ? err.message : String(err);
     // A route that failed after its status line went out (a stream that broke
     // mid-body) cannot be answered with an error status: a second writeHead

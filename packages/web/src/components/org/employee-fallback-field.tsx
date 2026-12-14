@@ -121,7 +121,7 @@ export function EmployeeFallbackField({ employee, engine, model, value, onChange
             where="fallback"
             links={own.links}
             expanded={own.expanded}
-            fields={chainFields({ registry, profiles, knownProfiles: [...accounts.names], profileLabels }, opencode)}
+            fields={chainFields({ registry, profiles, knownProfiles: [...accounts.names], profileLabels, gatewayOnly: !employee.remoteHost }, opencode)}
             hostProblem={accounts.hostProblem}
             waitsAs={engineDisplayName(engine)}
             // The gateway's own sentences about the stored chain, only while it is the stored chain: once edited they describe what was.

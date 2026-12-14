@@ -19,6 +19,8 @@ interface Roster {
   engines: readonly string[];
   employees: readonly Employee[];
   claudeAccounts: readonly ClaudeAccountInfo[];
+  /** An engine asked for by name that is not installed here; its read lists more, so it is kept apart. */
+  unlisted?: string;
 }
 
 function localHost(): string {
@@ -33,8 +35,8 @@ function localHost(): string {
  * The gateway's own logins first, then each remote destination that an account or an employee is on. A scope's
  * id names the engines asked about too, so a request for one more engine is not answered from a read without it.
  */
-export function loginScopes({ config, engines, employees, claudeAccounts }: Roster): LoginScope[] {
-  const asked = engines.join(",");
+export function loginScopes({ config, engines, employees, claudeAccounts, unlisted }: Roster): LoginScope[] {
+  const asked = `${engines.join(",")}${unlisted ? ` +${unlisted}` : ""}`;
   const local: LoginScope = {
     id: `gateway ${asked}`, host: localHost(), remote: false,
     employees: employees.filter((employee) => !isRemoteTarget(employee)),

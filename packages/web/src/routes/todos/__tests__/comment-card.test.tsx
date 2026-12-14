@@ -42,7 +42,7 @@ const THREAD: WorkItemCommentWire[] = [
   comment("emp", "Separate note", "2026-07-23T08:00:00.000Z", { author: "mason" }),
 ]
 
-function renderCards(thread: WorkItemCommentWire[] = THREAD) {
+function renderCards(thread: WorkItemCommentWire[] = THREAD, focusCommentId: string | null = null) {
   const detail = {
     workItem: workItemNode("TSK-12"),
     spendUsd: 0,
@@ -52,7 +52,7 @@ function renderCards(thread: WorkItemCommentWire[] = THREAD) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <CommentsSection detail={detail} byName={new Map()} mobile={false} announce={vi.fn()} />
+      <CommentsSection detail={detail} byName={new Map()} mobile={false} announce={vi.fn()} focusCommentId={focusCommentId} />
     </QueryClientProvider>,
   )
 }
@@ -88,6 +88,13 @@ describe("replies", () => {
     expect(toggle().textContent).toContain("alex")
     expect(toggle().getAttribute("aria-expanded")).toBe("false")
     expect(screen.queryByTestId("activity-comment-r1")).toBeNull()
+  })
+
+  it("open on their own when a link leads to one of them, and light it", async () => {
+    renderCards(THREAD, "r1")
+    const reply = await screen.findByTestId("activity-comment-r1")
+    expect(toggle().getAttribute("aria-expanded")).toBe("true")
+    expect(reply.hasAttribute("data-flash")).toBe(true)
   })
 
   it("open as rows inside the same card, and fold again", () => {
@@ -138,7 +145,8 @@ describe("attachments", () => {
     expect(reply.contains(chip)).toBe(true)
     expect(before(within(reply).getByText("On it"), chip)).toBe(true)
     expect(before(chip, screen.getByTestId("activity-reply-r1"))).toBe(true)
-    expect(before(chip, screen.getByTestId("activity-comment-r2"))).toBe(true)
+    // Replies run newest first, so r2 comes before r1; the file still belongs to r1 alone.
+    expect(screen.getByTestId("activity-comment-r2").contains(chip)).toBe(false)
   })
 })
 

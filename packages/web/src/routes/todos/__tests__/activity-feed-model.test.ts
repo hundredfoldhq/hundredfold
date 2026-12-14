@@ -39,14 +39,36 @@ describe("the history model", () => {
 })
 
 describe("the comment threads", () => {
-  it("lists threads oldest first, a thread sorted by its latest reply", () => {
+  it("lists threads newest first, each thread at its top-level comment's own time", () => {
     const threads = commentThreads([
       comment("wic_old", "Older root", "2026-07-22T09:00:00.000Z"),
       comment("wic_root", "Starting", "2026-07-22T09:50:00.000Z"),
       comment("wic_new", "Newer root", "2026-07-22T10:00:00.000Z"),
+      // A late reply does not lift its old thread above the newer roots.
       comment("wic_reply", "Late reply", "2026-07-22T10:20:00.000Z", { parentCommentId: "wic_old" }),
     ])
-    expect(threads.map((node) => node.comment.id)).toEqual(["wic_root", "wic_new", "wic_old"])
+    expect(threads.map((node) => node.comment.id)).toEqual(["wic_new", "wic_root", "wic_old"])
+  })
+
+  it("keeps the top-level comment at the head of its thread, the replies newest first", () => {
+    const threads = commentThreads([
+      comment("wic_root", "Root", "2026-07-22T09:00:00.000Z"),
+      comment("wic_r1", "First", "2026-07-22T09:10:00.000Z", { parentCommentId: "wic_root" }),
+      comment("wic_r2", "Second", "2026-07-22T09:20:00.000Z", { parentCommentId: "wic_root" }),
+      comment("wic_r3", "Third", "2026-07-22T09:30:00.000Z", { parentCommentId: "wic_root" }),
+    ])
+    expect(threads).toHaveLength(1)
+    expect(threads[0].comment.id).toBe("wic_root")
+    expect(threads[0].replies.map((reply) => reply.id)).toEqual(["wic_r3", "wic_r2", "wic_r1"])
+  })
+
+  it("orders by time whatever order the pages arrive in, and a parentless reply stands at its own time", () => {
+    const threads = commentThreads([
+      comment("wic_c", "Newest root", "2026-07-22T11:00:00.000Z"),
+      comment("wic_orphan", "Reply to an unloaded parent", "2026-07-22T10:00:00.000Z", { parentCommentId: "wic_unloaded" }),
+      comment("wic_a", "Oldest root", "2026-07-22T09:00:00.000Z"),
+    ])
+    expect(threads.map((node) => node.comment.id)).toEqual(["wic_c", "wic_orphan", "wic_a"])
   })
 })
 

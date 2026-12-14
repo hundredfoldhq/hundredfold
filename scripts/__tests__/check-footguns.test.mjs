@@ -183,6 +183,15 @@ for (const { rule, triggers, passes, passesBecause } of RULE_CASES) {
   })
 }
 
+test("spawn-without-stdio does not read a JSDoc @import as binding the spawn a file was handed", () => {
+  const root = repoWith({
+    "packages/hundredfold/src/thing.mjs":
+      '/** @import { spawn } from "node:child_process" */\n\n/** @param {typeof spawn} spawn */\nexport const run = (spawn) => spawn("ls", [])\n',
+  })
+  const result = check(root, "--all")
+  assert.equal(violationsOf(result.stdout, "spawn-without-stdio"), 0, result.stdout)
+})
+
 test("removed-ui-library catches every library, in every way a module is named", () => {
   const root = repoWith({
     "packages/web/src/a.tsx": 'import { Slot } from "radix-ui"\n',

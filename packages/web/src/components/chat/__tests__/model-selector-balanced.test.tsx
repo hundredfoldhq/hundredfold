@@ -1,6 +1,6 @@
 import "@/test/preload-menus"
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, within } from '@testing-library/react'
 import { useState, type ReactElement } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { AccountPick } from '@hundredfold/fallback-chain-wire'
@@ -9,6 +9,8 @@ import type { EnginesResponse } from '@/lib/api'
 /* The new-chat picker when the chosen subject's chain opens with a balanced group: the default
  * option is the weighted split ("Balanced (by headroom)"), sends no profile, and choosing a
  * profile still sends claude:<name>. */
+
+const engines = () => within(screen.getByRole('group', { name: 'Engines' }))
 
 function renderRow(ui: ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -80,8 +82,8 @@ function Harness({ mode = 'new', employee, employeeRemote, ownLoginChosen, initi
 
 const chip = () => screen.getByRole('button', { name: /model and effort/i })
 async function openEnginePanel() {
-  fireEvent.keyDown(chip(), { key: 'Enter' })
-  fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
+  fireEvent.click(chip())
+  fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
 }
 
 beforeEach(() => { state.subjects = []; state.employees = [] })
@@ -93,8 +95,8 @@ describe('the new-chat default option on a balanced subject', () => {
 
     expect(chip().getAttribute('aria-label')).toContain('Claude · Balanced (by headroom) · Opus 4.8')
     await openEnginePanel()
-    expect(await screen.findByRole('menuitem', { name: /^claude · balanced \(by headroom\)$/i })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: /own login/i })).toBeNull()
+    expect(await engines().findByRole('button', { name: /^claude · balanced \(by headroom\)$/i })).toBeTruthy()
+    expect(engines().queryByRole('button', { name: /own login/i })).toBeNull()
   })
 
   it('picking it sends no profile, and picking a profile still sends claude:<name>', async () => {
@@ -103,15 +105,15 @@ describe('the new-chat default option on a balanced subject', () => {
     renderRow(<Harness initial={{ engine: 'claude', model: 'opus', profile: 'work' }} onChange={onChange} />)
 
     await openEnginePanel()
-    fireEvent.click(await screen.findByRole('menuitem', { name: /claude · balanced/i }))
+    fireEvent.click(await engines().findByRole('button', { name: /claude · balanced/i }))
     const balanced = onChange.mock.calls.at(-1)?.[0] as SelectorValue
     expect(balanced.engine).toBe('claude')
     expect(balanced.profile).toBeUndefined()
     expect(composeSessionEngine(balanced.engine, balanced.profile)).toBe('claude')
 
     // Picking a row goes back to the model panel with the menu still open.
-    fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: /claude · work/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
+    fireEvent.click(await engines().findByRole('button', { name: /claude · work/i }))
     const named = onChange.mock.calls.at(-1)?.[0] as SelectorValue
     expect(composeSessionEngine(named.engine, named.profile)).toBe('claude:work')
   })
@@ -135,7 +137,7 @@ describe('the new-chat default option on a balanced subject', () => {
     state.subjects = [subject('engine', 'claude')]
     renderRow(<Harness />)
     await openEnginePanel()
-    expect(await screen.findByRole('menuitem', { name: /^claude · own login$/i })).toBeTruthy()
+    expect(await engines().findByRole('button', { name: /^claude · own login$/i })).toBeTruthy()
   })
 
   it('never calls an existing chat\'s plain row "Balanced": it shows the account the session is on', async () => {
@@ -144,12 +146,12 @@ describe('the new-chat default option on a balanced subject', () => {
 
     expect(chip().getAttribute('aria-label')).toContain('Claude · Own login')
     await openEnginePanel()
-    expect(await screen.findByRole('menuitem', { name: /^claude · own login$/i })).toBeTruthy()
+    expect(await engines().findByRole('button', { name: /^claude · own login$/i })).toBeTruthy()
   })
 })
 
 describe('the "Main login" row beside Balanced', () => {
-  const rowNamed = (name: RegExp) => screen.findByRole('menuitem', { name })
+  const rowNamed = (name: RegExp) => screen.findByRole('button', { name })
 
   it('is offered next to Balanced when the chain has a home group, and sends claude:@own', async () => {
     state.subjects = [subject('engine', 'claude', PICK)]
@@ -169,8 +171,8 @@ describe('the "Main login" row beside Balanced', () => {
     // The chip then names it, and Balanced is no longer the one checked.
     expect(chip().getAttribute('aria-label')).toContain('Claude · Main login · Opus 4.8')
     fireEvent.click(await rowNamed(/switch engine/i))
-    expect((await rowNamed(/^claude · main login$/i)).getAttribute('aria-checked')).toBe('true')
-    expect((await rowNamed(/^claude · balanced/i)).getAttribute('aria-checked')).toBe('false')
+    expect((await rowNamed(/^claude · main login$/i)).getAttribute('aria-pressed')).toBe('true')
+    expect((await rowNamed(/^claude · balanced/i)).getAttribute('aria-pressed')).toBe('false')
   })
 
   it('picking Balanced again sends no profile, and picking a declared account still sends claude:<name>', async () => {
@@ -193,14 +195,14 @@ describe('the "Main login" row beside Balanced', () => {
     renderRow(<Harness />)
     await openEnginePanel()
     expect(await rowNamed(/^claude · own login$/i)).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: /main login/i })).toBeNull()
+    expect(engines().queryByRole('button', { name: /main login/i })).toBeNull()
   })
 
   it('is not offered in an existing chat, which never calls its plain row Balanced either', async () => {
     state.subjects = [subject('engine', 'claude', PICK)]
     renderRow(<Harness mode="existing" />)
     await openEnginePanel()
-    expect(screen.queryByRole('menuitem', { name: /main login/i })).toBeNull()
+    expect(engines().queryByRole('button', { name: /main login/i })).toBeNull()
   })
 
   it('is called "Own login" for an employee whose own login is a named profile', async () => {
@@ -209,7 +211,7 @@ describe('the "Main login" row beside Balanced', () => {
     await openEnginePanel()
     expect(await rowNamed(/^claude · balanced/i)).toBeTruthy()
     expect(await rowNamed(/^claude · own login$/i)).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: /main login/i })).toBeNull()
+    expect(engines().queryByRole('button', { name: /main login/i })).toBeNull()
   })
 
   it('reads "Main login" again after a reload that remembered it, and falls back to Balanced once the group is gone', () => {

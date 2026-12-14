@@ -45,9 +45,9 @@ vi.mock('@/routes/auth-provider', () => ({
   useAuth: () => ({ authState: {}, devices: [], createPairingCode: vi.fn(), logout: vi.fn(), unpairDevice: vi.fn() }),
 }))
 
-const limits = vi.hoisted(() => ({ current: undefined as unknown, calls: 0 }))
+const limits = vi.hoisted(() => ({ current: undefined as unknown, calls: 0, asked: [] as (string | undefined)[] }))
 vi.mock('@/routes/limits/use-engine-limits', () => ({
-  useEngineLimits: () => { limits.calls += 1; return { data: limits.current } },
+  useEngineLimits: (engine?: string) => { limits.calls += 1; limits.asked.push(engine); return { data: limits.current } },
 }))
 
 const model = (id: string, label = id, extra: Record<string, unknown> = {}) => ({ id, label, supportsEffort: false, effortLevels: [], ...extra })
@@ -61,6 +61,7 @@ async function renderSettings() {
 beforeEach(() => {
   vi.clearAllMocks()
   limits.calls = 0
+  limits.asked = []
   chains.current = undefined
   registry.current = { default: 'claude', engines: { claude: engine('claude'), opencode: engine('opencode') } }
   apiMocks.updateConfig.mockResolvedValue({})
@@ -83,6 +84,9 @@ describe('opencode accounts list', () => {
       'go-a': { provider: 'opencode-go' },
     } } } } })
     await renderSettings()
+
+    // By name: the dashboard answer drops the accounts of an opencode not yet set up.
+    expect(new Set(limits.asked)).toEqual(new Set(['opencode']))
 
     const b = document.querySelector('[data-opencode-account="go-b"]') as HTMLElement
     expect(within(b).getByText('Go (second)')).toBeTruthy()
@@ -129,10 +133,11 @@ describe('opencode accounts list', () => {
     } } })
     await renderSettings()
 
-    fireEvent.keyDown(screen.getByRole('button', { name: /Model of link 1 of the Claude chain/ }), { key: 'Enter' })
+    fireEvent.click(screen.getByRole('button', { name: /Model of link 1 of the Claude chain/ }))
+    await screen.findByRole('listbox')
     expect(Array.from(document.querySelectorAll('[data-account-badge]')).map((b) => b.textContent)).toEqual(['go-a', 'Go (second workspace)'])
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'second' } })
-    expect(screen.getAllByRole('menuitemradio')).toHaveLength(1)
+    fireEvent.change(screen.getByRole('combobox', { name: 'Search models' }), { target: { value: 'second' } })
+    expect(within(screen.getByRole('listbox', { name: 'Models' })).getAllByRole('option')).toHaveLength(1)
   })
 
   it('shows every problem the account carries', async () => {
@@ -160,9 +165,10 @@ describe('opencode accounts list', () => {
 
     const trigger = screen.getByRole('button', { name: /Model of link 1 of the Claude chain/ })
     expect(trigger.textContent).toBe('AlphaGo (second)')
-    fireEvent.keyDown(trigger, { key: 'Enter' })
-    const rows = screen.getAllByRole('menuitemradio')
-    expect(Array.from(document.querySelectorAll('[role="menu"] [data-account-badge]')).map((b) => b.textContent)).toEqual(expect.arrayContaining(['Go primary', 'Go (second)']))
+    fireEvent.click(trigger)
+    await screen.findByRole('listbox')
+    const rows = within(screen.getByRole('listbox', { name: 'Models' })).getAllByRole('option')
+    expect(Array.from(document.querySelectorAll('[role="listbox"] [data-account-badge]')).map((b) => b.textContent)).toEqual(expect.arrayContaining(['Go primary', 'Go (second)']))
     expect(within(rows[2]).getByText('opencode')).toBeTruthy()
   })
 })

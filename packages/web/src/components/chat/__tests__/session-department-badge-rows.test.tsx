@@ -6,7 +6,7 @@ import { MemoryRouter } from "react-router-dom"
 /* The department badge on the chat sidebar's rows: the grouped and flat desktop
  * rows, the tree view, and the phone row. Mocks follow chat-sidebar-list.test.tsx. */
 
-const sidebarData = vi.hoisted(() => ({ sessions: [] as Record<string, unknown>[] }))
+const sidebarData = vi.hoisted(() => ({ sessions: [] as Record<string, unknown>[], employees: [] as Record<string, unknown>[] }))
 
 vi.mock("@/hooks/use-sessions", () => ({
   useSessions: () => ({ data: sidebarData.sessions, isLoading: false }),
@@ -22,7 +22,7 @@ vi.mock("@/hooks/use-sessions", () => ({
   useDuplicateSession: () => ({ mutate: vi.fn() }),
 }))
 vi.mock("@/hooks/use-pins", () => ({ usePins: () => ({ data: new Set<string>() }), useTogglePin: () => ({ mutate: vi.fn() }) }))
-vi.mock("@/lib/api", () => ({ api: { getOrg: () => Promise.resolve({ employees: [] }), getEmployee: () => Promise.resolve({}) } }))
+vi.mock("@/lib/api", () => ({ api: { getOrg: () => Promise.resolve({ employees: sidebarData.employees }), getEmployee: () => Promise.resolve({}) } }))
 vi.mock("@/routes/settings-provider", () => ({ useSettings: () => ({ settings: { portalName: "Hundredfold", employeeOverrides: {} } }) }))
 vi.mock("@/components/ui/context-menu", () => ({
   ContextMenu: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -42,7 +42,12 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
 import { ChatSidebar } from "../chat-sidebar"
 import { MobileSessionRow } from "../mobile-session-row"
 
-const qc = () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
+/* Departments named as the boards name them: "side-project" has a display name, "ops" has none (so it reads as the slug in words). */
+const qc = () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(["departments"], [{ slug: "side-project", displayName: "Side Quests" }, { slug: "ops", displayName: null }])
+  return client
+}
 const session = (extra: Record<string, unknown> = {}) => ({ id: "s-1", title: "Fix the build", employee: "side-dev", source: "web", lastActivity: new Date().toISOString(), ...extra })
 
 function renderSidebar(variant: "desktop" | "mobile" = "desktop") {
@@ -55,7 +60,10 @@ function renderSidebar(variant: "desktop" | "mobile" = "desktop") {
   )
 }
 
-beforeEach(() => localStorage.clear())
+beforeEach(() => {
+  localStorage.clear()
+  sidebarData.employees = []
+})
 
 describe.each(["focused", "all", "tree"])("the desktop sidebar in %s mode", (mode) => {
   beforeEach(() => localStorage.setItem("hundredfold-sidebar-focus-mode", mode))
@@ -63,7 +71,7 @@ describe.each(["focused", "all", "tree"])("the desktop sidebar in %s mode", (mod
   it("badges a session bound to a department", () => {
     sidebarData.sessions = [session({ scopeDepartment: "side-project" })]
     renderSidebar()
-    expect(screen.getByTestId("session-department-badge").textContent).toBe("side-project")
+    expect(screen.getByTestId("session-department-badge").textContent).toBe("Side Quests")
   })
 
   it("shows no badge for a session that is not bound", () => {
@@ -82,7 +90,7 @@ describe("the sessions listed under an employee in the Team section", () => {
     fireEvent.click(screen.getByText("Side Dev"))
     // The group lists the employee's sessions again, each as a grouped row of its own.
     expect(container.querySelectorAll('[data-testid="session-department-badge"]').length).toBe(before + 1)
-    expect(screen.getAllByTestId("session-department-badge").every((badge) => badge.textContent === "side-project")).toBe(true)
+    expect(screen.getAllByTestId("session-department-badge").every((badge) => badge.textContent === "Side Quests")).toBe(true)
   })
 })
 
@@ -91,7 +99,7 @@ describe("the phone rows", () => {
     sidebarData.sessions = [session({ scopeDepartment: "side-project" })]
     const { container } = renderSidebar("mobile")
     expect(container.querySelector('[data-row="mobile"]')).not.toBeNull()
-    expect(screen.getByTestId("session-department-badge").textContent).toBe("side-project")
+    expect(screen.getByTestId("session-department-badge").textContent).toBe("Side Quests")
   })
 
   const row = (scopeDepartment?: string | null) =>
@@ -123,11 +131,34 @@ describe("the phone rows", () => {
 
   it("badges a bound session on the row itself", () => {
     row("side-project")
-    expect(screen.getByTestId("session-department-badge").textContent).toBe("side-project")
+    expect(screen.getByTestId("session-department-badge").textContent).toBe("Side Quests")
+  })
+
+  it("names a department with no display name by its slug in words", () => {
+    row("ops")
+    expect(screen.getByTestId("session-department-badge").textContent).toBe("Ops")
   })
 
   it("shows nothing for an unbound session", () => {
     row(null)
     expect(screen.queryByTestId("session-department-badge")).toBeNull()
+  })
+})
+
+describe("the Team roster's start-a-chat rows", () => {
+  it("name each employee's department as the boards do", async () => {
+    sidebarData.employees = [
+      { name: "quest-lead", displayName: "Quest Lead", department: "side-project", rank: "manager", engine: "claude" },
+      { name: "ops-lead", displayName: "Ops Lead", department: "ops", rank: "manager", engine: "claude" },
+    ]
+    render(
+      <QueryClientProvider client={qc()}>
+        <MemoryRouter>
+          <ChatSidebar selectedId={null} onSelect={vi.fn()} onNewChat={vi.fn()} onContactEmployee={vi.fn()} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByTitle("Start a chat with Quest Lead · Side Quests")).toBeTruthy()
+    expect(screen.getByTitle("Start a chat with Ops Lead · Ops")).toBeTruthy()
   })
 })

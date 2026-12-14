@@ -34,7 +34,7 @@ export function todoSessionCandidates(tree: SessionTreeWire | undefined, byName:
   if (!tree) return []
   const out: SessionTagCandidate[] = []
   for (const root of tree.roots) walk(root, false, byName, out)
-  for (const { node } of tree.detached as DetachedRootWire[]) walk(node, true, byName, out)
+  for (const { node } of (tree.detached ?? []) as DetachedRootWire[]) walk(node, true, byName, out)
   const seen = new Set<string>()
   return out.filter((candidate) => (seen.has(candidate.id) ? false : (seen.add(candidate.id), true)))
 }

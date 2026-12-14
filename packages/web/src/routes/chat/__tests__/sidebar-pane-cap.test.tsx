@@ -39,7 +39,6 @@ describe('capWindowWidth', () => {
 describe('the grid follows the saved list width', () => {
   const ids = ['a', 'b', 'c', 'd', 'e', 'f']
   const workingSet: ChatWorkingSet = { sessionIds: ids, focusedId: 'a', focusHistory: [...ids].reverse() }
-  const sessions = ids.map((id) => ({ id }))
   const original = { width: window.innerWidth, height: window.innerHeight }
 
   beforeEach(() => {
@@ -54,7 +53,7 @@ describe('the grid follows the saved list width', () => {
   })
 
   it('mounts fewer panes once the list is dragged wide, and all again on reset', () => {
-    const { result } = renderHook(() => useChatGridState({ committedId: 'a', workingSet, sessions }))
+    const { result } = renderHook(() => useChatGridState({ committedId: 'a', workingSet }))
     expect(result.current.mountedSessionIds).toHaveLength(6)
 
     act(() => storeSidebarWidth(MAX_SIDEBAR_WIDTH))

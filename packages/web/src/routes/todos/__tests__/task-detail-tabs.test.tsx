@@ -186,7 +186,7 @@ describe("Todo detail: one tab row", () => {
     const body = screen.getByTestId("task-body")
     const tabs = screen.getByRole("tablist")
     expect(body.textContent).toContain("The description")
-    expect(screen.getByTestId("task-chip-cluster").compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByTestId("task-chip-cluster")).toBeNull()
     expect(body.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     for (const name of [/^Activity/, /^Sub-tasks/, /^Sessions/, /^Files/, /^Comments/]) {
       await openTab(name)
@@ -403,6 +403,26 @@ describe("Todo detail: a narrow pane", () => {
     const rail = await screen.findByTestId("task-props-rail")
     expect(screen.getByRole("tablist").closest("main")!.contains(rail)).toBe(false)
     expect(screen.queryByTestId("task-properties-toggle")).toBeNull()
+    // With the rail beside the page there is no chip row under the title repeating it.
+    expect(screen.queryByTestId("task-chip-cluster")).toBeNull()
+  })
+
+  it("shows the chip row while the fold is shut and the rail instead of it once it is open, never both", async () => {
+    paneWidth(719)
+    renderTask()
+    const toggle = await screen.findByTestId("task-properties-toggle")
+    expect(screen.getByTestId("task-chip-cluster")).toBeTruthy()
+    expect(screen.getAllByTestId("chip-status")).toHaveLength(1)
+    expect(screen.queryByTestId("rail-status")).toBeNull()
+
+    fireEvent.click(toggle)
+    expect(screen.getByTestId("rail-status")).toBeTruthy()
+    expect(screen.queryByTestId("task-chip-cluster")).toBeNull()
+    expect(screen.queryByTestId("chip-status")).toBeNull()
+
+    fireEvent.click(toggle)
+    expect(screen.getByTestId("task-chip-cluster")).toBeTruthy()
+    expect(screen.queryByTestId("rail-status")).toBeNull()
   })
 
   it("folds the rail into a Properties disclosure above the description under 720px", async () => {
@@ -452,9 +472,9 @@ describe("Todo detail: a narrow pane", () => {
     const resize = paneWidth(900)
     renderTask()
     await screen.findByTestId("task-props-rail")
-    fireEvent.click(screen.getByTestId("chip-priority"))
+    fireEvent.click(screen.getByTestId("rail-priority"))
     await screen.findByTestId("picker-priority")
-    fireEvent.click(screen.getByTestId("chip-priority"))
+    fireEvent.click(screen.getByTestId("rail-priority"))
     await waitFor(() => expect(screen.queryByTestId("picker-priority")).toBeNull())
 
     resize(719)

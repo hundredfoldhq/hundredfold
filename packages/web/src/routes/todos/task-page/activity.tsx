@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowUp, FileText, Image as ImageIcon, Paperclip, X } from "@/components/ui/icon"
 import {
@@ -24,7 +24,8 @@ import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import { VisibleToCreatorHint, VisibleToMembersHint } from "../visibility-hint"
 import { useMember } from "@/hooks/use-principal"
 
-/* The Comments tab: every thread, oldest first, and the composer below them. (The file keeps
+/* The Comments tab: the composer on desktop, then every thread, newest first; replies
+ * inside a thread run newest first under their top-level comment. (The file keeps
  * its old name from when comments and history shared one feed; the history is
  * history.tsx.) Each thread is one card (comment-card.tsx). The same multiline
  * composer docks at the thread edge on desktop and mobile. */
@@ -46,6 +47,8 @@ export function CommentsSection({
   announce,
   visibleToMembers = false,
   creatorReader = null,
+  focusCommentId = null,
+  onCommentFocused,
 }: {
   detail: WorkItemDetailWire
   byName: Map<string, Employee>
@@ -58,6 +61,10 @@ export function CommentsSection({
   visibleToMembers?: boolean
   /** An open Todo a board member created: they read what is written here, wherever the Todo now sits. */
   creatorReader?: string | null
+  /** A comment to bring into view on arrival (the Files tab's link to the comment that carries a file). */
+  focusCommentId?: string | null
+  /** Called once the comment was brought into view, or turned out not to be in the thread. */
+  onCommentFocused?: () => void
 }) {
   const qc = useQueryClient()
   const id = detail.workItem.id
@@ -92,6 +99,7 @@ export function CommentsSection({
       : undefined
   const threads = useMemo(() => commentThreads(comments), [comments])
 
+
   // Kept per Todo outside this tab, so a half-written comment survives a switch to another tab.
   const [draft, setDraft] = useCommentDraft(`${id}:composer`, "")
   const [replyTo, setReplyTo] = useCommentDraft<WorkItemCommentWire | null>(`${id}:reply-to`, null)
@@ -101,6 +109,33 @@ export function CommentsSection({
   const openThread = (rootId: string) => setOpenThreads((open) => (open.includes(rootId) ? open : [...open, rootId]))
   const toggleThread = (rootId: string) =>
     setOpenThreads((open) => (open.includes(rootId) ? open.filter((other) => other !== rootId) : [...open, rootId]))
+
+  // Brings the linked comment into view once it is rendered: the older part of a long thread loads after first paint, so a miss waits for it.
+  const [flashId, setFlashId] = useState<string | null>(null)
+  const commentsSettled = !head || commentsQuery.isFetched
+  useEffect(() => {
+    if (!focusCommentId) return
+    if (!commentsById.has(focusCommentId)) {
+      if (commentsSettled) onCommentFocused?.()
+      return
+    }
+    // A reply sits in its thread's folded list: open the thread first, and come back once it renders.
+    const target = commentsById.get(focusCommentId)!
+    const rootId = target.parentCommentId
+    if (rootId && !openThreads.includes(rootId)) {
+      openThread(rootId)
+      return
+    }
+    const element = document.querySelector(`[data-testid="activity-comment-${focusCommentId}"]`)
+    element?.scrollIntoView?.({ block: "center" })
+    setFlashId(focusCommentId)
+    onCommentFocused?.()
+  }, [focusCommentId, commentsById, commentsSettled, onCommentFocused, openThreads])
+  useEffect(() => {
+    if (!flashId) return
+    const timer = window.setTimeout(() => setFlashId(null), 1800)
+    return () => window.clearTimeout(timer)
+  }, [flashId])
   const fileRef = useRef<HTMLInputElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
 
@@ -135,6 +170,12 @@ export function CommentsSection({
       onDelete: powers.remove ? () => removeComment.mutate(comment.id) : undefined,
       busy: commentBusy,
     }
+  }
+
+  // The desktop composer heads the list, so a reply to a comment further down brings it into view.
+  const startReply = (target: WorkItemCommentWire) => {
+    setReplyTo(target)
+    if (!mobile) requestAnimationFrame(() => composerRef.current?.focus())
   }
 
   const submit = () => {
@@ -244,6 +285,22 @@ export function CommentsSection({
     "data-testid": "composer-input",
   }
 
+  // The fixed bar's height (a longer draft, a reply row or staged files grow it): the thread keeps
+  // that much room below its last row so the row can scroll clear. Zero while the bar is hidden.
+  const barRef = useRef<HTMLDivElement>(null)
+  const [barHeight, setBarHeight] = useState(0)
+  const barShown = mobile && caps.comment && !barHidden
+  useLayoutEffect(() => {
+    const bar = barRef.current
+    if (!barShown || !bar) { setBarHeight(0); return }
+    const measure = () => setBarHeight(Math.ceil(bar.getBoundingClientRect().height))
+    measure()
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(measure)
+    observer.observe(bar)
+    return () => observer.disconnect()
+  }, [barShown])
+
   const composerCore = (
     <div className="rounded-[22px] bg-[var(--bg-secondary)] p-3 shadow-[var(--shadow-card)]">
       {pendingChips && <div className="mb-[9px]">{pendingChips}</div>}
@@ -296,6 +353,7 @@ export function CommentsSection({
    * the safe area while the task-page takeover hides the tab bar. */
   const mobileBar = (
     <div
+      ref={barRef}
       data-testid="task-composer-mobile"
       hidden={barHidden}
       className="fixed inset-x-0 bottom-0 z-20 px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-2.5"
@@ -309,6 +367,16 @@ export function CommentsSection({
 
   return (
     <div data-testid="task-comments" className="pt-2">
+      {/* Desktop: the composer heads the list, so a new comment lands right under it. Mobile owns
+          the viewport bottom above the safe area. */}
+      {!caps.comment ? null : !mobile ? (
+        <div className="pb-3 pt-1" data-testid="task-composer">
+          {composerCore}
+        </div>
+      ) : (
+        mobileBar
+      )}
+
       {threads.length === 0 && <p className="py-2 text-[13px] text-[var(--text-tertiary)]">No comments yet.</p>}
       <div className="flex flex-col gap-3.5">
         {threads.map((node) => (
@@ -326,16 +394,19 @@ export function CommentsSection({
                 isDark={isDark}
                 attachments={attachmentsByComment.get(entry.id) ?? []}
                 workItemId={id}
+                flash={flashId === entry.id}
                 reply={reply}
                 repliedTo={repliedToOf(entry)}
                 // The gateway flattens a reply to the thread root and records the comment answered.
-                onReply={caps.comment ? () => setReplyTo(entry) : undefined}
+                onReply={caps.comment ? () => startReply(entry) : undefined}
                 {...commentActions(entry)}
               />
             )}
           />
         ))}
       </div>
+
+      {barShown && <div aria-hidden data-testid="task-comments-clearance" style={{ height: barHeight }} />}
 
       <input
         ref={fileRef}
@@ -350,20 +421,6 @@ export function CommentsSection({
           if (files.length > 0) stageFiles(files)
         }}
       />
-
-      {/* Desktop sticks to the inner scroll edge; mobile owns the viewport
-          bottom above the safe area. */}
-      {!caps.comment ? null : !mobile ? (
-        <div
-          className="sticky bottom-0 z-10 -mx-2 mt-6 px-2 pb-5 pt-5"
-          data-testid="task-composer"
-          style={{ background: "linear-gradient(to bottom, transparent, var(--bg) 18%)" }}
-        >
-          {composerCore}
-        </div>
-      ) : (
-        mobileBar
-      )}
     </div>
   )
 }

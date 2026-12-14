@@ -331,7 +331,7 @@ On deck:
 - **Connectors:** iMessage and email.
 - **Platform:** multi-user roles.
 
-See [CHANGELOG.md](CHANGELOG.md) for release history.
+Release history is on the [GitHub releases page](https://github.com/hundredfoldhq/hundredfold/releases).
 
 ---
 
@@ -353,9 +353,15 @@ Open **[http://localhost:5173](http://localhost:5173)**. Vite proxies `/api` and
 pnpm build       # build every package (turbo) and sync web assets
 pnpm test        # run the test suites across packages
 pnpm typecheck   # type-check without emitting
-pnpm lint        # lint every package
+pnpm lint        # lint the repo and check the lint floor
 pnpm test:e2e    # Playwright end-to-end tests
 ```
+
+Linting is [oxlint](https://oxc.rs/docs/guide/usage/linter), with type-aware rules, configured in
+`oxlint.config.mts`. Type-checking is TypeScript 7 (`tsc`, pinned to an exact version). TypeScript 7
+ships no `tsserver`, so an editor's built-in TypeScript cannot use the workspace version. In VS Code,
+install the recommended extensions (oxc, and TypeScript 7, which `.vscode/settings.json` turns on
+and points at the workspace compiler), so the editor reports what `pnpm lint` and `pnpm typecheck` do.
 
 `pnpm test` runs at the lowest scheduling priority available (`nice 19`, and the `ionice` idle
 class where the platform has it), so it yields to an editor, a gateway or you. Locally each vitest

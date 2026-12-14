@@ -291,7 +291,7 @@ function cardLabel({ halves }: Exchange, peer: Peer, state: ExchangeState): stri
 export function ExchangeCard({ exchange, onPeek, arrival }: ExchangeCardProps) {
   const { halves } = exchange
   const state = exchangeState(exchange)
-  const [open, setOpen] = usePersistentExpansion(`exchange:${halves[0].key}`, false)
+  const [open, setOpen] = usePersistentExpansion(`exchange:${halves[0].blockId ?? halves[0].key}`, false)
   const peer = usePeer(halves)
   const openTab = useOpenTab(exchange, peer, onPeek)
   const chevron = useRef<HTMLButtonElement>(null)

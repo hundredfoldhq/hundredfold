@@ -20,7 +20,18 @@ import { MovedLabel } from "../moved-label"
  * knowingly: the escalation reason and the "Working · 21m"
  * line have no row of their own any more and live on the task page and in the
  * Needs-you view. The status the column used to carry alone is now also on the
- * card, as the glyph — it is what the lost red line escalated through. */
+ * card, as the glyph — it is what the lost red line escalated through.
+ *
+ * The card is a plain container, not a control: a button holding buttons is one control whose inside a screen reader
+ * cannot reach. The title is its one primary control (it opens the Todo), and its hit area is stretched over the whole
+ * card by a pseudo-element, so a press anywhere on the card still opens it. The pin, the "Move to…" menu, the roll-up and
+ * the tray are siblings of it, raised above that layer (CARD_CONTROL), each with its own focus stop. The ring on a
+ * focused title is drawn round the card (globals.css, `[data-board-card]:has(...)`). What carries a native tooltip
+ * (the person and agent circles, the state glyph, the sprint and parent chips) is raised too, or the stretched layer
+ * would take the hover; a click on it reaches the card's own handler and opens the Todo. */
+
+/** What lifts a card's own controls above the title's stretched hit area (the tray and the move menu carry it too). */
+const CARD_CONTROL = "relative z-[1]"
 
 export interface CardEnrichment {
   tree?: WorkItemTreeWire
@@ -161,17 +172,15 @@ export const BoardCard = memo(function BoardCard({
     <article
       data-board-card={item.id}
       data-testid={`board-card-${item.id}`}
-      role="button"
-      tabIndex={0}
-      aria-label={`${item.id} ${item.title}`}
-      onClick={() => onOpen(item.id, item)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && e.target === e.currentTarget) onOpen(item.id, item)
-      }}
       onPointerDown={(e) => onLiftPointerDown?.(e, item)}
+      // A press on a passive child that is raised for its tooltip (globals.css) lands on that child, not on the title's
+      // stretched layer, and opens the Todo all the same. The title's own click, and every control's, are theirs.
+      onClick={(e) => {
+        if (!(e.target as Element).closest("button, a, input, [data-board-card-tree]")) onOpen(item.id, item)
+      }}
       className={[
         // A phone card never skips its render: an estimated height moved the container's scrollHeight 2721 → 3981 mid-commit and scroll anchoring chased it to an edge. Desktop keeps skipping, at a fixed intrinsic size rather than `auto`, which remembers each card's last rendered height and revises it mid-scroll (8129 → 6112).
-        "group focus-outline flex cursor-pointer select-none flex-col gap-2 rounded-[var(--radius-md)] p-3 outline-none transition-colors duration-150 [content-visibility:auto] [contain-intrinsic-size:137px] max-[700px]:[content-visibility:visible] max-[700px]:[contain-intrinsic-size:auto]",
+        "group relative flex cursor-pointer select-none flex-col gap-2 rounded-[var(--radius-md)] p-3 transition-colors duration-150 [content-visibility:auto] [contain-intrinsic-size:137px] max-[700px]:[content-visibility:visible] max-[700px]:[contain-intrinsic-size:auto]",
         ghost
           ? "bg-[var(--bg-tertiary)] shadow-[var(--shadow-overlay)]"
           : "bg-[var(--bg-secondary)] shadow-[var(--shadow-ambient),var(--shadow-subtle),var(--inset-shine)] hover:bg-[var(--bg-tertiary)]",
@@ -202,7 +211,7 @@ export const BoardCard = memo(function BoardCard({
               id={item.id}
               kept={item.kept}
               onToggle={onKeep}
-              className="opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
+              className={`${CARD_CONTROL} opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100`}
             />
           )}
           {/* The label gives way before the name: it shortens to an ellipsis, the chip keeps its width. */}
@@ -215,9 +224,26 @@ export const BoardCard = memo(function BoardCard({
       {/* Row 2 — the state, then the only primary ink on the card. */}
       <div className="flex items-start gap-2">
         <StateCircle keyOf={stateKeyOf(item.status)} size={16} className="mt-[2px] flex-none" />
-        <div className="line-clamp-2 min-w-0 text-[calc(15px*var(--text-scale))] font-medium leading-[1.3] text-[var(--text-primary)] max-[700px]:text-[calc(16px*var(--text-scale))]">
-          {item.title}
-        </div>
+        {/* The primary control. Not positioned itself: its pseudo-element is placed against the card, and a clamped
+         *  title's own `overflow: hidden` would otherwise clip the stretch to the text. */}
+        {ghost ? (
+          <div className="line-clamp-2 min-w-0 text-[calc(15px*var(--text-scale))] font-medium leading-[1.3] text-[var(--text-primary)] max-[700px]:text-[calc(16px*var(--text-scale))]">
+            {item.title}
+          </div>
+        ) : (
+          <button
+            type="button"
+            data-testid={`board-card-open-${item.id}`}
+            data-board-card-open={item.id}
+            aria-label={`${item.id} ${item.title}`}
+            onClick={() => onOpen(item.id, item)}
+            className="min-w-0 cursor-pointer text-left outline-none after:absolute after:inset-0 after:content-['']"
+          >
+            <span className="line-clamp-2 block text-[calc(15px*var(--text-scale))] font-medium leading-[1.3] text-[var(--text-primary)] max-[700px]:text-[calc(16px*var(--text-scale))]">
+              {item.title}
+            </span>
+          </button>
+        )}
       </div>
 
       {/* Row 3 — priority, labels, roll-up, sprint. Fixed height so a chip arriving with
@@ -259,7 +285,7 @@ export const BoardCard = memo(function BoardCard({
               onToggleTree(item.id)
             }}
             onPointerDown={(e) => e.stopPropagation()}
-            className="focus-outline flex h-5 flex-none items-center gap-1 rounded-[10px] bg-[var(--fill-tertiary)] py-0 pl-[5px] pr-2 text-[calc(11px*var(--text-scale))] font-medium tabular-nums text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-secondary)]"
+            className={`${CARD_CONTROL} focus-outline flex h-5 flex-none items-center gap-1 rounded-[10px] bg-[var(--fill-tertiary)] py-0 pl-[5px] pr-2 text-[calc(11px*var(--text-scale))] font-medium tabular-nums text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-secondary)]`}
           >
             <ChevronRight
               size={10}

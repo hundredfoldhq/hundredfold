@@ -56,6 +56,18 @@ describe("which sessions a done top-level Todo archives", () => {
     expect(isOperatorChat(session("c"))).toBe(false);
   });
 
+  it("never reaches a terminal opened from a session it walks: the terminal's parent is no delegator", () => {
+    const result = select([
+      session("worker", { workItemId: ROOT }),
+      session("console", { employee: null, parentSessionId: "worker", source: "terminal", engine: "terminal" }),
+      session("console-by-source", { employee: null, parentSessionId: "worker", source: "terminal", engine: "claude" }),
+      session("console-by-engine", { employee: null, parentSessionId: "worker", source: "web", engine: "terminal" }),
+      session("worker-child", { parentSessionId: "worker" }),
+    ]);
+    expect(result.archive.sort()).toEqual(["worker", "worker-child"]);
+    expect(result.deferred).toEqual([]);
+  });
+
   it("skips a session the operator detached from the tree, with everything under it", () => {
     const result = select([
       session("kept", { workItemId: ROOT }),

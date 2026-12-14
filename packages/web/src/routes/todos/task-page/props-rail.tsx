@@ -2,10 +2,9 @@ import { ArrowUpRight, Calendar, CalendarClock, LoaderCircle, Send, UserRound } 
 import type { Employee, LinkedSessionWire, WorkItemDetailWire } from "@/lib/api"
 import type { DepartmentRowWire } from "@/lib/department-api"
 import { useOpenSession } from "@/components/chat/file-open-context"
-import { STATUS_LABEL, priorityLabel } from "@/lib/todos"
+import { priorityLabel } from "@/lib/todos"
 import { EmployeeAvatar, OPERATOR_DEFAULT_EMOJI } from "@/components/ui/employee-avatar"
-import { StatusCircle } from "../state-glyph"
-import { StopCauseLead } from "../board/stop-cause"
+import { RailStatus } from "./rail-status"
 import type { SessionTreeWire } from "@/lib/session-tree-api"
 import { isSessionWaiting, SESSION_WAITING_COLOR } from "@/lib/session-waiting"
 import { CreatedByRow } from "./created-by-row"
@@ -59,6 +58,8 @@ export function PropsRail({
   dispatchPending,
   onDispatch,
   sessionTree,
+  working,
+  waiting,
 }: {
   detail: WorkItemDetailWire
   byName: Map<string, Employee>
@@ -70,6 +71,10 @@ export function PropsRail({
   dispatchPending?: boolean
   onDispatch?: () => void
   sessionTree?: SessionTreeWire
+  /** Elapsed time of the live worker; the rail shows it under the status when the chip row is not on the page. */
+  working?: string | null
+  /** Every live worker is paused: that time is spent waiting, not working. */
+  waiting?: boolean
 }) {
   const openSession = useOpenSession()
   const { operatorControls } = useTodoCapabilities()
@@ -104,21 +109,7 @@ export function PropsRail({
   return (
     <aside data-testid="task-props-rail" className="relative rounded-[var(--radius-lg)] bg-surface-secondary p-4">
       <RailKicker>Properties</RailKicker>
-      <div className="relative">
-        <RailRow testId="rail-status" label="Status" onOpen={statusPick?.onOpen} open={statusPick?.open}>
-          <StatusCircle status={item.status} size={18} decorative />
-          {STATUS_LABEL[item.status]}
-        </RailRow>
-        {statusPick?.picker}
-        {/* What a blocked Todo waits on and whose move it is, quiet under the status. The reason is a comment in the thread. */}
-        {item.status === "blocked" && (
-          <StopCauseLead
-            item={{ id: item.id, parkedUntil: detail.parkedUntil, unblockHint: detail.unblockHint, waitingOn: detail.waitingOn }}
-            className="mb-1 ml-[26px]"
-            wrapHint
-          />
-        )}
-      </div>
+      <RailStatus detail={detail} byName={byName} pick={statusPick} working={working} waiting={waiting} />
       <div className="relative">
         <RailRow testId="rail-priority" label="Priority" onOpen={prioPick?.onOpen} open={prioPick?.open}>
           <RailPriorityBars priority={item.priority} />

@@ -150,12 +150,12 @@ function renderTask(path = "/todos/TSK-12") {
   )
 }
 
-function renderActivity(detail: WorkItemDetailWire) {
+function renderActivity(detail: WorkItemDetailWire, mobile = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <CommentsSection detail={detail} byName={new Map()} mobile={false} announce={vi.fn()} />
+        <CommentsSection detail={detail} byName={new Map()} mobile={mobile} announce={vi.fn()} />
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -356,7 +356,7 @@ describe("attachments + activity", () => {
     expect(screen.queryByTestId("attachment-video-dialog")).toBeNull()
   })
 
-  it("chips item-level attachments on the Files tab, uploads, and removes by id", async () => {
+  it("chips the Todo's and its comments' attachments on the Files tab, uploads, and removes by id", async () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
     listWorkItemAttachments.mockResolvedValue({ attachments: [
       imageAttachment("wia_1", "checkout-flow.png"),
@@ -367,13 +367,15 @@ describe("attachments + activity", () => {
     await openTaskTab("Files")
 
     await screen.findByTestId("task-attachments")
-    // Files holds the Todo's own files only: the description sits above the tabs, and no sub-tasks come beside them.
+    // Files holds the Todo's own files and its comments': the description sits above the tabs, and no sub-tasks come beside them.
     expect(screen.getByTestId("task-tab-files").contains(screen.getByTestId("task-body"))).toBe(false)
     expect(screen.queryByTestId("task-subtasks")).toBeNull()
     expect(screen.getByTestId("attachment-caption-wia_1").textContent).toBe("checkout-flow.png")
     expect(screen.getByTestId("attachment-chip-wia_3").textContent).toBe("release-notes.pdf")
-    // The comment-level attachment stays out of the item row.
-    expect(screen.queryByTestId("attachment-tile-wia_2")).toBeNull()
+    // The comment-level attachment is listed too, apart from the item row, and says where it came from.
+    expect(within(screen.getByTestId("attachment-strip")).queryByTestId("attachment-tile-wia_2")).toBeNull()
+    expect(within(screen.getByTestId("attachment-comment-files")).getByTestId("attachment-tile-wia_2")).toBeTruthy()
+    expect(screen.getByTestId("attachment-comment-link-wia_2").textContent).toBe("From a comment")
     const file = new File(["bytes"], "spec.md", { type: "text/markdown" })
     fireEvent.change(screen.getByTestId("attachment-file-input"), { target: { files: [file] } })
     await waitFor(() => expect(uploadWorkItemAttachment).toHaveBeenCalledWith("TSK-12", file))
@@ -524,7 +526,7 @@ describe("attachments + activity", () => {
     expect(block.querySelector("ol li")?.textContent?.replace(/\s+/g, " ").trim()).toBe("item text")
   })
 
-  it("shows threads oldest first with replies chronological, and the history oldest first, every change listed", async () => {
+  it("shows threads newest first with replies newest first under their root, and the history oldest first, every change listed", async () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12"), {
       events: [
         event("e1", "created", "2026-07-20T08:00:00.000Z"),
@@ -551,10 +553,10 @@ describe("attachments + activity", () => {
     const comments = [...thread.querySelectorAll('[data-testid^="activity-comment-"]')]
       .map((node) => node.getAttribute("data-testid"))
     expect(comments).toEqual([
-      "activity-comment-wic_parent",
-      "activity-comment-wic_reply_1",
-      "activity-comment-wic_reply_2",
       "activity-comment-wic_newest",
+      "activity-comment-wic_parent",
+      "activity-comment-wic_reply_2",
+      "activity-comment-wic_reply_1",
     ])
 
     await openTaskTab("Activity")
@@ -564,7 +566,7 @@ describe("attachments + activity", () => {
     expect(history).toEqual(["whisper-e1", "whisper-e2", "whisper-e3", "whisper-e4"])
   })
 
-  it("places the desktop composer after the thread, and a newer comment lands just above it", async () => {
+  it("places the desktop composer above the thread, and a newer comment lands at the top, just under it", async () => {
     const events = [
       event("e1", "created", "2026-07-20T08:00:00.000Z"),
       event("e2", "metadata_edited", "2026-07-20T09:00:00.000Z"),
@@ -580,19 +582,55 @@ describe("attachments + activity", () => {
 
     const olderBlock = await screen.findByTestId("activity-comment-wic_older")
     const composer = screen.getByTestId("task-composer")
-    expect(olderBlock.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(composer.compareDocumentPosition(olderBlock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
     const newer = comment("wic_newer", "Newer", "2026-07-22T08:00:00.000Z")
     act(() => {
       client.setQueryData(["work-item-comments", "TSK-12"], {
-        comments: [newer, older],
+        comments: [older, newer],
         total: 2,
       })
     })
 
     const newerBlock = await screen.findByTestId("activity-comment-wic_newer")
-    expect(newerBlock.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(olderBlock.compareDocumentPosition(newerBlock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(composer.compareDocumentPosition(newerBlock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(newerBlock.compareDocumentPosition(olderBlock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it("on a phone the same order holds, with the comment bar fixed at the bottom edge", async () => {
+    const root = comment("wic_root", "Root", "2026-07-21T08:00:00.000Z")
+    const reply = comment("wic_reply", "Reply", "2026-07-21T09:00:00.000Z", { parentCommentId: "wic_root" })
+    const reply2 = comment("wic_reply2", "Reply 2", "2026-07-21T10:00:00.000Z", { parentCommentId: "wic_root" })
+    const newest = comment("wic_newest", "Newest", "2026-07-22T08:00:00.000Z")
+    renderActivity(detailOf(full("TSK-12"), { comments: { comments: [root, reply, reply2, newest], total: 4 } }), true)
+    await screen.findByTestId("activity-comment-wic_root")
+    fireEvent.click(screen.getByTestId("comment-replies-toggle-wic_root"))
+    const ids = [...screen.getByTestId("task-comments").querySelectorAll('[data-testid^="activity-comment-"]')]
+      .map((node) => node.getAttribute("data-testid"))
+    expect(ids).toEqual(["wic_newest", "wic_root", "wic_reply2", "wic_reply"].map((id) => `activity-comment-${id}`))
+    expect(screen.getByTestId("task-composer-mobile")).toBeTruthy()
+    expect(screen.queryByTestId("task-composer")).toBeNull()
+  })
+
+  it("a reply that arrives live sits right under its root without moving the thread, and Reply focuses the desktop composer", async () => {
+    const root = comment("wic_root", "Root", "2026-07-21T08:00:00.000Z")
+    const other = comment("wic_other", "Newer thread", "2026-07-22T08:00:00.000Z")
+    const first = comment("wic_first", "First reply", "2026-07-21T09:00:00.000Z", { parentCommentId: "wic_root" })
+    const { client } = renderActivity(detailOf(full("TSK-12"), { comments: { comments: [root, first, other], total: 3 } }))
+    await screen.findByTestId("activity-comment-wic_root")
+    fireEvent.click(screen.getByTestId("comment-replies-toggle-wic_root"))
+
+    const late = comment("wic_late", "Late reply", "2026-07-23T08:00:00.000Z", { parentCommentId: "wic_root" })
+    act(() => {
+      client.setQueryData(["work-item-comments", "TSK-12"], { comments: [root, first, other, late], total: 4 })
+    })
+    await screen.findByTestId("activity-comment-wic_late")
+    const ids = [...screen.getByTestId("task-comments").querySelectorAll('[data-testid^="activity-comment-"]')]
+      .map((node) => node.getAttribute("data-testid"))
+    expect(ids).toEqual(["wic_other", "wic_root", "wic_late", "wic_first"].map((id) => `activity-comment-${id}`))
+
+    fireEvent.click(screen.getByTestId("activity-reply-wic_other"))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("composer-input")))
   })
 
   it("keeps tombstones italic and renders deleted text instead of stored markdown", async () => {

@@ -51,8 +51,11 @@ function RepliesToggle({ rootId, byName, replies, open, onToggle }: {
   open: boolean
   onToggle: () => void
 }) {
-  const last = replies[replies.length - 1]
-  const faces = [...new Map(replies.map((reply) => [reply.author, reply])).values()].slice(0, 3)
+  // The newest reply, whatever order the thread lists them in (the Comments tab runs newest first).
+  const last = replies.reduce((newest, reply) => (reply.createdAt > newest.createdAt ? reply : newest))
+  // One face per author, the most recent voices first.
+  const recent = [...replies].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  const faces = [...new Map(recent.map((reply) => [reply.author, reply])).values()].slice(0, 3)
   const count = `${replies.length} ${replies.length === 1 ? "reply" : "replies"}`
   return (
     <button

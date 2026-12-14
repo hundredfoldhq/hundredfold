@@ -10,6 +10,7 @@ import { TodoBoard } from "../board/board-page"
 import { clearBoardScrollCache, type BoardId } from "../board/board-route"
 import { SubBoardLocationProvider } from "../board/sub-board-location"
 import { useSubBoardRoot } from "../board/sub-board-root"
+import { titleOf } from "@/test/board-card"
 
 /* A Todo's sub-Todos as a board: the same board over the sub-board location, scoped to one Todo, its own header in
  * place of the title, none of the main board's chrome, and filters that stay with the sub-board. */
@@ -202,7 +203,7 @@ describe("the sub-board's chrome", () => {
 
   it("opens a card's Todo with the sub-board as where it came from", async () => {
     renderSubBoard("all")
-    fireEvent.click(await screen.findByTestId("board-card-TSK-4"))
+    fireEvent.click(titleOf(await screen.findByTestId("board-card-TSK-4")))
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/todos/TSK-4"))
     expect(JSON.parse(screen.getByTestId("location").dataset.state!)).toMatchObject({ fromBoard: "sub:TSK-1:all" })
   })

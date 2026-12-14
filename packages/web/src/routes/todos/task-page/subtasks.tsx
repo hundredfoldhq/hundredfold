@@ -1,4 +1,6 @@
 import { useState } from "react"
+import type { BoardCardMenuOptions } from "../board/card-menu"
+import { useSubTaskMenu } from "./use-subtask-menu"
 import { ChevronDown, Layers, Plus } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import type { Employee, WorkItemStatusWire, WorkItemTreeNodeWire } from "@/lib/api"
@@ -7,7 +9,8 @@ import { PENDING_SUBTASK_PREFIX } from "./use-subtask-mutations"
 import type { OpenTodoFromClick } from "./task-frame"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import { SUB_BOARD_PRELOAD } from "../board/sub-board-dialog-lazy"
-import { usePinTodoBoardTab } from "@/components/chat/file-open-context"
+import { useOpenTodoBoardTab } from "@/components/chat/file-open-context"
+import { useMember } from "@/hooks/use-principal"
 
 /* Todos v2 slice 6 — the task page's sub-tasks section (design-doc §7.2.8,
  * mock task-detail.html). The group takes Linear's shape: the header
@@ -43,6 +46,7 @@ export function SubTasksSection({
   onChildAssign,
   onAddSubTask,
   onViewBoard,
+  dispatch,
 }: {
   node: WorkItemTreeNodeWire | undefined
   parentDepth: number
@@ -53,8 +57,10 @@ export function SubTasksSection({
   onChildStatus: (childId: string, status: WorkItemStatusWire, cascade?: boolean) => void
   onChildAssign: (childId: string, assignee: string) => void
   onAddSubTask: (title: string) => void
-  /** Opens the sub-Todos as a board pop-up, which the page holds (task-page.tsx), so a link can open it too. */
+  /** Opens the sub-Todos as a board (a layout tab, or a member's own page), which the page asks for (task-page.tsx), so a link can open it too. */
   onViewBoard: () => void
+  /** Dispatches a sub-task from its right-click menu, as the board's card menu does. Absent = no Dispatch row. */
+  dispatch?: BoardCardMenuOptions["dispatch"]
 }) {
   const children = node?.children ?? []
   // Counts cover the whole SUBTREE (the board's 2/5 roll-up counts descendants
@@ -62,12 +68,15 @@ export function SubTasksSection({
   const { total, done } = subtreeCounts(node)
   const atCap = parentDepth >= DEPTH_CAP
   const { create: canCreate } = useTodoCapabilities()
-  // The board opens as a tab of the chat layout, never a pop-up: a board member's app has no layout to hold it.
-  const tabHost = usePinTodoBoardTab() !== null
+  // The board opens as a tab of the chat layout, never a pop-up; a board member's app has no layout to hold one, so it opens as a page of its own.
+  const tabHost = useOpenTodoBoardTab() !== null
+  const isMember = useMember() !== null
+  const canOpenBoard = tabHost || isMember
   const [expanded, setExpanded] = useState(true)
   const [adding, setAdding] = useState(false)
   const [title, setTitle] = useState("")
   const [openFor, setOpenFor] = useState<{ id: string; kind: "status" | "assign" } | null>(null)
+  const subTaskMenu = useSubTaskMenu({ rows: children, onOpenChild, onChildStatus, dispatch })
 
   // At the cap an empty group can offer nothing at all, so it stays out of the
   // document entirely rather than heading a list nobody can add to.
@@ -122,7 +131,7 @@ export function SubTasksSection({
             </span>
           )}
         </button>
-        {children.length > 0 && node && tabHost && (
+        {children.length > 0 && node && canOpenBoard && (
           <Button
             variant="ghost"
             size="sm"
@@ -166,7 +175,12 @@ export function SubTasksSection({
               </span>
             </div>
           )}
-          <div data-testid="subtask-list">
+          <div
+            ref={subTaskMenu.listRef}
+            data-testid="subtask-list"
+            onContextMenu={subTaskMenu.onContextMenu}
+            onKeyDown={subTaskMenu.onKeyDown}
+          >
             {children.map((child) =>
               child.id.startsWith(PENDING_SUBTASK_PREFIX) ? (
                 <PendingSubTaskRow key={child.id} title={child.title} />
@@ -217,6 +231,7 @@ export function SubTasksSection({
           )}
         </>
       )}
+      {subTaskMenu.menu}
     </section>
   )
 }

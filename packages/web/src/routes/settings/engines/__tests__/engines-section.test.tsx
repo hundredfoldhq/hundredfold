@@ -156,8 +156,8 @@ describe('Engine Fallbacks section', () => {
     await renderSettings()
     fireEvent.change(screen.getByRole('combobox', { name: 'Engine of link 1 of the Claude chain' }), { target: { value: 'claude' } })
     fireEvent.change(screen.getByRole('combobox', { name: 'Profile of link 1 of the Claude chain' }), { target: { value: 'work' } })
-    fireEvent.keyDown(screen.getByRole('button', { name: /Model of link 1 of the Claude chain/ }), { key: 'Enter' })
-    fireEvent.click(await screen.findByRole('menuitemradio', { name: /Sonnet/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Model of link 1 of the Claude chain/ }))
+    fireEvent.click(within(await screen.findByRole('listbox', { name: 'Models' })).getByRole('option', { name: /Sonnet/ }))
 
     expect((await saveLast()).engines.claude.fallback).toEqual([{ engine: 'claude', profile: 'work', model: 'sonnet' }])
   })
@@ -168,8 +168,8 @@ describe('Engine Fallbacks section', () => {
       fallback: [{ engine: 'claude', profile: 'a', model: 'sonnet' }, { engine: 'codex', model: 'gpt-5.6-sol' }],
     } } })
     await renderSettings()
-    fireEvent.keyDown(screen.getByRole('button', { name: /Model of link 2 of the Claude chain/ }), { key: 'Enter' })
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Engine default' }))
+    fireEvent.click(screen.getByRole('button', { name: /Model of link 2 of the Claude chain/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Engine default' }))
 
     expect((await save()).engines.claude.fallback[1]).toEqual({ engine: 'codex' })
     expect(screen.getByRole('button', { name: 'Model of link 2 of the Claude chain: Engine default' })).toBeTruthy()

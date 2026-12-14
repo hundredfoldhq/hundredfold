@@ -27,6 +27,8 @@ export interface CommentEntryProps {
   /** The operator's surface deletes anything; tombstones keep shape. */
   onDelete?: () => void
   busy?: boolean
+  /** The comment a file's "From a comment" link led to: lit briefly so the eye finds it. */
+  flash?: boolean
 }
 
 /** An edit in progress survives a switch to another tab and back (comment-draft.ts). */
@@ -46,13 +48,17 @@ function useEdit(workItemId: string, comment: WorkItemCommentWire) {
 }
 
 export function CommentEntry(props: CommentEntryProps) {
-  const { comment, byName, attachments, workItemId, reply = false, repliedTo, onReply, onEdit, onDelete, busy } = props
+  const { comment, byName, attachments, workItemId, reply = false, repliedTo, onReply, onEdit, onDelete, busy, flash = false } = props
   const edit = useEdit(workItemId, comment)
   // Held here, not in Text, so a long comment stays open across an edit.
   const [expanded, setExpanded] = useState(false)
   const tombstoned = comment.deletedAt !== null
   return (
-    <section className="min-w-0 pb-1.5" data-testid={`activity-comment-${comment.id}`}>
+    <section
+      className={`min-w-0 pb-1.5 transition-colors duration-500 ${flash ? "bg-[var(--fill-tertiary)]" : ""}`}
+      data-testid={`activity-comment-${comment.id}`}
+      data-flash={flash ? "" : undefined}
+    >
       <CommentHeader comment={comment} byName={byName} reply={reply} />
       <div className="min-w-0 px-3.5 pt-2.5 text-[14.5px] leading-[1.5]">
         {repliedTo && <RepliedTo commentId={comment.id} repliedTo={repliedTo} byName={byName} />}

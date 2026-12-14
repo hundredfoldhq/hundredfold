@@ -156,7 +156,7 @@ function useSplitGridGeometry(props: ChatGridProps & SplitGridBinding, box: Rect
     sessionForKey,
     box,
     viewport: { width, height },
-    metrics: { padding: spacing, gap: spacing },
+    metrics: { gap: spacing },
   }), [box, height, sessionForKey, sessionIds, spacing, width])
   const base = useMemo(() => splitGeometry({ ...input, layout: split.layout }), [input, split.layout])
   // A drag whose handle went away mid-gesture (a pane landed, folded, or the picker opened)
@@ -213,7 +213,8 @@ function SplitLayoutGrid(binding: ChatGridProps & SplitGridBinding) {
       data-columns={geometry.columns || undefined}
       data-rows={geometry.rows || undefined}
       data-single-pane={String(singlePane)}
-      className={`relative min-h-0 flex-1 overflow-hidden ${singlePane ? '' : 'bg-[var(--fill-quaternary)]'}`}
+      // Split panes are panels on the canvas (globals.css): nothing here may clip their rings and shadows.
+      className={`relative min-h-0 flex-1 ${singlePane ? 'overflow-hidden' : ''}`}
     >
       {/* Split panes wait for the first measurement (a layout effect, so still before paint):
           mounted into a 0x0 box, a composer sizes its textarea to a zero-width wrap and keeps

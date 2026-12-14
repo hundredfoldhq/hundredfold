@@ -76,6 +76,7 @@ import { chatSessionDragProps } from "@/routes/chat/chat-session-dnd"
 import { TreeCollapsedCount, TreeLead, TreeMarker, treeRowPadding, type HiddenTreeSignal, type TreeRowMeta } from "@/components/chat/session-tree-row"
 import type { ChatSidebarProps } from "@/components/chat/chat-sidebar-types"
 import { PRODUCT_NAME, LEGACY_PORTAL_NAME } from "@/lib/brand"
+import { useDepartmentName } from "@/hooks/use-department-name"
 
 export type { SidebarOrder } from "@/components/chat/chat-sidebar-types"
 
@@ -878,6 +879,7 @@ export function ChatSidebar({
   variant = "desktop",
 }: ChatSidebarProps) {
   const { settings } = useSettings()
+  const departmentName = useDepartmentName()
   const portalName = settings.portalName ?? PRODUCT_NAME
   // The slug matches session.employee, so it keeps the internal codename.
   const portalSlug = (settings.portalName ?? LEGACY_PORTAL_NAME).toLowerCase()
@@ -1829,7 +1831,7 @@ export function ChatSidebar({
   }
 
   return (
-    <div data-shell="panel" className="relative z-10 flex h-full flex-col bg-[var(--sidebar-bg)] shadow-[var(--shadow-card)]">
+    <div className="relative z-10 flex h-full flex-col bg-[var(--sidebar-bg)] shadow-[var(--shadow-card)]">
       {/* One slim control row — part of the List surface (--sidebar-bg), not
           the Thread. At rest it shows the Focused/All segmented control (left)
           + a borderless search icon (right); tapping search morphs the whole
@@ -2082,7 +2084,7 @@ export function ChatSidebar({
               <button
                 key={emp.name}
                 onClick={() => onContactEmployee(emp.name)}
-                title={`Start a chat with ${emp.displayName || titleCase(emp.name)}${emp.department ? ` · ${emp.department}` : ""}`}
+                title={`Start a chat with ${emp.displayName || titleCase(emp.name)}${emp.department ? ` · ${departmentName(emp.department)}` : ""}`}
                 className="group/contact relative flex min-h-9 w-full items-center gap-2.5 rounded-[var(--radius-md)] py-1.5 pl-1.5 pr-2 text-left transition-colors hover:bg-[var(--fill-secondary)]"
               >
                 <span className="relative flex size-[22px] shrink-0 items-center justify-center">

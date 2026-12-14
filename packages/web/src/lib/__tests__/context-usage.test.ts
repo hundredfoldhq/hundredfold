@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { fmtK, formatContextUsage } from '../context-usage'
+import { fmtDuration, fmtK, formatContextUsage } from '../context-usage'
 
 describe('fmtK', () => {
   it('rounds thousands to a compact k string', () => {
@@ -64,17 +64,51 @@ describe('formatContextUsage', () => {
     expect(u.color).toBe('var(--system-red)')
   })
 
-  it('warns amber at 90% of an enabled auto-compact budget while the window has room', () => {
-    expect(formatContextUsage(135_000, 1_000_000, 150_000)!.color).toBe('var(--system-orange)')
-    expect(formatContextUsage(134_000, 1_000_000, 150_000)!.color).toBeUndefined()
-  })
+  describe('against an auto-compact budget', () => {
+    it('measures against the budget, not the window', () => {
+      const u = formatContextUsage(312_000, 1_000_000, 400_000)!
+      expect(u.label).toBe('312k / 400k')
+      expect(u.scale).toBe(400_000)
+      expect(u.budgeted).toBe(true)
+      expect(u.window).toBe(1_000_000)
+      expect(Math.round(u.rawPct * 100)).toBe(78)
+      expect(u.color).toBe('var(--system-orange)')
+    })
 
-  it('ignores a missing or zero budget', () => {
-    expect(formatContextUsage(135_000, 1_000_000, null)!.color).toBeUndefined()
-    expect(formatContextUsage(135_000, 1_000_000, 0)!.color).toBeUndefined()
-  })
+    it('turns amber at 75% and red at 90% of the budget', () => {
+      expect(formatContextUsage(299_999, 1_000_000, 400_000)!.color).toBeUndefined()
+      expect(formatContextUsage(300_000, 1_000_000, 400_000)!.color).toBe('var(--system-orange)')
+      expect(formatContextUsage(359_999, 1_000_000, 400_000)!.color).toBe('var(--system-orange)')
+      expect(formatContextUsage(360_000, 1_000_000, 400_000)!.color).toBe('var(--system-red)')
+    })
 
-  it('stays red past 90% of the window even with a budget', () => {
-    expect(formatContextUsage(950_000, 1_000_000, 150_000)!.color).toBe('var(--system-red)')
+    it('shows the real figure past the budget, red, with the bar full', () => {
+      const u = formatContextUsage(412_000, 1_000_000, 400_000)!
+      expect(u.label).toBe('412k / 400k')
+      expect(Math.round(u.rawPct * 100)).toBe(103)
+      expect(u.pct).toBe(1)
+      expect(u.over).toBe(true)
+      expect(u.color).toBe('var(--system-red)')
+    })
+
+    it('still reads when the window is unknown', () => {
+      expect(formatContextUsage(100_000, null, 400_000)!.label).toBe('100k / 400k')
+    })
+
+    it('measures against the window without a budget', () => {
+      expect(formatContextUsage(135_000, 1_000_000, null)!.label).toBe('135k / 1M')
+      expect(formatContextUsage(135_000, 1_000_000, 0)!.budgeted).toBe(false)
+    })
+  })
+})
+
+describe('fmtDuration', () => {
+  it('writes a span in at most two units', () => {
+    expect(fmtDuration(3600)).toBe('1h')
+    expect(fmtDuration(4800)).toBe('1h 20m')
+    expect(fmtDuration(300)).toBe('5m')
+    expect(fmtDuration(90)).toBe('1m 30s')
+    expect(fmtDuration(45)).toBe('45s')
+    expect(fmtDuration(7200 + 59)).toBe('2h')
   })
 })
