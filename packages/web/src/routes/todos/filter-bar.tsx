@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import { departmentNameIn } from "@/lib/department-name"
+import type { DepartmentRowWire } from "@/lib/department-api"
 import { Filter, MoreHorizontal } from "@/components/ui/icon"
 import {
   DropdownMenu,
@@ -102,6 +104,7 @@ export function FilterBar({
   onChange,
   employees,
   departments,
+  departmentRows,
   byName,
   hideStatus,
   hideDepartment,
@@ -115,6 +118,8 @@ export function FilterBar({
   onChange: (next: TodoFilters) => void
   employees: Employee[]
   departments: string[]
+  /** The department rows, for the display names the department filter shows; a slug without a row shows its slug read as words. */
+  departmentRows?: DepartmentRowWire[]
   byName: Map<string, Employee>
   /** Board scopes own these dimensions (columns = status, a department board
    *  = its department), so their chips leave the menu there (slice 6). */
@@ -302,7 +307,7 @@ export function FilterBar({
                   </DropdownMenuItem>
                   {departments.map((department) => (
                     <DropdownMenuItem key={department} className={ITEM_CLASS} onClick={() => onChange({ ...filters, department })}>
-                      {department.charAt(0).toUpperCase() + department.slice(1)}<MenuCheck on={filters.department === department} />
+                      {departmentNameIn(departmentRows, department)}<MenuCheck on={filters.department === department} />
                     </DropdownMenuItem>
                   ))}
                 </DropdownMenuSubContent>
@@ -323,7 +328,7 @@ export function FilterBar({
         {filters.date && dateLabel && <BoardActiveChip label={dateLabel} onRemove={() => onChange({ ...filters, date: undefined })} />}
         {filters.department && !hideDepartment && (
           <BoardActiveChip
-            label={filters.department.charAt(0).toUpperCase() + filters.department.slice(1)}
+            label={departmentNameIn(departmentRows, filters.department)}
             onRemove={() => onChange({ ...filters, department: undefined })}
           />
         )}
@@ -428,7 +433,7 @@ export function FilterBar({
                   </DropdownMenuItem>
                   {departments.map((department) => (
                     <DropdownMenuItem key={department} className={ITEM_CLASS} onClick={() => onChange({ ...filters, department })}>
-                      {department.charAt(0).toUpperCase() + department.slice(1)}<MenuCheck on={filters.department === department} />
+                      {departmentNameIn(departmentRows, department)}<MenuCheck on={filters.department === department} />
                     </DropdownMenuItem>
                   ))}
                 </DropdownMenuSubContent>
@@ -477,7 +482,7 @@ export function FilterBar({
           {agentName && <ActiveChip label={`Agent: ${agentName}`} onRemove={() => onChange({ ...filters, agent: undefined })} />}
           {filters.department && (
             <ActiveChip
-              label={`Department: ${filters.department.charAt(0).toUpperCase() + filters.department.slice(1)}`}
+              label={`Department: ${departmentNameIn(departmentRows, filters.department)}`}
               onRemove={() => onChange({ ...filters, department: undefined })}
             />
           )}
@@ -492,6 +497,7 @@ export function FilterBar({
           onChange={onChange}
           employees={employees}
           departments={departments}
+          departmentRows={departmentRows}
           byName={byName}
           onClose={() => setMobileOpen(false)}
           hideStatus={hideStatus}

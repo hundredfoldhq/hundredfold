@@ -9,9 +9,10 @@ import {
 } from "@/components/ui/icon"
 import {
   api,
-  type DepartmentSummaryWire,
   type Employee,
 } from "@/lib/api"
+import type { DepartmentRowWire } from "@/lib/department-api"
+import { departmentNameIn } from "@/lib/department-name"
 import { operatorSafeTodoError, priorityLabel } from "@/lib/todos"
 import { createDetail } from "./new-todo-preview"
 import { PropertyChip, useIsCreateMobile } from "./new-todo-chips"
@@ -50,7 +51,7 @@ export function NewTodoDialog({
     parentId?: string
     askAssignee?: boolean
     employees?: Employee[]
-    departments?: DepartmentSummaryWire[]
+    departments?: DepartmentRowWire[]
   }
 }) {
   const titleRef = useRef<HTMLInputElement>(null)
@@ -285,7 +286,7 @@ export function NewTodoDialog({
           </PropertyChip>
           {!underSeededParent && <PropertyChip
             icon={<Building2 size={13} aria-hidden />}
-            label={department ? department.charAt(0).toUpperCase() + department.slice(1) : "Department"}
+            label={department ? departmentNameIn(defaults?.departments, department) : "Department"}
             testId="todo-new-department-chip"
             active={picker === "department"}
             onClick={() => togglePicker("department")}

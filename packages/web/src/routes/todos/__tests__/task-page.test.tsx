@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { WorkItemDetailWire, WorkItemFullWire, WorkItemTreeNodeWire } from "@/lib/api"
+import { api, type WorkItemDetailWire, type WorkItemFullWire, type WorkItemTreeNodeWire } from "@/lib/api"
 import TaskPage from "../task-page/task-page"
 import { clearComposerFocusRequests, requestComposerFocus } from "../task-page/composer-focus"
 import { event, openTaskTab } from "./fixtures/task-wire"
@@ -263,6 +263,26 @@ describe("the task page", () => {
     await waitFor(() => expect(screen.getByTestId("task-crumb-TSK-12")).toBeTruthy())
     expect(screen.getByTestId("task-crumb-TSK-14")).toBeTruthy()
     expect(getWorkItemTree).toHaveBeenCalledWith("TSK-12")
+  })
+
+  it("names the crumb's board by its display name, falling back to the slug", async () => {
+    const getDepartments = vi.mocked(api.getDepartments)
+    const plain = { slug: "platform", prefix: "TSK", createdAt: "2026-07-01T00:00:00.000Z", todoCount: 4 }
+    getDepartments.mockResolvedValue({ departments: [{ ...plain, displayName: "Platform engineering" }] } as never)
+    try {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
+      renderTask("/todos/TSK-12", { fromBoard: "platform" })
+      await waitFor(() => expect(screen.getByTestId("task-crumb-board").textContent).toContain("Platform engineering"))
+      cleanup()
+
+      getDepartments.mockResolvedValue({ departments: [plain] } as never)
+      renderTask("/todos/TSK-12", { fromBoard: "platform" })
+      await waitFor(() => expect(screen.getByTestId("task-title")).toBeTruthy())
+      expect(screen.getByTestId("task-crumb-board").textContent).toContain("Platform")
+      expect(screen.getByTestId("task-crumb-board").textContent).not.toContain("engineering")
+    } finally {
+      getDepartments.mockResolvedValue({ departments: [plain] } as never)
+    }
   })
 
   it("copies the bare desktop ID from the crumb and keeps the menu copy path", async () => {

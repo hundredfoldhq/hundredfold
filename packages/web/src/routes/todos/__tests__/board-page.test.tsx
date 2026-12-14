@@ -826,6 +826,17 @@ describe("the switcher-in-title", () => {
     expect(screen.getByTestId("board-menu-everything")).toBeTruthy()
   })
 
+  it("titles a department board, and lists it in the menu, by its display name", async () => {
+    getDepartments.mockResolvedValue({ departments: [{ slug: "platform", prefix: "TSK", createdAt: "2026-07-01", todoCount: 3, displayName: "Platform engineering" }] })
+    renderBoard("/todos/b/platform")
+    const trigger = await screen.findByTestId("board-switcher")
+    await waitFor(() => expect(trigger.textContent).toContain("Platform engineering"))
+    expect(trigger.getAttribute("aria-label")).toBe("Board: Platform engineering — switch board")
+    fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+    fireEvent.click(trigger)
+    await waitFor(() => expect(screen.getByTestId("board-menu-platform").textContent).toContain("Platform engineering"))
+  })
+
   it("switches boards through the menu", async () => {
     renderBoard("/todos/b/platform")
     const trigger = await screen.findByTestId("board-switcher")
