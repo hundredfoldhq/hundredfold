@@ -162,6 +162,174 @@ describe('PaneTabStrip', () => {
     expect(document.activeElement).toBe(container.querySelector('[data-pane-tab-id="b"]'))
   })
 
+  // Tab pressed right after an arrow, before the strip drawn after the move exists: it leaves the strip for good.
+  it('takes no focus back for the strip when Tab was pressed after the arrow, before the new strip was drawn', () => {
+    const first = setup({ activeId: 'a' })
+    fireEvent.keyDown(first.tab('a'), { key: 'ArrowRight' })
+    first.unmount()
+    fireEvent.keyDown(document.body, { key: 'Tab' })
+    const next = document.createElement('input')
+    document.body.appendChild(next)
+    next.focus()
+    const { container } = render(<PaneTabStrip groupId="g1" tabs={TABS} activeId="b" onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onMoveIn={vi.fn()} />)
+    expect(document.activeElement).toBe(next)
+    expect(document.activeElement).not.toBe(container.querySelector('[data-pane-tab-id="b"]'))
+    next.remove()
+  })
+
+  // The browser's Tab from the tabs lands on the strip's next control (its layout menu); the replacement strip then
+  // destroys that control. Focus must go on to the same control of the new strip, not fall to the page body.
+  it('puts the focus on the next control of the strip drawn after the move when Tab reached the one it replaced', () => {
+    const menu = <button type="button">Layout</button>
+    const first = setup({ activeId: 'a', focused: true, layoutMenu: menu })
+    fireEvent.keyDown(first.tab('a'), { key: 'ArrowRight' })
+    fireEvent.keyDown(first.tab('b'), { key: 'Tab' })
+    const reached = screen.getByRole('button', { name: 'Layout' })
+    reached.focus()
+    first.unmount()
+    expect(document.activeElement).toBe(document.body)
+    const { container } = render(<PaneTabStrip groupId="g1" tabs={TABS} activeId="b" focused layoutMenu={menu} onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onMoveIn={vi.fn()} />)
+    expect(document.activeElement).toBe(within(container).getByRole('button', { name: 'Layout' }))
+  })
+
+  it.each(['ArrowRight', 'Shift', 'Escape'])('still owes the focus to the strip drawn after the move when %s came in the gap (a held arrow, a modifier)', (key) => {
+    const first = setup({ activeId: 'a' })
+    fireEvent.keyDown(first.tab('a'), { key: 'ArrowRight' })
+    first.unmount()
+    fireEvent.keyDown(document.body, { key })
+    const { container } = render(<PaneTabStrip groupId="g1" tabs={TABS} activeId="b" onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onMoveIn={vi.fn()} />)
+    expect(document.activeElement).toBe(container.querySelector('[data-pane-tab-id="b"]'))
+  })
+
+  it('does not pull the focus into the new strip\'s menu when Tab took it to a control outside the strip', () => {
+    const menu = <button type="button">Layout</button>
+    const outside = document.createElement('input')
+    document.body.appendChild(outside)
+    const first = setup({ activeId: 'a', focused: true, layoutMenu: menu })
+    fireEvent.keyDown(first.tab('a'), { key: 'ArrowRight' })
+    fireEvent.keyDown(first.tab('b'), { key: 'Tab' })
+    outside.focus()
+    first.unmount()
+    render(<PaneTabStrip groupId="g1" tabs={TABS} activeId="b" focused layoutMenu={menu} onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onMoveIn={vi.fn()} />)
+    expect(document.activeElement).toBe(outside)
+    outside.remove()
+  })
+
+  it('owes nothing after Shift+Tab: the control after the tabs is not where the user went', () => {
+    const menu = <button type="button">Layout</button>
+    const first = setup({ activeId: 'a', focused: true, layoutMenu: menu })
+    fireEvent.keyDown(first.tab('a'), { key: 'ArrowRight' })
+    fireEvent.keyDown(first.tab('b'), { key: 'Tab', shiftKey: true })
+    first.unmount()
+    render(<PaneTabStrip groupId="g1" tabs={TABS} activeId="b" focused layoutMenu={menu} onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onMoveIn={vi.fn()} />)
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('owes nothing after a second Tab: the user is on their own', () => {
+    const menu = <button type="button">Layout</button>
+    const first = setup({ activeId: 'a', focused: true, layoutMenu: menu })
+    fireEvent.keyDown(first.tab('a'), { key: 'ArrowRight' })
+    fireEvent.keyDown(first.tab('b'), { key: 'Tab' })
+    fireEvent.keyDown(document.body, { key: 'Tab' })
+    first.unmount()
+    render(<PaneTabStrip groupId="g1" tabs={TABS} activeId="b" focused layoutMenu={menu} onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onMoveIn={vi.fn()} />)
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('takes no focus for the strip drawn after the move when focus went to another element with no key', () => {
+    const outside = document.createElement('input')
+    document.body.appendChild(outside)
+    const first = setup({ activeId: 'a' })
+    fireEvent.keyDown(first.tab('a'), { key: 'ArrowRight' })
+    first.unmount()
+    outside.focus()
+    render(<PaneTabStrip groupId="g1" tabs={TABS} activeId="b" onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onMoveIn={vi.fn()} />)
+    expect(document.activeElement).toBe(outside)
+    outside.remove()
+  })
+
+  it('does not pull focus back into the strip once it has left for another element', () => {
+    const outside = document.createElement('input')
+    document.body.appendChild(outside)
+    const { tab, onActivate } = setup({ activeId: 'a' })
+    // The activation itself is where focus moves on (as a Tab's move does between the key and the deferred focus).
+    onActivate.mockImplementation(() => outside.focus())
+    fireEvent.keyDown(tab('a'), { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(outside)
+    outside.remove()
+  })
+
+  describe('a click on a chat tab', () => {
+    function pane(id: string) {
+      const node = document.createElement('div')
+      node.dataset.chatPaneSession = id
+      node.innerHTML = '<textarea data-chat-textarea></textarea>'
+      document.body.appendChild(node)
+      return node
+    }
+
+    it('focuses that chat\'s composer once it is mounted, when the pointer made the click', async () => {
+      const { tab } = setup({ activeId: 'a' })
+      fireEvent.pointerDown(cellOf(tab('c')), { button: 0 })
+      fireEvent.click(cellOf(tab('c')))
+      const node = pane('c')
+      await vi.waitFor(() => expect(document.activeElement).toBe(node.querySelector('textarea')))
+      node.remove()
+    })
+
+    it('focuses a composer that is mounted already', async () => {
+      const node = pane('c')
+      const { tab } = setup({ activeId: 'a' })
+      fireEvent.pointerDown(cellOf(tab('c')), { button: 0 })
+      fireEvent.click(cellOf(tab('c')))
+      await vi.waitFor(() => expect(document.activeElement).toBe(node.querySelector('textarea')))
+      node.remove()
+    })
+
+    it('leaves the focus alone for a click with no pointer press before it (the keyboard\'s)', async () => {
+      const node = pane('c')
+      const { tab } = setup({ activeId: 'a' })
+      fireEvent.click(cellOf(tab('c')))
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
+      expect(document.activeElement).toBe(document.body)
+      node.remove()
+    })
+
+    it('leaves the focus alone for a tab that is no chat', async () => {
+      const file = pane('doc')
+      const { tab } = setup({ activeId: 'a', tabs: [...TABS, { id: 'doc', title: 'Doc', kind: 'file' }] })
+      fireEvent.pointerDown(cellOf(tab('doc')), { button: 0 })
+      fireEvent.click(cellOf(tab('doc')))
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
+      expect(document.activeElement).toBe(document.body)
+      file.remove()
+    })
+
+    it('stops waiting for a composer once a pointer press landed elsewhere', async () => {
+      const { tab } = setup({ activeId: 'a' })
+      fireEvent.pointerDown(cellOf(tab('c')), { button: 0 })
+      fireEvent.click(cellOf(tab('c')))
+      fireEvent.pointerDown(document.body, { button: 0 })
+      const node = pane('c')
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
+      await Promise.resolve()
+      expect(document.activeElement).toBe(document.body)
+      node.remove()
+    })
+
+    it('stops waiting for a composer once the user pressed or typed elsewhere', async () => {
+      const { tab } = setup({ activeId: 'a' })
+      fireEvent.pointerDown(cellOf(tab('c')), { button: 0 })
+      fireEvent.click(cellOf(tab('c')))
+      fireEvent.keyDown(document.body, { key: 'Tab' })
+      const node = pane('c')
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
+      await Promise.resolve()
+      expect(document.activeElement).toBe(document.body)
+      node.remove()
+    })
+  })
+
   it('owes no focus to a strip drawn later for no key: a click or another group', () => {
     const first = setup({ activeId: 'a' })
     fireEvent.click(first.tab('b'))

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { CloseAllTabsButton } from '@/components/chat/close-all-tabs-button'
 import { activeChatSessionDrag, hasChatSessionDrag, readChatSessionDrop } from '../chat-session-dnd'
 import { useInlineRename } from './tab-rename'
@@ -145,16 +145,49 @@ function useStripDrop(listRef: RefObject<HTMLElement | null>, handlers: DropHand
  * took the key is then gone before the keyboard can land. A strip of the same group drawn after it takes the focus
  * over. A pointer press anywhere, a click on a tab, or a second going by drops what is owed.
  */
-let owedFocus: { groupId: string; tabId: string; from: object; at: number } | null = null
+let owedFocus: { groupId: string; tabId: string; from: object; at: number; tabbed: boolean } | null = null
 const OWED_FOCUS_MS = 1000
 
 function dropOwedFocus() {
   owedFocus = null
+  window.removeEventListener('pointerdown', dropOwedFocus, true)
+  window.removeEventListener('keydown', onKeyWhileOwed, true)
+}
+
+/**
+ * Tab pressed while focus is owed: the browser's own move is the user's last word, so the tab is no longer owed.
+ * That move may have landed on a control of the strip that is about to be replaced (its layout menu, after the
+ * tabs), which the replacement then destroys: the strip drawn after the move puts the focus on the same control
+ * of its own (see payOwedFocus). A second Tab, or a pointer press, ends it; other keys change nothing.
+ */
+function onKeyWhileOwed(event: globalThis.KeyboardEvent) {
+  // Only Tab says anything: a held or repeated arrow, a modifier or Escape in the gap leave what is owed alone.
+  if (event.key !== 'Tab' || !owedFocus) return
+  // Backwards, or a second Tab: the control after the tabs is not where the user is going.
+  if (owedFocus.tabbed || event.shiftKey) return dropOwedFocus()
+  owedFocus = { ...owedFocus, tabbed: true }
 }
 
 function oweFocus(groupId: string, tabId: string, from: object) {
-  owedFocus = { groupId, tabId, from, at: Date.now() }
-  window.addEventListener('pointerdown', dropOwedFocus, { once: true, capture: true })
+  owedFocus = { groupId, tabId, from, at: Date.now(), tabbed: false }
+  window.addEventListener('pointerdown', dropOwedFocus, true)
+  // Capture, before the browser's own Tab move and before any handler of the strip that is about to be replaced.
+  window.addEventListener('keydown', onKeyWhileOwed, true)
+}
+
+/** Whether focus is somewhere other than the strip and the page body: it left the strip, and a deferred move must not take it back. */
+function focusLeftStrip(list: HTMLElement | null): boolean {
+  const active = document.activeElement
+  return Boolean(list && active && active !== document.body && !list.contains(active))
+}
+
+const TABBABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+
+/** The first control after the strip's tabs, which is where a Tab from the tabs goes. */
+function controlAfterTabs(list: HTMLElement | null): HTMLElement | null {
+  const strip = list?.parentElement
+  if (!list || !strip) return null
+  return Array.from(strip.querySelectorAll<HTMLElement>(TABBABLE)).find((node) => !list.contains(node) && node.tabIndex >= 0 && node.getAttribute('aria-hidden') !== 'true') ?? null
 }
 
 /** Pays focus owed to this strip's group: a strip other than the one that owed it is the one drawn after the move. */
@@ -162,10 +195,70 @@ function payOwedFocus(groupId: string, list: HTMLElement | null, self: object) {
   const owed = owedFocus
   if (!owed || owed.groupId !== groupId || owed.from === self) return
   if (Date.now() - owed.at > OWED_FOCUS_MS) return dropOwedFocus()
+  if (owed.tabbed) {
+    // Tab left the strip that is gone: focus is on the page body only if the control it reached went with the strip.
+    if (document.activeElement === document.body) controlAfterTabs(list)?.focus()
+    return dropOwedFocus()
+  }
   const node = tabNodes(list).find((tab) => tab.dataset.paneTabId === owed.tabId)
   if (!node) return
-  node.focus()
+  if (!focusLeftStrip(list)) node.focus()
   dropOwedFocus()
+}
+
+/**
+ * A pointer click on a chat tab hands the focus to that chat's composer once it is mounted: the click leaves it on
+ * the body otherwise, since the pane the tab opens is drawn after it. The keyboard keeps the strip's own focus.
+ * What the user does next (another press or key) cancels the wait.
+ */
+let composerWait: { stop: () => void } | null = null
+
+function composerOf(tabId: string): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`[data-chat-pane-session="${CSS.escape(tabId)}"] [data-chat-textarea]`)
+}
+
+function focusComposerWhenMounted(tabId: string) {
+  composerWait?.stop()
+  composerWait = null
+  const take = () => {
+    const composer = composerOf(tabId)
+    if (!composer) return false
+    composer.focus()
+    return true
+  }
+  // Once the click's own render has settled, so a composer that was already there is not beaten by the strip's re-render.
+  const settle = requestAnimationFrame(() => {
+    if (take()) return wait.stop()
+    const observer = new MutationObserver(() => { if (take()) wait.stop() })
+    observer.observe(document.body, { childList: true, subtree: true })
+    wait.observer = observer
+  })
+  const wait: { stop: () => void; observer?: MutationObserver } = {
+    stop: () => {
+      cancelAnimationFrame(settle)
+      wait.observer?.disconnect()
+      window.removeEventListener('pointerdown', wait.stop, true)
+      window.removeEventListener('keydown', wait.stop, true)
+      if (composerWait === wait) composerWait = null
+    },
+  }
+  composerWait = wait
+  window.addEventListener('pointerdown', wait.stop, { capture: true })
+  window.addEventListener('keydown', wait.stop, { capture: true })
+}
+
+/** A click the pointer made (not a key's) on a chat's tab activates it, and its composer takes the focus. */
+function usePointerActivation(tab: PaneTabItem, onActivate: () => void) {
+  const pressed = useRef(false)
+  return {
+    onPointerDown: (event: PointerEvent) => { pressed.current = event.button === 0 },
+    onClick: () => {
+      const byPointer = pressed.current
+      pressed.current = false
+      onActivate()
+      if (byPointer && !tab.kind) focusComposerWhenMounted(tab.id)
+    },
+  }
 }
 
 /** Keeps the active tab visible in an overflowing strip, and moves DOM focus after a keyboard move or reorder. */
@@ -178,7 +271,7 @@ function useTabVisibility(listRef: RefObject<HTMLElement | null>, groupId: strin
   }, [listRef, activeId, tabs.length])
   useEffect(() => {
     if (!focusId) return
-    tabNodes(listRef.current).find((tab) => tab.dataset.paneTabId === focusId)?.focus()
+    if (!focusLeftStrip(listRef.current)) tabNodes(listRef.current).find((tab) => tab.dataset.paneTabId === focusId)?.focus()
     setFocusId(null)
   }, [listRef, focusId, tabs])
   useEffect(() => payOwedFocus(groupId, listRef.current, self), [listRef, groupId, self, activeId, tabs])
@@ -258,6 +351,7 @@ function PaneTab({ tab, groupId, active, focused, tabStop, dropEdge, dividerAfte
     if (event.key === 'F2' && edit.start && event.target === event.currentTarget) { event.preventDefault(); edit.start() }
     else onKeyDown(event)
   }
+  const pointer = usePointerActivation(tab, onActivate)
   const titleId = `pane-tab-${groupId}-${tab.id}-title`
   return (
     <TabPreview tab={tab}>
@@ -268,7 +362,8 @@ function PaneTab({ tab, groupId, active, focused, tabStop, dropEdge, dividerAfte
           draggable={!edit.renaming}
           {...tabFlags(tab, active, { dropEdge, dividerAfter, appLast, focused })}
           {...paneTabDragProps({ groupId, tabId: tab.id })}
-          onClick={onActivate}
+          onPointerDown={pointer.onPointerDown}
+          onClick={pointer.onClick}
           onDoubleClick={tab.preview ? onKeep : undefined}
           onMouseDown={middleClickCloses(tab, onClose)}
           className={tabClassName(tab, active, dividerAfter, appLast)}

@@ -7,16 +7,13 @@ import { useSplitWorkingSet } from './use-split-working-set'
 export function useSplitGridWorkspace(
   committedId: string | null,
   sessions: Array<{ id?: unknown }> | undefined,
-  systemPrimedId: string | null = null,
 ) {
   const workingSet = useSplitWorkingSet(committedId, sessions)
   const gridPicker = useGridPickerPane()
   const gridState = useChatGridState({
     committedId,
     workingSet: workingSet.state,
-    sessions,
     pickerOpen: Boolean(gridPicker.paneKey),
-    systemPrimedId,
     layout: workingSet.split.layout,
   })
   // As upstream: on a phone the picker is the whole grid and nothing inside it can close it,
