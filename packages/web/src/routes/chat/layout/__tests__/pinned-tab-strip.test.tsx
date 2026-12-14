@@ -21,7 +21,7 @@ function setup(props: Partial<PaneTabStripProps> = {}) {
 }
 
 describe('a strip with pinned tabs', () => {
-  it('gives a pinned tab the same width as the rest, and puts one divider after the last of them', () => {
+  it('gives a pinned tab the same width as the rest, marks it with the pin, and puts one divider after the last of them', () => {
     const { tab } = setup()
     expect(tab('p1').dataset.pinned).toBe('true')
     for (const id of ['p1', 'p2', 'a']) {
@@ -29,9 +29,9 @@ describe('a strip with pinned tabs', () => {
       expect(tab(id).className).toContain('max-w-[200px]')
     }
     expect(tab('p1').className).not.toContain('max-w-[120px]')
-    expect(tab('p1').className).toContain('after:bottom-0')
+    expect(tab('p1').querySelector('[data-tab-pin-mark]')).toBeTruthy()
     expect(tab('a').dataset.pinned).toBeUndefined()
-    expect(tab('a').className).not.toContain('after:bottom-0')
+    expect(tab('a').querySelector('[data-tab-pin-mark]')).toBeNull()
     expect([...document.querySelectorAll('[data-pinned-end]')].map((node) => (node as HTMLElement).dataset.paneTabId)).toEqual(['p2'])
   })
 
@@ -67,8 +67,10 @@ describe('a strip with pinned tabs', () => {
     }
     const emoji = tab('p1').querySelector('[data-pane-tab-emoji]')!
     expect(emoji.className).toContain('hoverable:max-w-0')
-    expect(emoji.className).toContain('hoverable:group-hover/pane-tab:max-w-6')
-    expect(tab('p1').querySelector('[data-pane-tab-title]')?.textContent).toBe('Pinned one')
+    expect(emoji.className).toContain('hoverable:group-hover/pane-tab:max-w-5')
+    // Its title stays whole, and its name says it is pinned.
+    expect(tab('p1').querySelector('[data-pane-tab-title]')?.firstChild?.textContent).toBe('Pinned one')
+    expect(screen.getByRole('tab', { name: 'Pinned one, pinned' })).toBe(tab('p1'))
   })
 
   it('does nothing for Delete, Backspace or a middle-click on a pinned tab', () => {

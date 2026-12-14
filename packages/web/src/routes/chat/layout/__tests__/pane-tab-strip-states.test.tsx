@@ -12,7 +12,8 @@ function strip(tabs: PaneTabItem[], activeId: string, extra: Partial<Parameters<
   const utils = render(
     <PaneTabStrip groupId="g1" tabs={tabs} activeId={activeId} onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onMoveIn={vi.fn()} {...extra} />,
   )
-  return { ...utils, tab: (id: string) => utils.container.querySelector<HTMLElement>(`[data-pane-tab-id="${id}"]`)! }
+  // Matched by value: a view tab's id carries characters a selector would need escaped.
+  return { ...utils, tab: (id: string) => [...utils.container.querySelectorAll<HTMLElement>('[data-pane-tab-id]')].find((node) => node.dataset.paneTabId === id)! }
 }
 
 describe('a chat tab\'s state, drawn and said (T503)', () => {

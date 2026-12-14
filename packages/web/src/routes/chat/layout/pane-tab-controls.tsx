@@ -119,7 +119,10 @@ export function useTabPointMenu(actions: PaneTabActions | null, onRename?: () =>
   }
 }
 
-function TabCloseButton({ title, active, onClose }: { title: string; active: boolean; onClose: () => void }) {
+function TabCloseButton({ title, active, giveWay, onClose }: { title: string; active: boolean; giveWay: boolean; onClose: () => void }) {
+  // A tab behind with an unread badge shows the badge, and the close button in its place on hover, so the tab
+  // never changes width under the pointer.
+  const shown = active ? 'opacity-100' : giveWay ? 'hoverable:hidden hoverable:group-hover/pane-tab:grid' : 'opacity-0 group-hover/pane-tab:opacity-100'
   return (
     <button
       type="button"
@@ -128,7 +131,7 @@ function TabCloseButton({ title, active, onClose }: { title: string; active: boo
       aria-label={`Close tab ${title}`}
       onClick={(event) => { event.stopPropagation(); onClose() }}
       onMouseDown={(event) => event.stopPropagation()}
-      className={`grid size-4 shrink-0 place-items-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-opacity duration-[var(--duration-fast)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] ${active ? 'opacity-100' : 'opacity-0 group-hover/pane-tab:opacity-100'}`}
+      className={`grid size-4 shrink-0 place-items-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-opacity duration-[var(--duration-fast)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] ${shown}`}
     >
       <X size={12} aria-hidden />
     </button>
@@ -153,19 +156,34 @@ export function TabControls({ tab, active, onClose, onPin, onUnpin }: { tab: Pan
     <>
       {tab.pinned && onUnpin ? <TabUnpinButton title={tab.title} onUnpin={onUnpin} className={REVEAL_CLASS} /> : null}
       {!tab.pinned && onPin ? <TabPinButton title={tab.title} onPin={onPin} /> : null}
-      {tab.closable === false ? null : <TabCloseButton title={tab.title} active={active} onClose={onClose} />}
+      {tab.closable === false ? null : <TabCloseButton title={tab.title} active={active} giveWay={(tab.state?.unread ?? 0) > 0} onClose={onClose} />}
     </>
   )
 }
 
-const TAB_CLASS = 'group/pane-tab relative flex h-full shrink-0 cursor-default select-none items-center gap-1.5 px-2.5 text-[length:var(--text-footnote)] transition-colors duration-[var(--duration-fast)] focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--accent)] data-[drop-before]:shadow-[inset_2px_0_0_var(--accent)] data-[drop-after]:shadow-[inset_-2px_0_0_var(--accent)]'
+const TAB_CLASS = 'group/pane-tab relative flex shrink-0 cursor-default select-none items-center gap-1.5 px-2 text-[length:var(--text-footnote)] font-medium transition-[background-color,color,box-shadow] duration-[var(--duration-fast)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)] data-[drop-before]:shadow-[inset_2px_0_0_var(--accent)] data-[drop-after]:shadow-[inset_-2px_0_0_var(--accent)]'
 
-/** Every tab keeps a readable width, pinned or not; a pinned one shows a thin line along its foot instead of a permanent glyph. */
-export function tabClassName(tab: PaneTabItem, active: boolean, dividerAfter: boolean): string {
-  const width = 'max-w-[200px] min-w-[96px]'
-  const pinned = tab.pinned ? 'after:pointer-events-none after:absolute after:inset-x-2.5 after:bottom-0 after:h-px after:bg-[var(--text-tertiary)] after:content-[\'\']' : ''
-  const look = active ? 'bg-[var(--fill-tertiary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)]'
-  return `${TAB_CLASS} ${width} ${pinned} ${dividerAfter ? 'border-r border-[var(--separator)]' : ''} ${look}`
+/** A divider after the tab, setting a run apart from what follows (the app tabs, the pinned tabs). */
+const DIVIDER_AFTER = "mr-1.5 after:pointer-events-none after:absolute after:-right-1 after:top-1.5 after:bottom-1.5 after:w-px after:bg-[var(--separator)] after:content-['']"
+
+function tabLook(tab: PaneTabItem, active: boolean): string {
+  // The shown tab is raised out of the strip's well, as HeroUI draws a segmented tab.
+  if (active) return 'bg-[var(--surface)] text-[var(--text-primary)] shadow-[var(--shadow-subtle)]'
+  // The Todo's own tab heads its run in a stronger tint of it.
+  if (tab.groupHead) return 'bg-[color-mix(in_oklab,var(--accent)_20%,var(--surface-secondary))] text-[var(--accent-soft-foreground)] hover:bg-[color-mix(in_oklab,var(--accent)_28%,var(--surface-secondary))]'
+  return 'text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]'
+}
+
+/**
+ * A tab as the mock-ups draw it: a rounded pill, the shown one raised. Every tab keeps a readable width, pinned or
+ * not (a pinned one carries the pin mark: pane-tab-face.tsx), except a page not in front, which is its glyph alone
+ * (plan D9). A tab inside a Todo's run is a step shorter, so the run's tint shows around it.
+ */
+export function tabClassName(tab: PaneTabItem, active: boolean, dividerAfter: boolean, appLast = false): string {
+  const iconOnly = tab.kind === 'app' && !active
+  const width = iconOnly ? 'min-w-7 justify-center px-1.5' : 'max-w-[200px] min-w-[96px]'
+  const size = tab.group ? 'h-6 rounded-[9px]' : 'h-7 rounded-[10px]'
+  return `${TAB_CLASS} ${size} ${width} ${dividerAfter || appLast ? DIVIDER_AFTER : ''} ${tabLook(tab, active)}`
 }
 
 /** The divider follows a pinned tab when an unpinned one comes after it. */

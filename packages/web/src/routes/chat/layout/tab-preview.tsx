@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import { HoverPopover, HoverPopoverContent, HoverPopoverTrigger } from '@/components/ui/popover'
 import { useSessions } from '@/hooks/use-sessions'
 import { useOrg } from '@/hooks/use-employees'
@@ -9,7 +9,8 @@ import { getSessionActivity, type Session } from '@/components/chat/session-sign
 import { tabKindOf } from '@/components/shell/tabs/registry'
 import { parseTodoBoardTabId, parseTodoTabId } from './core-tab-ids'
 import { parseViewTabId } from './view-tab'
-import { TabLead } from './tab-face'
+import { Slot } from '@/components/ui/slot'
+import { TabLead } from './pane-tab-face'
 import { tabStatusOf, tabStatusPhrases } from './tab-status'
 
 /**
@@ -74,18 +75,24 @@ function useEmployeeName(name: unknown): string | null {
   return employee?.displayName || name
 }
 
+/** "3m ago", "just now", or nothing for a session that has never been active. */
+function lastActive(session: Session | undefined): string {
+  const activity = session ? getSessionActivity(session) : ''
+  const when = activity ? formatRelativeTime(activity) : ''
+  return !when || when === 'just now' ? when : `${when} ago`
+}
+
 /** A chat: its title, who it is and what it is doing, when it was last active, and the Todo it works. */
 function ChatPreview({ tab, session }: { tab: TabPreviewTab; session: Session | undefined }) {
   const employee = useEmployeeName(session?.employee)
   const status = tabStatusOf(session, 0)
   const state = tabStatusPhrases({ ...status, unread: 0 })[0] ?? 'idle'
-  const activity = session ? getSessionActivity(session) : ''
-  const when = activity ? formatRelativeTime(activity) : ''
+  const when = lastActive(session)
   const todo = typeof session?.workItemId === 'string' ? session.workItemId : null
   return (
     <>
       <Heading lead={<TabLead tabId={tab.id} employee={session?.employee} running={status.activity === 'running'} active />} title={tab.title} sub={[employee, state].filter(Boolean).join(' · ')} />
-      {when ? <Row label="Last active" value={when === 'just now' ? when : `${when} ago`} /> : null}
+      {when ? <Row label="Last active" value={when} /> : null}
       {todo ? <Row label="Todo" value={todo} mono /> : null}
     </>
   )
@@ -124,17 +131,20 @@ export function TabPreviewBody({ tab }: { tab: TabPreviewTab }) {
   )
 }
 
+const PreviewOn = createContext(false)
+
 /**
- * Wraps a tab (its one element, which must take a ref and pass DOM props through) in the hover preview.
- * Where the pointer cannot hover, the tab is returned as it is.
+ * The hover preview around a tab: the card, and the state its trigger (`TabPreviewTrigger`, around the tab's
+ * element) reads. Where the pointer cannot hover there is no card, and the trigger passes the tab through.
+ * Kept apart from the trigger so other wrappers of the same element (the tab's context menu) can sit between.
  */
-export function TabPreview({ tab, children }: { tab: TabPreviewTab; children: ReactElement }) {
+export function TabPreview({ tab, children }: { tab: TabPreviewTab; children: ReactNode }) {
   const canHover = useCanHover()
   const [open, setOpen] = useState(false)
-  if (!canHover) return children
+  if (!canHover) return <>{children}</>
   return (
     <HoverPopover open={open} onOpenChange={setOpen} openDelay={600} closeDelay={150}>
-      <HoverPopoverTrigger asChild>{children}</HoverPopoverTrigger>
+      <PreviewOn.Provider value>{children}</PreviewOn.Provider>
       <HoverPopoverContent side="bottom" align="start" sideOffset={6} className="w-[300px] p-3">
         {open ? (
           <div data-testid="tab-preview" data-tab-preview-for={tab.id} className="flex flex-col gap-2">
@@ -144,4 +154,11 @@ export function TabPreview({ tab, children }: { tab: TabPreviewTab; children: Re
       </HoverPopoverContent>
     </HoverPopover>
   )
+}
+
+/** The tab's element as the preview's trigger (its one child, which must take a ref and pass DOM props through).
+ *  Props given to it (a wrapping trigger's, passed down by `asChild`) reach the element either way. */
+export function TabPreviewTrigger({ children, ...props }: { children: ReactElement } & Record<string, unknown>) {
+  if (!useContext(PreviewOn)) return <Slot {...props}>{children}</Slot>
+  return <HoverPopoverTrigger asChild {...props}>{children}</HoverPopoverTrigger>
 }

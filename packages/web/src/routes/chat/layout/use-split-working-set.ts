@@ -270,6 +270,24 @@ function useSplitControls(
 /** A document opened as the layout op leaves it. */
 const asOpened = (_before: SplitLayout, after: SplitLayout): SplitLayout => after
 
+/**
+ * Opens a document as a tab beside `ownerSessionId`'s chat (else the focused one), on the layout as shown (the
+ * URL's chat in it); `settle` adds what the open records (a view's `openedFrom`). False when there is no chat on
+ * screen to open it beside, or the stored layout has yet to load over this one, so the caller can fall back:
+ * until the session list first loads (or if it never does) links open in a browser tab, as they did before file
+ * tabs, rather than land in a layout hydration is about to replace.
+ */
+function useDocOpener(shown: SplitLayout, hydrated: boolean, project: (layout: SplitLayout) => SplitLayout, setLayout: Dispatch<SetStateAction<SplitLayout>>) {
+  return useCallback((ownerSessionId: string | null, tabId: string, settle: (before: SplitLayout, after: SplitLayout) => SplitLayout = asOpened) => {
+    if (!hydrated || (openDocTab(shown, ownerSessionId, tabId) === shown && !groupOfSession(shown, tabId))) return false
+    setLayout((current) => {
+      const before = project(current)
+      return settle(before, openDocTab(before, ownerSessionId, tabId))
+    })
+    return true
+  }, [hydrated, project, setLayout, shown])
+}
+
 /** The page's openers for tabs other than the route's chat: a file or a Todo beside a chat, a new chat. */
 function useTabOpeners(
   shown: SplitLayout,
@@ -277,19 +295,7 @@ function useTabOpeners(
   project: (layout: SplitLayout) => SplitLayout,
   setLayout: Dispatch<SetStateAction<SplitLayout>>,
 ) {
-  /** Opens a file preview as a tab beside `ownerSessionId`'s chat (else the focused one), on the
-   *  layout as shown (the URL's chat in it). False when there is no chat on screen to open it
-   *  beside, or the stored layout has yet to load over this one, so the caller can fall back: until
-   *  the session list first loads (or if it never does) links open in a browser tab, as they did
-   *  before file tabs, rather than land in a layout hydration is about to replace. */
-  const openDoc = useCallback((ownerSessionId: string | null, tabId: string, settle: (before: SplitLayout, after: SplitLayout) => SplitLayout = asOpened) => {
-    if (!hydrated || (openDocTab(shown, ownerSessionId, tabId) === shown && !groupOfSession(shown, tabId))) return false
-    setLayout((current) => {
-      const before = project(current)
-      return settle(before, openDocTab(before, ownerSessionId, tabId))
-    })
-    return true
-  }, [hydrated, project, shown])
+  const openDoc = useDocOpener(shown, hydrated, project, setLayout)
   const openFile = useCallback((ownerSessionId: string | null, file: FileTabRef) => openDoc(ownerSessionId, fileTabId(file)), [openDoc])
   /** A file the gateway holds (a picture, an attachment) as a tab beside the chat that showed it, as openFile does for a path.
    *  One opened from a Todo's tab records that Todo, which groups it with the Todo's other tabs (tab-groups.ts). */

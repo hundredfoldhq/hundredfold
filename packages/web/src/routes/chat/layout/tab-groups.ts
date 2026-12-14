@@ -73,21 +73,27 @@ export function groupStripTabs(tabs: readonly string[], pinned: readonly string[
   const pinnedTabs = tabs.filter((id) => !isAppTabId(id) && pinned.includes(id))
   const rest = tabs.filter((id) => !isAppTabId(id) && !pinned.includes(id))
   const todoById = new Map(rest.map((id) => [id, todoOf(id)]))
-  const count = new Map<string, number>()
-  for (const todoId of todoById.values()) if (todoId) count.set(todoId, (count.get(todoId) ?? 0) + 1)
-
+  const runOf = (id: string) => {
+    const todoId = todoById.get(id) ?? null
+    return todoId && rest.filter((other) => todoById.get(other) === todoId).length >= 2 ? todoId : null
+  }
   const entries: StripEntry[] = [...apps, ...pinnedTabs].map((id) => ({ type: 'tab', id }))
   const placed = new Set<string>()
   for (const id of rest) {
-    const todoId = todoById.get(id) ?? null
-    if (!todoId || (count.get(todoId) ?? 0) < 2) { entries.push({ type: 'tab', id }); continue }
-    if (placed.has(todoId)) continue
-    placed.add(todoId)
-    const run = rest.filter((other) => todoById.get(other) === todoId)
-    const head = run.includes(todoTabId(todoId)) ? todoTabId(todoId) : null
-    entries.push({ type: 'group', todoId, head, members: run.filter((other) => other !== head) })
+    const todoId = runOf(id)
+    if (!todoId) entries.push({ type: 'tab', id })
+    else if (!placed.has(todoId)) {
+      placed.add(todoId)
+      entries.push(runEntry(todoId, rest.filter((other) => todoById.get(other) === todoId)))
+    }
   }
   return entries
+}
+
+/** A Todo's run: its own tab at the head when it is one of them, the rest in their stored order. */
+function runEntry(todoId: string, run: readonly string[]): StripEntry {
+  const head = run.includes(todoTabId(todoId)) ? todoTabId(todoId) : null
+  return { type: 'group', todoId, head, members: run.filter((other) => other !== head) }
 }
 
 /** The tab ids in the order the strip draws them. */

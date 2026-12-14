@@ -8,7 +8,7 @@ import {
   closeSession, createSplitLayout, findGroup, focusSession, groupOfSession, groupsOf, openDocTab, openInFocusedGroup, keepTab, placeTab, showTab, splitGroup, type SplitLayout,
 } from '../split-layout'
 
-const lookup = (id: string) => ({ a: { title: 'Alpha', employee: 'op', status: 'running' as const } })[id as 'a']
+const lookup = (id: string) => ({ a: { title: 'Alpha', employee: 'op', state: { activity: 'running' as const, queued: 0, unread: 0 } } })[id as 'a']
 
 /** The ops the way the layout hook wires them: each edit runs on the current layout. */
 function drive(start: SplitLayout) {
@@ -38,7 +38,7 @@ describe('paneTabItems', () => {
     const { layout, groupId } = threeTabsInOneGroup()
     const items = paneTabItems(findGroup(layout, groupId)!, lookup)
     expect(items.map((item) => item.id)).toEqual(groupsOf(layout)[0].tabs)
-    expect(items.find((item) => item.id === 'a')).toMatchObject({ title: 'Alpha', employee: 'op', status: 'running' })
+    expect(items.find((item) => item.id === 'a')).toMatchObject({ title: 'Alpha', employee: 'op', state: { activity: 'running', queued: 0, unread: 0 } })
     expect(items.find((item) => item.id === 'b')?.title).toBe('Chat')
   })
 
@@ -179,11 +179,11 @@ describe('paneTabItems: Todo groups, app glyphs and chat state (U5)', () => {
     expect(items.find((item) => item.id === picture)?.group).toBe('PLT-214')
   })
 
-  it('carries a chat\'s state and an app tab\'s glyph', () => {
+  it('carries a chat\'s state, and an app tab as its page', () => {
     const { group } = pane(['p1', 'app:cron'])
     const items = paneTabItems(group, linked)
-    expect(items[0]).toMatchObject({ id: 'app:cron', kind: 'app', icon: 'cron', title: 'Cron' })
-    expect(items[1]).toMatchObject({ id: 'p1', icon: 'chat', state: { activity: 'running', queued: 1, unread: 0 } })
+    expect(items[0]).toMatchObject({ id: 'app:cron', kind: 'app', title: 'Cron' })
+    expect(items[1]).toMatchObject({ id: 'p1', state: { activity: 'running', queued: 1, unread: 0 } })
   })
 
   it('maps a drop on the drawn strip back to the stored order, a run moving as one block', () => {

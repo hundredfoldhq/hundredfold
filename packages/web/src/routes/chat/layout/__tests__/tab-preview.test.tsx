@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { forwardRef, type HTMLAttributes } from 'react'
-import { TabPreview } from '../tab-preview'
+import { TabPreview, TabPreviewTrigger } from '../tab-preview'
 import { fileTabId } from '../file-tab'
 import { todoTabId } from '../core-tab-ids'
 
@@ -30,7 +30,7 @@ afterEach(() => { Object.defineProperty(window, 'matchMedia', { configurable: tr
 function mount(id: string, title: string, filePath?: string) {
   render(
     <>
-      <TabPreview tab={{ id, title, filePath }}><Tab aria-label={title} /></TabPreview>
+      <TabPreview tab={{ id, title, filePath }}><TabPreviewTrigger><Tab aria-label={title} /></TabPreviewTrigger></TabPreview>
       <button type="button">elsewhere</button>
     </>,
   )

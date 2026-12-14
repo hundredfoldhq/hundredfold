@@ -124,7 +124,8 @@ describe('PaneTabsProvider and pinned tabs', () => {
     const h = harness(openInFocusedGroup(keepTab(openInFocusedGroup(createSplitLayout(['a'], 'a'), 'z'), 'z'), 'nobody'))
     render(<Mount h={h}><Strip sessionId="a" /></Mount>)
     expect(screen.getByRole('tab', { name: /Zulu/ }).getAttribute('title')).toBe('Zulu — unknown-employee')
-    expect(screen.getByRole('tab', { name: 'Chat' })).toBeTruthy()
+    // The last chat opened is the pane's preview tab, which its name says.
+    expect(screen.getByRole('tab', { name: 'Chat, preview' })).toBeTruthy()
   })
 
   describe('a lone document pane', () => {

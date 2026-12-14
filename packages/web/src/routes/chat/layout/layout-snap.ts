@@ -53,17 +53,20 @@ export function snapLayout(layout: SplitLayout, groupId: string, snap: SnapId, c
   if (!group || group.tabs.length < (SNAPS.find((option) => option.id === snap)?.tabs ?? 2)) return layout
   const arranged = materializeLayout(layout, columns)
   const order = byRecency(group, layout.focusHistory)
-  if (snap !== 'grid-2x2') return splitOne(arranged, groupId, snap === 'split-right' ? 'right' : 'bottom', order)?.layout ?? layout
+  if (snap === 'grid-2x2') return snapGrid(arranged, groupId, order) ?? layout
+  return splitOne(arranged, groupId, snap === 'split-right' ? 'right' : 'bottom', order)?.layout ?? layout
+}
 
+/** The 2 × 2: the shown tab to a pane on the right, then a tab below each half. Null when any step cannot be made. */
+function snapGrid(arranged: SplitLayout, groupId: string, order: readonly string[]): SplitLayout | null {
   const right = splitOne(arranged, groupId, 'right', order)
-  if (!right) return layout
+  if (!right) return null
   const rightId = groupOfSession(right.layout, right.moved)!.id
   const left = splitOne(right.layout, groupId, 'bottom', order.filter((id) => id !== right.moved))
-  if (!left) return layout
+  if (!left) return null
   // The top-right pane holds only the tab just moved, so its bottom half is filled from the left pane's next tab.
   const bottom = moveIntoNewPane(left.layout, groupId, rightId, order.filter((id) => id !== right.moved && id !== left.moved))
-  if (!bottom) return layout
-  return showTab(bottom.layout, right.moved)
+  return bottom ? showTab(bottom.layout, right.moved) : null
 }
 
 /** Splits `targetId` downward with a tab taken from `fromId` (splitGroup moves a tab from anywhere in the
@@ -87,25 +90,24 @@ function fitsDown(height: number, count: number, gap: number): boolean {
   return MIN_PANE_HEIGHT * count + gap * (count - 1) <= height
 }
 
+const NARROW = `Too narrow: each pane needs ${MIN_PANE_WIDTH}px`
+const SHORT = `Too short: each pane needs ${MIN_PANE_HEIGHT}px`
+
+/** Why a snap does not fit a pane whose tabs, most recent first, are `order`; null when it does. */
+function misfit(id: SnapId, order: readonly string[], box: { width: number; height: number }, gap: number): string | null {
+  if (id === 'split-down') return fitsDown(box.height, 2, gap) ? null : SHORT
+  if (id === 'split-right') return fitsAcross(box.width, [order.slice(1), order.slice(0, 1)], gap) ? null : NARROW
+  const across = fitsAcross(box.width, [order.slice(3), order.slice(0, 1)], gap) && fitsAcross(box.width, [order.slice(1, 2), order.slice(2, 3)], gap)
+  if (!across) return NARROW
+  return fitsDown(box.height, 2, gap) ? null : SHORT
+}
+
 /** What the menu offers for the pane `groupId`, drawn `box` big, with `gap` between panes. */
 export function snapOptions(layout: SplitLayout, groupId: string, box: { width: number; height: number }, gap: number): SnapOption[] {
   const group = findGroup(layout, groupId)
   const order = group ? byRecency(group, layout.focusHistory) : []
-  const left = (taken: number) => order.slice(taken)
-  const narrow = `Too narrow: each pane needs ${MIN_PANE_WIDTH}px`
-  const short = `Too short: each pane needs ${MIN_PANE_HEIGHT}px`
   return SNAPS.map(({ id, label, tabs }): SnapOption => {
-    const reason = !group
-      ? 'No pane is focused'
-      : group.tabs.length < tabs
-        ? `Needs ${tabs} tabs in this pane`
-        : id === 'split-right'
-          ? (fitsAcross(box.width, [left(1), order.slice(0, 1)], gap) ? null : narrow)
-          : id === 'split-down'
-            ? (fitsDown(box.height, 2, gap) ? null : short)
-            : !fitsAcross(box.width, [left(3), order.slice(0, 1)], gap) || !fitsAcross(box.width, [order.slice(1, 2), order.slice(2, 3)], gap)
-              ? narrow
-              : fitsDown(box.height, 2, gap) ? null : short
+    const reason = !group ? 'No pane is focused' : group.tabs.length < tabs ? `Needs ${tabs} tabs in this pane` : misfit(id, order, box, gap)
     return reason ? { id, label, disabled: true, reason } : { id, label, disabled: false }
   })
 }

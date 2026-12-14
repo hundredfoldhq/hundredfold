@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type RefObject } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { CloseAllTabsButton } from '@/components/chat/close-all-tabs-button'
 import { activeChatSessionDrag, hasChatSessionDrag, readChatSessionDrop } from '../chat-session-dnd'
 import { useInlineRename } from './tab-rename'
 import { PaneTabFace } from './pane-tab-face'
 import { PaneTabMenu, TabControls, endsPinnedRun, menuActions, sidewaysWheel, tabClassName, tabTooltip } from './pane-tab-controls'
 import type { PaneTabKind } from './tab-kind'
+import { isAppTabId } from '@/components/shell/tabs/registry'
+import { QUIET_TAB_STATUS, tabStatusPhrases, type TabStatus } from './tab-status'
+import { TabPreview, TabPreviewTrigger } from './tab-preview'
 import {
   activePaneTabDrag,
   clearPaneTabDrag,
@@ -19,7 +22,8 @@ export interface PaneTabItem {
   id: string
   title: string
   employee?: string
-  status?: 'running' | 'error' | 'waiting'
+  /** A chat's running, waiting or failed state, queue and unread count (tab-status.ts). */
+  state?: TabStatus
   /** VS Code preview tab: italic, replaced by the next preview open until kept. */
   preview?: boolean
   /** Set on a tab that is no chat: what it is, which picks its glyph. */
@@ -32,6 +36,10 @@ export interface PaneTabItem {
   pinned?: boolean
   /** The tooltip, when it says more than the title (a chat's, with its employee). */
   tooltip?: string
+  /** The Todo whose run the tab is drawn in (tab-groups.ts): consecutive tabs with the same one share a tint. */
+  group?: string
+  /** The Todo's own tab, heading its run. */
+  groupHead?: boolean
 }
 
 export interface PaneTabStripProps {
@@ -54,10 +62,12 @@ export interface PaneTabStripProps {
   onUnpin?: (tabId: string) => void
   /** Saves a new title for a chat tab (its session's); documents and new chats have none to change. Without it the strip offers no Rename. */
   onRename?: (tabId: string, title: string) => void
-  /** Whether this strip's group is the focused one; only its shown tab carries the top marker. */
+  /** Whether this strip's group is the focused one; only its shown tab carries the marker, in the accent. */
   focused?: boolean
   /** Closes every open tab. Offered by the focused strip only: one bar carries the action. */
   onCloseAll?: () => void
+  /** The layout menu (layout-menu.tsx), at the end of the focused strip only. */
+  layoutMenu?: ReactNode
 }
 
 type TabKeyAction = { kind: 'focus'; index: number } | { kind: 'reorder'; index: number } | { kind: 'close' }
@@ -158,21 +168,36 @@ interface PaneTabProps {
   onRename?: (title: string) => void
   /** A pinned tab with an unpinned one after it carries the divider. */
   dividerAfter: boolean
+  /** The last app tab, which a divider sets apart from the rest (plan D9). */
+  appLast: boolean
   onKeyDown: (event: KeyboardEvent) => void
 }
 
-/** The presence flags a tab carries for styling and tests: set to "true" or absent, never "false". */
-function tabFlags(tab: PaneTabItem, active: boolean, dropEdge: PaneTabProps['dropEdge']) {
+/** A flag attribute's value: "true" (or the given mark) when set, absent otherwise, never "false". */
+const flag = (on: boolean | undefined, mark = 'true') => (on ? mark : undefined)
+
+/** The presence flags a tab carries for styling and tests. */
+function tabFlags(tab: PaneTabItem, active: boolean, { dropEdge, dividerAfter, appLast, focused }: Pick<PaneTabProps, 'dropEdge' | 'dividerAfter' | 'appLast' | 'focused'>) {
   return {
-    'data-active': active ? 'true' : undefined,
-    'data-preview': tab.preview ? 'true' : undefined,
-    'data-pinned': tab.pinned ? 'true' : undefined,
-    'data-drop-before': dropEdge === 'before' ? 'true' : undefined,
-    'data-drop-after': dropEdge === 'after' ? 'true' : undefined,
+    'data-active': flag(active),
+    'data-preview': flag(tab.preview),
+    'data-pinned': flag(tab.pinned),
+    'data-group-head': flag(tab.groupHead),
+    'data-pinned-end': flag(dividerAfter),
+    'data-app-last': flag(appLast),
+    // The focused strip's shown tab: drawn in the accent (pane-tab-face.tsx).
+    'data-pane-tab-marker': flag(active && focused, ''),
+    'data-drop-before': flag(dropEdge === 'before'),
+    'data-drop-after': flag(dropEdge === 'after'),
   }
 }
 
-function PaneTab({ tab, groupId, active, focused, tabStop, dropEdge, dividerAfter, onActivate, onClose, onKeep, onPin, onUnpin, onRename, onKeyDown }: PaneTabProps) {
+/** Named by its title and the states it is drawn in (pane-tab-face.tsx); while renamed, by its title alone. */
+function tabName(tab: PaneTabItem, titleId: string, renaming: boolean) {
+  return renaming ? { 'aria-label': tab.title } : { 'aria-labelledby': titleId }
+}
+
+function PaneTab({ tab, groupId, active, focused, tabStop, dropEdge, dividerAfter, appLast, onActivate, onClose, onKeep, onPin, onUnpin, onRename, onKeyDown }: PaneTabProps) {
   const tabRef = useRef<HTMLDivElement>(null)
   // Middle-click closes; suppress the browser's autoscroll on mousedown.
   const onMouseDown = (event: MouseEvent) => {
@@ -188,32 +213,72 @@ function PaneTab({ tab, groupId, active, focused, tabStop, dropEdge, dividerAfte
     if (event.key === 'F2' && edit.start && event.target === event.currentTarget) { event.preventDefault(); edit.start() }
     else onKeyDown(event)
   }
+  const titleId = `pane-tab-${groupId}-${tab.id}-title`
   return (
-    <PaneTabMenu actions={actions} onRename={edit.start}>
-      <div
-        ref={tabRef}
-        role="tab"
-        id={`pane-tab-${groupId}-${tab.id}`}
-        aria-selected={active}
-        tabIndex={tabStop ? 0 : -1}
-        draggable={!edit.renaming}
-        data-pane-tab-id={tab.id}
-        data-pane-tab-kind={tab.kind}
-        data-pinned-end={dividerAfter ? 'true' : undefined}
-        {...tabFlags(tab, active, dropEdge)}
-        title={tabTooltip(tab)}
-        {...paneTabDragProps({ groupId, tabId: tab.id })}
-        onClick={onActivate}
-        onDoubleClick={tab.preview ? onKeep : undefined}
-        onMouseDown={onMouseDown}
-        onKeyDown={onTabKeyDown}
-        className={tabClassName(tab, active, dividerAfter)}
-      >
-        {active && focused ? <span aria-hidden data-pane-tab-marker className="absolute inset-x-0 top-0 h-[2px] bg-[var(--text-primary)]" /> : null}
-        <PaneTabFace tab={tab} active={active} rename={edit.input} />
-        <TabControls tab={tab} active={active} onClose={onClose} onPin={onPin} onUnpin={onUnpin} />
-      </div>
-    </PaneTabMenu>
+    <TabPreview tab={tab}>
+      <PaneTabMenu actions={actions} onRename={edit.start}>
+        <TabPreviewTrigger>
+          <div
+            ref={tabRef}
+            role="tab"
+            id={`pane-tab-${groupId}-${tab.id}`}
+            aria-selected={active}
+            {...tabName(tab, titleId, edit.renaming)}
+            tabIndex={tabStop ? 0 : -1}
+            draggable={!edit.renaming}
+            data-pane-tab-id={tab.id}
+            data-pane-tab-kind={tab.kind}
+            {...tabFlags(tab, active, { dropEdge, dividerAfter, appLast, focused })}
+            title={tabTooltip(tab)}
+            {...paneTabDragProps({ groupId, tabId: tab.id })}
+            onClick={onActivate}
+            onDoubleClick={tab.preview ? onKeep : undefined}
+            onMouseDown={onMouseDown}
+            onKeyDown={onTabKeyDown}
+            className={tabClassName(tab, active, dividerAfter, appLast)}
+          >
+            <PaneTabFace tab={tab} active={active} focused={focused} rename={edit.input} titleId={titleId} nameSuffix={nameSuffixOf(tab)} />
+            <TabControls tab={tab} active={active} onClose={onClose} onPin={onPin} onUnpin={onUnpin} />
+          </div>
+        </TabPreviewTrigger>
+      </PaneTabMenu>
+    </TabPreview>
+  )
+}
+
+/** What a tab's name says after its title: its states, pinned or preview, and the Todo run it is in (not for the run's head, which is that Todo). */
+function nameSuffixOf(tab: PaneTabItem): string | undefined {
+  const words = [
+    ...tabStatusPhrases(tab.state ?? QUIET_TAB_STATUS),
+    ...(tab.pinned ? ['pinned'] : []),
+    ...(tab.preview ? ['preview'] : []),
+    ...(tab.group && !tab.groupHead ? [`in ${tab.group}`] : []),
+  ]
+  return words.length > 0 ? words.join(', ') : undefined
+}
+
+/** The tabs as drawn: each run of tabs that share a Todo in its tinted wrapper, labelled by the Todo when its own tab is not there. */
+function runsOfTabs(tabs: readonly PaneTabItem[]): Array<{ group: string | null; indexes: number[] }> {
+  const runs: Array<{ group: string | null; indexes: number[] }> = []
+  tabs.forEach((tab, index) => {
+    const group = tab.group ?? null
+    const last = runs.at(-1)
+    if (group && last?.group === group) last.indexes.push(index)
+    else runs.push({ group, indexes: [index] })
+  })
+  return runs
+}
+
+function TabRun({ todoId, headless, children }: { todoId: string; headless: boolean; children: ReactNode }) {
+  return (
+    <div role="presentation" data-tab-group={todoId} className="flex shrink-0 items-center gap-0.5 self-center rounded-[12px] bg-[color-mix(in_oklab,var(--accent)_10%,transparent)] p-0.5">
+      {headless ? (
+        <span aria-hidden data-tab-group-label title={todoId} className="px-1.5 font-[family-name:var(--font-code)] text-[11px] font-semibold text-[var(--accent-soft-foreground)]">
+          {todoId}
+        </span>
+      ) : null}
+      {children}
+    </div>
   )
 }
 
@@ -241,8 +306,41 @@ function handleTabKey(
   setFocusId(tabs[action.index].id)
 }
 
+/** The strip's tabs, each Todo's run in its tinted wrapper. */
+function StripTabs(props: PaneTabStripProps & { tabStop: number; dropSlot: number | null; onKeyDown: (event: KeyboardEvent, index: number) => void }) {
+  const { groupId, tabs, activeId, onActivate, onClose, onKeep, onPin, onUnpin, onRename, tabStop, dropSlot, onKeyDown } = props
+  return runsOfTabs(tabs).map((run) => {
+    const drawn = run.indexes.map((index) => {
+      const tab = tabs[index]
+      return (
+        <PaneTab
+          key={tab.id}
+          tab={tab}
+          groupId={groupId}
+          active={tab.id === activeId}
+          focused={props.focused ?? false}
+          tabStop={index === tabStop}
+          dropEdge={dropEdgeFor(dropSlot, index, tabs.length)}
+          onActivate={() => onActivate(tab.id)}
+          onClose={() => onClose(tab.id)}
+          onKeep={onKeep ? () => onKeep(tab.id) : undefined}
+          onPin={onPin ? () => onPin(tab.id) : undefined}
+          onUnpin={onUnpin ? () => onUnpin(tab.id) : undefined}
+          onRename={onRename ? (title) => onRename(tab.id, title) : undefined}
+          dividerAfter={endsPinnedRun(tabs, index)}
+          appLast={isAppTabId(tab.id) && !isAppTabId(tabs[index + 1]?.id ?? '')}
+          onKeyDown={(event) => onKeyDown(event, index)}
+        />
+      )
+    })
+    if (!run.group) return drawn
+    const headless = !run.indexes.some((index) => tabs[index].groupHead)
+    return <TabRun key={`run:${run.group}`} todoId={run.group} headless={headless}>{drawn}</TabRun>
+  })
+}
+
 export function PaneTabStrip(props: PaneTabStripProps) {
-  const { groupId, tabs, activeId, onActivate, onClose, onKeep, onPin, onUnpin, onRename, onCloseAll } = props
+  const { groupId, tabs, activeId, onCloseAll } = props
   const listRef = useRef<HTMLDivElement>(null)
   const drop = useStripDrop(listRef, props)
   const setFocusId = useTabVisibility(listRef, activeId, tabs)
@@ -264,28 +362,11 @@ export function PaneTabStrip(props: PaneTabStripProps) {
         onDragLeave={drop.onDragLeave}
         onDrop={drop.onDrop}
         onWheel={sidewaysWheel(listRef)}
-        className="flex h-full min-w-0 flex-1 items-stretch overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex h-full min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overflow-y-hidden px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
-        {tabs.map((tab, index) => (
-          <PaneTab
-            key={tab.id}
-            tab={tab}
-            groupId={groupId}
-            active={tab.id === activeId}
-            focused={props.focused ?? false}
-            tabStop={index === tabStop}
-            dropEdge={dropEdgeFor(drop.dropSlot, index, tabs.length)}
-            onActivate={() => onActivate(tab.id)}
-            onClose={() => onClose(tab.id)}
-            onKeep={onKeep ? () => onKeep(tab.id) : undefined}
-            onPin={onPin ? () => onPin(tab.id) : undefined}
-            onUnpin={onUnpin ? () => onUnpin(tab.id) : undefined}
-            onRename={onRename ? (title) => onRename(tab.id, title) : undefined}
-            dividerAfter={endsPinnedRun(tabs, index)}
-            onKeyDown={(event) => onKeyDown(event, index)}
-          />
-        ))}
+        <StripTabs {...props} tabStop={tabStop} dropSlot={drop.dropSlot} onKeyDown={onKeyDown} />
       </div>
+      {props.focused && props.layoutMenu ? props.layoutMenu : null}
       {showCloseAll && onCloseAll ? <CloseAllTabsButton onClick={onCloseAll} /> : null}
     </div>
   )
