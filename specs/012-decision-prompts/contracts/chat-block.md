@@ -12,7 +12,8 @@
   directly through `persistAndEmitActivityBlock`).
 - **Status**: `waiting` while open, `done` once resolved.
 - **Fallback text** (`blockFallbackText`): `decisions/text.ts` (research R6). It is what transcript
-  read-back, connectors and clients without the type show.
+  read-back, connectors and clients without the type show. The web never shows a decision block's
+  message text beside the card: a message carrying a `decision` block renders the card only.
 
 ## The card (web, `components/decisions/decision-card.tsx`)
 

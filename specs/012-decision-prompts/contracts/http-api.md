@@ -31,7 +31,7 @@ own chat.
 | 400 | `decision_invalid` | A limit or shape is broken. The message names the field and the limit |
 | 403 | `decision_session_only` | Not a verified session |
 | 403 | `decision_not_executing` | Todo target, and the caller is not the session executing it |
-| 403 | `department_scope` | Todo outside the caller's department scope (the scope gate's own refusal) |
+| 404 | `not_found` | Todo outside the caller's department scope: the same body as an unknown Todo, so scope does not reveal that it exists |
 | 404 | `not_found` | No such Todo |
 | 409 | `decision_open` | The target already has an open decision; `decision` is the open one |
 
@@ -96,8 +96,9 @@ The `answer.by` field is `{ userId, name }` in operator reads, and the name only
 
 - **Outward comment** (operator and member serialisers): `decision?: DecisionWire` on the decision
   comment.
-- **Todo payload** (detail and compact, operator and member): `openDecision?: { id, question, state:
-  "open", viewer }`. `blockReason.text` is the question when the blocker is a decision comment.
+- **Todo payload** (detail and compact, operator and member): `openDecision?: DecisionWire` (the full
+  wire shape of the open decision, `viewer` per reader; members get no raw ids beyond the decision
+  id). `blockReason.text` is the question when the blocker is a decision comment.
 
 ## Department scope and remote MCP
 

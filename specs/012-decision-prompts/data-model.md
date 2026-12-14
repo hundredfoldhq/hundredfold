@@ -99,16 +99,27 @@ interface DecisionWire {
 }
 ```
 
-Member serialisation shows `by` as the member's name and never a raw id
-(see `qa-mandatory-ids-in-free-text`).
+`viewer.canAnswer` is authority, not state: whether this reader may answer this decision at all. It
+stays true for the operator on a resolved decision. A card shows answer controls only when
+`state === "open"` and `viewer.canAnswer`.
+
+An asker is gone when its session is missing, deleted or archived, or detached from the Todo (or an
+ancestor) for a Todo decision. A session that is idle, stopped or in error is not gone: the delivery
+wakes it like any other.
+
+Member serialisation (every place a member reads this shape: the outward comment, `openDecision`)
+shows `by` as `{ name }` (the answerer's name), omits `asker.sessionId` (the key is absent, not empty), and carries no other raw id beyond what
+the member serialiser already exposes for that Todo and comment.
 
 ## Where the wire shape appears
 
 - A `GET /api/decisions/:id` response, and the `decision` key of every answer and withdraw response.
 - The `decision` field of an outward comment whose `id` is a decision comment (operator and member
   serialisers).
-- `openDecision` on the Todo payload (detail and compact): `{ id, question, state: "open", viewer }`.
-  This is what the board card, the Todo status text (FR-026) and Needs-you read.
+- `openDecision` on the Todo payload (detail and compact): the full wire shape of the Todo's open
+  decision, with `viewer` for that reader. This is what the board card, the Todo status text
+  (FR-026) and Needs-you read; Needs-you renders the answerable card from it with no second fetch,
+  for the operator and for a member alike (a member answers through the member answer route).
 - The `decision` chat block's `payload`. The block carries the full wire shape at put and at every
   patch, with `viewer: { canAnswer: true }`. Chat is the operator's surface (FR-020), so no other
   reader sees it.
