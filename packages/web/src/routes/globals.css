@@ -32,37 +32,36 @@
   --radius-xl: var(--radius-xl);
 }
 
-/* A delegation card gets one provenance-backed entrance only when its block
-   first arrives over the live WS put path. The grid track grows the real
-   layout so following threads stay visually anchored; the card itself uses
-   compositor-friendly detail motion. */
-.delegation-arrival {
+/* An exchange card is introduced as a genuinely new object in the thread only when it
+   first arrives live. The grid track grows the real layout so following threads stay
+   visually anchored; the card itself uses compositor-friendly detail motion. */
+.exchange-arrival {
   display: grid;
   min-width: 0;
   grid-template-rows: 0fr;
-  animation: hundredfold-delegation-grow 220ms var(--ease-snappy) var(--delegation-arrival-delay, 0ms) both;
+  animation: hundredfold-exchange-grow 220ms var(--ease-snappy) var(--exchange-arrival-delay, 0ms) both;
 }
 
-.delegation-arrival-inner {
+.exchange-arrival-inner {
   min-height: 0;
   overflow: hidden;
   opacity: 0;
   filter: blur(3px);
   transform: translateY(8px) scale(.985);
-  animation: hundredfold-delegation-card-in 180ms var(--ease-snappy) calc(var(--delegation-arrival-delay, 0ms) + 35ms) both;
+  animation: hundredfold-exchange-card-in 180ms var(--ease-snappy) calc(var(--exchange-arrival-delay, 0ms) + 35ms) both;
 }
 
-@keyframes hundredfold-delegation-grow {
+@keyframes hundredfold-exchange-grow {
   to { grid-template-rows: 1fr; }
 }
 
-@keyframes hundredfold-delegation-card-in {
+@keyframes hundredfold-exchange-card-in {
   to { opacity: 1; filter: blur(0); transform: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .delegation-arrival { grid-template-rows: 1fr; animation: none; }
-  .delegation-arrival-inner { opacity: 1; filter: none; transform: none; animation: none; }
+  .exchange-arrival { grid-template-rows: 1fr; animation: none; }
+  .exchange-arrival-inner { opacity: 1; filter: none; transform: none; animation: none; }
 }
 
 /* ============================================
@@ -633,35 +632,8 @@ h1, h2, h3, h4, h5, h6 {
   }
 }
 
-/* ============================================
-   Comms ledger arrival choreography
-   The thread makes room (max-height grows), the voice rises in, the chip
-   condenses from a blur, then a one-shot accent wash marks "new" and decays
-   over ~1.6s. Rows inside a burst stagger via --arrive-delay (+90ms each).
-   ============================================ */
-
-.comm-arrive { overflow: hidden; animation: hundredfold-comm-room 220ms var(--ease-snappy) backwards; animation-delay: var(--arrive-delay, 0ms); }
-.comm-arrive .comm-row { animation: hundredfold-comm-rise 240ms var(--ease-smooth) backwards; animation-delay: calc(var(--arrive-delay, 0ms) + 140ms); }
-.comm-arrive .comm-chip > span { animation: hundredfold-comm-chip 260ms var(--ease-snappy) backwards; animation-delay: calc(var(--arrive-delay, 0ms) + 160ms); }
-.comm-arrive .comm-row::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 8px;
-  background: var(--accent-fill);
-  pointer-events: none;
-  opacity: 0;
-  animation: hundredfold-comm-wash 1.6s var(--ease-smooth) both;
-  animation-delay: calc(var(--arrive-delay, 0ms) + 200ms);
-}
-@keyframes hundredfold-comm-room { from { max-height: 0; opacity: 0.001; } to { max-height: 48px; opacity: 1; } }
+/* The fold summary rises into place as its region closes. */
 @keyframes hundredfold-comm-rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-@keyframes hundredfold-comm-chip { from { scale: 0.25; filter: blur(4px); opacity: 0; } to { scale: 1; filter: none; opacity: 1; } }
-@keyframes hundredfold-comm-wash { 0% { opacity: 0; } 12% { opacity: 0.55; } 100% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) {
-  .comm-arrive, .comm-arrive .comm-row, .comm-arrive .comm-chip > span { animation: none; }
-  .comm-arrive .comm-row::after { animation: hundredfold-comm-wash 0.8s linear both; }
-}
 
 /* ============================================
    Message enter + send state
@@ -831,43 +803,12 @@ h1, h2, h3, h4, h5, h6 {
   .hundredfold-inline-title { display: none; animation: none; }
 }
 
-/* Outbound follow-ups reuse the comms arrival rhythm without borrowing the
-   callback wash or voice-row identity. Only provenance-backed live block puts
-   receive this class; max-height grows the real layout while the row and chip
-   settle with explicit compositor-friendly properties. */
-.dispatch-arrive {
-  min-width: 0;
-  overflow: hidden;
-  animation: hundredfold-comm-room 180ms var(--ease-snappy) backwards;
-  animation-delay: var(--arrive-delay, 0ms);
-}
-.dispatch-arrive .dispatch-arrive-inner {
-  animation: hundredfold-dispatch-rise 200ms var(--ease-smooth) backwards;
-  animation-delay: calc(var(--arrive-delay, 0ms) + 40ms);
-}
-.dispatch-arrive .dispatch-chip > span {
-  animation: hundredfold-comm-chip 220ms var(--ease-snappy) backwards;
-  animation-delay: calc(var(--arrive-delay, 0ms) + 55ms);
-}
-@keyframes hundredfold-dispatch-rise {
-  from { opacity: 0; filter: blur(2px); transform: translateY(4px); }
-  to { opacity: 1; filter: none; transform: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .dispatch-arrive,
-  .dispatch-arrive .dispatch-arrive-inner,
-  .dispatch-arrive .dispatch-chip > span {
-    animation: none;
-  }
-}
-
 /* A tool call joining a live turn — the group's pill when the group is new, and
    each chip appended inside an open one. Both rise the same way and both stagger
    on the shared `--arrive-delay` rail: a tool landing beside a callback is one
    burst to the reader, so it moves like one. The chip keyframe is deliberately
    NOT used here — condensing from scale 0.25 suits a status badge and reads as a
-   pop on a row of text, which is the thing being fixed. The rise is the dispatch
-   one without its blur: transform and opacity composite, `filter` does not. */
+   pop on a row of text, which is the thing being fixed. The rise has no blur: transform and opacity composite, `filter` does not. */
 .tool-arrive {
   animation: hundredfold-tool-rise var(--duration-base) var(--ease-smooth) backwards;
   animation-delay: var(--arrive-delay, 0ms);
