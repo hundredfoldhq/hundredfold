@@ -51,3 +51,23 @@ describe("the cron page's lens", () => {
     expect(within(screen.getByRole("tabpanel")).getByText("Weekly schedule")).toBeTruthy()
   })
 })
+
+describe("a switched-off job's row", () => {
+  it("says it is off in ink that still reads at AA, not by fading the text", async () => {
+    const { CronRow } = await import("../page")
+    const job = { id: "nightly", name: "Nightly digest", enabled: false, schedule: "0 2 * * *", timezone: "UTC", employee: "assistant" }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <CronRow job={job as never} now={new Date()} onToggle={vi.fn()} onOpen={vi.fn()} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    const name = screen.getByText("Nightly digest")
+    for (let node: HTMLElement | null = name; node && node.dataset.testid !== "cron-row-nightly"; node = node.parentElement) {
+      expect(node.style.opacity, "no faded ancestor").toBe("")
+    }
+    expect(name.className).toContain("text-[var(--text-tertiary)]")
+  })
+})

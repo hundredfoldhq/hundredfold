@@ -83,8 +83,9 @@ export function CronRow({
       <span style={job.enabled ? undefined : { opacity: 0.55 }} className="flex flex-none">
         <RunGlyph outcome={outcome} />
       </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-[3px]" style={job.enabled ? undefined : { opacity: 0.55 }}>
-        <span className="truncate text-[length:var(--text-subheadline)] font-medium leading-[1.3] text-[var(--text-primary)]">
+      {/* A switched-off job reads quieter by its ink, not by fading, so its text still clears AA; the switch says it is off. */}
+      <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
+        <span className={`truncate text-[length:var(--text-subheadline)] font-medium leading-[1.3] ${job.enabled ? "text-[var(--text-primary)]" : "text-[var(--text-tertiary)]"}`}>
           {job.name}
         </span>
         <span className="flex min-w-0 items-center gap-[7px] whitespace-nowrap text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
