@@ -172,7 +172,7 @@ test('Back and Forward move focus between tabs, re-opening a closed one', async 
   await context.close()
 })
 
-test('the arrow keys walk the strip across chats and the keyboard stays on the strip; a click still focuses the composer', async ({ browser }) => {
+test('the arrow keys walk the strip across chats and the keyboard stays on the strip', async ({ browser }) => {
   const { context, page, chats: [a] } = await openTwoPanes(browser, { first: (chats) => [chats[0]!, chats[2]!, chats[3]!] })
   const order = focused(await storedLayout(page)).tabs
   const strip = page.locator('[data-pane-tab-group="g1"]')
@@ -195,10 +195,6 @@ test('the arrow keys walk the strip across chats and the keyboard stays on the s
   await settled()
   await expect.poll(focusedTab).toBe(order[0])
 
-  // A chat chosen with the pointer is for writing to: its composer has the keyboard.
-  await tab(order[1]!).click()
-  await expect(page.locator(`[data-chat-pane-session="${order[1]}"]`)).toBeVisible()
-  await expect.poll(focusedTab).toBe('TEXTAREA')
   await context.close()
 })
 

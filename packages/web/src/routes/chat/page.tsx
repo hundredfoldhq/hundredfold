@@ -71,7 +71,7 @@ import { PRODUCT_NAME } from "@/lib/brand"
 import { hasTodosOpenIntent, todoBoardOpenIntent } from '@/lib/todos-tab-entry'
 import { setTodosTabFocused } from '@/lib/todos-tab-focus'
 import { NavSurfaceProvider } from '@/components/nav-surface'
-import { keyboardOnTabStrip } from './layout/strip-keyboard-focus'
+import { keyboardOnTabStrip } from '@/components/chat/strip-keyboard-focus'
 
 export default function ChatPageWrapper() {
   return (

@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
+import { keyboardOnTabStrip } from './strip-keyboard-focus'
 import type { MediaAttachment } from '@/lib/conversations'
 import { MediaPreview } from './media-preview'
 import { useOrg } from '@/hooks/use-employees'
@@ -224,7 +225,8 @@ export function ChatInput({
     if (!isActive || !focusTrigger || focusTrigger <= handledFocusTriggerRef.current) return
     handledFocusTriggerRef.current = focusTrigger
     if (window.innerWidth < 768) return
-    const raf = requestAnimationFrame(() => textareaRef.current?.focus())
+    // A remounted composer replays its chat's last request; the keyboard walking a tab strip keeps the focus.
+    const raf = requestAnimationFrame(() => { if (!keyboardOnTabStrip(document.activeElement)) textareaRef.current?.focus() })
     return () => cancelAnimationFrame(raf)
   }, [focusTrigger, isActive])
   const mentionItemRefs = useRef<Map<number, HTMLButtonElement>>(new Map())
