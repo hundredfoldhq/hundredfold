@@ -10,10 +10,19 @@ test.beforeEach(() => test.skip(!session || !other, 'Requires two synthetic conv
 /** The phone strip's tab for a chat. */
 const tab = (id: string | undefined) => `[data-mobile-session-tab="${id}"]:not([inert] *)`
 
-/** Opens both chats, so the phone strip holds a tab for each, and leaves `front` in front. */
+/** Holds both chats as tabs in one pane, so the phone strip has a tab for each, and opens `front` in front. */
 async function openBoth(page: import('@playwright/test').Page, front: string | undefined) {
-  await page.goto(`/?session=${front === session ? other : session}`)
-  await expect(page.locator('#chat-textarea')).toBeEditable()
+  const tabs = [session, other]
+  await page.addInitScript(({ tabs, front }) => {
+    // Seeded once: a reload keeps what the test did since.
+    if (sessionStorage.getItem('followup-seeded')) return
+    sessionStorage.setItem('followup-seeded', '1')
+    localStorage.setItem('hundredfold-chat-split-layout', JSON.stringify({
+      version: 2, auto: false, focusedGroupId: 'g1', pinned: [], nextId: 2, tabState: {},
+      focusHistory: tabs.filter((id) => id !== front).concat(front ? [front] : []),
+      root: { type: 'group', id: 'g1', tabs, activeTab: front },
+    }))
+  }, { tabs, front })
   await page.goto(`/?session=${front}`)
   await expect(page.locator(tab(front === session ? other : session))).toBeVisible()
 }
