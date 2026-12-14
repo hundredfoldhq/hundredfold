@@ -47,6 +47,8 @@ export interface OpencodeInteractiveDeps {
   bin?: () => string | undefined;
   /** `engines.opencode.disableFff`, read per spawn. Absent means on. */
   disableFff?: () => boolean;
+  /** `engines.opencode.disableSubagents`, read per spawn. Absent means on. */
+  disableSubagents?: () => boolean;
   /** The declared opencode accounts: the terminal view and its client hold none of their keys. */
   accounts?: OpencodeAccountsReader;
 }
@@ -378,9 +380,9 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
   }
 
   /** What the terminal view's processes start with. The view only watches the server, so its environment holds no account's key. */
-  private viewProcessOptions(sessionId: string, disableFff: boolean): { disableFff: boolean; accounts?: OpencodeAccountStaging } {
+  private viewProcessOptions(sessionId: string, disableFff: boolean): { disableFff: boolean; disableSubagents: boolean; accounts?: OpencodeAccountStaging } {
     const accounts = this.deps.accounts?.({ sessionId });
-    return { disableFff, ...(accounts ? { accounts } : {}) };
+    return { disableFff, disableSubagents: this.deps.disableSubagents?.() ?? true, ...(accounts ? { accounts } : {}) };
   }
 
   private spawnView(sessionId: string, server: OpencodeServer, engineSessionId: string | undefined): pty.IPty {
@@ -408,7 +410,7 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
       gatewayPort: 0,
       reverseTunnel: false,
       remoteCwd: where.remoteCwd,
-      remoteEnv: { HUNDREDFOLD_HOME: where.staging.sessionHome, HUNDREDFOLD_SESSION_ID: sessionId, ...opencodeProcessEnv({ disableFff }) },
+      remoteEnv: { HUNDREDFOLD_HOME: where.staging.sessionHome, HUNDREDFOLD_SESSION_ID: sessionId, ...opencodeProcessEnv({ disableFff, disableSubagents: processOptions.disableSubagents }) },
       // Carries OPENCODE_SERVER_PASSWORD, staged when the server started.
       envFile: where.staging.envFilePath,
       unsetRemoteEnv: REMOTE_ENV_DENY,

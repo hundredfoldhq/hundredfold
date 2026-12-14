@@ -1,5 +1,6 @@
 import { OptionPills } from "@/components/ui/option-pills"
 import type { StartedSession, UsageAccountOption, UsageSample } from "@/lib/api-auto-dispatch"
+import { SURFACE, SectionHeading } from "./parts"
 import { UsageChart } from "./usage-chart"
 import { projectWindow, readout, weeklyVerdicts, type Projection } from "./usage-projection"
 
@@ -16,7 +17,7 @@ function Legend() {
     <span className="inline-flex items-center gap-2">{mark}{label}</span>
   )
   return (
-    <div className="mt-[var(--space-2)] flex flex-wrap gap-x-[var(--space-4)] gap-y-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+    <div className="mt-[var(--space-2)] flex flex-wrap gap-x-[var(--space-4)] gap-y-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
       {item(<span className="inline-block h-[2px] w-4 rounded bg-[var(--accent)]" />, "5h used")}
       {item(<span className="inline-block h-[2px] w-4 rounded bg-[var(--text-tertiary)]" />, "weekly buckets")}
       {item(<span className="inline-block h-[2px] w-4 rounded border-t-2 border-dashed border-[var(--accent)]" />, "projection")}
@@ -31,7 +32,7 @@ function Headline({ verdicts }: { verdicts: Array<{ name: string; projection: Pr
   const lead = verdicts[0]
   return (
     <div data-testid="usage-headline">
-      <p className="text-[length:var(--text-title3)] font-[var(--weight-semibold)] leading-snug text-[var(--text-primary)]">
+      <p className="text-[length:var(--text-body)] font-[var(--weight-semibold)] leading-snug text-[var(--text-primary)]">
         {lead ? readout(lead.projection, { window: lead.name }) : "Weekly: no reading with a reset yet"}
       </p>
       {verdicts.slice(1).map((verdict) => (
@@ -63,12 +64,11 @@ export function UsageCard({ samples, starts, now, error, switcher }: {
   const weekly = weeklyVerdicts(all, now)
   const label = switcher?.accounts.find((option) => option.account === switcher.account)?.label
   return (
-    <section data-testid="usage" className="bg-surface-secondary rounded-[var(--radius-xl)] p-[var(--space-5)]">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-[var(--space-3)] gap-y-[var(--space-2)]">
-        <h2 className="text-[length:var(--text-body)] font-[var(--weight-semibold)] text-[var(--text-primary)]">
-          Where the Claude allowance is heading{label ? ` — ${label}` : ""}
-        </h2>
-        {switcher && (
+    <section id="capacity" aria-labelledby="usage-heading" data-testid="usage" className="scroll-mt-24">
+      <SectionHeading
+        id="usage-heading"
+        title={`Claude capacity${label ? ` — ${label}` : ""}`}
+        trailing={switcher && (
           <OptionPills
             label="Claude account"
             options={switcher.accounts.map((option) => ({ value: option.account, label: option.label }))}
@@ -76,19 +76,19 @@ export function UsageCard({ samples, starts, now, error, switcher }: {
             onSelect={switcher.onSelect}
           />
         )}
-      </div>
-      <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">A straight line through this window's readings, nothing cleverer.</p>
-      {error && <p role="alert" className="mt-[var(--space-2)] text-[length:var(--text-footnote)] text-[var(--system-red)]">{error}</p>}
-      <div className="mt-[var(--space-3)]">
+      />
+      <div className={`${SURFACE} px-4 py-4`}>
+        {error && <p role="alert" className="mb-[var(--space-3)] rounded-[var(--radius-md)] bg-danger-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">{error}</p>}
         <Headline verdicts={weekly} />
-        <p data-testid="usage-five-hour" className="mt-[var(--space-2)] text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+        <p data-testid="usage-five-hour" className="mt-[var(--space-1)] text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
           {readout(fiveHour, { window: "5h" })}
         </p>
+        <div className="mt-[var(--space-4)]">
+          <UsageChart samples={all} starts={starts} projection={fiveHour} now={now} />
+        </div>
+        <Legend />
+        <p className="mt-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--text-secondary)]">A straight line through this window's readings, nothing cleverer.</p>
       </div>
-      <div className="mt-[var(--space-4)]">
-        <UsageChart samples={all} starts={starts} projection={fiveHour} now={now} />
-      </div>
-      <Legend />
     </section>
   )
 }

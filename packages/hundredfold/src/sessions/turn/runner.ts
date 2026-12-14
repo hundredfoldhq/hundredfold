@@ -20,7 +20,7 @@ import { armTurnHeartbeat } from "./heartbeat.js";
 import { clearTurnOutput, markTurnOutput } from "./output-clock.js";
 import { preflightTurn, resolveTurnPrompt, warnIfNearUsageLimit } from "./preflight.js";
 import { withLeftBackgroundNote } from "../left-background-tasks.js";
-import { backgroundSessionMayHoldPrompt, isLostConversationError, isProcessStartFailure } from "../../shared/process-start.js";
+import { backgroundSessionMayHoldPrompt, isConversationOnAnotherAccount, isLostConversationError, isProcessStartFailure } from "../../shared/process-start.js";
 import { isRawEngineCommand } from "../../shared/skill-commands.js";
 import { ensureRemoteHostReady } from "./remote-ready.js";
 import { runRateLimitTurn } from "./rate-limit-turn.js";
@@ -148,21 +148,34 @@ async function compactFirstIfCold(run: TurnRun): Promise<boolean> {
  * stays owed to the session's next turn.
  */
 async function runEngineOrStartAfresh(run: TurnRun): Promise<{ attempt: EngineAttempt; model: string | undefined }> {
-  const first = await runEngineWithModelFallback(run);
-  if (!lostResumedConversation(run, first.attempt.result)) {
-    const again = await rerunAfterStartFailure(run, first);
-    // The second start may be the one that finds the conversation gone.
-    if (again === first || !lostResumedConversation(run, again.attempt.result)) return again;
+  // The cold auto-compaction already met the engine's refusal to resume this
+  // conversation: go straight to a fresh one.
+  let lostError = refusedBeforeTurn(run);
+  if (lostError === undefined) {
+    const first = await runEngineWithModelFallback(run);
+    let lost = first;
+    if (!lostResumedConversation(run, first.attempt.result)) {
+      const again = await rerunAfterStartFailure(run, first);
+      // The second start may be the one that finds the conversation gone.
+      if (again === first || !lostResumedConversation(run, again.attempt.result)) return again;
+      lost = again;
+    }
+    lostError = lost.attempt.result.error ?? "";
   }
 
   const sessionId = run.input.session.id;
   const lostId = run.plan.resumeSessionId;
-  logger.warn(`Session ${sessionId}: ${run.plan.engineName} has no conversation ${lostId} to resume; starting a fresh one with the session's recent messages`);
+  const otherAccount = isConversationOnAnotherAccount(lostError, lostId);
+  logger.warn(
+    `Session ${sessionId}: ${run.plan.engineName} `
+    + (otherAccount ? `conversation ${lostId} belongs to another account than the one the session runs on now, so it cannot be resumed here` : `has no conversation ${lostId} to resume`)
+    + "; starting a fresh one with the session's recent messages",
+  );
   clearDeadEngineSession(sessionId, run.plan.engineName, { lostConversation: true });
   // Say so in the chat: the engine now holds a rebuilt copy of the session, not the
   // conversation it had, and the operator should not have to infer that from the
   // answers. The messages above stay as they are.
-  await run.surface.notice(lostConversationNotice(run.plan.engineName), { kind: LOST_CONVERSATION_NOTICE_KIND }).catch((err: unknown) => {
+  await run.surface.notice(lostConversationNotice(run.plan.engineName, otherAccount ? "other-account" : "gone"), { kind: LOST_CONVERSATION_NOTICE_KIND }).catch((err: unknown) => {
     logger.warn(`Session ${sessionId}: could not post the lost-conversation notice: ${err instanceof Error ? err.message : String(err)}`);
   });
   deletePartialMessages(sessionId);
@@ -172,6 +185,7 @@ async function runEngineOrStartAfresh(run: TurnRun): Promise<{ attempt: EngineAt
     ...run.plan,
     resumeSessionId: undefined,
     resumeNativeId: undefined,
+    resumeRefused: undefined,
     // clearDeadEngineSession marked the conversation lost, so this is the
     // lost-conversation prompt, owed until a turn settles cleanly with it. The
     // note about tasks left behind is recomposed with it: the first attempt's is gone.
@@ -180,9 +194,17 @@ async function runEngineOrStartAfresh(run: TurnRun): Promise<{ attempt: EngineAt
   return await runEngineWithModelFallback(run);
 }
 
-/** What the chat says when the engine's own conversation could not be resumed and a new one was started in its place. */
-export function lostConversationNotice(engineName: string): string {
-  return `⚠️ ${rateLimitEngineLabel(engineName)} no longer has the conversation this chat was running, so it could not be resumed. `
+/**
+ * What the chat says when the engine's own conversation could not be resumed and a new one was started in its place:
+ * because the engine no longer has it (`gone`), or because it was started on another account than the one the
+ * session's profile signs in as now (`other-account`), which the engine will not resume without copying its history there.
+ */
+export function lostConversationNotice(engineName: string, why: "gone" | "other-account" = "gone"): string {
+  const label = rateLimitEngineLabel(engineName);
+  const cause = why === "other-account"
+    ? `The ${label} conversation this chat was running was started on another account than the one this session now signs in as, so it could not be resumed. `
+    : `${label} no longer has the conversation this chat was running, so it could not be resumed. `;
+  return `⚠️ ${cause}`
     + "A new one was started and given the most recent messages from this chat; anything older is not in its memory. "
     + "Everything said here so far is still on this page.";
 }
@@ -222,6 +244,18 @@ function lostResumedConversation(run: TurnRun, result: EngineResult): boolean {
   const { plan, input } = run;
   if (!plan.resumeSessionId || !result.error || plan.compaction || isRawEngineCommand(plan.engineName, input.prompt)) return false;
   if (!isLostConversationError(result.error, plan.resumeSessionId)) return false;
+  return turnStillOwnsSession(run);
+}
+
+/** The refusal the cold auto-compaction met on this turn's conversation, when the turn should start afresh on it. */
+function refusedBeforeTurn(run: TurnRun): string | undefined {
+  const refused = run.plan.resumeRefused;
+  if (!refused) return undefined;
+  return lostResumedConversation(run, { sessionId: run.plan.resumeSessionId ?? "", result: "", error: refused }) ? refused : undefined;
+}
+
+function turnStillOwnsSession(run: TurnRun): boolean {
+  const { plan, input } = run;
   const live = getSession(input.session.id);
   return live?.attemptToken === input.attemptToken && live.status === "running" && live.engine === plan.engineName;
 }

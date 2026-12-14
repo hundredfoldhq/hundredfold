@@ -33,3 +33,13 @@ native platform work extends this shell instead of adding another container.
   build enables the Apple backend only, so on Android the crate falls back to an
   in-process store: pairing reports success and the credential dies with the
   process. A real platform backend has to land before Android ships.
+
+## Amendment (2026-12-14): desktop means macOS, Windows and Linux
+
+The desktop target is the same shell on all three desktop operating systems, not macOS
+alone. It stays one package and one Tauri entry point: the desktop installers
+(`desktop:build`, the `desktop` workflow) and the browser-style tab shortcuts are
+extensions of `packages/shell`, and no second container was added. Credential storage is
+unchanged: Apple platforms use Keychain, everywhere else the pairing lives in memory for
+the life of the process, so a Windows or Linux desktop pairs again on each launch until an
+OS-backed store is added.

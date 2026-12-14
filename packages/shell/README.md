@@ -35,9 +35,9 @@ in `connect-src`. External HTTP(S) links open in the system browser.
 
 ## Build
 
-Prerequisites are pnpm, Rust, and Tauri CLI 2. Every command below stages the
-production web output first, so run `pnpm --filter @hundredfold/web build` once before
-`test` in a fresh clone.
+Prerequisites are pnpm, Rust, and Tauri CLI 2 (`cargo install tauri-cli --version "^2" --locked`).
+Every command below stages the production web output first, so run
+`pnpm --filter @hundredfold/web build` once before `test` in a fresh clone.
 
 ```sh
 pnpm --filter @hundredfold/shell test
@@ -47,16 +47,91 @@ pnpm --filter @hundredfold/shell android:init
 ```
 
 `desktop:build` first builds `@hundredfold/web`, atomically stages that output with the
-refresh probe, then creates the native bundle. The macOS unsigned app is written
-under `src-tauri/target/release/bundle/macos/`.
+refresh probe, then creates the unsigned installers for the OS it runs on
+(`scripts/desktop-build.mjs`). A desktop installer is built on its own OS:
+
+| OS | Installers | Written under `src-tauri/target/release/bundle/` |
+|---|---|---|
+| macOS | `Hundredfold.app`, a `.dmg` | `macos/`, `dmg/` |
+| Windows | an NSIS setup `.exe` | `nsis/` |
+| Linux | a `.deb` and an `.AppImage` | `deb/`, `appimage/` |
+
+On Linux the build needs the WebKitGTK and GTK development packages, for example on
+Debian or Ubuntu: `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev
+librsvg2-dev libssl-dev libxdo-dev patchelf`. Set `APPIMAGE_EXTRACT_AND_RUN=1` where
+FUSE is not available (a container, a CI runner). On Windows the WebView2 runtime is
+required to run the app (the installer fetches it when it is missing).
+
+With no Windows machine, the NSIS installer can be cross-built from Linux: install `nsis lld llvm clang`,
+`rustup target add x86_64-pc-windows-msvc`, `cargo install --locked cargo-xwin`, and run
+`cargo tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --config src-tauri/tauri.conf.json --bundles nsis`
+(`XWIN_ACCEPT_LICENSE=1` accepts the Windows SDK licence). That proves the Rust compiles and the installer
+assembles for Windows; it does not run it. macOS has no equivalent: build it on a Mac.
+
+The `desktop` workflow (`.github/workflows/desktop.yml`) builds all three, runs the
+crate's Rust tests on each, and keeps the installers as run artifacts (GitHub Actions has to be enabled for the repository for it to run). `desktop:build
+--no-bundle` builds the binary alone.
 
 Signing, notarization, store distribution, and device deployment are release
-concerns and are not implied by a successful local unsigned build.
+concerns and are not implied by a successful local unsigned build. An unsigned macOS app
+opens through right-click > Open, and Windows SmartScreen asks before it runs an unsigned
+installer.
 
 The generated Apple and Android projects are committed under `src-tauri/gen/`.
 Initialization does not prove device execution: Apple device builds still need
 a development team, while Android requires a supported JDK/SDK/NDK toolchain
 and a real credential-store backend before release.
+
+## Desktop app
+
+The desktop shell is the same bundled dashboard in one native window, and it drives its
+tabs from the keyboard as a browser does. A browser keeps these keys for itself, so the page
+binds them only inside the shell. The modifier is **Cmd on macOS and Ctrl on Windows and
+Linux**; the shell tells the page which OS it is (`window.__HUNDREDFOLD_NATIVE__.platform`).
+
+| Keys | Does |
+|---|---|
+| Mod+T | a new chat in a new tab (an empty new-chat tab already open is shown instead) |
+| Mod+W | closes the current tab; it never closes the window |
+| Mod+Shift+T | reopens the last closed tab (newest first, kept for the page's life) |
+| Ctrl+Tab, Ctrl+Shift+Tab | next, previous tab (Ctrl on macOS too) |
+| Mod+1 to Mod+8 | that tab; Mod+9 the last tab |
+| Mod+Shift+W | closes the window |
+
+All of them work with the cursor in the message composer or any other field. Each key is
+also a menu accelerator (File and Tabs menus, `src/shortcuts.rs`): a native menu sees a key
+before the page does (on macOS the stock Window menu would take Cmd+W to close the window),
+and a menu activation reaches the page as a `hundredfold:menu-shortcut` event that runs the
+same action as the key. On Linux, GTK keeps Ctrl+Shift+Tab for moving focus and never gives
+it to the web view, so `src/linux_keys.rs` takes that one chord on the window.
+
+The terminal tab keeps its own Ctrl keys for every shortcut a browser could already reach
+(Ctrl+\ is SIGQUIT there), and the desktop's tab keys win in it, as in a browser's tab strip:
+on Windows and Linux the menu takes Ctrl+W, Ctrl+T, Ctrl+1-9 before the terminal sees them, so a
+shell's delete-word is Alt+Backspace or Ctrl+Backspace there.
+
+Differences from macOS to know about:
+
+- Credentials live in memory off Apple platforms (see the voice section below), so on Windows
+  and Linux a pairing lasts until the app process ends and the next launch pairs again (the
+  list of paired gateways is kept; the credential is not). That is not secure storage and must
+  not be described as such; an OS-backed store (Windows Credential Manager, the Secret
+  Service on Linux) is a separate security change.
+- Native voice mode is mobile only; on the desktop the web client uses the browser's audio.
+
+## Android system bars
+
+The Android activity draws edge to edge with transparent system bars. Chromium reports
+only display cutouts through `env(safe-area-inset-*)`, never the status bar, the
+navigation bar (three buttons or the gesture handle) or the keyboard, so the page could
+not keep bottom-pinned controls (the composer, the tab bar, the image lightbox toolbar)
+clear of them. The activity therefore pads its content view by the system bars and the
+keyboard and consumes those insets: the WebView is only as large as the usable area,
+`window.innerHeight` matches it, and `env(safe-area-inset-*)` stays 0 inside the page.
+The strips behind the bars are painted with the page's backdrop for its current theme
+(read back from `data-theme` once a second while the app is in front), and the bar icons
+follow that theme's contrast. The arithmetic is `SystemInsets.kt` and `PageTheme.kt`, with
+JVM unit tests next to the other Kotlin ones.
 
 ## Native voice mode (locked-screen voice)
 

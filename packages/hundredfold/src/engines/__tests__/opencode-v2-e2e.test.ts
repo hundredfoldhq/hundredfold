@@ -394,4 +394,41 @@ describe.skipIf(!RUN)("opencode server mode on OpenCode 2", () => {
     expect(fs.existsSync(path.join(victim, "sub"))).toBe(false);
     expect(fs.existsSync(victim)).toBe(true);
   }, 120_000);
+  describe("the subagent tool (engines.opencode.disableSubagents)", () => {
+    const offered = (): string[] => mainRequests().at(-1)!.tools;
+    const runMode = (disableSubagents?: () => boolean) => new OpencodeEngine({ mode: () => "run", ...(disableSubagents ? { disableSubagents } : {}) });
+    const once = async (e: OpencodeEngine, id: string): Promise<void> => {
+      const result = await e.run({ prompt: "say hello", cwd: path.join(home, "work"), sessionId: id, bin: BIN, model: "mock/m1" });
+      expect(result.error).toBeUndefined();
+    };
+
+    it("is not offered to a server-mode session by default", () => {
+      // The session's first turn is the first main request of the file.
+      expect(mainRequests()[0]!.tools).not.toContain("subagent");
+      expect(mainRequests()[0]!.tools).toContain("shell");
+    });
+
+    it("is not offered to a run-mode turn by default, and is when the setting is off", async () => {
+      await once(runMode(), `${sessionId}-run-on`);
+      expect(offered()).not.toContain("subagent");
+      expect(offered()).toContain("shell");
+
+      await once(runMode(() => false), `${sessionId}-run-off`);
+      expect(offered()).toContain("subagent");
+    }, 120_000);
+
+    it("is offered to a server-mode session when the setting is off", async () => {
+      const lifecycle = new PtyLifecycleManager({ maxLivePtys: 8, enforceLocalCap: false });
+      const off = () => false;
+      const offPool = new OpencodeServerPool(lifecycle, { bin: () => BIN, limits: () => ({ startTimeoutMs: 120_000 }), disableSubagents: off });
+      const offEngine = new OpencodeEngine({ mode: () => "server", servers: offPool, disableSubagents: off });
+      try {
+        await once(offEngine, `${sessionId}-server-off`);
+        expect(offered()).toContain("subagent");
+      } finally {
+        offEngine.killAll();
+        await offPool.stopAll();
+      }
+    }, 180_000);
+  });
 });

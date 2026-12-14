@@ -1,4 +1,4 @@
-import { SHORTCUT_CATALOG, SHORTCUT_CATEGORY_ORDER, formatShortcutKeys } from "@/lib/shortcut-catalog"
+import { SHORTCUT_CATEGORY_ORDER, catalogFor, formatShortcutKeys } from "@/lib/shortcut-catalog"
 import { Section } from "./shared"
 
 /**
@@ -8,7 +8,7 @@ import { Section } from "./shared"
  */
 export function ShortcutsSection() {
   const groups = SHORTCUT_CATEGORY_ORDER
-    .map(category => ({ category, items: SHORTCUT_CATALOG.filter(s => s.category === category) }))
+    .map(category => ({ category, items: catalogFor().filter(s => s.category === category) }))
     .filter(group => group.items.length > 0)
 
   return (

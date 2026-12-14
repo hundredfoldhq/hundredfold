@@ -38,6 +38,8 @@ const tabIds = () => [...strip().querySelectorAll('[role="tab"]')].map((tab) => 
 
 describe('pinned tabs on the chat page', () => {
   beforeEach(() => {
+    // Cmd+W below is the Mac's key; the Windows and Linux mapping is in desktop-tab-shortcuts-page.test.tsx.
+    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel')
     sessionIds.splice(0, sessionIds.length, 'a', 'b', 'c', 'd')
     localStorage.clear()
     gateway.listeners.clear()

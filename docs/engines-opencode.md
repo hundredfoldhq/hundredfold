@@ -82,6 +82,7 @@ engines:
     model: anthropic/claude-sonnet-5
     fallback: [pi]         # engines to try when opencode cannot serve a turn
     disableFff: true       # default; false lets opencode run its file indexer
+    disableSubagents: true # default; false lets opencode offer its own subagent tool
     commandTimeoutMs: 1800000  # default (30 min): the longest one shell command may run; 0 turns it off
 ```
 
@@ -99,6 +100,16 @@ models:
 ```
 
 The terminal view is a client of the session's server and sends no turns of its own, so it has no variant to pass.
+
+### Subagents (`disableSubagents`)
+
+opencode's own subagent tool (`subagent` on OpenCode 2, `task` on 1.x) starts a conversation inside the session that has no session, Todo or cost of its own in Hundredfold, and no one can stop, read or answer it. By default (`disableSubagents` true, or absent) Hundredfold denies it on every opencode process it starts, `run` and `server`, local and remote, so an agent delegates through Hundredfold (`delegate_task`, `spawn_session`) instead.
+
+The deny is `OPENCODE_CONFIG_CONTENT`, opencode's inline config, set to `{"permission":{"subagent":"deny","task":"deny"}}`. That layer beats the operator's global config and a project `opencode.json` (checked on 2.0.32 against a project file that allows the tool); the staged `OPENCODE_CONFIG` file would not. An `OPENCODE_CONFIG_CONTENT` the gateway inherits is kept and added to: its `permission` entries stay, and an OpenCode 2 `permissions` rule list gets a closing deny rule (the list is ordered and the last rule wins). A remote host's own value cannot be read from the gateway, so on a remote process the variable is Hundredfold's alone.
+
+An agent the operator defines in their own opencode config with an explicit `allow` for the tool still has it: an agent's permissions beat the global ones. That is the operator choosing it for that agent, and Hundredfold does not rewrite their agents.
+
+`disableSubagents: false` sets nothing. The option is read each time a process is spawned, and a server already running for a session is replaced on the session's next turn when the option changed, so the change applies to it too. The setting was checked on OpenCode 2.0.32 and 1.19.0 (1.x reads the same `permission` map under its `task` key; server mode was checked on 2.x only).
 
 ### The file indexer (`disableFff`)
 

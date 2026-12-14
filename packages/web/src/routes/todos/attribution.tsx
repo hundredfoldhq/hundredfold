@@ -120,13 +120,13 @@ export function lastMemberToucher(events: WorkItemEventWire[], viewer: Viewer = 
   return last?.actor && isMemberIdentity(last.actor, viewer) ? last.actor : null
 }
 
-/** "· last touched by <name>" on the Todo page, only when the newest audit line is a member's. */
+/** "last touched by <name>" on the Todo page, only when the newest audit line is a member's. */
 export function LastTouchedBy({ events }: { events: WorkItemEventWire[] }) {
   const toucher = lastMemberToucher(events, useViewer())
   if (!toucher) return null
   return (
     <span data-testid="last-touched-by" className="text-[12px] font-normal text-[var(--text-quaternary)]">
-      · last touched by <MemberName identity={toucher} />
+      last touched by <MemberName identity={toucher} />
     </span>
   )
 }
