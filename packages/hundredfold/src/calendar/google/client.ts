@@ -161,16 +161,23 @@ export class GoogleCalendarClient {
     });
   }
 
-  private async call(method: "GET" | "POST", url: URL, body?: unknown): Promise<Obj> {
+  /**
+   * One call, tried again after each wait while the trouble looks passing. The token is fetched outside those
+   * tries: renewing one has its own, and the two must not multiply.
+   */
+  private async call(method: "GET" | "POST", url: URL, body: unknown, delays: readonly number[] | undefined): Promise<Obj> {
+    const attempt = (token: string) => withBackoff(async () => {
+      const reply = await this.request(method, url, body, token);
+      if (reply.status >= 200 && reply.status < 300) return object(reply.body);
+      throw apiFailure(reply);
+    }, this.deps.sleep, delays);
     const token = await this.deps.token();
-    let reply = await this.request(method, url, body, token);
-    if (reply.status === 401) reply = await this.request(method, url, body, await this.deps.token(token));
-    if (reply.status >= 200 && reply.status < 300) return object(reply.body);
-    throw apiFailure(reply);
-  }
-
-  private read(url: URL): Promise<Obj> {
-    return withBackoff(() => this.call("GET", url), this.deps.sleep, this.deps.delays);
+    try {
+      return await attempt(token);
+    } catch (err) {
+      if (!(err instanceof GoogleError && err.status === 401)) throw err;
+      return attempt(await this.deps.token(token));
+    }
   }
 
   /** Every page of a listing, and the sync token the last one carries. */
@@ -178,7 +185,7 @@ export class GoogleCalendarClient {
     const items: unknown[] = [];
     const url = new URL(base);
     for (let page = 0; page < MAX_PAGES; page++) {
-      const body = await this.read(url);
+      const body = await this.call("GET", url, undefined, this.deps.delays);
       items.push(...list(body.items));
       const next = text(body.nextPageToken);
       if (!next) return { items, nextSyncToken: text(body.nextSyncToken) };
@@ -193,7 +200,7 @@ export class GoogleCalendarClient {
 
   /** Make the calendar Hundredfold writes to. Tried once: a second try could make a second calendar. */
   async createCalendar(summary: string, timeZone?: string): Promise<{ id: string }> {
-    const body = await this.call("POST", new URL(`${API}/calendars`), { summary, ...(timeZone ? { timeZone } : {}) });
+    const body = await this.call("POST", new URL(`${API}/calendars`), { summary, ...(timeZone ? { timeZone } : {}) }, []);
     const id = text(body.id);
     if (!id) throw new GoogleError("invalid_response", "Google did not say which calendar it made");
     return { id };

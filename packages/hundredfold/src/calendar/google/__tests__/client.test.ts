@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { GoogleError } from "../http.js";
 import { EVENT_FIELDS, GoogleCalendarClient, isEditable, type GoogleLiveEvent } from "../client.js";
 import { FakeGoogle, calendarList } from "./fake-google.js";
 
@@ -180,6 +181,20 @@ describe("when Google refuses", () => {
     await expect(client.listCalendars()).rejects.toMatchObject({ kind, status });
     expect(slept).toEqual([1_000, 2_000, 4_000]);
     expect(google.calls).toHaveLength(4);
+  });
+
+  it("does not repeat a token that could not be had", async () => {
+    let asked = 0;
+    const stuck = new GoogleCalendarClient({
+      transport: google.transport,
+      sleep: async (ms) => void slept.push(ms),
+      token: async () => {
+        asked++;
+        throw new GoogleError("unreachable", "Google could not be reached");
+      },
+    });
+    await expect(stuck.listCalendars()).rejects.toMatchObject({ kind: "unreachable" });
+    expect([asked, slept.length, google.calls.length]).toEqual([1, 0, 0]);
   });
 
   it("does not try again when it is forbidden", async () => {

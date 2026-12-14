@@ -49,7 +49,7 @@ function answerGoogleError(res: ServerResponse, err: unknown): void {
 async function calendarsOf(auth: GoogleAuth, connection: GoogleConnection): Promise<GoogleCalendar[] | undefined> {
   if (connection.status === "auth_expired") return undefined;
   try {
-    // One try: the page is waiting.
+    // One try of the listing: the page is waiting.
     return await auth.calendar(connection.owner, []).listCalendars();
   } catch (err) {
     if (err instanceof GoogleError) return undefined;
