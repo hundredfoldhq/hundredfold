@@ -9,6 +9,8 @@ import { reroutedSessionMeta, type SessionReroute } from "../sessions/engine-ove
 import { resolveTodoDispatch } from "../work-items/dispatch-config.js";
 import { liveEmployeeSession, resolveEmployeeSession, ROOT_SESSION_SLOT, rootTodoSessionKey } from "../work-items/employee-sessions.js";
 import { getWorkItem, linkSession } from "../work-items/store.js";
+import { dispatchRequester, recordRequester } from "../calendar/privacy/requesters.js";
+import { initDb } from "../shared/db.js";
 import { executorOverConsult } from "../work-items/unlinked-executor.js";
 import { dispatchWebSessionRun } from "./web-session-dispatch.js";
 import type { ApiContext } from "./api.js";
@@ -167,6 +169,8 @@ function createLinkedSession(context: ApiContext, input: WakeOnTodoInput, employ
     portalName: context.getConfig().portal?.portalName,
     transportMeta: reroutedSessionMeta(spawn.reroute, metaWithAccountPick(undefined, spawn.pin)),
   });
+  const item = getWorkItem(input.workItemId);
+  recordRequester(initDb(), session.id, item && dispatchRequester(item));
   linkSession(input.workItemId, session.id, input.actor, input.role);
   return session;
 }

@@ -155,6 +155,7 @@ import { todoArchiveEnv } from "./todo-done-archive.js";
 import { deletePendingArchive } from "../sessions/todo-archive-pending.js";
 import { refuseRemoteMcpRoute, remoteMcpHasOperatorStanding } from "./remote-mcp/rules.js";
 import { handleScopedCaller, type ScopedGateDeps } from "./department-scope/gate.js";
+import { handlePrivateTodos } from "./private-todo-gate.js";
 import { handlePluginsApi } from "./plugins-api.js";
 import QRCode from "qrcode";
 import { WhatsAppConnector } from "../connectors/whatsapp/index.js";
@@ -394,6 +395,8 @@ import { mayOrganiseTags, mayRetagTodo } from "./work-item-standing.js";
 import { handleBoardWalkApi } from "./board-walk-api.js";
 import { entryTimeZone, type CalendarCaller } from "../calendar/caller.js";
 import { handleCalendarApi, type CalendarApiDeps } from "../calendar/routes.js";
+import { readerFor, Visibility } from "../calendar/privacy/readable.js";
+import { recordRequester, requesterFromCaller } from "../calendar/privacy/requesters.js";
 import { readScheduleFields, scheduleOwnerOf } from "../calendar/todo-schedule.js";
 import { handleBoardHooksApi } from "./board-hooks-api.js";
 import { opencodeDiscoveryEnv } from "../engines/opencode-launch.js";
@@ -727,6 +730,13 @@ function resolveScopedWriteCallerIdentity(requestOrHeaders: HttpRequest | HttpRe
       verifyGatewayAuth(headers, context.gatewayAuthToken, context.hundredfoldHome ?? HUNDREDFOLD_HOME)
       || (!shouldRequireGatewayAuth(context.getConfig()) && !!request && isSameOriginBrowserRequest(request, context.getConfig())),
   });
+}
+
+/** What the private boards let this request see. */
+function requestVisibility(req: HttpRequest, context: ApiContext): Visibility {
+  const db = initDb();
+  const account = () => requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts);
+  return new Visibility(db, () => readerFor(db, resolveScopedWriteCallerIdentity(req, context), account));
 }
 
 function scopedOperatorAuthenticated(
@@ -1441,6 +1451,8 @@ export async function handleApiRequest(
     }
     // D4: ahead of every handler, a connector anchor reaches only its tool profile's routes.
     if (identifiedCaller && refuseRemoteMcpRoute(res, method, pathname, resolveScopedWriteCallerIdentity(req, context))) return;
+    // FR-073: a Todo on a private board answers "not found" to anyone who is not on the board (private-todo-gate.ts).
+    if (await handlePrivateTodos(req, res, { method, pathname, url }, () => requestVisibility(req, context))) return;
     // FR-010: a session of a department-scoped employee reaches only its department (department-scope/gate.ts).
     if (identifiedCaller && await handleScopedCaller(req, res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), scopedGateDeps(context))) return;
     pathname = url.pathname; // the gate shows a Todo outside the caller's department to the route as an unknown id
@@ -1467,6 +1479,7 @@ export async function handleApiRequest(
         return profile ? profile.name ?? profile.key : null;
       },
       employee: (name) => orgRegistry(context.getConfig()).get(name),
+      visibility: () => requestVisibility(req, context),
     })) return;
     if (pathname.startsWith("/api/terminals") && await handleTerminalApi(req, res, { method, pathname, url }, terminalApiOptions(req, context))) return;
 
@@ -1882,6 +1895,7 @@ export async function handleApiRequest(
       context,
       compactSessionSummary,
       resolveNeedsAttentionTarget: (requested) => resolveNeedsAttentionTarget(req, res, requested, context),
+      visibility: () => requestVisibility(req, context),
     })) return;
 
     // GET /api/cost/report — GRS-020c cost-only read surface. Deterministic
@@ -2048,6 +2062,7 @@ export async function handleApiRequest(
       engines: (waiting) => [context.sessionManager.getEngine(waiting.engine), context.ptyViewEngines?.[waiting.engine]],
       employeeDisplayName: (employee) => orgRegistry(context.getConfig()).get(employee)?.displayName ?? null,
       callerDepartment: () => resolveScopedCaller(resolveScopedWriteCallerIdentity(req, context))?.department ?? null,
+      visibility: () => requestVisibility(req, context),
     })) return;
 
     // GET /api/sessions/:id/tool-details/:toolId: a cut tool call's whole input and output, in its own module.
@@ -2363,6 +2378,7 @@ export async function handleApiRequest(
         // 1. Duplicate session + messages in the registry
         const { session: newSession, messageCount } = duplicateSession(params.id, undefined, requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader));
         newSessionId = newSession.id;
+        recordRequester(initDb(), newSession.id, requesterFromCaller(initDb(), resolveScopedWriteCallerIdentity(req, context), () => requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts)));
 
         // 2. Fork the engine session (Claude/Codex). For Claude, route through
         //    the interactive PTY fork (no `-p`) so the duplicate bills as
@@ -2495,10 +2511,11 @@ export async function handleApiRequest(
         if (ids.some((id) => !isTodoId(id))) {
           return badRequest(res, "ids must be a comma-separated list of Todo IDs in <AAA>-N format");
         }
-        const workItems = getWorkItems(ids);
+        const visibility = requestVisibility(req, context);
+        const workItems = getWorkItems(ids).filter((item) => visibility.canReadTodo(item.id));
         const eventsById = listWorkItemEventsForItems(workItems.map((item) => item.id));
         return json(res, {
-          workItems: workItems.map((item) => openWorkItemPayload(item, eventsById.get(item.id) ?? [])),
+          workItems: workItems.map((item) => openWorkItemPayload(item, eventsById.get(item.id) ?? [], visibility.canSee)),
         });
       }
       const parsedQuery = readWorkItemQueryParams(url);
@@ -2510,7 +2527,7 @@ export async function handleApiRequest(
         if (!target) return;
         Object.assign(filter, target);
       }
-      return json(res, workItemPageFor(req.headers, url, filter, { limit, offset }));
+      return json(res, workItemPageFor(req.headers, url, filter, { limit, offset }, requestVisibility(req, context)));
     }
 
     // POST /api/work-items — GRS-021c create. Tool callers must carry identity.
@@ -2667,7 +2684,8 @@ export async function handleApiRequest(
       if (ids.some((id) => !isTodoId(id))) {
         return badRequest(res, "ids must be a comma-separated list of Todo IDs in <AAA>-N format");
       }
-      return json(res, { trees: workItemTreesPayload(getWorkItemTrees(ids)) });
+      const visibility = requestVisibility(req, context);
+      return json(res, { trees: workItemTreesPayload(getWorkItemTrees(ids.filter((id) => visibility.canReadTodo(id)))) });
     }
 
     // GET /api/work-items/:id — full Todo detail.
@@ -2676,7 +2694,7 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       const item = getWorkItem(params.id);
       if (!item) return notFound(res);
-      return json(res, fullWorkItemPayload(item));
+      return json(res, fullWorkItemPayload(item, requestVisibility(req, context).canSee));
     }
 
     // PATCH /api/work-items/:id — the metadata pen. Authority is per-field and
@@ -4056,6 +4074,7 @@ export async function handleApiRequest(
             return created;
           })()
           : createDelegate();
+        recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts)));
         chargeAccountStart(selection);
       } catch (spawnErr) {
         claim.release();
@@ -4217,6 +4236,7 @@ export async function handleApiRequest(
         parentSessionId: body.parentSessionId,
         promptExcerpt: typeof body.promptExcerpt === "string" ? body.promptExcerpt : undefined,
         userId,
+        requester: requesterFromCaller(initDb(), spawnCaller, () => requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts)),
         attachments: body.attachments,
         interactive: body.mode === "interactive",
         speech: body.speech === true,
@@ -4846,7 +4866,7 @@ export async function handleApiRequest(
     if (await handleSessionFileRoutes(req, res, { method, pathname, url }, () => resolveScopedWriteCallerIdentity(req, context), context)) return;
 
     if (await handleCronApi(req, res, { method, pathname, url }, context)) return;
-    if (await handleTodoCaptureApi(req, res, { method, pathname, url }, context)) return;
+    if (await handleTodoCaptureApi(req, res, { method, pathname, url }, context, () => requestVisibility(req, context))) return;
     if (await handleOrgApi(req, res, { method, pathname, url }, context)) return;
     if (await handleFallbackChainsApi(res, { method, pathname, url }, context)) return;
     if (await handleSkillsApi(req, res, { method, pathname, url }, context)) return;

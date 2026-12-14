@@ -1,4 +1,5 @@
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
+import type { Visibility } from "../calendar/privacy/readable.js";
 import { runGlobalSearch } from "../search/global-search.js";
 import { SEARCH_KINDS, type SearchKind } from "../search/types.js";
 import {
@@ -39,6 +40,8 @@ export interface SearchApiOptions {
    *  returns undefined once it has; the caller-identity machinery it needs
    *  stays in api.ts. */
   resolveNeedsAttentionTarget: (requested: string) => NeedsAttentionTarget | undefined;
+  /** What the private boards let this request see. */
+  visibility: () => Visibility;
 }
 
 export function messageSearchFilter(url: URL): ReadResult<MessageSearchFilter> {
@@ -166,7 +169,7 @@ function searchWorkItemsRoute(req: HttpRequest, res: ServerResponse, url: URL, o
   if (Object.keys(filter).length === 0 && sprintEntries(url).length === 0) {
     return badRequest(res, "at least one filter is required (q, text, status, source, assignee, humanAssignee, department, sprint, since, until, needsAttentionFor)");
   }
-  return json(res, workItemPageFor(req.headers, url, filter, { limit, offset }));
+  return json(res, workItemPageFor(req.headers, url, filter, { limit, offset }, options.visibility()));
 }
 
 interface GlobalSearchParams {
@@ -223,6 +226,7 @@ function searchGlobalRoute(res: ServerResponse, url: URL, options: SearchApiOpti
     ...params.value,
     config: options.context.getConfig(),
     home: options.context.hundredfoldHome ?? HUNDREDFOLD_HOME,
+    visibility: options.visibility(),
   });
   if (!outcome.ok) return badRequest(res, outcome.error);
   return json(res, outcome.value);

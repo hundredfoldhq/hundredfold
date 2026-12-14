@@ -176,6 +176,8 @@ export interface ListWorkItemsFilter {
   descendantOf?: string;
   /** Only Todos whose root sits in this department: a Todo's scope is its root's (FR-002). */
   rootDepartment?: string;
+  /** Boards to leave out, by their root's department: the private boards this reader may not see. */
+  excludeBoards?: readonly string[];
   /** Only tree roots (parentless items). */
   rootsOnly?: boolean;
   /** Board scopes — `kept`: pinned. `home`: pinned OR operator-created. */
@@ -595,6 +597,10 @@ function workItemWhere(filter: ListWorkItemsFilter, textIds?: readonly string[])
   if (filter.rootDepartment) {
     conditions.push('work_items.root_id IN (SELECT scope_root.id FROM work_items scope_root WHERE scope_root.department = ?)');
     values.push(filter.rootDepartment);
+  }
+  if (filter.excludeBoards && filter.excludeBoards.length > 0) {
+    conditions.push('work_items.root_id NOT IN (SELECT hidden_root.id FROM work_items hidden_root WHERE hidden_root.department IN (SELECT value FROM json_each(?)))');
+    values.push(JSON.stringify(filter.excludeBoards));
   }
   if (filter.rootsOnly) conditions.push('parent_id IS NULL');
   if (filter.kept) conditions.push(KEPT_EXISTS_SQL);

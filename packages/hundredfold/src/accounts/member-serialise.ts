@@ -1,5 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { compactWorkItem, workItemTreePayload, type WorkItemTreeNodePayload } from "../gateway/work-item-payload.js";
+import { compactWorkItem, visibleEvents, visibleRelations, workItemTreePayload, type CanSee, type WorkItemTreeNodePayload } from "../gateway/work-item-payload.js";
+import { personSlots, Visibility } from "../calendar/privacy/readable.js";
 import { listAttachments, type WorkItemAttachment } from "../work-items/attachments.js";
 import { blockReasonOf, type TodoBlockReason } from "../work-items/block-reason.js";
 import { commentsTail, type WorkItemComment } from "../work-items/comments.js";
@@ -7,7 +8,7 @@ import { recoveryByItem } from "../work-items/recovery-rows.js";
 import { dependencyWaitOn, dependencyWaitsFor } from "../work-items/dependency-wait.js";
 import { getWorkItemLabels, labelSets, type Label } from "../work-items/labels.js";
 import { memberDisplayName, memberIdOf, outwardComment, isMemberIdentity } from "../work-items/member-identity.js";
-import { listRelations, blockedSet } from "../work-items/relations.js";
+import { blockedSet, type WorkItemRelationView } from "../work-items/relations.js";
 import { reviewAddressee } from "../work-items/review-addressee.js";
 import { getWorkItemSprint, sprintRefs } from "../work-items/sprints.js";
 import { orgRegistry } from "../gateway/org-registry.js";
@@ -42,13 +43,24 @@ export class Viewer {
   private readonly held = new Map<string, boolean>();
   private readonly boards = new Map<string, boolean>();
   private readonly creatorRoots = new Map<string, { canComment: boolean } | null>();
+  private privacy: Visibility | undefined;
   constructor(readonly db: DatabaseType, readonly userId: string) {}
+
+  /** What the private boards allow this reader: a grant on a private board is not enough on someone else's personal one. */
+  private private(): Visibility {
+    return (this.privacy ??= new Visibility(this.db, () => ({ kind: "person", slots: personSlots(this.db, this.userId) })));
+  }
+
+  /** Which Todos the private boards let a payload name to the reader; undefined while no board is private. */
+  get canSeePrivate(): CanSee | undefined {
+    return this.private().canSee;
+  }
 
   /** Whether a department is one of the reader's boards. */
   holdsBoard(department: string): boolean {
     let answer = this.boards.get(department);
     if (answer === undefined) {
-      answer = !!getGrant(this.db, this.userId, department);
+      answer = !!getGrant(this.db, this.userId, department) && this.private().canReadBoard(department);
       this.boards.set(department, answer);
     }
     return answer;
@@ -384,9 +396,8 @@ export function memberAttachment(attachment: WorkItemAttachment, viewer: Viewer)
 }
 
 /** Relations to Todos on a board the member also holds: a relation must not tell them the title of a Todo they cannot open. */
-function visibleRelations(viewer: Viewer, item: WorkItem): ReturnType<typeof listRelations> {
-  return listRelations(item.id)
-    .filter((relation) => viewer.holdsTodo(relation.other.id))
+function memberRelations(viewer: Viewer, item: WorkItem): WorkItemRelationView[] {
+  return visibleRelations(item.id, (other) => viewer.holdsTodo(other))
     .map((relation) => ({ ...relation, createdBy: memberWho(relation.createdBy, viewer) }));
 }
 
@@ -408,7 +419,7 @@ function memberBlockReason(item: WorkItem, viewer: Viewer): TodoBlockReason | nu
 
 /** `GET /api/member/todos/:id`: the operator's detail shape (comments and events included) minus the session fields. */
 export function memberDetailPayload(viewer: Viewer, item: WorkItem): Record<string, unknown> {
-  const events = memberEvents(listWorkItemEvents(item.id), item.createdBy, viewer);
+  const events = visibleEvents(memberEvents(listWorkItemEvents(item.id), item.createdBy, viewer), viewer.canSeePrivate);
   const comments = memberCommentPage(commentsTail(item.id), viewer);
   const workItem = memberWorkItem(item, viewer);
   const members = membersNamed([workItem.createdBy, workItem.humanAssignee, ...events.map((event) => event.actor), ...comments.comments.map((comment) => comment.author)]);
@@ -419,7 +430,7 @@ export function memberDetailPayload(viewer: Viewer, item: WorkItem): Record<stri
     events,
     comments,
     ...(Object.keys(members).length > 0 ? { members } : {}),
-    relations: visibleRelations(viewer, item),
+    relations: memberRelations(viewer, item),
     labels: memberLabels(getWorkItemLabels(item.id), viewer),
     sprint: getWorkItemSprint(item.id),
     kept: false,

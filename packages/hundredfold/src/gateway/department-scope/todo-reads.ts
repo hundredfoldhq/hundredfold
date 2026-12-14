@@ -1,4 +1,6 @@
+import { Visibility } from "../../calendar/privacy/readable.js";
 import { getSession, listSessionsByWorkItem } from "../../sessions/registry.js";
+import { initDb } from "../../shared/db.js";
 import type { SessionTreeNode, SessionTreeResponse } from "../../sessions/session-tree.js";
 import { isTodoId } from "../../work-items/id.js";
 import type { WorkItemRelationView } from "../../work-items/relations.js";
@@ -20,7 +22,9 @@ export function serveTodoRead(g: GateRequest): boolean {
   const id = g.rule.params.id;
   const item = isTodoId(id) ? getWorkItem(id) : undefined;
   if (!item) return false;
-  const payload = fullWorkItemPayload(item);
+  const { id: sessionId, employee } = g.caller.session;
+  const privacy = new Visibility(initDb(), { kind: "session", sessionId, employee: employee ?? null });
+  const payload = fullWorkItemPayload(item, privacy.canSee);
   const relations = (payload.relations ?? []) as WorkItemRelationView[];
   const visible = relations.filter((relation) => todoInDepartment(relation.other.id, g.caller.department));
   json(g.res, { ...payload, relations: visible, hiddenRelations: relations.length - visible.length });

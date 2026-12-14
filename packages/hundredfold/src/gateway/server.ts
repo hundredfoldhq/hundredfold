@@ -78,6 +78,10 @@ import { startLateralSendWatch } from "./lateral-send-watch.js";
 import { createGatewayRequestHandler } from "./request-handler.js";
 import { sessionCommGuards, LATERAL_MAX_HOPS } from "./session-comm-guards.js";
 import { rejectCrossOriginUpgrade, rejectPtyUpgrade, rejectUnverifiedIdentifiedUpgradeCaller } from "./upgrade-guards.js";
+import { requestAccountId } from "../accounts/request-account.js";
+import { operatorMessages, socketReader } from "../calendar/privacy/feed.js";
+import { CONNECTOR_REQUESTER } from "../calendar/privacy/requesters.js";
+import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER } from "../mcp/identity.js";
 import { cleanupMcpConfigFile, sweepOrphanMcpConfigFiles } from "../mcp/resolver.js";
 import { startStatusReconciler } from "./status-reconciler.js";
 import { webTurnSurface } from "./web-session-dispatch.js";
@@ -791,7 +795,8 @@ export async function startGateway(
   const initConnector = (instance: NormalizedConnector): Promise<void> => {
     const connector = createConnector(instance);
     connector.onMessage((msg) => {
-      const routeOpts: RouteOptions = {};
+      // Connectors are the operator's, so a session they open acts for the operator.
+      const routeOpts: RouteOptions = { requester: CONNECTOR_REQUESTER };
       if (instance.employee) {
         const emp = employeeRegistry.get(instance.employee);
         if (emp) routeOpts.employee = emp;
@@ -831,11 +836,14 @@ export async function startGateway(
   const wsClients = new Set<import("ws").WebSocket>();
   // Board members' sockets hear the same broadcast through their own filter; assigned once accounts exist.
   let publishToMembers: (event: string, payload: unknown) => void = () => {};
+  // Who is behind each operator socket, so a frame carrying a private board reaches only those on it.
+  const socketReaders = new WeakMap<import("ws").WebSocket, ReturnType<typeof socketReader>>();
   const broadcast: GatewayEmit = (event, payload): void => {
     publishToMembers(event, payload);
-    const message = JSON.stringify({ event, payload, ts: Date.now() });
+    const messageFor = operatorMessages(initDb, event, payload);
     for (const client of wsClients) {
-      if (client.readyState === 1) {
+      const message = messageFor(socketReaders.get(client));
+      if (message !== null && client.readyState === 1) {
         try {
           client.send(message);
         } catch (err) {
@@ -1055,6 +1063,13 @@ export async function startGateway(
 
   // Create HTTP server
   const authRequiredNow = (): boolean => shouldRequireGatewayAuth(currentConfig);
+  /** Who an operator socket reads as: an upgrade that reaches here passed the gate when auth is on. */
+  const readerOfUpgrade = (req: http.IncomingMessage) => {
+    const identified = req.headers[TOOL_CALL_HEADER] !== undefined || req.headers[CALLER_SESSION_HEADER] !== undefined;
+    const trusted = !identified && (authRequiredNow() || verifyGatewayAuth(req.headers, gatewayAuthToken, HUNDREDFOLD_HOME)
+      || isSameOriginBrowserRequest(req, currentConfig, { upgradeHandshake: true }));
+    return socketReader(initDb, trusted, requestAccountId(req, HUNDREDFOLD_HOME, accounts));
+  };
 
   const server = http.createServer(createGatewayRequestHandler({
     authRequired: authRequiredNow,
@@ -1099,7 +1114,8 @@ export async function startGateway(
     onSweep: (r) => { if (r.terminated > 0) logger.info(`WS heartbeat reaped ${r.terminated} dead socket(s)`); },
   });
 
-  wss.on("connection", (ws) => {
+  wss.on("connection", (ws, req) => {
+    socketReaders.set(ws, readerOfUpgrade(req));
     wsClients.add(ws);
     trackHeartbeat(ws);
     logger.info(`WebSocket client connected (${wsClients.size} total)`);

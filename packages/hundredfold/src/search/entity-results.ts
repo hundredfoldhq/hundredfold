@@ -1,8 +1,11 @@
+import { privateBoardsCarried } from "../calendar/privacy/detect.js";
+import type { Visibility } from "../calendar/privacy/readable.js";
 import { loadJobs } from "../cron/jobs.js";
 import { orgRegistry } from "../gateway/org-registry.js";
 import { listSkills } from "../gateway/skills-api.js";
 import { listNotes } from "../notes/store.js";
 import { searchSessionsFiltered, type SearchSessionsFilter } from "../sessions/registry.js";
+import { initDb } from "../shared/db.js";
 import type { HundredfoldConfig, NoteSummary, Session } from "../shared/types.js";
 import { facetReasons, snippetAround, withoutMarks } from "./match-reason.js";
 import type { GlobalSearchResult, ParsedQuery, SearchKind, SearchMatchField, SearchMatchReason } from "./types.js";
@@ -207,7 +210,7 @@ function sessionCandidate(session: Session): Candidate {
  * to enumerate — so an assignee facet becomes the employee filter and the free
  * text becomes the text filter.
  */
-export function searchSessions(parsed: ParsedQuery, limit: number): { results: GlobalSearchResult[]; total: number } {
+export function searchSessions(parsed: ParsedQuery, limit: number, visibility: Visibility): { results: GlobalSearchResult[]; total: number } {
   const filter: SearchSessionsFilter = {};
   if (parsed.freeText) filter.text = parsed.freeText;
   const assignee = parsed.facets.find((facet) => facet.kind === "assignee");
@@ -216,7 +219,10 @@ export function searchSessions(parsed: ParsedQuery, limit: number): { results: G
 
   // One row past the cap is how truncation is known without a second query, so
   // `total` is a floor for this kind rather than an exact count.
-  const rows = searchSessionsFiltered(filter, limit + 1);
+  // A session's title can be its Todo's, so a session carrying a private board the searcher may not see is left out.
+  const hidden = visibility.active ? new Set(visibility.hiddenBoards()) : undefined;
+  const found = searchSessionsFiltered(filter, limit + 1);
+  const rows = hidden ? found.filter((session) => privateBoardsCarried(initDb(), { sessions: [session] }).every((board) => !hidden.has(board))) : found;
   const words = textWords(parsed.freeText);
   const results = rows.slice(0, limit).map((session) => {
     const candidate = sessionCandidate(session);

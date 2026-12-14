@@ -1,3 +1,5 @@
+import { dispatchRequester, recordRequester } from "../calendar/privacy/requesters.js";
+import { initDb } from "../shared/db.js";
 import { createSession, getSession, insertMessage, listSessionsByWorkItem, updateSession } from "../sessions/registry.js";
 import { unlinkedExecutor } from "../work-items/unlinked-executor.js";
 import { chargeAccountStart, metaWithAccountPick, pinAccountAtCreation } from "../sessions/account-pin.js";
@@ -208,6 +210,7 @@ function createDispatcherSession(item: WorkItem, plan: DispatcherPlan, context: 
     title: `Dispatch ${item.id}`,
     portalName: context.getConfig().portal?.portalName,
   });
+  recordRequester(initDb(), session.id, dispatchRequester(item));
   chargeAccountStart(pin);
   return session;
 }

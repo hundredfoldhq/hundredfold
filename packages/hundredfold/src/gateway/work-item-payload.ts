@@ -1,7 +1,8 @@
-import { getWorkItemSpend, listWorkItemEvents, type queryWorkItems, type WorkItem, type WorkItemTree, type WorkItemTreeNode } from "../work-items/store.js";
+import { getWorkItemSpend, listWorkItemEvents, type queryWorkItems, type WorkItem, type WorkItemEvent, type WorkItemTree, type WorkItemTreeNode } from "../work-items/store.js";
+import { isTodoId } from "../work-items/id.js";
 import { commentsTail, type CommentPage } from "../work-items/comments.js";
 import { isMemberIdentity, memberDisplayName, outwardComment } from "../work-items/member-identity.js";
-import { blockedSet, isBlocked, listRelations } from "../work-items/relations.js";
+import { blockedSet, isBlocked, listRelations, type WorkItemRelationView } from "../work-items/relations.js";
 import { getWorkItemLabels, labelSets, type Label } from "../work-items/labels.js";
 import { getWorkItemSprint, sprintRefs, type SprintRef } from "../work-items/sprints.js";
 import { listWorkItemRuns } from "../work-items/runs.js";
@@ -17,6 +18,40 @@ import { initDb } from "../shared/db.js";
 
 /** The wire projections of a Todo the API routes return: one compact shape for
  *  lists, one enriched shape for the board, one full shape for the detail route. */
+
+/**
+ * Whether the reader may see another Todo that a payload names (its relations, what it waits on, its history).
+ * Absent while no board is private, and the payload is then exactly as stored.
+ */
+export type CanSee = (todoId: string) => boolean;
+
+const hiddenId = (value: unknown, canSee: CanSee): boolean => typeof value === "string" && isTodoId(value) && !canSee(value);
+
+/** A Todo's relations, without any to a Todo the reader may not see: its id, title and status are all content. */
+export function visibleRelations(todoId: string, canSee: CanSee | undefined): WorkItemRelationView[] {
+  const relations = listRelations(todoId);
+  return canSee ? relations.filter((relation) => canSee(relation.other.id)) : relations;
+}
+
+/** A Todo's history without the Todos the reader may not see: a relation event naming one goes, others lose the id. */
+export function visibleEvents(events: WorkItemEvent[], canSee: CanSee | undefined): WorkItemEvent[] {
+  if (!canSee) return events;
+  return events.flatMap((event) => {
+    if (!event.detail) return [event];
+    const relation = event.kind === "relation_added" || event.kind === "relation_removed";
+    if (relation && Object.values(event.detail).some((value) => hiddenId(value, canSee))) return [];
+    const detail = Object.entries(event.detail).filter(([, value]) => !hiddenId(value, canSee))
+      .map(([key, value]) => [key, Array.isArray(value) ? value.filter((entry) => !hiddenId(entry, canSee)) : value]);
+    return [{ ...event, detail: Object.fromEntries(detail) }];
+  });
+}
+
+/** What a dependency wait waits on, as far as the reader may be told; undefined when they may be told of none. */
+function visibleWaits(ids: string[] | undefined, canSee: CanSee | undefined): string[] | undefined {
+  if (!ids || !canSee) return ids;
+  const seen = ids.filter(canSee);
+  return seen.length > 0 ? seen : undefined;
+}
 
 /** Compact wire summary (Todos v2 slice 3 adds `labels` + `blocked` — the
  *  board's chip/indicator data; `kept` is added — whether the Todo is on
@@ -110,7 +145,7 @@ export function compactWorkItem(
 
 /** One page of compact rows, with every batched projection they read taken in
  *  ONE query each across the whole page rather than per item. */
-export function workItemPagePayload(page: ReturnType<typeof queryWorkItems>): Record<string, unknown> {
+export function workItemPagePayload(page: ReturnType<typeof queryWorkItems>, canSee?: CanSee): Record<string, unknown> {
   const ids = page.workItems.map((item) => item.id);
   const extras = {
     blocked: blockedSet(ids),
@@ -123,7 +158,14 @@ export function workItemPagePayload(page: ReturnType<typeof queryWorkItems>): Re
   };
   const members = membersNamed(page.workItems.map((item) => item.humanAssignee));
   return {
-    workItems: page.workItems.map((item) => compactWorkItem(item, extras)),
+    workItems: page.workItems.map((item) => {
+      const row = compactWorkItem(item, extras);
+      // A wait on a Todo the reader may not see keeps its lane (it is still waiting) and drops the id.
+      if (!canSee || !row.waitingOn) return row;
+      const waitingOn = visibleWaits(row.waitingOn as string[], canSee);
+      const { waitingOn: _all, ...rest } = row;
+      return { ...rest, ...waitingOnField(waitingOn) };
+    }),
     ...(Object.keys(members).length > 0 ? { members } : {}),
     total: page.total,
     totals: page.totals,
@@ -182,7 +224,7 @@ function isInstanceOwner(identity: string): boolean {
   }
 }
 
-export function fullWorkItemPayload(item: WorkItem): Record<string, unknown> {
+export function fullWorkItemPayload(item: WorkItem, canSee?: CanSee): Record<string, unknown> {
   const waitingOn = dependencyWaitOn(item.id);
   const events = listWorkItemEvents(item.id);
   const comments = commentsTail(item.id);
@@ -190,10 +232,10 @@ export function fullWorkItemPayload(item: WorkItem): Record<string, unknown> {
   return {
     workItem: item,
     spendUsd: getWorkItemSpend(item.id),
-    events,
+    events: visibleEvents(events, canSee),
     comments: outwardCommentPage(comments),
     ...(Object.keys(members).length > 0 ? { members } : {}),
-    relations: listRelations(item.id),
+    relations: visibleRelations(item.id, canSee),
     labels: getWorkItemLabels(item.id),
     sprint: getWorkItemSprint(item.id),
     // Additive: whether this Todo sits on the operator's Home board.
@@ -206,7 +248,7 @@ export function fullWorkItemPayload(item: WorkItem): Record<string, unknown> {
     ...stopCause(item),
     // Additive: the open blockers, then the open sub-tasks, a dependency wait waits on (at most five);
     // absent for every other Todo.
-    ...waitingOnField(waitingOn),
+    ...waitingOnField(visibleWaits(waitingOn, canSee)),
     // Additive: the reason a blocked Todo states, from the blocker comment its move rested on
     // (or the note an earlier move carried); null while it is not blocked.
     blockReason: blockReasonOf(item, events),
@@ -224,10 +266,10 @@ export function fullWorkItemPayload(item: WorkItem): Record<string, unknown> {
  * behind the single-item detail route. `blockReason` rides along because cards and the
  * needs-you view show why a Todo stopped; the events are already in hand, so a Todo
  * that is not blocked costs nothing and a blocked one costs one comment read. */
-export function openWorkItemPayload(item: WorkItem, events = listWorkItemEvents(item.id)): Record<string, unknown> {
+export function openWorkItemPayload(item: WorkItem, events = listWorkItemEvents(item.id), canSee?: CanSee): Record<string, unknown> {
   return {
     workItem: item,
-    events,
+    events: visibleEvents(events, canSee),
     reviewAddressee: reviewAddressee(item),
     blockReason: blockReasonOf(item, events),
   };
