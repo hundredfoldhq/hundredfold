@@ -1286,6 +1286,16 @@ export function claudeThreadOnAnotherAccount(session: Session): string | undefin
   return elsewhere ? mirror : undefined;
 }
 
+/**
+ * The conversation the session's terminal view opens: its account's own thread, else the other account's thread
+ * the mirror names. A turn never resumes that one, but in the terminal the operator is there to answer Claude
+ * Code's "belongs to another account" choice (copy it to this login, or leave); starting a fresh conversation there
+ * instead would get it filed as this account's and resumed by the next turn without the session's history.
+ */
+export function terminalResumeId(session: Session): string | undefined {
+  return getEngineSessionRef(session).id ?? claudeThreadOnAnotherAccount(session);
+}
+
 /** The fields a recorded native id merges into a session, without writing them.
  * Exposed so a caller that must not race folds the merge into its own fence. */
 export function nextEngineSessionFields(
@@ -1296,6 +1306,9 @@ export function nextEngineSessionFields(
 ): UpdateSessionFields {
   const id = nativeId.trim();
   if (!engine || !id) return {};
+  // Another Claude account's thread is filed under that account already: never under the one the session runs on now
+  // (the terminal resumes it, and its SessionStart reports it, before Claude Code refuses it on this login).
+  if (engine === 'claude' && id === claudeThreadOnAnotherAccount(session)) return {};
   const next = cleanEngineSessionRef({ ...getEngineSessionRef(session, engine), ...meta, id });
   const updates: UpdateSessionFields = { engineSessions: withLegacySlotMoved(session, engine, { ...cleanEngineSessionRefs(session.engineSessions), [threadSlot(session, engine)]: next }) };
   if (session.engine === engine) updates.engineSessionId = next.id ?? null;

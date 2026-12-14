@@ -10,7 +10,7 @@ const roster = vi.hoisted(() => ({ employee: {} as Record<string, unknown> }));
 
 vi.mock("../../sessions/registry.js", () => ({
   getSession: vi.fn(() => ({ id: "session-1", employee: "side-dev", model: "opus" })),
-  getEngineSessionRef: vi.fn(() => ({ id: "native-1" })),
+  terminalResumeId: vi.fn(() => "native-1"),
 }));
 vi.mock("../org-registry.js", () => ({
   orgRegistry: vi.fn(() => new Map([["side-dev", { name: "side-dev", displayName: "Side Dev", ...roster.employee }]])),

@@ -88,6 +88,29 @@ describe("reading the thread after the session's account changed", () => {
   });
 });
 
+describe("the terminal view after the session's account changed", () => {
+  it("opens the other account's thread, where the operator answers Claude Code's account choice", () => {
+    const s = row({ [OLD]: { id: "t1" } }, "t1");
+    account = NEW;
+    expect(registry.terminalResumeId(registry.getSession(s.id)!)).toBe("t1");
+    const own = row({ [OLD]: { id: "t1" }, [NEW]: { id: "t2" } }, "t1");
+    expect(registry.terminalResumeId(registry.getSession(own.id)!)).toBe("t2");
+  });
+
+  it("does not file the other account's thread as this account's when its SessionStart reports it", () => {
+    const s = row({ [OLD]: { id: "t1", model: "opus" } }, "t1");
+    account = NEW;
+    registry.recordEngineSessionId(s.id, "claude", "t1");
+    const after = registry.getSession(s.id)!;
+    expect(after.engineSessions?.[NEW]?.id).toBeUndefined();
+    expect(after.engineSessions?.[OLD]?.id).toBe("t1");
+    expect(registry.getEngineSessionRef(after, "claude").id).toBeUndefined();
+    // A conversation the operator copied to this login has its own id, and is this account's.
+    registry.recordEngineSessionId(s.id, "claude", "t1-copy");
+    expect(registry.getEngineSessionRef(registry.getSession(s.id)!, "claude").id).toBe("t1-copy");
+  });
+});
+
 describe("switching away after the session's account changed", () => {
   it("does not park the other account's thread under the account it leaves", () => {
     const s = row({ [OLD]: { id: "t1", model: "opus" } }, "t1");
@@ -144,6 +167,42 @@ describe("clearing a dead Claude thread", () => {
 });
 
 describe("the first turn after the session's account changed", () => {
+  it("starts fresh with the session so far even when the terminal was opened first", async () => {
+    const claude = scriptedEngine("claude", [
+      engineResult({ sessionId: "native-1", result: "hello", cost: 0.01, numTurns: 1 }),
+      engineResult({ sessionId: "native-2", result: "answered on the new account", cost: 0.01, numTurns: 1 }),
+    ]);
+    const resumedWith: Array<string | undefined> = [];
+    const prompts: string[] = [];
+    const run = claude.run.bind(claude);
+    claude.run = async (opts: { sessionId?: string; resumeSessionId?: string; prompt?: string }) => {
+      resumedWith.push(opts.resumeSessionId);
+      prompts.push(opts.prompt ?? "");
+      return run(opts);
+    };
+    const manager = new ManagerClass(testConfig(), new Map([["claude", claude]]) as never, "account-change-terminal-boot");
+    const key = `stub:account-change-terminal-${Math.random().toString(16).slice(2)}`;
+    const connector = connectorStub();
+    const employee = { name: EMPLOYEE, engine: "claude", persona: "Account change fixture" };
+    const first = await manager.route(connectorMessage(key, "one"), connector, { employee: employee as never });
+    const id = first!.sessionId;
+
+    account = NEW;
+    // The terminal view opens the old thread; Claude Code's SessionStart{resume} reports it before refusing it.
+    expect(registry.terminalResumeId(registry.getSession(id)!)).toBe("native-1");
+    registry.recordEngineSessionId(id, "claude", "native-1");
+    await manager.route(connectorMessage(key, "two"), connector, { employee: employee as never });
+
+    expect(resumedWith).toEqual([undefined, undefined]);
+    expect(prompts[1]).toContain("USER: one");
+    expect(prompts[1]).toMatch(/CURRENT MESSAGE:\ntwo$/);
+    const session = registry.getSession(id)!;
+    expect(session.engineSessions?.[NEW]?.id).toBe("native-2");
+    expect(session.engineSessions?.[OLD]?.id).toBe("native-1");
+    expect(connector.replies.filter((reply) => reply.includes("could not be resumed"))).toHaveLength(1);
+  });
+
+
   it("starts fresh in one engine start, given the session so far, and says why", async () => {
     const claude = scriptedEngine("claude", [
       engineResult({ sessionId: "native-1", result: "hello", cost: 0.01, numTurns: 1 }),
