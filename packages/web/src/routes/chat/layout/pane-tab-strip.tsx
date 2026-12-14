@@ -171,12 +171,21 @@ function onKeyWhileOwed(event: globalThis.KeyboardEvent) {
   if (event.key !== 'Tab' || !owedFocus) return
   // A second Tab, in either direction, or one after the window: the user is on their own.
   if (owedFocus.tabbed || owedFocus.backed || Date.now() - owedFocus.at > OWED_FOCUS_MS) return dropOwedFocus()
+  // Focus went elsewhere in the gap (a dialog, a menu, the composer by script, a click into another pane): the browser's move.
+  if (!focusInStripOrNowhere(owedFocus.groupId)) return dropOwedFocus()
   event.preventDefault()
   const list = document.querySelector<HTMLElement>(`[data-pane-tab-group="${CSS.escape(owedFocus.groupId)}"]`)
   const control = event.shiftKey ? controlBeforeTabs(list) : controlAfterTabs(list)
   if (control) handKeyboardOn(control)
   // Still unpaid to any strip drawn after it, even where one has paid the tab already.
   owedFocus = event.shiftKey ? { ...owedFocus, backed: true, paid: false } : { ...owedFocus, tabbed: true, paid: false }
+}
+
+/** Whether focus is still where an arrow left it: on a tab of the group's strip, or nowhere (the page body, or an element that went with the strip). */
+function focusInStripOrNowhere(groupId: string): boolean {
+  const active = document.activeElement
+  if (!active || active === document.body || active === document.documentElement || !active.isConnected) return true
+  return active.closest(`[data-pane-tab-group="${CSS.escape(groupId)}"]`) !== null
 }
 
 function oweFocus(groupId: string, tabId: string, from: object) {

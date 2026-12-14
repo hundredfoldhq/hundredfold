@@ -266,6 +266,16 @@ describe('PaneTabStrip', () => {
       expect(document.activeElement).toBe(within(container).getByRole('button', { name: 'Layout' }))
     })
 
+    it.each([false, true])('leaves the browser to move when focus went to another element in the second (a dialog, a menu, the composer; shift %s)', (shiftKey) => {
+      const elsewhere = document.createElement('textarea')
+      page.append(elsewhere)
+      const container = arrowRedraw(<button type="button">Layout</button>)
+      elsewhere.focus()
+      expect(fireEvent.keyDown(elsewhere, { key: 'Tab', shiftKey })).toBe(true)
+      expect(document.activeElement).toBe(elsewhere)
+      expect(document.activeElement).not.toBe(within(container).getByRole('button', { name: 'Layout' }))
+    })
+
     it('leaves the browser to move once the second has gone by', () => {
       const now = Date.now()
       arrowRedraw()
