@@ -5,6 +5,9 @@ const TODO_READY = 'Neutral fixture used for interface captures.'
 
 async function openTodoTab(page, name) {
   await page.getByRole('tab', { name: new RegExp(`^${name}`) }).locator('visible=true').first().click()
+  // The strip scrolls the chosen tab into view, leaving the pointer over a neighbour; move it off so the
+  // picture and the contrast audit see the row at rest, not a hovered tab.
+  await page.mouse.move(0, 0)
   await page.waitForTimeout(500)
 }
 
