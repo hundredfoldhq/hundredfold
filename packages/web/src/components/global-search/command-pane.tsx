@@ -129,7 +129,7 @@ function TodoForm({ verb, workbench }: { verb: Verb; workbench: TodoWorkbench })
         <WorkbenchField
           field="status"
           label="Status"
-          value={status ? <><StatusCircle status={status} size={14} />{STATUS_LABEL[status]}</> : "—"}
+          value={status ? <><StatusCircle status={status} size={14} decorative />{STATUS_LABEL[status]}</> : "—"}
           workbench={workbench}
           primary
         />

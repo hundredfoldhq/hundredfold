@@ -182,7 +182,7 @@ function TodoRow({ todo, main = false, sessionId }: { todo: InspectorTodo; main?
       data-inspector-todo={todo.id}
       className="flex min-h-11 items-start gap-2 rounded-[var(--radius-md)] px-2 py-1.5 text-[var(--text-primary)] no-underline transition-colors hover:bg-[var(--fill-secondary)] md:min-h-0"
     >
-      {known ? <StatusCircle status={todo.status as WorkItemStatusWire} size={14} className="mt-0.5 shrink-0" /> : null}
+      {known ? <StatusCircle status={todo.status as WorkItemStatusWire} size={14} className="mt-0.5 shrink-0" decorative /> : null}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-center gap-1.5">
           <span className="font-[family-name:var(--font-mono)] text-[length:var(--text-caption1)] text-[var(--text-secondary)]">{todo.id}</span>

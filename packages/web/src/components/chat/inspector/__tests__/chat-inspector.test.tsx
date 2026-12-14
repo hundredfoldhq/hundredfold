@@ -93,6 +93,16 @@ describe('the context inspector', () => {
     expect(openTodo).toHaveBeenCalledWith('OPS-9', 'S1')
   })
 
+  it("names each Todo's state once: in the row's words, not again by its disc", async () => {
+    renderInspector()
+    const todos = await section('Todos')
+    const [main, other] = within(todos).getAllByRole('link')
+    expect(within(main).queryAllByRole('img', { name: 'In progress' })).toHaveLength(0)
+    expect(within(main).getAllByText('In progress')).toHaveLength(1)
+    expect(within(other).queryAllByRole('img', { name: 'In review' })).toHaveLength(0)
+    expect(within(other).getAllByText('In review')).toHaveLength(1)
+  })
+
   it('shows the engine, the chooser that switches the model, the fallback and the profile', async () => {
     renderInspector()
     const model = await section('Model')
