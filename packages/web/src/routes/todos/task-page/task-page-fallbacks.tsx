@@ -21,16 +21,18 @@ export function TaskPageSkeleton({ mobile }: { mobile: boolean }) {
         <span className={`h-full w-[116px] rounded-full ${pulse}`} />
         <span className={`h-full w-[84px] rounded-full ${pulse}`} />
       </div>
-      {/* The one tab row, then Overview's document under it. */}
-      <div data-testid="task-tabs-skeleton" className={`mt-5 flex ${mobile ? "h-11" : "h-9"} items-center gap-4`}>
-        {TASK_TABS.map((tab) => (
-          <span key={tab.id} className={`h-3.5 rounded-md ${pulse}`} style={{ width: tab.label.length * 7 + 8 }} />
-        ))}
-      </div>
+      {/* A phone folds the properties into a disclosure here; a narrow pane is not measured yet. */}
+      {mobile && <div className={`mt-3 h-11 w-28 rounded-full ${pulse}`} />}
+      {/* The description, then the one tab row under it. */}
       <div data-testid="task-document-skeleton" className="mt-5 space-y-3">
         <div className={`h-3 w-full rounded-md ${pulse}`} />
         <div className={`h-3 w-[88%] rounded-md ${pulse}`} />
         <div className={`h-3 w-[72%] rounded-md ${pulse}`} />
+      </div>
+      <div data-testid="task-tabs-skeleton" className={`mt-5 flex ${mobile ? "h-11" : "h-9"} items-center gap-4`}>
+        {TASK_TABS.map((tab) => (
+          <span key={tab.id} className={`h-3.5 rounded-md ${pulse}`} style={{ width: tab.label.length * 7 + 8 }} />
+        ))}
       </div>
     </div>
   )

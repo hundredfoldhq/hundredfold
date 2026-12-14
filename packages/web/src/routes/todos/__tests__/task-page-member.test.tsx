@@ -103,7 +103,6 @@ describe("the Todo page for a member", () => {
     expect(screen.queryByTestId("task-composer")).toBeNull()
     await openTaskTab("Files")
     expect(screen.queryByTestId("attachment-add")).toBeNull()
-    await openTaskTab("Overview")
     // Priority is shown as a plain row, not a control that opens a picker.
     expect(screen.getByTestId("rail-priority").closest("button")).toBeNull()
     expect(screen.queryByTestId("task-title-edit")).toBeNull()

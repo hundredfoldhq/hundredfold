@@ -45,7 +45,7 @@ function LinkRow({ item, first }: { item: RowItem; first: boolean }) {
       state={item.state}
       replace
       className={cn(
-        "flex min-h-[52px] flex-wrap items-center gap-3 py-1.5 px-3.5 text-[var(--text-primary)] transition-colors hover:bg-[var(--fill-secondary)] active:bg-[var(--fill-secondary)]",
+        "flex min-h-[52px] flex-wrap items-center gap-3 py-1.5 px-3.5 text-[var(--text-primary)] transition-colors hover:bg-[var(--fill-secondary)] active:bg-[var(--fill-secondary)] focus-visible:outline-offset-[-2px]",
         !first && "border-t border-[var(--separator)]",
       )}
     >

@@ -14,8 +14,8 @@ vi.mock('@/components/cli-terminal', () => ({
     return <div data-testid="output" data-session={sessionId} />
   }),
 }))
-vi.mock('@/components/consoles/console-details', () => ({
-  ConsoleDetails: ({ sessionId }: { sessionId: string }) => <dl data-testid="details" data-session={sessionId} />,
+vi.mock('@/components/consoles/console-inspector', () => ({
+  PhoneConsoleInspector: ({ sessionId }: { sessionId: string }) => <button type="button" data-testid="context-line" data-session={sessionId}>Context</button>,
 }))
 
 import { PhoneConsole, ctrlChar, keyRowInput } from '../phone-console'
@@ -38,10 +38,14 @@ beforeEach(() => {
 })
 
 describe('the phone console', () => {
-  it('has the details, the output and the input, and no back of its own: the page header holds the one back', async () => {
+  it('has the output, its context line under it and the input, and no back of its own: the page header holds the one back', async () => {
     renderPhone()
     expect(screen.queryByRole('button', { name: /^Back/ })).toBeNull()
-    expect(screen.getByTestId('details').getAttribute('data-session')).toBe('term-1')
+    const contextLine = screen.getByTestId('context-line')
+    expect(contextLine.getAttribute('data-session')).toBe('term-1')
+    // The details are not drawn above the output: the line sits between the output and the command line, as a chat's sits above its composer.
+    expect(contextLine.compareDocumentPosition(await screen.findByTestId('output')) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+    expect(contextLine.compareDocumentPosition(line()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect((await screen.findByTestId('output')).getAttribute('data-session')).toBe('term-1')
     expect(line()).toBeTruthy()
   })

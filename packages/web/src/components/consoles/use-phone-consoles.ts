@@ -1,10 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { CONSOLES_SECTION } from "@/components/shell/shell-section"
 import { isTerminalSession } from "@/lib/terminal-session"
+import type { SessionDeleteOptions } from "@/components/chat/pane-session-actions"
 
 /** The history state of an address that asks the workspace for its consoles list: More's Consoles row, and the
  *  rail's Consoles item on a page outside the workspace. */
 export const CONSOLES_LIST_STATE = { section: CONSOLES_SECTION } as const
+
+/**
+ * A console deleted from the phone's consoles list: the page's own delete, with what the list says of it, and then the
+ * list stays the consoles list. The delete of the page's own console with no chat to fall back to leaves a bare
+ * address, which on its own asks for the chat list.
+ */
+export function useDeleteFromPhoneConsoles(
+  deleteSession: (sessionId: string, options: SessionDeleteOptions) => Promise<void>,
+  navigate: (to: string, options: { replace: boolean; state: unknown }) => void,
+): (sessionId: string, options: SessionDeleteOptions) => Promise<void> {
+  return useCallback(async (sessionId, options) => {
+    await deleteSession(sessionId, options)
+    if (window.location.pathname === "/" && !window.location.search) navigate("/", { replace: true, state: CONSOLES_LIST_STATE })
+  }, [deleteSession, navigate])
+}
 
 export function consolesAsked(state: unknown): boolean {
   return (state as { section?: unknown } | null)?.section === CONSOLES_SECTION

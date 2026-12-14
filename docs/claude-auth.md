@@ -64,8 +64,12 @@ Two consequences shape everything below:
    A named profile's failure is recorded under its own account,
    `claude:<profile key>`, and moves nothing else.
 5. **Warn ahead of the predictable expiry.** The 15-minute engine-health tick
-   checks `refreshTokenExpiresAt` and sends one warning 48 hours before it — the
-   only credential expiry that is both foreseeable from the file and fatal.
+   reads every Claude login the gateway knows, not only the default profile's:
+   each named local profile and declared account, and each remote account over
+   SSH. It sends one warning 48 hours before a login's refresh token expires,
+   naming the profile and host, and one message if it has already passed. A new
+   login moves the expiry, which re-arms the warning for the next one. This is
+   part of the all-engines login watch: see [`engine-logins.md`](engine-logins.md).
 6. **Read each account's limits without touching its login.** The Limits page
    reads every Claude account with its own access token: the default account's
    as before, a named profile's from its own Keychain item or
@@ -112,7 +116,7 @@ notifications:
 | `paused` | A usage limit parked a session, or its host was not ready when the limit lifted. |
 | `stopped` | A limit wait timed out, a prepaid balance ran dry, or the host never came back. |
 | `resumed` | A limit cleared and the session continued, or it returned to its own account or target. |
-| `claudeAuth` | A Claude login outage, its recovery, and the expiry warning. |
+| `claudeAuth` | A login outage or expiry warning for any engine (Claude's also sends its recovery). |
 | `remoteHost` | A remote host waking, coming up, or staying unavailable (`remote.notifyWake` still governs the wake notices). |
 | `mcpAttach` | The hundredfold toolset is detached because the boot smoke test keeps failing, and its recovery. |
 

@@ -12,9 +12,9 @@ import type { HundredfoldConfig } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
 import { collectEngineLimits } from "../shared/engine-limits.js";
 import { readEngineHealth } from "../shared/engine-health.js";
-import { engineAvailable } from "../shared/models.js";
 import { onLateOpencodeDetails } from "../shared/opencode-catalogue.js";
-import { checkClaudeRefreshExpiry, observeClaudeCredentialsValid } from "../sessions/claude-auth-watch.js";
+import { observeClaudeCredentialsValid } from "../sessions/claude-auth-watch.js";
+import { checkEngineLogins } from "../sessions/login-watch.js";
 import {
   refreshAntigravityModels,
   refreshClaudeModels,
@@ -67,9 +67,9 @@ export function startBackgroundRefreshes(getConfig: () => HundredfoldConfig, emi
   // health store, so this needs no persistence of its own — it only makes the
   // reading exist before a session burns a turn discovering it.
   const refreshEngineHealth = (): void => {
-    // The one credential expiry that is predictable and fatal: the refresh
-    // token's. Announced once, well ahead, on this same cadence.
-    if (engineAvailable(getConfig(), "claude")) checkClaudeRefreshExpiry();
+    // Every engine's login, on every profile, account and host: a stated expiry is
+    // announced once, well ahead, and a refused or unusable login once per outage.
+    void checkEngineLogins(getConfig());
     void collectEngineLimits(getConfig())
       .then(() => {
         const unhealthy = Object.entries(readEngineHealth())

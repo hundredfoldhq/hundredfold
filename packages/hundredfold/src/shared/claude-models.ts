@@ -257,7 +257,7 @@ function tokenFromCredentialsFile(configDir: string): string | undefined {
   }
 }
 
-function readMacosKeychainCredentials(service: string = CLAUDE_KEYCHAIN_SERVICE): Promise<string | undefined> {
+export function readMacosKeychainCredentials(service: string = CLAUDE_KEYCHAIN_SERVICE): Promise<string | undefined> {
   return new Promise((resolve) => {
     execFile(
       "security",

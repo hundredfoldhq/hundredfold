@@ -247,6 +247,7 @@ export function CommentsSection({
   detail,
   byName,
   mobile,
+  barHidden = false,
   isDark = true,
   announce,
   visibleToMembers = false,
@@ -255,6 +256,8 @@ export function CommentsSection({
   detail: WorkItemDetailWire
   byName: Map<string, Employee>
   mobile: boolean
+  /** The phone's fixed composer is out of the way, its draft kept. */
+  barHidden?: boolean
   isDark?: boolean
   announce: (message: string) => void
   /** The board has members: what is written here is read by them. */
@@ -493,6 +496,7 @@ export function CommentsSection({
   const mobileBar = (
     <div
       data-testid="task-composer-mobile"
+      hidden={barHidden}
       className="fixed inset-x-0 bottom-0 z-20 px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-2.5"
       style={{
         background: "linear-gradient(to bottom, transparent, var(--bg) 18%)",

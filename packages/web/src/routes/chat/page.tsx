@@ -46,11 +46,13 @@ import { useEmptyWorkspace } from './use-empty-workspace'
 import { EmptyWorkspace } from '@/components/chat/empty-workspace'
 import { toggleWorkspaceSidebar, useWorkspaceSection } from './use-workspace-section'
 import { ConsolesSidebar } from '@/components/consoles/consoles-sidebar'
-import { usePhoneConsoles } from '@/components/consoles/use-phone-consoles'
+import { useDeleteFromPhoneConsoles, usePhoneConsoles } from '@/components/consoles/use-phone-consoles'
 import { focusedTab } from './layout/route-tab'
 import { useDropGonePluginTabs } from './use-gone-plugin-tabs'
 import { CHATS_SECTION, ShellSectionProvider } from '@/components/shell/shell-section'
 import { TabHostContext, TabStateContext } from '@/components/shell/tabs/tab-state'
+import { LayoutTabActionsContext } from '@/components/chat/pane-tabs-context'
+import { routeAfterClose, useLayoutTabActionsOf } from './layout/pane-tabs-provider'
 import { LayoutOpenProviders, type OpenFile } from '@/components/chat/file-open-context'
 import { desktopTabBindings } from './desktop-tab-shortcuts'
 import { useEmployeeDeepLink, useNewChatTabHandlers, useNewChatTabOpener, sessionListFailed, useViewOpenIntent, useViewTabOpener, useSubagentTabOpener, useTodoBoardTabPinner, useTodoTabOpener } from './use-layout-tab-openers'
@@ -178,17 +180,14 @@ function ChatPage() {
   const setListOpenFromDrag = useCallback((next: boolean) => {
     setListOpen((prev) => { if (prev === next) return prev; persistListOpen(next); return next })
   }, [persistListOpen])
-  // The rail's section (plan D10): the chat list shows for Chats alone; a page section has no sidebar.
+  // The rail's section (plan D10): the chat list shows for Chats, the consoles list for Consoles; a page is no section.
   const showChatList = useCallback(() => setListOpenFromDrag(true), [setListOpenFromDrag])
   const shellSection = useWorkspaceSection(location, workingSet.split.layout, showChatList)
   useDropGonePluginTabs(workingSet.split.layout, workingSet.split.close)
   const focusedTabId = focusedTab(workingSet.split.layout)?.tabId ?? null
   const tabHost = useMemo(() => ({ focusedTabId, setTabState: workingSet.setTabState }), [focusedTabId, workingSet.setTabState])
   const chatsSection = shellSection.section === CHATS_SECTION
-  const { pick: pickSection } = shellSection
-  // The edge dragged open, from a page section, is the way back to Chats too.
-  const openListFromEdge = useCallback((next: boolean) => { if (next && !chatsSection) pickSection(CHATS_SECTION); else setListOpenFromDrag(next) }, [chatsSection, pickSection, setListOpenFromDrag])
-  // The ribbon's list toggle, from a page section, is the way back to Chats.
+  // The ribbon's toggle folds the sidebar the section shows.
   const toggleSidebar = useCallback(() => toggleWorkspaceSidebar(shellSection, toggleList), [shellSection, toggleList])
   const sessionScrollRef = useRef(new Map<string, number>())
   // Beside the number, never instead of it: an unwindowed transcript restores exactly by `scrollTop`.
@@ -566,6 +565,8 @@ function ChatPage() {
     [selectedId, handleSelect]
   )
 
+  const splitLayout = workingSet.split.layout
+  const routeAfterTabClose = useCallback((sessionId: string) => routeAfterClose(splitLayout, sessionId), [splitLayout])
   // Delete/archive own the atomic fallback navigation and working-set cleanup.
   const {
     deleteSession: handleDeleteSession,
@@ -577,6 +578,7 @@ function ChatPage() {
     pendingNavRef,
     sidebarOrderRef,
     sessionRows: sessionsQuery.data,
+    routeAfterClose: routeAfterTabClose,
     tabs: chatTabs,
     navigate,
     selectSession: handleSelect,
@@ -982,6 +984,10 @@ function ChatPage() {
     selectChat: selectPhoneChat, setKeptChat, markNoChat, leaveRoute, showPane: showPhonePane,
     sessions: sessionsQuery.data, subscribe, onCloseAll: closeAllWorkspace,
   })
+  // A tab's actions for what names it from outside the panes (the consoles list's menu): its rename and its pin.
+  // A list row closes no tab, so none is offered.
+  const layoutTabActions = useLayoutTabActionsOf(workingSet.split)
+  const deleteFromPhoneConsoles = useDeleteFromPhoneConsoles(handleDeleteSession, navigate)
   // The phone's list view holds the chat list or, asked for by More's Consoles, the consoles list; a console's back returns to it.
   const phoneConsoles = usePhoneConsoles({ mobile: viewport.mobile, onList: onMobileList, location, navigationType, frontId: phone.frontId, sessions: sessionsQuery.data, showList: showPhoneList, showPane: showPhonePane })
   // The tab in front is no chat (a page, the Todos board, a file): its title is the tab's, and no chat's header actions apply.
@@ -1056,6 +1062,7 @@ function ChatPage() {
     <ShellSectionProvider value={shellSection}>
     <TabStateContext.Provider value={workingSet.split.layout.tabState}>
     <TabHostContext.Provider value={tabHost}>
+    <LayoutTabActionsContext.Provider value={layoutTabActions}>
     {/* On a phone any tab in front that is no chat takes the bar's Chat link: the link shows the chat list. */}
     <NavSurfaceProvider surface={(viewport.mobile ? frontIsDoc && !onMobileList : todosFocused) ? 'todos' : 'chat'} onShowChat={showChat}>
     <PageLayout chromeless>
@@ -1067,7 +1074,7 @@ function ChatPage() {
             The sibling thread therefore owns the remaining width throughout. */}
         {!viewport.mobile && <div className="group/sidebar hidden h-full shrink-0 lg:flex">
           <NavRibbon listOpen={listOpen && chatsSection} onToggleList={toggleSidebar} />
-          <SidebarColumn open={listOpen && chatsSection} viewport={viewport} onOpenChange={openListFromEdge} onOpenBeside={gridAdd.addPane}>
+          <SidebarColumn open={listOpen && chatsSection} viewport={viewport} onOpenChange={setListOpenFromDrag} onOpenBeside={gridAdd.addPane} onDeleteConsole={handleDeleteSession}>
             <ChatSidebar
               selectedId={selectedId}
               onSelect={handleOpenChat}
@@ -1136,7 +1143,7 @@ function ChatPage() {
                 onSessionsRemoved={handleSessionsRemoved}
               />
             </div>
-            {phoneConsoles.shown && <ConsolesSidebar phone />}
+            {phoneConsoles.shown && <ConsolesSidebar phone onDelete={(sessionId, options) => { void deleteFromPhoneConsoles(sessionId, options) }} />}
           </div>}
 
           <div
@@ -1236,6 +1243,7 @@ function ChatPage() {
       `}</style>
     </PageLayout>
     </NavSurfaceProvider>
+    </LayoutTabActionsContext.Provider>
     </TabHostContext.Provider>
     </TabStateContext.Provider>
     </ShellSectionProvider>

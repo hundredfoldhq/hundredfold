@@ -14,7 +14,7 @@ import { engineInstalledWhereRun } from "../availability-registry.js";
 import type { EngineSessionRef, ResolvedMcpConfig, Session } from "../../shared/types.js";
 import { buildContext, buildPlatformContextSnapshot, runtimeSessionSource, type BuildContextOptions } from "../context.js";
 import { resolveEngineRunMcp } from "../engine-run-mcp.js";
-import { getEngineSessionRef, getMessages } from "../registry.js";
+import { claudeThreadOnAnotherAccount, getEngineSessionRef, getMessages } from "../registry.js";
 import { openTurnMessages } from "../queue-item-registry.js";
 import { isRemoteMcpSession } from "../remote-mcp-session.js";
 import { isTerminalSession, TERMINAL_REFUSES_MESSAGES } from "../../terminals/session.js";
@@ -143,12 +143,8 @@ export function preflightTurn(input: TurnInput): TurnPreflight {
   const engineName = session.engine;
   const resumeRef = getEngineSessionRef(session, engineName);
   const compaction = isCompactCommand(input.prompt);
-  // `/compact` never reaches an engine that cannot compact: sent as text it is
-  // just a message the model answers. Declined, not failed — nothing went wrong.
-  const compactRefusal = compaction
-    ? compactCommandRefusal(engineName, opencodeMode(input.config.engines.opencode), Boolean(resumeRef.id))
-    : undefined;
-  if (compactRefusal) return { ok: false, error: compactRefusal, declined: true };
+  const declined = commandRefusal(input, engineName, compaction, Boolean(resumeRef.id));
+  if (declined) return { ok: false, error: declined, declined: true };
   const { mcpConfigPath, resolvedMcp } = resolveEngineRunMcp({
     config: input.config,
     employee: input.employee,
@@ -173,8 +169,7 @@ export function preflightTurn(input: TurnInput): TurnPreflight {
     engineConfig,
     effortLevel,
     model: session.model ?? engineConfig.model,
-    resumeSessionId: resumeRef.id ?? undefined,
-    resumeNativeId: resumeRef.id,
+    ...resumeFields(session, resumeRef),
     mcpConfigPath,
     resolvedMcp,
     runtimeSource,
@@ -184,6 +179,36 @@ export function preflightTurn(input: TurnInput): TurnPreflight {
     compaction,
     prepareContext: contextPreparer(baseContextOptions, resumeRef, rawCommand),
   };
+}
+
+/**
+ * What the turn resumes, or, when the session's Claude account has no conversation of its own and the mirror names
+ * another account's thread, that thread, so the runner starts a fresh conversation in its place. (An engine command
+ * in that state never gets here: `commandRefusal` declines it.)
+ */
+function resumeFields(session: Session, resumeRef: EngineSessionRef): Pick<TurnPlan, "resumeSessionId" | "resumeNativeId" | "threadOnAnotherAccount"> {
+  return {
+    resumeSessionId: resumeRef.id ?? undefined,
+    resumeNativeId: resumeRef.id,
+    threadOnAnotherAccount: resumeRef.id ? undefined : claudeThreadOnAnotherAccount(session),
+  };
+}
+
+/**
+ * An engine command the turn answers itself instead of sending. Declined, not failed: nothing went wrong.
+ * - `/compact` never reaches an engine that cannot compact (sent as text it is just a message the model answers).
+ * - Any other engine command is sent as written, so it cannot carry the session's history. Run while the session's
+ *   Claude account has no conversation of its own yet (it changed, and the thread is another account's), it would
+ *   open an empty conversation that gets filed as this account's, and the next message would carry on there
+ *   without the history. The first ordinary message starts this account's conversation with it instead.
+ */
+function commandRefusal(input: TurnInput, engineName: string, compaction: boolean, resuming: boolean): string | undefined {
+  if (compaction) return compactCommandRefusal(engineName, opencodeMode(input.config.engines.opencode), resuming);
+  if (resuming || !isRawEngineCommand(engineName, input.prompt) || !claudeThreadOnAnotherAccount(input.session)) return undefined;
+  const command = input.prompt.trim().split(/\s+/)[0];
+  return `\`${command}\` was not run: this session now signs in to another Claude account than the one its conversation was started on, `
+    + "and has no conversation on this account yet. Send a message first: it starts one, given this chat's recent messages, "
+    + `and \`${command}\` works after that. Nothing was sent to the model.`;
 }
 
 /** The plan's pause fields: the notice the turn carries and the pause it was made from. */

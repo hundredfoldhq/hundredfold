@@ -9,6 +9,8 @@ import {
 import { registerAccountRoster, registerRemoteAccountReader } from "../shared/engine-limits-accounts.js";
 import { claudeJsonPath } from "../shared/home.js";
 import { remoteAccountReader } from "../engines/remote-account-usage.js";
+import { remoteLoginReader } from "../engines/remote-logins.js";
+import { registerRemoteLoginReader } from "../shared/engine-logins.js";
 import { logger } from "../shared/logger.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import type { HundredfoldConfig } from "../shared/types.js";
@@ -39,6 +41,7 @@ export function bootClaudeProfiles(getConfig: () => HundredfoldConfig): void {
   registerRemoteAccountDefaults(() => getConfig().remote);
   registerAccountRoster(() => orgRegistry().values());
   registerRemoteAccountReader(remoteAccountReader);
+  registerRemoteLoginReader(remoteLoginReader);
   registerEmployeeAccountResolver((name) => {
     const employee = orgRegistry().get(name);
     return employee ? accountForEmployee(employee, "claude") : undefined;
