@@ -145,25 +145,31 @@ function useStripDrop(listRef: RefObject<HTMLElement | null>, handlers: DropHand
  * took the key is then gone before the keyboard can land. A strip of the same group drawn after it takes the focus
  * over. A pointer press anywhere, a click on a tab, or a second going by drops what is owed.
  */
-let owedFocus: { groupId: string; tabId: string; from: object; at: number } | null = null
+let owedFocus: { groupId: string; tabId: string; from: object; at: number; tabbed: boolean } | null = null
 const OWED_FOCUS_MS = 1000
 
 function dropOwedFocus() {
   owedFocus = null
   window.removeEventListener('pointerdown', dropOwedFocus, true)
-  window.removeEventListener('keydown', dropOwedFocusOnTab, true)
+  window.removeEventListener('keydown', onKeyWhileOwed, true)
 }
 
-/** Tab leaves the strip, so focus owed to it is owed no more: the browser's move is the user's last word. */
-function dropOwedFocusOnTab(event: globalThis.KeyboardEvent) {
-  if (event.key === 'Tab') dropOwedFocus()
+/**
+ * Tab pressed while focus is owed: the browser's own move is the user's last word, so the tab is no longer owed.
+ * That move may have landed on a control of the strip that is about to be replaced (its layout menu, after the
+ * tabs), which the replacement then destroys: the strip drawn after the move puts the focus on the same control
+ * of its own (see payOwedFocus). Any other key, or a second Tab, ends it.
+ */
+function onKeyWhileOwed(event: globalThis.KeyboardEvent) {
+  if (event.key !== 'Tab' || !owedFocus || owedFocus.tabbed) return dropOwedFocus()
+  owedFocus = { ...owedFocus, tabbed: true }
 }
 
 function oweFocus(groupId: string, tabId: string, from: object) {
-  owedFocus = { groupId, tabId, from, at: Date.now() }
+  owedFocus = { groupId, tabId, from, at: Date.now(), tabbed: false }
   window.addEventListener('pointerdown', dropOwedFocus, true)
   // Capture, before the browser's own Tab move and before any handler of the strip that is about to be replaced.
-  window.addEventListener('keydown', dropOwedFocusOnTab, true)
+  window.addEventListener('keydown', onKeyWhileOwed, true)
 }
 
 /** Whether focus is somewhere other than the strip and the page body: it left the strip, and a deferred move must not take it back. */
@@ -172,11 +178,25 @@ function focusLeftStrip(list: HTMLElement | null): boolean {
   return Boolean(list && active && active !== document.body && !list.contains(active))
 }
 
+const TABBABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+
+/** The first control after the strip's tabs, which is where a Tab from the tabs goes. */
+function controlAfterTabs(list: HTMLElement | null): HTMLElement | null {
+  const strip = list?.parentElement
+  if (!list || !strip) return null
+  return Array.from(strip.querySelectorAll<HTMLElement>(TABBABLE)).find((node) => !list.contains(node) && node.tabIndex >= 0 && node.getAttribute('aria-hidden') !== 'true') ?? null
+}
+
 /** Pays focus owed to this strip's group: a strip other than the one that owed it is the one drawn after the move. */
 function payOwedFocus(groupId: string, list: HTMLElement | null, self: object) {
   const owed = owedFocus
   if (!owed || owed.groupId !== groupId || owed.from === self) return
   if (Date.now() - owed.at > OWED_FOCUS_MS) return dropOwedFocus()
+  if (owed.tabbed) {
+    // Tab left the strip that is gone: focus is on the page body only if the control it reached went with the strip.
+    if (document.activeElement === document.body) controlAfterTabs(list)?.focus()
+    return dropOwedFocus()
+  }
   const node = tabNodes(list).find((tab) => tab.dataset.paneTabId === owed.tabId)
   if (!node) return
   if (!focusLeftStrip(list)) node.focus()
@@ -416,7 +436,6 @@ function handleTabKey(
   { tabs, onActivate, onClose, onReorder }: PaneTabStripProps,
   setFocusId: (tabId: string) => void,
 ): void {
-  if (event.key === 'Tab') return dropOwedFocus()
   const action = tabKeyAction(event.key, index, tabs.length, event.altKey)
   if (!action) return
   // Handled here and nowhere else: Delete and Backspace are also the app's delete-session keys, which

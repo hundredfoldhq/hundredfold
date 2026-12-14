@@ -177,6 +177,32 @@ describe('PaneTabStrip', () => {
     next.remove()
   })
 
+  // The browser's Tab from the tabs lands on the strip's next control (its layout menu); the replacement strip then
+  // destroys that control. Focus must go on to the same control of the new strip, not fall to the page body.
+  it('puts the focus on the next control of the strip drawn after the move when Tab reached the one it replaced', () => {
+    const menu = <button type="button">Layout</button>
+    const first = setup({ activeId: 'a', focused: true, layoutMenu: menu })
+    fireEvent.keyDown(first.tab('a'), { key: 'ArrowRight' })
+    fireEvent.keyDown(first.tab('b'), { key: 'Tab' })
+    const reached = screen.getByRole('button', { name: 'Layout' })
+    reached.focus()
+    first.unmount()
+    expect(document.activeElement).toBe(document.body)
+    const { container } = render(<PaneTabStrip groupId="g1" tabs={TABS} activeId="b" focused layoutMenu={menu} onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onMoveIn={vi.fn()} />)
+    expect(document.activeElement).toBe(within(container).getByRole('button', { name: 'Layout' }))
+  })
+
+  it('leaves the page body alone when something other than Tab followed the arrow', () => {
+    const menu = <button type="button">Layout</button>
+    const first = setup({ activeId: 'a', focused: true, layoutMenu: menu })
+    fireEvent.keyDown(first.tab('a'), { key: 'ArrowRight' })
+    fireEvent.keyDown(first.tab('b'), { key: 'Escape' })
+    first.unmount()
+    const { container } = render(<PaneTabStrip groupId="g1" tabs={TABS} activeId="b" focused layoutMenu={menu} onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onMoveIn={vi.fn()} />)
+    expect(document.activeElement).toBe(document.body)
+    expect(within(container).getByRole('button', { name: 'Layout' })).toBeTruthy()
+  })
+
   it('does not pull focus back into the strip once it has left for another element', () => {
     const outside = document.createElement('input')
     document.body.appendChild(outside)
