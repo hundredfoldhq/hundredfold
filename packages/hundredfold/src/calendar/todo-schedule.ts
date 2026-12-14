@@ -1,7 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import type { WorkItem } from "../work-items/store.js";
-import { readDateOnly } from "./precision.js";
+import { dateOnlyFields, readDateOnly } from "./precision.js";
 import { ownsSchedule } from "./store.js";
 
 /** `todo_schedule`: a Todo's scheduling fields, held beside it. */
@@ -78,7 +78,6 @@ export function remainingMinutes(fields: Pick<ScheduleFields, "estimateMin" | "p
 export function scheduleView(db: DatabaseType, item: WorkItem) {
   const fields = readScheduleFields(db, item.id);
   const owner = scheduleOwnerOf(fields, item);
-  const dateOnly = readDateOnly(db, item.id);
   return {
     todoId: item.id,
     owner,
@@ -96,8 +95,7 @@ export function scheduleView(db: DatabaseType, item: WorkItem) {
     fixedStart: fields.fixedStart,
     fixedDurationMin: fields.fixedDurationMin,
     seriesId: fields.seriesId,
-    dueDateOnly: item.dueAt !== null && dateOnly.due,
-    startDateOnly: item.startAt !== null && dateOnly.start,
+    ...dateOnlyFields(item, readDateOnly(db, item.id)),
     // The placer computes these; until it runs a Todo has no state.
     deadlineState: null as string | null,
     riskReason: null as string | null,

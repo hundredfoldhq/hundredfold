@@ -84,6 +84,7 @@ export async function patchSchedule(ctx: MemberRouteContext): Promise<void> {
     person: true,
     zone: (owner) => entryTimeZone(db, ctx.deps.getConfig(), caller, owner),
     mayChooseOwner: (owner) => resolveCalendarOwner(caller, owner).ok,
+    self: memberIdentity(ctx.principal.userId),
     // Read again with the write: the role may have been withdrawn, or the Todo moved, since the request was routed.
     refuse: (item): Refusal | undefined => {
       const board = boardOfTodo(item);

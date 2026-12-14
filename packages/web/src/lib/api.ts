@@ -416,6 +416,9 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   depth?: number
   dueAt?: string | null
   startAt?: string | null
+  /** Whether each date names a whole day rather than a time; false without the date. Read-only; older gateways omit them. */
+  dueDateOnly?: boolean
+  startDateOnly?: boolean
   /** Board wire data (optional: older gateways omit them). `blocked` is true
    *  while an incoming `blocks` relation originates from an open Todo; `kept`
    *  is true while the Todo sits on the operator's Home board. */
@@ -477,6 +480,9 @@ export interface WorkItemFullWire {
   depth?: number
   dueAt?: string | null
   startAt?: string | null
+  /** As on the compact row. */
+  dueDateOnly?: boolean
+  startDateOnly?: boolean
   /** On tree nodes and the detail payload; optional: older gateways omit it. */
   reviewAddressee?: ReviewAddresseeWire
   /** A board member's read only: the Todo left the board they filed it on and they read it as its creator. Never says where it went. */
