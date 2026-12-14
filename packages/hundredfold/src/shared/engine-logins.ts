@@ -9,7 +9,7 @@ import { activeClaudeAuthOutage, CLAUDE_REFRESH_EXPIRY_WARNING_MS, LOCAL_CLAUDE_
 import { claudeKeychainService, type ClaudeProfile } from "./claude-profile.js";
 import { readEngineHealth, type EngineHealthReading } from "./engine-health.js";
 import { DEFAULT_CLAUDE_ACCOUNT } from "./engine-account.js";
-import { rosterClaudeAccounts, rosterEmployees, type ClaudeAccountInfo } from "./engine-limits-accounts.js";
+import { rosterClaudeAccounts, rosterEmployees, type ClaudeAccountInfo, type RemoteReadOptions } from "./engine-limits-accounts.js";
 import { opencodeDatabasePath } from "./opencode-subscription.js";
 import { isRemoteTarget, sshDestination } from "./remote-target.js";
 import type { Employee, HundredfoldConfig } from "./types.js";
@@ -55,6 +55,8 @@ export interface EngineLogin {
   expiresAt?: string;
   /** ISO. When this reading was taken. */
   checkedAt: string;
+  /** Set by the gateway's limits feed when this row is not current: fixed copy saying why. */
+  outOfDate?: string;
   /** One plain sentence: what the reading says, and for an unknown, why. */
   detail: string;
   /** How to renew it, phrased for the host it must run on. */
@@ -371,7 +373,7 @@ export interface RemoteLoginFacts {
 }
 
 /** Reads the remote hosts' logins; registered at boot because the shared layer cannot reach ssh. */
-export type RemoteLoginReader = (request: RemoteLoginRequest) => Promise<RemoteLoginFacts | "pending" | undefined>;
+export type RemoteLoginReader = (request: RemoteLoginRequest, opts?: RemoteReadOptions) => Promise<RemoteLoginFacts | "pending" | undefined>;
 
 let remoteReader: RemoteLoginReader | undefined;
 
@@ -402,6 +404,8 @@ export interface CollectEngineLoginsOptions {
   employees?: Employee[];
   claudeAccounts?: ClaudeAccountInfo[];
   env?: NodeJS.ProcessEnv;
+  /** How remote hosts are read; see {@link RemoteReadOptions}. */
+  remoteRead?: RemoteReadOptions;
 }
 
 interface Collection {
@@ -468,11 +472,11 @@ function remoteRequests(c: Pick<Collection, "config" | "employees" | "claudeAcco
   return [...requests.values()];
 }
 
-async function readRemoteHosts(requests: RemoteLoginRequest[]): Promise<Collection["remote"]> {
+async function readRemoteHosts(requests: RemoteLoginRequest[], opts?: RemoteReadOptions): Promise<Collection["remote"]> {
   const facts: Collection["remote"] = new Map();
   await Promise.all(requests.map(async (request) => {
     try {
-      facts.set(request.destination, remoteReader ? await remoteReader(request) : undefined);
+      facts.set(request.destination, remoteReader ? await remoteReader(request, opts) : undefined);
     } catch {
       facts.set(request.destination, undefined);
     }
@@ -545,7 +549,7 @@ export async function collectEngineLogins(
   };
   const c: Collection = {
     now, env: options.env ?? env, health: options.health ?? readEngineHealth(now), local: hostName(), ...partial,
-    remote: await readRemoteHosts(remoteRequests(partial, engines)),
+    remote: await readRemoteHosts(remoteRequests(partial, engines), options.remoteRead),
   };
   const perEngine = await Promise.all(engines.map((engine) => loginsOf(c, engine)));
   return perEngine.flat();
