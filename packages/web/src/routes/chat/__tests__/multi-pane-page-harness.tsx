@@ -39,6 +39,7 @@ const apiMocks = vi.hoisted(() => ({
     perGroup: {},
   })),
   getPins: vi.fn(async () => ({ pins: [] })),
+  getPinnedSessions: vi.fn(async (): Promise<Record<string, unknown>[]> => []),
   searchSessions: vi.fn(async (query: string) => sessionIds
     .filter((id) => `Title ${id}`.toLowerCase().includes(query.toLowerCase()))
     .map((id) => ({ id, title: `Title ${id}`, status: 'idle' }))),

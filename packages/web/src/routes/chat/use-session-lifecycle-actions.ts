@@ -7,7 +7,6 @@ import { pickDeleteFallbackId } from '@/components/chat/session-delete-fallback'
 import { removeFromSessionsCache, useArchiveSession, useDeleteSession, useUnarchiveSession } from '@/hooks/use-sessions'
 import type { useChatTabs } from '@/hooks/use-chat-tabs'
 import { clearIntermediateMessages } from '@/lib/conversations'
-import { isTerminalSession } from '@/lib/terminal-session'
 import { queryKeys } from '@/lib/query-keys'
 
 type SelectSession = (id: string, options?: { replace?: boolean; navigateMobile?: boolean }) => void
@@ -17,7 +16,9 @@ interface LifecycleOptions {
   selectedIdRef: RefObject<string | null>
   pendingNavRef: RefObject<string | null | undefined>
   sidebarOrderRef: RefObject<SidebarOrder>
-  sessionRows: Array<{ id?: unknown; engine?: unknown; source?: unknown }> | undefined
+  sessionRows: Array<{ id?: unknown }> | undefined
+  /** Whether a session is a console, however far down the list it is (`useIsConsole`). */
+  isConsole?: (sessionId: string) => boolean
   /** The chat the route moves to once a session's tab closes (empty when none): where a console falls back to. */
   routeAfterClose?: (sessionId: string) => string
   tabs: Tabs
@@ -115,20 +116,18 @@ export function useSessionLifecycleActions(options: LifecycleOptions) {
   const closeTab = useCallback((id: string) => {
     closeTabBySessionId(id)
   }, [closeTabBySessionId])
-  const { sessionRows, sidebarOrderRef, routeAfterClose } = options
+  const { sessionRows, sidebarOrderRef, routeAfterClose, isConsole } = options
   // A console is in no chat list, so it has no neighbour there: the tab that takes its tab's place takes over, as
-  // when its tab closes, never the newest session of any kind. The caller says when it is one (`console`), as a
-  // console beyond the loaded page has no row here; without a word, its row decides.
+  // when its tab closes, never the newest session of any kind. A caller that knows says which it is (`console`);
+  // without a word, the page's `isConsole` decides.
   const fallbackFor = useCallback((id: string, knownConsole?: boolean) => {
-    const row = (sessionRows ?? []).find((session) => session.id === id)
-    const isConsole = knownConsole ?? Boolean(row && isTerminalSession(row))
-    if (routeAfterClose && isConsole) return routeAfterClose(id) || null
+    if (routeAfterClose && (knownConsole ?? isConsole?.(id))) return routeAfterClose(id) || null
     return pickDeleteFallbackId(
       sidebarOrderRef.current.sessionIds,
       (sessionRows ?? []).map((session) => String(session.id ?? '')),
       id,
     )
-  }, [routeAfterClose, sessionRows, sidebarOrderRef])
+  }, [isConsole, routeAfterClose, sessionRows, sidebarOrderRef])
   const deleteSession = useDeleteAction(options, closeTab, fallbackFor)
   const archiveSession = useArchiveAction(options, closeTab, fallbackFor)
   const closeArchivedSession = useArchivedByGateway(options, closeTab, fallbackFor)
