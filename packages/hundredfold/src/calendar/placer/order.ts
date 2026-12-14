@@ -6,7 +6,7 @@
 import { ceilGrid, floorGrid, GRID_MIN, type Calendar, type Hours } from "./free.js"
 import { insert, subtract, within, type Span } from "./intervals.js"
 import type { PlacerDate, PlacerTodo } from "./types.js"
-import { addDays, toMin } from "./zone.js"
+import { addDays, toMin } from "../time.js"
 
 /** A Todo with its times resolved against the owner's zone. */
 export interface Job {
