@@ -318,7 +318,7 @@ function useTabOpeners(
   }, [hydrated, project, shown])
   const openTodosTab = useTodosTabOpener(hydrated, project, setLayout)
   /** A Todo's sub-board, opened and pinned as a tab. */
-  const pinTodoBoard = useTodoBoardTabOpener(hydrated, project, setLayout)
+  const openTodoBoard = useTodoBoardTabOpener(hydrated, project, setLayout)
   /** The tab an address names (route-tab.ts), opened or focused with the state it carries. */
   const openRoute = useCallback((tab: RouteTab) => {
     setLayout((current) => openRouteTab(project(current), tab))
@@ -328,7 +328,7 @@ function useTabOpeners(
     setLayout((current) => withTabState(project(current), tabId, state))
   }, [project, setLayout])
 
-  return { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, openRoute, setTabState }
+  return { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, openTodoBoard, openRoute, setTabState }
 }
 
 /**
@@ -362,10 +362,10 @@ export function useSplitWorkingSet(
    * prediction (removeWorkingSetSession on `state`) cannot see a group's hidden tabs, which is
    * what the pane falls back to. */
   const afterRemove = useCallback((sessionId: string) => workingSetFromLayout(closeSession(shown, sessionId)), [shown])
-  const { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, openRoute, setTabState } = useTabOpeners(shown, hydrated, project, setLayout)
+  const { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, openTodoBoard, openRoute, setTabState } = useTabOpeners(shown, hydrated, project, setLayout)
   useForgetClosedBoardTabs(layout)
   /** Tabs brought in from outside the layout (the phone's old list of chats), by an edit that adds them and moves nothing. */
   const adoptTabs = useCallback((edit: (layout: SplitLayout) => SplitLayout) => setLayout(edit), [])
 
-  return { state, add, focus, remove, drop, split, afterRemove, openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, openRoute, setTabState, adoptRouteChat, adoptTabs, releaseCommitted, hydrated }
+  return { state, add, focus, remove, drop, split, afterRemove, openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, openTodoBoard, openRoute, setTabState, adoptRouteChat, adoptTabs, releaseCommitted, hydrated }
 }
