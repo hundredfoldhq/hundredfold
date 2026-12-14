@@ -83,6 +83,33 @@ describe('layoutScale', () => {
 })
 
 describe('a measure that never settles', () => {
+  it('does not render again for readings that alternate by less than a pixel', () => {
+    const scroll = { top: 0 }
+    const { node, block } = scaledPane(1, scroll)
+    let reading = 0
+    block.getBoundingClientRect = () => ({ top: PANE_TOP + TRUE_OFFSET + (reading++ % 2 ? 0.6 : 0) }) as DOMRect
+    let renders = 0
+    const { result } = renderHook(() => {
+      renders += 1
+      return useVirtualBlockOffset({ current: block }, () => node)
+    })
+    expect(result.current).toBe(TRUE_OFFSET)
+    expect(renders).toBeLessThanOrEqual(2)
+  })
+
+  it('settles on readings that alternate by whole pixels, within the cap', () => {
+    const scroll = { top: 0 }
+    const { node, block } = scaledPane(1, scroll)
+    let reading = 0
+    block.getBoundingClientRect = () => ({ top: PANE_TOP + TRUE_OFFSET + (reading++ % 2 ? 40 : 0) }) as DOMRect
+    let renders = 0
+    renderHook(() => {
+      renders += 1
+      return useVirtualBlockOffset({ current: block }, () => node)
+    })
+    expect(renders).toBeLessThanOrEqual(MAX_REMEASURES + 2)
+  })
+
   it('ends after a few passes with the last answer, rather than looping until React gives up', () => {
     // A block that moves by a whole 10px with every margin it is given: no scale to correct, nothing to converge on.
     const scroll = { top: 0 }

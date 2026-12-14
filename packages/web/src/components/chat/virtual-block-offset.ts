@@ -55,7 +55,7 @@ export function useVirtualBlockOffset(
     if (!block || !node) return
     const nodeRect = node.getBoundingClientRect()
     const next = (block.getBoundingClientRect().top - nodeRect.top) / layoutScale(node, nodeRect) + node.scrollTop
-    if (Math.abs(offset - next) <= 0.5) { passes.current = 0; return }
+    if (Math.abs(offset - next) < 1) { passes.current = 0; return }
     // The nested updates of one commit all run inside one task: the count starts over once it has ended.
     if (passes.current === 0) setTimeout(() => { passes.current = 0 }, 0)
     if (++passes.current > MAX_REMEASURES) return
