@@ -8,6 +8,14 @@ import { EngineCards } from "./account-cards"
 import { LoginsSection } from "./logins-section"
 import { useEngineLimits } from "./use-engine-limits"
 
+function RefreshButton({ reading, onClick }: { reading: boolean; onClick: () => void }) {
+  return (
+    <Button variant="ghost" size="icon" onClick={onClick} aria-label="Refresh engine limits" aria-busy={reading}>
+      <RefreshCw size={17} className={reading ? "animate-spin" : ""} />
+    </Button>
+  )
+}
+
 export default function LimitsPage() {
   const { data, phase, refreshing, error, now, forceRefresh } = useEngineLimits()
   // Either a request is out, or the gateway is still reading behind the last answer.
@@ -21,11 +29,7 @@ export default function LimitsPage() {
           <LargeTitleHeader
             title="Limits"
             subtitle="Engine usage windows and quotas"
-            trailing={
-              <Button variant="ghost" size="icon" onClick={forceRefresh} aria-label="Refresh engine limits" aria-busy={reading}>
-                <RefreshCw size={17} className={reading ? "animate-spin" : ""} />
-              </Button>
-            }
+            trailing={<RefreshButton reading={reading} onClick={forceRefresh} />}
           />
         }
       >
