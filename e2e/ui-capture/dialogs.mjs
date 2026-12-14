@@ -123,7 +123,7 @@ async function phoneChecks() {
 }
 
 async function sprintAndLightboxChecks() {
-  await check('sprint planner from the filter menu: takes the board's body with focus on the way back, which returns to the board', async () => {
+  await check('sprint planner from the filter menu: takes the board body with focus on the way back, which returns to the board', async () => {
     const { page } = await open(DESKTOP, '/todos')
     await tid(page, 'filter-chip-sprint').click()
     await tid(page, 'filter-sprint-manage').click()
