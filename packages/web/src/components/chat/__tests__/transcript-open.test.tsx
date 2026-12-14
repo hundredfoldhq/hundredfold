@@ -135,3 +135,74 @@ describe('useTranscriptOpen — the settle window', () => {
     expect(state.writes).toBe(1)
   })
 })
+
+describe('useTranscriptOpen — a position left as a row', () => {
+  const anchored = (found = true) => {
+    const calls = { restore: 0, align: 0, mounted: false }
+    const initialAnchor = {
+      restore: () => { calls.restore++; return found },
+      align: () => { calls.align++; return calls.mounted },
+    }
+    return { calls, initialAnchor }
+  }
+
+  it('opens on the row, not the number, and leaves the bottom alone', () => {
+    const { calls, initialAnchor } = anchored()
+    const state = rig({ initialScrollTop: 420, initialAnchor })
+    const { getByTestId } = render(<Harness {...state.options} />)
+    expect(calls.restore).toBe(1)
+    expect(getByTestId('scroller').scrollTop).toBe(0)
+    expect(state.writes).toBe(0)
+  })
+
+  it('falls back to the number when the row is gone', () => {
+    const { initialAnchor } = anchored(false)
+    const state = rig({ initialScrollTop: 420, initialAnchor })
+    const { getByTestId } = render(<Harness {...state.options} />)
+    expect(getByTestId('scroller').scrollTop).toBe(420)
+  })
+
+  it('keeps holding the row through quiet commits, until the window closes', () => {
+    // A row measures after the commit that mounted it: a commit that moved nothing
+    // is not evidence that the row is where it was left.
+    const { calls, initialAnchor } = anchored()
+    calls.mounted = true
+    const state = rig({ initialScrollTop: 420, initialAnchor })
+    const { rerender } = render(<Harness {...state.options} />)
+    for (const clock of [16, 32, 48, 64]) { state.clock = clock; act(() => { rerender(<Harness {...state.options} />) }) }
+    expect(calls.align).toBeGreaterThanOrEqual(4)
+    state.clock = SETTLE_WINDOW_MS
+    act(() => { rerender(<Harness {...state.options} />) })
+    const closedAt = calls.align
+    state.clock = 500
+    state.size = 9000
+    act(() => { rerender(<Harness {...state.options} />) })
+    expect(calls.align).toBe(closedAt)
+  })
+
+  it('stops holding the moment the reader touches the scroller', () => {
+    const { calls, initialAnchor } = anchored()
+    calls.mounted = true
+    const state = rig({ initialScrollTop: 420, initialAnchor })
+    const { rerender, getByTestId } = render(<Harness {...state.options} />)
+    act(() => { getByTestId('scroller').dispatchEvent(new Event('wheel')) })
+    const aligned = calls.align
+    state.size = 1600
+    state.clock = 16
+    act(() => { rerender(<Harness {...state.options} />) })
+    expect(calls.align).toBe(aligned)
+  })
+
+  it('gives up at 400ms even if the row never mounts', () => {
+    const { calls, initialAnchor } = anchored()
+    const state = rig({ initialScrollTop: 420, initialAnchor })
+    const { rerender } = render(<Harness {...state.options} />)
+    state.clock = SETTLE_WINDOW_MS - 1
+    act(() => { rerender(<Harness {...state.options} />) })
+    const aligned = calls.align
+    expect(aligned).toBeGreaterThan(0)
+    state.clock = 500
+    act(() => { rerender(<Harness {...state.options} />) })
+    expect(calls.align).toBe(aligned)
+  })
+})

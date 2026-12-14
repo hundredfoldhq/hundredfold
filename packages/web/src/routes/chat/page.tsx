@@ -20,6 +20,7 @@ import { newestVisibleSessionId } from '@/components/chat/session-sources'
 import { NavRibbon } from '@/components/pill-nav'
 import { MobileTabBar } from '@/components/chat/mobile-tab-bar'
 import type { FreshChatSourceSession } from '@/components/chat/chat-pane'
+import { readAnchorFromDom, type ReadAnchor } from '@/components/chat/transcript-virtualizer'
 import { cliUnavailableTitle, viewSwitchLockedEngine, viewSwitchLockedTitle } from '@/components/chat/chat-pane-title-bar'
 import { ThreadPeek, type CommsPeekData } from '@/components/chat/thread-peek'
 import { ChatErrorBoundary } from './chat-error-boundary'
@@ -164,13 +165,27 @@ function ChatPage() {
   const setListOpenFromDrag = useCallback((next: boolean) => {
     setListOpen((prev) => { if (prev === next) return prev; persistListOpen(next); return next })
   }, [persistListOpen])
-  // Mobile: pop from the thread back to the chat list (the tab bar's Chat screen).
-  const backToList = useCallback(() => { releaseMobilePicker(); setMobileView('sidebar') }, [releaseMobilePicker])
+  const sessionScrollRef = useRef(new Map<string, number>())
+  // Beside the number, never instead of it: an unwindowed transcript restores exactly by `scrollTop`.
+  const sessionAnchorRef = useRef(new Map<string, ReadAnchor>())
+  const saveReadPosition = useCallback((sessionId: string, scroller: HTMLElement) => {
+    sessionScrollRef.current.set(sessionId, scroller.scrollTop)
+    const anchor = readAnchorFromDom(scroller)
+    if (anchor) sessionAnchorRef.current.set(sessionId, anchor)
+    else sessionAnchorRef.current.delete(sessionId)
+  }, [])
+  // Mobile: pop from the thread back to the chat list (the tab bar's Chat screen). The thread
+  // is hidden from here on and reports no position, so this is the last moment it can be read.
+  const backToList = useCallback(() => {
+    const leaving = selectedIdRef.current
+    const scroller = document.querySelector<HTMLElement>('.chat-messages-scroll')
+    if (leaving && scroller?.clientHeight) saveReadPosition(leaving, scroller)
+    releaseMobilePicker(); setMobileView('sidebar')
+  }, [releaseMobilePicker, saveReadPosition])
   const [threadPreview, setThreadPreview] = useState<CommsPeekData | null>(() => parseHistoryPreview(location.state))
   const previewHandoffTargetRef = useRef<string | null>(null)
   const previewAbortRef = useRef<AbortController | null>(null)
   const previewSourceRef = useRef<{ sessionId: string | null; messageId: string; element: HTMLElement | null } | null>(null)
-  const sessionScrollRef = useRef(new Map<string, number>())
   const returnFocusPendingRef = useRef(false)
   const destinationFocusPendingRef = useRef(false)
 
@@ -303,7 +318,7 @@ function ChatPage() {
       overtakenSelectionRef.current = null
       const currentId = selectedIdRef.current
       const currentScroller = document.querySelector<HTMLElement>('.chat-messages-scroll') // display-toggled away on a phone, where it reports scrollTop 0
-      if (currentId && currentScroller?.clientHeight) sessionScrollRef.current.set(currentId, currentScroller.scrollTop)
+      if (currentId && currentScroller?.clientHeight) saveReadPosition(currentId, currentScroller)
       newChatIntentRef.current = false; setSystemPrimedId(opts?.system ? id : null); releaseMobilePicker(); setPhoneTodos(false)
       // On mobile, opening a session pushes from the list into the thread, and the
       // pane arrives with it (see revealSelection). The one exception is the
@@ -326,7 +341,7 @@ function ChatPage() {
         })
       }
     },
-    [chatTabs, navigate, releaseMobilePicker, revealSelection]
+    [chatTabs, navigate, releaseMobilePicker, revealSelection, saveReadPosition]
   )
 
   const handleFocusPane = useCallback((sessionId: string) => {
@@ -639,7 +654,7 @@ function ChatPage() {
     const scroller = document.querySelector<HTMLElement>(
       `[data-chat-pane-session="${escapedSessionId}"] .chat-messages-scroll`,
     )
-    if (currentId && scroller?.clientHeight) sessionScrollRef.current.set(currentId, scroller.scrollTop)
+    if (currentId && scroller?.clientHeight) saveReadPosition(currentId, scroller)
     previewSourceRef.current = {
       sessionId: currentId,
       messageId: peek.messageId,
@@ -1136,6 +1151,7 @@ function ChatPage() {
                 backToFor={backToFor}
                 copiedSessionId={desktopMultiPane ? copiedPaneId : null}
                 scrollTopFor={(sessionId) => sessionScrollRef.current.get(sessionId)}
+                anchorFor={(sessionId) => sessionAnchorRef.current.get(sessionId)}
                 viewModeFor={paneState.viewModeFor}
                 focusTriggerFor={paneState.focusTriggerFor}
                 delegatedActivityFor={(sessionId) => selectedDelegatedActivityFromList(sessionsQuery.data, sessionId)}

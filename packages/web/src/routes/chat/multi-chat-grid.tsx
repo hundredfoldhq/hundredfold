@@ -1,5 +1,6 @@
 import type { ComponentProps, ComponentType, ReactNode } from 'react'
 import { ChatPane } from '@/components/chat/chat-pane'
+import type { ReadAnchor } from '@/components/chat/transcript-virtualizer'
 import { resolvePaneTitle, safePaneTitle } from '@/components/chat/chat-pane-title-bar'
 import { PaneTabIdContext, usePaneTabsShown } from '@/components/chat/pane-tabs-context'
 import { FileLinkSessionContext } from '@/components/chat/file-link-session-context'
@@ -47,6 +48,8 @@ interface MultiChatGridProps {
   backToFor?: (sessionId: string) => PaneProps['paneBackTo']
   copiedSessionId?: string | null
   scrollTopFor: (sessionId: string) => number | undefined
+  /** Where the reader left a windowed transcript, as a row. Optional: `scrollTopFor` is the fallback. */
+  anchorFor?: (sessionId: string) => ReadAnchor | undefined
   viewModeFor: (sessionId: string) => ViewMode
   focusTriggerFor: (sessionId: string) => number
   delegatedActivityFor: (sessionId: string) => DelegatedActivity | null | undefined
@@ -194,6 +197,7 @@ function GridChatPane({
       {...paneComposer(owner, gridId)}
       sessionId={sessionId}
       initialScrollTop={paneScrollTop(owner, sessionId)}
+      initialAnchor={sessionId ? owner.anchorFor?.(sessionId) : undefined}
       isActive={active}
       multiPane={multiPane || (tabbed && !owner.viewport.mobile)}
       {...paneIdentity(owner, sessionId)}

@@ -223,6 +223,84 @@ export function captureVirtualAnchor(
 }
 
 /**
+ * Where the reader left a windowed transcript, in terms that survive a
+ * re-measure: the topmost visible group's key, and how far below the
+ * scrollport's top edge that group began. The saved `scrollTop` is a number in
+ * the coordinates of whatever heights were true when it was read; reopening
+ * enters every unmeasured row at its estimate, so the same number lands on other
+ * content. A key and an offset do not.
+ */
+export interface ReadAnchor {
+  key: string
+  offset: number
+}
+
+/** Names the virtual row's group in the DOM, so a reader of the DOM (the route,
+ *  saving a position as the reader leaves) can take an anchor without the
+ *  virtualizer or the keys in hand. */
+export const GROUP_KEY_ATTRIBUTE = 'data-group-key'
+
+/** The topmost windowed row still intersecting the scrollport, as an anchor.
+ *  Null on a transcript that is not windowed — it restores by `scrollTop`, exact. */
+export function readAnchorFromDom(node: HTMLElement): ReadAnchor | null {
+  const containerTop = node.getBoundingClientRect().top
+  for (const row of node.querySelectorAll<HTMLElement>(`[${GROUP_KEY_ATTRIBUTE}]`)) {
+    const rect = row.getBoundingClientRect()
+    if (rect.bottom < containerTop) continue
+    const key = row.getAttribute(GROUP_KEY_ATTRIBUTE)
+    return key ? { key, offset: rect.top - containerTop } : null
+  }
+  return null
+}
+
+/**
+ * Put the reader's row back where it was left, coarsely: through the virtualizer,
+ * to the row's own offset as the virtualizer currently counts it. Rows above it
+ * are still estimates, which is exactly why this is only the first of two steps —
+ * `alignReadAnchor` settles it against the row's real rect once it has mounted.
+ * False when the group no longer exists.
+ */
+export function restoreReadAnchor(
+  virtualizer: TranscriptVirtualizer,
+  keys: string[],
+  anchor: ReadAnchor,
+): boolean {
+  const index = keys.indexOf(anchor.key)
+  if (index < 0) return false
+  const start = virtualizer.getOffsetForIndex(index, 'start')?.[0]
+  if (start === undefined) return false
+  scrollTranscriptTo(virtualizer, (v) => v.scrollToOffset(start - anchor.offset))
+  return true
+}
+
+/**
+ * Hold the row under the pixel the reader left it at, measured off its own rect.
+ * True once the row is mounted, whether or not it had to move.
+ *
+ * While it is not, the first aim was at an estimate: the rows that mounted at the
+ * top of the transcript before the scroll landed have since measured, and the
+ * row the reader left moved further from the top than the first aim thought. It
+ * is aimed at again from the offsets as they stand now, and False tells the
+ * caller to wait for the commit that follows.
+ */
+export function alignReadAnchor(
+  node: HTMLDivElement,
+  virtualizer: TranscriptVirtualizer,
+  keys: string[],
+  anchor: ReadAnchor,
+): boolean {
+  const target = Array.from(node.querySelectorAll<HTMLElement>(`[${GROUP_KEY_ATTRIBUTE}]`))
+    .find((row) => row.getAttribute(GROUP_KEY_ATTRIBUTE) === anchor.key)
+  if (!target) {
+    restoreReadAnchor(virtualizer, keys, anchor)
+    return false
+  }
+  const drift = target.getBoundingClientRect().top - node.getBoundingClientRect().top - anchor.offset
+  if (Math.abs(drift) > 0.5) scrollTranscriptTo(virtualizer, (v) => v.scrollToOffset(node.scrollTop + drift))
+  return true
+}
+
+/**
  * Bring the anchored group back into the window. Coarse on purpose: the rows
  * that land in the window on the way there resolve their real heights as they
  * mount, which moves everything below them again — `alignAnchoredRow` is the
