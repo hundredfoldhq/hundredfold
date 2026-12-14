@@ -864,7 +864,7 @@ function commitTodoMetadataPatch(
   context: ApiContext,
   item: WorkItem,
   patch: UpdateWorkItemInput,
-  opts: { expectedVersion: number; idempotencyKey?: string; actor: string; origin?: WriteOrigin },
+  opts: { expectedVersion: number; idempotencyKey?: string; actor: string; origin?: WriteOrigin; dateZone?: () => string },
 ): TodoPatchOutcome {
   const ownership = ownershipEditProblem(initDb(), item, patch);
   if (ownership) return { ok: false, status: 422, body: ownership };
@@ -874,6 +874,7 @@ function commitTodoMetadataPatch(
       ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
       actor: opts.actor,
       ...(opts.origin ? { origin: opts.origin } : {}),
+      ...(opts.dateZone ? { dateZone: opts.dateZone } : {}),
     });
     if (!result) return { ok: false, status: 404, body: { error: "Not found" } };
     const activityReceiptId = persistTodoMutationActivity(
@@ -2609,6 +2610,7 @@ export async function handleApiRequest(
           : null,
         parentId,
         dueAt,
+        dateZone: zone,
         ...(due?.dateOnly ? { dueDateOnly: true } : {}),
         ...(startAt.value ? { startAt: startAt.value } : {}),
         ...(startAt.dateOnly ? { startDateOnly: true } : {}),
@@ -2842,6 +2844,7 @@ export async function handleApiRequest(
 
       const committed = commitTodoMetadataPatch(req, context, item, patch, {
         expectedVersion: precondition.expectedVersion,
+        dateZone: zone,
         ...(idempotencyKey ? { idempotencyKey } : {}),
         actor: authority.actor,
       });

@@ -19,4 +19,8 @@ describe("fitPopover", () => {
   it("moves down when it starts above the box", () => {
     expect(fitPopover({ top: 40, right: 500, bottom: 240 }, box).shift).toBe(68)
   })
+
+  it("keeps the top in view when it runs past both ends", () => {
+    expect(fitPopover({ top: 50, right: 500, bottom: 900 }, box)).toEqual({ shift: 58, shiftLeft: 0, maxHeight: 484 })
+  })
 })

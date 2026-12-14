@@ -3,11 +3,12 @@ import { PickerPopover, PickerSheet } from "../../pickers/picker-shell"
 import { RailRow } from "../rail-rows"
 
 /** One labelled value of the Schedule group, opening its picker over itself or, on a phone, as a sheet. */
-export function FieldRow({ id, label, value, mark, mobile, open, onOpenChange, autoFocusFirst = true, children }: {
+export function FieldRow({ id, label, value, mark, readOnly, mobile, open, onOpenChange, autoFocusFirst = true, children }: {
   id: string
   label: string
   value: string
   mark?: string
+  readOnly?: boolean
   mobile: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -22,7 +23,7 @@ export function FieldRow({ id, label, value, mark, mobile, open, onOpenChange, a
   const Shell = mobile ? PickerSheet : PickerPopover
   return (
     <div className="relative">
-      <RailRow ref={trigger} quiet testId={`rail-schedule-${id}`} label={[label, value, mark].filter(Boolean).join(", ")} onOpen={() => onOpenChange(!open)} open={open}>
+      <RailRow ref={trigger} quiet testId={`rail-schedule-${id}`} label={[label, value, mark].filter(Boolean).join(", ")} onOpen={readOnly ? undefined : () => onOpenChange(!open)} open={open}>
         <span className="flex min-w-0 flex-1 items-center justify-between gap-2 max-[700px]:min-h-11">
           <span className="flex-none font-normal text-[var(--text-tertiary)]">{label}</span>
           <span className="flex min-w-0 items-center gap-1.5">
@@ -31,7 +32,7 @@ export function FieldRow({ id, label, value, mark, mobile, open, onOpenChange, a
           </span>
         </span>
       </RailRow>
-      {open && (
+      {open && !readOnly && (
         <Shell title={label} label={label} onClose={close} autoFocusFirst={autoFocusFirst} testId={`schedule-picker-${id}`}>
           {children}
         </Shell>

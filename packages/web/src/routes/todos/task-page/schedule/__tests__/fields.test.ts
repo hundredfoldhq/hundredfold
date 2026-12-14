@@ -59,4 +59,11 @@ describe("scheduling fields", () => {
     expect(field({ deadlineKind: "hard" }, "deadline").value).toBe("Hard")
     expect(field({}, "deadline", false)).toBeUndefined()
   })
+
+  it("never calls a set schedule it cannot name the default, and offers no choice where none can be read", () => {
+    const named = (scheduleId: string | null, readable?: []) => scheduleFields(view({ scheduleId }), readable, true).find((f) => f.key === "schedule")!
+    expect(named("s-1")).toMatchObject({ value: "Named schedule", readOnly: true })
+    expect(named(null)).toMatchObject({ value: "Default", readOnly: true })
+    expect(named("s-gone", [])).toMatchObject({ value: "Named schedule", readOnly: false })
+  })
 })

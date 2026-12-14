@@ -4,6 +4,7 @@ import { ApiError, type WorkItemDetailWire } from "@/lib/api"
 import { operatorSafeTodoError } from "@/lib/todos"
 import { getCalendarSchedules, getTodoSchedule, patchTodoSchedule, type SchedulePatchWire, type TodoScheduleWire } from "@/lib/todo-schedule-api"
 import { invalidateTodoCaches } from "../../todo-edit-request"
+import { latestTodoVersion, todoWriteScope } from "../todo-write-queue"
 
 /** A Todo's scheduling fields, their calendar's schedules, and the one way to write them. */
 export function useTodoSchedule(detail: WorkItemDetailWire, enabled: boolean) {
@@ -25,12 +26,8 @@ export function useTodoSchedule(detail: WorkItemDetailWire, enabled: boolean) {
     retry: false,
   })
   const save = useMutation({
-    // One write at a time: each needs the version the one before it left.
-    scope: { id: `todo-schedule:${id}` },
-    mutationFn: (patch: SchedulePatchWire) => {
-      const latest = qc.getQueryData<WorkItemDetailWire>(["work-item", id])?.workItem.version ?? version
-      return patchTodoSchedule(id, { ...patch, expectedVersion: latest! })
-    },
+    scope: todoWriteScope(id),
+    mutationFn: (patch: SchedulePatchWire) => patchTodoSchedule(id, { ...patch, expectedVersion: latestTodoVersion(qc, id, version!) }),
     onMutate: () => setError(null),
     onSuccess: async (written: TodoScheduleWire) => {
       qc.setQueryData(["work-item", id, "schedule", written.version], written)
@@ -45,7 +42,8 @@ export function useTodoSchedule(detail: WorkItemDetailWire, enabled: boolean) {
   })
   return {
     view: enabled ? view.data : undefined,
-    schedules: schedules.data ?? [],
+    /** Undefined until read, and where they may not be: another person's calendar answers 403. */
+    schedules: schedules.data,
     save: save.mutate,
     saving: save.isPending,
     error: error ?? (enabled && view.isError ? "Couldn't load the scheduling fields" : null),

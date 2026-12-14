@@ -15,6 +15,8 @@ export interface ScheduleChoice {
 export interface ScheduleField {
   key: string
   label: string
+  /** Shown, and not to be changed from here. */
+  readOnly?: boolean
   value: string
   /** Where an estimate came from, when nobody has confirmed it. */
   mark?: string
@@ -81,11 +83,16 @@ function capField({ dailyCapMin }: TodoScheduleWire): ScheduleField {
   }
 }
 
-function namedScheduleField({ scheduleId }: TodoScheduleWire, schedules: CalendarScheduleWire[]): ScheduleField {
+/** `schedules` is undefined where they cannot be read (another person's calendar), and then nothing may be chosen. */
+function namedScheduleField({ scheduleId }: TodoScheduleWire, readable: CalendarScheduleWire[] | undefined): ScheduleField {
+  const schedules = readable ?? []
+  // A schedule that is set but not named here is still set: calling it "Default" would be wrong.
+  const set = scheduleId === null ? "Default" : "Named schedule"
   return {
     key: "schedule",
     label: "Schedule",
-    value: schedules.find((schedule) => schedule.id === scheduleId)?.name ?? "Default",
+    readOnly: readable === undefined,
+    value: schedules.find((schedule) => schedule.id === scheduleId)?.name ?? set,
     choices: [
       { key: "default", label: "Calendar default", checked: scheduleId === null, patch: { scheduleId: null } },
       ...schedules.map((schedule) => ({ key: schedule.id, label: schedule.name, checked: schedule.id === scheduleId, patch: { scheduleId: schedule.id } })),
@@ -108,7 +115,7 @@ function deadlineField({ deadlineKind }: TodoScheduleWire): ScheduleField {
 }
 
 /** The fields in the order the rail lists them. A deadline's kind means nothing without a due date. */
-export function scheduleFields(view: TodoScheduleWire, schedules: CalendarScheduleWire[], hasDueDate: boolean): ScheduleField[] {
+export function scheduleFields(view: TodoScheduleWire, schedules: CalendarScheduleWire[] | undefined, hasDueDate: boolean): ScheduleField[] {
   return [
     estimateField(view),
     progressField(view),

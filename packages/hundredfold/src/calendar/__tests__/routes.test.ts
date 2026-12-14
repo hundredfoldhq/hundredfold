@@ -153,10 +153,16 @@ describe("date-only flags", () => {
     const listed = async (day: string) => ((await call("GET", `/api/calendar?from=${day}&to=${day}`)).body.deadlines as Array<{ todoId: string }>)
       .some((deadline) => deadline.todoId === item.id);
     expect([await listed("2026-01-09"), await listed("2026-01-10")]).toEqual([false, true]);
-    // 08:00 and 09:00 on the 10th in Tokyo: as a whole day the start would follow the deadline still timed on the 9th in UTC.
+    // 08:00 and 09:00 on the 10th in Tokyo: a whole-day start on that day is not after the deadline.
     const tight = await create({ title: "tight", dueAt: "2026-01-09T23:30:00.000Z", startAt: "2026-01-09T23:00:00.000Z" });
-    expect((await patchSchedule(tight.id, { startDateOnly: true })).status).toBe(400);
-    expect([store.getWorkItem(tight.id)!.startAt, flags(tight.id)]).toEqual(["2026-01-09T23:00:00.000Z", []]);
+    expect((await patchSchedule(tight.id, { startDateOnly: true })).status).toBe(200);
+    expect([store.getWorkItem(tight.id)!.startAt, flags(tight.id)]).toEqual(["2026-01-10T00:00:00.000Z", ["start"]]);
+    // Written from London, the 23:00 start is on the 9th beside an all-day deadline that day; Tokyo reads it a day later.
+    await call("PATCH", "/api/calendar/settings", { timeZone: null });
+    const moved = await create({ title: "moved", dueAt: "2026-01-09", startAt: "2026-01-09T23:00:00.000Z" });
+    await call("PATCH", "/api/calendar/settings", { timeZone: "Asia/Tokyo" });
+    expect((await patchSchedule(moved.id, { startDateOnly: true })).status).toBe(400);
+    expect([store.getWorkItem(moved.id)!.startAt, flags(moved.id)]).toEqual(["2026-01-09T23:00:00.000Z", ["due"]]);
     await call("PATCH", "/api/calendar/settings", { timeZone: null });
   });
 
@@ -371,5 +377,47 @@ describe("GET /api/calendar", () => {
     expect(ids).toEqual(expect.arrayContaining([waiting.id, unsized.id]));
     for (const absent of [done, manual, fixed]) expect(ids).not.toContain(absent.id);
     expect(listed.find((row: any) => row.todoId === waiting.id)).toMatchObject({ remainingMin: 45, estimateKind: "confirmed", reason: null });
+  });
+});
+
+describe("start and due dates on one day, where either is a whole day (FR-010)", () => {
+  /** What the date picker sends: a bare date, or a time without an offset, read in the writer's zone. */
+  const refusal = expect.stringContaining("must not be after dueAt");
+
+  it.each([
+    ["an all-day deadline, then a start at a time", { dueAt: "2026-12-22" }, { startAt: "2026-12-22T09:00" }],
+    ["a start at a time, then an all-day deadline", { startAt: "2026-12-22T09:00" }, { dueAt: "2026-12-22" }],
+    ["an all-day start, then a deadline at a time", { startAt: "2026-12-22" }, { dueAt: "2026-12-22T08:00" }],
+  ])("takes %s", async (_name, first, second) => {
+    useCalendar(undefined);
+    const { id } = await create({ title: "one day", ...first });
+    const reply = await patch(id, second);
+    expect(reply.status, JSON.stringify(reply.body)).toBe(200);
+    expect((await call("POST", "/api/work-items", { title: "one day at once", ...first, ...second })).status).toBe(201);
+    useCalendar(calendar);
+  });
+
+  it("reads a time's day in the writer's zone", async () => {
+    useCalendar({ enabled: false, timeZone: "Asia/Tokyo" });
+    // 08:00 on the 22nd in Tokyo is still the 21st in UTC.
+    const { id } = await create({ title: "tokyo", startAt: "2026-12-22" });
+    expect((await patch(id, { dueAt: "2026-12-22T08:00" })).status).toBe(200);
+    useCalendar(calendar);
+  });
+
+  it("still refuses a start on a later day", async () => {
+    useCalendar(undefined);
+    const { id } = await create({ title: "backwards", dueAt: "2026-12-22" });
+    expect((await patch(id, { startAt: "2026-12-23" })).body.error).toEqual(refusal);
+    expect((await patch(id, { startAt: "2026-12-23T00:30" })).body.error).toEqual(refusal);
+    expect((await call("POST", "/api/work-items", { title: "no", startAt: "2026-12-23", dueAt: "2026-12-22T23:00" })).status).toBe(400);
+    useCalendar(calendar);
+  });
+
+  it("turns a deadline into a whole day beside a start at a time that day", async () => {
+    const { id } = await create({ title: "all day later", startAt: "2026-12-22T09:00", dueAt: "2026-12-22T17:00" });
+    const reply = await patchSchedule(id, { dueDateOnly: true });
+    expect(reply.status, JSON.stringify(reply.body)).toBe(200);
+    expect(flags(id)).toEqual(["due"]);
   });
 });

@@ -69,7 +69,7 @@ function Fields({ detail, view, schedule }: { detail: WorkItemDetailWire; view: 
     <>
       {scheduleFields(view, schedule.schedules, Boolean(detail.workItem.dueAt)).map((field) => (
         <div key={field.key}>
-          <FieldRow {...row(field.key)} label={field.label} value={field.value} mark={field.mark}>
+          <FieldRow {...row(field.key)} label={field.label} value={field.value} mark={field.mark} readOnly={field.readOnly}>
             <ChoiceEditor field={field} sheet={mobile} onPick={pick} />
           </FieldRow>
           {field.key === "progress" && <Progress view={view} />}

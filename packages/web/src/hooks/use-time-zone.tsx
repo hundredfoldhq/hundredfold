@@ -17,7 +17,6 @@ export function TimeZoneProvider({ children }: { children: React.ReactNode }) {
     queryKey: TIME_ZONE_QUERY_KEY,
     queryFn: async () => (await get<{ timeZone?: string }>("/api/account/time-zone")).timeZone ?? null,
     staleTime: 5 * 60_000,
-    retry: false,
   })
   return <TimeZoneContext.Provider value={data ?? null}>{children}</TimeZoneContext.Provider>
 }

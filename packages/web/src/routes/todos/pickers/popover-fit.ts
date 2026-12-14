@@ -20,8 +20,8 @@ export function fitPopover(rect: { top: number; right: number; bottom: number },
   const overflowBottom = rect.bottom - (box.bottom - GAP)
   const overflowTop = box.top + GAP - rect.top
   let shift = 0
-  if (overflowBottom > 0) shift = -Math.min(overflowBottom, Math.max(0, rect.top - box.top - GAP))
-  else if (overflowTop > 0) shift = overflowTop
+  if (overflowTop > 0) shift = overflowTop // its top first: what runs past the bottom scrolls
+  else if (overflowBottom > 0) shift = -Math.min(overflowBottom, -overflowTop)
   return {
     shift,
     shiftLeft: Math.max(0, rect.right - (box.right - GAP)),

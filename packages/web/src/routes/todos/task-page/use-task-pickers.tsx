@@ -17,7 +17,8 @@ import { shownDate, wireDate, type DatedTodo, type TodoDateField, type TodoDateV
 import { useTimeZone } from "@/hooks/use-time-zone"
 import type { CloseGateCounts } from "@/lib/legal-targets"
 import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
-import { newTodoEditRequest, invalidateTodoCaches, saveTodoDetailRemote } from "../todo-edit-request"
+import { invalidateTodoCaches } from "../todo-edit-request"
+import { useQueuedTodoEdit } from "./todo-write-queue"
 import { useSetWorkItemStatus } from "../use-todos"
 import type { MemberCreator } from "@/hooks/use-member-creator-keeps"
 import { PickerPopover, PickerSheet } from "../pickers/picker-shell"
@@ -134,6 +135,8 @@ export function useTaskPickers({
     [id, commitStatus],
   )
 
+  const sendEdit = useQueuedTodoEdit(id, (error) => announce(operatorSafeTodoError(error, "Couldn't save this Todo")))
+
   /** `shown` is what the page draws until the gateway answers, where that differs from what it is sent. */
   const patchField = useCallback(
     (patch: WorkItemEditPatch, shown?: DatedTodo) => {
@@ -146,12 +149,9 @@ export function useTaskPickers({
       qc.setQueryData<WorkItemDetailWire>(["work-item", id], (current) =>
         current ? { ...current, workItem: { ...current.workItem, ...patch, ...shown } } : current,
       )
-      void saveTodoDetailRemote(qc, id, newTodoEditRequest(patch, version)).catch((error) => {
-        announce(operatorSafeTodoError(error, "Couldn't save this Todo"))
-        void invalidateTodoCaches(qc, id)
-      })
+      sendEdit({ todoId: id, patch, version })
     },
-    [id, detail, qc, announce],
+    [id, detail, qc, announce, sendEdit],
   )
 
   const zone = useTimeZone()
