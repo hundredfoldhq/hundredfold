@@ -58,6 +58,7 @@ function DeferredGlobalSearch() {
       <GlobalSearch
         key={request?.id ?? "shortcut"}
         initialOpen
+        initialMode={request?.mode}
         initialScope={request?.scope}
         initialQuery={request?.query}
       />
