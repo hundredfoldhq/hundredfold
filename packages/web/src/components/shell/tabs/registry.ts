@@ -98,8 +98,10 @@ const sessionKind: TabKindDef<SessionTabRef> = {
   },
   toPath: ({ sessionId }) => `/?${SESSION_PARAM}=${encodeURIComponent(sessionId)}`,
   title: ({ sessionId }, _state, ctx) => {
-    const title = ctx.session(sessionId)?.title
-    return typeof title === 'string' && title ? title : 'Chat'
+    const session = ctx.session(sessionId)
+    const title = session?.title
+    if (typeof title === 'string' && title) return title
+    return isTerminalSession(session) ? 'Console' : 'Chat'
   },
   icon: ({ sessionId }, ctx) => (isTerminalSession(ctx.session(sessionId)) ? 'console' : 'chat'),
 }

@@ -8,6 +8,7 @@ import { takeTerminalFocus } from "../lib/terminal-focus";
 import { dlog } from "../lib/debug-log";
 import { nextReconnectDelay } from "../lib/ws-backoff";
 import { copyText, openExternal } from "../platform";
+import { releaseConsoleLive, reportConsoleLive, type ConsoleLive } from "./consoles/console-live";
 import {
   chunkTerminalInput,
   createTerminalInputSender,
@@ -214,6 +215,9 @@ export const CliTerminal = forwardRef<CliTerminalHandle, CliTerminalProps>(funct
     if (!sessionId) return;
     if (!containerRef.current) return;
     setTerminalState({ status: "restoring" });
+    // An operator shell is a console: the Consoles list and its details show what this socket says of it.
+    const reportConsole = (next: ConsoleLive | null) => { if (shell) reportConsoleLive(sessionId, next); };
+    reportConsole({ state: "connecting" });
 
     const displayOnlyOptions = {
       convertEol: true,
@@ -328,6 +332,7 @@ export const CliTerminal = forwardRef<CliTerminalHandle, CliTerminalProps>(funct
             decoder = new TextDecoder("utf-8");
             term.reset();
             setTerminalState({ status: "restoring" });
+            reportConsole({ state: "connecting" });
             return;
           }
           if (msg?.type === "snapshot" && typeof msg.snapshot?.data === "string") {
@@ -341,6 +346,7 @@ export const CliTerminal = forwardRef<CliTerminalHandle, CliTerminalProps>(funct
           }
           if (msg?.type === "ready") {
             setTerminalState({ status: "ready" });
+            reportConsole({ state: "running" });
             return;
           }
           if (msg?.type === "restoring") {
@@ -351,6 +357,7 @@ export const CliTerminal = forwardRef<CliTerminalHandle, CliTerminalProps>(funct
             const recoverable = msg.recoverable !== false;
             setTerminalState({ status: "error", message: msg.message, recoverable });
             if (!recoverable) {
+              reportConsole(null);
               // The terminal is gone for good (its session was deleted,
               // the server closes this socket right behind this
               // message, and there is nothing to reconnect to — drop out of
@@ -365,6 +372,7 @@ export const CliTerminal = forwardRef<CliTerminalHandle, CliTerminalProps>(funct
           if (msg?.type === "exited") {
             const code = typeof msg.exitCode === "number" ? msg.exitCode : "unknown";
             setTerminalState({ status: "error", message: `Terminal exited with code ${code}.`, recoverable: true });
+            reportConsole({ state: "exited", code: typeof code === "number" ? code : null });
             return;
           }
         } catch {
@@ -598,6 +606,7 @@ export const CliTerminal = forwardRef<CliTerminalHandle, CliTerminalProps>(funct
       }
       wsRef.current = null;
       term.dispose();
+      if (shell) releaseConsoleLive(sessionId);
     };
   }, [sessionId, interactive, shell]);
 

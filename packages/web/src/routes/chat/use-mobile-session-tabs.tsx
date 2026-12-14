@@ -4,6 +4,8 @@ import { splitTitleId } from '@/components/chat/chat-tabs'
 import { useTabSwitchSelect } from '@/components/chat/tab-switch-mark'
 import { safePaneTitle } from '@/components/chat/chat-pane-title-bar'
 import { tabTitle } from '@/components/shell/tabs/registry'
+import { TERMINAL_AVATAR } from '@/components/ui/employee-avatar'
+import { isTerminalSession } from '@/lib/terminal-session'
 import { groupsOf, type SplitLayout } from './layout/split-layout'
 import { isChatTabId } from './layout/tab-kind'
 import { paneTabItems } from './layout/pane-tab-ops'
@@ -35,7 +37,8 @@ function stripItems(layout: SplitLayout, ids: readonly string[], lookup: (id: st
     if (!session) return undefined
     return {
       title: chatTitle(session),
-      employee: typeof session.employee === 'string' ? session.employee : undefined,
+      // A console has no employee: it wears the console glyph, as the desktop strips draw it.
+      employee: isTerminalSession(session as { engine?: unknown; source?: unknown }) ? TERMINAL_AVATAR : typeof session.employee === 'string' ? session.employee : undefined,
       state: tabStatusOf({ ...(session as Session), id }, unread[id] ?? 0),
     }
   }, layout.pinned)).map((item) => [item.id, item]))
