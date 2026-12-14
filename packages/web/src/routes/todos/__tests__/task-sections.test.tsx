@@ -469,9 +469,11 @@ describe("attachments + activity", () => {
 
     const thread = screen.getByTestId("task-comments")
     await waitFor(() => expect(thread.textContent).toContain("Form states are in"))
-    // The reply is indented under the thread root, tombstone-shaped grammar intact.
-    expect(screen.getByTestId("activity-comment-wic_2").className).toContain("ml-[30px]")
-    // The comment's attachment renders as a chip aligned with the rail indent.
+    // The reply sits folded under the thread root until the card's footer opens it.
+    expect(screen.queryByTestId("activity-comment-wic_2")).toBeNull()
+    fireEvent.click(screen.getByTestId("comment-replies-toggle-wic_1"))
+    expect(screen.getByTestId("comment-replies-wic_1").contains(screen.getByTestId("activity-comment-wic_2"))).toBe(true)
+    // The comment's attachment renders as a chip under its message.
     expect(await screen.findByTestId("comment-attachment-wia_9")).toBeTruthy()
     // Field changes are Activity's, not the thread's.
     expect(thread.textContent).not.toContain("created this todo")
@@ -544,6 +546,7 @@ describe("attachments + activity", () => {
     await openTaskTab("Comments")
 
     await screen.findByTestId("activity-comment-wic_newest")
+    fireEvent.click(screen.getByTestId("comment-replies-toggle-wic_parent"))
     const thread = screen.getByTestId("task-comments")
     const comments = [...thread.querySelectorAll('[data-testid^="activity-comment-"]')]
       .map((node) => node.getAttribute("data-testid"))
