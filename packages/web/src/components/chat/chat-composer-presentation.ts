@@ -1,8 +1,8 @@
 import type { CSSProperties } from 'react'
 
 /** The centred column the composer card sits in: the message rows' measure and
- *  side insets. Every strip stacked above the composer takes it too, so its ends
- *  line up with the thread instead of the pane edges. */
+ *  side insets. The voice caption, queued strip and plugin chip row above the
+ *  composer take it too, so their ends line up with the thread, not the pane. */
 export const CHAT_COMPOSER_MEASURE = 'mx-auto w-full max-w-[var(--chat-measure)] px-3 lg:px-8'
 
 export function composerCardPresentation(isActive: boolean, loading: boolean): {
