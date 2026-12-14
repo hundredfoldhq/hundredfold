@@ -1,11 +1,8 @@
 import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { CONSOLES_LIST_STATE, usePhoneConsoles, type PhoneConsolesArgs } from '../use-phone-consoles'
+import { CONSOLES_LIST_STATE, useDeleteFromPhoneConsoles, usePhoneConsoles, type PhoneConsolesArgs } from '../use-phone-consoles'
 
-const SESSIONS = [
-  { id: 'chat-1', engine: 'claude', source: 'web' },
-  { id: 'term-1', engine: 'terminal', source: 'terminal' },
-]
+const isConsole = (sessionId: string) => sessionId === 'term-1'
 
 function at(key: string, pathname = '/', search = '', state: unknown = null) {
   return { key, pathname, search, state }
@@ -15,7 +12,7 @@ function setup(overrides: Partial<PhoneConsolesArgs> = {}) {
   const showList = vi.fn()
   const showPane = vi.fn()
   const initialProps: PhoneConsolesArgs = {
-    mobile: true, onList: true, location: at('a'), navigationType: 'PUSH', frontId: null, sessions: SESSIONS, showList, showPane, ...overrides,
+    mobile: true, onList: true, location: at('a'), navigationType: 'PUSH', frontId: null, isConsole, showList, showPane, ...overrides,
   }
   const hook = renderHook((props: PhoneConsolesArgs) => usePhoneConsoles(props), { initialProps })
   return { ...hook, showList, showPane, props: initialProps }
@@ -110,5 +107,32 @@ describe('usePhoneConsoles: the phone list view, chats or consoles', () => {
     expect(result.current.shown).toBe(false)
     expect(result.current.backTo).toBeUndefined()
     expect(showList).not.toHaveBeenCalled()
+  })
+})
+
+describe('useDeleteFromPhoneConsoles: a delete from the phone\'s consoles list', () => {
+  function run(pathAfter: string) {
+    const deleteSession = vi.fn(async () => { window.history.replaceState(null, '', pathAfter) })
+    const navigate = vi.fn()
+    const { result } = renderHook(() => useDeleteFromPhoneConsoles(deleteSession, navigate))
+    return { deleteSession, navigate, remove: result.current }
+  }
+
+  it('passes on what the list says of the session, so the page knows it is a console', async () => {
+    const { deleteSession, remove } = run('/?session=other')
+    await act(() => remove('term-a', { console: true }))
+    expect(deleteSession).toHaveBeenCalledExactlyOnceWith('term-a', { console: true })
+  })
+
+  it('keeps the consoles list in front when the delete leaves a bare address', async () => {
+    const { navigate, remove } = run('/')
+    await act(() => remove('term-a', { console: true }))
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/', { replace: true, state: CONSOLES_LIST_STATE })
+  })
+
+  it('leaves an address that names a session alone', async () => {
+    const { navigate, remove } = run('/?session=other')
+    await act(() => remove('term-a', { console: true }))
+    expect(navigate).not.toHaveBeenCalled()
   })
 })

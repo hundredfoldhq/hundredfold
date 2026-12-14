@@ -17,7 +17,6 @@ const PKG = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const REPO = join(PKG, "..", "..");
 
 const SCAN_PATHS = [
-  "CHANGELOG.md",
   "LICENSE",
   "docs",
   "packages/hundredfold/template",

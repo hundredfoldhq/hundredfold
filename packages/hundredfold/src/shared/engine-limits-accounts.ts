@@ -111,10 +111,18 @@ export function rosterClaudeAccounts(config: HundredfoldConfig): ClaudeAccountIn
   return claudeAccountsFor(rosterEmployees(), config);
 }
 
+/** How a remote read treats its cache. */
+export interface RemoteReadOptions {
+  /** Await the read instead of answering from the cache or a placeholder: for a caller that runs it in the background. */
+  wait?: boolean;
+  /** A deliberate refresh: with `wait`, ask the host again whatever the cache holds. */
+  fresh?: boolean;
+}
+
 /** Reads a remote account over SSH (engines/remote-account-usage.ts, registered
  *  at boot). `reachable: false` means the host did not answer and the snapshot
  *  is its last reading. */
-export type RemoteAccountReader = (config: HundredfoldConfig, account: ClaudeAccountInfo) => Promise<{ snapshot: EngineLimitEngineSnapshot; reachable: boolean }>;
+export type RemoteAccountReader = (config: HundredfoldConfig, account: ClaudeAccountInfo, opts?: RemoteReadOptions) => Promise<{ snapshot: EngineLimitEngineSnapshot; reachable: boolean }>;
 let remoteReader: RemoteAccountReader | undefined;
 
 export function registerRemoteAccountReader(reader: RemoteAccountReader | undefined): void {
@@ -127,7 +135,7 @@ export function hasNoLiveReading(snapshot: EngineLimitEngineSnapshot): boolean {
   return !(snapshot.status === "snapshot" && !snapshot.stale);
 }
 
-function decorate(info: ClaudeAccountInfo, snapshot: EngineLimitEngineSnapshot, health: EngineHealthReading, reachable: boolean): EngineLimitAccountSnapshot {
+export function decorateAccount(info: ClaudeAccountInfo, snapshot: EngineLimitEngineSnapshot, health: EngineHealthReading, reachable: boolean): EngineLimitAccountSnapshot {
   const record = health[info.key];
   return {
     ...snapshot,
@@ -135,18 +143,19 @@ function decorate(info: ClaudeAccountInfo, snapshot: EngineLimitEngineSnapshot, 
     label: info.label,
     location: info.location,
     employees: info.employees,
-    ...(hasNoLiveReading(snapshot) || !reachable ? { noReading: true as const } : {}),
+    ...((hasNoLiveReading(snapshot) && !snapshot.pending) || !reachable ? { noReading: true as const } : {}),
     ...(reachable ? {} : { hostUnreachable: true as const }),
     ...(isEngineExhausted(health, info.key) ? { exhausted: record?.until ? { until: record.until } : {} } : {}),
   };
 }
 
-async function readAccount(config: HundredfoldConfig, info: ClaudeAccountInfo): Promise<{ snapshot: EngineLimitEngineSnapshot; reachable: boolean }> {
+/** One account's reading: from its profile on this host, or over SSH. */
+export async function readClaudeAccount(config: HundredfoldConfig, info: ClaudeAccountInfo, opts?: RemoteReadOptions): Promise<{ snapshot: EngineLimitEngineSnapshot; reachable: boolean }> {
   if (info.location.kind === "local") return { snapshot: await collectClaudeLimits(config, info.profile), reachable: true };
   if (!remoteReader) {
     return { snapshot: { name: "claude", available: false, status: "unsupported", source: "remote account", refreshedAt: new Date().toISOString(), models: [] }, reachable: false };
   }
-  return remoteReader(config, info);
+  return remoteReader(config, info, opts);
 }
 
 /**
@@ -163,10 +172,10 @@ export async function collectClaudeAccounts(
   if (accounts.length <= 1) return undefined;
   const readings = await Promise.all(accounts.map(async (info) => {
     if (info.key === DEFAULT_CLAUDE_ACCOUNT) return { info, snapshot: defaultSnapshot, reachable: true };
-    const { snapshot, reachable } = await readAccount(config, info);
+    const { snapshot, reachable } = await readClaudeAccount(config, info);
     if (reachable) noteLimitReading(info.key, snapshot);
     return { info, snapshot, reachable };
   }));
   const health = readEngineHealth();
-  return readings.map(({ info, snapshot, reachable }) => decorate(info, snapshot, health, reachable));
+  return readings.map(({ info, snapshot, reachable }) => decorateAccount(info, snapshot, health, reachable));
 }

@@ -1,7 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { CHATS_SECTION, CONSOLES_SECTION, ShellSectionProvider } from '@/components/shell/shell-section'
 import { SidebarColumn } from '../sidebar-column'
 import { DEFAULT_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, SIDEBAR_WIDTH_STORAGE_KEY } from '../sidebar-width'
+
+// The consoles list has tests of its own; here it only has to be somewhere in the column.
+vi.mock('@/components/consoles/consoles-sidebar', () => ({ ConsolesSidebar: () => <p>consoles</p> }))
 
 const viewport = { width: 1600, height: 900 }
 
@@ -13,7 +17,7 @@ function column(open: boolean, onOpenChange = vi.fn()) {
 }
 
 const columnWidth = (container: HTMLElement) => (container.firstElementChild as HTMLElement).style.width
-const listWidth = () => (screen.getByText('list').parentElement as HTMLElement).style.width
+const listWidth = () => screen.getByText('list').closest<HTMLElement>('[data-shell="panel"]')!.parentElement!.style.width
 
 describe('SidebarColumn', () => {
   beforeEach(() => localStorage.clear())
@@ -22,6 +26,16 @@ describe('SidebarColumn', () => {
     const { container } = column(true)
     expect(columnWidth(container)).toBe(`${DEFAULT_SIDEBAR_WIDTH}px`)
     expect(screen.getByRole('separator', { name: 'Resize chat list' })).toBeTruthy()
+  })
+
+  it.each([[CHATS_SECTION, 'list'], [CONSOLES_SECTION, 'consoles']])('puts the %s section list on the one shell panel', (section, text) => {
+    render(
+      <ShellSectionProvider value={{ section, pick: vi.fn(), addressOf: (href) => href }}>
+        <SidebarColumn open viewport={viewport} onOpenChange={vi.fn()}><p>list</p></SidebarColumn>
+      </ShellSectionProvider>,
+    )
+    expect(document.querySelectorAll('[data-shell="panel"]')).toHaveLength(1)
+    expect(screen.getByText(text).closest('[data-shell="panel"]')).toBeTruthy()
   })
 
   it('uses the saved width for the column and the list inside it', () => {

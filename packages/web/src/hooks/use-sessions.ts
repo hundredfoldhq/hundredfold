@@ -106,8 +106,22 @@ export function patchStoppedSession(qc: QueryClient, id: string) {
   })
 }
 
-/** Show a rename immediately; the authoritative refetch follows. */
+/** The pinned sessions, which the lists add to their loaded page (a pinned row may be on no page). */
+const PINNED_SESSIONS_KEY = [...queryKeys.pins, 'sessions'] as const
+
+type RenamedTitles = Readonly<Record<string, string>>
+
+/**
+ * Show a rename immediately, in the sessions list and in the pinned ones; the authoritative refetch follows. A session
+ * on neither (one looked up once for its tab) has no refetch to bring the title, so the rename is also kept by id for
+ * what shows such a session (useRenamedTitles).
+ */
 export function patchRenamedSession(qc: QueryClient, id: string, title: string) {
+  qc.setQueryData<RenamedTitles>(queryKeys.sessionRenames, (old) => ({ ...old, [id]: title }))
+  qc.setQueryData<Record<string, unknown>[]>(PINNED_SESSIONS_KEY, (old) => {
+    if (!old || !old.some((session) => sessionId(session) === id)) return old
+    return old.map((session) => (sessionId(session) === id ? { ...session, title } : session))
+  })
   qc.setQueryData<SessionsResponse>(queryKeys.sessions.all, (old) => {
     if (!old) return old
     let changed = false
@@ -129,9 +143,21 @@ export function useSessions() {
   })
 }
 
+/** The titles this page saved, by session id (patchRenamedSession): read from the cache only, never fetched. */
+export function useRenamedTitles(): RenamedTitles {
+  return useQuery<RenamedTitles>({
+    queryKey: queryKeys.sessionRenames,
+    queryFn: () => ({}),
+    enabled: false,
+    initialData: {},
+    staleTime: Infinity,
+    gcTime: Infinity,
+  }).data
+}
+
 export function usePinnedSessions() {
   return useQuery({
-    queryKey: [...queryKeys.pins, 'sessions'] as const,
+    queryKey: PINNED_SESSIONS_KEY,
     queryFn: api.getPinnedSessions,
   })
 }
@@ -163,8 +189,19 @@ export function useUpdateSession() {
     mutationFn: ({ id, data }: { id: string; data: { title?: string } }) =>
       api.updateSession(id, data),
     onMutate: ({ id, data }) => { if (data.title !== undefined) patchRenamedSession(qc, id, data.title) },
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.sessions.all }),
-    onError: () => qc.invalidateQueries({ queryKey: queryKeys.sessions.all }),
+    // A rename that did not save is not kept: the lists refetch below, and a looked-up session shows its own title again.
+    onError: (_error, { id, data }) => {
+      if (data.title === undefined) return
+      qc.setQueryData<RenamedTitles>(queryKeys.sessionRenames, (old) => {
+        if (!old || old[id] !== data.title) return old
+        const { [id]: _dropped, ...rest } = old
+        return rest
+      })
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
+      void qc.invalidateQueries({ queryKey: PINNED_SESSIONS_KEY })
+    },
   })
 }
 

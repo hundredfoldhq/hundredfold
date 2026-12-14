@@ -16,6 +16,7 @@ import {
   type PtyViewEngineName,
 } from "../shared/models.js";
 import { configureLogger, logger } from "../shared/logger.js";
+import { reportRegistryFault } from "../shared/registry-fault.js";
 import { CONNECTOR_ID_REQUIREMENTS, isValidConnectorId } from "../shared/connector-id.js";
 import { scheduleFtsBackfill, recoverStaleSessions, settleLegacyWorkflowPhaseSessions, recoverStaleQueueItems, clearAllPartialMessages, getInterruptedSessions, listSessions, getSession, listAllSessionIds, listPendingQueueItemIdsForSession, getSessionBySessionKey, updateSession } from "../sessions/registry.js";
 import { runtimeActivity, type RuntimeActivityInfo } from "../sessions/background-work.js";
@@ -798,6 +799,7 @@ export async function startGateway(
         if (emp) routeOpts.employee = emp;
       }
       sessionManager.route(msg, connector, routeOpts).catch((err) => {
+        reportRegistryFault(err, `connector ${instance.id}`);
         logger.error(`${instance.id} route error: ${err instanceof Error ? err.message : err}`);
       });
     });

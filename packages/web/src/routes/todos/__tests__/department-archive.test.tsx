@@ -95,7 +95,7 @@ function respond(status: number, body: unknown) {
 const archivedDefinition = { slug: "engineering", prefix: "ENG", archived: true }
 
 async function openArchiveDialog(archived = false) {
-  render(withClient(<DepartmentArchiveMenu slug="engineering" prefix="ENG" archived={archived} />))
+  render(withClient(<DepartmentArchiveMenu slug="engineering" title="Engineering" prefix="ENG" archived={archived} />))
   const trigger = screen.getByTestId("department-board-menu")
   fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
   fireEvent.click(trigger)

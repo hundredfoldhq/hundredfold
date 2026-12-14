@@ -68,15 +68,15 @@ describe("a long session on an engine with auto-compaction off, through runTurn"
     const sessionId = coldSession("claude", "web:ac-off-cold", 325_548, 112 * MINUTE);
     const { engine, calls } = recordingEngine("claude", async () => answered("claude-thread-1"));
 
-    const first = await infoLines(() => runOne(engine, sessionId, "carry on", recordingSurface().surface, configWith(undefined)));
+    const first = await infoLines(() => runOne(engine, sessionId, "carry on", recordingSurface().surface, configWith({ enabled: false })));
     expect(first).toHaveLength(1);
-    expect(first[0]).toMatch(new RegExp(`^\\[auto-compact\\] session=${sessionId} engine=claude outcome=skipped skip=disabled context=325548 idleSec=67\\d\\d cold=true config=absent `));
+    expect(first[0]).toMatch(new RegExp(`^\\[auto-compact\\] session=${sessionId} engine=claude outcome=skipped skip=disabled context=325548 idleSec=67\\d\\d cold=true config=off `));
 
     // Straight after, the cache is warm: no line. Then it sits idle again: a second cold resume, a second line.
     reg.updateSession(sessionId, { lastContextTokens: 325_548 });
-    expect(await infoLines(() => runOne(engine, sessionId, "again", recordingSurface().surface, configWith(undefined)))).toEqual([]);
+    expect(await infoLines(() => runOne(engine, sessionId, "again", recordingSurface().surface, configWith({ enabled: false })))).toEqual([]);
     goCold(sessionId, 90 * MINUTE);
-    const third = await infoLines(() => runOne(engine, sessionId, "and later", recordingSurface().surface, configWith(undefined)));
+    const third = await infoLines(() => runOne(engine, sessionId, "and later", recordingSurface().surface, configWith({ enabled: false })));
     expect(third).toHaveLength(1);
     expect(third[0]).toContain("cold=true");
     expect(calls.map((c) => c.prompt)).toEqual(["carry on", "again", "and later"]);
@@ -85,9 +85,9 @@ describe("a long session on an engine with auto-compaction off, through runTurn"
   it("does not spend its say on a warm turn: the cold resume that follows is still logged", async () => {
     const sessionId = coldSession("claude", "web:ac-off-warm-first", 150_000, 10_000);
     const { engine } = recordingEngine("claude", async () => answered("claude-thread-1"));
-    expect(await infoLines(() => runOne(engine, sessionId, "warm", recordingSurface().surface, configWith(undefined)))).toEqual([]);
+    expect(await infoLines(() => runOne(engine, sessionId, "warm", recordingSurface().surface, configWith({ enabled: false })))).toEqual([]);
     goCold(sessionId, 112 * MINUTE);
-    const lines = await infoLines(() => runOne(engine, sessionId, "cold", recordingSurface().surface, configWith(undefined)));
+    const lines = await infoLines(() => runOne(engine, sessionId, "cold", recordingSurface().surface, configWith({ enabled: false })));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain("cold=true");
   });
@@ -95,11 +95,11 @@ describe("a long session on an engine with auto-compaction off, through runTurn"
   it("is not logged for an operator's own /compact, and the next message is still told", async () => {
     const sessionId = coldSession("claude", "web:ac-off-manual", 180_000, 90 * MINUTE);
     const { engine } = recordingEngine("claude", async () => ({ sessionId: "claude-thread-1", result: "", compaction: { preTokens: 180_000, postTokens: 9_000 }, contextTokens: 9_000 }));
-    expect(await infoLines(() => runOne(engine, sessionId, "/compact keep ids", recordingSurface().surface, configWith(undefined)))).toEqual([]);
+    expect(await infoLines(() => runOne(engine, sessionId, "/compact keep ids", recordingSurface().surface, configWith({ enabled: false })))).toEqual([]);
 
     goCold(sessionId, 90 * MINUTE);
     const next = recordingEngine("claude", async () => answered("claude-thread-1"));
-    expect(await infoLines(() => runOne(next.engine, sessionId, "carry on", recordingSurface().surface, configWith(undefined)))).toHaveLength(1);
+    expect(await infoLines(() => runOne(next.engine, sessionId, "carry on", recordingSurface().surface, configWith({ enabled: false })))).toHaveLength(1);
   });
 
   it("tells a session whose idle time is unknown once per engine, not on every turn", async () => {
@@ -107,12 +107,12 @@ describe("a long session on an engine with auto-compaction off, through runTurn"
     // Nothing says when its engine conversation last ran.
     reg.recordEngineSessionId(sessionId, "claude", "claude-thread-1", { model: "opus", lastSyncedAt: "" });
     const { engine } = recordingEngine("claude", async () => ({ sessionId: "claude-thread-1", result: "done", contextTokens: 180_000 }));
-    const first = await infoLines(() => runOne(engine, sessionId, "one", recordingSurface().surface, configWith(undefined)));
+    const first = await infoLines(() => runOne(engine, sessionId, "one", recordingSurface().surface, configWith({ enabled: false })));
     expect(first).toHaveLength(1);
     expect(first[0]).toContain("idleSec=- cold=unknown");
     reg.recordEngineSessionId(sessionId, "claude", "claude-thread-1", { model: "opus", lastSyncedAt: "" });
     reg.updateSession(sessionId, { lastContextTokens: 180_000 });
-    expect(await infoLines(() => runOne(engine, sessionId, "two", recordingSurface().surface, configWith(undefined)))).toEqual([]);
+    expect(await infoLines(() => runOne(engine, sessionId, "two", recordingSurface().surface, configWith({ enabled: false })))).toEqual([]);
   });
 
   it("compacts a warm session past claude's default budget with no block at all", async () => {

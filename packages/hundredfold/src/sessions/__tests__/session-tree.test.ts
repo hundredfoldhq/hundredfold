@@ -77,6 +77,21 @@ describe("buildSessionTree", () => {
     expect(tree.totals.nodes).toBe(3);
   });
 
+  it("leaves out a terminal opened from a session in the tree: its parent is the chat it came from, not a delegator", () => {
+    const tree = buildSessionTree({
+      todoId: TODO,
+      sessions: [
+        session("root", { workItemId: TODO, employee: "todo-dispatcher" }),
+        session("child", { parentSessionId: "root", employee: "senior-developer" }),
+        session("console", { parentSessionId: "root", source: "terminal", engine: "terminal" }),
+        session("console-by-engine", { parentSessionId: "child", engine: "terminal" }),
+      ],
+    });
+
+    expect(ids(tree.roots)).toEqual(["root", "child"]);
+    expect(tree.totals.nodes).toBe(2);
+  });
+
   it("terminates on a parent cycle without a session becoming its own descendant", () => {
     const tree = buildSessionTree({
       todoId: TODO,

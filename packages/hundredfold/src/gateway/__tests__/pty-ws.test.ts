@@ -4,7 +4,7 @@ import { controls, FakeEngine, FakeWebSocket, settle } from "./helpers/pty-ws-fa
 
 vi.mock("../../sessions/registry.js", () => ({
   getSession: vi.fn(() => ({ id: "session-1", model: "model-1", effortLevel: "high" })),
-  getEngineSessionRef: vi.fn(() => ({ id: "native-1" })),
+  terminalResumeId: vi.fn(() => "native-1"),
 }));
 
 import { attachPtyWebSocket, PTY_INPUT_MAX_CHARS } from "../pty-ws.js";

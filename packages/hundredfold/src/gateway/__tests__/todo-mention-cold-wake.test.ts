@@ -177,11 +177,11 @@ describe("an @mention waking a long, cache-cold session", () => {
     expect(m.reg.getSession(sessionId)!.lastContextTokens).toBe(11_000);
   });
 
-  // The instance had `engines.opencode.autoCompact` and nothing for
-  // Claude, so this very wake ran on the whole context and logged nothing.
-  it("with no policy on the engine, runs the mention uncompacted and says so in the log", async () => {
+  // An instance that turned auto-compaction off for Claude ran this very wake
+  // on the whole context and logged nothing.
+  it("with the policy off on the engine, runs the mention uncompacted and says so in the log", async () => {
     const saved = claudeEngine.autoCompact;
-    delete claudeEngine.autoCompact;
+    claudeEngine.autoCompact = { enabled: false } as never;
     const info = vi.spyOn(logger, "info");
     try {
       queued.length = 0;
@@ -211,7 +211,7 @@ describe("an @mention waking a long, cache-cold session", () => {
       const lines = info.mock.calls.map(([line]) => String(line)).filter((line) => line.includes(`session=${sessionId} `));
       expect(lines).toHaveLength(1);
       expect(lines[0]).toContain("engine=claude outcome=skipped skip=disabled context=325548");
-      expect(lines[0]).toContain("cold=true config=absent");
+      expect(lines[0]).toContain("cold=true config=off");
     } finally {
       info.mockRestore();
       claudeEngine.autoCompact = saved;

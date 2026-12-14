@@ -16,7 +16,7 @@ import { useTheme } from "@/routes/providers"
 import { useEmployeesByName, useOrg, useTodoById } from "../use-todos"
 import { useKeepWorkItem } from "../board/use-board"
 import { parseBoardParam, boardPath, boardKey, subBoardRootOf } from "../board/board-route"
-import { departmentTitle } from "../board/board-switcher"
+import { departmentNameIn } from "@/lib/department-name"
 import { CrumbBar } from "./crumb-bar"
 import { ancestorsOf, nodeOf, workingElapsed } from "./task-tree"
 import { useIsTaskMobile } from "./use-task-mobile"
@@ -39,7 +39,7 @@ import { SubTasksSection } from "./subtasks"
 import { useSubBoardView } from "./use-sub-board-view"
 import { LazySubBoardDialog } from "../board/sub-board-dialog-lazy"
 import { useSubTaskMutations } from "./use-subtask-mutations"
-import { AttachmentDropSurface, AttachmentsSection } from "./attachments"
+import { AttachmentDropSurface, AttachmentsSection, currentFileCount } from "./attachments"
 import { useTaskAttachments } from "./use-task-attachments"
 import { CommentsSection } from "./activity"
 import { HistorySection, useHistory } from "./history"
@@ -51,10 +51,11 @@ import { onComposerFocusRequest } from "./composer-focus"
 import { TaskEmpty, TaskPageSkeleton } from "./task-page-fallbacks"
 import { Button } from "@/components/ui/button"
 
-/* Todo detail (spec 014 US3): the title and chips, the description in full, then
- * one tab row (Comments · Activity · Sub-tasks · Sessions · Files), beside a rail
- * of properties only. Under 720px of pane width, and on a phone, the rail folds
- * into a disclosure above the description. The URL is still the Todo, and back
+/* Todo detail (spec 014 US3): the title, the description in full, then one tab row
+ * (Comments · Activity · Sub-tasks · Sessions · Files), beside a rail of properties
+ * only; each property is drawn once. Under 720px of pane width, and on a phone, the
+ * rail folds into a disclosure above the description and the chips under the title
+ * stand in for it until it is opened. The URL is still the Todo, and back
  * restores the list/board scroll position. */
 
 interface TaskRouteState {
@@ -128,7 +129,15 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     if (shownId.current === id) return
     shownId.current = id
     setTab("comments")
+    setCommentTarget(null)
   }, [id])
+  // A comment file's link: the Comments tab, with that comment brought into view.
+  const [commentTarget, setCommentTarget] = useState<string | null>(null)
+  const openComment = useCallback((commentId: string) => {
+    setCommentTarget(commentId)
+    setTab("comments")
+  }, [])
+  const clearCommentTarget = useCallback(() => setCommentTarget(null), [])
   useEffect(() => onComposerFocusRequest((requested) => { if (requested === id) setTab("comments") }), [id])
   const [paneRef, paneWidth] = usePaneWidth()
   const narrow = mobile || (paneWidth !== null && paneWidth < RAIL_FOLD_WIDTH)
@@ -201,7 +210,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const board = parseBoardParam(boardKeyRaw)
   // Reached from a sub-board's card: the crumb names the Todo whose board it was, and back is the history entry the pop-up was opened from.
   const subBoardRoot = subBoardRootOf(routeState.fromBoard)
-  const boardLabel = subBoardRoot ?? (board.kind === "department" ? departmentTitle(board.slug)
+  const boardLabel = subBoardRoot ?? (board.kind === "department" ? departmentNameIn(departments.data, board.slug)
     : board.kind === "attention" ? "Attention"
     : "Everything")
   const goBack = useCallback(() => {
@@ -235,6 +244,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
       sessionTree={sessionTree}
       dispatchPending={dispatchTodo.isPending}
       onDispatch={caps.operatorControls ? () => dispatchTodo.mutate() : undefined}
+      working={hasLiveSession ? working : null}
+      waiting={onlyWaiting}
     />
   )
   const subTasks = itemNode?.children ?? []
@@ -243,7 +254,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     activity: history.length,
     subtasks: subTasks.length > 0 ? `${subTasks.filter((child) => child.status === "done" || child.status === "cancelled").length}/${subTasks.length}` : undefined,
     sessions: sessions?.length,
-    files: attachments.files.length,
+    files: currentFileCount(attachments.files),
   }
 
   // ── Not found / loading ───────────────────────────────────────────────────
@@ -346,7 +357,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
             data-testid="task-page-grid"
             className={
               mobile
-                ? `flex flex-col px-4 pt-1.5 ${tab === "comments" && caps.comment ? "pb-[calc(96px+var(--safe-bottom,0px))]" : "pb-[calc(24px+var(--safe-bottom,0px))]"}`
+                ? "flex flex-col px-4 pb-[calc(24px+var(--safe-bottom,0px))] pt-1.5"
                 : `mx-auto w-full max-w-[1080px] px-6 pb-8 pt-2 @2xl:px-10 ${narrow ? "" : "grid grid-cols-[minmax(0,1fr)_260px] gap-x-9"}`
             }
           >
@@ -378,7 +389,9 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                 </div>
               )}
 
-              {detail && (
+              {/* The chip row is the folded layouts' glance at the properties. A wide page has the rail beside it, and an
+                  opened fold is the rail itself: either way the same properties are not drawn a second time. */}
+              {detail && narrow && !properties.open && (
                 <ChipCluster
                   detail={detail}
                   byName={byName}
@@ -422,6 +435,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                         announce={announce}
                         visibleToMembers={visibleToMembers}
                         creatorReader={creatorReader}
+                        focusCommentId={commentTarget}
+                        onCommentFocused={clearCommentTarget}
                       />
                     ),
                     activity: () => <HistorySection entries={history} byName={byName} isDark={isDark} />,
@@ -448,6 +463,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                           attachments={attachments.files}
                           onUpload={(files) => attachments.upload.mutate(files)}
                           onRemove={(attachment) => attachments.remove.mutate(attachment)}
+                          onOpenComment={openComment}
                         />
                       </div>
                     ),

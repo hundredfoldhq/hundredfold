@@ -3,7 +3,7 @@ import { cellOf } from './pane-tab-cell'
 import { describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { PaneTabsContext, usePaneTabsDocPane, usePaneTabsKeep, usePaneTabsStrip, usePaneTitleDrag } from '@/components/chat/pane-tabs-context'
-import { PaneTabsProvider } from '../pane-tabs-provider'
+import { PaneTabsProvider, routeAfterClose } from '../pane-tabs-provider'
 import { closeSession, createSplitLayout, findGroup, focusSession, groupOfSession, groupsOf, materializeLayout, openDocTab, openInFocusedGroup, openNewChatTab, keepTab, placeTab, showTab, splitGroup, type SplitLayout } from '../split-layout'
 import { isNewChatTabId, todoTabId } from '../tab-kind'
 import { fileTabId } from '../file-tab'
@@ -36,6 +36,7 @@ vi.mock('@/lib/todo-preview', () => ({
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => ({ data: { employees: [{ name: 'op', displayName: 'Operator' }] } }) }))
 
 vi.mock('@/hooks/use-sessions', () => ({
+  useRenamedTitles: () => ({}),
   useUpdateSession: () => ({ mutateAsync: vi.fn().mockResolvedValue(undefined) }),
   useSessions: () => ({
     data: [
@@ -347,5 +348,23 @@ describe('PaneTabsProvider', () => {
     render(<Mount h={h} sessionId="x" />)
     expect(screen.getByTestId('shown-todo').textContent).toBe('ACM-1')
     expect(screen.getByRole('tab', { name: /ACM-1/ }).textContent).toBe('ACM-1 Write the notes')
+  })
+})
+
+describe('routeAfterClose: where the route goes once a tab closes', () => {
+  it('names the tab that takes the closed one\'s place in its pane', () => {
+    const layout = focusSession(openInFocusedGroup(createSplitLayout(['a'], 'a'), 'x'), 'x')
+    expect(routeAfterClose(layout, 'x')).toBe('a')
+  })
+
+  it('names the chat of the pane that takes focus when the closed tab was a pane\'s only one', () => {
+    const base = createSplitLayout(['a'], 'a')
+    const layout = focusSession(splitGroup(base, groupsOf(base)[0].id, 'right', 'x'), 'x')
+    expect(routeAfterClose(layout, 'x')).toBe('a')
+  })
+
+  it('is empty when nothing is left, and for a session in no tab', () => {
+    expect(routeAfterClose(createSplitLayout(['a'], 'a'), 'a')).toBe('')
+    expect(routeAfterClose(createSplitLayout(['a'], 'a'), 'gone')).toBe('')
   })
 })

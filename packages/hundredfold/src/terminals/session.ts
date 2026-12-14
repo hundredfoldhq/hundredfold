@@ -16,6 +16,14 @@ export function isTerminalSession(session: Pick<Session, "source" | "engine"> | 
   return session?.source === TERMINAL_SESSION_SOURCE || session?.engine === TERMINAL_SESSION_ENGINE;
 }
 
+/**
+ * A terminal's `parentSessionId` names the chat it was opened from: a link back for the operator, not a
+ * delegation. So no walk down the session tree counts a terminal as a child (it is never archived with a
+ * Todo, never shown in a Todo's session tree, never waited on): readers of children skip it, and SQL
+ * readers add this condition.
+ */
+export const NOT_TERMINAL_SQL = `COALESCE(source, '') <> '${TERMINAL_SESSION_SOURCE}' AND COALESCE(engine, '') <> '${TERMINAL_SESSION_ENGINE}'`;
+
 export const TERMINAL_HAS_NO_TURN =
   "A terminal session has no turn to stop or reset; exit its shell, or delete the session to end it.";
 

@@ -89,7 +89,7 @@ export function MoveToMenu({ item, openChildren, onMove, onViewAsBoard }: MoveTo
             type="button"
             data-testid={`board-move-${item.id}`}
             aria-label={`Move ${item.id} to…`}
-            className="focus-outline -my-3 -mr-1 grid h-[38px] w-11 flex-none place-items-center rounded-full text-[var(--text-tertiary)] outline-none transition-colors hover:bg-[var(--fill-tertiary)] data-[menu-open]:bg-[var(--fill-tertiary)]"
+            className="focus-outline relative z-[1] -my-3 -mr-1 grid h-[38px] w-11 flex-none place-items-center rounded-full text-[var(--text-tertiary)] outline-none transition-colors hover:bg-[var(--fill-tertiary)] data-[menu-open]:bg-[var(--fill-tertiary)]"
           >
             <ArrowRightLeft size={15} aria-hidden />
           </button>

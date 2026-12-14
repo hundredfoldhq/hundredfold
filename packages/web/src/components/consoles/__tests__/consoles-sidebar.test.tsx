@@ -13,13 +13,15 @@ const data = vi.hoisted(() => ({
   pinnedRows: [] as Record<string, unknown>[],
   pins: new Set<string>(),
   hosts: { enabled: true, hosts: [] as Record<string, unknown>[], problems: [] as string[] } as Record<string, unknown>,
-  createTerminal: vi.fn(async (_hostId: string) => ({ id: 'term-new' }) as Record<string, unknown>),
+  createTerminal: vi.fn(async (_hostId: string, _parentSessionId?: string) => ({ id: 'term-new' }) as Record<string, unknown>),
 }))
 
 vi.mock('@/hooks/use-sessions', () => ({
   useSessions: () => ({ data: data.sessions, isLoading: false }),
   useSessionSearch: () => ({ data: data.search }),
   usePinnedSessions: () => ({ data: data.pinnedRows }),
+  // A row renames its console (consoles-sidebar-menu.test.tsx).
+  useUpdateSession: () => ({ mutateAsync: vi.fn() }),
 }))
 
 vi.mock('@/hooks/use-pins', () => ({
@@ -29,7 +31,7 @@ vi.mock('@/hooks/use-pins', () => ({
 vi.mock('@/lib/api-terminals', () => ({
   terminalsApi: {
     listTerminalHosts: () => Promise.resolve(data.hosts),
-    createTerminal: (hostId: string) => data.createTerminal(hostId),
+    createTerminal: (hostId: string, parentSessionId?: string) => data.createTerminal(hostId, parentSessionId),
   },
 }))
 
@@ -56,7 +58,7 @@ const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOStr
 const terminal = (id: string, hostId: string, title: string, minutes: number) =>
   ({ id, title, source: 'terminal', engine: 'terminal', sourceRef: hostId, lastActivity: at(minutes), createdAt: at(minutes) })
 
-function renderSidebar(props: { open?: (id: string) => void; focusedTabId?: string | null; onOpenBeside?: (id: string) => void } = {}) {
+function renderSidebar(props: { open?: (id: string) => void; focusedTabId?: string | null; onOpenBeside?: (id: string) => void; chatId?: string | null } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const open = props.open ?? vi.fn()
   return render(
@@ -64,7 +66,7 @@ function renderSidebar(props: { open?: (id: string) => void; focusedTabId?: stri
       <MemoryRouter>
         <SessionOpenContext.Provider value={open}>
           <TabHostContext.Provider value={{ focusedTabId: props.focusedTabId ?? null, setTabState: vi.fn() }}>
-            <ConsolesSidebar onOpenBeside={props.onOpenBeside} />
+            <ConsolesSidebar onOpenBeside={props.onOpenBeside} chatId={props.chatId} />
           </TabHostContext.Provider>
         </SessionOpenContext.Provider>
       </MemoryRouter>
@@ -184,7 +186,27 @@ describe('the Consoles sidebar', () => {
     expect(within(menu).getByText('builder@10.0.0.5')).toBeTruthy()
     fireEvent.click(within(menu).getByText('Build host'))
     await waitFor(() => expect(open).toHaveBeenCalledWith('term-new'))
-    expect(data.createTerminal).toHaveBeenCalledWith('build')
+    expect(data.createTerminal).toHaveBeenCalledWith('build', undefined)
+  })
+
+  it('New console records the chat in front as the console\'s parent', async () => {
+    const open = vi.fn()
+    renderSidebar({ open, chatId: 'chat-1' })
+    const menu = await screen.findByTestId('menu')
+    await waitFor(() => expect(within(menu).getByText('Build host')).toBeTruthy())
+    fireEvent.click(within(menu).getByText('Build host'))
+    await waitFor(() => expect(open).toHaveBeenCalledWith('term-new'))
+    expect(data.createTerminal).toHaveBeenCalledWith('build', 'chat-1')
+  })
+
+  it('New console sends no parent when the session in front is itself a console', async () => {
+    const open = vi.fn()
+    renderSidebar({ open, chatId: 'term-b' })
+    const menu = await screen.findByTestId('menu')
+    await waitFor(() => expect(within(menu).getByText('Build host')).toBeTruthy())
+    fireEvent.click(within(menu).getByText('Build host'))
+    await waitFor(() => expect(open).toHaveBeenCalledWith('term-new'))
+    expect(data.createTerminal).toHaveBeenCalledWith('build', undefined)
   })
 
   it('New console can open beside the current chat when the workspace offers it', async () => {

@@ -125,9 +125,9 @@ test('a controlled progressive response stops and keeps the next unsent draft', 
 
 test('secondary phone controls fit and remain reachable with enlarged text', async ({ page }) => {
   const routes = [
-    { path: '/todos', labels: ['Filters', 'Switch workspace'] },
+    { path: '/todos', labels: ['Filters'] },
     { path: '/more', labels: ['Dark', 'Light', 'System'] },
-    { path: '/settings', labels: ['Red', 'Blue', 'Custom accent hex color'] },
+    { path: '/settings/appearance', labels: ['Red', 'Blue', 'Custom accent hex color'] },
   ]
   for (const [width, theme] of [[320, 'dark'], [320, 'light'], [390, 'dark'], [390, 'light']] as const) {
       await page.setViewportSize({ width, height: 844 })

@@ -96,13 +96,12 @@ describe("a collaborator or owner", () => {
     expect(updateWorkItem).not.toHaveBeenCalled()
   })
 
-  it("can clear the person with the row's × and the chip's ×", async () => {
+  it("can clear the person with the row's ×, with no chip row to repeat it", async () => {
     principal = member("collaborator")
     setup(agentMade({ humanAssignee: "user:me" }))
     fireEvent.click(await screen.findByTestId("rail-person-clear"))
     await waitFor(() => expect(setWorkItemPerson).toHaveBeenCalledWith("PLT-1", null))
-    fireEvent.click(await screen.findByTestId("chip-person-clear"))
-    await waitFor(() => expect(setWorkItemPerson).toHaveBeenCalledTimes(2))
+    expect(screen.queryByTestId("chip-person-clear")).toBeNull()
     expect(screen.queryByTestId("rail-assignee-clear")).toBeNull()
   })
 
@@ -185,17 +184,15 @@ describe("a Todo that waits on the operator behind a member's name", () => {
     expect(within(picker).getByTestId("person-option-clear").textContent).toContain("Takes it off your desk")
   })
 
-  it("names what the row's and the chip's × do to the other slot before the click", async () => {
+  it("names what the row's × does to the other slot before the click", async () => {
     principal = { kind: "operator" }
     const { unmount } = setup(waiting())
-    for (const testId of ["rail-person-clear", "chip-person-clear"]) {
-      const button = await screen.findByTestId(testId)
-      expect([testId, button.getAttribute("aria-label"), button.getAttribute("title")]).toEqual([testId, "Remove person: leaves you as the person", "Remove person: leaves you as the person"])
-    }
+    const button = await screen.findByTestId("rail-person-clear")
+    expect([button.getAttribute("aria-label"), button.getAttribute("title")]).toEqual(["Remove person: leaves you as the person", "Remove person: leaves you as the person"])
     unmount()
     setup(agentMade({ status: "blocked", assignee: "@operator", humanAssignee: "@operator" }))
     expect((await screen.findByTestId("rail-person-clear")).getAttribute("aria-label")).toBe("Remove person: takes it off your desk")
-    expect(screen.getByTestId("chip-person-clear").getAttribute("title")).toBe("Remove person: takes it off your desk")
+    expect(screen.getByTestId("rail-person-clear").getAttribute("title")).toBe("Remove person: takes it off your desk")
   })
 
   it("leaves the hint off a Todo an agent holds", async () => {

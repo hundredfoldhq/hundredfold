@@ -100,7 +100,7 @@ function renderPane(props: Partial<React.ComponentProps<typeof ChatPane>> = {}) 
 async function pickFallbackModel(name: string) {
   openMenu()
   fireEvent.click(await screen.findByRole('menuitem', { name: /choose fallback model/i }))
-  await act(async () => { fireEvent.click(await screen.findByRole('menuitemradio', { name })) })
+  await act(async () => { fireEvent.click(await screen.findByRole('option', { name })) })
 }
 const chip = () => screen.getByTestId('fallback-mode-chip') as HTMLButtonElement
 const openMenu = () => fireEvent.keyDown(chip(), { key: 'Enter' })

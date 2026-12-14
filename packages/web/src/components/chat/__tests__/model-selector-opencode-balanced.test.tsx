@@ -77,11 +77,11 @@ function Harness({ mode = 'new', initial, employee }: { mode?: 'new' | 'existing
 }
 const chip = () => screen.getByRole('button', { name: /model and effort/i })
 async function openEnginePanel() {
-  fireEvent.keyDown(chip(), { key: 'Enter' })
-  fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
-  await screen.findByRole('menuitem', { name: /^back$/i })
+  fireEvent.click(chip())
+  fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
+  await screen.findByRole('button', { name: /^back$/i })
 }
-const rows = () => screen.getAllByRole('menuitem').map((el) => el.textContent ?? '')
+const rows = () => screen.getAllByRole('button').map((el) => el.textContent ?? '')
 
 describe('the new-chat picker on a balanced opencode chain', () => {
   it('says the account new sessions are balanced from is balanced by headroom, and no other', async () => {

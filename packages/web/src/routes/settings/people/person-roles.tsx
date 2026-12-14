@@ -15,6 +15,7 @@ import { SettingsSelect } from "../shared"
 import { OwnerWarning } from "./instance-invites"
 import { useRefreshPeople } from "./use-people"
 import { ERROR, NOTE, SUBHEAD } from "./styles"
+import { useDepartmentName } from "@/hooks/use-department-name"
 
 const INSTANCE_ROLE_OPTIONS = [
   { value: "member", label: "Member" },
@@ -98,6 +99,8 @@ function BoardRoleControls({ person }: { person: PersonWire }) {
 function BoardRoleRow({ person, grant }: { person: PersonWire; grant: BoardGrantWire }) {
   const refresh = useRefreshPeople()
   const queryClient = useQueryClient()
+  const departmentName = useDepartmentName()
+  const board = departmentName(grant.department)
   const [error, setError] = useState<string | null>(null)
   const change = useMutation({
     mutationFn: (role: BoardRole) => accountsApi.setBoardRole(grant.department, person.id, role),
@@ -110,10 +113,10 @@ function BoardRoleRow({ person, grant }: { person: PersonWire; grant: BoardGrant
   return (
     <li data-testid={`board-role-${person.id}-${grant.department}`} className="flex flex-col gap-1">
       <div className="flex items-center gap-3">
-        <span className="min-w-0 flex-1 truncate text-[length:var(--text-footnote)] text-[var(--text-primary)]">{grant.department}</span>
+        <span className="min-w-0 flex-1 truncate text-[length:var(--text-footnote)] text-[var(--text-primary)]">{board}</span>
         <div className="w-[150px] shrink-0">
           <SettingsSelect
-            ariaLabel={`Role for ${person.displayName} on ${grant.department}`}
+            ariaLabel={`Role for ${person.displayName} on ${board}`}
             value={grant.role}
             onChange={(value) => { setError(null); change.mutate(value as BoardRole) }}
             options={BOARD_ROLE_OPTIONS}

@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { WorkItemDetailWire, WorkItemFullWire, WorkItemTreeNodeWire } from "@/lib/api"
+import { api, type WorkItemDetailWire, type WorkItemFullWire, type WorkItemTreeNodeWire } from "@/lib/api"
 import TaskPage from "../task-page/task-page"
 import { clearComposerFocusRequests, requestComposerFocus } from "../task-page/composer-focus"
 import { event, openTaskTab } from "./fixtures/task-wire"
@@ -223,10 +223,8 @@ describe("the task page", () => {
     renderTask()
 
     const crumbBefore = await screen.findByTestId("task-crumb-bar")
-    const chipsBefore = await screen.findByTestId("task-chip-cluster")
+    await screen.findByTestId("task-props-rail")
     expect(crumbBefore.className).toContain("min-h-[56px]")
-    expect(chipsBefore.className).toContain("max-[700px]:flex-nowrap")
-    expect(chipsBefore.querySelectorAll(":scope > *")).toHaveLength(4)
 
     await act(async () => {
       resolveTree({
@@ -241,9 +239,26 @@ describe("the task page", () => {
 
     await waitFor(() => expect(screen.getByTestId("task-crumb-TSK-1")).toBeTruthy())
     expect(screen.getByTestId("task-crumb-bar").className).toBe(crumbBefore.className)
+    // Wide: the rail takes the live worker's time; no chip row is drawn.
+    expect(await screen.findByTestId("chip-working")).toBeTruthy()
+    expect(screen.queryByTestId("task-chip-cluster")).toBeNull()
+  })
+
+  it("keeps a phone's chip band single-height while the live worker's time lands", async () => {
+    stubMobileViewport()
+    let resolveSessions!: (value: Array<{ status: string }>) => void
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { assignee: "platform-dev" })))
+    listWorkItemSessions.mockImplementation(() => new Promise((resolve) => { resolveSessions = resolve }))
+    renderTask()
+
+    const chipsBefore = await screen.findByTestId("task-chip-cluster")
+    expect(chipsBefore.className).toContain("max-[700px]:flex-nowrap")
+    expect(chipsBefore.querySelectorAll(":scope > *")).toHaveLength(4)
+
+    await act(async () => { resolveSessions([{ status: "running" }]) })
+    await screen.findByTestId("chip-working")
     expect(screen.getByTestId("task-chip-cluster").className).toBe(chipsBefore.className)
     expect(screen.getByTestId("task-chip-cluster").querySelectorAll(":scope > *")).toHaveLength(4)
-    expect(screen.getByTestId("chip-working")).toBeTruthy()
   })
 
   it("renders the breadcrumb (board › ancestors › ID + title) and the title block", async () => {
@@ -265,6 +280,26 @@ describe("the task page", () => {
     await waitFor(() => expect(screen.getByTestId("task-crumb-TSK-12")).toBeTruthy())
     expect(screen.getByTestId("task-crumb-TSK-14")).toBeTruthy()
     expect(getWorkItemTree).toHaveBeenCalledWith("TSK-12")
+  })
+
+  it("names the crumb's board by its display name, falling back to the slug", async () => {
+    const getDepartments = vi.mocked(api.getDepartments)
+    const plain = { slug: "platform", prefix: "TSK", createdAt: "2026-07-01T00:00:00.000Z", todoCount: 4 }
+    getDepartments.mockResolvedValue({ departments: [{ ...plain, displayName: "Platform engineering" }] } as never)
+    try {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
+      renderTask("/todos/TSK-12", { fromBoard: "platform" })
+      await waitFor(() => expect(screen.getByTestId("task-crumb-board").textContent).toContain("Platform engineering"))
+      cleanup()
+
+      getDepartments.mockResolvedValue({ departments: [plain] } as never)
+      renderTask("/todos/TSK-12", { fromBoard: "platform" })
+      await waitFor(() => expect(screen.getByTestId("task-title")).toBeTruthy())
+      expect(screen.getByTestId("task-crumb-board").textContent).toContain("Platform")
+      expect(screen.getByTestId("task-crumb-board").textContent).not.toContain("engineering")
+    } finally {
+      getDepartments.mockResolvedValue({ departments: [plain] } as never)
+    }
   })
 
   it("copies the bare desktop ID from the crumb and keeps the menu copy path", async () => {
@@ -328,11 +363,13 @@ describe("the task page", () => {
     })
     renderTask()
 
-    const chips = await screen.findByTestId("task-chip-cluster")
-    expect(chips.textContent).toContain("In progress")
-    expect(chips.textContent).toContain("High")
-    expect(chips.textContent).toContain("mason")
-    expect(chips.textContent).toContain("build")
+    // A wide page shows each property once, in the rail: no chip row repeats it under the title.
+    const rail = await screen.findByTestId("task-props-rail")
+    expect(screen.queryByTestId("task-chip-cluster")).toBeNull()
+    expect(rail.textContent).toContain("In progress")
+    expect(rail.textContent).toContain("High")
+    expect(rail.textContent).toContain("mason")
+    expect(rail.textContent).toContain("build")
 
     expect(screen.queryByTestId("task-details-toggle")).toBeNull()
     expect(screen.getByTestId("task-body")).toBeTruthy()
@@ -365,7 +402,7 @@ describe("the task page", () => {
     expect(screen.queryByTestId("rail-dispatch")).toBeNull()
   })
 
-  it("shows a paused session as amber Waiting in the rail and the elapsed chip", async () => {
+  it("shows a paused session as amber Waiting in the rail, beside its status", async () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
     listWorkItemSessions.mockResolvedValue([
       { id: "paused-session", employee: "todo-dispatcher", status: "waiting", title: "Dispatch TSK-12" },
@@ -380,7 +417,9 @@ describe("the task page", () => {
     expect(railDot?.getAttribute("style")).toContain("var(--system-yellow)")
     expect(railDot?.className).not.toContain("animate-")
 
-    const chip = screen.getByTestId("chip-working")
+    const chip = await screen.findByTestId("chip-working")
+    expect(screen.getByTestId("task-props-rail").contains(chip)).toBe(true)
+    expect(screen.queryByTestId("task-chip-cluster")).toBeNull()
     expect(chip.textContent).toContain("Waiting · ")
     expect(chip.className).toContain("text-[var(--system-yellow)]")
     expect(chip.querySelector("span")?.className).not.toContain("animate-")
@@ -388,7 +427,7 @@ describe("the task page", () => {
     expect(screen.queryByTestId("rail-dispatch")).toBeNull()
   })
 
-  it("keeps a running session's rail and elapsed chip blue and pulsing", async () => {
+  it("keeps a running session's rail and elapsed time blue and pulsing", async () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
     listWorkItemSessions.mockResolvedValue([
       { id: "running-session", employee: "todo-dispatcher", status: "running", title: "Dispatch TSK-12" },
@@ -401,7 +440,8 @@ describe("the task page", () => {
     const railDot = linked.querySelector("span[aria-hidden]")
     expect(railDot?.className).toContain("animate-[hundredfold-pulse")
 
-    const chip = screen.getByTestId("chip-working")
+    const chip = await screen.findByTestId("chip-working")
+    expect(screen.getByTestId("task-props-rail").contains(chip)).toBe(true)
     expect(chip.textContent).toContain("Working · ")
     expect(chip.className).toContain("text-[var(--system-blue)]")
   })
@@ -692,7 +732,7 @@ describe("the task page", () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
     renderTask()
     await openTaskTab("Comments")
-    await screen.findByTestId("task-chip-cluster")
+    await screen.findByTestId("task-props-rail")
     expect(screen.getByTestId("page-layout").dataset.hideMobileTabBar).toBe("false")
     expect(screen.getByTestId("task-composer")).toBeTruthy()
     expect(screen.queryByTestId("task-composer-mobile")).toBeNull()
@@ -718,6 +758,26 @@ describe("the task page", () => {
     act(() => screen.getByTestId(editorId).blur())
     await waitFor(() => expect(bar.hidden).toBe(false))
   }, 10000)
+
+  it("a phone's thread reserves exactly the fixed comment bar's height below its last comment", async () => {
+    stubMobileViewport()
+    const barHeight = 138
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const height = this.dataset.testid === "task-composer-mobile" ? barHeight : 0
+      return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: height, width: 0, height, toJSON: () => ({}) } as DOMRect
+    })
+    try {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
+      renderTask()
+      await openTaskTab("Comments")
+      const clearance = await screen.findByTestId("task-comments-clearance")
+      await waitFor(() => expect(clearance.style.height).toBe("138px"))
+      // The page itself adds no fixed allowance on top of it.
+      expect(screen.getByTestId("task-page-grid").className).not.toContain("96px")
+    } finally {
+      rect.mockRestore()
+    }
+  })
 
   it("mobile is a full-screen push (§8): the tab bar yields and the fixed comment bar owns the bottom edge", async () => {
     stubMobileViewport()

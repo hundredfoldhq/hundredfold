@@ -7,6 +7,8 @@ import type { ReactElement } from 'react'
 import type { EnginesResponse } from '@/lib/api'
 // ModelSelectorRow calls useQueryClient() (for refreshModels), so renders must
 // be wrapped in a QueryClientProvider — otherwise the hook throws on mount.
+const engines = () => within(screen.getByRole('group', { name: 'Engines' }))
+
 function renderRow(ui: ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
@@ -145,7 +147,7 @@ function Harness({
 
 function openMenu() {
   const chip = screen.getByRole('button', { name: /model and effort/i })
-  fireEvent.keyDown(chip, { key: 'Enter' })
+  fireEvent.click(chip)
 }
 
 describe('ModelSelectorRow chip', () => {
@@ -225,55 +227,55 @@ describe('ModelSelectorRow in-place engine panel', () => {
     openMenu()
 
     // Main panel: model list is visible, engine "Back" control is not.
-    expect(await screen.findByRole('menuitemradio', { name: /opus 4\.8/i })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: /^back$/i })).toBeNull()
+    expect(await screen.findByRole('option', { name: /opus 4\.8/i })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^back$/i })).toBeNull()
 
-    fireEvent.click(screen.getByRole('menuitem', { name: /switch engine/i }))
+    fireEvent.click(screen.getByRole('button', { name: /switch engine/i }))
 
     // Engine panel: every engine listed + a Back control — all within ONE menu.
-    expect(await screen.findByRole('menuitem', { name: /^back$/i })).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: /antigravity/i })).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: /codex/i })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: /^back$/i })).toBeTruthy()
+    expect(engines().getByRole('button', { name: /antigravity/i })).toBeTruthy()
+    expect(engines().getByRole('button', { name: /codex/i })).toBeTruthy()
     // Exactly one menu surface — proves it isn't a nested/second menu.
-    expect(screen.getAllByRole('menu')).toHaveLength(1)
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
     // The model radio list is no longer mounted while on the engine panel.
-    expect(screen.queryByRole('menuitemradio', { name: /opus 4\.8/i })).toBeNull()
+    expect(screen.queryByRole('option', { name: /opus 4\.8/i })).toBeNull()
   })
 
   it('"Switch engine…" row does not include every engine name in the button label', async () => {
     renderRow(<Harness initial={{ engine: 'claude', model: 'opus', effortLevel: 'high' }} />)
     openMenu()
 
-    const item = await screen.findByRole('menuitem', { name: /^switch engine…$/i })
+    const item = await screen.findByRole('button', { name: /^switch engine…$/i })
     expect(item.textContent).toBe('Switch engine…')
-    expect(screen.queryByRole('menuitem', { name: /switch engine.*codex/i })).toBeNull()
-    expect(screen.queryByRole('menuitem', { name: /switch engine.*antigravity/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /switch engine.*codex/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /switch engine.*antigravity/i })).toBeNull()
   })
 
   it('Back returns to the model/effort panel', async () => {
     renderRow(<Harness initial={{ engine: 'claude', model: 'opus', effortLevel: 'high' }} />)
     openMenu()
-    fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: /^back$/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /^back$/i }))
 
     // Back on the main panel: model list returns, engine list/Back gone.
-    expect(await screen.findByRole('menuitemradio', { name: /opus 4\.8/i })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: /^back$/i })).toBeNull()
+    expect(await screen.findByRole('option', { name: /opus 4\.8/i })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^back$/i })).toBeNull()
   })
 
   it('selecting an engine auto-returns to main, reflects the new engine models, and fires onChange', async () => {
     const onChange = vi.fn()
     renderRow(<Harness initial={{ engine: 'claude', model: 'opus', effortLevel: 'high' }} onChange={onChange} />)
     openMenu()
-    fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: /codex/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
+    fireEvent.click(await engines().findByRole('button', { name: /codex/i }))
 
     // onChange fired with the new engine + its default model (cascade preserved).
     expect(onChange).toHaveBeenCalledWith({ engine: 'codex', model: 'gpt-5.5', effortLevel: 'high' })
     // Auto-returned to the main panel (Back gone) now showing codex's model
     // (the menu is modal while open, so the chip itself isn't queryable here).
-    expect(await screen.findByRole('menuitemradio', { name: /gpt-5\.5/i })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: /^back$/i })).toBeNull()
+    expect(await screen.findByRole('option', { name: /gpt-5\.5/i })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^back$/i })).toBeNull()
   })
 
   it('effort selection callback still fires (engine/model preserved)', async () => {
@@ -297,7 +299,7 @@ describe('ModelSelectorRow in-place engine panel', () => {
     const onChange = vi.fn()
     renderRow(<Harness initial={{ engine: 'claude', model: 'opus', effortLevel: 'high' }} onChange={onChange} />)
     openMenu()
-    fireEvent.click(await screen.findByRole('menuitemradio', { name: /sonnet 4\.6/i }))
+    fireEvent.click(await screen.findByRole('option', { name: /sonnet 4\.6/i }))
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ engine: 'claude', model: 'claude-sonnet-4-6' }))
   })
 
@@ -311,8 +313,8 @@ describe('ModelSelectorRow in-place engine panel', () => {
       />,
     )
     openMenu()
-    fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: /codex/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
+    fireEvent.click(await engines().findByRole('button', { name: /codex/i }))
     expect(onChange).toHaveBeenCalledWith({ engine: 'codex', model: 'gpt-5.5', effortLevel: 'high' })
   })
 })
@@ -330,66 +332,66 @@ describe('ModelSelectorRow featured / expand', () => {
   it('collapsed: shows exactly the featured models, hiding the rest behind "More models…"', async () => {
     renderRow(<Harness initial={{ engine: 'claude', model: 'opus', effortLevel: 'high' }} />)
     openMenu()
-    await screen.findByRole('menuitemradio', { name: /opus \(latest\)/i })
+    await screen.findByRole('option', { name: /opus \(latest\)/i })
 
-    const radios = screen.getAllByRole('menuitemradio')
+    const radios = screen.getAllByRole('option')
     expect(radios.map((r) => r.textContent)).toEqual(['Opus (Latest)', 'Sonnet (Latest)', 'Fable (Latest)'])
     // The two non-featured concrete ids are not listed while collapsed.
-    expect(screen.queryByRole('menuitemradio', { name: /opus 4\.8/i })).toBeNull()
-    expect(screen.queryByRole('menuitemradio', { name: /haiku 4\.5/i })).toBeNull()
+    expect(screen.queryByRole('option', { name: /opus 4\.8/i })).toBeNull()
+    expect(screen.queryByRole('option', { name: /haiku 4\.5/i })).toBeNull()
     // Expand affordance names the hidden count.
-    expect(screen.getByRole('menuitem', { name: /more models \(2\)/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /more models \(2\)/i })).toBeTruthy()
   })
 
   it('expanded: "More models…" reveals the full registry and swaps to "Show fewer"', async () => {
     renderRow(<Harness initial={{ engine: 'claude', model: 'opus', effortLevel: 'high' }} />)
     openMenu()
-    fireEvent.click(await screen.findByRole('menuitem', { name: /more models/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /more models/i }))
 
     // All five models now listed.
-    const radios = screen.getAllByRole('menuitemradio')
+    const radios = screen.getAllByRole('option')
     expect(radios).toHaveLength(5)
-    expect(screen.getByRole('menuitemradio', { name: /opus 4\.8/i })).toBeTruthy()
-    expect(screen.getByRole('menuitemradio', { name: /haiku 4\.5/i })).toBeTruthy()
+    expect(screen.getByRole('option', { name: /opus 4\.8/i })).toBeTruthy()
+    expect(screen.getByRole('option', { name: /haiku 4\.5/i })).toBeTruthy()
     // Toggle flips to collapse.
-    expect(screen.getByRole('menuitem', { name: /show fewer/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /show fewer/i })).toBeTruthy()
   })
 
   it('include-current-always: a non-featured pinned model still shows collapsed', async () => {
     renderRow(<Harness initial={{ engine: 'claude', model: 'claude-haiku-4-5', effortLevel: 'medium' }} />)
     openMenu()
-    await screen.findByRole('menuitemradio', { name: /haiku 4\.5/i })
+    await screen.findByRole('option', { name: /haiku 4\.5/i })
 
-    const radios = screen.getAllByRole('menuitemradio')
+    const radios = screen.getAllByRole('option')
     // 3 featured + the current (non-featured) haiku = 4; only opus-4-8 stays hidden.
     expect(radios.map((r) => r.textContent)).toEqual([
       'Opus (Latest)', 'Sonnet (Latest)', 'Fable (Latest)', 'Haiku 4.5',
     ])
-    expect(screen.getByRole('menuitem', { name: /more models \(1\)/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /more models \(1\)/i })).toBeTruthy()
   })
 
   it('persists the expand choice across remounts (localStorage)', async () => {
     const { unmount } = renderRow(<Harness initial={{ engine: 'claude', model: 'opus', effortLevel: 'high' }} />)
     openMenu()
-    fireEvent.click(await screen.findByRole('menuitem', { name: /more models/i }))
-    expect(screen.getAllByRole('menuitemradio')).toHaveLength(5)
+    fireEvent.click(await screen.findByRole('button', { name: /more models/i }))
+    expect(screen.getAllByRole('option')).toHaveLength(5)
     unmount()
 
     // Fresh mount reads the persisted pref — full list without re-expanding.
     renderRow(<Harness initial={{ engine: 'claude', model: 'opus', effortLevel: 'high' }} />)
     openMenu()
-    expect(await screen.findByRole('menuitem', { name: /show fewer/i })).toBeTruthy()
-    expect(screen.getAllByRole('menuitemradio')).toHaveLength(5)
+    expect(await screen.findByRole('button', { name: /show fewer/i })).toBeTruthy()
+    expect(screen.getAllByRole('option')).toHaveLength(5)
   })
 
   it('engines with no featured marking keep the full list (no expand affordance)', async () => {
     regHolder.current = REG // claude entry here has no featured flags
     renderRow(<Harness initial={{ engine: 'claude', model: 'opus', effortLevel: 'high' }} />)
     openMenu()
-    await screen.findByRole('menuitemradio', { name: /opus 4\.8/i })
-    expect(screen.getAllByRole('menuitemradio')).toHaveLength(2)
-    expect(screen.queryByRole('menuitem', { name: /more models/i })).toBeNull()
-    expect(screen.queryByRole('menuitem', { name: /show fewer/i })).toBeNull()
+    await screen.findByRole('option', { name: /opus 4\.8/i })
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: /more models/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /show fewer/i })).toBeNull()
   })
 })
 
@@ -410,15 +412,15 @@ describe('ModelSelectorRow opencode catalog (search + provider labels)', () => {
 
   it('caps the rendered list at five rows instead of the whole catalog', async () => {
     openOpencode()
-    await screen.findAllByRole('menuitemradio')
-    expect(screen.getAllByRole('menuitemradio')).toHaveLength(5)
+    await screen.findAllByRole('option')
+    expect(screen.getAllByRole('option')).toHaveLength(5)
     // The remaining seven are reachable, not silently dropped.
-    expect(screen.getByRole('menuitem', { name: /more models \(7\)/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /more models \(7\)/i })).toBeTruthy()
   })
 
   it('labels each row with its provider', async () => {
     openOpencode()
-    await screen.findAllByRole('menuitemradio')
+    await screen.findAllByRole('option')
     // The five visible rows are the opencode-go block; the badge spells it out.
     expect(screen.getAllByText('opencode go')).toHaveLength(5)
   })
@@ -428,35 +430,35 @@ describe('ModelSelectorRow opencode catalog (search + provider labels)', () => {
     // selected, rather than the picker hiding the model it is currently on.
     renderRow(<Harness initial={{ engine: 'opencode', model: 'openrouter/deepseek/deepseek-r1' }} />)
     openMenu()
-    await screen.findAllByRole('menuitemradio')
-    const radios = screen.getAllByRole('menuitemradio')
+    await screen.findAllByRole('option')
+    const radios = screen.getAllByRole('option')
     expect(radios).toHaveLength(5)
     expect(radios[0].textContent).toContain('deepseek-r1')
-    expect(radios[0].getAttribute('aria-checked')).toBe('true')
+    expect(radios[0].getAttribute('aria-selected')).toBe('true')
   })
 
   it('search filters the catalog to the matching short list', async () => {
     openOpencode()
-    await screen.findAllByRole('menuitemradio')
+    await screen.findAllByRole('option')
     fireEvent.change(screen.getByLabelText('Search models'), { target: { value: 'gpt' } })
-    const radios = screen.getAllByRole('menuitemradio')
+    const radios = screen.getAllByRole('option')
     expect(radios.map((r) => r.textContent)).toEqual(['gpt-5.5openai', 'gpt-6-astraopenai'])
   })
 
   it('search matches on the provider name', async () => {
     openOpencode()
-    await screen.findAllByRole('menuitemradio')
+    await screen.findAllByRole('option')
     fireEvent.change(screen.getByLabelText('Search models'), { target: { value: 'openrouter' } })
-    const radios = screen.getAllByRole('menuitemradio')
+    const radios = screen.getAllByRole('option')
     expect(radios).toHaveLength(2)
     expect(radios.every((r) => r.textContent?.includes('openrouter'))).toBe(true)
   })
 
   it('shows a no-match message when nothing matches', async () => {
     openOpencode()
-    await screen.findAllByRole('menuitemradio')
+    await screen.findAllByRole('option')
     fireEvent.change(screen.getByLabelText('Search models'), { target: { value: 'zzz-nope' } })
-    expect(screen.queryByRole('menuitemradio')).toBeNull()
+    expect(screen.queryByRole('option')).toBeNull()
     expect(screen.getByText(/no models match/i)).toBeTruthy()
   })
 
@@ -466,43 +468,43 @@ describe('ModelSelectorRow opencode catalog (search + provider labels)', () => {
     regHolder.current = { default: 'opencode', engines: { ...OPENCODE_REG.engines, ...REG.engines } }
     renderRow(<Harness initial={{ engine: 'opencode', model: 'opencode-go/deepseek-v4.1-flash' }} />)
     openMenu()
-    await screen.findAllByRole('menuitemradio')
+    await screen.findAllByRole('option')
     fireEvent.change(screen.getByLabelText('Search models'), { target: { value: 'gpt' } })
 
-    fireEvent.click(screen.getByRole('menuitem', { name: /switch engine/i }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: /claude/i }))
+    fireEvent.click(screen.getByRole('button', { name: /switch engine/i }))
+    fireEvent.click(await engines().findByRole('button', { name: /claude/i }))
 
     // Claude's models are listed, not an empty no-match list, and the box is clear.
-    expect(await screen.findByRole('menuitemradio', { name: /opus 4\.8/i })).toBeTruthy()
+    expect(await screen.findByRole('option', { name: /opus 4\.8/i })).toBeTruthy()
     expect(screen.queryByText(/no models match/i)).toBeNull()
     expect((screen.getByLabelText('Search models') as HTMLInputElement).value).toBe('')
   })
 
   it('clears a stale filter on reopen', async () => {
     openOpencode()
-    await screen.findAllByRole('menuitemradio')
+    await screen.findAllByRole('option')
     const box = screen.getByLabelText('Search models')
     fireEvent.change(box, { target: { value: 'kimi' } })
     // Escape bubbles out of the field and closes the menu.
     fireEvent.keyDown(box, { key: 'Escape' })
 
     openMenu()
-    await screen.findAllByRole('menuitemradio')
+    await screen.findAllByRole('option')
     expect((screen.getByLabelText('Search models') as HTMLInputElement).value).toBe('')
   })
 
   it('"Show N more" during a search does not persist the engine-wide expand pref', async () => {
     openOpencode()
-    await screen.findAllByRole('menuitemradio')
+    await screen.findAllByRole('option')
     fireEvent.change(screen.getByLabelText('Search models'), { target: { value: 'opencode-go' } })
-    expect(screen.getAllByRole('menuitemradio')).toHaveLength(5)
-    fireEvent.click(screen.getByRole('menuitem', { name: /show 1 more/i }))
-    expect(screen.getAllByRole('menuitemradio')).toHaveLength(6)
+    expect(screen.getAllByRole('option')).toHaveLength(5)
+    fireEvent.click(screen.getByRole('button', { name: /show 1 more/i }))
+    expect(screen.getAllByRole('option')).toHaveLength(6)
 
     // Clearing the search restores the short list — not the full 12-model catalog
     // a persisted expand would have shown.
     fireEvent.change(screen.getByLabelText('Search models'), { target: { value: '' } })
-    expect(screen.getAllByRole('menuitemradio')).toHaveLength(5)
+    expect(screen.getAllByRole('option')).toHaveLength(5)
     const stored = localStorage.getItem('hundredfold-model-picker-expanded')
     expect(stored === null || !JSON.parse(stored).opencode).toBe(true)
   })
@@ -536,9 +538,9 @@ describe('ModelSelectorRow featured set larger than the short-list cap', () => {
   it('shows every featured model when collapsed — the cap applies only to no-featured engines', async () => {
     renderRow(<Harness initial={{ engine: 'claude', model: 'f0' }} />)
     openMenu()
-    await screen.findAllByRole('menuitemradio')
-    expect(screen.getAllByRole('menuitemradio')).toHaveLength(6)
+    await screen.findAllByRole('option')
+    expect(screen.getAllByRole('option')).toHaveLength(6)
     // Only the genuinely non-featured model hides.
-    expect(screen.getByRole('menuitem', { name: /more models \(1\)/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /more models \(1\)/i })).toBeTruthy()
   })
 })

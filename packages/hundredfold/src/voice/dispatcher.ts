@@ -94,18 +94,28 @@ export class Dispatcher {
     this.promptSent = false;
   }
 
+  /**
+   * Words after an interruption: the cut reply is settled at once (a reply held back before it played waits to be
+   * settled with the delivery), and the reply's sentences wait until the delivery is decided, so nothing the running
+   * turn writes before it has been ended, steered or queued behind is spoken over the change.
+   */
   async dispatch(input: DispatchInput): Promise<void> {
     const { voice, send, deps } = this.options;
-    if (input.interrupted) voice.abandonHeld(input.interrupted.heard);
-    // Before anything is planned or delivered, so what the decision takes never reaches the session.
-    if (this.options.decisions?.hear(input.words)) return;
+    const { interrupted } = input;
+    if (interrupted && !interrupted.held) voice.abandonHeld(interrupted.heard);
+    if (interrupted) voice.holdForDelivery();
     try {
+      // Before anything is planned or delivered, so what the decision takes never reaches the session. Inside the try, so
+      // the hold taken for an interruption is let go of whichever way this ends.
+      if (this.options.decisions?.hear(input.words)) return;
       const plan = await this.plan();
       if (this.options.live()) await this.carryOut(plan, input);
     } catch (error) {
       deps.log.warn(`voice: could not deliver a message to ${this.options.sessionId}: ${error instanceof Error ? error.message : String(error)}`);
       this.trace.warn("dispatch_failed", { utterance: input.utterance.id, error: errorField(error) });
       send({ type: "error", code: "dispatch_failed", message: "That could not be sent to the session.", utteranceId: input.utterance.id });
+    } finally {
+      if (interrupted) voice.endDeliveryHold();
     }
   }
 
@@ -155,6 +165,7 @@ export class Dispatcher {
     const delivery = await this.prepare(plan, input);
     // The soft interrupt can take seconds; the person may have left, or the session been stopped, in that time.
     if (!this.options.live()) return;
+    this.settleInterruption(input, delivery);
     voice.expect({ utteranceId: input.utterance.id, sttMs: input.utterance.sttMs, joinsRunningTurn: delivery.mode === "steer" });
     if (delivery.holding) voice.speakHolding(config.holdingLine);
     if (delivery.suppress) voice.suppressUntilBoundary();
@@ -179,9 +190,22 @@ export class Dispatcher {
     }
   }
 
+  /**
+   * What the running turn wrote while the words were being delivered is dropped unheard, unless they were steered into
+   * it: a turn that goes on is answering them. A reply held back before it played is told so only when something of
+   * it was in fact kept back; one that had not yet said anything interrupted nothing.
+   */
+  private settleInterruption(input: DispatchInput, delivery: Delivery): void {
+    const { interrupted } = input;
+    if (!interrupted) return;
+    const held = interrupted.held === true;
+    const keptBack = this.options.voice.settleDelivery(delivery.mode !== "steer", held);
+    if (held && keptBack) delivery.notes.unshift(interruptedNote(interrupted.heard));
+  }
+
   /** The mode, notes and spoken extras for the decision; a soft interrupt happens here. */
   private async prepare(plan: Plan, input: DispatchInput): Promise<Delivery> {
-    const notes = input.interrupted ? [interruptedNote(input.interrupted.heard)] : [];
+    const notes = input.interrupted && !input.interrupted.held ? [interruptedNote(input.interrupted.heard)] : [];
     if (plan.decision.kind === "soft_then_turn") return this.soft(plan, notes);
     return deliveryFor(plan.decision.kind, notes);
   }

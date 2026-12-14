@@ -2,21 +2,20 @@ import { ArrowUpRight, Calendar, CalendarClock, LoaderCircle, Send, UserRound } 
 import type { Employee, LinkedSessionWire, WorkItemDetailWire } from "@/lib/api"
 import type { DepartmentRowWire } from "@/lib/department-api"
 import { useOpenSession } from "@/components/chat/file-open-context"
-import { STATUS_LABEL, priorityLabel } from "@/lib/todos"
+import { priorityLabel } from "@/lib/todos"
 import { EmployeeAvatar, OPERATOR_DEFAULT_EMOJI } from "@/components/ui/employee-avatar"
-import { StatusCircle } from "../state-glyph"
-import { StopCauseLead } from "../board/stop-cause"
+import { RailStatus } from "./rail-status"
 import type { SessionTreeWire } from "@/lib/session-tree-api"
 import { isSessionWaiting, SESSION_WAITING_COLOR } from "@/lib/session-waiting"
 import { CreatedByRow } from "./created-by-row"
 import { DetachedHolderLine } from "./dispatch-holder"
 import { LabelChip, RemoveButton } from "./label-chip"
-import { DepartmentPrefix, RailKicker, RailRow, RailPriorityBars, departmentTitleOf, formatDueLong } from "./rail-rows"
+import { DepartmentPrefix, RailKicker, RailRow, RailPriorityBars, formatDueLong } from "./rail-rows"
+import { departmentTitleOf } from "@/lib/department-name"
 import { AutoStartRow } from "./auto-start-row"
 import { SprintRailRow } from "../sprints/sprint-rail-row"
 import { ParentRailRow } from "./parent-rail-row"
 import { displayNameOf } from "../util"
-import { blockedStatusText, DecisionStatusRow } from "@/components/decisions/decision-status"
 import { useViewer } from "../attribution"
 import { agentOf, PersonCircle, PersonName, personRowFor, removePersonLabel, waitsOnOperator } from "../assignee-circles"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
@@ -59,6 +58,8 @@ export function PropsRail({
   dispatchPending,
   onDispatch,
   sessionTree,
+  working,
+  waiting,
 }: {
   detail: WorkItemDetailWire
   byName: Map<string, Employee>
@@ -70,11 +71,14 @@ export function PropsRail({
   dispatchPending?: boolean
   onDispatch?: () => void
   sessionTree?: SessionTreeWire
+  /** Elapsed time of the live worker; the rail shows it under the status when the chip row is not on the page. */
+  working?: string | null
+  /** Every live worker is paused: that time is spent waiting, not working. */
+  waiting?: boolean
 }) {
   const openSession = useOpenSession()
   const { operatorControls } = useTodoCapabilities()
   const item = detail.workItem
-  const openDecision = detail.openDecision
   const labels = detail.labels ?? []
   const dept = item.department ? departments?.find((d) => d.slug === item.department) : undefined
   const deptTitle = item.department ? departmentTitleOf(dept, item.department) : "No department"
@@ -105,24 +109,7 @@ export function PropsRail({
   return (
     <aside data-testid="task-props-rail" className="relative rounded-[var(--radius-lg)] bg-surface-secondary p-4">
       <RailKicker>Properties</RailKicker>
-      <div className="relative">
-        <RailRow testId="rail-status" label="Status" onOpen={statusPick?.onOpen} open={statusPick?.open}>
-          <StatusCircle status={item.status} size={18} decorative />
-          {(item.status === "blocked" && blockedStatusText(openDecision)) || STATUS_LABEL[item.status]}
-        </RailRow>
-        {statusPick?.picker}
-        {/* A waiting decision is the block's reason: its question and whose move it is, with the card itself in the thread. */}
-        {item.status === "blocked" && openDecision && <DecisionStatusRow decision={openDecision} chip={false} className="mb-1 ml-[26px]" />}
-        {/* What a blocked Todo waits on and whose move it is, quiet under the status. The reason is a comment in the thread. */}
-        {/* The gateway files the question as the unblock hint too, so a decision's Todo leaves this line to the row above. */}
-        {item.status === "blocked" && !openDecision && (
-          <StopCauseLead
-            item={{ id: item.id, parkedUntil: detail.parkedUntil, unblockHint: detail.unblockHint, waitingOn: detail.waitingOn }}
-            className="mb-1 ml-[26px]"
-            wrapHint
-          />
-        )}
-      </div>
+      <RailStatus detail={detail} byName={byName} pick={statusPick} working={working} waiting={waiting} />
       <div className="relative">
         <RailRow testId="rail-priority" label="Priority" onOpen={prioPick?.onOpen} open={prioPick?.open}>
           <RailPriorityBars priority={item.priority} />

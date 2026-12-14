@@ -30,6 +30,7 @@ import { blockFallbackText, mergeBlock, validateBlockEnvelope } from '../shared/
 import { ptySnapshotStore } from '../engines/pty-snapshot.js';
 import { isLegacyWorkflowPhaseRow, isLegacyWorkflowPhaseSession, LEGACY_WORKFLOW_PHASE_SQL } from './legacy-workflow-phase.js';
 import { clearSessionStopped, stoppedMarkerKey } from './stopped-marker.js';
+import { NOT_TERMINAL_SQL } from '../terminals/session.js';
 import { agentReadableContent, readFullMessageMeta, type FullMessageFields } from '../shared/full-message.js';
 import { pausedAtMetaSql, pausedAtParam } from './pause-notice.js';
 
@@ -1259,11 +1260,41 @@ export function ensureCallbackAttemptToken(
 export function getEngineSessionRef(session: Session, engine = session.engine): EngineSessionRef {
   const stored = cleanEngineSessionRef(session.engineSessions?.[threadSlot(session, engine)] ?? legacyThreadRef(session, engine) ?? {});
   if (engine === session.engine) {
-    if (!stored.id && session.engineSessionId && !session.transportMeta?.engineOverride) stored.id = session.engineSessionId; // a live override parks the PREVIOUS engine's id in the mirror
+    // The mirror stands in for a row written before per-engine slots. Not while a live override stands (it parks the
+    // PREVIOUS engine's id there), and not when it names another Claude account's thread.
+    if (!stored.id && session.engineSessionId && !session.transportMeta?.engineOverride && !claudeThreadOnAnotherAccount(session)) {
+      stored.id = session.engineSessionId;
+    }
     if (!stored.model && session.model) stored.model = session.model;
     if (!stored.effortLevel && session.effortLevel) stored.effortLevel = session.effortLevel;
   }
   return stored;
+}
+
+/**
+ * The Claude thread the session last ran, when it is kept under another Claude account's slot and the account the
+ * session runs on now has none: the account changed outside the override machinery (its employee's profile was
+ * pointed at another login). The mirror still names that thread, but Claude Code will not resume it on this login,
+ * so it is not this account's conversation; the turn starts a fresh one instead (FR-079).
+ */
+export function claudeThreadOnAnotherAccount(session: Session): string | undefined {
+  const mirror = session.engineSessionId?.trim();
+  if (session.engine !== 'claude' || !mirror || session.transportMeta?.engineOverride) return undefined;
+  const slot = threadSlot(session, 'claude');
+  const refs = cleanEngineSessionRefs(session.engineSessions) ?? {};
+  if (refs[slot]?.id || legacyThreadRef({ ...session, engineSessions: refs }, 'claude')?.id) return undefined;
+  const elsewhere = Object.entries(refs).some(([key, ref]) => key !== slot && isClaudeAccount(key) && ref.id === mirror);
+  return elsewhere ? mirror : undefined;
+}
+
+/**
+ * The conversation the session's terminal view opens: its account's own thread, else the other account's thread
+ * the mirror names. A turn never resumes that one, but in the terminal the operator is there to answer Claude
+ * Code's "belongs to another account" choice (copy it to this login, or leave); starting a fresh conversation there
+ * instead would get it filed as this account's and resumed by the next turn without the session's history.
+ */
+export function terminalResumeId(session: Session): string | undefined {
+  return getEngineSessionRef(session).id ?? claudeThreadOnAnotherAccount(session);
 }
 
 /** The fields a recorded native id merges into a session, without writing them.
@@ -1276,6 +1307,9 @@ export function nextEngineSessionFields(
 ): UpdateSessionFields {
   const id = nativeId.trim();
   if (!engine || !id) return {};
+  // Another Claude account's thread is filed under that account already: never under the one the session runs on now
+  // (the terminal resumes it, and its SessionStart reports it, before Claude Code refuses it on this login).
+  if (engine === 'claude' && id === claudeThreadOnAnotherAccount(session)) return {};
   const next = cleanEngineSessionRef({ ...getEngineSessionRef(session, engine), ...meta, id });
   const updates: UpdateSessionFields = { engineSessions: withLegacySlotMoved(session, engine, { ...cleanEngineSessionRefs(session.engineSessions), [threadSlot(session, engine)]: next }) };
   if (session.engine === engine) updates.engineSessionId = next.id ?? null;
@@ -1361,7 +1395,8 @@ function targetRefs(session: Session, opts: SwitchSessionTargetOptions, nextDir:
     const currentRef = getEngineSessionRef(session, session.engine);
     const current = cleanEngineSessionRef({
       ...currentRef,
-      id: session.engineSessionId ?? currentRef.id,
+      // A mirror naming another Claude account's thread is that account's, already in its slot: not parked under this one.
+      id: claudeThreadOnAnotherAccount(session) ? currentRef.id : session.engineSessionId ?? currentRef.id,
       model: session.model ?? currentRef.model,
       effortLevel: session.effortLevel ?? currentRef.effortLevel,
     });
@@ -1478,8 +1513,12 @@ export function clearEngineSessionRefs(sessionId: string, engine?: string): Sess
   if (!engine) {
     return updateSession(sessionId, { engineSessionId: null, engineSessions: null });
   }
+  // The thread a turn on `engine` resumes is the current account's slot, or a pre-account row's `claude` slot:
+  // clear the one it was read from. Another account's thread is still good on that account.
   const refs = cleanEngineSessionRefs(session.engineSessions) ?? {};
-  delete refs[engine];
+  if (legacyThreadRef({ ...session, engineSessions: refs }, engine)) delete refs.claude;
+  const slot = threadSlot(session, engine);
+  retireSlot(refs, slot, refs[slot]?.model ?? session.model ?? undefined);
   return updateSession(sessionId, {
     engineSessionId: session.engine === engine ? null : session.engineSessionId,
     engineSessions: refs,
@@ -1867,7 +1906,8 @@ export function searchSessionsFiltered(filter: SearchSessionsFilter, limit = 20)
     values.push(filter.source);
   }
   if (filter.parentSessionId) {
-    conditions.push('parent_session_id = ?');
+    // A terminal's parent is the chat it was opened from, not a delegator: it is no session's child.
+    conditions.push(`parent_session_id = ? AND ${NOT_TERMINAL_SQL}`);
     values.push(filter.parentSessionId);
   }
   if (filter.scopeDepartment) { conditions.push('scope_department = ?'); values.push(filter.scopeDepartment); }
@@ -1893,11 +1933,12 @@ export function searchSessionsFiltered(filter: SearchSessionsFilter, limit = 20)
   return rows.map(rowToSession);
 }
 
-/** Child sessions of a parent — backed by idx_sessions_parent. */
+/** Child sessions of a parent — backed by idx_sessions_parent. A terminal opened from the parent is not one
+ *  (terminals/session.ts NOT_TERMINAL_SQL). */
 export function listChildSessions(parentSessionId: string): Session[] {
   const db = initDb();
   const rows = db
-    .prepare(`SELECT * FROM sessions WHERE parent_session_id = ? ORDER BY last_activity DESC`)
+    .prepare(`SELECT * FROM sessions WHERE parent_session_id = ? AND ${NOT_TERMINAL_SQL} ORDER BY last_activity DESC`)
     .all(parentSessionId) as Record<string, unknown>[];
   return rows.map(rowToSession);
 }

@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 import { SidebarResizeHandle } from './sidebar-resize-handle'
 import { clampSidebarWidth, collapsesSidebar, resolveSidebarWidth } from './sidebar-width'
 import { useSidebarWidth } from './use-sidebar-width'
+import type { SessionDeleteOptions } from '@/components/chat/pane-session-actions'
 
 /** What a release means for the list. A keyboard step (`dragging` false) never folds it: it
  * stops an open list at the open minimum, and reopens a folded one at its last open width (a
@@ -27,6 +28,19 @@ function useSectionFold(chatsOpen: boolean, onChatsOpenChange: (open: boolean) =
   return { consoles, open, onOpenChange }
 }
 
+interface SidebarColumnProps {
+  open: boolean
+  viewport: { width: number; height: number }
+  onOpenChange: (open: boolean) => void
+  /** Puts a new console in the panes beside the current chat (the consoles list's New console). */
+  onOpenBeside?: (sessionId: string) => void
+  /** Deletes a console, once its row's Delete console is confirmed: the page's own delete. */
+  onDeleteConsole?: (sessionId: string, options: SessionDeleteOptions) => void
+  /** The chat in front, which a console opened from the consoles list is linked to. */
+  chatId?: string | null
+  children: ReactNode
+}
+
 /**
  * The desktop chat list's column: it folds by animating its width, and its right edge drags to
  * resize or, pulled down into the collapse zone (sidebar-width.ts), to shut the list. The list
@@ -35,16 +49,10 @@ function useSectionFold(chatsOpen: boolean, onChatsOpenChange: (open: boolean) =
  * the list is folded, at the ribbon's edge, so dragging back out reopens it.
  *
  * In the Consoles section (plan D10) the column holds the consoles list instead, with its own fold. The chat
- * list stays mounted behind it, hidden: it reports the chat order the workspace's shortcuts walk.
+ * list stays mounted behind it, hidden: it reports the chat order the workspace's shortcuts walk. `chatId` is the
+ * chat in front, which a console opened from that list is linked to.
  */
-export function SidebarColumn({ open: chatsOpen, viewport, onOpenChange: onChatsOpenChange, onOpenBeside, children }: {
-  open: boolean
-  viewport: { width: number; height: number }
-  onOpenChange: (open: boolean) => void
-  /** Puts a new console in the panes beside the current chat (the consoles list's New console). */
-  onOpenBeside?: (sessionId: string) => void
-  children: ReactNode
-}) {
+export function SidebarColumn({ open: chatsOpen, viewport, onOpenChange: onChatsOpenChange, onOpenBeside, onDeleteConsole, chatId, children }: SidebarColumnProps) {
   const { consoles, open, onOpenChange } = useSectionFold(chatsOpen, onChatsOpenChange)
   const sidebar = useSidebarWidth(viewport.width)
   // While dragging the pointer decides; otherwise the persisted state does. A previewed collapse
@@ -72,8 +80,14 @@ export function SidebarColumn({ open: chatsOpen, viewport, onOpenChange: onChats
     >
       {/* Folded, the list is out of reach as well as out of sight: aria-hidden alone would leave its controls focusable. */}
       <div className="h-full overflow-hidden" aria-hidden={collapsed} inert={collapsed} data-chat-list-column={collapsed ? "closed" : "open"}>
-        <div className="h-full" style={{ width: sidebar.width }} hidden={consoles}>{children}</div>
-        {consoles ? <div className="h-full" style={{ width: sidebar.width }}><ConsolesSidebar onOpenBeside={onOpenBeside} /></div> : null}
+        <div className="h-full" style={{ width: sidebar.width }}>
+          {/* The panel (globals.css, "Shell surfaces") belongs to the column, not to a list, so every
+              section's list sits on it. */}
+          <div data-shell="panel" className="relative z-10 h-full">
+            <div className="h-full" hidden={consoles}>{children}</div>
+            {consoles ? <ConsolesSidebar onOpenBeside={onOpenBeside} onDelete={onDeleteConsole} chatId={chatId} /> : null}
+          </div>
+        </div>
       </div>
       <SidebarResizeHandle
         width={collapsed ? 0 : sidebar.width}

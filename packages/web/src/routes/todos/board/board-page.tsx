@@ -34,7 +34,7 @@ import { FilteredEmptyCard } from "./board-empty"
 import { BoardColumn, DragSlot } from "./column"
 import { ClosedColumnGroup, ClosedColumnHeader, ClosedRail } from "./closed-rail"
 import { ArchiveDoneButton, type ArchiveDoneScope } from "../archive-done/archive-done-button"
-import { departmentTitle } from "./board-switcher"
+import { departmentNameIn } from "@/lib/department-name"
 import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
 import { boardDetailIds, useBoardData, useBoardRank, useBoardTransition, useBoardTrees, useCreateSubTask, useDispatchWorkItem, useKeepWorkItem } from "./use-board"
 import {
@@ -103,7 +103,7 @@ export default function TodoBoardPage() {
 
 /** The board over whatever location it is given (board-location.tsx). `embedded` is the chat layout
  *  tab: its pane supplies the chrome, so the route's shell is left out. */
-export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
+export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?: boolean; /** A sub-board drawn as a page of its own: its Todo's title is the page's h1. */ pageHeading?: boolean }) {
   const { board, setBoard, searchParams, setSearchParams, navigationType, openTodo } = useBoardLocation()
   const key = boardKey(board)
   const Frame = embedded ? TAB_FRAME : ROUTE_FRAME
@@ -483,7 +483,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
   // Whose people the Person filter offers: a department board's, and a sub-board's is the board its root Todo is on.
   const personBoard = board.kind === "department" ? board.slug : subtree ? subRoot.department : null
   const deptSummary = board.kind === "department" ? departments.data?.find((d) => d.slug === board.slug) : undefined
-  const title = board.kind === "department" ? departmentTitle(board.slug)
+  const title = board.kind === "department" ? departmentNameIn(departments.data, board.slug)
     : board.kind === "attention" ? "Attention"
     : board.kind === "subtree" ? board.rootId
     : "Everything"
@@ -633,6 +633,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
             onRetry={subRoot.retry}
             depth={subtree.depth}
             onDepth={(depth) => setBoard({ ...subtree, depth })}
+            pageHeading={pageHeading}
             onOpenRoot={() => openTodo(subtree.rootId, { fromBoard: key })}
           />
         ) : (
@@ -674,6 +675,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
               onChange={setFilters}
               employees={org.data?.employees ?? []}
               departments={board.kind === "everything" ? org.data?.departments ?? [] : []}
+              departmentRows={departments.data}
               byName={byName}
               hideStatus
               hideDepartment={board.kind === "department" || !!subtree}
@@ -903,6 +905,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
           onChange={setFilters}
           employees={org.data?.employees ?? []}
           departments={board.kind === "everything" ? org.data?.departments ?? [] : []}
+          departmentRows={departments.data}
           byName={byName}
           onClose={() => setMobileFilterOpen(false)}
           hideStatus

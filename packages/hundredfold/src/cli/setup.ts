@@ -319,10 +319,10 @@ portal:
 #     enabled: true
 #     tokenThreshold: 300000
 #     staleAfterMinutes: 60
-# Compact a long session before its next turn. A Claude session is compacted once its context reaches
-# maxContextTokens (400000 by default; enabled: false turns that off). enabled: true also compacts a session
-# whose prompt cache has gone cold, and is what gives opencode (server mode only) either trigger.
-# The cache window is 1 h for Claude (set cacheWindowSeconds: 300 on an API key's 5 min cache).
+# Compact a long session before its next turn. Both triggers are on by default for Claude: once its context
+# reaches maxContextTokens (400000), and once its prompt cache has gone cold (idle cacheWindowSeconds, 1 h, with
+# at least minContextTokens). enabled: false turns both off; for opencode (server mode only) enabled: true turns
+# them on. Set cacheWindowSeconds: 300 on an API key's 5 min cache.
 # engines:
 #   claude:
 #     autoCompact: { enabled: true, cacheWindowSeconds: 3600, minContextTokens: 100000, maxContextTokens: 400000 }
@@ -332,7 +332,7 @@ portal:
 # Claude login) go to notifications.*, else cron.alert*, else a single-user Telegram allowlist.
 # cron: { alertConnector: slack, alertChannel: "#alerts" }
 # notifications: { connector: telegram, channel: "123456789" }   # chat id / channel id / #channel
-# Silence one kind of alert, leaving the rest: fallback, paused, stopped, resumed, claudeAuth, remoteHost, mcpAttach.
+# Silence one kind of alert, leaving the rest: fallback, paused, stopped, resumed, claudeAuth, remoteHost, mcpAttach, registryFault.
 # notifications: { connector: telegram, channel: "123456789", events: { fallback: false } }
 
 logging:

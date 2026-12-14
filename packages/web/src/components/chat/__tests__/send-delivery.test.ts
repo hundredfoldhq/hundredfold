@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  deliveryForSend,
-  oppositeDelivery,
   readSendDelivery,
   SEND_DELIVERY_STORAGE_KEY,
   writeSendDelivery,
@@ -38,12 +36,5 @@ describe('send delivery choice', () => {
     }
     expect(readSendDelivery(broken)).toBe('queue')
     expect(() => writeSendDelivery(broken, 'now')).not.toThrow()
-  })
-
-  it('flips the standing choice for one send only', () => {
-    expect(oppositeDelivery('queue')).toBe('now')
-    expect(deliveryForSend('queue', false)).toBe('queue')
-    expect(deliveryForSend('queue', true)).toBe('now')
-    expect(deliveryForSend('now', true)).toBe('queue')
   })
 })

@@ -9,6 +9,9 @@ import { TodoBoardTabContext } from "@/components/chat/file-open-context"
 
 vi.mock("../board/sub-board-dialog-lazy", () => ({ SUB_BOARD_PRELOAD: {} }))
 
+let member: object | null = null
+vi.mock("@/hooks/use-principal", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/hooks/use-principal")>()), useMember: () => member }))
+
 /** The collapsible sub-tasks group and its inline add field, driven
  *  bare with stub callbacks. The optimistic insert itself lives a level up, in
  *  subtask-optimistic.test.tsx, because it is the query cache that carries it. */
@@ -159,7 +162,18 @@ describe("View as board on the sub-tasks group", () => {
     expect(screen.getByTestId("subtasks-view-board")).toBeTruthy()
   })
 
-  it("is absent in a board member's app, which has no tab host to open the board in", () => {
+  it("is offered in a board member's app too, which opens the board as a page of its own", () => {
+    member = { user: { id: "u1" }, boards: [] }
+    try {
+      const { onViewBoard } = renderSection([child("TSK-13")], 0, false)
+      fireEvent.click(screen.getByTestId("subtasks-view-board"))
+      expect(onViewBoard).toHaveBeenCalledTimes(1)
+    } finally {
+      member = null
+    }
+  })
+
+  it("is absent with no tab host and no member session, where nothing could open the board", () => {
     renderSection([child("TSK-13")], 0, false)
     expect(screen.getByTestId("subtask-row-TSK-13")).toBeTruthy()
     expect(screen.queryByTestId("subtasks-view-board")).toBeNull()

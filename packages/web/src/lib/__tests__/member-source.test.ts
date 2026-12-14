@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createMemberSource, MEMBER_REFUSAL } from "../member-source"
+import type { SessionTreeWire } from "../session-tree-api"
+import { todoSessionCandidates } from "../session-tag-candidates"
 
 const request = vi.hoisted(() => vi.fn())
 vi.mock("../gateway-transport", () => ({ gatewayTransport: () => ({ request }) }))
@@ -159,6 +161,8 @@ describe("member request source", () => {
     expect(await (await source("/api/work-items/A-1/sessions", { method: "GET" })).json()).toEqual([])
     const tree = (await (await source("/api/work-items/A-1/sessions?tree=1", { method: "GET" })).json()) as { roots: unknown[]; directory: object; totals: { nodes: number } }
     expect(tree).toMatchObject({ roots: [], detached: [], directory: {}, totals: { nodes: 0 } })
+    // The Todo page's `~` session picker walks this tree on every member's Todo page.
+    expect(todoSessionCandidates(tree as unknown as SessionTreeWire, new Map())).toEqual([])
     expect(request).not.toHaveBeenCalled()
   })
 

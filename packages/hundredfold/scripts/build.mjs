@@ -25,11 +25,15 @@ const gatewayEventsRoot = path.resolve(packageRoot, "../gateway-events");
 const dist = path.join(packageRoot, "dist");
 const require = createRequire(import.meta.url);
 
-/** Run TypeScript's own entry with the current Node. Resolving the JS entry
- *  instead of the `tsc` shim keeps this shell-free, which avoids both the
- *  Windows .CMD resolution problem and shell argument concatenation. */
+/** TypeScript's own JS entry for `tsc`, read from its manifest: the package's
+ *  `exports` map lists `./package.json` but not `./bin/tsc`. Running that entry
+ *  with the current Node instead of the `tsc` shim keeps this shell-free, which
+ *  avoids both the Windows .CMD resolution problem and shell argument
+ *  concatenation. */
+const typescriptManifest = require.resolve("typescript/package.json");
+const tsc = path.resolve(path.dirname(typescriptManifest), require(typescriptManifest).bin.tsc);
+
 function runTsc(args, cwd = packageRoot) {
-  const tsc = require.resolve("typescript/bin/tsc");
   const result = spawnSync(process.execPath, [tsc, ...args], { cwd, stdio: "inherit" });
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status ?? 1);
@@ -50,7 +54,7 @@ for (const dir of ["bin", "src"]) {
 
 // 3. Compile. tsc lists what it wrote so the result can be checked against disk
 //    once the build is done.
-const compile = spawnSync(process.execPath, [require.resolve("typescript/bin/tsc"), "-p", "tsconfig.build.json", "--listEmittedFiles"], {
+const compile = spawnSync(process.execPath, [tsc, "-p", "tsconfig.build.json", "--listEmittedFiles"], {
   cwd: packageRoot,
   encoding: "utf8",
   maxBuffer: 64 * 1024 * 1024,

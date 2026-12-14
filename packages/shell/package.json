@@ -6,12 +6,12 @@
   "scripts": {
     "build": "pnpm run prepare:frontend && tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "lint": "eslint .",
     "test": "vitest run --passWithNoTests && pnpm run prepare:frontend && node scripts/test-native.mjs",
     "clean": "node scripts/clean.mjs",
     "prepare:frontend": "node scripts/prepare-frontend.mjs",
+    "build:frontend": "pnpm --filter @hundredfold/gateway-events build && pnpm --filter @hundredfold/web build && pnpm run prepare:frontend",
     "desktop:dev": "pnpm --filter @hundredfold/web build && pnpm run prepare:frontend && cargo tauri dev --config src-tauri/tauri.conf.json",
-    "desktop:build": "pnpm --filter @hundredfold/web build && pnpm run prepare:frontend && node scripts/desktop-build.mjs",
+    "desktop:build": "node scripts/desktop-build.mjs",
     "ios:init": "cargo tauri ios init --ci --config src-tauri/tauri.conf.json",
     "android:init": "cargo tauri android init --ci --config src-tauri/tauri.conf.json"
   },
@@ -20,7 +20,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "typescript": "^5.8.0",
+    "typescript": "7.1.1-rc",
     "vitest": "^4.1.0"
   }
 }

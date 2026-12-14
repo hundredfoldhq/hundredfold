@@ -261,6 +261,10 @@ export const CHAT_SCREENS = [
         const out = []
         const b = box(barEl)
         if (b.bottom > box(composer).top + 0.5) out.push(`the bar ends at ${b.bottom}, below the composer's top ${box(composer).top}`)
+        const card = box(composer.querySelector('.composer-card'))
+        out.push(.../** @type {['left' | 'right', string, Element][]} */ ([['left', 'the count', label], ['right', 'Send all now', button]])
+          .filter(([side, , el]) => Math.abs(box(el)[side] - card[side]) > 0.5)
+          .map(([side, name, el]) => `the ${side} edge of ${name} is at ${box(el)[side]}, the composer card's at ${card[side]}`))
         for (const [name, el] of /** @type {[string, Element][]} */ ([['Send all now', button], ['the count', label]])) {
           const r = box(el)
           const cy = (r.top + r.bottom) / 2

@@ -18,7 +18,7 @@ import { cachedRemoteFacts, gatherFacts, probeReachable, shq, sshRun, type Remot
  */
 
 /** Runs on the remote host, reading the script from stdin. argv[2] is the JSON request
- *  `{claudeDirs, codex, opencode}`. Prints one JSON object and nothing else. */
+ *  `{claudeDirs, codex, opencode, bins}`. Prints one JSON object and nothing else. */
 export const REMOTE_LOGIN_SCRIPT = `
 const fs = require("node:fs"), path = require("node:path"), os = require("node:os");
 const cp = require("node:child_process"), crypto = require("node:crypto");
@@ -73,7 +73,16 @@ function opencode() {
   } catch { /* no 1.x file */ }
   return [...seen.values()];
 }
+// The PATH of a non-interactive ssh is short: also look where the gateway's own host probe does, and beside this Node.
+function installed(bins) {
+  const home = os.homedir();
+  const dirs = [...(env.PATH || "").split(path.delimiter), path.join(home, ".local", "bin"), path.join(home, "bin"),
+    path.join(home, ".npm-global", "bin"), "/usr/local/bin", "/opt/homebrew/bin", path.dirname(process.execPath)].filter(Boolean);
+  const has = (bin) => dirs.some((dir) => { try { const file = path.join(dir, bin); fs.accessSync(file, fs.constants.X_OK); return fs.statSync(file).isFile(); } catch { return false; } });
+  return Object.entries(bins).filter(([, bin]) => has(bin)).map(([engine]) => engine);
+}
 const out = { claude: {} };
+if (req.bins) out.installed = installed(req.bins);
 for (const dir of Array.isArray(req.claudeDirs) ? req.claudeDirs : []) out.claude[dir] = claude(dir);
 if (req.codex) out.codex = codex();
 if (req.opencode) out.opencode = opencode();
@@ -132,6 +141,12 @@ function claudeFactsByDir(raw: unknown, dirs: string[]): Record<string, RemoteCl
   return claude;
 }
 
+/** The reported engines, kept to the names that were asked about. */
+function installedOf(value: unknown, bins: Record<string, string> | undefined): string[] | undefined {
+  if (!bins || !Array.isArray(value)) return undefined;
+  return value.filter((name): name is string => typeof name === "string" && Object.hasOwn(bins, name));
+}
+
 /** The script's output, kept to the shape this side understands. Anything else is dropped, so a misbehaving host cannot smuggle a field through. */
 export function remoteLoginFactsFromOutput(stdout: string, request: RemoteLoginRequest): RemoteLoginFacts | undefined {
   let parsed: unknown;
@@ -141,17 +156,18 @@ export function remoteLoginFactsFromOutput(stdout: string, request: RemoteLoginR
     return undefined;
   }
   if (typeof parsed !== "object" || parsed === null) return undefined;
-  const raw = parsed as { claude?: unknown; codex?: unknown; opencode?: unknown };
+  const raw = parsed as { claude?: unknown; codex?: unknown; opencode?: unknown; installed?: unknown };
   const codex = request.codex ? codexFactsOf(raw.codex) : undefined;
   const opencode = request.opencode ? opencodeFactsOf(raw.opencode) : undefined;
-  return { claude: claudeFactsByDir(raw.claude, request.claudeDirs), ...(codex ? { codex } : {}), ...(opencode ? { opencode } : {}) };
+  const installed = installedOf(raw.installed, request.bins);
+  return { claude: claudeFactsByDir(raw.claude, request.claudeDirs), ...(codex ? { codex } : {}), ...(opencode ? { opencode } : {}), ...(installed ? { installed } : {}) };
 }
 
 export async function readRemoteLogins(request: RemoteLoginRequest, deps: RemoteLoginsDeps = defaultDeps): Promise<RemoteLoginFacts | undefined> {
   try {
     if (!await deps.probe(request.destination)) return undefined;
     const facts = await deps.facts(request.destination);
-    const args = JSON.stringify({ claudeDirs: request.claudeDirs, codex: request.codex, opencode: request.opencode });
+    const args = JSON.stringify({ claudeDirs: request.claudeDirs, codex: request.codex, opencode: request.opencode, bins: request.bins });
     const res = await deps.run(request.destination, [`${shq(facts.nodeBin)} - ${shq(args)}`], { stdin: REMOTE_LOGIN_SCRIPT, timeoutMs: 15_000 });
     return res.code === 0 ? remoteLoginFactsFromOutput(res.stdout, request) : undefined;
   } catch {
@@ -175,10 +191,10 @@ function cacheKey(request: RemoteLoginRequest): string {
 
 /** Stale-while-revalidate, one SSH read per host at a time, like the account usage reader. */
 export function cachedRemoteLoginReader(read: RemoteLoginReader = (request) => readRemoteLogins(request), budgetMs: number = REMOTE_LOGIN_FIRST_READ_BUDGET_MS): RemoteLoginReader {
-  return async (request) => {
+  return async (request, opts) => {
     const key = cacheKey(request);
     const cached = results.get(key);
-    if (cached && Date.now() - cached.at < REMOTE_LOGIN_TTL_MS) return cached.result;
+    if (cached && Date.now() - cached.at < REMOTE_LOGIN_TTL_MS && !(opts?.wait && opts.fresh)) return cached.result;
     let running = inFlight.get(key);
     if (!running) {
       running = read(request)
@@ -187,6 +203,7 @@ export function cachedRemoteLoginReader(read: RemoteLoginReader = (request) => r
         .finally(() => inFlight.delete(key));
       inFlight.set(key, running);
     }
+    if (opts?.wait) return running;
     if (cached) return cached.result;
     let timer: NodeJS.Timeout | undefined;
     const waiting = new Promise<Result>((resolve) => { timer = setTimeout(() => resolve("pending"), budgetMs); timer.unref?.(); });

@@ -15,7 +15,7 @@ import {
   installTarball,
   run,
 } from "../upgrade-verify-lib.mjs"
-import { OLD } from "../legacy-names.mjs";
+import { LEGACY, OLD } from "../legacy-names.mjs";
 
 const entrypoint = fileURLToPath(new URL("../upgrade-verify.mjs", import.meta.url))
 
@@ -79,6 +79,18 @@ test("requires one exact candidate tarball", (t) => {
   assert.throws(() => parseArgs([]), /candidate-tarball is required/)
   assert.throws(() => parseArgs(["--candidate-tarball", path.join(root, "missing.tgz")]), /does not exist/)
   assert.throws(() => parseArgs(["--scenario", "stock"]), /unknown argument/)
+})
+
+test("scenario environment exports legacy-prefixed home and path variables for the published baseline", (t) => {
+  const root = temporaryRoot(t)
+  const layout = buildEnvironment(root, "stock", 23457)
+  assert.equal(layout.env.HUNDREDFOLD_HOME, layout.home)
+  for (const prefix of LEGACY.envPrefixes) {
+    assert.equal(layout.env[`${prefix}_HOME`], layout.home, `${prefix}_HOME`)
+    assert.equal(layout.env[`${prefix}_INSTANCE`], layout.env.HUNDREDFOLD_INSTANCE, `${prefix}_INSTANCE`)
+    assert.equal(layout.env[`${prefix}_LOG_DIR`], layout.env.HUNDREDFOLD_LOG_DIR, `${prefix}_LOG_DIR`)
+    assert.equal(layout.env[`${prefix}_REGISTRY_PATH`], layout.env.HUNDREDFOLD_REGISTRY_PATH, `${prefix}_REGISTRY_PATH`)
+  }
 })
 
 test("derives stable scenario-specific ports from the disposable nonce", (t) => {

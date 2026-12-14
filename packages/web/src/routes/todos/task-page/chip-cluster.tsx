@@ -13,13 +13,14 @@ import { RailPriorityBars } from "./rail-rows"
 import { RemoveButton } from "./label-chip"
 import { Chip } from "./chip"
 
-/* Variant A — the task's working identity lives directly under its title.
- * Desktop uses the approved 28px chips; mobile keeps every interactive target
- * at 34px. Less-frequent properties remain in the folded Details document. */
+/* Variant A — the task's working identity lives directly under its title, on the
+ * folded layouts (a narrow pane or a phone) while the properties rail is shut. A wide
+ * page has the rail beside it instead, and draws no chips. The pane uses the approved
+ * 28px chips; mobile keeps every interactive target at 34px. */
 
-/** The elapsed time under the status chip: blue and pulsing while anything is
- *  working, amber and still when every live worker is paused. */
-function ElapsedChip({ working, waiting }: { working: string; waiting: boolean }) {
+/** The elapsed time beside the status (the chip row's, or the rail's on a wide page): blue and pulsing
+ *  while anything is working, amber and still when every live worker is paused. */
+export function ElapsedChip({ working, waiting }: { working: string; waiting: boolean }) {
   return (
     <span
       className={`flex items-center gap-1.5 ${waiting ? "text-[var(--system-yellow)]" : "text-[var(--system-blue)]"}`}

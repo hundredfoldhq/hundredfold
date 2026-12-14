@@ -17,6 +17,7 @@ vi.mock("../registry.js", () => ({
   getMessages: vi.fn(() => []),
   updateSessionForAttempt: (...a: Parameters<typeof updateSessionForAttemptMock>) => updateSessionForAttemptMock(...a),
   getEngineSessionRef: (session: Session, engine: string) => session.engineSessions?.[engine] ?? {},
+  claudeThreadOnAnotherAccount: () => undefined,
   nextEngineSessionFields: (session: Session, engine: string, id: string) => ({
     engineSessions: { ...(session.engineSessions ?? {}), [engine]: { id } },
     ...(session.engine === engine ? { engineSessionId: id } : {}),
