@@ -64,12 +64,20 @@ describe("the rail's Schedule group", () => {
     expect(getTodoSchedule).not.toHaveBeenCalled()
   })
 
-  it("adds to the calendar at the Todo's version, then stops offering to", async () => {
+  it("adds to the calendar by turning auto-scheduling on alone, and shows the estimate the gateway gave it", async () => {
+    // The reply, and every read after it, carry what the gateway filled in.
+    const written = { ...view, autoSchedule: true, estimateMin: 30, estimateKind: "default", version: 4 }
+    patchTodoSchedule.mockImplementation(async () => {
+      getTodoSchedule.mockResolvedValue(written)
+      return written
+    })
     renderGroup()
     fireEvent.click(await screen.findByTestId("rail-add-to-calendar"))
     await waitFor(() => expect(patchTodoSchedule).toHaveBeenCalledWith("TSK-1", {
-      autoSchedule: true, estimateMin: 30, estimateKind: "default", expectedVersion: 3,
+      autoSchedule: true, expectedVersion: 3,
     }))
+    await waitFor(() => expect(screen.getByTestId("rail-schedule-estimate").textContent).toContain("~30mDefault"))
+    expect(screen.queryByTestId("rail-add-to-calendar")).toBeNull()
   })
 
   it("says why a refused write was refused", async () => {

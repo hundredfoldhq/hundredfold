@@ -12,7 +12,7 @@ import { useIsTaskMobile } from "../use-task-mobile"
 import { formatMinutes } from "./duration"
 import { ChoiceEditor, FixedTimeEditor } from "./editors"
 import { FieldRow } from "./field-row"
-import { addToCalendarPatch, scheduleFields } from "./fields"
+import { scheduleFields } from "./fields"
 import { useCalendarEnabled } from "./use-calendar-enabled"
 import { useTodoSchedule } from "./use-todo-schedule"
 
@@ -87,7 +87,8 @@ function Fields({ detail, view, schedule }: { detail: WorkItemDetailWire; view: 
           variant="secondary"
           size="sm"
           disabled={schedule.saving}
-          onClick={() => schedule.save(addToCalendarPatch(view))}
+          // Auto-scheduling on and nothing else (plan call C25): the gateway owns the default estimate (FR-013).
+          onClick={() => schedule.save({ autoSchedule: true })}
           data-testid="rail-add-to-calendar"
           className="mt-1.5 w-full max-[700px]:!h-11"
         >

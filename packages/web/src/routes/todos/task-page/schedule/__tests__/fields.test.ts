@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { TodoScheduleWire } from "@/lib/todo-schedule-api"
 import { formatMinutes, parseMinutes } from "../duration"
-import { addToCalendarPatch, scheduleFields } from "../fields"
+import { scheduleFields } from "../fields"
 
 const view = (over: Partial<TodoScheduleWire> = {}): TodoScheduleWire => ({
   todoId: "TSK-1", owner: "@operator", estimateMin: null, estimateKind: null, progressMin: 0, remainingMin: null,
@@ -58,10 +58,5 @@ describe("scheduling fields", () => {
   it("offers the deadline's kind only when there is a due date", () => {
     expect(field({ deadlineKind: "hard" }, "deadline").value).toBe("Hard")
     expect(field({}, "deadline", false)).toBeUndefined()
-  })
-
-  it("adds to the calendar with the default estimate only where there is none (call C25)", () => {
-    expect(addToCalendarPatch(view())).toEqual({ autoSchedule: true, estimateMin: 30, estimateKind: "default" })
-    expect(addToCalendarPatch(view({ estimateMin: 90, estimateKind: "suggested" }))).toEqual({ autoSchedule: true })
   })
 })

@@ -4,9 +4,6 @@ import { formatMinutes } from "./duration"
 /* What each scheduling field of the Todo rail reads as, and what may be chosen for it (todo.html, the Schedule
  * group). Fixed time is edited apart: it is a date, a time and a length together. */
 
-/** What the calendar gives an auto-scheduled Todo nobody has estimated (spec Q3). */
-export const DEFAULT_ESTIMATE_MIN = 30
-
 export interface ScheduleChoice {
   key: string
   label: string
@@ -120,9 +117,4 @@ export function scheduleFields(view: TodoScheduleWire, schedules: CalendarSchedu
     namedScheduleField(view, schedules),
     ...(hasDueDate ? [deadlineField(view)] : []),
   ]
-}
-
-/** "Add to calendar" (plan call C25): auto-scheduling on, with the default estimate where there is none. */
-export function addToCalendarPatch({ estimateMin }: TodoScheduleWire): SchedulePatchWire {
-  return { autoSchedule: true, ...(estimateMin === null ? { estimateMin: DEFAULT_ESTIMATE_MIN, estimateKind: "default" } : {}) }
 }
