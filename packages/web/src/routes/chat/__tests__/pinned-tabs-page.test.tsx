@@ -127,6 +127,22 @@ describe('pinned tabs on the chat page', () => {
     expect(storedLayout().pinned).toEqual(['a'])
   })
 
+  it('Cmd+W closes a lone tab in its own pane beside another, unless it is pinned', async () => {
+    seedLayout([{ tabs: ['a'] }, { tabs: ['b'] }], ['a'])
+    renderRoute('/?session=a')
+    await waitFor(() => expect(panes()).toEqual(['a', 'b']))
+
+    fireEvent.keyDown(window, { key: 'w', metaKey: true })
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(panes()).toEqual(['a', 'b'])
+
+    fireEvent.click(document.querySelector('[data-chat-pane-session="b"] [data-pane-tab-id="b"]')!)
+    await waitFor(() => expect(document.querySelector('[data-chat-pane-session="b"]')).not.toBeNull())
+    fireEvent.keyDown(window, { key: 'w', metaKey: true })
+    await waitFor(() => expect(panes()).toEqual(['a']))
+    expect(storedLayout().pinned).toEqual(['a'])
+  })
+
   describe('closing the route\'s last chat beside a standalone tab', () => {
     // The layout then holds the standalone tab alone, which the route (naming a chat) cannot show over:
     // the address becomes the standalone tab's own, and what is left is that tab, not a chat that is gone.

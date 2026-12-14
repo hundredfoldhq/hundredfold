@@ -103,14 +103,15 @@ export function findSplit(layout: SplitLayout, splitId: string): LayoutSplit | n
   return found
 }
 
-/** The focused group's tabs and shown tab when it holds more than one, else null: the list the
- * tab shortcuts (Cmd+Opt+1-9, Cmd+Shift+[ / ], Cmd+W) act on beside a visible strip. */
+/** The focused group's tabs and shown tab when its pane shows a strip, else null: the list the tab
+ * shortcuts (Cmd+Opt+1-9, Cmd+Shift+[ / ], Cmd+W) act on. A strip is there beside another pane, or
+ * when the group holds more than one tab; a lone chat with no other pane has the page header instead. */
 export function focusedGroupTabs(layout: SplitLayout): { tabs: string[]; active: string } | null {
   const group = focusedGroup(layout)
-  return group && group.tabs.length > 1 ? { tabs: group.tabs, active: group.activeTab } : null
+  return group && (group.tabs.length > 1 || groupsOf(layout).length > 1) ? { tabs: group.tabs, active: group.activeTab } : null
 }
 
-/** Whether any group holds more than one tab, so its pane shows a tab strip. */
+/** Whether any group holds more than one tab, so a single-group layout still gets its pane a title bar (and its strip). */
 export function hasTabbedGroup(layout: SplitLayout): boolean {
   return groupsOf(layout).some((group) => group.tabs.length > 1)
 }

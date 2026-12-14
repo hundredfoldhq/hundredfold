@@ -236,15 +236,15 @@ describe('navigation and replacement', () => {
     expect(findGroup(layout, groupId(layout, 'a'))!.previewTab).toBe('a')
   })
 
-  it('names the focused group\'s tabs for the tab shortcuts only when it has a strip', () => {
+  it('names the focused group\'s tabs for the tab shortcuts only when its pane shows a strip', () => {
     expect(focusedGroupTabs(createSplitLayout(['a'], 'a'))).toBeNull()
     expect(focusedGroupTabs(emptySplitLayout())).toBeNull()
 
     let layout = createSplitLayout(['a', 'b'], 'a')
     layout = openInFocusedGroup(layout, 'x')
     expect(focusedGroupTabs(layout)).toEqual({ tabs: ['a', 'x'], active: 'x' })
-    // Focus on the other, single-tab group: no strip there, so nothing to act on.
-    expect(focusedGroupTabs(focusSession(layout, 'b'))).toBeNull()
+    // Focus on the other, single-tab group: its pane shows a strip beside the first, so its lone tab is acted on.
+    expect(focusedGroupTabs(focusSession(layout, 'b'))).toEqual({ tabs: ['b'], active: 'b' })
   })
 
   it('focuses a member instead of previewing it again', () => {
