@@ -194,21 +194,38 @@ describe("filters (design-todos §4.3)", () => {
     expect(activeFilterCount({ status: "open", label: "infra", due: "week" })).toBe(2)
   })
 
+  const due = (dueAt: string | null, window: Parameters<typeof matchesDueFilter>[1], dueDateOnly = false, zone = "UTC") =>
+    matchesDueFilter({ dueAt, dueDateOnly }, window, NOW, zone)
+
   it("due windows filter client-side: forward-looking windows from start of today, Overdue strictly past", () => {
-    // NOW = 2026-07-05T12:00Z (a Sunday); windows use local midnight.
-    expect(matchesDueFilter(null, "week", NOW)).toBe(false)
-    expect(matchesDueFilter("2026-07-06T00:00:00.000Z", undefined, NOW)).toBe(true)
-    expect(matchesDueFilter("2026-07-05T09:00:00.000Z", "overdue", NOW)).toBe(true)
-    expect(matchesDueFilter("2026-07-05T13:00:00.000Z", "overdue", NOW)).toBe(false)
-    expect(matchesDueFilter("2026-07-05T13:00:00.000Z", "today", NOW)).toBe(true)
-    expect(matchesDueFilter("2026-07-06T13:00:00.000Z", "today", NOW)).toBe(false)
-    expect(matchesDueFilter("2026-07-09T13:00:00.000Z", "week", NOW)).toBe(true)
-    expect(matchesDueFilter("2026-07-20T13:00:00.000Z", "week", NOW)).toBe(false)
-    expect(matchesDueFilter("2026-07-20T13:00:00.000Z", "month", NOW)).toBe(true)
-    expect(matchesDueFilter("2026-09-20T13:00:00.000Z", "month", NOW)).toBe(false)
+    // NOW = 2026-07-05T12:00Z (a Sunday); windows run on days in the user's zone.
+    expect(due(null, "week")).toBe(false)
+    expect(due("2026-07-06T00:00:00.000Z", undefined)).toBe(true)
+    expect(due("2026-07-05T09:00:00.000Z", "overdue")).toBe(true)
+    expect(due("2026-07-05T13:00:00.000Z", "overdue")).toBe(false)
+    expect(due("2026-07-05T13:00:00.000Z", "today")).toBe(true)
+    expect(due("2026-07-06T13:00:00.000Z", "today")).toBe(false)
+    expect(due("2026-07-09T13:00:00.000Z", "week")).toBe(true)
+    expect(due("2026-07-20T13:00:00.000Z", "week")).toBe(false)
+    expect(due("2026-07-20T13:00:00.000Z", "month")).toBe(true)
+    expect(due("2026-09-20T13:00:00.000Z", "month")).toBe(false)
     // Yesterday's overdue item is NOT "due this week" — Overdue is its lens.
-    expect(matchesDueFilter("2026-07-04T09:00:00.000Z", "week", NOW)).toBe(false)
-    expect(matchesDueFilter("invalid", "week", NOW)).toBe(false)
+    expect(due("2026-07-04T09:00:00.000Z", "week")).toBe(false)
+    expect(due("invalid", "week")).toBe(false)
+  })
+
+  it("takes a date-only deadline as its whole day, and a timed one as its day in the user's zone", () => {
+    // Today's date-only deadline is not overdue until the day is over, however it was stored.
+    expect(due("2026-07-05T00:00:00.000Z", "overdue", true)).toBe(false)
+    expect(due("2026-07-05T00:00:00.000Z", "today", true)).toBe(true)
+    expect(due("2026-07-04T12:00:00.000Z", "overdue", true)).toBe(true)
+    // 22:00Z on the 5th is already the 6th in Tokyo, where it is 21:00 on the 5th.
+    expect(due("2026-07-05T22:00:00.000Z", "today", false, "UTC")).toBe(true)
+    expect(due("2026-07-05T22:00:00.000Z", "today", false, "Asia/Tokyo")).toBe(false)
+    // Far enough ahead it is already the 6th, and the date-only 5th is behind; the value keeps its own day.
+    expect(due("2026-07-05T00:00:00.000Z", "today", true, "Pacific/Kiritimati")).toBe(false)
+    expect(due("2026-07-05T00:00:00.000Z", "overdue", true, "Pacific/Kiritimati")).toBe(true)
+    expect(due("2026-07-06T00:00:00.000Z", "today", true, "Pacific/Kiritimati")).toBe(true)
   })
 })
 

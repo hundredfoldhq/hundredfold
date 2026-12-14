@@ -42,6 +42,8 @@ const enc = encodeURIComponent
 const ID = "([^/?#]+)"
 const re = (tail: string) => new RegExp(`^/api/work-items${tail}(?:\\?.*)?$`)
 
+// The member's own zone, which their dates are read and shown in.
+const TIME_ZONE = /^\/api\/account\/time-zone$/
 const LIST = re("")
 const TREES = re("/trees")
 const ONE = re(`/${ID}`)
@@ -234,6 +236,7 @@ async function createTodo(init: RequestInit): Promise<Response> {
 }
 
 const RULES: Rule[] = [
+  { pattern: TIME_ZONE, verbs: ["GET"], handle: (_m, _p, init) => forward("/api/member/time-zone", init) },
   { pattern: TREES, verbs: ["GET"], handle: (_m, path) => readTrees(path) },
   { pattern: TREE, verbs: ["GET"], handle: (m, path, init) => forward(mine(m[1], `/tree${withQuery(path)}`), init) },
   {

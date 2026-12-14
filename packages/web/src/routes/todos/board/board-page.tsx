@@ -16,6 +16,7 @@ import {
   STATUS_LABEL,
 } from "@/lib/todos"
 import { useDepartments } from "@/hooks/use-departments"
+import { useTimeZone } from "@/hooks/use-time-zone"
 import {
   useEmployeesByName,
   useNeedsAttentionItems,
@@ -125,6 +126,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
   // never touches the ones the main board remembers.
   const { filters, setFilters } = useBoardFilters(searchParams, setSearchParams, !isAttention, !subtree)
   const now = useMemo(() => Date.now(), [filters.date, filters.due])
+  const zone = useTimeZone()
 
   // The desktop shows the columns. A phone shows them too, swiped one at a time,
   // with the grouped list one tap away; the choice is remembered per device.
@@ -187,7 +189,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
         })
         // The due window is the ONE client-side dimension (review F1: no
         // server param) — it filters the loaded columns.
-        .filter((item) => matchesDueFilter(item.dueAt, filters.due, now))
+        .filter((item) => matchesDueFilter(item, filters.due, now, zone))
         .map(withRank)
       // A closed column keeps the order the gateway returned (newest-closed first); manual rank is for open work.
       if (!isClosedStatus(status)) base.sort(compareRank)
@@ -213,7 +215,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
       counts[status] = Math.max(0, (column?.total ?? 0) + (out[status]?.length ?? 0) - (column?.items.length ?? 0))
     }
     return { itemsByStatus: out, countByStatus: counts }
-  }, [data.columns, moves, rankOverrides, filters.due, now, key, showSubTodos])
+  }, [data.columns, moves, rankOverrides, filters.due, now, zone, key, showSubTodos])
 
   // Drop an optimistic move once the server agrees (poll/refetch landed).
   useEffect(() => {

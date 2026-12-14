@@ -2,7 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { getUserById } from "../accounts/users.js";
 import { memberIdOf } from "../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
-import { writeWorkItemStartAt } from "../work-items/start-date.js";
+import { writeWorkItemStartAt, startsAfterDue } from "../work-items/start-date.js";
 import { appendWorkItemEvent, getWorkItem, type WorkItem } from "../work-items/store.js";
 import { dateOnlyChanges, readDateOnly, writeDateOnly, type DateField } from "./precision.js";
 import { ownsSchedule } from "./store.js";
@@ -175,12 +175,16 @@ function wholeDayInstant(instant: string, zone: string): string {
   return instant.startsWith(day) ? instant : `${day}T00:00:00.000Z`;
 }
 
-/** Whether the dates, once moved, would have the start after the due date. */
-function movedOutOfOrder({ item, dates }: Draft): boolean {
-  if (dates.dueAt === undefined && dates.startAt === undefined) return false;
-  const dueAt = dates.dueAt ?? item.dueAt;
-  const startAt = dates.startAt ?? item.startAt;
-  return startAt !== null && dueAt !== null && Date.parse(startAt) > Date.parse(dueAt);
+/** Whether the dates, once moved or read by their new flags, would have the start after the due date. */
+function movedOutOfOrder({ db, item, patch, next, dates, ctx }: Draft): boolean {
+  if (patch.dueDateOnly === undefined && patch.startDateOnly === undefined) return false;
+  const stored = readDateOnly(db, item.id);
+  return startsAfterDue({
+    startAt: dates.startAt ?? item.startAt,
+    startDateOnly: patch.startDateOnly ?? stored.start,
+    dueAt: dates.dueAt ?? item.dueAt,
+    dueDateOnly: patch.dueDateOnly ?? stored.due,
+  }, ctx.zone(scheduleOwnerOf(next, item)));
 }
 
 /** Turning a flag on keeps the day the caller saw, moving the instant if it must. */
@@ -196,7 +200,7 @@ const dateRule: Rule = (draft) => {
   if (patch.dueDateOnly !== undefined && item.dueAt === null) return invalid("dueDateOnly needs a due date");
   if (patch.startDateOnly !== undefined && item.startAt === null) return invalid("startDateOnly needs a start date");
   keepDays(draft);
-  return movedOutOfOrder(draft) ? invalid("As a whole day, the start date would fall after the due date") : undefined;
+  return movedOutOfOrder(draft) ? invalid("The start date would fall after the due date") : undefined;
 };
 
 /** In order: the calendar is settled first, because the zone and the schedules are that calendar's. */

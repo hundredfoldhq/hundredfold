@@ -11,9 +11,12 @@ import { isSessionWaiting, SESSION_WAITING_COLOR } from "@/lib/session-waiting"
 import { CreatedByRow } from "./created-by-row"
 import { DetachedHolderLine } from "./dispatch-holder"
 import { LabelChip, RemoveButton } from "./label-chip"
-import { DepartmentPrefix, RailKicker, RailRow, RailPriorityBars, formatDueLong } from "./rail-rows"
+import { DepartmentPrefix, RailKicker, RailRow, RailPriorityBars } from "./rail-rows"
 import { departmentTitleOf } from "@/lib/department-name"
 import { AutoStartRow } from "./auto-start-row"
+import { ScheduleGroup } from "./schedule/schedule-group"
+import { useTimeZone } from "@/hooks/use-time-zone"
+import { formatTodoDate, isOverdue } from "@/lib/todo-dates"
 import { SprintRailRow } from "../sprints/sprint-rail-row"
 import { ParentRailRow } from "./parent-rail-row"
 import { displayNameOf } from "../util"
@@ -29,7 +32,7 @@ import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
  * state, polish law 1). Rail rhythm: top pad 8, group gap 32 (law 10).
  *
  * Properties only (spec 014 FR-043): status, people, priority, labels, Dispatch
- * (who holds it, Open / Detach, Auto-start), Schedule (start and due dates),
+ * (who holds it, Open / Detach, Auto-start), Schedule (start and due dates, and the scheduling fields when the calendar is on),
  * details and spend. Nothing that has its own tab on the page repeats here:
  * the session tree is the Sessions tab, attachments are Files, sub-tasks are
  * Sub-tasks, and comments and history are Comments and Activity. */
@@ -78,7 +81,8 @@ export function PropsRail({
   const dept = item.department ? departments?.find((d) => d.slug === item.department) : undefined
   const deptTitle = item.department ? departmentTitleOf(dept, item.department) : "No department"
   const viewer = useViewer()
-  const overdue = !!item.dueAt && Date.parse(item.dueAt) < Date.now()
+  const zone = useTimeZone()
+  const overdue = !!item.dueAt && isOverdue(item.dueAt, item.dueDateOnly === true, zone, Date.now())
   // The gateway's answer, not a guess from the rail session's state: Dispatch is on offer only when it would start.
   const dispatch = sessionTree?.dispatch
   const holderId = dispatch && !dispatch.allowed ? dispatch.sessionId : undefined
@@ -242,13 +246,12 @@ export function PropsRail({
         {operatorControls && <AutoStartRow detail={detail} />}
       </div>
 
-      <RailKicker later>Schedule</RailKicker>
-      <div data-testid="rail-schedule">
+      <ScheduleGroup key={item.id} detail={detail}>
         <div className="relative">
           <RailRow quiet testId="rail-start" label="Start date" onOpen={startPick?.onOpen} open={startPick?.open}>
             <CalendarClock size={14} aria-hidden className="flex-none text-[var(--text-quaternary)]" />
             {item.startAt ? (
-              <span>Starts {formatDueLong(item.startAt)}</span>
+              <span>Starts {formatTodoDate(item.startAt, item.startDateOnly === true, zone)}</span>
             ) : (
               <span className="text-[var(--text-tertiary)]">No start date</span>
             )}
@@ -259,14 +262,14 @@ export function PropsRail({
           <RailRow quiet testId="rail-due" label="Due date" onOpen={duePick?.onOpen} open={duePick?.open}>
             <Calendar size={14} aria-hidden className="flex-none text-[var(--text-quaternary)]" />
             {item.dueAt ? (
-              <span className={overdue ? "text-[var(--system-red)]" : undefined}>Due {formatDueLong(item.dueAt)}</span>
+              <span className={overdue ? "text-[var(--system-red)]" : undefined}>Due {formatTodoDate(item.dueAt, item.dueDateOnly === true, zone)}</span>
             ) : (
               <span className="text-[var(--text-tertiary)]">No due date</span>
             )}
           </RailRow>
           {duePick?.picker}
         </div>
-      </div>
+      </ScheduleGroup>
 
       <RailKicker later>Details</RailKicker>
       <div className="relative">
