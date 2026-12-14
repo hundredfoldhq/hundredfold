@@ -132,7 +132,7 @@ No violations; Complexity Tracking is empty.
     not, so the layout empties only when its last tab closes, and an empty layout shows today's
     new-chat empty pane. Document tabs opened from a chat still open in that chat's group and draw
     over it, as today. A document tab in a group with no chat draws on its own, as a dragged-out
-    one does today.
+    one does today. Document tabs opened from a chat belong to it and close with it (today's `strandedFiles`, `split-layout.ts:487-496`); anchoring decides only when the layout empties.
   - **Working set:** `workingSetFromLayout` and its projection to `hundredfold-chat-working-set`
     (`working-set.ts:16`) stay, chats only: they feed session pruning
     (`use-split-working-set.ts:82`) and older builds. The places that read its `focusedId` as

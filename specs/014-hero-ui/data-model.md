@@ -78,7 +78,9 @@ interface TabKindDef<Ref, State = unknown> {
 Rules:
 - A tab id appears in at most one group across the tree (as v1).
 - An app tab is ordered before every non-app tab in its group.
-- Every tab anchors the layout: it empties only when its last tab closes (plan D6).
+- Every tab anchors the layout: it empties only when its last tab closes (plan D6). Document
+  tabs opened from a chat still belong to it and close with it; anchoring decides only when the
+  layout empties.
 - On restore, unknown ids are dropped, then empty groups are removed and the tree normalised (as v1).
 - v1 payloads are upgraded by adding `tabState: {}`.
 - An older build reading a v2 payload discards it. This is accepted: a downgrade loses the stored
