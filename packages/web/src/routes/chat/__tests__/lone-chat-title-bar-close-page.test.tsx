@@ -54,16 +54,30 @@ describe('closing a lone chat from its own title bar in the desktop shell', () =
     expect(within(bar).queryByRole('button', { name: /^Close (?!all tabs)/ })).toBeNull()
   })
 
-  it('offers no close on a lone new chat tab', async () => {
-    const layout = (tabs: string[]) => JSON.stringify({
-      version: 1, auto: false, focusedGroupId: 'g1', focusHistory: tabs, nextId: 9, root: { type: 'group', id: 'g1', tabs, activeTab: tabs[0] }, pinned: [],
+  describe('a new chat tab', () => {
+    const seedTabs = (tabs: string[]) => localStorage.setItem(SPLIT_LAYOUT_STORAGE_KEY, JSON.stringify({
+      version: 1, auto: false, focusedGroupId: 'g1', focusHistory: tabs, nextId: 9, root: { type: 'group', id: 'g1', tabs, activeTab: 'new:1' }, pinned: [],
+    }))
+    const newTabPane = () => document.querySelector('[data-chat-grid-pane="new:1"]')
+    const paneClose = () => within(screen.getByTestId('chat-pane-title-bar')).queryByRole('button', { name: 'Close New chat' })
+
+    it('offers a close while a chat sits beside it', async () => {
+      seedTabs(['a', 'new:1'])
+      renderRoute('/?session=a')
+      await waitFor(() => expect(newTabPane()).not.toBeNull())
+      expect(paneClose()).not.toBeNull()
     })
-    sessionIds.splice(0, sessionIds.length)
-    chatTabsMock.tabs = []
-    localStorage.setItem(WORKING_SET_STORAGE_KEY, JSON.stringify({ version: 1, sessionIds: [], focusedId: null, focusHistory: [] }))
-    localStorage.setItem(SPLIT_LAYOUT_STORAGE_KEY, layout(['new:1']))
-    renderRoute('/')
-    const bar = await screen.findByTestId('chat-pane-title-bar')
-    expect(within(bar).queryByRole('button', { name: /^Close (?!all tabs)/ })).toBeNull()
+
+    it('offers none once the chat beside it closes and it is all that is left', async () => {
+      seedTabs(['a', 'new:1'])
+      renderRoute('/?session=a')
+      await waitFor(() => expect(newTabPane()).not.toBeNull())
+
+      fireEvent.click(screen.getByLabelText('Close tab Title a'))
+
+      await waitFor(() => expect(document.querySelector('[data-pane-tab-id="a"]')).toBeNull())
+      expect(newTabPane()).not.toBeNull()
+      expect(paneClose()).toBeNull()
+    })
   })
 })
