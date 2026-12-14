@@ -1,4 +1,5 @@
 import "@/test/preload-menus"
+import { cellOf, tabButton } from './pane-tab-cell'
 import { useReducer } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
@@ -49,6 +50,7 @@ function harness(start: SplitLayout) {
     unpin: (id) => set(unpinTab(layout, id)),
     show: (id) => set(showTab(layout, id)),
     focusPane: vi.fn(),
+    snap: vi.fn(),
   })
   return { onSelect, controls, bind: (fn: () => void) => { rerender = fn }, get layout() { return layout } }
 }
@@ -86,15 +88,15 @@ describe('PaneTabsProvider and pinned tabs', () => {
     render(<Mount h={h}><Strip sessionId="a" /></Mount>)
     expect(tabIds()).toEqual(['a', TODOS_TAB_ID, report, notes])
 
-    fireEvent.click(screen.getByRole('button', { name: `Pin tab ${'report.md'}` }))
-    fireEvent.click(screen.getByRole('button', { name: 'Pin tab Todos' }))
+    fireEvent.click(tabButton(`Pin tab ${'report.md'}`))
+    fireEvent.click(tabButton('Pin tab Todos'))
     expect(tabIds()).toEqual([report, TODOS_TAB_ID, 'a', notes])
     expect(h.layout.pinned).toEqual([report, TODOS_TAB_ID])
     const pinned = screen.getAllByRole('tab').slice(0, 2)
-    expect(pinned.map((tab) => tab.getAttribute('data-pinned'))).toEqual(['true', 'true'])
+    expect(pinned.map((tab) => cellOf(tab).getAttribute('data-pinned'))).toEqual(['true', 'true'])
     expect(pinned.every((tab) => tab.querySelector('[aria-label^="Close tab"]') === null)).toBe(true)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Unpin tab Todos' }))
+    fireEvent.click(tabButton('Unpin tab Todos'))
     expect(tabIds()).toEqual([report, TODOS_TAB_ID, 'a', notes])
     expect(h.layout.pinned).toEqual([report])
   })
@@ -123,7 +125,8 @@ describe('PaneTabsProvider and pinned tabs', () => {
     const h = harness(openInFocusedGroup(keepTab(openInFocusedGroup(createSplitLayout(['a'], 'a'), 'z'), 'z'), 'nobody'))
     render(<Mount h={h}><Strip sessionId="a" /></Mount>)
     expect(screen.getByRole('tab', { name: /Zulu/ }).getAttribute('title')).toBe('Zulu — unknown-employee')
-    expect(screen.getByRole('tab', { name: 'Chat' })).toBeTruthy()
+    // The last chat opened is the pane's preview tab, which its name says.
+    expect(screen.getByRole('tab', { name: 'Chat, preview' })).toBeTruthy()
   })
 
   describe('a lone document pane', () => {

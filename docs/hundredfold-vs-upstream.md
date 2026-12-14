@@ -18,7 +18,7 @@ This page lists the headline features Hundredfold has that upstream does not, an
 | Resizable splitters | ✅ | ❌ | Drag, arrow keys (Shift for bigger steps, Home/End for the limits) and double-click to reset to equal shares (`split-handle.tsx`). Layout is stored in the browser (`hundredfold-chat-split-layout`). |
 | Per-pane tab strip | ✅ | partial | Hundredfold gives every pane its own tab strip, and tabs drag between panes and reorder (`pane-tab-strip.tsx`, `pane-tab-dnd.ts`). Upstream keeps one tab list (`hooks/use-chat-tabs.ts`) that drives keyboard tab switching, and shows header pills rather than a tab strip. |
 | Preview and pinned tabs | ✅ | partial | Hundredfold: a tab opened by ordinary navigation is an italic preview tab that the next open replaces; double-click pins it. Upstream's tab model has the same pinned/preview rule but no visible strip to show it. |
-| Mobile session tabs | ✅ | partial | Hundredfold replaces the phone's chat strip with tabs that have close buttons (`mobile-session-tabs.tsx`). Upstream has a strip of working-set chips whose preview text is screen-reader only (`mobile-working-set-nav.tsx`). |
+| Mobile session tabs | ✅ | partial | Hundredfold replaces the phone's chat strip with tabs that have close buttons (`mobile-session-tabs.tsx`). Upstream has a strip of working-set chips whose preview text is screen-reader only. |
 | Shift-click range select in the chat list | ✅ | ❌ | Upstream already has multi-select and bulk delete. Hundredfold adds range select. |
 | Aero glass theme and name | ✅ | ❌ | The Aero glass identity (`routes/glass-identity.css`) and a single product-name constant (`lib/brand.ts`). A colour the user picks still wins over the default. |
 

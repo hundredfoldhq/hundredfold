@@ -6,6 +6,7 @@ import { type ChatTab } from '@/hooks/use-chat-tabs'
 import { PILL_CLASS, PillButton } from '@/components/pill-nav'
 import { useTitleArrival } from './title-arrival'
 import { useEndTabSwitchWhile } from './tab-switch-mark'
+import { SessionTodoLinks } from '@/components/chat/inspector/session-todo-links'
 
 export interface ChatHeaderPillsProps {
   /** Conversation title — slim inline title on desktop, centered on the mobile
@@ -56,7 +57,7 @@ export function splitTitleId(title?: string): { id?: string; rest: string } {
 // actions pill. Its own component because at 2+ panes the whole half stands
 // down (per-pane title bars own that job) — one `hideDesktop` decision at the
 // call site instead of a guard on each block.
-function DesktopThreadChrome({ title, backTo, onNew, moreMenu }: Pick<ChatHeaderPillsProps, 'title' | 'backTo' | 'onNew' | 'moreMenu'>) {
+function DesktopThreadChrome({ title, chatId, backTo, onNew, moreMenu }: Pick<ChatHeaderPillsProps, 'title' | 'chatId' | 'backTo' | 'onNew' | 'moreMenu'>) {
   return (
     <>
     {/* DESKTOP — slim inline thread title (top-left, plain text, no pill).
@@ -85,6 +86,8 @@ function DesktopThreadChrome({ title, backTo, onNew, moreMenu }: Pick<ChatHeader
           </span>
         )
       })()}
+      {/* The session's Todos, main first (FR-054); the rest are a "+N" that opens the inspector at them. */}
+      <SessionTodoLinks sessionId={chatId ?? null} shown={2} />
     </div>
 
     {/* DESKTOP — right actions pill: compose · more. */}
@@ -146,18 +149,16 @@ export function ChatHeaderPills({
 
   return (
     <>
-      {!hideDesktop && <DesktopThreadChrome title={title} backTo={backTo} onNew={onNew} moreMenu={moreMenu} />}
+      {!hideDesktop && <DesktopThreadChrome title={title} chatId={chatId} backTo={backTo} onNew={onNew} moreMenu={moreMenu} />}
 
       {/* MOBILE — thread nav bar: back · centered title · compose · more. Hidden
-          over the list (the tab bar + list header own that screen). No hairline
-          at rest. One glass surface carries both rows (the nav bar and the
-          session tabs), so the thread blurs once behind them, not twice; coarse
-          pointers get the same material opaque (.glass-float-bar). */}
+          over the list (the tab bar + list header own that screen). One panel
+          surface carries both rows (the nav bar and the session tabs), with a
+          separator along its bottom edge. */}
       {!hideOnMobile && (
         <div
           data-chat-mobile-header
-          data-edge="top"
-          className="glass-float-bar absolute inset-x-0 top-0 z-10 lg:hidden"
+          className="absolute inset-x-0 top-0 z-10 border-b border-[var(--separator)] bg-surface lg:hidden"
           style={{ paddingTop: 'max(var(--safe-top), 0px)' }}
         >
           {/* Both side tracks lock to the WIDER cluster, so the title sits on
@@ -201,14 +202,18 @@ export function ChatHeaderPills({
               >
                 {navTitle}
               </span>
-              {subtitle ? (
-                <span
-                  data-chat-mobile-employee
-                  className="max-w-full truncate text-center text-[length:var(--text-caption1)] leading-tight text-[var(--text-tertiary)]"
-                >
-                  {subtitle}
-                </span>
-              ) : null}
+              {/* The employee, and the session's main Todo with a "+N" for the rest (FR-054), on one line. */}
+              <div className="flex max-w-full min-w-0 items-center justify-center gap-1.5">
+                {subtitle ? (
+                  <span
+                    data-chat-mobile-employee
+                    className="min-w-0 truncate text-center text-[length:var(--text-caption1)] leading-tight text-[var(--text-tertiary)]"
+                  >
+                    {subtitle}
+                  </span>
+                ) : null}
+                <SessionTodoLinks sessionId={chatId ?? null} size="sm" />
+              </div>
             </div>
             <div ref={setActions} className="flex shrink-0 items-center justify-self-end">
               <PillButton onClick={onNew} title="New chat (N)" ariaLabel="New chat">

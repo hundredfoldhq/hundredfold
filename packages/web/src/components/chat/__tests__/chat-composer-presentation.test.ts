@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import { composerCardPresentation } from '../chat-composer-presentation'
 
-// The glass composer (glass-identity.css) styles the card by class, and the loading ring is a class too,
-// not an inline box-shadow, so the float rules and the ring can be ordered against each other in CSS.
+// The stylesheet styles the card by class, and the loading ring is a class too, not an inline box-shadow,
+// so the card's rules and the ring can be ordered against each other in CSS.
 describe('composerCardPresentation', () => {
   it('marks only an active, loading card as loading', () => {
     expect(composerCardPresentation(true, true).className).toContain('composer-card-loading')

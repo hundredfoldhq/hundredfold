@@ -37,7 +37,7 @@ export function VoiceSpeedField({
           ]}
         />
       </FieldRow>
-      <div className="mb-[var(--space-3)] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+      <div className="-mt-[var(--space-1)] pb-[var(--space-3)] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
         How fast voice mode speaks its replies. It applies to the next sentence, with no restart.
         {!voiceModeOn && " Voice mode is off; turn it on with voice.enabled in the config file."}
       </div>

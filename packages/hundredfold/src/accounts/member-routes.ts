@@ -92,6 +92,8 @@ export const MEMBER_ROUTES: readonly MemberRoute[] = [
   { method: "GET", pattern: "/api/member/todos/:id/attachments", run: listTodoAttachments },
   { method: "POST", pattern: "/api/member/todos/:id/attachments", run: uploadAttachment },
   { method: "GET", pattern: "/api/member/todos/:id/attachments/:aid", run: readAttachment },
+  // The viewer asks for the type and size first, as it does of a file (the native shell cannot cut a GET short).
+  { method: "HEAD", pattern: "/api/member/todos/:id/attachments/:aid", run: readAttachment },
 ];
 
 /** Run the first member route that matches; false when none does (the caller answers 404). */

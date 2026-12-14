@@ -6,7 +6,7 @@ import { AccountsError, describeWait } from "@/lib/accounts-api"
 export const LINK_UNUSABLE = "This link has expired or was already used"
 
 export const inputShell =
-  "flex h-12 w-full items-center gap-2 rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] px-3 shadow-[inset_0_0_0_1px_var(--separator)] transition-[box-shadow] duration-150 [transition-timing-function:var(--ease-smooth)] focus-within:shadow-[inset_0_0_0_1px_var(--accent),0_0_0_4px_var(--accent-fill)] sm:h-11"
+  "flex h-12 w-full items-center gap-2 rounded-[var(--radius-md)] bg-surface px-3 shadow-[inset_0_0_0_1px_var(--separator)] transition-[box-shadow] duration-150 [transition-timing-function:var(--ease-smooth)] focus-within:shadow-[inset_0_0_0_1px_var(--accent),0_0_0_4px_var(--accent-fill)] sm:h-11"
 export const inputClass =
   "min-w-0 flex-1 bg-transparent text-[length:var(--text-body)] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)]"
 export const submitClass =
@@ -22,7 +22,7 @@ export function FieldLabel({ htmlFor, children }: { htmlFor: string; children: R
 
 export function ErrorBanner({ id, children }: { id?: string; children: ReactNode }) {
   return (
-    <div id={id} role="alert" aria-live="polite" className="animate-auth-reveal rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--system-red)_12%,transparent)] px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-footnote)] text-[var(--system-red)]">
+    <div id={id} role="alert" aria-live="polite" className="animate-auth-reveal rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-footnote)] text-danger-soft-foreground">
       {children}
     </div>
   )

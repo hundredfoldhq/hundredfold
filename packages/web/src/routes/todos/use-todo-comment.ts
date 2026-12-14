@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { api } from "@/lib/api"
 
-/* The one lane that posts a comment on a Todo. The task page's activity feed
+/* The one lane that posts a comment on a Todo. The task page's Comments tab
  * and the search overlay's workbench both send through it, so a comment written
  * in either place carries its staged files the same way and moves the same
  * caches on the way out. */

@@ -4,7 +4,7 @@ import type { BoardView, ColumnPosition } from "./phone-board"
 /* The phone's Board | List switch. It is two native radio inputs in HeroUI's
  * tabs classes, not the React Aria tabs: a radio group already has the arrow
  * keys, and the board's chunk has no room for the tabs' runtime. The checked
- * tab is drawn from `:has(input:checked)` in heroui-glass.css. */
+ * tab is drawn from `:has(> input:checked)` in app.css. */
 
 const VIEWS: readonly { id: BoardView; label: string }[] = [
   { id: "board", label: "Board" },

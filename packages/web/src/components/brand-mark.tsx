@@ -3,7 +3,7 @@ import { customBrandGlyph } from "@/lib/brand"
 import { useSettings } from "@/routes/settings-provider"
 
 /** The mark for this portal: the operator's own glyph when one is set, the
- *  glass mark otherwise. */
+ *  default mark otherwise. */
 export function PortalMark({ size, glyphClassName }: { size: number; glyphClassName?: string }) {
   const { settings } = useSettings()
   const glyph = customBrandGlyph(settings)

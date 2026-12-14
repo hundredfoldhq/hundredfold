@@ -23,15 +23,6 @@ describe('MobileTabBar', () => {
     }
   })
 
-  // The bar blurs the page that scrolls beneath it through the shared glass class; a raw filter here would
-  // dodge the pointer fallback and the reduced-transparency switch the class carries.
-  it('is one floating glass bar and sets no backdrop filter of its own', () => {
-    renderAt('/')
-    const bar = screen.getByRole('navigation', { name: 'Primary' })
-    expect(bar.classList.contains('glass-float-bar')).toBe(true)
-    expect(bar.className).not.toMatch(/backdrop/)
-  })
-
   it('marks the Chat tab current on "/" and no other', () => {
     renderAt('/')
     expect(
@@ -59,6 +50,19 @@ describe('MobileTabBar', () => {
     expect(
       screen.getByRole('link', { name: 'More' }).getAttribute('aria-current')
     ).toBe('page')
+  })
+
+  // The consoles list is a More destination with no address of its own: the chat route draws it at "/".
+  it('lights More, and not Chat, while the consoles list is what shows', () => {
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <MobileTabBar showing="consoles" />
+      </MemoryRouter>
+    )
+    expect(screen.getByRole('link', { name: 'More' }).getAttribute('aria-current')).toBe('page')
+    for (const label of ['Chat', 'Todos']) {
+      expect(screen.getByRole('link', { name: label }).getAttribute('aria-current')).toBeNull()
+    }
   })
 
   it('keeps the More tab lit on an overflow child (e.g. /settings)', () => {

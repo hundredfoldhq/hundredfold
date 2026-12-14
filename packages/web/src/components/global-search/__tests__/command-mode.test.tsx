@@ -1,5 +1,5 @@
 import "@/test/preload-dialogs"
-import { fireEvent, screen, waitFor } from "@testing-library/react"
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -176,6 +176,16 @@ describe("the overlay's verbs layer", () => {
     // And so does the result row, once the query goes back to being a query.
     type("match")
     await waitFor(() => expect(screen.getByTestId(`search-row-todo:${TODO_ID}`).textContent).toContain("in_review"))
+  })
+
+  it("names the pinned Todo's status once on the move verb's field", async () => {
+    renderOverlay()
+    await pin(0)
+    type(">move")
+
+    const field = await screen.findByTestId("workbench-row-status")
+    await waitFor(() => expect(within(field).getAllByText("In progress")).toHaveLength(1))
+    expect(within(field).queryAllByRole("img", { name: "In progress" })).toHaveLength(0)
   })
 
   it("will not dispatch a cron run on ⏎ — only the confirm does that", async () => {

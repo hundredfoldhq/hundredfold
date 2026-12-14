@@ -23,9 +23,9 @@ function badge(kind: FreshnessKind, engine: EngineLimitEngineSnapshot, now: numb
     case "unavailable":
       return { color: "var(--text-tertiary)", label: "Unavailable" }
     case "unsupported":
-      return { color: "var(--text-quaternary)", label: "Not metered" }
+      return { color: "var(--text-tertiary)", label: "Not metered" }
     default:
-      return { color: "var(--text-quaternary)", label: "No data" }
+      return { color: "var(--text-tertiary)", label: "No data" }
   }
 }
 
@@ -64,7 +64,7 @@ function WindowBar({ window, now }: { window: EngineLimitWindow; now: number }) 
           {observed ? `${window.usedPercent}%` : "—"}
         </span>
       </div>
-      <div className="mt-[var(--space-2)] h-2 rounded-full bg-[var(--fill-tertiary)] overflow-hidden">
+      <div className="mt-[var(--space-2)] h-2 rounded-full bg-surface overflow-hidden">
         {observed && (
           <div
             className="h-full rounded-full transition-[width] duration-500 ease-[var(--ease-smooth)]"
@@ -137,8 +137,9 @@ function CardHeader({ engine, account, title, tone }: {
           <div className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)] truncate">on {remoteHost}</div>
         )}
       </div>
+      {/* The dot repeats the words beside it, so it stays out of the accessible text. */}
       <span className="flex items-center gap-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--text-secondary)] whitespace-nowrap">
-        <span className="w-2 h-2 rounded-full" style={{ background: tone.color }} />
+        <span aria-hidden className="w-2 h-2 rounded-full" style={{ background: tone.color }} />
         {tone.label}
       </span>
     </div>
@@ -200,10 +201,10 @@ export function EngineCard({ engine, now, account, title, emptyNote }: EngineCar
   const creditLabel = creditLabelFor(engine)
 
   return (
-    // Grouped-inset card (shared visual language): --bg-secondary carrying the
-    // page's only card shadow — no border at rest. `h-full` in an even-row grid
-    // gives every card the same height whatever it has to say.
-    <article className="glass-card flex h-full flex-col rounded-[var(--radius-xl)] p-[var(--space-6)]" data-testid="engine-card">
+    // A well on the tab's panel (the mock-ups' limit card): surface-secondary, no
+    // border or shadow. `h-full` in an even-row grid gives every card the same
+    // height whatever it has to say.
+    <article className="flex h-full flex-col rounded-[var(--radius-xl)] bg-surface-secondary p-[var(--space-5)]" data-testid="engine-card">
       <CardHeader engine={engine} account={account} title={title} tone={tone} />
 
       {account && account.employees.length > 0 && (
@@ -223,8 +224,8 @@ export function EngineCard({ engine, now, account, title, emptyNote }: EngineCar
       )}
 
       {note && (
-        <div className="mt-[var(--space-5)] flex items-start gap-[var(--space-2)] text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-          <AlertTriangle size={14} className="mt-[2px] flex-shrink-0" style={{ color: tone.color }} />
+        <div className="mt-[var(--space-5)] flex items-start gap-[var(--space-2)] border-t border-[var(--separator)] pt-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+          <span className="flex h-[1lh] flex-none items-center"><AlertTriangle size={14} aria-hidden style={{ color: tone.color }} /></span>
           <span>{note}</span>
         </div>
       )}

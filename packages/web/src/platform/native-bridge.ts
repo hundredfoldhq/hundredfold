@@ -60,6 +60,8 @@ export interface NativeVoiceStopInput {
 
 export interface HundredfoldNativeBridge {
   readonly runtime: "tauri"
+  /** The OS the shell runs on, as the shell knows it. Absent on a shell that predates it (the page then reads the browser's own signals). */
+  readonly platform?: "macos" | "windows" | "linux" | "ios" | "android"
   pair(input: { target: NativeGatewayTarget; code: string }): Promise<{ origin: string; device: { id: string; name: string } }>
   request(input: NativeRequestInput): Promise<NativeResponsePayload>
   stream(input: NativeStreamInput, onEvent: (event: NativeStreamEvent) => void): Promise<{ streamId: string }>
@@ -90,6 +92,13 @@ export interface HundredfoldNativeBridge {
 declare global {
   interface Window { __HUNDREDFOLD_NATIVE__?: HundredfoldNativeBridge }
 }
+
+/**
+ * The most a native `request` returns: the shell reads the whole response into memory as base64 and refuses one
+ * larger. It is `MAX_RESPONSE_BYTES` in the shell's `commands.rs` (a test keeps the two equal). A read of a gateway
+ * file past this fails in the shell, so a viewer must not try one.
+ */
+export const NATIVE_MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 
 export function nativeBridge(): HundredfoldNativeBridge | undefined {
   return typeof window === "undefined" ? undefined : window.__HUNDREDFOLD_NATIVE__

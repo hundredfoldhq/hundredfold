@@ -23,17 +23,6 @@ export function isTextScale(value: unknown): value is number {
   return TEXT_SCALES.some((step) => step.value === value)
 }
 
-export type Transparency = "full" | "reduced"
-
-export const TRANSPARENCIES: readonly { label: string; value: Transparency }[] = [
-  { label: "Full", value: "full" },
-  { label: "Reduced", value: "reduced" },
-]
-
-export function isTransparency(value: unknown): value is Transparency {
-  return value === "full" || value === "reduced"
-}
-
 export interface HundredfoldSettings {
   accentColor: string | null
   companyName: string | null
@@ -48,9 +37,6 @@ export interface HundredfoldSettings {
   /** Multiplier on every type step. Per-device on purpose — it tracks the screen
    *  being read, not the account. */
   textScale: number
-  /** "reduced" swaps every glass surface for its opaque twin. "full" leaves the
-   *  choice to the OS, whose reduced-transparency preference applies either way. */
-  transparency: Transparency
   employeeOverrides: Record<string, EmployeeOverride>
 }
 
@@ -66,7 +52,6 @@ export const DEFAULTS: HundredfoldSettings = {
   operatorEmoji: null,
   language: "English",
   textScale: 1,
-  transparency: "full",
   employeeOverrides: {},
 }
 
@@ -83,8 +68,9 @@ export function loadSettings(): HundredfoldSettings {
     delete (merged as { portalIcon?: unknown }).portalIcon
     // Retired with the floating assistant: stored copies are ignored and not written back.
     for (const key of ["talkOrb", "talkOrbVariant", "talkOrbIntensity"]) delete (merged as unknown as Record<string, unknown>)[key]
+    // Retired with the glass identity: nothing draws differently for it, so a stored copy is dropped.
+    delete (merged as { transparency?: unknown }).transparency
     if (!isTextScale(merged.textScale)) merged.textScale = DEFAULTS.textScale
-    if (!isTransparency(merged.transparency)) merged.transparency = DEFAULTS.transparency
     return merged
   } catch {
     return { ...DEFAULTS }

@@ -26,8 +26,8 @@ export interface RowActions {
 }
 
 /** The rail a swipe has uncovered. Only the exposed side is mounted: the other
- *  one sits under a selected row's translucent fill and shows straight through
- *  it, and a hidden Delete beneath a closed row is a mis-tap waiting to happen.
+ *  one would sit under the row with nothing to show for it, and a hidden Delete
+ *  beneath a closed row is a mis-tap waiting to happen.
  *  Screen readers reach the same actions through the `⋯` menu. */
 export function SwipeActionRails({
   side,

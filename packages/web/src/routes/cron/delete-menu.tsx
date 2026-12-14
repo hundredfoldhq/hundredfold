@@ -15,19 +15,19 @@ import { Button } from "@/components/ui/button"
 /* design-cron §2 — deleting a job is the one cron action with no undo, so it
  * sits behind the same `⋯` grammar the chat sidebar already uses: always
  * visible (a hover-only control does not exist on a phone), a 44pt target on a
- * row and 34px beside the header's Run-now, and a confirm that names the job
+ * row and 36px beside the header's Run-now, and a confirm that names the job
  * before anything leaves. Disable stays the reversible
  * option one item away in the same menu's neighbourhood. */
 
 const TRIGGER_CLASS = {
   row: "size-11 min-h-0 text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]",
-  header: "size-[34px] min-h-0 rounded-[10px] text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]",
+  header: "size-9 min-h-0 rounded-[var(--radius-md)] text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]",
 } as const
 
-/** The cron error style: red on an 8% tint of itself, as the detail page already
+/** The cron error style: the danger soft tint and its ink, as the detail page
  *  reports a failed trigger. */
 const DELETE_ERROR_CLASS =
-  "mt-4 rounded-[var(--radius-md)] p-[10px_13px] text-[length:var(--text-footnote)] text-[var(--system-red)]"
+  "mt-4 rounded-[var(--radius-md)] bg-danger-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]"
 
 function DeleteConfirmDialog({ name, open, onCancel, onConfirm, pending, error }: {
   name: string
@@ -40,7 +40,7 @@ function DeleteConfirmDialog({ name, open, onCancel, onConfirm, pending, error }
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onCancel() }}>
       {/* The shared dialog defaults to a hairline, a literal black scrim and a 16px
-          dismiss X — none of which belong here; Cancel is the way out, at 34px. */}
+          dismiss X — none of which belong here; Cancel is the way out. */}
       <DialogContent
         className="max-w-[380px] border-0"
         overlayClassName="bg-[var(--scrim)]"
@@ -55,7 +55,6 @@ function DeleteConfirmDialog({ name, open, onCancel, onConfirm, pending, error }
             role="alert"
             data-testid="cron-delete-error"
             className={DELETE_ERROR_CLASS}
-            style={{ background: "color-mix(in srgb, var(--system-red) 8%, transparent)" }}
           >
             {error instanceof Error ? error.message : "Couldn't delete the job"}
           </div>
@@ -122,7 +121,7 @@ export function CronDeleteMenu({ job, variant, onDeleted }: {
             className={SESSION_MENU_ITEM_CLASS}
             data-testid={`cron-delete-${job.id}`}
             onClick={() => { remove.reset(); setConfirming(true) }}
-            style={{ color: "var(--system-red)" }}
+            style={{ color: "var(--danger-soft-foreground)" }}
           >
             <Trash2 aria-hidden />
             Delete job

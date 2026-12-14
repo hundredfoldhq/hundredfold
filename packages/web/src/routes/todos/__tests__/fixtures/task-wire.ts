@@ -57,3 +57,11 @@ export function workItemNode(id: string, overrides: Partial<WorkItemTreeNodeWire
     ...overrides,
   }
 }
+
+/** Opens one of Todo detail's tabs (Overview · Comments · Activity · Sub-tasks · Sessions · Files) by its label. */
+export async function openTaskTab(label: "Overview" | "Comments" | "Activity" | "Sub-tasks" | "Sessions" | "Files"): Promise<void> {
+  const { act, fireEvent, screen, waitFor } = await import("@testing-library/react")
+  const tab = await screen.findByRole("tab", { name: new RegExp(`^${label}`) })
+  await act(async () => { fireEvent.click(tab) })
+  await waitFor(() => { if (tab.getAttribute("aria-selected") !== "true") throw new Error(`${label} is not selected`) })
+}

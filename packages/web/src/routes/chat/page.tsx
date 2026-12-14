@@ -1,10 +1,9 @@
-import { useState, useCallback, useEffect, useRef, useMemo, Suspense, lazy } from 'react'
+import { useState, useCallback, useEffect, useRef, useMemo, Suspense } from 'react'
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { api } from '@/lib/api'
 import { isTabLayoutWidth } from '@/lib/tab-layout-width'
 import {
   initialMobileView,
-  parseSelectedSession,
   parseThreadOrigin,
   selectedDelegatedActivityFromList,
   sessionPath,
@@ -20,45 +19,46 @@ import { newestVisibleSessionId } from '@/components/chat/session-sources'
 import { NavRibbon } from '@/components/pill-nav'
 import { MobileTabBar } from '@/components/chat/mobile-tab-bar'
 import type { FreshChatSourceSession } from '@/components/chat/chat-pane'
+import { readAnchorFromDom, type ReadAnchor } from '@/components/chat/transcript-virtualizer'
 import { cliUnavailableTitle, viewSwitchLockedEngine, viewSwitchLockedTitle } from '@/components/chat/chat-pane-title-bar'
-import { ThreadPeek, type CommsPeekData } from '@/components/chat/thread-peek'
+import type { CommsPeekData } from '@/components/chat/thread-peek'
 import { ChatErrorBoundary } from './chat-error-boundary'
 import { ChatHeaderMenu } from './chat-header-menu'
-import './glass-chat.css'
 import { MultiChatGrid } from './multi-chat-grid'
 import { deriveChatGridIds } from './grid-placement'
 import { usePaneIdentity } from './pane-identity'
 import { useChatPaneState } from './use-chat-pane-state'
-import { historyRecord, parseHistoryPreview } from './chat-history'
-import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, focusedGroupTabs, hasTabbedGroup, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForTodoBoardOpen, selectTab, todosTabFocused, todosTabOpen, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
+import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, closedTabs, focusedGroupTabs, hasTabbedGroup, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForTodoBoardOpen, selectTab, todosTabFocused, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
 import { ChatPageHeader } from './chat-page-header'
 import { SidebarColumn } from './sidebar-column'
-import { formatMessage } from '@/components/chat/chat-messages'
-import { inFileLinkSession } from '@/components/chat/file-link-session-context'
 import { chatHeaderEmployee, chatHeaderEmployeeLine, chatHeaderTitle } from './header-title'
-import { TODOS_TAB_TITLE } from './layout/tab-kind'
-import { useMobileSessionTabs } from './use-mobile-session-tabs'
+import { TODOS_TAB_TITLE, parseNewChatTabId } from './layout/tab-kind'
+import { PhoneTabView, usePhoneWorkspace } from './phone-workspace'
 import { adjacentSessionId } from './session-navigation'
 import { usePaneSessionActions } from './use-pane-session-actions'
 import { useCopyFeedback } from './use-copy-feedback'
 import { useSessionLifecycleActions } from './use-session-lifecycle-actions'
 import { useChatTabSync } from './use-chat-tab-sync'
-// Lazy so the file viewer's syntax-highlighter grammars + react-markdown are
-// fetched only when a file tab is actually opened — not on the landing route.
-const FileView = lazy(() =>
-  import('@/components/chat/file-view').then((m) => ({ default: m.FileView })),
-)
+import { useRouteSelection, useRouteTabs } from './use-route-tabs'
+import { toggleWorkspaceSidebar, useWorkspaceSection } from './use-workspace-section'
+import { ConsolesSidebar } from '@/components/consoles/consoles-sidebar'
+import { usePhoneConsoles } from '@/components/consoles/use-phone-consoles'
+import { focusedTab } from './layout/route-tab'
+import { useDropGonePluginTabs } from './use-gone-plugin-tabs'
+import { CHATS_SECTION, ShellSectionProvider } from '@/components/shell/shell-section'
+import { TabHostContext, TabStateContext } from '@/components/shell/tabs/tab-state'
 import { LayoutOpenProviders, type OpenFile } from '@/components/chat/file-open-context'
-import { useEmployeeDeepLink, useNewChatTabHandlers, useNewChatTabOpener, sessionListFailed, useImageTabOpener, useSubagentTabOpener, useTodoBoardTabPinner, useTodoTabOpener } from './use-layout-tab-openers'
-import { restoresPhoneTodos, usePhoneTodosHistory, useTodosTabPage } from './use-todos-tab-page'
-import { fileBackPlan } from './file-back'
+import { desktopTabBindings } from './desktop-tab-shortcuts'
+import { useEmployeeDeepLink, useNewChatTabHandlers, useNewChatTabOpener, sessionListFailed, useViewOpenIntent, useViewTabOpener, useSubagentTabOpener, useTodoBoardTabPinner, useTodoTabOpener } from './use-layout-tab-openers'
+import { useTodosTabPage } from './use-todos-tab-page'
 import { ShortcutOverlay } from '@/components/chat/shortcut-overlay'
 import { useChatTabs, type ChatTab } from '@/hooks/use-chat-tabs'
-import { invalidateLiveSessionSnapshot, prefetchLiveSessionSnapshot } from '@/hooks/use-live-session'
+import { invalidateLiveSessionSnapshot } from '@/hooks/use-live-session'
 import { useKeyboardShortcuts, type ShortcutDef } from '@/hooks/use-keyboard-shortcuts'
 import { buildShortcuts } from '@/lib/shortcut-catalog'
 import { useDuplicateSession, useSessions } from '@/hooks/use-sessions'
 import type { Message } from '@/lib/conversations'
+import type { GatewayFileRef } from '@/lib/gateway-file'
 import { useSettings } from '@/routes/settings-provider'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query-keys'
@@ -73,7 +73,12 @@ import { PRODUCT_NAME } from "@/lib/brand"
 import { hasTodosOpenIntent, todoBoardOpenIntent } from '@/lib/todos-tab-entry'
 import { setTodosTabFocused } from '@/lib/todos-tab-focus'
 import { NavSurfaceProvider } from '@/components/nav-surface'
-import { DocView } from '@/components/chat/doc-view'
+import { keyboardOnTabStrip } from '@/components/chat/strip-keyboard-focus'
+
+/** An attribute value safe inside a `[name="…"]` selector. */
+function escapeAttributeValue(value: string): string {
+  return typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(value) : value.replace(/["\\]/g, '\\$&')
+}
 
 export default function ChatPageWrapper() {
   return (
@@ -105,13 +110,14 @@ function ChatPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const navigationType = useNavigationType()
-  const selectedId = useMemo(() => parseSelectedSession(location.search), [location.search])
+  // On any other address (a page tab in front) the page keeps the chat it had: use-route-tabs.ts.
+  const { onChatRoute, selectedId, keptChat, setKeptChat } = useRouteSelection(location)
+  const onChatRouteRef = useRef(onChatRoute)
+  onChatRouteRef.current = onChatRoute
   const threadOrigin = useMemo(() => parseThreadOrigin(location.state), [location.state])
   const selectedIdRef = useRef<string | null>(selectedId)
   const preservePaneFocusRef = useRef<string | null>(null)
   useEffect(() => { selectedIdRef.current = selectedId }, [selectedId])
-  const entryIsTodosScreenRef = useRef(false)
-  useEffect(() => { entryIsTodosScreenRef.current = restoresPhoneTodos(location.state) }, [location.state])
   // Router location updates are React TRANSITIONS (react-router wraps them in
   // startTransition), so our own urgent state (openTab, closeTab) can commit a
   // frame BEFORE the URL. While one of our navigations is in flight, the
@@ -120,21 +126,19 @@ function ChatPage() {
   const pendingNavRef = useRef<string | null | undefined>(undefined)
   // Whether the reader asked for the selection in flight, as opposed to the page picking one by itself.
   const pendingNavIsReadersRef = useRef(false)
-  // Mobile opens on the THREAD when the URL already selects a session
-  // (refresh / deep link / direct open) and on the LIST for bare `/` — the
-  // pane derives from the URL at mount, not only from tap events.
+  // Mobile opens on the PANE when the URL already names a tab (a chat's `/?session=`, a page's own address: refresh,
+  // deep link, direct open; the More sheet opens over it) and on the LIST for bare `/` — the pane derives from the
+  // URL at mount, not only from tap events.
   const [mobileView, setMobileView] = useState<'sidebar' | 'chat'>(
-    () => (restoresPhoneTodos(location.state) ? 'chat' : initialMobileView(location.search)),
+    () => (onChatRoute ? initialMobileView(location.search) : 'chat'),
   )
-  // The phone shows the Todos tab on a screen of its own, which no layout focus can say: a chat opened
-  // or a new chat started from there leaves it, and the layout has no tab to show instead.
-  const [phoneTodos, setPhoneTodos] = useState(() => restoresPhoneTodos(location.state))
   // Sibling sessions for the currently selected employee (empty if direct/single session)
   const [, setEmployeeSessions] = useState<Array<{ id: string; title?: string; lastActivity?: string; createdAt?: string }>>([])
   // When true, user explicitly started a new chat — don't auto-select first session
   // Also the state of a page that opens on standalone tabs alone (the Todos tab), which has no chat to
   // auto-select: the newest chat stays closed, as it does once the last chat is closed beside that tab.
-  const newChatIntentRef = useRef(loadsChatless(location.search, typeof window === 'undefined' ? null : window.localStorage))
+  // A page opened at another address (a page tab) names no chat either: the page takes the chat its tab covers.
+  const newChatIntentRef = useRef(!onChatRoute || loadsChatless(location.search, typeof window === 'undefined' ? null : window.localStorage))
   // A link to the Todos tab, or to a Todo's sub-board as a tab, names no chat, and nothing the page would select belongs in front of it.
   if (!selectedId && (hasTodosOpenIntent(location.search) || todoBoardOpenIntent(location.search))) newChatIntentRef.current = true
   const [systemPrimedId, setSystemPrimedId] = useState<string | null>(null)
@@ -146,6 +150,8 @@ function ChatPage() {
   const { paneKey, committedId, awaitingOpen, pendingMessage, paneSlotRef, revealSelection, adoptSession, startComposer } = usePaneIdentity(selectedId, pendingEmployee, { newChatIntent: newChatIntentRef.current, sessionsPending: sessionsQuery.isPending, sessionCount: sessionsQuery.data?.length ?? 0 })
   const { workingSet, gridPicker, gridState, releaseMobilePicker } = useSplitGridWorkspace(committedId, sessionsQuery.data, systemPrimedId)
   const { viewport, focusedSessionId, gridPaneKeys } = gridState
+  const { routeTab } = useRouteTabs({ location, navigate, workingSet, listShown: viewport.mobile && mobileView === 'sidebar', pendingNavRef, keptChat, setKeptChat })
+  const { adoptRouteChat } = workingSet
   const paneState = useChatPaneState(committedId, focusedSessionId)
   const sessionMeta = paneState.meta
   // Show-both: the slim nav ribbon is always mounted (desktop); only the chat
@@ -164,15 +170,27 @@ function ChatPage() {
   const setListOpenFromDrag = useCallback((next: boolean) => {
     setListOpen((prev) => { if (prev === next) return prev; persistListOpen(next); return next })
   }, [persistListOpen])
-  // Mobile: pop from the thread back to the chat list (the tab bar's Chat screen).
-  const backToList = useCallback(() => { releaseMobilePicker(); setMobileView('sidebar') }, [releaseMobilePicker])
-  const [threadPreview, setThreadPreview] = useState<CommsPeekData | null>(() => parseHistoryPreview(location.state))
-  const previewHandoffTargetRef = useRef<string | null>(null)
-  const previewAbortRef = useRef<AbortController | null>(null)
-  const previewSourceRef = useRef<{ sessionId: string | null; messageId: string; element: HTMLElement | null } | null>(null)
+  // The rail's section (plan D10): the chat list shows for Chats alone; a page section has no sidebar.
+  const showChatList = useCallback(() => setListOpenFromDrag(true), [setListOpenFromDrag])
+  const shellSection = useWorkspaceSection(location, workingSet.split.layout, showChatList)
+  useDropGonePluginTabs(workingSet.split.layout, workingSet.split.close)
+  const focusedTabId = focusedTab(workingSet.split.layout)?.tabId ?? null
+  const tabHost = useMemo(() => ({ focusedTabId, setTabState: workingSet.setTabState }), [focusedTabId, workingSet.setTabState])
+  const chatsSection = shellSection.section === CHATS_SECTION
+  const { pick: pickSection } = shellSection
+  // The edge dragged open, from a page section, is the way back to Chats too.
+  const openListFromEdge = useCallback((next: boolean) => { if (next && !chatsSection) pickSection(CHATS_SECTION); else setListOpenFromDrag(next) }, [chatsSection, pickSection, setListOpenFromDrag])
+  // The ribbon's list toggle, from a page section, is the way back to Chats.
+  const toggleSidebar = useCallback(() => toggleWorkspaceSidebar(shellSection, toggleList), [shellSection, toggleList])
   const sessionScrollRef = useRef(new Map<string, number>())
-  const returnFocusPendingRef = useRef(false)
-  const destinationFocusPendingRef = useRef(false)
+  // Beside the number, never instead of it: an unwindowed transcript restores exactly by `scrollTop`.
+  const sessionAnchorRef = useRef(new Map<string, ReadAnchor>())
+  const saveReadPosition = useCallback((sessionId: string, scroller: HTMLElement) => {
+    sessionScrollRef.current.set(sessionId, scroller.scrollTop)
+    const anchor = readAnchorFromDom(scroller)
+    if (anchor) sessionAnchorRef.current.set(sessionId, anchor)
+    else sessionAnchorRef.current.delete(sessionId)
+  }, [])
 
   const viewMode = paneState.viewMode
   const [showMoreMenu, setShowMoreMenu] = useState(false)
@@ -202,6 +220,7 @@ function ChatPage() {
   const handleSessionsRemoved = useCallback((ids: string[]) => {
     for (const id of ids) {
       removedSessionIdsRef.current.add(id)
+      closedTabs.forget(id)
       if (pendingNavRef.current === id) overtakenSelectionRef.current = id
       removeWorkingSetPane(id); closeSessionTab(id)
     }
@@ -260,6 +279,7 @@ function ChatPage() {
           updateTabStatus(sid, { status: 'idle' })
           break
         case 'session:deleted':
+          closedTabs.forget(sid)
           closeTabBySessionId(sid)
           break
         case 'session:updated':
@@ -303,8 +323,8 @@ function ChatPage() {
       overtakenSelectionRef.current = null
       const currentId = selectedIdRef.current
       const currentScroller = document.querySelector<HTMLElement>('.chat-messages-scroll') // display-toggled away on a phone, where it reports scrollTop 0
-      if (currentId && currentScroller?.clientHeight) sessionScrollRef.current.set(currentId, currentScroller.scrollTop)
-      newChatIntentRef.current = false; setSystemPrimedId(opts?.system ? id : null); releaseMobilePicker(); setPhoneTodos(false)
+      if (currentId && currentScroller?.clientHeight) saveReadPosition(currentId, currentScroller)
+      newChatIntentRef.current = false; setSystemPrimedId(opts?.system ? id : null); releaseMobilePicker()
       // On mobile, opening a session pushes from the list into the thread, and the
       // pane arrives with it (see revealSelection). The one exception is the
       // background auto-select of the most-recent session (handleSessionsLoaded):
@@ -313,11 +333,18 @@ function ChatPage() {
       if (opts?.navigateMobile !== false) { revealSelection(id); setMobileView('chat') }
       // Open a tab — label will be updated once session meta loads
       chatTabs.openTab({ sessionId: id, label: 'Loading...', status: 'idle', unread: false })
+      // A page tab in front stays there through a pick nobody made in person (a replace: the page settling on a
+      // chat, a close's fallout): the page keeps that chat as its own, quietly, and the address stays the page's.
+      if (!onChatRouteRef.current && opts?.replace) {
+        if (id !== selectedIdRef.current) { adoptRouteChat(id); setKeptChat(id) }
+        return
+      }
       // Skip when already selected — and dedupe PUSH re-fires while the same
       // navigation is still in flight (double-click, repeated auto-select).
       // REPLACE navigations pass through: they are idempotent, and the delete
       // routine pre-claims the sentinel before issuing its replace.
-      if (id !== selectedIdRef.current && (opts?.replace || pendingNavRef.current !== id)) {
+      // Off the chat route (a page tab in front) the page's own chat is not the address: choosing it is a navigation too.
+      if ((id !== selectedIdRef.current || !onChatRouteRef.current) && (opts?.replace || pendingNavRef.current !== id)) {
         pendingNavRef.current = id
         pendingNavIsReadersRef.current = !opts?.system
         navigate(sessionPath(id), {
@@ -326,7 +353,7 @@ function ChatPage() {
         })
       }
     },
-    [chatTabs, navigate, releaseMobilePicker, revealSelection]
+    [adoptRouteChat, chatTabs, navigate, releaseMobilePicker, revealSelection, saveReadPosition, setKeptChat]
   )
 
   const handleFocusPane = useCallback((sessionId: string) => {
@@ -343,11 +370,24 @@ function ChatPage() {
     if (!removedSessionIdsRef.current.has(sessionId)) handleFocusPane(sessionId)
   }, [handleFocusPane])
 
-  // A strip tab chosen is shown, as a chat chosen from the list is: from the Todos screen it is the way back to the chat.
+  // A strip tab chosen is shown, as a chat chosen from the list is: from a page in front it is the way back to the chat.
   const handleMobileWorkingSetSelect = useCallback((sessionId: string) => {
     workingSet.split.show(sessionId)
     handleSelect(sessionId, { navigateMobile: false })
   }, [handleSelect, workingSet.split])
+
+  // A chat pressed on the phone's strip. The chat the page already keeps (a page in front of it) is shown, and the
+  // address follows it (use-route-tabs.ts): choosing it again would leave the page's navigation marked in flight.
+  const selectPhoneChat = useCallback((sessionId: string) => {
+    if (sessionId !== selectedIdRef.current) return handleMobileWorkingSetSelect(sessionId)
+    workingSet.split.show(sessionId)
+  }, [handleMobileWorkingSetSelect, workingSet.split])
+
+  // On a phone an address a tab owns (a link, the bottom bar, the More sheet, Back) puts the pane in front of the list.
+  const routeTabId = routeTab?.tabId ?? null
+  useEffect(() => {
+    if (routeTabId && viewport.mobile) setMobileView('chat')
+  }, [routeTabId, location.key, viewport.mobile])
 
   const gridAdd = useSplitGridAdd(workingSet, selectedId, handleSelect, { primaryPaneKey: paneKey, committedSessionId: committedId, pickerPaneKey: gridPicker.paneKey, viewport })
   // URL → tab/intent sync: covers selections that did NOT come through
@@ -389,11 +429,11 @@ function ChatPage() {
     } else if (didMountRef.current) {
       // Landed on bare `/` mid-session. On history traversal, arm the new-chat
       // intent so the auto-select can't hijack the back button — and on mobile,
-      // "before any selection" means the chat LIST, so land there.
+      // "before any selection" means the chat LIST, so land there. An address a
+      // tab owns (a page, the board) names no chat either, but it is that tab.
       if (navigationType === 'POP') {
         newChatIntentRef.current = true
-        // An entry marked as the phone's Todos screen is that screen, not the list (usePhoneTodosHistory has taken it).
-        if (!entryIsTodosScreenRef.current) setMobileView('sidebar')
+        if (onChatRouteRef.current) setMobileView('sidebar')
       }
       chatTabs.clearActiveTab()
     }
@@ -405,9 +445,11 @@ function ChatPage() {
   // Auto-focus the input on any session change (sidebar click, tab switch,
   // keyboard nav, "+ New"). The bump lands after ChatPane has settled, so it
   // reaches the ChatInput whether the pane remounted or adopted the session.
+  // Not while the keyboard walks a tab strip: the arrows move from tab to tab,
+  // and a composer taking focus at each chat would end the walk.
   useEffect(() => {
-    if (previewHandoffTargetRef.current === selectedId) return
     if (typeof window !== 'undefined' && !isTabLayoutWidth(window.innerWidth)) return
+    if (keyboardOnTabStrip(document.activeElement)) return
     if (preservePaneFocusRef.current) {
       const shouldPreserve = preservePaneFocusRef.current === selectedId
       preservePaneFocusRef.current = null
@@ -416,10 +458,10 @@ function ChatPage() {
     paneState.bumpFocus(selectedId)
   }, [paneState.bumpFocus, selectedId])
 
-  const openNewChatInLayout = useNewChatTabOpener(workingSet.openNewChat, viewport.mobile)
+  const openNewChatInLayout = useNewChatTabOpener(workingSet.openNewChat)
   const handleNewChat = useCallback(() => {
-    if (openNewChatInLayout(null)) return
-    newChatIntentRef.current = true; releaseMobilePicker(); setPhoneTodos(false)
+    if (openNewChatInLayout(null)) { releaseMobilePicker(); setMobileView('chat'); return }
+    newChatIntentRef.current = true; releaseMobilePicker()
     startComposer()
     setPendingEmployee(null)
     setMobileView('chat')
@@ -437,8 +479,8 @@ function ChatPage() {
   // a session-less employee from the sidebar roster or via an ?employee= deep-link.
   // The actual session is created on first send (ChatPane → buildNewSessionParams).
   const contactEmployee = useCallback((name: string) => {
-    if (openNewChatInLayout(name)) return
-    newChatIntentRef.current = true; releaseMobilePicker(); setPhoneTodos(false)
+    if (openNewChatInLayout(name)) { releaseMobilePicker(); setMobileView('chat'); return }
+    newChatIntentRef.current = true; releaseMobilePicker()
     startComposer()
     setPendingEmployee(name)
     setMobileView('chat')
@@ -454,25 +496,17 @@ function ChatPage() {
   // ?employee=<name> deep-link: an INTENT (compose to that employee), consumed once (use-layout-tab-openers).
   useEmployeeDeepLink(contactEmployee, !viewport.mobile && (!workingSet.hydrated || awaitingOpen) && !sessionsQuery.isError)
 
-  // Back target for the phone file view's "back" button: the chat a file link
-  // was clicked in. selectedIdRef is read at call time so the callback stays stable.
-  const fileBackTargetRef = useRef<string | null>(null)
-
-  // A chat file link, opened inside the app: on desktop as a tab beside the chat
-  // that linked it (use-split-working-set openFile), on a phone as the full-screen
-  // file view, whose back button returns to that chat. False sends the link to
-  // its href, a new browser tab.
-  const openFile = useCallback<OpenFile>((path, sessionId) => {
-    if (!viewport.mobile) return workingSet.openFile(sessionId, { path, sessionId })
-    fileBackTargetRef.current = selectedIdRef.current
-    chatTabs.openFileTab(path, sessionId)
-    setMobileView('chat')
-    return true
-  }, [chatTabs, viewport.mobile, workingSet])
-  const openTodo = useTodoTabOpener(workingSet.openTodo, viewport.mobile)
-  const openSubagent = useSubagentTabOpener(workingSet.openSubagent, viewport.mobile)
-  const openImage = useImageTabOpener(workingSet.openImage, viewport.mobile)
-  // A sub-board pinned as a tab: the route follows to the chat of the pane that takes it, as it does for the Todos tab, or the page draws its composer over the tab.
+  // A chat file link, opened inside the app as a tab beside the chat that linked it (use-split-working-set openFile):
+  // on a phone the tab in front, drawn as the viewer's pushed view. False sends the link to its href, a new browser tab.
+  const openFile = useCallback<OpenFile>((path, sessionId) => workingSet.openFile(sessionId, { path, sessionId }), [workingSet])
+  const openTodo = useTodoTabOpener(workingSet.openTodo)
+  const openSubagent = useSubagentTabOpener(workingSet.openSubagent)
+  const openView = useViewTabOpener(workingSet.openView)
+  // `/?open=view&src=` (the viewer page's "Open in a tab"): a view tab beside the focused chat, once the layout is ready.
+  const openViewFromIntent = useCallback((file: GatewayFileRef) => workingSet.openView(selectedIdRef.current, file), [workingSet])
+  // Held while a bare `/` is still settling on its chat: the tab opens beside a chat, and none is on screen until then.
+  useViewOpenIntent(openViewFromIntent, workingSet.hydrated && !awaitingOpen, sessionListFailed(sessionsQuery))
+  // A sub-board opened as a tab: the route follows to the chat of the pane that takes it, as it does for the Todos tab, or the page draws its composer over the tab.
   const pinTodoBoardTab = useCallback((todoId: string): boolean => {
     const chat = routeChatForTodoBoardOpen(workingSet.split.layout, todoId)
     workingSet.pinTodoBoard(todoId)
@@ -480,21 +514,23 @@ function ChatPage() {
     if (moved) handleSelect(chat, { replace: true, navigateMobile: false })
     return moved
   }, [handleSelect, workingSet])
-  const pinTodoBoard = useTodoBoardTabPinner(pinTodoBoardTab, { mobile: viewport.mobile, hydrated: workingSet.hydrated, failed: sessionListFailed(sessionsQuery) })
-  // The Todos tab: opened or shown, the way back to a chat from it, and the phone's close of it.
+  const pinTodoBoard = useTodoBoardTabPinner(pinTodoBoardTab, { hydrated: workingSet.hydrated, failed: sessionListFailed(sessionsQuery) })
+  // The Todos tab: opened or shown, and the way back to a chat from it (on a phone, the chat list).
   const newestChatId = useCallback(() => newestVisibleSessionId(sessionsQuery.data), [sessionsQuery.data])
-  const { openTodosTab, showChat, closePhoneTodos } = useTodosTabPage({ workingSet, selectedIdRef, handleSelect, newestChatId, mobile: viewport.mobile, setMobileView, setPhoneTodos, sessionListFailed: sessionListFailed(sessionsQuery) })
-
-  // Mobile-only: back from the file view to the chat it was opened from (closing the
-  // file tab, so they do not pile up into the open-chats cap), or to the chat list
-  // when that chat's tab is gone. See fileBackPlan.
-  const handleFileBack = useCallback(() => {
-    const plan = fileBackPlan(chatTabs.tabs, chatTabs.activeIndex, fileBackTargetRef.current)
-    if (!plan) return setMobileView('sidebar')
-    if (plan.close !== null) chatTabs.closeTab(plan.close)
-    chatTabs.switchTab(plan.switchTo)
-    setMobileView('chat')
-  }, [chatTabs])
+  // Mobile: pop from the pane back to the chat list (the tab bar's Chat screen), the header's back and the bar's Chat alike.
+  // The thread is hidden from here on and reports no position, so this is the last moment it can be read.
+  const showPhoneList = useCallback(() => {
+    const leaving = selectedIdRef.current
+    const scroller = leaving
+      ? document.querySelector<HTMLElement>(`[data-chat-pane-session="${escapeAttributeValue(leaving)}"] .chat-messages-scroll`)
+      : null
+    if (leaving && scroller?.clientHeight) saveReadPosition(leaving, scroller)
+    releaseMobilePicker()
+    setMobileView('sidebar')
+    // The list is the chat route's: away from it (a page in front) the address moves there, as a step Back undoes.
+    if (!onChatRouteRef.current) { pendingNavRef.current = null; navigate('/') }
+  }, [navigate, releaseMobilePicker, saveReadPosition])
+  const { openTodosTab, showChat } = useTodosTabPage({ workingSet, selectedIdRef, handleSelect, newestChatId, mobile: viewport.mobile, showList: showPhoneList, sessionListFailed: sessionListFailed(sessionsQuery) })
 
   // A chat chosen from the list is the operator asking for that chat: shown even
   // where a file tab covers it, which focusing its pane or the URL landing on it
@@ -525,6 +561,7 @@ function ChatPage() {
   const {
     deleteSession: handleDeleteSession,
     archiveSession: handleArchiveSession,
+    closeArchivedSession,
     unarchiveSession: handleUnarchiveSession,
   } = useSessionLifecycleActions({
     selectedIdRef,
@@ -537,6 +574,11 @@ function ChatPage() {
     removePane: removeWorkingSetPane,
     setMenuOpen: setShowMoreMenu,
   })
+
+  // A session the gateway archived (its Todo finished) leaves exactly as one the person archived does.
+  useEffect(() => subscribe((frame: GatewayEvent) => {
+    if (frame.event === 'session:archived') closeArchivedSession(frame.payload.sessionId)
+  }), [subscribe, closeArchivedSession])
 
   const handleDuplicate = useCallback(async (id: string) => {
     try {
@@ -612,6 +654,10 @@ function ChatPage() {
     qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
   }, [adoptSession, chatTabs, qc, navigate])
   const newChatTabs = useNewChatTabHandlers(workingSet, handleSessionCreated)
+  const newChatTabsWithPick = useMemo(
+    () => ({ ...newChatTabs, onEmployeeChange: (tabId: string, employee: string | null) => setPickedEmployee({ paneKey: tabId, employee }) }),
+    [newChatTabs],
+  )
 
   // Tag incoming meta with the sessionId it belongs to so consumers (e.g.
   // the tab-label effect) can ignore stale meta from a previous session.
@@ -621,113 +667,55 @@ function ChatPage() {
     qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
   }, [qc])
 
-  // Inline child affordances all request this one page-owned preview. The
-  // same-URL history entry makes browser Back an honest close gesture; direct
-  // sidebar/session selections continue through handleSelect without a preview.
+  // A delegation card or a dispatch row opens the chat it names as a preview tab beside the chat it sits in, as the
+  // chat list opens one (handleOpenChat): the next preview replaces it, and the strip's keep gesture keeps it. It is
+  // the operator's focus, so the address follows and history gets an entry: Back returns to the source chat.
   const sessionMetaRef = useRef(sessionMeta)
   useEffect(() => { sessionMetaRef.current = sessionMeta }, [sessionMeta])
+  // A peek from a chat the address is not on waits here while that chat is selected first (below).
+  const peekAfterSourceRef = useRef<{ sourceId: string; open: () => void } | null>(null)
   const requestThreadPreview = useCallback((currentId: string, peek: CommsPeekData) => {
+    const childId = peek.sessionId
+    // A row with no chat behind it (a legacy callback) has nothing to open.
+    if (!childId) return
     const escapedSessionId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
       ? CSS.escape(currentId)
       : currentId.replace(/["\\]/g, '\\$&')
-    const scroller = document.querySelector<HTMLElement>(
-      `[data-chat-pane-session="${escapedSessionId}"] .chat-messages-scroll`,
-    )
-    if (currentId && scroller?.clientHeight) sessionScrollRef.current.set(currentId, scroller.scrollTop)
-    previewSourceRef.current = {
-      sessionId: currentId,
-      messageId: peek.messageId,
-      element: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+    const scroller = document.querySelector<HTMLElement>(`[data-chat-pane-session="${escapedSessionId}"] .chat-messages-scroll`)
+    const scrollTop = scroller?.clientHeight ? scroller.scrollTop : null
+    const anchor = scroller?.clientHeight ? readAnchorFromDom(scroller) : null
+    const open = () => {
+      // The chat the reader is working in is kept, so the child opens beside it, never over it. The selection opens
+      // it as any chosen chat opens (openInFocusedGroup): in the source pane, which as the address's is the focused one
+      // (or the focused pane holds no chat, and a chat opens in the address's), and a chat already in the layout is
+      // shown where it is.
+      workingSet.split.keep(currentId)
+      const meta = sessionMetaRef.current
+      const employee = meta?.sessionId === currentId ? meta.employee : undefined
+      handleSelect(childId, { from: { id: currentId, label: threadOriginLabel(employee, portalName) } })
+      // After the selection, which records the scroll of the first pane on the page: here the source pane's own wins.
+      if (scrollTop !== null) {
+        sessionScrollRef.current.set(currentId, scrollTop)
+        if (anchor) sessionAnchorRef.current.set(currentId, anchor)
+        else sessionAnchorRef.current.delete(currentId)
+      }
     }
-    previewAbortRef.current?.abort()
-    previewAbortRef.current = null
-    previewHandoffTargetRef.current = null
-    setThreadPreview(peek)
-    const existing = parseHistoryPreview(location.state)
-    navigate(`${location.pathname}${location.search}`, {
-      replace: Boolean(existing),
-      state: { ...historyRecord(location.state), threadPreview: peek },
-    })
-  }, [location.pathname, location.search, location.state, navigate])
-
-  const closeThreadPreview = useCallback(() => {
-    previewAbortRef.current?.abort()
-    previewAbortRef.current = null
-    previewHandoffTargetRef.current = null
-    if (parseHistoryPreview(location.state)) navigate(-1)
-    else setThreadPreview(null)
-  }, [location.state, navigate])
-
-  const openPreviewFullChat = useCallback(async (childId: string) => {
-    previewAbortRef.current?.abort()
-    const controller = new AbortController()
-    previewAbortRef.current = controller
-    try {
-      await prefetchLiveSessionSnapshot(childId, controller.signal)
-      if (controller.signal.aborted) return
-      previewHandoffTargetRef.current = childId
-      returnFocusPendingRef.current = true
-      const parentId = selectedIdRef.current
-      handleSelect(childId, {
-        replace: true,
-        from: parentId
-          ? { id: parentId, label: threadOriginLabel(sessionMetaRef.current?.employee, portalName) }
-          : undefined,
-      })
-    } catch (error) {
-      if (controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) return
-      throw error
-    }
-  }, [handleSelect, portalName])
-
-  // Location state owns open/Back cancellation. A route committed by the
-  // handoff is the one exception: keep the shell until that exact child paints.
+    peekAfterSourceRef.current = null
+    if (currentId === selectedIdRef.current && onChatRouteRef.current) return open()
+    // The card's chat is not the address: nothing focused its pane before the click (Safari and a phone do not focus
+    // a button on click), or a page tab is in front. Select it first, as focusing its pane does, and open the child
+    // once that has landed: two navigations in one tick would be one, the router dropping the first, and Back would
+    // skip the chat the card is in.
+    peekAfterSourceRef.current = { sourceId: currentId, open }
+    handleSelect(currentId, { navigateMobile: false })
+  }, [handleSelect, portalName, workingSet])
+  // The next landing after a parked peek: its source chat opens the child; any other address overtook it and drops it.
   useEffect(() => {
-    const historyPreview = parseHistoryPreview(location.state)
-    if (historyPreview) {
-      setThreadPreview(historyPreview)
-      return
-    }
-    const target = previewHandoffTargetRef.current
-    if (target && selectedId === target) return
-    previewAbortRef.current?.abort()
-    previewAbortRef.current = null
-    previewHandoffTargetRef.current = null
-    setThreadPreview(null)
-  }, [location.state, selectedId])
-
-  const handlePaneContentReady = useCallback((readyId: string) => {
-    if (previewHandoffTargetRef.current === readyId) {
-      previewAbortRef.current = null
-      previewHandoffTargetRef.current = null
-      destinationFocusPendingRef.current = true
-      setThreadPreview(null)
-      return
-    }
-
-    const source = previewSourceRef.current
-    if (returnFocusPendingRef.current && source?.sessionId === readyId) {
-      returnFocusPendingRef.current = false
-      requestAnimationFrame(() => {
-        const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-          ? CSS.escape(source.messageId)
-          : source.messageId.replace(/["\\]/g, '\\$&')
-        const target = source.element?.isConnected
-          ? source.element
-          : document.querySelector<HTMLElement>(`[data-source-message-id="${escaped}"] button, [data-block-id="${escaped}"]`)
-        target?.focus({ preventScroll: true })
-      })
-    }
-  }, [])
-
-  const handlePreviewExited = useCallback(() => {
-    if (!destinationFocusPendingRef.current) return
-    destinationFocusPendingRef.current = false
-    requestAnimationFrame(() => {
-      if (isTabLayoutWidth(window.innerWidth) && focusedSessionId) paneState.bumpFocus(focusedSessionId)
-      else document.querySelector<HTMLElement>('button[aria-label^="Back"]')?.focus({ preventScroll: true })
-    })
-  }, [focusedSessionId, paneState.bumpFocus])
+    const pending = peekAfterSourceRef.current
+    if (!pending) return
+    peekAfterSourceRef.current = null
+    if (selectedId === pending.sourceId && onChatRoute) pending.open()
+  }, [location.key, onChatRoute, selectedId])
 
   // The in-app way back for a drill-in: POP the entry the jump pushed (never
   // push a new one) — browser back and the chip walk the same trail.
@@ -774,6 +762,7 @@ function ChatPage() {
   const handleRemovePane = useCallback((sessionId: string) => {
     // A pane's own close is the user's, and a pinned tab stays: a deleted session leaves through handleSessionsRemoved.
     if (isPinned(workingSet.split.layout, sessionId)) return
+    workingSet.noteClosed(sessionId)
     const next = workingSet.afterRemove(sessionId)
     const standaloneLeft = holdsAfterClose(workingSet.split.layout, sessionId)
     workingSet.remove(sessionId)
@@ -817,6 +806,13 @@ function ChatPage() {
     activateTab((chatTabs.activeIndex + direction + count) % count)
   }, [chatTabs, groupTabs, groupShownTab, selectGroupTab, activateTab])
 
+  // The desktop app's browser-style keys (Mod+T, Mod+Shift+T, Ctrl+Tab, Mod+1-9): bindings in desktop-tab-shortcuts.ts.
+  const reopenClosedTab = useCallback(() => {
+    const reopened = workingSet.reopenClosed(() => true)
+    if (reopened?.kind === 'chat') handleSelect(reopened.sessionId)
+  }, [handleSelect, workingSet])
+  const tabCount = useCallback(() => (groupTabs ? groupTabs.tabs.length : chatTabs.tabs.length), [chatTabs.tabs.length, groupTabs])
+
   // Centralized keyboard shortcut registry. SHORTCUT_CATALOG describes the keys
   // (and is what Settings lists); this map is the behaviour behind each one.
   const shortcuts = useMemo<ShortcutDef[]>(() => {
@@ -839,8 +835,8 @@ function ChatPage() {
       } },
       'prev-tab': { action: () => cycleTab(-1) },
       'next-tab': { action: () => cycleTab(1) },
-      'toggle-chat-list': { action: toggleList },
-      'toggle-chat-list-alias': { action: toggleList },
+      'toggle-chat-list': { action: toggleSidebar },
+      'toggle-chat-list-alias': { action: toggleSidebar },
       'tab-1': { action: () => activateTab(0) },
       'tab-2': { action: () => activateTab(1) },
       'tab-3': { action: () => activateTab(2) },
@@ -850,8 +846,9 @@ function ChatPage() {
       'tab-7': { action: () => activateTab(6) },
       'tab-8': { action: () => activateTab(7) },
       'tab-9': { action: () => activateTab(8) },
+      ...desktopTabBindings({ newTab: handleNewChat, reopenTab: reopenClosedTab, cycleTab, activateTab, tabCount }),
     })
-  }, [handleNewChat, navigateSession, cycleEmployee, copyChat, focusedSessionId, handleDeleteSession, showShortcutOverlay, showMoreMenu, chatTabs, toggleList, activateTab, cycleTab, groupTabs, groupShownTab, handleRemovePane, workingSet.split.layout])
+  }, [reopenClosedTab, tabCount, handleNewChat, navigateSession, cycleEmployee, copyChat, focusedSessionId, handleDeleteSession, showShortcutOverlay, showMoreMenu, chatTabs, toggleSidebar, activateTab, cycleTab, groupTabs, groupShownTab, handleRemovePane, workingSet.split.layout])
 
   useKeyboardShortcuts(shortcuts)
 
@@ -895,8 +892,7 @@ function ChatPage() {
       pendingNavRef.current = null
       navigate('/', { replace: true })
     }
-    // When at.kind === 'file', leave selectedId untouched — we render FileView
-    // instead of ChatPane, but the underlying session selection is preserved.
+    // A file tab of the open-chats list leaves selectedId untouched: the underlying session selection is preserved.
   }, [chatTabs.hydrated, chatTabs.activeTab, selectedId, handleSelect, navigate])
 
   const cliModeAvailable = !sessionMeta?.engine || engineRegistry?.engines?.[sessionMeta.engine]?.supportsPty === true
@@ -921,43 +917,44 @@ function ChatPage() {
     // the route goes to the chat left standing when its own went, and the empty state is for when none is.
     const kept = closeAllUnpinned(workingSet.split.layout)
     const route = workingSetFromLayout(kept).focusedId
-    if (!todosTabOpen(kept)) setPhoneTodos(false)
     workingSet.split.closeAll()
     chatTabs.closeAllTabs(pinnedChats(kept))
     if (route) {
       gridPicker.close()
-      if (route !== selectedIdRef.current) handleSelect(route, { replace: true, navigateMobile: false })
+      if (route !== selectedIdRef.current) {
+        // Away from the chat route (a page in front) the page only takes the chat as its own, and the pane's chat
+        // follows a commit later: until it has, the chat that just closed still shows through the layout, and the
+        // address must not follow it there.
+        if (!onChatRouteRef.current) pendingNavRef.current = null
+        handleSelect(route, { replace: true, navigateMobile: false })
+      }
       return
     }
     leaveRoute()
   }, [chatTabs, gridPicker, handleSelect, leaveRoute, workingSet.split])
 
-  // The phone's Todos screen: the tab opened from the strip, the bottom bar or a link, and the list not in front of it.
-  const phoneTodosShown = viewport.mobile && phoneTodos && mobileView === 'chat' && (todosTabOpen(workingSet.split.layout) || !workingSet.hydrated)
-  usePhoneTodosHistory(phoneTodosShown, viewport.mobile, { setPhoneTodos, setMobileView })
-  // The pane that holds focus shows the Todos tab: its title is the tab's, and no chat's header actions apply.
-  const todosFocused = viewport.mobile ? phoneTodosShown : todosTabFocused(workingSet.split.layout)
+  const onMobileList = mobileView === 'sidebar'
+  // The phone (plan D12): one pane drawing the layout's focused tab, and one strip holding every tab of the layout.
+  const markNoChat = useCallback(() => { newChatIntentRef.current = true }, [])
+  const showPhonePane = useCallback(() => setMobileView('chat'), [])
+  const phone = usePhoneWorkspace({
+    mobile: viewport.mobile, workingSet, onList: viewport.mobile && onMobileList, onChatRoute, selectedIdRef, navigate, handleSelect,
+    selectChat: selectPhoneChat, setKeptChat, markNoChat, leaveRoute, showPane: showPhonePane,
+    sessions: sessionsQuery.data, subscribe, onCloseAll: closeAllWorkspace,
+  })
+  // The phone's list view holds the chat list or, asked for by More's Consoles, the consoles list; a console's back returns to it.
+  const phoneConsoles = usePhoneConsoles({ mobile: viewport.mobile, onList: onMobileList, location, navigationType, frontId: phone.frontId, sessions: sessionsQuery.data, showList: showPhoneList, showPane: showPhonePane })
+  // The tab in front is no chat (a page, the Todos board, a file): its title is the tab's, and no chat's header actions apply.
+  const frontIsDoc = viewport.mobile ? phone.frontDoc !== null : todosTabFocused(workingSet.split.layout)
+  const todosFocused = viewport.mobile ? phone.frontDoc?.kind === 'todos' : todosTabFocused(workingSet.split.layout)
   // What lives outside the page (the voice assistant's snapshot) is told which tab is in front.
   useEffect(() => {
     setTodosTabFocused(todosFocused)
     return () => setTodosTabFocused(false)
   }, [todosFocused])
-  // The phone's open-chat strip carries its own close-all, so it needs the reset above.
-  const mobileTabs = useMobileSessionTabs({
-    committedId, systemPrimedId, activeId: phoneTodosShown ? null : focusedSessionId, sessions: sessionsQuery.data,
-    subscribe, connectionSeq, onSelect: handleMobileWorkingSetSelect, onCloseAll: closeAllWorkspace,
-    layout: {
-      pinned: workingSet.split.layout.pinned,
-      todos: todosTabOpen(workingSet.split.layout) ? { active: phoneTodosShown, onSelect: openTodosTab, onClose: closePhoneTodos } : undefined,
-    },
-  })
 
-  /** The desktop bars' close-all: the reset above, plus the phone's strip, which is written from
-   *  the desktop too and would otherwise bring tabs back on the next phone visit. */
-  const handleCloseAllTabs = useCallback(() => {
-    mobileTabs.closeAll()
-    closeAllWorkspace()
-  }, [closeAllWorkspace, mobileTabs.closeAll])
+  /** The desktop bars' close-all. */
+  const handleCloseAllTabs = closeAllWorkspace
 
   /** A bar only offers the close when there is something to close. */
   const canCloseAllTabs = hasUnpinnedTabs(workingSet.split.layout) || chatTabs.tabs.some((tab) => !(tab.kind === 'session' && isPinned(workingSet.split.layout, tab.sessionId)))
@@ -966,7 +963,7 @@ function ChatPage() {
     <ChatHeaderMenu
       open={showMoreMenu}
       onOpenChange={setShowMoreMenu}
-      selectedId={todosFocused ? null : focusedSessionId}
+      selectedId={frontIsDoc ? null : focusedSessionId}
       sessionMeta={sessionMeta}
       openGlobalSearch={openGlobalSearch}
       effectiveViewMode={effectiveViewMode}
@@ -987,21 +984,33 @@ function ChatPage() {
   )
   // The conversation title — slim inline (desktop) / centered nav bar (mobile).
   const headerEmployees = orgQuery.data?.employees
-  const headerTitle = todosFocused ? TODOS_TAB_TITLE : chatHeaderTitle({ focusedSessionId, meta: sessionMeta, sessions: sessionsQuery.data, employees: headerEmployees })
+  // A phone names the tab in front when it is no chat (a page, the board, a file, a new chat's composer).
+  const tabHeaderTitle = viewport.mobile ? phone.title : todosFocused ? TODOS_TAB_TITLE : null
+  const headerTitle = tabHeaderTitle ?? chatHeaderTitle({ focusedSessionId, meta: sessionMeta, sessions: sessionsQuery.data, employees: headerEmployees })
   // A composer pane keeps its key through its first send, so the pick follows the chat it becomes until
-  // the chat's own meta lands; any other pane's key retires it.
-  const onComposerPane = paneKey.startsWith('__new__')
-  const composerPick = !onComposerPane ? null : pickedEmployee?.paneKey === paneKey ? pickedEmployee.employee : pendingEmployee
+  // the chat's own meta lands; any other pane's key retires it. On a phone the composer in front may be a new
+  // chat tab's, whose pick starts from the employee the tab was opened for.
+  const composerKey = phone.frontNewChat ?? paneKey
+  const newChatTab = phone.frontNewChat ? parseNewChatTabId(phone.frontNewChat) : null
+  const onComposerPane = newChatTab !== null || paneKey.startsWith('__new__')
+  const composerStart = newChatTab ? newChatTab.employee : pendingEmployee
+  const composerPick = !onComposerPane ? null : pickedEmployee?.paneKey === composerKey ? pickedEmployee.employee : composerStart
   useEffect(() => { if (!onComposerPane) setPickedEmployee(null) }, [onComposerPane])
-  const headerEmployee = chatHeaderEmployee({ focusedSessionId, meta: sessionMeta, sessions: sessionsQuery.data, employees: headerEmployees, portalName, picked: composerPick })
-  const onMobileList = mobileView === 'sidebar'
+  // A new chat tab in front has no session yet: its composer, not the chat behind it, says who it runs as.
+  const headerEmployee = chatHeaderEmployee({ focusedSessionId: newChatTab ? null : focusedSessionId, meta: sessionMeta, sessions: sessionsQuery.data, employees: headerEmployees, portalName, picked: composerPick })
   const pickerPane = gridPicker.bind(gridAdd.addPane, workingSet.add, handleSessionCreated)
   // Standalone tabs alone (no chat, no route composer): the panes carry their own identity, a lone one included.
-  const chatless = !viewport.mobile && !committedId && isChatlessLayout(workingSet.split.layout)
-  const desktopMultiPane = chatTabs.activeTab?.kind !== 'file' && !awaitingOpen && !viewport.mobile && (chatless || deriveChatGridIds({ sessionIds: gridPaneKeys, primaryPaneKey: paneKey, primarySessionId: committedId, pickerPaneKey: pickerPane?.paneKey }).length > 1 || hasTabbedGroup(workingSet.split.layout))
+  const chatless = viewport.mobile ? !committedId && phone.frontNewChat !== null : !committedId && isChatlessLayout(workingSet.split.layout)
+  // A phone draws one pane: the focused chat's, or the composer of the new chat in front.
+  const paneKeys = phone.frontNewChat ? [phone.frontNewChat] : gridPaneKeys
+  const desktopMultiPane = !awaitingOpen && !viewport.mobile && (chatless || deriveChatGridIds({ sessionIds: gridPaneKeys, primaryPaneKey: paneKey, primarySessionId: committedId, pickerPaneKey: pickerPane?.paneKey }).length > 1 || hasTabbedGroup(workingSet.split.layout))
   return (
-    <LayoutOpenProviders file={openFile} image={openImage} todo={openTodo} subagent={openSubagent} session={handleOpenChat} todos={openTodosTab} todoBoard={pinTodoBoard}>
-    <NavSurfaceProvider surface={todosFocused ? 'todos' : 'chat'} onShowChat={showChat}>
+    <LayoutOpenProviders file={openFile} view={openView} todo={openTodo} subagent={openSubagent} session={handleOpenChat} todos={openTodosTab} todoBoard={pinTodoBoard}>
+    <ShellSectionProvider value={shellSection}>
+    <TabStateContext.Provider value={workingSet.split.layout.tabState}>
+    <TabHostContext.Provider value={tabHost}>
+    {/* On a phone any tab in front that is no chat takes the bar's Chat link: the link shows the chat list. */}
+    <NavSurfaceProvider surface={(viewport.mobile ? frontIsDoc && !onMobileList : todosFocused) ? 'todos' : 'chat'} onShowChat={showChat}>
     <PageLayout chromeless>
       <div className="flex overflow-hidden h-full">
         {/* Desktop keeps the slim nav ribbon while its chat list folds.
@@ -1010,8 +1019,8 @@ function ChatPage() {
             width and never changes its internal measure during the fold.
             The sibling thread therefore owns the remaining width throughout. */}
         {!viewport.mobile && <div className="group/sidebar hidden h-full shrink-0 lg:flex">
-          <NavRibbon listOpen={listOpen} onToggleList={toggleList} />
-          <SidebarColumn open={listOpen} viewport={viewport} onOpenChange={setListOpenFromDrag}>
+          <NavRibbon listOpen={listOpen && chatsSection} onToggleList={toggleSidebar} />
+          <SidebarColumn open={listOpen && chatsSection} viewport={viewport} onOpenChange={openListFromEdge} onOpenBeside={gridAdd.addPane}>
             <ChatSidebar
               selectedId={selectedId}
               onSelect={handleOpenChat}
@@ -1037,8 +1046,8 @@ function ChatPage() {
           // view clears them there and nowhere else (JIN-2; rule at the foot).
           data-floating-header={desktopMultiPane ? undefined : ''}
         >
-          {/* Single-pane content scrolls beneath the header scrim: a glass band from
-              lg up on a fine pointer, today's solid fade otherwise (glass-identity.css). */}
+          {/* Single-pane content scrolls beneath the header scrim: a solid fade in the
+              sheet's colour (globals.css, [data-chat-top-scrim]). */}
           {!desktopMultiPane && <div
             aria-hidden data-chat-top-scrim data-chat-scrim-flat={effectiveViewMode === 'cli' ? '' : undefined}
             className={cn(
@@ -1050,34 +1059,37 @@ function ChatPage() {
           {/* Mobile keeps its nav chrome; multi-pane desktop moves identity into panes. */}
           <ChatPageHeader
             hideOnMobile={onMobileList}
-            title={headerTitle} subtitle={todosFocused ? undefined : chatHeaderEmployeeLine(headerTitle, headerEmployee)} chatId={todosFocused ? TODOS_TAB_ID : focusedSessionId}
-            backTo={backTo}
-            onBack={backToList}
+            title={headerTitle} subtitle={frontIsDoc ? undefined : chatHeaderEmployeeLine(headerTitle, headerEmployee)} chatId={frontIsDoc ? (viewport.mobile ? phone.frontId : TODOS_TAB_ID) : focusedSessionId}
+            backTo={phone.back ?? backTo ?? phoneConsoles.backTo}
+            onBack={phoneConsoles.onBack}
             onNew={handleNewChat}
             moreMenu={moreMenu}
-            mobileWorkingSet={mobileTabs.strip}
+            mobileWorkingSet={phone.strip}
             copiedField={desktopMultiPane ? null : copiedField}
             hideDesktop={desktopMultiPane}
           />
 
-          {viewport.mobile && <div className={mobileView === 'sidebar' ? 'flex-1 overflow-hidden lg:hidden' : 'hidden'}>
-            {/* Mobile: the chat list is the full-width body; the bottom tab bar
-                (rendered below) is the persistent nav. */}
-            <ChatSidebar
-              variant="mobile"
-              selectedId={selectedId}
-              onSelect={handleOpenChat}
-              onNewChat={handleNewChat}
-              onDelete={handleDeleteSession}
-              onArchive={handleArchiveSession}
-              onUnarchive={handleUnarchiveSession}
-              onDuplicate={handleDuplicateFromSidebar}
-              onSessionsLoaded={handleSessionsLoaded}
-              onEmployeeSessionsAvailable={handleEmployeeSessionsAvailable}
-              onOrderComputed={handleOrderComputed}
-              onContactEmployee={contactEmployee}
-              onSessionsRemoved={handleSessionsRemoved}
-            />
+          {viewport.mobile && <div className={onMobileList ? 'flex-1 overflow-hidden lg:hidden' : 'hidden'}>
+            {/* Mobile: the chat list (or the consoles list, use-phone-consoles.ts) is the
+                full-width body; the bottom tab bar (rendered below) is the persistent nav. */}
+            <div hidden={phoneConsoles.shown} className="h-full">
+              <ChatSidebar
+                variant="mobile"
+                selectedId={selectedId}
+                onSelect={handleOpenChat}
+                onNewChat={handleNewChat}
+                onDelete={handleDeleteSession}
+                onArchive={handleArchiveSession}
+                onUnarchive={handleUnarchiveSession}
+                onDuplicate={handleDuplicateFromSidebar}
+                onSessionsLoaded={handleSessionsLoaded}
+                onEmployeeSessionsAvailable={handleEmployeeSessionsAvailable}
+                onOrderComputed={handleOrderComputed}
+                onContactEmployee={contactEmployee}
+                onSessionsRemoved={handleSessionsRemoved}
+              />
+            </div>
+            {phoneConsoles.shown && <ConsolesSidebar phone />}
           </div>}
 
           <div
@@ -1088,25 +1100,18 @@ function ChatPage() {
             className={cn(
             "relative flex-1 overflow-hidden flex flex-col",
             "mobile-working-set-thread",
-            mobileView === 'sidebar' ? 'hidden lg:flex' : 'flex'
+            onMobileList ? 'hidden lg:flex' : 'flex'
           )}>
             {/* File tab → render the in-app file viewer inside the same bounded
                 wrapper (so scrolling is contained). Otherwise the single ChatPane,
                 handling new-chat (sessionId=null) and the selected session. See
                 usePaneIdentity for what the key does and does not remount. */}
-            {phoneTodosShown ? (
-              <div data-testid="phone-todos" className={cn('flex min-h-0 flex-1 flex-col pb-[calc(49px+max(var(--safe-bottom),6px))]', mobileTabs.strip ? 'pt-[calc(var(--safe-top)+48px+var(--mobile-session-tabs-height))]' : 'pt-[calc(var(--safe-top)+48px)]')}>
-                <DocView doc={{ kind: 'todos' }} />
-              </div>
-            ) : chatTabs.activeTab?.kind === 'file' ? (
-              <Suspense fallback={<div className="flex-1" />}>
-                <FileView path={chatTabs.activeTab.path} sessionId={chatTabs.activeTab.sessionId} embedded onBack={handleFileBack} />
-              </Suspense>
-            ) : awaitingOpen ? <div className="flex-1" /> : (
+            {phone.frontDoc && phone.frontId ? (
+              <PhoneTabView tabId={phone.frontId} doc={phone.frontDoc} strip={Boolean(phone.strip)} bottomBar={phone.showsBottomBar} />            ) : awaitingOpen ? <div className="flex-1" /> : (
               <SplitGridContext.Provider value={{ split: workingSet.split, sessionForKey: gridAdd.sessionForKey, onCloseAll: canCloseAllTabs ? handleCloseAllTabs : undefined, onLeaveRoute: leaveRoute }}>
               <MultiChatGrid
                 grid={SplitChatGrid}
-                sessionIds={gridPaneKeys}
+                sessionIds={paneKeys}
                 focusedId={focusedSessionId}
                 primary={{
                   paneKey,
@@ -1130,6 +1135,7 @@ function ChatPage() {
                 backToFor={backToFor}
                 copiedSessionId={desktopMultiPane ? copiedPaneId : null}
                 scrollTopFor={(sessionId) => sessionScrollRef.current.get(sessionId)}
+                anchorFor={(sessionId) => sessionAnchorRef.current.get(sessionId)}
                 viewModeFor={paneState.viewModeFor}
                 focusTriggerFor={paneState.focusTriggerFor}
                 delegatedActivityFor={(sessionId) => selectedDelegatedActivityFromList(sessionsQuery.data, sessionId)}
@@ -1138,31 +1144,21 @@ function ChatPage() {
                 onPeek={requestThreadPreview}
                 onNewChat={handleNewChat}
                 onRefresh={handleRefresh}
-                onContentReady={handlePaneContentReady}
                 onStartFreshChat={handleStartFreshChat}
                 pickerPane={pickerPane}
-                newChat={newChatTabs}
+                newChat={newChatTabsWithPick}
               />
               </SplitGridContext.Provider>
             )}
             <SplitDropOverlay placement={gridAdd.drop.placement} />
           </div>
 
-          {/* Stable above the session-keyed ChatPane: it survives route remount
-              and releases only after the destination reports meaningful paint. */}
-          <ThreadPeek
-            peek={threadPreview}
-            onClose={closeThreadPreview}
-            onOpenFullChat={threadPreview?.sessionId ? openPreviewFullChat : undefined}
-            onExited={handlePreviewExited}
-            renderContent={(text) => inFileLinkSession(threadPreview?.sessionId, formatMessage(text))}
-          />
         </div>
       </div>
 
       {/* Mobile bottom tab bar — persistent nav on the chat-list screen; hidden on
           the thread (Apple hidesBottomBarWhenPushed: the composer owns the bottom). */}
-      {(onMobileList || phoneTodosShown) && <MobileTabBar />}
+      {phone.showsBottomBar && <MobileTabBar showing={phoneConsoles.shown ? 'consoles' : undefined} />}
 
       {showShortcutOverlay && (
         <ShortcutOverlay
@@ -1175,7 +1171,7 @@ function ChatPage() {
           and aligning scroll anchoring to the same offset. Driven by the shared
           token (pill height + gap + safe-area) so it auto-tracks notched devices —
           no fragile `:first-child` coupling or magic number. Content still scrolls
-          beneath the translucent scrim. A CLI or terminal view cannot scroll
+          beneath the fading scrim. A CLI or terminal view cannot scroll
           under it, so it starts below both (JIN-2): where the transcript's first
           message sits — this clearance plus its --chat-header-band — or the
           scrim's foot, whichever is lower (below lg the scrim outruns the band). */}
@@ -1190,6 +1186,9 @@ function ChatPage() {
       `}</style>
     </PageLayout>
     </NavSurfaceProvider>
+    </TabHostContext.Provider>
+    </TabStateContext.Provider>
+    </ShellSectionProvider>
     </LayoutOpenProviders>
   )
 }

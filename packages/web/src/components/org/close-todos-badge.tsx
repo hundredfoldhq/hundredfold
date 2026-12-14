@@ -8,8 +8,7 @@ export function CloseTodosBadge({ closeTodos }: { closeTodos: Employee["closeTod
     <span
       data-testid="close-todos-badge"
       title="Granted closeTodos in its YAML: may move a Todo to done, with a reason"
-      className="whitespace-nowrap text-[length:var(--text-caption2)] font-[var(--weight-semibold)] px-[10px] py-[2px] rounded-[10px]"
-      style={{ color: "var(--system-orange)", background: "color-mix(in srgb, var(--system-orange) 15%, transparent)" }}
+      className="whitespace-nowrap rounded-full bg-warning-soft px-[var(--space-2)] text-[length:var(--text-caption1)] leading-6 font-[var(--weight-semibold)] text-warning-soft-foreground"
     >
       Can close Todos
     </span>

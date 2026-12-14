@@ -1,5 +1,6 @@
 import { forwardRef } from "react"
 import { ChevronDown } from "@/components/ui/icon"
+import type { DepartmentRowWire } from "@/lib/department-api"
 
 /* The rail's shared row vocabulary, lifted out of props-rail.tsx when that file
  * reached the 300-line limit. Rows are flat at rest; interactive rows wash on
@@ -7,12 +8,13 @@ import { ChevronDown } from "@/components/ui/icon"
  * their picker is open. */
 
 export function RailKicker({ children, later }: { children: React.ReactNode; later?: boolean }) {
-  return <div className={`mb-1 text-[13px] font-semibold text-[var(--text-tertiary)] ${later ? "mt-8" : ""}`}>{children}</div>
+  return <div className={`mb-1 text-[length:var(--text-footnote)] font-semibold text-[var(--text-tertiary)] ${later ? "mt-6 border-t border-[var(--separator)] pt-4" : ""}`}>{children}</div>
 }
 
 /** One rail row. Interactive rows are buttons (tabbable, Enter/Space opens);
  *  read-only rows render without the hover affordance (§7.3). The open state
- *  keeps the wash + chevron while a picker superimposes the row. */
+ *  keeps the wash + chevron while a picker superimposes the row. An interactive
+ *  row takes a menu trigger's props (`asChild`) onto its button. */
 export const RailRow = forwardRef<HTMLButtonElement, {
   children: React.ReactNode
   quiet?: boolean
@@ -20,8 +22,8 @@ export const RailRow = forwardRef<HTMLButtonElement, {
   open?: boolean
   testId?: string
   label?: string
-}>(function RailRow({ children, quiet, onOpen, open, testId, label }, ref) {
-  const base = "relative -mx-2.5 flex min-h-[34px] items-center gap-[9px] rounded-[9px] px-2.5 text-[13.5px] font-medium"
+} & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "children" | "type" | "onClick">>(function RailRow({ children, quiet, onOpen, open, testId, label, ...trigger }, ref) {
+  const base = "relative -mx-2 flex min-h-[34px] items-center gap-2 rounded-[var(--radius-sm)] px-2 text-[length:var(--text-subheadline)] font-medium"
   const ink = quiet ? "text-[var(--text-secondary)]" : "text-[var(--text-primary)]"
   if (!onOpen) {
     return (
@@ -32,6 +34,7 @@ export const RailRow = forwardRef<HTMLButtonElement, {
   }
   return (
     <button
+      {...trigger}
       ref={ref}
       type="button"
       data-testid={testId}
@@ -73,4 +76,23 @@ export function formatDueLong(iso: string): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ""
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" })
+}
+
+/** The name the department row shows: its display name, else its slug with the first letter capitalised. */
+export function departmentTitleOf(dept: Pick<DepartmentRowWire, "displayName"> | undefined, slug: string): string {
+  const name = dept?.displayName?.trim()
+  return name || slug.charAt(0).toUpperCase() + slug.slice(1)
+}
+
+/** A department's prefix in the rail's icon column. It grows with its text instead of sitting in a fixed box, so the row's own gap always separates it from the name. */
+export function DepartmentPrefix({ prefix, minWidth = "min-w-4", testId = "rail-department-prefix" }: { prefix: string | undefined; minWidth?: string; testId?: string }) {
+  return (
+    <span
+      data-testid={testId}
+      className={`inline-block ${minWidth} flex-none text-center text-[10px] font-normal text-[var(--text-quaternary)]`}
+      style={{ fontFamily: "var(--font-code)", letterSpacing: ".04em" }}
+    >
+      {prefix ?? "—"}
+    </span>
+  )
 }

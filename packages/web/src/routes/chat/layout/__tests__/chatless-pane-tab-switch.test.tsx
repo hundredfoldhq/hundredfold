@@ -51,6 +51,7 @@ function Grid({ start, latest }: { start: SplitLayout; latest: { current: SplitL
     unpin: (id: string) => apply((current) => unpinTab(current, id)),
     show: (id: string) => apply((current) => showTab(current, id)),
     focusPane: (id: string) => apply((current) => focusGroupOfTab(current, id)),
+    snap: vi.fn(),
   } as SplitLayoutControls
   const keys = paneKeysFromLayout(layout)
   return (

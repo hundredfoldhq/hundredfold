@@ -14,6 +14,8 @@ const board = (url = "http://x/todos/b/platform") => ({ request: new Request(url
 const index = () => ({ request: new Request("http://x/todos"), params: {}, context: {} }) as never
 
 beforeEach(() => {
+  // A phone: the workspace takes /todos there too, so the operator's board address becomes the tab's (/todos).
+  Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 390 })
   auth.member = false
   auth.resolved = false
   auth.getAuthState.mockReset()
@@ -32,22 +34,23 @@ describe("board loaders and members", () => {
     expect(await todosBoardLoader(board())).toBeNull()
   })
 
-  it("still sends the operator into the chat tab on a cold load", async () => {
+  it("still sends the operator into the board tab on a cold load", async () => {
     auth.getAuthState.mockResolvedValue({ principal: { kind: "operator" } })
     const res = (await todosBoardLoader(board())) as Response
-    expect(res.headers.get("Location")).toBe("/?open=todos")
+    expect(res.headers.get("Location")).toBe("/todos")
   })
 
   it("does not ask again once the principal is known to be the operator's", async () => {
     auth.resolved = true
     const res = (await todosBoardLoader(board())) as Response
-    expect(res.headers.get("Location")).toBe("/?open=todos")
+    expect(res.headers.get("Location")).toBe("/todos")
     expect(auth.getAuthState).not.toHaveBeenCalled()
   })
 
-  it("redirects as before when the gateway cannot be asked", async () => {
+  it("takes the operator's path when the gateway cannot be asked", async () => {
     auth.getAuthState.mockRejectedValue(new Error("offline"))
-    const res = (await todosIndexLoader(index())) as Response
-    expect(res.headers.get("Location")).toBe("/?open=todos")
+    const res = (await todosBoardLoader(board())) as Response
+    expect(res.headers.get("Location")).toBe("/todos")
+    expect(await todosIndexLoader(index())).toBeNull()
   })
 })

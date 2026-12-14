@@ -15,7 +15,6 @@ const SHEET_SIGNATURE = /animate-sheet-in|rounded-t-\[var\(--radius-2xl\)\]|roun
 
 const KNOWN_SHEETS = new Set([
   "src/routes/todos/pickers/picker-shell.tsx",
-  "src/routes/todos/todo-filter-sheet.tsx",
 ])
 
 function sourceFiles(directory: string): string[] {

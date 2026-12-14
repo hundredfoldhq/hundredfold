@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs"
-import { join } from "node:path"
+import { createRequire } from "node:module"
+import path, { join } from "node:path"
 import { describe, expect, it } from "vitest"
+
+import { hex, resolve } from "./css-colour"
 
 const root = join(__dirname, "..", "..", "..")
 const read = (path: string) => readFileSync(join(root, path))
@@ -39,17 +42,26 @@ describe("brand assets", () => {
     expect(text("public/icons/hundredfold-mark-maskable.svg")).not.toContain("rx=")
   })
 
-  it("takes the manifest colours from the dark sheet of the glass palette", () => {
-    const css = text("src/routes/glass-identity.css")
-    const [, light, dark] = /--bg: light-dark\((#[0-9A-Fa-f]{6}), (#[0-9A-Fa-f]{6})\)/.exec(css) ?? []
-    expect(dark).toBeTruthy()
+  it("takes the browser and manifest colours from HeroUI's canvas, --background, in each theme", () => {
+    const variables = readFileSync(
+      path.join(path.dirname(createRequire(import.meta.url).resolve("@heroui/styles/package.json")), "dist/themes/default/variables.css"),
+      "utf8",
+    )
+    const background = (selector: RegExp) => {
+      const block = variables.match(selector)?.[0] ?? ""
+      const value = block.match(/--background:\s*([^;]+);/)?.[1]
+      expect(value, String(selector)).toBeTruthy()
+      return hex(resolve(value!, new Map()))
+    }
+    const light = background(/\[data-theme="light"\][^{]*\{[^}]*\}/)
+    const dark = background(/\.dark,\s*\[data-theme="dark"\][^{]*\{[^}]*\}/)
     const manifest = JSON.parse(text("public/manifest.webmanifest"))
-    expect(manifest.background_color.toLowerCase()).toBe(dark.toLowerCase())
-    expect(manifest.theme_color.toLowerCase()).toBe(dark.toLowerCase())
+    expect(manifest.background_color.toUpperCase()).toBe(dark)
+    expect(manifest.theme_color.toUpperCase()).toBe(dark)
 
     const html = text("index.html")
-    expect(html).toContain(`<meta name="theme-color" content="${light.toUpperCase()}" media="(prefers-color-scheme: light)" />`)
-    expect(html).toContain(`<meta name="theme-color" content="${dark.toUpperCase()}" media="(prefers-color-scheme: dark)" />`)
+    expect(html).toContain(`<meta name="theme-color" content="${light}" media="(prefers-color-scheme: light)" />`)
+    expect(html).toContain(`<meta name="theme-color" content="${dark}" media="(prefers-color-scheme: dark)" />`)
   })
 
   it("points the tab icon at the lead delta, with a PNG fallback", () => {

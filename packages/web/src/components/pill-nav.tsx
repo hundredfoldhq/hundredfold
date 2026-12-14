@@ -1,6 +1,6 @@
-import { type ComponentType, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect } from "react"
+import { type ComponentType, Fragment, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect } from "react"
 import { Link, useLocation } from "react-router-dom"
-import { PanelLeft } from "@/components/ui/icon"
+import { PanelLeft, SquareTerminal } from "@/components/ui/icon"
 import { useSettings } from "@/routes/settings-provider"
 import { useNavigation } from "@/lib/use-navigation"
 import { isNavLinkActive, openTodosFromLink, useNavSurface, useShowChatFromLink } from "@/components/nav-surface"
@@ -10,16 +10,15 @@ import { useFeatures } from "@/hooks/use-features"
 import { prefetchRoute } from "@/lib/route-prefetch"
 import { PRODUCT_NAME } from "@/lib/brand"
 import { PortalMark } from "@/components/brand-mark"
+import { CHATS_SECTION, CONSOLES_SECTION, useShellSection, type ShellSection } from "@/components/shell/shell-section"
 
 // ---------------------------------------------------------------------------
-// Frosted pill primitives (mockup _shared.css `.pill` recipe)
+// Pill primitives
 // ---------------------------------------------------------------------------
-// Glass material (.glass-tint, glass-identity.css): the float tint, lit edge and
-// specular highlight, full radius, flipping with the theme. These pills sit on
-// the chat's top scrim, which is the surface that blurs the scrolling thread
-// behind them, so they are tint only: blur does not nest. Coarse pointers and
-// reduced transparency get the same material composited to alpha 1.
-const PILL_MATERIAL = "glass-tint border-[0.5px] border-[var(--pill-border)]"
+// A pill floats over the content beneath it (the chat's top scrim and thread),
+// so it is drawn as an overlay: the solid overlay surface and its shadow, full
+// radius, flipping with the theme.
+const PILL_MATERIAL = "bg-overlay shadow-overlay"
 
 // The cross-page pill system and the chat header pills share this primitive; the
 // nav popover reuses the EXACT same material, only the radius differs.
@@ -70,18 +69,17 @@ export { isNavItemActive } from "@/components/nav-surface"
 // NavRibbon — the chat route's permanent slim icon rail (~56px). Always mounted
 // (desktop only). Icons-only at rest; the rail NEVER widens, so the chat list is
 // never covered. Hovering/focusing a single icon springs ONLY that icon's label
-// out as a small frosted pill to its right — a per-key "piano" reveal — while the
+// out as a small overlay pill to its right — a per-key "piano" reveal — while the
 // icon itself lifts a touch (Dock-style). The top slot shows the Hundredfold logo at
 // rest and cross-fades to the sidebar toggle on hover (ChatGPT-style). Active
-// item = soft --fill-secondary, NEVER --accent.
+// item = the neutral --fill-primary, NEVER --accent.
 // ---------------------------------------------------------------------------
 
 // The floating label that springs out beside a hovered/focused icon. It is the
 // rail's tooltip, drawn with no script at all (the rail is in the always-loaded
 // shell, where a positioned React Aria tooltip would not fit the initial
-// budget): CSS hover and focus-within show it, `.rail-reveal` gives it the
-// overlay glass (glass-identity.css), blurred only while it shows so one label
-// is one blurred surface, and Escape hides it (see `useDismissLabelOnEscape`).
+// budget): CSS hover and focus-within show it, `.rail-reveal` (globals.css)
+// draws it as an overlay, and Escape hides it (see `useDismissLabelOnEscape`).
 // The icon carries the real aria-label, so the pill is decorative (aria-hidden).
 // Under reduced motion it fades only (no slide).
 const RIBBON_LABEL_PILL =
@@ -123,6 +121,7 @@ function RibbonRow({
   isActive,
   href,
   to = href,
+  state,
   onClick,
 }: {
   Icon: ComponentType<{ size?: number | string; className?: string }>
@@ -132,14 +131,16 @@ function RibbonRow({
   href?: string
   /** Where the link goes, when that is not the route itself (the Todos tab opens through the chat route). */
   to?: string
+  /** History state the link carries (the Consoles item asks the workspace for its section this way). */
+  state?: unknown
   // Receives the click event so a link row can preventDefault a no-op
   // same-route navigation (used by the Chat icon to reveal the list instead).
   onClick?: (e: ReactMouseEvent) => void
 }) {
   const cls = cn(
-    "group/row relative flex size-11 shrink-0 items-center justify-center rounded-[12px] transition-colors duration-150 [transition-timing-function:var(--ease-smooth)]",
+    "group/row relative flex size-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] transition-colors duration-150 [transition-timing-function:var(--ease-smooth)]",
     isActive
-      ? "bg-[var(--fill-secondary)] text-[var(--text-primary)]"
+      ? "bg-[var(--fill-primary)] text-[var(--text-primary)]"
       : "text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]",
   )
   const inner = (
@@ -157,7 +158,7 @@ function RibbonRow({
   if (href) {
     return (
       <Link
-        to={to ?? href} viewTransition
+        to={to ?? href} state={state} viewTransition
         data-rail-row=""
         onClick={onClick}
         onPointerEnter={(event) => { restoreLabel(event); prefetchRoute(href) }}
@@ -172,10 +173,26 @@ function RibbonRow({
     )
   }
   return (
-    <button type="button" data-rail-row="" onClick={onClick} onPointerEnter={restoreLabel} onFocus={restoreLabel} onBlur={restoreLabel} aria-label={label} className={cls}>
+    <button type="button" data-rail-row="" onClick={onClick} onPointerEnter={restoreLabel} onFocus={restoreLabel} onBlur={restoreLabel} aria-label={label} aria-current={isActive ? "page" : undefined} className={cls}>
       {inner}
     </button>
   )
+}
+
+/** The sidebar the rail's top toggle folds, and whether it is open: the chat list, or in the Consoles section the
+ *  consoles list, which keeps its own fold. The toggle itself is the workspace's (`toggleWorkspaceSidebar`). */
+function useSidebarToggle(shell: ShellSection | null, listOpen: boolean, onToggleList: (() => void) | undefined) {
+  if (shell?.section !== CONSOLES_SECTION) return { sidebarOpen: listOpen, toggleSidebar: onToggleList, sidebarName: "chats" }
+  return { sidebarOpen: shell.consolesOpen !== false, toggleSidebar: onToggleList, sidebarName: "consoles" }
+}
+
+/** The Consoles item, after Chat. In the workspace it picks the Consoles section; a section has no address, so
+ *  picking it moves no tab and no URL, and it is a button. Outside the workspace it goes there and asks for it. */
+function ConsolesRailRow({ shell }: { shell: ShellSection | null }) {
+  if (shell) {
+    return <RibbonRow Icon={SquareTerminal} label="Consoles" isActive={shell.section === CONSOLES_SECTION} onClick={() => shell.pick(CONSOLES_SECTION)} />
+  }
+  return <RibbonRow Icon={SquareTerminal} label="Consoles" href="/" state={{ section: CONSOLES_SECTION }} />
 }
 
 /** The slim icon nav rail. On the chat route `listOpen` + `onToggleList` drive
@@ -196,8 +213,11 @@ export function NavRibbon({
   const openTodosTab = useOpenTodosTab()
   const showChatFromLink = useShowChatFromLink()
   const { settings } = useSettings()
+  // In the workspace the rail picks a section (plan D10); a page at its own address has none, and the path decides.
+  const shell = useShellSection()
   useDismissLabelOnEscape()
   const portalName = settings.portalName ?? PRODUCT_NAME
+  const { sidebarOpen, toggleSidebar, sidebarName } = useSidebarToggle(shell, listOpen, onToggleList)
   // The Chat icon is OPEN-ONLY. While already on the chat route ("/") with the
   // list collapsed, a plain click reveals the list instead of firing a dead
   // same-route navigation. Not on "/" → the Link navigates as before; list
@@ -206,6 +226,12 @@ export function NavRibbon({
   // control never means both open and close.
   const onChatIconClick = (e: ReactMouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    // In the workspace Chats is a section: it shows the chat list and moves no tab and no address.
+    if (shell) {
+      e.preventDefault()
+      shell.pick(CHATS_SECTION)
+      return
+    }
     showChatFromLink(e)
     if (e.defaultPrevented) return
     if (onToggleList && pathname === "/" && !listOpen) {
@@ -223,7 +249,7 @@ export function NavRibbon({
         className="absolute inset-y-0 left-0 z-30 flex w-14 flex-col items-center gap-0.5 px-1.5 pb-2.5 pt-3.5 [view-transition-name:hundredfold-nav-rail]"
       >
         {/* Top slot — a plain, button-sized Hundredfold brand mark that fills the rail
-            top (no frosted-pill chrome). It morphs to the sidebar.left toggle
+            top (no pill chrome). It morphs to the sidebar.left toggle
             while the pointer is anywhere over the LEFT region — the rail AND the
             chat-list column (ChatGPT-style, via group/sidebar on the region
             wrapper in chat/page.tsx) — or while the button is focused after a
@@ -232,16 +258,16 @@ export function NavRibbon({
             pt-3.5 centers the 44px button on the same y (~36px) as the thread's
             right actions pill, so rail-top and header read as one row. */}
         <div className="group/logo mb-1">
-          {onToggleList ? (
+          {toggleSidebar ? (
             <button
               type="button"
-              onClick={onToggleList}
-              title={listOpen ? "Hide chats" : "Show chats"}
-              aria-label={listOpen ? "Hide chats" : "Show chats"}
-              aria-expanded={listOpen}
-              className="relative flex size-11 items-center justify-center rounded-[12px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]"
+              onClick={toggleSidebar}
+              title={`${sidebarOpen ? "Hide" : "Show"} ${sidebarName}`}
+              aria-label={`${sidebarOpen ? "Hide" : "Show"} ${sidebarName}`}
+              aria-expanded={sidebarOpen}
+              className="relative flex size-11 items-center justify-center rounded-[var(--radius-md)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]"
             >
-              {/* The glass mark, or the operator's own glyph. A glyph gets
+              {/* The brand mark, or the operator's own glyph. A glyph gets
                   full-strength brand color (NOT the button's --text-secondary)
                   and forced color-emoji presentation, so a custom monochrome or
                   letter mark reads crisp at rest in BOTH themes. */}
@@ -266,7 +292,7 @@ export function NavRibbon({
               onFocus={() => prefetchRoute("/")}
               aria-label={portalName}
               title={portalName}
-              className="relative flex size-11 items-center justify-center rounded-[12px] transition-colors hover:bg-[var(--fill-secondary)]"
+              className="relative flex size-11 items-center justify-center rounded-[var(--radius-md)] transition-colors hover:bg-[var(--fill-secondary)]"
             >
               <span
                 aria-hidden
@@ -278,17 +304,31 @@ export function NavRibbon({
           )}
         </div>
 
-        {/* Nav icons — per-icon piano reveal. */}
+        {/* Nav icons — per-icon piano reveal. Consoles follows Chat: a section, not a page (plan D10). */}
         {navItems.map((item) => (
-          <RibbonRow
-            key={item.href}
-            Icon={item.icon}
-            label={item.label}
-            href={item.href}
-            to={item.to}
-            isActive={isNavLinkActive(item.href, pathname, surface)}
-            onClick={item.href === "/" ? onChatIconClick : item.href === "/todos" ? (event) => openTodosFromLink(event, openTodosTab) : undefined}
-          />
+          <Fragment key={item.href}>
+          {shell ? (
+            // A page opens or focuses its tab where it was left; the section moves with the pick.
+            <RibbonRow
+              Icon={item.icon}
+              label={item.label}
+              href={item.href}
+              to={item.href === CHATS_SECTION ? item.href : shell.addressOf(item.href)}
+              isActive={shell.section === item.href}
+              onClick={item.href === CHATS_SECTION ? onChatIconClick : (event) => { if (!(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) shell.pick(item.href) }}
+            />
+          ) : (
+            <RibbonRow
+              Icon={item.icon}
+              label={item.label}
+              href={item.href}
+              to={item.to}
+              isActive={isNavLinkActive(item.href, pathname, surface)}
+              onClick={item.href === "/" ? onChatIconClick : item.href === "/todos" ? (event) => openTodosFromLink(event, openTodosTab) : undefined}
+            />
+          )}
+          {item.href === CHATS_SECTION ? <ConsolesRailRow shell={shell} /> : null}
+          </Fragment>
         ))}
       </nav>
     </div>

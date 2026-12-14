@@ -24,7 +24,7 @@ vi.mock('@/components/chat/doc-view', async () => {
 const TODO = todoTabId('TSK-1')
 
 function seedLayout(): void {
-  // Chats a and b side by side, the Todo opened over a, which holds focus.
+  // Chats a and b side by side, the Todo opened over a, which holds focus: the address is the Todo's.
   const layout = openDocTab(createSplitLayout(['a', 'b'], 'a'), 'a', TODO)
   persistSplitLayout(localStorage, layout)
   localStorage.removeItem(WORKING_SET_STORAGE_KEY)
@@ -44,7 +44,7 @@ describe('a session link inside the chat layout', () => {
   })
 
   it('shows the chat that is already the route\'s when a Todo is shown over it', async () => {
-    renderRoute('/?session=a')
+    renderRoute('/todos/TSK-1')
     await waitFor(() => expect(screen.getByTestId('doc-view-probe')).toBeTruthy())
     expect(groupOfSession(stored(), 'a')!.activeTab).toBe(TODO)
 
@@ -56,7 +56,7 @@ describe('a session link inside the chat layout', () => {
   })
 
   it('focuses the pane of a chat open in another group', async () => {
-    renderRoute('/?session=a')
+    renderRoute('/todos/TSK-1')
     await waitFor(() => expect(screen.getByTestId('doc-view-probe')).toBeTruthy())
     expect(focusedGroup(stored())!.tabs).toContain(TODO)
 
@@ -68,7 +68,7 @@ describe('a session link inside the chat layout', () => {
   })
 
   it('opens a chat that has no tab as it opens from the list', async () => {
-    renderRoute('/?session=a')
+    renderRoute('/todos/TSK-1')
     await waitFor(() => expect(screen.getByTestId('doc-view-probe')).toBeTruthy())
     expect(groupOfSession(stored(), 'e')).toBeNull()
 

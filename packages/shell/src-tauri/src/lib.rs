@@ -9,12 +9,16 @@ mod deep_link;
 mod display;
 #[cfg(target_os = "ios")]
 mod ios;
+#[cfg(target_os = "linux")]
+mod linux_keys;
 #[cfg(desktop)]
 mod menu;
 mod navigation;
 mod origin;
 #[cfg(desktop)]
 mod probe;
+#[cfg(desktop)]
+mod shortcuts;
 mod stream;
 mod voice;
 mod workspace_state;
@@ -49,6 +53,7 @@ const BRIDGE_SCRIPT: &str = r#"
     writable: false,
     value: Object.freeze({
       runtime: 'tauri',
+      platform: '/*platform*/',
       pair: (input) => invoke('pair', input),
       request: (input) => invoke('request', input),
       stream: (input, onEvent) => {
@@ -80,8 +85,14 @@ const VOICE_METHODS: &str = r#"voiceStart: (input, onFrame) => {
 #[cfg(not(mobile))]
 const VOICE_METHODS: &str = "";
 
+/// The OS the shell runs on, which the page reads to decide Command or Control as the primary modifier
+/// (a WebView's user agent names its engine, not always the OS). One of `macos`, `windows`, `linux`, `ios`, `android`.
+const PLATFORM: &str = std::env::consts::OS;
+
 fn bridge_script() -> String {
-    BRIDGE_SCRIPT.replace("/*voice*/", VOICE_METHODS)
+    BRIDGE_SCRIPT
+        .replace("/*platform*/", PLATFORM)
+        .replace("/*voice*/", VOICE_METHODS)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -172,6 +183,8 @@ pub fn run() {
             #[cfg(desktop)]
             {
                 menu::install(app.handle(), &window)?;
+                #[cfg(target_os = "linux")]
+                linux_keys::install(&window);
                 if probe::requested() {
                     probe::open(app.handle())?;
                 }
@@ -199,5 +212,16 @@ mod tests {
         assert_eq!(script.contains("voicePause"), cfg!(mobile));
         assert_eq!(script.contains("voiceResume"), cfg!(mobile));
         assert!(!script.contains("/*voice*/"));
+    }
+
+    #[test]
+    fn the_bridge_names_the_os_the_page_reads_its_modifier_from() {
+        let script = bridge_script();
+        assert!(
+            script.contains(&format!("platform: '{}'", std::env::consts::OS)),
+            "the bridge carries the OS"
+        );
+        assert!(!script.contains("/*platform*/"));
+        assert!(["macos", "windows", "linux", "ios", "android"].contains(&super::PLATFORM));
     }
 }

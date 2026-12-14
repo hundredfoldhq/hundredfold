@@ -108,7 +108,7 @@ function SelectorTrigger({ engineLabel, profileLabel, modelLabel, effortLabel, d
         type="button"
         disabled={disabled}
         aria-label={`Model and effort: ${[engineLabel, profileLabel, modelLabel].filter(Boolean).join(' · ')}${effortLabel ? ` · ${effortLabel}` : ''}`}
-        className="group inline-flex min-h-[40px] md:min-h-0 min-w-0 max-w-full items-center gap-1.5 rounded-lg border-none bg-transparent px-1.5 py-1 text-[length:var(--text-footnote)] transition-colors hover:bg-[var(--fill-secondary)] disabled:cursor-default disabled:opacity-60 cursor-pointer"
+        className="group inline-flex min-h-11 md:min-h-0 min-w-0 max-w-full items-center gap-1.5 rounded-[var(--radius-sm)] border-none bg-transparent px-1.5 py-1 text-[length:var(--text-footnote)] transition-colors hover:bg-[var(--fill-secondary)] disabled:cursor-default disabled:opacity-60 cursor-pointer"
       >
         <span aria-hidden className="shrink-0 text-[var(--accent)] text-[11px] leading-none">✦</span>
         {engineLabel && <span data-testid="chip-engine" className="min-w-0 shrink-[4] truncate text-[var(--text-tertiary)]">{engineLabel} ·</span>}
@@ -148,9 +148,9 @@ function EffortRow({ efforts, effort, onPick }: { efforts: string[]; effort: str
               type="button"
               onClick={() => onPick(lvl)}
               aria-pressed={on}
-              className={`${efforts.length > 4 ? 'min-w-[56px] shrink-0 px-2' : 'flex-1'} rounded-[8px] py-1.5 text-center text-[length:var(--text-caption1)] capitalize transition-colors ${
+              className={`${efforts.length > 4 ? 'min-w-[56px] shrink-0 px-2' : 'flex-1'} rounded-[var(--radius-sm)] py-1.5 text-center text-[length:var(--text-caption1)] capitalize transition-colors ${
                 on
-                  ? 'bg-[var(--accent-fill)] font-[var(--weight-semibold)] text-[var(--accent)]'
+                  ? 'bg-[var(--accent-fill)] font-[var(--weight-semibold)] text-[var(--accent-soft-foreground)]'
                   : 'bg-[var(--fill-tertiary)] text-[var(--text-tertiary)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-secondary)]'
               }`}
             >

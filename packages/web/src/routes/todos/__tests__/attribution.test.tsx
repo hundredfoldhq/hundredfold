@@ -39,7 +39,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   }
 })
 
-import { ActivitySection } from "../task-page/activity"
+import { CommentsAndHistory } from "./fixtures/task-feed"
 import { PropsRail } from "../task-page/props-rail"
 import { BoardCard } from "../board/card"
 import { lastMemberToucher, withCreatorActor } from "../attribution"
@@ -66,7 +66,7 @@ function wrap(node: React.ReactNode, client = new QueryClient({ defaultOptions: 
 }
 
 const renderActivity = (detail: WorkItemDetailWire) =>
-  wrap(<ActivitySection detail={detail} byName={new Map([["mason", { name: "mason", displayName: "Mason" } as never]])} mobile={false} announce={vi.fn()} />)
+  wrap(<CommentsAndHistory detail={detail} byName={new Map([["mason", { name: "mason", displayName: "Mason" } as never]])} mobile={false} announce={vi.fn()} />)
 
 beforeEach(() => {
   auth.value = ACCOUNTS
@@ -366,7 +366,7 @@ describe("an employee called member, in the operator's view", () => {
   const bot = new Map([["member", { name: "member", displayName: "Membership Bot" } as never]])
 
   it("is that employee, not a former member, on comments, audit lines and the creator row", () => {
-    wrap(<ActivitySection
+    wrap(<CommentsAndHistory
       detail={detailOf({
         events: [event("wie_m", "metadata_edited", "2026-07-20T08:10:00.000Z", { actor: "member" })],
         comments: { comments: [comment("wic_m", "beep", "2026-07-20T08:15:00.000Z", { authorKind: "employee", author: "member" })], total: 1 },
@@ -407,7 +407,7 @@ describe("a person who joined after the operator's page loaded", () => {
     // Read before the invite was accepted: nobody yet.
     client.setQueryData(["people-directory", "operator"], { people: [], employees: [] }, { updatedAt: Date.now() - 5_000 })
     directory.listPeople.mockResolvedValue([NIA])
-    wrap(<ActivitySection detail={withComment("user:nia1")} byName={byName} mobile={false} announce={vi.fn()} />, client)
+    wrap(<CommentsAndHistory detail={withComment("user:nia1")} byName={byName} mobile={false} announce={vi.fn()} />, client)
     const block = screen.getByTestId("activity-comment-wic_n")
     expect(block.textContent).not.toContain("Former member")
     await waitFor(() => expect(block.textContent).toContain("Nia New"))
@@ -418,7 +418,7 @@ describe("a person who joined after the operator's page loaded", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(["people-directory", "operator"], { people: [], employees: [] }, { updatedAt: Date.now() - 5_000 })
     directory.listPeople.mockResolvedValue([])
-    wrap(<ActivitySection detail={withComment("user:gone9")} byName={byName} mobile={false} announce={vi.fn()} />, client)
+    wrap(<CommentsAndHistory detail={withComment("user:gone9")} byName={byName} mobile={false} announce={vi.fn()} />, client)
     await waitFor(() => expect(screen.getByTestId("activity-comment-wic_n").textContent).toContain("Former member"))
     expect(directory.listPeople).toHaveBeenCalledTimes(1)
   })
@@ -427,7 +427,7 @@ describe("a person who joined after the operator's page loaded", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(["people-directory", "operator"], { people: [], employees: [] }, { updatedAt: Date.now() - 5_000 })
     directory.listPeople.mockRejectedValue(new Error("down"))
-    wrap(<ActivitySection detail={withComment("user:nia1")} byName={byName} mobile={false} announce={vi.fn()} />, client)
+    wrap(<CommentsAndHistory detail={withComment("user:nia1")} byName={byName} mobile={false} announce={vi.fn()} />, client)
     await waitFor(() => expect(screen.getByTestId("activity-comment-wic_n").textContent).toContain("Former member"))
   })
 })

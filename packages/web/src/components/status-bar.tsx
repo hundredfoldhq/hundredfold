@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils"
 
 // Keep compact desktop chrome while giving phone controls room to tap.
 const CONTROL_CLASS =
-  "flex size-[40px] md:size-[34px] shrink-0 items-center justify-center rounded-[var(--radius-md)] " +
+  "flex size-11 md:size-8 shrink-0 items-center justify-center rounded-[var(--radius-md)] " +
   "text-[var(--text-tertiary)] transition-colors duration-150 " +
   "[transition-timing-function:var(--ease-smooth)] " +
   "hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]"
@@ -73,16 +73,15 @@ contributions.registerMany([
  * the lowest thing in the column.
  *
  * The margin mirrors what `chat/mobile-tab-bar.tsx` adds up to — a 49px row,
- * `py-1.5`, a 0.5px top edge, and `pb-[max(var(--safe-bottom),6px)]`. The 49px
+ * `py-1.5`, a 1px top edge, and `pb-[max(var(--safe-bottom),6px)]`. The 49px
  * the content column used to reserve was the row alone, which is 13px short:
  * invisible under scrolling content, but it would have parked a third of these
  * tap targets behind the tab bar.
  */
 export function StatusBar() {
   return (
-    // Tint only (.glass-tint-bar): this strip is a flow sibling under the content column, so
-    // nothing scrolls beneath it for a blur to act on.
-    <div className="glass-tint-bar mb-[calc(var(--tab-bar-height)+max(var(--safe-bottom),6px))] flex shrink-0 items-center justify-end gap-1 px-2 py-1 lg:mb-0">
+    // A bar in the flow under the content column: the panel surface, its top edge a separator.
+    <div className="mb-[calc(var(--tab-bar-height)+max(var(--safe-bottom),6px))] flex shrink-0 items-center justify-end gap-1 border-t border-[var(--separator)] bg-surface px-2 py-1 lg:mb-0">
       <Slot area={AREAS.statusbarRight} variant="chip" />
     </div>
   )

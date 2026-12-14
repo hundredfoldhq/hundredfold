@@ -17,9 +17,9 @@ import {
 } from '@/lib/session-waits'
 
 const ROW =
-  'flex w-full items-start gap-2 rounded-[9px] px-2 py-1.5 text-left text-[length:var(--text-caption1)] text-[var(--text-primary)]'
+  'flex w-full items-start gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-[length:var(--text-caption1)] text-[var(--text-primary)]'
 const LINK_ROW =
-  'cursor-pointer border-none bg-transparent outline-none transition-colors duration-150 hover:bg-[var(--fill-tertiary)] focus-visible:bg-[var(--fill-tertiary)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]'
+  'cursor-pointer border-none bg-transparent outline-none transition-colors duration-150 hover:bg-[var(--fill-secondary)] focus-visible:bg-[var(--fill-secondary)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]'
 const MUTED = 'text-[var(--text-secondary)]'
 const QUIET = 'text-[length:var(--text-caption2)] text-[var(--text-tertiary)]'
 

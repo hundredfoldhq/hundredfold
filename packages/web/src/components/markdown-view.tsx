@@ -39,6 +39,7 @@ import graphql from "react-syntax-highlighter/dist/esm/languages/prism/graphql";
 import docker from "react-syntax-highlighter/dist/esm/languages/prism/docker";
 import markdown from "react-syntax-highlighter/dist/esm/languages/prism/markdown";
 import { CodeBlockChrome } from "./code-block-chrome";
+import { InAppLink } from "./in-app-link";
 import { useMarkdownMentions, type HumanMentions } from "./markdown-mentions";
 import type { Employee } from "@/lib/api";
 
@@ -154,16 +155,12 @@ export function MarkdownView({
           p: ({ children }) => (
             <p className={compact ? "mb-[var(--space-2)] last:mb-0" : "mb-[var(--space-4)]"}>{children}</p>
           ),
-          a: ({ children, href }) => (
-            <a
-              href={href}
-              target="_blank"
-              rel="noreferrer"
-              style={{ color: "var(--accent)" }}
-              className="underline"
-            >
+          a: ({ children, href }) => href ? (
+            <InAppLink href={href} rel="noreferrer" style={{ color: "var(--accent)" }} className="underline">
               {children}
-            </a>
+            </InAppLink>
+          ) : (
+            <a style={{ color: "var(--accent)" }} className="underline">{children}</a>
           ),
           ul: ({ children }) => (
             <ul

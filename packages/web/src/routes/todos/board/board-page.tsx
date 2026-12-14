@@ -33,6 +33,7 @@ import { BoardCard, cardLayoutKey, rollupOf, type CardEnrichment } from "./card"
 import { FilteredEmptyCard } from "./board-empty"
 import { BoardColumn, DragSlot } from "./column"
 import { ClosedColumnGroup, ClosedColumnHeader, ClosedRail } from "./closed-rail"
+import { ArchiveDoneButton, type ArchiveDoneScope } from "../archive-done/archive-done-button"
 import { departmentTitle } from "./board-switcher"
 import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
 import { boardDetailIds, useBoardData, useBoardRank, useBoardTransition, useBoardTrees, useCreateSubTask, useDispatchWorkItem, useKeepWorkItem } from "./use-board"
@@ -53,10 +54,9 @@ import { ShowSubTodosToggle, useShowSubTodos } from "./show-sub-todos"
 import { useBoardMemberView } from "./use-board-member-view"
 import { MovedOffBoard } from "./moved-off-board"
 import { useBoardSprints } from "../sprints/use-board-sprints"
-import { focusCardSoon, useBoardCardMenu } from "./card-menu"
+import { useBoardCardMenu } from "./card-menu"
 import type { MoveOptions } from "./move-menu"
 import { useCardSubBoard } from "./use-card-sub-board"
-import { LazySubBoardDialog } from "./sub-board-dialog-lazy"
 import { GroupSkeleton } from "./group-skeleton"
 import { requestComposerFocus } from "../task-page/composer-focus"
 
@@ -104,7 +104,7 @@ export default function TodoBoardPage() {
 /** The board over whatever location it is given (board-location.tsx). `embedded` is the chat layout
  *  tab: its pane supplies the chrome, so the route's shell is left out. */
 export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
-  const { board, setBoard, searchParams, setSearchParams, navigationType, openTodo, pinAsTab, routed } = useBoardLocation()
+  const { board, setBoard, searchParams, setSearchParams, navigationType, openTodo } = useBoardLocation()
   const key = boardKey(board)
   const Frame = embedded ? TAB_FRAME : ROUTE_FRAME
   const isAttention = board.kind === "attention"
@@ -113,6 +113,10 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
   const [showSubTodosChoice, chooseShowSubTodos] = useShowSubTodos()
   const subRoot = useSubBoardRoot(board)
   const gate = useBoardMemberView(board)
+  // "Archive all" on Done is the operator's, over a board's top-level Todos: a member is refused it, and a sub-board holds none.
+  const archiveDone: ArchiveDoneScope | undefined = gate.member || subtree || isAttention
+    ? undefined
+    : { department: board.kind === "department" ? board.slug : undefined }
   // Columns are the status dimension, so `status` narrows WHICH columns exist
   // rather than filtering within one (useBoardData gates the queries).
   // The filter set rides the URL, but is reconciled with localStorage so a
@@ -526,18 +530,10 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
   }, [data.columns, itemsByStatus, filters.due])
   const keep = useKeepWorkItem(announce)
   const dispatchTodo = useDispatchWorkItem(announce)
-  // "View as board" opens the card's sub-Todos in the pop-up the Todo page opens, over this board; closing it puts focus back on the card. On a phone (and at
-  // the board's own route) Back closes it, as it does the Todo page's; a desktop tab holds it in memory, as the page does there.
-  const cardSubBoard = useCardSubBoard(routed === true || (mobile && !subtree))
-  const viewAsBoard = gate.member ? undefined : cardSubBoard.show
+  // "View as board" opens the card's sub-Todos as a `todo-board:` tab (use-card-sub-board.ts), never a pop-up over this board.
+  const openCardSubBoard = useCardSubBoard()
+  const viewAsBoard = gate.member ? undefined : openCardSubBoard
   const scopeOfBoard = useCallback(() => boardScrollRef.current, [boardScrollRef])
-  // However it closes (Escape, the corner button, Back), focus goes back to the card that opened it.
-  const subBoardOpenId = cardSubBoard.openId
-  const lastSubBoardId = useRef<string | null>(subBoardOpenId)
-  useEffect(() => {
-    if (!subBoardOpenId && lastSubBoardId.current) focusCardSoon(lastSubBoardId.current, scopeOfBoard)
-    lastSubBoardId.current = subBoardOpenId
-  }, [subBoardOpenId])
   // Right-click (or Shift+F10 / the Menu key on a focused card) opens the card's actions. A member's board has none of the operator's controls, so none of these.
   const cardMenu = useBoardCardMenu({
     itemsByStatus,
@@ -638,7 +634,6 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
             depth={subtree.depth}
             onDepth={(depth) => setBoard({ ...subtree, depth })}
             onOpenRoot={() => openTodo(subtree.rootId, { fromBoard: key })}
-            onPin={pinAsTab}
           />
         ) : (
           <BoardHeader
@@ -668,6 +663,10 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
           />
         }
       >
+        {sprintTools.planner}
+        {/* The planner takes the board's body while it is open; the board stays mounted behind it, so its scroll and
+            loaded columns are where they were on the way back. */}
+        <div hidden={!!sprintTools.planner} className={sprintTools.planner ? undefined : "contents"} data-testid="board-body">
         {!isAttention && !mobile && !gate.member && (
           <div className="flex-none px-[var(--space-3)] md:px-[var(--space-10)]">
             <FilterBar
@@ -777,6 +776,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
                 now={now}
                 onOpen={onOpen}
                 onKeep={gate.member ? undefined : keep.mutate}
+                archiveDone={archiveDone}
                 onQuickAdd={!gate.canCreate ? undefined : startCreate}
               />
             )}
@@ -788,7 +788,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
             onKeyDown={cardMenu.onKeyDown}
             hidden={mobile && mobileView !== "board"}
             data-testid="todo-board-scroll"
-            data-board-glass={subtree ? undefined : embedded ? "tab" : ""}
+            data-board-surface={embedded ? "tab" : ""}
             data-scrollable
             className="min-h-0 flex-1 overflow-auto pb-[var(--hundredfold-scaffold-bottom)] max-[700px]:snap-x max-[700px]:snap-mandatory max-[700px]:scroll-px-4 lg:pb-10"
           >
@@ -799,7 +799,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
             ) : filteredEmpty ? (
               <FilteredEmptyCard count={filterCount} onClear={clearAllFilters} />
             ) : (
-            <div className={`flex min-h-full items-start gap-3 px-10 pb-8 pt-5 max-[700px]:w-max max-[700px]:px-4 max-[700px]:pt-3 ${embedded ? TAB_COLUMNS : ""}`}>
+            <div className={`flex min-h-full items-stretch gap-3 px-10 pb-8 pt-5 max-[700px]:w-max max-[700px]:items-start max-[700px]:px-4 max-[700px]:pt-3 ${embedded ? TAB_COLUMNS : ""}`}>
               {visibleStatuses.map((status) => columnFor(status))}
               {CLOSED_STATUSES.some(listStatusInScope) && (closedOpen ? (
                 <section
@@ -817,6 +817,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
                       hasMore={data.columns[status]?.hasMore ?? false}
                       loadMore={data.columns[status]?.loadMore ?? (() => {})}
                       loadingMore={data.columns[status]?.loadingMore ?? false}
+                      action={status === "done" && archiveDone ? <ArchiveDoneButton scope={archiveDone} /> : undefined}
                     >
                       <div ref={registerColumn(status)} className="flex flex-col gap-2">
                         {renderCards(status)}
@@ -832,6 +833,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
           </div>
           </>
         )}
+        </div>
       </PageScaffold>
 
       {/* Drag ghost — lifted card follows the pointer (scale 1.02 + 1.2° tilt). */}
@@ -865,7 +867,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
         <div
           role="status"
           data-testid="board-callout"
-          className={`${embedded ? "absolute" : "fixed"} bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-[var(--radius-lg)] glass-overlay px-4 py-2.5 text-[length:var(--text-footnote)] text-[var(--text-primary)]`}
+          className={`${embedded ? "absolute" : "fixed"} bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-[var(--radius-lg)] bg-overlay px-4 py-2.5 shadow-overlay text-[length:var(--text-footnote)] text-[var(--text-primary)]`}
         >
           {callout}
         </div>
@@ -912,8 +914,6 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
       )}
 
       {cardMenu.menu}
-      {cardSubBoard.openId && !gate.member && <LazySubBoardDialog rootId={cardSubBoard.openId} onClose={cardSubBoard.hide} closeOnOpenTodo={!cardSubBoard.pushes} />}
-      {sprintTools.overlays}
     </Frame>
   )
 }

@@ -9,6 +9,7 @@ import { useOnboarding } from "@/hooks/use-onboarding"
 import { runAfterLoad, useLoadDeferredMount } from "@/hooks/use-idle-mount"
 import { SearchOverlayProvider, useSearchOverlay } from "./search-overlay-context"
 import { useMember } from "@/hooks/use-principal"
+import { useInTab } from "./shell/in-tab"
 // A board member's frame is its own chunk: the operator never loads it.
 const MemberFrame = lazy(() => import("./member/member-frame").then((m) => ({ default: m.MemberFrame })))
 
@@ -146,6 +147,9 @@ export function PageLayout(props: { children: React.ReactNode; chromeless?: bool
   // A board member never sees the operator's rail, tab bar or status bar: those lead to routes
   // the gateway refuses them. Their own frame carries their boards and their account.
   const member = useMember()
+  // A page drawn as a tab brings its body alone: the workspace around the pane is the frame (in-tab.tsx).
+  const inTab = useInTab()
+  if (inTab) return <div data-page-in-tab="" className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">{props.children}</div>
   return member ? <Suspense fallback={null}><MemberFrame>{props.children}</MemberFrame></Suspense> : <OperatorPageLayout {...props} />
 }
 

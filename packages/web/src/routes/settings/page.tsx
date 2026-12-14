@@ -1,9 +1,10 @@
 
 import { useEffect, useRef, useState } from "react"
 import { RotateCcw, Trash2, Check, Loader2, Plus, EyeOff } from "@/components/ui/icon"
+import { useLocation } from "react-router-dom"
 import { PageLayout } from "@/components/page-layout"
-import { LargeTitleHeader } from "@/components/shell/large-title-header"
-import { PageScaffold } from "@/components/shell/page-scaffold"
+import { InTab } from "@/components/shell/in-tab"
+import type { SettingsSectionId } from "@/components/shell/tabs/app-tabs"
 import { useSettings } from "@/routes/settings-provider"
 import { api } from "@/lib/api"
 import { engineDisplayName } from "@/lib/engine-names"
@@ -12,6 +13,7 @@ import { useModelRegistry } from "@/hooks/use-model-registry"
 import { useOnboarding } from "@/hooks/use-onboarding"
 import { cn } from "@/lib/utils"
 import { resolveTodoIdPrefix } from "@/lib/todo-id"
+import { hexToContrastText } from "@/lib/settings"
 import {
   addModelOverride,
   hideModelOverride,
@@ -19,11 +21,12 @@ import {
   resetEngineModelOverrides,
   showModelOverride,
 } from "@/lib/model-config"
-import { ACCENT_PRESETS, ThemePicker, TextSizePicker, TransparencyPicker } from "./appearance-pickers"
+import { ACCENT_PRESETS, ThemePicker, TextSizePicker } from "./appearance-pickers"
 import { OperatorEmojiRow, PortalEmojiRow } from "./emoji-rows"
 import { ConfigConflictNotice } from "./config-conflict-notice"
 import { ConfigSaveStatus } from "./config-save-status"
-import { PluginsEntry } from "./plugins/entry"
+import PluginsSettingsPage from "./plugins/page"
+import { DEFAULT_SETTINGS_SECTION, SettingsFrame, settingsSectionOf } from "./settings-frame"
 import { EnginesSection } from "./engines/entry"
 import type { Config } from "./config-shape"
 import { configSaveBlocker } from "./engines/model-map-model"
@@ -38,11 +41,14 @@ import { ResetSection } from "./reset-section"
 import { useConfigCommit } from "./use-config-commit"
 import {
   FIELD_CLASS,
+  FieldBlock,
   FieldRow,
   Section,
   SettingsInput,
   SettingsSelect,
   ToggleSwitch,
+  WellHint,
+  WellSubheading,
 } from "./shared"
 import { PRODUCT_NAME } from "@/lib/brand"
 import { Button } from "@/components/ui/button"
@@ -54,12 +60,18 @@ const LANGUAGES = [
 ]
 
 
-
 // ---------------------------------------------------------------------------
 // Main settings page
 // ---------------------------------------------------------------------------
 
+/** The sections drawn from the gateway's config, which wait for it to load. */
+const CONFIG_SECTIONS: readonly SettingsSectionId[] = ["gateway", "engines", "sessions", "connectors", "cron", "logging", "voice"]
+
 export default function SettingsPage() {
+  // The section is the address's (and so the tab's): /settings/<section>.
+  const section = settingsSectionOf(useLocation().pathname)
+  const showing = section ?? DEFAULT_SETTINGS_SECTION
+  const shown = (id: SettingsSectionId) => showing === id
   const {
     settings,
     setAccentColor,
@@ -247,23 +259,35 @@ export default function SettingsPage() {
 
   return (
     <PageLayout>
-      {/* Forms read best narrow, so the column is 640px. */}
-      <PageScaffold contentWidth="640px" header={<LargeTitleHeader title="Settings" subtitle="Portal, gateway and connectors" />}>
-        <div>
+      <SettingsFrame
+        section={section}
+        status={
+          <>
+            {conflict && (
+              <ConfigConflictNotice
+                message={conflict.message}
+                remedy={conflict.remedy}
+                onReload={() => loadConfig()}
+              />
+            )}
+            <ConfigSaveStatus state={saveState} />
+          </>
+        }
+      >
           {/* -- Section 1: Appearance -- */}
-          <Section title="Appearance">
+          {shown("appearance") && <Section title="Appearance">
             <ThemePicker />
             <TextSizePicker />
-            <TransparencyPicker />
 
             {/* Accent color */}
+            <FieldBlock>
             <div
-              className="text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-secondary)] mb-[var(--space-2)]"
+              className="text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]"
             >
               Accent Color
             </div>
             <div
-              className="flex flex-wrap gap-[var(--space-2)] mb-[var(--space-3)]"
+              className="flex flex-wrap gap-[var(--space-2)]"
             >
               {ACCENT_PRESETS.map((preset) => {
                 const isActive = (settings.accentColor ?? null) === preset.value
@@ -281,12 +305,12 @@ export default function SettingsPage() {
                       // Selection ring floats off the swatch on a bg-colored gap —
                       // a control affordance, not a resting hairline.
                       boxShadow: isActive
-                        ? `0 0 0 2px var(--bg-secondary), 0 0 0 4px ${swatch}`
+                        ? `0 0 0 2px var(--surface-secondary), 0 0 0 4px ${swatch}`
                         : "none",
                     }}
                   >
                     {isActive && (
-                      <Check size={14} color={preset.value ? "#fff" : "var(--accent-contrast)"} />
+                      <Check size={14} color={preset.value ? hexToContrastText(preset.value) : "var(--accent-contrast)"} />
                     )}
                   </button>
                 )
@@ -328,16 +352,15 @@ export default function SettingsPage() {
                 </Button>
               )}
             </div>
-          </Section>
+            </FieldBlock>
+          </Section>}
 
           {/* -- Section 2: Branding -- */}
-          <Section title="Branding">
-            <div
-              className="flex flex-col gap-[var(--space-3)]"
-            >
-              <div>
+          {shown("branding") && <Section title="Branding">
+            <div>
+              <FieldBlock>
                 <label
-                  className="block text-[length:var(--text-caption1)] text-[var(--text-tertiary)] mb-[var(--space-1)]"
+                  className="block text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]"
                 >
                   Company Name
                 </label>
@@ -356,7 +379,7 @@ export default function SettingsPage() {
                     }).catch(() => {})
                   }}
                 />
-                <label className="mt-[var(--space-3)] block text-[length:var(--text-caption1)] text-[var(--text-tertiary)] mb-[var(--space-1)]">
+                <label className="mt-[var(--space-2)] block text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]">
                   Todo Prefix Override
                 </label>
                 <Input
@@ -375,7 +398,7 @@ export default function SettingsPage() {
                     }).catch(() => {})
                   }}
                 />
-                <p className={`mt-[var(--space-1)] text-[length:var(--text-caption1)] ${companyPrefixPreview ? "text-[var(--text-secondary)]" : "text-[var(--system-red)]"}`}>
+                <p className={`text-[length:var(--text-caption1)] ${companyPrefixPreview ? "text-[var(--text-tertiary)]" : "text-[var(--danger-soft-foreground)]"}`}>
                   {companyPrefixPreview
                     ? companyPrefixFrozen
                       ? `Todo IDs use ${companyPrefixPreview}-1, ${companyPrefixPreview}-2, ... This prefix was frozen by the first Todo and cannot be changed.`
@@ -384,11 +407,11 @@ export default function SettingsPage() {
                       ? "The override must be exactly three uppercase Latin letters."
                       : "Enter a company name with at least three Latin letters."}
                 </p>
-              </div>
+              </FieldBlock>
 
-              <div>
+              <FieldBlock>
                 <label
-                  className="block text-[length:var(--text-caption1)] text-[var(--text-tertiary)] mb-[var(--space-1)]"
+                  className="block text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]"
                 >
                   Portal Name
                 </label>
@@ -403,11 +426,11 @@ export default function SettingsPage() {
                     api.completeOnboarding({ portalName: nameValue || undefined }).catch(() => {})
                   }}
                 />
-              </div>
+              </FieldBlock>
 
-              <div>
+              <FieldBlock>
                 <label
-                  className="block text-[length:var(--text-caption1)] text-[var(--text-tertiary)] mb-[var(--space-1)]"
+                  className="block text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]"
                 >
                   Portal Subtitle
                 </label>
@@ -419,11 +442,11 @@ export default function SettingsPage() {
                   onChange={(e) => setSubtitleValue(e.target.value)}
                   onBlur={() => setPortalSubtitle(subtitleValue || null)}
                 />
-              </div>
+              </FieldBlock>
 
-              <div>
+              <FieldBlock>
                 <label
-                  className="block text-[length:var(--text-caption1)] text-[var(--text-tertiary)] mb-[var(--space-1)]"
+                  className="block text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]"
                 >
                   Operator Name
                 </label>
@@ -438,15 +461,15 @@ export default function SettingsPage() {
                     api.completeOnboarding({ operatorName: operatorNameValue || undefined }).catch(() => {})
                   }}
                 />
-              </div>
+              </FieldBlock>
 
               <OperatorEmojiRow />
 
               <PortalEmojiRow />
 
-              <div>
+              <FieldBlock>
                 <label
-                  className="block text-[length:var(--text-caption1)] text-[var(--text-tertiary)] mb-[var(--space-1)]"
+                  className="block text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]"
                 >
                   Language
                 </label>
@@ -460,27 +483,17 @@ export default function SettingsPage() {
                   }}
                   options={LANGUAGES.map((name) => ({ value: name, label: name }))}
                 />
-              </div>
+              </FieldBlock>
             </div>
-          </Section>
+          </Section>}
 
-          <PairingSection />
+          {shown("pairing") && <PairingSection />}
 
-          <PeopleEntry />
+          {shown("people") && <PeopleEntry />}
 
-          <ShortcutsSection />
+          {shown("shortcuts") && <ShortcutsSection />}
 
-          {conflict && (
-            <ConfigConflictNotice
-              message={conflict.message}
-              remedy={conflict.remedy}
-              onReload={() => loadConfig()}
-            />
-          )}
-
-          <ConfigSaveStatus state={saveState} />
-
-          {configLoading ? (
+          {CONFIG_SECTIONS.includes(showing) && (configLoading ? (
             <div
               className="text-center p-[var(--space-8)] text-[var(--text-tertiary)] text-[length:var(--text-footnote)]"
             >
@@ -492,15 +505,14 @@ export default function SettingsPage() {
             </div>
           ) : configError ? (
             <div
-              className="mb-[var(--space-6)] rounded-[var(--radius-lg)] p-[10px_13px] text-[length:var(--text-footnote)] text-[var(--system-red)]"
-              style={{ background: "color-mix(in srgb, var(--system-red) 8%, transparent)" }}
+              className="mb-[var(--space-6)] rounded-[var(--radius-lg)] bg-danger-soft px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]"
             >
               Failed to load config: {configError}
             </div>
           ) : (
             <>
               {/* -- Section 3: Gateway Configuration -- */}
-              <Section title="Gateway Configuration">
+              {shown("gateway") && <Section title="Gateway Configuration">
                 <FieldRow label="Port">
                   <SettingsInput
                     type="number"
@@ -526,15 +538,11 @@ export default function SettingsPage() {
                     options={Object.values(modelRegistry?.engines ?? {}).map((e) => ({ value: e.name, label: engineDisplayName(e.name), disabled: !e.available }))}
                   />
                 </FieldRow>
-              </Section>
+              </Section>}
 
               {/* -- Section 4: Engine Configuration -- */}
-              <Section title="Engine Configuration">
-                <div
-                  className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)] mb-[var(--space-2)]"
-                >
-                  Claude
-                </div>
+              {shown("engines") && <><Section title="Engine Configuration">
+                <WellSubheading>Claude</WellSubheading>
                 <FieldRow label="Binary Path">
                   <SettingsInput
                     value={config.engines?.claude?.bin ?? ""}
@@ -575,18 +583,17 @@ export default function SettingsPage() {
                   />
                 </FieldRow>
 
-                <div
-                  className="border-t border-[var(--separator)] mt-[var(--space-3)] pt-[var(--space-3)]"
-                >
-                  <div className="flex items-center justify-between gap-[var(--space-3)] mb-[var(--space-2)]">
-                    <div className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)]">
-                      Claude Models
-                    </div>
+                <WellSubheading
+                  action={
                     <Button variant="secondary" size="xs" onClick={() => applyModelConfig((prev) => resetEngineModelOverrides(prev, "claude"))}>
-                      <RotateCcw size={13} />
+                      <RotateCcw size={12} />
                       Reset
                     </Button>
-                  </div>
+                  }
+                >
+                  Claude Models
+                </WellSubheading>
+                <FieldBlock>
 
                   <div className="grid grid-cols-1 gap-[var(--space-2)] sm:grid-cols-[1fr_1fr_auto]">
                     <SettingsInput
@@ -606,12 +613,12 @@ export default function SettingsPage() {
                   </div>
 
                   {visibleClaudeModels.length > 0 && (
-                    <div className="mt-[var(--space-3)] space-y-[var(--space-1)]">
+                    <div className="space-y-[var(--space-1)]">
                       {visibleClaudeModels.map((m) => (
-                        <div key={m.id} className="flex items-center gap-[var(--space-2)] rounded-[var(--radius-sm)] bg-[var(--fill-tertiary)] px-[8px] py-[6px]">
+                        <div key={m.id} className="flex items-center gap-[var(--space-2)] rounded-[var(--radius-md)] bg-surface px-[var(--space-3)] py-[var(--space-2)]">
                           <div className="min-w-0 flex-1">
                             <div className="truncate text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-primary)]">{m.label}</div>
-                            <div className="truncate font-[family-name:var(--font-mono)] text-[length:var(--text-caption2)] text-[var(--text-quaternary)]">{m.id}</div>
+                            <div className="truncate font-[family-name:var(--font-mono)] text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">{m.id}</div>
                           </div>
                           <Button
                             variant="ghost"
@@ -627,7 +634,7 @@ export default function SettingsPage() {
                   )}
 
                   {hiddenClaudeModels.length > 0 && (
-                    <div className="mt-[var(--space-2)] flex flex-wrap gap-[var(--space-2)]">
+                    <div className="flex flex-wrap gap-[var(--space-2)]">
                       {hiddenClaudeModels.map((m) => (
                         <Button
                           key={m.id}
@@ -642,7 +649,7 @@ export default function SettingsPage() {
                   )}
 
                   {customClaudeModels.length > 0 && (
-                    <div className="mt-[var(--space-2)] flex flex-wrap gap-[var(--space-2)]">
+                    <div className="flex flex-wrap gap-[var(--space-2)]">
                       {customClaudeModels.map((m) => (
                         <Button
                           key={m.id}
@@ -650,23 +657,15 @@ export default function SettingsPage() {
                           size="xs"
                           onClick={() => applyModelConfig((prev) => removeModelOverride(prev, "claude", m.id))}
                         >
-                          <Trash2 size={13} />
+                          <Trash2 size={12} />
                           {m.label || m.id}
                         </Button>
                       ))}
                     </div>
                   )}
-                </div>
+                </FieldBlock>
 
-                <div
-                  className="border-t border-[var(--separator)] mt-[var(--space-3)] pt-[var(--space-3)]"
-                />
-
-                <div
-                  className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)] mb-[var(--space-2)]"
-                >
-                  Codex
-                </div>
+                <WellSubheading>Codex</WellSubheading>
                 <FieldRow label="Binary Path">
                   <SettingsInput
                     value={config.engines?.codex?.bin ?? ""}
@@ -711,15 +710,7 @@ export default function SettingsPage() {
                   />
                 </FieldRow>
 
-                <div
-                  className="border-t border-[var(--separator)] mt-[var(--space-3)] pt-[var(--space-3)]"
-                />
-
-                <div
-                  className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)] mb-[var(--space-2)]"
-                >
-                  Grok
-                </div>
+                <WellSubheading>Grok</WellSubheading>
                 <FieldRow label="Binary Path">
                   <SettingsInput
                     value={config.engines?.grok?.bin ?? ""}
@@ -750,10 +741,10 @@ export default function SettingsPage() {
                 engines={config.engines}
                 sessions={config.sessions}
                 onChange={updateConfig}
-              />
+              /></>}
 
               {/* -- Section 5: Sessions -- */}
-              <Section title="Sessions">
+              {shown("sessions") && <Section title="Sessions">
                 <FieldRow label="Suggest Fresh Chats">
                   <ToggleSwitch
                     checked={staleChatEnabled}
@@ -787,13 +778,9 @@ export default function SettingsPage() {
                     }
                   />
                 </FieldRow>
-                <div className="mt-[4px] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+                <WellHint>
                   Suggest a clean continuation when a chat is both over the context threshold and idle past the selected window.
-                </div>
-
-                <div
-                  className="mt-[var(--space-3)] border-t border-[var(--separator)] pt-[var(--space-3)]"
-                />
+                </WellHint>
 
                 <FieldRow label="Interrupt on New Message">
                   <ToggleSwitch
@@ -804,24 +791,18 @@ export default function SettingsPage() {
                     }
                   />
                 </FieldRow>
-                <div
-                  className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)] mt-[4px]"
-                >
+                <WellHint>
                   The default for clients that do not choose per message: when enabled,
                   a new message to a running session stops the current agent and starts
                   immediately; when disabled, messages are queued. The chat composer's
                   Queue / Send now choice (remembered per browser) overrides this.
-                </div>
+                </WellHint>
 
-              </Section>
+              </Section>}
 
               {/* -- Section 6: Connectors -- */}
-              <Section title="Connectors">
-                <div
-                  className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)] mb-[var(--space-2)]"
-                >
-                  Slack
-                </div>
+              {shown("connectors") && <Section title="Connectors">
+                <WellSubheading>Slack</WellSubheading>
                 <FieldRow label="App Token">
                   <SettingsInput
                     type="password"
@@ -875,15 +856,7 @@ export default function SettingsPage() {
                   />
                 </FieldRow>
 
-                <div
-                  className="border-t border-[var(--separator)] mt-[var(--space-3)] pt-[var(--space-3)]"
-                />
-
-                <div
-                  className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)] mb-[var(--space-2)]"
-                >
-                  Discord
-                </div>
+                <WellSubheading>Discord</WellSubheading>
                 <FieldRow label="Bot Token">
                   <SettingsInput
                     type="password"
@@ -928,14 +901,7 @@ export default function SettingsPage() {
                 </FieldRow>
 
                 {/* Telegram */}
-                <div
-                  className="border-t border-[var(--separator)] mt-[var(--space-3)] pt-[var(--space-3)]"
-                />
-                <div
-                  className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)] mb-[var(--space-2)]"
-                >
-                  Telegram
-                </div>
+                <WellSubheading>Telegram</WellSubheading>
                 <FieldRow label="Bot Token">
                   <SettingsInput
                     type="password"
@@ -971,16 +937,10 @@ export default function SettingsPage() {
                 </FieldRow>
 
                 {/* WhatsApp */}
-                <div
-                  className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)] mt-[var(--space-4)] mb-[var(--space-2)]"
-                >
-                  WhatsApp
-                </div>
-                <div
-                  className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)] mb-[var(--space-3)]"
-                >
+                <WellSubheading>WhatsApp</WellSubheading>
+                <WellHint>
                   On first start, scan the QR code below with your WhatsApp app to connect. Credentials are cached for subsequent runs.
-                </div>
+                </WellHint>
                 <FieldRow label="Auth Directory">
                   <SettingsInput
                     value={config.connectors?.whatsapp?.authDir ?? ""}
@@ -1007,7 +967,7 @@ export default function SettingsPage() {
 
                 {waQr && (
                   <div
-                    className="mt-[var(--space-3)] flex flex-col items-center gap-[var(--space-2)]"
+                    className="flex flex-col items-center gap-[var(--space-2)] border-t border-[var(--separator)] py-[var(--space-4)]"
                   >
                     <div
                       className="text-[length:var(--text-caption1)] font-semibold text-[var(--text-secondary)]"
@@ -1017,7 +977,9 @@ export default function SettingsPage() {
                     <img
                       src={waQr}
                       alt="WhatsApp QR Code"
-                      className="h-[200px] w-[200px] rounded-[var(--radius-md)] bg-white p-[8px] shadow-[var(--shadow-subtle)]"
+                      // A QR code scans dark on light, so its plate is the light theme's surface in either theme.
+                      data-theme="light"
+                      className="h-[200px] w-[200px] rounded-[var(--radius-md)] bg-surface p-[var(--space-2)] shadow-surface"
                     />
                     <div
                       className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)]"
@@ -1028,18 +990,16 @@ export default function SettingsPage() {
                 )}
                 {config.connectors?.whatsapp && waStatus === "ok" && (
                   <div
-                    className="mt-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--system-green)] font-semibold"
+                    className="flex items-center gap-[var(--space-1)] pb-[var(--space-3)] text-[length:var(--text-caption1)] font-semibold text-[var(--success-soft-foreground)]"
                   >
-                    ✓ Connected
+                    <Check size={14} aria-hidden />
+                    Connected
                   </div>
                 )}
 
                 {/* Connector Instances */}
-                <div className="border-t border-[var(--separator)] mt-[var(--space-3)] pt-[var(--space-3)]" />
-                <div className="flex items-center justify-between mb-[var(--space-2)]">
-                  <div className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)]">
-                    Connector Instances
-                  </div>
+                <WellSubheading
+                  action={
                   <div className="flex items-center gap-[var(--space-2)]">
                     <Button
                       variant="ghost"
@@ -1070,19 +1030,23 @@ export default function SettingsPage() {
                         updateConfig(["connectors", "instances"], instances)
                       }}
                     >
-                      + Add Instance
+                      <Plus size={12} />
+                      Add Instance
                     </Button>
                   </div>
-                </div>
-                <div className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)] mb-[var(--space-3)]">
+                  }
+                >
+                  Connector Instances
+                </WellSubheading>
+                <WellHint>
                   Add multiple connector instances of the same type, each bound to a specific employee.
-                </div>
+                </WellHint>
                 {(config.connectors?.instances || []).map((instance: any, idx: number) => (
                   <div
                     key={instance.id || idx}
-                    className="mb-[var(--space-4)] rounded-[13px] bg-[var(--fill-quaternary)] p-[var(--space-3)]"
+                    className="border-t border-[var(--separator)]"
                   >
-                    <div className="flex items-center justify-between mb-[var(--space-2)]">
+                    <div className="flex min-h-[44px] items-center justify-between pt-[var(--space-2)]">
                       <div className="text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">
                         {instance.id || `Instance ${idx + 1}`}
                       </div>
@@ -1090,7 +1054,7 @@ export default function SettingsPage() {
                         variant="ghost"
                         size="icon-xs"
                         aria-label={`Remove ${instance.id || `instance ${idx + 1}`}`}
-                        className="text-[var(--system-red)]"
+                        className="text-[var(--danger-soft-foreground)]"
                         onClick={() => {
                           const instances = [...(config.connectors?.instances || [])]
                           instances.splice(idx, 1)
@@ -1249,34 +1213,18 @@ export default function SettingsPage() {
                   </div>
                 ))}
 
-                <div
-                  className="border-t border-[var(--separator)] mt-[var(--space-3)] pt-[var(--space-3)]"
-                />
-
-                <div
-                  className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)] mb-[var(--space-2)]"
-                >
-                  Web UI
-                </div>
-                <div
-                  className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)]"
-                >
+                <WellSubheading>Web UI</WellSubheading>
+                <WellHint>
                   Web conversations use queued one-shot resume flow for both engines.
-                </div>
-              </Section>
+                </WellHint>
+              </Section>}
 
               {/* -- Section 6: Cron -- */}
-              <Section title="Cron">
-                <div
-                  className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)] mb-[var(--space-2)]"
-                >
-                  Default Delivery
-                </div>
-                <div
-                  className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)] mb-[var(--space-3)]"
-                >
+              {shown("cron") && <Section title="Cron">
+                <WellSubheading>Default Delivery</WellSubheading>
+                <WellHint>
                   When a cron job has no delivery configured, results will be sent here.
-                </div>
+                </WellHint>
                 <FieldRow label="Connector">
                   <SettingsSelect
                     ariaLabel="Cron delivery connector"
@@ -1302,10 +1250,10 @@ export default function SettingsPage() {
                     />
                   </FieldRow>
                 )}
-              </Section>
+              </Section>}
 
               {/* -- Section 7: Logging -- */}
-              <Section title="Logging">
+              {shown("logging") && <Section title="Logging">
                 <FieldRow label="Level">
                   <SettingsSelect
                     ariaLabel="Log level"
@@ -1333,10 +1281,10 @@ export default function SettingsPage() {
                     onChange={(v) => updateConfig(["logging", "file"], v)}
                   />
                 </FieldRow>
-              </Section>
+              </Section>}
 
               {/* -- Section 8: Voice (voice mode) -- */}
-              <VoiceSection
+              {shown("voice") && <><VoiceSection
                 onChange={updateConfig}
                 spokenSpeed={config.voice?.tts?.speed}
                 voiceModeOn={config.voice?.enabled === true}
@@ -1346,12 +1294,12 @@ export default function SettingsPage() {
                 <VoiceStyleSection value={config.voice.stylePrompt ?? ""} onChange={updateConfig} />
               )}
               {/* -- Voice mode: the sound cues -- */}
-              <VoiceModeSection cues={config.voice?.cues} onChange={updateConfig} />
+              <VoiceModeSection cues={config.voice?.cues} onChange={updateConfig} /></>}
 
               {/* Edits save themselves; reloading is how the operator throws one
                   away or picks up a hand edit. Quiet fill, in the shared grammar. */}
               <div
-                className="mb-7 flex justify-end"
+                className="mb-[var(--space-8)] flex justify-end"
               >
                 <Button variant="secondary" onClick={() => loadConfig()}>
                   <RotateCcw size={15} />
@@ -1359,12 +1307,12 @@ export default function SettingsPage() {
                 </Button>
               </div>
             </>
-          )}
+          ))}
 
-          <PluginsEntry />
-          <ResetSection resetAll={resetAll} />
-        </div>
-      </PageScaffold>
+          {/* The plugins list is a page of its own, framed here as the section. */}
+          {shown("plugins") && <InTab><PluginsSettingsPage /></InTab>}
+          {shown("reset") && <ResetSection resetAll={resetAll} />}
+      </SettingsFrame>
     </PageLayout>
   )
 }

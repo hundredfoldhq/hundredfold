@@ -30,7 +30,7 @@ function KeyField({ keyEnv, state }: { keyEnv: string | undefined; state: "set" 
     <Field name="Key">
       <span data-testid="key-var">
         {keyEnv}
-        {state && <span style={{ color: state === "set" ? "var(--system-green)" : "var(--system-orange)" }}> · {state}</span>}
+        {state && <span className={state === "set" ? "text-[var(--success-soft-foreground)]" : "text-[var(--warning-soft-foreground)]"}> · {state}</span>}
       </span>
     </Field>
   )
@@ -39,12 +39,12 @@ function KeyField({ keyEnv, state }: { keyEnv: string | undefined; state: "set" 
 function Row({ name, account, live }: { name: string; account: OpencodeAccountSettings; live: EngineLimitAccountSnapshot | undefined }) {
   const limits = usageLimitsText(account)
   return (
-    <div data-opencode-account={name} className="rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] p-[var(--space-2)] text-[length:var(--text-caption1)]">
+    <div data-opencode-account={name} className="rounded-[var(--radius-md)] bg-surface px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-caption1)]">
       <div className="flex items-baseline justify-between gap-[var(--space-3)]">
         <span className="min-w-0 truncate text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-primary)]">{account.label ?? name}</span>
         <span className="shrink-0 text-[var(--text-tertiary)]">{name}</span>
       </div>
-      <dl className="mt-[var(--space-1)] grid grid-cols-[max-content_1fr] gap-x-[var(--space-3)] gap-y-[2px] text-[var(--text-secondary)]">
+      <dl className="mt-[var(--space-1)] grid grid-cols-[max-content_1fr] gap-x-[var(--space-3)] gap-y-[var(--space-1)] text-[var(--text-secondary)]">
         <Field name="Provider">{account.provider ?? name}</Field>
         <Field name="Base">{account.base ?? "built-in"}</Field>
         <KeyField keyEnv={account.keyEnv} state={keyStateOf(account, live)} />
@@ -52,7 +52,7 @@ function Row({ name, account, live }: { name: string; account: OpencodeAccountSe
         {limits && <Field name="Limits">{limits}</Field>}
       </dl>
       {live?.problems?.map((problem, i) => (
-        <div key={`${i}-${problem}`} className="mt-[var(--space-1)] text-[var(--system-orange)]" data-testid="account-problem">{problem}</div>
+        <div key={`${i}-${problem}`} className="mt-[var(--space-1)] text-[var(--warning-soft-foreground)]" data-testid="account-problem">{problem}</div>
       ))}
     </div>
   )
@@ -65,7 +65,7 @@ export function OpencodeAccountsList({ accounts }: { accounts: [string, Opencode
   const { data } = useEngineLimits()
   const live = data?.accounts?.opencode ?? []
   return (
-    <div className="mt-[var(--space-2)] flex flex-col gap-[var(--space-1)]" data-testid="opencode-accounts">
+    <div className="flex flex-col gap-[var(--space-2)]" data-testid="opencode-accounts">
       <div className="text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-secondary)]">Accounts</div>
       {accounts.map(([name, account]) => (
         <Row key={name} name={name} account={account} live={live.find((l) => l.account === name) ?? live.find((l) => l.provider === (account.provider ?? name))} />

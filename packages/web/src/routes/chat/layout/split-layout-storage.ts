@@ -6,14 +6,21 @@ import {
   type LayoutNode,
   type SplitLayout,
 } from './split-layout'
-import { isMalformedTodoBoardTabId } from './tab-kind'
+import { isUnknownTabId } from '@/components/shell/tabs/registry'
 
 /** Its own key: the upstream working set keeps `hundredfold-chat-working-set`, which this layout also
- * writes (as its projection) so the two never disagree about membership. */
+ * writes (as its projection) so the two never disagree about membership.
+ *
+ * Format v2 is v1 plus `tabState` (each tab's inner state, by tab id); every v1 field keeps its meaning,
+ * so a v1 payload is read as v2 with no tab state. A build that only knows v1 discards a v2 payload: a
+ * downgrade loses the stored layout and nothing else. */
 export const SPLIT_LAYOUT_STORAGE_KEY = 'hundredfold-chat-split-layout'
 
+const LAYOUT_VERSION = 2
+const READABLE_VERSIONS: readonly unknown[] = [1, LAYOUT_VERSION]
+
 interface PersistedSplitLayout extends SplitLayout {
-  version: 1
+  version: typeof LAYOUT_VERSION
 }
 
 type LayoutStorage = Pick<Storage, 'getItem' | 'setItem'>
@@ -31,7 +38,7 @@ function reviveGroup(value: Record<string, unknown>, id: string, seenSessions: S
   const tabs: string[] = []
   for (const tab of Array.isArray(value.tabs) ? value.tabs : []) {
     const sessionId = typeof tab === 'string' ? tab.trim() : ''
-    if (!sessionId || seenSessions.has(sessionId) || isMalformedTodoBoardTabId(sessionId)) continue
+    if (!sessionId || seenSessions.has(sessionId) || isUnknownTabId(sessionId)) continue
     seenSessions.add(sessionId)
     tabs.push(sessionId)
   }
@@ -76,15 +83,19 @@ function maxIdSuffix(node: LayoutNode | null): number {
 }
 
 export function serializeSplitLayout(layout: SplitLayout): string {
-  const persisted: PersistedSplitLayout = { version: 1, ...layout }
+  const persisted: PersistedSplitLayout = { version: LAYOUT_VERSION, ...layout }
   return JSON.stringify(persisted)
+}
+
+function revivePinned(value: unknown): string[] {
+  return Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === 'string' && id !== ''))] : []
 }
 
 export function restoreSplitLayout(raw: string | null): SplitLayout {
   if (!raw) return emptySplitLayout()
   try {
     const parsed: unknown = JSON.parse(raw)
-    if (!isRecord(parsed) || parsed.version !== 1) return emptySplitLayout()
+    if (!isRecord(parsed) || !READABLE_VERSIONS.includes(parsed.version)) return emptySplitLayout()
     const root = reviveNode(parsed.root, new Set(), new Set())
     const layout: SplitLayout = {
       root,
@@ -94,12 +105,14 @@ export function restoreSplitLayout(raw: string | null): SplitLayout {
         ? parsed.focusHistory.filter((id): id is string => typeof id === 'string')
         : [],
       // Ids the revived tree does not hold are dropped by normalizeLayout.
-      pinned: Array.isArray(parsed.pinned) ? [...new Set(parsed.pinned.filter((id): id is string => typeof id === 'string' && id !== ''))] : [],
+      pinned: revivePinned(parsed.pinned),
       // Never below what the tree already uses, or a new group could reuse a live id.
       nextId: Math.max(
         typeof parsed.nextId === 'number' && Number.isInteger(parsed.nextId) ? parsed.nextId : 1,
         maxIdSuffix(root) + 1,
       ),
+      // Entries of tabs the revived tree does not hold are dropped by normalizeLayout.
+      tabState: isRecord(parsed.tabState) ? { ...parsed.tabState } : {},
     }
     return normalizeLayout(layout)
   } catch {

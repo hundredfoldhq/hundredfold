@@ -18,13 +18,13 @@ function ModeOptions({ local, onPick }: { local: SessionFallbackView; onPick: (m
           key={o.mode}
           value={o.mode}
           onSelect={(e) => e.preventDefault()}
-          className="items-start justify-between gap-2 rounded-[9px] py-1.5 pl-2 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)] data-[selected]:text-[var(--text-primary)] [&>span:first-child]:hidden"
+          className="items-start justify-between gap-2 rounded-[var(--radius-sm)] py-1.5 pl-2 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)] data-[selected]:text-[var(--text-primary)] [&>span:first-child]:hidden"
         >
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="font-[var(--weight-semibold)]">
               {o.title}
               {o.mode === local.mode && local.modeSource === 'default' && (
-                <span className="ml-1 font-normal text-[var(--text-quaternary)]">(default)</span>
+                <span className="ml-1 font-normal text-[var(--text-tertiary)]">(default)</span>
               )}
             </span>
             <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{o.description}</span>
@@ -43,15 +43,15 @@ function TargetRows({ local, onChooseModel, onUseConfig }: { local: SessionFallb
       <DropdownMenuSeparator className="bg-[var(--separator)]" />
       <DropdownMenuItem
         onSelect={(e) => { e.preventDefault(); onChooseModel() }}
-        className="gap-2 rounded-[9px] py-1.5 pl-2 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]"
+        className="gap-2 rounded-[var(--radius-sm)] py-1.5 pl-2 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]"
       >
         <span className="flex-1">Choose fallback model…</span>
-        <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-[var(--text-quaternary)]" />
+        <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-[var(--text-tertiary)]" />
       </DropdownMenuItem>
       {hasOwnTarget(local) && (
         <DropdownMenuItem
           onSelect={(e) => { e.preventDefault(); onUseConfig() }}
-          className="rounded-[9px] py-1.5 px-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]"
+          className="rounded-[var(--radius-sm)] py-1.5 px-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]"
         >
           Use config fallback
         </DropdownMenuItem>

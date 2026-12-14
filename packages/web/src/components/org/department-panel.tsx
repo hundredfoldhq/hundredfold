@@ -11,8 +11,8 @@ import { departmentTitle } from "@/routes/todos/board/board-switcher"
  * The YAML is the source of truth and the panel names the file to edit. The one thing
  * it changes itself is the scope, which the gateway writes back into that file. */
 
-const CARD = "rounded-[var(--radius-lg,16px)] border border-[var(--separator)] bg-[var(--material-regular)] p-[var(--space-5)]"
-const LABEL = "m-0 mb-[var(--space-2)] text-[length:var(--text-caption2)] font-[var(--weight-semibold)] uppercase tracking-[var(--tracking-wide)] text-[var(--text-tertiary)]"
+/** A section's heading: sentence case, the panel's own words, never an eyebrow. */
+const LABEL = "m-0 mb-[var(--space-2)] text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]"
 const MUTED = "m-0 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]"
 const MONO = "font-[family-name:var(--font-mono)]"
 
@@ -41,9 +41,9 @@ function PathList({ items, empty }: { items: string[]; empty: string }) {
 function Chips({ items, empty }: { items: string[]; empty: string }) {
   if (items.length === 0) return <p className={MUTED}>{empty}</p>
   return (
-    <div className="flex flex-wrap gap-1.5">
+    <div className="flex flex-wrap gap-[var(--space-2)]">
       {items.map((item) => (
-        <span key={item} className={`${MONO} rounded-full bg-[var(--fill-tertiary)] px-2.5 py-0.5 text-[length:var(--text-caption1)] text-[var(--text-secondary)]`}>
+        <span key={item} className={`${MONO} rounded-full bg-surface-secondary px-[var(--space-2)] text-[length:var(--text-caption1)] leading-6 text-[var(--text-secondary)]`}>
           {item}
         </span>
       ))}
@@ -83,8 +83,7 @@ function RefusedNotice({ error, scope }: { error: string; scope: DepartmentScope
     <div
       role="alert"
       data-testid="department-definition-error"
-      className="rounded-[var(--radius-md,12px)] px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-caption1)] text-[var(--system-red)]"
-      style={{ background: "color-mix(in srgb, var(--system-red) 10%, transparent)", border: "1px solid color-mix(in srgb, var(--system-red) 30%, transparent)" }}
+      className="rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-caption1)] text-danger-soft-foreground"
     >
       <strong className="font-[var(--weight-semibold)]">department.yaml was refused:</strong> {error}.{" "}
       The department stays {SCOPE_TEXT[scope].name.toLowerCase()} until the file is fixed.
@@ -132,14 +131,14 @@ function YamlHint({ slug, file }: { slug: string; file: string | null }) {
 
 function Header({ department }: { department: DepartmentDefinitionWire }) {
   return (
-    <div className={CARD}>
+    <div>
       <div className="flex flex-wrap items-center gap-x-[var(--space-3)] gap-y-1">
-        <h2 className="m-0 text-[length:var(--text-title2)] font-[var(--weight-bold)] tracking-[var(--tracking-tight)] text-[var(--text-primary)]">
+        <h2 className="m-0 text-[length:var(--text-title3)] font-[var(--weight-semibold)] tracking-[var(--tracking-tight)] text-[var(--text-primary)]">
           {department.displayName ?? departmentTitle(department.slug)}
         </h2>
         <DepartmentScopeBadge scope={department.scope} />
       </div>
-      <p className={`${MUTED} mt-[2px] ${MONO}`}>
+      <p className={`${MUTED} ${MONO}`}>
         {department.slug}
         {department.prefix ? ` · ${department.prefix}` : ""}
       </p>
@@ -167,7 +166,7 @@ function Members({ members, onSelect }: { members: string[]; onSelect: (name: st
       {members.length === 0 ? (
         <p className={MUTED}>No employees.</p>
       ) : (
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-[var(--space-2)]">
           {members.map((name) => (
             <Button key={name} type="button" variant="outline" size="xs" onClick={() => onSelect(name)} className={`${MONO} max-w-full rounded-full`}>
               {name}

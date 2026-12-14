@@ -1,5 +1,6 @@
 import { ArrowUpRight, Calendar, CalendarClock, LoaderCircle, Send, UserRound } from "@/components/ui/icon"
-import type { DepartmentSummaryWire, Employee, LinkedSessionWire, WorkItemDetailWire } from "@/lib/api"
+import type { Employee, LinkedSessionWire, WorkItemDetailWire } from "@/lib/api"
+import type { DepartmentRowWire } from "@/lib/department-api"
 import { useOpenSession } from "@/components/chat/file-open-context"
 import { STATUS_LABEL, priorityLabel } from "@/lib/todos"
 import { EmployeeAvatar, OPERATOR_DEFAULT_EMOJI } from "@/components/ui/employee-avatar"
@@ -8,11 +9,9 @@ import { StopCauseLead } from "../board/stop-cause"
 import { sessionIdFromActor, type SessionTreeWire } from "@/lib/session-tree-api"
 import { isSessionWaiting, SESSION_WAITING_COLOR } from "@/lib/session-waiting"
 import { SessionRef } from "./session-ref"
-import { TodoDetachProvider } from "./todo-detach"
 import { DetachedHolderLine } from "./dispatch-holder"
-import { SessionTreePanel } from "./session-tree"
 import { LabelChip, RemoveButton } from "./label-chip"
-import { RailKicker, RailRow, RailPriorityBars, formatDueLong } from "./rail-rows"
+import { DepartmentPrefix, RailKicker, RailRow, RailPriorityBars, departmentTitleOf, formatDueLong } from "./rail-rows"
 import { AutoStartRow } from "./auto-start-row"
 import { SprintRailRow } from "../sprints/sprint-rail-row"
 import { ParentRailRow } from "./parent-rail-row"
@@ -26,7 +25,13 @@ import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
  * whitespace is the design. Rows are flat at rest; interactive rows wash on
  * hover and grow a trailing chevron (120ms) — the whole row is the click
  * target, and while its popover is open the row keeps the wash (anchored
- * state, polish law 1). Rail rhythm: top pad 8, group gap 32 (law 10). */
+ * state, polish law 1). Rail rhythm: top pad 8, group gap 32 (law 10).
+ *
+ * Properties only (spec 014 FR-043): status, people, priority, labels, Dispatch
+ * (who holds it, Open / Detach, Auto-start), Schedule (start and due dates),
+ * details and spend. Nothing that has its own tab on the page repeats here:
+ * the session tree is the Sessions tab, attachments are Files, sub-tasks are
+ * Sub-tasks, and comments and history are Comments and Activity. */
 
 
 export interface RailPickers {
@@ -56,7 +61,7 @@ export function PropsRail({
 }: {
   detail: WorkItemDetailWire
   byName: Map<string, Employee>
-  departments: DepartmentSummaryWire[] | undefined
+  departments: DepartmentRowWire[] | undefined
   rowFor?: RailPickers["rowFor"]
   railSession?: LinkedSessionWire
   /** The assignee's session idle between turns on an executing Todo: Dispatch would be refused, so the rail offers to resume it. */
@@ -70,7 +75,7 @@ export function PropsRail({
   const item = detail.workItem
   const labels = detail.labels ?? []
   const dept = item.department ? departments?.find((d) => d.slug === item.department) : undefined
-  const deptTitle = item.department ? item.department.charAt(0).toUpperCase() + item.department.slice(1) : "No department"
+  const deptTitle = item.department ? departmentTitleOf(dept, item.department) : "No department"
   const createdBySession = sessionIdFromActor(item.createdBy)
   const viewer = useViewer()
   const createdByLabel = !item.createdBy || item.createdBy === "operator"
@@ -82,6 +87,9 @@ export function PropsRail({
   const holderId = dispatch && !dispatch.allowed ? dispatch.sessionId : undefined
   const railSessionLive = LIVE_RAIL_STATES.has(railSession?.status ?? "")
   const railSessionWaiting = isSessionWaiting(railSession?.status)
+
+  const showHolder = !!railSession && railSession.id !== holderId
+  const showDispatch = showHolder || (!!dispatch && !dispatch.allowed) || (!!dispatch?.allowed && !!onDispatch) || operatorControls
 
   const pick = (row: Parameters<NonNullable<RailPickers["rowFor"]>>[0]) => rowFor?.(row)
 
@@ -97,12 +105,11 @@ export function PropsRail({
   const duePick = pick("due")
 
   return (
-    <TodoDetachProvider todoId={item.id}>
-    <aside data-testid="task-props-rail" className="relative pt-2">
+    <aside data-testid="task-props-rail" className="relative rounded-[var(--radius-lg)] bg-surface-secondary p-4">
       <RailKicker>Properties</RailKicker>
       <div className="relative">
         <RailRow testId="rail-status" label="Status" onOpen={statusPick?.onOpen} open={statusPick?.open}>
-          <StatusCircle status={item.status} size={18} />
+          <StatusCircle status={item.status} size={18} decorative />
           {STATUS_LABEL[item.status]}
         </RailRow>
         {statusPick?.picker}
@@ -110,7 +117,7 @@ export function PropsRail({
         {item.status === "blocked" && (
           <StopCauseLead
             item={{ id: item.id, parkedUntil: detail.parkedUntil, unblockHint: detail.unblockHint, waitingOn: detail.waitingOn }}
-            className="mb-1 ml-[27px]"
+            className="mb-1 ml-[26px]"
             wrapHint
           />
         )}
@@ -165,58 +172,6 @@ export function PropsRail({
         )}
         {personPick?.picker}
       </div>
-      {railSession && railSession.id !== holderId && (
-        <button
-          type="button"
-          data-testid="rail-dispatch-session"
-          data-session-id={railSession.id}
-          onClick={() => openSession(railSession.id)}
-          className="focus-outline group/dispatch relative -mx-2.5 flex min-h-[34px] w-[calc(100%+20px)] items-center gap-[9px] rounded-[9px] px-2.5 text-left text-[13.5px] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--fill-quaternary)]"
-        >
-          {/* The pulse says "working", so it is spent only on a session that is:
-              the rail now offers a finished attempt too, and a finished attempt
-              that pretends to be live is worse than no chip at all. */}
-          <span
-            className={`size-1.5 flex-none rounded-full ${
-              railSessionWaiting
-                ? ""
-                : railSessionLive
-                  ? "bg-[var(--system-blue)] motion-safe:animate-[hundredfold-pulse_1.4s_ease-in-out_infinite]"
-                  : "bg-[var(--fill-primary)]"
-            }`}
-            style={railSessionWaiting ? { background: SESSION_WAITING_COLOR } : undefined}
-            aria-hidden
-          />
-          <span className="min-w-0 truncate">
-            {railSession.employee ? displayNameOf(railSession.employee, byName) : "A session"}{" "}
-            <span className="font-normal text-[var(--text-tertiary)]">
-              {railSessionWaiting ? "waiting" : railSessionLive ? "working" : "worked this"}
-            </span>
-          </span>
-          <ArrowUpRight size={12} aria-hidden className="ml-auto text-[var(--text-quaternary)] opacity-0 transition-opacity group-hover/dispatch:opacity-100" />
-        </button>
-      )}
-      {dispatch && !dispatch.allowed && <DetachedHolderLine dispatch={dispatch} tree={sessionTree} byName={byName} resumeId={idleSession?.id} />}
-      {dispatch?.allowed && onDispatch && (
-        <button
-          type="button"
-          data-testid="rail-dispatch"
-          disabled={dispatchPending}
-          onClick={onDispatch}
-          className="focus-outline relative -mx-2.5 flex min-h-[34px] w-[calc(100%+20px)] items-center gap-[9px] rounded-[9px] px-2.5 text-left text-[13.5px] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--fill-quaternary)] disabled:cursor-wait disabled:text-[var(--text-tertiary)]"
-        >
-          {dispatchPending ? <LoaderCircle size={14} aria-hidden className="animate-spin text-[var(--text-tertiary)]" /> : <Send size={14} aria-hidden className="text-[var(--text-tertiary)]" />}
-          {dispatchPending ? "Starting Dispatcher…" : "Dispatch"}
-        </button>
-      )}
-
-      {operatorControls && <AutoStartRow detail={detail} />}
-
-      {sessionTree && (sessionTree.roots.length > 0 || (sessionTree.detached?.length ?? 0) > 0) && (
-        <div className="mt-2">
-          <SessionTreePanel tree={sessionTree} byName={byName} todoId={item.id} />
-        </div>
-      )}
 
       {(operatorControls || labels.length > 0) && <RailKicker later>Labels</RailKicker>}
       {(operatorControls || labels.length > 0) && <div className="relative">
@@ -239,43 +194,93 @@ export function PropsRail({
         {labelsPick?.picker}
       </div>}
 
+      {/* Dispatch: who holds the Todo now, Open / Detach, or the button that starts it; and whether the board walk may. */}
+      {showDispatch && <RailKicker later>Dispatch</RailKicker>}
+      <div data-testid="rail-dispatch-group">
+        {showHolder && railSession && (
+          <button
+            type="button"
+            data-testid="rail-dispatch-session"
+            data-session-id={railSession.id}
+            onClick={() => openSession(railSession.id)}
+            className="focus-outline group/dispatch relative -mx-2 flex min-h-[34px] w-[calc(100%+16px)] items-center gap-2 rounded-[var(--radius-sm)] px-2 text-left text-[length:var(--text-subheadline)] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--fill-quaternary)]"
+          >
+            {/* The pulse says "working", so it is spent only on a session that is:
+                the rail now offers a finished attempt too, and a finished attempt
+                that pretends to be live is worse than no chip at all. */}
+            <span
+              className={`size-1.5 flex-none rounded-full ${
+                railSessionWaiting
+                  ? ""
+                  : railSessionLive
+                    ? "bg-[var(--system-blue)] motion-safe:animate-[hundredfold-pulse_1.4s_ease-in-out_infinite]"
+                    : "bg-[var(--fill-primary)]"
+              }`}
+              style={railSessionWaiting ? { background: SESSION_WAITING_COLOR } : undefined}
+              aria-hidden
+            />
+            <span className="min-w-0 truncate">
+              {railSession.employee ? displayNameOf(railSession.employee, byName) : "A session"}{" "}
+              <span className="font-normal text-[var(--text-tertiary)]">
+                {railSessionWaiting ? "waiting" : railSessionLive ? "working" : "worked this"}
+              </span>
+            </span>
+            <ArrowUpRight size={12} aria-hidden className="ml-auto text-[var(--text-quaternary)] opacity-0 transition-opacity group-hover/dispatch:opacity-100" />
+          </button>
+        )}
+        {dispatch && !dispatch.allowed && <DetachedHolderLine dispatch={dispatch} tree={sessionTree} byName={byName} resumeId={idleSession?.id} />}
+        {dispatch?.allowed && onDispatch && (
+          <button
+            type="button"
+            data-testid="rail-dispatch"
+            disabled={dispatchPending}
+            onClick={onDispatch}
+            className="focus-outline relative -mx-2 flex min-h-[34px] w-[calc(100%+16px)] items-center gap-2 rounded-[var(--radius-sm)] px-2 text-left text-[length:var(--text-subheadline)] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--fill-quaternary)] disabled:cursor-wait disabled:text-[var(--text-tertiary)]"
+          >
+            {dispatchPending ? <LoaderCircle size={14} aria-hidden className="animate-spin text-[var(--text-tertiary)]" /> : <Send size={14} aria-hidden className="text-[var(--text-tertiary)]" />}
+            {dispatchPending ? "Starting Dispatcher…" : "Dispatch"}
+          </button>
+        )}
+
+        {operatorControls && <AutoStartRow detail={detail} />}
+      </div>
+
+      <RailKicker later>Schedule</RailKicker>
+      <div data-testid="rail-schedule">
+        <div className="relative">
+          <RailRow quiet testId="rail-start" label="Start date" onOpen={startPick?.onOpen} open={startPick?.open}>
+            <CalendarClock size={14} aria-hidden className="flex-none text-[var(--text-quaternary)]" />
+            {item.startAt ? (
+              <span>Starts {formatDueLong(item.startAt)}</span>
+            ) : (
+              <span className="text-[var(--text-tertiary)]">No start date</span>
+            )}
+          </RailRow>
+          {startPick?.picker}
+        </div>
+        <div className="relative">
+          <RailRow quiet testId="rail-due" label="Due date" onOpen={duePick?.onOpen} open={duePick?.open}>
+            <Calendar size={14} aria-hidden className="flex-none text-[var(--text-quaternary)]" />
+            {item.dueAt ? (
+              <span className={overdue ? "text-[var(--system-red)]" : undefined}>Due {formatDueLong(item.dueAt)}</span>
+            ) : (
+              <span className="text-[var(--text-tertiary)]">No due date</span>
+            )}
+          </RailRow>
+          {duePick?.picker}
+        </div>
+      </div>
+
       <RailKicker later>Details</RailKicker>
       <div className="relative">
         <RailRow quiet testId="rail-department" label="Department" onOpen={deptPick?.onOpen} open={deptPick?.open}>
-          <span
-            className="w-4 text-center text-[11px] font-normal text-[var(--text-quaternary)]"
-            style={{ fontFamily: "var(--font-code)", letterSpacing: ".04em" }}
-          >
-            {dept?.prefix ?? "—"}
-          </span>
-          {deptTitle}
+          <DepartmentPrefix prefix={dept?.prefix} />
+          <span className="min-w-0 truncate">{deptTitle}</span>
         </RailRow>
         {deptPick?.picker}
       </div>
       {operatorControls && <ParentRailRow key={item.id} detail={detail} />}
       {operatorControls && <SprintRailRow detail={detail} editable={!!rowFor} />}
-      <div className="relative">
-        <RailRow quiet testId="rail-start" label="Start date" onOpen={startPick?.onOpen} open={startPick?.open}>
-          <CalendarClock size={14} aria-hidden className="flex-none text-[var(--text-quaternary)]" />
-          {item.startAt ? (
-            <span>Starts {formatDueLong(item.startAt)}</span>
-          ) : (
-            <span className="text-[var(--text-tertiary)]">No start date</span>
-          )}
-        </RailRow>
-        {startPick?.picker}
-      </div>
-      <div className="relative">
-        <RailRow quiet testId="rail-due" label="Due date" onOpen={duePick?.onOpen} open={duePick?.open}>
-          <Calendar size={14} aria-hidden className="flex-none text-[var(--text-quaternary)]" />
-          {item.dueAt ? (
-            <span className={overdue ? "text-[var(--system-red)]" : undefined}>Due {formatDueLong(item.dueAt)}</span>
-          ) : (
-            <span className="text-[var(--text-tertiary)]">No due date</span>
-          )}
-        </RailRow>
-        {duePick?.picker}
-      </div>
       <RailRow quiet testId="rail-created-by">
         <UserRound size={14} aria-hidden className="flex-none text-[var(--text-quaternary)]" />
         {createdBySession ? <SessionRef sessionId={createdBySession} byName={byName} />
@@ -302,6 +307,5 @@ export function PropsRail({
         )}
       </RailRow>}
     </aside>
-    </TodoDetachProvider>
   )
 }

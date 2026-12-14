@@ -226,6 +226,12 @@ describe("attachments", () => {
     const crossed = await h.as(viewer, "GET", `/api/member/todos/${rootId}/attachments/${other.id}`);
     expect(crossed.status).toBe(404);
     expect(crossed.text).not.toContain("secret");
+    // HEAD answers the same headers with no body, and the same 404s.
+    const head = await h.as(viewer, "HEAD", `/api/member/todos/${rootId}/attachments/${mine.id}`);
+    expect(head.status).toBe(200);
+    expect(head.text).toBe("");
+    expect((await h.as(viewer, "HEAD", `/api/member/todos/${rootId}/attachments/${other.id}`)).status).toBe(404);
+    expect((await h.as(viewer, "HEAD", `/api/member/todos/${otherBoardId}/attachments/${other.id}`)).status).toBe(404);
     // And an attachment of an unheld Todo through its own Todo is as unknown as the Todo.
     expect((await h.as(viewer, "GET", `/api/member/todos/${otherBoardId}/attachments/${other.id}`)).status).toBe(404);
     void fs;

@@ -81,6 +81,7 @@ import { cleanupMcpConfigFile, sweepOrphanMcpConfigFiles } from "../mcp/resolver
 import { startStatusReconciler } from "./status-reconciler.js";
 import { webTurnSurface } from "./web-session-dispatch.js";
 import { startSessionSchedulers } from "./session-schedulers.js";
+import { startTodoDoneArchive, todoArchiveEnv } from "./todo-done-archive.js";
 import { armHundredfoldAttachGate } from "../mcp/attachment.js";
 import { createUnclaimedStopSync } from "./external-turns.js";
 import { pickEncoding, isCompressibleExt, compressBuffer, compressStream, type Encoding } from "./compress.js";
@@ -645,6 +646,8 @@ export async function startGateway(
     gatewayPort: () => port,
     // Read live, like `remote`: whether a local session asks Claude Code for readable thinking.
     thinkingSummaries: () => currentConfig.engines.claude.thinkingSummaries !== false,
+    // Read live too: whether Claude Code's own subagent tools are offered.
+    disableSubagents: () => currentConfig.engines.claude.disableSubagents !== false,
   });
 
   // Codex has two modes: headless `codex exec --json` for chat/default work
@@ -695,6 +698,7 @@ export async function startGateway(
     limits: () => currentConfig.engines.opencode?.server,
     bin: () => currentConfig.engines.opencode?.bin,
     disableFff: () => currentConfig.engines.opencode?.disableFff !== false,
+    disableSubagents: () => currentConfig.engines.opencode?.disableSubagents !== false,
     commandTimeoutMs: () => resolveCommandTimeoutMs(currentConfig.engines.opencode),
     accounts: opencodeAccountsReaderFor(() => currentConfig),
   });
@@ -705,6 +709,7 @@ export async function startGateway(
     gatewayPort: () => port,
     mode: () => opencodeMode(currentConfig.engines.opencode),
     disableFff: () => currentConfig.engines.opencode?.disableFff !== false,
+    disableSubagents: () => currentConfig.engines.opencode?.disableSubagents !== false,
     commandTimeoutMs: () => resolveCommandTimeoutMs(currentConfig.engines.opencode),
     // The declared accounts, staged as provider blocks on every launch path.
     accounts: opencodeAccountsReaderFor(() => currentConfig),
@@ -716,6 +721,7 @@ export async function startGateway(
     mode: () => opencodeMode(currentConfig.engines.opencode),
     bin: () => currentConfig.engines.opencode?.bin,
     disableFff: () => currentConfig.engines.opencode?.disableFff !== false,
+    disableSubagents: () => currentConfig.engines.opencode?.disableSubagents !== false,
     accounts: opencodeAccountsReaderFor(() => currentConfig),
     // The MCP set a turn of this session would get, so a server the terminal
     // starts is the one the next turn reuses rather than replaces.
@@ -1029,6 +1035,8 @@ export async function startGateway(
     hasQueuedTurn: (id) => listPendingQueueItemIdsForSession(id).some((itemId) => sessionManager.getQueue().hasInFlightItem(itemId)),
   });
   const stopSessionSchedulers = startSessionSchedulers();
+  // A done top-level Todo's session tree is archived, now or once each busy session settles.
+  const stopTodoDoneArchive = startTodoDoneArchive(todoArchiveEnv(emit, sessionManager.getQueue()));
 
   // Todos ledger truth-keeping: derive status from linked-session evidence so a mid-process settle lands without a boot (GRS-021a), and resume a Todo parked on a provider window that has since reopened.
   const stopWorkItemReconciler = startWorkItemReconciler();
@@ -1349,7 +1357,7 @@ export async function startGateway(
     shuttingDown = true;
 
     // Stop the periodic sweeps before we start marking sessions interrupted below — a mid-shutdown sweep must not race the teardown.
-    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers();
+    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopTodoDoneArchive();
     backgroundRefreshes.stop(); stopCommentRouting(); stopBoardHooks();
 
     // Stop caffeinate

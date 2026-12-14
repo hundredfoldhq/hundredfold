@@ -1,7 +1,10 @@
-import { useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { FileText } from "@/components/ui/icon"
 import { ImageLightbox, type ImageLightboxItem } from "@/components/ui/image-lightbox"
+import { useOpenGatewayFile } from "@/components/chat/file-open-context"
 import { api } from "@/lib/api"
+import { gatewayFileRef } from "@/lib/gateway-file"
+import { useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
 import { parseAttachmentRef, splitAttachmentRefs, type AttachmentRef } from "@/lib/attachment-ref"
 import { isImageMime } from "@/routes/todos/task-page/attachment-preview"
 
@@ -21,9 +24,17 @@ function kindLabel(mime: string): string {
 
 /** A ref we could not render as an image: wrong kind, or bytes that are gone. */
 function AttachmentRefRow({ attachment }: { attachment: AttachmentRef }) {
+  const openFile = useOpenGatewayFile()
+  const href = api.workItemAttachmentUrl(attachment.workItemId, attachment.attachmentId)
   return (
     <a
-      href={api.workItemAttachmentUrl(attachment.workItemId, attachment.attachmentId)}
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={(event) => {
+        const file = gatewayFileRef(href, `${kindLabel(attachment.mime)} ${attachment.attachmentId}`)
+        if (file) openFile(file, event)
+      }}
       data-testid={`attachment-ref-file-${attachment.attachmentId}`}
       className="focus-outline inline-flex min-h-[34px] max-w-full items-center gap-2 rounded-[10px] bg-[var(--fill-tertiary)] px-2.5 text-[13px] text-[var(--text-secondary)] no-underline outline-none transition-colors hover:bg-[var(--fill-secondary)]"
     >
@@ -46,6 +57,12 @@ function AttachmentRefThumbnail({
   onFail: () => void
 }) {
   const url = api.workItemAttachmentUrl(attachment.workItemId, attachment.attachmentId)
+  const thumb = useGatewayMediaSrc(`${url}?thumb=1`)
+  const reportFailure = useRef(onFail)
+  reportFailure.current = onFail
+  useEffect(() => {
+    if (thumb.failed) reportFailure.current()
+  }, [thumb.failed])
   return (
     <button
       type="button"
@@ -55,7 +72,7 @@ function AttachmentRefThumbnail({
       className="focus-outline grid min-h-[34px] min-w-[34px] place-items-center overflow-hidden rounded-[12px] bg-[var(--fill-tertiary)] outline-none transition-colors hover:bg-[var(--fill-secondary)]"
     >
       <img
-        src={`${url}?thumb=1`}
+        src={thumb.src}
         alt=""
         loading="lazy"
         decoding="async"

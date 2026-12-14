@@ -190,6 +190,9 @@ describe('the routed multi-pane surface', () => {
   })
 
   it('opens New chat as a tab of the focused pane, folding nothing, and commits it to its chat in place', async () => {
+    // A window that holds six panes at the 360px minimum (plan D11).
+    window.innerWidth = 1920
+    window.innerHeight = 1080
     sessionIds.splice(0, sessionIds.length, 'a', 'b', 'c', 'd', 'f', 'g')
     seedWorkingSet()
     renderRoute()

@@ -1,6 +1,5 @@
 import { parseSelectedSession } from '@/components/chat/chat-route-helpers'
 import { focusedGroup, groupsOf, openDocTab, paneSessionForTab, workingSetFromLayout, type SplitLayout } from './split-layout'
-import { openPinnedDocTab } from './pinned-tabs'
 import { loadSplitLayout } from './split-layout-storage'
 import { isChatTabId, isTodosTabId, TODOS_TAB_ID, todoBoardTabId } from './tab-kind'
 
@@ -31,11 +30,20 @@ export function routeChatForTodosOpen(layout: SplitLayout): string | null {
   return routeChatFor(openDocTab(layout, null, TODOS_TAB_ID), TODOS_TAB_ID)
 }
 
-/** The same for a Todo's sub-board pinned as a tab: a board tab is no chat's, so a route left on no chat has the
+/**
+ * Opens a Todo's sub-board as a tab (or shows it where it is open): beside the focused tab, or in a pane of its own on a
+ * layout with none. It is not pinned, so it joins its Todo's run in the strip (plan D14: pinned tabs never join one), and
+ * it is no preview tab. Like the Todos board it belongs to no chat (pinned-order.ts isStandaloneTab), so it stays when the
+ * chat beside it closes and keeps the layout open on its own.
+ */
+export function openTodoBoardTab(layout: SplitLayout, todoId: string): SplitLayout {
+  return openDocTab(layout, null, todoBoardTabId(todoId))
+}
+
+/** The same for a Todo's sub-board opened as a tab: a board tab is no chat's, so a route left on no chat has the
  * page draw its composer over the tab until it is moved to the chat the layout keeps beside it. */
 export function routeChatForTodoBoardOpen(layout: SplitLayout, todoId: string): string | null {
-  const tabId = todoBoardTabId(todoId)
-  return routeChatFor(openPinnedDocTab(layout, tabId), tabId)
+  return routeChatFor(openTodoBoardTab(layout, todoId), todoBoardTabId(todoId))
 }
 
 function routeChatFor(next: SplitLayout, tabId: string): string | null {

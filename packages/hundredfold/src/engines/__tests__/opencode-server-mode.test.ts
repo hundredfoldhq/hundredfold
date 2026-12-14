@@ -106,6 +106,7 @@ beforeEach(() => {
   delete process.env.FAKE_OPENCODE_VERSION;
   delete process.env.FAKE_OPENCODE_SERVE_LOG;
   delete process.env.FAKE_OPENCODE_ENV_LOG;
+  delete process.env.FAKE_OPENCODE_CONFIG_LOG;
   delete process.env.FAKE_OPENCODE_CREATE_DELAY_MS;
   delete process.env.FAKE_OPENCODE_HISTORY_DELAY_MS;
   delete process.env.FAKE_OPENCODE_PATCH_FAIL;
@@ -1156,6 +1157,49 @@ describe("OPENCODE_DISABLE_FFF on a spawned opencode", { timeout: 20_000 }, () =
       h.engine.killAll();
       await h.pool.stopAll();
     }
+  });
+});
+
+describe("OPENCODE_CONFIG_CONTENT (the subagent deny) on a spawned opencode", { timeout: 20_000 }, () => {
+  const log = () => path.join(HUNDREDFOLD_HOME, "config-env.log");
+  const seen = () => (fs.existsSync(log()) ? fs.readFileSync(log(), "utf8").split("\n").filter(Boolean) : []);
+  const DENY = `{"permission":{"subagent":"deny","task":"deny"}}`;
+
+  beforeEach(() => {
+    fs.rmSync(log(), { force: true });
+    process.env.FAKE_OPENCODE_CONFIG_LOG = log();
+    vi.stubEnv("OPENCODE_CONFIG_CONTENT", undefined);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  const harnessWith = (disableSubagents: () => boolean): Harness => {
+    const lifecycle = new PtyLifecycleManager({ maxLivePtys: 8, enforceLocalCap: false });
+    const pool = new OpencodeServerPool(lifecycle, { limits: () => ({}), bin: () => FAKE, disableSubagents });
+    const engine = new OpencodeEngine({ mode: () => "server", servers: pool, disableSubagents });
+    return { pool, engine } as unknown as Harness;
+  };
+
+  it("a server and a run turn carry the deny by default", async () => {
+    const h = harness();
+    await h.engine.run(runOpts());
+    h.setMode("run");
+    await h.engine.run(runOpts({ sessionId: "sess-2" }));
+    expect(seen().sort()).toEqual([`run ${DENY}`, `serve ${DENY}`]);
+  });
+
+  it("a warm server started the other way is replaced when the setting changes, and neither carries it when off", async () => {
+    let deny = false;
+    const h = harnessWith(() => deny);
+    await h.engine.run(runOpts());
+    expect(seen()).toEqual(["serve "]);
+    const before = h.pool.get("sess-1");
+
+    deny = true;
+    await h.engine.run(runOpts());
+    expect(h.pool.get("sess-1")).not.toBe(before);
+    expect(seen().at(-1)).toBe(`serve ${DENY}`);
+    h.engine.killAll();
+    await h.pool.stopAll();
   });
 });
 

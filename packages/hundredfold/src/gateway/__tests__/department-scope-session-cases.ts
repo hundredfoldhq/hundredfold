@@ -118,6 +118,7 @@ export const SESSION_CASES: Record<string, CaseBuilder> = {
   "GET /api/sessions/:id/tool-details/:toolId": onSession("GET", "/tool-details/toolu_0123456789", "open"),
   "GET /api/sessions/:id/context": context,
   "GET /api/sessions/:id/context-usage": onSession("GET", "/context-usage", 200),
+  "GET /api/sessions/:id/inspector": onSession("GET", "/inspector", 200),
   "POST /api/sessions/:id/stop": stop,
   "POST /api/sessions/:id/compact": compact,
   "POST /api/sessions/:id/detach": detachRow("detach"),

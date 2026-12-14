@@ -36,6 +36,8 @@ export function resolveMcpServers(
   engine?: string,
   /** The name the instance registers the built-in server under (mcp/builtin-name.ts). */
   builtin: string = NAMES.codename,
+  /** Where a configuration warning goes; a reader that only shows the set (the chat inspector) passes a no-op. */
+  warn: (message: string) => void = (message) => logger.warn(message),
 ): ResolvedMcpConfig {
   const servers: Record<string, McpServerConfig> = {};
   const hundredfoldDecision = decideHundredfoldAttachment({ globalMcp, employee, engine });
@@ -49,7 +51,7 @@ export function resolveMcpServers(
   }
 
   // Build the full set of available MCP servers from global config
-  const available = buildAvailableServers(globalMcp, hundredfoldDecision.attach ? builtin : undefined);
+  const available = buildAvailableServers(globalMcp, hundredfoldDecision.attach ? builtin : undefined, warn);
 
   // Determine which servers this employee gets
   const employeeMcp = employee?.mcp;
@@ -68,13 +70,13 @@ export function resolveMcpServers(
         // copying here (list order) keeps the pre-017e set shape when attached.
         // Either reserved name asks for it: the list may predate the instance's switch-over.
         if (hundredfoldDecision.attach) servers[builtin] = available[builtin] ?? buildHundredfoldServerSpec();
-        else logger.warn(`Employee ${employee?.name} requests MCP server "${name}" but it is not attached: ${hundredfoldDecision.reason}`);
+        else warn(`Employee ${employee?.name} requests MCP server "${name}" but it is not attached: ${hundredfoldDecision.reason}`);
         continue;
       }
       if (available[name]) {
         servers[name] = available[name];
       } else {
-        logger.warn(`Employee ${employee?.name} requests MCP server "${name}" but it's not configured`);
+        warn(`Employee ${employee?.name} requests MCP server "${name}" but it's not configured`);
       }
     }
     // Force-on (hundredfoldMcp: true) attaches even when the allowlist omits "hundredfold".
@@ -126,7 +128,11 @@ export function buildHundredfoldServerSpec(toolset?: HundredfoldToolset): McpSer
  * hundredfold membership is decided there, never here; this function only places the
  * spec at its pre-017e position so attached sets keep their exact shape.
  */
-function buildAvailableServers(config: McpGlobalConfig, attachHundredfold: string | undefined): Record<string, McpServerConfig> {
+function buildAvailableServers(
+  config: McpGlobalConfig,
+  attachHundredfold: string | undefined,
+  warn: (message: string) => void = (message) => logger.warn(message),
+): Record<string, McpServerConfig> {
   const servers: Record<string, McpServerConfig> = {};
 
   // Browser automation via Playwright
@@ -161,7 +167,7 @@ function buildAvailableServers(config: McpGlobalConfig, attachHundredfold: strin
         env: { BRAVE_API_KEY: apiKey },
       };
     } else {
-      logger.warn("MCP search enabled but no API key configured (set mcp.search.apiKey or BRAVE_API_KEY env var)");
+      warn("MCP search enabled but no API key configured (set mcp.search.apiKey or BRAVE_API_KEY env var)");
     }
   }
 
@@ -197,7 +203,7 @@ function buildAvailableServers(config: McpGlobalConfig, attachHundredfold: strin
       // secret in command/args) could serialize a user-controlled spec's secret args
       // to disk/argv. Skip a custom `hundredfold` with a warning (GRS-012c, Codex review).
       if (isBuiltinMcpName(name)) {
-        logger.warn(`Ignoring custom MCP server "${name}": that name is reserved for the built-in gateway server.`);
+        warn(`Ignoring custom MCP server "${name}": that name is reserved for the built-in gateway server.`);
         continue;
       }
       const { enabled, ...rest } = serverConfig;

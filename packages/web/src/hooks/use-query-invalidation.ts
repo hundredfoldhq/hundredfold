@@ -204,6 +204,12 @@ export function useQueryInvalidation() {
             qc.invalidateQueries({ queryKey: queryKeys.sessions.contextUsage(p.sessionId as string) })
           }
           return
+        case 'session:archived':
+          // The gateway archived it on its own (a Todo finished): leave the merged list now, as after a manual archive.
+          if (p?.sessionId) removeFromSessionsCache(qc, [p.sessionId as string])
+          pendingRef.current.add('sessions')
+          pendingRef.current.add('work-item-sessions')
+          break
         case 'session:deleted':
           // Drop it from the merged list now; merge-on-refetch would otherwise
           // keep it as a previously-loaded extra.

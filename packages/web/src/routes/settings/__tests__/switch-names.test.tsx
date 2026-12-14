@@ -1,8 +1,8 @@
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import type React from 'react'
-import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SettingsPage from '../page'
+import { forEachConfigSection } from './settings-sections-support'
 
 const apiMocks = vi.hoisted(() => ({
   getConfig: vi.fn(),
@@ -48,15 +48,12 @@ describe('Settings control names', () => {
   })
 
   it('gives every switch an accessible name, the connector and logging ones included', async () => {
-    render(
-      <MemoryRouter>
-        <SettingsPage />
-      </MemoryRouter>,
-    )
-
-    await screen.findByRole('switch', { name: 'Suggest fresh chats' })
-    const unnamed = screen.getAllByRole('switch').filter((toggle) => !toggle.getAttribute('aria-label'))
-    expect(unnamed).toHaveLength(0)
+    const names: string[] = []
+    await forEachConfigSection(SettingsPage, () => {
+      const unnamed = screen.queryAllByRole('switch').filter((toggle) => !toggle.getAttribute('aria-label'))
+      expect(unnamed).toHaveLength(0)
+      names.push(...screen.queryAllByRole('switch').map((toggle) => toggle.getAttribute('aria-label') ?? ''))
+    })
     for (const name of [
       'Share Slack session in channel',
       'Ignore old Slack messages on boot',
@@ -64,23 +61,22 @@ describe('Settings control names', () => {
       'Log to stdout',
       'Log to file',
     ]) {
-      expect(screen.getByRole('switch', { name })).toBeTruthy()
+      expect(names).toContain(name)
     }
   })
 
   it('names every select from the label of its row when it carries none of its own', async () => {
-    render(
-      <MemoryRouter>
-        <SettingsPage />
-      </MemoryRouter>,
-    )
-
-    await screen.findByRole('switch', { name: 'Suggest fresh chats' })
-    const selects = screen.getAllByRole('combobox')
-    expect(selects.length).toBeGreaterThan(3)
-    for (const select of selects) {
-      expect(select.getAttribute('aria-label') || select.getAttribute('aria-labelledby')).toBeTruthy()
-    }
-    expect(screen.getByRole('combobox', { name: 'Default Engine' })).toBeTruthy()
+    let count = 0
+    let defaultEngine = false
+    await forEachConfigSection(SettingsPage, () => {
+      const selects = screen.queryAllByRole('combobox')
+      count += selects.length
+      for (const select of selects) {
+        expect(select.getAttribute('aria-label') || select.getAttribute('aria-labelledby')).toBeTruthy()
+      }
+      defaultEngine ||= screen.queryByRole('combobox', { name: 'Default Engine' }) !== null
+    })
+    expect(count).toBeGreaterThan(3)
+    expect(defaultEngine).toBe(true)
   })
 })

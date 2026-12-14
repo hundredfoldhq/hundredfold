@@ -1,4 +1,7 @@
 import React from 'react'
+import { SaveLink } from '@/components/save-link'
+import { gatewayFileRef, type GatewayFileRef } from '@/lib/gateway-file'
+import { useOpenGatewayFile, type OpenGatewayFile } from './file-open-context'
 
 interface FileAttachmentProps {
   name: string
@@ -14,7 +17,7 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-function fileIcon(mimeType?: string, name?: string): React.ReactNode {
+export function fileIcon(mimeType?: string, name?: string): React.ReactNode {
   const ext = name?.split('.').pop()?.toLowerCase() || ''
   const isPdf = mimeType === 'application/pdf' || ext === 'pdf'
   const isDoc = ['doc', 'docx'].includes(ext) || mimeType?.includes('wordprocessingml')
@@ -59,7 +62,27 @@ function fileIcon(mimeType?: string, name?: string): React.ReactNode {
   )
 }
 
+/** The icon and name of an attachment: a link to the file, opened in the app by a plain click, where the gateway serves it. */
+function FaceTag({ file, open, children }: { file: GatewayFileRef | null; open: OpenGatewayFile; children: React.ReactNode }) {
+  const face: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flex: 1, minWidth: 0, color: 'inherit', textDecoration: 'none' }
+  if (!file) return <div style={face}>{children}</div>
+  return (
+    <a
+      href={file.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      data-testid="file-attachment-open"
+      onClick={(event) => { open(file, event) }}
+      style={face}
+    >
+      {children}
+    </a>
+  )
+}
+
 export function FileAttachment({ name, size, mimeType, url, isUser }: FileAttachmentProps) {
+  const file = gatewayFileRef(url, name)
+  const open = useOpenGatewayFile()
   return (
     <div style={{
       display: 'flex',
@@ -67,13 +90,14 @@ export function FileAttachment({ name, size, mimeType, url, isUser }: FileAttach
       gap: 'var(--space-3)',
       padding: 'var(--space-3) var(--space-4)',
       borderRadius: 'var(--radius-lg)',
-      background: isUser ? 'var(--accent)' : 'var(--material-thin)',
+      background: isUser ? 'var(--accent)' : 'var(--surface-secondary)',
       border: 'none',
-      boxShadow: isUser ? 'none' : 'var(--shadow-subtle)',
+      boxShadow: 'none',
       maxWidth: 280,
       minWidth: 180,
     }}>
-      {/* File icon */}
+      {/* The file's face: opens it inside the app when the gateway serves it. */}
+      <FaceTag file={file} open={open}>
       <div style={{
         width: 36,
         height: 36,
@@ -104,18 +128,21 @@ export function FileAttachment({ name, size, mimeType, url, isUser }: FileAttach
           <div style={{
             fontSize: 'var(--text-caption2)',
             color: isUser ? 'color-mix(in srgb, var(--accent-contrast) 60%, transparent)' : 'var(--text-tertiary)',
-            marginTop: 1,
+            marginTop: 2,
           }}>
             {formatFileSize(size)}
           </div>
         )}
       </div>
 
+      </FaceTag>
+
       {/* Download button */}
-      <a
+      <SaveLink
         href={url}
-        download={name}
-        aria-label={`Download ${name}`}
+        file={file}
+        label={`Download ${name}`}
+        downloadName={name}
         style={{
           width: 28,
           height: 28,
@@ -134,7 +161,7 @@ export function FileAttachment({ name, size, mimeType, url, isUser }: FileAttach
           <polyline points="7 10 12 15 17 10" />
           <line x1="12" y1="15" x2="12" y2="3" />
         </svg>
-      </a>
+      </SaveLink>
     </div>
   )
 }

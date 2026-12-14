@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemDetailWire, WorkItemFullWire, WorkItemTreeNodeWire } from "@/lib/api"
 import TaskPage from "../task-page/task-page"
+import { openTaskTab } from "./fixtures/task-wire"
 
 /* Dropping an agent is a one-tap action, not a scroll to the bottom of the
  * roster: Unassign is pinned above the agents, and both surfaces that show one
@@ -254,6 +255,7 @@ describe("the operator as the person, with no accounts", () => {
     ]
     getWorkItem.mockResolvedValue({ ...detailOf(item), events })
     renderTask()
+    await openTaskTab("Activity")
     await screen.findByText(/assigned it to the operator/)
     expect(screen.queryByText(/named the operator as the person/)).toBeNull()
   })
@@ -265,6 +267,7 @@ describe("the operator as the person, with no accounts", () => {
     ]
     getWorkItem.mockResolvedValue({ ...detailOf(item), events })
     renderTask()
+    await openTaskTab("Activity")
     expect(await screen.findByText(/named the operator as the person/)).toBeTruthy()
   })
 
