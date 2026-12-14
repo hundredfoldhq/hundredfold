@@ -131,11 +131,11 @@ export async function assertPortAvailable(port) {
     throw new Error(`refusing unsafe upgrade-verifier port ${port}`)
   }
   const server = net.createServer()
-  await new Promise((resolve, reject) => {
+  await /** @type {Promise<void>} */ (new Promise((resolve, reject) => {
     server.once("error", (error) => reject(new Error(`upgrade-verifier port ${port} is unavailable: ${error.message}`)))
     server.listen(port, "127.0.0.1", () => resolve())
-  })
-  await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+  }))
+  await /** @type {Promise<void>} */ (new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())))
 }
 
 export function buildEnvironment(root, scenario, port) {

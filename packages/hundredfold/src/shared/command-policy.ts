@@ -625,7 +625,7 @@ function writeCandidateTokens(text: string): string[] {
 }
 
 /** The remote half of {@link evaluateCommandPolicy}, split out because the
- *  combined function exceeds the complexity cap in eslint.config.mjs. */
+ *  combined function exceeds the complexity cap in oxlint.config.mts. */
 function remoteContainmentReason(text: string, opts: CommandPolicyOptions | undefined): string | undefined {
   const mount = opts?.remoteMountRoot?.trim();
   if (!mount) return undefined;
