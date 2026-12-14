@@ -93,6 +93,14 @@ describe('the context inspector', () => {
     expect(openTodo).toHaveBeenCalledWith('OPS-9', 'S1')
   })
 
+  it("pads each section's heading row so its rounded highlight stays off the dividers", async () => {
+    renderInspector()
+    for (const name of ['Todos', 'Model', 'Attachments', 'Spend']) {
+      const heading = (await section(name)).querySelector('h3')
+      expect(heading?.className).toContain('py-1')
+    }
+  })
+
   it("names each Todo's state once: in the row's words, not again by its disc", async () => {
     renderInspector()
     const todos = await section('Todos')
