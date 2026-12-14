@@ -37,6 +37,7 @@ import { ArchiveDoneButton, type ArchiveDoneScope } from "../archive-done/archiv
 import { departmentNameIn } from "@/lib/department-name"
 import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
 import { boardDetailIds, useBoardData, useBoardRank, useBoardTransition, useBoardTrees, useCreateSubTask, useDispatchWorkItem, useKeepWorkItem } from "./use-board"
+import { useAutoDispatchWorkItem } from "./use-auto-dispatch"
 import {
   BOARD_STATUS_ORDER, CLOSED_STATUSES, EXCEPTION_STATUSES, isClosedStatus, isColumnInStatusFilter, OPEN_COLUMN_ORDER, PIPELINE_STATUSES, visibleItemCount,
 } from "./status-scope"
@@ -533,7 +534,10 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   // "View as board" opens the card's sub-Todos as a `todo-board:` tab (use-card-sub-board.ts), never a pop-up over this board.
   const openCardSubBoard = useCardSubBoard()
   const viewAsBoard = gate.member ? undefined : openCardSubBoard
-  const scopeOfBoard = useCallback(() => boardScrollRef.current, [boardScrollRef])
+  const autoDispatch = useAutoDispatchWorkItem(announce)
+  // The menu puts focus back on the row it was opened from: in the list's container while the list is the view, else the board's.
+  const listShown = mobile && mobileView === "list"
+  const scopeOfBoard = useCallback(() => (listShown ? listScrollRef.current : boardScrollRef.current), [listShown, listScrollRef, boardScrollRef])
   // Right-click (or Shift+F10 / the Menu key on a focused card) opens the card's actions. A member's board has none of the operator's controls, so none of these.
   const cardMenu = useBoardCardMenu({
     itemsByStatus,
@@ -546,6 +550,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     onMove: moveCard,
     onKeep: keep.mutate,
     dispatch: { run: dispatchTodo.dispatch, pending: dispatchTodo.pending },
+    autoDispatch: autoDispatch.mutate,
     sprints: sprintTools.cardSprints,
   })
   // Clearing goes through the same setter as any other change, so the cleared
@@ -750,6 +755,8 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           <div
             ref={listScrollRef}
             onScroll={onListScroll}
+            onContextMenu={cardMenu.onContextMenu}
+            onKeyDown={cardMenu.onKeyDown}
             hidden={!mobile || mobileView !== "list"}
             data-testid="todo-list-scroll"
             data-scrollable

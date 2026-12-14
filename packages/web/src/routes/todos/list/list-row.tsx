@@ -4,6 +4,7 @@ import { StatusCircle } from "../state-glyph"
 import { hasStopLead, StopCauseLead } from "../board/stop-cause"
 import { KeepToggle, KeptCaption } from "../board/keep-control"
 import { AssigneeCircles } from "../assignee-circles"
+import { AutoDispatchOffMark } from "../auto-dispatch-mark"
 import { formatRelativeTime } from "../util"
 
 function PriorityBars({ priority }: { priority: number }) {
@@ -46,9 +47,12 @@ export const TodoListRow = memo(function TodoListRow({
   onKeep?: (vars: { id: string; kept: boolean }) => void
 }) {
   return (
-    <div className="flex items-center gap-1">
+    // `data-board-card` and `data-board-card-open` are what the shared card menu (board/card-menu.tsx) finds a row by:
+    // right-click anywhere on it, or Shift+F10 / the Menu key on its focused title, opens the same menu a board card has.
+    <div className="flex items-center gap-1" data-board-card={item.id}>
     <button
       type="button"
+      data-board-card-open={item.id}
       data-testid={`todo-list-row-${item.id}`}
       data-anchor-id={item.id}
       onClick={() => onOpen(item.id, item)}
@@ -69,6 +73,7 @@ export const TodoListRow = memo(function TodoListRow({
         {item.title}
       </span>
       <span className="flex flex-none items-center gap-2 max-[700px]:gap-1.5">
+        <AutoDispatchOffMark item={item} />
         {(item.labels ?? []).slice(0, 2).map((label) => (
           <span
             key={label.id}
