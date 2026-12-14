@@ -199,6 +199,94 @@ test('the arrow keys walk the strip across chats and the keyboard stays on the s
   await context.close()
 })
 
+/**
+ * Where focus is, as something stable to compare across renders: the strip replaced by an arrow is a new element, so
+ * identity will not do. `before` is whether it sits before the strip's tab list in document order.
+ */
+async function focusDescriptor(page: Page, group: string) {
+  return page.evaluate((groupId) => {
+    const active = document.activeElement
+    const list = document.querySelector(`[data-pane-tab-group="${groupId}"]`)
+    if (!active || !list) return { where: 'none', before: false, inList: false, inComposer: false }
+    const label = active.getAttribute('aria-label') ?? active.getAttribute('data-testid') ?? active.getAttribute('data-pane-tab-id') ?? (active.textContent ?? '').trim().slice(0, 24)
+    return {
+      where: `${active.tagName.toLowerCase()}:${label}`,
+      before: active !== document.body && Boolean(list.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_PRECEDING) && !active.contains(list),
+      inList: list.contains(active),
+      inComposer: active.hasAttribute('data-chat-textarea'),
+    }
+  }, group)
+}
+
+for (const arrow of ['ArrowRight', 'ArrowLeft'] as const) {
+  test(`Shift+Tab right after ${arrow} on a chat tab goes to the control before the tab list, never to the body or forward`, async ({ browser }) => {
+    const { context, page, chats: [a] } = await openTwoPanes(browser, { first: (chats) => [chats[0]!, chats[2]!, chats[3]!] })
+    const order = focused(await storedLayout(page)).tabs
+    const strip = page.locator('[data-pane-tab-group="g1"]')
+    const tab = (id: string) => strip.locator(`[data-pane-tab-id="${id}"]`)
+    const settled = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+
+    // Where the browser itself takes Shift+Tab from a tab of this strip: the first stop (where the key lands once the new
+    // strip is drawn: Firefox stops on the scrollable list itself) and the control out of the tab list, which is
+    // where the key must land whenever it is held back until then. Chromium has no stop on the list: the two are one.
+    await tab(a).focus()
+    await page.keyboard.press('Shift+Tab')
+    const firstStop = await focusDescriptor(page, 'g1')
+    let expected = firstStop
+    for (let presses = 0; presses < 3 && expected.inList; presses += 1) {
+      await page.keyboard.press('Shift+Tab')
+      expected = await focusDescriptor(page, 'g1')
+    }
+    expect(expected.before).toBe(true)
+    expect(expected.inList).toBe(false)
+
+    // The arrow replaces the strip with the next chat's; the key follows at once, in the gap before the new one is drawn.
+    let current = a
+    for (let step = 0; step < order.length; step += 1) {
+      await tab(current).focus()
+      const next = order[(order.indexOf(current) + (arrow === 'ArrowRight' ? 1 : -1) + order.length) % order.length]!
+      await page.keyboard.press(arrow)
+      await page.keyboard.press('Shift+Tab')
+      await expect(page.locator(`[data-chat-pane-session="${next}"]`)).toBeVisible()
+      await settled()
+      await page.waitForTimeout(250)
+      const actual = await focusDescriptor(page, 'g1')
+      expect([firstStop, expected], `${arrow} to ${next}, then Shift+Tab: ${actual.where}`).toContainEqual(actual)
+      // The strip shows the chat the arrow went to, and the key moved nothing else.
+      await expect(tab(next)).toHaveAttribute('aria-selected', 'true')
+      current = next
+    }
+    await context.close()
+  })
+}
+
+test('Tab right after an arrow on a chat tab still goes to the control after the tab list', async ({ browser }) => {
+  const { context, page, chats: [a] } = await openTwoPanes(browser, { first: (chats) => [chats[0]!, chats[2]!, chats[3]!] })
+  const order = focused(await storedLayout(page)).tabs
+  const strip = page.locator('[data-pane-tab-group="g1"]')
+  const tab = (id: string) => strip.locator(`[data-pane-tab-id="${id}"]`)
+  const settled = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+
+  await tab(a).focus()
+  let expected = await focusDescriptor(page, 'g1')
+  for (let presses = 0; presses < 3 && (presses === 0 || expected.inList); presses += 1) {
+    await page.keyboard.press('Tab')
+    expected = await focusDescriptor(page, 'g1')
+  }
+  expect(expected.where).not.toMatch(/^body:/)
+  expect(expected.inList).toBe(false)
+  expect(expected.before).toBe(false)
+
+  await tab(a).focus()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Tab')
+  await expect(page.locator(`[data-chat-pane-session="${order[1]}"]`)).toBeVisible()
+  await settled()
+  await page.waitForTimeout(250)
+  expect(await focusDescriptor(page, 'g1')).toEqual(expected)
+  await context.close()
+})
+
 test('a deep link opens its tab in the focused pane', async ({ browser }) => {
   const { context, page, chats: [a, b] } = await openTwoPanes(browser)
   await page.goto('/skills', { waitUntil: 'networkidle' })
