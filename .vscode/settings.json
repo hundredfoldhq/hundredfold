@@ -1,0 +1,4 @@
+{
+  "oxc.configPath": "oxlint.config.mts",
+  "oxc.disableNestedConfig": true
+}

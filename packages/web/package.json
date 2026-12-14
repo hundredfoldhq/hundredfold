@@ -10,7 +10,6 @@
     "perf:budget": "node scripts/perf-budget.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint .",
     "test": "node ../../scripts/vitest-flaky-retry.mjs",
     "test:watch": "vitest",
     "clean": "rm -rf out dist"

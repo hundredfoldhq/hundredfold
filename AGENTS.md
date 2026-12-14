@@ -29,10 +29,10 @@ shipped trees and fails the build on a match.
 Four commands gate a change, and each one is a CI job in `.github/workflows/ci.yml`:
 
 ```bash
-pnpm typecheck   # ci.yml:27
-pnpm lint        # ci.yml:39
-pnpm test        # ci.yml:81 — ubuntu and windows, both required
-pnpm build       # ci.yml:109
+pnpm typecheck   # ci.yml:37
+pnpm lint        # ci.yml:57
+pnpm test        # ci.yml:148 — ubuntu and windows, both required
+pnpm build       # ci.yml:161
 ```
 
 ---
@@ -304,7 +304,7 @@ change to how it looks is faulted against these rules.
 **Adapters.**
 
 - App code imports `@/components/ui/*`. Only that directory imports `@heroui/react`, always by deep
-  path (`@heroui/react/switch`); ESLint enforces both. A control's adapter keeps the props the
+  path (`@heroui/react/switch`); oxlint enforces both. A control's adapter keeps the props the
   call sites already use.
 - Native first: HeroUI classes on a native element where the platform has the behaviour, React
   Aria directly only where it does not. Never swap a stand-in in lazily.
