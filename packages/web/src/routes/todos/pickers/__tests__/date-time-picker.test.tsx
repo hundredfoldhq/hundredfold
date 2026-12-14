@@ -179,6 +179,29 @@ describe("DateTimePicker, with a time", () => {
     expect(onCommit).not.toHaveBeenCalled()
   })
 
+  it("gives a day 44px on a phone sheet", () => {
+    open({ sheet: true, time: true })
+    expect(screen.getByTestId("when-day-15").className).toMatch(/\bh-11\b/)
+  })
+
+  it("slides a popover left so it stays 8px inside the window's right edge", () => {
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute("role") === "dialog"
+        ? ({ top: 100, bottom: 500, left: 1134, right: 1448, width: 314, height: 400, x: 1134, y: 100, toJSON() {} } as DOMRect)
+        : ({ top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0, x: 0, y: 0, toJSON() {} } as DOMRect)
+    })
+    const width = window.innerWidth
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 })
+    try {
+      render(<PickerPopover label="When" role="dialog" onClose={() => {}}><div /></PickerPopover>)
+      // 1448 − (1440 − 8) = 16px over, so −6 − 16.
+      expect(screen.getByRole("dialog").style.left).toBe("-22px")
+    } finally {
+      rect.mockRestore()
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: width })
+    }
+  })
+
   it("steps the time with ArrowUp and ArrowDown without the shell moving focus off the field", () => {
     render(
       <PickerPopover label="When" onClose={() => {}}>
