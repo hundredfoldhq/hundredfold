@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 // The harness first: its mocks (the gateway, the API, the sidebar) must be in place before the page loads.
-import { apiMocks, chatTabsMock, gateway, pane, renderRoute, seededChatTabs, sessionIds } from './multi-pane-page-harness'
+import { apiMocks, chatTabsMock, gateway, pane, renderDataRoute, renderRoute, seededChatTabs, sessionIds } from './multi-pane-page-harness'
 import { SPLIT_LAYOUT_STORAGE_KEY, loadSplitLayout } from '../layout/split-layout-storage'
 import { focusedGroup, groupOfSession, groupsOf } from '../layout/split-layout'
 import { setViewport } from './todos-tab-page-support'
@@ -165,6 +165,40 @@ describe('a thread peek opens the chat as a preview tab', () => {
       await waitFor(() => expect(groupOfSession(stored(), 'a')!.activeTab).toBe('a'))
       expect(focusedGroup(stored())?.id).toBe(groupOfSession(stored(), 'a')!.id)
       await waitFor(() => expect(pane('a')).toBeTruthy())
+    })
+  })
+
+  describe('from a pane that is not the address, on the app\'s kind of router', () => {
+    beforeEach(() => {
+      setViewport(1440, 900)
+      // The open-chats list's active chat is `b`, the address every case starts on.
+      chatTabsMock.tabs = [...seededChatTabs()].sort((x, y) => Number(y.sessionId === 'b') - Number(x.sessionId === 'b'))
+      // A desktop-sized grid, so both panes are on screen: jsdom measures 0x0, which folds every pane but the focused one.
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+        { x: 0, y: 0, left: 0, top: 0, right: 1200, bottom: 800, width: 1200, height: 800, toJSON: () => ({}) } as DOMRect,
+      )
+    })
+    afterEach(() => { vi.restoreAllMocks() })
+
+    it('Back returns to the chat the card is in, though nothing focused its pane first', async () => {
+      seedLayout([{ tabs: ['a'] }, { tabs: ['b'] }], 1)
+      renderDataRoute('/?session=b')
+      await waitFor(() => expect(address()).toBe('/?session=b'))
+
+      // A click with no focus before it, as Safari and a phone's tap give: the card's pane was never focused.
+      await peek('a', /^Reviewer, .*Open preview\.$/)
+
+      await waitFor(() => expect(address()).toBe('/?session=c'))
+      await waitFor(() => expect(groupOfSession(stored(), 'c')?.tabs).toEqual(['a', 'c']))
+      expect(groupOfSession(stored(), 'c')!.previewTab).toBe('c')
+      expectNoOverlay()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Test browser back' }))
+      await waitFor(() => expect(address()).toBe('/?session=a'))
+      await waitFor(() => expect(groupOfSession(stored(), 'a')!.activeTab).toBe('a'))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Test browser back' }))
+      await waitFor(() => expect(address()).toBe('/?session=b'))
     })
   })
 

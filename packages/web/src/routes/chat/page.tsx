@@ -346,11 +346,7 @@ function ChatPage() {
 
   // Focus that reaches a pane itself, as opposed to a deliberate move to a chat (the next/previous
   // shortcut, closing a pane): a pane for a chat removed in bulk is not a selection.
-  // The pane a peek was opened from, for the rest of that click: the pane's own click handler hears the same click
-  // after the card, and focusing the pane would select the source again and pull the address back from the child.
-  const peekSourceRef = useRef<string | null>(null)
   const handlePaneFocus = useCallback((sessionId: string) => {
-    if (peekSourceRef.current === sessionId) return
     if (!removedSessionIdsRef.current.has(sessionId)) handleFocusPane(sessionId)
   }, [handleFocusPane])
 
@@ -643,6 +639,8 @@ function ChatPage() {
   // the operator's focus, so the address follows and history gets an entry: Back returns to the source chat.
   const sessionMetaRef = useRef(sessionMeta)
   useEffect(() => { sessionMetaRef.current = sessionMeta }, [sessionMeta])
+  // A peek from a chat the address is not on waits here while that chat is selected first (below).
+  const peekAfterSourceRef = useRef<{ sourceId: string; open: () => void } | null>(null)
   const requestThreadPreview = useCallback((currentId: string, peek: CommsPeekData) => {
     const childId = peek.sessionId
     // A row with no chat behind it (a legacy callback) has nothing to open.
@@ -652,19 +650,39 @@ function ChatPage() {
       : currentId.replace(/["\\]/g, '\\$&')
     const scroller = document.querySelector<HTMLElement>(`[data-chat-pane-session="${escapedSessionId}"] .chat-messages-scroll`)
     const scrollTop = scroller?.clientHeight ? scroller.scrollTop : null
-    // The chat the reader is working in is kept, so the child opens beside it, never over it, and the source pane is
-    // the one the child opens in. A chat already in the layout is only shown, where it is.
-    workingSet.split.keep(currentId)
+    const open = () => {
+      // The chat the reader is working in is kept, so the child opens beside it, never over it, and the source pane
+      // is the one the child opens in. A chat already in the layout is only shown, where it is.
+      workingSet.split.keep(currentId)
+      workingSet.focus(currentId)
+      workingSet.split.show(childId)
+      const meta = sessionMetaRef.current
+      const employee = meta?.sessionId === currentId ? meta.employee : undefined
+      handleSelect(childId, { from: { id: currentId, label: threadOriginLabel(employee, portalName) } })
+      // After the selection, which records the scroll of the first pane on the page: here the source pane's own wins.
+      if (scrollTop !== null) sessionScrollRef.current.set(currentId, scrollTop)
+    }
+    peekAfterSourceRef.current = null
+    if (currentId === selectedIdRef.current && onChatRouteRef.current) return open()
+    // The card's chat is not the address: nothing focused its pane before the click (Safari and a phone do not focus
+    // a button on click), or a page tab is in front. Select it first, as focusing its pane does, and open the child
+    // once that has landed: two navigations in one tick would be one, the router dropping the first, and Back would
+    // skip the chat the card is in.
+    peekAfterSourceRef.current = { sourceId: currentId, open }
     workingSet.focus(currentId)
-    workingSet.split.show(childId)
-    peekSourceRef.current = currentId
-    queueMicrotask(() => { if (peekSourceRef.current === currentId) peekSourceRef.current = null })
-    const meta = sessionMetaRef.current
-    const employee = meta?.sessionId === currentId ? meta.employee : undefined
-    handleSelect(childId, { from: { id: currentId, label: threadOriginLabel(employee, portalName) } })
-    // After the selection, which records the scroll of the first pane on the page: here the source pane's own wins.
-    if (scrollTop !== null) sessionScrollRef.current.set(currentId, scrollTop)
+    handleSelect(currentId, { navigateMobile: false })
   }, [handleSelect, portalName, workingSet])
+  // The source chat landed (or the address went somewhere else, which drops the peek).
+  useEffect(() => {
+    const pending = peekAfterSourceRef.current
+    if (!pending) return
+    if (selectedId !== pending.sourceId || !onChatRoute) {
+      if (pendingNavRef.current !== pending.sourceId) peekAfterSourceRef.current = null
+      return
+    }
+    peekAfterSourceRef.current = null
+    pending.open()
+  }, [location.key, onChatRoute, selectedId])
 
   // The in-app way back for a drill-in: POP the entry the jump pushed (never
   // push a new one) — browser back and the chip walk the same trail.
