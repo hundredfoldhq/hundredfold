@@ -10,11 +10,10 @@ export function PluginsEntry() {
     <Section title="Plugins">
       <Link
         to="/settings/plugins"
-        className="-mx-1 flex min-h-[44px] items-center gap-3 rounded-[10px] px-1 transition-colors hover:bg-[var(--fill-quaternary)]"
+        className="-mx-2 my-1 flex min-h-[48px] items-center gap-3 rounded-[var(--radius-md)] px-2 transition-colors hover:bg-surface-tertiary"
       >
         <span
-          className="grid size-[28px] flex-none place-items-center rounded-[8px]"
-          style={{ background: "var(--accent-fill)", color: "var(--accent)" }}
+          className="grid size-[28px] flex-none place-items-center rounded-[var(--radius-sm)] bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)]"
         >
           <Puzzle size={15} aria-hidden />
         </span>
@@ -24,7 +23,7 @@ export function PluginsEntry() {
             Enable, disable and inspect what this workspace runs
           </span>
         </span>
-        <ChevronRight size={14} className="flex-none text-[var(--text-quaternary)]" aria-hidden />
+        <ChevronRight size={14} className="flex-none text-[var(--text-tertiary)]" aria-hidden />
       </Link>
     </Section>
   )

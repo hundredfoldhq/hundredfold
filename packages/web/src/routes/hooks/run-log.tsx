@@ -85,17 +85,17 @@ function RunFilters({ params, hookNames }: { params: HookRunParams; hookNames: r
 }
 
 function RunBody({ runs, loading, error, now }: { runs: readonly HookRun[]; loading: boolean; error: string | null; now: Date }) {
-  if (loading) return <Skeleton height={200} className="rounded-[var(--radius-xl)]" data-testid="run-log-loading" />
+  if (loading) return <Skeleton height={200} className="rounded-[var(--radius-lg)]" data-testid="run-log-loading" />
   if (error) {
     return (
-      <div role="alert" className="rounded-[var(--radius-lg)] p-[10px_13px] text-[length:var(--text-footnote)] text-[var(--system-red)]" style={{ background: "color-mix(in srgb, var(--system-red) 8%, transparent)" }}>
+      <div role="alert" className="rounded-[var(--radius-lg)] bg-danger-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">
         {error}
       </div>
     )
   }
   if (runs.length === 0) {
     return (
-      <div data-testid="run-log-empty" className="glass-card rounded-[var(--radius-xl)] px-6 py-10 text-center text-[length:var(--text-subheadline)] text-[var(--text-tertiary)]">
+      <div data-testid="run-log-empty" className="rounded-[var(--radius-xl)] bg-surface-secondary px-6 py-10 text-center text-[length:var(--text-subheadline)] text-[var(--text-tertiary)]">
         No runs yet.
       </div>
     )

@@ -8,13 +8,15 @@ export function PairingSection() {
 
   return (
     <Section title="Pairing">
-      <RemoteAccessPanel
-        authState={auth.authState}
-        devices={auth.devices}
-        onCreatePairingCode={auth.createPairingCode}
-        onLogout={auth.logout}
-        onUnpairDevice={auth.unpairDevice}
-      />
+      <div className="py-[var(--space-3)]">
+        <RemoteAccessPanel
+          authState={auth.authState}
+          devices={auth.devices}
+          onCreatePairingCode={auth.createPairingCode}
+          onLogout={auth.logout}
+          onUnpairDevice={auth.unpairDevice}
+        />
+      </div>
     </Section>
   )
 }

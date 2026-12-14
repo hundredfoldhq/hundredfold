@@ -2,9 +2,10 @@ import { createContext, useContext, useId } from "react"
 import { ChevronDownIcon } from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
 import { ToggleSwitch as UiToggleSwitch } from "@/components/ui/toggle-switch"
+import { cn } from "@/lib/utils"
 
 // ---------------------------------------------------------------------------
-// Section wrapper using CSS variable styling
+// A settings group: its heading, then a well of field rows
 // ---------------------------------------------------------------------------
 
 export function Section({
@@ -15,17 +16,48 @@ export function Section({
   children: React.ReactNode
 }) {
   return (
-    <section className="mb-7">
-      <div
-        className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] tracking-[var(--tracking-wide)] uppercase text-[var(--text-tertiary)] px-[var(--space-3)] pb-[var(--space-2)]"
-      >
+    <section className="mb-[var(--space-8)]">
+      <h2 className="px-[var(--space-2)] pb-[var(--space-2)] text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">
         {title}
-      </div>
-      {/* Glass card on the reading sheet (glass-identity.css): tint, lit edge, no blur. */}
-      <div className="glass-card rounded-[var(--radius-xl)] p-[var(--space-4)]">
+      </h2>
+      {/* A well on the tab's panel. Its field rows draw their own dividers (FieldRow). */}
+      <div className="rounded-[var(--radius-lg)] bg-surface-secondary px-[var(--space-4)] py-[var(--space-1)]">
         {children}
       </div>
     </section>
+  )
+}
+
+/** A labelled run of rows inside a settings well (an engine, a connector): its name as a quiet line, divided
+ *  from what comes before it. The row after it draws no divider of its own, so the name heads its rows. */
+export function WellSubheading({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
+  return (
+    <div
+      data-well-subheading
+      className="flex min-h-[40px] items-center justify-between gap-[var(--space-3)] border-t border-[var(--separator)] pt-[var(--space-3)] pb-[var(--space-1)] first:border-t-0 first:pt-[var(--space-2)]"
+    >
+      <h3 className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)]">{children}</h3>
+      {action}
+    </div>
+  )
+}
+
+/** A note under the row it explains, inside the same well. */
+export function WellHint({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="-mt-[var(--space-1)] pb-[var(--space-3)] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+      {children}
+    </p>
+  )
+}
+
+/** A stacked row in a settings well, for a control too wide to sit beside its label (a picker, a list, a field
+ *  with a note under it). Divided from its neighbours the way a FieldRow is. */
+export function FieldBlock({ children, className }: { children: React.ReactNode; className?: string }) {
+  return (
+    <div className={cn("flex flex-col gap-[var(--space-2)] border-t border-[var(--separator)] py-[var(--space-3)] first:border-t-0 [[data-well-subheading]+&]:border-t-0 [[data-well-subheading]+&]:pt-[var(--space-1)]", className)}>
+      {children}
+    </div>
   )
 }
 
@@ -53,14 +85,14 @@ export function FieldRow({
   const controlId = `field-${useId()}`
   return (
     <div
-      className="flex flex-col items-stretch gap-[var(--space-2)] py-[var(--space-2)] sm:flex-row sm:items-center sm:justify-between sm:gap-[var(--space-4)]"
+      className="flex min-h-[52px] flex-col items-stretch justify-center gap-[var(--space-2)] border-t border-[var(--separator)] py-[var(--space-2)] first:border-t-0 [[data-well-subheading]+&]:border-t-0 sm:flex-row sm:items-center sm:justify-between sm:gap-[var(--space-4)]"
     >
       {/* A real label for the row's control: the control takes this id through
           the context below, so clicking the words focuses the field. On a switch
           row the id goes unclaimed — see the context. */}
       <label
         htmlFor={controlId}
-        className="shrink-0 text-[length:var(--text-subheadline)] text-[var(--text-secondary)]"
+        className="shrink-0 text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]"
       >
         {label}
       </label>

@@ -75,7 +75,7 @@ function ResetForm({ info, submit }: { info: ResetInspectWire; submit: (run: (to
 
   return (
     <AccountPageFrame title="Choose a new password" subtitle={info.email}>
-      <form onSubmit={complete} aria-label="Reset password" noValidate className="flex flex-col gap-[var(--space-3)] rounded-[var(--radius-lg)] bg-[var(--fill-quaternary)] p-[var(--space-4)]">
+      <form onSubmit={complete} aria-label="Reset password" noValidate className="flex flex-col gap-[var(--space-3)] rounded-[var(--radius-lg)] bg-surface-secondary p-[var(--space-4)]">
         <PasswordFields
           idPrefix="hundredfold-reset"
           password={password}

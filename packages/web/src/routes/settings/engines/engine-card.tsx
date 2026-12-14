@@ -44,20 +44,20 @@ export function EngineCard({ entry, body, map }: {
   const health = classifyEngineHealth(entry.health)
 
   return (
-    <div data-engine-card={entry.name} className="rounded-[var(--radius-lg)] bg-[var(--fill-quaternary)] p-[var(--space-3)]">
+    <div data-engine-card={entry.name}>
       <div className="flex items-baseline justify-between gap-[var(--space-3)]">
         <span className="text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]">
           {engineDisplayName(entry.name)}
         </span>
         <span
-          className="inline-flex shrink-0 items-center gap-[6px] text-[length:var(--text-caption1)] font-[var(--weight-medium)]"
+          className="inline-flex shrink-0 items-center gap-[var(--space-2)] text-[length:var(--text-caption1)] font-[var(--weight-medium)]"
           style={{ color: health.tone === "healthy" ? "var(--text-tertiary)" : TONE_COLOR[health.tone] }}
         >
-          <span aria-hidden className="size-1.5 rounded-full" style={{ background: TONE_COLOR[health.tone] }} />
+          <span aria-hidden className="size-2 rounded-full" style={{ background: TONE_COLOR[health.tone] }} />
           {health.label}
         </span>
       </div>
-      <div className="mt-[2px] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+      <div className="mt-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
         {entry.available ? "Installed" : "Not installed"} · {entry.defaultModel}
       </div>
       <OpencodeFallbackNotice entry={entry} />
@@ -80,7 +80,7 @@ export function EngineCard({ entry, body, map }: {
  *  account has none of its own; the chain is written on each remote employee that falls back to it. */
 export function RemoteAccountCard({ account }: { account: RemoteAccount }) {
   return (
-    <div data-account-card={account.name} data-remote-account className="rounded-[var(--radius-lg)] bg-[var(--fill-quaternary)] p-[var(--space-3)]">
+    <div data-account-card={account.name} data-remote-account className="border-t border-[var(--separator)] pt-[var(--space-3)] pl-[var(--space-4)]">
       <div className="flex items-baseline justify-between gap-[var(--space-3)]">
         <span className="min-w-0 truncate text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]">
           {account.name}
@@ -95,10 +95,10 @@ export function RemoteAccountCard({ account }: { account: RemoteAccount }) {
 }
 
 /** One declared Claude account: the chain its sessions follow, on the same rows an
- *  engine's chain has. It is its own card, named for the account. */
+ *  engine's chain has. It is its own block under Claude's, named for the account. */
 export function AccountCard({ name, body }: { name: string; body: ChainBodyProps }) {
   return (
-    <div data-account-card={name} className="rounded-[var(--radius-lg)] bg-[var(--fill-quaternary)] p-[var(--space-3)]">
+    <div data-account-card={name} className="border-t border-[var(--separator)] pt-[var(--space-3)] pl-[var(--space-4)]">
       <div className="flex items-baseline justify-between gap-[var(--space-3)]">
         <span className="min-w-0 truncate text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]">
           {name}

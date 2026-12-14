@@ -20,9 +20,10 @@ export function VoiceStyleSection({
 }) {
   return (
     <Section title="Voice style">
+      <div className="py-[var(--space-3)]">
       <label
         htmlFor="voice-style-prompt"
-        className="block pb-[var(--space-2)] text-[length:var(--text-subheadline)] text-[var(--text-secondary)]"
+        className="block pb-[var(--space-2)] text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]"
       >
         How should spoken replies sound?
       </label>
@@ -38,6 +39,7 @@ export function VoiceStyleSection({
       <div className="mt-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
         Added to the voice instructions on every voice turn, in the browser and the app. Leave it empty for the
         default. Applies on the next spoken turn, once voice mode is running (turning it on needs a gateway restart).
+      </div>
       </div>
     </Section>
   )

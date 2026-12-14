@@ -29,7 +29,6 @@ interface SettingsContextValue {
   setOperatorEmoji: (emoji: string | null) => void
   setLanguage: (language: string) => void
   setTextScale: (textScale: HundredfoldSettings["textScale"]) => void
-  setTransparency: (transparency: HundredfoldSettings["transparency"]) => void
   setEmployeeOverride: (employeeId: string, override: EmployeeOverride) => void
   clearEmployeeOverride: (employeeId: string) => void
   getEmployeeDisplay: (employee: { name: string; emoji: string; id: string }) => EmployeeDisplay
@@ -49,24 +48,11 @@ const SettingsContext = createContext<SettingsContextValue>({
   setOperatorEmoji: () => {},
   setLanguage: () => {},
   setTextScale: () => {},
-  setTransparency: () => {},
   setEmployeeOverride: () => {},
   clearEmployeeOverride: () => {},
   getEmployeeDisplay: (employee) => ({ emoji: employee.emoji }),
   resetAll: () => {},
 })
-
-type SettingsUpdate = (next: (prev: HundredfoldSettings) => HundredfoldSettings) => void
-
-/** One field, set as itself. For knobs whose value needs no coercion. */
-function useField<K extends keyof HundredfoldSettings>(
-  update: SettingsUpdate,
-  key: K,
-): (value: HundredfoldSettings[K]) => void {
-  return useCallback((value: HundredfoldSettings[K]) => {
-    update((prev) => ({ ...prev, [key]: value }))
-  }, [update, key])
-}
 
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
   // Read localStorage during the first render rather than in a mount effect.
@@ -181,10 +167,6 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     },
     [update],
   )
-  // A plain field is one setter with a different key. The ones above coerce
-  // their input and stay spelled out.
-  const setTransparency = useField(update, "transparency")
-
   const setTextScale = useCallback(
     (textScale: HundredfoldSettings["textScale"]) => {
       update((prev) => ({ ...prev, textScale }))
@@ -249,7 +231,6 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         setOperatorEmoji,
         setLanguage,
         setTextScale,
-        setTransparency,
         setEmployeeOverride,
         clearEmployeeOverride,
         getEmployeeDisplay,

@@ -13,16 +13,15 @@ import { useMember } from '@/hooks/use-principal'
  * view-transition pairs old and new bars and the nav holds still through the
  * chunk load. Desktop is unaffected (the bar is lg:hidden).
  *
- * It sits on the flat sheet colour with the glass mark, so the frame between
- * the first paint and the page does not change the surface, whatever the
- * transparency setting.
+ * It sits on the canvas colour, so the frame between the first paint and the
+ * page does not change the surface.
  */
 export function RouteLoading({ label = 'Loading page' }: { label?: string }) {
   useRouteLoadingPresence()
   // The bar leads to the operator's pages, so a board member's loading frame has none.
   const member = useMember()
   return (
-    <div className="flex h-dvh flex-col items-center justify-center gap-[var(--space-4)] bg-[var(--bg)]" role="status" aria-label={label}>
+    <div className="flex h-dvh flex-col items-center justify-center gap-[var(--space-4)] bg-background" role="status" aria-label={label}>
       <BrandMark size={56} className="motion-safe:animate-pulse" />
       <div className="size-5 animate-spin rounded-full border-2 border-[var(--fill-tertiary)] border-t-[var(--accent)]" />
       {!member && <MobileTabBar />}

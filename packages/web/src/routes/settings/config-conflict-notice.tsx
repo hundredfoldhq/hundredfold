@@ -17,11 +17,7 @@ export function ConfigConflictNotice({ message, remedy, onReload }: {
   return (
     <div
       data-config-conflict
-      className="mb-[var(--space-4)] flex flex-col items-start gap-[var(--space-2)] rounded-[var(--radius-lg)] p-[10px_13px] text-[length:var(--text-footnote)]"
-      style={{
-        background: "color-mix(in srgb, var(--system-orange) 8%, transparent)",
-        color: "var(--system-orange)",
-      }}
+      className="mb-[var(--space-4)] flex flex-col items-start gap-[var(--space-2)] rounded-[var(--radius-lg)] bg-warning-soft px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--warning-soft-foreground)]"
     >
       <span>{message}</span>
       {remedy && <span className="text-[var(--text-secondary)]">{remedy}</span>}

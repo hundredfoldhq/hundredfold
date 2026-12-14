@@ -140,20 +140,20 @@ export function ChainRow({ rowId, link, index, count, fields, problems, expanded
 }) {
   const label = itemLabel(link)
   return (
-    <div className="flex flex-col gap-[2px]">
+    <div className="flex flex-col gap-[var(--space-1)]">
       <div
         data-chain-row={isGroupItem(link) ? label : fallbackLinkLabel(link)}
         data-row-id={rowId}
         data-invalid={problems.length > 0 || undefined}
         onPointerDown={onPointerDown}
         style={style}
-        className="flex flex-wrap items-center gap-[var(--space-1)] rounded-[10px] bg-[var(--fill-tertiary)] py-[3px] pl-[var(--space-2)] pr-[3px] @[560px]/chain:flex-nowrap"
+        className="flex flex-wrap items-center gap-[var(--space-1)] rounded-[var(--radius-md)] bg-surface py-[var(--space-1)] pl-[var(--space-2)] pr-[var(--space-1)] @[560px]/chain:flex-nowrap"
       >
         {/* The one part of a row that owns a touch: everywhere else a swipe scrolls the page. */}
-        <span data-chain-grip aria-hidden className="grid size-[28px] shrink-0 cursor-grab place-items-center text-[var(--text-quaternary)]" style={{ touchAction: "none" }}>
+        <span data-chain-grip aria-hidden className="grid size-[28px] shrink-0 cursor-grab place-items-center text-[var(--text-tertiary)]" style={{ touchAction: "none" }}>
           <GripVertical size={14} />
         </span>
-        <span className="w-[14px] shrink-0 text-[length:var(--text-caption2)] text-[var(--text-quaternary)] [font-variant-numeric:tabular-nums]">
+        <span className="w-[16px] shrink-0 text-[length:var(--text-caption2)] text-[var(--text-tertiary)] [font-variant-numeric:tabular-nums]">
           {index + 1}
         </span>
         <span className="min-w-0 flex-1 @[560px]/chain:hidden" />
@@ -164,7 +164,7 @@ export function ChainRow({ rowId, link, index, count, fields, problems, expanded
       </div>
       {expanded && <ExpandedNote />}
       {problems.map((problem) => (
-        <p key={problem} data-chain-problem role="alert" className="px-[var(--space-2)] text-[length:var(--text-caption2)]" style={{ color: "var(--system-red)" }}>
+        <p key={problem} data-chain-problem role="alert" className="px-[var(--space-2)] text-[length:var(--text-caption2)] text-[var(--danger-soft-foreground)]">
           {problem}
         </p>
       ))}

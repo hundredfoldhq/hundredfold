@@ -6,7 +6,7 @@ import { BrandMark } from "@/components/brand-mark-image"
  *  to the operator's pages, and nothing here may reach the gateway before the person has a session. */
 function PublicLoading() {
   return (
-    <div className="flex h-dvh flex-col items-center justify-center gap-[var(--space-4)] bg-[var(--bg)]" role="status" aria-label="Loading page">
+    <div className="flex h-dvh flex-col items-center justify-center gap-[var(--space-4)] bg-background" role="status" aria-label="Loading page">
       <BrandMark size={56} className="motion-safe:animate-pulse" />
       <div className="size-5 animate-spin rounded-full border-2 border-[var(--fill-tertiary)] border-t-[var(--accent)]" />
     </div>

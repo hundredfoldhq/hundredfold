@@ -21,19 +21,19 @@ const HEADINGS = ["Time", "Hook", "Todo", "Event", "Action", "Outcome", "Result"
 function Result({ run }: { run: HookRun }) {
   if (run.sessionId) {
     return (
-      <Link to={sessionPath(run.sessionId)} className="text-[var(--accent)] hover:underline">
+      <Link to={sessionPath(run.sessionId)} className="text-[var(--accent-soft-foreground)] hover:underline">
         session
       </Link>
     )
   }
   if (run.action === "command" && run.exitCode !== null) return <span>exit {run.exitCode}</span>
   if (run.error) return <span className="text-[var(--system-red)]">{run.error}</span>
-  return <span className="text-[var(--text-quaternary)]">—</span>
+  return <span className="text-[var(--text-tertiary)]">—</span>
 }
 
 function Cell({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <td className="px-2 py-2 align-top max-sm:flex max-sm:items-baseline max-sm:justify-between max-sm:gap-3 max-sm:px-3.5">
+    <td className="px-2 py-2 align-top max-sm:flex max-sm:items-baseline max-sm:justify-between max-sm:gap-3 max-sm:px-4">
       <span className="hidden text-[length:var(--text-caption1)] text-[var(--text-tertiary)] max-sm:inline">{label}</span>
       <span className="min-w-0">{children}</span>
     </td>
@@ -45,7 +45,7 @@ function RunDetail({ runId, detailId, colSpan }: { runId: string; detailId: stri
   const detail = useHookRun(runId)
   return (
     <tr id={detailId} className="max-sm:block">
-      <td colSpan={colSpan} className="bg-[var(--fill-quaternary)] px-3.5 py-3 max-sm:block">
+      <td colSpan={colSpan} className="bg-surface-tertiary px-4 py-3 max-sm:block">
         {detail.isLoading ? (
           <Skeleton height={60} />
         ) : detail.data ? (
@@ -53,12 +53,12 @@ function RunDetail({ runId, detailId, colSpan }: { runId: string; detailId: stri
             {detail.data.output != null && detail.data.output !== "" && (
               <div>
                 <p className="mb-1 text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)]">Output</p>
-                <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-[var(--radius-md)] bg-[var(--material-thick)] p-2 text-[length:var(--text-caption1)]" style={{ fontFamily: "var(--font-code)" }}>{detail.data.output}</pre>
+                <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-[var(--radius-md)] bg-surface p-2 font-mono text-[length:var(--text-caption1)]">{detail.data.output}</pre>
               </div>
             )}
             <div>
               <p className="mb-1 text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)]">Payload</p>
-              <pre data-testid="run-payload" className="overflow-x-auto whitespace-pre-wrap break-words rounded-[var(--radius-md)] bg-[var(--material-thick)] p-2 text-[length:var(--text-caption1)]" style={{ fontFamily: "var(--font-code)" }}>{JSON.stringify(detail.data.payload ?? null, null, 2)}</pre>
+              <pre data-testid="run-payload" className="overflow-x-auto whitespace-pre-wrap break-words rounded-[var(--radius-md)] bg-surface p-2 font-mono text-[length:var(--text-caption1)]">{JSON.stringify(detail.data.payload ?? null, null, 2)}</pre>
             </div>
           </div>
         ) : (
@@ -73,9 +73,9 @@ function RunRow({ run, now, expanded, controls, onToggle }: { run: HookRun; now:
   return (
     <tr
       data-testid={`run-row-${run.id}`}
-      className="border-t-[0.5px] border-[var(--separator)] max-sm:block max-sm:rounded-[13px] max-sm:border-0 max-sm:py-1"
+      className="border-t border-[var(--separator)] max-sm:block max-sm:py-1"
     >
-      <td className="px-2 py-2 align-top max-sm:px-3.5 max-sm:pt-2 max-sm:pb-0">
+      <td className="px-2 py-2 align-top max-sm:px-4 max-sm:pt-2 max-sm:pb-0">
         <Button
           variant="ghost"
           size="icon-xs"
@@ -83,7 +83,7 @@ function RunRow({ run, now, expanded, controls, onToggle }: { run: HookRun; now:
           aria-controls={expanded ? controls : undefined}
           aria-label={expanded ? `Hide details for ${run.hook}` : `Show details for ${run.hook}`}
           onClick={onToggle}
-          className="text-[var(--text-tertiary)]"
+          className="text-[var(--text-tertiary)] max-sm:size-11"
         >
           {expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
         </Button>
@@ -96,9 +96,9 @@ function RunRow({ run, now, expanded, controls, onToggle }: { run: HookRun; now:
       </Cell>
       <Cell label="Todo">
         {run.todoId ? (
-          <Link to={todoPath(run.todoId)} className="text-[var(--accent)] hover:underline">{run.todoId}</Link>
+          <Link to={todoPath(run.todoId)} className="text-[var(--accent-soft-foreground)] hover:underline">{run.todoId}</Link>
         ) : (
-          <span className="text-[var(--text-quaternary)]">—</span>
+          <span className="text-[var(--text-tertiary)]">—</span>
         )}
       </Cell>
       <Cell label="Event">
@@ -131,10 +131,10 @@ function RunEntry({ run, now, expanded, onToggle }: { run: HookRun; now: Date; e
 export function RunTable({ runs, now }: { runs: readonly HookRun[]; now: Date }) {
   const [expanded, setExpanded] = useState<string | null>(null)
   return (
-    <div className="glass-card overflow-hidden rounded-[var(--radius-xl)]">
+    <div className="overflow-hidden rounded-[var(--radius-lg)] bg-surface-secondary">
       <table aria-label="Hook run log" className="w-full border-collapse text-left text-[length:var(--text-footnote)] max-sm:block max-sm:p-2">
         <thead className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)] max-sm:hidden">
-          <tr className="border-b-[0.5px] border-[var(--separator)]">
+          <tr className="border-b border-[var(--separator)]">
             <th className="w-8 px-2 py-2" aria-label="Expand" />
             {HEADINGS.map((heading) => (
               <th key={heading} className="px-2 py-2 font-[var(--weight-medium)]">{heading}</th>

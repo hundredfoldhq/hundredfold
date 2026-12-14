@@ -11,7 +11,7 @@ export function claudeProfileLabel(profile: ClaudeProfileWire): string {
 
 const PROFILE_TINT = {
   color: "var(--system-indigo)",
-  background: "color-mix(in srgb, var(--system-indigo) 15%, transparent)",
+  background: "color-mix(in oklab, var(--system-indigo) 14%, transparent)",
 }
 
 /** The org tree's badge for an employee on a named Claude profile. The default
@@ -22,7 +22,7 @@ export function ClaudeProfileBadge({ profile }: { profile: Employee["claudeProfi
     <span
       data-testid="claude-profile-badge"
       title={`Runs on the Claude profile ${profile.path}`}
-      className="inline-block max-w-full mt-[1px] whitespace-nowrap overflow-hidden text-ellipsis align-top text-[length:var(--text-caption2)] leading-[var(--leading-tight)] font-[var(--weight-semibold)] py-0 px-[6px] rounded-[10px]"
+      className="inline-block max-w-full whitespace-nowrap overflow-hidden text-ellipsis align-top text-[length:var(--text-caption2)] leading-4 font-[var(--weight-semibold)] px-[var(--space-2)] rounded-full"
       style={PROFILE_TINT}
     >
       {claudeProfileLabel(profile)}
@@ -36,12 +36,12 @@ export function ClaudeProfileRow({ profile }: { profile: Employee["claudeProfile
   if (!profile) return null
   return (
     <div data-testid="claude-profile-row" className="mt-[var(--space-4)]">
-      <p className="text-[length:var(--text-caption2)] font-[var(--weight-semibold)] uppercase tracking-[var(--tracking-wide)] text-[var(--text-tertiary)] mb-[var(--space-1)]">
+      <p className="m-0 mb-[var(--space-1)] text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)]">
         Claude profile
       </p>
       <p className="text-[length:var(--text-body)] text-[var(--text-primary)] m-0 flex items-start gap-[var(--space-2)] min-w-0">
         <span title={profile.path} className="font-[family-name:var(--font-mono)] break-all min-w-0">{profile.path}</span>
-        <span className="shrink-0 text-[length:var(--text-caption2)] font-[var(--weight-semibold)] py-px px-[7px] rounded-[10px]" style={PROFILE_TINT}>
+        <span className="shrink-0 text-[length:var(--text-caption2)] leading-5 font-[var(--weight-semibold)] px-[var(--space-2)] rounded-full" style={PROFILE_TINT}>
           {profile.key}
         </span>
       </p>

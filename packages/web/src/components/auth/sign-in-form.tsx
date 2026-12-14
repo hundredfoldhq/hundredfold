@@ -55,7 +55,7 @@ export function SignInForm({ onSignIn }: { onSignIn: (email: string, password: s
     <form
       onSubmit={form.submit}
       aria-label="Sign in"
-      className="flex flex-col gap-[var(--space-3)] rounded-[var(--radius-lg)] bg-[var(--fill-quaternary)] p-[var(--space-4)]"
+      className="flex flex-col gap-[var(--space-3)] rounded-[var(--radius-lg)] bg-surface-secondary p-[var(--space-4)]"
     >
       <AccountField
         {...shared}

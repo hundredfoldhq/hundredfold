@@ -10,23 +10,23 @@ function ListSkeleton() {
   return (
     <div
       data-testid="plugins-skeleton"
-      className="glass-card rounded-[var(--radius-xl)] p-[5px]"
+      className="overflow-hidden rounded-[var(--radius-lg)] bg-surface-secondary"
       aria-hidden
     >
       {["44%", "31%", "56%"].map((width, index) => (
-        <div key={width} className="flex min-h-[56px] items-center gap-3 px-3 py-2.5">
+        <div key={width} className="flex min-h-[56px] items-center gap-3 border-t border-[var(--separator)] px-4 py-2 first:border-t-0">
           <span className="flex flex-1 flex-col gap-2">
             <span
-              className="h-3 rounded-[6px] bg-[var(--fill-tertiary)] motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]"
+              className="h-3 rounded-[var(--radius-sm)] bg-surface motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]"
               style={{ width, animationDelay: `${index * 200}ms` }}
             />
             <span
-              className="h-2.5 w-[38%] rounded-[6px] bg-[var(--fill-tertiary)] motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]"
+              className="h-3 w-[38%] rounded-[var(--radius-sm)] bg-surface motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]"
               style={{ animationDelay: `${index * 200}ms` }}
             />
           </span>
           <span
-            className="h-6 w-11 flex-none rounded-[12px] bg-[var(--fill-tertiary)] motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]"
+            className="h-6 w-11 flex-none rounded-full bg-surface motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]"
             style={{ animationDelay: `${index * 200}ms` }}
           />
         </div>
@@ -37,7 +37,7 @@ function ListSkeleton() {
 
 function EmptyState() {
   return (
-    <div className="glass-card rounded-[var(--radius-xl)]" data-testid="plugins-empty">
+    <div className="rounded-[var(--radius-xl)] bg-surface-secondary" data-testid="plugins-empty">
       <div className="px-6 py-12 text-center">
         <h3 className="text-[length:var(--text-title3)] font-bold tracking-[var(--tracking-tight)] text-[var(--text-primary)]">
           No plugins installed
@@ -54,8 +54,7 @@ function EmptyState() {
 function LoadFailed({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   return (
     <div
-      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-[var(--radius-lg)] p-4 text-[length:var(--text-subheadline)] text-[var(--system-red)]"
-      style={{ background: "color-mix(in srgb, var(--system-red) 8%, transparent)" }}
+      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-[var(--radius-lg)] bg-danger-soft p-4 text-[length:var(--text-subheadline)] text-[var(--danger-soft-foreground)]"
     >
       <span>{error instanceof Error ? error.message : "Failed to load plugins"}</span>
       {/* A full-size button rather than inline underlined text: this is the only
@@ -83,7 +82,7 @@ export function PluginList({
   if (plugins.length === 0) return <EmptyState />
 
   return (
-    <div className="glass-card rounded-[var(--radius-xl)] p-[5px]">
+    <div className="overflow-hidden rounded-[var(--radius-lg)] bg-surface-secondary">
       {plugins.map((plugin) => (
         <PluginRow
           key={plugin.id}

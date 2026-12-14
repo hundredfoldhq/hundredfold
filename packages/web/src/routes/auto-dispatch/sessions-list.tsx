@@ -23,14 +23,14 @@ function SessionRow({ session, now }: { session: StartedSession; now: number }) 
   return (
     <li className="py-[var(--space-2)]" data-testid="session-row">
       <div className="flex flex-wrap items-baseline gap-x-[var(--space-3)] gap-y-[var(--space-1)]">
-        <Link to={`/chat/${session.id}`} className="focus-outline min-w-0 flex-1 truncate rounded text-[length:var(--text-footnote)] text-[var(--text-primary)] outline-none hover:text-[var(--accent)]">
+        <Link to={`/chat/${session.id}`} className="focus-outline min-w-0 flex-1 truncate rounded text-[length:var(--text-footnote)] text-[var(--text-primary)] outline-none hover:text-[var(--accent-soft-foreground)]">
           {session.title ?? session.id}
         </Link>
-        <span className={`text-[length:var(--text-caption1)] ${session.startedBy === "board-walk-dispatch" ? "font-[var(--weight-semibold)] text-[var(--system-green)]" : "text-[var(--text-secondary)]"}`}>
+        <span className={`text-[length:var(--text-caption1)] ${session.startedBy === "board-walk-dispatch" ? "font-[var(--weight-semibold)] text-[var(--success-soft-foreground)]" : "text-[var(--text-secondary)]"}`}>
           {STARTED_BY_LABEL[session.startedBy]}
         </span>
       </div>
-      <div className="mt-[2px] flex flex-wrap gap-x-[var(--space-3)] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+      <div className="mt-1 flex flex-wrap gap-x-[var(--space-3)] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
         <span title={new Date(session.createdAt).toLocaleString()}>{agoLabel(Date.parse(session.createdAt), now)}</span>
         {session.employee && <span>{session.employee}</span>}
         {session.model && <span>{session.model}</span>}
