@@ -18,7 +18,9 @@ per screen.
   when a change touches one that is not listed. A screen that only makes sense
   at one width (the nav rail and the Todo mention's glance are desktop only)
   names it with `viewports: ['desktop']`; `prepare(page)` drives the page into
-  the state to photograph, by the pointer or by a real Tab and focus.
+  the state to photograph, by the pointer or by a real Tab and focus. A screen
+  that refuses a chunk on purpose names the page error that causes in
+  `expectedErrors`; any other page error still fails it.
 - `capture.mjs` takes the photographs. It fails a screen that never shows its
   fixture text, throws a page error, or shows the sandbox token or anything
   shaped like an id.
