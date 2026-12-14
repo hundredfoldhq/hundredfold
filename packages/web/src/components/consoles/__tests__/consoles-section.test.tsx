@@ -41,7 +41,7 @@ function Workspace({ initialListOpen = true }: { initialListOpen?: boolean }) {
   const shell = useWorkspaceSection(location, layout, showChats)
   const chatsSection = shell.section === CHATS_SECTION
   const toggleSidebar = () => toggleWorkspaceSidebar(shell, () => setListOpen((open) => !open))
-    seen.push({ address: `${location.pathname}${location.search}`, layout: serializeSplitLayout(layout) })
+  seen.push({ address: `${location.pathname}${location.search}`, layout: serializeSplitLayout(layout) })
   return (
     <ShellSectionProvider value={shell}>
       <NavRibbon listOpen={listOpen && chatsSection} onToggleList={toggleSidebar} />

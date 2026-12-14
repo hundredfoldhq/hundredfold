@@ -209,6 +209,18 @@ describe('landing on a page address', () => {
     expect(consolesList()).toBeNull()
   })
 
+  it('keeps the last sidebar picked when the chat address opens in between', () => {
+    const first = renderWorkspace()
+    fireEvent.click(rail('Consoles'))
+    first.unmount()
+    const chatAddress = renderWorkspace('/?session=chat-a')
+    expect(chatsShown()).toBe(true)
+    chatAddress.unmount()
+    renderWorkspace('/todos')
+    expect(consolesList()).toBeTruthy()
+    expect(current('Consoles')).toBe('page')
+  })
+
   it('ignores a stored value it does not know', () => {
     localStorage.setItem('hundredfold-shell-sidebar', '/todos')
     renderWorkspace('/todos')

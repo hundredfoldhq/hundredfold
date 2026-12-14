@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { Location } from 'react-router-dom'
 import { AREAS } from '@/contrib/types'
 import { useContributions } from '@/contrib/use-contributions'
@@ -13,15 +13,20 @@ import { groupOfSession, type SplitLayout } from './layout/split-layout'
  * sidebar used for a page address (or as Consoles, when the rail outside the workspace sent the reader here for it)
  * and then moves only when the rail picks Chats or Consoles: a page, a link, Back or a focus elsewhere leaves it
  * where it is. Picking Chats shows the chat list (`showChats`); picking Consoles shows the consoles list, whose
- * fold is kept here. The section is kept, so a reload opens on the sidebar last used.
+ * fold is kept here. Only a pick is kept (never the section an address opened on), so a page address opens on the
+ * sidebar last picked, however the chat address was opened in between.
  */
 export function useWorkspaceSection(location: Location, layout: SplitLayout, showChats: () => void): ShellSection {
-  const [section, setSection] = useState(() => (consolesAsked(location.state) ? CONSOLES_SECTION : sectionForPath(location.pathname)))
+  const [section, setSection] = useState(() => {
+    if (!consolesAsked(location.state)) return sectionForPath(location.pathname)
+    rememberSidebarSection(CONSOLES_SECTION)
+    return CONSOLES_SECTION
+  })
   const [consolesOpen, setConsolesOpen] = useState(true)
-  useEffect(() => rememberSidebarSection(section), [section])
   const contributed = useContributions(AREAS.routes)
   const pick = useCallback((next: string) => {
     setSection(next)
+    rememberSidebarSection(next)
     if (next === CHATS_SECTION) showChats()
     if (next === CONSOLES_SECTION) setConsolesOpen(true)
   }, [showChats])
