@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { ArrowRightLeftIcon } from '@/components/ui/icon'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent } from '@/components/ui/dropdown-menu'
+import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { FallbackTargetPicker } from './fallback-target-picker'
 import { FallbackModeMenu } from './fallback-mode-menu'
 import { FallbackChildrenDialog } from './fallback-children-dialog'
@@ -24,9 +25,9 @@ interface FallbackModeChipProps {
 }
 
 /** The chip's button: what happens at a usage limit, in one truncating line. */
-function ChipButton({ local, disabled }: { local: SessionFallbackView; disabled?: boolean }) {
+function ChipButton({ local, disabled, trigger: Trigger }: { local: SessionFallbackView; disabled?: boolean; trigger: typeof DropdownMenuTrigger | typeof PopoverTrigger }) {
   return (
-    <DropdownMenuTrigger asChild disabled={disabled}>
+    <Trigger asChild disabled={disabled}>
       {/* shrink-[100] against the model button's 1: the chip gives up its text first, and
           once it is down to its icon the model label takes the rest. Keep both factors >= 1:
           when the unfrozen items' factors sum below 1, flex absorbs only that fraction of the
@@ -54,7 +55,7 @@ function ChipButton({ local, disabled }: { local: SessionFallbackView; disabled?
           )}
         </span>
       </button>
-    </DropdownMenuTrigger>
+    </Trigger>
   )
 }
 
@@ -103,32 +104,44 @@ export function FallbackModeChip({ sessionId, view, disabled, subscribe, save }:
   // The menu is the mode list, or the model picker the "Choose fallback model…" row opens in its place.
   const [open, setOpen] = useState(false)
   const [panel, setPanel] = useState<'mode' | 'pick'>('mode')
+  // The picker is a popover and the mode list a menu, each with its own trigger element: once the picker has gone,
+  // the mode list's trigger is the one to hand focus to.
+  const frame = useRef<HTMLSpanElement>(null)
+  const closeAll = () => {
+    const hadPicker = panel === 'pick'
+    setOpen(false)
+    setPanel('mode')
+    if (hadPicker) setTimeout(() => frame.current?.querySelector('button')?.focus(), 0)
+  }
   // A target change closes the menu once the server has taken it; a refusal goes back to the list, which shows why.
-  const childAsk = useChildrenAsk(children, local?.mode, { pick, pickTarget }, { close: () => setOpen(false), reopen: () => { setPanel('mode'); setOpen(true) } })
+  const childAsk = useChildrenAsk(children, local?.mode, { pick, pickTarget }, { close: closeAll, reopen: () => { setPanel('mode'); setOpen(true) } })
   const applyTarget = (choice: FallbackTargetChoice | null) => {
     if (childAsk.askTarget(choice)) return
-    void pickTarget(choice).then((ok) => { if (ok) setOpen(false); else setPanel('mode') })
+    void pickTarget(choice).then((ok) => { if (ok) closeAll(); else setPanel('mode') })
   }
   if (!local) return null
 
+  const surface = 'w-72 max-w-[calc(100vw-2rem)] rounded-[var(--radius-lg)] p-1.5'
   return (
     <>
-    <DropdownMenu open={open} onOpenChange={(next) => { setOpen(next); if (next) setPanel('mode') }}>
-      <ChipButton local={local} disabled={disabled} />
-      <DropdownMenuContent
-        side="top"
-        align="start"
-        sideOffset={8}
-        collisionPadding={16}
-        className="w-72 max-w-[calc(100vw-2rem)] rounded-[var(--radius-lg)] p-1.5"
-      >
-        {panel === 'pick' ? (
+    <span ref={frame} className="contents">
+    {open && panel === 'pick' ? (
+      // The model picker holds a search combobox, which a menu may not: it is a popover over the same chip.
+      <Popover open onOpenChange={(next) => { if (!next) closeAll() }}>
+        <ChipButton local={local} disabled={disabled} trigger={PopoverTrigger} />
+        <PopoverContent aria-label="Fallback model" side="top" align="start" sideOffset={8} collisionPadding={16} className={`max-h-[70vh] overflow-y-auto ${surface}`}>
           <FallbackTargetPicker view={local} onBack={() => setPanel('mode')} onChoose={applyTarget} />
-        ) : (
+        </PopoverContent>
+      </Popover>
+    ) : (
+      <DropdownMenu open={open} onOpenChange={(next) => { setOpen(next); if (next) setPanel('mode') }}>
+        <ChipButton local={local} disabled={disabled} trigger={DropdownMenuTrigger} />
+        <DropdownMenuContent side="top" align="start" sideOffset={8} collisionPadding={16} className={surface}>
           <FallbackModeMenu local={local} error={error} onPick={(value) => { if (!childAsk.askMode(value)) void pick(value) }} onChooseModel={() => setPanel('pick')} onUseConfig={() => applyTarget(null)} />
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    )}
+    </span>
     {childAsk.ask && <FallbackChildrenDialog count={children} onChoose={childAsk.answer} onCancel={childAsk.cancel} />}
     </>
   )

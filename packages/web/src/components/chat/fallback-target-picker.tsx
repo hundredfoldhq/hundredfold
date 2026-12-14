@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { DropdownMenuLabel } from '@/components/ui/dropdown-menu'
+import { PickerText } from './model-picker-panels'
 import { useModelRegistry } from '@/hooks/use-model-registry'
 import { ModelPicker } from './model-picker'
 import { useOpencodeAccounts } from './use-opencode-accounts'
@@ -22,11 +22,11 @@ export function FallbackTargetPicker({ view, onChoose, onBack }: {
   const isEngineAllowed = (name: string) => !allowed || allowed.includes(name)
   const [browsing, setBrowsing] = useState<string | undefined>(own?.engine)
   const accounts = useOpencodeAccounts(opencodeAvailable(registry))
-  if (!registry) return <DropdownMenuLabel className="py-1.5 text-[length:var(--text-caption1)] font-normal text-[var(--text-tertiary)]">Loading models…</DropdownMenuLabel>
+  if (!registry) return <PickerText className="py-1.5 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">Loading models…</PickerText>
 
   const installed = Object.values(registry.engines).filter((e) => e.available && isEngineAllowed(e.name))
   if (installed.length === 0) {
-    return <DropdownMenuLabel className="py-1.5 text-[length:var(--text-caption1)] font-normal text-[var(--text-secondary)]">No engine is available as a fallback for this session.</DropdownMenuLabel>
+    return <PickerText className="py-1.5 text-[length:var(--text-caption1)] text-[var(--text-secondary)]">No engine is available as a fallback for this session.</PickerText>
   }
   // The engine being browsed: the one just picked, else the session's own target, else the first allowed.
   const engine = installed.some((e) => e.name === browsing) ? browsing! : installed[0].name
@@ -41,7 +41,6 @@ export function FallbackTargetPicker({ view, onChoose, onBack }: {
       onPickEngine={setBrowsing}
       onPickModel={(model) => onChoose({ engine, model })}
       isEngineAllowed={isEngineAllowed}
-      keepOpenOnPick
       onBack={onBack}
       accounts={accounts}
     />
