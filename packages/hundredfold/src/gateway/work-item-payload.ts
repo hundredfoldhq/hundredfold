@@ -14,6 +14,7 @@ import { getWorkItemRecovery, recoveryByItem } from "../work-items/recovery-rows
 import { isRecoverySweptStatus, isReviewAddresseeReason } from "../work-items/recovery.js";
 import { addresseeOfParent, reviewAddressee, type ReviewAddressee } from "../work-items/review-addressee.js";
 import { dependencyWaitOn, dependencyWaitsFor } from "../work-items/dependency-wait.js";
+import { dateOnlyFields, readDateOnly, readDateOnlyOf, withDateOnly, type DateOnlyFields, type DateOnlyFlags } from "../calendar/precision.js";
 import { initDb } from "../shared/db.js";
 
 /** The wire projections of a Todo the API routes return: one compact shape for
@@ -85,6 +86,11 @@ function waitingOnOf(item: WorkItem, extras: { waitingOn?: Map<string, string[]>
   return extras?.waitingOn ? extras.waitingOn.get(item.id) : dependencyWaitOn(item.id);
 }
 
+/** Which dates name a whole day: from the page's batch when there is one, else asked of this Todo alone. */
+function dateOnlyOf(item: WorkItem, extras: { dateOnly: Map<string, DateOnlyFlags> } | undefined): DateOnlyFlags | undefined {
+  return extras ? extras.dateOnly.get(item.id) : readDateOnly(initDb(), item.id);
+}
+
 /** The wire field, present only for a dependency wait. */
 function waitingOnField(waitingOn: string[] | undefined): { waitingOn?: string[] } {
   return waitingOn ? { waitingOn } : {};
@@ -109,6 +115,8 @@ export function compactWorkItem(
     recovery?: Map<string, import("../work-items/recovery.js").WorkItemRecovery>;
     /** What each dependency wait on the page waits on (`dependencyWaitsFor`). */
     waitingOn?: Map<string, string[]>;
+    /** Which of each Todo's dates name a whole day (`readDateOnlyOf`). */
+    dateOnly: Map<string, DateOnlyFlags>;
   },
 ): Record<string, unknown> {
   const waitingOn = waitingOnOf(item, extras);
@@ -126,6 +134,7 @@ export function compactWorkItem(
     depth: item.depth,
     dueAt: item.dueAt,
     startAt: item.startAt,
+    ...dateOnlyFields(item, dateOnlyOf(item, extras)),
     source: item.source,
     sourceRef: item.sourceRef,
     rank: item.rank,
@@ -155,6 +164,7 @@ export function workItemPagePayload(page: ReturnType<typeof queryWorkItems>, can
     recovery: recoveryByItem(ids),
     // Only a blocked Todo can be a dependency wait, so a page with none asks nothing.
     waitingOn: dependencyWaitsFor(page.workItems.filter((item) => item.status === "blocked").map((item) => item.id)),
+    dateOnly: readDateOnlyOf(initDb(), ids),
   };
   const members = membersNamed(page.workItems.map((item) => item.humanAssignee));
   return {
@@ -230,7 +240,7 @@ export function fullWorkItemPayload(item: WorkItem, canSee?: CanSee): Record<str
   const comments = commentsTail(item.id);
   const members = membersNamed([item.createdBy, item.humanAssignee, ...events.map((event) => event.actor), ...comments.comments.map((comment) => comment.author)]);
   return {
-    workItem: item,
+    workItem: withDateOnly(initDb(), item),
     spendUsd: getWorkItemSpend(item.id),
     events: visibleEvents(events, canSee),
     comments: outwardCommentPage(comments),
@@ -266,32 +276,46 @@ export function fullWorkItemPayload(item: WorkItem, canSee?: CanSee): Record<str
  * behind the single-item detail route. `blockReason` rides along because cards and the
  * needs-you view show why a Todo stopped; the events are already in hand, so a Todo
  * that is not blocked costs nothing and a blocked one costs one comment read. */
-export function openWorkItemPayload(item: WorkItem, events = listWorkItemEvents(item.id), canSee?: CanSee): Record<string, unknown> {
-  return {
-    workItem: item,
-    events: visibleEvents(events, canSee),
-    reviewAddressee: reviewAddressee(item),
-    blockReason: blockReasonOf(item, events),
-  };
+export function openWorkItemPayloads(
+  items: readonly WorkItem[],
+  eventsById: Map<string, ReturnType<typeof listWorkItemEvents>>,
+  canSee?: CanSee,
+): Array<Record<string, unknown>> {
+  const dateOnly = readDateOnlyOf(initDb(), items.map((item) => item.id));
+  return items.map((item) => {
+    const events = eventsById.get(item.id) ?? [];
+    return {
+      workItem: { ...item, ...dateOnlyFields(item, dateOnly.get(item.id)) },
+      events: visibleEvents(events, canSee),
+      reviewAddressee: reviewAddressee(item),
+      blockReason: blockReasonOf(item, events),
+    };
+  });
 }
 
 /** A tree node as the tree routes return it: the store row, its children and
  *  who its review is addressed to, read from the node's parent in the tree. */
-export type WorkItemTreeNodePayload = Omit<WorkItemTreeNode, "children"> & { reviewAddressee: ReviewAddressee; children: WorkItemTreeNodePayload[] };
+export type WorkItemTreeNodePayload = Omit<WorkItemTreeNode, "children"> & DateOnlyFields & { reviewAddressee: ReviewAddressee; children: WorkItemTreeNodePayload[] };
 
-function treeNodePayload(node: WorkItemTreeNode, parent?: WorkItemTreeNode): WorkItemTreeNodePayload {
+function treeNodePayload(node: WorkItemTreeNode, dateOnly: Map<string, DateOnlyFlags>, parent?: WorkItemTreeNode): WorkItemTreeNodePayload {
   return {
     ...node,
+    ...dateOnlyFields(node, dateOnly.get(node.id)),
     reviewAddressee: parent ? addresseeOfParent(parent) : reviewAddressee(node),
-    children: node.children.map((child) => treeNodePayload(child, node)),
+    children: node.children.map((child) => treeNodePayload(child, dateOnly, node)),
   };
 }
 
-/** A subtree with `reviewAddressee` on every node, additive to the store shape. */
-export function workItemTreePayload(tree: WorkItemTree): Omit<WorkItemTree, "root"> & { root: WorkItemTreeNodePayload } {
-  return { ...tree, root: treeNodePayload(tree.root) };
+const nodeIds = (node: WorkItemTreeNode): string[] => [node.id, ...node.children.flatMap(nodeIds)];
+
+type TreePayload = Omit<WorkItemTree, "root"> & { root: WorkItemTreeNodePayload };
+
+/** Subtrees with `reviewAddressee` and the date flags on every node, additive to the store shape. One flag query for them all. */
+export function workItemTreesPayload(trees: Record<string, WorkItemTree>): Record<string, TreePayload> {
+  const dateOnly = readDateOnlyOf(initDb(), Object.values(trees).flatMap((tree) => nodeIds(tree.root)));
+  return Object.fromEntries(Object.entries(trees).map(([id, tree]) => [id, { ...tree, root: treeNodePayload(tree.root, dateOnly) }]));
 }
 
-export function workItemTreesPayload(trees: Record<string, WorkItemTree>): Record<string, ReturnType<typeof workItemTreePayload>> {
-  return Object.fromEntries(Object.entries(trees).map(([id, tree]) => [id, workItemTreePayload(tree)]));
+export function workItemTreePayload(tree: WorkItemTree): TreePayload {
+  return workItemTreesPayload({ tree }).tree!;
 }

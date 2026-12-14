@@ -7,7 +7,8 @@
 
 import { performance } from "node:perf_hooks"
 
-import { place } from "../dist/src/calendar/placer/place.js"
+// Loaded from the build output at run time, so the root scripts typecheck does not need a build first.
+const { place } = await import(new URL("../dist/src/calendar/placer/place.js", import.meta.url).href)
 
 const START = Date.parse("2027-03-22T00:00:00.000Z")
 const instant = (day, minute) => new Date(START + (day * 1440 + minute) * 60_000).toISOString()

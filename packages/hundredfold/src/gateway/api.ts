@@ -255,7 +255,7 @@ import { isToolCallMarker, readHookSessionId, wireHeader } from "../shared/wire-
 import { readWriteOrigin, writeDetail, WRITE_ORIGIN_HEADER, type WriteOrigin } from "../work-items/origin.js";
 import { workItemActor, workItemActorEmployee, type WorkItemCaller } from "./work-item-arming.js";
 import { DISPATCH_PRESSED_BY_META_KEY, authorizeAssignOverSubTasks, authorizeWorkItemDelegation, authorizeWorkItemOwnerManagerOrRoot, isSpentDispatcher, SPENT_DISPATCHER_MESSAGE_REFUSAL } from "./work-item-authority.js";
-import { fullWorkItemPayload, openWorkItemPayload, outwardCommentPage, workItemTreePayload, workItemTreesPayload } from "./work-item-payload.js";
+import { fullWorkItemPayload, openWorkItemPayloads, outwardCommentPage, workItemTreePayload, workItemTreesPayload } from "./work-item-payload.js";
 import { memberIdentity, outwardComment } from "../work-items/member-identity.js";
 import { departmentBefore } from "../work-items/board-of.js";
 import { TodoDepartmentNotAllowedError } from "../shared/todo-departments-config.js";
@@ -400,6 +400,7 @@ import { recordRequester, requesterFromCaller } from "../calendar/privacy/reques
 import { readScheduleFields, scheduleOwnerOf } from "../calendar/todo-schedule.js";
 import { handleBoardHooksApi } from "./board-hooks-api.js";
 import { opencodeDiscoveryEnv } from "../engines/opencode-launch.js";
+import { withDateOnly } from "../calendar/precision.js";
 
 /** Max bytes accepted on /api/internal/hook. A tool hook carries the call's whole input and result (the
  *  chat card keeps up to 1M characters of it), which JSON-escaped and UTF-8 encoded can reach a few MB;
@@ -841,7 +842,7 @@ function persistTodoMutationActivity(
         action,
         id: item.id,
         version: item.version,
-        value: item as unknown as JsonObject,
+        value: withDateOnly(initDb(), item) as unknown as JsonObject,
         ...(fromDepartment !== undefined ? { fromDepartment } : {}),
         ...(target.sessionId ? { sessionId: target.sessionId } : {}),
       },
@@ -2516,7 +2517,7 @@ export async function handleApiRequest(
         const workItems = getWorkItems(ids).filter((item) => visibility.canReadTodo(item.id));
         const eventsById = listWorkItemEventsForItems(workItems.map((item) => item.id));
         return json(res, {
-          workItems: workItems.map((item) => openWorkItemPayload(item, eventsById.get(item.id) ?? [], visibility.canSee)),
+          workItems: openWorkItemPayloads(workItems, eventsById, visibility.canSee),
         });
       }
       const parsedQuery = readWorkItemQueryParams(url);
@@ -2654,7 +2655,7 @@ export async function handleApiRequest(
             if (!result.replayed && autoStartOptOut) writeAutoStartRow(initDb(), result.item.id, false, result.item.createdAt);
             return result;
           })();
-        if (created.replayed) return json(res, { workItem: created.item, replayed: true }, 200);
+        if (created.replayed) return json(res, { workItem: withDateOnly(initDb(), created.item), replayed: true }, 200);
         if (parentId && caller.kind === "session") armChildWatch(caller.callerId);
         const activityReceiptId = persistTodoMutationActivity(req, context, created.item, "created");
         // Placed inside the create transaction (named, or the default), so a sprint that cannot take the
@@ -2664,7 +2665,7 @@ export async function handleApiRequest(
           emitTodoProjectionEvent(context, created.item.id, "sprint-updated");
           context.emit("company:changed", { entity: "sprint", action: "moved", id: created.item.id });
         }
-        return json(res, withActivityReceipt({ workItem: created.item, ...(labels ? { labels } : {}), ...(sprint ? { sprint } : {}) }, activityReceiptId), 201);
+        return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), created.item), ...(labels ? { labels } : {}), ...(sprint ? { sprint } : {}) }, activityReceiptId), 201);
       } catch (err) {
         if (err instanceof WorkItemCreateIdempotencyConflictError) {
           return json(res, { error: err.message, code: "todo_create_idempotency_conflict", workItemId: err.workItemId }, 409);
@@ -2857,7 +2858,7 @@ export async function handleApiRequest(
         actor: authority.actor,
       });
       if (!committed.ok) return json(res, committed.body, committed.status);
-      return json(res, withActivityReceipt({ workItem: committed.item, replayed: committed.replayed }, committed.activityReceiptId));
+      return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), committed.item), replayed: committed.replayed }, committed.activityReceiptId));
     }
 
     // POST|PUT /api/work-items/:id/status — GRS-021c guarded status update.
@@ -2982,7 +2983,7 @@ export async function handleApiRequest(
           result.item.version !== item.version,
           item.status,
         );
-        return json(res, withActivityReceipt({ workItem: result.item, escalated: result.escalated }, activityReceiptId));
+        return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), result.item), escalated: result.escalated }, activityReceiptId));
       } catch (err) {
         if (err instanceof TransitionError) {
           if (err.code === "not-found") return notFound(res);
@@ -3056,7 +3057,7 @@ export async function handleApiRequest(
         if (!assigned) return notFound(res);
         const item = assigned.assignee !== current.assignee ? linkSelfStartedTodo(caller, assigned, workItemActor(caller)) : assigned;
         const activityReceiptId = persistTodoMutationActivity(req, context, item, "assigned", item.version !== current.version, undefined, departmentBefore(current));
-        return json(res, withActivityReceipt({ workItem: item }, activityReceiptId));
+        return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), item) }, activityReceiptId));
       } catch (err) {
         if (err instanceof TransitionError) {
           const statusCode = err.code === "conflict" ? 409 : 400;
@@ -3100,7 +3101,7 @@ export async function handleApiRequest(
           ...(note ? { note } : {}),
         });
         const activityReceiptId = persistTodoMutationActivity(req, context, archived, "archived", true, item.status);
-        return json(res, withActivityReceipt({ workItem: archived, archived: true }, activityReceiptId));
+        return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), archived), archived: true }, activityReceiptId));
       } catch (err) {
         if (err instanceof TransitionError) {
           if (err.code === "not-found") return notFound(res);

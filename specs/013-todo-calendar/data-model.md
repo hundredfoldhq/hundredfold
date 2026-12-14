@@ -7,7 +7,7 @@ row-soundness check. No existing table changes shape. No foreign keys to `work_i
 (the `todo_people` precedent): a Todo id is plain text, and readers tolerate a missing Todo.
 
 Conventions:
-- **owner**: a person slot, `@operator` (an operator with no user account) or `user:<id>`.
+- **owner**: a person slot, `@operator` (the operator's calendar, signed in or not) or `user:<id>`.
 - **instants**: ISO-8601 UTC text, minute precision, multiples of 5 minutes for placed blocks.
 - **zones**: IANA names. **dates**: `YYYY-MM-DD` in the owner's zone.
 - **json** columns hold small validated documents; their shapes are below.
@@ -58,6 +58,9 @@ Remaining minutes = `max(0, estimate_min − progress_min)`.
 | field | text | `due` \| `start` |
 | date_only | int 1 | row present = the stored instant is a whole day |
 | PK (todo_id, field) | | |
+
+Every Todo payload carries the flags as `dueDateOnly` and `startDateOnly`, whatever
+`calendar.enabled` says (call C28); each is false when the Todo does not have that date.
 
 Backfill (once, at boot, marker in state): deadlines at `T12:00:00.000Z` or
 `T00:00:00.000Z` and starts at `T00:00:00.000Z` written before the feature are flagged
