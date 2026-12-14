@@ -8,6 +8,7 @@ import TodoBoardPage from "../board/board-page"
 import { clearBoardScrollCache } from "../board/board-route"
 import { boardScopeParams } from "../board/use-board"
 import { loadShowSubTodos } from "../board/show-sub-todos"
+import { titleOf } from "@/test/board-card"
 
 /* The main board's "Show sub-Todos" switch: off it lists roots only (today's board); on, the same query drops its
  * roots-only limit, so sub-Todos at every depth are cards of their own in the column their status names, each with a crumb
@@ -253,7 +254,7 @@ describe("the Show sub-Todos switch on the main board", () => {
     await screen.findByTestId("board-card-TSK-1")
     fireEvent.click(toggle())
 
-    fireEvent.click(await screen.findByTestId("board-card-TSK-3"))
+    fireEvent.click(titleOf(await screen.findByTestId("board-card-TSK-3")))
     await waitFor(() => expect(screen.getByTestId("task-probe").getAttribute("data-todo")).toBe("TSK-3"))
   })
 

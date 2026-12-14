@@ -129,10 +129,11 @@ describe('opencode accounts list', () => {
     } } })
     await renderSettings()
 
-    fireEvent.keyDown(screen.getByRole('button', { name: /Model of link 1 of the Claude chain/ }), { key: 'Enter' })
+    fireEvent.click(screen.getByRole('button', { name: /Model of link 1 of the Claude chain/ }))
+    await screen.findByRole('listbox')
     expect(Array.from(document.querySelectorAll('[data-account-badge]')).map((b) => b.textContent)).toEqual(['go-a', 'Go (second workspace)'])
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'second' } })
-    expect(screen.getAllByRole('menuitemradio')).toHaveLength(1)
+    fireEvent.change(screen.getByRole('combobox', { name: 'Search models' }), { target: { value: 'second' } })
+    expect(within(screen.getByRole('listbox', { name: 'Models' })).getAllByRole('option')).toHaveLength(1)
   })
 
   it('shows every problem the account carries', async () => {
@@ -160,9 +161,10 @@ describe('opencode accounts list', () => {
 
     const trigger = screen.getByRole('button', { name: /Model of link 1 of the Claude chain/ })
     expect(trigger.textContent).toBe('AlphaGo (second)')
-    fireEvent.keyDown(trigger, { key: 'Enter' })
-    const rows = screen.getAllByRole('menuitemradio')
-    expect(Array.from(document.querySelectorAll('[role="menu"] [data-account-badge]')).map((b) => b.textContent)).toEqual(expect.arrayContaining(['Go primary', 'Go (second)']))
+    fireEvent.click(trigger)
+    await screen.findByRole('listbox')
+    const rows = within(screen.getByRole('listbox', { name: 'Models' })).getAllByRole('option')
+    expect(Array.from(document.querySelectorAll('[role="listbox"] [data-account-badge]')).map((b) => b.textContent)).toEqual(expect.arrayContaining(['Go primary', 'Go (second)']))
     expect(within(rows[2]).getByText('opencode')).toBeTruthy()
   })
 })

@@ -1,5 +1,6 @@
 import React, { lazy, Suspense, useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { keyboardOnTabStrip } from './strip-keyboard-focus'
+import { useDepartmentName } from '@/hooks/use-department-name'
 import type { MediaAttachment } from '@/lib/conversations'
 import { MediaPreview } from './media-preview'
 import { useOrg } from '@/hooks/use-employees'
@@ -193,6 +194,7 @@ export function ChatInput({
 }: ChatInputProps) {
   const { value, setValue, pendingSend, restored, clearRestored } = useChatDraft(sessionId)
   const [employees, setEmployees] = useState<Employee[]>([])
+  const departmentName = useDepartmentName()
   const [showMentions, setShowMentions] = useState(false)
   const [mentionFilter, setMentionFilter] = useState('')
   const [mentionIndex, setMentionIndex] = useState(0)
@@ -671,7 +673,7 @@ export function ChatInput({
                   </div>
                   {emp.department && (
                     <div className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)] flex gap-[var(--space-2)] mt-0.5">
-                      <span>{emp.department}</span>
+                      <span>{departmentName(emp.department)}</span>
                       {emp.engine && (
                         <span className="text-[var(--accent)] font-[var(--weight-medium)]">{emp.engine}</span>
                       )}

@@ -39,16 +39,26 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
+      # The baseline ratchet compares against the base branch, which a shallow
+      # clone does not have.
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
 
-      # ESLint's core rules carry fixed messages that a config cannot override,
+      # `--base` reaches the last command of the script, the floor check. A pull
+      # request is measured against its base branch, a push against its parent.
+      - name: Lint and the lint floor
+        run: pnpm lint --base "${BASE:-HEAD^}"
+        env:
+          BASE: ${{ github.base_ref && format('origin/{0}', github.base_ref) || '' }}
+
+      # The core rules carry fixed messages that a config cannot override,
       # so the remediation lives here — the one place a contributor reading a red
       # run is already looking.
       - name: How to clear these
@@ -64,17 +74,18 @@ jobs:
               Hoist the nested loop or condition into a helper so the body reads flat.
             max-params
               Group the related parameters into one options object.
-            @typescript-eslint/no-floating-promises
+            typescript/no-floating-promises
               Await the promise, or hand it to `void` when the result is genuinely
               not wanted.
-            @typescript-eslint/no-unused-vars
+            no-unused-vars
               Remove the binding. If a signature forces it to exist, rename it with
               a leading underscore.
 
-          Inline eslint-disable comments are ignored outright, so
-          eslint-baseline.json is the only suppression channel. It grandfathers code
-          that predates the floor and is meant to shrink: run
-          `node scripts/eslint-baseline.mjs` after a fix removes an entry, never to
+          Inline oxlint-disable and eslint-disable comments are rejected, and no
+          ignore file (.gitignore, .eslintignore) can take a linted file out, so
+          lint-baseline.json is the only suppression channel. It grandfathers code
+          that predates the floor and only ever shrinks: run
+          `node scripts/lint-baseline.mjs` after a fix removes an entry, never to
           add one for new code.
           EOF
 

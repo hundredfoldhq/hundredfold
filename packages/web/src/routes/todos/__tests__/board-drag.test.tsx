@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes, useLocation, useParams } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemCompactWire, WorkItemListWire, WorkItemStatusWire } from "@/lib/api"
@@ -7,6 +7,7 @@ import TodoBoardPage, { TodoBoard } from "../board/board-page"
 import { TodosTabLocationProvider } from "../board/todos-tab-location"
 import { clearBoardScrollCache } from "../board/board-route"
 import { clearComposerFocusRequests, takeComposerFocus } from "../task-page/composer-focus"
+import { titleOf } from "@/test/board-card"
 import { TodoOpenContext, type OpenTodo } from "@/components/chat/file-open-context"
 
 /* Slice 6 — drag legality applied to the DOM (states mock specimen 4): on
@@ -146,6 +147,44 @@ beforeEach(() => {
     in_review: [compact("TSK-4", "in_review")],
   }
   listWorkItems.mockImplementation((params: { status?: WorkItemStatusWire }) => Promise.resolve(listResponse(params)))
+})
+
+describe("lifting a card", () => {
+  it("lifts from a press on the title, which is stretched over the whole card, but not from the pin inside it", async () => {
+    renderBoard()
+    const card = await screen.findByTestId("board-card-TSK-4")
+    stubColumnGeometry()
+
+    // The pin is its own control: a press that starts on it is not a drag.
+    fireEvent.pointerDown(within(card).getByTestId("keep-toggle-TSK-4"), { button: 0, clientX: 210, clientY: 40, pointerType: "mouse" })
+    await act(async () => {
+      window.dispatchEvent(pointer("pointermove", 230, 60))
+    })
+    expect(screen.queryByTestId("board-drag-slot")).toBeNull()
+    await act(async () => {
+      window.dispatchEvent(pointer("pointerup", 230, 60))
+    })
+
+    // A real press lands on the title's stretched layer, not on the card itself.
+    fireEvent.pointerDown(titleOf(card), { button: 0, clientX: 210, clientY: 40, pointerType: "mouse" })
+    await act(async () => {
+      window.dispatchEvent(pointer("pointermove", 220, 50))
+    })
+    expect(screen.getByTestId("board-column-backlog").style.opacity).toBe("0.38")
+    await act(async () => {
+      window.dispatchEvent(pointer("pointerup", 220, 50))
+    })
+  })
+
+  it("keeps ⌘/Ctrl + arrows reordering from the focused title", async () => {
+    updateWorkItem.mockResolvedValue({ workItem: { ...compact("TSK-1", "backlog"), version: 4 } })
+    rows.backlog = [{ ...compact("TSK-1", "backlog"), rank: 1024 }, { ...compact("TSK-2", "backlog"), rank: 2048 }]
+    renderBoard()
+    const title = titleOf(await screen.findByTestId("board-card-TSK-1"))
+    title.focus()
+    fireEvent.keyDown(title, { key: "ArrowDown", ctrlKey: true })
+    await waitFor(() => expect(updateWorkItem).toHaveBeenCalledWith("TSK-1", expect.objectContaining({ patch: { rank: 3072 } })))
+  })
 })
 
 describe("board drag legality", () => {

@@ -36,7 +36,8 @@ export function useTerminalHosts() {
 export function useCreateTerminal() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (hostId: string) => terminalsApi.createTerminal(hostId),
+    mutationFn: ({ hostId, parentSessionId }: { hostId: string; parentSessionId?: string }) =>
+      terminalsApi.createTerminal(hostId, parentSessionId),
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.sessions.all }),
   })
 }
@@ -57,12 +58,12 @@ function HostItem({ host, beside, onPick }: { host: TerminalHostWire; beside?: b
 }
 
 /** Creates a console on a host and opens it, here or beside the current chat; the error, if it fails. */
-function useOpenNewConsole(onOpen: (sessionId: string) => void, onOpenBeside?: (sessionId: string) => void) {
+function useOpenNewConsole(onOpen: (sessionId: string) => void, onOpenBeside?: (sessionId: string) => void, chatId?: string | null) {
   const createTerminal = useCreateTerminal()
   const [error, setError] = useState<string | null>(null)
   const open = (host: TerminalHostWire, beside: boolean) => {
     setError(null)
-    createTerminal.mutate(host.id, {
+    createTerminal.mutate({ hostId: host.id, parentSessionId: chatId ?? undefined }, {
       onSuccess: (session) => {
         const id = typeof session?.id === "string" ? session.id : null
         if (!id) return
@@ -100,15 +101,18 @@ export function NewConsoleMenu({
   hosts,
   onOpen,
   onOpenBeside,
+  chatId,
   className,
 }: {
   hosts: TerminalHostWire[]
   onOpen: (sessionId: string) => void
   onOpenBeside?: (sessionId: string) => void
+  /** The chat the console is opened from, recorded as its linked session; none when opened from elsewhere. */
+  chatId?: string | null
   /** The button's own classes on top of its resting ones: the phone's list makes it a 44px target. */
   className?: string
 }) {
-  const { open, pending, error } = useOpenNewConsole(onOpen, onOpenBeside)
+  const { open, pending, error } = useOpenNewConsole(onOpen, onOpenBeside, chatId)
   return (
     <>
       <DropdownMenu>

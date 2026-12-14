@@ -6,7 +6,7 @@ import { ChildSessionsList, useSessionChildren } from '@/components/chat/session
 import { useOpenGatewayFile, useOpenTodo } from '@/components/chat/file-open-context'
 import { FileLinkSessionContext } from '@/components/chat/file-link-session-context'
 import { useCompactFlow } from '@/components/chat/session-status/use-compact-flow'
-import { ContextWindowBody, hasContextWindow, type CompactFlow } from './context-window'
+import { ContextWindowBody, ContextWindowSummary, hasContextWindow, type CompactFlow } from './context-window'
 import { StatusCircle } from '@/routes/todos/state-glyph'
 import { STATUS_LABEL } from '@/lib/todos'
 import type { WorkItemStatusWire } from '@/lib/api'
@@ -172,7 +172,7 @@ function OwnFlowContextSection(props: Omit<ContextSectionProps, 'compactFlow'>) 
 function ContextSectionView({ sessionId, loading, reveal, flow }: Pick<ContextSectionProps, 'sessionId' | 'loading' | 'reveal'> & { flow: CompactFlow }) {
   if (!hasContextWindow(flow)) return null
   return (
-    <Section id="context" title="Context window" icon={<Gauge aria-hidden />} defaultOpen sessionId={sessionId} reveal={reveal}>
+    <Section id="context" title="Context window" icon={<Gauge aria-hidden />} summary={<ContextWindowSummary flow={flow} />} defaultOpen sessionId={sessionId} reveal={reveal}>
       <ContextWindowBody flow={flow} loading={loading} />
     </Section>
   )

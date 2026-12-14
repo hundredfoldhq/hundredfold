@@ -1,11 +1,5 @@
+import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { CheckIcon, ChevronLeftIcon } from "@/components/ui/icon"
-import {
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-} from '@/components/ui/dropdown-menu'
 import { accountBadgeText, accountOfModel, useAccountLabels, useAccountProviders } from '@/hooks/account-labels'
 import { providerOf, providerLabel } from '@/hooks/use-model-registry'
 import type { EngineRegistryEntry, ModelInfo } from '@/lib/api'
@@ -15,63 +9,63 @@ import type { OpencodeAccountChoice } from './opencode-accounts'
 import { OWN_LOGIN_PROFILE } from './new-chat-helpers'
 
 const SECTION_LABEL = 'px-2 pt-0.5 pb-1 text-[length:var(--text-caption2)] font-[var(--weight-bold)] uppercase tracking-[0.4px] text-[var(--text-quaternary)]'
+const ROW_BASE = 'flex w-full cursor-pointer items-center rounded-[var(--radius-sm)] border-none text-left outline-none hover:bg-[var(--fill-secondary)] focus-visible:bg-[var(--fill-secondary)]'
+
+/** A divider between the picker's groups. */
+export function PickerSeparator() {
+  return <div role="separator" className="-mx-1.5 my-1 h-px bg-[var(--separator)]" />
+}
+
+/** A line of text in the picker (a heading, a note); not a row. */
+export function PickerText({ className, children, ...rest }: { className?: string; children?: ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
+  return <div className={className} {...rest}>{children}</div>
+}
+
+/** A row that does something: the picker's buttons (Back, Switch engine, Refresh, Show more). */
+export function PickerButton({ onClick, className, children }: { onClick: () => void; className: string; children: ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className={`${ROW_BASE} bg-transparent ${className}`}>
+      {children}
+    </button>
+  )
+}
 
 /** The panel's "Back" row. */
 export function BackRow({ onBack }: { onBack: () => void }) {
   return (
-    <DropdownMenuItem
-      onSelect={(e) => { e.preventDefault(); onBack() }}
-      className="gap-1 rounded-[var(--radius-sm)] py-1.5 pl-1.5 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]"
-    >
-      <ChevronLeftIcon className="size-3.5 shrink-0 text-[var(--text-tertiary)]" />
+    <PickerButton onClick={onBack} className="gap-1 py-1.5 pl-1.5 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+      <ChevronLeftIcon aria-hidden className="size-3.5 shrink-0 text-[var(--text-tertiary)]" />
       <span className="flex-1">Back</span>
-    </DropdownMenuItem>
+    </PickerButton>
   )
 }
 
-/** The search field. The menu reads printable keys as typeahead, so they stay in the field (Escape and
- *  Tab pass through), and ArrowDown/Up hand focus to the first/last result, or the field is a keyboard
- *  dead end. It sits in a label, the one part of the menu's list that holds a field. */
-function ModelSearchBox({ list }: { list: ModelList }) {
-  return (
-    <DropdownMenuLabel className="px-1 pb-1 pt-0 font-normal">
-      <input
-        type="search"
-        value={list.query}
-        onChange={(e) => list.setQuery(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-            e.preventDefault()
-            e.stopPropagation()
-            const items = e.currentTarget.closest('[role="menu"]')?.querySelectorAll<HTMLElement>('[role="menuitemradio"]')
-            if (items && items.length) {
-              items[e.key === 'ArrowDown' ? 0 : items.length - 1].focus()
-            }
-            return
-          }
-          if (e.key === 'Escape' || e.key === 'Tab') return
-          e.stopPropagation()
-        }}
-        placeholder="Search models…"
-        aria-label="Search models"
-        className="w-full rounded-[var(--radius-sm)] bg-[var(--fill-tertiary)] px-2 py-1.5 text-[length:var(--text-footnote)] text-[var(--text-primary)] placeholder:text-[var(--text-quaternary)] outline-none focus:bg-[var(--fill-secondary)]"
-      />
-    </DropdownMenuLabel>
-  )
+/** A finger opens the picker without the keyboard coming up over it: only a fine pointer puts the cursor in the field. */
+export const focusFieldOnOpen = () => typeof window.matchMedia === 'function' && window.matchMedia('(pointer: fine)').matches
+
+/** The index the arrow keys start from: the selected model when it is listed, else the first row. */
+function startIndex(models: ModelInfo[], modelId: string): number {
+  return Math.max(0, models.findIndex((m) => m.id === modelId))
 }
 
-/** One model row: label, provider badge, accent check on the selected. */
-function ModelRow({ model, selected, keepOpenOnPick }: { model: ModelInfo; selected: boolean; keepOpenOnPick?: boolean }) {
+/** One model option: label, provider badge, accent check on the selected. */
+function ModelOption({ id, model, selected, active, onPick, onActivate }: { id: string; model: ModelInfo; selected: boolean; active: boolean; onPick: () => void; onActivate: () => void }) {
   const provider = providerOf(model.id)
   // An account model reads as its account, not as the alias provider id it is staged under.
   const labels = useAccountLabels()
   const account = accountOfModel(model, provider, useAccountProviders())
   const badge = account ? accountBadgeText(account, labels) : provider ? providerLabel(provider) : ''
   return (
-    <DropdownMenuRadioItem
-      value={model.id}
-      onSelect={keepOpenOnPick ? (e) => e.preventDefault() : undefined}
-      className="justify-between gap-2 rounded-[var(--radius-sm)] py-1.5 pl-2 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)] data-[selected]:font-[var(--weight-semibold)] data-[selected]:text-[var(--text-primary)] [&>span:first-child]:hidden"
+    <div
+      id={id}
+      role="option"
+      aria-selected={selected}
+      data-active={active ? '' : undefined}
+      onPointerMove={active ? undefined : onActivate}
+      // Focus stays in the field: a press must not move it onto the row.
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onPick}
+      className={`${ROW_BASE} justify-between gap-2 py-1.5 pl-2 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)] ${active ? 'bg-[var(--fill-secondary)]' : ''} ${selected ? 'font-[var(--weight-semibold)] text-[var(--text-primary)]' : ''}`}
     >
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
         <span className="truncate">{model.label}</span>
@@ -84,65 +78,113 @@ function ModelRow({ model, selected, keepOpenOnPick }: { model: ModelInfo; selec
           </span>
         )}
       </span>
-      {selected && <CheckIcon className="size-3.5 shrink-0 text-[var(--accent)]" />}
-    </DropdownMenuRadioItem>
+      {selected && <CheckIcon aria-hidden className="size-3.5 shrink-0 text-[var(--accent)]" />}
+    </div>
   )
 }
 
-/** The results. A long (expanded) catalog scrolls with the rest of the menu, whose height is capped by its content. */
-function ModelRows({ list, modelId, onPickModel, keepOpenOnPick }: {
-  list: ModelList
-  modelId: string
-  onPickModel: (model: string) => void
-  keepOpenOnPick?: boolean
-}) {
-  if (list.visibleModels.length === 0) {
-    return (
-      <DropdownMenuLabel className="py-1.5 text-[length:var(--text-caption1)] font-normal text-[var(--text-secondary)]">
-        No models match “{list.trimmedQuery}”.
-      </DropdownMenuLabel>
-    )
+/** The active option of the list and what moves it: the arrows, and Enter to pick it. */
+function useActiveOption(list: ModelList, modelId: string, onPickModel: (model: string) => void) {
+  const models = list.visibleModels
+  const [cursor, setCursor] = useState<{ query: string; index: number }>({ query: list.query, index: startIndex(models, modelId) })
+  // A new search starts again from its first match.
+  const index = Math.min(cursor.query === list.query ? cursor.index : 0, Math.max(0, models.length - 1))
+  const move = (to: number) => setCursor({ query: list.query, index: Math.max(0, Math.min(models.length - 1, to)) })
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (models.length === 0) return
+    const keys: Record<string, () => void> = {
+      ArrowDown: () => move(index + 1),
+      ArrowUp: () => move(index - 1),
+      Enter: () => onPickModel(models[index].id),
+      ...(e.ctrlKey ? { Home: () => move(0), End: () => move(models.length - 1) } : {}),
+    }
+    if (!keys[e.key]) return
+    e.preventDefault()
+    keys[e.key]()
   }
+  return { models, index, move, onKeyDown }
+}
+
+/**
+ * The search field and the models it filters, as an ARIA 1.2 combobox over a listbox: the field is the
+ * `combobox` and keeps focus; ArrowUp/Down (and Home/End) move the active option, which the field names with
+ * `aria-activedescendant`; Enter picks it. Escape is not handled here, so it reaches the popover, which closes
+ * and returns focus to its trigger. With no model to offer the listbox is not rendered and the field reports
+ * itself collapsed.
+ */
+function ModelCombobox({ list, modelId, onPickModel }: { list: ModelList; modelId: string; onPickModel: (model: string) => void }) {
+  const baseId = useId()
+  const listId = `${baseId}-models`
+  const { models, index, move, onKeyDown } = useActiveOption(list, modelId, onPickModel)
+  const has = models.length > 0
+  const optionId = (i: number) => `${baseId}-option-${i}`
+
+  useEffect(() => {
+    if (has) document.getElementById(optionId(index))?.scrollIntoView?.({ block: 'nearest' })
+  })
+
   return (
-    <DropdownMenuRadioGroup value={modelId} onValueChange={onPickModel} aria-label="Models">
-      {list.visibleModels.map((m) => (
-        <ModelRow key={m.id} model={m} selected={m.id === modelId} keepOpenOnPick={keepOpenOnPick} />
-      ))}
-    </DropdownMenuRadioGroup>
+    <>
+      <div className="px-1 pb-1 pt-0">
+        <input
+          type="text"
+          role="combobox"
+          aria-label="Search models"
+          aria-autocomplete="list"
+          aria-expanded={has}
+          aria-controls={has ? listId : undefined}
+          aria-activedescendant={has ? optionId(index) : undefined}
+          autoComplete="off"
+          spellCheck={false}
+          data-model-search
+          autoFocus={focusFieldOnOpen()}
+          value={list.query}
+          onChange={(e) => list.setQuery(e.target.value)}
+          onKeyDown={onKeyDown}
+          placeholder="Search models…"
+          className="w-full rounded-[var(--radius-sm)] bg-[var(--fill-tertiary)] px-2 py-1.5 text-[length:var(--text-footnote)] text-[var(--text-primary)] placeholder:text-[var(--text-quaternary)] outline-none focus:bg-[var(--fill-secondary)]"
+        />
+      </div>
+      {has ? (
+        <div id={listId} role="listbox" aria-label="Models">
+          {models.map((m, i) => (
+            <ModelOption key={m.id} id={optionId(i)} model={m} selected={m.id === modelId} active={i === index} onPick={() => onPickModel(m.id)} onActivate={() => move(i)} />
+          ))}
+        </div>
+      ) : (
+        <PickerText role="status" className="px-2 py-1.5 text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
+          No models match “{list.trimmedQuery}”.
+        </PickerText>
+      )}
+    </>
   )
 }
 
-/** The model search and short radio list of one engine, under an engine header. */
-export function ModelListPanel({ engine, accountLabel, modelId, list, onPickModel, keepOpenOnPick }: {
+/** The model search and short list of one engine, under an engine header. */
+export function ModelListPanel({ engine, accountLabel, modelId, list, onPickModel }: {
   engine: string
   /** The opencode account whose models these are, when accounts are declared. */
   accountLabel?: string
   modelId: string
   list: ModelList
   onPickModel: (model: string) => void
-  /** A model pick leaves the menu open (the parent closes it when the pick has been taken). */
-  keepOpenOnPick?: boolean
 }) {
   return (
     <>
-      <DropdownMenuLabel className={`${SECTION_LABEL} pt-1 pb-1.5`}>
+      <PickerText className={`${SECTION_LABEL} pt-1 pb-1.5`}>
         Engine · {engineDisplayName(engine)}{accountLabel ? ` · ${accountLabel}` : ''}
-      </DropdownMenuLabel>
+      </PickerText>
       {list.models.length === 0 ? (
-        <DropdownMenuLabel className="py-1.5 text-[length:var(--text-caption1)] font-normal leading-snug text-[var(--text-secondary)]">
+        <PickerText className="px-2 py-1.5 text-[length:var(--text-caption1)] leading-snug text-[var(--text-secondary)]">
           No models discovered yet.
-        </DropdownMenuLabel>
+        </PickerText>
       ) : (
         <>
-          <ModelSearchBox list={list} />
-          <ModelRows list={list} modelId={modelId} onPickModel={onPickModel} keepOpenOnPick={keepOpenOnPick} />
+          <ModelCombobox list={list} modelId={modelId} onPickModel={onPickModel} />
           {list.showExpandToggle && (
-            <DropdownMenuItem
-              onSelect={(e) => { e.preventDefault(); list.toggleExpanded() }}
-              className="rounded-[var(--radius-sm)] py-1.5 px-2 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]"
-            >
+            <PickerButton onClick={list.toggleExpanded} className="px-2 py-1.5 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
               {list.expandLabel}
-            </DropdownMenuItem>
+            </PickerButton>
           )}
         </>
       )}
@@ -150,19 +192,20 @@ export function ModelListPanel({ engine, accountLabel, modelId, list, onPickMode
   )
 }
 
-/** One engine row in the engine panel. */
+/** One engine row in the engine panel: a toggle button that says whether it is the engine shown. */
 function EngineRow({ label, on, onPick }: { label: string; on: boolean; onPick: () => void }) {
   return (
-    <DropdownMenuItem
-      onSelect={(ev) => { ev.preventDefault(); onPick() }}
-      aria-checked={on}
-      className="justify-between rounded-[var(--radius-sm)] py-1.5 pl-2 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]"
+    <button
+      type="button"
+      onClick={onPick}
+      aria-pressed={on}
+      className={`${ROW_BASE} bg-transparent justify-between py-1.5 pl-2 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]`}
     >
       <span className={on ? 'font-[var(--weight-semibold)] text-[var(--text-primary)]' : undefined}>
         {label}
       </span>
-      {on && <CheckIcon className="size-3.5 shrink-0 text-[var(--accent)]" />}
-    </DropdownMenuItem>
+      {on && <CheckIcon aria-hidden className="size-3.5 shrink-0 text-[var(--accent)]" />}
+    </button>
   )
 }
 
@@ -229,15 +272,12 @@ export function EnginePanel({ engines, engine, onBack, onChoose, onRefresh, prof
   return (
     <>
       <BackRow onBack={onBack} />
-      <DropdownMenuLabel className={SECTION_LABEL}>Switch engine</DropdownMenuLabel>
-      {engines.flatMap(rowsOf)}
-      <DropdownMenuSeparator className="bg-[var(--separator)]" />
-      <DropdownMenuItem
-        onSelect={(e) => { e.preventDefault(); onRefresh() }}
-        className="rounded-[var(--radius-sm)] py-1.5 px-2 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]"
-      >
+      <PickerText className={SECTION_LABEL}>Switch engine</PickerText>
+      <div role="group" aria-label="Engines">{engines.flatMap(rowsOf)}</div>
+      <PickerSeparator />
+      <PickerButton onClick={onRefresh} className="px-2 py-1.5 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
         ↻ Refresh models
-      </DropdownMenuItem>
+      </PickerButton>
     </>
   )
 }

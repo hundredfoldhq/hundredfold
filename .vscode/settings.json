@@ -1,0 +1,6 @@
+{
+  "oxc.configPath": "oxlint.config.mts",
+  "oxc.disableNestedConfig": true,
+  "js/ts.experimental.useTsgo": true,
+  "js/ts.tsdk.path": "node_modules/typescript"
+}

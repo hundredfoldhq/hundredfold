@@ -12,20 +12,6 @@
     "typecheck": {
       "dependsOn": ["^build"]
     },
-    // Type-aware lint reads `@hundredfold/gateway-events`'s emitted declarations: without
-    // them `act(() => emit(...))` in the web tests widens to a thenable and eleven
-    // phantom no-floating-promises errors appear. The root `lint` script builds
-    // that one package in its own turbo run rather than putting `^build` here, so
-    // this graph stays the three lint tasks it claims to be. The declaration file
-    // is an input so a change to the wire vocabulary still busts the lint cache.
-    "lint": {
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/eslint.config.mjs",
-        "$TURBO_ROOT$/eslint-baseline.json",
-        "$TURBO_ROOT$/packages/gateway-events/dist/index.d.ts"
-      ]
-    },
     // CLAUDE_CONFIG_DIR passes through so a direct vitest run and `pnpm test` see the
     // same environment: packages/hundredfold's test setup replaces it with a temp dir in every
     // worker either way. Stripping it here only changed which real profile a test reached.

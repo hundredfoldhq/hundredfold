@@ -17,17 +17,56 @@ export interface OpencodeFallbackReading {
   remoteNote?: string;
 }
 
+export interface RemoteReportsDeps {
+  fetchImpl?: typeof fetch;
+  running?: () => { running: boolean };
+  connection?: () => Promise<{ baseUrl: string; token?: string }>;
+}
+
+export interface LocalGatewayOptions {
+  home?: string;
+  /** Whether the listener on the port is this instance's own gateway. */
+  owns?: (port: number) => boolean;
+}
+
+/**
+ * Where this home's gateway listens, and the credential to ask it with. The
+ * credential goes only to a listener verified as this instance's own: when the
+ * gateway is down and something else holds the port, that process gets no token.
+ */
+export async function localGateway({ home, owns }: LocalGatewayOptions = {}, env: NodeJS.ProcessEnv = process.env): Promise<{ baseUrl: string; token?: string }> {
+  const { resolveLocalGatewayConnection, portOwnedByThisInstance } = await import("../gateway/lifecycle.js");
+  const { gatewayBaseUrl } = await import("../gateway/gateway-info.js");
+  const { HUNDREDFOLD_HOME } = await import("../shared/paths.js");
+  const { readEnv } = await import("../shared/codename-env.js");
+  const connection = resolveLocalGatewayConnection(home ?? HUNDREDFOLD_HOME, undefined, env);
+  const baseUrl = gatewayBaseUrl(connection);
+  if (!(owns ?? portOwnedByThisInstance)(connection.port)) return { baseUrl };
+  // The home's own gateway.json credential first, then the process environment's.
+  const token = connection.token || readEnv(env, "GATEWAY_TOKEN") || undefined;
+  return { baseUrl, token };
+}
+
+type RemoteReading = Pick<OpencodeFallbackReading, "remote" | "remoteNote">;
+
+/** `/api/engines` as the operator: the route needs the credential on a gateway that requires auth. */
+async function askEngines(deps: RemoteReportsDeps): Promise<RemoteReading> {
+  const { baseUrl, token } = await (deps.connection ?? localGateway)();
+  const res = await (deps.fetchImpl ?? fetch)(`${baseUrl}/api/engines`, {
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+    signal: AbortSignal.timeout(3000),
+  });
+  if (!res.ok) return { remote: [], remoteNote: `the running gateway did not answer /api/engines (HTTP ${res.status}), so remote hosts were not checked` };
+  const body = await res.json() as { engines?: { opencode?: { internalFallback?: { remote?: Array<{ host: string; sources: string[] }> } } } };
+  return { remote: body.engines?.opencode?.internalFallback?.remote ?? [] };
+}
+
 /** Remote hosts' reports, from the gateway running for this home (none when it is not running). */
-async function remoteReports(): Promise<Pick<OpencodeFallbackReading, "remote" | "remoteNote">> {
+export async function remoteReports(deps: RemoteReportsDeps = {}): Promise<RemoteReading> {
   try {
-    const { getStatus, resolveLocalGatewayConnection } = await import("../gateway/lifecycle.js");
-    const { gatewayBaseUrl } = await import("../gateway/gateway-info.js");
-    const { HUNDREDFOLD_HOME } = await import("../shared/paths.js");
-    if (!getStatus().running) return { remote: [], remoteNote: "the gateway is not running, so remote hosts were not checked (it learns of them when it reaches them)" };
-    const res = await fetch(`${gatewayBaseUrl(resolveLocalGatewayConnection(HUNDREDFOLD_HOME))}/api/engines`, { signal: AbortSignal.timeout(3000) });
-    if (!res.ok) return { remote: [], remoteNote: `the running gateway did not answer /api/engines (HTTP ${res.status}), so remote hosts were not checked` };
-    const body = await res.json() as { engines?: { opencode?: { internalFallback?: { remote?: Array<{ host: string; sources: string[] }> } } } };
-    return { remote: body.engines?.opencode?.internalFallback?.remote ?? [] };
+    const running = deps.running ?? (await import("../gateway/lifecycle.js")).getStatus;
+    if (!running().running) return { remote: [], remoteNote: "the gateway is not running, so remote hosts were not checked (it learns of them when it reaches them)" };
+    return await askEngines(deps);
   } catch (err) {
     return { remote: [], remoteNote: `the running gateway could not be asked about remote hosts (${err instanceof Error ? err.message : String(err)}), so only this host was checked` };
   }

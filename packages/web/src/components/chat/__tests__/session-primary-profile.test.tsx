@@ -1,9 +1,11 @@
 import "@/test/preload-menus"
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { useState, type ReactElement } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { EnginesResponse } from '@/lib/api'
+
+const engines = () => within(screen.getByRole('group', { name: 'Engines' }))
 
 function renderRow(ui: ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -101,7 +103,7 @@ function Harness({ initial, onChange }: { initial: SelectorValue; onChange?: (v:
 }
 
 function openMenu() {
-  fireEvent.keyDown(screen.getByRole('button', { name: /model and effort/i }), { key: 'Enter' })
+  fireEvent.click(screen.getByRole('button', { name: /model and effort/i }))
 }
 
 describe('primary profile wire composition', () => {
@@ -162,18 +164,18 @@ describe('ModelSelectorRow primary profile picker', () => {
     renderRow(<Harness initial={{ engine: 'claude', model: 'opus', profile: 'box' }} onChange={onChange} />)
     expect(screen.getByRole('button', { name: /model and effort/i }).getAttribute('aria-label')).not.toContain('box')
     openMenu()
-    fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
-    expect(await screen.findByRole('menuitem', { name: /claude · work/i })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: /claude · box/i })).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
+    expect(await engines().findByRole('button', { name: /claude · work/i })).toBeTruthy()
+    expect(engines().queryByRole('button', { name: /claude · box/i })).toBeNull()
   })
 
   it('lists Claude once per declared profile and picking one records it beside the engine', async () => {
     const onChange = vi.fn()
     renderRow(<Harness initial={{ engine: 'claude', model: 'opus' }} onChange={onChange} />)
     openMenu()
-    fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
-    expect(await screen.findByRole('menuitem', { name: /^claude · own login$/i })).toBeTruthy()
-    fireEvent.click(screen.getByRole('menuitem', { name: /claude · work/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
+    expect(await engines().findByRole('button', { name: /^claude · own login$/i })).toBeTruthy()
+    fireEvent.click(engines().getByRole('button', { name: /claude · work/i }))
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ engine: 'claude', model: 'opus', profile: 'work' }))
     expect(screen.getByRole('button', { name: /model and effort/i }).getAttribute('aria-label')).toContain('Claude · work · Opus 4.8')
   })
@@ -182,17 +184,17 @@ describe('ModelSelectorRow primary profile picker', () => {
     profilesHolder.current = []
     renderRow(<Harness initial={{ engine: 'claude', model: 'opus' }} />)
     openMenu()
-    fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
-    expect(await screen.findByRole('menuitem', { name: /^claude$/i })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: /claude ·/i })).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
+    expect(await engines().findByRole('button', { name: /^claude$/i })).toBeTruthy()
+    expect(engines().queryByRole('button', { name: /claude ·/i })).toBeNull()
   })
 
   it('switching to another engine drops the profile', async () => {
     const onChange = vi.fn()
     renderRow(<Harness initial={{ engine: 'claude', model: 'opus', profile: 'work' }} onChange={onChange} />)
     openMenu()
-    fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: /^opencode$/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
+    fireEvent.click(await engines().findByRole('button', { name: /^opencode$/i }))
     const last = onChange.mock.calls.at(-1)?.[0] as SelectorValue
     expect(last.engine).toBe('opencode')
     expect(last.profile).toBeUndefined()
@@ -243,9 +245,9 @@ describe('ModelSelectorRow primary profile picker', () => {
       <ModelSelectorRow mode="new" allowProfiles employeeRemote value={{ engine: 'claude', model: 'opus' }} onChange={() => {}} />,
     )
     openMenu()
-    fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
-    expect(await screen.findByRole('menuitem', { name: /^claude$/i })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: /claude ·/i })).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
+    expect(await engines().findByRole('button', { name: /^claude$/i })).toBeTruthy()
+    expect(engines().queryByRole('button', { name: /claude ·/i })).toBeNull()
   })
 
   it('shows an existing session profile in the collapsed label, even one no longer declared', () => {
@@ -260,9 +262,9 @@ describe('ModelSelectorRow primary profile picker', () => {
     const onChange = vi.fn()
     renderRow(<ModelSelectorRow mode="existing" allowProfiles value={{ engine: 'claude', model: 'opus', profile: 'work' }} onChange={onChange} />)
     openMenu()
-    fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
-    const own = await screen.findByRole('menuitem', { name: /^claude · own login$/i })
-    const work = screen.getByRole('menuitem', { name: /claude · work/i })
+    fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
+    const own = await engines().findByRole('button', { name: /^claude · own login$/i })
+    const work = engines().getByRole('button', { name: /claude · work/i })
     expect(own.querySelector('svg')).toBeNull()
     expect(work.querySelector('svg')).not.toBeNull()
     fireEvent.click(own)
@@ -275,21 +277,21 @@ describe('ModelSelectorRow primary profile picker', () => {
     onlyClaude.current = true
     const first = renderRow(<ModelSelectorRow mode="existing" allowProfiles value={{ engine: 'claude', model: 'opus' }} onChange={() => {}} />)
     openMenu()
-    fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
-    expect(await screen.findByRole('menuitem', { name: /claude · work/i })).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
+    expect(await engines().findByRole('button', { name: /claude · work/i })).toBeTruthy()
     first.unmount()
     profilesHolder.current = []
     renderRow(<ModelSelectorRow mode="existing" allowProfiles value={{ engine: 'claude', model: 'opus' }} onChange={() => {}} />)
     openMenu()
     expect(await screen.findByText(/refresh models/i)).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: /switch engine/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /switch engine/i })).toBeNull()
   })
 
   it('checks no row for a session profile that is no longer declared, rather than own login', async () => {
     renderRow(<ModelSelectorRow mode="existing" allowProfiles value={{ engine: 'claude', model: 'opus', profile: 'gone' }} onChange={() => {}} />)
     openMenu()
-    fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
-    const own = await screen.findByRole('menuitem', { name: /^claude · own login$/i })
+    fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
+    const own = await engines().findByRole('button', { name: /^claude · own login$/i })
     expect(own.querySelector('svg')).toBeNull()
   })
 
@@ -297,17 +299,17 @@ describe('ModelSelectorRow primary profile picker', () => {
     const onChange = vi.fn()
     renderRow(<ModelSelectorRow mode="existing" allowProfiles value={{ engine: 'claude', model: 'opus' }} onChange={onChange} />)
     openMenu()
-    fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: /claude · work/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
+    fireEvent.click(await engines().findByRole('button', { name: /claude · work/i }))
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ engine: 'claude', profile: 'work' }))
   })
 
   it('hides the profile rows in an existing chat whose employee is remote', async () => {
     renderRow(<ModelSelectorRow mode="existing" allowProfiles employeeRemote value={{ engine: 'claude', model: 'opus' }} onChange={() => {}} />)
     openMenu()
-    fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
-    expect(await screen.findByRole('menuitem', { name: /^claude$/i })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: /claude ·/i })).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
+    expect(await engines().findByRole('button', { name: /^claude$/i })).toBeTruthy()
+    expect(engines().queryByRole('button', { name: /claude ·/i })).toBeNull()
   })
 })
 

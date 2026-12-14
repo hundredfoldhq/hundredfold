@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ChatEmployeePicker } from '../chat-employee-picker'
 
 // Mock EmployeeAvatar since it depends on settings context
@@ -70,12 +71,12 @@ describe('ChatEmployeePicker', () => {
         portalName="Hundredfold"
       />
     )
-    // Department headers should be present
-    expect(screen.getByText('platform')).toBeDefined()
-    expect(screen.getByText('content')).toBeDefined()
-    expect(screen.getByText('demo')).toBeDefined()
-    expect(screen.getByText('acme')).toBeDefined()
-    expect(screen.getByText('marketing')).toBeDefined()
+    // Department headers should be present, each the slug in words with no department rows to hand
+    expect(screen.getByText('Platform')).toBeDefined()
+    expect(screen.getByText('Content')).toBeDefined()
+    expect(screen.getByText('Demo')).toBeDefined()
+    expect(screen.getByText('Acme')).toBeDefined()
+    expect(screen.getByText('Marketing')).toBeDefined()
   })
 
   it('renders employees within their department groups', () => {
@@ -234,6 +235,42 @@ describe('ChatEmployeePicker', () => {
     expect(screen.getByText('Lead Developer')).toBeDefined()
     expect(screen.queryByText('Content Lead')).toBeNull()
     expect(screen.queryByText('Demo Lead')).toBeNull()
+  })
+
+  it('heads a group with the department display name, and finds it by that name', () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(['departments'], [{ slug: 'platform', displayName: 'Core Systems' }, { slug: 'content', displayName: null }])
+    render(
+      <QueryClientProvider client={client}>
+        <ChatEmployeePicker employees={mockEmployees} selectedEmployee={null} onSelect={onChange} portalName="Hundredfold" />
+      </QueryClientProvider>
+    )
+    expect(screen.getByText('Core Systems')).toBeDefined()
+    expect(screen.queryByText('Platform')).toBeNull()
+    expect(screen.getByText('Content')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: /search employees/i }))
+    fireEvent.change(screen.getByPlaceholderText(/filter|search/i), { target: { value: 'core sys' } })
+    expect(screen.getByText('Lead Developer')).toBeDefined()
+    expect(screen.queryByText('Content Lead')).toBeNull()
+  })
+
+  it('keeps a department slugged "other" apart from the employees with no department', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(
+      <ChatEmployeePicker
+        employees={[
+          { name: 'odd-one', displayName: 'Odd One', department: 'other', rank: 'employee' as const },
+          { name: 'loose-one', displayName: 'Loose One', department: '', rank: 'employee' as const },
+        ]}
+        selectedEmployee={null}
+        onSelect={onChange}
+        portalName="Hundredfold"
+      />
+    )
+    expect(screen.getByText('Other')).toBeDefined()
+    expect(screen.getByText('other')).toBeDefined()
+    expect(errors.mock.calls.some((call) => String(call[0]).includes('same key'))).toBe(false)
+    errors.mockRestore()
   })
 
   it('filters employees by department name', () => {

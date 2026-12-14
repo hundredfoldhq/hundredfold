@@ -4,6 +4,7 @@ import type { Employee, WorkItemCompactWire, WorkItemDetailWire, WorkItemTreeNod
 import { deriveNeedsYou } from "@/lib/todos"
 import { BoardCard } from "../board/card"
 import { ChipCluster } from "../task-page/chip-cluster"
+import { RailStatus } from "../task-page/rail-status"
 
 /* A child in review that waits on the employee owning its parent: a "for <name>"
  * chip where it is shown, and no place in the operator's Needs-you list or its count. */
@@ -87,5 +88,42 @@ describe("the operator's Needs-you list", () => {
       row({ id: "blocked", status: "blocked" }),
     ])
     expect(set.map((item) => item.id)).toEqual(["for-operator", "stalled-parent", "blocked"])
+  })
+})
+
+describe("the rail's status row, where a wide page now says it", () => {
+  const detail = (status: "in_review" | "executing", reviewAddressee?: WorkItemDetailWire["reviewAddressee"]) =>
+    ({ workItem: node({ id: "TSK-2", status }), spendUsd: 0, events: [], reviewAddressee }) as WorkItemDetailWire
+  const renderRail = (d: WorkItemDetailWire, extra: { working?: string | null; waiting?: boolean } = {}) =>
+    render(<RailStatus detail={d} byName={byName} pick={undefined} {...extra} />)
+
+  it("says who an employee-addressed review is for", () => {
+    renderRail(detail("in_review", { kind: "employee", employee: "owner-dev" }))
+    const chip = screen.getByTestId("review-for-chip")
+    expect(chip.textContent).toBe("for Owner Dev")
+    expect(chip.getAttribute("title")).toBe("for Owner Dev")
+    // Under the status label, not beside it: a long reviewer name must not push past the narrow rail.
+    expect(screen.getByTestId("rail-status").contains(chip)).toBe(false)
+  })
+
+  it("says nothing for the operator's review, or a Todo that is not in review", () => {
+    renderRail(detail("in_review", { kind: "operator" }))
+    expect(screen.queryByTestId("review-for-chip")).toBeNull()
+    renderRail(detail("executing", { kind: "employee", employee: "owner-dev" }))
+    expect(screen.queryAllByTestId("review-for-chip")).toHaveLength(0)
+  })
+
+  it("shows the live worker's elapsed time as working, or waiting once every worker is paused", () => {
+    const { unmount } = renderRail(detail("executing"), { working: "4m" })
+    expect(screen.getByTestId("chip-working").textContent).toBe("Working · 4m")
+    unmount()
+    renderRail(detail("executing"), { working: "4m", waiting: true })
+    expect(screen.getByTestId("chip-working").textContent).toContain("4m")
+    expect(screen.getByTestId("chip-working").textContent).not.toContain("Working")
+  })
+
+  it("shows no elapsed time when nothing is working", () => {
+    renderRail(detail("executing"), { working: null })
+    expect(screen.queryByTestId("chip-working")).toBeNull()
   })
 })
