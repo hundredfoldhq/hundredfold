@@ -94,7 +94,7 @@ export function ChatInspector(props: ChatInspectorProps) {
           <AttachmentsSection attachments={data?.attachments ?? []} sessionId={sessionId} reveal={reveal} />
           <ToolsSection data={data} sessionId={sessionId} reveal={reveal} />
           <SpendSection data={data} sessionId={sessionId} reveal={reveal} />
-          <ScheduledSection data={data} sessionId={sessionId} reveal={reveal} />
+          <ScheduledSection data={data} sessionId={sessionId} reveal={reveal} onPick={layout === 'column' ? undefined : onClose} />
         </div>
       </FileLinkSessionContext.Provider>
     </aside>
@@ -346,8 +346,11 @@ function SpendSection({ data, sessionId, reveal }: { data?: SessionInspectorWire
 
 /* ── Scheduled sends ─────────────────────────────────── */
 
-/** The chat's pending send-later messages, earliest first. A row opens that message's editor in the strip above the composer. */
-function ScheduledSection({ data, sessionId, reveal }: { data?: SessionInspectorWire; sessionId: string; reveal: Reveal }) {
+/**
+ * The chat's pending send-later messages, earliest first. A row opens that message's editor in the strip above the composer.
+ * Where the inspector covers the chat (the sheet, the overlay), `onPick` closes it so the editor is not left hidden behind it.
+ */
+function ScheduledSection({ data, sessionId, reveal, onPick }: { data?: SessionInspectorWire; sessionId: string; reveal: Reveal; onPick?: () => void }) {
   const sends: ScheduledSend[] = data?.scheduledSends ?? []
   if (sends.length === 0) return null
   const now = new Date()
@@ -360,11 +363,11 @@ function ScheduledSection({ data, sessionId, reveal }: { data?: SessionInspector
               type="button"
               data-inspector-scheduled={send.id}
               title={send.preview}
-              onClick={() => requestScheduledEdit(sessionId, send.id)}
+              onClick={() => { requestScheduledEdit(sessionId, send.id); onPick?.() }}
               className="flex min-h-11 w-full flex-col items-start gap-0.5 rounded-[var(--radius-md)] px-2 py-1.5 text-left text-[var(--text-primary)] transition-colors hover:bg-[var(--fill-secondary)] md:min-h-0"
             >
               <span className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] tabular-nums text-[var(--text-secondary)]">{formatWhen(send.at, now)}</span>
-              <span className="line-clamp-2 min-w-0 break-words text-[length:var(--text-footnote)]">{send.preview}</span>
+              <span className="line-clamp-2 min-w-0 max-w-full [overflow-wrap:anywhere] text-[length:var(--text-footnote)]">{send.preview}</span>
             </button>
           </li>
         ))}

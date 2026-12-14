@@ -56,7 +56,7 @@ beforeEach(() => {
   })
 })
 
-function renderInspector(extra: { loading?: boolean } = {}) {
+function renderInspector(extra: { loading?: boolean; layout?: 'column' | 'overlay' | 'sheet'; onClose?: () => void } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const ui = (node: ReactNode) => (
     <QueryClientProvider client={client}>
@@ -70,12 +70,12 @@ function renderInspector(extra: { loading?: boolean } = {}) {
   return render(ui(
     <ChatInspector
       sessionId="S1"
-      layout="column"
+      layout={extra.layout ?? 'column'}
       loading={extra.loading ?? false}
       status="idle"
       modelControl={<button type="button">Opus · High</button>}
       fallbackControl={<button type="button">Fallback</button>}
-      onClose={() => {}}
+      onClose={extra.onClose ?? (() => {})}
     />,
   ))
 }
@@ -233,6 +233,33 @@ describe('the context inspector', () => {
       await waitFor(() => expect(seen.at(-1)).toBe('sm-2'))
       act(() => { takeScheduledEdit('S1', 1e9) }) // a stale take changes nothing
       expect(seen.at(-1)).toBe('sm-2')
+    })
+
+    it.each(['sheet', 'overlay'] as const)('closes the inspector in the %s layout so the editor is not left behind it', async (layout) => {
+      inspector = fixture({ scheduledSends: sends })
+      const onClose = vi.fn()
+      renderInspector({ layout, onClose })
+      const region = await section('Scheduled sends')
+      fireEvent.click(within(region).getByText('Ping the reviewer'))
+      expect(onClose).toHaveBeenCalledTimes(1)
+    })
+
+    it('stays open in the column layout, beside the strip', async () => {
+      inspector = fixture({ scheduledSends: sends })
+      const onClose = vi.fn()
+      renderInspector({ layout: 'column', onClose })
+      const region = await section('Scheduled sends')
+      fireEvent.click(within(region).getByText('Ping the reviewer'))
+      expect(onClose).not.toHaveBeenCalled()
+    })
+
+    it('breaks a long unbroken run in a preview instead of widening the column', async () => {
+      inspector = fixture({ scheduledSends: [{ id: 'sm-9', at: sends[0].at, preview: `https://example.test/${'a'.repeat(150)}` }] })
+      renderInspector()
+      const region = await section('Scheduled sends')
+      const preview = within(region).getByText(/https:\/\/example\.test\//)
+      expect(preview.className).toContain('[overflow-wrap:anywhere]')
+      expect(preview.className).toContain('max-w-full')
     })
   })
 })
