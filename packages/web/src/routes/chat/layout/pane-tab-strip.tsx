@@ -158,10 +158,12 @@ function dropOwedFocus() {
  * Tab pressed while focus is owed: the browser's own move is the user's last word, so the tab is no longer owed.
  * That move may have landed on a control of the strip that is about to be replaced (its layout menu, after the
  * tabs), which the replacement then destroys: the strip drawn after the move puts the focus on the same control
- * of its own (see payOwedFocus). Any other key, or a second Tab, ends it.
+ * of its own (see payOwedFocus). A second Tab, or a pointer press, ends it; other keys change nothing.
  */
 function onKeyWhileOwed(event: globalThis.KeyboardEvent) {
-  if (event.key !== 'Tab' || !owedFocus || owedFocus.tabbed) return dropOwedFocus()
+  // Only Tab says anything: a held or repeated arrow, a modifier or Escape in the gap leave what is owed alone.
+  if (event.key !== 'Tab' || !owedFocus) return
+  if (owedFocus.tabbed) return dropOwedFocus()
   owedFocus = { ...owedFocus, tabbed: true }
 }
 
@@ -225,7 +227,7 @@ function focusComposerWhenMounted(tabId: string) {
   }
   // Once the click's own render has settled, so a composer that was already there is not beaten by the strip's re-render.
   const settle = requestAnimationFrame(() => {
-    if (take()) return
+    if (take()) return wait.stop()
     const observer = new MutationObserver(() => { if (take()) wait.stop() })
     observer.observe(document.body, { childList: true, subtree: true })
     wait.observer = observer
