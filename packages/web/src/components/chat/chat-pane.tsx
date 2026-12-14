@@ -23,6 +23,7 @@ import { offerHandoff, type VoiceSessionStarter } from '@/lib/voice/controller'
 import { usePrincipal } from '@/hooks/use-principal'
 import { VoiceCaption } from '@/components/chat/voice-caption'
 import { VoiceControl } from '@/components/chat/voice-control'
+import { VoiceDecision } from '@/components/chat/voice-decision'
 import { QueuedBar } from '@/components/chat/queued-bar'
 import { splitParkedMessages } from '@/components/chat/parked-messages'
 import { BackgroundActivityStatus } from '@/components/chat/background-activity-status'
@@ -754,6 +755,7 @@ export function ChatPane({
           in order, without hunting for each card in the transcript. */}
       {sessionId ? <QueuedBar count={sessionQueue.pendingCount} onSendAllNow={sessionQueue.sendAllNow} /> : null}
       <VoiceCaption voice={voice} />
+      <VoiceDecision voice={voice} />
       {/* The phone's context line, above the composer; the sheet it opens portals itself. */}
       {phoneInspector ? (
         <PhoneInspector

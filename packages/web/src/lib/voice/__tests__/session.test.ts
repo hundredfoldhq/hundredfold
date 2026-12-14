@@ -1928,3 +1928,13 @@ describe("the start cue: three beeps when voice mode is live", () => {
     expect(r.cues.at(-1)).toBe("stop")
   })
 })
+
+describe("a tap on a spoken decision's confirmation", () => {
+  it("is sent to the gateway as a decision_reply, and the gateway's decision frames reach the state", async () => {
+    const r = await started()
+    r.sockets[0].serverFrame({ type: "decision", decisionId: "dec_000000000001", phase: "confirm", question: "Which?", choice: { option: 2, label: "Everyone", text: null } })
+    expect(r.session.getSnapshot().decision).toMatchObject({ decisionId: "dec_000000000001", phase: "confirm" })
+    r.session.decisionReply("dec_000000000001", "yes")
+    expect(r.sockets[0].frames).toEqual([{ type: "decision_reply", decisionId: "dec_000000000001", reply: "yes" }])
+  })
+})
