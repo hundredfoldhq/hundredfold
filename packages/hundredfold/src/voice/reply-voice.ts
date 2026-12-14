@@ -88,6 +88,11 @@ export class ReplyVoice {
   private readonly passes: Reply[] = [];
   /** The last barge-in cut, for the words or silence that follow it. */
   private lastCut: CutResult | null = null;
+  /**
+   * The person began speaking while a reply was on its way but before any of it played: nothing was cut, and what the
+   * reply says meanwhile is kept, unspoken, until their words are known (see {@link holdForSpeech}).
+   */
+  private speechHold = false;
 
   private readonly trace: Tracer;
 
@@ -130,8 +135,41 @@ export class ReplyVoice {
     return this.pipeline.hasUnplayed();
   }
 
+  /** Whether something is on its way to be spoken: a turn is running, or speech is made and not yet played. */
+  replyPending(): boolean {
+    return this.engineTurn !== "idle" || this.pipeline.hasUnplayed();
+  }
+
+  /**
+   * The person began speaking before any of the reply on its way was played. Nothing is cut and nothing is stopped
+   * at the client; whatever the reply says from now on is kept, unspoken, until their words are known: dropped if
+   * they said something ({@link abandonHeld}), spoken if it was only noise ({@link resumePlayback}).
+   */
+  holdForSpeech(): void {
+    this.speechHold = true;
+    this.lastCut = null;
+    this.pipeline.hold();
+    this.trace.info("reply_hold", { reply: this.reply?.id, engine_turn: this.engineTurn, unplayed: this.pipeline.hasUnplayed() });
+    this.emitTurn();
+  }
+
+  /** Whether a hold for speech kept back anything that would have been spoken. */
+  heldBackSpeech(): boolean {
+    return this.speechHold && this.pipeline.hasUnplayed();
+  }
+
+  /** The hold for speech is over and kept nothing back worth dropping: speak on as usual. */
+  releaseSpeechHold(): void {
+    if (!this.speechHold) return;
+    this.speechHold = false;
+    this.trace.info("reply_hold_released", { unplayed: this.pipeline.hasUnplayed() });
+    this.pipeline.release();
+    this.emitTurn();
+  }
+
   /** Stop speaking and keep what was not heard; returns what was. */
   cutPlayback(segmentId: number | null, playedMs: number): CutResult {
+    this.speechHold = false;
     const result = this.pipeline.cut(segmentId, playedMs);
     this.lastCut = result;
     this.pipeline.hold();
@@ -141,6 +179,7 @@ export class ReplyVoice {
 
   /** Nothing was said: carry on from the first sentence not heard. */
   resumePlayback(unheard: readonly string[]): void {
+    if (this.speechHold) return this.releaseSpeechHold();
     const cut = this.lastCut;
     this.lastCut = null;
     const pass = cut?.replyKey === undefined ? undefined : this.passes.find((p) => p.id === cut.replyKey);
@@ -167,6 +206,7 @@ export class ReplyVoice {
 
   /** Words were said: the new turn brings its own reply. */
   abandonHeld(heard: string): void {
+    if (this.speechHold) return this.dropSpeechHold();
     const cut = this.lastCut;
     this.lastCut = null;
     this.dropOtherReplies(cut);
@@ -178,6 +218,23 @@ export class ReplyVoice {
     // A reply still being written has no stored message of its own yet: it is told when its turn ends.
     if (reply === this.reply) this.pendingMeta = reply;
     else this.safeApplyMeta(reply);
+  }
+
+  /**
+   * Words were said over a hold for speech: whatever it kept back was never heard. Each reply it held records that
+   * nothing of it was heard (a reply still being written is told when its turn ends), and its sentences are dropped.
+   */
+  private dropSpeechHold(): void {
+    this.speechHold = false;
+    const held = [this.reply, this.last].filter((reply, i, all): reply is Reply => reply !== null && all.indexOf(reply) === i && this.pipeline.hasUnplayedFor(reply.id));
+    this.trace.info("reply_hold_dropped", { replies: held.map((reply) => reply.id).join(",") || undefined });
+    this.dropOtherReplies(null);
+    for (const reply of held) {
+      reply.heard = "";
+      if (reply === this.reply) this.pendingMeta = reply;
+      else this.safeApplyMeta(reply);
+    }
+    this.emitTurn();
   }
 
   /**
@@ -361,6 +418,8 @@ export class ReplyVoice {
    */
   suspend(keepUnheard = false, lastHeardAt = Infinity): void {
     this.suspended = true;
+    // The suspension holds speech itself, and the barge-in that asked for the hold is cleared with it.
+    this.speechHold = false;
     const cut = this.pipeline.cut(null, 0);
     if (keepUnheard) {
       // Replies cut off after the client was last known to be there: it was never told, so they are kept, oldest first.
@@ -586,7 +645,8 @@ export class ReplyVoice {
 
   private emitTurn(): void {
     // A holding line spoken while long work runs leaves the turn `working`: it is not the reply.
-    const state: VoiceTurnState = this.pipeline.hasUnplayedReply() ? "speaking" : this.engineTurn;
+    // A reply held back while the person speaks is not being spoken.
+    const state: VoiceTurnState = this.pipeline.hasUnplayedReply() && !this.speechHold ? "speaking" : this.engineTurn;
     const key = `${state}:${state === "working" ? (this.tool ?? "") : ""}`;
     if (key === this.lastTurnSent || this.suspended) return;
     this.lastTurnSent = key;

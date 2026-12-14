@@ -178,6 +178,11 @@ export class UtteranceCapture {
     return this.capturing !== null;
   }
 
+  /** The utterance the person is voicing right now: null when none is open, or the open one's end is being held in silence. */
+  get voicedId(): string | null {
+    return this.cancelHold === null ? (this.capturing?.id ?? null) : null;
+  }
+
   /** Whether an utterance is open or waiting for its transcript: what the person said is not known yet. */
   get inUtterance(): boolean {
     return this.capturing !== null || this.awaiting.size > 0;

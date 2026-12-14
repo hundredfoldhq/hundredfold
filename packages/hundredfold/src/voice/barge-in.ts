@@ -4,6 +4,11 @@
  * once and the heard part is kept; the next final then decides: words go to the
  * session as the next message, no words resume speaking from the first sentence
  * not heard.
+ *
+ * Speech that begins while a reply is on its way but before any of it plays (the
+ * person paused, their words went to the session, and they carried on) is the
+ * same interruption one step earlier: nothing is cut, the reply is held back
+ * unspoken, and the final decides the same way.
  */
 import type { VoiceClock, CancelTimer } from "./hub-types.js";
 import type { ReplyVoice } from "./reply-voice.js";
@@ -19,6 +24,8 @@ export interface BargeInState {
   unheard: string[];
   /** The utterance that belongs to this interruption, once there is one. */
   utteranceId: string | null;
+  /** Nothing was playing: the reply on its way was held back before any of it was heard, not cut. */
+  held?: boolean;
 }
 
 export interface BargeInOptions {
@@ -56,15 +63,30 @@ export class BargeIn {
     this.begin(segmentId, playedMs, "client");
   }
 
-  /** Speech began. Over playback that is a barge-in the gateway heard first; either way it claims the interruption. */
-  utteranceStarted(id: string, speakingNow: boolean): void {
+  /**
+   * Speech began. Over playback that is a barge-in the gateway heard first; with a reply on its way and nothing
+   * playing yet, that reply is held back until the words are known. Either way it claims the interruption.
+   */
+  utteranceStarted(id: string, speakingNow: boolean, replyPending = false): void {
     if (!this.options.enabled) return;
     if (!this.state && speakingNow) this.begin(null, 0, "gateway");
+    else if (!this.state && replyPending) this.hold();
     if (this.state && this.state.utteranceId === null) {
       this.state.utteranceId = id;
       this.trace.info("barge_in_claimed", { utterance: id, since_begin_ms: this.sinceBegin() });
       this.stopGrace();
     }
+  }
+
+  /**
+   * A reply began (a turn started) while the person is already speaking: it is held back for that utterance, as if
+   * they had started speaking with it on its way.
+   */
+  replyStartedDuring(id: string): void {
+    if (!this.options.enabled || this.state) return;
+    this.hold();
+    this.state!.utteranceId = id;
+    this.trace.info("barge_in_claimed", { utterance: id, since_begin_ms: this.sinceBegin() });
   }
 
   /** The utterance had no words, or failed: carry on speaking. */
@@ -79,10 +101,22 @@ export class BargeIn {
   /** Words came: the interruption is what they answer. */
   takeForWords(): BargeInState | null {
     const state = this.state;
-    if (state) this.trace.info("barge_in_words", { utterance: state.utteranceId, heard_chars: state.heard.length, unheard_sentences: state.unheard.length, since_begin_ms: this.sinceBegin(), outcome: "new_message" });
+    // A hold that kept nothing back interrupted nothing: the reply, when it comes, is spoken as usual and the words
+    // go to the session with no note.
+    const keptNothing = state?.held === true && !this.options.voice.heldBackSpeech();
+    if (state) {
+      this.trace.info("barge_in_words", {
+        utterance: state.utteranceId, heard_chars: state.heard.length, unheard_sentences: state.unheard.length, held: state.held === true,
+        since_begin_ms: this.sinceBegin(), outcome: keptNothing ? "nothing_held" : "new_message",
+      });
+    }
     this.state = null;
     this.origin = null;
     this.stopGrace();
+    if (keptNothing) {
+      this.options.voice.releaseSpeechHold();
+      return null;
+    }
     return state;
   }
 
@@ -105,6 +139,14 @@ export class BargeIn {
     this.cancelGrace = this.options.clock.setTimeout(() => this.noUtteranceFollowed(), BARGE_IN_GRACE_MS);
   }
 
+  /** Hold back the reply on its way: nothing is playing, so nothing is cut and the client is not told to stop. */
+  private hold(): void {
+    this.options.voice.holdForSpeech();
+    this.state = { heard: "", unheard: [], utteranceId: null, held: true };
+    this.origin = { by: "gateway", at: this.options.clock.now() };
+    this.trace.info("barge_in_begin", { by: "gateway", held: true, segment: null, played_ms: 0, heard_chars: 0, unheard_sentences: 0 });
+  }
+
   private noUtteranceFollowed(): void {
     this.cancelGrace = null;
     if (this.state && this.state.utteranceId === null) {
@@ -115,7 +157,7 @@ export class BargeIn {
 
   private resume(): void {
     const state = this.state;
-    if (state) this.trace.info("barge_in_resume", { by: this.origin?.by, utterance: state.utteranceId, replay_sentences: state.unheard.length, since_begin_ms: this.sinceBegin(), outcome: "resume_speaking" });
+    if (state) this.trace.info("barge_in_resume", { by: this.origin?.by, utterance: state.utteranceId, replay_sentences: state.unheard.length, held: state.held === true, since_begin_ms: this.sinceBegin(), outcome: "resume_speaking" });
     this.state = null;
     this.origin = null;
     this.stopGrace();
