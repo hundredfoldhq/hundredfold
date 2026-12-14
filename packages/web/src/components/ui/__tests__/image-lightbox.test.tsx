@@ -152,7 +152,7 @@ describe("ImageLightbox gestures", () => {
       fireEvent.pointerDown(stage(), { pointerId: 1, clientX: 60, clientY: 60 })
       fireEvent.pointerUp(stage(), { pointerId: 1, clientX: 60, clientY: 60 })
     }
-    const pending = timers.mock.results.filter((result, index) => timers.mock.calls[index][1] === 60).map((result) => result.value)
+    const pending = timers.mock.results.filter((_result, index) => timers.mock.calls[index][1] === 60).map((result) => result.value)
     expect(pending.length).toBe(1)
     unmount()
     expect(clear).toHaveBeenCalledWith(pending[0])
