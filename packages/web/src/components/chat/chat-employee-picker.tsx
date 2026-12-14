@@ -262,7 +262,7 @@ export function ChatEmployeePicker({
 
         {/* Department groups */}
         {Array.from(groups.entries()).map(([dept, emps]) => (
-          <div key={dept || 'other'}>
+          <div key={dept || '\u0000none'}>
             {/* Department header */}
             <div className="px-3 pt-3 pb-1 text-[length:var(--text-caption2)] font-[var(--weight-semibold)] text-[var(--text-tertiary)] uppercase tracking-wider">
               {dept ? departmentName(dept) : 'other'}

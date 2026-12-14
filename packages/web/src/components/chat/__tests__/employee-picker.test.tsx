@@ -254,6 +254,25 @@ describe('ChatEmployeePicker', () => {
     expect(screen.queryByText('Content Lead')).toBeNull()
   })
 
+  it('keeps a department slugged "other" apart from the employees with no department', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(
+      <ChatEmployeePicker
+        employees={[
+          { name: 'odd-one', displayName: 'Odd One', department: 'other', rank: 'employee' as const },
+          { name: 'loose-one', displayName: 'Loose One', department: '', rank: 'employee' as const },
+        ]}
+        selectedEmployee={null}
+        onSelect={onChange}
+        portalName="Hundredfold"
+      />
+    )
+    expect(screen.getByText('Other')).toBeDefined()
+    expect(screen.getByText('other')).toBeDefined()
+    expect(errors.mock.calls.some((call) => String(call[0]).includes('same key'))).toBe(false)
+    errors.mockRestore()
+  })
+
   it('filters employees by department name', () => {
     render(
       <ChatEmployeePicker
