@@ -11,8 +11,13 @@ export const DEADLINE_ATTENTION_SQL = `(work_items.status NOT IN ('done', 'cance
   SELECT 1 FROM calendar_deadline_states d WHERE d.todo_id = work_items.id AND d.owner = '${OPERATOR_ASSIGNEE}'
     AND d.state IN ('at_risk', 'will_miss')))`;
 
+/** Which of these Todos have a deadline at risk, in one query for a whole page of them. */
+export function deadlineLanesOf(todoIds: readonly string[]): Set<string> {
+  const sql = `SELECT work_items.id FROM work_items WHERE work_items.id IN (SELECT value FROM json_each(?)) AND ${DEADLINE_ATTENTION_SQL}`;
+  return new Set(initDb().prepare(sql).pluck().all(JSON.stringify(todoIds)) as string[]);
+}
+
 /** `deadline` when nothing else has put the Todo on somebody's desk and its deadline is at risk. */
-export function deadlineLane(todoId: string): "deadline" | null {
-  const found = initDb().prepare(`SELECT 1 FROM work_items WHERE work_items.id = ? AND ${DEADLINE_ATTENTION_SQL}`).get(todoId);
-  return found ? "deadline" : null;
+export function deadlineLane(todoId: string, page: ReadonlySet<string> = deadlineLanesOf([todoId])): "deadline" | null {
+  return page.has(todoId) ? "deadline" : null;
 }

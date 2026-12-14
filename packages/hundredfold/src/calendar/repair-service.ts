@@ -16,12 +16,15 @@ import { sendDeadlineWarnings, type Notify } from "./warnings.js";
  */
 
 export const REPAIR_DEBOUNCE_MS = 2_000;
+/** The longest a steady run of changes may put a repair off (SC-002 allows a minute). */
+export const REPAIR_MAX_WAIT_MS = 20_000;
 export const REPAIR_SWEEP_MS = 5 * 60_000;
 
 export interface CalendarRepairOptions {
   config: () => CalendarConfigSource;
   now?: () => number;
   debounceMs?: number;
+  maxWaitMs?: number;
   notify?: Notify;
 }
 
@@ -36,6 +39,7 @@ const message = (error: unknown): string => (error instanceof Error ? error.mess
 
 export class CalendarRepair {
   private readonly timers = new Map<string, NodeJS.Timeout>();
+  private readonly latest = new Map<string, NodeJS.Timeout>();
   private readonly sending = new Set<string>();
   private readonly warnings = new Map<string, NodeJS.Immediate>();
   private readonly retry = { after: 0 };
@@ -60,17 +64,27 @@ export class CalendarRepair {
     for (const owner of owners) this.request(owner);
   }
 
-  /** Repair this calendar after a quiet moment; several changes in that time make one repair. */
+  /**
+   * Repair this calendar after a quiet moment; several changes in that time make one repair. Changes that never
+   * pause are repaired anyway once the first of them has waited the longest allowed.
+   */
   request(owner: string): void {
-    this.cancel(owner);
-    const timer = setTimeout(() => this.runQuietly(owner), this.options.debounceMs ?? REPAIR_DEBOUNCE_MS);
+    clearTimeout(this.timers.get(owner));
+    this.timers.set(owner, this.runAfter(owner, this.options.debounceMs ?? REPAIR_DEBOUNCE_MS));
+    if (!this.latest.has(owner)) this.latest.set(owner, this.runAfter(owner, this.options.maxWaitMs ?? REPAIR_MAX_WAIT_MS));
+  }
+
+  private runAfter(owner: string, ms: number): NodeJS.Timeout {
+    const timer = setTimeout(() => this.runQuietly(owner), ms);
     timer.unref?.();
-    this.timers.set(owner, timer);
+    return timer;
   }
 
   private cancel(owner: string): void {
     clearTimeout(this.timers.get(owner));
+    clearTimeout(this.latest.get(owner));
     this.timers.delete(owner);
+    this.latest.delete(owner);
   }
 
   private runQuietly(owner: string): void {

@@ -109,7 +109,7 @@ moved, removed}`. A block's version is its own; the others count the changes rec
 | `POST /api/calendar/runs` | `owner?, reason?` | `202 {runId}` or `200 {skipped: reason}`; when a run is in progress, `202 {followUp: true}` |
 | `POST /api/calendar/runs/:id/undo` | | `{restored[], notRestored[]}` |
 | `POST /api/calendar/replan-from-now` | `owner?, reason?` | FR-036: releases unfinished past blocks, repairs, requests a run |
-| `POST /api/calendar/day-load/:date/defer` | `owner?, reason?` | FR-035: moves the lowest-priority movable work to later days. `{date, moved[], added[]}` |
+| `POST /api/calendar/day-load/:date/defer` | `owner?, reason?` | FR-035: moves the lowest-priority movable work to later days. A Todo moves only if it keeps all its time, inside its schedule, ending by its deadline; else 409 `calendar_nothing_to_defer` when none can. `{date, moved[], added[]}` |
 | `POST /api/calendar/changes/seen` | `owner?` | `{owner, seenAt}`; a person only (FR-034) |
 | `GET /api/work-items/:id/deadline-fixes` | | `todoId, deadlineState, riskReason, shortfallMin, fixes[], version` (FR-033). A fix is `{kind, state, shortfallMin}` plus what to send back: `move_deadline` `{dueAt, dateOnly}`, `make_hard`, `shorten_estimate` `{estimateMin}`, `free_block` `{busyId, title}` or `{blockId}`, `raise_priority` `{priority}`. Only fixes the placer checks to help are listed |
 | `POST /api/work-items/:id/deadline-fixes` | `kind` and that fix's fields | applies it and plans the calendar again; answers as the `GET`. The owner's choice: a session gets `403 calendar_fix_forbidden` |

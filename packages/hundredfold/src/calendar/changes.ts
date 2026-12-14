@@ -36,7 +36,7 @@ export interface ChangeSet {
   readonly at: string;
   /**
    * Record one write; returns the new version of what it wrote, which counts its changes. `why` is this row's own
-   * reason, for a set whose rows each have one (the placer's).
+   * reason, recorded when whoever made the set gave none.
    */
   record(entity: ChangeEntity, entityId: string, before: object | null, after: object | null, why?: string): number;
 }
@@ -92,7 +92,7 @@ function changeSetFor(db: DatabaseType, owner: string, author: ChangeAuthor, cha
         owner, at, actor: author.actor, source: author.source, entity, entityId,
         before: before as Record<string, unknown> | null,
         after: after as Record<string, unknown> | null,
-        reason: why ?? author.reason ?? null,
+        reason: author.reason ?? why ?? null,
       };
       insertChange(db, change);
       changes.push(change);

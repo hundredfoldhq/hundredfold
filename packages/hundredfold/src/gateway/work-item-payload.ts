@@ -15,7 +15,7 @@ import { addresseeOfParent, reviewAddressee, type ReviewAddressee } from "../wor
 import { dependencyWaitOn, dependencyWaitsFor } from "../work-items/dependency-wait.js";
 import { dateOnlyFields, readDateOnly, readDateOnlyOf, withDateOnly, type DateOnlyFields, type DateOnlyFlags } from "../calendar/precision.js";
 import { initDb } from "../shared/db.js";
-import { deadlineLane } from "../calendar/attention.js";
+import { deadlineLane, deadlineLanesOf } from "../calendar/attention.js";
 
 /** The wire projections of a Todo the API routes return: one compact shape for
  *  lists, one enriched shape for the board, one full shape for the detail route. */
@@ -41,11 +41,18 @@ function attentionLaneOf(
   return null;
 }
 
+/** What a page reads once for all its rows, of what decides their lanes. */
+interface PageLanes {
+  recovery?: Map<string, import("../work-items/recovery.js").WorkItemRecovery>;
+  /** The Todos on the page with a deadline at risk (`deadlineLanesOf`). */
+  deadlineLanes?: Set<string>;
+}
+
 /** Waiting on other work is nobody's desk: the blockers' owners are already on it, and a
  *  recovery row left by the run that declared the block must not put it on one. */
-function attentionLaneFor(item: WorkItem, recovery: import("../work-items/recovery.js").WorkItemRecovery | undefined, waitingOn: readonly string[] | undefined): string | null {
+function attentionLaneFor(item: WorkItem, extras: PageLanes | undefined, waitingOn: readonly string[] | undefined): string | null {
   // A deadline at risk is the operator's to see whatever else the Todo is waiting on.
-  return (waitingOn ? null : attentionLaneOf(item, recovery)) ?? deadlineLane(item.id);
+  return (waitingOn ? null : attentionLaneOf(item, extras?.recovery?.get(item.id))) ?? deadlineLane(item.id, extras?.deadlineLanes);
 }
 
 /** What a dependency wait waits on: from the page's batch when there is one, else asked of this Todo alone. */
@@ -74,12 +81,11 @@ function reviewLaneOf(item: WorkItem, recovery: { lane: string; reason: string }
 
 export function compactWorkItem(
   item: WorkItem,
-  extras?: {
+  extras?: PageLanes & {
     blocked: Set<string>;
     labels: Map<string, Label[]>;
     sprints?: Map<string, SprintRef | null>;
     kept: Set<string>;
-    recovery?: Map<string, import("../work-items/recovery.js").WorkItemRecovery>;
     /** What each dependency wait on the page waits on (`dependencyWaitsFor`). */
     waitingOn?: Map<string, string[]>;
     /** Which of each Todo's dates name a whole day (`readDateOnlyOf`). */
@@ -111,7 +117,7 @@ export function compactWorkItem(
     blocked: extras ? extras.blocked.has(item.id) : isBlocked(item.id),
     kept: extras ? extras.kept.has(item.id) : isWorkItemKept(initDb(), item.id),
     sessionRef: sessionRef(item),
-    attentionLane: attentionLaneFor(item, extras?.recovery?.get(item.id), waitingOn),
+    attentionLane: attentionLaneFor(item, extras, waitingOn),
     reviewAddressee: reviewAddressee(item),
     ...stopCause(item),
     ...waitingOnField(waitingOn),
@@ -132,6 +138,7 @@ export function workItemPagePayload(page: ReturnType<typeof queryWorkItems>): Re
     // Only a blocked Todo can be a dependency wait, so a page with none asks nothing.
     waitingOn: dependencyWaitsFor(page.workItems.filter((item) => item.status === "blocked").map((item) => item.id)),
     dateOnly: readDateOnlyOf(initDb(), ids),
+    deadlineLanes: deadlineLanesOf(ids),
   };
   const members = membersNamed(page.workItems.map((item) => item.humanAssignee));
   return {

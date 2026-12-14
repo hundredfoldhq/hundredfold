@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  at, blocksOf, call, createTodo, emptyCalendar, expectStatus, MONDAY, planned, readCalendar, schedule, settle, spans,
+  at, blocksOf, calendar, call, createTodo, emptyCalendar, expectStatus, MONDAY, planned, readCalendar, schedule, settle, spans,
   startCalendar, stopCalendar, type Block,
 } from "./placement-harness.js";
 
@@ -17,6 +17,9 @@ beforeEach(() => {
   vi.setSystemTime(new Date(at(MONDAY, "08:00")));
   emptyCalendar(db);
 });
+
+/** These routes take a body or none, and tell by its length, which the harness does not set. */
+const sized = { "content-length": "1" };
 
 /** The stored blocks, read without the read's own flush. */
 const stored = () => db.prepare('SELECT todo_id AS todoId, "start" AS start, "end" AS end FROM calendar_work_blocks ORDER BY "start"')
@@ -330,6 +333,74 @@ describe("lightening a day", () => {
     expect((await expectStatus(call("POST", `/api/calendar/day-load/${MONDAY}/defer`, {}), 200)).moved).toEqual([]);
   });
 
+  it.each(["soft", "hard"])("leaves %s work where it is when a later day would miss its deadline", async (deadlineKind) => {
+    const due = { dueAt: at("2027-01-05", "17:30") };
+    const first = await planned("first", { estimateMin: 510, deadlineKind }, due);
+    const second = await planned("second", { estimateMin: 450, deadlineKind }, due);
+    await settle();
+    const before = [spans(await blocksOf(first)), spans(await blocksOf(second))];
+    expect(before).toEqual([["04 09:00-17:30"], ["05 09:00-16:30"]]);
+
+    const reply = await call("POST", `/api/calendar/day-load/${MONDAY}/defer`, {});
+    expect(reply).toMatchObject({ status: 409, body: { code: "calendar_nothing_to_defer" } });
+    await settle();
+    expect([spans(await blocksOf(first)), spans(await blocksOf(second))]).toEqual(before);
+  });
+
+  it("passes over work that cannot wait and moves the next in line", async () => {
+    const tight = await planned("tight", { estimateMin: 120 }, { priority: 1, dueAt: at("2027-01-05", "09:30") });
+    const free = await planned("free", { estimateMin: 360 }, { priority: 2 });
+    await settle();
+    const stays = spans(await blocksOf(tight));
+
+    const reply = await expectStatus(call("POST", `/api/calendar/day-load/${MONDAY}/defer`, {}), 200);
+    expect(reply.moved.map((move: { todoId: string }) => move.todoId)).toEqual([free]);
+    expect(spans(await blocksOf(tight))).toEqual(stays);
+    expect(spans(await blocksOf(free))).toEqual(["05 09:00-15:00"]);
+  });
+
+  it("moves work whose short later block is then taken up with it", async () => {
+    const todo = await planned("long", { estimateMin: 135 });
+    await settle();
+    const [block] = await blocksOf(todo);
+    db.prepare(`UPDATE calendar_work_blocks SET "end" = ? WHERE id = ?`).run(at(MONDAY, "11:00"), block!.id);
+    db.prepare(
+      `INSERT INTO calendar_work_blocks (id, todo_id, owner, "start", "end", source, pinned, done_min, run_id, reason, version,
+         created_at, updated_at)
+       SELECT 'wbk_short', todo_id, owner, ?, ?, source, 0, 0, NULL, reason, 1, created_at, updated_at
+       FROM calendar_work_blocks WHERE id = ?`,
+    ).run(at("2027-01-11", "09:00"), at("2027-01-11", "09:15"), block!.id);
+    await expectStatus(call("POST", "/api/calendar/busy", { title: "Full", start: at(MONDAY, "11:00"), end: at(MONDAY, "17:30") }), 201);
+    await settle();
+    expect(spans(await blocksOf(todo))).toEqual(["04 09:00-11:00", "11 09:00-09:15"]);
+
+    await expectStatus(call("POST", `/api/calendar/day-load/${MONDAY}/defer`, {}), 200);
+    await settle();
+    expect(spans(await blocksOf(todo))).toEqual(["05 09:00-11:15"]);
+  });
+
+  it("records the caller's reason on each change, and its own only when none is given", async () => {
+    const reasons = (entityId: string) =>
+      db.prepare("SELECT reason FROM calendar_changes WHERE entity_id = ? ORDER BY rowid").pluck().all(entityId);
+    const placed = await createTodo({ title: "by hand" });
+    const body = { todoId: placed, start: at("2027-01-06", "09:00"), end: at("2027-01-06", "10:00") };
+    const mine = await expectStatus(call("POST", "/api/calendar/blocks", { ...body, reason: "Customer call prep" }), 201);
+    expect(reasons(mine.block.id)).toEqual(["Customer call prep"]);
+    const bare = await expectStatus(call("POST", "/api/calendar/blocks", { ...body, start: at("2027-01-06", "11:00"), end: at("2027-01-06", "12:00") }), 201);
+    expect(reasons(bare.block.id)).toEqual(["Placed by hand"]);
+
+    const free = await planned("free", { estimateMin: 480 });
+    await settle();
+    const moved = await expectStatus(call("POST", `/api/calendar/day-load/${MONDAY}/defer`, { reason: "Lighter Monday" }, sized), 200);
+    expect(reasons(moved.moved[0].blockId).at(-1)).toBe("Lighter Monday");
+
+    vi.setSystemTime(new Date(at("2027-01-05", "13:00")));
+    const again = await expectStatus(call("POST", "/api/calendar/replan-from-now", { reason: "Lost the morning" }, sized), 200);
+    expect(again.released.length).toBeGreaterThan(0);
+    expect(reasons(again.released[0])).toContain("Lost the morning");
+    expect((await blocksOf(free)).length).toBeGreaterThan(0);
+  });
+
   it("refuses a day outside what is placed", async () => {
     expect((await call("POST", "/api/calendar/day-load/2027-03-01/defer", {})).body.code).toBe("calendar_day_out_of_range");
     expect((await call("POST", "/api/calendar/day-load/soon/defer", {})).status).toBe(400);
@@ -357,5 +428,18 @@ describe("an external event linked to a Todo's fixed time", () => {
     const [linked] = snapshot.external;
     expect(conflicts([linked!])).toEqual([]);
     expect(conflicts([{ ...linked!, ignored: false }])).toContain("linked");
+  });
+});
+
+describe("changes that never pause", () => {
+  it("are repaired once the first has waited the longest allowed", async () => {
+    const { CalendarRepair } = await import("../repair-service.js");
+    const repair = new CalendarRepair({ config: () => ({ calendar }), debounceMs: 200, maxWaitMs: 400 });
+    const run = vi.spyOn(repair, "run").mockReturnValue(undefined);
+    const steady = setInterval(() => repair.request("@operator"), 20);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    clearInterval(steady);
+    repair.stop();
+    expect(run).toHaveBeenCalledWith("@operator");
   });
 });

@@ -4,7 +4,7 @@ import type { ChangeSet } from "./changes.js";
 import { deleteBlock, insertBlock, listBlocks, readBlock, updateBlock, type WorkBlock } from "./placement-store.js";
 import { subtract } from "./placer/intervals.js";
 import { place } from "./placer/place.js";
-import type { PlacerAdd, PlacerBlock, PlacerResult, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
+import type { PlacerBlock, PlacerResult, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
 import { CalendarError } from "./request.js";
 import { buildSnapshot } from "./snapshot.js";
 import type { CalendarConfigSource } from "./store.js";
@@ -84,12 +84,13 @@ function canWait(day: Day, todo: PlacerTodo | undefined): boolean {
 }
 
 /** The blocks to move: lowest priority first, then the latest deadline, then the newest, until the day has room. */
-function toMove(day: Day, excess: number): PlacerBlock[] {
+function toMove(day: Day, excess: number, stuck: ReadonlySet<string>): PlacerBlock[] {
   const todos = new Map(day.snapshot.todos.map((todo) => [todo.id, todo]));
   const dues = new Map(day.result.deadlines.map((status) => [status.todoId, toMin(status.dueAt)]));
   const from = Math.max(day.start, toMin(day.now));
   const candidates = day.snapshot.blocks.filter((block) =>
-    isMovable(block) && toMin(block.start) >= from && toMin(block.start) < day.end && canWait(day, todos.get(block.todoId)));
+    isMovable(block) && !stuck.has(block.todoId) && toMin(block.start) >= from && toMin(block.start) < day.end
+    && canWait(day, todos.get(block.todoId)));
   const due = (block: PlacerBlock) => dues.get(block.todoId) ?? Number.MAX_SAFE_INTEGER;
   candidates.sort((a, b) =>
     todos.get(a.todoId)!.priority - todos.get(b.todoId)!.priority || due(b) - due(a)
@@ -104,55 +105,92 @@ function toMove(day: Day, excess: number): PlacerBlock[] {
   return taken;
 }
 
+/** A hard deadline treated as soft stays in its schedule and out of buffers: lightening a day must not fill nights. */
+function asSoft(todo: PlacerTodo): PlacerTodo {
+  return todo.deadline ? { ...todo, deadline: { ...todo.deadline, kind: "soft" } } : todo;
+}
+
 /**
- * Where the taken blocks go: the placer's answer with all free time up to the end of the day held, so it looks
+ * The placer's answer without the taken blocks and with all free time up to the end of the day held, so it looks
  * later. A hold is a block of no Todo, which the placer leaves alone and places nothing over.
  */
-function laterPlaces(day: Day, taken: readonly PlacerBlock[]): PlacerAdd[] {
+function trialWithout(day: Day, taken: readonly PlacerBlock[]): PlacerResult {
   const gone = new Set(taken.map((block) => block.id));
+  const moving = new Set(taken.map((block) => block.todoId));
   const kept = day.snapshot.blocks.filter((block) => !gone.has(block.id));
   const window = { start: ceilGrid(toMin(day.now)), end: day.end };
   const spans = kept.map((block) => ({ start: toMin(block.start), end: toMin(block.end) })).sort((a, b) => a.start - b.start);
   const holds = subtract([window], spans).map((span, index): PlacerBlock => ({
     id: `hold_${index}`, todoId: "", start: toInstant(span.start), end: toInstant(span.end), source: "person", pinned: true, doneMin: 0,
   }));
-  return place({ ...day.snapshot, blocks: [...kept, ...holds] }, day.now, "repair").adds.filter((add) => toMin(add.start) >= day.end);
+  const todos = day.snapshot.todos.map((todo) => (moving.has(todo.id) ? asSoft(todo) : todo));
+  return place({ ...day.snapshot, todos, blocks: [...kept, ...holds] }, day.now, "repair");
 }
 
-/** Move one Todo's taken blocks to its new places; left where they are when the new places do not hold them all. */
-function moveTodo(db: DatabaseType, set: ChangeSet, blocks: WorkBlock[], places: PlacerAdd[], done: Deferred): void {
-  const needed = blocks.reduce((sum, block) => sum + lengthOf(block), 0);
-  if (places.reduce((sum, add) => sum + lengthOf(add), 0) < needed) return;
+/** One Todo's move: the blocks it gives up, the taken ones first, and the places it gets for them. */
+interface Replacement { from: string[]; to: Span[] }
+
+/**
+ * What the trial does to one Todo. The placer may also move or drop its blocks on later days, such as a short one
+ * whose work now fits with the rest. Null when the Todo would end with less time, or with any of the new time on
+ * the lightened day or past its deadline.
+ */
+function replacementFor(day: Day, trial: PlacerResult, taken: readonly PlacerBlock[]): Replacement | null {
+  const todoId = taken[0]!.todoId;
+  const moves = trial.moves.filter((move) => move.todoId === todoId);
+  const dropped = trial.removes.filter((remove) => remove.todoId === todoId);
+  const from = [...taken.map((block) => block.id), ...moves.map((move) => move.blockId), ...dropped.map((remove) => remove.blockId)];
+  const to = [...trial.adds.filter((add) => add.todoId === todoId), ...moves]
+    .map(({ start, end }) => ({ start, end })).sort((a, b) => a.start.localeCompare(b.start));
+  const given = new Set(from);
+  const before = day.snapshot.blocks.filter((block) => given.has(block.id)).reduce((sum, block) => sum + lengthOf(block), 0);
+  const after = to.reduce((sum, span) => sum + lengthOf(span), 0);
+  const due = day.result.deadlines.find((status) => status.todoId === todoId)?.dueAt;
+  const inTime = to.every((span) => toMin(span.start) >= day.end && (due === undefined || toMin(span.end) <= toMin(due)));
+  return after >= before && inTime ? { from, to } : null;
+}
+
+function applyReplacement(db: DatabaseType, set: ChangeSet, { from, to }: Replacement, done: Deferred): void {
+  const blocks: WorkBlock[] = from.map((id) => readBlock(db, id)!);
+  const { todoId } = blocks[0]!;
   const why = "Moved to a later day to lighten this one";
-  places.forEach((add, index) => {
+  to.forEach(({ start, end }, index) => {
     const block = blocks[index];
     if (!block) {
-      const row = insertBlock(db, set, { todoId: add.todoId, start: add.start, end: add.end, source: "placer", pinned: false, doneMin: 0, runId: null, reason: why });
-      done.added.push({ blockId: row.id, todoId: row.todoId, start: row.start, end: row.end });
+      const row = insertBlock(db, set, { todoId, start, end, source: "placer", pinned: false, doneMin: 0, runId: null, reason: why });
+      done.added.push({ blockId: row.id, todoId, start, end });
       return;
     }
-    updateBlock(db, set, block, { ...block, start: add.start, end: add.end, reason: why }, why);
-    done.moved.push({ blockId: block.id, todoId: block.todoId, from: { start: block.start, end: block.end }, to: { start: add.start, end: add.end } });
+    updateBlock(db, set, block, { ...block, start, end, reason: why }, why);
+    done.moved.push({ blockId: block.id, todoId, from: { start: block.start, end: block.end }, to: { start, end } });
   });
-  for (const block of blocks.slice(places.length)) deleteBlock(db, set, block, why);
+  for (const block of blocks.slice(to.length)) deleteBlock(db, set, block, why);
 }
 
 export interface DeferRequest { date: string; config: CalendarConfigSource; now: number }
 
-/** Move the lowest-priority movable work off a full day to later ones. */
+/**
+ * Move the lowest-priority movable work off a full day to later ones. A Todo that cannot go later and still keep its
+ * deadline stays where it is, and the next candidate is tried in its place.
+ */
 export function deferDay(db: DatabaseType, set: ChangeSet, { date, config, now }: DeferRequest): Deferred {
   const day = dayOf(buildSnapshot(db, set.owner, config).snapshot, date, now);
   const done: Deferred = { date, moved: [], added: [] };
   const excess = excessOf(day);
   if (excess <= 0) return done;
-  const taken = toMove(day, excess);
-  if (taken.length === 0) throw new CalendarError(409, "calendar_nothing_to_defer", "Nothing on that day can be moved to a later one");
-  const places = laterPlaces(day, taken);
-  for (const todoId of new Set(taken.map((block) => block.todoId))) {
-    const blocks = taken.filter((block) => block.todoId === todoId).sort((a, b) => a.start.localeCompare(b.start))
-      .map((block) => readBlock(db, block.id)!);
-    moveTodo(db, set, blocks, places.filter((add) => add.todoId === todoId), done);
+  const stuck = new Set<string>();
+  for (let taken = toMove(day, excess, stuck); taken.length > 0; taken = toMove(day, excess, stuck)) {
+    const trial = trialWithout(day, taken);
+    const plans = [...new Set(taken.map((block) => block.todoId))].map((todoId) => ({
+      todoId,
+      replacement: replacementFor(day, trial, taken.filter((block) => block.todoId === todoId).sort((a, b) => a.start.localeCompare(b.start))),
+    }));
+    const failed = plans.filter((plan) => !plan.replacement);
+    if (failed.length === 0) {
+      for (const plan of plans) applyReplacement(db, set, plan.replacement!, done);
+      return done;
+    }
+    for (const plan of failed) stuck.add(plan.todoId);
   }
-  if (done.moved.length === 0) throw new CalendarError(409, "calendar_nothing_to_defer", "No later time holds the work that could move");
-  return done;
+  throw new CalendarError(409, "calendar_nothing_to_defer", "Nothing on that day can move to a later one and still make its deadline");
 }
