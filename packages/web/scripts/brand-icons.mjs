@@ -159,8 +159,8 @@ export function parseIco(buf) {
   })
 }
 
-/** A macOS .icns of PNG entries: OSType, then the size it holds in pixels. */
-/** @type {[string, number][]} */
+/** A macOS .icns of PNG entries: OSType, then the size it holds in pixels.
+ *  @type {[string, number][]} */
 const ICNS_TYPES = [
   ["icp4", 16],
   ["icp5", 32],
