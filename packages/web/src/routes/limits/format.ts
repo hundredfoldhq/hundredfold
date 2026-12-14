@@ -44,3 +44,14 @@ export function agoLabel(iso: string | undefined, now: number) {
   if (hrs < 24) return `${hrs}h ago`
   return `${Math.round(hrs / 24)}d ago`
 }
+
+/** When a login ends, relative to now and with the date the engine stated: "in 5d · 18 Dec 2026", "3h ago · …". */
+export function expiryLabel(iso: string, now: number) {
+  const at = new Date(iso)
+  if (Number.isNaN(at.getTime())) return "unknown"
+  const diff = at.getTime() - now
+  const mins = Math.max(1, Math.round(Math.abs(diff) / 60000))
+  const span = mins < 60 ? `${mins}m` : mins < 2880 ? `${Math.round(mins / 60)}h` : `${Math.round(mins / 1440)}d`
+  const date = at.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
+  return `${diff > 0 ? `in ${span}` : `${span} ago`} · ${date}`
+}

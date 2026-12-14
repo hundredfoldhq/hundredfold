@@ -4,7 +4,7 @@ import { DepartmentScopeBadge } from "@/components/department-scope-badge"
 import { useDepartment } from "@/hooks/use-department"
 import { isConfined, type DepartmentDefinitionWire, type DepartmentScopeWire } from "@/lib/department-api"
 import { ScopeSection, SCOPE_TEXT } from "@/components/org/department-scope-section"
-import { departmentTitle } from "@/routes/todos/board/board-switcher"
+import { departmentTitleOf } from "@/lib/department-name"
 
 /* The department panel, opened from a department's group box on the org tree.
  * It shows what the department's `department.yaml` says and how the gateway reads it.
@@ -134,7 +134,7 @@ function Header({ department }: { department: DepartmentDefinitionWire }) {
     <div>
       <div className="flex flex-wrap items-center gap-x-[var(--space-3)] gap-y-1">
         <h2 className="m-0 text-[length:var(--text-title3)] font-[var(--weight-semibold)] tracking-[var(--tracking-tight)] text-[var(--text-primary)]">
-          {department.displayName ?? departmentTitle(department.slug)}
+          {departmentTitleOf(department, department.slug)}
         </h2>
         <DepartmentScopeBadge scope={department.scope} />
       </div>

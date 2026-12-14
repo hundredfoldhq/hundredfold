@@ -22,7 +22,7 @@ import type { EngineResult } from "../../shared/types.js";
 
 createTestHome("hundredfold-start-failure-resume-");
 const dbModule = await import("../../shared/db.js");
-const { processStartFailure } = await import("../../shared/process-start.js");
+const { conversationOnAnotherAccountFailure, processStartFailure } = await import("../../shared/process-start.js");
 
 let registry: typeof import("../registry.js");
 let ManagerClass: typeof import("../manager.js").SessionManager;
@@ -142,6 +142,28 @@ describe("a resumed turn whose process never started its session", () => {
     expect(notices).toHaveLength(1);
     expect(notices[0]).toContain("Claude no longer has the conversation");
     expect(messages.map((message) => message.content)).toEqual(expect.arrayContaining(["one", "hello", "two"]));
+  });
+
+  it("answers in a fresh conversation, given the session so far, when the one it resumed belongs to another Claude account", async () => {
+    // The session's profile now signs in as another account than the one that
+    // started its conversation: Claude Code will not resume it without copying
+    // its history to that account, which the gateway does not do on its own.
+    const error = conversationOnAnotherAccountFailure("claude", "native-1");
+    const { session, resumedWith, prompts, messages, replies } = await twoTurns(
+      engineResult({ sessionId: "native-1", error }),
+      engineResult({ sessionId: "native-2", result: "answered afresh", cost: 0.01, numTurns: 1 }),
+    );
+
+    expect(resumedWith).toEqual([undefined, "native-1", undefined]);
+    expect(prompts[2]).toContain("USER: one");
+    expect(prompts[2]).toMatch(/CURRENT MESSAGE:\ntwo$/);
+    expect(session).toMatchObject({ status: "idle", lastError: null });
+    expect(registry.getEngineSessionRef(session, "claude").id).toBe("native-2");
+    expect(messages.map((message) => message.content)).toContain("answered afresh");
+    const notices = replies.filter((reply) => reply.includes("could not be resumed"));
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toContain("another account");
+    expect(messages.some((message) => message.content.includes("belongs to another account") && message.role === "assistant" && !message.content.includes("could not be resumed"))).toBe(false);
   });
 
   it("tries a fresh conversation only once, and hands the session's next message the transcript", async () => {

@@ -1,0 +1,81 @@
+# Engine logins
+
+Every engine that signs in has a login that can end: a refresh token that expires, a key that is revoked, a
+profile that was never signed in. The gateway tracks each one, tells the operator before or when it stops
+working, and shows them all on the **Limits** page under **Logins**.
+
+It reads status the way the engines keep it: files and the credential table, over SSH for remote hosts. It
+never runs a model turn to find out, and it never refreshes a token (a second refresher racing the engine's own
+is how a refresh token gets lost). No token, key or refresh secret is stored, logged, returned by the API or
+sent in an alert.
+
+## What is read, per engine
+
+| Engine | Where the login lives | What the gateway can say |
+|---|---|---|
+| Claude Code | `$CLAUDE_CONFIG_DIR/.credentials.json` (default `~/.claude`), or the macOS Keychain item for the profile (a remote host's file or Keychain, over SSH) | Signed in or not, and **when the refresh token expires** (weeks out): the one expiry that is stated and fatal. The access token's hours-long expiry is routine and not shown as a date. One login per profile, declared account and remote account. The default login on a gateway where no employee runs on it is listed as unknown when it is not signed in, not as a fault. A remote host with no credentials file reads unknown too: it may authenticate by an environment token, which cannot be read from there. |
+| Codex | `$CODEX_HOME/auth.json` (default `~/.codex`) | ChatGPT sign-in or API key, signed in or out. No login expiry is stated, so none is shown. With Codex's keyring storage there is no file: the login reads unknown. |
+| opencode | the `credential` table of `opencode.db` (2.x) or `auth.json` (1.x), beside it | One login per stored provider: OAuth or API key. opencode renews OAuth access tokens itself and states no login expiry; an API key has none. A key the provider refused (a 401, recorded by the health store) shows as refused. |
+| Pi, Grok, Hermes, Muse Code, Antigravity | not read | Unknown, with the reason. They are flagged only if a turn on them is refused as unauthenticated. |
+
+## States
+
+- **OK**: the login works as far as anything states.
+- **Expiring soon**: the stated expiry is inside the 48-hour window.
+- **Expired**: the stated expiry has passed, or the host holds no login.
+- **Refused**: a request on it was refused as unauthenticated (a Claude outage, an opencode `auth` health record,
+  or a refused turn on another engine).
+- **Unknown**: nothing readable states a verdict: a host that did not answer, a login kept where it cannot be read,
+  an engine whose credentials are not read. Unknown is never alerted and never shown as OK or expired.
+
+An **expiry date appears only when the engine states one.** Where there is none, the page says "No expiry stated".
+
+## Remote hosts
+
+A remote employee signs its engines in on its own host. For each host an employee runs Claude, Codex or opencode
+on (and each remote account under `engines.claude.accounts`), the gateway runs one small script over SSH under
+the host's own Node. It prints, per login, whether a token is present and the expiry dates the credentials state,
+and nothing else: no token crosses the network. A host that does not answer a probe is not woken; it reads
+unknown. Readings are cached for a minute and refreshed in the background, so a slow host never stalls the page.
+
+## Alerts
+
+The 15-minute engine-health tick, and each refused turn, send through the operator notification path (the
+`claudeAuth` category of `notifications.events`):
+
+- **A stated expiry**: one message when it comes inside 48 hours, naming the engine, profile and host, the time
+  left and the command that renews it. When the date passes, one more message says it has expired, whether or not
+  the heads-up went first. A new login moves the expiry and re-arms both. The default Claude login keeps the
+  heads-up slot it had, so upgrading does not repeat a heads-up already sent; a default login that is already
+  past its expiry at upgrade, with no outage open, gets one "has expired" message on the first tick.
+- **An outage** (refused, or signed out with no date) on Codex, opencode and the other engines: one message when
+  it opens. It closes when a turn on the login succeeds or its credentials change, and the next outage alerts
+  again. A turn error counts as a refusal only when it has the shape of one (an HTTP 401, an invalid API key,
+  "not logged in", "please sign in"); a tool's output that merely mentions an expired token does not.
+- **Claude's own outages** (refused, or signed out) keep their existing alert and recovery notice, and the Logins
+  page shows them as refused. From a Claude login this watch announces only the stated expiry, and the two never
+  say the same expiry twice, in either order, for the default login, a named profile or a remote account. A
+  remote account renewed after it expired is the one case to know: until the watch has read the new login
+  (a tick or two), a refusal there is taken for the old expiry and not announced; the first refusal after that
+  read is.
+
+A message that could not be delivered is tried again on the next tick.
+
+A remote host's reading is cached for a minute and refreshed in the background, so a remote expiry or renewal is
+seen up to one tick late, and the first tick after the gateway starts reads each remote host as "pending"
+(unknown) and sends nothing for it; the second tick has the answer.
+
+State lives in `$HUNDREDFOLD_HOME/tmp/claude-auth-outage.json` (the Claude ledger: per-login expiry warnings under
+`loginExpiryWarnedFor`, other engines' outages under `login:<key>` scopes) and survives restarts.
+
+## API
+
+`GET /api/engine-limits` carries `logins`, one record per login: `key`, `engine`, `account`, `host`,
+`location` (`local` | `remote`), `auth` (`oauth` | `api-key` | `env` | `unknown`), `state`, `expiresAt` (ISO, only
+when stated), `checkedAt`, `detail`, `renew`. Only configured engines' logins are listed unless `?engine=` asks
+for one.
+
+## Renewing
+
+Run the engine's own login on the host named in the alert, as the user the sessions run as: `claude auth login`
+(for a named profile, with `CLAUDE_CONFIG_DIR=<its directory>`), `codex login`, `opencode auth login`.

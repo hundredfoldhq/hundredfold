@@ -15,6 +15,8 @@ import { isTerminalSession } from '@/lib/terminal-session'
 import { TERMINAL_AVATAR } from '@/components/ui/employee-avatar'
 import type { ViewMode } from '@/lib/view-mode'
 import { SessionTodoLinks } from '@/components/chat/inspector/session-todo-links'
+import { dragRegionProps } from '@/components/shell/window-chrome/window-chrome'
+import { WindowDragSpace, loneLabelGrowClass } from '@/components/shell/window-chrome/drag-space'
 
 const UUID_PATTERN = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i
 
@@ -187,12 +189,13 @@ function LonePaneLabel({ active, employee, title, onUnpin, rename }: { active: b
       <span
         title={title}
         data-chat-pane-title
-        className={`min-w-0 flex-1 truncate text-[length:var(--text-subheadline)] transition-colors duration-[var(--duration-fast)] ${active ? 'font-[var(--weight-medium)] text-[var(--text-primary)]' : 'font-[var(--weight-regular)] text-[var(--text-tertiary)]'}`}
+        className={`min-w-0 ${loneLabelGrowClass()} truncate text-[length:var(--text-subheadline)] transition-colors duration-[var(--duration-fast)] ${active ? 'font-[var(--weight-medium)] text-[var(--text-primary)]' : 'font-[var(--weight-regular)] text-[var(--text-tertiary)]'}`}
       >
         {id ? <span className={`transition-colors duration-[var(--duration-fast)] ${active ? 'text-[var(--text-secondary)]' : 'text-[var(--text-quaternary)]'}`}>{id} </span> : null}
         <span>{rest}</span>
       </span>
       )}
+      {rename ? null : <WindowDragSpace />}
       {onUnpin ? <TabUnpinButton title={title} onUnpin={onUnpin} /> : null}
     </>
   )
@@ -210,6 +213,11 @@ function useLoneRename(tabActions: PaneTabActions | null, setRenamedTitle: (titl
   } : undefined)
 }
 
+/** The bar's left inset: a strip of tabs runs to the pane's edge (it has its own inset, and fades its tabs there), where a lone tab or a back link keeps it. */
+function barInset(hasStrip: boolean, hasBack: boolean): string {
+  return hasStrip && !hasBack ? 'pl-0' : 'pl-[12px]'
+}
+
 export function ChatPaneTitleBar({ active, title, employee, session, backTo, onClose, sessionActions, viewMode, cliModeAvailable, viewSwitchLocked, cliTitle }: ChatPaneTitleBarProps) {
   const [renamedTitle, setRenamedTitle] = useState<string>()
   useEffect(() => setRenamedTitle(undefined), [session.id, title])
@@ -224,10 +232,11 @@ export function ChatPaneTitleBar({ active, title, employee, session, backTo, onC
   return (
     <>
       <div
-        data-testid="chat-pane-title-bar" data-chat-pane-titlebar={String(active)}
+        data-testid="chat-pane-title-bar" data-chat-pane-titlebar={String(active)} data-window-top-row=""
         {...(edit.renaming ? {} : drag)}
+        {...dragRegionProps(undefined, tabs !== null)}
         onContextMenu={tabMenu.onContextMenu}
-        className={`flex h-[34px] shrink-0 items-center gap-2 px-[8px] pl-[12px] transition-colors duration-[var(--duration-fast)] ${active ? 'bg-[var(--fill-secondary)]' : 'bg-transparent'}`}
+        className={`flex h-[34px] shrink-0 items-center gap-2 px-[8px] ${barInset(tabs !== null, backTo !== undefined)} transition-colors duration-[var(--duration-fast)] ${active ? 'bg-[var(--fill-secondary)]' : 'bg-transparent'}`}
       >
         {backTo ? (
           <button

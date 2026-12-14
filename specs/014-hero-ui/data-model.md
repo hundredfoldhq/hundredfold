@@ -28,7 +28,8 @@ dropped on restore (plan D5).
 | app: plugin route | `app:contrib:<contributionId>` | yes per contribution | the contribution's path with its `:param` values from tab state |
 
 A deep link to a session that is a terminal focuses it like any session; it does not change the
-rail section (plan D10).
+rail section (plan D10). Neither does opening a page: only the Chats and Consoles rail items do, and
+a link or reload on a page address opens on the last sidebar used (Chats when none).
 
 ## Registry entry
 

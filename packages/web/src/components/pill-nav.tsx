@@ -8,6 +8,7 @@ import { useOpenTodosTab } from "@/components/chat/file-open-context"
 import { cn } from "@/lib/utils"
 import { useFeatures } from "@/hooks/use-features"
 import { prefetchRoute } from "@/lib/route-prefetch"
+import { currentWindowChromeKind, dragRegionProps } from "@/components/shell/window-chrome/window-chrome"
 import { PRODUCT_NAME } from "@/lib/brand"
 import { PortalMark } from "@/components/brand-mark"
 import { CHATS_SECTION, CONSOLES_SECTION, useShellSection, type ShellSection } from "@/components/shell/shell-section"
@@ -248,6 +249,9 @@ export function NavRibbon({
       <nav aria-label="Primary"
         className="absolute inset-y-0 left-0 z-30 flex w-14 flex-col items-center gap-0.5 px-1.5 pb-2.5 pt-3.5 [view-transition-name:hundredfold-nav-rail]"
       >
+        {/* Where the desktop shell has no OS title bar this is its top-left: empty space that moves the window, and on
+            macOS the native window buttons sit over it (window-chrome.css pushes the rail's icons below them). */}
+        {currentWindowChromeKind() !== null ? <div aria-hidden data-window-top-row="" {...dragRegionProps()} className="absolute inset-x-0 top-0 h-[var(--window-top-row-height)]" /> : null}
         {/* Top slot — a plain, button-sized Hundredfold brand mark that fills the rail
             top (no pill chrome). It morphs to the sidebar.left toggle
             while the pointer is anywhere over the LEFT region — the rail AND the
@@ -308,14 +312,15 @@ export function NavRibbon({
         {navItems.map((item) => (
           <Fragment key={item.href}>
           {shell ? (
-            // A page opens or focuses its tab where it was left; the section moves with the pick.
+            // A page opens or focuses its tab where it was left. It is no section: the sidebar and the current
+            // item stay as they are.
             <RibbonRow
               Icon={item.icon}
               label={item.label}
               href={item.href}
               to={item.href === CHATS_SECTION ? item.href : shell.addressOf(item.href)}
               isActive={shell.section === item.href}
-              onClick={item.href === CHATS_SECTION ? onChatIconClick : (event) => { if (!(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) shell.pick(item.href) }}
+              onClick={item.href === CHATS_SECTION ? onChatIconClick : undefined}
             />
           ) : (
             <RibbonRow

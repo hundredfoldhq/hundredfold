@@ -13,7 +13,7 @@ import { resolveBin } from "../shared/resolve-bin.js";
 import { buildEngineChildEnv } from "../shared/child-env.js";
 import { departmentSessionEnv, isScopedSession } from "../gateway/department-scope/session-env.js";
 import { PtyLifecycleManager, ptyHostKey, isProcessExitInterruption, processExitInterruption, type PtyExit, type PtyHandle } from "./pty-lifecycle.js";
-import { backgroundHeldSessionId, backgroundSessionMayHoldPrompt, processStartFailure } from "../shared/process-start.js";
+import { backgroundHeldSessionId, backgroundSessionMayHoldPrompt, conversationOnAnotherAccountFailure, processStartFailure } from "../shared/process-start.js";
 import { argumentLimitApplies, assertArgumentsFit } from "./argv-limit.js";
 import { PtyStreamManager, createPtyHandle, setCapped } from "./pty-stream.js";
 import type { PtyControlEvent, PtyViewEngine, PtyIdleSpawnOpts, PtySnapshotSubscription } from "./pty-view-engine.js";
@@ -1131,6 +1131,12 @@ export class TurnResolver {
     this.settle({ sessionId: this.claudeSessionId ?? this.opts.fallbackSessionId ?? "", result: "", numTurns: 1 });
   }
 
+  /** The process will not run this turn at all (it refused the conversation it
+   *  was asked to resume): settle with that reason, and no work done. */
+  refuseResume(error: string): void {
+    this.settle({ sessionId: this.claudeSessionId ?? this.opts.fallbackSessionId ?? "", result: "", error });
+  }
+
   completeRecovered(text: string, sessionId?: string): void {
     if (sessionId && !this.claudeSessionId) this.claudeSessionId = sessionId;
     this.settle({ sessionId: this.claudeSessionId ?? this.opts.fallbackSessionId ?? "", result: sanitizeAssistantText(text), numTurns: 1 });
@@ -1420,6 +1426,48 @@ export function viewportShowsRewindMenu(viewport: readonly string[]): boolean {
   if (titleRow === -1) return false;
   return rewindListIsLive(viewport, titleRow) || rewindConfirmIsLive(viewport, titleRow);
 }
+
+/** The account dialog's title, prefix-anchored because it wraps below ~42 columns. */
+const ACCOUNT_DIALOG_TITLE = /^\s*This session belongs to\b/;
+/** Its first option, the default highlight. */
+const ACCOUNT_DIALOG_EXIT = /^\s*(❯\s*)?Exit Claude Code\s*$/;
+/** Any of its options, highlighted or not: these rows carry a ❯ that is not the composer's. */
+const ACCOUNT_DIALOG_OPTION = /^\s*(❯\s*)?(Exit Claude Code|Change login|Copy to\b)/;
+
+/**
+ * Whether Claude Code's "This session belongs to another account" dialog is
+ * live on the viewport. Claude Code (verified on 2.1.346) shows it instead of
+ * running a `--resume` of a conversation that was started while signed in to
+ * another account, after SessionStart{resume} has already fired:
+ *
+ *     This session belongs to another account
+ *
+ *     Started as    another account
+ *     Logged in as  <login> (<organization>)
+ *
+ *     ❯ Exit Claude Code
+ *       Change login
+ *       Copy to <login> (<organization>) and continue
+ *
+ *     enter to confirm · esc to exit
+ *
+ * Its default highlight is "Exit Claude Code": a CR exits the process (code 0)
+ * and whatever the gateway was delivering is lost. "Copy to … and continue"
+ * opens a second dialog asking to share the conversation's history with the
+ * other account, which is never the gateway's to answer. Live, as opposed to
+ * conversation text that quotes it, means no composer line below its options
+ * (an option row's own ❯ is the highlight, not the composer). Exported for tests.
+ */
+export function viewportShowsAccountDialog(viewport: readonly string[]): boolean {
+  const titleRow = lastMatchingRow(viewport, ACCOUNT_DIALOG_TITLE);
+  if (titleRow === -1) return false;
+  const exitRow = lastMatchingRow(viewport, ACCOUNT_DIALOG_EXIT, titleRow + 1);
+  if (exitRow === -1) return false;
+  return !viewport.slice(exitRow + 1).some((line) => CLAUDE_INPUT_LINE.test(line) && !ACCOUNT_DIALOG_OPTION.test(line));
+}
+
+/** How often a resumed turn looks for the account dialog until its prompt is running. */
+const ACCOUNT_DIALOG_POLL_MS = 500;
 /** Interrupts that come from the operator acting on this message: the stop
  *  button, a new message, "send now". Landing on a gateway turn still waiting
  *  behind a turn typed in the terminal, they end the wait and leave the PTY —
@@ -1495,6 +1543,13 @@ export { isNativeClaudeCommand };
  *  turnProgress() reads it so that assertion can be checked instead of trusted. */
 interface ActiveTurn {
   resolver: TurnResolver;
+  /** A hook of this turn's own other than SessionStart has arrived: the process
+   *  is running the turn, so it is past any dialog it could have opened at start. */
+  runningOwnTurn?: boolean;
+  /** The process serving the turn was started by it (a cold spawn or a
+   *  respawn), so it may still open a start-up dialog. A warm PTY was checked
+   *  for one before the paste, and cannot open one now. */
+  startedByTurn?: boolean;
   onStream?: (d: StreamDelta) => void;
   boundProc?: pty.IPty;
   /** Suppresses auto-compaction summaries from leaking into the chat stream. */
@@ -2365,6 +2420,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       // Before the spawn, so a SessionStart from the new process cannot land
       // ahead of it: the old process's start says nothing about this one's.
       resolver.newProcess();
+      entry.startedByTurn = true;
+      entry.runningOwnTurn = false;
       handle = await this.spawn(hundredfoldSessionId, opts, settingsPath, () => resolver.isSettled);
     } catch (err) {
       // Not "Interrupted:" — that reads as a quiet stop downstream, and an
@@ -2668,6 +2725,15 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         warm = undefined;
       }
     }
+    // A warm PTY sitting on the account dialog is a process that never ran its
+    // conversation: the paste's CR would confirm "Exit Claude Code" and the
+    // message would go with it. Start a process of this turn's own instead,
+    // which meets the dialog (if it still applies) at its own start, below.
+    if (warm && (await this.screenMatches(hundredfoldSessionId, viewportShowsAccountDialog))) {
+      logger.warn(`InteractiveClaudeEngine: ${hundredfoldSessionId}'s warm PTY is on Claude Code's "belongs to another account" dialog; not pasting into it, starting a new process for the turn`);
+      this.lifecycle.releaseSession(hundredfoldSessionId);
+      warm = undefined;
+    }
 
     // Write the per-turn --settings file AFTER any cold-respawn release above:
     // releaseSession() fires onCleanup → cleanupSessionSettings(), which DELETES this
@@ -2737,6 +2803,9 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     /** The PostCompact that ended a `/compact` turn: proof it compacted. */
     let compactedBy: HookPayload | undefined;
     let lostStopRecoveryTimer: NodeJS.Timeout | undefined;
+    let accountDialogTimer: NodeJS.Timeout | undefined;
+    /** Why the turn's process must not be kept warm once it settles, if it must not. */
+    let releaseAfter: string | undefined;
 
     let result!: EngineResult;
     this.active.set(hundredfoldSessionId, entry);
@@ -2756,6 +2825,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
           resolver.completeNativeCommand();
         }
         entry.lastHookAt = Date.now();
+        if (!replaying && !foreign && h.hook_event_name !== "SessionStart") entry.runningOwnTurn = true;
         if (typeof h.transcript_path === "string" && h.transcript_path) entry.transcriptPath = h.transcript_path;
         // Submit acknowledgement. UserPromptSubmit is the direct signal; the in-turn
         // hooks are accepted too because none of them can fire before a prompt is
@@ -2901,6 +2971,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
           });
         }
       } else {
+        entry.startedByTurn = true;
         const handle = await this.spawn(hundredfoldSessionId, opts, settingsPath);
         this.lifecycle.adopt(hundredfoldSessionId, handle, { turnRunning: true, hostKey: ptyHostKey(opts) });
         this.lifecycle.turnStarted(hundredfoldSessionId);
@@ -2923,18 +2994,65 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       }, 5000);
       watchdog.unref?.();
 
+      // A resumed conversation that was started on another account than the
+      // one this process signs in as: Claude Code fires SessionStart, then
+      // waits on its "belongs to another account" dialog with our prompt
+      // unread. Nothing else would end the turn before the 15-minute stall
+      // backstop, and any CR sent meanwhile exits the process. Leave the dialog
+      // with Esc (never "Copy to … and continue", which shares the
+      // conversation's history with that account) and report the conversation
+      // as one this session cannot resume: the turn runner starts a fresh one,
+      // handed the session's recent messages, and says so in the chat.
+      const resumeId = opts.resumeSessionId;
+      if (resumeId) {
+        let checking = false;
+        accountDialogTimer = setInterval(() => {
+          if (resolver.isSettled) {
+            clearInterval(accountDialogTimer);
+            return;
+          }
+          // Only a process this turn started, until it runs the turn. A warm
+          // PTY was checked before the paste; watching it would risk taking a
+          // quoted dialog above a live prompt for the real thing.
+          if (checking || !entry.startedByTurn || entry.runningOwnTurn) return;
+          checking = true;
+          void this.screenMatches(hundredfoldSessionId, viewportShowsAccountDialog).then((shown) => {
+            checking = false;
+            if (!shown || resolver.isSettled || !entry.startedByTurn || entry.runningOwnTurn) return;
+            logger.warn(
+              `InteractiveClaudeEngine: claude will not resume conversation ${resumeId} for ${hundredfoldSessionId}: `
+              + `it was started on another account than the one its profile signs in as now. Leaving the dialog; the turn starts a fresh conversation.`,
+            );
+            releaseAfter = "its conversation belongs to another account";
+            try { entry.boundProc?.write("\x1b"); } catch { /* the PTY is gone; the release below ends it either way */ }
+            resolver.refuseResume(conversationOnAnotherAccountFailure("claude", resumeId));
+          });
+        }, ACCOUNT_DIALOG_POLL_MS);
+        accountDialogTimer.unref?.();
+      }
+
       if (nativeCommand) {
         const startedAt = Date.now();
+        let checkingScreen = false;
         nativeCommandTimer = setInterval(() => {
           const now = Date.now();
-          if (nativeCommandSettles({
+          if (checkingScreen || !nativeCommandSettles({
             compact: compactCommand,
             elapsedMs: now - startedAt,
             quietForMs: now - (this.lastOutputAt.get(hundredfoldSessionId) ?? startedAt),
             upstreamActive: this.hasActiveUpstream(hundredfoldSessionId),
-          })) {
+          })) return;
+          // Quiet is also what a process stuck on the account dialog looks like:
+          // that is a refusal for the check above to report, not a command done.
+          if (!resumeId || !entry.startedByTurn) {
             resolver.completeNativeCommand();
+            return;
           }
+          checkingScreen = true;
+          void this.screenMatches(hundredfoldSessionId, viewportShowsAccountDialog).then((shown) => {
+            checkingScreen = false;
+            if (!shown) resolver.completeNativeCommand();
+          });
         }, 500);
         nativeCommandTimer.unref?.();
       }
@@ -2998,6 +3116,10 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
               `transcript (claudeSessionId=${sid ?? "unknown"}) after ${Math.round(elapsed / 60_000)}m, ` +
               `${Math.round(quietFor / 60_000)}m quiet. Settling so the session unsticks.`,
             );
+            // The process gave no sign of running the turn for 15 minutes: it
+            // is stuck (on a dialog nobody answers, or worse). Kept warm, the
+            // next message would be pasted into it, and lost with it.
+            releaseAfter = "it stalled";
             resolver.interrupt("Turn stalled: the engine produced no completion signal and no recoverable transcript");
           }
         }, 2000);
@@ -3009,6 +3131,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       if (watchdog) clearInterval(watchdog);
       if (nativeCommandTimer) clearInterval(nativeCommandTimer);
       if (lostStopRecoveryTimer) clearInterval(lostStopRecoveryTimer);
+      if (accountDialogTimer) clearInterval(accountDialogTimer);
       // MUST run before the PTY can be handed to another turn — see pasteAndSubmit.
       entry.cancelSubmitConfirm?.();
       this.settleSteers(hundredfoldSessionId, entry);
@@ -3023,6 +3146,11 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       if (resolver.awaitingBackgroundRerun && this.lifecycle.getWarm(hundredfoldSessionId)) this.backgroundReruns.add(hundredfoldSessionId);
       if (turnMarkedStarted) this.lifecycle.turnEnded(hundredfoldSessionId); // manager decides kill vs keep-warm
       else cleanupSessionSettings(CLAUDE_SETTINGS_DIR, hundredfoldSessionId);
+      // Only the process this turn ran on: a respawn may already have replaced it.
+      if (releaseAfter && entry.boundProc && (this.lifecycle.getWarm(hundredfoldSessionId) as any)?._proc === entry.boundProc) {
+        logger.info(`InteractiveClaudeEngine: releasing ${hundredfoldSessionId}'s PTY rather than keeping it warm (${releaseAfter})`);
+        this.lifecycle.releaseSession(hundredfoldSessionId);
+      }
       // Turn settled — if the CLI still has upstream requests in flight
       // (background subagents/tasks), report them now; emission was suppressed
       // while this run owned the session.

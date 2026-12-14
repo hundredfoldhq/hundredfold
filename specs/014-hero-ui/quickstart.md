@@ -14,8 +14,8 @@ Seed a few sessions, a Todo with comments, runs, sub-tasks and an attachment, an
    destination; the layout is unchanged except the focused tab. Reload: same layout. Back/Forward
    moves focus. Open `/settings/engines`, `/cron/<id>`, `/todos/<id>` in the address bar: each opens
    or focuses its tab. Load a v1 layout (from `main`'s build) and upgrade: every tab kept.
-3. **Todo (U3)**: one tab row; Activity shows runs as "<who> worked on this · <outcome>"; rail holds
-   properties only; at 360px the rail folds into Overview.
+3. **Todo (U3)**: the description above one tab row, on every tab; Activity shows runs as "<who> worked on this · <outcome>"; rail holds
+   properties only; at 360px the rail folds into "All properties".
 4. **Inspector (U4)**: each section matches the gateway; Switch and Compact now work; the composer
    holds only its six controls.
 5. **Polish (U5)**: a Todo's tabs group; a background turn shows the ring and unread count; hover

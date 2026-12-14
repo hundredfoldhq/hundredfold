@@ -154,6 +154,9 @@ export const ICON_MAP = {
   XIcon: "x",
   Zap: "lightning",
   ZoomIn: "magnifying-glass-plus",
+  ZoomOut: "magnifying-glass-minus",
+  ZoomFit: "corners-in",
+  ZoomActualSize: "number-square-one",
 }
 
 /**

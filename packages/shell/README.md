@@ -54,8 +54,14 @@ pnpm --filter @hundredfold/shell ios:init
 pnpm --filter @hundredfold/shell android:init
 ```
 
-`desktop:build` first builds `@hundredfold/web`, atomically stages that output with the
-refresh probe, then creates the unsigned installers for the OS it runs on
+Every `cargo tauri build`, `cargo tauri ios build` and `cargo tauri android build` first runs
+`build:frontend` (the `beforeBuildCommand` in `tauri.conf.json`): it builds `@hundredfold/web` and
+atomically stages that output with the refresh probe. The bundle is embedded in the binary, so
+this is what keeps an app from shipping a dashboard older than the checkout it was built from.
+A build started from Xcode itself (`cargo tauri ios open`, then Build or Archive) does not run the
+hook and embeds whatever is staged, so run `pnpm --filter @hundredfold/shell build:frontend` first.
+
+`desktop:build` creates the unsigned installers for the OS it runs on
 (`scripts/desktop-build.mjs`). A desktop installer is built on its own OS:
 
 | OS | Installers | Written under `src-tauri/target/release/bundle/` |
@@ -318,12 +324,9 @@ cargo install tauri-cli --version "^2" --locked        # provides `cargo tauri`
 ```
 
 Build a debug APK (the emulator below is x86_64; add `--target aarch64` for phones).
-The web bundle must exist first:
+The build stages a fresh web bundle itself (`build:frontend`):
 
 ```sh
-pnpm --filter @hundredfold/gateway-events build
-pnpm --filter @hundredfold/web build
-pnpm --filter @hundredfold/shell prepare:frontend
 cd packages/shell
 cargo tauri android build --debug --apk --target x86_64 --config src-tauri/tauri.conf.json --ci
 # -> src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
@@ -389,6 +392,21 @@ locked screen, a barge-in and Stop from the notification): start a gateway with
 servers do for STT and TTS), `adb reverse` its port, mint a pairing code with
 `hundredfold pair`, and give the shell that origin, the code and an existing session id
 in place of the fake's pairing step.
+
+## App icons
+
+Nothing here is drawn by hand. `src-tauri/icons/` (`icon.png`, `icon.ico`, `icon.icns`), the Android launcher
+icons (an adaptive icon plus the legacy square and round ones, under `gen/android/.../res/mipmap-*`) and the
+iOS `AppIcon` set are all generated from the mark the web sidebar draws,
+`packages/web/public/icons/hundredfold-mark.svg`, together with the web icons and the marketing site's favicon:
+
+```sh
+pnpm --filter @hundredfold/web icons:brand           # regenerate every icon from the SVG
+node packages/web/scripts/brand-icons.mjs --check   # fail if one is stale (the web tests run this)
+```
+
+To change the icon, edit that SVG and rerun the command; do not edit a generated file. The script header lists
+every output.
 
 ## Retained desktop behavior
 

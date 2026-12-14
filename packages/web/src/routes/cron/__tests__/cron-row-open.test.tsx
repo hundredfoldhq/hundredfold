@@ -31,6 +31,13 @@ describe("a cron job row", () => {
     expect(onOpen).toHaveBeenCalledExactlyOnceWith("digest")
   })
 
+  // The row fills an overflow-hidden list well, which clips an outset focus ring on its sides.
+  it("draws its focus ring inside the row", () => {
+    renderIn(<CronRow job={JOB} now={NOW} onToggle={() => {}} onOpen={() => {}} />)
+
+    expect(screen.getByRole("button", { name: /^Daily digest/ }).className).toContain("focus-visible:outline-offset-[-2px]")
+  })
+
   it("keeps the switch out of that button, and toggling it does not open the job", () => {
     const onOpen = vi.fn()
     const onToggle = vi.fn()

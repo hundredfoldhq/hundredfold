@@ -9,7 +9,7 @@ const packageJson = JSON.parse(readFileSync(resolve(here, "package.json"), "utf8
 }
 const tauriConfig = JSON.parse(readFileSync(resolve(here, "src-tauri/tauri.conf.json"), "utf8")) as {
   identifier: string
-  build: { frontendDist: string }
+  build: { frontendDist: string; beforeBuildCommand?: string }
   app: { windows: Array<{ label: string; url?: string }>; security: { csp: string | null } }
   plugins: { "deep-link": { desktop: { schemes: string[] }; mobile: Array<{ scheme: string[] }> } }
 }
@@ -24,7 +24,15 @@ describe("bundled Tauri shell", () => {
   it("is the one cross-platform shell package and builds the web bundle first", () => {
     expect(packageJson.name).toBe("@hundredfold/shell")
     expect(existsSync(resolve(here, "../shell-ios"))).toBe(false)
-    expect(packageJson.scripts["desktop:build"]).toMatch(/^pnpm --filter @hundredfold\/web build .*node scripts\/desktop-build\.mjs$/)
+    // Every `tauri build`, `tauri ios build` and `tauri android build` stages a web bundle built from the same
+    // checkout. The bundle is embedded in the binary, so a build that skipped this step ships whatever bundle
+    // was last staged, however old: a phone build once carried a dashboard from before chat images learned to
+    // load through the native transport, and showed every picture as broken.
+    expect(tauriConfig.build.beforeBuildCommand).toBe("pnpm run build:frontend")
+    expect(packageJson.scripts["build:frontend"]).toBe(
+      "pnpm --filter @hundredfold/gateway-events build && pnpm --filter @hundredfold/web build && pnpm run prepare:frontend",
+    )
+    expect(packageJson.scripts["desktop:build"]).toBe("node scripts/desktop-build.mjs")
     expect(readFileSync(resolve(here, "scripts/desktop-build.mjs"), "utf8")).toContain('"tauri", "build"')
     expect(packageJson.scripts["desktop:build"]).not.toContain("HUNDREDFOLD_SHELL_SERVER_URL")
     // The native leg runs through a runner rather than inline `cargo test`: the crate
@@ -63,10 +71,47 @@ describe("bundled Tauri shell", () => {
   it("keeps main and probe capabilities local, separate, and narrow", () => {
     expect(mainCapability.windows).toEqual(["main"])
     expect(mainCapability.remote).toBeUndefined()
-    expect(mainCapability.permissions).toEqual(["core:default"])
+    // The page draws its own title bar, so the main window may also start a drag, minimise, toggle maximise and
+    // close itself. The maximised and fullscreen reads, the resize event, and the double-click maximise the drag
+    // script uses are already in core:default. Nothing else: CSP and every other permission are unchanged.
+    expect(mainCapability.permissions).toEqual([
+      "core:default",
+      "core:window:allow-start-dragging",
+      "core:window:allow-minimize",
+      "core:window:allow-toggle-maximize",
+      "core:window:allow-close",
+    ])
     expect(probeCapability.windows).toEqual(["probe"])
     expect(probeCapability.remote).toBeUndefined()
     expect(probeCapability.permissions).toEqual(["core:default"])
+  })
+
+  it("hands the window's frame to the page: no OS title bar, never restored from a saved one", () => {
+    const library = readFileSync(resolve(here, "src-tauri/src/lib.rs"), "utf8")
+    const chrome = readFileSync(resolve(here, "src-tauri/src/window_chrome.rs"), "utf8")
+    // The one place the main window's builder is configured for its frame, behind desktop only.
+    expect(library).toContain("window_chrome::apply(builder)")
+    expect(chrome).toContain(".decorations(settings().decorations)")
+    expect(chrome).toContain("tauri::TitleBarStyle::Overlay")
+    expect(chrome).toContain(".hidden_title(true)")
+    expect(chrome).toContain(".traffic_light_position(")
+    // The window-state plugin would put a saved `decorated: true` back on the next launch.
+    expect(library).toContain(".with_state_flags(window_state_flags())")
+    expect(library).toContain("StateFlags::all() - tauri_plugin_window_state::StateFlags::DECORATIONS")
+    // A menu bar inside an undecorated window would sit above the page's own top row; its shortcuts stay.
+    expect(readFileSync(resolve(here, "src-tauri/src/menu.rs"), "utf8")).toContain("window.hide_menu()")
+    expect(library).toContain("menu::hide_bar(&window.window())")
+  })
+
+  it("keeps the macOS buttons and the page's top row on one measure", () => {
+    const chrome = readFileSync(resolve(here, "src-tauri/src/window_chrome.rs"), "utf8")
+    const css = readFileSync(resolve(here, "../web/src/components/shell/window-chrome/window-chrome.css"), "utf8")
+    const rust = (name: string) => Number(new RegExp(`pub const ${name}: f64 = ([0-9.]+);`).exec(chrome)?.[1])
+    expect(css).toContain(`--window-top-row-height: ${rust("TOP_ROW_HEIGHT")}px;`)
+    // Their middle is the middle of a pane's 34px bar, 8px below the window's edge.
+    expect(rust("TOP_ROW_MIDDLE")).toBe(8 + 34 / 2)
+    expect(rust("TOP_ROW_HEIGHT")).toBe(8 + 34)
+    expect(chrome).toContain("TRAFFIC_LIGHT_CENTER_Y: f64 = TOP_ROW_MIDDLE;")
   })
 
   it("registers the workspace record commands next to the gateway commands, for the main window only", () => {

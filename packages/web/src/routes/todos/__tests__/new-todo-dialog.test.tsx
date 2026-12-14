@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Employee } from "@/lib/api"
+import type { DepartmentRowWire } from "@/lib/department-api"
 import { NewTodoDialog } from "../new-todo-dialog"
 
 vi.mock("@/routes/settings-provider", () => ({ useSettings: () => ({ settings: { employeeOverrides: {} } }) }))
@@ -32,19 +33,19 @@ const departments = [
   { slug: "operations", prefix: "OPS", createdAt: "2026-07-01T00:00:00.000Z", todoCount: 3 },
 ]
 
-function renderDialog(overrides: { onCreated?: () => void; departments?: typeof departments; parentId?: string } = {}) {
+function renderDialog(overrides: { onCreated?: () => void; departments?: DepartmentRowWire[]; department?: string; parentId?: string } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const onCreated = vi.fn(overrides.onCreated)
-  render(
+  const { unmount } = render(
     <QueryClientProvider client={client}>
       <NewTodoDialog
         onClose={vi.fn()}
         onCreated={onCreated}
-        defaults={{ employees, departments: overrides.departments ?? departments, department: "platform", parentId: overrides.parentId }}
+        defaults={{ employees, departments: overrides.departments ?? departments, department: overrides.department ?? "platform", parentId: overrides.parentId }}
       />
     </QueryClientProvider>,
   )
-  return { onCreated }
+  return { onCreated, unmount }
 }
 
 beforeEach(() => {
@@ -57,6 +58,15 @@ beforeEach(() => {
 })
 
 describe("NewTodoDialog", () => {
+  it("names the department chip by its display name, falling back to the slug as words", () => {
+    const named = departments.map((d) => (d.slug === "platform" ? { ...d, displayName: "Platform engineering" } : d))
+    const first = renderDialog({ departments: named })
+    expect(screen.getByTestId("todo-new-department-chip").textContent).toContain("Platform engineering")
+    first.unmount()
+    renderDialog({ departments: [{ ...departments[0]!, slug: "platform-team" }], department: "platform-team" })
+    expect(screen.getByTestId("todo-new-department-chip").textContent).toContain("Platform Team")
+  })
+
   it("gives every property chip at least a 34px tap target", () => {
     renderDialog()
 

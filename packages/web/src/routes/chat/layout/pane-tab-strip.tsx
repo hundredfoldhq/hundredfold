@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { CloseAllTabsButton } from '@/components/chat/close-all-tabs-button'
+import { useScrollEdgeFade } from '@/hooks/use-scroll-edge-fade'
 import { activeChatSessionDrag, hasChatSessionDrag, readChatSessionDrop } from '../chat-session-dnd'
 import { useInlineRename } from './tab-rename'
 import { PaneTabFace } from './pane-tab-face'
 import { PaneTabMenu, TAB_FACE_CLASS, TabControls, endsPinnedRun, menuActions, sidewaysWheel, tabClassName, tabTooltip } from './pane-tab-controls'
 import type { PaneTabKind } from './tab-kind'
 import { isAppTabId } from '@/components/shell/tabs/registry'
+import { dragRegionProps } from '@/components/shell/window-chrome/window-chrome'
 import { QUIET_TAB_STATUS, tabStatusPhrases, type TabStatus } from './tab-status'
 import { TabPreview, TabPreviewTrigger } from './tab-preview'
 import {
@@ -395,6 +397,7 @@ export function PaneTabStrip(props: PaneTabStripProps) {
   const listRef = useRef<HTMLDivElement>(null)
   const drop = useStripDrop(listRef, props)
   const setFocusId = useTabVisibility(listRef, groupId, activeId, tabs)
+  useScrollEdgeFade(listRef)
 
   const onKeyDown = (event: KeyboardEvent, index: number) => handleTabKey(event, index, props, setFocusId)
 
@@ -402,9 +405,10 @@ export function PaneTabStrip(props: PaneTabStripProps) {
   // The button is a sibling of the tablist, not a child: a tablist's children are its tabs.
   const showCloseAll = Boolean(onCloseAll && props.focused)
   return (
-    <div className="flex h-full min-w-0 flex-1 items-stretch">
+    <div {...dragRegionProps()} className="flex h-full min-w-0 flex-1 items-stretch">
       <div
         ref={listRef}
+        {...dragRegionProps()}
         role="tablist"
         aria-orientation="horizontal"
         data-testid="pane-tab-strip"
@@ -413,7 +417,7 @@ export function PaneTabStrip(props: PaneTabStripProps) {
         onDragLeave={drop.onDragLeave}
         onDrop={drop.onDrop}
         onWheel={sidewaysWheel(listRef)}
-        className="flex h-full min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overflow-y-hidden px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="scroll-edge-fade flex h-full min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overflow-y-hidden pl-2 pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         <StripTabs {...props} tabStop={tabStop} dropSlot={drop.dropSlot} onKeyDown={onKeyDown} />
       </div>

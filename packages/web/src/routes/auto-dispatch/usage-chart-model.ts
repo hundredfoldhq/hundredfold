@@ -136,3 +136,17 @@ export function buildChartModel(input: {
   }
   return model
 }
+
+/** Each series' end-label baseline, nudged apart so two lines ending close
+ *  together (the five-hour share level with a weekly bucket) never print one
+ *  name over the other. */
+export function endLabelYs(ends: ReadonlyArray<{ name: string; y: number }>, gap = 16): Map<string, number> {
+  const placed = new Map<string, number>()
+  let last = Number.NEGATIVE_INFINITY
+  for (const end of [...ends].sort((a, b) => a.y - b.y)) {
+    const y = Math.max(end.y - 4, last + gap)
+    placed.set(end.name, y)
+    last = y
+  }
+  return placed
+}

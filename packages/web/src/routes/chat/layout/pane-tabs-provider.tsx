@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { PaneTabsContext, type PaneTabActions, type PaneTabsBinding, type PaneTitleDrag } from '@/components/chat/pane-tabs-context'
 import { useOrg } from '@/hooks/use-employees'
-import { useSessions, useUpdateSession } from '@/hooks/use-sessions'
+import { useSessions } from '@/hooks/use-sessions'
 import { useGateway } from '@/hooks/use-gateway'
 import type { Session } from '@/components/chat/session-signals'
 import { safePaneTitle } from '@/components/chat/chat-pane-title-bar'
@@ -18,6 +18,7 @@ import { LayoutMenu } from './layout-menu'
 import { snapLayout, type SnapId } from './layout-snap'
 import { useTabUnreadCounts, useTrackTabUnread, type UnreadCounts } from './tab-unread'
 import { useChatViewport } from '../use-chat-viewport'
+import { useRenameChat } from './use-rename-chat'
 
 interface SessionRow {
   id?: unknown
@@ -83,23 +84,28 @@ function useEmployeeNames(): ReadonlyMap<string, string> {
   return useMemo(() => new Map((org?.employees ?? []).map((employee) => [employee.name, employee.displayName || employee.name])), [org])
 }
 
-/** Saves a chat tab's new title to its session; the sessions list shows it at once and the sidebar with it. */
-function useRenameChat() {
-  const { mutateAsync: updateSession } = useUpdateSession()
-  return useCallback((sessionId: string, title: string) => updateSession({ id: sessionId, data: { title } }).then(() => undefined), [updateSession])
-}
 
-/** What a tab's menu and a lone title bar's pin glyph act on, by tab id; null for a tab not in the layout. */
-function paneTabActions(layout: SplitLayout, split: SplitLayoutControls, closeTab: (tabId: string) => void, renameChat: (sessionId: string, title: string) => Promise<void>) {
+/** What a tab's menu and a lone title bar's pin glyph act on, by tab id; null for a tab not in the layout. With no
+ *  `closeTab` the tab cannot be closed from there (Close tab is not offered). */
+function paneTabActions(layout: SplitLayout, split: SplitLayoutControls, closeTab: ((tabId: string) => void) | undefined, renameChat: (sessionId: string, title: string) => Promise<void>) {
   return (tabId: string): PaneTabActions | null => (groupOfSession(layout, tabId) ? {
     pinned: isPinned(layout, tabId),
-    canClose: canCloseTab(layout, tabId),
+    canClose: closeTab !== undefined && canCloseTab(layout, tabId),
     pin: () => split.pin(tabId),
     unpin: () => split.unpin(tabId),
-    close: () => closeTab(tabId),
+    close: () => closeTab?.(tabId),
     // Only a chat's tab has a title of its own to change: it is its session's.
     rename: isChatTabId(tabId) ? (title) => renameChat(tabId, title) : undefined,
   } : null)
+}
+
+/**
+ * The layout's tab actions by tab id, as the strips and title bars offer them. `close` is how a tab closes from
+ * there; without it the actions offer no close, as for what names a tab from outside the panes (the consoles list).
+ */
+export function useLayoutTabActionsOf(split: SplitLayoutControls, close?: (tabId: string) => void): (tabId: string) => PaneTabActions | null {
+  const renameChat = useRenameChat()
+  return useMemo(() => paneTabActions(split.layout, split, close, renameChat), [close, renameChat, split])
 }
 
 interface PaneTabsProviderProps {
@@ -111,6 +117,8 @@ interface PaneTabsProviderProps {
   onSelect: (sessionId: string) => void
   /** The route's chat closed and only standalone tabs are left: the page leaves the route. */
   onLeaveRoute?: () => void
+  /** The last tab of the last pane closed: the page shows the empty workspace, which leaves the route whatever it was on. */
+  onEmptied?: () => void
   children: ReactNode
 }
 
@@ -154,7 +162,22 @@ function chatAfterClose(next: SplitLayout, ownerId: string): string {
   return (pane ? routeSessionOf(pane, next.focusHistory) : '') || workingSetFromLayout(next).focusedId || ''
 }
 
-function useCloseTab(split: SplitLayoutControls, onSelect: (sessionId: string) => void, onLeaveRoute?: () => void) {
+/** The chat the route moves to once `sessionId`'s tab closes, as a strip's close moves it. Empty when it is in no
+ *  tab, or when no chat is left. */
+export function routeAfterClose(layout: SplitLayout, sessionId: string): string {
+  const owner = groupOfSession(layout, sessionId)
+  return owner ? chatAfterClose(closeSession(layout, sessionId), owner.id) : ''
+}
+
+/** The route after a tab of `ownerId`'s pane that was the route's closed: the chat that takes its place, or off the route when none is left beside standalone tabs. */
+function followRouteAfterClose(next: SplitLayout, ownerId: string, closedId: string, onSelect: (sessionId: string) => void, onLeaveRoute?: () => void): void {
+  const replacement = chatAfterClose(next, ownerId)
+  if (replacement) onSelect(replacement)
+  // The route's last chat closed beside standalone tabs: the route has no chat left to name.
+  else if (isChatTabId(closedId) && next.root) onLeaveRoute?.()
+}
+
+function useCloseTab(split: SplitLayoutControls, onSelect: (sessionId: string) => void, onLeaveRoute?: () => void, onEmptied?: () => void) {
   const { layout } = split
   return useCallback((sessionId: string) => {
     if (!canCloseTab(layout, sessionId)) return
@@ -163,13 +186,11 @@ function useCloseTab(split: SplitLayoutControls, onSelect: (sessionId: string) =
     // pane that has no chat focused it is the working set's chat, so the route is that one's.
     const wasRoute = owner !== null && isRouteChat(layout, owner, sessionId)
     split.close(sessionId)
-    if (!owner || !wasRoute) return
     const next = closeSession(layout, sessionId)
-    const replacement = chatAfterClose(next, owner.id)
-    if (replacement) onSelect(replacement)
-    // The route's last chat closed beside standalone tabs: the route has no chat left to name.
-    else if (isChatTabId(sessionId) && next.root) onLeaveRoute?.()
-  }, [layout, onLeaveRoute, onSelect, split])
+    // The last tab of the last pane: nothing is left to take the route, which the empty workspace leaves.
+    if (owner && next.root === null && onEmptied) { onEmptied(); return }
+    if (owner && wasRoute) followRouteAfterClose(next, owner.id, sessionId, onSelect, onLeaveRoute)
+  }, [layout, onEmptied, onLeaveRoute, onSelect, split])
 }
 
 /** Activating a tab, or placing one (resolved on the layout it lands in): selectTab. */
@@ -242,46 +263,44 @@ function useGroupStrip({ split, lookup, closeTab, selectTab, renameChat, onClose
  * those: a pane holding one tab (a chat, a new chat, a document) shows its plain title bar instead,
  * which drags that tab as a strip would.
  */
-export function PaneTabsProvider({ split, onSelect, onCloseAll, onLeaveRoute, children }: PaneTabsProviderProps) {
+export function PaneTabsProvider({ split, onSelect, onCloseAll, onLeaveRoute, onEmptied, children }: PaneTabsProviderProps) {
   const byId = useSessionsById()
   const employeeNames = useEmployeeNames()
   const { layout } = split
   const unread = useUnreadTracking(layout)
 
   const keep = useKeepRequests(layout, split.keep)
-  const closeTab = useCloseTab(split, onSelect, onLeaveRoute)
+  const closeTab = useCloseTab(split, onSelect, onLeaveRoute, onEmptied)
   const selectChosenTab = useSelectTab(split, onSelect)
   const renameChat = useRenameChat()
 
   const lookup = useCallback((id: string) => tabSession(byId.get(id), employeeNames, unread), [byId, employeeNames, unread])
   const groupStrip = useGroupStrip({ split, lookup, closeTab, selectTab: selectChosenTab, renameChat, onCloseAll })
+  const tabActions = useLayoutTabActionsOf(split, closeTab)
 
-  const binding = useMemo<PaneTabsBinding>(() => {
-    const tabActions = paneTabActions(layout, split, closeTab, renameChat)
-    return {
-      hasStrips: hasTabbedGroup(layout),
-      closeAll: onCloseAll,
-      keep,
-      closable: (sessionId) => canCloseTab(layout, sessionId),
-      pin: split.pin,
-      unpin: split.unpin,
-      tabActions,
-      shownDoc: (paneTabId) => {
-        const group = groupOfSession(layout, paneTabId)
-        if (!group || paneSessionOf(group, layout.focusHistory) !== paneTabId) return null
-        return parseDocTabId(group.activeTab)
-      },
-      renderStrip: (paneTabId) => {
-        const group = groupOfSession(layout, paneTabId)
-        return group && group.tabs.length >= 2 ? groupStrip(group) : null
-      },
-      titleDrag: (paneTabId) => {
-        const group = groupOfSession(layout, paneTabId)
-        return group && group.tabs.length === 1 ? titleDragFor(group, paneTabId) : null
-      },
-      renderDocPane: (paneKey) => docPane(layout, paneKey, groupStrip, closeTab, tabActions),
-    }
-  }, [closeTab, groupStrip, keep, layout, onCloseAll, renameChat, split])
+  const binding = useMemo<PaneTabsBinding>(() => ({
+    hasStrips: hasTabbedGroup(layout),
+    closeAll: onCloseAll,
+    keep,
+    closable: (sessionId) => canCloseTab(layout, sessionId),
+    pin: split.pin,
+    unpin: split.unpin,
+    tabActions,
+    shownDoc: (paneTabId) => {
+      const group = groupOfSession(layout, paneTabId)
+      if (!group || paneSessionOf(group, layout.focusHistory) !== paneTabId) return null
+      return parseDocTabId(group.activeTab)
+    },
+    renderStrip: (paneTabId) => {
+      const group = groupOfSession(layout, paneTabId)
+      return group && group.tabs.length >= 2 ? groupStrip(group) : null
+    },
+    titleDrag: (paneTabId) => {
+      const group = groupOfSession(layout, paneTabId)
+      return group && group.tabs.length === 1 ? titleDragFor(group, paneTabId) : null
+    },
+    renderDocPane: (paneKey) => docPane(layout, paneKey, groupStrip, closeTab, tabActions),
+  }), [closeTab, groupStrip, keep, layout, onCloseAll, split, tabActions])
 
   return <PaneTabsContext.Provider value={binding}>{children}</PaneTabsContext.Provider>
 }

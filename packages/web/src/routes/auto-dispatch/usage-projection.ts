@@ -157,3 +157,30 @@ export function weeklyVerdicts(samples: readonly UsageSample[], now: number): Ar
     .map((name) => ({ name, projection: projectWindow(samples, name, now) }))
     .sort((a, b) => rank(a.projection) - rank(b.projection) || a.name.localeCompare(b.name))
 }
+
+export interface WindowGlance {
+  name: string
+  /** The last reading's used share, or null when the window has none current. */
+  usedPercent: number | null
+  /** When it runs out before its reset, on the straight-line projection. */
+  exhaustsAt?: number
+}
+
+/** The capacity line at the top of the page: the five-hour window and the
+ *  worst weekly bucket, each as its last reading, plus a run-out time when the
+ *  projection reaches 100 before the reset. A window whose reset has passed
+ *  reads as unknown, not as its stale share. */
+export function capacityGlance(samples: readonly UsageSample[], now: number): WindowGlance[] {
+  const glance = (name: string): WindowGlance => {
+    const current = currentWindowPoints(samples, name)
+    const last = current && current.resetAt > now ? current.points.at(-1) : undefined
+    const projection = projectWindow(samples, name, now)
+    return {
+      name,
+      usedPercent: last ? last.usedPercent : null,
+      ...(projection.kind === "projected" && projection.exhaustsAt !== undefined ? { exhaustsAt: projection.exhaustsAt } : {}),
+    }
+  }
+  const weekly = weeklyVerdicts(samples, now)[0]
+  return [glance("5h"), ...(weekly ? [glance(weekly.name)] : [])]
+}

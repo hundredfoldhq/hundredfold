@@ -10,8 +10,9 @@
     "test": "vitest run --passWithNoTests && pnpm run prepare:frontend && node scripts/test-native.mjs",
     "clean": "node scripts/clean.mjs",
     "prepare:frontend": "node scripts/prepare-frontend.mjs",
+    "build:frontend": "pnpm --filter @hundredfold/gateway-events build && pnpm --filter @hundredfold/web build && pnpm run prepare:frontend",
     "desktop:dev": "pnpm --filter @hundredfold/web build && pnpm run prepare:frontend && cargo tauri dev --config src-tauri/tauri.conf.json",
-    "desktop:build": "pnpm --filter @hundredfold/web build && pnpm run prepare:frontend && node scripts/desktop-build.mjs",
+    "desktop:build": "node scripts/desktop-build.mjs",
     "ios:init": "cargo tauri ios init --ci --config src-tauri/tauri.conf.json",
     "android:init": "cargo tauri android init --ci --config src-tauri/tauri.conf.json"
   },

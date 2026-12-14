@@ -12,6 +12,7 @@ vi.mock('@/hooks/use-sessions', () => ({
   useSessions: () => ({ data: [{ id: 'term-1', title: 'gateway-host', source: 'terminal', engine: 'terminal', sourceRef: 'local' }], isLoading: false }),
   useSessionSearch: () => ({ data: undefined }),
   usePinnedSessions: () => ({ data: [] }),
+  useUpdateSession: () => ({ mutateAsync: vi.fn() }),
 }))
 vi.mock('@/hooks/use-pins', () => ({ usePins: () => ({ data: new Set<string>() }) }))
 vi.mock('@/lib/api-terminals', () => ({
@@ -41,12 +42,11 @@ function Workspace({ initialListOpen = true }: { initialListOpen?: boolean }) {
   const shell = useWorkspaceSection(location, layout, showChats)
   const chatsSection = shell.section === CHATS_SECTION
   const toggleSidebar = () => toggleWorkspaceSidebar(shell, () => setListOpen((open) => !open))
-  const openListFromEdge = (next: boolean) => { if (next && !chatsSection) shell.pick(CHATS_SECTION); else setListOpen(next) }
   seen.push({ address: `${location.pathname}${location.search}`, layout: serializeSplitLayout(layout) })
   return (
     <ShellSectionProvider value={shell}>
       <NavRibbon listOpen={listOpen && chatsSection} onToggleList={toggleSidebar} />
-      <SidebarColumn open={listOpen && chatsSection} viewport={{ width: 1440, height: 900 }} onOpenChange={openListFromEdge}>
+      <SidebarColumn open={listOpen && chatsSection} viewport={{ width: 1440, height: 900 }} onOpenChange={setListOpen}>
         <div data-testid="chat-list">chats</div>
       </SidebarColumn>
     </ShellSectionProvider>
@@ -124,7 +124,7 @@ describe('the Consoles section', () => {
     expect(consolesItem().getAttribute('aria-current')).toBe('page')
     fireEvent.click(consolesItem())
     expect(columnOpen()).toBe('open')
-    // Picking Chats shows the chat list, as it does from a page section.
+    // Picking Chats shows the chat list.
     fireEvent.click(chatItem())
     expect(columnOpen()).toBe('open')
   })

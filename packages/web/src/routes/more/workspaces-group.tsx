@@ -27,7 +27,7 @@ function WorkspaceRow({ workspace, first, onStart, onOpen, onRemove, starting, e
   error?: string
 }) {
   const content = <WorkspaceRowContent workspace={workspace} starting={starting} error={error} onRemove={onRemove} />
-  const className = cn("flex h-[52px] w-full items-center gap-3 px-3.5 text-left transition-colors", !first && "border-t border-[var(--separator)]", !workspace.current && "active:bg-[var(--fill-secondary)]")
+  const className = cn("flex h-[52px] w-full items-center gap-3 px-3.5 text-left transition-colors focus-visible:outline-offset-[-2px]", !first && "border-t border-[var(--separator)]", !workspace.current && "active:bg-[var(--fill-secondary)]")
   if (!workspace.current && workspace.running) {
     if (onOpen) return <div role="button" tabIndex={0} aria-label={`Open ${workspace.displayName}`} className={className} onClick={() => onOpen(workspace)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onOpen(workspace) }}>{content}</div>
     return <a href={workspace.switchUrl} className={className}>{content}</a>
@@ -90,7 +90,7 @@ function BrowserWorkspacesGroup() {
     <GroupLabel>Workspaces</GroupLabel>
     <Card>
       {visible.map((workspace, index) => <WorkspaceRow key={workspace.id} workspace={workspace} first={index === 0} onStart={(candidate) => void handleStart(candidate)} starting={startWorkspace.isPending && startWorkspace.variables === workspace.id} error={startError?.id === workspace.id ? startError.message : undefined} />)}
-      {offline.length > 0 && <button type="button" aria-expanded={showOffline} onClick={() => setShowOffline((value) => !value)} className={cn("flex h-[52px] w-full items-center gap-3 px-3.5 text-left text-[var(--text-secondary)] transition-colors active:bg-[var(--fill-secondary)]", visible.length > 0 && "border-t border-[var(--separator)]")}><span className="flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--fill-primary)] text-[var(--text-tertiary)]"><ChevronRight size={17} aria-hidden className={cn("transition-transform duration-150", showOffline && "rotate-90")} /></span><span className="flex-1 text-[length:var(--text-body)] font-[var(--weight-medium)] tracking-[-0.01em]">{showOffline ? "Hide offline" : `${offline.length} offline`}</span></button>}
+      {offline.length > 0 && <button type="button" aria-expanded={showOffline} onClick={() => setShowOffline((value) => !value)} className={cn("flex h-[52px] w-full items-center gap-3 px-3.5 text-left text-[var(--text-secondary)] transition-colors active:bg-[var(--fill-secondary)] focus-visible:outline-offset-[-2px]", visible.length > 0 && "border-t border-[var(--separator)]")}><span className="flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--fill-primary)] text-[var(--text-tertiary)]"><ChevronRight size={17} aria-hidden className={cn("transition-transform duration-150", showOffline && "rotate-90")} /></span><span className="flex-1 text-[length:var(--text-body)] font-[var(--weight-medium)] tracking-[-0.01em]">{showOffline ? "Hide offline" : `${offline.length} offline`}</span></button>}
       <AddRow label="Add workspace" divided={workspaces.length > 0} onClick={() => setCreating(true)} />
     </Card>
     <CreateWorkspaceDialog open={creating} onOpenChange={setCreating} />
@@ -122,5 +122,5 @@ function NativeWorkspacesGroup() {
 }
 
 function AddRow({ label, divided, onClick }: { label: string; divided: boolean; onClick: () => void }) {
-  return <button type="button" onClick={onClick} className={cn("flex h-[52px] w-full items-center gap-3 px-3.5 text-left text-[var(--text-primary)] transition-colors active:bg-[var(--fill-secondary)]", divided && "border-t border-[var(--separator)]")}><span className="flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--fill-primary)] text-[var(--text-secondary)]"><Plus size={17} aria-hidden /></span><span className="flex-1 text-[length:var(--text-body)] font-[var(--weight-medium)] tracking-[-0.01em]">{label}</span><ChevronRight size={18} className="shrink-0 text-[var(--text-tertiary)]" aria-hidden /></button>
+  return <button type="button" onClick={onClick} className={cn("flex h-[52px] w-full items-center gap-3 px-3.5 text-left text-[var(--text-primary)] transition-colors active:bg-[var(--fill-secondary)] focus-visible:outline-offset-[-2px]", divided && "border-t border-[var(--separator)]")}><span className="flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--fill-primary)] text-[var(--text-secondary)]"><Plus size={17} aria-hidden /></span><span className="flex-1 text-[length:var(--text-body)] font-[var(--weight-medium)] tracking-[-0.01em]">{label}</span><ChevronRight size={18} className="shrink-0 text-[var(--text-tertiary)]" aria-hidden /></button>
 }

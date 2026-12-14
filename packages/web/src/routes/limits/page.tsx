@@ -5,6 +5,7 @@ import { LargeTitleHeader } from "@/components/shell/large-title-header"
 import { PageScaffold } from "@/components/shell/page-scaffold"
 import { Skeleton } from "@/components/ui/skeleton"
 import { EngineCards } from "./account-cards"
+import { LoginsSection } from "./logins-section"
 import { useEngineLimits } from "./use-engine-limits"
 
 export default function LimitsPage() {
@@ -43,6 +44,8 @@ export default function LimitsPage() {
           ) : (
             <EngineCards data={data} now={now} />
           )}
+
+          {phase !== "loading" && <LoginsSection logins={data?.logins} now={now} />}
         </div>
       </PageScaffold>
     </PageLayout>
