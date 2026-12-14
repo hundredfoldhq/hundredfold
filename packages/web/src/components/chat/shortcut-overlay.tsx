@@ -54,7 +54,7 @@ export function ShortcutOverlay({ shortcuts, onClose }: ShortcutOverlayProps) {
         </button>
       </div>
 
-      <div className="px-3 py-2 max-h-[60vh] overflow-y-auto">
+      <div tabIndex={0} role="group" aria-label="Shortcuts" className="px-3 py-2 max-h-[60vh] overflow-y-auto">
         {grouped.map((group, gi) => (
           <div key={group.category} className={gi > 0 ? 'mt-3' : ''}>
             <div className="mb-1.5 text-caption2 font-medium uppercase tracking-wider text-muted-foreground">

@@ -225,6 +225,7 @@ export function ChatEmployeePicker({
       <div
         ref={listRef}
         role="listbox"
+        aria-label="Employees"
         tabIndex={0}
         onKeyDown={handleListKeyDown}
         className="w-full max-h-[max(10rem,min(360px,calc(100dvh-20rem)))] overflow-y-auto rounded-[var(--radius-lg)] bg-[var(--surface-secondary)] p-2 outline-none"
