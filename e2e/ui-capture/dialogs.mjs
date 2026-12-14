@@ -5,8 +5,9 @@
 // Runs in the browser HUNDREDFOLD_CAPTURE_BROWSER names (Firefox by default) and exits non-zero when a check
 // fails. Checks, on the real routes: the new-Todo dialog (focus in, Escape, return of focus, a dirty draft
 // asking before it goes, a press on the scrim), the phone's sheet and the picker sheet nested over it, the
-// sprint planner opened from a menu and from the filter sheet, the lightbox keyboard (arrows, Escape), the
-// page behind staying still, and a dialog chunk that cannot be fetched. Photographs the open states to <out-dir>.
+// sprint planner (no dialog: it takes the board's body) opened from a menu and from the filter sheet, the
+// lightbox keyboard (arrows, Escape), the page behind staying still, and a dialog or planner chunk that
+// cannot be fetched. Photographs the open states to <out-dir>.
 import fs from 'node:fs'
 import path from 'node:path'
 import { chromium, firefox } from '@playwright/test'
@@ -25,6 +26,20 @@ const PHONE = { width: 390, height: 844 }
 const tid = (page, id) => page.getByTestId(id)
 const gone = (page, id) => tid(page, id).waitFor({ state: 'detached', timeout: 5000 })
 const insideDialog = (page, id) => tid(page, id).evaluate((el) => el.contains(document.activeElement))
+
+/** The planner is open in the board's body: the sheet or menu that asked for it is gone, focus is on its way back to
+ *  the board, and the way back closes it and shows the board again. */
+async function plannerChecks(page, phone) {
+  await tid(page, 'sprints-panel').waitFor({ timeout: 5000 })
+  await page.waitForTimeout(500)
+  assert(await tid(page, 'todo-filter-sheet').count() === 0, 'the sheet stayed')
+  assert(await page.locator('[role="dialog"]').count() === 0, 'the planner opened as a dialog')
+  assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid') === 'sprints-panel-close'), `focus ${await focusedLabel(page)}`)
+  if (!phone) await shot(page, 'sprints-open')
+  await press(page, tid(page, 'sprints-panel-close'), phone)
+  await gone(page, 'sprints-panel')
+  await newTodo(page).waitFor({ timeout: 5000 })
+}
 const press = (_page, locator, phone) => (phone ? locator.tap() : locator.click())
 const shot = (page, name) => page.screenshot({ path: path.join(outDir, `${name}.png`) })
 const newTodo = (page) => page.locator('[data-testid="todo-new"], [data-testid="todo-new-fab"]').locator('visible=true').first()
@@ -90,7 +105,7 @@ async function phoneChecks() {
     await page.waitForTimeout(300)
     assert((await focusedLabel(page)).includes('Priority'), `focus after picker: ${await focusedLabel(page)}`)
   })
-  await check('phone: the filter sheet opens, Escape closes it, focus returns; Manage sprints opens the planner', async () => {
+  await check('phone: the filter sheet opens, Escape closes it, focus returns; Manage sprints opens the planner in the board', async () => {
     const { page } = await open(PHONE, '/todos')
     await press(page, tid(page, 'todo-mobile-filters'), true)
     await tid(page, 'todo-filter-sheet').waitFor({ timeout: 5000 })
@@ -103,26 +118,16 @@ async function phoneChecks() {
     await press(page, tid(page, 'todo-mobile-filters'), true)
     await press(page, tid(page, 'todo-filter-sheet').getByRole('button', { name: /^Sprint/ }), true)
     await press(page, page.getByRole('button', { name: 'Manage sprints…' }), true)
-    await tid(page, 'sprints-dialog').waitFor({ timeout: 5000 })
-    await page.waitForTimeout(600)
-    assert(await tid(page, 'todo-filter-sheet').count() === 0, 'the sheet stayed')
-    assert(await insideDialog(page, 'sprints-dialog'), `focus ${await focusedLabel(page)}`)
-    await page.keyboard.press('Escape')
-    await gone(page, 'sprints-dialog')
+    await plannerChecks(page, true)
   })
 }
 
 async function sprintAndLightboxChecks() {
-  await check('sprint planner from the filter menu: holds focus, Escape closes it', async () => {
+  await check('sprint planner from the filter menu: takes the board's body with focus on the way back, which returns to the board', async () => {
     const { page } = await open(DESKTOP, '/todos')
     await tid(page, 'filter-chip-sprint').click()
     await tid(page, 'filter-sprint-manage').click()
-    await tid(page, 'sprints-dialog').waitFor({ timeout: 5000 })
-    await page.waitForTimeout(500)
-    assert(await insideDialog(page, 'sprints-dialog'), `focus ${await focusedLabel(page)}`)
-    await shot(page, 'sprints-open')
-    await page.keyboard.press('Escape')
-    await gone(page, 'sprints-dialog')
+    await plannerChecks(page, false)
   })
   await check('lightbox: arrows move between images, Escape closes it and focus returns to the tile', async () => {
     const { page } = await open(DESKTOP, `/todos/${fixtures.todos[0]}`)
@@ -153,23 +158,22 @@ async function failureChecks() {
     assert(errors.length === 0, `page errors: ${errors}`)
   })
   await check('the sprint planner chunk cannot be fetched: it closes and says so, each time it is asked for', async () => {
-    const { page } = await open(DESKTOP, '/todos', { before: abortChunk(/sprints-dialog-.*\.js/) })
+    const { page } = await open(DESKTOP, '/todos', { before: abortChunk(/sprints-panel-.*\.js/) })
     for (let attempt = 0; attempt < 2; attempt += 1) {
       await tid(page, 'filter-chip-sprint').click()
       await tid(page, 'filter-sprint-manage').click()
       await page.getByText("The sprint planner couldn't load. Reload the page and try again.").first().waitFor({ timeout: 5000 })
-      assert((await tid(page, 'sprints-dialog').count()) === 0, 'a planner appeared')
+      assert((await tid(page, 'sprints-panel').count()) === 0, 'a planner appeared')
       await page.keyboard.press('Escape')
     }
     assert(await newTodo(page).isEnabled(), 'the board is not usable')
   })
   await check('the shared dialog popup cannot be fetched: a dialog closes and says so', async () => {
     const { page } = await open(DESKTOP, '/todos', { before: abortChunk(/dialog-popup-.*\.js/) })
-    await tid(page, 'filter-chip-sprint').click()
-    await tid(page, 'filter-sprint-manage').click()
+    await newTodo(page).click()
     await page.getByText("The dialog couldn't load. Reload the page and try again.").first().waitFor({ timeout: 8000 })
     assert((await page.locator('[data-slot="dialog-loading"]').count()) === 0, 'scrim stuck')
-    assert((await tid(page, 'sprints-dialog').count()) === 0, 'a planner appeared')
+    assert((await tid(page, 'todo-new-title').count()) === 0, 'a dialog appeared')
     assert(await newTodo(page).isEnabled(), 'the board is not usable')
   })
 }
