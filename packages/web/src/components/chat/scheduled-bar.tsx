@@ -150,13 +150,14 @@ function RowButtons({ row, scheduled, busy, onEdit, run }: {
   )
 }
 
-/** Puts the row in edit when the context inspector asked for it, then marks the request handled. A row that cannot be edited (failed, sending) only hands it back. */
-function useEditOnRequest(request: { sessionId: string | null; seq: number } | null, editable: boolean, edit: () => void) {
+/** Puts the row in edit when the context inspector asked for it, then marks the request handled. A failed or sending row is
+ *  never drawn as an editor, so a request that reaches one changes nothing. */
+function useEditOnRequest(request: { sessionId: string | null; seq: number } | null, edit: () => void) {
   useEffect(() => {
     if (!request) return
-    if (editable) edit()
+    edit()
     if (request.sessionId) takeScheduledEdit(request.sessionId, request.seq)
-  }, [request, editable])
+  }, [request])
 }
 
 function ScheduledRow({ row, scheduled, clock, editRequest }: {
@@ -170,7 +171,7 @@ function ScheduledRow({ row, scheduled, clock, editRequest }: {
   const { busy, error, run, clear } = useRowAction()
   const failed = row.status === 'failed'
   const sending = row.status === 'sending'
-  useEditOnRequest(editRequest, !failed && !sending, () => setEditing(true))
+  useEditOnRequest(editRequest, () => setEditing(true))
   const keepEdit = (text: string) => scheduled.trackEdit(row.id, { text, original: row.message })
   const li = 'px-[var(--space-3)] py-[var(--space-2)] [&:not(:first-child)]:border-t [&:not(:first-child)]:border-[var(--separator)]'
 
