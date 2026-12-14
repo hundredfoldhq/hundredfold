@@ -52,7 +52,6 @@ function Phone({ ignoreSelect = false, lateTitleFor }: PhoneProps) {
     frontId: openedId,
     sessions,
     subscribe,
-    connectionSeq: 0,
     onSelect: ignoreSelect ? noop : setOpenedId,
     // As the page does: the tab leaves the layout and the one beside it comes in front.
     onClose: (id) => {

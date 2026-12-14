@@ -23,7 +23,6 @@ function NavBar() {
     frontId: 'term-1',
     sessions,
     subscribe: () => noop,
-    connectionSeq: 0,
     onSelect: noop,
     onClose: noop,
     dropChat: noop,

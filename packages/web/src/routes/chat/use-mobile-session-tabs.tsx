@@ -9,7 +9,9 @@ import { isTerminalSession } from '@/lib/terminal-session'
 import { groupsOf, type SplitLayout } from './layout/split-layout'
 import { isChatTabId } from './layout/tab-kind'
 import { paneTabItems } from './layout/pane-tab-ops'
-import { useMobileWorkingSetActivity } from './mobile-working-set-activity'
+import { tabStatusOf } from './layout/tab-status'
+import { useTabUnreadCounts, useTrackTabUnread, type UnreadCounts } from './layout/tab-unread'
+import type { Session } from '@/components/chat/session-signals'
 import { MobileSessionTabs, type MobileSessionTab } from './mobile-session-tabs'
 import { useOffListTabSessions, type TabSession } from './use-off-list-tab-sessions'
 import { phoneStripIds, stripNeighbour } from './phone-strip'
@@ -25,19 +27,29 @@ function chatTitle(session: TabSession | undefined): string {
   return splitTitleId(title).rest || String(session?.employee || 'Chat')
 }
 
-/** Every tab of the layout as the strip draws it, in the strip's order, labelled as the desktop strips label them. */
-function stripItems(layout: SplitLayout, ids: readonly string[], lookup: (id: string) => TabSession | undefined, moved: (id: string) => boolean): MobileSessionTab[] {
+/**
+ * Every tab of the layout as the strip draws it, in the strip's order, labelled as the desktop strips label them,
+ * a chat with the same running, failed, waiting, queued and unread state (tab-status.ts).
+ */
+function stripItems(layout: SplitLayout, ids: readonly string[], lookup: (id: string) => TabSession | undefined, unread: UnreadCounts): MobileSessionTab[] {
   const items = new Map(groupsOf(layout).flatMap((group) => paneTabItems(group, (id) => {
     const session = lookup(id)
-    // A console has no employee: it wears the console glyph, as the desktop strips draw it.
-    return session ? { title: chatTitle(session), employee: isTerminalSession(session as { engine?: unknown; source?: unknown }) ? TERMINAL_AVATAR : typeof session.employee === 'string' ? session.employee : undefined } : undefined
+    if (!session) return undefined
+    return {
+      title: chatTitle(session),
+      // A console has no employee: it wears the console glyph, as the desktop strips draw it.
+      employee: isTerminalSession(session as { engine?: unknown; source?: unknown }) ? TERMINAL_AVATAR : typeof session.employee === 'string' ? session.employee : undefined,
+      state: tabStatusOf({ ...(session as Session), id }, unread[id] ?? 0),
+    }
   }, layout.pinned)).map((item) => [item.id, item]))
   return ids.flatMap((id) => {
     const item = items.get(id)
     if (!item) return []
     // A page's name carries the section its state names (registry), as its address does.
     const title = item.kind === 'app' ? tabTitle(id, layout.tabState[id]) : item.title
-    return [{ ...item, title, moved: moved(id) }]
+    // The phone keeps its own order, pinned first then reading order (plan D12), so a Todo's tabs are not one run:
+    // it draws no group, and the Todo's tab no group head.
+    return [{ ...item, title, group: undefined, groupHead: false }]
   })
 }
 
@@ -72,7 +84,6 @@ export interface PhoneStripArgs {
   frontId: string | null
   sessions: TabSessions
   subscribe: (listener: GatewayEventListener) => () => void
-  connectionSeq: number
   onSelect: (tabId: string) => void
   onClose: (tabId: string) => void
   /** Closes every unpinned tab; absent when every tab is pinned. */
@@ -87,12 +98,16 @@ export interface PhoneStripArgs {
  * tabs, so the header keeps its plain centred title, and everywhere but a phone (`enabled`), where nothing of it runs.
  */
 export function usePhoneStrip(args: PhoneStripArgs): ReactNode | undefined {
-  const { enabled, layout, frontId, sessions, subscribe, connectionSeq, onSelect, onClose, onCloseAll, dropChat } = args
+  const { enabled, layout, frontId, sessions, subscribe, onSelect, onClose, onCloseAll, dropChat } = args
   const ids = useMemo(() => (enabled ? phoneStripIds(layout) : NO_IDS), [enabled, layout])
   const chatIds = useMemo(() => ids.filter(isChatTabId), [ids])
   const lookup = useStripSessions({ chatIds, sessions, subscribe, dropChat })
   const frontChat = frontId && isChatTabId(frontId) ? frontId : null
-  const activity = useMobileWorkingSetActivity({ sessionIds: chatIds as string[], activeId: frontChat, subscribe, connectionSeq })
+  // The desktop grid is not drawn on a phone, so the strip keeps the unread counts itself: the one chat in front
+  // is the one read.
+  const shownIds = useMemo(() => (frontChat ? [frontChat] : NO_IDS), [frontChat])
+  useTrackTabUnread(enabled ? subscribe : null, chatIds, shownIds)
+  const unread = useTabUnreadCounts()
   // Pressing a tab moves between tabs already open: it does not replay an open's entrance. Nor does closing the
   // tab in front, which brings the one beside it forward.
   const select = useTabSwitchSelect(frontId, onSelect)
@@ -105,7 +120,7 @@ export function usePhoneStrip(args: PhoneStripArgs): ReactNode | undefined {
 
   // Titles come from the session list, so until it arrives every chat would read "Chat".
   if (!enabled || !sessions || ids.length < 2) return undefined
-  const tabs = stripItems(layout, ids, lookup, (id) => activity[id]?.moved ?? false)
+  const tabs = stripItems(layout, ids, lookup, unread)
   return (
     <MobileSessionTabs
       tabs={tabs}

@@ -125,8 +125,9 @@ describe('the phone holds every kind of tab in one strip', () => {
     seedLayout([{ tabs: ['app:settings', 'a'], activeTab: 'app:settings' }])
     renderShell(['/settings', '/more'])
     const sheet = await screen.findByRole('dialog', { name: 'More' })
-    // The layout is still drawn under it: the sheet is no page of its own.
-    expect(screen.getByTestId('doc-view-probe').dataset.docTab).toBe('app:settings')
+    // The layout is still drawn under it: the sheet is no page of its own. The sheet can open a render before the
+    // tab under it is drawn, so the tab is waited for.
+    await waitFor(() => expect(screen.getByTestId('doc-view-probe').dataset.docTab).toBe('app:settings'))
     expect(screen.queryByTestId('outlet-page')).toBeNull()
     expect(within(sheet).getByRole('link', { name: 'Organization' })).toBeTruthy()
 

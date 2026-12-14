@@ -28,7 +28,6 @@ function Strip() {
     frontId: 'a',
     sessions: listed,
     subscribe,
-    connectionSeq: 0,
     onSelect: noop,
     onClose: noop,
     dropChat: (id) => setIds((current) => current.filter((tab) => tab !== id)),

@@ -895,7 +895,7 @@ function ChatPage() {
   const phone = usePhoneWorkspace({
     mobile: viewport.mobile, workingSet, onList: viewport.mobile && onMobileList, onChatRoute, selectedIdRef, navigate, handleSelect,
     selectChat: selectPhoneChat, setKeptChat, markNoChat, leaveRoute, showPane: showPhonePane,
-    sessions: sessionsQuery.data, subscribe, connectionSeq, onCloseAll: closeAllWorkspace,
+    sessions: sessionsQuery.data, subscribe, onCloseAll: closeAllWorkspace,
   })
   // The phone's list view holds the chat list or, asked for by More's Consoles, the consoles list; a console's back returns to it.
   const phoneConsoles = usePhoneConsoles({ mobile: viewport.mobile, onList: onMobileList, location, frontId: phone.frontId, sessions: sessionsQuery.data, showList: showPhoneList })

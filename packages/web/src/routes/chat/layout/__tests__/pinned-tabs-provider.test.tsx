@@ -49,6 +49,7 @@ function harness(start: SplitLayout) {
     unpin: (id) => set(unpinTab(layout, id)),
     show: (id) => set(showTab(layout, id)),
     focusPane: vi.fn(),
+    snap: vi.fn(),
   })
   return { onSelect, controls, bind: (fn: () => void) => { rerender = fn }, get layout() { return layout } }
 }
@@ -123,7 +124,8 @@ describe('PaneTabsProvider and pinned tabs', () => {
     const h = harness(openInFocusedGroup(keepTab(openInFocusedGroup(createSplitLayout(['a'], 'a'), 'z'), 'z'), 'nobody'))
     render(<Mount h={h}><Strip sessionId="a" /></Mount>)
     expect(screen.getByRole('tab', { name: /Zulu/ }).getAttribute('title')).toBe('Zulu — unknown-employee')
-    expect(screen.getByRole('tab', { name: 'Chat' })).toBeTruthy()
+    // The last chat opened is the pane's preview tab, which its name says.
+    expect(screen.getByRole('tab', { name: 'Chat, preview' })).toBeTruthy()
   })
 
   describe('a lone document pane', () => {

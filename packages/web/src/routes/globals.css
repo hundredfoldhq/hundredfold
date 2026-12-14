@@ -743,7 +743,6 @@ h1, h2, h3, h4, h5, h6 {
 [data-chat-pane-session] { animation: hundredfold-chat-open var(--duration-base) var(--ease-smooth); }
 
 @keyframes hundredfold-mobile-chat-crossfade { from { opacity: 0; } }
-@keyframes hundredfold-mobile-preview-in { from { opacity: 0; } }
 
 /* The switch belongs to the wrapper in multi-chat-grid.tsx, which is keyed on
    the committed pane and so replays once per switch. Leaving the pane's own

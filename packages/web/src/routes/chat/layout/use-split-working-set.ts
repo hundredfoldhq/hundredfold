@@ -47,8 +47,11 @@ import { forgetNewChatDraft } from '@/components/chat/use-chat-draft'
 import { capWindowWidth, savedSidebarWidth } from '../sidebar-width-store'
 import { applySplitDrop, type SplitDropContext } from './split-drop'
 import type { SplitDropHit } from './split-geometry'
+import { withOpenedFrom } from './tab-groups'
+import { snapLayout, type SnapId } from './layout-snap'
 
-function viewportCap(): number {
+/** The most panes this window shows (grid-layout.ts capForViewport), with the chat list's width taken out. */
+export function viewportCap(): number {
   if (typeof window === 'undefined') return 4
   return capForViewport(capWindowWidth(window.innerWidth, savedSidebarWidth()), window.innerHeight)
 }
@@ -126,6 +129,8 @@ export interface SplitLayoutControls {
   show: (tabId: string) => void
   /** Focuses the pane holding a tab without changing the tab it shows (a pane with no chat). */
   focusPane: (tabId: string) => void
+  /** Snaps a pane from the layout menu (layout-snap.ts); `columns` is the auto grid's, as for resize. */
+  snap: (groupId: string, snap: SnapId, columns: number) => void
 }
 
 /**
@@ -257,7 +262,31 @@ function useSplitControls(
   const unpin = useCallback((tabId: string) => setLayout((current) => unpinTab(current, tabId)), [setLayout])
   const show = useCallback((tabId: string) => setLayout((current) => showTab(current, tabId)), [setLayout])
   const focusPane = useCallback((tabId: string) => setLayout((current) => focusGroupOfTab(current, tabId)), [setLayout])
-  return useMemo(() => ({ layout, resize, equalize, place, close, closeAll, keep, pin, unpin, show, focusPane }), [close, closeAll, equalize, focusPane, layout, keep, pin, place, resize, show, unpin])
+  const snap = useCallback((groupId: string, kind: SnapId, columns: number) => {
+    setLayout((current) => snapLayout(project(current), groupId, kind, columns))
+  }, [project, setLayout])
+  return useMemo(() => ({ layout, resize, equalize, place, close, closeAll, keep, pin, unpin, show, focusPane, snap }), [close, closeAll, equalize, focusPane, layout, keep, pin, place, resize, show, snap, unpin])
+}
+
+/** A document opened as the layout op leaves it. */
+const asOpened = (_before: SplitLayout, after: SplitLayout): SplitLayout => after
+
+/**
+ * Opens a document as a tab beside `ownerSessionId`'s chat (else the focused one), on the layout as shown (the
+ * URL's chat in it); `settle` adds what the open records (a view's `openedFrom`). False when there is no chat on
+ * screen to open it beside, or the stored layout has yet to load over this one, so the caller can fall back:
+ * until the session list first loads (or if it never does) links open in a browser tab, as they did before file
+ * tabs, rather than land in a layout hydration is about to replace.
+ */
+function useDocOpener(shown: SplitLayout, hydrated: boolean, project: (layout: SplitLayout) => SplitLayout, setLayout: Dispatch<SetStateAction<SplitLayout>>) {
+  return useCallback((ownerSessionId: string | null, tabId: string, settle: (before: SplitLayout, after: SplitLayout) => SplitLayout = asOpened) => {
+    if (!hydrated || (openDocTab(shown, ownerSessionId, tabId) === shown && !groupOfSession(shown, tabId))) return false
+    setLayout((current) => {
+      const before = project(current)
+      return settle(before, openDocTab(before, ownerSessionId, tabId))
+    })
+    return true
+  }, [hydrated, project, setLayout, shown])
 }
 
 /** The page's openers for tabs other than the route's chat: a file or a Todo beside a chat, a new chat. */
@@ -267,19 +296,14 @@ function useTabOpeners(
   project: (layout: SplitLayout) => SplitLayout,
   setLayout: Dispatch<SetStateAction<SplitLayout>>,
 ) {
-  /** Opens a file preview as a tab beside `ownerSessionId`'s chat (else the focused one), on the
-   *  layout as shown (the URL's chat in it). False when there is no chat on screen to open it
-   *  beside, or the stored layout has yet to load over this one, so the caller can fall back: until
-   *  the session list first loads (or if it never does) links open in a browser tab, as they did
-   *  before file tabs, rather than land in a layout hydration is about to replace. */
-  const openDoc = useCallback((ownerSessionId: string | null, tabId: string) => {
-    if (!hydrated || (openDocTab(shown, ownerSessionId, tabId) === shown && !groupOfSession(shown, tabId))) return false
-    setLayout((current) => openDocTab(project(current), ownerSessionId, tabId))
-    return true
-  }, [hydrated, project, shown])
+  const openDoc = useDocOpener(shown, hydrated, project, setLayout)
   const openFile = useCallback((ownerSessionId: string | null, file: FileTabRef) => openDoc(ownerSessionId, fileTabId(file)), [openDoc])
-  /** A file the gateway holds (a picture, an attachment) as a tab beside the chat that showed it, as openFile does for a path. */
-  const openView = useCallback((ownerSessionId: string | null, file: ViewTabRef) => openDoc(ownerSessionId, viewTabId(file)), [openDoc])
+  /** A file the gateway holds (a picture, an attachment) as a tab beside the chat that showed it, as openFile does for a path.
+   *  One opened from a Todo's tab records that Todo, which groups it with the Todo's other tabs (tab-groups.ts). */
+  const openView = useCallback((ownerSessionId: string | null, file: ViewTabRef) => {
+    const tabId = viewTabId(file)
+    return openDoc(ownerSessionId, tabId, (before, after) => withOpenedFrom(before, after, tabId, ownerSessionId))
+  }, [openDoc])
   /** A Todo opened as a tab beside the chat that linked it, as openFile does for a file. */
   const openTodo = useCallback((ownerSessionId: string | null, todoId: string) => openDoc(ownerSessionId, todoTabId(todoId)), [openDoc])
   /** A background sub-agent's conversation as a tab beside the chat that launched it: always, held until the layout loads. */
