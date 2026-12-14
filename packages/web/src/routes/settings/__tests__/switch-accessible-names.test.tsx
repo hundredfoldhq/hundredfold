@@ -1,8 +1,8 @@
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import type React from 'react'
-import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SettingsPage from '../page'
+import { forEachConfigSection } from './settings-sections-support'
 
 /* A `role="switch"` control is an input with no text of its own, so its only
  * name is the `ariaLabel` the call site passes. Five switches shipped without
@@ -54,20 +54,17 @@ beforeEach(() => {
 })
 
 describe('Settings switches', () => {
-  it('names every switch on the page', async () => {
-    render(
-      <MemoryRouter>
-        <SettingsPage />
-      </MemoryRouter>,
-    )
-    await screen.findByRole('switch', { name: 'Suggest fresh chats' })
-
+  it('names every switch in every section', async () => {
     // The `name` option asks for the computed accessible name, the same one axe
     // reads. An omitted `ariaLabel` leaves the switch in `switches` but out of
     // `named`, which is the shape of the violation recorded five times.
-    const switches = screen.getAllByRole('switch')
-    const named = screen.queryAllByRole('switch', { name: /./ })
-    expect(named).toHaveLength(switches.length)
+    const names: string[] = []
+    await forEachConfigSection(SettingsPage, () => {
+      const switches = screen.queryAllByRole('switch')
+      const named = screen.queryAllByRole('switch', { name: /./ })
+      expect(named).toHaveLength(switches.length)
+      names.push(...named.map((toggle) => toggle.getAttribute('aria-label') ?? ''))
+    })
 
     // The five that shipped unnamed: named now, and after their visible row
     // rather than a generic "switch".
@@ -78,7 +75,7 @@ describe('Settings switches', () => {
       'Log to stdout',
       'Log to file',
     ]) {
-      expect(screen.getByRole('switch', { name })).toBeTruthy()
+      expect(names).toContain(name)
     }
   })
 })

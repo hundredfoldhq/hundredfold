@@ -4,21 +4,30 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { DEFAULTS, loadSettings } from "@/lib/settings"
 import { SettingsProvider, useSettings } from "@/routes/settings-provider"
-import { TransparencyPicker } from "@/routes/settings/appearance-pickers"
 
 vi.mock("@/hooks/use-onboarding", () => ({ useOnboarding: () => ({ data: undefined }) }))
 vi.mock("@/routes/providers", () => ({ useTheme: () => ({ theme: "dark", setTheme: () => {} }) }))
 
+// The setting has no picker in Settings any more (the glass identity goes); its persistence stays until the
+// setting itself does, driven here as the picker drove it.
 function Probe() {
-  const { settings } = useSettings()
-  return <output data-testid="value">{settings.transparency}</output>
+  const { settings, setTransparency } = useSettings()
+  return (
+    <>
+      <output data-testid="value">{settings.transparency}</output>
+      {(["full", "reduced"] as const).map((value) => (
+        <button key={value} type="button" aria-pressed={settings.transparency === value} onClick={() => setTransparency(value)}>
+          {value === "full" ? "Full" : "Reduced"}
+        </button>
+      ))}
+    </>
+  )
 }
 
 function mountProvider() {
   return render(
     <SettingsProvider>
       <Probe />
-      <TransparencyPicker />
     </SettingsProvider>,
   )
 }

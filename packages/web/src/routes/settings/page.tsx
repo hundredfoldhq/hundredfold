@@ -1,9 +1,10 @@
 
 import { useEffect, useRef, useState } from "react"
 import { RotateCcw, Trash2, Check, Loader2, Plus, EyeOff } from "@/components/ui/icon"
+import { useLocation } from "react-router-dom"
 import { PageLayout } from "@/components/page-layout"
-import { LargeTitleHeader } from "@/components/shell/large-title-header"
-import { PageScaffold } from "@/components/shell/page-scaffold"
+import { InTab } from "@/components/shell/in-tab"
+import type { SettingsSectionId } from "@/components/shell/tabs/app-tabs"
 import { useSettings } from "@/routes/settings-provider"
 import { api } from "@/lib/api"
 import { engineDisplayName } from "@/lib/engine-names"
@@ -19,11 +20,12 @@ import {
   resetEngineModelOverrides,
   showModelOverride,
 } from "@/lib/model-config"
-import { ACCENT_PRESETS, ThemePicker, TextSizePicker, TransparencyPicker } from "./appearance-pickers"
+import { ACCENT_PRESETS, ThemePicker, TextSizePicker } from "./appearance-pickers"
 import { OperatorEmojiRow, PortalEmojiRow } from "./emoji-rows"
 import { ConfigConflictNotice } from "./config-conflict-notice"
 import { ConfigSaveStatus } from "./config-save-status"
-import { PluginsEntry } from "./plugins/entry"
+import PluginsSettingsPage from "./plugins/page"
+import { DEFAULT_SETTINGS_SECTION, SettingsFrame, settingsSectionOf } from "./settings-frame"
 import { EnginesSection } from "./engines/entry"
 import type { Config } from "./config-shape"
 import { configSaveBlocker } from "./engines/model-map-model"
@@ -59,7 +61,14 @@ const LANGUAGES = [
 // Main settings page
 // ---------------------------------------------------------------------------
 
+/** The sections drawn from the gateway's config, which wait for it to load. */
+const CONFIG_SECTIONS: readonly SettingsSectionId[] = ["gateway", "engines", "sessions", "connectors", "cron", "logging", "voice"]
+
 export default function SettingsPage() {
+  // The section is the address's (and so the tab's): /settings/<section>.
+  const section = settingsSectionOf(useLocation().pathname)
+  const showing = section ?? DEFAULT_SETTINGS_SECTION
+  const shown = (id: SettingsSectionId) => showing === id
   const {
     settings,
     setAccentColor,
@@ -247,14 +256,25 @@ export default function SettingsPage() {
 
   return (
     <PageLayout>
-      {/* Forms read best narrow, so the column is 640px. */}
-      <PageScaffold contentWidth="640px" header={<LargeTitleHeader title="Settings" subtitle="Portal, gateway and connectors" />}>
-        <div>
+      <SettingsFrame
+        section={section}
+        status={
+          <>
+            {conflict && (
+              <ConfigConflictNotice
+                message={conflict.message}
+                remedy={conflict.remedy}
+                onReload={() => loadConfig()}
+              />
+            )}
+            <ConfigSaveStatus state={saveState} />
+          </>
+        }
+      >
           {/* -- Section 1: Appearance -- */}
-          <Section title="Appearance">
+          {shown("appearance") && <Section title="Appearance">
             <ThemePicker />
             <TextSizePicker />
-            <TransparencyPicker />
 
             {/* Accent color */}
             <div
@@ -328,10 +348,10 @@ export default function SettingsPage() {
                 </Button>
               )}
             </div>
-          </Section>
+          </Section>}
 
           {/* -- Section 2: Branding -- */}
-          <Section title="Branding">
+          {shown("branding") && <Section title="Branding">
             <div
               className="flex flex-col gap-[var(--space-3)]"
             >
@@ -462,25 +482,15 @@ export default function SettingsPage() {
                 />
               </div>
             </div>
-          </Section>
+          </Section>}
 
-          <PairingSection />
+          {shown("pairing") && <PairingSection />}
 
-          <PeopleEntry />
+          {shown("people") && <PeopleEntry />}
 
-          <ShortcutsSection />
+          {shown("shortcuts") && <ShortcutsSection />}
 
-          {conflict && (
-            <ConfigConflictNotice
-              message={conflict.message}
-              remedy={conflict.remedy}
-              onReload={() => loadConfig()}
-            />
-          )}
-
-          <ConfigSaveStatus state={saveState} />
-
-          {configLoading ? (
+          {CONFIG_SECTIONS.includes(showing) && (configLoading ? (
             <div
               className="text-center p-[var(--space-8)] text-[var(--text-tertiary)] text-[length:var(--text-footnote)]"
             >
@@ -500,7 +510,7 @@ export default function SettingsPage() {
           ) : (
             <>
               {/* -- Section 3: Gateway Configuration -- */}
-              <Section title="Gateway Configuration">
+              {shown("gateway") && <Section title="Gateway Configuration">
                 <FieldRow label="Port">
                   <SettingsInput
                     type="number"
@@ -526,10 +536,10 @@ export default function SettingsPage() {
                     options={Object.values(modelRegistry?.engines ?? {}).map((e) => ({ value: e.name, label: engineDisplayName(e.name), disabled: !e.available }))}
                   />
                 </FieldRow>
-              </Section>
+              </Section>}
 
               {/* -- Section 4: Engine Configuration -- */}
-              <Section title="Engine Configuration">
+              {shown("engines") && <><Section title="Engine Configuration">
                 <div
                   className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)] mb-[var(--space-2)]"
                 >
@@ -750,10 +760,10 @@ export default function SettingsPage() {
                 engines={config.engines}
                 sessions={config.sessions}
                 onChange={updateConfig}
-              />
+              /></>}
 
               {/* -- Section 5: Sessions -- */}
-              <Section title="Sessions">
+              {shown("sessions") && <Section title="Sessions">
                 <FieldRow label="Suggest Fresh Chats">
                   <ToggleSwitch
                     checked={staleChatEnabled}
@@ -813,10 +823,10 @@ export default function SettingsPage() {
                   Queue / Send now choice (remembered per browser) overrides this.
                 </div>
 
-              </Section>
+              </Section>}
 
               {/* -- Section 6: Connectors -- */}
-              <Section title="Connectors">
+              {shown("connectors") && <Section title="Connectors">
                 <div
                   className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)] mb-[var(--space-2)]"
                 >
@@ -1263,10 +1273,10 @@ export default function SettingsPage() {
                 >
                   Web conversations use queued one-shot resume flow for both engines.
                 </div>
-              </Section>
+              </Section>}
 
               {/* -- Section 6: Cron -- */}
-              <Section title="Cron">
+              {shown("cron") && <Section title="Cron">
                 <div
                   className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)] mb-[var(--space-2)]"
                 >
@@ -1302,10 +1312,10 @@ export default function SettingsPage() {
                     />
                   </FieldRow>
                 )}
-              </Section>
+              </Section>}
 
               {/* -- Section 7: Logging -- */}
-              <Section title="Logging">
+              {shown("logging") && <Section title="Logging">
                 <FieldRow label="Level">
                   <SettingsSelect
                     ariaLabel="Log level"
@@ -1333,10 +1343,10 @@ export default function SettingsPage() {
                     onChange={(v) => updateConfig(["logging", "file"], v)}
                   />
                 </FieldRow>
-              </Section>
+              </Section>}
 
               {/* -- Section 8: Voice (voice mode) -- */}
-              <VoiceSection
+              {shown("voice") && <><VoiceSection
                 onChange={updateConfig}
                 spokenSpeed={config.voice?.tts?.speed}
                 voiceModeOn={config.voice?.enabled === true}
@@ -1346,7 +1356,7 @@ export default function SettingsPage() {
                 <VoiceStyleSection value={config.voice.stylePrompt ?? ""} onChange={updateConfig} />
               )}
               {/* -- Voice mode: the sound cues -- */}
-              <VoiceModeSection cues={config.voice?.cues} onChange={updateConfig} />
+              <VoiceModeSection cues={config.voice?.cues} onChange={updateConfig} /></>}
 
               {/* Edits save themselves; reloading is how the operator throws one
                   away or picks up a hand edit. Quiet fill, in the shared grammar. */}
@@ -1359,12 +1369,12 @@ export default function SettingsPage() {
                 </Button>
               </div>
             </>
-          )}
+          ))}
 
-          <PluginsEntry />
-          <ResetSection resetAll={resetAll} />
-        </div>
-      </PageScaffold>
+          {/* The plugins list is a page of its own, framed here as the section. */}
+          {shown("plugins") && <InTab><PluginsSettingsPage /></InTab>}
+          {shown("reset") && <ResetSection resetAll={resetAll} />}
+      </SettingsFrame>
     </PageLayout>
   )
 }

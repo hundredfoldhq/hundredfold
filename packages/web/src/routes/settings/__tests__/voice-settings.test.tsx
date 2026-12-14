@@ -45,7 +45,7 @@ const STALE_REALTIME = { provider: 'openai', apiKey: STORED_KEY_SENTINEL, model:
 
 function renderSettings() {
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={['/settings/voice']}>
       <SettingsPage />
     </MemoryRouter>,
   )
@@ -53,7 +53,7 @@ function renderSettings() {
 
 /** There is no Save button: an edit is what asks for a write. */
 function save() {
-  fireEvent.click(screen.getByRole('switch', { name: 'Interrupt on new message' }))
+  fireEvent.click(screen.getByRole('switch', { name: 'Voice mode sound cues' }))
 }
 
 beforeEach(() => {

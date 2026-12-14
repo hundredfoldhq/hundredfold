@@ -34,7 +34,7 @@ vi.mock('@/routes/auth-provider', () => ({
 
 function renderSettings() {
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={['/settings/voice']}>
       <SettingsPage />
     </MemoryRouter>,
   )

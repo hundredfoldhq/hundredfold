@@ -23,7 +23,6 @@ export const AutoDispatchPage = lazyRoute(() => import('@/routes/auto-dispatch/p
 export const HooksPage = lazyRoute(() => import('@/routes/hooks/page'), 'hooks')
 export const OrgPage = lazyRoute(() => import('@/routes/org/page'), 'org')
 export const SettingsPage = lazyRoute(() => import('@/routes/settings/page'), 'settings')
-export const PluginsSettingsPage = lazyRoute(() => import('@/routes/settings/plugins/page'), 'settings-plugins')
 export const SkillsPage = lazyRoute(() => import('@/routes/skills/page'), 'skills')
 export const SkillDetailPage = lazyRoute(() => import('@/routes/skills/detail'), 'skill-detail')
 export const FilePage = lazyRoute(() => import('@/routes/file/page'), 'file')
@@ -57,7 +56,9 @@ export const PAGE_ROUTE_ELEMENTS: Partial<Record<AppRouteId, ReactNode>> = {
   hooks: <HooksPage />,
   org: <OrgPage />,
   settings: <SettingsPage />,
-  'settings-plugins': <PluginsSettingsPage />,
+  // Settings, a section at a time: Plugins is one of them (routes/settings/settings-frame.tsx).
+  'settings-section': <SettingsPage />,
+  'settings-plugins': <SettingsPage />,
   'skills-list': <SkillsPage />,
   'skill-detail': <SkillDetailPage />,
   file: <FilePage />,

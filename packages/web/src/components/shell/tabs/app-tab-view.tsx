@@ -10,7 +10,7 @@ import { useTabState } from './tab-state'
 /** The page routes a page tab can show: every app page (app-tabs.ts), at the addresses the router serves it. */
 const TAB_ROUTE_IDS: readonly AppRouteId[] = [
   'cron-list', 'cron-detail', 'notes-list', 'notes', 'logs', 'limits', 'auto-dispatch', 'hooks', 'org',
-  'settings-plugins', 'settings', 'skills-list', 'skill-detail',
+  'settings-plugins', 'settings-section', 'settings', 'skills-list', 'skill-detail',
 ]
 
 const TAB_ROUTES = APP_ROUTES.filter((route) => TAB_ROUTE_IDS.includes(route.id))

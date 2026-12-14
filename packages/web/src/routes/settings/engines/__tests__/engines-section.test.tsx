@@ -60,8 +60,8 @@ function engine(name: string, available: boolean, defaultModel: string, extra: R
 }
 
 async function renderSettings() {
-  render(<MemoryRouter><SettingsPage /></MemoryRouter>)
-  await screen.findByRole('switch', { name: 'Interrupt on new message' })
+  render(<MemoryRouter initialEntries={['/settings/engines']}><SettingsPage /></MemoryRouter>)
+  await screen.findByText('Engine Configuration')
 }
 
 /** The chain rows on one card, in the order they are rendered. */
