@@ -73,7 +73,7 @@ function useChildrenAsk(
   children: number,
   mode: string | undefined,
   send: { pick: (value: string, applyToChildren?: boolean) => Promise<boolean>; pickTarget: (choice: FallbackTargetChoice | null, applyToChildren?: boolean) => Promise<boolean> },
-  menu: { close: () => void; reopen: () => void; restoreFocus: () => void },
+  menu: { close: () => void; reopen: () => void },
 ) {
   const [ask, setAsk] = useState<Asked | null>(null)
   const take = (asked: Asked) => { menu.close(); setAsk(asked); return true }
@@ -87,10 +87,24 @@ function useChildrenAsk(
   return {
     ask,
     answer,
-    cancel: () => { setAsk(null); menu.restoreFocus() },
+    cancel: () => setAsk(null),
     askMode: (value: string) => children > 0 && value !== mode && take({ kind: 'mode', value }),
     askTarget: (choice: FallbackTargetChoice | null) => children > 0 && take({ kind: 'target', choice }),
   }
+}
+
+/**
+ * Where focus goes when the chip's surfaces close. The picker is a popover and the mode list a menu, each with its own
+ * trigger element: once the picker has gone, the mode list's trigger is the one to hand focus to (`focusChip`). The
+ * children question's dialog returns focus to where it was when it opened, which after the picker is nowhere, since
+ * the picker's trigger went with it: once the dialog has gone, answered or cancelled, focus left on the body goes to
+ * the chip (`afterAsk`), while a menu reopened to show a refusal keeps it.
+ */
+function useChipFocus() {
+  const frame = useRef<HTMLSpanElement>(null)
+  const focusChip = () => frame.current?.querySelector('button')?.focus()
+  const afterAsk = () => { if (!document.activeElement || document.activeElement === document.body) focusChip() }
+  return { frame, focusChip, afterAsk }
 }
 
 /**
@@ -106,18 +120,16 @@ export function FallbackModeChip({ sessionId, view, disabled, subscribe, save }:
   // The menu is the mode list, or the model picker the "Choose fallback model…" row opens in its place.
   const [open, setOpen] = useState(false)
   const [panel, setPanel] = useState<'mode' | 'pick'>('mode')
-  // The picker is a popover and the mode list a menu, each with its own trigger element: once the picker has gone,
-  // the mode list's trigger is the one to hand focus to.
-  const frame = useRef<HTMLSpanElement>(null)
-  const focusChip = () => setTimeout(() => frame.current?.querySelector('button')?.focus(), 0)
+  const { frame, focusChip, afterAsk } = useChipFocus()
+  const closeMenu = () => { setOpen(false); setPanel('mode') }
   const closeAll = () => {
     const hadPicker = panel === 'pick'
-    setOpen(false)
-    setPanel('mode')
-    if (hadPicker) focusChip()
+    closeMenu()
+    if (hadPicker) setTimeout(focusChip, 0)
   }
   // A target change closes the menu once the server has taken it; a refusal goes back to the list, which shows why.
-  const childAsk = useChildrenAsk(children, local?.mode, { pick, pickTarget }, { close: closeAll, restoreFocus: focusChip, reopen: () => { setPanel('mode'); setOpen(true) } })
+  // The question takes over from the menu quietly: focus belongs in the dialog until it closes.
+  const childAsk = useChildrenAsk(children, local?.mode, { pick, pickTarget }, { close: closeMenu, reopen: () => { setPanel('mode'); setOpen(true) } })
   const applyTarget = (choice: FallbackTargetChoice | null) => {
     if (childAsk.askTarget(choice)) return
     void pickTarget(choice).then((ok) => { if (ok) closeAll(); else setPanel('mode') })
@@ -144,7 +156,7 @@ export function FallbackModeChip({ sessionId, view, disabled, subscribe, save }:
       </DropdownMenu>
     )}
     </span>
-    {childAsk.ask && <FallbackChildrenDialog count={children} onChoose={childAsk.answer} onCancel={childAsk.cancel} />}
+    <FallbackChildrenDialog open={childAsk.ask !== null} count={children} onChoose={childAsk.answer} onCancel={childAsk.cancel} onExited={afterAsk} />
     </>
   )
 }

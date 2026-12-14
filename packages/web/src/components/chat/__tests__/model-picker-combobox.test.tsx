@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
@@ -153,16 +153,19 @@ describe('the model picker is a combobox with a listbox', () => {
   it('goes to the engine list and back, with focus in each panel', async () => {
     const original = window.matchMedia
     window.matchMedia = ((query: string) => ({ matches: query.includes('fine'), media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as unknown as typeof window.matchMedia
-    afterEach(() => { window.matchMedia = original })
-    renderPicker()
-    await open()
-    await userEvent.click(screen.getByRole('button', { name: /switch engine/i }))
-    const back = await screen.findByRole('button', { name: 'Back' })
-    await waitFor(() => expect(document.activeElement).toBe(back))
-    expect(screen.getByRole('button', { name: 'Codex' })).toBeTruthy()
-    await userEvent.click(back)
-    const field = await screen.findByRole('combobox', { name: 'Search models' })
-    await waitFor(() => expect(document.activeElement).toBe(field))
+    try {
+      renderPicker()
+      await open()
+      await userEvent.click(screen.getByRole('button', { name: /switch engine/i }))
+      const back = await screen.findByRole('button', { name: 'Back' })
+      await waitFor(() => expect(document.activeElement).toBe(back))
+      expect(screen.getByRole('button', { name: 'Codex' })).toBeTruthy()
+      await userEvent.click(back)
+      const field = await screen.findByRole('combobox', { name: 'Search models' })
+      await waitFor(() => expect(document.activeElement).toBe(field))
+    } finally {
+      window.matchMedia = original
+    }
   })
 
   it('does not put the cursor in the field on a touch screen, including after Back', async () => {
