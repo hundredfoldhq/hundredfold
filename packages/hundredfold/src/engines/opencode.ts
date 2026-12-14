@@ -99,6 +99,8 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
   /** `engines.opencode.disableFff`, read live so a hot reload applies to the next
    *  process. Absent means on. */
   private readDisableFff: () => boolean;
+  /** `engines.opencode.disableSubagents`, read live like {@link readDisableFff}. Absent means on. */
+  private readDisableSubagents: () => boolean;
   private readCommandTimeoutMs: () => number;
   /** The declared opencode accounts, read per turn (opencode-accounts.ts). */
   private readAccounts: OpencodeAccountsReader;
@@ -112,6 +114,7 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
     gatewayPort?: () => number;
     mode?: () => OpencodeMode;
     disableFff?: () => boolean;
+    disableSubagents?: () => boolean;
     /** `engines.opencode.commandTimeoutMs`, resolved, read per turn; absent or 0: no ceiling. */
     commandTimeoutMs?: () => number;
     /** The declared opencode accounts, staged as provider blocks; absent: none. */
@@ -124,6 +127,7 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
     this.readGatewayPort = opts.gatewayPort ?? (() => 0);
     this.readMode = opts.mode ?? (() => "run");
     this.readDisableFff = opts.disableFff ?? (() => true);
+    this.readDisableSubagents = opts.disableSubagents ?? (() => true);
     this.readCommandTimeoutMs = opts.commandTimeoutMs ?? (() => 0);
     this.readAccounts = opts.accounts ?? (() => undefined);
     this.readEffortLevels = opts.effortLevels ?? (() => () => []);
@@ -343,7 +347,7 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
     // with its facts.
     const commandTimeoutMs = this.readCommandTimeoutMs();
     const accounts = accountsRead ?? this.accountsFor(trackingId, opts.model);
-    const processOptions = { disableFff: this.readDisableFff(), ...(commandTimeoutMs > 0 ? { commandTimeoutMs } : {}), ...(accounts ? { accounts } : {}) };
+    const processOptions = { disableFff: this.readDisableFff(), disableSubagents: this.readDisableSubagents(), ...(commandTimeoutMs > 0 ? { commandTimeoutMs } : {}), ...(accounts ? { accounts } : {}) };
     if (!isRemoteTarget(opts)) {
       const api = opencodeApiOf(await localOpencodeVersion(resolveBin("opencode", opts.bin)));
       return await this.launch(localOpencodeLaunch(opts, trackingId, { api, ...processOptions }), trackingId, onStream);

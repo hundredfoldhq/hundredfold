@@ -95,13 +95,14 @@ export const REMOTE_ENV_DENY = ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", ...envNa
  * scrubs only a few exact `OPENCODE_*` names and leaves `OPENCODE_DISABLE_*`
  * alone for the operator.
  */
-export function opencodeProcessEnv(opts: OpencodeProcessOptions): Record<string, string> {
+export function opencodeProcessEnv(opts: OpencodeProcessOptions, inheritedConfigContent?: string): Record<string, string> {
   const scrubList = scrubListValue(opts.accounts?.scrub);
   return {
     // A self-upgrade between two turns of one session would swap the binary under
     // a conversation opencode is still holding in its own store.
     OPENCODE_DISABLE_AUTOUPDATE: "1",
     ...(opts.disableFff ? { OPENCODE_DISABLE_FFF: "1" } : {}),
+    ...(opts.disableSubagents ?? true ? { OPENCODE_CONFIG_CONTENT: withSubagentsDenied(inheritedConfigContent) } : {}),
     // Read by the command-timeout plugin staged with it (opencode-command-timeout.ts).
     ...(opts.commandTimeoutMs ? { [COMMAND_TIMEOUT_ENV]: String(opts.commandTimeoutMs) } : {}),
     // The account key variables, by name: the MCP launchers drop them from their servers' environment (mcp/scrub-list-env.ts).
@@ -109,9 +110,50 @@ export function opencodeProcessEnv(opts: OpencodeProcessOptions): Record<string,
   };
 }
 
+/**
+ * `OPENCODE_CONFIG_CONTENT` with opencode's subagent tool denied.
+ *
+ * The variable is opencode's inline config, the highest layer short of managed
+ * policy: it beats the operator's global config and a project `opencode.json`
+ * (verified on 2.0.32 with a project file that allows the tool), which the staged
+ * `OPENCODE_CONFIG` file does not. The tool is `subagent` on OpenCode 2 and `task`
+ * on 1.x; the `permission` map below names both, and each version reads the key it
+ * knows (2.0.32 reads either). An operator's own value is kept and added to: its
+ * `permission` entries stay (ours win for these two names), and an OpenCode 2
+ * `permissions` list gets a closing deny, because that list is ordered with the
+ * last rule winning and beats the `permission` map in the same layer. A value that
+ * is not a JSON object cannot be read by opencode either, so it is replaced.
+ *
+ * A remote process has no inherited value to read (its login environment is the
+ * remote user's), so there the value is Hundredfold's alone.
+ */
+export function withSubagentsDenied(inherited?: string): string {
+  const config = parseConfigObject(inherited);
+  const own = config.permission;
+  const base: Record<string, unknown> = typeof own === "string" ? { "*": own } : isPlainObject(own) ? { ...own } : {};
+  config.permission = { ...base, subagent: "deny", task: "deny" };
+  if (Array.isArray(config.permissions)) config.permissions = [...config.permissions, { action: "subagent", resource: "*", effect: "deny" }];
+  return JSON.stringify(config);
+}
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+
+/** The JSON object an inline config holds, copied; empty for anything opencode could not read as one. */
+function parseConfigObject(text: string | undefined): Record<string, unknown> {
+  if (!text) return {};
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return isPlainObject(parsed) ? { ...parsed } : {};
+  } catch {
+    return {};
+  }
+}
+
 /** What Hundredfold's own settings put on every opencode process. */
 export interface OpencodeProcessOptions {
   disableFff: boolean;
+  /** `engines.opencode.disableSubagents`: deny opencode's subagent tool (see {@link withSubagentsDenied}). Absent means on. */
+  disableSubagents?: boolean;
   /** `engines.opencode.commandTimeoutMs`, resolved; 0 or absent: no ceiling. */
   commandTimeoutMs?: number;
   /** The declared accounts: every account's key variable is taken out of the environment the process inherits ({@link OpencodeAccountStaging.scrub}), so it holds only the keys its caller adds back. */
@@ -129,20 +171,21 @@ export function cleanEnv(sessionId: string, opts: OpencodeProcessOptions): Recor
   const env = gatewayChildEnv(opts.accounts?.scrub);
   env.HUNDREDFOLD_SESSION_ID = sessionId;
   Object.assign(env, employeeSessionEnv(sessionId));
-  Object.assign(env, opencodeProcessEnv(opts));
+  Object.assign(env, opencodeProcessEnv(opts, env.OPENCODE_CONFIG_CONTENT));
   return env;
 }
 
 /** The environment for opencode runs that belong to no session: model discovery.
  *  `models` starts a private opencode server (always on 2.x with `--standalone`),
  *  so it needs the same scrubbing and Hundredfold-set variables as a turn, minus the
- *  session identity. `disableFff` is read from the config as the engine does. */
+ *  session identity. `disableFff` is read from the config as the engine does; it
+ *  runs no agent, so no subagent tool is denied. */
 export function opencodeDiscoveryEnv(config: HundredfoldConfig): Record<string, string> {
   // Discovery is no session's: it holds no account's key.
   const env = gatewayChildEnv(stagedOpencodeAccounts(config).map((account) => account.keyEnv!));
   // A gateway started inside a session carries that session's id; discovery is no session's.
   delete env.HUNDREDFOLD_SESSION_ID;
-  return Object.assign(env, opencodeProcessEnv({ disableFff: config.engines.opencode?.disableFff !== false }));
+  return Object.assign(env, opencodeProcessEnv({ disableFff: config.engines.opencode?.disableFff !== false, disableSubagents: false }));
 }
 
 /** What a binary of this API needs on its `run` argv: OpenCode 2's CLI starts

@@ -59,6 +59,21 @@ import { employeeSessionEnv } from "../sessions/employee-env.js";
 
 export type { PtyControlEvent } from "./pty-view-engine.js";
 
+/**
+ * Claude Code's own ways to spawn an agent no one else can see: the subagent
+ * tool (named `Task` until 2.1.x lists it as `Agent`; the flag takes either) and
+ * `Workflow`. Disallowing them is what `engines.claude.disableSubagents` does.
+ * An env var alone does not: `CLAUDE_CODE_DISABLE_WORKFLOWS` covers `Workflow`
+ * only, and `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` drops the built-in agent
+ * definitions but leaves the tool (verified on 2.1.346).
+ */
+export const CLAUDE_SUBAGENT_TOOLS = ["Agent", "Task", "Workflow"] as const;
+
+/** The tools every Hundredfold Claude session runs without, for `--disallowedTools`. */
+export function claudeDisallowedTools(disableSubagents: boolean): string[] {
+  return ["AskUserQuestion", "ExitPlanMode", ...(disableSubagents ? CLAUDE_SUBAGENT_TOOLS : [])];
+}
+
 interface InteractiveArgsOpts {
   prompt: string;
   settingsPath: string;
@@ -68,6 +83,8 @@ interface InteractiveArgsOpts {
   mcpConfigPath?: string;
   cliFlags?: string[];
   attachments?: string[];
+  /** `engines.claude.disableSubagents`. Absent means on. */
+  disableSubagents?: boolean;
   /** Gateway system prompt (persona/org context) + main-agent sentinel, passed via
    *  the CLI `--append-system-prompt` flag. The settings-file `appendSystemPrompt`
    *  KEY is ignored by claude CLI ≥2.1.x, so this flag is the only path that
@@ -530,7 +547,7 @@ export function buildInteractiveArgs(o: InteractiveArgsOpts): string[] {
   if (o.effortLevel && o.effortLevel !== "default") args.push("--effort", o.effortLevel);
   if (o.model) args.push("--model", o.model);
   args.push("--dangerously-skip-permissions");
-  args.push("--disallowedTools", "AskUserQuestion", "ExitPlanMode");
+  args.push("--disallowedTools", ...claudeDisallowedTools(o.disableSubagents ?? true));
   args.push("--settings", o.settingsPath);
   if (o.appendSystemPrompt) args.push("--append-system-prompt", o.appendSystemPrompt);
   if (o.cliFlags?.length) args.push(...o.cliFlags);
@@ -1851,6 +1868,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
   private readGatewayPort: () => number;
   /** `engines.claude.thinkingSummaries`, read live: whether a local session asks Claude Code for readable thinking, which the chat shows. */
   private readThinkingSummaries: () => boolean;
+  /** `engines.claude.disableSubagents`, read live on every spawn. Absent means on. */
+  private readDisableSubagents: () => boolean;
 
   constructor(
     private lifecycle: PtyLifecycleManager,
@@ -1860,12 +1879,14 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       remote?: () => RemoteExecutionConfig | undefined;
       gatewayPort?: () => number;
       thinkingSummaries?: () => boolean;
+      disableSubagents?: () => boolean;
     } = {},
   ) {
     this.autoApproveSafetyPrompts = opts.autoApproveSafetyPrompts ?? true;
     this.readRemoteConfig = opts.remote ?? (() => undefined);
     this.readGatewayPort = opts.gatewayPort ?? (() => 0);
     this.readThinkingSummaries = opts.thinkingSummaries ?? (() => true);
+    this.readDisableSubagents = opts.disableSubagents ?? (() => true);
     this.streams = new PtyStreamManager("PTY", (id) => this.lifecycle.getWarm(id) !== undefined);
     // Purge per-PTY bookkeeping whenever the session's PTY is released (kill,
     // LRU eviction, sweep reap, cold respawn) so these maps don't grow forever
@@ -3389,6 +3410,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       model: opts.model,
       effortLevel: opts.effortLevel,
       cliFlags: opts.cliFlags,
+      disableSubagents: this.readDisableSubagents(),
       appendSystemPrompt: opts.systemPrompt
         ? `${opts.systemPrompt}\n\n${MAIN_AGENT_SENTINEL}`
         : MAIN_AGENT_SENTINEL,
@@ -3455,6 +3477,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       effortLevel: opts.effortLevel,
       mcpConfigPath: opts.mcpConfigPath,
       cliFlags: opts.cliFlags,
+      disableSubagents: this.readDisableSubagents(),
       attachments: opts.attachments,
       // Persona/org context + main-agent sentinel via the CLI flag (the settings-file
       // appendSystemPrompt KEY is ignored by claude ≥2.1.x). The sentinel lets the SSE
@@ -3517,7 +3540,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       const args: string[] = [
         "--chrome",
         "--dangerously-skip-permissions",
-        "--disallowedTools", "AskUserQuestion", "ExitPlanMode",
+        "--disallowedTools", ...claudeDisallowedTools(this.readDisableSubagents()),
         "--settings", settings,
       ];
       if (opts.engineSessionId) args.unshift("--resume", opts.engineSessionId);

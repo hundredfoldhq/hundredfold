@@ -3,14 +3,14 @@ import { useQuery } from "@tanstack/react-query"
 import { ChevronLeft, ChevronRight } from "@/components/ui/icon"
 import {
   api,
-  type DepartmentSummaryWire,
   type Employee,
   type WorkItemDetailWire,
   type WorkItemLabelWire,
 } from "@/lib/api"
 import { priorityLabel } from "@/lib/todos"
 import { EmployeeAvatar } from "@/components/ui/employee-avatar"
-import { RailPriorityBars } from "../task-page/rail-rows"
+import { DepartmentPrefix, RailPriorityBars, departmentTitleOf } from "../task-page/rail-rows"
+import type { DepartmentRowWire } from "@/lib/department-api"
 import { MemberName } from "../attribution"
 import type { CreatorKeeps, MemberCreator } from "@/hooks/use-member-creator-keeps"
 import { PickerNote, PickerRow } from "./picker-shell"
@@ -306,7 +306,7 @@ export function DepartmentPickerContent({
   sheet,
   onDone,
   memberCreator,
-}: PickerContentProps & { departments: DepartmentSummaryWire[]; commit: (department: string | null) => void }) {
+}: PickerContentProps & { departments: DepartmentRowWire[]; commit: (department: string | null) => void }) {
   const current = detail.workItem.department
   return (
     <>
@@ -315,15 +315,8 @@ export function DepartmentPickerContent({
         <PickerRow
           key={dept.slug}
           sheet={sheet}
-          glyph={
-            <span
-              className="w-5 flex-none text-center text-[11px] text-[var(--text-quaternary)]"
-              style={{ fontFamily: "var(--font-code)", letterSpacing: ".04em" }}
-            >
-              {dept.prefix}
-            </span>
-          }
-          label={dept.slug.charAt(0).toUpperCase() + dept.slug.slice(1)}
+          glyph={<DepartmentPrefix prefix={dept.prefix} minWidth="min-w-5" testId={`department-prefix-${dept.slug}`} />}
+          label={departmentTitleOf(dept, dept.slug)}
           checked={current === dept.slug}
           onSelect={() => {
             if (current !== dept.slug) commit(dept.slug)

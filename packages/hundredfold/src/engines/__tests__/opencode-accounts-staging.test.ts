@@ -274,6 +274,15 @@ describe("a real local server", { timeout: 30_000 }, () => {
   });
 });
 
+describe("serverFingerprint — the subagent setting", () => {
+  const spec: OpencodeServerSpec = { cwd: "/work" };
+
+  it("keeps the fingerprint a server had before the setting when the subagent tool is denied, and replaces a server when it is allowed", () => {
+    expect(serverFingerprint(spec, undefined, false)).toBe(serverFingerprint(spec));
+    expect(serverFingerprint(spec, undefined, true)).not.toBe(serverFingerprint(spec));
+  });
+});
+
 describe("serverFingerprint", () => {
   const spec: OpencodeServerSpec = { cwd: "/work/a", bin: FAKE };
 

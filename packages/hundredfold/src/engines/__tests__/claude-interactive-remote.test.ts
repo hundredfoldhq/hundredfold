@@ -231,6 +231,32 @@ describe("InteractiveClaudeEngine — remote branch", () => {
       expect(cmd).not.toContain(CLAUDE_SETTINGS_DIR);
     });
 
+    // The remote command quotes every argv element on its own, so the deny list
+    // reads as consecutive quoted words after the flag.
+    const DENY_BASE = "'--disallowedTools' 'AskUserQuestion' 'ExitPlanMode'";
+
+    it("denies the engine's built-in subagent tools on the remote claude by default", async () => {
+      await startRemoteTurn();
+      const cmd = remoteCommandOf(hoisted.spawns[0].args);
+      expect(cmd).toContain(`${DENY_BASE} 'Agent' 'Task' 'Workflow'`);
+    });
+
+    it("leaves the subagent tools alone on the remote claude when the setting is off", async () => {
+      lifecycle.killAll();
+      const hookRegistry = { register: () => {}, unregister: () => {} } as any;
+      engine = new InteractiveClaudeEngine(lifecycle, hookRegistry, {
+        remote: () => REMOTE_CONFIG,
+        gatewayPort: () => 8722,
+        disableSubagents: () => false,
+      });
+      await startRemoteTurn();
+      const cmd = remoteCommandOf(hoisted.spawns[0].args);
+      expect(cmd).toContain(DENY_BASE);
+      for (const tool of ["Agent", "Task", "Workflow"]) {
+        expect(cmd, tool).not.toContain(`'${tool}'`);
+      }
+    });
+
     it("passes the REMOTE staged --mcp-config path, not the gateway's", async () => {
       await startRemoteTurn({ resolvedMcp: { mcpServers: { hundredfold: { command: "node", args: ["server.js"] } } } });
       const cmd = remoteCommandOf(hoisted.spawns[0].args);
