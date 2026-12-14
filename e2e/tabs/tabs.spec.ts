@@ -203,11 +203,26 @@ test('a Notes pane behind the focused chat takes a new note into its own tab, le
   await context.close()
 })
 
-test('Notes stacks folders, list and note in a pane too narrow for its three columns', async ({ browser }) => {
+test('Notes stacks folders, list and note in a pane too narrow for its three columns, and a note still reads there', async ({ browser, request }) => {
+  const title = `Narrow note ${Date.now()}`
+  const body = 'Readable in a pane too narrow for three columns.'
+  const created = await request.post('/api/notes', {
+    headers: { authorization: `Bearer ${gatewayToken()}` },
+    data: { title, body, path: `e2e-narrow-${Date.now()}.md` },
+  })
+  expect(created.ok()).toBe(true)
+
   const { context, page } = await openTwoPanes(browser, { second: () => ['app:notes'], share: 0.4 })
   const notesPane = page.locator('[data-page-in-tab]:visible')
   await expect(notesPane.getByRole('heading', { name: 'Folders' })).toBeVisible()
   await expect(notesPane.locator('[data-notes-columns]')).toHaveCount(0)
   await page.screenshot({ path: artifactPath('07-notes-narrow-pane.png') })
+
+  // Drill in: folders, then the list, then the note, whose body reads inside the pane.
+  await notesPane.getByRole('button', { name: 'All Notes' }).first().click()
+  await notesPane.getByRole('button', { name: new RegExp(title) }).click()
+  await expect(notesPane.getByLabel('Edit note body')).toContainText(body)
+  await expect(notesPane.getByRole('button', { name: 'Back to All Notes' })).toBeVisible()
+  await page.screenshot({ path: artifactPath('11-notes-narrow-pane-note.png') })
   await context.close()
 })
