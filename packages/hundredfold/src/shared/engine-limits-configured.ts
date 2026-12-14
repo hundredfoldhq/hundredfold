@@ -67,7 +67,7 @@ const REMOTE_ONLY_REASON = "Not installed on the gateway. It runs on a remote ho
 /** The Limits response with only the shown engines, their logins and their
  *  accounts. `?engine=<name>` bypasses this: asking for one engine by name is an
  *  explicit request, not the dashboard's set. */
-export function scopeEngineLimitsToConfigured(
+export function scopeEngineLimitsToShown(
   response: EngineLimitsResponse,
   config: HundredfoldConfig,
   employees: Iterable<Employee>,

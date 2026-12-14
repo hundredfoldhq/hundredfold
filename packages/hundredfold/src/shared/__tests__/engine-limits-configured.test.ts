@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   configuredEngineNames,
-  scopeEngineLimitsToConfigured,
+  scopeEngineLimitsToShown,
   shownEngineNames,
 } from "../engine-limits-configured.js";
 import type { Employee, EngineLimitsResponse, HundredfoldConfig } from "../types.js";
@@ -106,7 +106,7 @@ describe("shownEngineNames", () => {
   it("takes a declared opencode account whose key is set as a sign-in", () => {
     const account = response(["opencode"], { opencode: ["opencode:extra"] });
     Object.assign(account.accounts!.opencode![0]!, { keySet: true });
-    const scoped = scopeEngineLimitsToConfigured(account, blocks, [], EVERY);
+    const scoped = scopeEngineLimitsToShown(account, blocks, [], EVERY);
     expect(Object.keys(scoped.engines)).toEqual(["opencode"]);
   });
 
@@ -123,18 +123,18 @@ describe("shownEngineNames", () => {
   });
 });
 
-describe("scopeEngineLimitsToConfigured", () => {
+describe("scopeEngineLimitsToShown", () => {
   it("says an engine only a remote host has is not on the gateway, and drops the gateway's Claude accounts", () => {
     const body = response(["claude"], { claude: ["claude", "claude:remote"] });
     body.engines.claude = { ...body.engines.claude!, available: false, status: "unavailable", unsupportedReason: "Claude CLI is not installed." };
     body.accounts!.claude![1]!.location = { kind: "remote", host: "buildbox" };
-    const scoped = scopeEngineLimitsToConfigured(body, config({}), [], new Set(["claude"]));
+    const scoped = scopeEngineLimitsToShown(body, config({}), [], new Set(["claude"]));
     expect(scoped.engines.claude!.unsupportedReason).toMatch(/Not installed on the gateway/);
     expect(scoped.accounts!.claude!.map((account) => account.account)).toEqual(["claude:remote"]);
   });
 
   it("keeps exactly the configured engines and their accounts", () => {
-    const scoped = scopeEngineLimitsToConfigured(
+    const scoped = scopeEngineLimitsToShown(
       response(["claude", "codex", "grok", "musecode"], { claude: ["claude", "claude:ab12cd34"], grok: ["grok"] }),
       config({ codex: {} }),
       inUse("codex"),
@@ -147,13 +147,13 @@ describe("scopeEngineLimitsToConfigured", () => {
   });
 
   it("leaves a response with no accounts block free of one", () => {
-    const scoped = scopeEngineLimitsToConfigured(response(["claude", "grok"]), config({}), [], EVERY);
+    const scoped = scopeEngineLimitsToShown(response(["claude", "grok"]), config({}), [], EVERY);
     expect(Object.keys(scoped.engines)).toEqual(["claude"]);
     expect(scoped.accounts).toBeUndefined();
   });
 
   it("drops an accounts block whose every engine was filtered out", () => {
-    const scoped = scopeEngineLimitsToConfigured(
+    const scoped = scopeEngineLimitsToShown(
       response(["claude", "grok"], { grok: ["grok", "grok:ab12cd34"] }),
       config({}),
       [],

@@ -11,7 +11,7 @@ import { fallbackEngines } from "./engine-limits-configured.js";
 import { engineAvailable, engineBinaries, engineSupportsRemote, isKnownEngine, REMOTE_ENGINE_NAMES } from "./models.js";
 import { readEngineHealth, type EngineHealthReading } from "./engine-health.js";
 import { DEFAULT_CLAUDE_ACCOUNT } from "./engine-account.js";
-import { rosterClaudeAccounts, rosterEmployees, type ClaudeAccountInfo } from "./engine-limits-accounts.js";
+import { rosterClaudeAccounts, rosterEmployees, type ClaudeAccountInfo, type RemoteReadOptions } from "./engine-limits-accounts.js";
 import { opencodeDatabasePath } from "./opencode-subscription.js";
 import { isRemoteTarget, sshDestination } from "./remote-target.js";
 import type { Employee, HundredfoldConfig } from "./types.js";
@@ -57,6 +57,8 @@ export interface EngineLogin {
   expiresAt?: string;
   /** ISO. When this reading was taken. */
   checkedAt: string;
+  /** Set by the gateway's limits feed when this row is not current: fixed copy saying why. */
+  outOfDate?: string;
   /** One plain sentence: what the reading says, and for an unknown, why. */
   detail: string;
   /** How to renew it, phrased for the host it must run on. */
@@ -384,7 +386,7 @@ export interface RemoteLoginFacts {
 }
 
 /** Reads the remote hosts' logins; registered at boot because the shared layer cannot reach ssh. */
-export type RemoteLoginReader = (request: RemoteLoginRequest) => Promise<RemoteLoginFacts | "pending" | undefined>;
+export type RemoteLoginReader = (request: RemoteLoginRequest, opts?: RemoteReadOptions) => Promise<RemoteLoginFacts | "pending" | undefined>;
 
 let remoteReader: RemoteLoginReader | undefined;
 
@@ -433,6 +435,8 @@ export interface CollectEngineLoginsOptions {
   employees?: Employee[];
   claudeAccounts?: ClaudeAccountInfo[];
   env?: NodeJS.ProcessEnv;
+  /** How remote hosts are read; see {@link RemoteReadOptions}. */
+  remoteRead?: RemoteReadOptions;
 }
 
 interface Collection {
@@ -455,16 +459,11 @@ function remoteFactsOf(c: Collection, destination: string): RemoteLoginFacts | u
   return facts === "pending" ? undefined : facts;
 }
 
-/** What the host has installed, as it says now or said last; undefined when it has never said. */
-function installedOn(c: Collection, destination: string): readonly string[] | undefined {
-  return remoteFactsOf(c, destination)?.installed ?? lastAnswers.get(destination)?.installed;
-}
-
 /** Whether the host has the engine. A host that has never said counts as having what employees run there. An engine
  *  with no remote support counts only where an employee there is set to it: nothing else reaches it on that host. */
-function hostHas(c: Collection, host: RemoteHost, engine: string): boolean {
+function hostHas(host: RemoteHost, engine: string): boolean {
   if (!engineSupportsRemote(engine) && !host.runs.has(engine)) return false;
-  return installedOn(c, host.destination)?.includes(engine) ?? host.runs.has(engine);
+  return lastAnswers.get(host.destination)?.installed?.includes(engine) ?? host.runs.has(engine);
 }
 
 /** The sign-in the host's last answer showed, kept for the reading where it gives none. */
@@ -484,7 +483,7 @@ export function enginesOnRemoteHosts(config: HundredfoldConfig, employees: Itera
 
 /** The hosts whose login of `engine` is listed: those that have it and either run it or are the only place it is. */
 function loginHosts(c: Collection, engine: string): RemoteHost[] {
-  return c.hosts.filter((host) => hostHas(c, host, engine) && (host.runs.has(engine) || !c.onGateway(engine)));
+  return c.hosts.filter((host) => hostHas(host, engine) && (host.runs.has(engine) || !c.onGateway(engine)));
 }
 
 /** Why a host's login was not read: still being read for the first time, or no answer. */
@@ -531,11 +530,11 @@ function remoteRequests(c: Pick<Collection, "claudeAccounts" | "hosts" | "onGate
   });
 }
 
-async function readRemoteHosts(requests: RemoteLoginRequest[]): Promise<Collection["remote"]> {
+async function readRemoteHosts(requests: RemoteLoginRequest[], opts?: RemoteReadOptions): Promise<Collection["remote"]> {
   const facts: Collection["remote"] = new Map();
   await Promise.all(requests.map(async (request) => {
     try {
-      facts.set(request.destination, remoteReader ? await remoteReader(request) : undefined);
+      facts.set(request.destination, remoteReader ? await remoteReader(request, opts) : undefined);
     } catch {
       facts.set(request.destination, undefined);
     }
@@ -554,7 +553,7 @@ async function claudeLogins(c: Collection): Promise<EngineLogin[]> {
   const present = c.claudeAccounts.filter((info) => {
     if (!info.remote || info.location.kind !== "remote") return c.onGateway("claude");
     const destination = info.remote.destination;
-    return c.hosts.some((host) => host.destination === destination && hostHas(c, host, "claude"));
+    return c.hosts.some((host) => host.destination === destination && hostHas(host, "claude"));
   });
   return Promise.all(present.map(async (info) => {
     if (info.remote && info.location.kind === "remote") {
@@ -610,12 +609,6 @@ function otherLogins(c: Collection, engine: string): EngineLogin[] {
   return [...local, ...remote];
 }
 
-/** The logins of the engines named, and which of those engines are installed on the gateway or a remote host. */
-export interface EngineLoginReading {
-  logins: EngineLogin[];
-  installed: Set<string>;
-}
-
 /** Kept per field: a reading that did not ask about an engine's login leaves what was known of it. */
 function rememberAnswers(remote: Collection["remote"]): void {
   for (const [destination, facts] of remote) {
@@ -632,10 +625,10 @@ async function collectionFor(config: HundredfoldConfig, engines: readonly string
   const claudeAccounts = engines.includes("claude") ? (options.claudeAccounts ?? rosterClaudeAccounts(config)) : [];
   const partial = {
     config, employees, claudeAccounts,
-    onGateway: options.onGateway ?? ((engine: string) => isKnownEngine(engine) && engineAvailable(config, engine)),
+    onGateway: options.onGateway ?? ((engine: string) => installedOnGateway(config, engine)),
     hosts: remoteHostsOf(config, employees, claudeAccounts),
   };
-  const remote = await readRemoteHosts(remoteRequests(partial, engines));
+  const remote = await readRemoteHosts(remoteRequests(partial, engines), options.remoteRead);
   rememberAnswers(remote);
   return { now, env: options.env ?? env, health: options.health ?? readEngineHealth(now), local: hostName(), ...partial, remote };
 }
@@ -646,21 +639,30 @@ async function collectionFor(config: HundredfoldConfig, engines: readonly string
  * has no login. Never throws; a login that cannot be read is `unknown`, with
  * the reason.
  */
-export async function readEngineLogins(
-  config: HundredfoldConfig, engines: readonly string[], options: CollectEngineLoginsOptions = {}, env: NodeJS.ProcessEnv = process.env,
-): Promise<EngineLoginReading> {
-  const c = await collectionFor(config, engines, options, env);
-  const perEngine = await Promise.all(engines.map((engine) => loginsOf(c, engine)));
-  return {
-    logins: perEngine.flat(),
-    installed: new Set(engines.filter((engine) => c.onGateway(engine) || c.hosts.some((host) => hostHas(c, host, engine)))),
-  };
-}
-
 export async function collectEngineLogins(
   config: HundredfoldConfig, engines: readonly string[], options: CollectEngineLoginsOptions = {}, env: NodeJS.ProcessEnv = process.env,
 ): Promise<EngineLogin[]> {
-  return (await readEngineLogins(config, engines, options, env)).logins;
+  const c = await collectionFor(config, engines, options, env);
+  const perEngine = await Promise.all(engines.map((engine) => loginsOf(c, engine)));
+  return perEngine.flat();
+}
+
+/** Whether an engine's CLI is installed on this machine. */
+function installedOnGateway(config: HundredfoldConfig, engine: string): boolean {
+  return isKnownEngine(engine) && engineAvailable(config, engine);
+}
+
+/**
+ * Which of `engines` are installed on the gateway or a remote host employees run
+ * on. Asks no host: each is what it last answered, and one that never has counts
+ * as having what employees run there.
+ */
+export function installedEngineNames(
+  config: HundredfoldConfig, engines: readonly string[], employees: readonly Employee[], claudeAccounts: ClaudeAccountInfo[],
+  onGateway: (engine: string) => boolean = (engine) => installedOnGateway(config, engine),
+): Set<string> {
+  const hosts = remoteHostsOf(config, [...employees], claudeAccounts);
+  return new Set(engines.filter((engine) => onGateway(engine) || hosts.some((host) => hostHas(host, engine))));
 }
 
 async function loginsOf(c: Collection, engine: string): Promise<EngineLogin[]> {

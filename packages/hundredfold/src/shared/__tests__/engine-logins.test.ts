@@ -28,7 +28,7 @@ import {
   isLoginRefusal,
   loginOutageScope,
   opencodeFactsFromAuthJson,
-  readEngineLogins,
+  installedEngineNames,
   registerRemoteLoginReader,
   UNREACHABLE,
   type EngineLogin,
@@ -286,10 +286,14 @@ describe("collectEngineLogins: engines whose login is not read", () => {
   });
 });
 
-describe("readEngineLogins: where an engine is installed", () => {
+describe("where an engine is installed", () => {
   const remote = (engine: string, extra: Partial<Employee> = {}) => ({ name: "r", department: "d", rank: "senior", engine, persona: "", remoteHost: "buildbox", remoteUser: "dev", ...extra }) as Employee;
+  const both = async (from: HundredfoldConfig, engines: string[], options: Parameters<typeof collectEngineLogins>[2] & { employees: Employee[]; onGateway: (engine: string) => boolean }) => {
+    const logins = await collectEngineLogins(from, engines, options);
+    return { logins, installed: installedEngineNames(from, engines, options.employees, options.claudeAccounts ?? [], options.onGateway) };
+  };
   const read = (engines: string[], employees: Employee[], onGateway: string[]) =>
-    readEngineLogins(config, engines, { now: NOW, employees, env: env(), onGateway: (engine) => onGateway.includes(engine) });
+    both(config, engines, { now: NOW, employees, env: env(), onGateway: (engine) => onGateway.includes(engine) });
   const answers = (installed: string[]) => registerRemoteLoginReader(async () => ({ claude: {}, installed }));
   const keys = (logins: EngineLogin[]) => logins.map((login) => login.key);
 
@@ -340,22 +344,22 @@ describe("readEngineLogins: where an engine is installed", () => {
     const info: ClaudeAccountInfo = { key: "claude:r", label: "dev@buildbox", location: { kind: "remote", host: "buildbox" }, profile: null, remote: { destination: "dev@buildbox" }, employees: ["r"] };
     const options = { now: NOW, employees: [remote("claude")], claudeAccounts: [DEFAULT_ACCOUNT, info], env: env() };
     answers([]);
-    expect(keys((await readEngineLogins(config, ["claude"], { ...options, onGateway: () => true })).logins)).toEqual(["claude"]);
+    expect(keys(await collectEngineLogins(config, ["claude"], { ...options, onGateway: () => true }))).toEqual(["claude"]);
     answers(["claude"]);
-    expect(keys((await readEngineLogins(config, ["claude"], { ...options, onGateway: () => false })).logins)).toEqual(["claude:r"]);
+    expect(keys(await collectEngineLogins(config, ["claude"], { ...options, onGateway: () => false }))).toEqual(["claude:r"]);
   });
 
   it("a chain link with no remote support is never counted on a remote host", async () => {
     const chained = { engines: { default: "claude", claude: { fallback: ["codex"] } } } as unknown as HundredfoldConfig;
     const options = { now: NOW, employees: [remote("claude")], env: env(), onGateway: () => false };
     registerRemoteLoginReader(async () => ({ claude: {}, installed: ["claude", "codex"], codex: { found: true, mode: "chatgpt", tokens: {} } }));
-    let reading = await readEngineLogins(chained, ["codex"], options);
-    expect(reading.logins).toEqual([]);
-    expect(reading.installed.has("codex")).toBe(false);
+    let found = await both(chained, ["codex"], options);
+    expect(found.logins).toEqual([]);
+    expect(found.installed.has("codex")).toBe(false);
     registerRemoteLoginReader(async () => undefined);
-    reading = await readEngineLogins(chained, ["codex"], options);
-    expect(reading.logins).toEqual([]);
-    expect(reading.installed.has("codex")).toBe(false);
+    found = await both(chained, ["codex"], options);
+    expect(found.logins).toEqual([]);
+    expect(found.installed.has("codex")).toBe(false);
   });
 
   it("a host that stops answering keeps the sign-in it last showed", async () => {
@@ -383,7 +387,7 @@ describe("readEngineLogins: where an engine is installed", () => {
 
   it("marks a login signed in only where something shows a sign-in", async () => {
     const signedIn = async (engine: string, extra: NodeJS.ProcessEnv = {}) =>
-      (await readEngineLogins(config, [engine], { now: NOW, employees: [], env: { ...env(), ...extra }, claudeAccounts: [DEFAULT_ACCOUNT] })).logins[0]!.signedIn ?? false;
+      (await collectEngineLogins(config, [engine], { now: NOW, employees: [], env: { ...env(), ...extra }, claudeAccounts: [DEFAULT_ACCOUNT] }))[0]!.signedIn ?? false;
     for (const engine of ["claude", "codex", "opencode", "grok", "hermes"]) expect([engine, await signedIn(engine)]).toEqual([engine, false]);
     expect(await signedIn("grok", { XAI_API_KEY: "k" })).toBe(true);
     fs.mkdirSync(path.join(dir, "codex"), { recursive: true });

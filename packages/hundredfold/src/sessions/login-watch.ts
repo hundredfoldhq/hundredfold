@@ -22,10 +22,11 @@ import {
 } from "../shared/claude-auth-outage.js";
 import {
   claudeOutageScope,
+  collectEngineLogins,
+  installedEngineNames,
   isLoginRefusal,
   localCodexFingerprint,
   loginOutageScope,
-  readEngineLogins,
   remoteLoginKey,
   type EngineLogin,
 } from "../shared/engine-logins.js";
@@ -184,10 +185,11 @@ export async function checkEngineLogins(config: HundredfoldConfig = loadConfig()
     const engines = [...configuredEngineNames(config, employees)];
     const claudeAccounts = engines.includes("claude") ? rosterClaudeAccounts(config) : [];
     const claudeScopes: ClaudeScopes = new Map(claudeAccounts.map((account) => [account.key, claudeOutageScope(account)]));
-    const reading = await readEngineLogins(config, engines, { now, employees, claudeAccounts });
+    const read = await collectEngineLogins(config, engines, { now, employees, claudeAccounts });
     // Only an engine that is installed, and in use or signed in: no one is warned about a login nothing reads.
-    const shown = shownEngineNames(config, employees, reading);
-    const logins = reading.logins.filter((login) => shown.has(login.engine));
+    const installed = installedEngineNames(config, engines, employees, claudeAccounts);
+    const shown = shownEngineNames(config, employees, { installed, logins: read });
+    const logins = read.filter((login) => shown.has(login.engine));
     for (const login of logins) {
       try {
         considerLogin(login, now, claudeScopes);
