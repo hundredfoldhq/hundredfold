@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ReactNode } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { CHAT_SESSION_DND_MIME, clearChatSessionDrag } from '../../chat-session-dnd'
 import { PANE_TAB_DND_MIME, clearPaneTabDrag, insertionIndexForPointer, reorderTarget } from '../pane-tab-dnd'
@@ -215,14 +216,106 @@ describe('PaneTabStrip', () => {
     outside.remove()
   })
 
-  it('owes nothing after Shift+Tab: the control after the tabs is not where the user went', () => {
-    const menu = <button type="button">Layout</button>
-    const first = setup({ activeId: 'a', focused: true, layoutMenu: menu })
-    fireEvent.keyDown(first.tab('a'), { key: 'ArrowRight' })
-    fireEvent.keyDown(first.tab('b'), { key: 'Tab', shiftKey: true })
-    first.unmount()
-    render(<PaneTabStrip groupId="g1" tabs={TABS} activeId="b" focused layoutMenu={menu} onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onMoveIn={vi.fn()} />)
-    expect(document.activeElement).toBe(document.body)
+  describe('Shift+Tab right after an arrow', () => {
+    // Controls of the page before the strip, in the order they are added; the strip is drawn after them.
+    let page: HTMLElement
+    beforeEach(() => { page = document.createElement('div'); document.body.prepend(page) })
+    afterEach(() => page.remove())
+    const control = (tag = 'button', attrs: Record<string, string> = {}) => {
+      const node = document.createElement(tag)
+      Object.entries(attrs).forEach(([name, value]) => node.setAttribute(name, value))
+      page.append(node)
+      return node
+    }
+    const redraw = (menu?: ReactNode) => render(<PaneTabStrip groupId="g1" tabs={TABS} activeId="b" focused layoutMenu={menu} onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onMoveIn={vi.fn()} />)
+    /** The strip took ArrowRight and went; the page body has the focus. */
+    const arrowThenGone = (props: Partial<PaneTabStripProps> = {}) => {
+      const first = setup({ activeId: 'a', focused: true, ...props })
+      fireEvent.keyDown(first.tab('a'), { key: 'ArrowRight' })
+      first.unmount()
+      expect(document.activeElement).toBe(document.body)
+    }
+
+    // The old strip's tab stops still name the old active tab, so the browser's own move would land on it, and the
+    // strip drawn after the arrow destroys it.
+    it('goes at once to the control before the tab list when the old strip is still there, not to its own tab', () => {
+      control()
+      const near = control()
+      const first = setup({ activeId: 'a', focused: true })
+      fireEvent.keyDown(first.tab('a'), { key: 'ArrowRight' })
+      expect(document.activeElement).toBe(first.tab('b'))
+      expect(fireEvent.keyDown(first.tab('b'), { key: 'Tab', shiftKey: true })).toBe(false)
+      expect(document.activeElement).toBe(near)
+      first.unmount()
+      redraw()
+      expect(document.activeElement).toBe(near)
+    })
+
+    it('goes on to the control before the tab list of the strip drawn after it when the one it first reached went with the old strip', () => {
+      const kept = control()
+      const first = setup({ activeId: 'a', focused: true })
+      const own = document.createElement('button')
+      first.container.prepend(own)
+      fireEvent.keyDown(first.tab('a'), { key: 'ArrowRight' })
+      fireEvent.keyDown(first.tab('b'), { key: 'Tab', shiftKey: true })
+      expect(document.activeElement).toBe(own)
+      first.unmount()
+      own.remove()
+      expect(document.activeElement).toBe(document.body)
+      redraw()
+      expect(document.activeElement).toBe(kept)
+    })
+
+    it('lands on the control just before the tab list, and holds the browser\'s own move back', () => {
+      control()
+      const near = control()
+      const menu = <button type="button">Layout</button>
+      arrowThenGone({ layoutMenu: menu })
+      expect(fireEvent.keyDown(document.body, { key: 'Tab', shiftKey: true })).toBe(false)
+      const { container } = redraw(menu)
+      expect(document.activeElement).toBe(near)
+      expect(document.activeElement).not.toBe(within(container).getByRole('button', { name: 'Layout' }))
+    })
+
+    it('goes past controls that cannot take the keyboard, and is not drawn to the ones after the tab list', () => {
+      const reachable = control()
+      control('button', { disabled: '' })
+      control('button', { 'aria-hidden': 'true' })
+      control('div', { tabindex: '-1' })
+      control('button', { hidden: '' })
+      arrowThenGone()
+      fireEvent.keyDown(document.body, { key: 'Tab', shiftKey: true })
+      redraw()
+      const after = document.createElement('button')
+      document.body.append(after)
+      expect(document.activeElement).toBe(reachable)
+      after.remove()
+    })
+
+    it('keeps the focus on the shown tab when nothing comes before the list, never on the body', () => {
+      arrowThenGone()
+      fireEvent.keyDown(document.body, { key: 'Tab', shiftKey: true })
+      const { container } = redraw()
+      expect(document.activeElement).toBe(container.querySelector('[data-pane-tab-id="b"]'))
+    })
+
+    it('is paid once: a second Tab in the gap is the browser\'s to move', () => {
+      control()
+      arrowThenGone()
+      expect(fireEvent.keyDown(document.body, { key: 'Tab', shiftKey: true })).toBe(false)
+      expect(fireEvent.keyDown(document.body, { key: 'Tab', shiftKey: true })).toBe(true)
+      redraw()
+      expect(document.activeElement).toBe(document.body)
+    })
+
+    it('is owed to nobody after a pointer press', () => {
+      control()
+      arrowThenGone()
+      fireEvent.keyDown(document.body, { key: 'Tab', shiftKey: true })
+      fireEvent.pointerDown(document.body)
+      redraw()
+      expect(document.activeElement).toBe(document.body)
+    })
   })
 
   it('owes nothing after a second Tab: the user is on their own', () => {
