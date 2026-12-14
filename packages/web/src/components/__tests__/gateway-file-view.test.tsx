@@ -47,6 +47,99 @@ function expectNoFramedContent(container: HTMLElement) {
   for (const tag of ['iframe', 'object', 'embed', 'script', 'frame']) expect(container.querySelector(tag), tag).toBeNull()
 }
 
+/** The picture inside the viewer zooms the way the lightbox it replaced did: pinch, ctrl-wheel, keys, double-click. */
+describe('the gateway file viewer zooms a picture', () => {
+  async function picture() {
+    respond = () => served('png', 'image/png')
+    render(<GatewayFileView file={file('shot.png')} embedded />)
+    const image = (await screen.findByTestId('gateway-file-image')) as HTMLImageElement
+    image.setPointerCapture = () => { throw new DOMException('Synthetic pointer') }
+    return image
+  }
+
+  it('fits the picture to start with', async () => {
+    expect((await picture()).dataset.zoom).toBe('1')
+  })
+
+  it('pinches between fit and 4x as two pointers move apart and together', async () => {
+    const image = await picture()
+    fireEvent.pointerDown(image, { pointerId: 1, clientX: 0, clientY: 0 })
+    fireEvent.pointerDown(image, { pointerId: 2, clientX: 100, clientY: 0 })
+    fireEvent.pointerMove(image, { pointerId: 2, clientX: 200, clientY: 0 })
+    expect(Number(image.dataset.zoom)).toBeGreaterThan(1)
+    fireEvent.pointerMove(image, { pointerId: 2, clientX: 1000, clientY: 0 })
+    expect(image.dataset.zoom).toBe('4')
+    fireEvent.pointerMove(image, { pointerId: 2, clientX: 50, clientY: 0 })
+    expect(image.dataset.zoom).toBe('1')
+  })
+
+  it('zooms on ctrl-wheel and keeps the browser from zooming the page; a plain wheel still scrolls', async () => {
+    const image = await picture()
+    const plain = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -120, clientX: 10, clientY: 10 })
+    fireEvent(image, plain)
+    expect(image.dataset.zoom).toBe('1')
+    expect(plain.defaultPrevented).toBe(false)
+    const pinch = new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -120, clientX: 10, clientY: 10 })
+    fireEvent(image, pinch)
+    expect(Number(image.dataset.zoom)).toBeGreaterThan(1)
+    expect(pinch.defaultPrevented).toBe(true)
+  })
+
+  it('zooms with + and -, and 0 puts it back, while the viewer has focus', async () => {
+    const image = await picture()
+    const stage = screen.getByTestId('gateway-file-image-stage')
+    stage.focus()
+    fireEvent.keyDown(stage, { key: '+' })
+    expect(image.dataset.zoom).toBe('1.5')
+    fireEvent.keyDown(stage, { key: '=' })
+    expect(image.dataset.zoom).toBe('2')
+    fireEvent.keyDown(stage, { key: '-' })
+    expect(image.dataset.zoom).toBe('1.5')
+    fireEvent.keyDown(stage, { key: '0' })
+    expect(image.dataset.zoom).toBe('1')
+  })
+
+  it('leaves keys typed elsewhere alone: a tab beside a chat must not zoom on the composer\'s "-"', async () => {
+    const image = await picture()
+    const elsewhere = document.createElement('textarea')
+    document.body.append(elsewhere)
+    elsewhere.focus()
+    fireEvent.keyDown(elsewhere, { key: '+' })
+    fireEvent.keyDown(window, { key: '+' })
+    expect(image.dataset.zoom).toBe('1')
+    elsewhere.remove()
+  })
+
+  it('toggles 2x on double-click, and pans by dragging once zoomed', async () => {
+    const image = await picture()
+    fireEvent.doubleClick(image)
+    expect(image.dataset.zoom).toBe('2')
+    fireEvent.pointerDown(image, { pointerId: 1, clientX: 20, clientY: 30 })
+    fireEvent.pointerMove(image, { pointerId: 1, clientX: 45, clientY: 65 })
+    fireEvent.pointerUp(image, { pointerId: 1, clientX: 45, clientY: 65 })
+    expect(image.style.transform).toBe('translate(25px, 35px) scale(2)')
+    fireEvent.doubleClick(image)
+    expect(image.dataset.zoom).toBe('1')
+    expect(image.style.transform).toBe('translate(0px, 0px) scale(1)')
+  })
+
+  it('snaps a drag at fit back to centre: there is nothing to pan to', async () => {
+    const image = await picture()
+    fireEvent.pointerDown(image, { pointerId: 1, clientX: 20, clientY: 30 })
+    fireEvent.pointerMove(image, { pointerId: 1, clientX: 120, clientY: 30 })
+    fireEvent.pointerUp(image, { pointerId: 1, clientX: 120, clientY: 30 })
+    expect(image.style.transform).toBe('translate(0px, 0px) scale(1)')
+  })
+
+  it('offers a zoom control for a reader with no pinch or keyboard', async () => {
+    const image = await picture()
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    expect(image.dataset.zoom).toBe('2')
+    fireEvent.click(screen.getByRole('button', { name: 'Reset zoom' }))
+    expect(image.dataset.zoom).toBe('1')
+  })
+})
+
 describe('the gateway file viewer', () => {
   it('shows a picture in an <img> served by its own address, with its name, and offers Save', async () => {
     respond = () => served('png', 'image/png')

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react"
-import { ArrowLeft, Download } from "@/components/ui/icon"
+import { ArrowLeft, Download, ZoomIn } from "@/components/ui/icon"
 import { MarkdownView, SyntaxHighlighter, oneDark, oneLight } from "@/components/markdown-view"
 import { VideoPlayer } from "@/components/ui/video-player"
 import { fileIcon } from "@/components/chat/file-attachment"
@@ -9,6 +9,7 @@ import { gatewayFileLanguage } from "@/lib/gateway-file-kind"
 import { probeGatewayFile, type GatewayFileProbe } from "@/lib/gateway-file-probe"
 import { canSaveFiles, saveGatewayFile, type SaveOutcome } from "@/lib/save-gateway-file"
 import { useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
+import { useZoomPan } from "@/lib/use-zoom-pan"
 import { useTheme } from "@/routes/providers"
 
 /**
@@ -85,24 +86,49 @@ function Notice({ children, testId = "gateway-file-error" }: { children: ReactNo
   )
 }
 
+/**
+ * A picture, fitted to the viewer, that zooms the way the lightbox it replaced did (lib/use-zoom-pan.ts): pinch,
+ * ctrl-wheel, double-click, the zoom control, and + / - / 0 while the viewer has focus. Keys are heard only here, never
+ * on the window: the viewer is often a tab beside a chat, and a "-" typed into its composer is not a zoom.
+ */
 function ImageBody({ file }: { file: GatewayFileRef }) {
   const media = useGatewayMediaSrc(file.url)
   const [broken, setBroken] = useState(false)
-  const [actualSize, setActualSize] = useState(false)
+  const zoomPan = useZoomPan({ keys: "element" })
+  const { zoom, dragging, toggleZoom, reset } = zoomPan
+  useEffect(() => reset(), [file.url, reset])
   if (broken || media.failed) return <Notice>{file.name} could not be loaded.</Notice>
   if (!media.src) return <p className="m-auto text-[length:var(--text-body)] text-[var(--text-tertiary)]">Loading image…</p>
   // Always an <img>, never a document: an SVG here cannot run script.
   return (
-    <div className="flex min-h-0 flex-1 overflow-auto">
+    <div
+      {...zoomPan.keyProps}
+      data-testid="gateway-file-image-stage"
+      aria-label={`${file.name}, zoom with + and -`}
+      className="focus-outline relative flex min-h-0 flex-1 items-center justify-center overflow-hidden outline-none"
+    >
       <img
+        ref={zoomPan.imageRef}
+        {...zoomPan.imageProps}
         data-testid="gateway-file-image"
         src={media.src}
         alt={file.name}
         decoding="async"
         onError={() => setBroken(true)}
-        onClick={() => setActualSize((current) => !current)}
-        className={`m-auto block select-none p-3 ${actualSize ? "max-h-none max-w-none cursor-zoom-out" : "max-h-full max-w-full cursor-zoom-in object-contain"}`}
+        className={`block max-h-full max-w-full select-none object-contain p-3 ${
+          zoom > 1 ? (dragging ? "cursor-grabbing" : "cursor-grab") : "cursor-zoom-in"
+        } ${dragging ? "" : "transition-transform duration-150 ease-out"}`}
       />
+      <button
+        type="button"
+        data-testid="gateway-file-zoom"
+        aria-label={zoom === 1 ? "Zoom in" : "Reset zoom"}
+        title={zoom === 1 ? "Zoom in" : "Reset zoom"}
+        onClick={toggleZoom}
+        className={`${ICON_BUTTON} absolute bottom-[max(12px,env(safe-area-inset-bottom))] right-3 bg-[var(--material-thick-opaque)] shadow-[var(--shadow-overlay)]`}
+      >
+        <ZoomIn size={16} aria-hidden />
+      </button>
     </div>
   )
 }

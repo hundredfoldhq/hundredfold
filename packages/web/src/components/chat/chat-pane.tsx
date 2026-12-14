@@ -803,7 +803,6 @@ export function ChatPane({
         </div>
       ) : null}
       </div>
-      {subagentView.node}
     </div>
   )
 }

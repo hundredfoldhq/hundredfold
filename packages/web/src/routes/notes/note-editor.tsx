@@ -279,7 +279,7 @@ export function NoteEditor({
             variant="ghost"
             aria-label={`Back to ${backLabel}`}
             onClick={onBack}
-            className="-ml-1 shrink-0 gap-0.5 px-1 text-[length:var(--text-body)] text-[var(--accent)] lg:hidden"
+            className="-ml-1 shrink-0 gap-0.5 px-1 text-[length:var(--text-body)] text-[var(--accent)]"
           >
             <ChevronLeft size={24} aria-hidden />
             <span className="max-w-[38vw] truncate">{backLabel}</span>

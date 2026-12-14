@@ -55,15 +55,6 @@ vi.mock("@/lib/api", async (importOriginal) => {
   }
 })
 
-// The pop-up carries a whole board of its own; what the card menu owes is which Todo it opens it for, and what happens on close.
-vi.mock("../board/sub-board-dialog-lazy", () => ({
-  LazySubBoardDialog: ({ rootId, onClose, closeOnOpenTodo }: { rootId: string; onClose: () => void; closeOnOpenTodo?: boolean }) => (
-    <div data-testid="sub-board-dialog" data-root={rootId} data-close-on-open={String(closeOnOpenTodo)}>
-      <button type="button" onClick={onClose}>Close pop-up</button>
-    </div>
-  ),
-  preloadSubBoardDialog: () => {},
-}))
 
 const sprintApi = vi.hoisted(() => ({ listSprints: vi.fn(), setWorkItemSprint: vi.fn() }))
 vi.mock("@/lib/sprint-api", async (importOriginal) => {
@@ -130,6 +121,7 @@ function renderBoard() {
         <Routes>
           <Route path="/todos/b/:board" element={<TodoBoardPage />} />
           <Route path="/todos/:todoId" element={<TaskProbe />} />
+          <Route path="/" element={<span data-testid="chat-route" />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -438,7 +430,7 @@ describe("right-clicking a card on the board", () => {
   })
 
   describe("View as board", () => {
-    it("is a row of the menu for a Todo that has sub-Todos, and opens the pop-up for that Todo", async () => {
+    it("is a row of the menu for a Todo that has sub-Todos, and asks the chat route for that Todo's board tab", async () => {
       withSubTodos("TSK-3")
       renderBoard()
       const card = await screen.findByTestId("board-card-TSK-3")
@@ -451,13 +443,13 @@ describe("right-clicking a card on the board", () => {
 
       fireEvent.click(menu.getByTestId("board-card-view-board"))
 
-      const dialog = await screen.findByTestId("sub-board-dialog")
-      expect(dialog.getAttribute("data-root")).toBe("TSK-3")
-      expect(screen.queryByTestId("board-card-menu")).toBeNull()
-      // The board stays where it was; the pop-up is not a page.
-      expect(screen.getByTestId("location").getAttribute("data-where")).toBe("/todos/b/platform")
+      // The routed board has no layout round it: the one-shot address opens the tab there, and it is never a pop-up.
+      await waitFor(() => expect(screen.getByTestId("location").getAttribute("data-where")).toBe("/?open=todo-board:TSK-3"))
+      expect(screen.queryByRole("dialog")).toBeNull()
       expect(screen.queryByTestId("task-probe")).toBeNull()
-      expect(dialog.getAttribute("data-close-on-open")).toBe("false")
+      // A push: Back returns to the board.
+      fireEvent.click(screen.getByTestId("history-back"))
+      await waitFor(() => expect(screen.getByTestId("location").getAttribute("data-where")).toBe("/todos/b/platform"))
     })
 
     it("is not a row for a Todo with no sub-Todos", async () => {
@@ -472,41 +464,19 @@ describe("right-clicking a card on the board", () => {
       expect(screen.queryByText("View as board")).toBeNull()
     })
 
-    it("opens from the keyboard, and closing it puts focus back on the card", async () => {
+    it("opens from the keyboard the same way", async () => {
       withSubTodos("TSK-3")
       renderBoard()
       const card = await screen.findByTestId("board-card-TSK-3")
       await waitFor(() => expect(screen.getByTestId("board-rollup-TSK-3")).toBeTruthy())
       card.focus()
       fireEvent.keyDown(card, { key: "F10", shiftKey: true })
-      const menu = await menuOf()
-      fireEvent.click(menu.getByTestId("board-card-view-board"))
-      await screen.findByTestId("sub-board-dialog")
-      ;(document.activeElement as HTMLElement | null)?.blur()
-
-      fireEvent.click(screen.getByText("Close pop-up"))
-
-      await waitFor(() => expect(screen.getByTestId("location").getAttribute("data-where")).toBe("/todos/b/platform"))
-      await waitFor(() => expect(screen.queryByTestId("sub-board-dialog")).toBeNull())
-      await waitFor(() => expect(document.activeElement).toBe(card))
-    })
-
-    it("closes on the browser's Back and opens again on Forward, as the Todo page's pop-up does", async () => {
-      withSubTodos("TSK-3")
-      renderBoard()
-      const card = await screen.findByTestId("board-card-TSK-3")
-      await waitFor(() => expect(screen.getByTestId("board-rollup-TSK-3")).toBeTruthy())
-      rightClick(card)
       fireEvent.click((await menuOf()).getByTestId("board-card-view-board"))
-      await screen.findByTestId("sub-board-dialog")
-
-      fireEvent.click(screen.getByTestId("history-back"))
-      await waitFor(() => expect(screen.queryByTestId("sub-board-dialog")).toBeNull())
-      expect(screen.getByTestId("board-card-TSK-3")).toBeTruthy()
-      expect(screen.getByTestId("location").getAttribute("data-where")).toBe("/todos/b/platform")
+      await waitFor(() => expect(screen.getByTestId("location").getAttribute("data-where")).toBe("/?open=todo-board:TSK-3"))
+      expect(screen.queryByRole("dialog")).toBeNull()
     })
 
-    it("is not in the phone's Move to… menu for a Todo without sub-Todos, and is for one with", async () => {
+    it("is not in the phone's Move to… menu for a Todo without sub-Todos, and is for one with: never a full-screen dialog", async () => {
       setViewport(true)
       withSubTodos("TSK-3")
       renderBoard()
@@ -519,7 +489,8 @@ describe("right-clicking a card on the board", () => {
 
       await openMoveMenu("TSK-3")
       fireEvent.click(await screen.findByTestId("board-view-board-TSK-3"))
-      expect((await screen.findByTestId("sub-board-dialog")).getAttribute("data-root")).toBe("TSK-3")
+      await waitFor(() => expect(screen.getByTestId("location").getAttribute("data-where")).toBe("/?open=todo-board:TSK-3"))
+      expect(screen.queryByRole("dialog")).toBeNull()
     })
 
     it("is not offered to a board member, even for a Todo with sub-Todos", async () => {

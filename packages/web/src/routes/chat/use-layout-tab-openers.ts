@@ -42,8 +42,9 @@ export function useViewTabOpener(openView: SplitWorkingSet['openView']): OpenVie
 }
 
 /**
- * A sub-agent's conversation opened as a tab beside the chat that launched it (on a phone, the tab in front). False
- * with no chat on screen to open it beside, which has the caller show it in a sheet over the chat.
+ * A sub-agent's conversation opened as a tab beside the chat that launched it (on a phone, the tab in front), or in a
+ * pane of its own. Always true: the layout's opener holds one asked for before the stored layout has loaded and opens it
+ * once it has (layout/use-subagent-tab-opener.ts), so a sub-agent never opens anywhere but a tab.
  */
 export function useSubagentTabOpener(openSubagent: SplitWorkingSet['openSubagent']): OpenSubagent {
   return useCallback((subagent) => openSubagent(subagent.sessionId, subagent), [openSubagent])

@@ -2,6 +2,7 @@ import type { ChatWorkingSet } from '../working-set'
 import { isChatTabId, isDocTabId, isTodoBoardTabId, isTodosTabId, newChatTabId, parseNewChatTabId } from './tab-kind'
 import { evictionVictim, isStandaloneTab, normalizeGroup, pinnedAfterReplace, pinnedFirst } from './pinned-order'
 import { isAppTabId } from '@/components/shell/tabs/registry'
+import { isSubagentTabId } from './subagent-tab'
 
 /**
  * The editor-group layout: a tree of row/column splits whose leaves are groups, each holding an
@@ -426,8 +427,13 @@ export function openDocTab(layout: SplitLayout, ownerSessionId: string | null, d
   const base = ownerSessionId && groupOfSession(layout, ownerSessionId) ? showTab(layout, ownerSessionId) : layout
   const owner = focusedGroup(base) ?? groupsOf(base).at(-1)
   if (owner) return placeTab(base, owner.id, docTabId)
-  // The Todos board, a Todo's sub-board and an app page need no chat to sit beside: they open a pane of their own.
-  return isTodosTabId(docTabId) || isTodoBoardTabId(docTabId) || isAppTabId(docTabId) ? appendGroup(layout, docTabId) : layout
+  return opensAlone(docTabId) ? appendGroup(layout, docTabId) : layout
+}
+
+/** The tabs that need no chat to sit beside, and open a pane of their own with none on screen: the Todos board, a Todo's
+ *  sub-board, an app page, and a sub-agent's conversation, which has nowhere else to open (use-subagent-tab-opener.ts). */
+function opensAlone(docTabId: string): boolean {
+  return isTodosTabId(docTabId) || isTodoBoardTabId(docTabId) || isAppTabId(docTabId) || isSubagentTabId(docTabId)
 }
 
 /**

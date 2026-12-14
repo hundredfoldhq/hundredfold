@@ -1,14 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ChevronLeft, ChevronRight, Download, ExternalLink, X, ZoomIn } from "@/components/ui/icon"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
-import {
-  MIN_ZOOM,
-  clampZoom,
-  midpoint,
-  panAroundPoint,
-  pointDistance,
-  type Point,
-} from "@/lib/zoom-pan"
+import { useZoomPan } from "@/lib/use-zoom-pan"
 import { newTabHref, useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
 import { useOpenGatewayFile } from "@/components/chat/file-open-context"
 import { SaveLink } from "@/components/save-link"
@@ -20,20 +13,6 @@ export interface ImageLightboxItem {
   url: string
   name: string
 }
-
-type Gesture =
-  | { kind: "drag"; pointerId: number; start: Point; zoom: number; pan: Point }
-  | {
-      kind: "pinch"
-      pointerIds: [number, number]
-      startDistance: number
-      startMidpoint: Point
-      startZoom: number
-      startPan: Point
-      imageCenter: Point
-    }
-
-const SWIPE_THRESHOLD = 88
 
 export interface ImageLightboxProps {
   image: ImageLightboxItem
@@ -86,15 +65,18 @@ function LightboxDialog({
   downloadLabel,
   openInNewTabLabel,
 }: ImageLightboxProps) {
-  const [zoom, setZoom] = useState(1)
-  const [pan, setPan] = useState({ x: 0, y: 0 })
-  const [dragging, setDragging] = useState(false)
-  const imageRef = useRef<HTMLImageElement | null>(null)
-  const pointers = useRef(new Map<number, Point>())
-  const gesture = useRef<Gesture | null>(null)
   const pressedBackdrop = useRef(false)
   const media = useGatewayMediaSrc(image.url)
   const failureReported = useRef<string | null>(null)
+  const navigateRef = useRef<(direction: -1 | 1) => void>(() => {})
+  const zoomPan = useZoomPan({
+    keys: "window",
+    onSwipe: (swipe) => {
+      if (swipe === "down") onClose()
+      else navigateRef.current(swipe === "left" ? 1 : -1)
+    },
+  })
+  const { zoom, dragging, reset: resetView, toggleZoom } = zoomPan
 
   // A native fetch that fails is the same event as the picture failing to load.
   useEffect(() => {
@@ -103,85 +85,27 @@ function LightboxDialog({
     onError?.()
   }, [media.failed, image.url, onError])
 
-  const resetView = useCallback(() => {
-    setZoom(1)
-    setPan({ x: 0, y: 0 })
-    setDragging(false)
-    pointers.current.clear()
-    gesture.current = null
-  }, [])
-
   useEffect(() => resetView(), [image.id, resetView])
 
-  useEffect(() => {
-    if (zoom === 1) setPan({ x: 0, y: 0 })
-  }, [zoom])
-
   const navigate = useCallback((direction: -1 | 1) => {
+    resetView()
     if (gallery.length < 2) return
     const current = gallery.findIndex((candidate) => candidate.id === image.id)
     const next = (current + direction + gallery.length) % gallery.length
-    resetView()
     onNavigate(gallery[next])
   }, [gallery, image.id, onNavigate, resetView])
-
-  const adjustZoom = useCallback((delta: number) => {
-    setZoom((current) => clampZoom(current + delta))
-  }, [])
-
-  const toggleZoom = useCallback(() => {
-    setZoom((current) => current === 1 ? 2 : 1)
-  }, [])
+  navigateRef.current = navigate
 
   useEffect(() => {
+    if (gallery.length < 2) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "ArrowLeft" && gallery.length > 1) {
-        event.preventDefault()
-        navigate(-1)
-      } else if (event.key === "ArrowRight" && gallery.length > 1) {
-        event.preventDefault()
-        navigate(1)
-      } else if (event.key === "+" || event.key === "=") {
-        event.preventDefault()
-        adjustZoom(0.5)
-      } else if (event.key === "-" || event.key === "_") {
-        event.preventDefault()
-        adjustZoom(-0.5)
-      } else if (event.key === "0") {
-        event.preventDefault()
-        resetView()
-      }
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
+      event.preventDefault()
+      navigate(event.key === "ArrowLeft" ? -1 : 1)
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [adjustZoom, gallery.length, navigate, resetView])
-
-  useEffect(() => {
-    const element = imageRef.current
-    if (!element) return
-    const onWheel = (event: WheelEvent) => {
-      if (!event.ctrlKey) return
-      event.preventDefault()
-      const bounds = element.getBoundingClientRect()
-      const imageCenter = {
-        x: bounds.left + bounds.width / 2,
-        y: bounds.top + bounds.height / 2,
-      }
-      const point = { x: event.clientX, y: event.clientY }
-      const nextZoom = clampZoom(zoom * Math.exp(-event.deltaY * 0.002))
-      setPan(panAroundPoint({
-        startPan: pan,
-        startZoom: zoom,
-        nextZoom,
-        startPoint: point,
-        nextPoint: point,
-        imageCenter,
-      }))
-      setZoom(nextZoom)
-    }
-    element.addEventListener("wheel", onWheel, { passive: false })
-    return () => element.removeEventListener("wheel", onWheel)
-  }, [pan, zoom])
+  }, [gallery.length, navigate])
 
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
@@ -197,121 +121,16 @@ function LightboxDialog({
       >
         <DialogTitle className="sr-only">{image.name}</DialogTitle>
         <img
-          ref={imageRef}
+          ref={zoomPan.imageRef}
+          {...zoomPan.imageProps}
           data-testid="attachment-lightbox-image"
-          data-zoom={String(zoom)}
           src={media.src}
           alt={image.name}
           decoding="async"
-          draggable={false}
           onError={onError}
-          onDoubleClick={toggleZoom}
-          onPointerDown={(event) => {
-            const point = { x: event.clientX, y: event.clientY }
-            pointers.current.set(event.pointerId, point)
-            setDragging(true)
-            try {
-              event.currentTarget.setPointerCapture?.(event.pointerId)
-            } catch {
-              // Synthetic pointers have no browser capture target; their events still reach this image.
-            }
-
-            const activePointers = [...pointers.current.entries()]
-            if (activePointers.length >= 2) {
-              event.preventDefault()
-              const [[firstId, first], [secondId, second]] = activePointers
-              const bounds = event.currentTarget.getBoundingClientRect()
-              gesture.current = {
-                kind: "pinch",
-                pointerIds: [firstId, secondId],
-                startDistance: Math.max(1, pointDistance(first, second)),
-                startMidpoint: midpoint(first, second),
-                startZoom: zoom,
-                startPan: pan,
-                imageCenter: {
-                  x: bounds.left + bounds.width / 2,
-                  y: bounds.top + bounds.height / 2,
-                },
-              }
-            } else {
-              gesture.current = {
-                kind: "drag",
-                pointerId: event.pointerId,
-                start: point,
-                zoom,
-                pan,
-              }
-            }
-          }}
-          onPointerMove={(event) => {
-            if (!pointers.current.has(event.pointerId)) return
-            pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
-            const currentGesture = gesture.current
-            if (!currentGesture) return
-
-            if (currentGesture.kind === "pinch") {
-              const first = pointers.current.get(currentGesture.pointerIds[0])
-              const second = pointers.current.get(currentGesture.pointerIds[1])
-              if (!first || !second) return
-              const nextZoom = clampZoom(
-                currentGesture.startZoom * pointDistance(first, second) / currentGesture.startDistance,
-              )
-              setZoom(nextZoom)
-              setPan(panAroundPoint({
-                startPan: currentGesture.startPan,
-                startZoom: currentGesture.startZoom,
-                nextZoom,
-                startPoint: currentGesture.startMidpoint,
-                nextPoint: midpoint(first, second),
-                imageCenter: currentGesture.imageCenter,
-              }))
-              return
-            }
-
-            if (currentGesture.pointerId !== event.pointerId) return
-            setPan({
-              x: currentGesture.pan.x + event.clientX - currentGesture.start.x,
-              y: currentGesture.pan.y + event.clientY - currentGesture.start.y,
-            })
-          }}
-          onPointerUp={(event) => {
-            const currentGesture = gesture.current
-            if (currentGesture?.kind === "drag" && currentGesture.pointerId === event.pointerId) {
-              const deltaX = event.clientX - currentGesture.start.x
-              const deltaY = event.clientY - currentGesture.start.y
-              if (currentGesture.zoom === MIN_ZOOM) {
-                if (deltaY > SWIPE_THRESHOLD && Math.abs(deltaY) > Math.abs(deltaX)) {
-                  onClose()
-                } else if (Math.abs(deltaX) > SWIPE_THRESHOLD && Math.abs(deltaX) > Math.abs(deltaY)) {
-                  navigate(deltaX < 0 ? 1 : -1)
-                } else {
-                  setPan({ x: 0, y: 0 })
-                }
-              }
-            }
-
-            pointers.current.delete(event.pointerId)
-            gesture.current = null
-            setDragging(false)
-            try {
-              event.currentTarget.releasePointerCapture?.(event.pointerId)
-            } catch {
-              // Capture may already be gone after a synthetic gesture or interrupted touch.
-            }
-          }}
-          onPointerCancel={(event) => {
-            pointers.current.delete(event.pointerId)
-            gesture.current = null
-            setDragging(false)
-            if (zoom === MIN_ZOOM) setPan({ x: 0, y: 0 })
-          }}
           className={`block max-h-[calc(100dvh-112px)] w-auto max-w-[calc(100vw-24px)] select-none rounded-[var(--radius-lg)] bg-[var(--bg-secondary)] object-contain shadow-[var(--shadow-overlay)] sm:max-w-[calc(100vw-160px)] ${
             zoom > 1 ? (dragging ? "cursor-grabbing" : "cursor-grab") : "cursor-zoom-in"
           } ${dragging ? "" : "transition-transform duration-150 ease-out"}`}
-          style={{
-            transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-            touchAction: "none",
-          }}
         />
         {gallery.length > 1 && (
           <>
