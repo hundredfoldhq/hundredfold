@@ -360,7 +360,7 @@ export function FilterBar({
             onFocus={ownFilterTriggerFocus}
             className={`inline-flex min-h-11 flex-none items-center gap-2 rounded-[14px] px-3.5 text-[length:var(--text-subheadline)] font-medium transition-[background-color,color,transform] active:scale-[0.96] ${
               active > 0
-                ? "bg-[var(--accent-fill)] text-[var(--accent)]"
+                ? "bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)]"
                 : "bg-[var(--fill-tertiary)] text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)]"
             }`}
           >
@@ -378,7 +378,7 @@ export function FilterBar({
                 onFocus={ownFilterTriggerFocus}
                 className={`inline-flex min-h-11 flex-none items-center gap-2 rounded-[14px] px-3.5 text-[length:var(--text-subheadline)] font-medium transition-colors ${
                   active > 0
-                    ? "bg-[var(--accent-fill)] text-[var(--accent)]"
+                    ? "bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)]"
                     : "bg-[var(--fill-tertiary)] text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)]"
                 }`}
               >

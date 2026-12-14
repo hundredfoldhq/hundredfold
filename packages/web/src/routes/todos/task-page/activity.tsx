@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowUp, ChevronRight, FileText, Image as ImageIcon, Paperclip, Trash2, X } from "@/components/ui/icon"
+import { ArrowUp, FileText, Image as ImageIcon, Paperclip, Trash2, X } from "@/components/ui/icon"
 import {
   api,
   type Employee,
@@ -13,22 +13,21 @@ import { useCommentPicker } from "@/components/comment-picker"
 import { invalidateTodoComments, useAddTodoComment } from "../use-todo-comment"
 import { commentHeadRequest, mergeCommentPages } from "./comment-window"
 import { formatRelativeTime } from "../util"
-import { CommentAuthor, CommentAvatar, useViewer, withCreatorActor } from "../attribution"
+import { CommentAuthor, CommentAvatar } from "../attribution"
 import { AttachmentChips } from "./comment-attachments"
 import { CommentSessionLink } from "./session-ref"
-import { WhisperLine } from "./whisper"
-import { LegacyBlockedNote } from "./legacy-note"
 import { COMMENT_COLLAPSE_THRESHOLD, CommentBody } from "./comment-body"
 import { onComposerFocusRequest, takeComposerFocus } from "./composer-focus"
-import { buildFeed } from "./activity-feed"
-import { RunEndLine, RunStartLine } from "./runs"
+import { commentThreads } from "./activity-feed"
+import { useCommentDraft } from "./comment-draft"
 import { commentPowers } from "@/lib/todo-capabilities"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import { VisibleToCreatorHint, VisibleToMembersHint } from "../visibility-hint"
 import { useMember } from "@/hooks/use-principal"
 
-/* The merged activity feed keeps audit events quiet and comment voices
- * prominent. Long comments collapse independently to a clamped preview; the
+/* The Comments tab: every thread, oldest first, and the composer below them. (The file keeps
+ * its old name from when comments and history shared one feed; the history is
+ * history.tsx.) Long comments collapse independently to a clamped preview; the
  * preview renders the same Markdown as the expanded body so links stay
  * clickable while collapsed. The same multiline composer docks at the thread
  * edge on desktop and mobile. */
@@ -66,8 +65,9 @@ function CommentBlock({
 }) {
   const tombstoned = comment.deletedAt !== null
   const [expanded, setExpanded] = useState(false)
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState("")
+  // An edit in progress survives a switch to another tab and back (comment-draft.ts).
+  const [editing, setEditing] = useCommentDraft(`${workItemId}:edit:${comment.id}`, false)
+  const [draft, setDraft] = useCommentDraft(`${workItemId}:edit-text:${comment.id}`, "")
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const deleteRef = useRef<HTMLButtonElement>(null)
   const cancelDeleteRef = useRef<HTMLButtonElement>(null)
@@ -243,7 +243,7 @@ interface PendingFile {
   file: File
 }
 
-export function ActivitySection({
+export function CommentsSection({
   detail,
   byName,
   mobile,
@@ -293,16 +293,12 @@ export function ActivitySection({
     comment.repliedToId && comment.repliedToId !== comment.parentCommentId
       ? commentsById.get(comment.repliedToId)
       : undefined
-  const viewer = useViewer()
-  const blocks = useMemo(
-    () => buildFeed(withCreatorActor(detail.events, detail.workItem.createdBy, viewer), comments, detail.runs ?? []).reverse(),
-    [detail.events, detail.workItem.createdBy, comments, detail.runs, viewer],
-  )
+  const threads = useMemo(() => commentThreads(comments), [comments])
 
-  const [openFolds, setOpenFolds] = useState<Set<string>>(new Set())
-  const [draft, setDraft] = useState("")
-  const [replyTo, setReplyTo] = useState<WorkItemCommentWire | null>(null)
-  const [pending, setPending] = useState<PendingFile[]>([])
+  // Kept per Todo outside this tab, so a half-written comment survives a switch to another tab.
+  const [draft, setDraft] = useCommentDraft(`${id}:composer`, "")
+  const [replyTo, setReplyTo] = useCommentDraft<WorkItemCommentWire | null>(`${id}:reply-to`, null)
+  const [pending, setPending] = useCommentDraft<PendingFile[]>(`${id}:pending`, [])
   const fileRef = useRef<HTMLInputElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
 
@@ -342,14 +338,28 @@ export function ActivitySection({
   const submit = () => {
     const body = draft.trim()
     if (!body || send.isPending) return
-    send.mutate({ body, parentCommentId: replyTo?.id, files: pending.map((p) => p.file) }, {
-      onSuccess: () => {
-        setDraft("")
-        setReplyTo(null)
-        setPending([])
-      },
-      onError: (error) => announce(operatorSafeTodoError(error, "Couldn't post the comment")),
+    // Cleared as it goes and put back if the send fails. The answer can land after this tab has
+    // unmounted, where a per-call mutate callback never runs; the promise settles either way.
+    const sent = { draft, replyTo, pending }
+    setDraft("")
+    setReplyTo(null)
+    setPending([])
+    void send.mutateAsync({ body, parentCommentId: sent.replyTo?.id, files: sent.pending.map((p) => p.file) }).catch((error: unknown) => {
+      announce(operatorSafeTodoError(error, "Couldn't post the comment"))
+      restoreDraft(sent)
     })
+  }
+  /** A failed send's draft comes back, unless something new has been written since. */
+  const restoreDraft = (sent: { draft: string; replyTo: WorkItemCommentWire | null; pending: PendingFile[] }) => {
+    let restored = false
+    setDraft((current) => {
+      if (current.trim()) return current
+      restored = true
+      return sent.draft
+    })
+    if (!restored) return
+    setReplyTo(sent.replyTo)
+    setPending((current) => [...sent.pending, ...current])
   }
   // A move into Blocked asks for the composer, whether this thread mounts after the ask or was
   // already on screen; the textarea is absent for a reader who cannot comment, so the ask waits.
@@ -493,83 +503,38 @@ export function ActivitySection({
   )
 
   return (
-    <div data-testid="task-activity">
-      <div
-        className="mb-3 mt-8 text-[11px] font-semibold uppercase tracking-[.15em] text-[var(--text-secondary)]"
-        style={{ fontFamily: "var(--font-code)" }}
-      >
-        Activity
-      </div>
+    <div data-testid="task-comments" className="pt-2">
+      {threads.length === 0 && <p className="py-2 text-[13px] text-[var(--text-tertiary)]">No comments yet.</p>}
       <div>
-        {blocks.map((block) => {
-          if (block.kind === "comment") {
-            return (
-              <div key={`comment-${block.node.comment.id}`}>
-                <CommentBlock
-                  comment={block.node.comment}
-                  byName={byName}
-                  isDark={isDark}
-                  attachments={attachmentsByComment.get(block.node.comment.id) ?? []}
-                  workItemId={id}
-                  repliedTo={repliedToOf(block.node.comment)}
-                  onReply={caps.comment ? () => setReplyTo(block.node.comment) : undefined}
-                  {...commentActions(block.node.comment)}
-                />
-                {block.node.replies.map((replyComment) => (
-                  <CommentBlock
-                    key={replyComment.id}
-                    comment={replyComment}
-                    byName={byName}
-                    isDark={isDark}
-                    attachments={attachmentsByComment.get(replyComment.id) ?? []}
-                    workItemId={id}
-                    reply
-                    repliedTo={repliedToOf(replyComment)}
-                    // The gateway flattens this to the thread root and records the comment answered.
-                    onReply={caps.comment ? () => setReplyTo(replyComment) : undefined}
-                    {...commentActions(replyComment)}
-                  />
-                ))}
-              </div>
-            )
-          }
-          if (block.kind === "blocked-note") {
-            return <LegacyBlockedNote key={`blocked-note-${block.event.id}`} event={block.event} note={block.note} byName={byName} isDark={isDark} />
-          }
-          if (block.kind === "event") return <WhisperLine key={`event-${block.event.id}`} event={block.event} byName={byName} />
-          if (block.kind === "run-start") return <RunStartLine key={`run-start-${block.run.id}`} run={block.run} />
-          if (block.kind === "run-end") {
-            return <RunEndLine key={`run-end-${block.run.id}`} run={block.run} outcome={block.outcome} at={block.at} />
-          }
-          const foldId = block.events[0].id
-          const open = openFolds.has(foldId)
-          return (
-            <div key={`fold-${foldId}`}>
-              <button
-                type="button"
-                data-testid={`activity-fold-${foldId}`}
-                aria-expanded={open}
-                onClick={() =>
-                  setOpenFolds((current) => {
-                    const next = new Set(current)
-                    if (next.has(foldId)) next.delete(foldId)
-                    else next.add(foldId)
-                    return next
-                  })
-                }
-                className="focus-outline flex items-center py-1.5 text-[12.5px] font-medium text-[var(--text-quaternary)] outline-none hover:text-[var(--text-secondary)] max-[700px]:min-h-[34px]"
-              >
-                <ChevronRight
-                  size={11}
-                  aria-hidden
-                  className={`ml-0.5 mr-[16.5px] transition-transform duration-150 ${open ? "rotate-90" : ""}`}
-                />
-                {block.events.length} quiet updates
-              </button>
-              {open && block.events.slice().reverse().map((event) => <WhisperLine key={event.id} event={event} byName={byName} />)}
-            </div>
-          )
-        })}
+        {threads.map((node) => (
+          <div key={`comment-${node.comment.id}`}>
+            <CommentBlock
+              comment={node.comment}
+              byName={byName}
+              isDark={isDark}
+              attachments={attachmentsByComment.get(node.comment.id) ?? []}
+              workItemId={id}
+              repliedTo={repliedToOf(node.comment)}
+              onReply={caps.comment ? () => setReplyTo(node.comment) : undefined}
+              {...commentActions(node.comment)}
+            />
+            {node.replies.map((replyComment) => (
+              <CommentBlock
+                key={replyComment.id}
+                comment={replyComment}
+                byName={byName}
+                isDark={isDark}
+                attachments={attachmentsByComment.get(replyComment.id) ?? []}
+                workItemId={id}
+                reply
+                repliedTo={repliedToOf(replyComment)}
+                // The gateway flattens this to the thread root and records the comment answered.
+                onReply={caps.comment ? () => setReplyTo(replyComment) : undefined}
+                {...commentActions(replyComment)}
+              />
+            ))}
+          </div>
+        ))}
       </div>
 
       <input

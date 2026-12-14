@@ -49,11 +49,11 @@ export function GroupTarget({ group, index, fields, onChange }: {
   ]
   const title = kind === "opencode" ? "Balanced opencode group" : "Balanced group"
   return (
-    <div data-chain-group={kind} className="flex w-full min-w-0 flex-col gap-[var(--space-1)] py-[4px] @[560px]/chain:flex-1">
+    <div data-chain-group={kind} className="flex w-full min-w-0 flex-col gap-[var(--space-1)] py-[var(--space-1)] @[560px]/chain:flex-1">
       <span className="text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-primary)]">{title}</span>
-      <div role="group" aria-label={`Accounts of ${at}`} className="flex flex-wrap gap-x-[var(--space-3)] gap-y-[2px]">
+      <div role="group" aria-label={`Accounts of ${at}`} className="flex flex-wrap gap-x-[var(--space-3)] gap-y-[var(--space-1)]">
         {options.map((option) => (
-          <label key={key(option)} className="inline-flex min-h-[28px] cursor-pointer items-center gap-[6px] text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+          <label key={key(option)} className="inline-flex min-h-[28px] cursor-pointer items-center gap-[var(--space-2)] text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
             <input
               type="checkbox"
               checked={held.has(key(option))}

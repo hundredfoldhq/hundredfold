@@ -34,14 +34,19 @@ import { turnSpacerClass } from './turn-spacer'
 import { answerCaption, usePendingWork, type PendingWork } from './pending-work'
 import type { BackgroundActivity, DelegatedActivity } from '@/lib/api'
 import {
+  alignReadAnchor,
   applyTranscriptAnchor,
   captureVirtualAnchor,
   groupKey,
+  GROUP_KEY_ATTRIBUTE,
+  restoreReadAnchor,
   scrollTranscriptTo, takeTranscriptWriteTop,
   useTranscriptVirtualizer,
   VIRTUALIZE_THRESHOLD,
+  type ReadAnchor,
   type VirtualAnchor,
 } from './transcript-virtualizer'
+import type { OpenAnchor } from './transcript-open'
 import { OlderPageRow } from './older-page-row'
 import { useVirtualBlockOffset } from './virtual-block-offset'
 import { captureVisibleAnchor, OLDER_LOAD_THRESHOLD_PX, type ScrollAnchor } from '@/lib/scroll-anchor'
@@ -500,7 +505,7 @@ export function AssistantRowShell({ transcript, entering, children }: { transcri
 /* ── MessageActions — subtle copy/retry row under a message ─ */
 
 const ACTION_BTN =
-  'inline-flex h-[40px] w-[40px] md:h-[26px] md:w-[26px] items-center justify-center rounded-[7px] border-none bg-transparent text-[var(--text-quaternary)] transition-colors hover:bg-[var(--fill-tertiary)] hover:text-[var(--text-secondary)] cursor-pointer disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-[var(--text-quaternary)]'
+  'inline-flex h-[40px] w-[40px] md:h-[26px] md:w-[26px] items-center justify-center rounded-[var(--radius-sm)] border-none bg-transparent text-[var(--text-quaternary)] transition-colors hover:bg-[var(--fill-tertiary)] hover:text-[var(--text-secondary)] cursor-pointer disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-[var(--text-quaternary)]'
 const MESSAGE_ACTIONS_ROW = 'msg-actions mt-0.5 -ml-1 flex h-[40px] md:h-[26px] items-center gap-0.5'
 
 function MessageActions({ id, text, onRetry, retryDisabled }: { id: string; text: string; onRetry?: () => void; retryDisabled?: boolean }) {
@@ -840,6 +845,9 @@ interface ChatMessagesProps {
   emptyState?: React.ReactNode
   /** Where the reader left this transcript. Opens there rather than at the bottom. */
   initialScrollTop?: number
+  /** The same position as a row. A windowed transcript reopens at estimated heights, so it
+   *  restores by this; `initialScrollTop` is what an unwindowed one restores by. */
+  initialAnchor?: ReadAnchor
   /** Work the session left running after its latest turn ended; while any is
    *  pending, that turn's answer names it instead of reading as final. */
   backgroundActivity?: BackgroundActivity | null
@@ -913,6 +921,7 @@ export function ChatMessages({
   footer,
   emptyState,
   initialScrollTop,
+  initialAnchor,
   backgroundActivity = null,
   delegatedActivity = null,
   covered = false,
@@ -997,6 +1006,14 @@ export function ChatMessages({
     }
     return { followedMessageCount: count, followedMessageKey: key }
   }, [messages])
+  const openAnchor = useMemo<OpenAnchor | undefined>(() => (
+    virtualized && initialAnchor
+      ? {
+        restore: () => restoreReadAnchor(virtualizer, groupKeysRef.current, initialAnchor),
+        align: (node) => alignReadAnchor(node, virtualizer, groupKeysRef.current, initialAnchor),
+      }
+      : undefined
+  ), [virtualized, initialAnchor, virtualizer])
   const { containerRef, showJump, unreadCount, scrollToBottom } = useStickToBottom({
     streamingText,
     // Reasoning grows in place and says nothing new: it is never an unread message, and
@@ -1006,6 +1023,7 @@ export function ChatMessages({
     scrollToEnd: virtualized ? scrollToEnd : undefined,
     takeLastWriteTop: virtualized ? () => takeTranscriptWriteTop(virtualizer) : undefined,
     initialScrollTop,
+    initialAnchor: openAnchor,
     contentSize: virtualized ? () => virtualizer.getTotalSize() : undefined,
   })
   const setScrollContainerRef = useCallback((node: HTMLDivElement | null) => {
@@ -1227,6 +1245,7 @@ export function ChatMessages({
                   key={row.key}
                   ref={virtualizer.measureElement}
                   data-index={row.index}
+                  {...{ [GROUP_KEY_ATTRIBUTE]: String(row.key) }}
                   // `row.start` counts from the scrollport's top now that
                   // `scrollMargin` is declared, and the block is already there.
                   style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${row.start - virtualBlockOffset}px)` }}
@@ -1299,7 +1318,7 @@ export function ChatMessages({
           display: inline-block;
           width: 0.5em;
           height: 1em;
-          margin-left: 1px;
+          margin-left: 2px;
           vertical-align: text-bottom;
           background: currentColor;
           border-radius: 1px;

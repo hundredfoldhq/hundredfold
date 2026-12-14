@@ -13,6 +13,7 @@ import type { DepartmentScopeWire } from "@/lib/department-api"
 import { nodeTypes } from "@/components/org/employee-node"
 import { edgeTypes } from "@/components/org/org-route-edge"
 import { computeOrgLayout } from "@/components/org/layout/use-layouted-elements"
+import { useTheme } from "@/routes/providers"
 
 interface OrgMapProps {
   employees: Employee[]
@@ -63,8 +64,14 @@ export function OrgMap({ employees, hierarchy, selectedName, onNodeClick, scopes
     [employees, onNodeClick, onDepartmentClick],
   )
 
+  // React Flow marks its root with a colour-mode class, and HeroUI's palette keys on the same `.light` and
+  // `.dark` classes: left at its default ("light") it turns every Hero surface inside the map light in the
+  // dark theme. It follows the app's own theme instead ("system" resolves the same way in both).
+  const { theme } = useTheme()
+
   return (
     <ReactFlow
+      colorMode={theme}
       nodes={nodes}
       edges={edges}
       onNodesChange={onNodesChange}
@@ -79,10 +86,11 @@ export function OrgMap({ employees, hierarchy, selectedName, onNodeClick, scopes
       maxZoom={2}
       proOptions={{ hideAttribution: true }}
     >
-      {/* Low-noise chrome: fit + zoom only, no lock/interactive toggle. */}
+      {/* Low-noise chrome: fit + zoom only, no lock/interactive toggle. It floats over the map, so it is
+          an overlay; React Flow's own stylesheet is unlayered, hence the important utilities. */}
       <Controls
         position="bottom-left"
-        className="glass-tint"
+        className="overflow-hidden rounded-[var(--radius-md)]! border-0! bg-overlay! shadow-overlay!"
         showInteractive={false}
         style={{ left: 16, bottom: 16 }}
       />

@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemDetailWire, WorkItemFullWire, WorkItemTreeNodeWire } from "@/lib/api"
 import TaskPage from "../task-page/task-page"
+import { openTaskTab } from "./fixtures/task-wire"
 
 /* Attachment references are first-class run data, so a blocked
  * reason that carries `attachment:<todo>:<id>:<mime>` has to read as the file
@@ -126,10 +127,11 @@ beforeEach(() => {
   })
 })
 
-describe("a legacy blocked reason in the task page thread", () => {
+describe("a legacy blocked reason in the task page history", () => {
   it("shows an attachment ref in the blocked reason as a thumbnail, not a token", async () => {
     getWorkItem.mockResolvedValue(blockedDetail("Ship this? attachment:TSK-12:wia_ab12cd34ef56:image/png"))
     renderTask()
+    await openTaskTab("Activity")
 
     const banner = await screen.findByTestId("activity-blocked-note-e1")
     expect(banner.textContent).toContain("Ship this?")
@@ -140,6 +142,7 @@ describe("a legacy blocked reason in the task page thread", () => {
   it("shows a non-image ref in the blocked reason as a named file row", async () => {
     getWorkItem.mockResolvedValue(blockedDetail("Sign off? attachment:TSK-12:wia_00112233aabb:application/pdf"))
     renderTask()
+    await openTaskTab("Activity")
 
     const banner = await screen.findByTestId("activity-blocked-note-e1")
     expect(within(banner).getByTestId("attachment-ref-file-wia_00112233aabb").textContent).toContain("PDF")

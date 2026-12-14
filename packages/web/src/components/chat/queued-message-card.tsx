@@ -5,9 +5,9 @@ import { MessageMedia } from './message-media'
 import { SessionQueueContext, type QueuedMessage } from './use-session-queue'
 
 /* A message the operator has sent that is still waiting its turn. It sits where
- * its bubble would sit, on a neutral raised plate rather than the amber fill a
- * delivered message gets — parked, not sent. Three actions and no fourth: edit
- * it, drop it, or jump it to the front of the queue. */
+ * its bubble would sit, as a dashed outline rather than the filled bubble a
+ * delivered message gets — parked, not sent — and says so in words: "Queued".
+ * Three actions and no fourth: edit it, drop it, or jump it to the front of the queue. */
 
 const ORDINAL_SUFFIXES = ['th', 'st', 'nd', 'rd'] as const
 
@@ -38,7 +38,7 @@ function CardAction({ label, onClick, active, hero, children }: CardActionProps)
     ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
     : active
       ? 'bg-[var(--fill-primary)] text-[var(--text-primary)]'
-      : 'text-[var(--text-tertiary)] hover:bg-[var(--fill-tertiary)] hover:text-[var(--text-primary)]'
+      : 'text-[var(--text-tertiary)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]'
   return (
     <button
       type="button"
@@ -64,12 +64,15 @@ interface CardFooterProps {
 function CardFooter({ position, editing, error, onEdit, onCancel, onSendNow }: CardFooterProps) {
   return (
     <div className="mt-[var(--space-2)] flex items-center justify-between gap-[var(--space-2)]">
-      <span
-        role={error ? 'alert' : undefined}
-        className={`text-[length:var(--text-caption1)] ${error ? 'text-[var(--system-red)]' : 'text-[var(--text-tertiary)]'}`}
-      >
-        {error ?? queueCaption(position, editing)}
-      </span>
+      {error ? (
+        <span role="alert" className="text-[length:var(--text-caption1)] text-[var(--system-red)]">{error}</span>
+      ) : (
+        <span className="flex min-w-0 items-center gap-1.5 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+          <span className="font-[var(--weight-medium)] text-[var(--text-secondary)]">Queued</span>
+          <span aria-hidden="true">·</span>
+          <span>{queueCaption(position, editing)}</span>
+        </span>
+      )}
       <div className="flex items-center gap-[var(--space-1)]">
         <CardAction label={editing ? 'Save this message' : 'Edit this message'} active={editing} onClick={onEdit}>
           <Pencil size={15} />
@@ -170,7 +173,7 @@ export function QueuedMessageCard({ queued, media }: QueuedMessageCardProps) {
   const editing = draft !== null
 
   // The transcript's shared turn spacer gives consecutive operator turns 4px, which
-  // is right for plain bubbles and too tight for two raised plates. The card pays
+  // is right for plain bubbles and too tight for two outlined cards. The card pays
   // for its own separation here rather than teaching the spacer about the queue,
   // and pays a step more at the head so the block reads apart from the reply above.
   return (
@@ -178,10 +181,12 @@ export function QueuedMessageCard({ queued, media }: QueuedMessageCardProps) {
       queued.position === 1 ? 'pt-[var(--space-4)]' : 'pt-[var(--space-3)]'
     }`}>
       <div
+        role="group"
+        aria-label="Queued message"
         data-queued-message
         data-editing={editing || undefined}
-        className={`w-full max-w-[34rem] rounded-[var(--radius-lg)] bg-[var(--bg-tertiary)] px-[var(--space-4)] pt-[var(--space-3)] pb-[var(--space-2)] ${
-          editing ? 'shadow-[0_0_0_2px_var(--focus-ring)]' : 'shadow-[var(--shadow-subtle)]'
+        className={`w-full max-w-[34rem] rounded-[var(--radius-lg)] border border-dashed border-[var(--border)] px-[var(--space-4)] pt-[var(--space-3)] pb-[var(--space-2)] ${
+          editing ? 'shadow-[0_0_0_2px_var(--focus-ring)]' : ''
         }`}
       >
         {editing ? (

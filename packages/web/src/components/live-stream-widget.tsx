@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Copy, Minimize2, X } from "@/components/ui/icon"
+import { ChevronRight, Copy, Minimize2, X } from "@/components/ui/icon"
 import { api } from "@/lib/api"
 import { parseLogLine } from "@/components/activity/log-browser"
 import type { ParsedLogEntry } from "@/components/activity/log-browser"
@@ -9,18 +9,27 @@ import { copyText } from "@/platform"
 
 const WIDGET_EVENT = "open-live-stream"
 
-const LEVEL_STYLE: Record<string, { bg: string; color: string; label: string }> = {
-  info: { bg: "color-mix(in srgb, var(--system-green) 12%, transparent)", color: "var(--system-green)", label: "INF" },
-  warn: { bg: "color-mix(in srgb, var(--system-orange) 12%, transparent)", color: "var(--system-orange)", label: "WRN" },
-  error: { bg: "color-mix(in srgb, var(--system-red) 12%, transparent)", color: "var(--system-red)", label: "ERR" },
-  debug: { bg: "var(--fill-secondary)", color: "var(--text-tertiary)", label: "DBG" },
+/** Each level's soft tint, its short label and the word the label stands for (its title). */
+const LEVEL_STYLE: Record<string, { tone: string; label: string; word: string }> = {
+  info: { tone: "bg-success-soft text-success-soft-foreground", label: "INF", word: "Info" },
+  warn: { tone: "bg-warning-soft text-warning-soft-foreground", label: "WRN", word: "Warning" },
+  error: { tone: "bg-danger-soft text-danger-soft-foreground", label: "ERR", word: "Error" },
+  debug: { tone: "bg-surface-secondary text-[var(--text-tertiary)]", label: "DBG", word: "Debug" },
 }
 
 function formatTime(ts: string): string {
   if (!ts) return ""
-  // Already formatted as "2026-03-07 12:00:00", show just the time portion
-  const parts = ts.split(" ")
-  return parts.length > 1 ? parts[1] : ts
+  // The gateway's ISO lines carry their zone ("2026-12-14T06:01:57.126Z"): shown at the reader's own time of day.
+  if (ts.includes("T")) {
+    const at = new Date(ts)
+    if (!Number.isNaN(at.getTime())) {
+      const two = (n: number) => String(n).padStart(2, "0")
+      return `${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}`
+    }
+  }
+  // A zoneless line ("2026-03-07 12:00:00") is shown as written, to the second.
+  const time = ts.split(/T|\s+/)[1]
+  return time ? time.slice(0, 8) : ts
 }
 
 function formatCopyLine(entry: ParsedLogEntry): string {
@@ -39,48 +48,38 @@ function LogRow({ entry }: { entry: ParsedLogEntry }) {
   const isLong = entry.message.length > 100
 
   return (
-    <div
-      className="border-b border-[var(--separator)]"
-      style={
-        entry.level === "error"
-          ? { background: "color-mix(in srgb, var(--system-red) 4%, transparent)" }
-          : undefined
-      }
-    >
+    <div className="border-b border-[var(--separator)]">
       <button
         onClick={() => isLong && setOpen((o) => !o)}
-        className={`flex items-center w-full px-3 py-[5px] gap-2 border-none bg-transparent text-left ${isLong ? "cursor-pointer" : "cursor-default"}`}
+        className={`flex items-center w-full min-h-8 px-3 py-1 gap-2 border-none bg-transparent text-left ${isLong ? "cursor-pointer hover:bg-[var(--fill-tertiary)]" : "cursor-default"}`}
       >
         {/* Expand chevron */}
         {isLong ? (
-          <span
-            className={`text-[10px] text-[var(--text-tertiary)] shrink-0 inline-block transition-transform duration-150 ${open ? "rotate-90" : "rotate-0"}`}
-          >
-            &#8250;
-          </span>
+          <ChevronRight
+            size={12}
+            aria-hidden
+            className={`text-[var(--text-tertiary)] shrink-0 transition-transform duration-150 ${open ? "rotate-90" : "rotate-0"}`}
+          />
         ) : (
-          <span className="w-[10px] shrink-0" />
+          <span className="w-3 shrink-0" />
         )}
 
         {/* Time */}
-        <span className="font-mono text-[var(--text-tertiary)] text-[10px] shrink-0 min-w-[58px]">
+        <span className="font-mono text-[var(--text-tertiary)] text-[length:var(--text-caption2)] tabular-nums shrink-0 min-w-16">
           {formatTime(entry.timestamp)}
         </span>
 
         {/* Level pill */}
-        <span
-          className="text-[9px] font-bold tracking-wide px-[5px] py-px rounded-[3px] shrink-0 leading-[14px]"
-          style={{
-            background: lvl.bg,
-            color: lvl.color,
-          }}
+        <abbr
+          title={lvl.word}
+          className={`text-[length:var(--text-caption2)] font-[var(--weight-semibold)] no-underline px-1 rounded-[var(--radius-sm)] shrink-0 leading-4 ${lvl.tone}`}
         >
           {lvl.label}
-        </span>
+        </abbr>
 
         {/* Message (truncated) */}
         <span
-          className={`font-mono text-[10px] leading-snug overflow-hidden text-ellipsis whitespace-nowrap flex-1 min-w-0 ${
+          className={`font-mono text-[length:var(--text-caption2)] leading-snug overflow-hidden text-ellipsis whitespace-nowrap flex-1 min-w-0 ${
             entry.level === "error" ? "text-[var(--system-red)]" : "text-[var(--text-secondary)]"
           }`}
         >
@@ -90,13 +89,22 @@ function LogRow({ entry }: { entry: ParsedLogEntry }) {
 
       {/* Expanded detail */}
       {open && isLong && (
-        <div className="px-3 pt-1.5 pb-2 pl-[30px] border-t border-[var(--separator)] bg-[var(--fill-secondary)]">
-          <pre className="font-mono text-[9px] leading-normal text-[var(--text-secondary)] whitespace-pre-wrap break-words m-0">
+        <div className="px-3 pt-2 pb-2 pl-8 border-t border-[var(--separator)] bg-surface-secondary">
+          <pre className="font-mono text-[length:var(--text-caption2)] leading-normal text-[var(--text-secondary)] whitespace-pre-wrap break-words m-0">
             {entry.message}
           </pre>
         </div>
       )}
     </div>
+  )
+}
+
+/* ── Live dot ─────────────────────────────────────────────────── */
+
+/** The stream is live: a pulsing dot, named so it is not colour alone. */
+function LiveDot() {
+  return (
+    <span role="img" aria-label="Live" title="Live" className="w-2 h-2 rounded-full bg-[var(--system-green)] shrink-0 motion-safe:animate-pulse" />
   )
 }
 
@@ -176,21 +184,17 @@ export function LiveStreamWidget() {
     return (
       <button
         onClick={() => setState("expanded")}
-        className="focus-outline flex items-center fixed bottom-5 right-5 z-50 px-3.5 py-2 rounded-[var(--radius-pill)] border border-[var(--separator)] glass-tint cursor-pointer gap-2"
-        style={{
-          WebkitBackdropFilter: "blur(40px) saturate(180%)",
-        }}
+        className="focus-outline flex min-h-11 items-center fixed bottom-5 right-5 z-50 px-4 py-2 rounded-full bg-overlay shadow-overlay cursor-pointer gap-2"
       >
-        <span className="w-2 h-2 rounded-full bg-[var(--system-green)] shrink-0 animate-[lsw-pulse_2s_ease-in-out_infinite]" />
+        <LiveDot />
         <span className="text-[length:var(--text-caption1)] text-[var(--text-secondary)] font-[var(--weight-medium)]">
           Live Stream
         </span>
         {entries.length > 0 && (
-          <span className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)] bg-[var(--fill-secondary)] px-1.5 py-px rounded-[var(--radius-sm)]">
+          <span className="text-[length:var(--text-caption2)] tabular-nums text-[var(--text-tertiary)] bg-surface-secondary px-2 rounded-full">
             {entries.length}
           </span>
         )}
-        <style>{`@keyframes lsw-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }`}</style>
       </button>
     )
   }
@@ -199,14 +203,11 @@ export function LiveStreamWidget() {
 
   return (
     <div
-      className="panel-slide-in fixed bottom-5 right-5 z-50 w-[440px] h-[400px] rounded-[var(--radius-lg)] border border-[var(--separator)] glass-overlay flex flex-col overflow-hidden"
-      style={{
-        WebkitBackdropFilter: "blur(40px) saturate(180%)",
-      }}
+      className="panel-slide-in fixed bottom-5 right-5 z-50 w-[min(440px,calc(100vw-40px))] h-[min(400px,calc(100dvh-40px))] rounded-[var(--radius-lg)] bg-overlay shadow-overlay flex flex-col overflow-hidden"
     >
       {/* Header */}
-      <div className="flex items-center shrink-0 px-3.5 py-2.5 border-b border-[var(--separator)] gap-2">
-        <span className="w-2 h-2 rounded-full bg-[var(--system-green)] shrink-0 animate-[lsw-pulse_2s_ease-in-out_infinite]" />
+      <div className="flex items-center shrink-0 px-4 py-2 border-b border-[var(--separator)] gap-2">
+        <LiveDot />
         <span className="text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--text-primary)]">
           Live Stream
         </span>
@@ -221,22 +222,22 @@ export function LiveStreamWidget() {
             onClick={handleCopy}
             title="Copy all logs"
             disabled={entries.length === 0}
-            className={`focus-outline w-7 h-7 flex items-center justify-center rounded-[var(--radius-sm)] border-none transition-all duration-150 ${
-              copied ? "bg-[var(--accent-fill)] text-[var(--accent)]" : "bg-transparent text-[var(--text-tertiary)]"
+            className={`focus-outline size-8 flex items-center justify-center rounded-[var(--radius-sm)] border-none transition-all duration-150 ${
+              copied ? "bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)]" : "bg-transparent text-[var(--text-tertiary)] hover:bg-[var(--fill-tertiary)]"
             } ${entries.length === 0 ? "cursor-default opacity-30" : "cursor-pointer opacity-100"}`}
           >
             <Copy size={14} />
           </button>
           <button
             onClick={() => setState("collapsed")}
-            className="focus-outline w-7 h-7 flex items-center justify-center rounded-[var(--radius-sm)] border-none bg-transparent text-[var(--text-tertiary)] cursor-pointer transition-colors duration-150"
+            className="focus-outline size-8 flex items-center justify-center rounded-[var(--radius-sm)] border-none bg-transparent text-[var(--text-tertiary)] hover:bg-[var(--fill-tertiary)] cursor-pointer transition-colors duration-150"
             title="Minimize"
           >
             <Minimize2 size={14} />
           </button>
           <button
             onClick={handleClose}
-            className="focus-outline w-7 h-7 flex items-center justify-center rounded-[var(--radius-sm)] border-none bg-transparent text-[var(--text-tertiary)] cursor-pointer transition-colors duration-150"
+            className="focus-outline size-8 flex items-center justify-center rounded-[var(--radius-sm)] border-none bg-transparent text-[var(--text-tertiary)] hover:bg-[var(--fill-tertiary)] cursor-pointer transition-colors duration-150"
             title="Close"
           >
             <X size={14} />
@@ -246,13 +247,7 @@ export function LiveStreamWidget() {
 
       {/* Error banner */}
       {error && (
-        <div
-          className="px-3.5 py-1.5 border-b text-[length:var(--text-caption2)] text-[var(--system-red)] shrink-0"
-          style={{
-            background: "color-mix(in srgb, var(--system-red) 7%, transparent)",
-            borderBottomColor: "color-mix(in srgb, var(--system-red) 15%, transparent)",
-          }}
-        >
+        <div role="alert" className="px-4 py-2 border-b border-[var(--separator)] bg-danger-soft text-[length:var(--text-caption2)] text-danger-soft-foreground shrink-0">
           {error}
         </div>
       )}
@@ -266,6 +261,7 @@ export function LiveStreamWidget() {
         {entries.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-[var(--text-secondary)] gap-[var(--space-2)] p-[var(--space-4)]">
             <svg
+              aria-hidden
               width="28"
               height="28"
               viewBox="0 0 24 24"
@@ -292,18 +288,17 @@ export function LiveStreamWidget() {
       </div>
 
       {/* Footer */}
-      <div className="flex items-center shrink-0 px-3.5 py-2 border-t border-[var(--separator)] gap-2">
+      <div className="flex items-center shrink-0 px-4 py-2 border-t border-[var(--separator)] gap-2">
         {!autoScroll && entries.length > 0 && (
           <button
             onClick={() => setAutoScroll(true)}
-            className="focus-outline px-2.5 py-1 rounded-[var(--radius-sm)] border-none cursor-pointer text-[length:var(--text-caption2)] font-[var(--weight-medium)] bg-[var(--fill-secondary)] text-[var(--text-secondary)]"
+            className="focus-outline px-3 py-1 rounded-[var(--radius-sm)] border-none cursor-pointer text-[length:var(--text-caption2)] font-[var(--weight-medium)] bg-surface-secondary text-[var(--text-secondary)] hover:bg-surface-tertiary"
           >
             Scroll to bottom
           </button>
         )}
       </div>
 
-      <style>{`@keyframes lsw-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }`}</style>
     </div>
   )
 }

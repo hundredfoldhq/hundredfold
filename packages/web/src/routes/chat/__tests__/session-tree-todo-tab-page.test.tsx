@@ -28,7 +28,7 @@ const OVER_A = todoTabId('TSK-1')
 const OVER_B = todoTabId('TSK-2')
 
 function seedLayout(): void {
-  // Chats a and b side by side, TSK-2 open over b, TSK-1 over a, which holds focus.
+  // Chats a and b side by side, TSK-2 open over b, TSK-1 over a, which holds focus: the address is TSK-1's.
   const layout = openDocTab(openDocTab(createSplitLayout(['a', 'b'], 'b'), 'b', OVER_B), 'a', OVER_A)
   persistSplitLayout(localStorage, layout)
   localStorage.removeItem(WORKING_SET_STORAGE_KEY)
@@ -47,7 +47,7 @@ describe("a session tree's Todo link inside the chat layout", () => {
   })
 
   it('focuses the Todo\'s tab where it is already open, and the pane it was clicked in does not take focus back', async () => {
-    renderRoute('/?session=a')
+    renderRoute('/todos/TSK-1')
     await waitFor(() => expect(screen.getByTestId('session-tree-todo-s-2')).toBeTruthy())
     expect(focusedGroup(stored())!.activeTab).toBe(OVER_A)
 
@@ -55,6 +55,6 @@ describe("a session tree's Todo link inside the chat layout", () => {
 
     await waitFor(() => expect(focusedGroup(stored())!.activeTab).toBe(OVER_B))
     expect(groupOfSession(stored(), 'a')!.activeTab).toBe(OVER_A)
-    expect(screen.getByTestId('route-location').textContent).toBe('/?session=a')
+    await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/todos/TSK-2'))
   })
 })

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useTranscriptOpen } from '@/components/chat/transcript-open'
+import { useTranscriptOpen, type OpenAnchor } from '@/components/chat/transcript-open'
 import { distanceFromBottom, followAfterScroll, shouldFollow, STICK_THRESHOLD_PX, unreadDelta } from './stick-geometry'
 
 /**
@@ -49,6 +49,8 @@ export interface UseStickToBottomOptions {
   takeLastWriteTop?: () => number | undefined
   /** Where the reader left this transcript. Opens there instead of at the bottom. */
   initialScrollTop?: number
+  /** The same position as a row, for a windowed transcript — see `transcript-open`. */
+  initialAnchor?: OpenAnchor
   /** Total content height, when the transcript knows it better than `scrollHeight`. */
   contentSize?: () => number
 }
@@ -74,6 +76,7 @@ export function useStickToBottom({
   scrollToEnd,
   takeLastWriteTop,
   initialScrollTop,
+  initialAnchor,
   contentSize,
 }: UseStickToBottomOptions): StickToBottom {
   // The scroll container, tracked as state (via a callback ref) so the listener
@@ -152,6 +155,7 @@ export function useStickToBottom({
     node: el,
     ready: messageCount > 0,
     initialScrollTop,
+    initialAnchor,
     scrollToBottom: pinToEnd,
     contentSize: (node) => contentSize?.() ?? node.scrollHeight,
     isPinned: () => followRef.current,

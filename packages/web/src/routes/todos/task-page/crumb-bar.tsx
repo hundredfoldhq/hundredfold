@@ -47,6 +47,7 @@ export function CrumbBar({
   kept,
   onKeep,
   pageSlots = true,
+  mobileBackLabel = "Todos",
 }: {
   boardLabel: string
   onBack: () => void
@@ -62,6 +63,8 @@ export function CrumbBar({
   /** Plugin actions are page-scoped (a contribution reads its Todo from the URL), so a Todo shown
    *  as a tab of the chat layout renders none. */
   pageSlots?: boolean
+  /** The phone's back control names where it goes: the Todos, or "Back" to the mention that opened it. */
+  mobileBackLabel?: string
 }) {
   const copyText = (text: string) => void platformCopyText(text)
   return (
@@ -76,13 +79,13 @@ export function CrumbBar({
       {mobile ? (
         <Button
           variant="ghost"
-          size="icon-sm"
-          aria-label="Back"
+          size="sm"
           data-testid="task-crumb-back"
           onClick={onBack}
-          className="flex-none text-[var(--text-tertiary)]"
+          className="-ml-2 min-h-11 flex-none gap-0.5 px-2 text-[15px] text-[var(--accent)]"
         >
-          <ChevronLeft size={17} aria-hidden />
+          <ChevronLeft size={20} aria-hidden />
+          {mobileBackLabel}
         </Button>
       ) : (
         <div className="-ml-2 flex min-w-0 flex-1 items-center gap-2 overflow-hidden whitespace-nowrap pl-2">

@@ -21,11 +21,11 @@ function HookRow({ hook, now }: { hook: BoardHook; now: Date }) {
   return (
     <div
       data-testid={`hook-row-${hook.name}`}
-      className="flex flex-wrap items-start gap-3 border-t-[0.5px] border-[var(--separator)] px-3.5 py-3 first:border-t-0"
+      className="flex min-h-[52px] flex-wrap items-start gap-3 border-t border-[var(--separator)] px-4 py-3 first:border-t-0"
     >
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="truncate text-[length:var(--text-subheadline)] font-medium text-[var(--text-primary)]">
+          <span className="truncate text-[length:var(--text-subheadline)] font-semibold text-[var(--text-primary)]">
             {hook.name}
           </span>
           {hook.lastStatus && <LastStatus status={hook.lastStatus} />}
@@ -33,10 +33,10 @@ function HookRow({ hook, now }: { hook: BoardHook; now: Date }) {
         <p className="mt-1 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
           {eventsSummary(hook.events)} · {matchSummary(hook.match)}
         </p>
-        <p className="mt-0.5 break-words text-[length:var(--text-caption1)] text-[var(--text-quaternary)]" style={{ fontFamily: "var(--font-code)" }}>
+        <p className="mt-1 break-words font-mono text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
           {actionsSummary(hook)}
         </p>
-        <p className="mt-0.5 text-[length:var(--text-caption1)] text-[var(--text-quaternary)]">{fired}</p>
+        <p className="mt-1 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{fired}</p>
         {error && (
           <p role="alert" className="mt-1 text-[length:var(--text-caption1)] text-[var(--system-red)]">
             {error}
@@ -56,8 +56,7 @@ function Problems({ problems }: { problems: readonly string[] }) {
   return (
     <div
       data-testid="hooks-problems"
-      className="rounded-[var(--radius-lg)] p-[10px_13px] text-[length:var(--text-footnote)] text-[var(--system-orange)]"
-      style={{ background: "color-mix(in srgb, var(--system-orange) 10%, transparent)" }}
+      className="rounded-[var(--radius-lg)] bg-warning-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--warning-soft-foreground)]"
     >
       <p className="font-[var(--weight-semibold)]">Some hooks are misconfigured and were skipped:</p>
       <ul className="mt-1 list-disc pl-4">
@@ -71,7 +70,7 @@ function Problems({ problems }: { problems: readonly string[] }) {
 
 function Empty() {
   return (
-    <div data-testid="hooks-empty" className="glass-card rounded-[var(--radius-xl)] px-6 py-12 text-center">
+    <div data-testid="hooks-empty" className="rounded-[var(--radius-xl)] bg-surface-secondary px-6 py-12 text-center">
       <h3 className="text-[length:var(--text-title3)] font-bold tracking-[var(--tracking-tight)] text-[var(--text-primary)]">
         No hooks configured
       </h3>
@@ -97,7 +96,7 @@ export function HooksList({
   error: string | null
   now: Date
 }) {
-  if (loading) return <Skeleton height={180} className="rounded-[var(--radius-xl)]" data-testid="hooks-loading" />
+  if (loading) return <Skeleton height={180} className="rounded-[var(--radius-lg)]" data-testid="hooks-loading" />
   return (
     <div className="grid gap-[var(--space-4)]">
       {/* A failed read cannot vouch for the problems list either, so it goes —
@@ -107,7 +106,7 @@ export function HooksList({
           a lie about a config we never managed to read. */}
       {!error && problems.length > 0 && <Problems problems={problems} />}
       {hooks.length > 0 ? (
-        <div className="glass-card overflow-hidden rounded-[var(--radius-xl)] p-[5px]">
+        <div className="overflow-hidden rounded-[var(--radius-lg)] bg-surface-secondary">
           {hooks.map((hook) => (
             <HookRow key={hook.name} hook={hook} now={now} />
           ))}

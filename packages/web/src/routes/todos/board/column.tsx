@@ -7,9 +7,10 @@ import { NEW_TODO_PRELOAD } from "../new-todo-dialog-lazy"
 import { BOARD_PAGE_SIZE } from "./use-board"
 import type { BoardDragState } from "./use-board-drag"
 
-/* Todos v2 slice 6 — one status column (design-doc §2). The column is a glass
- * panel on the board (glass-identity.css), and its header sticks on the desktop
- * with the panel's own opaque tint so cards scroll under it; on a phone the
+/* Todos v2 slice 6 — one status column (design-doc §2). The column is a
+ * well holding white cards (globals.css, `[data-board-surface]`), and its
+ * header sticks on the desktop in the well's own colour so cards scroll
+ * under it; on a phone the
  * header scrolls with the column, which is 84vw wide and snaps. The `+` lives on
  * To do only: creation is birth, never a teleport into mid-pipeline. During a
  * drag, an illegal/gated column recedes to 38% and renders no slot. */
@@ -94,9 +95,9 @@ export function BoardColumn({
       }}
       aria-label={`${label} column, ${count} items`}
     >
-      <div data-board-column-head="" className="group/colhead sticky top-0 z-[2] flex items-center gap-2 px-[11px] pb-2.5 pt-0.5 max-[700px]:static">
-        <StateCircle keyOf={stateKeyOf(status)} size={20} />
-        <span className="text-[calc(13px*var(--text-scale))] font-semibold text-[var(--text-secondary)]">{label}</span>
+      <div data-board-column-head="" className="group/colhead sticky top-0 z-[2] flex items-center gap-2 px-3 pb-2 pt-1 max-[700px]:static">
+        <StateCircle keyOf={stateKeyOf(status)} size={20} decorative />
+        <span className="text-[length:var(--text-subheadline)] font-semibold text-[var(--text-primary)]">{label}</span>
         <span className="text-[calc(12px*var(--text-scale))] tabular-nums text-[var(--text-quaternary)]">{count}</span>
         {onQuickAdd && (
           <button
@@ -125,7 +126,7 @@ export function BoardColumn({
             data-testid={`board-show-more-${status}`}
             onClick={loadMore}
             disabled={loadingMore}
-            className="focus-outline min-h-9 rounded-[var(--radius-lg)] bg-[var(--fill-quaternary)] px-[13px] text-left text-[calc(12px*var(--text-scale))] font-medium text-[var(--text-tertiary)] transition-colors hover:bg-[var(--fill-tertiary)] hover:text-[var(--text-secondary)]"
+            className="focus-outline min-h-9 rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] px-3 text-left text-[calc(12px*var(--text-scale))] font-medium text-[var(--text-tertiary)] transition-colors hover:bg-[var(--fill-secondary)] hover:text-[var(--text-secondary)]"
           >
             {loadingMore ? "Loading…" : `Show ${Math.min(BOARD_PAGE_SIZE, remaining)} more`}
           </button>
@@ -137,5 +138,5 @@ export function BoardColumn({
 
 /** The landing slot — a card-height fill-quaternary blank (states specimen 4). */
 export function DragSlot({ height }: { height: number }) {
-  return <div data-testid="board-drag-slot" aria-hidden className="rounded-[var(--radius-lg)] bg-[var(--fill-quaternary)]" style={{ height }} />
+  return <div data-testid="board-drag-slot" aria-hidden className="rounded-[var(--radius-md)] bg-[var(--fill-tertiary)]" style={{ height }} />
 }

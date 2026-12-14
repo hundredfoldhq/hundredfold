@@ -76,7 +76,7 @@ export function BoardSwitcher({ board, title, departments, attentionCount }: Boa
           <LensIcon of={Bell} />
           Attention
           {attentionCount > 0 && (
-            <span className="ml-auto rounded-full bg-[var(--accent-fill)] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--accent)]">
+            <span className="ml-auto rounded-full bg-[var(--accent-fill)] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--accent-soft-foreground)]">
               {attentionCount}
             </span>
           )}

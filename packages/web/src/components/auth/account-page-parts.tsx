@@ -8,8 +8,8 @@ import { FieldLabel, inputClass, inputShell } from "./account-form-parts"
 /** The card the invite and reset pages sit in: the pairing screen's frame, without its pairing copy. */
 export function AccountPageFrame({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   return (
-    <main className="h-dvh overflow-y-auto bg-[var(--bg)] text-[var(--text-primary)] flex items-start sm:items-center justify-center px-[var(--space-4)] py-[max(var(--safe-top),var(--space-8))]">
-      <section className="w-full max-w-[480px] glass-card rounded-[var(--radius-xl)] p-[var(--space-6)]">
+    <main className="h-dvh overflow-y-auto bg-background text-[var(--text-primary)] flex items-start sm:items-center justify-center px-[var(--space-4)] py-[max(var(--safe-top),var(--space-8))]">
+      <section className="w-full max-w-[480px] rounded-[var(--radius-xl)] bg-surface p-[var(--space-6)] shadow-surface">
         <div className="mb-[var(--space-5)] flex items-center gap-[var(--space-3)] px-[var(--space-4)]">
           <BrandMark size={44} className="shrink-0" />
           <div className="min-w-0">

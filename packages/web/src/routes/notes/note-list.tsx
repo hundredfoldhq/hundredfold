@@ -90,7 +90,7 @@ export function NoteList({
           {showEmpty ? (
             <QuietState label={emptyLabel} />
           ) : (
-            <div className="glass-card overflow-hidden rounded-[var(--radius-xl)] p-[5px]">
+            <div className="overflow-hidden rounded-[var(--radius-lg)] bg-surface-secondary p-1">
               {notes.map((note) => (
                 <NoteRow
                   key={note.path}
@@ -111,7 +111,7 @@ export function NoteList({
   }
 
   return (
-    <section className="flex h-full min-w-0 flex-col overflow-hidden bg-[var(--glass-float-opaque)] px-3 pb-4 pt-5 lg:px-3.5">
+    <section className="flex h-full min-w-0 flex-col overflow-hidden bg-surface px-3 pb-4 pt-5 lg:px-3.5">
       <header className="flex min-h-9 items-center justify-between px-2.5">
         <h1 className="truncate text-[length:var(--text-title2)] font-[var(--weight-bold)] leading-[var(--leading-tight)] tracking-[var(--tracking-tight)]">
           {title}

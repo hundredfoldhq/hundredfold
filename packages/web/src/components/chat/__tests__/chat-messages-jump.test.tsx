@@ -67,12 +67,10 @@ describe('ChatMessages jump affordance', () => {
     expect(within(jump).queryByText(/jump to latest/i)).toBeNull()
   })
 
-  it('is floating glass and rides above the composer that overlaps the transcript', () => {
+  it('rides above the composer that overlaps the transcript', () => {
     render(<ChatMessages messages={messages} loading={false} />)
 
     const jump = screen.getByRole('button', { name: 'Jump to latest' })
-    expect(jump.classList.contains('glass-float')).toBe(true)
-    expect(jump.className).not.toMatch(/backdrop-blur/)
     expect(jump.className).toContain('var(--composer-overlap,0px)')
   })
 

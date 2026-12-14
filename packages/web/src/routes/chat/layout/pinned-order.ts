@@ -1,23 +1,25 @@
 import type { LayoutGroup } from './split-layout'
-import { isNewChatTabId, isTodosTabId } from './tab-kind'
+import { isNewChatTabId, isTodoBoardTabId, isTodosTabId } from './core-tab-ids'
+import { isAppTabId } from '@/components/shell/tabs/registry'
 
 /**
  * The parts of the pinned-tab model the layout's own normalisation needs, kept apart from the ops
  * (pinned-tabs.ts) so split-layout.ts can use them without importing what imports it.
  */
 
-/** A tab that holds a layout open on its own: the Todos board, or any pinned tab. Neither is a chat's
- * to take along when the chat closes, and either keeps the layout from emptying once the last chat goes. */
+/** A tab that belongs to no chat: the Todos board, a Todo's sub-board, an app page, or any pinned tab. None is a
+ * chat's to take along when the chat closes. */
 export function isStandaloneTab(pinned: readonly string[], tabId: string): boolean {
-  return isTodosTabId(tabId) || pinned.includes(tabId)
+  return isTodosTabId(tabId) || isTodoBoardTabId(tabId) || isAppTabId(tabId) || pinned.includes(tabId)
 }
 
-/** `tabs` with the pinned ones first, each run in its existing order. Returns `tabs` itself when it
- * already reads that way, so an untouched group stays the same object. */
+/** `tabs` with the app pages first (plan D9), then the pinned ones, each run in its existing order.
+ * Returns `tabs` itself when it already reads that way, so an untouched group stays the same object. */
 export function pinnedFirst(tabs: string[], pinned: readonly string[]): string[] {
-  if (pinned.length === 0) return tabs
-  const first = tabs.filter((id) => pinned.includes(id))
-  const ordered = [...first, ...tabs.filter((id) => !pinned.includes(id))]
+  const apps = tabs.filter(isAppTabId)
+  if (pinned.length === 0 && apps.length === 0) return tabs
+  const first = tabs.filter((id) => !isAppTabId(id) && pinned.includes(id))
+  const ordered = [...apps, ...first, ...tabs.filter((id) => !isAppTabId(id) && !pinned.includes(id))]
   return ordered.every((id, index) => id === tabs[index]) ? tabs : ordered
 }
 

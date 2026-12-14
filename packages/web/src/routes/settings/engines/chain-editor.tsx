@@ -50,7 +50,7 @@ function GeneralProblems({ problems }: { problems: string[] }) {
   return (
     <>
       {problems.map((problem) => (
-        <p key={problem} data-chain-problem role="alert" className="mt-[var(--space-1)] text-[length:var(--text-caption2)]" style={{ color: "var(--system-red)" }}>
+        <p key={problem} data-chain-problem role="alert" className="mt-[var(--space-1)] text-[length:var(--text-caption2)] text-[var(--danger-soft-foreground)]">
           {problem}
         </p>
       ))}

@@ -108,12 +108,12 @@ function StateMark({ tone }: { tone: Tone }) {
     return (
       <span
         aria-hidden="true"
-        className="mt-[5px] size-1.5 shrink-0 rounded-full bg-[var(--system-blue)] animate-[hundredfold-pulse_1.4s_infinite] motion-reduce:animate-none"
+        className="mt-1 size-1.5 shrink-0 rounded-full bg-[var(--system-blue)] animate-[hundredfold-pulse_1.4s_infinite] motion-reduce:animate-none"
       />
     )
   }
   const bg = tone === 'waiting' ? 'bg-[var(--system-orange)]' : 'bg-[var(--text-quaternary)]'
-  return <span aria-hidden="true" className={`mt-[5px] size-1.5 shrink-0 rounded-full ${bg}`} />
+  return <span aria-hidden="true" className={`mt-1 size-1.5 shrink-0 rounded-full ${bg}`} />
 }
 
 interface Fact {
@@ -202,7 +202,7 @@ export function CompanyActivityCard({ block }: { block: ChatBlock }) {
       data-block-type={block.type}
       data-todo-id={todoId || undefined}
       onKeyDown={handleKeyDown}
-      className="my-[var(--space-2)] w-[min(480px,calc(100vw-var(--space-6)))] max-w-full glass-card rounded-[var(--radius-xl)]"
+      className="my-[var(--space-2)] w-[min(480px,calc(100vw-var(--space-6)))] max-w-full rounded-[var(--radius-xl)] bg-surface-secondary"
     >
       <div className="flex min-h-16 flex-wrap items-center gap-[var(--space-3)] py-[var(--space-3)] pl-[var(--space-3)] pr-[var(--space-2)] max-[504px]:pb-[var(--space-2)]">
         <span

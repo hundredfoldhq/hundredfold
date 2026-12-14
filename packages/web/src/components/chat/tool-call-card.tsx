@@ -1,8 +1,8 @@
 import { useState, type MouseEvent, type ReactNode } from 'react'
 import { AlertTriangle, Check, ChevronDown, Circle, Copy, ExternalLink, Loader2 } from '@/components/ui/icon'
 import { useFileLinkSession } from './file-link-session-context'
-import { useOpenImage } from './file-open-context'
-import { isImageTabUrl } from '@/routes/chat/layout/image-tab'
+import { useOpenGatewayFile } from './file-open-context'
+import { gatewayFileRef } from '@/lib/gateway-file'
 import { renderPathLink } from './message-file-link'
 import { splitImagePaths } from '@/lib/image-path-links'
 import { api } from '@/lib/api'
@@ -65,7 +65,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
           setTimeout(() => setCopied(false), 1500)
         })
       }}
-      className="inline-grid size-7 shrink-0 cursor-pointer place-items-center rounded-[7px] border-none bg-transparent text-[var(--text-quaternary)] transition-colors hover:bg-[var(--fill-tertiary)] hover:text-[var(--text-secondary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+      className="inline-grid size-7 shrink-0 cursor-pointer place-items-center rounded-[var(--radius-sm)] border-none bg-transparent text-[var(--text-quaternary)] transition-colors hover:bg-[var(--fill-tertiary)] hover:text-[var(--text-secondary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
     >
       {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
     </button>
@@ -258,9 +258,9 @@ function Arguments({ input }: { input: Input }) {
 
 /** A todo's mark: quiet, since a live spinner per item would shout over the call's own status. */
 function todoMark(status: string): ReactNode {
-  if (status === 'completed') return <Check size={12} aria-label="Done" className="text-[var(--text-tertiary)]" />
-  if (status === 'in_progress') return <span aria-label="In progress" className="size-2 rounded-full bg-[var(--system-blue)]" />
-  return <Circle size={7} aria-label="To do" className="text-[var(--text-quaternary)]" />
+  if (status === 'completed') return <Check size={12} role="img" aria-label="Done" className="text-[var(--text-tertiary)]" />
+  if (status === 'in_progress') return <span role="img" aria-label="In progress" className="size-2 rounded-full bg-[var(--system-blue)]" />
+  return <Circle size={7} role="img" aria-label="To do" className="text-[var(--text-tertiary)]" />
 }
 
 function TodoList({ todos }: { todos: unknown[] }) {
@@ -272,7 +272,7 @@ function TodoList({ todos }: { todos: unknown[] }) {
         const done = status === 'completed'
         return (
           <li key={index} className="flex min-w-0 items-start gap-2 text-[length:var(--text-footnote)]">
-            <span className="mt-[3px] grid size-3.5 shrink-0 place-items-center">{todoMark(status)}</span>
+            <span className="mt-0.5 grid size-3.5 shrink-0 place-items-center">{todoMark(status)}</span>
             <span className={cn('min-w-0 break-words', done ? 'text-[var(--text-tertiary)] line-through' : 'text-[var(--text-primary)]')}>
               {str(item, 'content', 'text') ?? ''}
             </span>
@@ -471,22 +471,19 @@ function ViewerTile({ image, openInApp, children }: { image: ToolImageView; open
   )
 }
 
-/** Where a plain click on a picture goes first: a tab of the app, beside the chat that showed it. */
+/** Where a plain click on a picture goes first: inside the app, as a tab beside the chat that showed it or as the full-screen viewer. */
 function useOpenInApp(image: ToolImageView): ((event: MouseEvent) => void) | undefined {
-  const openImage = useOpenImage()
-  const sessionId = useFileLinkSession()
-  if (!openImage || !isImageTabUrl(image.url)) return undefined
-  return (event) => {
-    // A modified or middle click is the reader asking for a browser tab: the link does that.
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
-    if (openImage({ url: image.url, name: image.name }, sessionId)) event.preventDefault()
-  }
+  const openFile = useOpenGatewayFile()
+  const file = gatewayFileRef(image.url, image.name)
+  if (!file) return undefined
+  // A modified or middle click is the reader asking for a browser tab: the opener leaves it, and the link does that.
+  return (event) => { openFile(file, event) }
 }
 
 /**
- * One picture a call returned. A click opens the picture, full size, as a tab of the app beside the chat. Where the
- * app cannot (a phone, no chat on screen) the thumbnail is a link that opens it in a browser tab: the gateway serves
- * it to a signed-in reader, so the tab needs nothing the page has not got.
+ * One picture a call returned. A click opens the picture, full size, inside the app: a tab beside the chat, or the
+ * full-screen viewer on a phone. The thumbnail stays a link to the picture itself, which a modified or middle click
+ * opens in a browser tab.
  */
 function ToolImageTile({ image }: { image: ToolImageView }) {
   const media = useGatewayMediaSrc(image.url)
@@ -526,7 +523,7 @@ function ToolImageTile({ image }: { image: ToolImageView }) {
       {picture}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-[var(--material-thick-opaque)] text-[var(--text-secondary)] opacity-0 shadow-[var(--shadow-subtle)] transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+        className="pointer-events-none absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-overlay text-[var(--text-secondary)] opacity-0 shadow-overlay transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
       >
         <ExternalLink size={12} />
       </span>
@@ -612,7 +609,7 @@ function CutFooter({ detail, full }: { detail: ToolDetailView; full: ReturnType<
           type="button"
           onClick={full.load}
           disabled={full.status === 'loading'}
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-[7px] border-none bg-transparent px-2 py-1 font-[var(--weight-medium)] text-[var(--accent)] transition-colors hover:bg-[var(--fill-tertiary)] disabled:cursor-default disabled:opacity-60"
+          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] border-none bg-transparent px-2 py-1 font-[var(--weight-medium)] text-[var(--accent)] transition-colors hover:bg-[var(--fill-tertiary)] disabled:cursor-default disabled:opacity-60"
         >
           {full.status === 'loading' && <Loader2 size={12} aria-hidden="true" className="animate-spin" />}
           {full.status === 'error' ? 'Could not load, try again' : notice.action}

@@ -1,3 +1,5 @@
+import { TASK_TABS } from "./task-tabs"
+
 /* The task page's two non-document states, kept out of `task-page.tsx` so the
  * page file holds the page. Both are presentational: they take what to show and
  * a way back, and own no state of their own. */
@@ -19,15 +21,16 @@ export function TaskPageSkeleton({ mobile }: { mobile: boolean }) {
         <span className={`h-full w-[116px] rounded-full ${pulse}`} />
         <span className={`h-full w-[84px] rounded-full ${pulse}`} />
       </div>
-      <div data-testid="task-document-skeleton" className="mt-7 space-y-3">
+      {/* The one tab row, then Overview's document under it. */}
+      <div data-testid="task-tabs-skeleton" className={`mt-5 flex ${mobile ? "h-11" : "h-9"} items-center gap-4`}>
+        {TASK_TABS.map((tab) => (
+          <span key={tab.id} className={`h-3.5 rounded-md ${pulse}`} style={{ width: tab.label.length * 7 + 8 }} />
+        ))}
+      </div>
+      <div data-testid="task-document-skeleton" className="mt-5 space-y-3">
         <div className={`h-3 w-full rounded-md ${pulse}`} />
         <div className={`h-3 w-[88%] rounded-md ${pulse}`} />
         <div className={`h-3 w-[72%] rounded-md ${pulse}`} />
-      </div>
-      <div data-testid="task-activity" className="pt-3">
-        <div className={`h-4 w-20 rounded-md ${pulse}`} />
-        <div className={`mt-3 h-[82px] w-full rounded-[var(--radius-lg)] ${pulse}`} />
-        <div className={`mt-3 h-[52px] w-[76%] rounded-[var(--radius-lg)] ${pulse}`} />
       </div>
     </div>
   )
@@ -42,7 +45,7 @@ export function TaskEmpty({ message, onBack, backLabel = "Back to Todos" }: { me
         <button
           type="button"
           onClick={onBack}
-          className="focus-outline rounded-full px-4 py-2 text-[13px] font-semibold text-[var(--accent)] outline-none hover:bg-[var(--accent-fill)]"
+          className="focus-outline rounded-full px-4 py-2 text-[13px] font-semibold text-[var(--accent-soft-foreground)] outline-none hover:bg-[var(--accent-fill)]"
         >
           {backLabel}
         </button>

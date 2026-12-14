@@ -111,6 +111,10 @@ describe("the Auto-Dispatch page", () => {
     expect(within(list).getByText("Dispatch ABC-3")).toBeTruthy()
     expect(within(list).getByText("dispatch button")).toBeTruthy()
 
+    // The engine row is the app's in-page tabs (research R4), with the rows in the tab's panel.
+    expect(within(list).getByRole("tablist", { name: "Engine" }).getAttribute("data-slot")).toBe("tabs-list")
+    expect(within(within(list).getByRole("tabpanel")).getAllByTestId("session-row")).toHaveLength(2)
+
     fireEvent.click(within(list).getByRole("tab", { name: "Codex" }))
     expect(within(list).getAllByTestId("session-row")).toHaveLength(1)
     expect(within(list).getByText("Draft the post")).toBeTruthy()

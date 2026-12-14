@@ -19,7 +19,7 @@ export function ActiveChip({ label, onRemove }: { label: string; onRemove: () =>
       type="button"
       aria-label={`Remove ${label}`}
       onClick={onRemove}
-      className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--accent-fill)] px-3 text-[length:var(--text-footnote)] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--fill-secondary)]"
+      className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--accent-fill)] px-3 text-[length:var(--text-footnote)] font-medium text-[var(--accent-soft-foreground)] transition-colors hover:bg-[var(--fill-secondary)]"
     >
       {label}
       <X size={12} aria-hidden />
@@ -56,7 +56,7 @@ export function ValueChip({
           data-testid={testId}
           className={`focus-outline flex h-[30px] flex-none items-center gap-1.5 rounded-[15px] px-3 text-[13px] font-medium outline-none transition-colors ${
             set
-              ? "bg-[var(--accent-fill)] text-[var(--accent)]"
+              ? "bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)]"
               : "bg-[var(--fill-tertiary)] text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)]"
           }`}
         >
@@ -81,7 +81,7 @@ export function BoardActiveChip({ label, onRemove }: { label: string; onRemove: 
       type="button"
       aria-label={`Remove ${label}`}
       onClick={onRemove}
-      className="focus-outline flex h-[30px] flex-none items-center gap-1.5 rounded-[15px] bg-[var(--accent-fill)] px-3 text-[13px] font-medium text-[var(--accent)] outline-none transition-colors hover:bg-[var(--fill-secondary)]"
+      className="focus-outline flex h-[30px] flex-none items-center gap-1.5 rounded-[15px] bg-[var(--accent-fill)] px-3 text-[13px] font-medium text-[var(--accent-soft-foreground)] outline-none transition-colors hover:bg-[var(--fill-secondary)]"
     >
       {label}
       <X size={11} aria-hidden />

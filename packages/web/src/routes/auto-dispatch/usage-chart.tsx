@@ -13,9 +13,9 @@ import type { Projection } from "./usage-projection"
  */
 
 const HEIGHT = 200
-const INSET = { left: 36, right: 12, top: 14, bottom: 26 }
+const INSET = { left: 40, right: 12, top: 16, bottom: 28 }
 const SERIES_STROKE: Record<string, string> = { "5h": "var(--accent)" }
-const WEEKLY_STROKE = "var(--text-quaternary)"
+const WEEKLY_STROKE = "var(--text-tertiary)"
 
 function useElementWidth(fallback: number): [React.RefObject<HTMLDivElement | null>, number] {
   const ref = useRef<HTMLDivElement | null>(null)
@@ -41,7 +41,7 @@ function EndLabel({ name, last, right }: { name: string; last: ChartPoint; right
   const room = right - last.x
   const inward = room < 8 + name.length * 6
   return (
-    <text x={inward ? last.x - 4 : last.x + 4} y={last.y - 4} fontSize={10} textAnchor={inward ? "end" : "start"} fill="var(--text-tertiary)">{name}</text>
+    <text x={inward ? last.x - 4 : last.x + 4} y={last.y - 4} fontSize={12} textAnchor={inward ? "end" : "start"} fill="var(--text-tertiary)">{name}</text>
   )
 }
 
@@ -67,8 +67,8 @@ function Markers({ model }: { model: ChartModel }) {
     <>
       {model.resets.map((reset) => (
         <g key={reset.at} data-marker="reset">
-          <line x1={reset.x} x2={reset.x} y1={top} y2={bottom} stroke="var(--text-quaternary)" strokeWidth={1} />
-          <text x={reset.x + 3} y={top + 9} fontSize={9} fill="var(--text-tertiary)">reset</text>
+          <line x1={reset.x} x2={reset.x} y1={top} y2={bottom} stroke="var(--text-tertiary)" strokeWidth={1} />
+          <text x={reset.x + 4} y={top + 12} fontSize={12} fill="var(--text-tertiary)">reset</text>
         </g>
       ))}
       {model.projection && (
@@ -76,7 +76,7 @@ function Markers({ model }: { model: ChartModel }) {
       )}
       <line data-marker="now" x1={model.nowX} x2={model.nowX} y1={top} y2={bottom} stroke="var(--separator)" strokeWidth={1} />
       {model.starts.map((start) => (
-        <circle key={start.start.id} data-marker="start" cx={start.x} cy={start.y} r={start.start.startedBy === "board-walk-dispatch" ? 5 : 3.5} fill={start.start.startedBy === "board-walk-dispatch" ? "var(--system-green)" : "var(--text-tertiary)"} stroke="var(--bg-secondary)" strokeWidth={2}>
+        <circle key={start.start.id} data-marker="start" cx={start.x} cy={start.y} r={start.start.startedBy === "board-walk-dispatch" ? 5 : 3.5} fill={start.start.startedBy === "board-walk-dispatch" ? "var(--system-green)" : "var(--text-tertiary)"} stroke="var(--surface-secondary)" strokeWidth={2}>
           <title>{start.start.title ?? start.start.id} — {STARTED_BY_LABEL[start.start.startedBy]}, {shortClock(Date.parse(start.start.createdAt))}</title>
         </circle>
       ))}
@@ -90,11 +90,11 @@ function Axes({ model, width }: { model: ChartModel; width: number }) {
       {[0, 50, 100].map((percent) => (
         <g key={percent}>
           <line x1={INSET.left} x2={width - INSET.right} y1={model.y(percent)} y2={model.y(percent)} stroke="var(--separator)" strokeWidth={1} />
-          <text x={INSET.left - 6} y={model.y(percent) + 3} fontSize={10} textAnchor="end" fill="var(--text-tertiary)">{percent}%</text>
+          <text x={INSET.left - 6} y={model.y(percent) + 4} fontSize={12} textAnchor="end" fill="var(--text-tertiary)">{percent}%</text>
         </g>
       ))}
       {model.ticks.map((tick) => (
-        <text key={tick.at} x={tick.x} y={HEIGHT - 8} fontSize={10} textAnchor="middle" fill="var(--text-tertiary)">
+        <text key={tick.at} x={tick.x} y={HEIGHT - 8} fontSize={12} textAnchor="middle" fill="var(--text-tertiary)">
           {new Date(tick.at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
         </text>
       ))}
@@ -130,7 +130,7 @@ export function UsageChart({ samples, starts, projection, now }: {
 
   if (model.state === "waiting") {
     return (
-      <div ref={ref} data-testid="usage-chart" className="rounded-[var(--radius-lg)] bg-[var(--fill-quaternary)] p-[var(--space-4)] text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
+      <div ref={ref} data-testid="usage-chart" className="rounded-[var(--radius-lg)] bg-surface p-[var(--space-4)] text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
         Waiting for readings — the gateway keeps one every five minutes while it reads the account.
       </div>
     )
@@ -152,7 +152,7 @@ export function UsageChart({ samples, starts, projection, now }: {
         {hover && <line x1={model.x(hover.at)} x2={model.x(hover.at)} y1={INSET.top} y2={HEIGHT - INSET.bottom} stroke="var(--text-tertiary)" strokeWidth={1} />}
       </svg>
       {hover && (
-        <div role="status" className="pointer-events-none absolute left-[var(--space-2)] top-[var(--space-2)] rounded-[var(--radius-md)] bg-[var(--bg-primary)] px-[var(--space-2)] py-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--text-secondary)] shadow-[var(--shadow-card)]">
+        <div role="status" className="pointer-events-none absolute left-[var(--space-2)] top-[var(--space-2)] rounded-[var(--radius-md)] bg-overlay px-[var(--space-2)] py-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--text-secondary)] shadow-overlay">
           <span className="font-[var(--weight-semibold)] text-[var(--text-primary)]">{shortClock(hover.at)}</span>
           {hover.windows.map((window) => <span key={window.name} className="ml-[var(--space-2)]">{window.name} {window.usedPercent}%</span>)}
         </div>

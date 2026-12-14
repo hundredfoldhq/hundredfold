@@ -41,6 +41,18 @@ describe('SidebarColumn', () => {
     expect(container.querySelector('[aria-hidden="true"]')).toBeTruthy()
   })
 
+  it('takes a folded list out of reach of the keyboard, not only out of sight: hidden content must not hold focus', () => {
+    render(<SidebarColumn open={false} viewport={viewport} onOpenChange={vi.fn()}><button type="button">New chat</button></SidebarColumn>)
+    const folded = document.querySelector<HTMLElement>('[data-chat-list-column="closed"]')!
+    expect(folded.getAttribute('aria-hidden')).toBe('true')
+    expect(folded.hasAttribute('inert')).toBe(true)
+  })
+
+  it('leaves an open list reachable', () => {
+    column(true)
+    expect(document.querySelector('[data-chat-list-column="open"]')!.hasAttribute('inert')).toBe(false)
+  })
+
   it('collapses when dragged past the threshold, without saving the snap-zone width', () => {
     localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, '300')
     const { container, onOpenChange } = column(true)

@@ -7,6 +7,7 @@ import { DepartmentPanel } from "@/components/org/department-panel";
 import { useDepartments } from "@/hooks/use-departments";
 import { isConfined, type DepartmentScopeWire } from "@/lib/department-api";
 import { Button } from "@/components/ui/button";
+import { X } from "@/components/ui/icon";
 import { PageLayout } from "@/components/page-layout";
 import { useSettings } from "@/routes/settings-provider";
 import { PRODUCT_NAME, LEGACY_PORTAL_NAME } from "@/lib/brand"
@@ -17,7 +18,7 @@ const OrgMap = lazy(() =>
 );
 
 const OrgMapFallback = (
-  <div className="flex flex-col items-center justify-center h-full gap-[var(--space-3)] text-[var(--text-tertiary)] text-[length:var(--text-caption1)]">
+  <div className="flex flex-col items-center justify-center h-full gap-[var(--space-3)] text-[var(--text-tertiary)] text-[length:var(--text-subheadline)]">
     Loading map...
   </div>
 );
@@ -126,7 +127,7 @@ export default function OrgPage() {
     return (
       <PageLayout>
         <div className="flex flex-col items-center justify-center h-full gap-[var(--space-4)] text-[var(--text-tertiary)]">
-          <div className="rounded-[var(--radius-md,12px)] px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-body)] text-[var(--system-red)]" style={{ background: "color-mix(in srgb, var(--system-red) 10%, transparent)", border: "1px solid color-mix(in srgb, var(--system-red) 30%, transparent)" }}>
+          <div className="rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-body)] text-danger-soft-foreground">
             Failed to load organization: {error}
           </div>
           <Button type="button" onClick={loadData}>Retry</Button>
@@ -137,11 +138,11 @@ export default function OrgPage() {
 
   return (
     <PageLayout>
-      <div className="flex h-full relative bg-[var(--bg)]">
+      <div className="flex h-full min-h-0 relative bg-surface">
         {/* Map (the only view) */}
         <div className="flex-1 h-full relative">
           {loading ? (
-            <div className="flex items-center justify-center h-full text-[var(--text-tertiary)] text-[length:var(--text-caption1)]">
+            <div className="flex items-center justify-center h-full text-[var(--text-tertiary)] text-[length:var(--text-subheadline)]">
               Loading...
             </div>
           ) : (
@@ -161,32 +162,32 @@ export default function OrgPage() {
         {/* Mobile backdrop */}
         {panelOpen && (
           <div
-            className="fixed inset-0 z-30 lg:hidden bg-black/50"
+            className="fixed inset-0 z-30 lg:hidden bg-[var(--scrim)]"
             onClick={() => openPanel(null)}
           />
         )}
 
-        {/* Detail panel */}
+        {/* Detail panel: it floats over the map, so it is an overlay, inset from the tab's edges from sm up. */}
         {panelOpen && (
-          <div className="absolute top-0 right-0 bottom-0 left-0 sm:left-auto z-30">
-            <div className="w-full sm:w-[420px] lg:w-[468px] xl:w-[520px] max-w-[100vw] h-full overflow-y-auto bg-[var(--bg)] flex flex-col shadow-[var(--shadow-overlay)]">
+          <div className="absolute top-0 right-0 bottom-0 left-0 sm:left-auto sm:top-[var(--space-3)] sm:right-[var(--space-3)] sm:bottom-[var(--space-3)] z-30">
+            <div className="w-full sm:w-[420px] lg:w-[468px] xl:w-[520px] max-w-[100vw] h-full overflow-y-auto bg-overlay flex flex-col shadow-overlay sm:rounded-[var(--radius-xl)]">
               {/* Close button */}
-              <div className="sticky top-0 z-10 flex items-center justify-end px-[var(--space-4)] py-[var(--space-3)] bg-[var(--bg)]">
+              <div className="sticky top-0 z-10 flex items-center justify-end px-[var(--space-4)] py-[var(--space-3)] bg-overlay">
                 <Button
                   ref={closeRef}
                   type="button"
-                  variant="secondary"
+                  variant="ghost"
                   size="icon-sm"
                   className="rounded-full"
                   onClick={() => openPanel(null)}
                   aria-label="Close detail panel"
                 >
-                  &#x2715;
+                  <X size={16} aria-hidden />
                 </Button>
               </div>
 
               {/* Employee or department detail */}
-              <div className="px-[var(--space-4)] pb-[var(--space-6)]">
+              <div className="px-[var(--space-5)] pb-[var(--space-6)]">
                 {selected ? (
                   <EmployeeDetail
                     name={selected.name}

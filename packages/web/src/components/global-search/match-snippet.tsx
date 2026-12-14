@@ -14,7 +14,7 @@ export function MatchSnippet({ snippet }: { snippet: string }) {
     if (part === "</mark>") { marked = false; return }
     if (!part) return
     nodes.push(marked
-      ? <mark key={index} className="rounded-[3px] bg-[var(--accent-fill)] px-[2px] text-[var(--accent)]">{part}</mark>
+      ? <mark key={index} className="rounded bg-[var(--accent-fill)] px-0.5 text-[var(--accent-soft-foreground)]">{part}</mark>
       : <Fragment key={index}>{part}</Fragment>)
   })
   return <>{nodes}</>

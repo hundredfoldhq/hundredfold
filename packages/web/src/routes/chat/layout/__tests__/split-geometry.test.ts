@@ -84,7 +84,7 @@ describe('split geometry', () => {
   })
 
   it('folds the least recently focused panes when the window cannot give every pane its minimum', () => {
-    // Four side by side need 4 x 340 + 3 gutters = 1384px; this grid offers 1184.
+    // Four side by side need 4 x 360 + 3 gutters = 1464px; this grid offers 1184.
     let layout = arranged(['a', 'b', 'c', 'd'])
     layout = focusSession(focusSession(focusSession(layout, 'd'), 'c'), 'b')
     const result = geometry(layout)
@@ -205,7 +205,7 @@ describe('applying a drop', () => {
   })
 
   it('folds another pane, not the one dropped beside, when a split overfills its row', () => {
-    // Four 340px panes do not fit 1184px; the least recent other than the target folds.
+    // Four 360px panes do not fit 1184px; the least recent other than the target folds.
     const layout = arranged(['a', 'b', 'c'])
     const next = applySplitDrop(layout, 'x', { region: 'right', key: 'b', groupId: groupOfSession(layout, 'b')!.id }, { columns: 3, cap: 6 })
     const folded = geometry(next).panes.filter((pane) => pane.folded).map((pane) => pane.key)
@@ -313,5 +313,13 @@ describe('closing a pane with hidden tabs', () => {
 
     // What use-split-working-set.ts afterRemove returns for the page to navigate to.
     expect(workingSetFromLayout(closeSession(layout, 's')).focusedId).toBe('t')
+  })
+})
+
+describe('pane minimum width (plan D11)', () => {
+  it('is 360px for every kind of tab, a page and a console included', async () => {
+    const { MIN_PANE_WIDTH, paneMinWidth } = await import('../split-geometry')
+    expect(MIN_PANE_WIDTH).toBe(360)
+    for (const tabs of [['a'], ['app:settings'], ['todos:', 'a'], ['todo:ENG-1'], ['view:url=%2Fapi%2Ffiles%2Fa&name=a.png']]) expect(paneMinWidth(tabs), tabs.join()).toBe(360)
   })
 })

@@ -70,7 +70,7 @@ export function MenuSurface({
       {...{ [MENU_SURFACE_ATTR]: "" }}
       isNonModal
       {...placed}
-      className={cn("popover glass-overlay min-w-[8rem] overflow-y-auto overscroll-contain p-1 text-sm", className)}
+      className={cn("popover min-w-[8rem] overflow-y-auto overscroll-contain p-1 text-sm", className)}
       {...props}
     >
       {children}

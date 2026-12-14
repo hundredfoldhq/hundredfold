@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemDetailWire, WorkItemFullWire, WorkItemTreeNodeWire } from "@/lib/api"
 import TaskPage from "../task-page/task-page"
 import { clearComposerFocusRequests, requestComposerFocus } from "../task-page/composer-focus"
-import { event } from "./fixtures/task-wire"
+import { event, openTaskTab } from "./fixtures/task-wire"
 import "@/test/preload-menus"
 /* Todos v2 slice 6 stage B — the task page (design-doc §7, task-detail.html).
  * Anatomy: breadcrumb trail from the root tree, the blocked Todo's reason read
@@ -170,7 +170,7 @@ describe("the task page", () => {
 
     expect(screen.getByTestId("task-page-skeleton")).toBeTruthy()
     expect(screen.queryByTestId("task-details-toggle")).toBeNull()
-    expect(screen.getByTestId("task-activity")).toBeTruthy()
+    expect(screen.getByTestId("task-tabs-skeleton")).toBeTruthy()
 
     await act(async () => {
       resolveDetail(detailOf(full("TSK-12")))
@@ -178,7 +178,7 @@ describe("the task page", () => {
     await waitFor(() => expect(screen.queryByTestId("task-page-skeleton")).toBeNull())
     expect(screen.queryByTestId("task-details-toggle")).toBeNull()
     expect(screen.getByTestId("task-body")).toBeTruthy()
-    expect(screen.getByTestId("task-activity")).toBeTruthy()
+    expect(screen.getAllByRole("tablist")).toHaveLength(1)
   })
 
   it("reserves a two-line mobile title while the detail is pending", () => {
@@ -334,11 +334,16 @@ describe("the task page", () => {
 
     expect(screen.queryByTestId("task-details-toggle")).toBeNull()
     expect(screen.getByTestId("task-body")).toBeTruthy()
-    expect(await screen.findByTestId("task-subtasks")).toBeTruthy()
-    expect(await screen.findByTestId("task-attachments")).toBeTruthy()
     expect(screen.queryByTestId("task-acceptance")).toBeNull()
     expect(screen.queryByTestId("task-relations")).toBeNull()
     expect(screen.getByTestId("task-props-rail")).toBeTruthy()
+    // Sub-tasks and files are a tab away, counted on their tabs.
+    await waitFor(() => expect(screen.getByRole("tab", { name: /^Sub-tasks/ }).textContent).toContain("0/1"))
+    await waitFor(() => expect(screen.getByRole("tab", { name: /^Files/ }).textContent).toContain("1"))
+    await openTaskTab("Sub-tasks")
+    expect(await screen.findByTestId("task-subtasks")).toBeTruthy()
+    await openTaskTab("Files")
+    expect(await screen.findByTestId("task-attachments")).toBeTruthy()
   })
 
   it("starts the Dispatcher, shows its linked session, and removes the repeat action while live", async () => {
@@ -410,7 +415,7 @@ describe("the task page", () => {
     expect(screen.queryByTestId("task-banner-reject")).toBeNull()
   })
 
-  describe("a blocked Todo has no banner; its reason is in the thread", () => {
+  describe("a blocked Todo has no banner; its reason is in the thread or the history", () => {
     const legacyMove = (detail: Record<string, unknown> = { note: "Waiting on vendor keys" }) =>
       event("e1", "status_change", "2026-07-23T07:00:00.000Z", { fromStatus: "executing", toStatus: "blocked", actor: "mason", detail })
     const blockerComment = {
@@ -427,6 +432,7 @@ describe("the task page", () => {
     it("renders no banner for a legacy note, and the note once as a comment-shaped entry with its author and time", async () => {
       getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), { events: [legacyMove()] }))
       renderTask()
+      await openTaskTab("Activity")
 
       const entry = await screen.findByTestId("activity-blocked-note-e1")
       noBanner()
@@ -439,7 +445,7 @@ describe("the task page", () => {
       expect(screen.queryByTestId("activity-edit-start-e1")).toBeNull()
       expect(screen.queryByTestId("activity-delete-e1")).toBeNull()
       // The move itself keeps its status whisper.
-      expect(screen.getByTestId("whisper-e1").textContent).toContain("moved it to Blocked")
+      expect(screen.getByTestId("whisper-e1").textContent).toContain("changed status In progress → Blocked")
     })
 
     it("renders a legacy note on a same-status annotate event, and none for a move with no note", async () => {
@@ -450,6 +456,7 @@ describe("the task page", () => {
         ],
       }))
       renderTask()
+      await openTaskTab("Activity")
 
       const entry = await screen.findByTestId("activity-blocked-note-e2")
       expect(entry.textContent).toContain("Chased the vendor")
@@ -464,12 +471,14 @@ describe("the task page", () => {
         blockReason: { text: blockerComment.body, source: "comment", commentId: blockerComment.id, actor: "mason", at: blockerComment.createdAt },
       }))
       renderTask()
+      await openTaskTab("Comments")
 
       expect(await screen.findByTestId(`activity-comment-${blockerComment.id}`)).toBeTruthy()
       noBanner()
       expect(screen.queryByTestId("activity-blocked-note-e1")).toBeNull()
       expect(screen.getAllByText(blockerComment.body)).toHaveLength(1)
-      expect(screen.getByTestId("whisper-e1").textContent).toContain("moved it to Blocked")
+      await openTaskTab("Activity")
+      expect(screen.getByTestId("whisper-e1").textContent).toContain("changed status In progress → Blocked")
     })
 
     it("renders no banner for a blocked Todo with no recorded reason at all", async () => {
@@ -494,6 +503,7 @@ describe("the task page", () => {
     it("focuses the composer of a thread already on screen when a move into Blocked asks for it", async () => {
       getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), { events: [legacyMove({})] }))
       renderTask()
+      await openTaskTab("Comments")
 
       const composer = await screen.findByTestId("composer-input")
       expect(document.activeElement).not.toBe(composer)
@@ -509,6 +519,7 @@ describe("the task page", () => {
         requestComposerFocus("TSK-12")
         vi.setSystemTime(Date.now() + 60_000)
         renderTask()
+        await openTaskTab("Comments")
 
         const composer = await screen.findByTestId("composer-input")
         expect(document.activeElement).not.toBe(composer)
@@ -521,6 +532,7 @@ describe("the task page", () => {
       const note = `${"Blocked on vendor keys. ".repeat(30)}${"x".repeat(300)}`
       getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), { events: [legacyMove({ note })] }))
       renderTask()
+      await openTaskTab("Activity")
 
       const entry = await screen.findByTestId("activity-blocked-note-e1")
       const preview = within(entry).getByTestId("activity-preview-e1")
@@ -537,6 +549,7 @@ describe("the task page", () => {
       const note = `${"Blocked on vendor keys. ".repeat(30)} see attachment:TSK-12:wia_ab12cd34ef56:image/png ${"x".repeat(300)}`
       getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), { events: [legacyMove({ note })] }))
       renderTask()
+      await openTaskTab("Activity")
 
       const entry = await screen.findByTestId("activity-blocked-note-e1")
       const preview = within(entry).getByTestId("activity-preview-e1")
@@ -552,6 +565,7 @@ describe("the task page", () => {
         events: [event("e1", "escalated", "2026-07-23T07:00:00.000Z", { toStatus: "blocked", actor: "system", detail: { reason: "block_loop_detected" } })],
       }))
       renderTask()
+      await openTaskTab("Activity")
 
       const whisper = await screen.findByTestId("whisper-e1")
       expect(whisper.textContent).toContain("blocked again for the same reason")
@@ -560,6 +574,7 @@ describe("the task page", () => {
     it("leaves the composer unfocused on an ordinary visit", async () => {
       getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "blocked" }), { events: [legacyMove({})] }))
       renderTask()
+      await openTaskTab("Comments")
 
       const composer = await screen.findByTestId("composer-input")
       expect(document.activeElement).not.toBe(composer)
@@ -674,6 +689,7 @@ describe("the task page", () => {
   it("desktop keeps the tab bar; the in-flow composer is the one composer", async () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
     renderTask()
+    await openTaskTab("Comments")
     await screen.findByTestId("task-chip-cluster")
     expect(screen.getByTestId("page-layout").dataset.hideMobileTabBar).toBe("false")
     expect(screen.getByTestId("task-composer")).toBeTruthy()
@@ -685,14 +701,7 @@ describe("the task page", () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
     renderTask()
     await screen.findByTestId("task-chip-cluster")
-    expect(screen.getByTestId("page-layout").dataset.hideMobileTabBar).toBe("true")
-    const bar = screen.getByTestId("task-composer-mobile")
-    expect(bar).toBeTruthy()
-    // Mock anatomy: paperclip · "+ Comment" capsule · send, in that order.
-    expect((screen.getByTestId("composer-input") as HTMLTextAreaElement).placeholder).toBe("Comment")
-    expect(screen.getByTestId("composer-attach").getAttribute("aria-label")).toBe("Attach")
-    expect(screen.getByTestId("composer-send").getAttribute("aria-label")).toBe("Send")
-    expect(screen.queryByTestId("task-composer")).toBeNull()
+    // A phone has no room beside the tabs: the properties lead Overview.
     for (const testId of [
       "rail-status",
       "rail-priority",
@@ -704,5 +713,19 @@ describe("the task page", () => {
       "rail-spend",
     ]) expect(screen.getByTestId(testId)).toBeTruthy()
     expect(screen.queryByTestId("rail-verify")).toBeNull()
+    // Its tabs are one row with 44px targets.
+    for (const tab of screen.getAllByRole("tab")) expect(tab.className).toContain("min-h-11")
+
+    await openTaskTab("Comments")
+    expect(screen.getByTestId("page-layout").dataset.hideMobileTabBar).toBe("true")
+    const bar = screen.getByTestId("task-composer-mobile")
+    expect(bar).toBeTruthy()
+    // Mock anatomy: paperclip · "+ Comment" capsule · send, in that order.
+    expect((screen.getByTestId("composer-input") as HTMLTextAreaElement).placeholder).toBe("Comment")
+    expect(screen.getByTestId("composer-attach").getAttribute("aria-label")).toBe("Attach")
+    expect(screen.getByTestId("composer-send").getAttribute("aria-label")).toBe("Send")
+    expect(screen.queryByTestId("task-composer")).toBeNull()
+    // The rail folded into Overview, so it is not on Comments.
+    expect(screen.queryByTestId("task-props-rail")).toBeNull()
   })
 })

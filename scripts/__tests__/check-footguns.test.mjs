@@ -122,12 +122,11 @@ const RULE_CASES = [
       "packages/web/src/components/bar.tsx": 'export const Bar = () => <nav className="backdrop-blur-xl" />;\n',
     },
     passes: {
-      // The token file owns the material, and a test may name a filter to assert it is gone.
-      "packages/web/src/routes/glass-identity.css": ".glass-float { backdrop-filter: var(--glass-blur); }\n",
+      // A test may name a filter to assert it is gone.
       "packages/web/src/components/__tests__/bar.test.tsx": 'expect(el.style.backdropFilter).toBe("")\n',
       "packages/hundredfold/src/gateway/page.ts": 'const css = "backdrop-filter: blur(4px)";\n',
     },
-    passesBecause: "the glass token file defines the material, tests assert on it, and only the web app is in scope",
+    passesBecause: "tests assert on it, and only the web app is in scope",
   },
   {
     rule: "removed-ui-library",
@@ -238,8 +237,8 @@ test("--list prints every rule with a remediation", () => {
   for (const fix of fixes) assert.ok(fix.length > 0, "every rule needs a non-empty fix")
 })
 
-test("every raw backdrop filter in this repository is the glass file or an explained exception", async () => {
-  const { BACKDROP_BLUR_ALLOWLIST, GLASS_TOKEN_FILE } = await import("../footguns/backdrop-blur-allowlist.mjs")
+test("every raw backdrop filter in this repository is an explained exception", async () => {
+  const { BACKDROP_BLUR_ALLOWLIST } = await import("../footguns/backdrop-blur-allowlist.mjs")
   const tracked = git(process.cwd(), "ls-files", "packages/web/src").split("\n").filter(Boolean)
   const raw = /backdrop-filter|backdropFilter|\bbackdrop-(?:blur|saturate|brightness|contrast|grayscale|hue-rotate|invert|sepia)\b/
   const holders = tracked.filter(
@@ -251,9 +250,8 @@ test("every raw backdrop filter in this repository is the glass file or an expla
     assert.ok(holders.includes(file), `${file} is allowlisted but holds no raw backdrop filter; remove the entry`)
   }
   for (const [file, reason] of BACKDROP_BLUR_ALLOWLIST) assert.ok(reason.trim().length > 0, `${file} needs a reason`)
-  const unexplained = holders.filter((file) => file !== GLASS_TOKEN_FILE && !BACKDROP_BLUR_ALLOWLIST.has(file))
+  const unexplained = holders.filter((file) => !BACKDROP_BLUR_ALLOWLIST.has(file))
   assert.deepEqual(unexplained, [])
-  assert.match(fs.readFileSync(GLASS_TOKEN_FILE, "utf8"), /backdrop-filter/, "the token file should hold the filter")
 
   const { stdout } = check(process.cwd(), "--all")
   assert.equal(violationsOf(stdout, "raw-backdrop-blur"), 0, stdout)

@@ -126,6 +126,34 @@ describe("ImageLightbox gestures", () => {
   })
 })
 
+/* The lightbox is what a picture with no gateway address still opens in (image-lightbox-view-tab.test.tsx has the
+ * rest): its keyboard stays as it was. */
+describe("ImageLightbox keyboard", () => {
+  it("steps through the gallery with arrow keys, wrapping at either end", () => {
+    render(<LightboxHarness />)
+    expect(previewImage().getAttribute("alt")).toBe("one.png")
+    fireEvent.keyDown(window, { key: "ArrowRight" })
+    expect(previewImage().getAttribute("alt")).toBe("two.png")
+    fireEvent.keyDown(window, { key: "ArrowRight" })
+    expect(previewImage().getAttribute("alt")).toBe("one.png")
+    fireEvent.keyDown(window, { key: "ArrowLeft" })
+    expect(previewImage().getAttribute("alt")).toBe("two.png")
+  })
+
+  it("zooms with + and -, and resets with 0", () => {
+    render(<LightboxHarness />)
+    const image = previewImage()
+    fireEvent.keyDown(window, { key: "+" })
+    expect(image.dataset.zoom).toBe("1.5")
+    fireEvent.keyDown(window, { key: "-" })
+    expect(image.dataset.zoom).toBe("1")
+    fireEvent.doubleClick(image)
+    expect(image.dataset.zoom).toBe("2")
+    fireEvent.keyDown(window, { key: "0" })
+    expect(image.dataset.zoom).toBe("1")
+  })
+})
+
 describe("ImageLightbox close controls", () => {
   it("unmounts from the close button", async () => {
     render(<LightboxHarness />)
@@ -164,6 +192,8 @@ describe("ImageLightbox close controls", () => {
 })
 
 
+/* A gateway picture outside any router has no viewer to open in (a transcript preview, a test harness): it keeps the
+ * lightbox, which reads its bytes the way the viewer would. */
 describe("ImageLightbox gateway media", () => {
   const item: ImageLightboxItem = { id: "lb", url: "/api/files/lightbox-img", name: "shot.png" }
   const setNative = () => { (window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {} }
@@ -187,7 +217,7 @@ describe("ImageLightbox gateway media", () => {
     expect(screen.getByLabelText("Download shot.png").getAttribute("href")).toBe("/api/files/lightbox-img")
   })
 
-  it("shows the blob for the image and download link in the native shell", async () => {
+  it("shows the blob for the image in the native shell, which has no download link to follow: a blob link there leaves the app", async () => {
     setNative()
     vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:shell/lightbox")
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
@@ -195,9 +225,33 @@ describe("ImageLightbox gateway media", () => {
     try {
       render(<ImageLightbox image={item} gallery={[item]} onNavigate={vi.fn()} onClose={vi.fn()} />)
       await waitFor(() => expect(previewImage().getAttribute("src")).toBe("blob:shell/lightbox"))
-      expect(screen.getByLabelText("Download shot.png").getAttribute("href")).toBe("blob:shell/lightbox")
+      expect(screen.queryByLabelText("Download shot.png")).toBeNull()
     } finally {
       restore()
+    }
+  })
+
+  it("in the native shell offers Save through the platform's share sheet where it can share files", async () => {
+    setNative()
+    const share = vi.fn(async () => {})
+    Object.defineProperty(navigator, "share", { value: share, configurable: true })
+    Object.defineProperty(navigator, "canShare", { value: () => true, configurable: true })
+    vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:shell/lightbox")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+    const restore = transport(async () => new Response(new Blob(["png"], { type: "image/png" }), { status: 200 }))
+    try {
+      render(<ImageLightbox image={item} gallery={[item]} onNavigate={vi.fn()} onClose={vi.fn()} />)
+      await waitFor(() => expect(previewImage().getAttribute("src")).toBe("blob:shell/lightbox"))
+      const save = screen.getByLabelText("Download shot.png")
+      expect(save.tagName).toBe("BUTTON")
+      fireEvent.click(save)
+      await waitFor(() => expect(share).toHaveBeenCalledTimes(1))
+      const shared = (share.mock.calls[0] as unknown as [{ files: File[] }])[0]
+      expect(shared.files[0].name).toBe("shot.png")
+    } finally {
+      restore()
+      Reflect.deleteProperty(navigator, "share")
+      Reflect.deleteProperty(navigator, "canShare")
     }
   })
 

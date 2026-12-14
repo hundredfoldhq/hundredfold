@@ -33,13 +33,13 @@ import { RunRow } from "./run-row"
 function DetailSkeleton() {
   return (
     <div aria-hidden data-testid="cron-detail-skeleton">
-      <div className="h-8 w-[42%] rounded-[8px] bg-[var(--fill-tertiary)] motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]" />
-      <div className="mt-3 h-3.5 w-[30%] rounded-[6px] bg-[var(--fill-tertiary)] motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]" style={{ animationDelay: "150ms" }} />
+      <div className="h-8 w-[42%] rounded-[var(--radius-sm)] bg-[var(--fill-tertiary)] motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]" />
+      <div className="mt-3 h-4 w-[30%] rounded-full bg-[var(--fill-tertiary)] motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]" style={{ animationDelay: "150ms" }} />
       <div className="mt-10 space-y-3">
         {["70%", "62%", "66%"].map((w, i) => (
           <div
             key={i}
-            className="h-3 rounded-[6px] bg-[var(--fill-tertiary)] motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]"
+            className="h-3 rounded-full bg-[var(--fill-tertiary)] motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]"
             style={{ width: w, animationDelay: `${200 + i * 150}ms` }}
           />
         ))}
@@ -50,8 +50,8 @@ function DetailSkeleton() {
 
 function OverviewRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-h-[44px] items-center gap-3 rounded-[13px] px-3.5 py-1.5">
-      <span className="w-[96px] flex-none text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{label}</span>
+    <div className="flex min-h-[48px] items-center gap-3 border-t border-[var(--separator)] px-4 py-2 first:border-t-0">
+      <span className="w-24 flex-none text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{label}</span>
       <span className="flex min-w-0 items-center gap-2 text-[length:var(--text-footnote)] text-[var(--text-primary)]">
         {children}
       </span>
@@ -144,31 +144,25 @@ export default function CronDetailPage() {
               </Button>
             </div>
           ) : jobsQuery.isError ? (
-            <div
-              className="rounded-[var(--radius-lg)] p-4 text-[length:var(--text-subheadline)] text-[var(--system-red)]"
-              style={{ background: "color-mix(in srgb, var(--system-red) 8%, transparent)" }}
-            >
+            <div className="rounded-[var(--radius-lg)] bg-danger-soft p-4 text-[length:var(--text-subheadline)] text-[var(--danger-soft-foreground)]">
               {jobsQuery.error instanceof Error ? jobsQuery.error.message : "Failed to load the job"}
             </div>
           ) : job ? (
             <>
 
               {trigger.isError && (
-                <div
-                  className="mt-4 rounded-[var(--radius-md)] p-[10px_13px] text-[length:var(--text-footnote)] text-[var(--system-red)]"
-                  style={{ background: "color-mix(in srgb, var(--system-red) 8%, transparent)" }}
-                >
+                <div className="mt-4 rounded-[var(--radius-md)] bg-danger-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">
                   {trigger.error instanceof Error ? trigger.error.message : "Couldn't trigger the job"}
                 </div>
               )}
 
-              <section className="mt-7">
-                <div className="flex items-baseline gap-2 px-1.5 pb-2">
-                  <span className="text-[length:var(--text-footnote)] font-semibold tracking-[var(--tracking-tight)] text-[var(--text-secondary)]">
+              <section className="mt-8">
+                <div className="flex items-baseline gap-2 px-2 pb-2">
+                  <h2 className="text-[length:var(--text-subheadline)] font-semibold text-[var(--text-primary)]">
                     Overview
-                  </span>
+                  </h2>
                 </div>
-                <div className="glass-card rounded-[var(--radius-xl)] p-[5px]">
+                <div className="overflow-hidden rounded-[var(--radius-lg)] bg-surface-secondary">
                   <OverviewRow label="Target">
                     {job.action ? (
                       <span className="truncate">{actionLabel(job.action)}</span>
@@ -181,27 +175,27 @@ export default function CronDetailPage() {
                       <span className="text-[var(--text-tertiary)]">Unassigned</span>
                     )}
                     {job.engine && (
-                      <span className="rounded-[9px] bg-[var(--fill-tertiary)] px-2 py-0.5 text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">
+                      <span className="rounded-full bg-surface px-2 py-1 text-[length:var(--text-caption2)] leading-none text-[var(--text-secondary)]">
                         {job.engine}
                       </span>
                     )}
                   </OverviewRow>
                   <OverviewRow label="Schedule">
                     <span>{describeCron(job.schedule)}</span>
-                    <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]" style={{ fontFamily: "var(--font-code)" }}>
+                    <code className="font-mono text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
                       {job.schedule}
-                    </span>
+                    </code>
                   </OverviewRow>
                   {job.timezone && <OverviewRow label="Timezone">{job.timezone}</OverviewRow>}
                   {job.enabled && next && (
                     <OverviewRow label="Next run">{formatRunTime(next.getTime(), now)}</OverviewRow>
                   )}
                   <OverviewRow label="Status">
-                    <span style={{ color: job.enabled ? "var(--system-green)" : "var(--text-tertiary)" }}>
+                    <span className={job.enabled ? "text-[var(--success-soft-foreground)]" : "text-[var(--text-tertiary)]"}>
                       {job.enabled ? "Enabled" : "Disabled"}
                     </span>
                     {lastTs != null && (
-                      <span className="text-[length:var(--text-caption1)] text-[var(--text-quaternary)]">
+                      <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
                         · last ran {agoLabel(lastTs, now)}
                       </span>
                     )}
@@ -209,34 +203,34 @@ export default function CronDetailPage() {
                 </div>
               </section>
 
-              <section className="mt-7">
-                <div className="flex items-baseline gap-2 px-1.5 pb-2">
-                  <span className="text-[length:var(--text-footnote)] font-semibold tracking-[var(--tracking-tight)] text-[var(--text-secondary)]">
+              <section className="mt-8">
+                <div className="flex items-baseline gap-2 px-2 pb-2">
+                  <h2 className="text-[length:var(--text-subheadline)] font-semibold text-[var(--text-primary)]">
                     Run history
-                  </span>
+                  </h2>
                   {runsQuery.isSuccess && runs.length > 0 && (
-                    <span className="text-[length:var(--text-caption1)] text-[var(--text-quaternary)]">
+                    <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
                       {runs.length >= 50 ? "last 50" : `${runs.length} ${runs.length === 1 ? "run" : "runs"}`}
                     </span>
                   )}
                 </div>
                 {runsQuery.isLoading ? (
-                  <div className="glass-card rounded-[var(--radius-xl)] p-[5px]" aria-hidden>
+                  <div className="overflow-hidden rounded-[var(--radius-lg)] bg-surface-secondary" aria-hidden>
                     {[0, 1, 2].map((i) => (
-                      <div key={i} className="flex min-h-[44px] items-center gap-2.5 py-1.5 pl-2.5 pr-3.5">
-                        <span className="size-[22px] flex-none rounded-full bg-[var(--fill-tertiary)] motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]" style={{ animationDelay: `${i * 200}ms` }} />
-                        <span className="h-3 w-[34%] rounded-[6px] bg-[var(--fill-tertiary)] motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]" style={{ animationDelay: `${i * 200}ms` }} />
+                      <div key={i} className="flex min-h-[48px] items-center gap-3 border-t border-[var(--separator)] py-2 pl-4 pr-4 first:border-t-0">
+                        <span className="size-6 flex-none rounded-full bg-[var(--fill-tertiary)] motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]" style={{ animationDelay: `${i * 200}ms` }} />
+                        <span className="h-3 w-[34%] rounded-full bg-[var(--fill-tertiary)] motion-safe:animate-[skeletonPulse_1.6s_var(--ease-smooth)_infinite]" style={{ animationDelay: `${i * 200}ms` }} />
                       </div>
                     ))}
                   </div>
                 ) : runs.length === 0 ? (
-                  <div className="glass-card rounded-[var(--radius-xl)]" data-testid="cron-runs-empty">
+                  <div className="rounded-[var(--radius-lg)] bg-surface-secondary" data-testid="cron-runs-empty">
                     <div className="px-5 py-8 text-center text-[length:var(--text-subheadline)] text-[var(--text-tertiary)]">
                       No runs yet.
                     </div>
                   </div>
                 ) : (
-                  <div className="glass-card rounded-[var(--radius-xl)] p-[5px]" data-testid="cron-runs">
+                  <div className="overflow-hidden rounded-[var(--radius-lg)] bg-surface-secondary" data-testid="cron-runs">
                     {runs.map((run, i) => (
                       <RunRow key={`${runTimestamp(run) ?? "run"}-${i}`} run={run} now={now} />
                     ))}

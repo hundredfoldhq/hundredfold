@@ -4,6 +4,8 @@ import type React from 'react'
 import { ChatPane } from '../chat-pane'
 import { PaneTabsContext, type PaneTabsBinding } from '@/components/chat/pane-tabs-context'
 
+// The inspector reads its own queries; these tests are about the pane around it.
+vi.mock('@/components/chat/inspector/chat-inspector', () => ({ ChatInspector: () => null }))
 vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, ChildSessionsList: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, byId: new Map(), hasChildren: false }) }))
 vi.mock('@/lib/api', () => ({ api: { updateSession: vi.fn(() => Promise.resolve({})), sendMessage: vi.fn(() => Promise.resolve({})) } }))
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => stable.org }))

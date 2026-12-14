@@ -54,8 +54,8 @@ const model = (id: string, label = id, extra: Record<string, unknown> = {}) => (
 const engine = (name: string, models = [model('x/one')]) => ({ name, available: true, defaultModel: models[0].id, effortMechanism: 'none', models })
 
 async function renderSettings() {
-  render(<MemoryRouter><SettingsPage /></MemoryRouter>)
-  await screen.findByRole('switch', { name: 'Interrupt on new message' })
+  render(<MemoryRouter initialEntries={['/settings/engines']}><SettingsPage /></MemoryRouter>)
+  await screen.findByText('Engine Configuration')
 }
 
 beforeEach(() => {

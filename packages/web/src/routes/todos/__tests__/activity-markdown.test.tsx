@@ -7,7 +7,7 @@ import type {
   WorkItemDetailWire,
   WorkItemFullWire,
 } from "@/lib/api"
-import { ActivitySection } from "../task-page/activity"
+import { CommentsSection } from "../task-page/activity"
 
 const listWorkItemAttachments = vi.fn()
 const listWorkItemComments = vi.fn()
@@ -86,7 +86,7 @@ function renderActivity(comments: WorkItemCommentWire[] = []) {
   })
   return render(
     <QueryClientProvider client={client}>
-      <ActivitySection
+      <CommentsSection
         detail={detail}
         byName={new Map()}
         mobile={false}

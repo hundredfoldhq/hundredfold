@@ -11,7 +11,6 @@ import {
   focusedGroup,
   groupOfSession,
   groupsOf,
-  isLastChatWithTabs,
   normalizeLayout,
   openDocTab,
   openNewChatTab,
@@ -126,13 +125,13 @@ describe('pinning and unpinning', () => {
     expect(tabsOf(messy, 'a')).toEqual([docB, 'a', docA, docC])
   })
 
-  it('closes a layout whose only anchor is unpinned with it', () => {
+  it('keeps a document that outlived its chat once it is unpinned: every tab anchors the layout', () => {
     let layout = openDocTab(emptySplitLayout(), null, docA)
     expect(layout.root).toBeNull()
     layout = pinTab(openDocTab(createSplitLayout(['a'], 'a'), 'a', docA), docA)
     layout = closeSession(layout, 'a')
     expect(groupsOf(layout).map((g) => g.tabs)).toEqual([[docA]])
-    expect(unpinTab(layout, docA).root).toBeNull()
+    expect(groupsOf(unpinTab(layout, docA)).map((g) => g.tabs)).toEqual([[docA]])
   })
 })
 
@@ -174,12 +173,12 @@ describe('standalone tabs and the chat invariant', () => {
     expect(tabsOf(layout, docA)).toEqual([docA, TODOS_TAB_ID])
   })
 
-  it('does not make the last chat unclosable for standalone tabs, but still for plain documents', () => {
+  it('lets the last chat close beside standalone tabs and plain documents alike', () => {
     const withTodos = openDocTab(createSplitLayout(['a'], 'a'), 'a', TODOS_TAB_ID)
-    expect(isLastChatWithTabs(withTodos, 'a')).toBe(false)
+    expect(canCloseTab(withTodos, 'a')).toBe(true)
     const withPinned = pinTab(openDocTab(createSplitLayout(['a'], 'a'), 'a', docA), docA)
-    expect(isLastChatWithTabs(withPinned, 'a')).toBe(false)
-    expect(isLastChatWithTabs(openDocTab(withPinned, 'a', docB), 'a')).toBe(true)
+    expect(canCloseTab(openDocTab(withPinned, 'a', docB), 'a')).toBe(true)
+    expect(groupsOf(closeSession(openDocTab(withPinned, 'a', docB), 'a')).map((g) => g.tabs)).toEqual([[docA]])
   })
 
   it('closes a pinned chat along with the documents it owns, but not its standalone ones', () => {
@@ -198,8 +197,8 @@ describe('closing', () => {
     expect(canCloseTab(layout, docA)).toBe(false)
     expect(canCloseTab(layout, docB)).toBe(true)
     expect(groupOfSession(closeUserTab(layout, docB), docB)).toBeNull()
-    // The only chat beside plain documents is not closable either.
-    expect(canCloseTab(layout, 'a')).toBe(false)
+    // The only chat beside plain documents closes too: they go with it, the layout's other panes stay.
+    expect(canCloseTab(layout, 'a')).toBe(true)
   })
 
   it('still closes a pinned chat for the system: a deleted session, a replacement', () => {

@@ -17,7 +17,7 @@ export function ProviderUsagePanel({ usage, now }: { usage: ProviderUsage; now: 
   if (usage.status !== "ok") {
     return (
       <div className="mt-[var(--space-6)] flex items-start gap-[var(--space-2)] text-[length:var(--text-footnote)] text-[var(--text-secondary)]" data-testid="usage-unavailable">
-        <AlertTriangle size={14} className="mt-[2px] flex-shrink-0" style={{ color: "var(--system-orange)" }} />
+        <span className="flex h-[1lh] flex-none items-center"><AlertTriangle size={14} aria-hidden style={{ color: "var(--system-orange)" }} /></span>
         <span>Usage unavailable: {usage.unavailable?.message ?? "the provider gave no reading."}</span>
       </div>
     )

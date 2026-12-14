@@ -2,37 +2,12 @@ import * as React from "react"
 import { XIcon } from "@/components/ui/icon"
 
 import { cn } from "@/lib/utils"
-import { reportLoadFailure } from "@/lib/report-load-failure"
 import type { DialogPopupProps } from "./dialog-popup"
 import { loadedPopup, retryFailedLoad } from "./dialog-load"
 import { DialogClose, useDialogRoot, type DialogRoot } from "./dialog-root"
+import { DialogLoadBoundary, DialogLoadingScrim } from "./dialog-loading"
 
 /* The dialog's box, drawn by the popup once it has loaded. See `dialog.tsx`. */
-
-/** Stands where the box will be while the popup is fetched: the scrim, which takes no press. */
-function LoadingScrim({ className }: { className?: string }) {
-  return (
-    <div
-      aria-hidden
-      data-slot="dialog-loading"
-      className={cn("pointer-events-none fixed inset-0 z-50 bg-[var(--scrim)] motion-safe:animate-overlay-in", className)}
-    />
-  )
-}
-
-/** Closes the dialog, and forgets the failed load, when the popup module cannot be fetched (a stale chunk after a deploy). */
-class LoadBoundary extends React.Component<{ onFail: () => void; children?: React.ReactNode }, { failed: boolean }> {
-  override state = { failed: false }
-  static getDerivedStateFromError() {
-    return { failed: true }
-  }
-  override componentDidCatch() {
-    this.props.onFail()
-  }
-  override render() {
-    return this.state.failed ? null : this.props.children
-  }
-}
 
 function PopupHost(props: DialogPopupProps) {
   const loaded = loadedPopup()
@@ -43,8 +18,46 @@ function PopupHost(props: DialogPopupProps) {
 export type DialogContentProps = Omit<DialogPopupProps, "open" | "onOpenChange" | "children"> & {
   children?: React.ReactNode
   showCloseButton?: boolean
-  /** `none` for a dialog that draws its own surface (the lightbox, a palette). */
+  /** `none` for a dialog that draws its own surface (the lightbox, a palette); by default HeroUI's overlay surface. */
   material?: "overlay" | "none"
+  /** The close is over and nothing of the dialog is left on the page: the exit has played and the box is gone, or
+   *  there was no box yet (its code was still loading, or could not load). For a caller that stops rendering the
+   *  dialog only then. An unmount while open (the page left) is not an exit and reports nothing. */
+  onExited?: () => void
+}
+
+/** Marks the box as on the page, from inside it: it mounts with the box and unmounts when React Aria drops the box
+ *  at the end of its exit. */
+function BoxPresence({ shown, onGone }: { shown: React.RefObject<boolean>; onGone: () => void }): null {
+  React.useEffect(() => {
+    shown.current = true
+    return () => {
+      shown.current = false
+      onGone()
+    }
+  }, [shown, onGone])
+  return null
+}
+
+/** Calls `onExited` once per close, when the box has gone, or at once when no box was shown. */
+function useExitReport(open: boolean, onExited: (() => void) | undefined) {
+  const latest = React.useRef(onExited)
+  latest.current = onExited
+  const openNow = React.useRef(open)
+  openNow.current = open
+  const boxShown = React.useRef(false)
+  // Nothing to report until it has opened; each open arms one report.
+  const reported = React.useRef(true)
+  if (open) reported.current = false
+  const report = React.useCallback(() => {
+    if (reported.current || openNow.current) return
+    reported.current = true
+    latest.current?.()
+  }, [])
+  React.useEffect(() => {
+    if (!open && !boxShown.current) report()
+  }, [open, report])
+  return { boxShown, report }
 }
 
 /** The ids the popup names itself and is described by: the title and description that are mounted, unless the caller
@@ -72,46 +85,48 @@ function useLoadFailure(open: boolean) {
   return [failed, setFailed] as const
 }
 
-const CONTENT_CLASS =
-  "absolute top-1/2 left-1/2 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-[var(--radius-xl)] p-6 sm:max-w-lg"
-
 export function DialogContent({
   className,
   children,
   showCloseButton = true,
   material = "overlay",
+  placement = "center",
   overlayClassName,
   id,
+  onExited,
   ...props
 }: DialogContentProps) {
   const root = useDialogRoot()
   const [failed, setFailed] = useLoadFailure(root.open)
   const names = useDialogNames(props, root)
+  const exit = useExitReport(root.open, onExited)
   if (!root.hasOpened || failed) return null
   return (
-    <LoadBoundary
-      onFail={() => {
-        reportLoadFailure("The dialog")
+    <DialogLoadBoundary
+      what="The dialog"
+      onFailed={() => {
         setFailed(true)
         root.change(false)
       }}
     >
-      <React.Suspense fallback={root.open ? <LoadingScrim className={overlayClassName} /> : null}>
+      <React.Suspense fallback={root.open ? <DialogLoadingScrim className={overlayClassName} /> : null}>
         <PopupHost
           data-slot="dialog-content"
           open={root.open}
           onOpenChange={root.change}
           overlayClassName={overlayClassName}
+          placement={placement}
           id={id ?? root.contentId}
-          className={cn(CONTENT_CLASS, material === "overlay" && "glass-overlay", className)}
+          className={cn(material === "overlay" && "bg-overlay shadow-overlay", className)}
           {...props}
           {...names}
         >
+          <BoxPresence shown={exit.boxShown} onGone={exit.report} />
           {children}
           {showCloseButton && <DialogCloseButton />}
         </PopupHost>
       </React.Suspense>
-    </LoadBoundary>
+    </DialogLoadBoundary>
   )
 }
 

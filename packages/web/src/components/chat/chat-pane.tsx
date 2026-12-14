@@ -4,12 +4,17 @@ import { useOrg } from '@/hooks/use-employees'
 import { ChatMessages } from '@/components/chat/chat-messages'
 import type { CommsPeekData } from '@/components/chat/thread-peek'
 import { ChatInput } from '@/components/chat/chat-input'
-import { SessionStatusCluster } from '@/components/chat/session-status/session-status-cluster'
+import { ChatInspector } from '@/components/chat/inspector/chat-inspector'
+import { InspectorToggle, INSPECTOR_MIN_PANE_WIDTH, usePaneWidth } from '@/components/chat/inspector/inspector-toggle'
+import { useInspectorOpen, useInspectorReveal } from '@/components/chat/inspector/inspector-store'
+import { PhoneInspector } from '@/components/chat/inspector/inspector-sheet'
+import { useCanHoldTab } from '@/lib/tab-layout-width'
 import { CliKeybar } from '@/components/chat/cli-keybar'
 import { TerminalPaneBody } from '@/components/chat/terminal-pane-body'
 import { isTerminalSession } from '@/lib/terminal-session'
 import { ChatEmployeePicker } from '@/components/chat/chat-employee-picker'
 import { ScrollingEmptyState } from '@/components/chat/chat-transcript-empty'
+import type { ReadAnchor } from '@/components/chat/transcript-virtualizer'
 import { ChatHydrationOverlay, useHydrationSpinner } from '@/components/chat/chat-hydration'
 import { SessionQueueContext, useSessionQueue } from '@/components/chat/use-session-queue'
 import { useVoice } from '@/components/chat/use-voice'
@@ -94,6 +99,8 @@ interface ChatPaneProps {
   onContentReady?: (sessionId: string) => void
   /** Where the reader left this transcript. Opens there rather than at the bottom. */
   initialScrollTop?: number
+  /** The same position as a row, for a transcript long enough to be windowed. */
+  initialAnchor?: ReadAnchor
   /** Live list-derived descendant activity. `null` is authoritative rest;
    *  `undefined` falls back to the session detail payload. */
   delegatedActivity?: DelegatedActivity | null
@@ -128,6 +135,7 @@ export function ChatPane({
   onPeek,
   onContentReady,
   initialScrollTop,
+  initialAnchor,
   delegatedActivity,
   onStartFreshChat,
   newChatEmptyState,
@@ -575,6 +583,69 @@ export function ChatPane({
   const floatingHeader = !titleBar
   const noticeUnderHeader = Boolean(parentDetached || todoDetachment) && floatingHeader
 
+  // The model chooser and the fallback control. A new chat's composer carries them, since there is no
+  // session to inspect yet; an existing chat's are the inspector's (FR-053), where Switch runs the same change.
+  const modelControl = (
+    <ModelSelectorRow
+      mode={sessionId ? 'existing' : 'new'}
+      value={selector}
+      onChange={handleSelectorChange}
+      pendingNote={effortPendingNote}
+      errorNote={selectorError ?? undefined}
+      disabled={loading}
+      contextTokens={liveContextTokens ?? (currentSession?.lastContextTokens as number | null | undefined) ?? undefined}
+      allowProfiles
+      onEffectiveProfile={setEffectiveProfile}
+      employeeRemote={sessionId ? sessionEmployeeRemote : selectedEmployeeRemote}
+      employee={(sessionId ? sessionEmployeeName : selectedEmployee) ?? undefined}
+      ownLoginChosen={sessionId ? sessionChoseOwnLogin(currentSession) : undefined}
+    />
+  )
+  // Never locked by a running turn: a change reaches the gateway at once and applies from the next usage limit.
+  const fallbackControl = (
+    <FallbackModeChip
+      sessionId={sessionId ?? NEW_CHAT_FALLBACK_KEY}
+      view={sessionId ? parseFallbackView(currentSession?.fallback) : newChatFallback.view}
+      subscribe={sessionId ? subscribe : undefined}
+      save={sessionId ? undefined : newChatFallback.save}
+    />
+  )
+  // The context inspector (US4) belongs to an existing chat; a console has none, and a member reads no session.
+  const inspectorSessionId = sessionId && !terminalPane && principal?.kind !== 'member' ? sessionId : null
+  const [inspectorOpen, setInspectorOpen] = useInspectorOpen(inspectorSessionId)
+  const [paneRef, paneWidth] = usePaneWidth()
+  // The phone (the page's mobile layout) has no column: a context line above the composer opens it as a sheet (T407).
+  const phone = !useCanHoldTab()
+  // Under the threshold the column folds to its toggle, and opens over the chat rather than beside it.
+  const narrowPane = !phone && paneWidth !== null && paneWidth < INSPECTOR_MIN_PANE_WIDTH
+  // The overlay (a narrow pane) and the sheet (a phone) are open only while asked for; the column's state is stored.
+  const [inspectorTransient, setInspectorTransient] = useState(false)
+  useEffect(() => { setInspectorTransient(false) }, [inspectorSessionId, narrowPane, phone])
+  // A section asked for from a menu (Teammates) or a header's "+N" opens the overlay or the sheet too; the column opens through the store.
+  const inspectorReveal = useInspectorReveal(inspectorSessionId)
+  useEffect(() => { if (inspectorReveal && (narrowPane || phone)) setInspectorTransient(true) }, [inspectorReveal, narrowPane, phone])
+  const inspectorTopInset = floatingHeader ? 'var(--chat-header-band)' : undefined
+  const inspectorShown = inspectorSessionId !== null && !phone && (narrowPane ? inspectorTransient : inspectorOpen)
+  const inspectorData = {
+    loading,
+    status: currentSession?.status as string | undefined,
+    lastContextTokens: currentSession?.lastContextTokens as number | null | undefined,
+    liveContextTokens,
+  }
+  const inspector = inspectorSessionId && inspectorShown ? (
+    <ChatInspector
+      key={inspectorSessionId}
+      sessionId={inspectorSessionId}
+      layout={narrowPane ? 'overlay' : 'column'}
+      topInset={inspectorTopInset}
+      {...inspectorData}
+      modelControl={modelControl}
+      fallbackControl={fallbackControl}
+      onClose={() => { if (narrowPane) setInspectorTransient(false); else setInspectorOpen(false) }}
+    />
+  ) : null
+  const phoneInspector = inspectorSessionId && phone ? inspectorSessionId : null
+
   return (
     <div
       style={{
@@ -598,7 +669,7 @@ export function ChatPane({
       {multiPane && copyNotice ? <ChatCopyToast placement="pane" /> : null}
       {showSessionHydration && !shownFile && <ChatHydrationOverlay />}
 
-      <div style={PANE_REGION}>
+      <div ref={paneRef} style={PANE_ROW}>
       <div data-chat-pane-body data-composer-float={!multiPane && !terminalPane && !(viewMode === 'cli' && sessionId) ? '' : undefined} inert={shownFile ? true : undefined} style={noticeUnderHeader ? { ...CHAT_BODY_REGION, '--chat-header-band': '0px' } as CSSProperties : CHAT_BODY_REGION}>
 
       {/* Messages / CLI transcript — CliTerminal is display-only; ChatInput below
@@ -622,6 +693,7 @@ export function ChatPane({
           <ChatMessages
             covered={Boolean(shownFile)}
             initialScrollTop={initialScrollTop}
+            initialAnchor={initialAnchor}
             messages={threadMessages}
             parkedMessages={parkedMessages}
             loading={loading}
@@ -670,6 +742,18 @@ export function ChatPane({
           in order, without hunting for each card in the transcript. */}
       {sessionId ? <QueuedBar count={sessionQueue.pendingCount} onSendAllNow={sessionQueue.sendAllNow} /> : null}
       <VoiceCaption voice={voice} />
+      {/* The phone's context line, above the composer; the sheet it opens portals itself. */}
+      {phoneInspector ? (
+        <PhoneInspector
+          key={phoneInspector}
+          open={inspectorTransient}
+          onOpenChange={setInspectorTransient}
+          sessionId={phoneInspector}
+          {...inspectorData}
+          modelControl={modelControl}
+          fallbackControl={fallbackControl}
+        />
+      ) : null}
 
       {/* Input — chat-style composer for every view, including CLI (the PTY engine
           accepts attachments + the prompt is injected into xterm via bracketed-paste). */}
@@ -704,41 +788,7 @@ export function ChatPane({
             />
           ) : undefined
         }
-        selectorSlot={
-          <>
-          <ModelSelectorRow
-            mode={sessionId ? 'existing' : 'new'}
-            value={selector}
-            onChange={handleSelectorChange}
-            pendingNote={effortPendingNote}
-            errorNote={selectorError ?? undefined}
-            disabled={loading}
-            contextTokens={liveContextTokens ?? (currentSession?.lastContextTokens as number | null | undefined) ?? undefined}
-            allowProfiles
-            onEffectiveProfile={setEffectiveProfile}
-            employeeRemote={sessionId ? sessionEmployeeRemote : selectedEmployeeRemote}
-            employee={(sessionId ? sessionEmployeeName : selectedEmployee) ?? undefined}
-            ownLoginChosen={sessionId ? sessionChoseOwnLogin(currentSession) : undefined}
-          />
-          {/* Never locked by a running turn: a change reaches the gateway at once and applies from the next usage limit. */}
-          <FallbackModeChip
-            sessionId={sessionId ?? NEW_CHAT_FALLBACK_KEY}
-            view={sessionId ? parseFallbackView(currentSession?.fallback) : newChatFallback.view}
-            subscribe={sessionId ? subscribe : undefined}
-            save={sessionId ? undefined : newChatFallback.save}
-          />
-          </>
-        }
-        sessionStatusSlot={sessionId ? (
-          <SessionStatusCluster
-            key={sessionId}
-            sessionId={sessionId}
-            loading={loading}
-            status={currentSession?.status as string | undefined}
-            lastContextTokens={currentSession?.lastContextTokens as number | null | undefined}
-            liveContextTokens={liveContextTokens}
-          />
-        ) : undefined}
+        selectorSlot={sessionId ? undefined : <>{modelControl}{fallbackControl}</>}
         voiceSlot={voice.enabled ? <VoiceControl voice={voice} /> : undefined}
         terminalActionsSlot={
           viewMode === 'cli' && sessionId ? (
@@ -748,13 +798,16 @@ export function ChatPane({
       />
       </>)}
       </div>
+      {inspectorSessionId && !phone && !inspectorShown ? (
+        <InspectorToggle topInset={inspectorTopInset} onOpen={() => { if (narrowPane) setInspectorTransient(true); else setInspectorOpen(true) }} />
+      ) : null}
+      {inspector}
       {shownFile ? (
         <div data-testid={docViewTestId(shownFile)} className="absolute inset-0 z-[6] flex flex-col bg-[var(--bg)]">
           <DocView doc={shownFile} />
         </div>
       ) : null}
       </div>
-      {subagentView.node}
     </div>
   )
 }
@@ -765,5 +818,8 @@ const NEW_CHAT_FALLBACK_KEY = 'new-chat'
 /** The pane below its title bar, and the chat inside it: a file shown over the chat covers exactly this. */
 const PANE_REGION = { position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' } as const
 
+/** The chat and, beside it, its context inspector. */
+const PANE_ROW = { ...PANE_REGION, flexDirection: 'row' } as const
+
 /** The chat's own stacking context: what floats over the transcript (the jump arrow) stays below a document shown over it. */
-const CHAT_BODY_REGION = { ...PANE_REGION, isolation: 'isolate' } as const
+const CHAT_BODY_REGION = { ...PANE_REGION, minWidth: 0, isolation: 'isolate' } as const

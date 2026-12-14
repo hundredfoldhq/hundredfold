@@ -59,7 +59,7 @@ describe('Settings stale chat controls', () => {
     // The page carries a Link to /settings/plugins, so it needs a router the
     // same way any other routed surface does.
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/settings/sessions']}>
         <SettingsPage />
       </MemoryRouter>,
     )
