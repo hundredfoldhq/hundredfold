@@ -305,6 +305,7 @@ export function useTaskPickers({
             <PickerPopover
               key={key}
               label={pickerTitle(key, detail)}
+              role={key === "start" || key === "due" || key === "dispatchLater" ? "dialog" : "menu"}
               onClose={close}
               currentIndex={currentIndexFor(key)}
               autoFocusFirst={key !== "assignee" && key !== "person"}

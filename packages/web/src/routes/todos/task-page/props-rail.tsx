@@ -241,8 +241,8 @@ export function PropsRail({
         {dispatch && !dispatch.allowed && !(armed && dispatch.code === "TODO_START_DATE_AHEAD") && <DetachedHolderLine dispatch={dispatch} tree={sessionTree} byName={byName} resumeId={idleSession?.id} />}
         {armed && (
           <div className="relative my-1">
-            <div data-testid="rail-scheduled-dispatch" className="rounded-[var(--radius-md)] bg-[var(--accent-soft)] px-3 py-2 text-[length:var(--text-subheadline)] font-medium text-[var(--accent-soft-foreground)]">
-              <div className="flex min-h-[22px] items-center gap-2">
+            <div data-testid="rail-scheduled-dispatch" className="rounded-[var(--radius-md)] bg-[var(--accent-soft)] px-2.5 py-2 text-[length:var(--text-subheadline)] font-medium text-[var(--accent-soft-foreground)]">
+              <div className="flex min-h-[22px] items-center gap-1.5">
                 <Clock size={14} aria-hidden className="flex-none" />
                 <span className="min-w-0">
                   Dispatches <span className="tabular-nums">{formatWhen(armed.at)}</span>
@@ -250,7 +250,7 @@ export function PropsRail({
                 </span>
               </div>
               {/* Under the time, in line with its text: the rail is too narrow for the time and both actions on one line. */}
-              <div className="-ml-2 mt-0.5 flex items-center gap-1 pl-[22px]">
+              <div className="-ml-2 mt-0.5 flex items-center gap-1 pl-[20px]">
                 {dispatchLaterPick && (
                   <Button type="button" size="sm" variant="ghost" data-testid="rail-scheduled-dispatch-change" className="max-md:min-h-11 max-md:min-w-11" aria-haspopup="menu" aria-expanded={dispatchLaterPick.open} onClick={dispatchLaterPick.onOpen}>
                     Change

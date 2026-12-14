@@ -3,7 +3,8 @@ import { ChevronDown, ChevronUp, Clock } from '@/components/ui/icon'
 import type { ScheduledMessageWire } from '@/lib/api'
 import { formatWhen } from '@/lib/schedule-time'
 import { DateTimePicker } from '@/routes/todos/pickers/date-time-picker'
-import { PickerInline, PickerSheet } from '@/routes/todos/pickers/picker-shell'
+import { PickerSheet, usePickerArrows } from '@/routes/todos/pickers/picker-shell'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { isCoarsePointer } from '@/lib/terminal-input'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -26,8 +27,10 @@ function senderLabel(row: ScheduledMessageWire): string | null {
 }
 
 export function ScheduledBar({ scheduled, now }: ScheduledBarProps) {
-  const [open, setOpen] = useState(true)
   const { items } = scheduled
+  // On a phone the strip opens as the mock-up's one line (the count and the next time) and expands on a tap, unless a message
+  // failed: that one wants seeing.
+  const [open, setOpen] = useState(() => !isCoarsePointer() || items.some((row) => row.status === 'failed'))
   if (items.length === 0) return null
   const clock = now ?? (() => new Date())
   const pending = items.filter((row) => row.status !== 'failed')
@@ -189,21 +192,35 @@ function EditorKeys(onCancel: () => void, onSave: () => void, canSave: boolean) 
   }
 }
 
-function EditorFooter({ when, picking, onTogglePick, onCancel, onSave, canSave, busy }: {
+function EditorFooter({ when, picking, onSetPicking, picker, onCancel, onSave, canSave, busy }: {
   when: string
   picking: boolean
-  onTogglePick: () => void
+  onSetPicking: (open: boolean) => void
+  /** The picker's body, drawn by the footer's own popover on a pointer device; touch has its sheet elsewhere. */
+  picker: React.ReactNode
   onCancel: () => void
   onSave: () => void
   canSave: boolean
   busy: boolean
 }) {
+  const touch = isCoarsePointer()
+  const whenButton = (
+    <Button type="button" size="sm" variant="secondary" className="max-md:min-h-11" data-testid="scheduled-edit-when" aria-expanded={picking} aria-haspopup="dialog" onClick={touch ? () => onSetPicking(!picking) : undefined}>
+      <Clock size={13} aria-hidden />
+      {when}
+    </Button>
+  )
   return (
     <div className="flex flex-wrap items-center gap-[var(--space-2)]">
-      <Button type="button" size="sm" variant="secondary" className="max-md:min-h-11" data-testid="scheduled-edit-when" data-picker-anchor aria-expanded={picking} onClick={onTogglePick}>
-        <Clock size={13} aria-hidden />
-        {when}
-      </Button>
+      {touch ? whenButton : (
+        // The app's popover, so the calendar is not cut off by the strip's own scroll.
+        <Popover open={picking} onOpenChange={onSetPicking}>
+          <PopoverTrigger asChild>{whenButton}</PopoverTrigger>
+          <PopoverContent side="top" align="start" aria-label="Send time" data-testid="scheduled-edit-picker" className="max-h-[min(640px,calc(100dvh-96px))] w-[328px] max-w-[calc(100vw-16px)] overflow-y-auto p-3">
+            {picker}
+          </PopoverContent>
+        </Popover>
+      )}
       <span className="flex-1" />
       <Button type="button" size="sm" variant="ghost" className="max-md:min-h-11 max-md:min-w-11" data-testid="scheduled-edit-discard" disabled={busy} onClick={onCancel}>Discard</Button>
       <Button type="button" size="sm" className="max-md:min-h-11 max-md:min-w-11" data-testid="scheduled-edit-save" disabled={!canSave} onClick={onSave}>
@@ -213,15 +230,17 @@ function EditorFooter({ when, picking, onTogglePick, onCancel, onSave, canSave, 
   )
 }
 
-/** The send time, through the shared picker: in flow under the row, or as a sheet on touch (a calendar that tall would
- *  leave the thread no room above the composer). */
-function EditorTimePicker({ sendAt, clock, onPick, onClose }: { sendAt: string; clock: () => Date; onPick: (iso: string) => void; onClose: () => void }) {
-  const sheet = isCoarsePointer()
+/** The send time, through the shared picker: the app's popover on a pointer device (drawn by the footer), a sheet on touch (a
+ *  calendar that tall would leave the thread no room above the composer). */
+function EditorTimePicker({ sendAt, clock, onPick, onClose, sheet }: { sendAt: string; clock: () => Date; onPick: (iso: string) => void; onClose: () => void; sheet: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
+  usePickerArrows(ref)
   const picker = (
     <DateTimePicker
       value={sendAt}
       onCommit={(iso) => { if (iso) onPick(iso) }}
       onDone={onClose}
+      onCancel={onClose}
       sheet={sheet}
       testPrefix="scheduled-edit"
       time
@@ -231,7 +250,7 @@ function EditorTimePicker({ sendAt, clock, onPick, onClose }: { sendAt: string; 
     />
   )
   if (sheet) return <PickerSheet title="Send time" onClose={onClose} testId="scheduled-edit-picker">{picker}</PickerSheet>
-  return <PickerInline label="Send time" onClose={onClose} testId="scheduled-edit-picker">{picker}</PickerInline>
+  return <div ref={ref}>{picker}</div>
 }
 
 /** The row in edit: the text, and the time through the shared picker. Saves only what changed. */
@@ -270,8 +289,17 @@ function ScheduledEditor({ row, clock, onText, onSave, onCancel, busy, error }: 
         onKeyDown={EditorKeys(onCancel, save, !!text.trim())}
         className="text-[16px] md:text-[length:var(--text-footnote)]"
       />
-      <EditorFooter when={formatWhen(sendAt, clock())} picking={picking} onTogglePick={() => setPicking((v) => !v)} onCancel={onCancel} onSave={save} canSave={!busy && !!text.trim() && changed} busy={busy} />
-      {picking && <EditorTimePicker sendAt={sendAt} clock={clock} onPick={setSendAt} onClose={() => setPicking(false)} />}
+      <EditorFooter
+        when={formatWhen(sendAt, clock())}
+        picking={picking}
+        onSetPicking={setPicking}
+        picker={picking ? <EditorTimePicker sendAt={sendAt} clock={clock} onPick={setSendAt} onClose={() => setPicking(false)} sheet={false} /> : null}
+        onCancel={onCancel}
+        onSave={save}
+        canSave={!busy && !!text.trim() && changed}
+        busy={busy}
+      />
+      {picking && isCoarsePointer() && <EditorTimePicker sendAt={sendAt} clock={clock} onPick={setSendAt} onClose={() => setPicking(false)} sheet />}
       {error && <p role="alert" className="m-0 break-words text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">{error}</p>}
     </div>
   )

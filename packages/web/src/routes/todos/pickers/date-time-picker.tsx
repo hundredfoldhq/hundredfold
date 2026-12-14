@@ -247,6 +247,7 @@ function ClearRow({ props }: { props: DateTimePickerProps }) {
   if (!value || !clearLabel) return null
   return (
     <PickerRow
+      role="button"
       sheet={sheet}
       label={<span className="text-[var(--text-tertiary)]">{clearLabel}</span>}
       onSelect={() => {

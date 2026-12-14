@@ -24,9 +24,10 @@ const PLUS_GLYPH = (
     <path d="M12 5v14M5 12h14" />
   </svg>
 )
-/** The Schedule segment attached to Send (the mock-up's split button): where the row has room for it (the floors leave 36px to
- *  spare from 340px up, so below that it is hidden, never pushing Send out). */
-const SCHEDULE_SEGMENT_CLASS = 'hidden @min-[340px]/composer:flex h-11 w-11 md:h-[38px] md:w-[30px] pointer-coarse:w-11 shrink-0 items-center justify-center rounded-l-[6px] rounded-r-full border-none transition-colors duration-200'
+/** The Schedule segment attached to Send (the mock-up's split button): where the row has room for it. The model chip and the status
+ *  line now live in the inspector, so the row is +, Send and this (and voice or terminal keys when on); below 220px it is hidden
+ *  and never pushes Send out. */
+const SCHEDULE_SEGMENT_CLASS = 'hidden @min-[220px]/composer:flex h-11 w-11 md:h-[38px] md:w-[30px] pointer-coarse:w-11 shrink-0 items-center justify-center rounded-l-[6px] rounded-r-full border-none transition-colors duration-200'
 const SCHEDULE_SEGMENT_ON = 'cursor-pointer bg-[var(--accent)] text-[var(--accent-contrast)] hover:bg-[color-mix(in_oklab,var(--foreground)_18%,var(--accent))] aria-expanded:bg-[color-mix(in_oklab,var(--foreground)_18%,var(--accent))]'
 const SCHEDULE_SEGMENT_OFF = 'cursor-default bg-[var(--fill-tertiary)] text-[var(--text-quaternary)]'
 
@@ -913,7 +914,7 @@ export function ChatInput({
                 aria-label={SEND_BUTTON_LABEL[mode]}
                 title={SEND_BUTTON_HINT[mode]}
                 data-send-mode={mode}
-                className={`relative size-11 md:size-[38px] rounded-full ${onSchedule ? '@min-[340px]/composer:rounded-r-[6px]' : ''} border-none flex items-center justify-center shrink-0 transition-[background-color,color,opacity,box-shadow] duration-200 ease-in-out ${
+                className={`relative size-11 md:size-[38px] rounded-full ${onSchedule ? '@min-[220px]/composer:rounded-r-[6px]' : ''} border-none flex items-center justify-center shrink-0 transition-[background-color,color,opacity,box-shadow] duration-200 ease-in-out ${
                   mode === 'stop'
                     ? 'bg-[var(--danger)] text-[var(--danger-foreground)] cursor-pointer'
                     : mode === 'interrupt'

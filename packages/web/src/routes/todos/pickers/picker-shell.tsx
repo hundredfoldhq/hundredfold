@@ -91,8 +91,11 @@ export function PickerPopover({
   children,
   testId,
   label,
+  role = "menu",
 }: {
   onClose: () => void
+  /** `dialog` for a picker that holds more than option rows (the calendar's days, a time field): a menu may hold only items. */
+  role?: "menu" | "dialog"
   /** Index of the current value's option row — the one that superimposes the
    *  anchor (law 1). Search-led pickers pass 0: the shell's top aligns over
    *  the anchor instead. */
@@ -130,7 +133,7 @@ export function PickerPopover({
   return (
     <div
       ref={ref}
-      role="menu"
+      role={role}
       aria-label={label}
       data-testid={testId}
       className="absolute z-30 w-[314px] cursor-default rounded-[var(--radius-md)] bg-overlay p-1.5 shadow-overlay"
