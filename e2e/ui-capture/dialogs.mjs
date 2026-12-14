@@ -1,4 +1,4 @@
-// Drives the dialogs, the lightbox and the phone sheets in a real browser and checks how they behave.
+// Drives the dialogs, the attachment viewer and the phone sheets in a real browser and checks how they behave.
 //
 //   node dialogs.mjs <sandbox-home> <base-url> <out-dir>
 //
@@ -6,7 +6,7 @@
 // fails. Checks, on the real routes: the new-Todo dialog (focus in, Escape, return of focus, a dirty draft
 // asking before it goes, a press on the scrim), the phone's sheet and the picker sheet nested over it, the
 // sprint planner (no dialog: it takes the board's body) opened from a menu and from the filter sheet, the
-// lightbox keyboard (arrows, Escape), the page behind staying still, and a dialog or planner chunk that
+// attachment viewer opening as a tab, the page behind staying still, and a dialog or planner chunk that
 // cannot be fetched. Photographs the open states to <out-dir>.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -122,27 +122,23 @@ async function phoneChecks() {
   })
 }
 
-async function sprintAndLightboxChecks() {
+async function sprintAndAttachmentChecks() {
   await check('sprint planner from the filter menu: takes the board body with focus on the way back, which returns to the board', async () => {
     const { page } = await open(DESKTOP, '/todos')
     await tid(page, 'filter-chip-sprint').click()
     await tid(page, 'filter-sprint-manage').click()
     await plannerChecks(page, false)
   })
-  await check('lightbox: arrows move between images, Escape closes it and focus returns to the tile', async () => {
+  await check('an attachment opens in a view tab beside the Todo, never a dialog', async () => {
     const { page } = await open(DESKTOP, `/todos/${fixtures.todos[0]}`)
-    const tile = page.locator('[data-testid^="attachment-tile-"]').locator('visible=true').first()
-    await tile.click()
-    const img = tid(page, 'attachment-lightbox-image')
-    await img.waitFor({ timeout: 5000 })
-    const first = await img.getAttribute('src')
-    await page.keyboard.press('ArrowRight')
-    await page.waitForFunction((s) => document.querySelector('[data-testid="attachment-lightbox-image"]')?.getAttribute('src') !== s, first)
-    await shot(page, 'lightbox-open')
-    await page.keyboard.press('Escape')
-    await gone(page, 'attachment-lightbox')
-    await page.waitForTimeout(300)
-    assert((await page.evaluate(() => /** @type {HTMLElement | null} */ (document.activeElement)?.dataset?.testid ?? '')).startsWith('attachment-tile-'), `focus ${await focusedLabel(page)}`)
+    await page.getByRole('tab', { name: /^Files/ }).click()
+    await page.locator('[data-testid^="attachment-tile-"]').locator('visible=true').first().click()
+    await tid(page, 'gateway-file-view').waitFor({ timeout: 10000 })
+    assert(await page.locator('[role="dialog"]').count() === 0, 'the attachment opened in a dialog')
+    const viewTab = page.locator('[data-pane-tab-id^="view:"]')
+    assert(await viewTab.count() === 1, `view tabs: ${await viewTab.count()}`)
+    assert(await viewTab.getAttribute('aria-selected') === 'true', 'the view tab is not the one in front')
+    await shot(page, 'attachment-view-open')
   })
 }
 
@@ -169,11 +165,12 @@ async function failureChecks() {
     assert(await newTodo(page).isEnabled(), 'the board is not usable')
   })
   await check('the shared dialog popup cannot be fetched: a dialog closes and says so', async () => {
-    const { page } = await open(DESKTOP, '/todos', { before: abortChunk(/dialog-popup-.*\.js/) })
-    await newTodo(page).click()
+    // The phone's filter sheet is drawn by the shared dialog, so it is the one that asks for the popup.
+    const { page } = await open(PHONE, '/todos', { before: abortChunk(/dialog-popup-.*\.js/) })
+    await press(page, tid(page, 'todo-mobile-filters'), true)
     await page.getByText("The dialog couldn't load. Reload the page and try again.").first().waitFor({ timeout: 8000 })
     assert((await page.locator('[data-slot="dialog-loading"]').count()) === 0, 'scrim stuck')
-    assert((await tid(page, 'todo-new-title').count()) === 0, 'a dialog appeared')
+    assert((await tid(page, 'todo-filter-sheet').count()) === 0, 'a sheet appeared')
     assert(await newTodo(page).isEnabled(), 'the board is not usable')
   })
 }
@@ -181,7 +178,7 @@ async function failureChecks() {
 try {
   await newTodoChecks()
   await phoneChecks()
-  await sprintAndLightboxChecks()
+  await sprintAndAttachmentChecks()
   await failureChecks()
 } finally {
   await browser.close()
