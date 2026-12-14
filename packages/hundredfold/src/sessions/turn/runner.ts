@@ -112,14 +112,22 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
 /**
  * Preflight fixes the turn's MCP servers, and a turn replayed right after a boot can
  * get there before the MCP health probe has passed, so wait for its verdict. False
- * when the turn was stopped or replaced during the wait: it must not be run.
+ * when the turn was stopped or replaced during the wait: it must not be run. The
+ * attempt's terminal version says so, not the status: a message sent after a stop
+ * sets the session `running` again while the stopped turn still holds its lane.
  */
 async function awaitCompanyToolset(input: TurnInput): Promise<boolean> {
   const settling = settleHundredfoldAttachGate();
   if (!settling) return true;
-  await settling;
+  // Kept fresh, or a slow probe reads to the status reconciler as a dead turn.
+  const heartbeat = armTurnHeartbeat(input.session.id, input.attemptToken);
+  try {
+    await settling;
+  } finally {
+    heartbeat.stop();
+  }
   const live = getSession(input.session.id);
-  return live?.attemptToken === input.attemptToken && live.status !== "interrupted";
+  return live?.attemptToken === input.attemptToken && live.attemptTerminalVersion === 0;
 }
 
 /** From the engine run to the terminal receipt, or to the hand-back's re-run. */
