@@ -12,7 +12,7 @@ const GLYPH_CLASS = 'grid size-4 shrink-0 place-items-center rounded-[var(--radi
 
 /** On a mouse the glyph takes no room until the tab is hovered or focused; on a touchscreen, which has no hover, it always shows.
  * The negative margin cancels the tab's flex gap while it is collapsed so it costs no space at all. */
-const REVEAL_CLASS = 'transition-[width,margin,opacity] hoverable:w-0 hoverable:-ml-1.5 hoverable:overflow-hidden hoverable:opacity-0 hoverable:group-hover/pane-tab:ml-0 hoverable:group-hover/pane-tab:w-4 hoverable:group-hover/pane-tab:opacity-100 hoverable:group-focus-visible/pane-tab:ml-0 hoverable:group-focus-visible/pane-tab:w-4 hoverable:group-focus-visible/pane-tab:opacity-100 hoverable:focus-visible:ml-0 hoverable:focus-visible:w-4 hoverable:focus-visible:opacity-100'
+const REVEAL_CLASS = 'transition-[width,margin,opacity] hoverable:w-0 hoverable:-ml-1.5 hoverable:overflow-hidden hoverable:opacity-0 hoverable:group-hover/pane-tab:ml-0 hoverable:group-hover/pane-tab:w-4 hoverable:group-hover/pane-tab:opacity-100 hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:ml-0 hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:w-4 hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:opacity-100 hoverable:focus-visible:ml-0 hoverable:focus-visible:w-4 hoverable:focus-visible:opacity-100'
 
 /** The pin button of an unpinned tab: out of sight (and out of the tab's width) until the tab is hovered or focused on a mouse; always there on touch. */
 export function TabPinButton({ title, onPin }: { title: string; onPin: () => void }) {
@@ -161,7 +161,10 @@ export function TabControls({ tab, active, onClose, onPin, onUnpin }: { tab: Pan
   )
 }
 
-const TAB_CLASS = 'group/pane-tab relative flex shrink-0 cursor-default select-none items-center gap-1.5 px-2 text-[length:var(--text-footnote)] font-medium transition-[background-color,color,box-shadow] duration-[var(--duration-fast)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)] data-[drop-before]:shadow-[inset_2px_0_0_var(--accent)] data-[drop-after]:shadow-[inset_-2px_0_0_var(--accent)]'
+const TAB_CLASS = 'group/pane-tab relative flex shrink-0 cursor-default select-none items-center gap-1.5 px-2 text-[length:var(--text-footnote)] font-medium transition-[background-color,color,box-shadow] duration-[var(--duration-fast)] has-[[role=tab]:focus-visible]:outline has-[[role=tab]:focus-visible]:outline-2 has-[[role=tab]:focus-visible]:-outline-offset-2 has-[[role=tab]:focus-visible]:outline-[var(--focus-ring)] data-[drop-before]:shadow-[inset_2px_0_0_var(--accent)] data-[drop-after]:shadow-[inset_-2px_0_0_var(--accent)]'
+
+/** The tab itself inside its cell: the face, filling the pill up to the buttons, its focus drawn on the cell. */
+export const TAB_FACE_CLASS = 'flex min-w-0 flex-1 items-center gap-1.5 self-stretch outline-none'
 
 /** A divider after the tab, setting a run apart from what follows (the app tabs, the pinned tabs). */
 const DIVIDER_AFTER = "mr-1.5 after:pointer-events-none after:absolute after:-right-1 after:top-1.5 after:bottom-1.5 after:w-px after:bg-[var(--separator)] after:content-['']"

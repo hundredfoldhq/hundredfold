@@ -3,7 +3,7 @@ import { CloseAllTabsButton } from '@/components/chat/close-all-tabs-button'
 import { activeChatSessionDrag, hasChatSessionDrag, readChatSessionDrop } from '../chat-session-dnd'
 import { useInlineRename } from './tab-rename'
 import { PaneTabFace } from './pane-tab-face'
-import { PaneTabMenu, TabControls, endsPinnedRun, menuActions, sidewaysWheel, tabClassName, tabTooltip } from './pane-tab-controls'
+import { PaneTabMenu, TAB_FACE_CLASS, TabControls, endsPinnedRun, menuActions, sidewaysWheel, tabClassName, tabTooltip } from './pane-tab-controls'
 import type { PaneTabKind } from './tab-kind'
 import { isAppTabId } from '@/components/shell/tabs/registry'
 import { QUIET_TAB_STATUS, tabStatusPhrases, type TabStatus } from './tab-status'
@@ -115,7 +115,8 @@ function routeDrop(event: DragEvent, slot: number, { groupId, tabs, onReorder, o
 
 function useStripDrop(listRef: RefObject<HTMLElement | null>, handlers: DropHandlers) {
   const [dropSlot, setDropSlot] = useState<number | null>(null)
-  const slotAt = (event: DragEvent) => insertionIndexForPointer(tabNodes(listRef.current).map((tab) => tab.getBoundingClientRect()), event.clientX)
+  // A tab's slot is its whole pill, buttons included.
+  const slotAt = (event: DragEvent) => insertionIndexForPointer(tabNodes(listRef.current).map((tab) => (tab.closest('[data-pane-tab-cell]') ?? tab).getBoundingClientRect()), event.clientX)
   return {
     dropSlot,
     onDragOver: (event: DragEvent) => {
@@ -249,33 +250,43 @@ function PaneTab({ tab, groupId, active, focused, tabStop, dropEdge, dividerAfte
     else onKeyDown(event)
   }
   const titleId = `pane-tab-${groupId}-${tab.id}-title`
+  // The pill is a presentational cell holding the tab and, beside it, its pin and close buttons: a tab's
+  // children are presentational, so a button inside one would be focusable and still unnamed to assistive tech
+  // (as the mock-ups draw it). The cell takes the pointer (click, drag, middle-click, right-click) and carries the
+  // flags it is drawn by; the tab takes the keyboard, the name and the tooltip.
   return (
     <TabPreview tab={tab}>
       <PaneTabMenu actions={actions} onRename={edit.start}>
-        <TabPreviewTrigger>
-          <div
-            ref={tabRef}
-            role="tab"
-            id={`pane-tab-${groupId}-${tab.id}`}
-            aria-selected={active}
-            {...tabName(tab, titleId, edit.renaming)}
-            tabIndex={tabStop ? 0 : -1}
-            draggable={!edit.renaming}
-            data-pane-tab-id={tab.id}
-            data-pane-tab-kind={tab.kind}
-            {...tabFlags(tab, active, { dropEdge, dividerAfter, appLast, focused })}
-            title={tabTooltip(tab)}
-            {...paneTabDragProps({ groupId, tabId: tab.id })}
-            onClick={onActivate}
-            onDoubleClick={tab.preview ? onKeep : undefined}
-            onMouseDown={onMouseDown}
-            onKeyDown={onTabKeyDown}
-            className={tabClassName(tab, active, dividerAfter, appLast)}
-          >
-            <PaneTabFace tab={tab} active={active} focused={focused} rename={edit.input} titleId={titleId} nameSuffix={nameSuffixOf(tab)} />
-            <TabControls tab={tab} active={active} onClose={onClose} onPin={onPin} onUnpin={onUnpin} />
-          </div>
-        </TabPreviewTrigger>
+        <div
+          role="presentation"
+          data-pane-tab-cell={tab.id}
+          draggable={!edit.renaming}
+          {...tabFlags(tab, active, { dropEdge, dividerAfter, appLast, focused })}
+          {...paneTabDragProps({ groupId, tabId: tab.id })}
+          onClick={onActivate}
+          onDoubleClick={tab.preview ? onKeep : undefined}
+          onMouseDown={onMouseDown}
+          className={tabClassName(tab, active, dividerAfter, appLast)}
+        >
+          <TabPreviewTrigger>
+            <div
+              ref={tabRef}
+              role="tab"
+              id={`pane-tab-${groupId}-${tab.id}`}
+              aria-selected={active}
+              {...tabName(tab, titleId, edit.renaming)}
+              tabIndex={tabStop ? 0 : -1}
+              data-pane-tab-id={tab.id}
+              data-pane-tab-kind={tab.kind}
+              title={tabTooltip(tab)}
+              onKeyDown={onTabKeyDown}
+              className={TAB_FACE_CLASS}
+            >
+              <PaneTabFace tab={tab} active={active} focused={focused} rename={edit.input} titleId={titleId} nameSuffix={nameSuffixOf(tab)} />
+            </div>
+          </TabPreviewTrigger>
+          <TabControls tab={tab} active={active} onClose={onClose} onPin={onPin} onUnpin={onUnpin} />
+        </div>
       </PaneTabMenu>
     </TabPreview>
   )

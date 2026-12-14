@@ -9,6 +9,8 @@ import { seededSessionIds } from './chat-grid-drop.helpers'
 
 const strip = (page: Page) => page.getByTestId('pane-tab-strip')
 const tab = (scope: Page | Locator, sessionId: string) => scope.locator(`[data-pane-tab-id="${sessionId}"]`)
+/** The pill a tab sits in, which carries the flags it is drawn by (preview, pinned, active). */
+const cell = (scope: Page | Locator, sessionId: string) => scope.locator(`[data-pane-tab-cell="${sessionId}"]`)
 /** The strip of the group that holds this chat, wherever that group's shown chat is. */
 const stripWith = (page: Page, sessionId: string) => page.getByTestId('pane-tab-strip').filter({ has: page.locator(`[data-pane-tab-id="${sessionId}"]`) })
 const pane = (page: Page, sessionId: string) => page.locator(`[data-chat-grid-pane]:has([data-chat-pane-session="${sessionId}"])`)
@@ -86,14 +88,14 @@ test('sidebar clicks preview, double-click keeps, and the strip re-orders and cl
   await openFromSidebar(page, b)
   await expect(strip(page)).toHaveCount(1)
   await expect.poll(() => tabIds(strip(page))).toEqual([a, b])
-  await expect(tab(page, b)).toHaveAttribute('data-preview', 'true')
+  await expect(cell(page, b)).toHaveAttribute('data-preview', 'true')
   await expect(tab(page, b)).toHaveAttribute('aria-selected', 'true')
 
   await openFromSidebar(page, c)
   await expect.poll(() => tabIds(strip(page))).toEqual([a, c])
 
   await tab(page, c).dblclick()
-  await expect(tab(page, c)).not.toHaveAttribute('data-preview', 'true')
+  await expect(cell(page, c)).not.toHaveAttribute('data-preview', 'true')
   await openFromSidebar(page, d)
   await expect.poll(() => tabIds(strip(page))).toEqual([a, c, d])
   await page.screenshot({ path: artifactPath('pane-tabs-preview.png') })
@@ -220,8 +222,8 @@ test('tabs, their order and the preview mark survive a reload', async ({ browser
   await page.reload({ waitUntil: 'networkidle' })
   await expect(strip(page)).toHaveCount(1)
   await expect.poll(() => tabIds(strip(page))).toEqual([a, b, c])
-  await expect(tab(page, c)).toHaveAttribute('data-preview', 'true')
-  await expect(tab(page, b)).not.toHaveAttribute('data-preview', 'true')
+  await expect(cell(page, c)).toHaveAttribute('data-preview', 'true')
+  await expect(cell(page, b)).not.toHaveAttribute('data-preview', 'true')
   await context.close()
 })
 
@@ -274,7 +276,8 @@ for (const theme of ['light', 'dark'] as const) {
       const active = document.querySelector<HTMLElement>('[data-pane-tab-id][aria-selected="true"]')!
       const idle = document.querySelector<HTMLElement>('[data-pane-tab-id][aria-selected="false"]')!
       const bar = document.querySelector<HTMLElement>('[data-testid="chat-pane-title-bar"]')!
-      const fill = (node: HTMLElement) => getComputedStyle(node).backgroundColor
+      // The fill is the tab's pill, which holds the tab and its buttons.
+      const fill = (node: HTMLElement) => getComputedStyle(node.closest<HTMLElement>('[data-pane-tab-cell]')!).backgroundColor
       return { active: fill(active), idle: fill(idle), bar: fill(bar) }
     })
     // The shown tab is filled where the resting ones are not, so it reads as selected.

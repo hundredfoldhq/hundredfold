@@ -1,4 +1,5 @@
 import "@/test/preload-menus"
+import { cellOf } from './pane-tab-cell'
 import { describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { PaneTabsContext, type PaneTabActions, type PaneTabsBinding } from '@/components/chat/pane-tabs-context'
@@ -166,12 +167,12 @@ describe('a strip tab', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
     const input = (await screen.findByLabelText('Rename tab')) as HTMLInputElement
     expect(input.value).toBe('#1 - Alpha')
-    expect(tab('a').getAttribute('draggable')).toBe('false')
+    expect(cellOf(tab('a')).getAttribute('draggable')).toBe('false')
     fireEvent.change(input, { target: { value: 'Renamed' } })
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(onRename).toHaveBeenCalledExactlyOnceWith('a', 'Renamed')
     expect(screen.queryByLabelText('Rename tab')).toBeNull()
-    expect(tab('a').getAttribute('draggable')).toBe('true')
+    expect(cellOf(tab('a')).getAttribute('draggable')).toBe('true')
     expect(document.activeElement).toBe(tab('a'))
     expect(onActivate).not.toHaveBeenCalled()
   })

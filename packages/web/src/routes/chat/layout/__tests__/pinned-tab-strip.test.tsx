@@ -1,4 +1,5 @@
 import "@/test/preload-menus"
+import { cellOf } from './pane-tab-cell'
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -23,16 +24,16 @@ function setup(props: Partial<PaneTabStripProps> = {}) {
 describe('a strip with pinned tabs', () => {
   it('gives a pinned tab the same width as the rest, marks it with the pin, and puts one divider after the last of them', () => {
     const { tab } = setup()
-    expect(tab('p1').dataset.pinned).toBe('true')
+    expect(cellOf(tab('p1')).dataset.pinned).toBe('true')
     for (const id of ['p1', 'p2', 'a']) {
-      expect(tab(id).className).toContain('min-w-[96px]')
-      expect(tab(id).className).toContain('max-w-[200px]')
+      expect(cellOf(tab(id)).className).toContain('min-w-[96px]')
+      expect(cellOf(tab(id)).className).toContain('max-w-[200px]')
     }
-    expect(tab('p1').className).not.toContain('max-w-[120px]')
+    expect(cellOf(tab('p1')).className).not.toContain('max-w-[120px]')
     expect(tab('p1').querySelector('[data-tab-pin-mark]')).toBeTruthy()
-    expect(tab('a').dataset.pinned).toBeUndefined()
+    expect(cellOf(tab('a')).dataset.pinned).toBeUndefined()
     expect(tab('a').querySelector('[data-tab-pin-mark]')).toBeNull()
-    expect([...document.querySelectorAll('[data-pinned-end]')].map((node) => (node as HTMLElement).dataset.paneTabId)).toEqual(['p2'])
+    expect([...document.querySelectorAll('[data-pinned-end]')].map((node) => (node as HTMLElement).dataset.paneTabCell)).toEqual(['p2'])
   })
 
   it('draws no divider when every tab is pinned', () => {
@@ -42,8 +43,8 @@ describe('a strip with pinned tabs', () => {
 
   it('has no close button on a pinned tab, and a pin glyph that unpins it', () => {
     const { tab, onUnpin, onClose } = setup()
-    expect(tab('p1').querySelector('[aria-label^="Close tab"]')).toBeNull()
-    expect(tab('a').querySelector('[aria-label="Close tab Alpha"]')).not.toBeNull()
+    expect(cellOf(tab('p1')).querySelector('[aria-label^="Close tab"]')).toBeNull()
+    expect(cellOf(tab('a')).querySelector('[aria-label="Close tab Alpha"]')).not.toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Unpin tab Pinned one' }))
     expect(onUnpin).toHaveBeenCalledWith('p1')
     expect(onClose).not.toHaveBeenCalled()
@@ -59,8 +60,8 @@ describe('a strip with pinned tabs', () => {
 
   it('hides the pin glyph, unpin glyph and emoji on a mouse until hover or focus, and shows them on touch', () => {
     const { tab } = setup()
-    const hidden = ['hoverable:w-0', 'hoverable:opacity-0', 'hoverable:group-hover/pane-tab:w-4', 'hoverable:group-focus-visible/pane-tab:w-4']
-    for (const el of [tab('a').querySelector('[data-pane-tab-pin]')!, tab('p1').querySelector('[data-pane-tab-unpin]')!]) {
+    const hidden = ['hoverable:w-0', 'hoverable:opacity-0', 'hoverable:group-hover/pane-tab:w-4', 'hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:w-4']
+    for (const el of [cellOf(tab('a')).querySelector('[data-pane-tab-pin]')!, cellOf(tab('p1')).querySelector('[data-pane-tab-unpin]')!]) {
       for (const cls of hidden) expect(el.className).toContain(cls)
       // Collapsed state is only under the hoverable variant: with no hover (touch) none of it applies.
       expect(el.className.split(' ').filter((cls) => cls.startsWith('w-0') || cls === 'opacity-0')).toEqual([])

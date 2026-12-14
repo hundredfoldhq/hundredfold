@@ -160,7 +160,8 @@ test('Back and Forward move focus between tabs, re-opening a closed one', async 
   await expect.poll(async () => focused(await storedLayout(page)).activeTab).toBe('app:hooks')
 
   // Cron, focused before Hooks, is closed; Back names it again, so it opens again (spec, story 3 scenario 4).
-  const cronTab = page.locator('[data-pane-tab-id="app:cron"]')
+  // Its close button sits beside the tab, in the tab's pill.
+  const cronTab = page.locator('[data-pane-tab-cell="app:cron"]')
   await cronTab.hover()
   await cronTab.getByRole('button', { name: /Close tab/ }).click()
   await expect.poll(async () => groupsOf((await storedLayout(page)).root).flatMap((group) => group.tabs)).not.toContain('app:cron')
