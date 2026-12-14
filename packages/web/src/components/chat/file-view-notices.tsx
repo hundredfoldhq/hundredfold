@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { authFetch } from "@/lib/auth";
+import { ImageViewer, ImageZoomControls, preloadImageViewer, type ImageViewerHandle } from "@/components/ui/image-viewer";
 
 /** Human-readable byte size. */
 export function formatSize(bytes: number): string {
@@ -52,6 +53,30 @@ function useImageObjectUrl(url: string | undefined): { src?: string; failed: boo
   return state;
 }
 
+/** The picture of a file, in the shared image viewer (zoom, pan, fit, actual size) in a pane of its own in the page. */
+function ImagePreview({ src, name }: { src: string; name: string }) {
+  const [handle, setHandle] = useState<ImageViewerHandle | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [broken, setBroken] = useState(false);
+  useEffect(() => preloadImageViewer(), []);
+  if (broken) return <p className="text-[length:var(--text-body)] text-[var(--text-secondary)]">{name} could not be loaded.</p>;
+  return (
+    <div className="relative h-[70dvh] min-h-[240px] w-full">
+      <ImageViewer
+        key={src}
+        src={src}
+        alt={name}
+        keys="element"
+        label={`${name}, zoom with + and -`}
+        handleRef={setHandle}
+        onScaleChange={setZoom}
+        onError={() => setBroken(true)}
+      />
+      <ImageZoomControls handle={handle} zoom={zoom} testIdPrefix="file-preview" className="absolute bottom-3 right-3" />
+    </div>
+  );
+}
+
 /**
  * A binary file: the image itself when the gateway says it can serve it raw
  * (`previewable`, PNG/JPEG/GIF/WebP only), otherwise a one-line description.
@@ -59,13 +84,7 @@ function useImageObjectUrl(url: string | undefined): { src?: string; failed: boo
 export function BinaryFilePreview({ path, mime, size, rawUrl }: { path: string; mime?: string; size?: number; rawUrl?: string }) {
   const image = useImageObjectUrl(rawUrl);
   if (rawUrl && image.src) {
-    return (
-      <img
-        src={image.src}
-        alt={path.split("/").pop() ?? path}
-        className="max-w-full h-auto rounded-[var(--radius-md,12px)] border border-[var(--separator)]"
-      />
-    );
+    return <ImagePreview src={image.src} name={path.split("/").pop() ?? path} />;
   }
   if (rawUrl && !image.failed) {
     return <p className="text-[length:var(--text-body)] text-[var(--text-tertiary)]">Loading image…</p>;

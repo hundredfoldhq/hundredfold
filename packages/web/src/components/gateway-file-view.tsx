@@ -104,7 +104,6 @@ function ImageBody({ file }: { file: GatewayFileRef }) {
     <div className="relative min-h-0 flex-1">
       <div className="absolute inset-3">
         <ImageViewer
-          key={file.url}
           src={media.src}
           alt={file.name}
           keys="element"

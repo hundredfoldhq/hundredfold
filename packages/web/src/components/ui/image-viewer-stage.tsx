@@ -26,6 +26,11 @@ const DOUBLE_TAP_DISTANCE = 30
 const DOUBLE_TAP_SCALE = 2
 /** How long a double tap waits, so the mouse events a browser sends after a tap have passed before the zoom starts. */
 const COMPAT_MOUSE_DELAY_MS = 60
+/**
+ * A double tap snaps rather than glides. A third quick tap would cancel a glide where it stood (the library stops its
+ * animation on any new press), leaving the picture at some zoom between fit and 2x.
+ */
+const TOGGLE_ANIMATION_MS = 0
 /** What an arrow key moves a zoomed picture by, in pixels. */
 const PAN_STEP = 50
 
@@ -70,8 +75,8 @@ function useViewerHandle(api: Api, frame: RefObject<HTMLDivElement | null>, imag
     },
     toggle: (at) => {
       const point = at ?? centre()
-      if (isZoomed(scaleRef.current)) void api.current?.resetTransform(ANIMATION_MS)
-      else void api.current?.zoomToPoint(DOUBLE_TAP_SCALE, point.x, point.y, ANIMATION_MS)
+      if (isZoomed(scaleRef.current)) void api.current?.resetTransform(TOGGLE_ANIMATION_MS)
+      else void api.current?.zoomToPoint(DOUBLE_TAP_SCALE, point.x, point.y, TOGGLE_ANIMATION_MS)
     },
   }
   return { handle, actualScale }
@@ -149,6 +154,12 @@ function usePointerGestures(scaleRef: RefObject<number>, handle: Handle, onSwipe
     timer.current = window.setTimeout(() => handle.current.toggle(point), COMPAT_MOUSE_DELAY_MS)
   }
   const onPointerDown = (event: StageEvent) => {
+    // Keep the gesture's events coming when the pointer leaves the stage, so a drag released outside still ends.
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId)
+    } catch {
+      // Synthetic pointers have no browser capture target; their events still reach the stage.
+    }
     pointers.current.add(event.pointerId)
     if (pointers.current.size > 1) {
       if (press.current) press.current.multi = true

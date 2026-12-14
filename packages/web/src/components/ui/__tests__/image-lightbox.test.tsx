@@ -101,6 +101,65 @@ describe("ImageLightbox zoom", () => {
   })
 })
 
+describe("ImageLightbox backdrop", () => {
+  /** jsdom has no layout: say where the picture is drawn. */
+  const pictureAt = (image: HTMLImageElement) => {
+    image.getBoundingClientRect = () => ({ left: 100, right: 300, top: 100, bottom: 200, width: 200, height: 100, x: 100, y: 100, toJSON: () => ({}) })
+  }
+
+  it("closes on a tap beside the picture, inside the stage, and not on one on the picture", async () => {
+    render(<LightboxHarness />)
+    pictureAt(await previewImage())
+    fireEvent.click(stage(), { clientX: 150, clientY: 150 })
+    expect(screen.getByTestId("attachment-lightbox")).toBeTruthy()
+
+    fireEvent.click(stage(), { clientX: 20, clientY: 150 })
+    await waitFor(() => expect(screen.queryByTestId("attachment-lightbox")).toBeNull())
+  })
+})
+
+describe("ImageLightbox gestures", () => {
+  it("keeps a drag that leaves the stage: the stage takes the pointer, so its release still arrives", async () => {
+    render(<LightboxHarness />)
+    await previewImage()
+    const capture = vi.fn()
+    stage().setPointerCapture = capture
+    fireEvent.pointerDown(stage(), { pointerId: 7, clientX: 200, clientY: 200 })
+    expect(capture).toHaveBeenCalledWith(7)
+  })
+
+  it("settles on 2x, not part way, when a third tap follows a double tap closely", async () => {
+    render(<LightboxHarness />)
+    const image = await previewImage()
+    for (let tap = 0; tap < 3; tap += 1) {
+      fireEvent.pointerDown(stage(), { pointerId: 1, clientX: 60, clientY: 60 })
+      // A press also reaches the library as a mouse event, which stops any zoom animation it has running.
+      fireEvent.mouseDown(stage(), { clientX: 60, clientY: 60 })
+      fireEvent.pointerUp(stage(), { pointerId: 1, clientX: 60, clientY: 60 })
+      await pause(40)
+    }
+    await pause(300)
+    expect(image.dataset.zoom).toBe("2")
+  })
+
+  it("drops a pending double tap when the lightbox goes away", async () => {
+    const timers = vi.spyOn(window, "setTimeout")
+    const clear = vi.spyOn(window, "clearTimeout")
+    const { unmount } = render(<LightboxHarness />)
+    await previewImage()
+    for (let tap = 0; tap < 2; tap += 1) {
+      fireEvent.pointerDown(stage(), { pointerId: 1, clientX: 60, clientY: 60 })
+      fireEvent.pointerUp(stage(), { pointerId: 1, clientX: 60, clientY: 60 })
+    }
+    const pending = timers.mock.results.filter((result, index) => timers.mock.calls[index][1] === 60).map((result) => result.value)
+    expect(pending.length).toBe(1)
+    unmount()
+    expect(clear).toHaveBeenCalledWith(pending[0])
+    timers.mockRestore()
+    clear.mockRestore()
+  })
+})
+
 describe("ImageLightbox swipes", () => {
   const swipe = (from: [number, number], to: [number, number], pointerId = 1) => {
     fireEvent.pointerDown(stage(), { pointerId, clientX: from[0], clientY: from[1] })
