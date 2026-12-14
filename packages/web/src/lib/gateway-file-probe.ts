@@ -65,41 +65,71 @@ function kindFromHeaders(res: Response, name: string, mime: string, size: number
   return { status: "ready", kind, mime, size }
 }
 
-const notFound = (status: number): GatewayFileProbe | null => (status === 404 ? failure("This file no longer exists.") : null)
+/** What a HEAD told. `gone`: the file does not exist. null: it failed other than that (a 405, a network error) and told nothing. */
+type HeadAnswer = { gone: true } | { gone?: false; mime: string; size: number | null; served: string | null } | null
 
-/**
- * The native shell's answer to a probe. Its transport reads a whole response into memory before returning it, so a
- * GET cannot be cut short once the headers are in: every picture opened would be fetched here and again by its
- * element, and a file past the bridge's limit would fail outright instead of being offered for Save. A HEAD
- * carries the same headers and no body, which is all media and an oversized file need. Null: the headers did not
- * settle it (text to read, a small file to hold), or the gateway did not answer a HEAD, and the caller reads the body.
- */
-async function probeByHead(file: GatewayFileRef, signal: AbortSignal): Promise<GatewayFileProbe | null> {
-  let res: Response
+async function headOf(file: GatewayFileRef, signal: AbortSignal): Promise<HeadAnswer> {
   try {
-    res = await authFetch(file.url, { method: "HEAD", signal })
+    const res = await authFetch(file.url, { method: "HEAD", signal })
+    if (res.status === 404) return { gone: true }
+    if (!res.ok) return null
+    return { mime: res.headers.get("content-type") ?? "", size: declaredSize(res), served: dispositionName(res.headers.get("content-disposition")) }
   } catch {
-    if (signal.aborted) return failure("Can't open this file.")
-    return unprobed(file)
+    if (signal.aborted) throw new Error("aborted")
+    return null
   }
-  if (!res.ok) return notFound(res.status) ?? unprobed(file)
-  const mime = res.headers.get("content-type") ?? ""
-  const size = declaredSize(res)
-  const served = dispositionName(res.headers.get("content-disposition"))
-  const settled = kindFromHeaders(res, served ?? file.name, mime, size)
-  return settled ? named(settled, served) : null
 }
 
-/** A HEAD that failed other than as "not found": media is still media by its name, anything else is read with a GET. */
-function unprobed(file: GatewayFileRef): GatewayFileProbe | null {
-  const kind = gatewayFileKind(null, file.name)
-  return isMedia(kind) ? { status: "ready", kind, mime: "", size: null } : null
+const unreadable = (res: Response): GatewayFileProbe => failure(res.status === 404 ? "This file no longer exists." : "Can't open this file.")
+
+/**
+ * The native shell's probe. Its transport reads a whole response into memory before returning it, so a GET cannot be
+ * cut short once the headers are in: every picture opened would be fetched here and again by its element, and a file
+ * past the bridge's limit would fail outright instead of being offered for Save. So a HEAD comes first, and no
+ * answer to it ever leads to an unbounded body read: media is left to its element (by its type, or by its name when
+ * the HEAD told nothing), text is read with a range for no more than the limit, a file whose declared size is held
+ * is read once, and everything else is a card.
+ */
+async function probeNative(file: GatewayFileRef, signal: AbortSignal): Promise<GatewayFileProbe> {
+  const head = await headOf(file, signal)
+  if (head?.gone) return failure("This file no longer exists.")
+  const known = head ?? { mime: "", size: null, served: null }
+  const { mime, size, served } = known
+  const kind = kindFor(mime, served ?? file.name, size)
+  if (isMedia(kind)) return named({ status: "ready", kind, mime, size }, served)
+  if (isTextKind(kind)) return readText(file, signal, kind, mime, served)
+  // A file whose declared size is held is read once for Save; one of no declared size, or too big to hold, is not read at all.
+  if (size === null || size > holdLimit()) return named({ status: "ready", kind: "file", mime, size }, served)
+  const res = await authFetch(file.url, { signal })
+  return res.ok ? named(await readBody(res, mime, "file"), served) : unreadable(res)
+}
+
+/** Text in the shell: one range read of at most the limit (plus a byte, to see that it is over). A server that ignores the range and sends more is a card. */
+async function readText(file: GatewayFileRef, signal: AbortSignal, kind: GatewayFileKind, headMime: string, served: string | null): Promise<GatewayFileProbe> {
+  const res = await authFetch(file.url, { signal, headers: { Range: `bytes=0-${TEXT_LIMIT_BYTES}` } })
+  // A range that starts past the end of the file: it has no bytes, which as text is an empty one.
+  if (res.status === 416) return named({ status: "ready", kind, mime: headMime, size: 0, text: "", bytes: new Blob([]) }, served)
+  if (!res.ok) return unreadable(res)
+  const mime = res.headers.get("content-type") ?? headMime
+  const bytes = await res.blob()
+  const name = served ?? dispositionName(res.headers.get("content-disposition"))
+  if (bytes.size > TEXT_LIMIT_BYTES) return named({ status: "ready", kind: "file", mime, size: totalOf(res) ?? bytes.size }, name)
+  return named(await fromBlob(bytes, mime, kind), name)
+}
+
+/** The whole file's size from a `Content-Range: bytes a-b/total` header, when there is one. */
+function totalOf(res: Response): number | null {
+  const total = /\/(\d+)\s*$/.exec(res.headers.get("content-range") ?? "")
+  return total ? Number(total[1]) : null
 }
 
 const named = (probe: Ready, name: string | null): Ready => (name ? { ...probe, name } : probe)
 
 async function readBody(res: Response, mime: string, kind: GatewayFileKind): Promise<Ready> {
-  const bytes = await res.blob()
+  return fromBlob(await res.blob(), mime, kind)
+}
+
+async function fromBlob(bytes: Blob, mime: string, kind: GatewayFileKind): Promise<Ready> {
   if (isTextKind(kind) && bytes.size <= TEXT_LIMIT_BYTES) {
     const text = await bytes.text()
     // A NUL byte is not text: a binary file served as text stays a card.
@@ -115,10 +145,7 @@ async function readBody(res: Response, mime: string, kind: GatewayFileKind): Pro
  */
 export async function probeGatewayFile(file: GatewayFileRef, signal: AbortSignal): Promise<GatewayFileProbe> {
   try {
-    if (nativeBridge()) {
-      const byHead = await probeByHead(file, signal)
-      if (byHead) return byHead
-    }
+    if (nativeBridge()) return await probeNative(file, signal)
     const res = await authFetch(file.url, { signal })
     if (!res.ok) return failure(res.status === 404 ? "This file no longer exists." : "Can't open this file.")
     const mime = res.headers.get("content-type") ?? ""
