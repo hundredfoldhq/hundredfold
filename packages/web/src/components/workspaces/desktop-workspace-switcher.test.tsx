@@ -136,6 +136,23 @@ describe("DesktopWorkspaceSwitcher", () => {
       expect(screen.queryByRole("menuitem", { name: /gamma/i })).toBeNull()
     })
 
+    it("keeps Remove on a gateway that does not answer, which is the one most likely to be removed", async () => {
+      native("a")
+      probe.mockImplementation(async (id) => (id === "b" ? "online" : "offline"))
+      render(<DesktopWorkspaceSwitcher />)
+      await openMenu()
+      fireEvent.click(await screen.findByRole("menuitem", { name: /1 offline/i }))
+      // Gamma reads Offline, can still be tried, and can be removed.
+      expect(await screen.findByText("Offline")).toBeTruthy()
+      expect(screen.getByRole("menuitem", { name: /start gamma/i })).toBeTruthy()
+      const button = screen.getByRole("button", { name: /remove gamma/i })
+      fireEvent.pointerDown(button, { pointerType: "mouse", button: 0 })
+      fireEvent.pointerUp(button, { pointerType: "mouse", button: 0 })
+      fireEvent.click(button)
+      expect(remove).toHaveBeenCalledWith("c")
+      expect(select).not.toHaveBeenCalled()
+    })
+
     it("never leaves the menu waiting on a gateway whose check has not answered", async () => {
       native("a")
       probe.mockImplementation(() => new Promise(() => {}))

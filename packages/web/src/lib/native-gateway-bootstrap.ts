@@ -7,7 +7,8 @@ import {
 import { queryClient } from "./query-client"
 import { nativeBridge } from "@/platform/native-bridge"
 import { restoreNativeGatewayRecord } from "./native-gateway-restore"
-import { forgetProfileBoundStorage, switchProfileBoundStorage } from "./native-gateway-layout"
+import { forgetProfileBoundStorage, reconcileProfileBoundStorage, switchProfileBoundStorage } from "./native-gateway-layout"
+import { loadNativeGatewayProfiles } from "./native-gateway-profile-storage"
 
 let manager: NativeGatewayProfiles | undefined
 
@@ -38,6 +39,9 @@ export async function restoreNativeGatewayState(): Promise<void> {
   const bridge = nativeBridge()
   if (!bridge || typeof localStorage === "undefined") return
   await restoreNativeGatewayRecord(bridge, localStorage)
+  // The record just read may name a gateway the live layout was never handed over to.
+  const { activeId, profiles } = loadNativeGatewayProfiles(localStorage)
+  reconcileProfileBoundStorage(localStorage, activeId, profiles.map((profile) => profile.id))
 }
 
 export function nativeGatewayProfiles(): NativeGatewayProfiles | undefined {

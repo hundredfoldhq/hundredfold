@@ -89,6 +89,8 @@ export class NativeGatewayProfiles {
   /** What the last write held, so a status change that leaves the record alone writes nothing. */
   #written: string
   #durable: Promise<void> = Promise.resolve()
+  /** Changes of the active gateway wait for the one before, so each hands over the layout of the gateway that is open by then. */
+  #changes: Promise<unknown> = Promise.resolve()
 
   constructor(private readonly options: NativeGatewayProfilesOptions) {
     const stored = loadNativeGatewayProfiles(options.storage)
@@ -337,8 +339,14 @@ export class NativeGatewayProfiles {
     }
   }
 
-  /** Makes `activeId` the active workspace and resolves with the generation that made it so. */
-  async #commit(activeId: string | undefined, activeReachable = activeId !== undefined): Promise<number> {
+  /** Makes `activeId` the active workspace and resolves with the generation that made it so. Changes run one at a time. */
+  #commit(activeId: string | undefined, activeReachable = activeId !== undefined): Promise<number> {
+    const run = this.#changes.then(() => this.#commitNow(activeId, activeReachable))
+    this.#changes = run.catch(() => {})
+    return run
+  }
+
+  async #commitNow(activeId: string | undefined, activeReachable: boolean): Promise<number> {
     await this.#prepareChange(activeId)
     const generation = this.#snapshot.generation + 1
     this.#snapshot = {

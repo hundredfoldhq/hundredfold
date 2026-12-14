@@ -32,6 +32,105 @@ pub trait CredentialStore: Send + Sync {
 
 pub type SharedCredentialStore = Arc<dyn CredentialStore>;
 
+/// Runs a store call on a blocking thread, so a store that talks to the OS (a D-Bus round
+/// trip on Linux) never holds one of the async runtime's workers.
+pub async fn blocking<T, F>(work: F) -> Result<T, NativeError>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, NativeError> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|_| NativeError::credential_store())?
+}
+
+pub async fn get_off_runtime(
+    store: &SharedCredentialStore,
+    origin: &CanonicalOrigin,
+) -> Result<Option<GatewayCredential>, NativeError> {
+    let (store, origin) = (store.clone(), origin.clone());
+    blocking(move || store.get(&origin)).await
+}
+
+pub async fn put_off_runtime(
+    store: &SharedCredentialStore,
+    origin: &CanonicalOrigin,
+    credential: &GatewayCredential,
+) -> Result<(), NativeError> {
+    let (store, origin, credential) = (store.clone(), origin.clone(), credential.clone());
+    blocking(move || store.put(&origin, &credential)).await
+}
+
+/// A store that remembers what it has read or written, for an OS store whose every call is
+/// a round trip to another process (the Linux Secret Service opens a new D-Bus connection
+/// and key exchange per call). Reads are answered from memory after the first; a write or a
+/// removal goes to the OS first and is remembered only once it has succeeded, so what is
+/// remembered never claims more than the OS holds. A call that fails is never remembered.
+/// The shell is the only writer of its entries, so nothing else changes them under it. The
+/// memory holds the same credentials the process already reads per request, for its life.
+pub struct CachedStore {
+    inner: SharedCredentialStore,
+    seen: Mutex<HashMap<String, Option<GatewayCredential>>>,
+}
+
+impl CachedStore {
+    pub fn new(inner: SharedCredentialStore) -> Self {
+        Self {
+            inner,
+            seen: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn remember(&self, origin: &CanonicalOrigin, value: Option<GatewayCredential>) {
+        if let Ok(mut seen) = self.seen.lock() {
+            seen.insert(account(origin), value);
+        }
+    }
+}
+
+impl CredentialStore for CachedStore {
+    fn available(&self) -> bool {
+        self.inner.available()
+    }
+
+    fn get(&self, origin: &CanonicalOrigin) -> Result<Option<GatewayCredential>, NativeError> {
+        if let Some(held) = self
+            .seen
+            .lock()
+            .map_err(|_| NativeError::credential_store())?
+            .get(&account(origin))
+        {
+            return Ok(held.clone());
+        }
+        let read = self.inner.get(origin)?;
+        self.remember(origin, read.clone());
+        Ok(read)
+    }
+
+    fn put(
+        &self,
+        origin: &CanonicalOrigin,
+        credential: &GatewayCredential,
+    ) -> Result<(), NativeError> {
+        // A write that may have half landed leaves nothing remembered: the next read asks the OS.
+        if let Ok(mut seen) = self.seen.lock() {
+            seen.remove(&account(origin));
+        }
+        self.inner.put(origin, credential)?;
+        self.remember(origin, Some(credential.clone()));
+        Ok(())
+    }
+
+    fn delete(&self, origin: &CanonicalOrigin) -> Result<bool, NativeError> {
+        if let Ok(mut seen) = self.seen.lock() {
+            seen.remove(&account(origin));
+        }
+        let removed = self.inner.delete(origin)?;
+        self.remember(origin, None);
+        Ok(removed)
+    }
+}
+
 fn account(origin: &CanonicalOrigin) -> String {
     format!("{:x}", Sha256::digest(origin.as_str().as_bytes()))
 }
@@ -184,7 +283,7 @@ pub fn os_store() -> Option<SharedCredentialStore> {
 pub fn select_store(os: Option<SharedCredentialStore>) -> PlatformStore {
     match os {
         Some(store) if store.available() => PlatformStore {
-            store,
+            store: Arc::new(CachedStore::new(store)),
             persistent: true,
         },
         _ => PlatformStore {
@@ -279,7 +378,7 @@ mod tests {
     };
     use crate::origin::CanonicalOrigin;
     use std::sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc,
     };
 
@@ -291,6 +390,9 @@ mod tests {
         delay: std::time::Duration,
         panics: bool,
         writes: AtomicUsize,
+        reads: AtomicUsize,
+        /// While set, writes and removals fail as an OS store that refused them would.
+        refusing: AtomicBool,
         inner: SessionCredentialStore,
     }
 
@@ -305,6 +407,8 @@ mod tests {
                 delay,
                 panics: false,
                 writes: AtomicUsize::new(0),
+                reads: AtomicUsize::new(0),
+                refusing: AtomicBool::new(false),
                 inner: SessionCredentialStore::default(),
             })
         }
@@ -322,6 +426,7 @@ mod tests {
             &self,
             origin: &CanonicalOrigin,
         ) -> Result<Option<GatewayCredential>, crate::commands::NativeError> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
             self.inner.get(origin)
         }
         fn put(
@@ -330,9 +435,15 @@ mod tests {
             credential: &GatewayCredential,
         ) -> Result<(), crate::commands::NativeError> {
             self.writes.fetch_add(1, Ordering::SeqCst);
+            if self.refusing.load(Ordering::SeqCst) {
+                return Err(crate::commands::NativeError::credential_store());
+            }
             self.inner.put(origin, credential)
         }
         fn delete(&self, origin: &CanonicalOrigin) -> Result<bool, crate::commands::NativeError> {
+            if self.refusing.load(Ordering::SeqCst) {
+                return Err(crate::commands::NativeError::credential_store());
+            }
             self.inner.delete(origin)
         }
     }
@@ -418,6 +529,53 @@ mod tests {
     }
 
     #[test]
+    fn reads_after_the_first_are_answered_from_memory() {
+        let os = StubOsStore::new(true);
+        let selected = select_store(Some(os.clone() as SharedCredentialStore));
+        let (origin, credential) = sample();
+        let (other, _) = second_sample();
+        os.inner.put(&origin, &credential).unwrap();
+        for _ in 0..5 {
+            assert!(selected.store.get(&origin).unwrap().is_some());
+            // An origin with no entry is remembered as having none, too.
+            assert!(selected.store.get(&other).unwrap().is_none());
+        }
+        assert_eq!(os.reads.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn what_is_remembered_never_claims_more_than_the_os_accepted() {
+        let os = StubOsStore::new(true);
+        let selected = select_store(Some(os.clone() as SharedCredentialStore));
+        let (origin, credential) = sample();
+        selected.store.put(&origin, &credential).unwrap();
+        // A write is remembered once the OS took it: no read goes back to the OS.
+        assert!(selected.store.get(&origin).unwrap().is_some());
+        assert_eq!(os.reads.load(Ordering::SeqCst), 0);
+        // A removal the OS refused leaves the entry readable, from the OS rather than from memory.
+        os.refusing.store(true, Ordering::SeqCst);
+        assert!(selected.store.delete(&origin).is_err());
+        os.refusing.store(false, Ordering::SeqCst);
+        assert!(selected.store.get(&origin).unwrap().is_some());
+        assert_eq!(os.reads.load(Ordering::SeqCst), 1);
+        // A removal it took is remembered as gone.
+        assert!(selected.store.delete(&origin).unwrap());
+        assert!(selected.store.get(&origin).unwrap().is_none());
+        assert_eq!(os.reads.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_write_the_os_refused_is_not_remembered() {
+        let os = StubOsStore::new(true);
+        let selected = select_store(Some(os.clone() as SharedCredentialStore));
+        let (origin, credential) = sample();
+        os.refusing.store(true, Ordering::SeqCst);
+        assert!(selected.store.put(&origin, &credential).is_err());
+        os.refusing.store(false, Ordering::SeqCst);
+        assert!(selected.store.get(&origin).unwrap().is_none());
+    }
+
+    #[test]
     fn choosing_the_store_never_holds_up_the_caller() {
         // The probe answers after 600 ms; starting must return well before that.
         let os = StubOsStore::slow(false, std::time::Duration::from_millis(600));
@@ -453,6 +611,8 @@ mod tests {
             delay: std::time::Duration::ZERO,
             panics: true,
             writes: AtomicUsize::new(0),
+            reads: AtomicUsize::new(0),
+            refusing: AtomicBool::new(false),
             inner: SessionCredentialStore::default(),
         });
         let deferred = DeferredStore::start(Some(os.clone() as SharedCredentialStore));

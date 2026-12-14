@@ -89,7 +89,7 @@ describe("bundled Tauri shell", () => {
     // Both handler lists (desktop and mobile) carry it, and the bridge exposes it.
     expect(library.match(/commands::credential_store_status/g)).toHaveLength(2)
     expect(library).toContain("credentialStoreStatus: () => internals.invoke('credential_store_status', {})")
-    const command = commands.slice(commands.indexOf("pub fn credential_store_status"))
+    const command = commands.slice(commands.indexOf("fn credential_store_status"))
     expect(command.slice(0, command.indexOf("\n}\n"))).toContain("confine(&window)?;")
     // One OS-backed backend per desktop OS, each in its own target table; Android has none. No OpenSSL.
     expect(manifest).toMatch(/\[target\.'cfg\(target_vendor = "apple"\)'\.dependencies\]\nkeyring = \{[^}]*"apple-native"/)

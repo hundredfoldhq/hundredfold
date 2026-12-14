@@ -60,11 +60,30 @@ function WorkspaceRow({
       {workspace.current && <Check size={15} className="text-[var(--text-secondary)]" aria-hidden />}
     </>
   )
+  // Remove is a button inside the row: a menu's list holds only items, so it cannot sit beside one.
+  // Its presses are its own, never the row's.
+  const removeButton = onRemove && (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-label={`Remove ${workspace.displayName}`}
+      onPointerDown={(event) => event.stopPropagation()}
+      onPointerUp={(event) => event.stopPropagation()}
+      onMouseDown={(event) => event.stopPropagation()}
+      onMouseUp={(event) => event.stopPropagation()}
+      onKeyDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation()
+        onRemove(workspace)
+      }}
+      className="-mr-1 flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--text-quaternary)] hover:bg-[var(--fill-tertiary)] hover:text-[var(--system-red)]"
+    >
+      <X size={14} aria-hidden />
+    </button>
+  )
   if (!workspace.current && workspace.running) {
     if (onOpen) {
       if (onRemove) {
-        // Remove is a button inside the row: a menu's list holds only items, so it cannot sit beside one.
-        // Its presses are its own, never the row's.
         return (
           <DropdownMenuItem
             aria-label={`Open ${workspace.displayName}`}
@@ -75,23 +94,7 @@ function WorkspaceRow({
             className="min-h-12 rounded-[10px] p-2.5 focus:bg-[var(--fill-secondary)]"
           >
             {content}
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-label={`Remove ${workspace.displayName}`}
-              onPointerDown={(event) => event.stopPropagation()}
-              onPointerUp={(event) => event.stopPropagation()}
-              onMouseDown={(event) => event.stopPropagation()}
-              onMouseUp={(event) => event.stopPropagation()}
-              onKeyDown={(event) => event.stopPropagation()}
-              onClick={(event) => {
-                event.stopPropagation()
-                onRemove(workspace)
-              }}
-              className="-mr-1 flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--text-quaternary)] hover:bg-[var(--fill-tertiary)] hover:text-[var(--system-red)]"
-            >
-              <X size={14} aria-hidden />
-            </button>
+            {removeButton}
           </DropdownMenuItem>
         )
       }
@@ -127,6 +130,8 @@ function WorkspaceRow({
       >
         {content}
         {starting && <LoaderCircle size={15} className="animate-spin text-[var(--text-tertiary)]" aria-hidden />}
+        {/* A gateway that does not answer is the one most likely to be removed. */}
+        {removeButton}
       </DropdownMenuItem>
     )
   }

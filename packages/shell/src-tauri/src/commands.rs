@@ -7,7 +7,10 @@ use tauri::{State, WebviewWindow};
 use url::Url;
 
 use crate::{
-    credentials::{DeferredStore, GatewayCredential, SharedCredentialStore},
+    credentials::{
+        blocking, get_off_runtime, put_off_runtime, DeferredStore, GatewayCredential,
+        SharedCredentialStore,
+    },
     origin::{CanonicalOrigin, GatewayTarget},
     stream::{close_origin_streams, StreamRegistry},
 };
@@ -283,7 +286,10 @@ pub async fn pair(
     let body = read_response_bounded(response, MAX_RESPONSE_BYTES).await?;
     // Preserve the parsing rule in one helper without retaining the response.
     let (credential, device) = parse_pair_parts(&headers, &body)?;
-    if state.credentials.put(&origin, &credential).is_err() {
+    if put_off_runtime(&state.credentials, &origin, &credential)
+        .await
+        .is_err()
+    {
         let _ = revoke_with_credential(&state.client, &origin, &credential).await;
         return Err(NativeError::credential_store());
     }
@@ -375,9 +381,8 @@ pub async fn request(
 ) -> Result<ResponsePayload, NativeError> {
     confine(&window)?;
     let origin = CanonicalOrigin::parse(&input.target.origin)?;
-    let credential = state
-        .credentials
-        .get(&origin)?
+    let credential = get_off_runtime(&state.credentials, &origin)
+        .await?
         .ok_or_else(NativeError::not_paired)?;
     let (method, body) = decode_request(&input)?;
     let mut request = state
@@ -476,8 +481,10 @@ pub async fn forget(
     // Local removal is the authoritative operation. An unreachable gateway
     // must not retain a keychain credential merely because best-effort remote
     // revocation could not finish.
-    let credential = state.credentials.get(&origin)?;
-    let local_removed = state.credentials.delete(&origin)?;
+    let (credential, local_removed) = {
+        let (store, origin) = (state.credentials.clone(), origin.clone());
+        blocking(move || Ok((store.get(&origin)?, store.delete(&origin)?))).await?
+    };
     let remote_revoked = match credential {
         Some(credential) => revoke_with_credential(&state.client, &origin, &credential).await,
         None => false,

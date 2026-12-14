@@ -117,13 +117,12 @@ pub async fn stream(
     confine(&window)?;
     match input {
         StreamInput::Open { target, path } => {
-            let (stream_id, _) = open_gateway_stream(
-                &state.credentials,
-                &state.streams,
-                &target,
-                &path,
-                ChannelSink(on_event),
-            )?;
+            // The credential read can be a round trip to the OS store: off the async workers.
+            let (credentials, streams) = (state.credentials.clone(), state.streams.clone());
+            let (stream_id, _) = crate::credentials::blocking(move || {
+                open_gateway_stream(&credentials, &streams, &target, &path, ChannelSink(on_event))
+            })
+            .await?;
             Ok(StreamReceipt { stream_id })
         }
         StreamInput::Send {
