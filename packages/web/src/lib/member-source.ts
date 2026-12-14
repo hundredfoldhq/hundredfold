@@ -109,7 +109,7 @@ async function orgStub(): Promise<Response> {
  *  department and org lookups are built from the member's own boards and people. */
 const STUBS: Record<string, Stub> = {
   "/api/onboarding": () => json(ONBOARDED),
-  "/api/features": () => json({ notesEnabled: false, staleChat: { enabled: false } }),
+  "/api/features": () => json({ notesEnabled: false, calendarEnabled: false, staleChat: { enabled: false } }),
   "/api/labels": () => json({ labels: [] }),
   "/api/sprints": () => json({ sprints: [] }),
   "/api/departments": departmentsStub,

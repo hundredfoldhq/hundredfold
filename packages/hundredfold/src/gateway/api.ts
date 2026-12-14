@@ -1491,6 +1491,7 @@ export async function handleApiRequest(
       const config = context.getConfig();
       return json(res, {
         notesEnabled: config.gateway.notesEnabled === true,
+        calendarEnabled: config.calendar?.enabled === true,
         staleChat: resolveStaleChatPolicy(config),
       });
     }

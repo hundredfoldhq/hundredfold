@@ -164,6 +164,7 @@ export function noteCandidates(home?: string): Candidate[] {
 const NAV_PAGES: readonly { id: string; title: string; url: string; keywords: string }[] = [
   { id: "page-chat", title: "Chat", url: "/", keywords: "chat conversation sessions" },
   { id: "page-todos", title: "Todos", url: "/todos", keywords: "todos work items board kanban ledger" },
+  { id: "page-calendar", title: "Calendar", url: "/calendar", keywords: "calendar schedule day week plan deadlines" },
   { id: "page-notes", title: "Notes", url: "/notes", keywords: "notes knowledge documents" },
   { id: "page-org", title: "Organization", url: "/org", keywords: "org employees roster people departments" },
   { id: "page-cron", title: "Cron", url: "/cron", keywords: "cron schedule jobs" },
@@ -173,8 +174,9 @@ const NAV_PAGES: readonly { id: string; title: string; url: string; keywords: st
   { id: "page-settings", title: "Settings", url: "/settings", keywords: "settings configuration preferences" },
 ];
 
-export function pageCandidates(notesEnabled: boolean): Candidate[] {
-  return NAV_PAGES.filter((page) => notesEnabled || page.id !== "page-notes").map((page) => ({
+export function pageCandidates(notesEnabled: boolean, calendarEnabled: boolean): Candidate[] {
+  const off = [...(notesEnabled ? [] : ["page-notes"]), ...(calendarEnabled ? [] : ["page-calendar"])];
+  return NAV_PAGES.filter((page) => !off.includes(page.id)).map((page) => ({
     id: page.id,
     title: page.title,
     url: page.url,

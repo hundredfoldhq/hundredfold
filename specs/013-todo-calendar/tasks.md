@@ -61,7 +61,7 @@ into **streams**, and streams into **waves**.
 | 2 | D2 | Todo time fields in the web app | senior | senior | A, D1 |
 | 2 | G1 | Google OAuth and REST client | senior | principal | A |
 | 3 | B2 | Personal boards, board changes, dispatch refusals, notices | senior | principal | B1 |
-| 3 | B3 | Session reads, marks, the gate, calendar redaction and realtime | senior | principal | B1, C2 |
+| 3 | B3 | Session reads, marks, the gate, calendar redaction, realtime and member access | senior | principal | B1, C2 |
 | 3 | D3 | Calendar views: grid, strip, sidebar, phone home, editors | senior | senior | C2, D1, D2 |
 | 3 | E | Scheduler runs and the config file | senior | principal | B1, C2 |
 | 3 | G2 | Google sync, two-way rules, disconnect, docs | senior | principal | C2, G1 |
@@ -185,7 +185,7 @@ Producer senior, QA principal. Depends on: B1. SC-009's red test per dispatch ro
 - [ ] T024 [US11] Private-board notice (FR-077) added by the gateway to `skillsPromptPrefix` (`G/work-items/dispatch-config.ts`), hook spawns (`G/board-hooks/actions.ts`), delegation briefs, and every response carrying private content (single Todo, named lists, comments), so every Todo tool's result starts with it
 - [ ] T027 [P] [US11] Web: private toggle with confirmation, lock badge, personal board listed apart in the board switcher, "new board" for users (`W/routes/todos/`)
 
-### Stream B3: Session reads, marks, the gate, calendar redaction and realtime
+### Stream B3: Session reads, marks, the gate, calendar redaction, realtime and member access
 
 Producer senior, QA principal. Depends on: B1, C2. SC-010's red tests and the read inventory test. Also owns the calendar's own privacy: T039a (redaction on `GET /api/calendar` with B1's readable rule, so there is no interim rule to swap) and T039b (realtime frames). Same regression rule as B1. Touches `G/gateway/api.ts` beside B2: B2 and B3 each keep their guards in their own files and add one call each at the pre-route gate.
 
@@ -196,6 +196,7 @@ Producer senior, QA principal. Depends on: B1, C2. SC-010's red tests and the re
 - [ ] T025 [US11] Marks in `G/calendar/privacy/marks.ts`: recorded when private content is returned to an identified member session
 - [ ] T026 [US11] Mark gate beside `handleScopedCaller` at the pre-route gate (`G/gateway/api.ts`), table-driven on `SCOPED_ROUTES` kinds: refuse note writes, wider-readership Todo and comment writes, delegation, spawn and messages to non-members; allow a new session with the same member requester and replies to the requester; each refusal recorded; a test fails when a write route has no classification
 - [ ] T028 [P] [US11] Docs: `docs/private-boards.md`, including what is enforced and what is instructions only (FR-079), and the instance-owner note (research R12)
+- [ ] T040a [US1] Members reach the calendar (left open by stream D1; in B3 because it opens calendar reads to members, after T039a's redaction): the gateway's member allow-list (`G/accounts/member-routes.ts`) has no `GET /api/features`, and the member source stubs `calendarEnabled: false` (`W/lib/member-source.ts`), so `/calendar` sends a member home even with the calendar on. Give members the real flag and the calendar routes these views read, filtered as for any non-operator caller (depends on B1's read filtering), and test a member session end to end
 
 ### Stream D3: Calendar views: grid, strip, sidebar, phone home, editors
 
