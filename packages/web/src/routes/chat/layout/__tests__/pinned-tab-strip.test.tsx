@@ -1,5 +1,5 @@
 import "@/test/preload-menus"
-import { cellOf } from './pane-tab-cell'
+import { cellOf, tabButton } from './pane-tab-cell'
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -45,7 +45,7 @@ describe('a strip with pinned tabs', () => {
     const { tab, onUnpin, onClose } = setup()
     expect(cellOf(tab('p1')).querySelector('[aria-label^="Close tab"]')).toBeNull()
     expect(cellOf(tab('a')).querySelector('[aria-label="Close tab Alpha"]')).not.toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Unpin tab Pinned one' }))
+    fireEvent.click(tabButton('Unpin tab Pinned one'))
     expect(onUnpin).toHaveBeenCalledWith('p1')
     expect(onClose).not.toHaveBeenCalled()
   })
@@ -53,7 +53,7 @@ describe('a strip with pinned tabs', () => {
   it('offers a pin button beside the close button of an unpinned tab only', () => {
     const { tab, onPin, onActivate } = setup()
     expect(tab('p1').querySelector('[aria-label^="Pin tab"]')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Pin tab Beta' }))
+    fireEvent.click(tabButton('Pin tab Beta'))
     expect(onPin).toHaveBeenCalledWith('b')
     expect(onActivate).not.toHaveBeenCalled()
   })

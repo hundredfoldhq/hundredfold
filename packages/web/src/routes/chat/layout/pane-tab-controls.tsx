@@ -14,12 +14,22 @@ const GLYPH_CLASS = 'grid size-4 shrink-0 place-items-center rounded-[var(--radi
  * The negative margin cancels the tab's flex gap while it is collapsed so it costs no space at all. */
 const REVEAL_CLASS = 'transition-[width,margin,opacity] hoverable:w-0 hoverable:-ml-1.5 hoverable:overflow-hidden hoverable:opacity-0 hoverable:group-hover/pane-tab:ml-0 hoverable:group-hover/pane-tab:w-4 hoverable:group-hover/pane-tab:opacity-100 hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:ml-0 hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:w-4 hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:opacity-100 hoverable:focus-visible:ml-0 hoverable:focus-visible:w-4 hoverable:focus-visible:opacity-100'
 
+/**
+ * In a strip, a tab's buttons are shortcuts for the pointer alone, hidden from assistive tech: a tablist may hold
+ * nothing but tabs, so a named button beside a tab is invalid there (axe aria-required-children), as one inside it
+ * is (nested-interactive). The keyboard and a screen reader reach the same actions on the tab itself: Delete closes
+ * it, and its menu (Shift+F10 or the Menu key) pins, unpins, renames and closes it. A lone pane's title bar is no
+ * tablist, and its button stays a named button.
+ */
+const pointerOnlyProps = (pointerOnly: boolean) => (pointerOnly ? { 'aria-hidden': true } : {})
+
 /** The pin button of an unpinned tab: out of sight (and out of the tab's width) until the tab is hovered or focused on a mouse; always there on touch. */
-export function TabPinButton({ title, onPin }: { title: string; onPin: () => void }) {
+export function TabPinButton({ title, onPin, pointerOnly = false }: { title: string; onPin: () => void; pointerOnly?: boolean }) {
   return (
     <button
       type="button"
       tabIndex={-1}
+      {...pointerOnlyProps(pointerOnly)}
       data-pane-focus-preserving
       data-pane-tab-pin
       aria-label={`Pin tab ${title}`}
@@ -33,11 +43,12 @@ export function TabPinButton({ title, onPin }: { title: string; onPin: () => voi
 }
 
 /** A pinned tab's pin glyph, which stands where its close button would and unpins it. */
-export function TabUnpinButton({ title, onUnpin, className = '' }: { title: string; onUnpin: () => void; className?: string }) {
+export function TabUnpinButton({ title, onUnpin, className = '', pointerOnly = false }: { title: string; onUnpin: () => void; className?: string; pointerOnly?: boolean }) {
   return (
     <button
       type="button"
       tabIndex={-1}
+      {...pointerOnlyProps(pointerOnly)}
       data-pane-focus-preserving
       data-pane-tab-unpin
       aria-label={`Unpin tab ${title}`}
@@ -127,6 +138,7 @@ function TabCloseButton({ title, active, giveWay, onClose }: { title: string; ac
     <button
       type="button"
       tabIndex={-1}
+      {...pointerOnlyProps(true)}
       data-pane-focus-preserving
       aria-label={`Close tab ${title}`}
       onClick={(event) => { event.stopPropagation(); onClose() }}
@@ -149,13 +161,13 @@ export function tabTooltip(tab: PaneTabItem): string {
   return tab.filePath ?? tab.tooltip ?? tab.title
 }
 
-/** A tab's buttons, after its label: the pin glyph of a pinned one (which unpins it) or the pin button of an
+/** A strip tab's buttons, beside it in its pill and for the pointer alone (pointerOnlyProps): the pin glyph of a pinned one (which unpins it) or the pin button of an
  * unpinned one, and the close button of a tab that can be closed. */
 export function TabControls({ tab, active, onClose, onPin, onUnpin }: { tab: PaneTabItem; active: boolean; onClose: () => void; onPin?: () => void; onUnpin?: () => void }) {
   return (
     <>
-      {tab.pinned && onUnpin ? <TabUnpinButton title={tab.title} onUnpin={onUnpin} className={REVEAL_CLASS} /> : null}
-      {!tab.pinned && onPin ? <TabPinButton title={tab.title} onPin={onPin} /> : null}
+      {tab.pinned && onUnpin ? <TabUnpinButton title={tab.title} onUnpin={onUnpin} className={REVEAL_CLASS} pointerOnly /> : null}
+      {!tab.pinned && onPin ? <TabPinButton title={tab.title} onPin={onPin} pointerOnly /> : null}
       {tab.closable === false ? null : <TabCloseButton title={tab.title} active={active} giveWay={(tab.state?.unread ?? 0) > 0} onClose={onClose} />}
     </>
   )

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { CHAT_SESSION_DND_MIME, clearChatSessionDrag } from '../../chat-session-dnd'
 import { PANE_TAB_DND_MIME, clearPaneTabDrag, insertionIndexForPointer, reorderTarget } from '../pane-tab-dnd'
-import { cellOf } from './pane-tab-cell'
+import { cellOf, tabButton } from './pane-tab-cell'
 import { PaneTabStrip, tabKeyAction, type PaneTabItem, type PaneTabStripProps } from '../pane-tab-strip'
 
 const TABS: PaneTabItem[] = [
@@ -78,17 +78,25 @@ describe('pure helpers', () => {
 })
 
 describe('PaneTabStrip', () => {
-  it('nests nothing interactive inside a tab: its pin and close buttons sit beside it, in the pill', () => {
-    const { tab } = setup({ onPin: vi.fn(), onUnpin: vi.fn() })
+  it('holds nothing but tabs: a tab nests nothing interactive, and its pin and close buttons beside it are for the pointer alone', () => {
+    const { tab, onClose } = setup({ onPin: vi.fn(), onUnpin: vi.fn() })
     for (const id of ['a', 'b', 'c']) {
       expect(tab(id).querySelectorAll('button, a[href], input, select, textarea, [tabindex]')).toHaveLength(0)
       const cell = cellOf(tab(id))
       expect(cell.getAttribute('role')).toBe('presentation')
-      expect(within(cell).getByRole('button', { name: /^Close tab / })).toBeTruthy()
-      expect(within(cell).getByRole('button', { name: /^Pin tab / })).toBeTruthy()
+      for (const name of [/^Close tab /, /^Pin tab /]) {
+        const button = tabButton(name, cell)
+        expect(button.getAttribute('aria-hidden')).toBe('true')
+        expect(button.tabIndex).toBe(-1)
+      }
     }
-    // The tablist's own children are the tabs, through their presentational pills.
-    expect(screen.getAllByRole('tab')).toHaveLength(3)
+    // A tablist may own tabs alone: nothing else in it is exposed.
+    const tablist = screen.getByRole('tablist')
+    expect(within(tablist).queryAllByRole('button')).toHaveLength(0)
+    expect(within(tablist).getAllByRole('tab')).toHaveLength(3)
+    // The pointer still closes a tab with its button.
+    fireEvent.click(tabButton(/^Close tab /, cellOf(tab('c'))))
+    expect(onClose).toHaveBeenCalledWith('c')
   })
 
   it('renders an ARIA tablist with the active tab selected and a roving tab stop', () => {
@@ -263,8 +271,10 @@ describe('PaneTabStrip', () => {
   })
 
   it('names a tab\'s close control apart from the pane\'s own close', () => {
-    setup()
-    expect(screen.getAllByRole('button').every((button) => /^Close tab /.test(button.getAttribute('aria-label') ?? ''))).toBe(true)
+    const { container } = setup()
+    const labels = [...container.querySelectorAll('button')].map((button) => button.getAttribute('aria-label'))
+    expect(labels).toHaveLength(3)
+    expect(labels.every((label) => /^Close tab /.test(label ?? ''))).toBe(true)
   })
 
   it('scrolls sideways on a vertical wheel when the strip overflows', () => {

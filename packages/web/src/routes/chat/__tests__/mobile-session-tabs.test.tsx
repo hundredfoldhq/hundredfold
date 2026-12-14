@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { MobileSessionTabs } from '../mobile-session-tabs'
 
@@ -32,6 +32,20 @@ describe('MobileSessionTabs', () => {
 
     expect(screen.getAllByRole('button', { name: /^Close / })).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Close Beta' }))
+    expect(onClose).toHaveBeenCalledWith('b')
+  })
+
+  it('holds nothing but tabs in its list: the front tab\'s touch close is hidden from assistive tech, and a named close follows the list', () => {
+    const onClose = vi.fn()
+    render(<MobileSessionTabs tabs={tabs} activeId="b" onSelect={vi.fn()} onClose={onClose} />)
+    const tablist = screen.getByRole('tablist')
+    expect(within(tablist).queryAllByRole('button')).toHaveLength(0)
+    const touch = tablist.querySelector<HTMLButtonElement>('[data-mobile-session-tab-close="b"]')!
+    expect(touch.getAttribute('aria-hidden')).toBe('true')
+    expect(touch.tabIndex).toBe(-1)
+    const named = screen.getByRole('button', { name: 'Close Beta' })
+    expect(tablist.contains(named)).toBe(false)
+    fireEvent.click(touch)
     expect(onClose).toHaveBeenCalledWith('b')
   })
 

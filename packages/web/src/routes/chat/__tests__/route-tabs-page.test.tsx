@@ -1,4 +1,5 @@
 import "@/test/preload-menus"
+import { tabButton } from '../layout/__tests__/pane-tab-cell'
 import { act } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
@@ -103,7 +104,7 @@ describe('addresses and tabs in the workspace', () => {
     go('/limits')
     await waitFor(() => expect(focusedGroup(stored())!.activeTab).toBe('app:limits'))
 
-    fireEvent.click(screen.getByRole('button', { name: /Close tab Limits/ }))
+    fireEvent.click(tabButton(/Close tab Limits/))
     await waitFor(() => expect(groupOfSession(stored(), 'app:limits')).toBeNull())
     await waitFor(() => expect(address()).not.toBe('/limits'))
     const left = focusedGroup(stored())!.activeTab
@@ -120,7 +121,7 @@ describe('addresses and tabs in the workspace', () => {
     go('/limits')
     await waitFor(() => expect(focusedGroup(stored())!.activeTab).toBe('app:limits'))
 
-    fireEvent.click(screen.getByRole('button', { name: /Close tab Org/ }))
+    fireEvent.click(tabButton(/Close tab Org/))
     await waitFor(() => expect(groupOfSession(stored(), 'app:org')).toBeNull())
     expect(address()).toBe('/limits')
 
