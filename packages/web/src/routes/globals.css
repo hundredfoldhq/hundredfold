@@ -1021,8 +1021,12 @@ h1, h2, h3, h4, h5, h6 {
 /* A board card's ring: the card is a container and its title the one focus stop, so the ring follows the title's focus
  * (keyboard only) round the whole card, as it did when the card itself held focus. */
 [data-board-card]:has([data-board-card-open]:focus-visible) {
-  outline: 2px solid var(--system-blue);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+/* The global ring below would draw a second one round the title alone. */
+[data-board-card] [data-board-card-open]:focus-visible {
+  outline: none;
 }
 
 /* Nav item */
