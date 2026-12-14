@@ -173,3 +173,166 @@ test('a deep link opens its tab in the focused pane', async ({ browser }) => {
   await page.screenshot({ path: artifactPath('05-deep-link-skills.png') })
   await context.close()
 })
+
+/** The phone (plan D12): one pane drawing the layout's focused tab, and one strip holding every tab of the layout. */
+const PHONE = { width: 390, height: 844 }
+
+// The live strip: the swipe-back layer keeps a hidden copy of the screen behind, header and all.
+const strip = (page: Page) => page.getByRole('navigation', { name: 'Open tabs' })
+const stripTabs = (page: Page) => strip(page).getByRole('tab')
+const bottomBar = (page: Page, label: string) => page.locator('nav[aria-label="Primary"]').getByRole('link', { name: label, exact: true })
+const frontTab = (page: Page) => strip(page).getByRole('tab', { selected: true }).getAttribute('data-mobile-session-tab')
+
+/** A phone on the sandbox with the desktop's two-pane layout stored, Notes switched on, on the first chat. */
+async function openPhone(browser: Browser): Promise<{ context: BrowserContext; page: Page; chats: [string, string] }> {
+  const context = await browser.newContext({
+    viewport: PHONE,
+    screen: PHONE,
+    isMobile: true,
+    hasTouch: true,
+    extraHTTPHeaders: { authorization: `Bearer ${gatewayToken()}` },
+    recordVideo: { dir: artifactPath('videos'), size: PHONE },
+  })
+  // Notes is one of the bar's four destinations once it is on; the sandbox's gateway leaves it off.
+  await context.route('**/api/features', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), notesEnabled: true } })
+  })
+  const probe = await context.newPage()
+  await probe.goto('/', { waitUntil: 'networkidle' })
+  const [a, b] = await seededSessionIds(probe)
+  await probe.close()
+  await context.addInitScript(({ key, a, b }: { key: string; a: string; b: string }) => {
+    if (sessionStorage.getItem('tabs-e2e-seeded')) return
+    sessionStorage.setItem('tabs-e2e-seeded', '1')
+    localStorage.setItem('hundredfold-onboarded', 'true')
+    localStorage.removeItem('hundredfold-chat-working-set')
+    localStorage.setItem(key, JSON.stringify({
+      version: 2,
+      auto: false,
+      focusedGroupId: 'g1',
+      focusHistory: [b, a],
+      pinned: [],
+      nextId: 3,
+      tabState: {},
+      root: {
+        type: 'split', id: 's1', direction: 'row', sizes: [0.5, 0.5],
+        children: [{ type: 'group', id: 'g1', tabs: [a], activeTab: a }, { type: 'group', id: 'g2', tabs: [b], activeTab: b }],
+      },
+    }))
+  }, { key: LAYOUT_KEY, a: a!, b: b! })
+  const page = await context.newPage()
+  await page.goto(`/?session=${a}`, { waitUntil: 'networkidle' })
+  await expect(page.locator(`[data-chat-pane-session="${a}"]`)).toBeVisible()
+  return { context, page, chats: [a!, b!] }
+}
+
+/** Every running animation has finished: a sheet sliding up is not on screen yet. */
+const settledAnimations = (page: Page) => page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'))
+
+/** Opens a More destination from the sheet, which closes as the destination's tab comes in front. */
+async function fromMore(page: Page, label: string) {
+  await bottomBar(page, 'More').click()
+  const sheet = page.getByRole('dialog', { name: 'More' })
+  await expect(sheet).toBeVisible()
+  await sheet.getByRole('link', { name: label, exact: true }).click()
+  await expect(sheet).toBeHidden()
+}
+
+test.describe('on a phone (390x844)', () => {
+  test('every section is a tab of the one strip, the layout gains only those tabs, a reload restores it, and Back moves focus', async ({ browser }) => {
+    const { context, page, chats: [a, b] } = await openPhone(browser)
+    const before = await storedLayout(page)
+
+    // From the chat, Back shows the chat list, which is the bar's Chat destination.
+    await page.getByRole('button', { name: 'Back to chats' }).click()
+    await expect(bottomBar(page, 'Chat')).toHaveAttribute('aria-current', 'page')
+
+    const visits = [
+      { open: () => bottomBar(page, 'Todos').click(), tab: 'todos:', address: '/todos' },
+      { open: () => bottomBar(page, 'Notes').click(), tab: 'app:notes', address: '/notes' },
+      { open: () => fromMore(page, 'Cron'), tab: 'app:cron', address: '/cron' },
+      { open: () => fromMore(page, 'Organization'), tab: 'app:org', address: '/org' },
+    ]
+    for (const visit of visits) {
+      await visit.open()
+      await expect.poll(() => address(page)).toBe(visit.address)
+      await expect.poll(async () => focused(await storedLayout(page)).activeTab).toBe(visit.tab)
+      await expect(page.locator(`[data-phone-tab="${visit.tab}"]`)).toBeVisible()
+      await expect.poll(() => frontTab(page)).toBe(visit.tab)
+      // A page draws inside its tab once its code has loaded: the one pane is not left blank.
+      if (visit.tab.startsWith('app:')) {
+        await expect.poll(() => page.locator('[data-phone-tab] [data-page-in-tab]').innerText(), { timeout: 15_000 }).not.toBe('')
+      }
+      if (visit.tab === 'app:cron') await page.screenshot({ path: artifactPath('phone-01-app-tab-in-front.png') })
+    }
+
+    // Only those tabs joined the layout, in the pane that had focus; the other pane is as it was.
+    const after = await storedLayout(page)
+    expect(groupsOf(after.root).map((group) => group.id)).toEqual(groupsOf(before.root).map((group) => group.id))
+    expect(groupsOf(after.root)[1]!.tabs).toEqual([b])
+    expect([...focused(after).tabs].sort()).toEqual([a, ...visits.map((visit) => visit.tab)].sort())
+
+    // The strip holds every kind, in the layout's reading order.
+    await expect(stripTabs(page)).toHaveCount(6)
+    expect(await stripTabs(page).evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute('data-mobile-session-tab-kind')))).toEqual(
+      expect.arrayContaining(['chat', 'todos', 'app']),
+    )
+    await page.screenshot({ path: artifactPath('phone-02-strip-mixed-tabs.png') })
+
+    // A reload restores the layout and the tab in front.
+    await page.reload({ waitUntil: 'networkidle' })
+    await expect.poll(() => address(page)).toBe('/org')
+    await expect(page.locator('[data-phone-tab="app:org"]')).toBeVisible()
+    expect(groupsOf((await storedLayout(page)).root)).toEqual(groupsOf(after.root))
+
+    // Back moves focus to the tab before, and closes nothing.
+    await page.goBack()
+    await expect.poll(() => address(page)).toBe('/cron')
+    await expect.poll(async () => focused(await storedLayout(page)).activeTab).toBe('app:cron')
+    await expect(page.locator('[data-phone-tab="app:cron"]')).toBeVisible()
+    expect(groupsOf((await storedLayout(page)).root).map((group) => group.tabs)).toEqual(groupsOf(after.root).map((group) => group.tabs))
+    await context.close()
+  })
+
+  test('the More sheet opens over the tab in front, and closes back to it', async ({ browser }) => {
+    const { context, page } = await openPhone(browser)
+    await page.goto('/settings', { waitUntil: 'networkidle' })
+    await expect(page.locator('[data-phone-tab="app:settings"]')).toBeVisible()
+
+    await bottomBar(page, 'More').click()
+    const sheet = page.getByRole('dialog', { name: 'More' })
+    await expect(sheet).toBeVisible()
+    await expect.poll(() => address(page)).toBe('/more')
+    // The tab in front stays drawn under the sheet: the sheet is no page of its own.
+    await expect(page.locator('[data-phone-tab="app:settings"]')).toBeAttached()
+    await settledAnimations(page)
+    await page.screenshot({ path: artifactPath('phone-03-more-sheet.png') })
+
+    await page.keyboard.press('Escape')
+    await expect(sheet).toBeHidden()
+    await expect.poll(() => address(page)).toBe('/settings')
+    await expect(page.locator('[data-phone-tab="app:settings"]')).toBeVisible()
+    await context.close()
+  })
+
+  test('a gateway file opens as the viewer\'s pushed view, whose back control focuses the tab before it', async ({ browser }) => {
+    const { context, page, chats: [a] } = await openPhone(browser)
+    const upload = await page.request.post('/api/files', {
+      multipart: { file: { name: 'screenshot.png', mimeType: 'image/png', buffer: await page.screenshot() } },
+    })
+    expect(upload.ok()).toBe(true)
+    const { id } = await upload.json() as { id: string }
+    await page.goto(`/view?${new URLSearchParams({ src: `/api/files/${id}`, name: 'screenshot.png' })}`, { waitUntil: 'networkidle' })
+
+    const view = page.locator('[data-phone-tab^="view:"]')
+    await expect(view).toBeVisible()
+    await expect(view.locator('img')).toBeVisible()
+    await page.screenshot({ path: artifactPath('phone-04-view-tab-pushed.png') })
+
+    await page.getByRole('button', { name: /^Back to / }).click()
+    await expect.poll(() => address(page)).toBe(`/?session=${a}`)
+    await expect(page.locator(`[data-chat-pane-session="${a}"]`)).toBeVisible()
+    await context.close()
+  })
+})
