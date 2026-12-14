@@ -57,6 +57,8 @@ describe("remote live-database refusal", () => {
     `ssh gateway uptime # check it's up\nsqlite3 ${DB} .tables`,
     `ssh gateway uptime # say "hello\nsqlite3 ${DB}`,
     `ssh gateway echo $'it\\'s'\nsqlite3 ${DB}`,
+    // An escaped space starts no comment, so the next command still runs.
+    `echo a\\ #b; sqlite3 ${DB}`,
   ])("refuses %s", (command) => {
     const decision = evaluateCommandPolicy(command, REMOTE);
     expect(decision.action).toBe("block");
@@ -108,6 +110,13 @@ describe("remote live-database refusal", () => {
 
   it("still refuses a mount path in a command beside an ssh one", () => {
     expect(actionOf(`ssh gateway true && sqlite3 ${DB}`)).toBe("block");
+  });
+
+  it("judges a run of escapes before an unclosed quote without stalling", () => {
+    const startedAt = Date.now();
+    expect(actionOf(`echo ${"\\a".repeat(26)} "unclosed`)).toBe("allow");
+    // A backtracking quote check takes seconds here and doubles with each escape.
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
   });
 
   it("refuses a Write or Edit of a live database file", () => {

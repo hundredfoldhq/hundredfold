@@ -480,11 +480,13 @@ const HOME_ASSIGNMENT = new RegExp(`^(?:${nameAliases((n) => n.upper).join("|")}
 const HOME_REFERENCE = new RegExp(`\\$\\{?(?:${nameAliases((n) => n.upper).join("|")})_HOME`);
 /** `${VAR:-default}` and its kin: the variable's name and the default are captured. */
 const PARAMETER_DEFAULT = /\$\{([A-Za-z_]\w*):?[-=?+]([^{}]*)\}/g;
-/** A quoted string, an escape, a comment (captured) or one other character,
- *  read across lines so that a quote inside a comment opens no string. */
-const SCRIPT_COMMENT_SCAN = /'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?<![^\s;&|()])#[^\n]*)|[\s\S]/g;
-/** Text whose every quote is closed. */
-const QUOTES_CLOSED = /^(?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]?|[^'"\\])*$/;
+/** A quoted string, an escape, a comment (captured, with the delimiter before
+ *  it) or one other character, read across lines so that a quote inside a
+ *  comment opens no string. An escaped space or `;` starts no comment. */
+const SCRIPT_COMMENT_SCAN = /'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|[\s;&|()])#[^\n]*)|[\s\S]/g;
+/** Text whose every quote is closed. Each alternative starts differently, so a
+ *  failing match cannot backtrack: this runs inside the gateway's hook handler. */
+const QUOTES_CLOSED = /^(?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|\\$|[^'"\\])*$/;
 /** What separates a path from the shell or program text around it. */
 const PATH_DELIMITERS = /[\s'"`;|&<>()=,:@]+/;
 /** The start of a path this layer can place: absolute, or rooted at a home. */
@@ -569,7 +571,7 @@ function remoteDatabaseReason(text: string, opts: CommandPolicyOptions | undefin
   if (!mount) return undefined;
   const roots = databaseRoots(mount, opts!);
   // Comments go first: a quote in one would otherwise join the next line to it.
-  const script = text.replace(SCRIPT_COMMENT_SCAN, (piece, comment: string | undefined) => (comment ? "" : piece));
+  const script = text.replace(SCRIPT_COMMENT_SCAN, (piece, comment: string | undefined) => (comment ? comment.slice(0, comment.indexOf("#")) : piece));
   for (const segment of quotedCommandSegments(script)) {
     if (runsOverSsh(segment)) continue;
     const named = namedPaths(segment).find((word) => namesLiveDatabase(word, roots));
