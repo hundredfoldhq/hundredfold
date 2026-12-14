@@ -39,6 +39,7 @@ import { SessionOpenContext } from '@/components/chat/file-open-context'
 import { TabHostContext } from '@/components/shell/tabs/tab-state'
 import { ConsolesSidebar } from '../consoles-sidebar'
 import { reportConsoleLive, resetConsoleLiveForTests } from '../console-live'
+import { readChatSessionDrop } from '@/routes/chat/chat-session-dnd'
 
 const HOSTS = [
   { id: 'local', label: 'gateway-host', kind: 'local', detail: 'This gateway' },
@@ -132,6 +133,16 @@ describe('the Consoles sidebar', () => {
     expect(row.getAttribute('aria-current')).toBe('true')
     fireEvent.click(within(screen.getByRole('region', { name: 'gateway-host' })).getByText('deploy watch'))
     expect(open).toHaveBeenCalledWith('term-new')
+  })
+
+  it('drags a console into the panes as a session', async () => {
+    renderSidebar()
+    const row = (await screen.findByRole('region', { name: 'Build host' })).querySelector('[data-console-row="term-b"]') as HTMLElement
+    expect(row.getAttribute('draggable')).toBe('true')
+    const store = new Map<string, string>()
+    const dataTransfer = { setData: (type: string, value: string) => store.set(type, value), effectAllowed: '' }
+    fireEvent.dragStart(row, { dataTransfer })
+    expect(readChatSessionDrop({ types: [...store.keys()], getData: (type: string) => store.get(type) ?? '' } as unknown as DataTransfer)).toBe('term-b')
   })
 
   it('New console offers the hosts as before and opens the new console', async () => {

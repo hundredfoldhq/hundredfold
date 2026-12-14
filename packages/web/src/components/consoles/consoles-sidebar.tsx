@@ -3,6 +3,7 @@ import { Search, SquareTerminal } from "@/components/ui/icon"
 import { useOpenSession } from "@/components/chat/file-open-context"
 import { TabHostContext } from "@/components/shell/tabs/tab-state"
 import { useSessionSearch, useSessions } from "@/hooks/use-sessions"
+import { chatSessionDragProps } from "@/routes/chat/chat-session-dnd"
 import type { TerminalHostWire } from "@/lib/api-terminals"
 import { cn } from "@/lib/utils"
 import { NewConsoleMenu, useTerminalHosts } from "./console-hosts"
@@ -40,6 +41,9 @@ function ConsoleRow({ session, host, live, current, onOpen }: {
       data-console-row={session.id}
       aria-current={current ? "true" : undefined}
       onClick={() => onOpen(session.id)}
+      // A console drags into the panes like a chat row: it is a session.
+      draggable
+      {...chatSessionDragProps(session.id)}
       className={cn(
         "flex min-h-11 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors",
         current ? "bg-[var(--fill-secondary)]" : "hover:bg-[var(--fill-tertiary)]",

@@ -1,20 +1,38 @@
 # Terminals
 
-A terminal is a login shell on the gateway or on another machine, opened from
-the chat sidebar and shown in the chat grid like any chat.
+A terminal is a login shell on the gateway or on another machine. The web UI
+calls them **consoles**: they have their own rail item and sidebar, and each
+opens as a tab in the same strip as the chats. The API and configuration keep
+the word "terminal" (`/api/terminals`, the `terminal:` block).
 
 ## Opening one
 
-The sidebar's **Terminals** section sits above **Team**. Its **+** menu lists
-every machine the gateway can open a shell on:
+The rail's **Consoles** item, just below **Chat**, shows the consoles sidebar in
+place of the chat list. Picking it changes only the sidebar: the open tabs,
+their order and the one in front stay as they were, and **Chat** brings the chat
+list back the same way. The chat list itself lists chats only.
 
-- **Open a terminal on** replaces the current pane with the new terminal.
-- **Open beside the current chat** adds it to the chat grid next to what is open.
+The consoles sidebar has:
 
-Terminal sessions are listed under that header. Rename, pin, delete, drag into
-the grid and **Open beside** all work on them, because a terminal is a session
-(`engine` and `source` are both `terminal`). A terminal never runs an agent
-turn: a message sent to it is refused with 409, and it has no composer.
+- **New console**, a menu of every machine the gateway can open a shell on. The
+  new console opens as a tab in the focused pane.
+- A search over the consoles' names and hosts.
+- The consoles, in one section per host (the gateway's host order, then any
+  host it no longer lists), most recent first. Each row shows how the shell was
+  started and, once a view has attached to it since the page loaded, its state:
+  **Running**, **Connecting** or **Exit _code_**.
+
+Picking a console opens its tab, or shows it where it is already open; a console
+also drags into the panes like a chat. Rename, pin and delete are on the
+console's session menu in its pane, as for a chat, because a console is a session (`engine` and `source` are both
+`terminal`). A console never runs an agent turn: a message sent to it is refused
+with 409, and it has no composer.
+
+Above its terminal, a console tab shows its details: its state, the directory
+the shell started in (the host's `cwd`, else home; the shell's current directory
+is not tracked), the command that started it (a login shell, or `ssh` to the
+host), its host, who started it (you, or the name an auth proxy forwards) and,
+when the session has a parent, the linked chat, which opens that chat's tab.
 
 On a desktop the terminal is a real terminal: click it, type, paste, scroll,
 select and copy (Ctrl/Cmd+C with a selection, Ctrl+Shift+C/V). The viewer
@@ -44,7 +62,8 @@ Nothing is hardcoded. The host list comes from the instance's configuration:
 **On by default on every install**, including one that requires auth — no
 config step after an upgrade. `terminal.enabled: false` turns the feature off:
 `GET /api/terminals/hosts` then answers `enabled: false` with a
-`disabledReason`, creating one returns 409, and the sidebar shows no section.
+`disabledReason`, creating one returns 409, and the consoles sidebar shows that
+reason instead of a list.
 
 ```yaml
 terminal:
