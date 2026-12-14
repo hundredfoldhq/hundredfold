@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { PaneTabsContext, type PaneTabActions, type PaneTabsBinding, type PaneTitleDrag } from '@/components/chat/pane-tabs-context'
 import { useOrg } from '@/hooks/use-employees'
-import { useSessions } from '@/hooks/use-sessions'
+import { useRenamedTitles, useSessions } from '@/hooks/use-sessions'
 import { useGateway } from '@/hooks/use-gateway'
 import type { Session } from '@/components/chat/session-signals'
 import { safePaneTitle } from '@/components/chat/chat-pane-title-bar'
@@ -96,11 +96,12 @@ function lookedUp(record: SessionRow, renamedTitle: string | undefined): Session
  * The sessions by id, for the tabs that show a session's title and status: the loaded sessions list (the newest
  * of each group) and, for a chat tab it does not carry, the session looked up once, as the phone's strip does
  * (use-mobile-session-tabs.tsx). A phone keeps its own lookup, so none is made here. A tab whose session is gone
- * is left to the layout's own pruning; this only labels. A looked-up session is not in the list's cache, so a
- * rename made from its tab is kept in `renamed`.
+ * is left to the layout's own pruning; this only labels. A looked-up session is in no list a rename patches, so its
+ * title comes from the renames this page saved (from its tab, title bar, sidebar row or the consoles list) first.
  */
-function useSessionsById(layout: SplitLayout, mobile: boolean, renamed: Readonly<Record<string, string>>): ReadonlyMap<string, SessionRow> {
+function useSessionsById(layout: SplitLayout, mobile: boolean): ReadonlyMap<string, SessionRow> {
   const sessions = useSessions().data as SessionRow[] | undefined
+  const renamed = useRenamedTitles()
   const listedIds = useMemo(() => (sessions ? new Set(sessions.map((row) => String(row.id ?? ''))) : null), [sessions])
   const chatIds = useMemo(() => (mobile ? NO_IDS : groupsOf(layout).flatMap((group) => group.tabs.filter(isChatTabId))), [layout, mobile])
   const offList = useOffListTabSessions(chatIds, listedIds, KEEP_GONE, { keepArchived: true })
@@ -108,17 +109,6 @@ function useSessionsById(layout: SplitLayout, mobile: boolean, renamed: Readonly
     ...Object.entries(offList).map(([id, record]): [string, SessionRow] => [id, lookedUp(record as SessionRow, renamed[id])]),
     ...(sessions ?? []).map((row): [string, SessionRow] => [String(row.id ?? ''), row]),
   ]), [offList, renamed, sessions])
-}
-
-/** `renameChat`, which also remembers the title for a tab whose session the list does not carry. */
-function useRememberedRename(): { renamed: Readonly<Record<string, string>>; renameChat: (sessionId: string, title: string) => Promise<void> } {
-  const save = useRenameChat()
-  const [renamed, setRenamed] = useState<Readonly<Record<string, string>>>({})
-  const renameChat = useCallback(
-    (sessionId: string, title: string) => save(sessionId, title).then(() => setRenamed((current) => ({ ...current, [sessionId]: title }))),
-    [save],
-  )
-  return { renamed, renameChat }
 }
 
 /** The roster's display names by employee name, for a chat tab that has no title of its own. */
@@ -146,9 +136,8 @@ function paneTabActions(layout: SplitLayout, split: SplitLayoutControls, closeTa
  * The layout's tab actions by tab id, as the strips and title bars offer them. `close` is how a tab closes from
  * there; without it the actions offer no close, as for what names a tab from outside the panes (the consoles list).
  */
-export function useLayoutTabActionsOf(split: SplitLayoutControls, close?: (tabId: string) => void, rename?: (sessionId: string, title: string) => Promise<void>): (tabId: string) => PaneTabActions | null {
-  const saveRename = useRenameChat()
-  const renameChat = rename ?? saveRename
+export function useLayoutTabActionsOf(split: SplitLayoutControls, close?: (tabId: string) => void): (tabId: string) => PaneTabActions | null {
+  const renameChat = useRenameChat()
   return useMemo(() => paneTabActions(split.layout, split, close, renameChat), [close, renameChat, split])
 }
 
@@ -302,18 +291,18 @@ function useGroupStrip({ split, lookup, closeTab, selectTab, renameChat, onClose
 export function PaneTabsProvider({ split, onSelect, onCloseAll, onLeaveRoute, children }: PaneTabsProviderProps) {
   const { layout } = split
   const { mobile } = useChatViewport()
-  const { renamed, renameChat } = useRememberedRename()
-  const byId = useSessionsById(layout, mobile, renamed)
+  const byId = useSessionsById(layout, mobile)
   const employeeNames = useEmployeeNames()
   const unread = useUnreadTracking(layout)
 
   const keep = useKeepRequests(layout, split.keep)
   const closeTab = useCloseTab(split, onSelect, onLeaveRoute)
   const selectChosenTab = useSelectTab(split, onSelect)
+  const renameChat = useRenameChat()
 
   const lookup = useCallback((id: string) => tabSession(byId.get(id), employeeNames, unread), [byId, employeeNames, unread])
   const groupStrip = useGroupStrip({ split, lookup, closeTab, selectTab: selectChosenTab, renameChat, onCloseAll })
-  const tabActions = useLayoutTabActionsOf(split, closeTab, renameChat)
+  const tabActions = useLayoutTabActionsOf(split, closeTab)
 
   const binding = useMemo<PaneTabsBinding>(() => ({
     hasStrips: hasTabbedGroup(layout),
