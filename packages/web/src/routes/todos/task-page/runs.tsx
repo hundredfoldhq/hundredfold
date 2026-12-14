@@ -111,7 +111,7 @@ function RunHandoff({
               <span
                 key={file}
                 title={file}
-                className="truncate text-[11.5px] text-[var(--text-tertiary)]"
+                className="break-all text-[11.5px] text-[var(--text-tertiary)]"
                 style={{ fontFamily: "var(--font-code)" }}
               >
                 {file}

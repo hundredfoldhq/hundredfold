@@ -227,10 +227,8 @@ describe("history lines for a move", () => {
 
   it("keeps a move in the history as a line of its own", () => {
     const quiet = (id: string, detail: Record<string, unknown> | null = null): WorkItemEventWire => ({ ...event({}), id, detail, createdAt: `2026-11-16T10:00:0${id}.000Z` })
-    const entries = buildHistory(
-      [quiet("1", { updatedFields: ["a"] }), quiet("2", { reparented: { from: null, to: "AAA-1" } }), quiet("3", { updatedFields: ["b"] }), quiet("4", { updatedFields: ["c"] })],
-      [],
-    )
+    const events = [quiet("1", { updatedFields: ["a"] }), quiet("2", { reparented: { from: null, to: "AAA-1" } }), quiet("3", { updatedFields: ["b"] }), quiet("4", { updatedFields: ["c"] })]
+    const entries = buildActivity({ events, runs: [] })
     expect(entries.some((entry) => entry.kind === "field" && entry.event.id === "2")).toBe(true)
   })
 
