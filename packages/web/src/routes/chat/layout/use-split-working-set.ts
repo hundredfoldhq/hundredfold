@@ -52,6 +52,7 @@ import type { SplitDropHit } from './split-geometry'
 import { withOpenedFrom } from './tab-groups'
 import { snapLayout, type SnapId } from './layout-snap'
 import { closedTabs } from './closed-tabs'
+import { api, ApiError } from '@/lib/api'
 
 /** The most panes this window shows (grid-layout.ts capForViewport), with the chat list's width taken out. */
 export function viewportCap(): number {
@@ -110,6 +111,51 @@ export function deletedWhileClosed(storage: Pick<Storage, 'getItem'>, liveIds: R
   return dead.length ? new Set(dead) : NO_IDS
 }
 
+/** Whether a chat still exists, for a lookup that can fail: `unknown` (a network error, a server error) is not `gone`. */
+export type ChatLookup = (sessionId: string) => Promise<'exists' | 'gone' | 'unknown'>
+
+/** How long hydration waits on one lookup before it keeps the tab: a hung request must not hold the layout back. */
+const LOOKUP_TIMEOUT_MS = 5000
+
+const lookupChat: ChatLookup = (sessionId) => {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), LOOKUP_TIMEOUT_MS)
+  return api.getSession(sessionId, { messages: false, signal: controller.signal })
+    .then((): 'exists' => 'exists')
+    .catch((error: unknown): 'gone' | 'unknown' => (error instanceof ApiError && error.status === 404 ? 'gone' : 'unknown'))
+    .finally(() => clearTimeout(timer))
+}
+
+/** The chats the stored layout holds that the session list does not carry: either deleted, or just older than the list. */
+export function offListChats(storage: Pick<Storage, 'getItem'>, liveIds: ReadonlySet<string>): string[] {
+  const held = groupsOf(loadSplitLayout(storage)).flatMap((group) => group.tabs).filter((id) => isChatTabId(id) && !liveIds.has(id))
+  return [...new Set(held)]
+}
+
+/**
+ * `liveIds` plus every stored chat the list lacks that the gateway still has. The session list holds only
+ * the newest chats, so absence from it says nothing about whether a chat exists: each such chat is looked up,
+ * and only a definite "not found" leaves it out (as use-off-list-tab-sessions.ts decides). A lookup that
+ * fails otherwise keeps the tab: losing a pinned tab to a hiccup is worse than keeping a dead one, which the
+ * tab's own lookup reports gone once the page can reach the gateway. `known` carries answers across passes.
+ */
+export async function withOffListChats(
+  storage: Pick<Storage, 'getItem'>,
+  liveIds: ReadonlySet<string>,
+  lookup: ChatLookup = lookupChat,
+  known: Map<string, 'exists' | 'gone'> = new Map(),
+): Promise<ReadonlySet<string>> {
+  const missing = offListChats(storage, liveIds)
+  if (missing.length === 0) return liveIds
+  const answers = await Promise.all(missing.map(async (id) => known.get(id) ?? await lookup(id)))
+  const alive = new Set(liveIds)
+  missing.forEach((id, index) => {
+    if (answers[index] !== 'unknown') known.set(id, answers[index] as 'exists' | 'gone')
+    if (answers[index] !== 'gone') alive.add(id)
+  })
+  return alive
+}
+
 export interface SplitLayoutControls {
   layout: SplitLayout
   /** Commits a splitter position for the children on screen (SplitHandle.childIds). `columns`
@@ -159,6 +205,47 @@ function useForgetClosedNewChats(layout: SplitLayout) {
   }, [layout])
 }
 
+/**
+ * Hydrates the layout once the session list is known: in the same commit when every chat it stores is on the
+ * list, else after the gateway has been asked about the ones that are not (withOffListChats). Until then the
+ * layout stays as it was, unhydrated, so nothing opens into a layout hydration is about to replace.
+ */
+function useHydrateOnSessionList(
+  committedId: string | null,
+  sessions: Array<{ id?: unknown }> | undefined,
+  refs: { loadedOnRef: { current: string | null }; hydratedRef: { current: boolean }; deadRef: { current: ReadonlySet<string> } },
+  setLayout: Dispatch<SetStateAction<SplitLayout>>,
+) {
+  const { loadedOnRef, hydratedRef, deadRef } = refs
+  const knownChatsRef = useRef(new Map<string, 'exists' | 'gone'>())
+  useEffect(() => {
+    if (!sessions || hydratedRef.current || typeof window === 'undefined') return
+    let cancelled = false
+    const listed = new Set(sessions.map((session) => String(session.id ?? '')).filter(Boolean))
+    if (loadedOnRef.current) listed.add(loadedOnRef.current)
+    const hydrate = (liveIds: ReadonlySet<string>) => {
+      deadRef.current = deletedWhileClosed(window.localStorage, liveIds)
+      let restored = hydrateSplitLayout(window.localStorage, liveIds, viewportCap())
+      if (committedId && !deadRef.current.has(committedId)) {
+        restored = groupsOf(restored).length === 0
+          ? createPreviewLayout(committedId)
+          : openInFocusedGroup(restored, committedId)
+      }
+      hydratedRef.current = true
+      setLayout(restored)
+    }
+    // Nothing off the list to look up: hydrate in this commit, as before.
+    if (offListChats(window.localStorage, listed).length === 0) {
+      hydrate(listed)
+      return
+    }
+    void withOffListChats(window.localStorage, listed, undefined, knownChatsRef.current).then((liveIds) => {
+      if (!cancelled && !hydratedRef.current) hydrate(liveIds)
+    })
+    return () => { cancelled = true }
+  }, [committedId, deadRef, hydratedRef, loadedOnRef, sessions, setLayout])
+}
+
 /** Hydrates once the session list is known, then lets the URL drive the focused pane, exactly
  * as use-chat-working-set.ts does; persists both keys from then on. */
 function useLayoutSync(
@@ -175,20 +262,7 @@ function useLayoutSync(
   // so an old one the operator reloaded on is missing from it without being deleted.
   const deadRef = useRef(NO_IDS)
   const loadedOnRef = useRef(committedId)
-  useEffect(() => {
-    if (!sessions || hydratedRef.current || typeof window === 'undefined') return
-    const liveIds = new Set(sessions.map((session) => String(session.id ?? '')).filter(Boolean))
-    if (loadedOnRef.current) liveIds.add(loadedOnRef.current)
-    deadRef.current = deletedWhileClosed(window.localStorage, liveIds)
-    let restored = hydrateSplitLayout(window.localStorage, liveIds, viewportCap())
-    if (committedId && !deadRef.current.has(committedId)) {
-      restored = groupsOf(restored).length === 0
-        ? createPreviewLayout(committedId)
-        : openInFocusedGroup(restored, committedId)
-    }
-    hydratedRef.current = true
-    setLayout(restored)
-  }, [committedId, sessions, setLayout])
+  useHydrateOnSessionList(committedId, sessions, { loadedOnRef, hydratedRef, deadRef }, setLayout)
 
   const adoptRouteChat = useFollowCommitted(committedId, hydratedRef, deadRef, setLayout)
 
