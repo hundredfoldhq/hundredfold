@@ -228,7 +228,10 @@ async function nativeStopOutsideList(page: Page, key: 'Tab' | 'Shift+Tab') {
   return landed
 }
 
-/** What the keyboard has to say after an arrow and then Tab (or Shift+Tab) straight away, for every tab the walk can start from. */
+/** How long the key waits after the arrow, in ms: before the new strip is drawn, as it is, and after (the race moves with the machine's load). */
+const KEY_DELAYS = [0, 10, 25, 50, 80, 120, 180, 260, 350]
+
+/** What the keyboard has to say after an arrow and then Tab (or Shift+Tab), at each delay of KEY_DELAYS (one step of the walk each, round the tabs). */
 for (const [arrow, key] of [['ArrowRight', 'Shift+Tab'], ['ArrowLeft', 'Shift+Tab'], ['ArrowRight', 'Tab'], ['ArrowLeft', 'Tab']] as const) {
   const where = key === 'Tab' ? 'the first control after the tab list' : 'the control before the tab list'
   test(`${key} right after ${arrow} on a chat tab goes to ${where}, never to the body or the other way`, async ({ browser }) => {
@@ -245,17 +248,19 @@ for (const [arrow, key] of [['ArrowRight', 'Shift+Tab'], ['ArrowLeft', 'Shift+Ta
     expect(expected.before).toBe(key === 'Shift+Tab')
     expect(expected.where).not.toMatch(/^body:/)
 
-    // The arrow replaces the strip with the next chat's; the key follows at once, in the gap before the new one is drawn.
+    // The arrow replaces the strip with the next chat's; the key follows at once, in the gap before the new one is drawn, or
+    // as it is drawn, or after.
     let current = a
-    for (let step = 0; step < order.length; step += 1) {
+    for (const delay of KEY_DELAYS) {
       await tab(current).focus()
       const next = order[(order.indexOf(current) + (arrow === 'ArrowRight' ? 1 : -1) + order.length) % order.length]!
       await page.keyboard.press(arrow)
+      if (delay > 0) await page.waitForTimeout(delay)
       await page.keyboard.press(key)
       await expect(page.locator(`[data-chat-pane-session="${next}"]`)).toBeVisible()
       await settled()
       await page.waitForTimeout(250)
-      expect(await focusDescriptor(page, 'g1'), `${arrow} to ${next}, then ${key}`).toEqual(expected)
+      expect(await focusDescriptor(page, 'g1'), `${arrow} to ${next}, ${delay}ms, then ${key}`).toEqual(expected)
       // The strip shows the chat the arrow went to, and the key moved nothing else.
       await expect(tab(next)).toHaveAttribute('aria-selected', 'true')
       current = next

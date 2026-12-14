@@ -35,4 +35,18 @@ describe('keyboardOnTabStrip', () => {
     expect(keyboardOnTabStrip(first)).toBe(false)
     expect(keyboardOnTabStrip(second)).toBe(true)
   })
+
+  it('is not handed a control that cannot take the focus, or one that has left the page', () => {
+    const fieldset = document.createElement('fieldset')
+    fieldset.disabled = true
+    const inside = document.createElement('input')
+    fieldset.append(inside)
+    document.body.append(fieldset)
+    handKeyboardOn(inside)
+    expect(keyboardOnTabStrip(inside)).toBe(false)
+    const gone = button()
+    handKeyboardOn(gone)
+    gone.remove()
+    expect(keyboardOnTabStrip(gone)).toBe(false)
+  })
 })

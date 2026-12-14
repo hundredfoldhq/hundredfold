@@ -284,6 +284,7 @@ describe('PaneTabStrip', () => {
     })
 
     it('leaves the browser to move on a second Tab', () => {
+      page.append(document.createElement('button'))
       arrowRedraw()
       expect(fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true })).toBe(false)
       expect(fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true })).toBe(true)
@@ -364,6 +365,12 @@ describe('PaneTabStrip', () => {
       document.body.append(after)
       expect(document.activeElement).toBe(reachable)
       after.remove()
+    })
+
+    it('leaves Shift+Tab to the browser when a strip is in the page and nothing lies before it', () => {
+      const first = setup({ activeId: 'a', focused: true })
+      fireEvent.keyDown(first.tab('a'), { key: 'ArrowRight' })
+      expect(fireEvent.keyDown(first.tab('b'), { key: 'Tab', shiftKey: true })).toBe(true)
     })
 
     it('keeps the focus on the shown tab when nothing comes before the list, never on the body', () => {

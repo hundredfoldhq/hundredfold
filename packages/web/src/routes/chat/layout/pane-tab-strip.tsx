@@ -169,16 +169,24 @@ function dropOwedFocus() {
 function onKeyWhileOwed(event: globalThis.KeyboardEvent) {
   // Only Tab says anything: a held or repeated arrow, a modifier or Escape in the gap leave what is owed alone.
   if (event.key !== 'Tab' || !owedFocus) return
-  // A second Tab, in either direction, or one after the window: the user is on their own.
-  if (owedFocus.tabbed || owedFocus.backed || Date.now() - owedFocus.at > OWED_FOCUS_MS) return dropOwedFocus()
-  // Focus went elsewhere in the gap (a dialog, a menu, the composer by script, a click into another pane): the browser's move.
-  if (!focusInStripOrNowhere(owedFocus.groupId)) return dropOwedFocus()
-  event.preventDefault()
+  if (!owedStillStands(owedFocus)) return dropOwedFocus()
   const list = document.querySelector<HTMLElement>(`[data-pane-tab-group="${CSS.escape(owedFocus.groupId)}"]`)
   const control = event.shiftKey ? controlBeforeTabs(list) : controlAfterTabs(list)
+  // A strip is there and nothing lies on that side of it: the key leaves the page or wraps, which is the browser's.
+  if (list && !control) return dropOwedFocus()
+  event.preventDefault()
   if (control) handKeyboardOn(control)
   // Still unpaid to any strip drawn after it, even where one has paid the tab already.
   owedFocus = event.shiftKey ? { ...owedFocus, backed: true, paid: false } : { ...owedFocus, tabbed: true, paid: false }
+}
+
+/**
+ * Whether what is owed still stands for a Tab now. It does not after an earlier Tab (the user is on their own), once the
+ * window has gone by, or when focus went elsewhere in it (a dialog, a menu, the composer by script, a click into another
+ * pane): the browser's move then.
+ */
+function owedStillStands(owed: NonNullable<typeof owedFocus>): boolean {
+  return !owed.tabbed && !owed.backed && Date.now() - owed.at <= OWED_FOCUS_MS && focusInStripOrNowhere(owed.groupId)
 }
 
 /** Whether focus is still where an arrow left it: on a tab of the group's strip, or nowhere (the page body, or an element that went with the strip). */
@@ -205,7 +213,8 @@ const TABBABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabin
 
 /** Whether a control can take the keyboard: not disabled, not taken out of the tab order, and drawn (when the page can say). */
 function reachable(node: HTMLElement): boolean {
-  if (node.tabIndex < 0 || (node as HTMLButtonElement).disabled) return false
+  // Document order is taken for the tab order: a positive tabindex, which sorts ahead of the rest, is not modelled.
+  if (node.tabIndex < 0 || node.matches(':disabled')) return false
   if (node.closest('[aria-hidden="true"], [inert], [hidden]')) return false
   return typeof node.checkVisibility === 'function' ? node.checkVisibility({ visibilityProperty: true }) : true
 }
