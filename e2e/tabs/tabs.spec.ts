@@ -1,0 +1,166 @@
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import { artifactPath, DESKTOP } from '../chat-grid-drop/chat-grid-drop.context'
+import { gatewayToken, seededSessionIds } from '../chat-grid-drop/chat-grid-drop.helpers'
+
+/**
+ * One tab system (spec 014, U2): every destination is a tab of one workspace, and moving between sections never
+ * swaps or resets the open tabs (SC-002). Run against a throwaway sandbox by scripts/verify-tabs.sh.
+ */
+
+const LAYOUT_KEY = 'hundredfold-chat-split-layout'
+
+interface StoredGroup { type: 'group'; id: string; tabs: string[]; activeTab: string }
+interface StoredLayout { version: number; root: unknown; focusedGroupId: string | null; tabState?: Record<string, unknown> }
+
+/** The rail's page items, as the rail labels them, with the tab and the address each opens. */
+const RAIL_PAGES = [
+  { label: 'Todos', tab: 'todos:', address: '/todos' },
+  { label: 'Organization', tab: 'app:org', address: '/org' },
+  { label: 'Cron', tab: 'app:cron', address: '/cron' },
+  { label: 'Limits', tab: 'app:limits', address: '/limits' },
+  { label: 'Auto-Dispatch', tab: 'app:auto-dispatch', address: '/auto-dispatch' },
+  { label: 'Hooks', tab: 'app:hooks', address: '/hooks' },
+  { label: 'Activity', tab: 'app:logs', address: '/logs' },
+  { label: 'Skills', tab: 'app:skills', address: '/skills' },
+  { label: 'Settings', tab: 'app:settings', address: '/settings' },
+]
+
+function groupsOf(node: unknown): StoredGroup[] {
+  const value = node as { type?: string; children?: unknown[] } | null
+  if (!value) return []
+  return value.type === 'group' ? [value as StoredGroup] : (value.children ?? []).flatMap(groupsOf)
+}
+
+async function storedLayout(page: Page): Promise<StoredLayout> {
+  return page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null'), LAYOUT_KEY) as Promise<StoredLayout>
+}
+
+function focused(layout: StoredLayout): StoredGroup {
+  return groupsOf(layout.root).find((group) => group.id === layout.focusedGroupId)!
+}
+
+const address = (page: Page) => page.evaluate(() => `${location.pathname}${location.search}`)
+const rail = (page: Page, label: string) => page.locator('nav[aria-label="Primary"]').getByRole('link', { name: label, exact: true })
+
+/** A context on the sandbox with two chats side by side, the first focused, before the app's first script runs. */
+async function openTwoPanes(browser: Browser): Promise<{ context: BrowserContext; page: Page; chats: [string, string] }> {
+  const context = await browser.newContext({
+    viewport: DESKTOP,
+    screen: DESKTOP,
+    extraHTTPHeaders: { authorization: `Bearer ${gatewayToken()}` },
+    recordVideo: { dir: artifactPath('videos'), size: DESKTOP },
+  })
+  const probe = await context.newPage()
+  await probe.goto('/', { waitUntil: 'networkidle' })
+  const [a, b] = await seededSessionIds(probe)
+  await probe.close()
+  await context.addInitScript(({ key, a, b }: { key: string; a: string; b: string }) => {
+    if (sessionStorage.getItem('tabs-e2e-seeded')) return
+    sessionStorage.setItem('tabs-e2e-seeded', '1')
+    localStorage.setItem('hundredfold-onboarded', 'true')
+    localStorage.setItem('hundredfold-chat-list-open', 'true')
+    // The probe's visit stored a working set of its own; a layout that disagrees with it is rebuilt from it.
+    localStorage.removeItem('hundredfold-chat-working-set')
+    localStorage.setItem(key, JSON.stringify({
+      version: 2,
+      auto: false,
+      focusedGroupId: 'g1',
+      focusHistory: [b, a],
+      pinned: [],
+      nextId: 3,
+      tabState: {},
+      root: {
+        type: 'split', id: 's1', direction: 'row', sizes: [0.5, 0.5],
+        children: [{ type: 'group', id: 'g1', tabs: [a], activeTab: a }, { type: 'group', id: 'g2', tabs: [b], activeTab: b }],
+      },
+    }))
+  }, { key: LAYOUT_KEY, a: a!, b: b! })
+  const page = await context.newPage()
+  await page.goto(`/?session=${a}`, { waitUntil: 'networkidle' })
+  await expect(page.locator(`[data-chat-pane-session="${a}"]`)).toBeVisible()
+  await expect(page.locator(`[data-chat-pane-session="${b}"]`)).toBeVisible()
+  return { context, page, chats: [a!, b!] }
+}
+
+test('a walk across every rail destination leaves every open tab where it was (SC-002)', async ({ browser }) => {
+  const { context, page, chats: [a, b] } = await openTwoPanes(browser)
+  await page.screenshot({ path: artifactPath('01-two-chats.png') })
+
+  for (const [index, destination] of RAIL_PAGES.entries()) {
+    await rail(page, destination.label).click()
+    await expect.poll(() => address(page)).toBe(destination.address)
+    await expect.poll(async () => focused(await storedLayout(page)).activeTab).toBe(destination.tab)
+
+    const layout = await storedLayout(page)
+    const groups = groupsOf(layout.root)
+    // The other pane is untouched; the focused pane still holds its chat, with the pages opened so far beside it.
+    expect(groups.map((group) => group.id)).toEqual(['g1', 'g2'])
+    expect(groups[1]!.tabs).toEqual([b])
+    expect(focused(layout).id).toBe('g1')
+    expect([...focused(layout).tabs].sort()).toEqual([a, ...RAIL_PAGES.slice(0, index + 1).map((page) => page.tab)].sort())
+    await expect(page.locator(`[data-chat-pane-session="${b}"]`)).toBeVisible()
+    if (['Todos', 'Cron', 'Settings'].includes(destination.label)) {
+      await page.screenshot({ path: artifactPath(`02-${destination.label.toLowerCase()}-tab.png`) })
+    }
+  }
+
+  // Picking Chats changes only the sidebar.
+  const before = await storedLayout(page)
+  await rail(page, 'Chat').click()
+  await expect(rail(page, 'Chat')).toHaveAttribute('aria-current', 'page')
+  expect(await address(page)).toBe('/settings')
+  expect(groupsOf((await storedLayout(page)).root)).toEqual(groupsOf(before.root))
+  await page.screenshot({ path: artifactPath('03-chats-section.png') })
+  await context.close()
+})
+
+test('a reload restores the layout and the tab in front', async ({ browser }) => {
+  const { context, page } = await openTwoPanes(browser)
+  await rail(page, 'Settings').click()
+  await page.locator('nav[aria-label="Settings sections"]').getByRole('link', { name: 'Engines' }).click()
+  await expect.poll(() => address(page)).toBe('/settings/engines')
+  const before = await storedLayout(page)
+
+  await page.reload({ waitUntil: 'networkidle' })
+
+  await expect.poll(() => address(page)).toBe('/settings/engines')
+  const after = await storedLayout(page)
+  expect(groupsOf(after.root)).toEqual(groupsOf(before.root))
+  expect(after.tabState?.['app:settings']).toEqual({ section: 'engines' })
+  await expect(page.locator('[data-settings-section="engines"]')).toBeVisible()
+  await page.screenshot({ path: artifactPath('04-settings-after-reload.png') })
+  await context.close()
+})
+
+test('Back and Forward move focus between tabs, re-opening a closed one', async ({ browser }) => {
+  const { context, page, chats: [a] } = await openTwoPanes(browser)
+  await rail(page, 'Cron').click()
+  await expect.poll(() => address(page)).toBe('/cron')
+  await rail(page, 'Hooks').click()
+  await expect.poll(() => address(page)).toBe('/hooks')
+
+  await page.goBack()
+  await expect.poll(async () => focused(await storedLayout(page)).activeTab).toBe('app:cron')
+  await page.goForward()
+  await expect.poll(async () => focused(await storedLayout(page)).activeTab).toBe('app:hooks')
+
+  // Closed, then Back: the address names it again, so it opens again.
+  await page.locator('[data-pane-tab-id="app:hooks"]').getByRole('button', { name: /Close tab/ }).click()
+  await expect.poll(async () => groupsOf((await storedLayout(page)).root).flatMap((group) => group.tabs)).not.toContain('app:hooks')
+  await page.goBack()
+  await expect.poll(async () => focused(await storedLayout(page)).activeTab).toBe('app:hooks')
+  expect(focused(await storedLayout(page)).tabs).toContain(a)
+  await context.close()
+})
+
+test('a deep link opens its tab in the focused pane', async ({ browser }) => {
+  const { context, page, chats: [a, b] } = await openTwoPanes(browser)
+  await page.goto('/skills', { waitUntil: 'networkidle' })
+
+  await expect.poll(async () => focused(await storedLayout(page)).activeTab).toBe('app:skills')
+  const layout = await storedLayout(page)
+  expect(focused(layout).tabs).toEqual(expect.arrayContaining([a, 'app:skills']))
+  expect(groupsOf(layout.root).find((group) => group.id === 'g2')!.tabs).toEqual([b])
+  await page.screenshot({ path: artifactPath('05-deep-link-skills.png') })
+  await context.close()
+})
