@@ -44,7 +44,8 @@ type Navigator = NavigationContextValue['navigator']
  * The navigator a tab's page navigates with. A page settling its own address (a `replace` to an address of its
  * own tab, as Notes does when it picks a note) while its tab sits behind another sets the tab's state instead:
  * the window's address is the tab in front's (plan D7), and a pane behind must not pull it away. Anything else,
- * and everything while the tab is in front, goes to the window as before.
+ * and everything while the tab is in front, goes to the window as before. Only `replace` is taken: a page that
+ * pushed from an effect while behind would still move the window (none does; a push is an operator's click).
  */
 function useTabNavigation(tabId: string, focused: boolean, host: TabHost | null): NavigationContextValue {
   const navigation = useContext(UNSAFE_NavigationContext)

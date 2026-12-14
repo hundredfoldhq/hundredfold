@@ -22,6 +22,7 @@ const RAIL_PAGES = [
   { label: 'Hooks', tab: 'app:hooks', address: '/hooks' },
   { label: 'Activity', tab: 'app:logs', address: '/logs' },
   { label: 'Skills', tab: 'app:skills', address: '/skills' },
+  { label: 'Notes', tab: 'app:notes', address: '/notes' },
   { label: 'Settings', tab: 'app:settings', address: '/settings' },
 ]
 
@@ -42,19 +43,25 @@ function focused(layout: StoredLayout): StoredGroup {
 const address = (page: Page) => page.evaluate(() => `${location.pathname}${location.search}`)
 const rail = (page: Page, label: string) => page.locator('nav[aria-label="Primary"]').getByRole('link', { name: label, exact: true })
 
-/** A context on the sandbox with two chats side by side, the first focused, before the app's first script runs. */
-async function openTwoPanes(browser: Browser): Promise<{ context: BrowserContext; page: Page; chats: [string, string] }> {
+/** The second pane's tabs, its share of the width, and the window's size; by default a second chat, half of a desktop. */
+interface PaneOptions { second?: (chat: string) => string[]; share?: number; viewport?: { width: number; height: number } }
+
+/** A context on the sandbox with two panes side by side, the first (a chat) focused, before the app's first script runs. */
+async function openTwoPanes(browser: Browser, options: PaneOptions = {}): Promise<{ context: BrowserContext; page: Page; chats: [string, string] }> {
+  const viewport = options.viewport ?? DESKTOP
   const context = await browser.newContext({
-    viewport: DESKTOP,
-    screen: DESKTOP,
+    viewport,
+    screen: viewport,
     extraHTTPHeaders: { authorization: `Bearer ${gatewayToken()}` },
-    recordVideo: { dir: artifactPath('videos'), size: DESKTOP },
+    recordVideo: { dir: artifactPath('videos'), size: viewport },
   })
   const probe = await context.newPage()
   await probe.goto('/', { waitUntil: 'networkidle' })
   const [a, b] = await seededSessionIds(probe)
   await probe.close()
-  await context.addInitScript(({ key, a, b }: { key: string; a: string; b: string }) => {
+  const second = options.second?.(b!) ?? [b!]
+  const share = options.share ?? 0.5
+  await context.addInitScript(({ key, a, second, share }: { key: string; a: string; second: string[]; share: number }) => {
     if (sessionStorage.getItem('tabs-e2e-seeded')) return
     sessionStorage.setItem('tabs-e2e-seeded', '1')
     localStorage.setItem('hundredfold-onboarded', 'true')
@@ -65,20 +72,20 @@ async function openTwoPanes(browser: Browser): Promise<{ context: BrowserContext
       version: 2,
       auto: false,
       focusedGroupId: 'g1',
-      focusHistory: [b, a],
+      focusHistory: [second[0], a],
       pinned: [],
       nextId: 3,
       tabState: {},
       root: {
-        type: 'split', id: 's1', direction: 'row', sizes: [0.5, 0.5],
-        children: [{ type: 'group', id: 'g1', tabs: [a], activeTab: a }, { type: 'group', id: 'g2', tabs: [b], activeTab: b }],
+        type: 'split', id: 's1', direction: 'row', sizes: [1 - share, share],
+        children: [{ type: 'group', id: 'g1', tabs: [a], activeTab: a }, { type: 'group', id: 'g2', tabs: second, activeTab: second[0] }],
       },
     }))
-  }, { key: LAYOUT_KEY, a: a!, b: b! })
+  }, { key: LAYOUT_KEY, a: a!, second, share })
   const page = await context.newPage()
   await page.goto(`/?session=${a}`, { waitUntil: 'networkidle' })
   await expect(page.locator(`[data-chat-pane-session="${a}"]`)).toBeVisible()
-  await expect(page.locator(`[data-chat-pane-session="${b}"]`)).toBeVisible()
+  if (!options.second) await expect(page.locator(`[data-chat-pane-session="${b}"]`)).toBeVisible()
   return { context, page, chats: [a!, b!] }
 }
 
@@ -171,6 +178,37 @@ test('a deep link opens its tab in the focused pane', async ({ browser }) => {
   expect(focused(layout).tabs).toEqual(expect.arrayContaining([a, 'app:skills']))
   expect(groupsOf(layout.root).find((group) => group.id === 'g2')!.tabs).toEqual([b])
   await page.screenshot({ path: artifactPath('05-deep-link-skills.png') })
+  await context.close()
+})
+
+test('a Notes pane behind the focused chat takes a new note into its own tab, leaving the address and focus alone', async ({ browser, request }) => {
+  // Wide enough for Notes' three columns, where it opens the newest note by itself.
+  const { context, page, chats: [a] } = await openTwoPanes(browser, { second: () => ['app:notes'], share: 0.65, viewport: { width: 1920, height: 1080 } })
+  const notesPane = page.locator('[data-page-in-tab]:visible')
+  await expect(notesPane.locator('[data-notes-columns]')).toBeVisible()
+
+  const title = `Background note ${Date.now()}`
+  const created = await request.post('/api/notes', {
+    headers: { authorization: `Bearer ${gatewayToken()}` },
+    data: { title, body: 'Written while another pane is in front.', path: `e2e-background-${Date.now()}.md` },
+  })
+  expect(created.ok()).toBe(true)
+
+  // The pane picks the note up and opens it, in its own tab.
+  await expect(notesPane.getByRole('button', { name: new RegExp(title) })).toBeVisible({ timeout: 15_000 })
+  await expect.poll(async () => JSON.stringify((await storedLayout(page)).tabState?.['app:notes'] ?? null), { timeout: 15_000 }).toContain('/n/')
+  expect(await address(page)).toBe(`/?session=${a}`)
+  expect((await storedLayout(page)).focusedGroupId).toBe('g1')
+  await page.screenshot({ path: artifactPath('06-notes-behind.png') })
+  await context.close()
+})
+
+test('Notes stacks folders, list and note in a pane too narrow for its three columns', async ({ browser }) => {
+  const { context, page } = await openTwoPanes(browser, { second: () => ['app:notes'], share: 0.4 })
+  const notesPane = page.locator('[data-page-in-tab]:visible')
+  await expect(notesPane.getByRole('heading', { name: 'Folders' })).toBeVisible()
+  await expect(notesPane.locator('[data-notes-columns]')).toHaveCount(0)
+  await page.screenshot({ path: artifactPath('07-notes-narrow-pane.png') })
   await context.close()
 })
 
