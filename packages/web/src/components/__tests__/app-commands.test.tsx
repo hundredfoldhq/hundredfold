@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TodosTabOpenContext } from "@/components/chat/file-open-context"
@@ -164,29 +164,32 @@ describe("the commands any page can run", () => {
 })
 
 describe("the keyboard shortcuts card", () => {
-  it("opens on ? and on Mod+K Mod+S, toggles on ?, and lists the live commands' keys", () => {
+  const card = () => screen.queryByRole("complementary", { name: "Keyboard shortcuts" })
+
+  it("opens on ? and on Mod+K Mod+S, toggles on ?, and lists the live commands' keys", async () => {
     renderShell()
-    expect(screen.queryByRole("complementary", { name: "Keyboard shortcuts" })).toBeNull()
+    expect(card()).toBeNull()
 
     fireEvent.keyDown(window, { key: "?", shiftKey: true })
-    const card = screen.getByRole("complementary", { name: "Keyboard shortcuts" })
-    expect(card.textContent).toContain("Ctrl+K Ctrl+S")
-    expect(card.textContent).toContain("Quick Open")
+    const shown = await screen.findByRole("complementary", { name: "Keyboard shortcuts" })
+    expect(shown.textContent).toContain("Ctrl+K Ctrl+S")
+    expect(shown.textContent).toContain("Quick Open")
 
     fireEvent.keyDown(window, { key: "?", shiftKey: true })
-    expect(screen.queryByRole("complementary", { name: "Keyboard shortcuts" })).toBeNull()
+    await waitFor(() => expect(card()).toBeNull())
 
     fireEvent.keyDown(window, { key: "k", ctrlKey: true })
     fireEvent.keyDown(window, { key: "s", ctrlKey: true })
-    expect(screen.getByRole("complementary", { name: "Keyboard shortcuts" })).toBeTruthy()
+    expect(await screen.findByRole("complementary", { name: "Keyboard shortcuts" })).toBeTruthy()
   })
 
-  it("closes on Escape, and Escape is nobody's while it is closed", () => {
+  it("closes on Escape, and Escape is nobody's while it is closed", async () => {
     renderShell()
     expect(fireEvent.keyDown(window, { key: "Escape" })).toBe(true)
     fireEvent.keyDown(window, { key: "?", shiftKey: true })
+    await screen.findByRole("complementary", { name: "Keyboard shortcuts" })
     expect(fireEvent.keyDown(window, { key: "Escape" })).toBe(false)
-    expect(screen.queryByRole("complementary", { name: "Keyboard shortcuts" })).toBeNull()
+    await waitFor(() => expect(card()).toBeNull())
   })
 
   it("leaves Escape to a page that registers it, as the chat page does for its menus", () => {

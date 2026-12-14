@@ -1,10 +1,13 @@
+import { lazy, Suspense } from "react"
 import { useInRouterContext, useNavigate } from "react-router-dom"
 import { useOpenTodosTab } from "@/components/chat/file-open-context"
-import { ShortcutOverlay } from "@/components/chat/shortcut-overlay"
 import { openSearchResult } from "@/components/global-search/static-pages"
 import { closeShortcutOverlay, toggleShortcutOverlay, useShortcutOverlayOpen } from "@/lib/shortcut-overlay-store"
 import { useAvailableCommands, useRegisterCommands } from "@/lib/commands"
 import { useSearchOverlay } from "./search-overlay-context"
+
+// The card is its own chunk: it is read only when asked for.
+const ShortcutOverlay = lazy(() => import("@/components/chat/shortcut-overlay").then(m => ({ default: m.ShortcutOverlay })))
 
 /**
  * The commands that belong to the app shell, not to a page: the palette's two doors, the shortcut card,
@@ -34,7 +37,8 @@ function ShellCommands() {
     'close-overlay': { run: closeShortcutOverlay, enabled: overlayOpen },
     'reload-window': { run: () => window.location.reload() },
   })
-  return overlayOpen ? <ShortcutOverlay commands={commands} onClose={closeShortcutOverlay} /> : null
+  if (!overlayOpen) return null
+  return <Suspense fallback={null}><ShortcutOverlay commands={commands} onClose={closeShortcutOverlay} /></Suspense>
 }
 
 function RoutedCommands() {
