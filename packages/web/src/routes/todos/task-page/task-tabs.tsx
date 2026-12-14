@@ -23,7 +23,7 @@ function TabLabel({ label, count }: { label: string; count: string | number | un
     <span className="flex items-center gap-1.5 whitespace-nowrap">
       <span data-tab-label>{label}</span>
       {count !== undefined && count !== 0 && (
-        <span className="text-[12px] tabular-nums text-[var(--text-tertiary)]">{count}</span>
+        <span className="rounded-full bg-[var(--fill-tertiary)] px-1.5 text-[length:var(--text-caption1)] tabular-nums text-[var(--text-secondary)]">{count}</span>
       )}
     </span>
   )

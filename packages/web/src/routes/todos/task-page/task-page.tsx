@@ -401,7 +401,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                     overview: () => (
                       <>
                         {/* A narrow pane has no room beside the tabs: the properties lead Overview instead. */}
-                        {narrow && <div className="mb-5 border-b border-[var(--separator)] pb-5">{rail}</div>}
+                        {narrow && <div className="mb-5">{rail}</div>}
                         <div
                           className="-mx-2 mt-4 rounded-[10px] px-2 py-1.5 transition-colors hover:bg-[var(--fill-quaternary)] focus-within:bg-[var(--fill-quaternary)]"
                           data-testid="task-body"

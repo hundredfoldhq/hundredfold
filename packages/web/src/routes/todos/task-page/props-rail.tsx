@@ -104,7 +104,7 @@ export function PropsRail({
   const duePick = pick("due")
 
   return (
-    <aside data-testid="task-props-rail" className="relative pt-2">
+    <aside data-testid="task-props-rail" className="relative rounded-[var(--radius-lg)] bg-surface-secondary p-4">
       <RailKicker>Properties</RailKicker>
       <div className="relative">
         <RailRow testId="rail-status" label="Status" onOpen={statusPick?.onOpen} open={statusPick?.open}>
@@ -116,7 +116,7 @@ export function PropsRail({
         {item.status === "blocked" && (
           <StopCauseLead
             item={{ id: item.id, parkedUntil: detail.parkedUntil, unblockHint: detail.unblockHint, waitingOn: detail.waitingOn }}
-            className="mb-1 ml-[27px]"
+            className="mb-1 ml-[26px]"
             wrapHint
           />
         )}
@@ -202,7 +202,7 @@ export function PropsRail({
             data-testid="rail-dispatch-session"
             data-session-id={railSession.id}
             onClick={() => openSession(railSession.id)}
-            className="focus-outline group/dispatch relative -mx-2.5 flex min-h-[34px] w-[calc(100%+20px)] items-center gap-[9px] rounded-[9px] px-2.5 text-left text-[13.5px] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--fill-quaternary)]"
+            className="focus-outline group/dispatch relative -mx-2 flex min-h-[34px] w-[calc(100%+16px)] items-center gap-2 rounded-[var(--radius-sm)] px-2 text-left text-[length:var(--text-subheadline)] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--fill-quaternary)]"
           >
             {/* The pulse says "working", so it is spent only on a session that is:
                 the rail now offers a finished attempt too, and a finished attempt
@@ -234,7 +234,7 @@ export function PropsRail({
             data-testid="rail-dispatch"
             disabled={dispatchPending}
             onClick={onDispatch}
-            className="focus-outline relative -mx-2.5 flex min-h-[34px] w-[calc(100%+20px)] items-center gap-[9px] rounded-[9px] px-2.5 text-left text-[13.5px] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--fill-quaternary)] disabled:cursor-wait disabled:text-[var(--text-tertiary)]"
+            className="focus-outline relative -mx-2 flex min-h-[34px] w-[calc(100%+16px)] items-center gap-2 rounded-[var(--radius-sm)] px-2 text-left text-[length:var(--text-subheadline)] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--fill-quaternary)] disabled:cursor-wait disabled:text-[var(--text-tertiary)]"
           >
             {dispatchPending ? <LoaderCircle size={14} aria-hidden className="animate-spin text-[var(--text-tertiary)]" /> : <Send size={14} aria-hidden className="text-[var(--text-tertiary)]" />}
             {dispatchPending ? "Starting Dispatcher…" : "Dispatch"}

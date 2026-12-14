@@ -1402,35 +1402,37 @@ body { background: var(--background); }
   background: transparent;
   box-shadow: none;
 }
+/* Each column is a well, its cards white panels in it (the Hero board): the
+   well is the surface's second step, a card the surface with its shadow. */
 [data-board-glass] [data-board-column],
 [data-board-glass] [data-board-rail] {
-  padding: 12px 10px 10px;
+  padding: 12px 8px 8px;
   border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: var(--surface-shadow);
+  background: var(--surface-secondary);
 }
 [data-board-glass] [data-board-rail] {
-  padding: 8px 0 14px;
+  padding: 8px 0 12px;
 }
 [data-board-glass] [data-board-rail]:hover {
-  background-color: var(--surface-hover);
+  background-color: var(--surface-tertiary);
 }
-/* A desktop column header sticks, so cards scroll under it: it is the panel's
-   own colour and spans the panel's width. */
+/* A desktop column header sticks, so cards scroll under it: it is the well's
+   own colour and spans the well's width. */
 @media (min-width: 701px) {
   [data-board-glass] [data-board-column-head] {
-    margin: -12px -10px 0;
-    padding: 12px 21px 10px;
+    margin: -12px -8px 0;
+    padding: 12px 20px 8px;
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    background: var(--surface);
+    background: var(--surface-secondary);
   }
 }
 [data-board-glass] [data-board-card],
 [data-board-glass] [data-board-skeleton-card] {
-  background: var(--surface-secondary);
+  background: var(--surface);
+  box-shadow: var(--surface-shadow);
 }
 [data-board-glass] [data-board-card]:hover {
-  background: var(--surface-tertiary);
+  background: var(--surface-hover);
 }
 
 /* The old glass classes, solid. Each still names the role it had:
