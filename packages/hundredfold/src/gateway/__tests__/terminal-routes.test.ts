@@ -130,6 +130,15 @@ describe("terminal routes", { timeout: 30_000 }, () => {
     }
   });
 
+  it("creates the console with no parent when the parent named is itself a console", async () => {
+    const first = await request("POST", "/api/terminals", { headers: operator, body: { hostId: "local" } });
+    expect(first.status).toBe(201);
+    const res = await request("POST", "/api/terminals", { headers: operator, body: { hostId: "local", parentSessionId: first.body.id } });
+    expect(res.status).toBe(201);
+    expect(res.body.parentSessionId ?? null).toBeNull();
+    expect(registry.getSession(res.body.id)?.parentSessionId ?? null).toBeNull();
+  });
+
   it("refuses an unknown host and a disabled feature", async () => {
     expect((await request("POST", "/api/terminals", { headers: operator, body: { hostId: "nope" } })).status).toBe(404);
     terminalConfig = { enabled: false };

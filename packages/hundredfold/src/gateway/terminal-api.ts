@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { createSession, getSession } from "../sessions/registry.js";
 import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
 import { findTerminalHost, listTerminalHosts, type TerminalHostList } from "../terminals/hosts.js";
-import { TERMINAL_SESSION_ENGINE, TERMINAL_SESSION_SOURCE } from "../terminals/session.js";
+import { isTerminalSession, TERMINAL_SESSION_ENGINE, TERMINAL_SESSION_SOURCE } from "../terminals/session.js";
 import { readJsonBody } from "./http-helpers.js";
 import { json, type ParsedRoute } from "./route-helpers.js";
 
@@ -25,8 +25,8 @@ export function terminalHostsFor(options: Pick<TerminalApiOptions, "getConfig" |
  * `GET /api/terminals/hosts` — the machines a terminal can open on.
  * `POST /api/terminals { hostId, parentSessionId? }` — create a terminal session on one; its shell
  * starts when the web view attaches to `/ws/pty/:id`. `parentSessionId` is the chat the console was opened
- * from; it is kept only when that session exists (the caller is the operator, who sees every session), and
- * otherwise the console is created without a parent rather than refused.
+ * from; it is kept only when that session exists (the caller is the operator, who sees every session) and is
+ * no terminal itself, and otherwise the console is created without a parent rather than refused.
  */
 export async function handleTerminalApi(
   req: IncomingMessage,
@@ -45,10 +45,12 @@ export async function handleTerminalApi(
   return refuse(res, 405, "Method not allowed");
 }
 
-/** The requested parent chat, if it names a session that exists; anything else is no parent. */
+/** The requested parent chat, if it names a session that exists and is a chat (a console opened from a
+ *  console links to nothing); anything else is no parent. */
 function knownParentSession(requested: unknown): string | undefined {
   const id = typeof requested === "string" ? requested.trim() : "";
-  return id && getSession(id) ? id : undefined;
+  const parent = id ? getSession(id) : undefined;
+  return parent && !isTerminalSession(parent) ? id : undefined;
 }
 
 async function createTerminal(req: IncomingMessage, res: ServerResponse, options: TerminalApiOptions): Promise<true> {

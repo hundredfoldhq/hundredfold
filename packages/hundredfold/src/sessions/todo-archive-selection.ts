@@ -1,4 +1,5 @@
 import type { Session } from '../shared/types.js';
+import { isTerminalSession } from '../terminals/session.js';
 
 /**
  * Which sessions to archive when a top-level Todo is done: the sessions that
@@ -21,6 +22,8 @@ import type { Session } from '../shared/types.js';
  *       operator chat  no employee and no parent: the operator's own chat,
  *                      even when it is linked or minted the Todo. Never
  *                      archived and not descended.
+ *   - an operator terminal is never reached: its parent is only the chat it
+ *     was opened from, so it is no child to walk down to.
  *       detached       the operator detached it from a tree Todo. Skipped, not
  *                      descended: what hangs under it is not this Todo's.
  *       held           linked, by its own Todo link, the employee-session
@@ -83,7 +86,7 @@ function childIndex(sessions: readonly Session[]): Map<string, Session[]> {
   const index = new Map<string, Session[]>();
   for (const session of sessions) {
     const parent = session.parentSessionId;
-    if (!parent) continue;
+    if (!parent || isTerminalSession(session)) continue;
     const bucket = index.get(parent);
     if (bucket) bucket.push(session);
     else index.set(parent, [session]);
