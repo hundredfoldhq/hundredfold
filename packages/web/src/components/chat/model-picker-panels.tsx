@@ -9,7 +9,7 @@ import type { OpencodeAccountChoice } from './opencode-accounts'
 import { OWN_LOGIN_PROFILE } from './new-chat-helpers'
 
 const SECTION_LABEL = 'px-2 pt-0.5 pb-1 text-[length:var(--text-caption2)] font-[var(--weight-bold)] uppercase tracking-[0.4px] text-[var(--text-quaternary)]'
-const ROW_BASE = 'flex w-full cursor-pointer items-center rounded-[var(--radius-sm)] border-none bg-transparent text-left outline-none hover:bg-[var(--fill-secondary)] focus-visible:bg-[var(--fill-secondary)]'
+const ROW_BASE = 'flex w-full cursor-pointer items-center rounded-[var(--radius-sm)] border-none text-left outline-none hover:bg-[var(--fill-secondary)] focus-visible:bg-[var(--fill-secondary)]'
 
 /** A divider between the picker's groups. */
 export function PickerSeparator() {
@@ -24,7 +24,7 @@ export function PickerText({ className, children, ...rest }: { className?: strin
 /** A row that does something: the picker's buttons (Back, Switch engine, Refresh, Show more). */
 export function PickerButton({ onClick, className, children }: { onClick: () => void; className: string; children: ReactNode }) {
   return (
-    <button type="button" onClick={onClick} className={`${ROW_BASE} ${className}`}>
+    <button type="button" onClick={onClick} className={`${ROW_BASE} bg-transparent ${className}`}>
       {children}
     </button>
   )
@@ -199,7 +199,7 @@ function EngineRow({ label, on, onPick }: { label: string; on: boolean; onPick: 
       type="button"
       onClick={onPick}
       aria-pressed={on}
-      className={`${ROW_BASE} justify-between py-1.5 pl-2 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]`}
+      className={`${ROW_BASE} bg-transparent justify-between py-1.5 pl-2 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]`}
     >
       <span className={on ? 'font-[var(--weight-semibold)] text-[var(--text-primary)]' : undefined}>
         {label}
