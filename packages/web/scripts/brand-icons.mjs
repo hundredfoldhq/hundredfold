@@ -160,6 +160,7 @@ export function parseIco(buf) {
 }
 
 /** A macOS .icns of PNG entries: OSType, then the size it holds in pixels. */
+/** @type {[string, number][]} */
 const ICNS_TYPES = [
   ["icp4", 16],
   ["icp5", 32],
@@ -201,6 +202,7 @@ export function parseIcns(buf) {
 
 // ---- the plan -------------------------------------------------------------------------------
 
+/** @type {[string, number][]} */
 const DENSITIES = [
   ["mdpi", 1],
   ["hdpi", 1.5],
@@ -238,7 +240,7 @@ export async function buildAll() {
   at(tauriDir, "icons/icon.png", await render(source, 1024))
   at(tauriDir, "icons/icon.ico", buildIco(await Promise.all(icoSizes.map(async (size) => ({ size, png: await render(source, size) })))))
   const icnsSizes = [...new Set(ICNS_TYPES.map(([, size]) => size))]
-  at(tauriDir, "icons/icon.icns", buildIcns(new Map(await Promise.all(icnsSizes.map(async (size) => [size, await renderInset(source, size)])))))
+  at(tauriDir, "icons/icon.icns", buildIcns(new Map(await Promise.all(icnsSizes.map(async (size) => /** @type {[number, Buffer]} */ ([size, await renderInset(source, size)]))))))
 
   // Android: adaptive layers at 108 dp, legacy icons at 48 dp.
   const adaptiveBackground = adaptiveBackgroundSvg(source)

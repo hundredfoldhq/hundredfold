@@ -5,7 +5,11 @@
     "declaration": false,
     "declarationMap": false,
     "allowJs": true,
-    "types": ["node"]
+    "types": ["node"],
+    // Specs import pure helpers from the web source, which uses the web package's alias.
+    "paths": {
+      "@/*": ["./packages/web/src/*"]
+    }
   },
   "include": [
     "e2e/**/*.ts",
