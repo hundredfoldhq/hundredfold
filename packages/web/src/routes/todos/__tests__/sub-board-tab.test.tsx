@@ -168,6 +168,15 @@ describe("the pinned sub-board tab", () => {
     const note = await screen.findByTestId("sub-board-tab-unavailable")
     expect(note.textContent).toContain("This Todo's board isn't available")
     expect(screen.queryByTestId("todo-board-scroll")).toBeNull()
+    expect(note.textContent).toContain("close or unpin this tab")
+  })
+
+  it("says nothing of a tab to close when the board is a page of its own", async () => {
+    rootMissing = true
+    mount("/", [{ path: "/", element: <SubBoardTabView todoId="TSK-1" page /> }])
+    const note = await screen.findByTestId("sub-board-tab-unavailable")
+    expect(note.textContent).toContain("This Todo's board isn't available")
+    expect(note.textContent).not.toMatch(/tab/i)
   })
 })
 

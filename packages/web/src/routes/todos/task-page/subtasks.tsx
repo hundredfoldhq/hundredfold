@@ -64,7 +64,9 @@ export function SubTasksSection({
   const atCap = parentDepth >= DEPTH_CAP
   const { create: canCreate } = useTodoCapabilities()
   // The board opens as a tab of the chat layout, never a pop-up; a board member's app has no layout to hold one, so it opens as a page of its own.
-  const canOpenBoard = useOpenTodoBoardTab() !== null || useMember() !== null
+  const tabHost = useOpenTodoBoardTab() !== null
+  const isMember = useMember() !== null
+  const canOpenBoard = tabHost || isMember
   const [expanded, setExpanded] = useState(true)
   const [adding, setAdding] = useState(false)
   const [title, setTitle] = useState("")

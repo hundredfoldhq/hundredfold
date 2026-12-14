@@ -23,7 +23,7 @@ export default function MemberSubBoard() {
             Back to {todoId}
           </Link>
         </div>
-        <SubBoardTabView todoId={todoId} />
+        <SubBoardTabView todoId={todoId} page />
       </div>
     </PageLayout>
   )
