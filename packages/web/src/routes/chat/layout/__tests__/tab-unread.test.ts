@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
-import { GATEWAY_EVENTS } from '@hundredfold/gateway-events'
+import { GATEWAY_EVENTS, type GatewayEvent } from '@hundredfold/gateway-events'
 import { countUnread, loadUnread, markSeen, resetTabUnreadForTests, TAB_UNREAD_STORAGE_KEY, useTabUnreadCount, useTrackTabUnread } from '../tab-unread'
 
 const open = new Set(['a', 'b'])
@@ -48,10 +48,10 @@ describe('loadUnread: the stored counts survive a reload, and junk does not take
 })
 
 describe('useTrackTabUnread and useTabUnreadCount', () => {
-  type Listener = (frame: { event: string; payload: unknown }) => void
+  type Listener = (frame: GatewayEvent) => void
   let listeners: Listener[]
   const subscribe = (fn: Listener) => { listeners.push(fn); return () => { listeners = listeners.filter((l) => l !== fn) } }
-  const emit = (event: string, sessionId: string) => act(() => listeners.forEach((fn) => fn({ event, payload: { sessionId } })))
+  const emit = (event: string, sessionId: string) => act(() => listeners.forEach((fn) => fn({ event, payload: { sessionId } } as GatewayEvent)))
 
   beforeEach(() => { listeners = []; resetTabUnreadForTests() })
   afterEach(() => localStorage.clear())
