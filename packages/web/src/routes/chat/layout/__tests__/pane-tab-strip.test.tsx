@@ -215,6 +215,16 @@ describe('PaneTabStrip', () => {
     outside.remove()
   })
 
+  it('owes nothing after Shift+Tab: the control after the tabs is not where the user went', () => {
+    const menu = <button type="button">Layout</button>
+    const first = setup({ activeId: 'a', focused: true, layoutMenu: menu })
+    fireEvent.keyDown(first.tab('a'), { key: 'ArrowRight' })
+    fireEvent.keyDown(first.tab('b'), { key: 'Tab', shiftKey: true })
+    first.unmount()
+    render(<PaneTabStrip groupId="g1" tabs={TABS} activeId="b" focused layoutMenu={menu} onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onMoveIn={vi.fn()} />)
+    expect(document.activeElement).toBe(document.body)
+  })
+
   it('owes nothing after a second Tab: the user is on their own', () => {
     const menu = <button type="button">Layout</button>
     const first = setup({ activeId: 'a', focused: true, layoutMenu: menu })

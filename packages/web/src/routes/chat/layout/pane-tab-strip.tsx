@@ -163,7 +163,8 @@ function dropOwedFocus() {
 function onKeyWhileOwed(event: globalThis.KeyboardEvent) {
   // Only Tab says anything: a held or repeated arrow, a modifier or Escape in the gap leave what is owed alone.
   if (event.key !== 'Tab' || !owedFocus) return
-  if (owedFocus.tabbed) return dropOwedFocus()
+  // Backwards, or a second Tab: the control after the tabs is not where the user is going.
+  if (owedFocus.tabbed || event.shiftKey) return dropOwedFocus()
   owedFocus = { ...owedFocus, tabbed: true }
 }
 
