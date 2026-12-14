@@ -61,7 +61,7 @@ PRs on `feat/hero-ui`, four units in the first wave.
 **Language/Version**: TypeScript 5, React 19, Node 22 (gateway)
 **Primary Dependencies**: `@heroui/react` + `@heroui/styles` 3.2.6, `react-aria-components` 1.22,
 Tailwind v4, React Router 7, TanStack Query 5, Vite 7
-**Storage**: `localStorage` for the layout; gateway SQLite read only (no schema change)
+**Storage**: `localStorage` for the layout; gateway SQLite read only, plus one index (U4, `work-items/migrate.ts`) so the inspector's session→Todo lookup does not scan the events table
 **Testing**: Vitest (web, gateway), Playwright (`e2e/`), axe or the mock-up checker for contrast
 **Target Platform**: desktop browsers, the PWA and the native shell (`platform/`)
 **Project Type**: web application + gateway
