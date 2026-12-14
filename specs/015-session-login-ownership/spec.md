@@ -39,6 +39,10 @@ What happens today when the login under a conversation changes:
   profile signed in again in place keeps the same key, so nothing sees the change.
 - **One resume path bypasses slots.** The usage-limit retry resumes
   `currentSession.engineSessionId` directly (`rate-limit-handler.ts:301`).
+- **Duplicating a session forks the old login's conversation.** `POST
+  /api/sessions/:id/duplicate` runs `claude --resume <id> --fork-session` on the source's
+  current profile, reading the mirror id. On a re-signed profile it meets the dialog, and
+  the route gives up after 60 s with a 500.
 - **A warm process can change login under the conversation.** A kept-warm Claude process
   holds the conversation open. When the profile is signed in again, the process may pick
   up the new credentials at its next token refresh and carry on as the new account
@@ -102,11 +106,23 @@ handoff notice.
 
 ### User Story 2 - The handoff carries the conversation's substance across (Priority: P1)
 
-When the owner is still signed in somewhere the gateway can run (another local profile, or
-a remote profile), the gateway compacts the old conversation **there**, under its own
+When the owner is still signed in on another profile **on the same host as the
+conversation's transcript**, the gateway compacts the old conversation there, under its own
 login, and opens the new conversation with that summary and a pointer to the session's
-history. When the owner is signed in nowhere, the new conversation opens with the pointer
-alone.
+history. Otherwise the new conversation opens with the pointer alone.
+
+A Claude transcript lives under the profile's own config directory, so another profile
+cannot `--resume` it as it stands. The compaction is a separate one-off run, outside the
+session's turn queue. The gateway copies the transcript into the owner profile's projects
+directory, runs Claude Code there on that profile with no stream proxy, so Claude Code's
+own account check also applies, sends `/compact`, reads the summary, and deletes the copy.
+The original transcript is never written to. The run never goes through turn preflight,
+so the ownership check cannot recurse into a second handoff.
+
+**In-place re-sign, the common case**: when a profile is signed in again as another
+account, the old owner is usually signed in nowhere. The handoff is then pointer-only and
+the Claude-side context is lost, as it is today. Only the pre-login handoff (User Story 4,
+D7) keeps it, by compacting before the login changes.
 
 **Why this priority**: without it a handoff costs the session its working context.
 
@@ -125,7 +141,9 @@ pointer. With no profile on A, the turn opens with the pointer only.
    the notice. A compaction never walks a fallback chain.
 3. **Given** A is signed in nowhere, **When** the handoff runs, **Then** it opens with the
    pointer only.
-4. **Given** any handoff, **Then** the new conversation never receives a pasted copy of the
+4. **Given** the owner is signed in only on another host, **When** the handoff runs,
+   **Then** it is pointer-only (no cross-host transcript copy).
+5. **Given** any handoff, **Then** the new conversation never receives a pasted copy of the
    old transcript, never receives the old engine transcript's file path, and Claude Code's
    "Copy to … and continue" is never chosen.
 
@@ -134,8 +152,8 @@ pointer. With no profile on A, the turn opens with the pointer only.
 ### User Story 3 - Every resume path is guarded (Priority: P1)
 
 Whichever path is about to resume a conversation (a turn, a cold auto-compaction, a
-kept-warm process, the terminal view, a fallback hop, a switch back, a usage-limit retry),
-the same ownership check runs first.
+kept-warm process, the terminal view, a fallback hop, a switch back, a usage-limit retry,
+duplicating a session), the same ownership check runs first.
 
 **Independent Test**: a table-driven test that drives each listed path with a session
 whose owner differs from the current login and asserts no spawn carries the old id.
@@ -147,7 +165,12 @@ whose owner differs from the current login and asserts no spawn carries the old 
    to carry on) and the turn takes the handoff path.
 2. **Given** the operator opens the terminal view of such a session, **Then** the terminal
    does not resume A's conversation; it shows that the next message hands the session over.
-3. **Given** a path a future change adds that forgets the check, **When** it spawns Claude
+3. **Given** the operator duplicates a session whose conversation's owner is not the
+   source profile's login now, **Then** no fork of the old conversation is attempted. The
+   copy is created without an engine conversation, its first turn opens with the history
+   pointer to the source session, and the route answers promptly instead of timing out
+   with a 500.
+4. **Given** a path a future change adds that forgets the check, **When** it spawns Claude
    with `--resume` of a conversation whose recorded owner differs from the profile's login
    at spawn, **Then** the engine refuses the spawn with the typed "belongs to another
    account" failure, so the runner takes the handoff path instead of leaking.
@@ -157,9 +180,18 @@ whose owner differs from the current login and asserts no spawn carries the old 
 ### User Story 4 - The gateway notices a login change before the next message (Priority: P2)
 
 The login watch pass already reads every profile's login. When a profile's login changes,
-or an employee's profile setting changes, the gateway marks the affected sessions, releases
-their warm processes, and (while the old login is still signed in somewhere) may hand them
-over ahead of the next message.
+or an employee's profile setting changes, the gateway marks the affected sessions and
+releases their warm processes, so the next message hands over without first spawning on
+the old conversation.
+
+The gateway also runs logins itself: the Telegram `/auth_claude` and `/auth_codex`
+commands run `claude auth login --claudeai` and `codex login --device-auth` on the
+gateway's own profile. That is the one moment it can see an in-place re-sign coming. A
+**pre-login handoff** signs the new login in to a staging directory first and reads its
+identity. The same login (renewing an expired one, the usual case) is moved into place with
+nothing else done. A different login triggers a compaction of the profile's recently
+active sessions under the old login, which is still in place, before the new credentials
+are moved in (D7).
 
 **Independent Test**: re-sign a profile with a session holding a warm process; within one
 watch pass the warm process is gone and the session is marked; the next message hands over
@@ -172,8 +204,15 @@ without first spawning on the old conversation.
    `handoff owed` and its warm process is released.
 2. **Given** an employee's `claudeConfigDir` changes to a directory on another login,
    **When** the config reloads, **Then** the same.
-3. **Given** many sessions are affected at once, **Then** eager handoffs (if enabled, D3)
-   run at most N at a time and never on a login that is out of capacity.
+3. **Given** the operator runs `/auth_claude` and signs in as the same account, **Then**
+   no session is compacted, marked or handed over.
+4. **Given** the operator runs `/auth_claude` and signs in as another account, **When**
+   the login completes, **Then** each session on that profile that was active within the
+   window (D7) is compacted under the old login before the new credentials take its place,
+   at most N at a time; its next message opens on the new login with the summary and the
+   pointer.
+5. **Given** a profile is re-signed outside the gateway (a shell on the host), **Then** only
+   criteria 1–2 apply: the handoff is pointer-only.
 
 ---
 
@@ -187,11 +226,12 @@ changes and one notice reads "This session moved from <A> to <B>: …".
 
 ---
 
-### User Story 6 - Codex and OpenCode do not resume across logins (Priority: P3)
+### User Story 6 - Codex does not resume across logins (Priority: P3)
 
-The same ownership record and check for engines that have a login identity: Codex
-(the ChatGPT account in `auth.json`) and OpenCode (per-provider credential). With no
-owner-side record in their histories, the owner is stamped by the gateway at spawn only.
+The same ownership record and check for Codex (the ChatGPT account in `auth.json`). Its
+rollouts carry no owner record, so the gateway stamps the owner at spawn only. Duplicating
+a Codex session (rollout fork) is checked the same way. OpenCode, whose credentials are per
+provider, is a later phase (D5).
 
 **Independent Test**: a Codex session; replace `auth.json` with another account's; the
 next turn starts a new conversation with the pointer instead of resuming the rollout.
@@ -202,8 +242,8 @@ next turn starts a new conversation with the pointer instead of resuming the rol
   session before this ships) carries `session-owner` lines for more than one login. The
   owner is the **last** record; the crossing is logged once.
 - **Same account, other organization.** A different login (Definitions).
-- **API-key or environment auth** carries no account identity: owner unknown, no gate,
-  today's behaviour. Stated in the chat only if the operator asks (no notice spam).
+- **API-key or environment auth** (Claude or Codex) carries no account identity: owner
+  unknown, no gate, today's behaviour. No key is hashed or fingerprinted. Stated in the chat only if the operator asks (no notice spam).
 - **An account override** (a fallback substitute) is the current login while it stands;
   its own thread lives in its own slot and is checked like any other.
 - **Owner signed in on a profile that is limited**: no compaction there (no waiting for a
@@ -227,12 +267,20 @@ next turn starts a new conversation with the pointer instead of resuming the rol
 - **FR-001**: The gateway MUST record, with every engine conversation id it files, the
   owner login of that conversation, as an opaque fingerprint (a hash of the login's
   identifiers), never a token or email.
-- **FR-002**: For Claude the owner MUST come from the identity of the profile the process
-  was spawned on, read at spawn, and MUST be reconciled with the transcript's last
-  `session-owner` record when that is read.
-- **FR-003**: A conversation without a recorded owner MUST have it read from its transcript
+- **FR-002**: The owner MUST come only from the identity of the process that **created**
+  the conversation id. That is the profile login read immediately before that process was
+  spawned, carried with the spawn to whichever site files the id. A read before the spawn
+  can only err towards a false mismatch (an unneeded handoff), never towards a missed one.
+- **FR-002a**: Filing a **new** id MUST NOT inherit the previous ref's owner. The owner is
+  the creating process's, or unknown when the filing site cannot know it.
+- **FR-002b**: Re-filing an id the session already had (an override parking or restoring a
+  mirror id) MUST keep that ref's owner, or leave it unknown. It MUST NOT stamp the current
+  login.
+- **FR-003**: A conversation with an unknown owner MUST have it read from its transcript
   (local file read; remote through the existing ssh tail) the first time it is about to be
-  resumed, and the result MUST be stored on the conversation's record. No bulk backfill.
+  resumed, using the same `session-owner` record Claude Code compares (R3), and the result
+  MUST be stored on the conversation's record. No bulk backfill. A conversation whose
+  transcript holds records for more than one login has already crossed, and that is logged.
 - **FR-004**: The gateway MUST read each profile's current login identity without reading
   or using a token: local from `.credentials.json` `claudeAiOauth.{accountUuid,
   organizationUuid}` (cached by file mtime), remote through the cached remote login reader
@@ -246,9 +294,13 @@ next turn starts a new conversation with the pointer instead of resuming the rol
 - **FR-010**: One ownership check MUST run before every path that resumes a conversation:
   the turn (preflight), cold auto-compaction, warm-process reuse, the terminal view
   (`ensureIdleSpawn`), an override hop, an override revert, a fallback-link run, a switch
-  target resolution and the usage-limit retry.
-- **FR-011**: The usage-limit retry MUST resolve its resume id through the same slot read
-  as every other path, not the `engineSessionId` mirror.
+  target resolution, the usage-limit retry, and session duplication (the Claude
+  `--fork-session` and the Codex rollout fork).
+- **FR-011**: The usage-limit retry and session duplication MUST resolve the source id
+  through the same slot read as every other path, not the `engineSessionId` mirror.
+- **FR-011a**: Duplicating a session whose conversation fails the check MUST create the
+  copy without an engine conversation and open its first turn with the history pointer to
+  the source. A forked id is stamped with the source conversation's owner.
 - **FR-012**: The Claude engine MUST refuse a `--resume` whose recorded owner differs from
   the spawn profile's login, with the existing typed "belongs to another account" failure.
 - **FR-013**: An unknown owner or unknown current login MUST NOT block a turn.
@@ -258,10 +310,14 @@ next turn starts a new conversation with the pointer instead of resuming the rol
 - **FR-020**: On a mismatch the gateway MUST NOT resume the old conversation. It MUST
   retire the old id from the slot (kept in the session's event log for audit) and start
   the next conversation on the current login.
-- **FR-021**: If the owner login is signed in on a profile the gateway can run, not
-  limited and not refused, the gateway MUST first compact the old conversation there
-  (reusing the switch flow's compaction step and its outcome reader) and open the new
-  conversation with the summary.
+- **FR-021**: If the owner login is signed in on another profile on the **same host as
+  the transcript**, and that profile is not limited and not refused, the gateway MUST
+  first compact the old conversation there and open the new conversation with the summary.
+  The compaction is a one-off run outside the turn queue. It copies the transcript into
+  that profile's projects directory, runs on it with no stream proxy, reads the summary
+  with the switch flow's summary reader, and deletes the copy. It never writes to the
+  original transcript and never passes through turn preflight. The owner signed in only on
+  another host means a pointer-only handoff.
 - **FR-022**: Every handoff MUST open the new conversation with the history pointer
   (`read_session` on the session's own log). On a login handoff the pointer MUST NOT
   name the old engine transcript's path.
@@ -270,9 +326,11 @@ next turn starts a new conversation with the pointer instead of resuming the rol
   "other account" case; the "conversation gone" case is out of scope.
 - **FR-024**: The gateway MUST NOT choose Claude Code's "Copy to … and continue", and MUST
   NOT pass any flag or input that copies a conversation to another account.
-- **FR-025**: What crosses between logins MUST be limited to: the compaction summary
-  written under the owner login, the history pointer, and the session's new message.
-  (Decision D1.)
+- **FR-025**: What crosses between logins MUST be limited to the compaction summary
+  written under the owner login, the history pointer, and the session's new message
+  (Decision D1). The pointer is not a small thing: `read_session` gives the new login every
+  message and reply in the session's own log. Only the engine transcript (tool calls, file
+  contents read, thinking) is held back.
 - **FR-026**: The handoff MUST post one chat notice of a new kind naming the from and to
   login labels and whether a summary was carried.
 
@@ -283,8 +341,12 @@ next turn starts a new conversation with the pointer instead of resuming the rol
   release its warm process.
 - **FR-031**: A config reload that changes an employee's profile MUST do the same for that
   employee's sessions.
-- **FR-032**: Eager handoffs (D3) MUST be throttled and MUST NOT run on a login that is
-  limited or refused.
+- **FR-032**: A gateway-driven login (`/auth_claude`, `/auth_codex`) MUST sign in to a
+  staging directory first and compare the new identity with the profile's current one. The
+  same identity moves into place with no other effect. A different identity MUST first
+  compact the profile's sessions active within the D7 window under the old login, at most
+  N at a time, skipping any that fail, then move the new credentials in. Platforms whose
+  credentials are not file-based (a keychain) fall back to a pointer-only handoff (R6).
 
 **Display**
 
@@ -293,12 +355,11 @@ next turn starts a new conversation with the pointer instead of resuming the rol
 
 **Other engines**
 
-- **FR-050**: Codex MUST stamp the owner from `auth.json` (the ChatGPT account id, or the
-  API key's fingerprint) at spawn and check it before resuming a rollout.
-- **FR-051**: OpenCode MUST stamp the owner from the provider credential of the model it
-  runs, and check it before resuming.
-- **FR-052**: Codex and OpenCode handoffs are pointer-only: the owner's credentials are
-  gone, so nothing can be compacted under it.
+- **FR-050**: Codex MUST stamp the owner from `auth.json`'s ChatGPT account id (R4) at
+  spawn and check it before resuming or forking a rollout. API-key auth is an unknown
+  owner, as for Claude.
+- **FR-051**: Codex handoffs are pointer-only, apart from the pre-login handoff (FR-032).
+- OpenCode is out of this release (D5).
 
 ### Key Entities
 
@@ -319,7 +380,11 @@ next turn starts a new conversation with the pointer instead of resuming the rol
 - **SC-003**: A session on an unchanged login pays no more than one cached file stat per
   turn for the check (local), and no new ssh round trip (remote).
 - **SC-004**: Every resume path listed in FR-010 has a test that fails when its check is
-  removed.
+  removed, and every id-filing site has a test that a new id does not inherit the old
+  owner.
+- **SC-005**: Renewing the same login through `/auth_claude` compacts, marks and hands
+  over nothing; signing in another account there leaves each session in the D7 window
+  with a summary on its next turn.
 
 ## Assumptions
 
@@ -334,22 +399,39 @@ next turn starts a new conversation with the pointer instead of resuming the rol
 
 ## Open Decisions (for the operator)
 
-- **D1. May a summary cross logins?** The compaction summary is written by the owner login
-  and read by the new one. The switch flow already allows this for deliberate switches.
-  *Recommendation: yes, the summary and the pointer only; never the transcript or its path.*
+- **D1. What may cross logins?** Three options:
+  - (a) the summary and the history pointer;
+  - (b) the summary only;
+  - (c) nothing.
+
+  The summary is written by the owner login and read by the new one. The pointer lets the
+  new login read the session's whole chat log (every message and reply, but not tool calls,
+  file contents or thinking). The switch flow already allows (a) for deliberate switches.
+  *Recommendation: (a), the same as a deliberate switch. Never the engine transcript or its
+  path.*
 - **D2. Owner limited.** When the owner is signed in somewhere but out of capacity: hand
   over now with the pointer only, or hold the session until the owner's window reopens to
   compact? *Recommendation: hand over now; a held session is worse than a lost summary.*
-- **D3. Eager handoffs.** After a login change, compact affected sessions straight away
-  while the owner is still signed in somewhere, or only at each session's next message?
-  *Recommendation: lazy by default (mark, release warm processes, hand over at the next
-  message). Eager only matters when the owner is about to disappear, which the gateway
-  cannot foresee.*
+- **D3. Eager handoffs after a re-sign outside the gateway.** Once a profile shows a new
+  login, should the gateway hand affected sessions over straight away, or at each
+  session's next message? The owner is usually signed in nowhere by then, so an eager
+  handoff gains nothing over a lazy one. *Recommendation: lazy (mark, release warm
+  processes, hand over at the next message). The case that can keep context is the
+  gateway-driven login, D7.*
 - **D4. Login label.** What the chat shows: organization name and email, or the profile
   name only? *Recommendation: organization name and the email's local part, to the
   operator only.*
-- **D5. Codex and OpenCode in this release?** *Recommendation: yes for Codex (one file,
-  one id); OpenCode in a later phase, as its credentials are per provider.*
+- **D5. Codex and OpenCode in this release?** *Recommendation: Codex yes (one file, one
+  account id); OpenCode in a later phase, since its credentials are per provider. The
+  plan has no OpenCode phase.*
 - **D6. Retired conversations.** Resume a retired conversation if the profile is signed
   back to its owner later? *Recommendation: no in this release; the owner check passes
   only for the conversation still in the slot. Revisit if it is asked for.*
+- **D7. Pre-login handoff.** When `/auth_claude` or `/auth_codex` signs a profile in as
+  another account, which sessions are compacted under the old login first? Options:
+  - (a) every session on the profile;
+  - (b) those active in the last 24 hours, capped at 10, newest first;
+  - (c) none.
+
+  Each compaction is one turn on the old login. The login waits until they finish, with a
+  timeout. *Recommendation: (b). Renewing the same login costs nothing.*
