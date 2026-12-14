@@ -1014,7 +1014,11 @@ export function ChatMessages({
     if (!initialAnchor) return undefined
     if (!virtualized) {
       return {
-        restore: (node) => alignMessageAnchor(node, initialAnchor),
+        restore: (node) => {
+          // The saved number first, as before; the row then corrects whatever changed above it.
+          if (initialScrollTop !== undefined) node.scrollTop = initialScrollTop
+          return alignMessageAnchor(node, initialAnchor)
+        },
         align: (node) => alignMessageAnchor(node, initialAnchor),
       }
     }
@@ -1022,7 +1026,7 @@ export function ChatMessages({
       restore: () => restoreReadAnchor(virtualizer, groupKeysRef.current, initialAnchor),
       align: (node) => alignReadAnchor(node, virtualizer, groupKeysRef.current, initialAnchor),
     }
-  }, [virtualized, initialAnchor, virtualizer])
+  }, [virtualized, initialAnchor, initialScrollTop, virtualizer])
   // A thread that stays mounted while hidden (a phone, going back to the list) has no box to hold
   // the position in; the row the reader was on is put back when it is shown again.
   useRestoreOnReveal(scrollEl, useCallback((node: HTMLDivElement, anchor: ReadAnchor) => (

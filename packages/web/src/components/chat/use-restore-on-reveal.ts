@@ -96,7 +96,6 @@ export function useRestoreOnReveal(
       if (left && !left.atBottom) reapply.start(left.anchor)
     })
     size.observe(node)
-    if (node.firstElementChild) size.observe(node.firstElementChild)
     return () => {
       size.disconnect()
       position.dispose()
