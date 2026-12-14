@@ -92,6 +92,17 @@ export interface VoiceLog {
   debugEnabled?(): boolean;
 }
 
+/** What answering one decision by voice came to, as the call needs it. */
+export type DecisionAnswerResult =
+  | { ok: true }
+  | { ok: false; code: string; resolved?: { state: "answered" | "withdrawn"; by?: string } };
+
+/** Answering the decisions the attached session asked, for the operator on the call. */
+export interface VoiceDecisionPort {
+  /** Record the operator's spoken answer (surface `voice`) exactly as a click is. Never throws. */
+  answer(decisionId: string, body: { option: number } | { text: string }): DecisionAnswerResult;
+}
+
 export interface VoiceHubDeps {
   /** The live resolved config, or null while voice is off. */
   config(): ResolvedVoiceConfig | null;
@@ -114,6 +125,8 @@ export interface VoiceHubDeps {
    * tab leaves nothing behind. Absent: nothing is discarded.
    */
   discardIfEmptySpokenStart?(sessionId: string): void;
+  /** Absent: a call does not read or take decisions. */
+  decisions?: VoiceDecisionPort;
   clock: VoiceClock;
   log: VoiceLog;
   newId(): string;

@@ -11,10 +11,12 @@ import {
 import { isSteerableEngine, isSoftInterruptibleEngine, type Engine } from "../shared/types.js";
 import { isBackgroundTasksSource } from "../shared/session-waits.js";
 import { BargeIn, type BargeInState } from "./barge-in.js";
+import { askedBy, DecisionCall, resolutionOfCard, viewOfCard } from "./decision-voice.js";
 import { Dispatcher } from "./dispatcher.js";
 import type { CancelTimer, VoiceHubDeps, VoicePrincipal, VoiceProviderSet, VoiceSocket } from "./hub-types.js";
 import { phantomReason } from "./phantom-filter.js";
 import { ReplyVoice } from "./reply-voice.js";
+import { SpeakableSplitter } from "./speakable-splitter.js";
 import type { ResolvedVoiceConfig } from "../shared/voice-config.js";
 import { createTracer, errorField, type Tracer } from "./trace.js";
 import { UtteranceCapture, vadLagFor, type FinishedUtterance } from "./utterance-capture.js";
@@ -81,6 +83,10 @@ export class VoiceAttachment {
   private readonly voice: ReplyVoice;
   private readonly bargeIn: BargeIn;
   private readonly dispatcher: Dispatcher;
+  /** The decision the session asked that the operator is answering by voice; absent for a member, or where the gateway offers no answering. */
+  private readonly decisions: DecisionCall | null;
+  /** A turn is running in the session: a decision asked in it is read out once it ends, so the read-out never cuts the turn's speech. */
+  private turnActive = false;
   private chain: Promise<void> = Promise.resolve();
   private hello = false;
   private byeReceived = false;
@@ -132,8 +138,13 @@ export class VoiceAttachment {
       trace: this.trace,
     });
     this.bargeIn = new BargeIn({ voice: this.voice, clock: init.deps.clock, enabled: init.config.bargeIn.enabled, trace: this.trace });
+    const port = init.deps.decisions;
+    this.decisions = port && init.principal.kind === "operator"
+      ? new DecisionCall({ say: (text) => this.say(text), send: (frame) => this.send(frame), answer: (id, body) => port.answer(id, body), trace: this.trace })
+      : null;
     this.dispatcher = new Dispatcher({
       trace: this.trace,
+      decisions: this.decisions ?? undefined,
       sessionId: init.sessionId, config: init.config, deps: init.deps, voice: this.voice,
       sttProvider: init.providers.stt.id, operator: init.principal.kind === "operator", live: () => !this.ended, send: (frame) => this.send(frame),
       onBackgrounded: (tasks) => this.announce(tasks.map((task) => ({ id: task.taskId, description: task.description }))),
@@ -398,7 +409,9 @@ export class VoiceAttachment {
   private onTurnEvent(event: string, payload: Record<string, unknown>): void {
     switch (event) {
       // A payload that does not say is taken as a person's message, which is what cuts an unfinished reply.
-      case "session:started": return this.voice.onStarted({ userTurn: payload.userTurn !== false });
+      case "session:started":
+        this.turnActive = true;
+        return this.voice.onStarted({ userTurn: payload.userTurn !== false });
       case "session:completed": return this.onTurnEnded(true, typeof payload.result === "string" ? payload.result : "");
       case "session:interrupted": return this.onTurnEnded(false, "");
       case "session:compacted": return this.dispatcher.promptOwed();
@@ -416,12 +429,45 @@ export class VoiceAttachment {
       case "text_snapshot": return this.voice.onText(content, true);
       case "tool_use": return this.voice.onToolUse(typeof payload.toolName === "string" ? payload.toolName : undefined);
       case "tool_result": return this.voice.onToolResult();
+      case "block": return this.onBlock(payload.block);
       default:
     }
   }
 
+  // ── decisions ──────────────────────────────────────────────────────────────
+
+  /** A decision card in the session's chat: one just asked is read out; one resolved elsewhere is announced to a call waiting on it. */
+  private onBlock(envelope: unknown): void {
+    const decisions = this.decisions;
+    const block = typeof envelope === "object" && envelope !== null ? (envelope as { block?: { type?: unknown; payload?: unknown } }).block : undefined;
+    if (!decisions || block?.type !== "decision" || !askedBy(block.payload, this.sessionId)) return;
+    const resolved = resolutionOfCard(block.payload);
+    const view = viewOfCard(block.payload);
+    if (!view) return;
+    if (resolved) return decisions.resolvedElsewhere(view.id, resolved.state, resolved.by);
+    decisions.asked(view);
+    this.readOutWhenFree();
+  }
+
+  /**
+   * The read-out waits for the turn that asked to end (its speech is queued by then, so the read-out comes after it and
+   * never cuts it), and for a client that is there to hear it.
+   */
+  private readOutWhenFree(): void {
+    if (this.ended || this.suspended || this.turnActive || !this.decisions?.readOutDue) return;
+    this.decisions.readOut();
+  }
+
+  /** One prompt from the decision, spoken as a line with no model turn behind it, a sentence at a time. */
+  private say(text: string): void {
+    const splitter = new SpeakableSplitter();
+    for (const sentence of [...splitter.push(`${text}\n`), ...splitter.flush()]) this.voice.speakHolding(sentence);
+  }
+
   private onTurnEnded(flush: boolean, result: string): void {
     this.voice.onTurnEnded(flush, result);
+    this.turnActive = false;
+    this.readOutWhenFree();
     this.announceBackground();
     if (this.endRequested) {
       this.endTurnDone = true;
@@ -475,6 +521,9 @@ export class VoiceAttachment {
     this.traceReady(ready);
     this.send(ready);
     this.startKeepalive();
+    // A decision asked while the client was away is read out now, and a pending one is shown to the client again.
+    this.decisions?.clientBack();
+    this.readOutWhenFree();
   }
 
   private traceReady(ready: VoiceServerFrame): void {
@@ -542,6 +591,7 @@ export class VoiceAttachment {
         this.voice.markPlayed(frame.segmentId);
         return this.tryEnd();
       case "playback_issue": return this.onPlaybackIssue(frame);
+      case "decision_reply": return this.onDecisionReply(frame);
       case "resume": return this.onResume();
       case "bye":
         this.byeReceived = true;
@@ -563,6 +613,16 @@ export class VoiceAttachment {
     };
     if (kind === "recovered") this.trace.info("client_playback_issue", fields);
     else this.trace.warn("client_playback_issue", fields);
+  }
+
+  /** A tap on Yes, No or Cancel: handled as the spoken word is. A frame that is not for the pending confirmation is ignored, never an error. */
+  private onDecisionReply(frame: Extract<VoiceClientFrame, { type: "decision_reply" }>): void {
+    const reply: unknown = frame.reply;
+    if (typeof frame.decisionId !== "string" || (reply !== "yes" && reply !== "no" && reply !== "cancel")) {
+      this.trace.info("decision_reply_ignored", { reason: "malformed" });
+      return;
+    }
+    this.decisions?.reply(frame.decisionId, reply);
   }
 
   /** Is this connection alive? Answered at once, with the id as sent. */

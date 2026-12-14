@@ -38,6 +38,11 @@ export interface DispatcherOptions {
   send(frame: VoiceServerFrame): void;
   /** Work an engine moved to the background; the attachment announces it. */
   onBackgrounded(tasks: readonly BackgroundedWork[]): void;
+  /**
+   * The call's pending decision, when it has one. An utterance it takes is never a chat turn: it is the operator
+   * answering a decision, not saying something to the session.
+   */
+  decisions?: { hear(words: string): boolean };
   /** Diagnostic lines; absent: written to the deps log under the session id alone. */
   trace?: Tracer;
 }
@@ -92,6 +97,8 @@ export class Dispatcher {
   async dispatch(input: DispatchInput): Promise<void> {
     const { voice, send, deps } = this.options;
     if (input.interrupted) voice.abandonHeld(input.interrupted.heard);
+    // Before anything is planned or delivered, so what the decision takes never reaches the session.
+    if (this.options.decisions?.hear(input.words)) return;
     try {
       const plan = await this.plan();
       if (this.options.live()) await this.carryOut(plan, input);
