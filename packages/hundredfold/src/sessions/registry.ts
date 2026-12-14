@@ -1259,11 +1259,31 @@ export function ensureCallbackAttemptToken(
 export function getEngineSessionRef(session: Session, engine = session.engine): EngineSessionRef {
   const stored = cleanEngineSessionRef(session.engineSessions?.[threadSlot(session, engine)] ?? legacyThreadRef(session, engine) ?? {});
   if (engine === session.engine) {
-    if (!stored.id && session.engineSessionId && !session.transportMeta?.engineOverride) stored.id = session.engineSessionId; // a live override parks the PREVIOUS engine's id in the mirror
+    // The mirror stands in for a row written before per-engine slots. Not while a live override stands (it parks the
+    // PREVIOUS engine's id there), and not when it names another Claude account's thread.
+    if (!stored.id && session.engineSessionId && !session.transportMeta?.engineOverride && !claudeThreadOnAnotherAccount(session)) {
+      stored.id = session.engineSessionId;
+    }
     if (!stored.model && session.model) stored.model = session.model;
     if (!stored.effortLevel && session.effortLevel) stored.effortLevel = session.effortLevel;
   }
   return stored;
+}
+
+/**
+ * The Claude thread the session last ran, when it is kept under another Claude account's slot and the account the
+ * session runs on now has none: the account changed outside the override machinery (its employee's profile was
+ * pointed at another login). The mirror still names that thread, but Claude Code will not resume it on this login,
+ * so it is not this account's conversation; the turn starts a fresh one instead (FR-079).
+ */
+export function claudeThreadOnAnotherAccount(session: Session): string | undefined {
+  const mirror = session.engineSessionId?.trim();
+  if (session.engine !== 'claude' || !mirror || session.transportMeta?.engineOverride) return undefined;
+  const slot = threadSlot(session, 'claude');
+  const refs = cleanEngineSessionRefs(session.engineSessions) ?? {};
+  if (refs[slot]?.id || legacyThreadRef({ ...session, engineSessions: refs }, 'claude')?.id) return undefined;
+  const elsewhere = Object.entries(refs).some(([key, ref]) => key !== slot && isClaudeAccount(key) && ref.id === mirror);
+  return elsewhere ? mirror : undefined;
 }
 
 /** The fields a recorded native id merges into a session, without writing them.
@@ -1361,7 +1381,8 @@ function targetRefs(session: Session, opts: SwitchSessionTargetOptions, nextDir:
     const currentRef = getEngineSessionRef(session, session.engine);
     const current = cleanEngineSessionRef({
       ...currentRef,
-      id: session.engineSessionId ?? currentRef.id,
+      // A mirror naming another Claude account's thread is that account's, already in its slot: not parked under this one.
+      id: claudeThreadOnAnotherAccount(session) ? currentRef.id : session.engineSessionId ?? currentRef.id,
       model: session.model ?? currentRef.model,
       effortLevel: session.effortLevel ?? currentRef.effortLevel,
     });
@@ -1478,8 +1499,12 @@ export function clearEngineSessionRefs(sessionId: string, engine?: string): Sess
   if (!engine) {
     return updateSession(sessionId, { engineSessionId: null, engineSessions: null });
   }
+  // The thread a turn on `engine` resumes is the current account's slot, or a pre-account row's `claude` slot:
+  // clear the one it was read from. Another account's thread is still good on that account.
   const refs = cleanEngineSessionRefs(session.engineSessions) ?? {};
-  delete refs[engine];
+  if (legacyThreadRef({ ...session, engineSessions: refs }, engine)) delete refs.claude;
+  const slot = threadSlot(session, engine);
+  retireSlot(refs, slot, refs[slot]?.model ?? session.model ?? undefined);
   return updateSession(sessionId, {
     engineSessionId: session.engine === engine ? null : session.engineSessionId,
     engineSessions: refs,

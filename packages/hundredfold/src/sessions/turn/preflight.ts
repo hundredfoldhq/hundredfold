@@ -14,7 +14,7 @@ import { engineInstalledWhereRun } from "../availability-registry.js";
 import type { EngineSessionRef, ResolvedMcpConfig, Session } from "../../shared/types.js";
 import { buildContext, buildPlatformContextSnapshot, runtimeSessionSource, type BuildContextOptions } from "../context.js";
 import { resolveEngineRunMcp } from "../engine-run-mcp.js";
-import { getEngineSessionRef, getMessages } from "../registry.js";
+import { claudeThreadOnAnotherAccount, getEngineSessionRef, getMessages } from "../registry.js";
 import { openTurnMessages } from "../queue-item-registry.js";
 import { isRemoteMcpSession } from "../remote-mcp-session.js";
 import { isTerminalSession, TERMINAL_REFUSES_MESSAGES } from "../../terminals/session.js";
@@ -173,8 +173,7 @@ export function preflightTurn(input: TurnInput): TurnPreflight {
     engineConfig,
     effortLevel,
     model: session.model ?? engineConfig.model,
-    resumeSessionId: resumeRef.id ?? undefined,
-    resumeNativeId: resumeRef.id,
+    ...resumeFields(session, resumeRef, compaction || rawCommand),
     mcpConfigPath,
     resolvedMcp,
     runtimeSource,
@@ -183,6 +182,20 @@ export function preflightTurn(input: TurnInput): TurnPreflight {
     ...pauseFields(takeTurnPause(session.id, input.prompt, turnPrompt.promptToRun, input.carriedPauseStamp)),
     compaction,
     prepareContext: contextPreparer(baseContextOptions, resumeRef, rawCommand),
+  };
+}
+
+/**
+ * What the turn resumes, or, when the session's Claude account has no conversation of its own and the mirror names
+ * another account's thread, that thread, so the runner starts a fresh conversation in its place. An engine command
+ * runs as written, and /compact has nothing to compact in a fresh conversation: either leaves that to the next
+ * ordinary turn.
+ */
+function resumeFields(session: Session, resumeRef: EngineSessionRef, verbatim: boolean): Pick<TurnPlan, "resumeSessionId" | "resumeNativeId" | "threadOnAnotherAccount"> {
+  return {
+    resumeSessionId: resumeRef.id ?? undefined,
+    resumeNativeId: resumeRef.id,
+    threadOnAnotherAccount: resumeRef.id || verbatim ? undefined : claudeThreadOnAnotherAccount(session),
   };
 }
 

@@ -401,6 +401,18 @@ function settledTransportMeta(
  * so the next attempt starts a fresh engine session instead of retrying a dead one,
  * and drop any rate-limit override that would otherwise restore the dead id.
  */
+/**
+ * The session's Claude account has no conversation of its own and the mirror names another account's thread
+ * (`claudeThreadOnAnotherAccount`). Mark the conversation lost on this engine, so the fresh one is handed the
+ * session so far until a turn settles cleanly with it, and drop the mirror, so the next turn does not take the
+ * other account's thread for this one again. That account's slot keeps the thread for a return to it.
+ */
+export function markConversationOnAnotherAccount(sessionId: string, engineName: string): void {
+  const meta = { ...(getSession(sessionId)?.transportMeta || {}) } as Record<string, unknown>;
+  meta[LOST_CONVERSATION_META_KEY] = engineName;
+  updateSession(sessionId, { transportMeta: meta as UpdateSessionFields["transportMeta"], engineSessionId: null });
+}
+
 export function clearDeadEngineSession(sessionId: string, engineName: string, opts: { lostConversation: boolean }): void {
   logger.warn(`Dead session detected for ${sessionId} — clearing stale engine IDs`);
   const meta = { ...(getSession(sessionId)?.transportMeta || {}) } as Record<string, unknown>;
