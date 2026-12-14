@@ -120,7 +120,7 @@ function InviteForm({ info, submit }: { info: InviteInspectWire; submit: Submit 
   return (
     <AccountPageFrame title={headline(info)} subtitle={info.invitedBy ? `Invited by ${info.invitedBy}` : undefined}>
       <InviteRoleNote info={info} />
-      <form onSubmit={form.accept} aria-label="Accept invite" noValidate className="flex flex-col gap-[var(--space-3)] rounded-[var(--radius-lg)] bg-[var(--fill-quaternary)] p-[var(--space-4)]">
+      <form onSubmit={form.accept} aria-label="Accept invite" noValidate className="flex flex-col gap-[var(--space-3)] rounded-[var(--radius-lg)] bg-surface-secondary p-[var(--space-4)]">
         <AccountField id="hundredfold-invite-email" label="Email" type="email" value={info.email} readOnly autoComplete="username" />
         <AccountField
           id="hundredfold-invite-name"

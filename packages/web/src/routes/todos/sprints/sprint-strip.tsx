@@ -10,7 +10,7 @@ import { resolveSprintFilter, sprintDates, useSprints, useStartSprint, sprintErr
 
 const BUTTON_CLASS =
   "focus-outline inline-flex h-[28px] flex-none items-center rounded-full px-3 text-[12px] font-medium outline-none transition-colors"
-const ACCENT_CLASS = `${BUTTON_CLASS} bg-[var(--accent-fill)] text-[var(--accent)] hover:bg-[var(--fill-secondary)] disabled:opacity-50`
+const ACCENT_CLASS = `${BUTTON_CLASS} bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)] hover:bg-[var(--fill-secondary)] disabled:opacity-50`
 const QUIET_CLASS = `${BUTTON_CLASS} bg-[var(--fill-tertiary)] text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)]`
 
 export function SprintStrip({ filter, onManage, onComplete }: {

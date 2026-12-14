@@ -71,13 +71,13 @@ export function JumpToLatestButton({
       aria-hidden={exiting ? true : undefined}
       tabIndex={exiting ? -1 : undefined}
       data-state={exiting ? 'exiting' : 'visible'}
-      className={`glass-float absolute bottom-[calc(1rem_+_var(--composer-overlap,0px))] left-1/2 z-10 inline-flex h-10 w-10 -translate-x-1/2 cursor-pointer items-center justify-center rounded-full px-0 text-[var(--text-secondary)] transition-[transform,opacity] duration-150 ease-[var(--ease-smooth)] active:scale-[0.96] data-[state=exiting]:pointer-events-none [@media(pointer:fine)]:h-9 [@media(pointer:fine)]:w-9 ${motionClass}`}
+      className={`bg-overlay shadow-overlay absolute bottom-[calc(1rem_+_var(--composer-overlap,0px))] left-1/2 z-10 inline-flex h-10 w-10 -translate-x-1/2 cursor-pointer items-center justify-center rounded-full px-0 text-[var(--text-secondary)] transition-[transform,opacity] duration-150 ease-[var(--ease-smooth)] active:scale-[0.96] data-[state=exiting]:pointer-events-none [@media(pointer:fine)]:h-9 [@media(pointer:fine)]:w-9 ${motionClass}`}
     >
       <ChevronDown size={18} aria-hidden="true" className="-mb-px shrink-0" />
       {hasUnread && (
         <span
           aria-hidden="true"
-          className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[9px] font-[var(--weight-semibold)] leading-none text-[var(--accent-contrast)] shadow-[var(--shadow-subtle)] tabular-nums"
+          className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[11px] font-[var(--weight-semibold)] leading-none text-[var(--accent-contrast)] shadow-[var(--shadow-subtle)] tabular-nums"
         >
           {visibleUnread}
         </span>

@@ -56,7 +56,7 @@ export function EngineCards({ data, now }: { data: EngineLimitsResponse | null; 
 
   if (cards.length === 0) {
     return (
-      <div className="glass-card rounded-[var(--radius-xl)] p-[var(--space-6)] text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
+      <div className="rounded-[var(--radius-xl)] bg-surface-secondary p-[var(--space-5)] text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
         No configured engines to show.
       </div>
     )

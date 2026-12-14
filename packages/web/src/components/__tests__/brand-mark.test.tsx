@@ -24,7 +24,7 @@ beforeEach(() => {
 })
 
 describe("PortalMark", () => {
-  it("draws the glass mark by default", () => {
+  it("draws the default mark by default", () => {
     const { container } = render(<PortalMark size={32} glyphClassName="glyph" />)
     expect(markImages(container)).toHaveLength(1)
     expect(container.querySelector(".glyph")).toBeNull()
@@ -56,7 +56,7 @@ describe("the rail's brand slot", () => {
   it.each([
     ["chat rail", "/", true],
     ["global rail", "/org", false],
-  ])("shows the glass mark on the %s", (_name, path, withToggle) => {
+  ])("shows the default mark on the %s", (_name, path, withToggle) => {
     const { container } = renderRail(path, withToggle)
     expect(markImages(container)).toHaveLength(1)
   })

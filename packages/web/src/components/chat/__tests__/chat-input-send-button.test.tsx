@@ -69,7 +69,6 @@ describe('composer send button', () => {
     expect(shown(btn).glyph).toBe('stop')
     expect(btn.getAttribute('aria-label')).toBe('Stop')
     expect(btn.getAttribute('title')).toBe('Stop')
-    expect(btn.className).toMatch(/bg-\[var\(--system-red\)\]/)
     fireEvent.click(btn)
     expect(onInterrupt).toHaveBeenCalledTimes(1)
   })

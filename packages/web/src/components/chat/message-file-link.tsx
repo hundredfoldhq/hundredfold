@@ -2,6 +2,8 @@ import React from 'react'
 import { buildFileReadRequest } from '@/lib/file-read-request'
 import { useFileLinkSession } from '@/components/chat/file-link-session-context'
 import { useOpenFile } from '@/components/chat/file-open-context'
+import { useOptionalNavigate } from '@/hooks/use-optional-navigate'
+import { isInstalledApp, wantsBrowserTab } from '@/lib/app-shell'
 
 // Bare paths stay deliberately narrow: optional ~/ or / prefix, ≥1
 // slash-separated segment, and a short extension. Backticked paths may use the
@@ -31,12 +33,15 @@ export function isFilePath(s: string): boolean {
 
 // Render a file path as a clean clickable link. A plain click opens the file
 // inside the app — a tab beside the chat it was clicked in — when the chat page
-// provides an opener; modified and middle clicks, and links rendered with no
-// opener, take the href to a new browser tab, so the chat stays where it is.
+// provides an opener, and otherwise as the /file page in this window (a history
+// entry, so back returns). A modified or middle click on a browser takes the
+// href to a new browser tab, so the chat stays where it is; an installed app has
+// no browser tab to give, so there it stays in the app too.
 // Monospace + blue underline (no code-box background — that looked like an empty highlight).
 function FileLink({ path }: { path: string }) {
   const sessionId = useFileLinkSession()
   const openFile = useOpenFile()
+  const navigate = useOptionalNavigate()
   const link = buildChatFileLink(path, sessionId)
   if (!link) return path
   const { trimmed, href } = link
@@ -45,10 +50,15 @@ function FileLink({ path }: { path: string }) {
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      title={openFile ? `Open ${trimmed}` : `Open ${trimmed} in a new tab`}
+      title={openFile || navigate ? `Open ${trimmed}` : `Open ${trimmed} in a new tab`}
       onClick={(event) => {
-        if (!openFile || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
-        if (openFile(trimmed, sessionId)) event.preventDefault()
+        if (wantsBrowserTab(event) && !isInstalledApp()) return
+        if (openFile?.(trimmed, sessionId)) {
+          event.preventDefault()
+        } else if (navigate) {
+          event.preventDefault()
+          navigate(href)
+        }
       }}
       className="text-[var(--system-blue)] underline decoration-[var(--system-blue)]/40 hover:decoration-[var(--system-blue)] underline-offset-2 font-[family-name:var(--font-code)] text-[0.88em]"
     >

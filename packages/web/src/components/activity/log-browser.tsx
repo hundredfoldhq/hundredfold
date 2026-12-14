@@ -2,6 +2,7 @@
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { ChevronRight } from "@/components/ui/icon"
 
 /* ── Types ───────────────────────────────────────────────────── */
 
@@ -22,9 +23,9 @@ const LEVEL_COLOR: Record<string, string> = {
 }
 
 const LEVEL_BG: Record<string, string> = {
-  info: "color-mix(in srgb, var(--system-green) 12%, transparent)",
-  warn: "color-mix(in srgb, var(--system-orange) 12%, transparent)",
-  error: "color-mix(in srgb, var(--system-red) 12%, transparent)",
+  info: "var(--success-soft)",
+  warn: "var(--warning-soft)",
+  error: "var(--danger-soft)",
   debug: "var(--fill-secondary)",
 }
 
@@ -38,8 +39,8 @@ const PILLS: { key: FilterKey; label: string }[] = [
 ]
 
 export function parseLogLine(raw: string, index: number): ParsedLogEntry {
-  // Expected format: "2026-03-07 12:00:00 [INFO] message here"
-  const match = raw.match(/^(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})\s+\[(\w+)\]\s*(.*)$/)
+  // "2026-12-14T06:01:57.126Z [INFO] message" (the gateway's ISO form) or "2026-03-07 12:00:00 [INFO] message".
+  const match = raw.match(/^(\d{4}-\d{2}-\d{2}(?:T|\s+)\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?)\s+\[(\w+)\]\s*(.*)$/)
   if (match) {
     return {
       id: `log-${index}`,
@@ -98,7 +99,7 @@ export function LogBrowser({ lines }: LogBrowserProps) {
               onClick={() => setFilter(pill.key)}
               className={
                 isActive
-                  ? "gap-[var(--space-2)] text-[var(--accent)] [--button-bg:var(--accent-fill)] [--button-bg-hover:var(--accent-fill)]"
+                  ? "gap-[var(--space-2)] text-[var(--accent-soft-foreground)] [--button-bg:var(--accent-fill)] [--button-bg-hover:var(--accent-fill)]"
                   : "gap-[var(--space-2)] text-[var(--text-primary)] [--button-bg:var(--fill-secondary)] [--button-bg-hover:var(--fill-tertiary)]"
               }
             >
@@ -106,7 +107,7 @@ export function LogBrowser({ lines }: LogBrowserProps) {
               <span
                 className="font-[var(--weight-semibold)]"
                 style={{
-                  color: isActive ? "var(--accent)" : "var(--text-secondary)",
+                  color: isActive ? "var(--accent-soft-foreground)" : "var(--text-secondary)",
                 }}
               >
                 {counts[pill.key]}
@@ -140,7 +141,7 @@ export function LogBrowser({ lines }: LogBrowserProps) {
           </span>
         </div>
       ) : (
-        <div className="glass-card overflow-hidden rounded-[var(--radius-xl)]">
+        <div className="overflow-hidden rounded-[var(--radius-lg)] bg-surface-secondary">
           {filtered.map((entry, idx) => {
             const isExpanded = expandedId === entry.id
             const levelColor = LEVEL_COLOR[entry.level] ?? "var(--text-tertiary)"
@@ -167,14 +168,12 @@ export function LogBrowser({ lines }: LogBrowserProps) {
                   className="flex items-center hover-bg focus-outline min-h-11 px-[var(--space-4)]"
                   style={{
                     cursor: isLong ? "pointer" : "default",
-                    background:
-                      entry.level === "error"
-                        ? "color-mix(in srgb, var(--system-red) 7%, transparent)"
-                        : undefined,
+                    background: entry.level === "error" ? "var(--danger-soft)" : undefined,
                   }}
                 >
-                  {/* Status dot */}
+                  {/* Level dot: the level badge beside it says the same in words. */}
                   <span
+                    aria-hidden
                     className="flex-shrink-0 rounded-full w-2 h-2"
                     style={{ background: levelColor }}
                   />
@@ -188,7 +187,7 @@ export function LogBrowser({ lines }: LogBrowserProps) {
 
                   {/* Level badge */}
                   <span
-                    className="flex-shrink-0 text-[length:var(--text-caption2)] font-[var(--weight-semibold)] py-px px-1.5 rounded ml-[var(--space-2)] tracking-[0.04em] uppercase"
+                    className="flex-shrink-0 rounded-full px-[var(--space-2)] py-px text-[length:var(--text-caption2)] font-[var(--weight-semibold)] ml-[var(--space-2)]"
                     style={{
                       background: LEVEL_BG[entry.level] ?? "var(--fill-secondary)",
                       color: levelColor,
@@ -206,24 +205,19 @@ export function LogBrowser({ lines }: LogBrowserProps) {
 
                   {/* Chevron for long messages */}
                   {isLong && (
-                    <span
-                      aria-hidden="true"
-                      className="text-[length:var(--text-footnote)] text-[var(--text-tertiary)] inline-block ml-[var(--space-2)] transition-transform duration-200 ease-[var(--ease-smooth)]"
-                      style={{
-                        transform: isExpanded
-                          ? "rotate(90deg)"
-                          : "rotate(0deg)",
-                      }}
-                    >
-                      &#8250;
-                    </span>
+                    <ChevronRight
+                      size={14}
+                      aria-hidden
+                      className="ml-[var(--space-2)] flex-none text-[var(--text-tertiary)] transition-transform duration-200 ease-[var(--ease-smooth)]"
+                      style={{ transform: isExpanded ? "rotate(90deg)" : "rotate(0deg)" }}
+                    />
                   )}
                 </div>
 
                 {/* Expanded detail */}
                 {isExpanded && isLong && (
                   <div className="animate-slide-down px-[var(--space-4)] pb-[var(--space-4)]">
-                    <div className="rounded-[var(--radius-sm)] bg-[var(--fill-secondary)] p-[var(--space-3)] mt-[var(--space-2)]">
+                    <div className="rounded-[var(--radius-md)] bg-surface p-[var(--space-3)] mt-[var(--space-2)]">
                       <pre className="font-mono text-[length:var(--text-caption2)] text-[var(--text-secondary)] whitespace-pre-wrap break-words m-0 max-h-[300px] overflow-auto leading-[var(--leading-relaxed)]">
                         {entry.message}
                       </pre>

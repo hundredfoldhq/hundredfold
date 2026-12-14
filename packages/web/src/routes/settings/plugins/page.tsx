@@ -33,7 +33,7 @@ function Header({ installed, enabled, busy, onRescan }: {
           : `${installed} installed · ${enabled} enabled`
       }
       trailing={
-        <Button variant="ghost" size="icon-sm" aria-label="Rescan the plugins folder" onClick={onRescan} className="size-[34px] min-h-0 text-[var(--text-tertiary)]">
+        <Button variant="ghost" size="icon-sm" aria-label="Rescan the plugins folder" onClick={onRescan} className="size-[36px] min-h-0 text-[var(--text-tertiary)]">
           <RefreshCw size={14} className={busy ? "animate-spin" : undefined} aria-hidden />
         </Button>
       }
@@ -47,8 +47,7 @@ function ActionError({ error }: { error: Error }) {
     <div
       role="alert"
       data-testid="plugins-action-error"
-      className="mb-3.5 rounded-[var(--radius-lg)] p-3.5 text-[length:var(--text-footnote)] text-[var(--system-red)]"
-      style={{ background: "color-mix(in srgb, var(--system-red) 8%, transparent)" }}
+      className="mb-4 rounded-[var(--radius-lg)] bg-danger-soft px-4 py-3 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]"
     >
       {error.message}
     </div>
@@ -87,7 +86,7 @@ export default function PluginsSettingsPage() {
               onToggle={(id, enabled) => toggle.mutate({ id, enabled })}
               onReveal={(id) => reveal.mutate(id)}
             />
-            <p className="mt-3.5 px-1 text-[length:var(--text-caption1)] leading-relaxed text-[var(--text-tertiary)]">
+            <p className="mt-4 px-2 text-[length:var(--text-caption1)] leading-relaxed text-[var(--text-tertiary)]">
               An enabled plugin runs with the same authority the dashboard and the gateway have. Enable only the ones
               you trust, the way you would a shell script.
             </p>

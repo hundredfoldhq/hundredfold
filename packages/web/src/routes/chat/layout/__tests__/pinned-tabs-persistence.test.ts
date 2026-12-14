@@ -28,10 +28,10 @@ function storeRaw(patch: (stored: Record<string, unknown>) => void) {
 afterEach(() => window.localStorage.clear())
 
 describe('pinned tabs in storage', () => {
-  it('persists the pinned tabs under the same version, and revives them in order', () => {
+  it('persists the pinned tabs, and revives them in order', () => {
     const layout = pinnedLayout()
     const raw = serializeSplitLayout(layout)
-    expect(JSON.parse(raw)).toMatchObject({ version: 1, pinned: [docA] })
+    expect(JSON.parse(raw)).toMatchObject({ version: 2, pinned: [docA] })
     const restored = restoreSplitLayout(raw)
     expect(restored.pinned).toEqual([docA])
     expect(tabsOf(restored)).toEqual(tabsOf(layout))

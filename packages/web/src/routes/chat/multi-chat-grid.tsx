@@ -60,7 +60,7 @@ interface MultiChatGridProps {
   onPeek: (sessionId: string, peek: CommsPeekData) => void
   onNewChat: PaneProps['onNewChat']
   onRefresh: PaneProps['onRefresh']
-  onContentReady: PaneProps['onContentReady']
+  onContentReady?: PaneProps['onContentReady']
   onStartFreshChat: PaneProps['onStartFreshChat']
   pickerPane?: {
     paneKey: string
@@ -73,6 +73,8 @@ interface MultiChatGridProps {
     /** The tab's first send made a session: it becomes that chat's tab, in place. */
     onSessionCreated: (tabId: string, sessionId: string, pending?: Parameters<NonNullable<PaneProps['onSessionCreated']>>[1]) => void
     onClose: (tabId: string) => void
+    /** The employee picked in the tab's composer, before its first send (the phone's header names them). */
+    onEmployeeChange?: (tabId: string, employee: string | null) => void
   }
   /** Lays the panes out in place of ChatGrid, with the same props (layout/split-chat-grid.tsx). */
   grid?: ComponentType<ComponentProps<typeof ChatGrid>>
@@ -173,6 +175,7 @@ function paneComposer(owner: MultiChatGridProps, gridId: string): Pick<PaneProps
   return {
     onSessionCreated: (createdId, pending) => owner.newChat?.onSessionCreated(gridId, createdId, pending),
     initialEmployee: newChatTab.employee ?? undefined,
+    onNewChatEmployeeChange: (employee) => owner.newChat?.onEmployeeChange?.(gridId, employee),
   }
 }
 

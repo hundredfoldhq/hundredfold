@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useId, useMemo, useState } from "react"
 import { api } from "@/lib/api"
 import type { Employee, EmployeeUpdate } from "@/lib/api"
 import { EmployeeFallbackRow, employeeChainOf, refreshFallbackChains, sameChain } from "./employee-fallback-field"
@@ -37,15 +37,17 @@ interface FieldProps {
   label: string
   children: React.ReactNode
   hint?: string
+  /** The id of the text control the label names. A select names itself (its trigger's aria-label). */
+  htmlFor?: string
 }
-function Field({ label, children, hint }: FieldProps) {
+function Field({ label, children, hint, htmlFor }: FieldProps) {
   return (
     <div className="flex flex-col gap-[var(--space-1)]">
-      <label className="text-[length:var(--text-caption2)] font-[var(--weight-semibold)] uppercase tracking-[var(--tracking-wide)] text-[var(--text-tertiary)]">
+      <label htmlFor={htmlFor} className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)]">
         {label}
       </label>
       {children}
-      {hint && <span className="text-[length:var(--text-caption2)] text-[var(--text-quaternary)]">{hint}</span>}
+      {hint && <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{hint}</span>}
     </div>
   )
 }
@@ -59,7 +61,7 @@ function ReadonlyValue({ children, testId, tall }: {
     <div
       data-testid={testId}
       aria-readonly="true"
-      className={`w-full rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-subheadline)] text-[var(--text-secondary)] ${
+      className={`w-full rounded-[var(--radius-md)] bg-surface-secondary px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-subheadline)] text-[var(--text-secondary)] ${
         tall ? "max-h-60 min-h-40 overflow-y-auto whitespace-pre-wrap leading-relaxed" : "min-h-9"
       }`}
     >
@@ -92,6 +94,7 @@ export function EmployeeEditor({
   const [fallback, setFallback] = useState(() => employeeChainOf(employee))
   const [fallbackBlocked, setFallbackBlocked] = useState(false)
   const isSystem = employee.system === true
+  const ids = useId()
 
   // Department + reportsTo option lists come from the live org.
   const [departments, setDepartments] = useState<string[]>([])
@@ -179,16 +182,16 @@ export function EmployeeEditor({
 
   return (
     <div
-      className="rounded-[var(--radius-lg,16px)] border border-[var(--separator)] bg-[var(--glass-float-opaque)] p-[var(--space-5)] flex flex-col gap-[var(--space-4)]"
+      className="flex flex-col gap-[var(--space-4)]"
       onKeyDown={onKeyDown}
     >
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <h2 className="text-[length:var(--text-headline)] font-[var(--weight-bold)] text-[var(--text-primary)] m-0">
+          <h2 className="m-0 text-[length:var(--text-title3)] font-[var(--weight-semibold)] text-[var(--text-primary)]">
             Edit employee
           </h2>
           {isSystem && (
-            <span className="rounded-full bg-[var(--fill-tertiary)] px-2 py-0.5 text-[length:var(--text-caption2)] font-[var(--weight-semibold)] text-[var(--text-secondary)]">
+            <span className="rounded-full bg-default px-2 text-[length:var(--text-caption2)] leading-5 font-[var(--weight-semibold)] text-default-foreground">
               System
             </span>
           )}
@@ -198,18 +201,19 @@ export function EmployeeEditor({
         </span>
       </div>
 
-      <Field label="Display name">
+      <Field label="Display name" htmlFor={isSystem ? undefined : `${ids}-name`}>
         {isSystem ? (
           <ReadonlyValue>{displayName}</ReadonlyValue>
         ) : (
           <Input
+            id={`${ids}-name`}
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
             aria-invalid={displayNameInvalid}
           />
         )}
         {displayNameInvalid && (
-          <span className="text-[length:var(--text-caption2)] text-[var(--system-red)]">Required.</span>
+          <span className="text-[length:var(--text-caption1)] text-[var(--system-red)]">Required.</span>
         )}
       </Field>
 
@@ -262,7 +266,7 @@ export function EmployeeEditor({
         {!isSystem && (inConfined || offersConfined) && (
           <span
             data-testid="department-file-move-hint"
-            className="col-span-2 -mt-[var(--space-2)] text-[length:var(--text-caption2)] text-[var(--text-quaternary)]"
+            className="col-span-2 -mt-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]"
           >
             {fileMoveHint(inConfined ? employee.department! : "<slug>")}
           </span>
@@ -286,19 +290,20 @@ export function EmployeeEditor({
       </Field>
 
       <Field label="Engine · Model · Effort" hint="Applies to new sessions for this employee.">
-        <div className="rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] border border-[var(--separator)] px-[var(--space-3)] py-[var(--space-2)]">
+        <div className="rounded-[var(--radius-md)] bg-surface-secondary px-[var(--space-3)] py-[var(--space-2)]">
           <ModelSelectorRow mode="new" value={selector} onChange={setSelector} />
         </div>
       </Field>
 
       <EmployeeFallbackRow employee={employee} engine={selector.engine ?? employee.engine} model={selector.model ?? employee.model} value={fallback} onChange={setFallback} onBlockedChange={setFallbackBlocked} locked={isSystem} />
 
-      <Field label="Persona / instructions">
+      <Field label="Persona / instructions" htmlFor={isSystem ? undefined : `${ids}-persona`}>
         {isSystem ? (
           <ReadonlyValue testId="system-readonly-persona" tall>{persona}</ReadonlyValue>
         ) : (
           <>
             <Textarea
+              id={`${ids}-persona`}
               rows={10}
               value={persona}
               onChange={(e) => setPersona(e.target.value)}
@@ -306,37 +311,36 @@ export function EmployeeEditor({
             />
             <div className="flex justify-between">
               {personaInvalid ? (
-                <span className="text-[length:var(--text-caption2)] text-[var(--system-red)]">Persona cannot be empty.</span>
+                <span className="text-[length:var(--text-caption1)] text-[var(--system-red)]">Persona cannot be empty.</span>
               ) : <span />}
-              <span className="text-[length:var(--text-caption2)] text-[var(--text-quaternary)]">{persona.length} chars</span>
+              <span className="text-[length:var(--text-caption1)] tabular-nums text-[var(--text-tertiary)]">{persona.length} chars</span>
             </div>
           </>
         )}
       </Field>
 
-      <Field label="CLI flags" hint="Space-separated, e.g. --chrome">
+      <Field label="CLI flags" hint="Space-separated, e.g. --chrome" htmlFor={isSystem ? undefined : `${ids}-flags`}>
         {isSystem ? (
           <ReadonlyValue>{cliFlags || "None"}</ReadonlyValue>
         ) : (
-          <Input value={cliFlags} onChange={(e) => setCliFlags(e.target.value)} />
+          <Input id={`${ids}-flags`} value={cliFlags} onChange={(e) => setCliFlags(e.target.value)} />
         )}
       </Field>
 
       <div className="flex items-center justify-between">
-        <label className="text-[length:var(--text-subheadline)] text-[var(--text-secondary)]">Always notify</label>
-        <Switch checked={alwaysNotify} onCheckedChange={setAlwaysNotify} />
+        <label htmlFor={`${ids}-notify`} className="text-[length:var(--text-subheadline)] text-[var(--text-primary)]">Always notify</label>
+        <Switch id={`${ids}-notify`} checked={alwaysNotify} onCheckedChange={setAlwaysNotify} />
       </div>
 
       {error && (
         <div
-          className="rounded-[var(--radius-md)] px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--system-red)]"
-          style={{ background: "color-mix(in srgb, var(--system-red) 10%, transparent)", border: "1px solid color-mix(in srgb, var(--system-red) 30%, transparent)" }}
+          className="rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-caption1)] text-danger-soft-foreground"
         >
           {error}
         </div>
       )}
 
-      <div className="sticky bottom-[calc(49px+var(--safe-bottom))] flex items-center justify-end gap-[var(--space-2)] bg-[var(--glass-float-opaque)] pt-[var(--space-2)] lg:bottom-0">
+      <div className="sticky bottom-[calc(49px+var(--safe-bottom))] flex items-center justify-end gap-[var(--space-2)] bg-overlay py-[var(--space-2)] lg:bottom-0">
         <Button variant="ghost" onClick={onCancel} disabled={saving}>Cancel</Button>
         <Button onClick={requestSave} disabled={!canSave || !dirty}>
           {saving ? "Saving…" : "Save"}

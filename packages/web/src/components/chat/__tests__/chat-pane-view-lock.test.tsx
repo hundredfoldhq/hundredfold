@@ -6,6 +6,8 @@ const apiMocks = vi.hoisted(() => ({
   updateSession: vi.fn(() => Promise.resolve({})),
   sendMessage: vi.fn(() => Promise.resolve({})),
 }))
+// The inspector reads its own queries; these tests are about the pane around it, so it shows only the controls the pane gives it.
+vi.mock('@/components/chat/inspector/chat-inspector', () => ({ ChatInspector: ({ modelControl, fallbackControl }: { modelControl?: import('react').ReactNode; fallbackControl?: import('react').ReactNode }) => <aside aria-label="Context inspector">{modelControl}{fallbackControl}</aside> }))
 vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, ChildSessionsList: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, byId: new Map(), hasChildren: false }) }))
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
 // Stable references: a fresh object per render would re-trigger the pane's effects.
@@ -23,7 +25,6 @@ vi.mock('@/components/chat/chat-messages', () => ({ ChatMessages: () => null }))
 vi.mock('@/components/chat/chat-employee-picker', () => ({ ChatEmployeePicker: () => null }))
 vi.mock('@/components/chat/background-activity-status', () => ({ BackgroundActivityStatus: () => null }))
 vi.mock('@/components/chat/cli-keybar', () => ({ CliKeybar: () => null }))
-vi.mock('@/components/chat/session-status/session-status-cluster', () => ({ SessionStatusCluster: () => null }))
 // The real title bar's controls, reduced to what the pane hands it.
 vi.mock('@/components/chat/chat-pane-title-bar', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/chat/chat-pane-title-bar')>()),

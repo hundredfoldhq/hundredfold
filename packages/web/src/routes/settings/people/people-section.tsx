@@ -30,7 +30,7 @@ export function PeopleSection() {
 
   return (
     <Section title="People">
-      <div data-testid="people-section">
+      <div data-testid="people-section" className="py-3">
         {needsOwnSignIn && <SetupOwnSignIn />}
 
         <div className={needsOwnSignIn ? DIVIDER : ""}>
@@ -38,7 +38,7 @@ export function PeopleSection() {
           {people.isPending && <p className={NOTE}>Loading…</p>}
           {people.isError && <p role="alert" className={ERROR}>{accountsErrorText(people.error, "Couldn't load people.")}</p>}
           {people.isSuccess && list.length === 0 && <p className={NOTE}>No accounts yet. Invite someone below, or set up your own sign-in.</p>}
-          <ul className="flex flex-col gap-2">
+          <ul className="flex flex-col">
             {list.map((person) => <PersonRow key={person.id} person={person} />)}
           </ul>
         </div>
@@ -137,9 +137,9 @@ function PersonRow({ person }: { person: PersonWire }) {
   const label = (action: string) => `${action} ${person.displayName}`
 
   return (
-    <li data-testid={`person-${person.id}`} className="rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] p-3">
+    <li data-testid={`person-${person.id}`} className="border-t border-[var(--separator)] py-3 first:border-t-0 first:pt-1">
       <PersonSummary person={person} />
-      <div className="mt-2.5 flex flex-wrap gap-1.5">
+      <div className="mt-3 flex flex-wrap gap-2">
         <Button size="sm" variant="secondary" aria-label={label("Issue reset link for")} disabled={writes.issue.isPending}
           onClick={() => run(() => { setReset(null); writes.issue.mutate(undefined, { onSuccess: (res) => setReset({ link: res.link, expiresAt: res.expiresAt }) }) })}>Reset link</Button>
         <Button size="sm" variant="secondary" aria-label={label("Change roles for")} aria-expanded={panel === "roles"} onClick={() => toggle("roles")}>Roles</Button>
@@ -179,10 +179,10 @@ function PersonSummary({ person }: { person: PersonWire }) {
         <div className="break-all text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{person.email}</div>
         <BoardChips person={person} />
         {person.passwordSet === false && (
-          <p className="mt-1.5 text-[length:var(--text-caption1)] text-[var(--system-orange)]">No password set yet. Issue a reset link so they can choose one.</p>
+          <p className="mt-2 text-[length:var(--text-caption1)] text-[var(--warning-soft-foreground)]">No password set yet. Issue a reset link so they can choose one.</p>
         )}
         {person.lastSeenAt !== undefined && (
-          <p className="mt-1 text-[length:var(--text-caption1)] text-[var(--text-quaternary)]">Last seen {formatWhen(person.lastSeenAt)}</p>
+          <p className="mt-1 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">Last seen {formatWhen(person.lastSeenAt)}</p>
         )}
       </div>
     </div>
@@ -191,9 +191,9 @@ function PersonSummary({ person }: { person: PersonWire }) {
 
 function BoardChips({ person }: { person: PersonWire }) {
   return (
-    <ul aria-label={`Boards for ${person.displayName}`} className="mt-1.5 flex flex-wrap gap-1.5">
+    <ul aria-label={`Boards for ${person.displayName}`} className="mt-2 flex flex-wrap gap-2">
       {person.boards.length === 0
-        ? <li className="text-[length:var(--text-caption1)] text-[var(--text-quaternary)]">No boards</li>
+        ? <li className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">No boards</li>
         : person.boards.map((grant) => (
           <li key={grant.department}><Badge variant="secondary">{grant.department} · {BOARD_ROLE_LABEL[grant.role]}</Badge></li>
         ))}
@@ -216,7 +216,7 @@ function RenameForm({ current, pending, onSave, onCancel }: { current: string; p
 
 function RemoveConfirm({ name, pending, onConfirm, onCancel }: { name: string; pending: boolean; onConfirm: () => void; onCancel: () => void }) {
   return (
-    <div role="alert" className="mt-3 flex flex-col gap-2 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--system-red)_8%,transparent)] p-3">
+    <div role="alert" className="mt-3 flex flex-col gap-2 rounded-[var(--radius-md)] bg-danger-soft p-3">
       <p className={NOTE}>Remove {name}? They are signed out everywhere and lose access to every board. Their Todos and comments stay, shown as a former member, and any Todo naming them as the person responsible loses its person.</p>
       <div className="flex gap-2">
         <Button size="sm" variant="destructive" disabled={pending} onClick={onConfirm}>Remove person</Button>
@@ -243,9 +243,9 @@ function SessionsPanel({ person, onError }: { person: PersonWire; onError: (erro
       {sessions.isError && <p role="alert" className={ERROR}>{accountsErrorText(sessions.error, "Couldn't load sessions.")}</p>}
       {sessions.isSuccess && rows.length === 0 && <p className={NOTE}>No active sessions.</p>}
       {rows.map((session) => (
-        <div key={session.id} data-testid={`session-${session.id}`} className="flex items-center gap-2 rounded-[var(--radius-sm)] bg-[var(--fill-tertiary)] px-2.5 py-2">
+        <div key={session.id} data-testid={`session-${session.id}`} className="flex items-center gap-2 rounded-[var(--radius-md)] bg-surface px-3 py-2">
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-1.5 text-[length:var(--text-footnote)] text-[var(--text-primary)]">
+            <div className="flex flex-wrap items-center gap-2 text-[length:var(--text-footnote)] text-[var(--text-primary)]">
               <Badge variant="secondary">{session.kind === "device" ? "Device" : "Member"}</Badge>
               <span className="truncate">{describeSession(session)}</span>
             </div>

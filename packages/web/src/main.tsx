@@ -1,9 +1,9 @@
 import './lib/legacy-storage-entry'
 import { Component, Suspense, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Navigate, Outlet, RouterProvider, createBrowserRouter, type RouteObject } from 'react-router-dom'
+import { Outlet, RouterProvider, createBrowserRouter, type RouteObject } from 'react-router-dom'
 import { ClientProviders } from './routes/client-providers'
-import { ContributedRoute, reservedSegments } from './routes/contributed-route'
+import { ContributedRoute } from './routes/contributed-route'
 import { registerHostNavigator } from './plugins/sdk/host-bridge'
 import { lazyRoute } from './lib/lazy-route'
 import { registerRoutePrefetch } from './lib/route-prefetch'
@@ -12,35 +12,19 @@ import { RouteLoading } from './components/route-loading'
 import { RouteFailure } from './components/route-failure'
 import { PublicShell } from './routes/auth/public-shell'
 import { AriaRouter } from './components/ui/aria-router'
-import { TodosBoardRedirect, TodosIndexRedirect, todosBoardLoader, todosIndexLoader } from './routes/todos/board/todos-index-redirect'
-import { LegacyChatRedirect } from './routes/chat/legacy-chat-redirect'
-import { useFeatures } from './hooks/use-features'
+import { todosBoardLoader, todosIndexLoader } from './routes/todos/board/todos-index-redirect'
+import { WorkspaceShell } from './components/shell/workspace-shell'
+import { CronPage, LimitsPage, LogsPage, AutoDispatchPage, HooksPage, MorePage, NotesPage, OrgPage, PAGE_ROUTE_ELEMENTS, RESERVED_SEGMENTS, SettingsPage, SkillsPage } from './components/shell/page-routes'
 import { APP_ROUTES, type AppRouteId } from './lib/app-routes'
 import type { NativeGatewayProfiles, NativeGatewayProfilesSnapshot } from './lib/native-gateway-profiles'
 import { nativeBridge } from './platform/native-bridge'
 import './routes/app.css'
-import './routes/glass-identity.css'
 
 let profiles: NativeGatewayProfiles | undefined
 let initialNativeOrigin: string | undefined
 let PairingScreen: ComponentType<Record<string, never>> | undefined
 
 const ChatPage = lazyRoute(() => import('./routes/chat/page'), 'chat')
-const CronPage = lazyRoute(() => import('./routes/cron/page'), 'cron')
-const CronDetailPage = lazyRoute(() => import('./routes/cron/detail'), 'cron-detail')
-const TaskPage = lazyRoute(() => import('./routes/todos/task-page/task-page'), 'todo-task')
-const NotesPage = lazyRoute(() => import('./routes/notes/page'), 'notes')
-const LogsPage = lazyRoute(() => import('./routes/logs/page'), 'logs')
-const LimitsPage = lazyRoute(() => import('./routes/limits/page'), 'limits')
-const AutoDispatchPage = lazyRoute(() => import('./routes/auto-dispatch/page'), 'auto-dispatch')
-const HooksPage = lazyRoute(() => import('./routes/hooks/page'), 'hooks')
-const OrgPage = lazyRoute(() => import('./routes/org/page'), 'org')
-const SettingsPage = lazyRoute(() => import('./routes/settings/page'), 'settings')
-const PluginsSettingsPage = lazyRoute(() => import('./routes/settings/plugins/page'), 'settings-plugins')
-const SkillsPage = lazyRoute(() => import('./routes/skills/page'), 'skills')
-const SkillDetailPage = lazyRoute(() => import('./routes/skills/detail'), 'skill-detail')
-const FilePage = lazyRoute(() => import('./routes/file/page'), 'file')
-const MorePage = lazyRoute(() => import('./routes/more/page'), 'more')
 const InvitePage = lazyRoute(() => import('./routes/auth/invite-page'), 'invite')
 const ResetPage = lazyRoute(() => import('./routes/auth/reset-page'), 'reset')
 
@@ -60,12 +44,6 @@ registerRoutePrefetch('/settings', SettingsPage.prefetch)
 registerRoutePrefetch('/skills', SkillsPage.prefetch)
 registerRoutePrefetch('/more', MorePage.prefetch)
 
-
-function NotesFeatureRoute() {
-  const { data: features, isPending } = useFeatures()
-  if (isPending) return <RouteLoading />
-  return features?.notesEnabled === true ? <NotesPage /> : <Navigate to="/" replace />
-}
 
 class AppErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   override state: { error: Error | null } = { error: null }
@@ -101,39 +79,11 @@ function AppShell() {
   )
 }
 
-const routeElements: Partial<Record<AppRouteId, ReactNode>> = {
-  // Its own boundary, and the announcement is the chat's rather than the shell's:
-  // the pane that replaces this fallback carries the same wait straight on, so
-  // the reader sees one loading state instead of "loading page" and then, a beat
-  // later, "loading chat".
-  chat: <Suspense fallback={<RouteLoading label="Loading chat" />}><ChatPage /></Suspense>,
-  "chat-redirect": <LegacyChatRedirect />,
-  "cron-list": <CronPage />,
-  "cron-detail": <CronDetailPage />,
-  // Todos v2 slice 6 (stage-C cutover): the board is /todos and /todos/:todoId
-  // is the full task page. The board is a tab of the chat route now: both
-  // board addresses open it there (see their loaders).
-  "todos-index": <TodosIndexRedirect />,
-  "todo-board": <TodosBoardRedirect />,
-  "todo-detail": <TaskPage />,
-  "notes-list": <NotesFeatureRoute />,
-  // Folder/note deep links: /notes/f/<folder>, /notes/n/<rel>, or both.
-  notes: <NotesFeatureRoute />,
-  // GRS-021d: Kanban became Todos. Old links redirect (loader-level, like
-  // todos-index — straight to the board, no intermediate hop).
-  "kanban-redirect": <Navigate to="/todos" replace />,
-  logs: <LogsPage />,
-  limits: <LimitsPage />,
-  "auto-dispatch": <AutoDispatchPage />,
-  hooks: <HooksPage />,
-  org: <OrgPage />,
-  settings: <SettingsPage />,
-  "settings-plugins": <PluginsSettingsPage />,
-  "skills-list": <SkillsPage />,
-  "skill-detail": <SkillDetailPage />,
-  file: <FilePage />,
-  more: <MorePage />,
-}
+// The workspace: the chat route's page, which every address a tab owns renders (WorkspaceShell). Its own
+// boundary, and the announcement is the chat's rather than the shell's: the pane that replaces this fallback
+// carries the same wait straight on, so the reader sees one loading state instead of "loading page" and then,
+// a beat later, "loading chat".
+const workspace = <Suspense fallback={<RouteLoading label="Loading chat" />}><ChatPage /></Suspense>
 
 // Redirect routes resolve at the ROUTER level so they never commit an
 // intermediate frame (see todosIndexLoader). An element-level <Navigate>
@@ -145,16 +95,16 @@ const routeLoaders: Partial<Record<AppRouteId, RouteObject["loader"]>> = {
   "kanban-redirect": todosIndexLoader,
 }
 
-const appRoutes: RouteObject[] = APP_ROUTES.flatMap((route) => {
+// Every app route is a child of the workspace shell. The chat route has no element: the shell draws the
+// workspace there. Every other keeps its page, which the router shows where the workspace does not take the
+// address (WorkspaceShell); where it does, the page is drawn as a tab of the workspace.
+const appRoutes: RouteObject[] = APP_ROUTES.flatMap((route): RouteObject[] => {
   if (route.id === "plugin-contributed") return []
-  const element = routeElements[route.id]
+  if (route.id === "chat") return [{ path: route.path, element: null }]
+  const element = PAGE_ROUTE_ELEMENTS[route.id]
   const loader = routeLoaders[route.id]
   return element ? [{ path: route.path, element, ...(loader ? { loader } : {}) }] : []
 })
-
-// Reserved for the app although they sit outside APP_ROUTES: a person arriving on one has no
-// session, so they are not part of the authenticated surface that list describes.
-const PUBLIC_PATHS = ['/invite', '/reset'] as const
 
 const router = createBrowserRouter([
   { path: '/invite', element: <PublicShell><InvitePage /></PublicShell> },
@@ -164,12 +114,14 @@ const router = createBrowserRouter([
     // Outside AppShell, so it needs its own router provider for a link in it.
     errorElement: <AriaRouter><RouteFailure /></AriaRouter>,
     children: [
-      ...appRoutes,
-      // A plugin's page, last and on the splat so the app's own routes are
-      // matched first — a contribution can never shadow one of them.
       {
-        path: '*',
-        element: <ContributedRoute reserved={reservedSegments([...APP_ROUTES.filter((route) => route.id !== "plugin-contributed").map((route) => route.path), ...PUBLIC_PATHS])} />,
+        element: <WorkspaceShell workspace={workspace} />,
+        children: [
+          ...appRoutes,
+          // A plugin's page, last and on the splat so the app's own routes are
+          // matched first — a contribution can never shadow one of them.
+          { path: '*', element: <ContributedRoute reserved={RESERVED_SEGMENTS} /> },
+        ],
       },
     ],
   },

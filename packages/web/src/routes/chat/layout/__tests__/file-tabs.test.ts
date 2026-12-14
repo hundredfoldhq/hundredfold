@@ -7,7 +7,6 @@ import {
   focusSession,
   groupOfSession,
   groupsOf,
-  isLastChatWithTabs,
   openDocTab,
   openInFocusedGroup,
   paneSessionForTab,
@@ -203,15 +202,13 @@ describe('a group\'s only chat and its file tabs', () => {
   })
 })
 
-describe('isLastChatWithTabs', () => {
-  it('holds only for the layout\'s only chat with file tabs beside it', () => {
+describe('closing the layout\'s only chat', () => {
+  it('takes the files beside it in its group, and leaves every other pane', () => {
     const lone = createSplitLayout(['a'], 'a')
-    // A lone chat with no files closes as before (beside the new-chat picker, say).
-    expect(isLastChatWithTabs(lone, 'a')).toBe(false)
-    expect(isLastChatWithTabs(openDocTab(lone, 'a', report), 'a')).toBe(true)
-    expect(isLastChatWithTabs(openDocTab(lone, 'a', report), report)).toBe(false)
-    expect(isLastChatWithTabs(openDocTab(twoPanes(), 'a', report), 'a')).toBe(false)
+    expect(closeSession(openDocTab(lone, 'a', report), 'a').root).toBeNull()
+    const beside = closeSession(openDocTab(twoPanes(), 'a', report), 'a')
+    expect(groupsOf(beside).map((group) => group.tabs)).toEqual([['b']])
     const twoChats = openDocTab(placeTab(lone, groupsOf(lone)[0].id, 'x'), 'a', report)
-    expect(isLastChatWithTabs(twoChats, 'a')).toBe(false)
+    expect(groupsOf(closeSession(twoChats, 'a')).map((group) => group.tabs)).toEqual([[report, 'x']])
   })
 })

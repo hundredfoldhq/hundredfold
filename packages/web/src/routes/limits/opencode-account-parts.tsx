@@ -30,12 +30,12 @@ export function WindowRow({ window, now }: { window: EngineLimitWindow; now: num
           {observed ? `${window.usedPercent}%` : "—"}
         </span>
       </div>
-      <div className="mt-[2px] h-1.5 overflow-hidden rounded-full bg-[var(--fill-tertiary)]">
+      <div className="mt-1 h-2 overflow-hidden rounded-full bg-surface">
         {observed && (
           <div className="h-full rounded-full" style={{ width: `${clampPercent(window.usedPercent)}%`, background: barColor(window.usedPercent) }} />
         )}
       </div>
-      {reset && <div className="mt-[2px] text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">{reset}</div>}
+      {reset && <div className="mt-1 text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">{reset}</div>}
     </div>
   )
 }
@@ -108,7 +108,7 @@ export function AccountFacts({ account, now }: { account: EngineLimitAccountSnap
       <Fact id="last-failure" text={failureLine(account, now)} />
       {account.problems?.map((problem, i) => (
         <div key={`${i}-${problem}`} className="flex items-start gap-[var(--space-2)]" data-testid="account-problem">
-          <AlertTriangle size={14} className="mt-[2px] flex-shrink-0" style={{ color: "var(--system-orange)" }} />
+          <span className="flex h-[1lh] flex-none items-center"><AlertTriangle size={14} aria-hidden style={{ color: "var(--system-orange)" }} /></span>
           <span>{problem}</span>
         </div>
       ))}

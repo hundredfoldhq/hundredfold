@@ -43,7 +43,7 @@ export function PropertyChip({
         onClick={onClick}
         className={`focus-outline inline-flex min-h-9 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium outline-none transition-colors ${
           active
-            ? "bg-[var(--accent-fill)] text-[var(--accent)]"
+            ? "bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)]"
             : "bg-[var(--fill-tertiary)] text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)]"
         }`}
       >

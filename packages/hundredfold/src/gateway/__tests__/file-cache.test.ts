@@ -136,6 +136,17 @@ describe("GET /api/files/:id caching", () => {
     expect(String(out.headers!["Content-Disposition"])).toContain("attachment");
   });
 
+  it("HEAD answers the type, length and disposition of a GET with no body", async () => {
+    const { res, out } = fakeRes();
+    const req = { method: "HEAD", headers: {} } as unknown as import("node:http").IncomingMessage;
+    await files.handleFilesRequest(req, res, { method: "HEAD", pathname: `/api/files/${id}`, url: new URL(`/api/files/${id}`, "http://localhost") }, ctx);
+    expect(out.status).toBe(200);
+    expect(out.headers!["Content-Type"]).toBe("image/png");
+    expect(out.headers!["Content-Length"]).toBe(Buffer.from("cacheable-bytes").length);
+    expect(String(out.headers!["Content-Disposition"])).toContain("pic.png");
+    expect(out.body).toBeUndefined();
+  });
+
   it("conditional GET with matching If-None-Match returns 304 and no body", async () => {
     const { res, out } = fakeRes();
     await files.handleFilesRequest(fakeReq({ "if-none-match": etag }), res, { method: "GET", pathname: `/api/files/${id}`, url: new URL(`/api/files/${id}`, "http://localhost") }, ctx);

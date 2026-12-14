@@ -24,7 +24,7 @@ type SwitchProps = Omit<React.ComponentProps<"div">, "onChange" | "defaultValue"
  * state is `checked`, not `aria-checked`, and a form can submit it by `name`.
  * HeroUI's stylesheet keys the track on `data-selected` and `data-disabled` at
  * the root and answers `:hover` and `:active` itself; the focus ring is drawn
- * from the input's `:focus-visible` in heroui-glass.css.
+ * from the input's `:focus-visible` in app.css.
  *
  * Differences from the Radix switch it replaces, for plugin authors: `ref` and
  * the other props land on the root div, not a button; the input toggles on

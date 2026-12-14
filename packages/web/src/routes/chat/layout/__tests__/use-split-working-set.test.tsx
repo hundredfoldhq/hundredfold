@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { renderHook } from '@testing-library/react'
 import { act } from '@testing-library/react'
 import { fileTabId } from '../file-tab'
-import { imageTabId } from '../image-tab'
+import { viewTabId } from '../view-tab'
 import { createSplitLayout, focusSession, groupOfSession, groupsOf, materializeLayout, openDocTab, placeTab, splitGroup, workingSetFromLayout } from '../split-layout'
 import { SPLIT_LAYOUT_STORAGE_KEY, serializeSplitLayout } from '../split-layout-storage'
 import { WORKING_SET_STORAGE_KEY, serializeWorkingSet } from '../../working-set'
@@ -16,7 +16,17 @@ function storeTabbedPane() {
   window.localStorage.setItem(WORKING_SET_STORAGE_KEY, serializeWorkingSet(workingSetFromLayout(layout)))
 }
 
-afterEach(() => window.localStorage.clear())
+// A desktop window that holds four panes at the 360px minimum (plan D11); jsdom's own 1024px holds two.
+const jsdomWindow = { width: window.innerWidth, height: window.innerHeight }
+beforeEach(() => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 })
+  Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 900 })
+})
+afterEach(() => {
+  window.localStorage.clear()
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: jsdomWindow.width })
+  Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: jsdomWindow.height })
+})
 
 describe('a chat deleted while the page was closed', () => {
   it('is what the stored layout holds and the session list does not', () => {
@@ -144,29 +154,73 @@ describe('a new chat tab that leaves the layout', () => {
   })
 })
 
-describe('a picture opened as a tab', () => {
+describe('a gateway file opened as a tab', () => {
   const picture = { url: '/api/files/shot-1', name: 'tool-image.png' }
   const sessions = [{ id: 'a' }, { id: 'b' }]
 
   it('opens beside the chat that showed it, once the layout has loaded, and is still there after a reload', () => {
     const first = renderHook(() => useSplitWorkingSet('a', sessions))
     let opened = false
-    act(() => { opened = first.result.current.openImage('a', picture) })
+    act(() => { opened = first.result.current.openView('a', picture) })
     expect(opened).toBe(true)
-    expect(groupOfSession(first.result.current.split.layout, 'a')!.tabs).toEqual(['a', imageTabId(picture)])
+    expect(groupOfSession(first.result.current.split.layout, 'a')!.tabs).toEqual(['a', viewTabId(picture)])
     // The URL's working set names chats only.
-    expect(first.result.current.state.sessionIds).not.toContain(imageTabId(picture))
+    expect(first.result.current.state.sessionIds).not.toContain(viewTabId(picture))
     first.unmount()
 
     const reloaded = renderHook(() => useSplitWorkingSet('a', sessions))
-    expect(groupOfSession(reloaded.result.current.split.layout, imageTabId(picture))).not.toBeNull()
+    expect(groupOfSession(reloaded.result.current.split.layout, viewTabId(picture))).not.toBeNull()
   })
 
-  it('is not opened when there is no chat on screen to open it beside: the caller falls back to the browser tab', () => {
+  it('records the Todo it was opened from when a Todo tab is in front, so the strip can group it with the Todo (plan D14)', () => {
+    const { result } = renderHook(() => useSplitWorkingSet('a', sessions))
+    act(() => { result.current.openTodo('a', 'PLT-214') })
+    act(() => { result.current.openView(null, picture) })
+    expect(result.current.split.layout.tabState[viewTabId(picture)]).toEqual({ openedFrom: 'PLT-214' })
+  })
+
+  it('records no Todo for a file opened from a chat, or from a Todo tab that is not in front', () => {
+    const { result } = renderHook(() => useSplitWorkingSet('a', sessions))
+    act(() => { result.current.openView('a', picture) })
+    expect(result.current.split.layout.tabState[viewTabId(picture)]).toBeUndefined()
+    const other = { url: '/api/files/shot-2', name: 'other.png' }
+    act(() => { result.current.openTodo('a', 'PLT-214') })
+    act(() => { result.current.split.show('a') })
+    act(() => { result.current.openView(null, other) })
+    expect(result.current.split.layout.tabState[viewTabId(other)]).toBeUndefined()
+  })
+
+  it('keeps the Todo a file was first opened from when it is opened again from another', () => {
+    const { result } = renderHook(() => useSplitWorkingSet('a', sessions))
+    act(() => { result.current.openTodo('a', 'PLT-214') })
+    act(() => { result.current.openView(null, picture) })
+    act(() => { result.current.openTodo('a', 'SUP-79') })
+    act(() => { result.current.openView(null, picture) })
+    expect(result.current.split.layout.tabState[viewTabId(picture)]).toEqual({ openedFrom: 'PLT-214' })
+  })
+
+  it('is not opened when there is no chat on screen to open it beside: the caller falls back to the viewer page', () => {
     const { result } = renderHook(() => useSplitWorkingSet(null, []))
     let opened = true
-    act(() => { opened = result.current.openImage(null, picture) })
+    act(() => { opened = result.current.openView(null, picture) })
     expect(opened).toBe(false)
     expect(groupsOf(result.current.split.layout)).toEqual([])
+  })
+})
+
+describe('the layout menu\'s snap', () => {
+  it('splits the focused pane from the layout as shown (the URL\'s chat in front moves right), and keeps it after a reload', () => {
+    const sessions = [{ id: 'a' }, { id: 'b' }]
+    const first = renderHook(() => useSplitWorkingSet('a', sessions))
+    const groupId = groupOfSession(first.result.current.split.layout, 'a')!.id
+    act(() => first.result.current.split.place(groupId, 'b', 1))
+    act(() => first.result.current.split.snap(groupId, 'split-right', 1))
+    const layout = first.result.current.split.layout
+    expect(groupsOf(layout).map((group) => group.tabs)).toEqual([['b'], ['a']])
+    expect(layout.root).toMatchObject({ type: 'split', direction: 'row' })
+    expect(layout.focusedGroupId).toBe(groupOfSession(layout, 'a')!.id)
+    first.unmount()
+    const reloaded = renderHook(() => useSplitWorkingSet('a', sessions))
+    expect(groupsOf(reloaded.result.current.split.layout).map((group) => group.tabs)).toEqual([['b'], ['a']])
   })
 })

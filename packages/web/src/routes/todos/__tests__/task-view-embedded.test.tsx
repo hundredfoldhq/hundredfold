@@ -8,6 +8,7 @@ import { FileLinkSessionContext } from "@/components/chat/file-link-session-cont
 import { AREAS } from "@/contrib/types"
 import { contributeProbes } from "@/contrib/__tests__/hosted-area"
 import TaskPage, { TaskView } from "../task-page/task-page"
+import { openTaskTab } from "./fixtures/task-wire"
 
 /* The one Todo view, in both places it is shown: as a tab of the chat layout,
  * where it is the whole Todo without the app shell around it and the Todos it
@@ -119,15 +120,21 @@ describe("a Todo opened as a tab", () => {
     expect((await screen.findByTestId("task-title")).textContent).toBe("Item TSK-12")
     expect(screen.getByTestId("todo-tab-view")).toBeTruthy()
     expect(screen.queryByTestId("page-layout")).toBeNull()
-    for (const testId of ["task-crumb-bar", "task-chip-cluster", "task-body", "task-props-rail", "task-composer"]) {
+    for (const testId of ["task-crumb-bar", "task-chip-cluster", "task-body", "task-props-rail"]) {
       expect(screen.getByTestId(testId), testId).toBeTruthy()
     }
+    // The same one tab row as the page.
+    expect(screen.getAllByRole("tablist")).toHaveLength(1)
+    await openTaskTab("Sub-tasks")
     expect(await screen.findByTestId("task-subtasks")).toBeTruthy()
+    await openTaskTab("Comments")
+    expect(screen.getByTestId("task-composer")).toBeTruthy()
   })
 
   it("opens a sub-task as a tab beside the chat, leaving the chat where it was", async () => {
     const openTodo = vi.fn<OpenTodo>(() => true)
     renderTab(openTodo)
+    await openTaskTab("Sub-tasks")
 
     fireEvent.click(await screen.findByTestId("subtask-open-TSK-13"))
 
@@ -138,6 +145,7 @@ describe("a Todo opened as a tab", () => {
   it("follows a sub-task to its page when the layout cannot take a tab", async () => {
     const openTodo = vi.fn<OpenTodo>(() => false)
     renderTab(openTodo)
+    await openTaskTab("Sub-tasks")
 
     fireEvent.click(await screen.findByTestId("subtask-open-TSK-13"))
 
@@ -200,7 +208,9 @@ describe("the Todo page's back affordance", () => {
     stubViewport(true)
     renderRoute(fromMention)
 
-    fireEvent.click(await screen.findByTestId("task-crumb-back"))
+    const back = await screen.findByTestId("task-crumb-back")
+    expect(back.textContent).toBe("Back")
+    fireEvent.click(back)
 
     expect(await screen.findByTestId("chat-probe")).toBeTruthy()
   })
@@ -209,7 +219,9 @@ describe("the Todo page's back affordance", () => {
     stubViewport(true)
     renderRoute(["/", "/todos/TSK-12"])
 
-    fireEvent.click(await screen.findByTestId("task-crumb-back"))
+    const back = await screen.findByTestId("task-crumb-back")
+    expect(back.textContent).toBe("Todos")
+    fireEvent.click(back)
 
     expect(await screen.findByTestId("board-probe")).toBeTruthy()
   })

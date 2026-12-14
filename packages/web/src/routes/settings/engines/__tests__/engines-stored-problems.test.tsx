@@ -59,8 +59,8 @@ function engine(name: string, available: boolean, defaultModel: string, extra: R
 }
 
 async function renderSettings() {
-  render(<MemoryRouter><SettingsPage /></MemoryRouter>)
-  await screen.findByRole('switch', { name: 'Interrupt on new message' })
+  render(<MemoryRouter initialEntries={['/settings/engines']}><SettingsPage /></MemoryRouter>)
+  await screen.findByText('Engine Configuration')
 }
 
 
@@ -129,7 +129,8 @@ describe('a duplicate already stored in a chain', () => {
     loadConfig({ engines: { claude: { fallback: STORED } } })
     await renderSettings()
 
-    fireEvent.click(screen.getByRole('switch', { name: 'Interrupt on new message' }))
+    // An edit elsewhere in the section asks for a write of the whole document.
+    fireEvent.change(screen.getAllByPlaceholderText('claude')[0]!, { target: { value: 'claude-bin' } })
 
     expect((await save()).engines.claude.fallback).toEqual(STORED)
   })

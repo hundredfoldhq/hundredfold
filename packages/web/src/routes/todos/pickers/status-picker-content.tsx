@@ -54,7 +54,7 @@ export function StatusPickerContent({
       {showCurrent && (
         <PickerRow
           sheet={sheet}
-          glyph={<StatusCircle status={from} size={18} />}
+          glyph={<StatusCircle status={from} size={18} decorative />}
           label={STATUS_LABEL[from]}
           checked
           onSelect={onDone}
@@ -65,7 +65,7 @@ export function StatusPickerContent({
         <PickerRow
           key={target.status}
           sheet={sheet}
-          glyph={<StatusCircle status={target.status} size={18} />}
+          glyph={<StatusCircle status={target.status} size={18} decorative />}
           label={STATUS_LABEL[target.status]}
           disabled={target.gated}
           reason={target.reason}

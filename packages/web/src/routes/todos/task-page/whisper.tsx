@@ -4,8 +4,10 @@ import { STATUS_LABEL } from "@/lib/todos"
 import { displayNameOf, formatRelativeTime, memberActorWord, OPERATOR_ASSIGNEE, type Viewer } from "../util"
 import { EventActor, useViewer } from "../attribution"
 
-/* One audit event read back as a sentence: who did it, and what it was. The
- * feed that orders these lines lives in activity.tsx. */
+/* One audit event read back as a sentence: who did it, and what it was. A field
+ * change reads old → new wherever the event carries both values (status, sprint);
+ * an edit the gateway records by field name only says which fields. The history
+ * that orders these lines lives in history.tsx. */
 
 interface Whisper {
   Icon: typeof Pencil
@@ -37,6 +39,9 @@ const WHISPERS: Record<string, WhisperRule> = {
   status_change: (detail, event) => {
     if (detail.bounce === true) {
       return { Icon: CornerDownRight, text: `sent it back · round ${typeof detail.rounds === "number" ? detail.rounds : "?"}` }
+    }
+    if (event.fromStatus && event.toStatus) {
+      return { Icon: ChevronRight, text: `changed status ${statusLabel(event.fromStatus)} → ${statusLabel(event.toStatus)}` }
     }
     return { Icon: ChevronRight, text: `moved it to ${event.toStatus ? statusLabel(event.toStatus) : "?"}` }
   },
@@ -73,7 +78,7 @@ const WHISPERS: Record<string, WhisperRule> = {
     if ("assignee" in detail && detail.assignee === null) return { Icon: Pencil, text: "unassigned it" }
     return { Icon: Pencil, text: "added a note" }
   },
-  metadata_edited: { Icon: Pencil, text: "edited the details" },
+  metadata_edited: (detail) => ({ Icon: Pencil, text: editedFieldsText(detail.updatedFields) }),
   // The person responsible, beside the agent: who it names is on the card and the rail, so the line says only what changed.
   person_changed: (detail) => {
     if (detail.reason === "person_removed") return { Icon: UserRound, text: "removed the person's account" }
@@ -88,14 +93,7 @@ const WHISPERS: Record<string, WhisperRule> = {
   }),
   attachment_removed: { Icon: Paperclip, text: "removed an attachment" },
   label_changed: { Icon: Tags, text: "changed the labels" },
-  sprint_changed: (detail) => {
-    const to = typeof detail.sprint === "string" ? detail.sprint : null
-    const from = typeof detail.from === "string" ? detail.from : null
-    if (detail.reason === "carried" && to) return { Icon: Flag, text: `carried it over to ${to}` }
-    if (detail.reason === "default" && to) return { Icon: Flag, text: `added it to the active sprint, ${to}` }
-    if (to) return { Icon: Flag, text: `moved it to ${to}` }
-    return { Icon: Flag, text: from ? `took it out of ${from}` : "took it out of its sprint" }
-  },
+  sprint_changed: (detail) => ({ Icon: Flag, text: sprintText(detail) }),
   relation_added: { Icon: Link2, text: "linked a related todo" },
   relation_removed: { Icon: Link2, text: "removed a relation" },
   session_linked: { Icon: Link2, text: "linked a session" },
@@ -105,6 +103,35 @@ const WHISPERS: Record<string, WhisperRule> = {
   }),
   session_reattached: (detail) => ({ Icon: Link2, text: `re-attached ${sessionOwner(detail)}` }),
   delegation_landed: { Icon: Link2, text: "delivered a brief to a session" },
+}
+
+/** A sprint move, old → new where the event names both. */
+function sprintText(detail: Record<string, unknown>): string {
+  const to = typeof detail.sprint === "string" ? detail.sprint : null
+  const from = typeof detail.from === "string" ? detail.from : null
+  if (!to) return from ? `took it out of ${from}` : "took it out of its sprint"
+  if (detail.reason === "carried") return `carried it over to ${to}`
+  if (detail.reason === "default") return `added it to the active sprint, ${to}`
+  return from ? `changed sprint ${from} → ${to}` : `moved it to ${to}`
+}
+
+/** The words for the fields a `metadata_edited` event names; a field with none is left to "the details". */
+const FIELD_WORD: Record<string, string> = {
+  title: "title",
+  body: "description",
+  priority: "priority",
+  assignee: "agent",
+  department: "department",
+  dueAt: "due date",
+  startAt: "start date",
+}
+
+/** "changed the priority and due date": the gateway records which fields an edit touched, not their old values. */
+function editedFieldsText(fields: unknown): string {
+  const words = Array.isArray(fields) ? [...new Set(fields.map((field) => FIELD_WORD[String(field)]).filter(Boolean))] : []
+  if (words.length === 0 || words.length !== (fields as unknown[]).length) return "edited the details"
+  const list = words.length === 1 ? words[0] : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`
+  return `changed the ${list}`
 }
 
 /** "dev-a's session", or "a session" when the event names no employee. */

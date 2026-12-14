@@ -29,14 +29,14 @@ function PickerSessionRow({ row, optionId, active, onActivate, onPick }: {
       onClick={onPick}
       className={cn(
         'group flex h-11 w-full items-center gap-[var(--space-2)] rounded-[var(--radius-md)] px-[var(--space-3)] text-left transition-[background-color,color] duration-[var(--duration-fast)]',
-        active ? 'bg-[var(--fill-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)] hover:text-[var(--text-primary)]',
+        active ? 'bg-[var(--fill-primary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]',
       )}
     >
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[length:var(--text-subheadline)] font-[var(--weight-medium)]">{title}</span>
         <span className="block truncate text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{row.session.employee || 'Direct chat'}</span>
       </span>
-      {row.pinned ? <Pin aria-label="Pinned" className="size-3.5 shrink-0 text-[var(--accent)]" /> : null}
+      {row.pinned ? <Pin aria-label="Pinned" className="size-3.5 shrink-0 text-[var(--text-tertiary)]" /> : null}
     </button>
   )
 }

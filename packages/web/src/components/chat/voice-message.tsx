@@ -90,9 +90,9 @@ export function VoiceMessage({ src, duration, waveform, isUser }: VoiceMessagePr
       gap: 'var(--space-3)',
       padding: 'var(--space-3) var(--space-4)',
       borderRadius: 'var(--radius-lg)',
-      background: isUser ? 'var(--accent)' : 'var(--material-thin)',
+      background: isUser ? 'var(--accent)' : 'var(--surface-secondary)',
       border: 'none',
-      boxShadow: isUser ? 'none' : 'var(--shadow-subtle)',
+      boxShadow: 'none',
       maxWidth: 280,
       minWidth: 200,
     }}>
@@ -142,7 +142,7 @@ export function VoiceMessage({ src, duration, waveform, isUser }: VoiceMessagePr
               key={i}
               style={{
                 width: 3,
-                borderRadius: 1.5,
+                borderRadius: 9999,
                 height: `${Math.max(4, amp * 24)}px`,
                 background: isUser
                   ? (isPlayed ? 'color-mix(in srgb, var(--accent-contrast) 70%, transparent)' : 'color-mix(in srgb, var(--accent-contrast) 25%, transparent)')

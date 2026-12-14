@@ -399,8 +399,9 @@ describe('split layout storage', () => {
     expect(findGroup(stale, 'g1')).toEqual({ type: 'group', id: 'g1', tabs: ['a'], activeTab: 'a' })
   })
 
-  it('falls back to an empty layout for garbage or another version', () => {
+  it('falls back to an empty layout for garbage or a version it cannot read', () => {
     expect(restoreSplitLayout('{').root).toBeNull()
-    expect(restoreSplitLayout(JSON.stringify({ version: 2, root: { type: 'group', id: 'g1', tabs: ['a'] } })).root).toBeNull()
+    expect(restoreSplitLayout(JSON.stringify({ version: 3, root: { type: 'group', id: 'g1', tabs: ['a'] } })).root).toBeNull()
+    expect(restoreSplitLayout(JSON.stringify({ root: { type: 'group', id: 'g1', tabs: ['a'] } })).root).toBeNull()
   })
 })

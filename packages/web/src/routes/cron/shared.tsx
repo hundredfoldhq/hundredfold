@@ -53,24 +53,34 @@ export function runOutcome(run: CronRunWire | null | undefined): RunOutcome {
   }
 }
 
+/** What the last-run glyph says in words, for a job (its last fire). */
+export const LAST_RUN_LABEL: Record<RunOutcome, string> = {
+  ok: "Last run succeeded",
+  error: "Last run failed",
+  none: "Never run",
+}
+
 /** The 24px last-run outcome circle (Todos StatusCircle grammar): ✓ success,
- *  ✕ error, quiet dash otherwise. */
-export function RunGlyph({ outcome, size = 24 }: { outcome: RunOutcome; size?: number }) {
+ *  ✕ error, quiet dash otherwise. Its colour is never the only carrier: it is an
+ *  image named in words (`label`, the job's last run by default). */
+export function RunGlyph({ outcome, size = 24, label = LAST_RUN_LABEL[outcome] }: { outcome: RunOutcome; size?: number; label?: string }) {
   const palette: Record<RunOutcome, { bg: string; fg: string }> = {
-    ok: { bg: "color-mix(in srgb, var(--system-green) 13%, transparent)", fg: "var(--system-green)" },
-    error: { bg: "color-mix(in srgb, var(--system-red) 13%, transparent)", fg: "var(--system-red)" },
-    none: { bg: "var(--fill-tertiary)", fg: "var(--text-quaternary)" },
+    ok: { bg: "var(--success-soft)", fg: "var(--success-soft-foreground)" },
+    error: { bg: "var(--danger-soft)", fg: "var(--danger-soft-foreground)" },
+    none: { bg: "var(--fill-tertiary)", fg: "var(--text-tertiary)" },
   }
   const { bg, fg } = palette[outcome]
   return (
     <span
+      role="img"
+      aria-label={label}
+      title={label}
       className="grid flex-none place-items-center rounded-full"
       style={{ width: size, height: size, background: bg, color: fg }}
-      aria-hidden
     >
-      {outcome === "ok" && <Check size={size * 0.5} />}
-      {outcome === "error" && <X size={size * 0.46} />}
-      {outcome === "none" && <Minus size={size * 0.42} />}
+      {outcome === "ok" && <Check size={size * 0.5} aria-hidden />}
+      {outcome === "error" && <X size={size * 0.46} aria-hidden />}
+      {outcome === "none" && <Minus size={size * 0.42} aria-hidden />}
     </span>
   )
 }

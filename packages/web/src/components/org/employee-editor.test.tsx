@@ -62,6 +62,14 @@ beforeEach(() => {
 })
 
 describe("EmployeeEditor", () => {
+  it("names each field by its label", () => {
+    render(<EmployeeEditor employee={EMP} onCancel={() => {}} onSaved={() => {}} />)
+    expect((screen.getByRole("textbox", { name: "Display name" }) as HTMLInputElement).value).toBe("Content Writer")
+    expect((screen.getByRole("textbox", { name: "Persona / instructions" }) as HTMLTextAreaElement).value).toBe("You write blog posts.")
+    expect(screen.getByRole("textbox", { name: "CLI flags" })).toBeTruthy()
+    expect(screen.getByRole("switch", { name: "Always notify" })).toBeTruthy()
+  })
+
   it("disables Save when pristine and when persona is emptied", () => {
     render(<EmployeeEditor employee={EMP} onCancel={() => {}} onSaved={() => {}} />)
     expect(saveBtn().disabled).toBe(true) // pristine

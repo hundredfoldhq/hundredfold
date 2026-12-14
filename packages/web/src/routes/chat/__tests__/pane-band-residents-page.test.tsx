@@ -59,8 +59,6 @@ describe('pane-owned former header residents', () => {
     await waitFor(() => expect(apiMocks.getSession).toHaveBeenCalledWith('b'))
     const toast = await within(pane('b')).findByTestId('chat-pane-copy-toast')
     expect(toast.className).toContain('bottom-4')
-    expect(toast.firstElementChild?.className).toContain('bg-[var(--material-thick)]')
-    expect(toast.firstElementChild?.className).toContain('shadow-[var(--shadow-overlay)]')
     expect(within(pane('a')).queryByTestId('chat-pane-copy-toast')).toBeNull()
     expect(document.querySelector('[data-chat-page-copy-toast]')).toBeNull()
     multi.unmount()

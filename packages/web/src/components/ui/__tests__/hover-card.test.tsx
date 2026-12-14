@@ -146,14 +146,14 @@ describe("HoverCard", () => {
     expect(tabbable).toHaveLength(0)
   })
 
-  it("draws on the overlay glass and HeroUI's popover classes, above the app's own layers", async () => {
+  it("draws on HeroUI's popover surface, with no glass, above the app's own layers", async () => {
     render(<Example />)
     await userEvent.tab()
 
     await screen.findByRole("tooltip")
     const surface = document.querySelector<HTMLElement>("[data-slot=hover-card-content]")!
     expect(surface.classList.contains("popover")).toBe(true)
-    expect(surface.classList.contains("glass-overlay")).toBe(true)
+    expect(surface.className).not.toMatch(/glass/)
     expect(surface.style.zIndex).toBe("100000")
   })
 })

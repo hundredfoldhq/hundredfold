@@ -10,8 +10,9 @@ describe('cellRectForIndex', () => {
     { count: 2, index: 1, columns: 2, rows: 1 },
     { count: 3, index: 2, columns: 2, rows: 2 },
     { count: 4, index: 3, columns: 2, rows: 2 },
-    { count: 5, index: 4, columns: 3, rows: 2 },
-    { count: 6, index: 5, columns: 3, rows: 2 },
+    // Three 360px columns do not fit beside the chrome at 1440 (plan D11): more panes stack in rows.
+    { count: 5, index: 4, columns: 2, rows: 3 },
+    { count: 6, index: 5, columns: 2, rows: 3 },
   ])('returns the row-major cell for $count panes on both axes', ({ count, index, columns, rows }) => {
     const result = cellRectForIndex(index, count, gridRect, viewport, metrics)
     const width = (gridRect.width - metrics.padding * 2 - metrics.gap * (columns - 1)) / columns

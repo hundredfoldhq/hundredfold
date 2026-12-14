@@ -8,6 +8,9 @@ import { ORG_SCREENS } from './screens-org.mjs'
 import { PAGE_SCREENS } from './screens-pages.mjs'
 import { CHAT_SCREENS } from './screens-chat.mjs'
 import { TODOS_TAB_SCREENS } from './screens-todos-tab.mjs'
+import { ADMIN_SCREENS } from './screens-admin.mjs'
+import { SHELL_SCREENS } from './screens-shell.mjs'
+import { TODOS_SCREENS } from './screens-todos.mjs'
 
 export const SCREENS = [
   {
@@ -168,14 +171,16 @@ export const SCREENS = [
     },
   },
   {
-    // The context meter's popover, opened by a click on the ring in the composer.
-    name: 'context-popover',
-    title: 'Context meter popover',
+    // The phone's context line above the composer, pressed: the inspector as a sheet (the desktop shows it as a
+    // column beside the chat, in the plain `chat` screen). It replaced the composer's context meter popover.
+    name: 'context-sheet',
+    viewports: ['narrow'],
+    title: 'Context sheet, phone',
     url: (f) => `/?session=${f.chatSession}`,
     ready: 'Add a step for the changelog',
     prepare: async (page) => {
-      await page.locator('[data-testid="context-meter"]').first().click()
-      await page.getByRole('dialog', { name: 'Context usage' }).waitFor({ timeout: 5_000 })
+      await page.locator('[data-inspector-context-line]').locator('visible=true').first().click()
+      await page.getByRole('dialog', { name: 'Context' }).waitFor({ timeout: 5_000 })
       await page.waitForTimeout(500)
     },
   },
@@ -269,8 +274,10 @@ export const SCREENS = [
     },
   },
   {
-    // The composer's engine and model menu, with its search and radio list.
+    // The composer's engine and model menu, with its search and radio list. A phone reaches the model from the
+    // context sheet (context-sheet) instead.
     name: 'model-menu',
+    viewports: ['desktop'],
     title: 'Engine and model menu',
     url: (f) => `/?session=${f.chatSession}`,
     ready: 'Add a step for the changelog',
@@ -286,6 +293,9 @@ export const SCREENS = [
   ...PAGE_SCREENS,
   ...CHAT_SCREENS,
   ...TODOS_TAB_SCREENS,
+  ...ADMIN_SCREENS,
+  ...SHELL_SCREENS,
+  ...TODOS_SCREENS,
 ]
 
 /** @type {Array<'light' | 'dark'>} */

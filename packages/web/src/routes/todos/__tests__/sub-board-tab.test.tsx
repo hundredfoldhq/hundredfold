@@ -2,12 +2,12 @@ import "@/test/preload-dialogs"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { createMemoryRouter, RouterProvider, useLocation, type RouteObject } from "react-router-dom"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemCompactWire, WorkItemStatusWire, WorkItemTreeNodeWire, WorkItemTreeWire } from "@/lib/api"
 import { TodoBoardTabContext } from "@/components/chat/file-open-context"
 import { BOARD_FILTERS_STORAGE_KEY } from "@/lib/todos"
 import { clearBoardScrollCache } from "../board/board-route"
-import SubBoardDialog from "../board/sub-board-dialog"
+import { LazySubBoardDialog } from "../board/sub-board-dialog-lazy"
 import SubBoardTabView from "../board/sub-board-tab-view"
 import { clearSubBoardTabState, readSubBoardTabState, writeSubBoardTabState } from "../board/sub-board-tab-state"
 import { useSubBoardView } from "../task-page/use-sub-board-view"
@@ -171,83 +171,21 @@ describe("the pinned sub-board tab", () => {
   })
 })
 
-describe("the pop-up's Pin as tab", () => {
-  const popupRoutes = (onClose = vi.fn()): RouteObject[] => [
-    { path: "/todos/:todoId", element: <><SubBoardDialog rootId="TSK-1" onClose={onClose} closeOnOpenTodo={false} /><Where /></> },
-    { path: "/", element: <Where /> },
-  ]
+/** Stands in for whatever the Todo page draws while its board is asked for, with the page's close on a button. */
+function Held({ onClose }: { onClose: () => void }) {
+  return <div data-testid="sub-board-held"><button type="button" onClick={onClose}>Close</button></div>
+}
+const closeHeld = () => fireEvent.click(within(screen.getByTestId("sub-board-held")).getByRole("button", { name: "Close" }))
 
-  it("pins in the layout when the pop-up is inside one, and closes the pop-up", async () => {
-    const pin = vi.fn(() => true)
-    const onClose = vi.fn()
-    mount("/todos/TSK-1", [{ path: "/todos/:todoId", element: <TodoBoardTabContext.Provider value={pin}><SubBoardDialog rootId="TSK-1" onClose={onClose} /></TodoBoardTabContext.Provider> }])
-    fireEvent.click(await screen.findByTestId("sub-board-pin"))
-    expect(pin).toHaveBeenCalledWith("TSK-1")
-    expect(onClose).toHaveBeenCalledTimes(1)
-  })
-
-  it("leaves the pop-up where it is when the layout cannot take the tab", async () => {
-    const pin = vi.fn(() => false)
-    const onClose = vi.fn()
-    mount("/todos/TSK-1", [{ path: "/todos/:todoId", element: <TodoBoardTabContext.Provider value={pin}><SubBoardDialog rootId="TSK-1" onClose={onClose} /></TodoBoardTabContext.Provider> }])
-    fireEvent.click(await screen.findByTestId("sub-board-pin"))
-    expect(onClose).not.toHaveBeenCalled()
-  })
-
-  it("asks the chat route for the tab, by a one-shot link, from the Todo's own page", async () => {
-    const router = mount("/todos/TSK-1?view=board", popupRoutes())
-    fireEvent.click(await screen.findByTestId("sub-board-pin"))
-    await waitFor(() => expect(where()).toBe("/?open=todo-board:TSK-1"))
-    expect(router.state.historyAction).toBe("PUSH")
-  })
-
-  it("is not offered to a board member, who has no chat layout to pin to: the Todo page and the pop-up stay", async () => {
-    principal = { kind: "member", user: { id: "me", email: "me@example.test", displayName: "Mia Member" }, boards: [{ department: "platform", role: "owner" }] }
-    mount("/todos/TSK-1?view=board", popupRoutes())
-    await screen.findByTestId("board-card-TSK-2")
-    expect(screen.queryByTestId("sub-board-pin")).toBeNull()
-    // Nor from a layout that offers the pin: the member has no such layout, but the action is not theirs either way.
-    expect(where()).toBe("/todos/TSK-1?view=board")
-  })
-
-  it("is not offered on a phone, where the full-screen pop-up is the board", async () => {
-    phone(true)
-    mount("/todos/TSK-1?view=board", popupRoutes())
-    await screen.findByTestId("board-card-TSK-2")
-    expect(screen.queryByTestId("sub-board-pin")).toBeNull()
-  })
-})
-
-describe("the pop-up's Pin as tab at widths between the board's phone layout and the chat's", () => {
-  afterEach(() => phone(false))
-
-  it("is not offered at 900px, which the chat page lays out as mobile (no tab to land in)", async () => {
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: 900 })
-    mount("/todos/TSK-1?view=board", [
-      { path: "/todos/:todoId", element: <><SubBoardDialog rootId="TSK-1" onClose={vi.fn()} closeOnOpenTodo={false} /><Where /></> },
-    ])
-    await screen.findByTestId("board-card-TSK-2")
-    expect(screen.queryByTestId("sub-board-pin")).toBeNull()
-  })
-
-  it("is offered at 1024px, the chat page's narrowest tab layout", async () => {
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1024 })
-    mount("/todos/TSK-1?view=board", [
-      { path: "/todos/:todoId", element: <><SubBoardDialog rootId="TSK-1" onClose={vi.fn()} closeOnOpenTodo={false} /><Where /></> },
-    ])
-    await screen.findByTestId("board-card-TSK-2")
-    expect(screen.getByTestId("sub-board-pin")).toBeTruthy()
-  })
-})
-
-describe("the pop-up as an address (?view=board)", () => {
-  /** What the Todo's page does with the pop-up (task-page.tsx), with the page itself left out. */
+/* The Todo page's own record of the board being asked for (use-sub-board-view.ts): its address and history moves. */
+describe("the Todo page's board as an address (?view=board)", () => {
+  /** What the Todo's page does with the board (task-page.tsx), with the page itself left out. */
   function Page() {
     const view = useSubBoardView(false)
     return (
       <>
         <button type="button" data-testid="open" onClick={view.show}>open</button>
-        {view.open && <SubBoardDialog rootId="TSK-1" onClose={view.hide} closeOnOpenTodo={false} />}
+        {view.open && <Held onClose={view.hide} />}
         <Where />
       </>
     )
@@ -256,31 +194,31 @@ describe("the pop-up as an address (?view=board)", () => {
 
   it("opens from a link, and closing it drops the parameter with a replace", async () => {
     const router = mount("/todos/TSK-1?view=board", routes)
-    await screen.findByTestId("sub-board-dialog")
-    fireEvent.keyDown(screen.getByTestId("sub-board-dialog"), { key: "Escape" })
-    await waitFor(() => expect(screen.queryByTestId("sub-board-dialog")).toBeNull())
+    await screen.findByTestId("sub-board-held")
+    closeHeld()
+    await waitFor(() => expect(screen.queryByTestId("sub-board-held")).toBeNull())
     expect(where()).toBe("/todos/TSK-1")
     expect(router.state.historyAction).toBe("REPLACE")
   })
 
   it("opens from the button with a push, so Back closes it", async () => {
     const router = mount("/todos/TSK-1", routes)
-    expect(screen.queryByTestId("sub-board-dialog")).toBeNull()
+    expect(screen.queryByTestId("sub-board-held")).toBeNull()
     fireEvent.click(screen.getByTestId("open"))
-    await screen.findByTestId("sub-board-dialog")
+    await screen.findByTestId("sub-board-held")
     expect(where()).toBe("/todos/TSK-1?view=board")
     expect(router.state.historyAction).toBe("PUSH")
     await act(async () => { await router.navigate(-1) })
-    await waitFor(() => expect(screen.queryByTestId("sub-board-dialog")).toBeNull())
+    await waitFor(() => expect(screen.queryByTestId("sub-board-held")).toBeNull())
     expect(where()).toBe("/todos/TSK-1")
   })
 
   it("keeps the rest of the address when it opens and closes", async () => {
     mount("/todos/TSK-1?tab=activity", routes)
     fireEvent.click(screen.getByTestId("open"))
-    await screen.findByTestId("sub-board-dialog")
+    await screen.findByTestId("sub-board-held")
     expect(where()).toBe("/todos/TSK-1?tab=activity&view=board")
-    fireEvent.keyDown(screen.getByTestId("sub-board-dialog"), { key: "Escape" })
+    closeHeld()
     await waitFor(() => expect(where()).toBe("/todos/TSK-1?tab=activity"))
   })
 
@@ -289,10 +227,10 @@ describe("the pop-up as an address (?view=board)", () => {
     mount({ pathname: "/todos/TSK-1", state: opened }, routes)
     expect(stateOf()).toEqual(opened)
     fireEvent.click(screen.getByTestId("open"))
-    await screen.findByTestId("sub-board-dialog")
+    await screen.findByTestId("sub-board-held")
     expect(where()).toBe("/todos/TSK-1?view=board")
     expect(stateOf()).toMatchObject(opened)
-    fireEvent.keyDown(screen.getByTestId("sub-board-dialog"), { key: "Escape" })
+    closeHeld()
     await waitFor(() => expect(where()).toBe("/todos/TSK-1"))
     expect(stateOf()).toEqual(opened)
   })
@@ -300,8 +238,8 @@ describe("the pop-up as an address (?view=board)", () => {
   it("keeps the route state when a pop-up opened by a link closes (a replace: there is no earlier entry of the page)", async () => {
     const opened = { fromBoard: "platform" }
     const router = mount({ pathname: "/todos/TSK-1", search: "?view=board", state: opened }, routes)
-    await screen.findByTestId("sub-board-dialog")
-    fireEvent.keyDown(screen.getByTestId("sub-board-dialog"), { key: "Escape" })
+    await screen.findByTestId("sub-board-held")
+    closeHeld()
     await waitFor(() => expect(where()).toBe("/todos/TSK-1"))
     expect(stateOf()).toEqual(opened)
     expect(router.state.historyAction).toBe("REPLACE")
@@ -311,9 +249,9 @@ describe("the pop-up as an address (?view=board)", () => {
     const opened = { fromBoard: "platform" }
     const router = mount([{ pathname: "/todos" }, { pathname: "/todos/TSK-1", state: opened }], [{ path: "/todos", element: <Where /> }, ...routes])
     fireEvent.click(screen.getByTestId("open"))
-    await screen.findByTestId("sub-board-dialog")
-    fireEvent.keyDown(screen.getByTestId("sub-board-dialog"), { key: "Escape" })
-    await waitFor(() => expect(screen.queryByTestId("sub-board-dialog")).toBeNull())
+    await screen.findByTestId("sub-board-held")
+    closeHeld()
+    await waitFor(() => expect(screen.queryByTestId("sub-board-held")).toBeNull())
     expect(where()).toBe("/todos/TSK-1")
     expect(stateOf()).toEqual(opened)
     await act(async () => { await router.navigate(-1) })
@@ -327,7 +265,7 @@ describe("the pop-up as an address (?view=board)", () => {
         <>
           <button type="button" data-testid="open" onClick={view.show}>open</button>
           <button type="button" data-testid="close-twice" onClick={() => { view.hide(); view.hide() }}>close</button>
-          {view.open && <SubBoardDialog rootId="TSK-1" onClose={view.hide} closeOnOpenTodo={false} />}
+          {view.open && <Held onClose={view.hide} />}
           <Where />
         </>
       )
@@ -337,38 +275,38 @@ describe("the pop-up as an address (?view=board)", () => {
       [{ path: "/todos", element: <Where /> }, { path: "/todos/:todoId", element: <DoubleClose /> }],
     )
     fireEvent.click(screen.getByTestId("open"))
-    await screen.findByTestId("sub-board-dialog")
+    await screen.findByTestId("sub-board-held")
     fireEvent.click(screen.getByTestId("close-twice"))
-    await waitFor(() => expect(screen.queryByTestId("sub-board-dialog")).toBeNull())
+    await waitFor(() => expect(screen.queryByTestId("sub-board-held")).toBeNull())
     expect(where()).toBe("/todos/TSK-1")
     // The guard is per open: the pop-up opens and closes again from the same page.
     fireEvent.click(screen.getByTestId("open"))
-    await screen.findByTestId("sub-board-dialog")
+    await screen.findByTestId("sub-board-held")
     fireEvent.click(screen.getByTestId("close-twice"))
-    await waitFor(() => expect(screen.queryByTestId("sub-board-dialog")).toBeNull())
+    await waitFor(() => expect(screen.queryByTestId("sub-board-held")).toBeNull())
     expect(where()).toBe("/todos/TSK-1")
     await act(async () => { await router.navigate(-1) })
     expect(where()).toBe("/todos")
   })
 
-  it("a pop-up brought back by Forward after a close closes again, by the button and by Escape", async () => {
+  it("a board entry brought back by Forward after a close closes again, each time", async () => {
     const router = mount([{ pathname: "/todos" }, { pathname: "/todos/TSK-1" }], [{ path: "/todos", element: <Where /> }, ...routes])
     fireEvent.click(screen.getByTestId("open"))
-    await screen.findByTestId("sub-board-dialog")
-    fireEvent.keyDown(screen.getByTestId("sub-board-dialog"), { key: "Escape" })
-    await waitFor(() => expect(screen.queryByTestId("sub-board-dialog")).toBeNull())
+    await screen.findByTestId("sub-board-held")
+    closeHeld()
+    await waitFor(() => expect(screen.queryByTestId("sub-board-held")).toBeNull())
     expect(where()).toBe("/todos/TSK-1")
     // Forward brings back the entry the close left, with the same key.
     await act(async () => { await router.navigate(1) })
-    await screen.findByTestId("sub-board-dialog")
+    await screen.findByTestId("sub-board-held")
     expect(where()).toBe("/todos/TSK-1?view=board")
-    fireEvent.keyDown(screen.getByTestId("sub-board-dialog"), { key: "Escape" })
-    await waitFor(() => expect(screen.queryByTestId("sub-board-dialog")).toBeNull())
+    closeHeld()
+    await waitFor(() => expect(screen.queryByTestId("sub-board-held")).toBeNull())
     expect(where()).toBe("/todos/TSK-1")
     await act(async () => { await router.navigate(1) })
-    await screen.findByTestId("sub-board-dialog")
-    fireEvent.click(within(screen.getByTestId("sub-board-dialog")).getAllByRole("button", { name: /^close$/i })[0])
-    await waitFor(() => expect(screen.queryByTestId("sub-board-dialog")).toBeNull())
+    await screen.findByTestId("sub-board-held")
+    closeHeld()
+    await waitFor(() => expect(screen.queryByTestId("sub-board-held")).toBeNull())
     expect(where()).toBe("/todos/TSK-1")
     await act(async () => { await router.navigate(-1) })
     expect(where()).toBe("/todos")
@@ -380,27 +318,65 @@ describe("the pop-up as an address (?view=board)", () => {
       return (
         <>
           <button type="button" data-testid="close-twice" onClick={() => { view.hide(); view.hide() }}>close</button>
-          {view.open && <SubBoardDialog rootId="TSK-1" onClose={view.hide} closeOnOpenTodo={false} />}
+          {view.open && <Held onClose={view.hide} />}
           <Where />
         </>
       )
     }
     mount("/todos/TSK-1?view=board", [{ path: "/todos/:todoId", element: <DoubleClose /> }])
-    await screen.findByTestId("sub-board-dialog")
+    await screen.findByTestId("sub-board-held")
     fireEvent.click(screen.getByTestId("close-twice"))
-    await waitFor(() => expect(screen.queryByTestId("sub-board-dialog")).toBeNull())
+    await waitFor(() => expect(screen.queryByTestId("sub-board-held")).toBeNull())
     expect(where()).toBe("/todos/TSK-1")
   })
+})
 
-  it("a card opens its Todo by the one move, and Back returns to the board still open", async () => {
-    const router = mount("/todos/TSK-1", [...routes, { path: "/todos/:todoId", element: <Page /> }])
+/* The Todo page asks for its board through LazySubBoardDialog, which is never a pop-up: the address it leaves behind. */
+describe("the Todo page's View as board", () => {
+  function Page() {
+    const view = useSubBoardView(false)
+    return (
+      <>
+        <button type="button" data-testid="open" onClick={view.show}>open</button>
+        {view.open && <LazySubBoardDialog rootId="TSK-1" onClose={view.hide} />}
+        <Where />
+      </>
+    )
+  }
+
+  it("opens the tab in the layout and leaves the page one entry, with no dialog", async () => {
+    const pin = vi.fn(() => true)
+    const router = mount(
+      [{ pathname: "/todos" }, { pathname: "/todos/TSK-1" }],
+      [{ path: "/todos", element: <Where /> }, { path: "/todos/:todoId", element: <TodoBoardTabContext.Provider value={pin}><Page /></TodoBoardTabContext.Provider> }],
+    )
     fireEvent.click(screen.getByTestId("open"))
-    fireEvent.click(await screen.findByTestId("board-card-TSK-2"))
-    await waitFor(() => expect(where()).toBe("/todos/TSK-2"))
-    // The pop-up belongs to the page it was opened over, not to the Todo it led to.
-    expect(screen.queryByTestId("sub-board-dialog")).toBeNull()
+    await waitFor(() => expect(pin).toHaveBeenCalledWith("TSK-1"))
+    await waitFor(() => expect(where()).toBe("/todos/TSK-1"))
+    expect(screen.queryByRole("dialog")).toBeNull()
     await act(async () => { await router.navigate(-1) })
-    await screen.findByTestId("sub-board-dialog")
-    expect(where()).toBe("/todos/TSK-1?view=board")
+    expect(where()).toBe("/todos")
+  })
+
+  it("a link to the board opens the tab and drops the parameter", async () => {
+    const pin = vi.fn(() => true)
+    mount("/todos/TSK-1?view=board", [{ path: "/todos/:todoId", element: <TodoBoardTabContext.Provider value={pin}><Page /></TodoBoardTabContext.Provider> }])
+    await waitFor(() => expect(where()).toBe("/todos/TSK-1"))
+    expect(pin).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("outside a layout, takes the chat route in place of the board entry: Back is the Todo page, not a loop", async () => {
+    const router = mount(
+      [{ pathname: "/todos" }, { pathname: "/todos/TSK-1" }],
+      [{ path: "/", element: <Where /> }, { path: "/todos", element: <Where /> }, { path: "/todos/:todoId", element: <Page /> }],
+    )
+    fireEvent.click(screen.getByTestId("open"))
+    await waitFor(() => expect(where()).toBe("/?open=todo-board:TSK-1"))
+    expect(screen.queryByRole("dialog")).toBeNull()
+    await act(async () => { await router.navigate(-1) })
+    expect(where()).toBe("/todos/TSK-1")
+    await act(async () => { await router.navigate(-1) })
+    expect(where()).toBe("/todos")
   })
 })

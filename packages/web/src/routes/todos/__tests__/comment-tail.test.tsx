@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemCommentWire, WorkItemDetailWire, WorkItemFullWire } from "@/lib/api"
-import { ActivitySection } from "../task-page/activity"
+import { CommentsSection } from "../task-page/activity"
 
 /* GET /api/work-items/:id embeds the LAST comments of the thread, so
  * the activity feed asks the comments route only for the head in front of them
@@ -52,7 +52,7 @@ function renderActivity(detail: WorkItemDetailWire) {
   const tree = (shown: WorkItemDetailWire) => (
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <ActivitySection detail={shown} byName={new Map()} mobile={false} announce={vi.fn()} />
+        <CommentsSection detail={shown} byName={new Map()} mobile={false} announce={vi.fn()} />
       </MemoryRouter>
     </QueryClientProvider>
   )
@@ -61,7 +61,7 @@ function renderActivity(detail: WorkItemDetailWire) {
 }
 
 function renderedCommentIds() {
-  return [...screen.getByTestId("task-activity").querySelectorAll('[data-testid^="activity-comment-"]')].map((node) =>
+  return [...screen.getByTestId("task-comments").querySelectorAll('[data-testid^="activity-comment-"]')].map((node) =>
     node.getAttribute("data-testid"),
   )
 }
@@ -73,7 +73,7 @@ beforeEach(() => {
 })
 
 describe("the embedded comment tail is not paid for twice", () => {
-  it("asks only for the head the tail is missing, then shows all 13 comments once, newest first", async () => {
+  it("asks only for the head the tail is missing, then shows all 13 comments once, oldest first", async () => {
     listWorkItemComments.mockResolvedValue({ comments: thread.slice(0, 3), total: 13 })
     renderActivity(detailOf(thread.slice(3), 13))
 
@@ -81,7 +81,7 @@ describe("the embedded comment tail is not paid for twice", () => {
     expect(listWorkItemComments).toHaveBeenCalledTimes(1)
 
     await screen.findByTestId("activity-comment-wic_01")
-    expect(renderedCommentIds()).toEqual([...thread].reverse().map((c) => `activity-comment-${c.id}`))
+    expect(renderedCommentIds()).toEqual(thread.map((c) => `activity-comment-${c.id}`))
   })
 
   it("asks for nothing when the tail is the whole thread, and paints it populated", () => {
@@ -89,7 +89,7 @@ describe("the embedded comment tail is not paid for twice", () => {
 
     // No await: the tail renders straight off the detail payload, so there is
     // no empty frame to flash through.
-    expect(renderedCommentIds()).toEqual(["wic_03", "wic_02", "wic_01"].map((id) => `activity-comment-${id}`))
+    expect(renderedCommentIds()).toEqual(["wic_01", "wic_02", "wic_03"].map((id) => `activity-comment-${id}`))
     expect(listWorkItemComments).not.toHaveBeenCalled()
   })
 

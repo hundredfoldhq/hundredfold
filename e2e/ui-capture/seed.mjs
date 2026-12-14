@@ -304,8 +304,10 @@ async function seedApi(baseUrl, repo) {
     })
     created.push(workItem.id)
     if (todo.status) {
-      const note = todo.status === 'blocked' ? 'Waiting on a decision.' : 'Fixture status.'
-      await call('POST', `/api/work-items/${workItem.id}/status`, { status: todo.status, note }).catch((err) => {
+      // A move to blocked takes no note: the blocker is a comment, posted first.
+      if (todo.status === 'blocked') await call('POST', `/api/work-items/${workItem.id}/comments`, { body: 'Waiting on a decision.' })
+      const status = todo.status === 'blocked' ? { status: todo.status } : { status: todo.status, note: 'Fixture status.' }
+      await call('POST', `/api/work-items/${workItem.id}/status`, status).catch((err) => {
         console.warn(`status ${todo.status} for ${workItem.id} skipped: ${err.message}`)
       })
     }

@@ -29,6 +29,30 @@ describe("PageScaffold", () => {
     expect(scroll?.textContent).toContain("Body")
   })
 
+  // A keyboard reaches the scrollport itself, so a page with nothing focusable inside it (a list of shortcuts)
+  // still scrolls from the keyboard, and the stop is named for what it holds.
+  it("makes its scrollport a named, focusable region", () => {
+    render(
+      <PageScaffold scrollLabel="Shortcuts">
+        <p>Body</p>
+      </PageScaffold>,
+    )
+
+    const region = screen.getByRole("region", { name: "Shortcuts" })
+    expect(region.hasAttribute("data-scrollable")).toBe(true)
+    expect(region.tabIndex).toBe(0)
+  })
+
+  it("names its scrollport for the page content when the page gives no name", () => {
+    render(
+      <PageScaffold>
+        <p>Body</p>
+      </PageScaffold>,
+    )
+
+    expect(screen.getByRole("region", { name: "Page content" }).tabIndex).toBe(0)
+  })
+
   // The route owns its scrollports, so the scaffold builds none — and with no
   // scrollport of its own there is nothing for the collapse timeline to read.
   // A permanent large title is the contract for `scroll="external"`, not a

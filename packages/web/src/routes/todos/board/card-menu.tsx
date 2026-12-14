@@ -171,7 +171,7 @@ function BoardCardMenu({ target, options, onClose }: { target: MenuTarget; optio
                 data-testid={`board-card-move-${row.status}`}
                 onSelect={() => onMove(item, row.status, moveOptionsOf(row))}
               >
-                <StatusCircle status={row.status} size={18} />
+                <StatusCircle status={row.status} size={18} decorative />
                 <span className="flex flex-col items-start">
                   Move to {STATUS_LABEL[row.status]}
                   {row.reason && <span className="text-[11px] font-normal text-[var(--text-tertiary)]">{row.reason}</span>}

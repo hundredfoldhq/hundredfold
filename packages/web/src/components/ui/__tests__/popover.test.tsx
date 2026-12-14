@@ -153,7 +153,7 @@ describe("Popover", () => {
     expect(surface.classList.contains("max-h-[min(60vh,420px)]")).toBe(false)
   })
 
-  it("passes data attributes and handlers to the surface, and draws on the overlay glass", async () => {
+  it("passes data attributes and handlers to the surface, and draws on HeroUI's popover surface, with no glass", async () => {
     const onClick = vi.fn()
     render(
       <Popover defaultOpen>
@@ -171,7 +171,7 @@ describe("Popover", () => {
 
     expect(onClick).toHaveBeenCalled()
     expect(surface.classList.contains("popover")).toBe(true)
-    expect(surface.classList.contains("glass-overlay")).toBe(true)
+    expect(surface.className).not.toMatch(/glass/)
     // The layer React Aria portals into; the table in overlay-layers.ts says where it sits.
     expect(surface.style.zIndex).toBe("100000")
   })

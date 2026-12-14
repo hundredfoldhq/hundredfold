@@ -37,9 +37,9 @@ export function TodoActivityBurst({ blocks }: { blocks: ChatBlock[] }) {
     <div
       data-testid="todo-activity-burst"
       data-root-todo-id={rootId}
-      className="my-[var(--space-2)] w-[min(520px,calc(100vw-var(--space-6)))] max-w-full rounded-[var(--radius-xl)] bg-[var(--fill-tertiary)] p-[5px] shadow-[var(--shadow-subtle)]"
+      className="my-[var(--space-2)] w-[min(520px,calc(100vw-var(--space-6)))] max-w-full rounded-[var(--radius-xl)] bg-surface-secondary p-1"
     >
-      <div className="flex min-h-16 items-center gap-[var(--space-3)] rounded-[calc(var(--radius-xl)-3px)] bg-[var(--bg)] px-[var(--space-3)] py-[var(--space-2)]">
+      <div className="flex min-h-16 items-center gap-[var(--space-3)] rounded-[calc(var(--radius-xl)-4px)] bg-surface px-[var(--space-3)] py-[var(--space-2)]">
         <span
           aria-hidden="true"
           className="grid size-9 shrink-0 place-items-center rounded-full bg-[var(--fill-secondary)] text-[var(--text-secondary)]"
@@ -66,7 +66,7 @@ export function TodoActivityBurst({ blocks }: { blocks: ChatBlock[] }) {
         </button>
       </div>
 
-      <div className="px-[var(--space-1)] py-[3px]">
+      <div className="p-[var(--space-1)]">
         {visibleChildren.map((block) => {
           const todoId = text(block.payload.todoId)
           const status = blockStatus(block)
@@ -75,14 +75,14 @@ export function TodoActivityBurst({ blocks }: { blocks: ChatBlock[] }) {
               key={block.id}
               type="button"
               onClick={() => navigate(todoPath(todoId))}
-              aria-label={`Open ${block.title || todoId} sub-task`}
+              aria-label={`Open ${block.title || todoId} sub-task, ${humanize(status)}`}
               className="flex min-h-10 w-full min-w-0 items-center gap-[var(--space-2)] rounded-[var(--radius-md)] border-none bg-transparent px-[var(--space-2)] text-left transition-[background-color,scale] duration-150 ease-[var(--ease-smooth)] hover:bg-[var(--fill-secondary)] active:scale-[0.99] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]"
             >
               <span className="grid size-4 shrink-0 place-items-center">{statusMark(status)}</span>
               <span className="min-w-0 flex-1 truncate text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-primary)]">
                 {block.title || 'Untitled sub-task'}
               </span>
-              <span className="shrink-0 text-[length:var(--text-caption2)] [font-variant-numeric:tabular-nums] text-[var(--text-quaternary)]">
+              <span className="shrink-0 text-[length:var(--text-caption2)] [font-variant-numeric:tabular-nums] text-[var(--text-tertiary)]">
                 {todoId}
               </span>
             </button>

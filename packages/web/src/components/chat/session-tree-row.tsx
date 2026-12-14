@@ -157,7 +157,7 @@ export function TreeMarker({ meta, variant }: { meta: TreeRowMeta; variant: Vari
         <span
           title={`Nested ${meta.depth} levels deep`}
           data-tree-deep
-          className="shrink-0 text-caption2 tabular-nums text-[var(--text-quaternary)]"
+          className="shrink-0 text-caption2 tabular-nums text-[var(--text-tertiary)]"
         >
           L{meta.depth}
         </span>
@@ -177,29 +177,36 @@ export function TreeMarker({ meta, variant }: { meta: TreeRowMeta; variant: Vari
   )
 }
 
-/** A folded parent's hidden count, tinted when something under it is live. */
+/** A folded parent's hidden count, tinted when something under it is live. The
+ *  tint and the bare number are for the eye; the sentence beside them says the
+ *  same in words, so a failed or busy child is never told by colour alone. */
 export function TreeCollapsedCount({ meta }: { meta: TreeRowMeta }) {
   if (!meta.collapsed || meta.descendantCount === 0) return null
   const n = meta.descendantCount
   const hint = meta.hiddenSignal ? HIDDEN_HINT[meta.hiddenSignal] : ""
+  const label = `${n} nested ${n === 1 ? "session" : "sessions"} hidden${hint}`
   return (
-    <span
-      title={`${n} nested ${n === 1 ? "session" : "sessions"} hidden${hint}`}
-      data-tree-count
-      className={cn(
-        "flex h-[18px] shrink-0 items-center gap-1 rounded-full px-1.5 text-caption2 tabular-nums",
-        meta.hiddenSignal === "error"
-          ? "bg-[color-mix(in_srgb,var(--system-red)_14%,transparent)] text-[var(--system-red)]"
-          : meta.hiddenSignal
-            ? "bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-[var(--accent)]"
-            : "bg-[var(--fill-secondary)] text-[var(--text-tertiary)]",
-      )}
-    >
-      {meta.hiddenSignal === "running" ? (
-        <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-current motion-reduce:animate-none" />
-      ) : null}
-      {n}
-    </span>
+    <>
+      <span
+        aria-hidden
+        title={label}
+        data-tree-count
+        className={cn(
+          "flex h-[18px] shrink-0 items-center gap-1 rounded-full px-1.5 text-caption2 tabular-nums",
+          meta.hiddenSignal === "error"
+            ? "bg-[var(--danger-fill)] text-[var(--danger-soft-foreground)]"
+            : meta.hiddenSignal
+              ? "bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)]"
+              : "bg-[var(--fill-secondary)] text-[var(--text-tertiary)]",
+        )}
+      >
+        {meta.hiddenSignal === "running" ? (
+          <span className="size-1.5 animate-pulse rounded-full bg-current motion-reduce:animate-none" />
+        ) : null}
+        {n}
+      </span>
+      <span className="sr-only">{label}</span>
+    </>
   )
 }
 

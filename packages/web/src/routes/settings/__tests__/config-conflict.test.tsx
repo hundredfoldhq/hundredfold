@@ -51,7 +51,7 @@ function conflict() {
 }
 
 async function renderSettings() {
-  render(<MemoryRouter><SettingsPage /></MemoryRouter>)
+  render(<MemoryRouter initialEntries={['/settings/sessions']}><SettingsPage /></MemoryRouter>)
   await screen.findByRole('switch', { name: 'Interrupt on new message' })
 }
 

@@ -32,7 +32,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   }
 })
 
-import { ActivitySection } from "../task-page/activity"
+import { CommentsSection } from "../task-page/activity"
 
 const item = {
   id: "TSK-12", version: 1, title: "Item", body: null, status: "executing", department: null,
@@ -58,7 +58,7 @@ function renderOperatorComment(operatorEmoji: string | null) {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <ActivitySection detail={detail} byName={new Map()} mobile={false} announce={vi.fn()} />
+        <CommentsSection detail={detail} byName={new Map()} mobile={false} announce={vi.fn()} />
       </MemoryRouter>
     </QueryClientProvider>,
   )

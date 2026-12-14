@@ -15,12 +15,12 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Hundredfold" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <!-- The sheet colour of each theme (--bg in glass-identity.css), so the
+    <!-- The canvas colour of each theme (HeroUI's --background), so the
          browser chrome matches before any script runs. ThemeProvider rewrites
          these from the live --bg token on mount, so an explicit theme choice
          still wins over the OS scheme. -->
-    <meta name="theme-color" content="#F6FAFE" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0B1422" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#F5F5F5" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#060607" media="(prefers-color-scheme: dark)" />
     <title>Hundredfold</title>
     <script>if(typeof crypto!=='undefined'&&!crypto.randomUUID){crypto.randomUUID=function(){return'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,function(c){var r=crypto.getRandomValues(new Uint8Array(1))[0];return(c^(r&(15>>(c/4)))).toString(16)})}}</script>
     <!-- Blocking on purpose: the theme and the Text size step both decide how the
@@ -28,7 +28,7 @@
          app once at the default and reflow. The step list mirrors TEXT_SCALES in
          src/lib/settings.ts, which an inline script cannot import; anything else
          stored falls through to the unscaled default in globals.css. -->
-    <script>(function(){try{var t=localStorage.getItem('hundredfold-theme')||'dark';if(t==='system'){t=window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'}document.documentElement.setAttribute('data-theme',t);var s=JSON.parse(localStorage.getItem('hundredfold-settings')||'{}').textScale;if([0.9,1,1.1,1.25].indexOf(s)>=0){document.documentElement.style.setProperty('--text-scale',s)}if(JSON.parse(localStorage.getItem('hundredfold-settings')||'{}').transparency==='reduced'){document.documentElement.setAttribute('data-transparency','reduced')}}catch(e){}})()</script>
+    <script>(function(){try{var t=localStorage.getItem('hundredfold-theme')||'dark';if(t==='system'){t=window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'}document.documentElement.setAttribute('data-theme',t);var s=JSON.parse(localStorage.getItem('hundredfold-settings')||'{}').textScale;if([0.9,1,1.1,1.25].indexOf(s)>=0){document.documentElement.style.setProperty('--text-scale',s)}}catch(e){}})()</script>
   </head>
   <body>
     <div id="root"></div>

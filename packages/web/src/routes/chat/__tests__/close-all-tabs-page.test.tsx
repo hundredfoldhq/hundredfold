@@ -3,11 +3,10 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { WORKING_SET_STORAGE_KEY } from '../working-set'
 import { SPLIT_LAYOUT_STORAGE_KEY } from '../layout/split-layout-storage'
-import { MOBILE_TABS_STORAGE_KEY } from '../mobile-session-tabs-model'
-import { apiMocks, chatTabsMock, gateway, openChatBeside, pane, renderRoute, seededChatTabs, sessionIds } from './multi-pane-page-harness'
+import { apiMocks, chatTabsMock, gateway, openChatBeside, renderRoute, seededChatTabs, sessionIds } from './multi-pane-page-harness'
 
-/** The tabs the layout owns on desktop, and the phone's own strip, are separate stores; a close-all
- *  has to leave both empty, because that is what a reload reads them back from. */
+/** The tabs the layout owns, which the phone's strip reads too; a close-all has to leave the layout and its
+ *  working set empty, because that is what a reload reads them back from. */
 function seedWorkingSet(ids = sessionIds) {
   localStorage.setItem(WORKING_SET_STORAGE_KEY, JSON.stringify({ version: 1, sessionIds: ids, focusedId: ids[0], focusHistory: ids }))
 }
@@ -21,12 +20,6 @@ function stored(key: string): Record<string, unknown> {
 /** The panes still carrying a chat, and the composer pane that is the app's empty state. */
 const sessionPanes = () => document.querySelectorAll('[data-chat-pane-session]:not([data-chat-pane-session="new"])')
 const composerPane = () => document.querySelector('[data-chat-pane-session="new"]')
-
-/** The phone's strip store, which is written from the desktop too. */
-function storedMobileTabs(): string[] {
-  const raw = localStorage.getItem(MOBILE_TABS_STORAGE_KEY)
-  return raw ? (JSON.parse(raw) as { sessionIds: string[] }).sessionIds : []
-}
 
 /** The pane tree a reload restores: one group per entry, the `focused` one in front. */
 function seedLayout(groups: string[][], focused = 0) {
@@ -68,16 +61,11 @@ describe('closing every tab from the tab bar', () => {
     renderRoute()
 
     await waitFor(() => expect(document.querySelectorAll('[data-chat-pane-session]')).toHaveLength(4))
-    // Opening chats writes the phone's strip store from the desktop too, so there is something here
-    // to clear: a desktop close-all that skipped it would put tabs back on the next phone visit.
-    expect(storedMobileTabs().length).toBeGreaterThan(0)
-
     await pressCloseAll()
 
     await waitFor(() => expect(sessionPanes()).toHaveLength(0))
     expect(composerPane()).not.toBeNull()
     expect(screen.getByTestId('route-location').textContent).toBe('/')
-    expect(storedMobileTabs()).toEqual([])
     // What a reload hydrates from: no panes, nobody to reopen.
     expect(stored(SPLIT_LAYOUT_STORAGE_KEY).root).toBeNull()
     expect(stored(WORKING_SET_STORAGE_KEY).sessionIds).toEqual([])
@@ -101,27 +89,21 @@ describe('closing every tab from the tab bar', () => {
     expect(stored(SPLIT_LAYOUT_STORAGE_KEY).root).toBeNull()
   })
 
-  it('closes the phone strip as well, leaving the chat list and an empty stored tab list', async () => {
+  it('closes every tab from the phone strip, leaving the chat list and an empty stored layout', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 })
     Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 844 })
-    renderRoute('/')
-
-    const openFromList = async (id: string) => {
-      fireEvent.click(await screen.findByTestId(`list-row-${id}`))
-      await waitFor(() => expect(pane(id)).toBeDefined())
-    }
-    await openFromList('a')
-    fireEvent.click(screen.getAllByRole('button', { name: 'Back to chats' })[0])
-    await openFromList('c')
+    chatTabsMock.tabs = []
+    seedLayout([['a', 'c']])
+    renderRoute('/?session=a')
     await waitFor(() => expect(document.querySelector('[data-mobile-session-tabs]')).not.toBeNull())
-    expect(stored(MOBILE_TABS_STORAGE_KEY).sessionIds).toEqual(['a', 'c'])
 
     await pressCloseAll()
 
     await waitFor(() => expect(document.querySelector('[data-mobile-session-tabs]')).toBeNull())
-    expect(stored(MOBILE_TABS_STORAGE_KEY).sessionIds).toEqual([])
+    expect(stored(SPLIT_LAYOUT_STORAGE_KEY).root).toBeNull()
     // The phone's empty state is the chat list, not a thread with nothing in it.
-    expect(screen.getByTestId('route-location').textContent).toBe('/')
+    await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/'))
+    expect(screen.getByTestId('chat-sidebar')).toBeTruthy()
   })
 
   it('closes the beside-picker too, leaving one composer rather than two', async () => {
@@ -140,21 +122,13 @@ describe('closing every tab from the tab bar', () => {
     expect(document.querySelectorAll('[data-chat-pane-session="new"]')).toHaveLength(1)
   })
 
-  it('offers the close in the strip while only the phone strip is holding tabs', async () => {
+  it('offers the close in the phone strip while it holds only pages, and closes them', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 })
     Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 844 })
-    // No pane and no open-chats tab, but the strip is holding two chats the list does not carry:
-    // a phone reaches this by archiving its panes while the strip's tabs survive (the strip keeps
-    // archived chats' tabs deliberately). The strip is the only thing holding a tab, so its own
-    // button is the only way to close them — and it is there.
-    sessionIds.splice(0, sessionIds.length)
     chatTabsMock.tabs = []
-    localStorage.setItem(MOBILE_TABS_STORAGE_KEY, JSON.stringify({ version: 1, sessionIds: ['zz', 'yy'] }))
-    renderRoute('/')
-
-    fireEvent.click(await screen.findByText('Start empty chat'))
-    await waitFor(() => expect(document.querySelector('[data-mobile-session-tabs]')).not.toBeNull())
-    expect(document.querySelectorAll('[data-mobile-session-tab]')).toHaveLength(2)
+    seedLayout([['app:settings', 'todos:']])
+    renderRoute('/settings')
+    await waitFor(() => expect(document.querySelectorAll('[data-mobile-session-tab]')).toHaveLength(2))
 
     const closeAll = document.querySelector('[data-close-all-tabs]')
     expect(closeAll).not.toBeNull()
@@ -162,7 +136,7 @@ describe('closing every tab from the tab bar', () => {
 
     fireEvent.click(closeAll!)
     await waitFor(() => expect(document.querySelector('[data-mobile-session-tabs]')).toBeNull())
-    expect(stored(MOBILE_TABS_STORAGE_KEY).sessionIds).toEqual([])
+    expect(stored(SPLIT_LAYOUT_STORAGE_KEY).root).toBeNull()
   })
 
   it('carries the close once, in the focused pane\'s bar rather than in every pane', async () => {

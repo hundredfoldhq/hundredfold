@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
+import { keyboardOnTabStrip } from './strip-keyboard-focus'
 import type { MediaAttachment } from '@/lib/conversations'
 import { MediaPreview } from './media-preview'
 import { useOrg } from '@/hooks/use-employees'
@@ -63,15 +64,13 @@ interface ChatInputProps {
   onDroppedFilesConsumed?: () => void
   /** Incrementing counter that triggers textarea focus when changed */
   focusTrigger?: number
-  /** Optional Engine/Model/Effort selector row, rendered just above the input. */
+  /** A new chat's model chooser and fallback control, in the toolbar. An existing chat's are in its context inspector. */
   selectorSlot?: React.ReactNode
   /** Optional ambient status (e.g. background-activity StateLine), rendered in
    *  the toolbar's flexible middle so it never shifts layout. */
   statusSlot?: React.ReactNode
   /** Optional terminal-key control, rendered in the toolbar beside Send. */
   terminalActionsSlot?: React.ReactNode
-  /** Optional per-session status items (context meter), right after the model chip. */
-  sessionStatusSlot?: React.ReactNode
   /** Voice-mode control, beside Send. Absent unless the gateway has voice on. */
   voiceSlot?: React.ReactNode
 }
@@ -81,9 +80,10 @@ interface ChatInputProps {
 /**
  * Minimum widths that keep the model chip's icons (48px) and the waiting-on status (24px for the
  * dot and count, 40px, then 72px for the short label) visible in a narrow composer. A floor only
- * applies once the composer row has room for it. The parts of the row that never shrink (attach,
- * context ring, Send and the gaps) take 146px with phone-sized buttons and 148px on desktop, so
- * each threshold is 148px + the floors that would apply + 2px of slack: a busy row of any width
+ * applies once the composer row has room for it. The thresholds were sized when the parts of the
+ * row that never shrink were attach, a context ring, Send and the gaps (146px with phone-sized
+ * buttons, 148px on desktop): each is 148px + the floors that would apply + 2px of slack. The ring
+ * has since moved to the context inspector, which leaves more slack, not less: a busy row of any width
  * never overflows and never pushes Send out. Sized from the composer container, never the
  * viewport, because a chat-grid pane is phone-narrow on a wide screen. A row that also shows the
  * CLI keys or the voice control has less to spare, so it gets no floors (TOOLBAR_FLOORS is only
@@ -166,7 +166,6 @@ export function ChatInput({
   selectorSlot,
   statusSlot,
   terminalActionsSlot,
-  sessionStatusSlot,
   voiceSlot,
 }: ChatInputProps) {
   const { value, setValue, pendingSend } = useChatDraft(sessionId)
@@ -226,7 +225,8 @@ export function ChatInput({
     if (!isActive || !focusTrigger || focusTrigger <= handledFocusTriggerRef.current) return
     handledFocusTriggerRef.current = focusTrigger
     if (window.innerWidth < 768) return
-    const raf = requestAnimationFrame(() => textareaRef.current?.focus())
+    // A remounted composer replays its chat's last request; the keyboard walking a tab strip keeps the focus.
+    const raf = requestAnimationFrame(() => { if (!keyboardOnTabStrip(document.activeElement)) textareaRef.current?.focus() })
     return () => cancelAnimationFrame(raf)
   }, [focusTrigger, isActive])
   const mentionItemRefs = useRef<Map<number, HTMLButtonElement>>(new Map())
@@ -525,7 +525,7 @@ export function ChatInput({
       <div data-chat-composer-measure className="relative mx-auto w-full max-w-[var(--chat-measure)] px-3 lg:px-8">
       {/* Slash command autocomplete */}
       {showCommands && filteredCommands.length > 0 && (
-        <div className="absolute bottom-full left-3 right-3 lg:left-8 lg:right-8 mb-1 border-0 bg-[var(--bg-tertiary)] rounded-[var(--radius-lg)] shadow-[var(--shadow-overlay)] max-h-60 overflow-y-auto z-10">
+        <div className="absolute bottom-full left-3 right-3 lg:left-8 lg:right-8 mb-1 bg-overlay shadow-overlay rounded-[var(--radius-lg)] p-1 max-h-60 overflow-y-auto z-10">
           {filteredCommands.map((cmd, idx) => {
             const isHighlighted = idx === commandIndex
             return (
@@ -535,7 +535,7 @@ export function ChatInput({
                   if (isHighlighted && el) el.scrollIntoView({ block: 'nearest' })
                 }}
                 onClick={() => handleCommandSelect(cmd)}
-                className={`w-full text-left py-[var(--space-2)] px-[var(--space-3)] text-[length:var(--text-footnote)] ${isHighlighted ? 'bg-[var(--fill-secondary)]' : 'bg-transparent'} border-none cursor-pointer flex items-center gap-[var(--space-2)] text-[var(--text-primary)]`}
+                className={`w-full text-left rounded-[var(--radius-sm)] py-[var(--space-2)] px-[var(--space-3)] text-[length:var(--text-footnote)] ${isHighlighted ? 'bg-[var(--fill-secondary)]' : 'bg-transparent'} border-none cursor-pointer flex items-center gap-[var(--space-2)] text-[var(--text-primary)]`}
               >
                 <span className="font-[family-name:var(--font-mono)] font-[var(--weight-semibold)] text-[var(--accent)] text-[length:var(--text-footnote)]">/{cmd.name}</span>
                 <span className="text-[var(--text-tertiary)] text-[length:var(--text-caption1)]">{cmd.description}</span>
@@ -547,7 +547,7 @@ export function ChatInput({
 
       {/* Mention autocomplete */}
       {showMentions && filteredEmployees.length > 0 && (
-        <div className="absolute bottom-full left-3 right-3 lg:left-8 lg:right-8 mb-1 border-0 bg-[var(--bg-tertiary)] rounded-[var(--radius-lg)] shadow-[var(--shadow-overlay)] max-h-40 overflow-y-auto z-10">
+        <div className="absolute bottom-full left-3 right-3 lg:left-8 lg:right-8 mb-1 bg-overlay shadow-overlay rounded-[var(--radius-lg)] p-1 max-h-40 overflow-y-auto z-10">
           {filteredEmployees.slice(0, 8).map((emp, idx) => {
             const isHighlighted = idx === mentionIndex
             return (
@@ -559,7 +559,7 @@ export function ChatInput({
                   if (isHighlighted && el) el.scrollIntoView({ block: 'nearest' })
                 }}
                 onClick={() => handleMentionSelect(emp.name)}
-                className={`w-full text-left py-[var(--space-2)] px-[var(--space-3)] text-[length:var(--text-footnote)] ${isHighlighted ? 'bg-[var(--fill-secondary)]' : 'bg-transparent'} border-none cursor-pointer flex items-center gap-[var(--space-2)] text-[var(--text-primary)]`}
+                className={`w-full text-left rounded-[var(--radius-sm)] py-[var(--space-2)] px-[var(--space-3)] text-[length:var(--text-footnote)] ${isHighlighted ? 'bg-[var(--fill-secondary)]' : 'bg-transparent'} border-none cursor-pointer flex items-center gap-[var(--space-2)] text-[var(--text-primary)]`}
               >
                 <EmployeeAvatar name={emp.name} size={20} />
                 <div className="flex-1 min-w-0">
@@ -568,7 +568,7 @@ export function ChatInput({
                     <span className="font-[family-name:var(--font-mono)] text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">@{emp.name}</span>
                   </div>
                   {emp.department && (
-                    <div className="text-[length:var(--text-caption2)] text-[var(--text-quaternary)] flex gap-[var(--space-2)] mt-px">
+                    <div className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)] flex gap-[var(--space-2)] mt-0.5">
                       <span>{emp.department}</span>
                       {emp.engine && (
                         <span className="text-[var(--accent)] font-[var(--weight-medium)]">{emp.engine}</span>
@@ -611,6 +611,7 @@ export function ChatInput({
         {loading && (
           <div className="flex items-center gap-[var(--space-2)] px-1 pb-[var(--space-2)]" role="group" aria-label="Delivery for the next message">
             <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">Next message:</span>
+            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--surface)] p-0.5">
             {(['queue', 'now'] as const).map((mode) => (
               <button
                 key={mode}
@@ -618,11 +619,12 @@ export function ChatInput({
                 aria-pressed={sendDelivery === mode}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={() => setSendDelivery(mode)}
-                className={`h-7 shrink-0 cursor-pointer rounded-full border-none px-[var(--space-3)] text-[length:var(--text-caption1)] transition-colors ${sendDelivery === mode ? 'bg-[var(--accent)] text-[var(--accent-contrast)]' : 'bg-[var(--fill-tertiary)] text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)]'}`}
+                className={`h-11 md:h-7 shrink-0 cursor-pointer rounded-full border-none px-[var(--space-3)] text-[length:var(--text-caption1)] transition-colors ${sendDelivery === mode ? 'bg-[var(--fill-primary)] font-[var(--weight-medium)] text-[var(--text-primary)]' : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]'}`}
               >
                 {mode === 'queue' ? 'Queue' : 'Send now'}
               </button>
             ))}
+            </span>
             <span className="hidden text-[length:var(--text-caption2)] text-[var(--text-quaternary)] sm:inline">Alt+Enter flips</span>
           </div>
         )}
@@ -666,7 +668,7 @@ export function ChatInput({
             title="Attach file"
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => fileInputRef.current?.click()}
-            className="w-[40px] h-[40px] md:w-[36px] md:h-[36px] shrink-0 rounded-full flex items-center justify-center bg-transparent border-none cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] transition-colors"
+            className="size-11 md:size-9 shrink-0 rounded-full flex items-center justify-center bg-transparent border-none cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] transition-colors"
           >
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 5v14M5 12h14" />
@@ -685,15 +687,6 @@ export function ChatInput({
               onPointerDown={(e) => e.stopPropagation()}
             >
               {selectorSlot}
-            </div>
-          )}
-
-          {/* display: contents, so the wrapper has no box of its own (the slot's
-              own root collapses when it has nothing to show, and no gap is left);
-              React's pointer events still bubble through it. */}
-          {sessionStatusSlot && (
-            <div className="contents" onPointerDown={(e) => e.stopPropagation()}>
-              {sessionStatusSlot}
             </div>
           )}
 
@@ -756,13 +749,13 @@ export function ChatInput({
                 aria-label={SEND_BUTTON_LABEL[mode]}
                 title={SEND_BUTTON_HINT[mode]}
                 data-send-mode={mode}
-                className={`relative w-[40px] h-[40px] md:w-[38px] md:h-[38px] rounded-full border-none flex items-center justify-center shrink-0 transition-[background-color,color,opacity,box-shadow] duration-200 ease-in-out ${
+                className={`relative size-11 md:size-[38px] rounded-full border-none flex items-center justify-center shrink-0 transition-[background-color,color,opacity,box-shadow] duration-200 ease-in-out ${
                   mode === 'stop'
-                    ? 'bg-[var(--system-red)] text-white cursor-pointer'
+                    ? 'bg-[var(--danger)] text-[var(--danger-foreground)] cursor-pointer'
                     : mode === 'interrupt'
-                      ? 'bg-[color-mix(in_srgb,var(--system-red)_16%,transparent)] text-[var(--system-red)] shadow-[inset_0_0_0_1.5px_var(--system-red)] cursor-pointer'
+                      ? 'bg-[var(--danger-soft)] text-[var(--system-red)] shadow-[inset_0_0_0_1.5px_var(--system-red)] cursor-pointer'
                       : mode === 'queue'
-                        ? 'bg-[var(--accent-fill)] text-[var(--accent)] shadow-[inset_0_0_0_1.5px_var(--accent)] cursor-pointer'
+                        ? 'bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)] shadow-[inset_0_0_0_1.5px_var(--accent)] cursor-pointer'
                         : mode === 'send'
                           ? 'bg-[var(--accent)] text-[var(--accent-contrast)] cursor-pointer'
                           : 'bg-[var(--fill-tertiary)] text-[var(--text-quaternary)] cursor-default'
@@ -789,7 +782,7 @@ export function ChatInput({
                 <span {...glyph('interrupt', ['interrupt'])}>
                   <span className="relative flex">
                     <Send size={22} />
-                    <span className="absolute -bottom-1 -right-1.5 flex h-[14px] w-[14px] items-center justify-center rounded-full bg-[var(--system-red)] text-white">
+                    <span className="absolute -bottom-1 -right-1.5 flex h-[14px] w-[14px] items-center justify-center rounded-full bg-[var(--danger)] text-[var(--danger-foreground)]">
                       <X size={11} />
                     </span>
                   </span>
