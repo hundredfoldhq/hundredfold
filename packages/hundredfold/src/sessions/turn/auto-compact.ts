@@ -1,4 +1,5 @@
 import { opencodeMode } from "../../engines/opencode-server.js";
+import { isConversationOnAnotherAccount } from "../../shared/process-start.js";
 import { logger } from "../../shared/logger.js";
 import { detectRateLimit } from "../../shared/rateLimit.js";
 import { isRawEngineCommand } from "../../shared/skill-commands.js";
@@ -398,6 +399,17 @@ function logSkip(run: TurnRun, skip: AutoCompactSkip): void {
   }
 }
 
+/**
+ * The refusal, when the engine would not resume the conversation at all because
+ * it belongs to another account than the one the session signs in as now.
+ * "Runs on the full context" would not be true then: the turn starts a fresh
+ * conversation, and says so itself, without asking for the same refusal again.
+ */
+function refusedResume(verdict: Verdict, result: EngineResult, compactPlan: TurnPlan): string | undefined {
+  if (verdict.outcome !== "failed" || !result.error) return undefined;
+  return isConversationOnAnotherAccount(result.error, compactPlan.resumeSessionId) ? result.error : undefined;
+}
+
 async function compactThenRun(pending: Pending): Promise<PreTurnCompaction> {
   const { run, decision } = pending;
   const { input, plan } = run;
@@ -425,6 +437,8 @@ async function compactThenRun(pending: Pending): Promise<PreTurnCompaction> {
   const verdict = judge(run, attempt.result);
   logAutoCompaction(pending, verdict.outcome, attempt.result);
   if (verdict.outcome === "preempted") return { kind: "preempted" };
+  const refused = refusedResume(verdict, attempt.result, compactPlan);
+  if (refused) return { kind: "run", plan: { ...plan, resumeRefused: refused } };
   if (verdict.outcome !== "compacted") {
     await run.surface.notice(autoCompactFailedNotice(verdict.reason, decision.trigger));
     return { kind: "run", plan };
