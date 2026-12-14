@@ -129,7 +129,7 @@ function RouteMenu({
             }`}
           >
             <span className="flex items-center gap-2">
-              <StatusCircle status={target.status} size={18} />
+              <StatusCircle status={target.status} size={18} decorative />
               {STATUS_LABEL[target.status]}
             </span>
             {target.reason && (
@@ -350,7 +350,7 @@ export function NeedsYouView({
         <div
           role="status"
           data-testid="needs-callout"
-          className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-[var(--radius-lg)] glass-overlay px-4 py-2.5 text-[length:var(--text-footnote)] text-[var(--text-primary)]"
+          className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-[var(--radius-lg)] bg-overlay px-4 py-2.5 shadow-overlay text-[length:var(--text-footnote)] text-[var(--text-primary)]"
         >
           {callout}
         </div>

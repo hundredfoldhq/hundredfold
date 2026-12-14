@@ -122,7 +122,7 @@ export function ChipCluster({
       className="mt-3 flex min-h-7 flex-wrap gap-2 max-[700px]:min-h-[34px] max-[700px]:flex-nowrap max-[700px]:overflow-x-auto"
     >
       <Chip mobile={mobile} label="Status" testId="chip-status" onOpen={opener("status")}>
-        <StatusCircle status={item.status} size={16} />
+        <StatusCircle status={item.status} size={16} decorative />
         {STATUS_LABEL[item.status]}
         {reviewFor && <ReviewForChip employee={reviewFor} byName={byName} />}
         {working && <ElapsedChip working={working} waiting={waiting} />}

@@ -7,7 +7,7 @@ import { ChevronDown } from "@/components/ui/icon"
  * their picker is open. */
 
 export function RailKicker({ children, later }: { children: React.ReactNode; later?: boolean }) {
-  return <div className={`mb-1 text-[13px] font-semibold text-[var(--text-tertiary)] ${later ? "mt-8" : ""}`}>{children}</div>
+  return <div className={`mb-1 text-[length:var(--text-footnote)] font-semibold text-[var(--text-tertiary)] ${later ? "mt-6 border-t border-[var(--separator)] pt-4" : ""}`}>{children}</div>
 }
 
 /** One rail row. Interactive rows are buttons (tabbable, Enter/Space opens);
@@ -21,7 +21,7 @@ export const RailRow = forwardRef<HTMLButtonElement, {
   testId?: string
   label?: string
 }>(function RailRow({ children, quiet, onOpen, open, testId, label }, ref) {
-  const base = "relative -mx-2.5 flex min-h-[34px] items-center gap-[9px] rounded-[9px] px-2.5 text-[13.5px] font-medium"
+  const base = "relative -mx-2 flex min-h-[34px] items-center gap-2 rounded-[var(--radius-sm)] px-2 text-[length:var(--text-subheadline)] font-medium"
   const ink = quiet ? "text-[var(--text-secondary)]" : "text-[var(--text-primary)]"
   if (!onOpen) {
     return (

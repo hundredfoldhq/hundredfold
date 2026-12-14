@@ -118,8 +118,10 @@ It only reports: a line per capture on the console and `axe.json` in the
 out-dir (rule, impact, node count and the first selectors). Violations never
 fail the run. "To review" counts are axe's incomplete results, which includes
 text on gradients and translucent surfaces that it cannot resolve; the contrast
-unit test in `packages/web/src/routes/__tests__/glass-identity.test.ts` covers
-those.
+unit test in `packages/web/src/routes/__tests__/hero-theme.test.ts` covers
+those. The same line says when the document itself scrolls (`HSCROLL`,
+`VSCROLL`, also in `axe.json`), which no screen should: regions scroll inside
+themselves.
 
 Captures run with reduced motion, so a sheet compares states rather than
 frames of a transition.

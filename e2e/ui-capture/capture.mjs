@@ -8,7 +8,7 @@
 // form values), since these images go on public PRs.
 //
 // Each capture also gets an axe accessibility pass. It only reports: the
-// summary goes to the console and to <out-dir>/axe.json, with how far the
+// summary goes to the console and to <out-dir>/axe.json, with whether the
 // document itself scrolls, and neither ever fails the run.
 import fs from 'node:fs'
 import os from 'node:os'
@@ -65,15 +65,14 @@ async function audit(page, label) {
   try {
     const { violations, incomplete } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
     const summary = (list) => list.map((rule) => ({ id: rule.id, impact: rule.impact, nodes: rule.nodes.length, targets: rule.nodes.slice(0, 3).map((node) => node.target.join(' ')), detail: rule.nodes.slice(0, 6).map((node) => `${node.html.slice(0, 220)} :: ${(node.failureSummary || '').replace(/\s+/g, ' ').slice(0, 220)}`) }))
-    // The document never scrolls (regions scroll inside themselves): any overflow of the root is reported.
-    const docScroll = await page.evaluate(() => {
+    // The document itself never scrolls (the Hero contract): regions scroll inside themselves.
+    const scroll = await page.evaluate(() => {
       const root = document.scrollingElement ?? document.documentElement
-      return { x: root.scrollWidth - root.clientWidth, y: root.scrollHeight - root.clientHeight }
+      return [root.scrollWidth > root.clientWidth ? 'HSCROLL' : null, root.scrollHeight > root.clientHeight ? 'VSCROLL' : null].filter(Boolean)
     })
-    axeReport.push({ label, violations: summary(violations), incomplete: summary(incomplete), docScroll })
+    axeReport.push({ label, violations: summary(violations), incomplete: summary(incomplete), scroll })
     const found = violations.map((rule) => `${rule.id} x${rule.nodes.length}`).join(', ')
-    const scrolls = docScroll.x > 0 || docScroll.y > 0 ? `, document scrolls ${docScroll.x}x${docScroll.y}px` : ''
-    console.log(`  axe ${label}: ${violations.length} violation${violations.length === 1 ? '' : 's'}${found ? ` (${found})` : ''}, ${incomplete.length} to review${scrolls}`)
+    console.log(`  axe ${label}: ${violations.length} violation${violations.length === 1 ? '' : 's'}${found ? ` (${found})` : ''}, ${incomplete.length} to review${scroll.length ? `, document scrolls (${scroll.join(', ')})` : ''}`)
   } catch (err) {
     console.log(`  axe ${label}: audit failed: ${String(err.message).split('\n')[0]}`)
   }

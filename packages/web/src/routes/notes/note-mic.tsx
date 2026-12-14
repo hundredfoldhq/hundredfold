@@ -91,7 +91,7 @@ export function NoteMic({ onTranscript }: { onTranscript: (text: string) => void
             "pointer-events-auto flex h-[52px] items-center justify-center rounded-full border-0 touch-none select-none transition-[width,scale,background-color,color,opacity] duration-150 [transition-timing-function:var(--ease-snappy)] active:scale-[0.96]",
             recording
               ? "w-[136px] gap-2.5 bg-[var(--system-red)] px-[18px] text-[var(--bg-secondary)] shadow-[var(--shadow-overlay)]"
-              : "glass-tint size-[52px] text-[var(--text-primary)]",
+              : "size-[52px] bg-overlay text-[var(--text-primary)] shadow-overlay",
             stt.state === "transcribing" && "cursor-wait",
           )}
         >
@@ -115,7 +115,7 @@ export function NoteMic({ onTranscript }: { onTranscript: (text: string) => void
           )}
         </button>
         {stt.error && (
-          <div className="pointer-events-auto absolute bottom-[calc(100%+10px)] left-1/2 w-max max-w-[min(320px,calc(100vw-32px))] -translate-x-1/2 rounded-[var(--radius-lg)] glass-tint px-3 py-2 text-pretty text-center text-[length:var(--text-footnote)] text-[var(--system-red)]">
+          <div className="pointer-events-auto absolute bottom-[calc(100%+10px)] left-1/2 w-max max-w-[min(320px,calc(100vw-32px))] -translate-x-1/2 rounded-[var(--radius-lg)] bg-overlay px-3 py-2 shadow-overlay text-pretty text-center text-[length:var(--text-footnote)] text-[var(--system-red)]">
             {stt.error}
             <button type="button" onClick={stt.dismissError} className="ml-2 min-h-10 font-[var(--weight-semibold)] text-[var(--text-primary)]">Dismiss</button>
           </div>

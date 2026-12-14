@@ -1,5 +1,5 @@
 import type { LayoutGroup } from './split-layout'
-import { isNewChatTabId, isTodosTabId } from './core-tab-ids'
+import { isNewChatTabId, isTodoBoardTabId, isTodosTabId } from './core-tab-ids'
 import { isAppTabId } from '@/components/shell/tabs/registry'
 
 /**
@@ -7,10 +7,10 @@ import { isAppTabId } from '@/components/shell/tabs/registry'
  * (pinned-tabs.ts) so split-layout.ts can use them without importing what imports it.
  */
 
-/** A tab that belongs to no chat: the Todos board, an app page, or any pinned tab. None is a chat's to
- * take along when the chat closes. */
+/** A tab that belongs to no chat: the Todos board, a Todo's sub-board, an app page, or any pinned tab. None is a
+ * chat's to take along when the chat closes. */
 export function isStandaloneTab(pinned: readonly string[], tabId: string): boolean {
-  return isTodosTabId(tabId) || isAppTabId(tabId) || pinned.includes(tabId)
+  return isTodosTabId(tabId) || isTodoBoardTabId(tabId) || isAppTabId(tabId) || pinned.includes(tabId)
 }
 
 /** `tabs` with the app pages first (plan D9), then the pinned ones, each run in its existing order.

@@ -97,7 +97,7 @@ function useStatusAction(
 }
 
 function StatusDisc({ child, onStatus }: { child: WorkItemTreeNodeWire; onStatus: { run: () => void; label: string } | undefined }) {
-  const disc = <StateCircle keyOf={stateKeyOf(child.status)} size={16} />
+  const disc = <StateCircle keyOf={stateKeyOf(child.status)} size={16} decorative />
   if (!onStatus) return <span className="mr-[5px] flex-none" title={STATUS_LABEL[child.status]}>{disc}</span>
   return (
     <button
@@ -148,7 +148,7 @@ function StatusPicker({ child, onClose, onChildStatus }: PickerProps) {
   return (
     <PickerPopover label={`Status of ${child.id}`} onClose={onClose} testId={`subtask-status-picker-${child.id}`}>
       <PickerRow
-        glyph={<StatusCircle status={child.status} size={18} />}
+        glyph={<StatusCircle status={child.status} size={18} decorative />}
         label={STATUS_LABEL[child.status]}
         checked
         onSelect={onClose}
@@ -158,7 +158,7 @@ function StatusPicker({ child, onClose, onChildStatus }: PickerProps) {
         .map((target) => (
           <PickerRow
             key={target.status}
-            glyph={<StatusCircle status={target.status} size={18} />}
+            glyph={<StatusCircle status={target.status} size={18} decorative />}
             label={STATUS_LABEL[target.status]}
             disabled={target.gated}
             reason={target.reason}
@@ -201,7 +201,7 @@ export function PendingSubTaskRow({ title }: { title: string }) {
   return (
     <div data-testid="subtask-pending-row" className={`${ROW} opacity-60 motion-safe:animate-capture-step-in`}>
       <span className="mr-[5px] flex-none">
-        <StateCircle keyOf={stateKeyOf("backlog")} size={16} />
+        <StateCircle keyOf={stateKeyOf("backlog")} size={16} decorative />
       </span>
       <span className="min-w-0 flex-1 truncate font-medium text-[var(--text-primary)]">{title}</span>
     </div>

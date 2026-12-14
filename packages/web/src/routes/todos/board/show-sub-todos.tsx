@@ -50,7 +50,7 @@ export function ShowSubTodosToggle({ on, onChange, compact = false }: { on: bool
         "focus-outline flex flex-none items-center gap-2 font-medium outline-none transition-colors",
         compact ? "h-[30px] rounded-[15px] px-3 text-[13px]" : "h-10 rounded-[20px] px-2.5 text-[length:var(--text-footnote)]",
         on
-          ? "bg-[var(--accent-fill)] text-[var(--accent)]"
+          ? "bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)]"
           : "bg-[var(--fill-tertiary)] text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)]",
       )}
     >
