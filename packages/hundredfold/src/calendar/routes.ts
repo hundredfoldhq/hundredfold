@@ -7,6 +7,8 @@ import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { BLOCK_ROUTES } from "./block-routes.js";
 import { BUSY_ROUTES } from "./busy-routes.js";
 import { entryTimeZone, resolveCalendarOwner, type CalendarCaller } from "./caller.js";
+import type { GoogleAuth } from "./google/oauth.js";
+import { googleFinish, googleStart, googleStatus, type GoogleCall } from "./google/routes.js";
 import { PLAN_ROUTES } from "./plan-routes.js";
 import { calendarView, readRange } from "./range.js";
 import type { CalendarRepair } from "./repair-service.js";
@@ -36,6 +38,8 @@ export interface CalendarApiDeps {
   announce(item: WorkItem): void;
   /** The gateway's repair service, which keeps each calendar placed. */
   repair(): CalendarRepair;
+  /** The gateway's Google connections. */
+  google(): GoogleAuth;
 }
 
 export function refuseCalendarDisabled(res: ServerResponse): void {
@@ -167,12 +171,34 @@ async function patchSchedule(r: CalendarRequest): Promise<void> {
   json(r.res, scheduleView(db, written.item));
 }
 
+/** The Google routes' view of a request (google/routes.ts), or undefined once the caller is refused. */
+function googleCall(r: CalendarRequest): GoogleCall | undefined {
+  const caller = r.deps.caller();
+  return caller && { res: r.res, caller, auth: r.deps.google(), db: initDb() };
+}
+
+async function readGoogleStatus(r: CalendarRequest): Promise<void> {
+  const call = googleCall(r);
+  if (call) await googleStatus(call, r.route.url.searchParams.get("owner") ?? undefined);
+}
+
+function postGoogle(handle: (call: GoogleCall, body: Record<string, unknown>) => void | Promise<void>) {
+  return async (r: CalendarRequest): Promise<void> => {
+    const call = googleCall(r);
+    const body = call && await readCalendarBody(r.req, r.res);
+    if (call && body) await handle(call, body);
+  };
+}
+
 const ROUTES: readonly CalendarRoute[] = [
   { method: "GET", pattern: "/api/calendar", run: readCalendar },
   { method: "GET", pattern: "/api/calendar/settings", run: readSettings },
   { method: "PATCH", pattern: "/api/calendar/settings", run: writeSettings },
   { method: "GET", pattern: "/api/work-items/:id/schedule", run: readSchedule },
   { method: "PATCH", pattern: "/api/work-items/:id/schedule", run: patchSchedule },
+  { method: "GET", pattern: "/api/calendar/google/status", run: readGoogleStatus },
+  { method: "POST", pattern: "/api/calendar/google/start", run: postGoogle(googleStart) },
+  { method: "POST", pattern: "/api/calendar/google/finish", run: postGoogle(googleFinish) },
   ...BUSY_ROUTES,
   ...BLOCK_ROUTES,
   ...PLAN_ROUTES,

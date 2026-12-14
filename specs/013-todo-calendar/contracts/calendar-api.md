@@ -138,6 +138,13 @@ moved, removed}`. A block's version is its own; the others count the changes rec
 | `DELETE /api/calendar/events/:calendarId/:eventId/todo` | | unlink |
 | `PATCH /api/calendar/events/:calendarId/:eventId` | `{ignored: boolean}` | FR-069 |
 
+`status`, `start` and `finish` are for a person: a session is refused `403 calendar_owner_forbidden`, so no
+agent can point a calendar at an account of its choosing. `start` with no client set up is
+`409 google_client_not_configured`. The redirect is
+`http://127.0.0.1:<gateway port>/api/calendar/google/callback`; nothing serves that path, and only the
+address left in the browser matters. `status` is `null` and `account` absent when not connected, and
+`calendars[]` (`id, name, primary, owned`) is absent when Google cannot be asked.
+
 Operator only: `PUT /api/config` keys `calendar.google.clientId` and
 `calendar.google.clientSecret` (the secret is redacted on `GET /api/config`).
 

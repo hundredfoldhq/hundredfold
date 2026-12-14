@@ -17,6 +17,7 @@ import { WORK_ITEM_QUIET_WATCH_DDL, WORK_ITEM_QUIET_WATCH_TABLE_DDL } from "./qu
 import { ACCOUNT_TABLES } from "../accounts/schema.js";
 import { WORK_ITEM_RECOVERY_TABLES } from "./recovery.js";
 import { clearAutoKeptOnce, WORK_ITEM_KEPT_DDL } from "./kept.js";
+import { GOOGLE_TABLES, googleRowsAreSound } from "../calendar/google/schema.js";
 import { CALENDAR_TABLES, calendarRowsAreSound } from "../calendar/schema.js";
 import { PLACEMENT_TABLES, placementRowsAreSound } from "../calendar/placement-schema.js";
 import { migrateRetiredWorkItemData } from "./retired-approvals.js";
@@ -533,6 +534,7 @@ const REQUIRED_TABLE_SQL = new Map<string, string>([
   ["department_archives", DEPARTMENT_ARCHIVES_TABLE_DDL],
   ...ACCOUNT_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
   ...CALENDAR_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
+  ...GOOGLE_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
   ...PLACEMENT_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
 ]);
 
@@ -569,6 +571,7 @@ const V2_ADDITIVE_TABLES: ReadonlyArray<{ name: string; ddl: string }> = [
   WORK_ITEM_RECOVERY_TABLES,
   ACCOUNT_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
   CALENDAR_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
+  GOOGLE_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
   PLACEMENT_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
 );
 /**
@@ -817,7 +820,7 @@ export function verifyCurrentWorkItemSchema(db: DatabaseType): void {
   if (!workItemDispatchRowsAreSound(db, (id) => byId.has(id))) refusal();
   if (!workItemCreateReceiptRowsAreSound(db, (id) => byId.has(id))) refusal();
   if (!workItemAutoStartRowsAreSound(db, (id) => byId.has(id))) refusal();
-  if (!calendarRowsAreSound(db) || !placementRowsAreSound(db)) refusal();
+  if (!calendarRowsAreSound(db) || !googleRowsAreSound(db) || !placementRowsAreSound(db)) refusal();
 }
 
 /** Corruption or an I/O failure — never a schema shape. Other SQLite errors

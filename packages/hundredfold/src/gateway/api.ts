@@ -395,6 +395,7 @@ import { handleBoardWalkApi } from "./board-walk-api.js";
 import { entryTimeZone, type CalendarCaller } from "../calendar/caller.js";
 import { handleCalendarApi, type CalendarApiDeps } from "../calendar/routes.js";
 import { CalendarRepair } from "../calendar/repair-service.js";
+import { GoogleAuth } from "../calendar/google/oauth.js";
 import { readScheduleFields, scheduleOwnerOf } from "../calendar/todo-schedule.js";
 import { handleBoardHooksApi } from "./board-hooks-api.js";
 import { opencodeDiscoveryEnv } from "../engines/opencode-launch.js";
@@ -444,6 +445,8 @@ export interface ApiContext {
   emit: GatewayEmit;
   /** Keeps each calendar placed; made at boot, or by the first calendar request. */
   calendarRepair?: CalendarRepair;
+  /** Google Calendar connections; made on first use, so one holds every connection being made. */
+  googleAuth?: GoogleAuth;
   /** Whether voice mode was set up at boot (the voice runtime exists); absent where voice is not wired. */
   voiceRunning?: () => boolean;
   /** Hang up a session's voice call after its goodbye (`end_voice_call`); absent where voice is not wired. */
@@ -642,6 +645,9 @@ function calendarDeps(req: HttpRequest, res: ServerResponse, context: ApiContext
     refuseDetached: (todoId) => !!caller && refuseDetachedCaller(res, caller, todoId),
     announce: (item) => void persistTodoMutationActivity(req, context, item, "metadata-updated"),
     repair: () => (context.calendarRepair ??= new CalendarRepair({ config: () => context.getConfig() })),
+    google: () => (context.googleAuth ??= new GoogleAuth({
+      db: initDb, home: context.hundredfoldHome ?? HUNDREDFOLD_HOME, config: () => context.getConfig(),
+    })),
   };
 }
 
