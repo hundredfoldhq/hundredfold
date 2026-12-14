@@ -9,7 +9,7 @@ import { useMessageTts, stopMessageTts } from './use-message-tts'
 import { ChatBlockInline } from './chat-blocks'
 import { blockFallbackContent, isActiveDelegationStatus, type LiveBlockArrival } from '@/lib/blocks'
 import { isToolDone, ToolGroup, type OpenSubagentCard } from './tool-group'
-import { exchangeHalves, isToolNamed, pairExchanges, type Exchange } from './exchange'
+import { exchangeHalves, exchangeKey, isToolNamed, pairExchanges, saidByBlock, type Exchange } from './exchange'
 import { ExchangeCard } from './exchange-card'
 import { FallbackHopCard, parseFallbackHop } from './fallback-hop'
 import { FoldRegion } from './fold-region'
@@ -66,19 +66,14 @@ export type MessageItem =
   | { kind: 'exchange'; exchange: Exchange; msg: Message; index: number }
   | { kind: 'todo-burst'; msgs: Message[]; startIndex: number; endIndex: number }
 
-// A completed send or spawn is drawn by its exchange card, not buried in the tool pile.
-function isDispatchToolCall(msg: Message): boolean {
-  return isToolNamed(msg, 'send_to_session')
-}
-
-/** A tool call that joins the run of calls it sits in (a send to another session stands apart). */
-function isGroupableToolCall(msg: Message): boolean {
-  return msg.role === 'assistant' && Boolean(msg.toolCall) && !isDispatchToolCall(msg)
+/** A block an exchange card draws in its own way. */
+function isCardBlock(block: NonNullable<Message['blocks']>[number]): boolean {
+  return block.type === 'delegation' || block.type === 'dispatch'
 }
 
 /** A row without the blocks its exchange cards draw, or null when nothing else is in it. */
-function withoutBlocks(msg: Message, drawn: ReadonlySet<string>): Message | null {
-  const blocks = (msg.blocks ?? []).filter((block) => !drawn.has(block.id))
+function withoutCardBlocks(msg: Message): Message | null {
+  const blocks = (msg.blocks ?? []).filter((block) => !isCardBlock(block))
   if (blocks.length > 0 || msg.media?.length) return { ...msg, blocks }
   const content = msg.content.trim()
   const fallback = (msg.blocks ?? []).some((block) => [blockFallbackContent(block), block.title, block.summary]
@@ -200,9 +195,7 @@ function groupTodoCreationBursts(items: MessageItem[]): MessageItem[] {
 export function groupMessages(messages: Message[]): MessageItem[] {
   const items: MessageItem[] = []
   const suppressedToolIds = suppressedActivityToolIds(messages)
-  const hasDelegationBlock = messages.some((message) =>
-    message.blocks?.some((block) => block.type === 'delegation'),
-  )
+  const isSaid = saidByBlock(messages)
   // What passed between this chat and others: each row that is one side of an exchange, and the
   // exchange drawn at the row of its later side. The earlier side's row is not drawn.
   const halves = exchangeHalves(messages)
@@ -212,28 +205,19 @@ export function groupMessages(messages: Message[]): MessageItem[] {
   let i = 0
   while (i < messages.length) {
     const here = halvesAt.get(i)
-    if (here) {
+    const carded = messages[i].blocks?.some(isCardBlock)
+    if (here || carded) {
       const msg = messages[i]
-      const drawn = new Set(here.flatMap((half) => half.blockId ? [half.blockId] : []))
-      const rest = drawn.size > 0 ? withoutBlocks(msg, drawn) : null
+      const rest = carded ? withoutCardBlocks(msg) : null
       if (rest) items.push({ kind: 'message', msg: rest, index: i })
-      for (const half of here) {
+      for (const half of here ?? []) {
         const exchange = exchanges.get(half.key)
         if (exchange) items.push({ kind: 'exchange', exchange, msg, index: i })
       }
       i++
       continue
     }
-    if (hasDelegationBlock && messages[i].role === 'assistant' && isToolNamed(messages[i], 'delegate_task')) {
-      i++
-      continue
-    }
-    // A send with no half is one the gateway's `dispatch` block already draws.
-    if (messages[i].role === 'assistant' && isDispatchToolCall(messages[i])) {
-      i++
-      continue
-    }
-    if (isBlankThinkingRow(messages[i])) {
+    if (isSaid(messages[i]) || isBlankThinkingRow(messages[i])) {
       i++
       continue
     }
@@ -247,11 +231,11 @@ export function groupMessages(messages: Message[]): MessageItem[] {
           i++
           continue
         }
-        if (!isGroupableToolCall(messages[i]) || halvesAt.has(i)) break
-        const suppressedByReceipt = Boolean(messages[i].id && suppressedToolIds.has(messages[i].id as string))
-        if ((!hasDelegationBlock || !isToolNamed(messages[i], 'delegate_task')) && !suppressedByReceipt) {
-          toolMsgs.push(messages[i])
-        }
+        const msg = messages[i]
+        // A send its block draws ends the run, as the card does.
+        if (msg.role !== 'assistant' || !msg.toolCall || halvesAt.has(i) || (isSaid(msg) && isToolNamed(msg, 'send_to_session'))) break
+        const suppressedByReceipt = Boolean(msg.id && suppressedToolIds.has(msg.id))
+        if (!isSaid(msg) && !suppressedByReceipt) toolMsgs.push(msg)
         i++
       }
       if (toolMsgs.length > 0) items.push({ kind: 'tool-group', msgs: toolMsgs, startIndex: start })
@@ -291,6 +275,20 @@ function itemHasActiveDelegation(item: MessageItem): boolean {
   return rows.some((message) => message.blocks?.some((block) =>
     block.payload.kind === 'native-agents' && isActiveDelegationStatus(block.status),
   ))
+}
+
+/** For each row, the drawn row before it: one an exchange card moved away is not what the next follows. */
+export function previousDrawnRows(items: MessageItem[], length: number): number[] {
+  const drawn = new Set<number>()
+  for (const item of items) {
+    for (let row = itemFirstRawIndex(item); row <= itemLastRawIndex(item); row++) drawn.add(row)
+  }
+  let last = -1
+  return Array.from({ length }, (_, row) => {
+    const previous = last
+    if (drawn.has(row)) last = row
+    return previous
+  })
 }
 
 export function buildFoldSummary(run: MessageItem[], messages: Message[], answerIndex: number): FoldSummaryData {
@@ -537,15 +535,16 @@ export interface RowMeta {
   isFinalAnswer: boolean
 }
 
-export function buildRowMeta(messages: Message[], pendingTurnId: string | null): RowMeta[] {
+export function buildRowMeta(messages: Message[], pendingTurnId: string | null, previousRows?: readonly number[]): RowMeta[] {
   const answers = finalAnswerIndices(messages)
   const turnIds = turnIdByIndex(messages)
   const openTurns = openTurnIds(messages, turnIds, answers)
   let lastUserText = ''
   return messages.map((msg, i) => {
+    const previous = previousRows?.[i] ?? i - 1
     const meta: RowMeta = {
-      showTimestamp: shouldShowTimestamp(messages, i),
-      prevRole: i > 0 ? messages[i - 1].role : null,
+      showTimestamp: shouldShowTimestamp(messages, i, previous),
+      prevRole: messages[previous]?.role ?? null,
       prevUserText: lastUserText,
       isFinalAnswer: answers[i] === i && (msg.meta?.assistantPhase === 'final'
         || (turnIds[i] !== pendingTurnId && !openTurns.has(turnIds[i]))),
@@ -1054,7 +1053,8 @@ export function ChatMessages({
   // Row-position facts, resolved once per commit instead of inside every row. A
   // memoised row that reads the whole message array re-renders on every append,
   // which on a long transcript is the whole transcript per message.
-  const rowMeta = useMemo(() => buildRowMeta(messages, pendingTurnId), [messages, pendingTurnId])
+  const previousRows = useMemo(() => previousDrawnRows(groupedMessages, messages.length), [groupedMessages, messages.length])
+  const rowMeta = useMemo(() => buildRowMeta(messages, pendingTurnId, previousRows), [messages, pendingTurnId, previousRows])
   // Only the newest answer can be waiting on anything: an earlier turn's work
   // either ended or carried on into a later turn. While a turn runs, its own
   // answer is not written yet, so nothing is.
@@ -1070,11 +1070,13 @@ export function ChatMessages({
       const block = later.blockId ? blockArrivals.get(later.blockId) : undefined
       const stagger = later.blockId ? null : commsArrival(msg.id)
       const arrival = block ?? (stagger != null ? { delayMs: commsArrivalDelayMs(stagger) } : undefined)
+      const previous = previousRows[index]
+      const showTimestamp = shouldShowTimestamp(messages, index, previous)
       return (
-        <div key={`ex-${exchange.id}`} data-message-id={later.blockId ?? later.messageId}>
-          {shouldShowTimestamp(messages, index) && <TimestampDivider label={formatTimestamp(msg.timestamp)} />}
-          {!shouldShowTimestamp(messages, index) && index > 0 && (
-            <div className={turnSpacerClass(messages[index - 1].role, msg.role)} />
+        <div key={`ex-${exchangeKey(exchange)}`} data-message-id={later.blockId ?? later.messageId}>
+          {showTimestamp && <TimestampDivider label={formatTimestamp(msg.timestamp)} />}
+          {!showTimestamp && previous >= 0 && (
+            <div className={turnSpacerClass(messages[previous].role, msg.role)} />
           )}
           <div className="assistant-msg-row mb-[var(--space-1)] min-w-0">
             <ExchangeCard exchange={exchange} onPeek={onPeek} arrival={arrival} />
@@ -1085,8 +1087,9 @@ export function ChatMessages({
     if (item.kind === 'tool-group' || item.kind === 'todo-burst') {
       const firstMsg = itemFirstMsg(item)
       const { startIndex } = item
-      const showTimestamp = shouldShowTimestamp(messages, startIndex)
-      const prevMsg = startIndex > 0 ? messages[startIndex - 1] : null
+      const previous = previousRows[startIndex]
+      const showTimestamp = shouldShowTimestamp(messages, startIndex, previous)
+      const prevMsg = messages[previous] ?? null
       const rowId = firstMsg.id || `tg-${startIndex}`
       return (
         <div key={`tg-${firstMsg.id || startIndex}`} data-message-id={rowId}>

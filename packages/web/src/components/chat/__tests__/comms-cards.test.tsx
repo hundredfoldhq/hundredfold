@@ -150,14 +150,14 @@ describe('sends', () => {
   it('lifts send_to_session tool calls out of the tool group as a card', () => {
     const messages: Message[] = [
       { id: 't1', role: 'assistant', content: 'Used file_read', timestamp: 100, toolCall: 'file_read' },
-      { id: 't2', role: 'assistant', content: 'Used send_to_session', timestamp: 101, toolCall: 'mcp__hundredfold__send_to_session' },
+      { ...call('t2', 'child-9'), timestamp: 101, toolCall: 'mcp__hundredfold__send_to_session' },
       { id: 't3', role: 'assistant', content: 'Used file_edit', timestamp: 102, toolCall: 'file_edit' },
     ]
 
     const { container } = render(<ChatMessages messages={messages} loading={false} />)
 
     expect(drawnFrom(container)).toEqual(['t2'])
-    expect(container.querySelector('[data-exchange]')!.textContent).toContain('Another session')
+    expect(container.querySelector('[data-exchange]')!.textContent).toContain('hi')
     // The surrounding tool calls stay grouped (as two split groups of one).
     expect(screen.getAllByText(/1 tool/).length).toBe(2)
   })

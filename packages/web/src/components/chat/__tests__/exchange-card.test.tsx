@@ -147,6 +147,23 @@ describe('the other chat', () => {
     expect(onPeek).toHaveBeenCalledWith(expect.objectContaining({ kind: 'relay', sessionId: 'peer', messageId: 'answered' }))
   })
 
+  it('moves the focus to the chevron when the one line opens it', () => {
+    render(<ChatMessages messages={[asked, answered]} loading={false} />)
+    const summary = card().querySelector<HTMLButtonElement>('[data-exchange-summary]')!
+    summary.focus()
+    fireEvent.click(summary)
+    expect(document.activeElement).toBe(toggle())
+  })
+
+  it('keeps the time divider over a card whose first message moved down to its answer', () => {
+    const before: Message = { id: 'before', role: 'user', content: 'Check the endpoint', timestamp: T0 - 30 * 3_600_000 }
+    const { rerender } = render(<ChatMessages messages={[before, asked]} loading={false} />)
+    const dividers = () => screen.queryAllByText(/\d:\d\d [AP]M$/).filter((node) => !node.closest('[data-exchange]')).length
+    const waiting = dividers()
+    rerender(<ChatMessages messages={[before, asked, answered]} loading={false} />)
+    expect(dividers()).toBe(waiting)
+  })
+
   it('falls back to opening it directly where there are no tabs to sit beside', async () => {
     const openSession = vi.fn()
     render(<ChatMessages messages={[asked]} loading={false} />, { openSession })
@@ -176,6 +193,19 @@ describe('a delegation', () => {
     expect(card().textContent).toContain('Redesign the canvas')
     expect(container.querySelectorAll('[data-message-id]')).toHaveLength(1)
     expect(container.querySelector('.assistant-transcript')).toBeNull()
+  })
+
+  it('stays the same card when its call row\'s result lands', () => {
+    const call: Message = {
+      id: 'call', role: 'assistant', content: 'Used delegate_task', timestamp: T0, toolCall: 'delegate_task',
+      meta: { tool: { input: { task: 'The whole brief.' }, output: '{"sessionId":"peer"}' } },
+    }
+    const { rerender } = render(<ChatMessages messages={[delegated('running')]} loading={false} />)
+    const before = card()
+    rerender(<ChatMessages messages={[call, delegated('running')]} loading={false} />)
+    expect(card()).toBe(before)
+    fireEvent.click(toggle())
+    expect(card().textContent).toContain('The whole brief.')
   })
 
   it('arrives once, on its own delay', () => {

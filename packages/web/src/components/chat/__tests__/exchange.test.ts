@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { groupMessages } from '../chat-messages'
 import { exchangeHalves, exchangeState, pairExchanges, type Exchange } from '../exchange'
 import type { Message } from '@/lib/conversations'
 import type { ChatBlock } from '@/lib/blocks'
@@ -95,6 +96,14 @@ describe('reading the halves', () => {
     meta: { tool: { input, ...(output ? { output } : {}) } },
   })
 
+  const delegate = (id: string, task: string, over: Record<string, unknown> = {}) => row(id, {
+    content: 'Used delegate_task',
+    toolCall: 'mcp__hundredfold__delegate_task',
+    meta: { tool: { input: { task, employee: 'dev' }, output: '{"workItemId":"w","sessionId":"a"}', ...over } },
+  })
+  // The gateway keeps one block per Todo and rewrites it where it first stood.
+  const redelegated = () => [delegate('c1', 'First job'), delegation('d', 'a'), child('r1', 'a'), delegate('c2', 'Second job')]
+
   it('pairs a spawn with its child\'s reply, by the session its result names', () => {
     const messages = [spawn('s', { prompt: 'Review it', employee: 'qa' }, '{\n  "sessionId": "kid",\n  "status": "running"\n}'), child('r', 'kid')]
     expect(shape(messages)).toEqual([['s+r', 'replied']])
@@ -112,9 +121,30 @@ describe('reading the halves', () => {
   })
 
   it('takes a delegation\'s text from its brief, and its one line from its title', () => {
-    const call = row('c', { toolCall: 'delegate_task', content: 'Used', meta: { tool: { input: { task: 'The whole brief.' }, output: '{"sessionId":"a"}' } } })
+    const call = delegate('c', 'The whole brief.')
     expect(exchangeHalves([call, delegation('d', 'a')])).toMatchObject([{ kind: 'delegation', text: 'The whole brief.', title: 'Fix it' }])
-    expect(exchangeHalves([delegation('d', 'a')])).toMatchObject([{ text: 'Fix it' }])
+    expect(exchangeHalves([delegation('d', 'a')])).toMatchObject([{ key: 'dg-d', text: 'Fix it' }])
+  })
+
+  it('asks again where a second delegation was sent, not on the block it rewrote', () => {
+    expect(shape(redelegated())).toEqual([['c1+r1', 'replied'], ['c2', 'waiting']])
+    expect(shape([...redelegated(), child('r2', 'a')])).toEqual([['c1+r1', 'replied'], ['c2+r2', 'replied']])
+    expect(exchangeHalves(redelegated()).map((half) => [half.messageId, half.text])).toEqual([['c1', 'First job'], ['r1', 'r1 text'], ['c2', 'Second job']])
+  })
+
+  it('lets the block speak for the latest delegation only', () => {
+    const messages = [delegate('c1', 'First job'), delegation('d', 'a', 'done'), delegate('c2', 'Second job')]
+    expect(shape(messages)).toEqual([['c1', 'waiting'], ['c2', 'replied']])
+    expect(exchangeHalves(messages)[1]).toMatchObject({ title: 'Fix it', blockId: 'dg-d' })
+  })
+
+  it('keeps a call its block does not cover as a tool row', () => {
+    const rows = (messages: Message[]) => groupMessages(messages).flatMap((item) => item.kind === 'tool-group' ? item.msgs.map((msg) => msg.id) : [])
+    // Refused: no block was made for it.
+    expect(rows([delegation('d', 'b'), delegate('refused', 'x', { output: 'delegation refused (403)', isError: true })])).toEqual(['refused'])
+    // No input yet: nothing says where the send is going.
+    expect(rows([row('early', { toolCall: 'send_to_session', content: 'Using send_to_session' })])).toEqual(['early'])
+    expect(exchangeHalves([row('early', { toolCall: 'send_to_session', content: 'Using send_to_session' })])).toEqual([])
   })
 
   it('counts a send once when the gateway also drew it as a block', () => {

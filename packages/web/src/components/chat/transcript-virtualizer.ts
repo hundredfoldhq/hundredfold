@@ -2,6 +2,7 @@ import { useCallback, useRef } from 'react'
 import { measureElement as measureRowElement, useVirtualizer, type Virtualizer } from '@tanstack/react-virtual'
 import type { MessageItem, RenderGroup } from './chat-messages'
 import { restoreVisibleAnchor, type ScrollAnchor } from '@/lib/scroll-anchor'
+import { exchangeKey } from './exchange'
 import {
   dropHeldScrollAdjustment,
   holdScrollAdjustment,
@@ -71,7 +72,7 @@ export function estimateGroupSize(group: RenderGroup): number {
 function itemKey(item: MessageItem): string {
   switch (item.kind) {
     case 'message': return item.msg.id || `i${item.index}`
-    case 'exchange': return item.exchange.id
+    case 'exchange': return exchangeKey(item.exchange)
     default: return item.msgs[0].id || `i${item.startIndex}`
   }
 }

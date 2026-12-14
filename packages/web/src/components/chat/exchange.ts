@@ -18,7 +18,7 @@ export type ExchangeKind = 'dispatch' | 'delegation' | 'spawn' | 'relay' | 'repl
 export type ExchangeState = 'replied' | 'waiting' | 'failed' | 'message'
 
 export interface ExchangeHalf {
-  /** Stable across renders and older pages: the row's id, plus the block's for a block. */
+  /** Stable across renders and older pages: the block's id for a block, else the row's. */
   key: string
   /** The row's position in the transcript. */
   index: number
@@ -83,6 +83,11 @@ export function pairExchanges(halves: readonly ExchangeHalf[]): Exchange[] {
   })
 }
 
+/** What a card is keyed by on screen: a delegation keeps it as its call row's result lands. */
+export function exchangeKey({ id, halves }: Exchange): string {
+  return halves[halves.length - 1].blockId ?? id
+}
+
 export function exchangeState({ halves }: Exchange): ExchangeState {
   if (halves.some((half) => half.failed)) return 'failed'
   if (halves.length === 2) return 'replied'
@@ -119,24 +124,54 @@ function text(value: unknown): string {
 interface Sent {
   /** Targets of the gateway's `dispatch` blocks: their tool calls are the same send. */
   blockTargets: Set<string>
-  /** The brief of each delegation, by the session it went to. */
-  briefs: Map<string, string>
+  /** The gateway's delegation block for each child session. */
+  delegations: Map<string, ChatBlock>
+  /** The last `delegate_task` row for each child session: the one that block speaks of. */
+  lastCalls: Map<string, Message>
+}
+
+function blocksOfType(messages: Message[], type: ChatBlock['type']): ChatBlock[] {
+  return messages.flatMap((message) => message.blocks ?? []).filter((block) => block.type === type)
 }
 
 function blockTargetsOf(messages: Message[]): Set<string> {
-  const blocks = messages.flatMap((message) => message.blocks ?? [])
-  return new Set(blocks.filter((block) => block.type === 'dispatch').map((block) => text(block.payload.targetSessionId)).filter(Boolean))
+  return new Set(blocksOfType(messages, 'dispatch').map((block) => text(block.payload.targetSessionId)).filter(Boolean))
 }
 
-function briefsOf(messages: Message[]): Map<string, string> {
-  const briefs = new Map<string, string>()
-  for (const message of messages.filter((each) => isToolNamed(each, 'delegate_task'))) {
-    const detail = toolDetailOf(message)
-    const sessionId = sessionIdOfResult(detail?.output)
-    const task = text(detail?.input?.task).trim()
-    if (sessionId && task) briefs.set(sessionId, task)
+/** A `delegate_task` call that answered with its session. */
+function delegateCallOf(msg: Message) {
+  if (!isToolNamed(msg, 'delegate_task')) return null
+  const detail = toolDetailOf(msg)
+  if (!detail || detail.isError) return null
+  const sessionId = sessionIdOfResult(detail.output)
+  return sessionId ? { sessionId, input: detail.input ?? {} } : null
+}
+
+function sentOf(messages: Message[]): Sent {
+  const delegations = new Map(blocksOfType(messages, 'delegation').map((block) => [text(block.payload.childSessionId), block]))
+  const lastCalls = new Map<string, Message>()
+  for (const message of messages) {
+    const call = delegateCallOf(message)
+    if (call) lastCalls.set(call.sessionId, message)
   }
-  return briefs
+  return { blockTargets: blockTargetsOf(messages), delegations, lastCalls }
+}
+
+/**
+ * Whether a tool row only repeats what one of the gateway's blocks already says.
+ * A refused call made no block, and a send whose input is not in yet cannot be
+ * told apart from one that has none, so both stay as tool rows.
+ */
+export function saidByBlock(messages: Message[]): (msg: Message) => boolean {
+  const targets = blockTargetsOf(messages)
+  const delegated = blocksOfType(messages, 'delegation').length > 0
+  return (msg) => {
+    if (msg.role !== 'assistant' || !msg.toolCall) return false
+    if (isToolNamed(msg, 'delegate_task')) return delegated && !toolDetailOf(msg)?.isError
+    if (!isToolNamed(msg, 'send_to_session')) return false
+    const target = dispatchTargetOf(msg)
+    return target ? !target.failed && targets.has(target.sessionId) : targets.size > 0
+  }
 }
 
 type HalfBase = Pick<ExchangeHalf, 'key' | 'index' | 'messageId' | 'timestamp'>
@@ -180,10 +215,8 @@ function calledBy(base: HalfBase, kind: ExchangeKind, rest: Partial<ExchangeHalf
 /** A follow-up no `dispatch` block covers. */
 function sendHalf(msg: Message, base: HalfBase, sent: Sent): ExchangeHalf | null {
   const target = dispatchTargetOf(msg)
-  // A call whose input did not survive cannot be matched to a block, so any block is taken to cover it.
-  if (!target) return sent.blockTargets.size > 0 ? null : calledBy(base, 'dispatch', { settled: 'message' })
   // A failed call made no block, so it keeps its own half (the sender must see it failed).
-  if (!target.failed && sent.blockTargets.has(target.sessionId)) return null
+  if (!target || (!target.failed && sent.blockTargets.has(target.sessionId))) return null
   return calledBy(base, 'dispatch', { peerId: target.sessionId, text: target.message?.trim() ?? '', ...(target.failed ? { failed: true } : {}) })
 }
 
@@ -202,8 +235,36 @@ function spawnHalf(msg: Message, base: HalfBase): ExchangeHalf | null {
   })
 }
 
+/** A delegation, where it was asked. The block is updated in place, so it cannot say where or what. */
+function delegateHalf(msg: Message, base: HalfBase, sent: Sent): ExchangeHalf | null {
+  const call = delegateCallOf(msg)
+  if (!call) return null
+  const card = sent.lastCalls.get(call.sessionId) === msg ? sent.delegations.get(call.sessionId) : undefined
+  return calledBy(base, 'delegation', {
+    peerId: call.sessionId,
+    ...namesOf(card, call.input),
+    ...settledCall(card, call),
+  })
+}
+
+function namesOf(card: ChatBlock | undefined, input: Record<string, unknown>) {
+  const title = text(input.title) || (card ? headingOf(card) : '')
+  return {
+    employee: text(card?.payload.employee) || text(input.employee),
+    peerName: text(card?.payload.employeeDisplay),
+    text: text(input.task).trim() || title,
+    ...(title ? { title } : {}),
+  }
+}
+
+function settledCall(card: ChatBlock | undefined, { sessionId, input }: NonNullable<ReturnType<typeof delegateCallOf>>): Partial<ExchangeHalf> {
+  const settled = (card && settledBy(card.status, sessionId)) || (input.notifyParent === false ? 'message' : undefined)
+  return { ...(card ? { blockId: card.id } : {}), ...(settled ? { settled } : {}) }
+}
+
 function calledHalf(msg: Message, base: HalfBase, sent: Sent): ExchangeHalf | null {
   if (isToolNamed(msg, 'send_to_session')) return sendHalf(msg, base, sent)
+  if (isToolNamed(msg, 'delegate_task')) return delegateHalf(msg, base, sent)
   return isToolNamed(msg, 'spawn_session') ? spawnHalf(msg, base) : null
 }
 
@@ -212,7 +273,7 @@ function blockBase(block: ChatBlock, base: HalfBase, peer: JsonValue | undefined
   const employee = text(block.payload.employee)
   return {
     ...base,
-    key: `${base.key}#${block.id}`,
+    key: block.id,
     blockId: block.id,
     timestamp: typeof at === 'number' ? at : base.timestamp,
     direction: 'out' as const,
@@ -235,23 +296,23 @@ function settledBy(status: ChatBlock['status'], peerId: string | undefined): Exc
   return peerId ? undefined : 'message'
 }
 
-function delegationHalf(block: ChatBlock, base: HalfBase, briefs: Sent['briefs']): ExchangeHalf {
-  const { childSessionId, dispatchedAt, title } = block.payload
+function headingOf(block: ChatBlock): string {
+  return text(block.payload.title) || block.title || 'Delegated task'
+}
+
+/** A delegation whose call row is not here to read it from. */
+function delegationHalf(block: ChatBlock, base: HalfBase): ExchangeHalf {
+  const { childSessionId, dispatchedAt } = block.payload
   const half = blockBase(block, base, childSessionId, dispatchedAt)
-  const heading = text(title) || block.title || 'Delegated task'
+  const heading = headingOf(block)
   const settled = settledBy(block.status, half.peerId)
-  return {
-    ...half,
-    kind: 'delegation',
-    text: briefs.get(half.peerId ?? '') ?? heading,
-    title: heading,
-    ...(settled ? { settled } : {}),
-  }
+  return { ...half, kind: 'delegation', text: heading, title: heading, ...(settled ? { settled } : {}) }
 }
 
 function blockHalf(block: ChatBlock, base: HalfBase, sent: Sent): ExchangeHalf | null {
   if (block.type === 'dispatch') return dispatchHalf(block, base)
-  return block.type === 'delegation' ? delegationHalf(block, base, sent.briefs) : null
+  if (block.type !== 'delegation' || sent.lastCalls.has(text(block.payload.childSessionId))) return null
+  return delegationHalf(block, base)
 }
 
 function rowHalves(msg: Message, base: HalfBase, sent: Sent): (ExchangeHalf | null)[] {
@@ -263,7 +324,7 @@ function rowHalves(msg: Message, base: HalfBase, sent: Sent): (ExchangeHalf | nu
 
 /** Every half in the transcript, in order. */
 export function exchangeHalves(messages: Message[]): ExchangeHalf[] {
-  const sent = { blockTargets: blockTargetsOf(messages), briefs: briefsOf(messages) }
+  const sent = sentOf(messages)
   return messages.flatMap((msg, index) => {
     const id = msg.id || `idx-${index}`
     return rowHalves(msg, { key: id, index, messageId: id, timestamp: msg.timestamp }, sent)

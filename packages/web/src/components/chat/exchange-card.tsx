@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react'
+import { useRef, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { EmployeeAvatar } from '@/components/ui/employee-avatar'
 import { AlertTriangle, ArrowUpRight, ChevronDown, Clock, ExternalLink, MessageSquare, Redo2 } from '@/components/ui/icon'
@@ -207,10 +207,11 @@ interface HeaderProps {
   bodyId: string
   onToggle: () => void
   onOpenTab: () => void
+  chevron: Ref<HTMLButtonElement>
 }
 
 /** The other chat's tab, the state, a time for each direction, and the chevron. */
-function CardHeader({ halves, state, peer, open, bodyId, onToggle, onOpenTab }: HeaderProps) {
+function CardHeader({ halves, state, peer, open, bodyId, onToggle, onOpenTab, chevron }: HeaderProps) {
   const failed = state === 'failed'
   const pill = PILLS[state]
   const band = failed ? 'bg-[color-mix(in_oklab,var(--danger)_10%,var(--surface))]' : 'bg-[color-mix(in_oklab,var(--foreground)_6%,var(--surface))]'
@@ -225,6 +226,7 @@ function CardHeader({ halves, state, peer, open, bodyId, onToggle, onOpenTab }: 
         <HeaderTimes halves={halves} />
       </div>
       <button
+        ref={chevron}
         type="button"
         data-pane-focus-preserving
         aria-expanded={open}
@@ -292,6 +294,12 @@ export function ExchangeCard({ exchange, onPeek, arrival }: ExchangeCardProps) {
   const [open, setOpen] = usePersistentExpansion(`exchange:${halves[0].key}`, false)
   const peer = usePeer(halves)
   const openTab = useOpenTab(exchange, peer, onPeek)
+  const chevron = useRef<HTMLButtonElement>(null)
+  // The summary line goes away as it opens the card, so the focus moves to what closes it again.
+  const openFromSummary = () => {
+    chevron.current?.focus({ preventScroll: true })
+    setOpen(true)
+  }
   const failed = state === 'failed'
   const bodyId = `exchange-body-${exchange.id}`
   const edge = failed ? 'border-[color:color-mix(in_oklab,var(--danger)_55%,var(--surface))]' : 'border-[color:color-mix(in_oklab,var(--foreground)_14%,var(--surface))]'
@@ -305,9 +313,9 @@ export function ExchangeCard({ exchange, onPeek, arrival }: ExchangeCardProps) {
         data-source-message-id={halves[halves.length - 1].messageId}
         className={`my-0.5 min-w-0 overflow-hidden rounded-[var(--radius-lg)] border bg-[var(--surface)] shadow-[var(--shadow-subtle)] ${edge}`}
       >
-        <CardHeader halves={halves} state={state} peer={peer} open={open} bodyId={bodyId} onToggle={() => setOpen(!open)} onOpenTab={openTab} />
+        <CardHeader halves={halves} state={state} peer={peer} open={open} bodyId={bodyId} onToggle={() => setOpen(!open)} onOpenTab={openTab} chevron={chevron} />
         <div id={bodyId}>
-          <CardBody halves={halves} open={open} name={peer.name} failed={failed} onOpen={() => setOpen(true)} />
+          <CardBody halves={halves} open={open} name={peer.name} failed={failed} onOpen={openFromSummary} />
         </div>
       </div>
     </Arriving>

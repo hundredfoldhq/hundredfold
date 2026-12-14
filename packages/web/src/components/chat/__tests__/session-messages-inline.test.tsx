@@ -141,11 +141,10 @@ describe('outgoing session messages', () => {
     expect(screen.queryByRole('link')).toBeNull()
   })
 
-  it('names no chat when the call carries no target (an older row), and waits for nothing', () => {
+  it('stays a tool row while the call carries no target (live before its input, or an older row)', () => {
     const { container } = render(<ChatMessages messages={[sendCall(undefined)]} loading={false} />)
-    expect(card(container).textContent).toContain('Another session')
-    expect(card(container).getAttribute('data-exchange')).toBe('message')
-    expect(screen.queryByRole('link')).toBeNull()
+    expect(container.querySelector('[data-exchange]')).toBeNull()
+    expect(screen.getByText(/1 tool/)).toBeTruthy()
   })
 
   it('says so when the send failed', () => {
