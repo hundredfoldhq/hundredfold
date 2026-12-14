@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react"
+import { lazy, Suspense, useEffect, useState } from "react"
 import { Check, ChevronRight, ChevronDown, Layers3, LoaderCircle, Plus, X } from "@/components/ui/icon"
 import type { WorkspaceInfo } from "@/lib/api"
 import { useStartWorkspace, useWorkspaces } from "@/hooks/use-workspaces"
@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { CreateWorkspaceDialog } from "./create-workspace-dialog"
+import { onGatewaySwitcherRequest } from "./gateway-switcher-request"
 
 const NativeWorkspaceSwitcher = lazy(async () => {
   const module = await import("./native-workspace-switcher")
@@ -174,6 +175,16 @@ export function WorkspaceLauncher({
   onOpenChange?: (open: boolean) => void
 }) {
   const [showOffline, setShowOffline] = useState(false)
+  const [open, setOpen] = useState(false)
+  const changeOpen = (next: boolean) => {
+    setOpen(next)
+    onOpenChange?.(next)
+  }
+  // The sidebar's title is the switcher the Switch Gateway command opens, focused for the keyboard like a click's.
+  useEffect(() => {
+    if (trigger !== "title") return
+    return onGatewaySwitcherRequest(() => changeOpen(true))
+  })
   const currentName = workspaces.find((workspace) => workspace.current)?.displayName
 
   // A workspace stays in the always-visible group while it is starting or is
@@ -201,7 +212,7 @@ export function WorkspaceLauncher({
   )
 
   return (
-    <DropdownMenu onOpenChange={onOpenChange}>
+    <DropdownMenu open={open} onOpenChange={changeOpen}>
       <DropdownMenuTrigger asChild>
         {trigger === "title" ? (
           <button

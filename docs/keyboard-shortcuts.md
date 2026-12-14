@@ -46,6 +46,14 @@ desktop app's tab keys, Mod+P, Mod+Shift+P and F1 win there, as the tab keys do 
 Palette-only commands (Todo: Assign…, Todo: Move…, Todo: New…, Cron: Run Now…, Switch Gateway, Close Other
 Tabs) have no key.
 
+What the tab and pane commands do:
+
+- **Close All Tabs** closes every unpinned tab in every pane; in a wide window it lands in the empty workspace, as closing the last tab by hand does. **Reopen Closed Tab** then brings back the tab that was in front.
+- **Close Other Tabs** closes every unpinned tab except the one in front, in every pane (not only the focused pane, as VS Code's Close Other Editors does): it is Close All with the tab in front kept. Pinned tabs always stay, and a pane left with none closes.
+- **Split Right** splits the focused pane. With two tabs or more it does what the layout menu's Split right does (the shown tab moves to the new pane); with one, the new pane gets a new chat's composer. It does nothing where the window has no room for another pane.
+- **Focus Pane to the Left / Right** moves to the neighbouring pane as the panes are drawn, and does nothing at the edge. Split Right and the pane focus commands are not offered on a phone.
+- **Switch Gateway** (desktop app) opens the gateway switcher at the top of the chat list, showing the list first if it is folded.
+
 ## The desktop menu
 
 Single-key commands are also menu accelerators (Show All Commands, Quick Open and the tab keys everywhere; Toggle Sidebar, Split Right and

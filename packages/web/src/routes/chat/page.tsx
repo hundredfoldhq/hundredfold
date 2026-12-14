@@ -28,7 +28,7 @@ import { MultiChatGrid } from './multi-chat-grid'
 import { deriveChatGridIds } from './grid-placement'
 import { usePaneIdentity } from './pane-identity'
 import { useChatPaneState } from './use-chat-pane-state'
-import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, closedTabs, loadsEmptyWorkspace, loneComposerTabId, focusedGroupTabs, hasTabbedGroup, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForTodoBoardOpen, selectTab, todosTabFocused, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
+import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, closeOtherUnpinned, closedTabs, loadsEmptyWorkspace, loneComposerTabId, focusedGroupTabs, hasTabbedGroup, hasOtherUnpinnedTabs, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForTodoBoardOpen, selectTab, todosTabFocused, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
 import { ChatPageHeader } from './chat-page-header'
 import { currentWindowChromeKind } from '@/components/shell/window-chrome/window-chrome'
 import { SidebarColumn } from './sidebar-column'
@@ -60,6 +60,8 @@ import { useTodosTabPage } from './use-todos-tab-page'
 import { useChatTabs, type ChatTab } from '@/hooks/use-chat-tabs'
 import { invalidateLiveSessionSnapshot } from '@/hooks/use-live-session'
 import { runCommand, useRegisterCommands } from '@/lib/commands'
+import { useTabPaneCommands } from './use-tab-pane-commands'
+import { requestGatewaySwitcher } from '@/components/workspaces/gateway-switcher-request'
 import { closeShortcutOverlay, isShortcutOverlayOpen } from '@/lib/shortcut-overlay-store'
 import { useDuplicateSession, useSessions } from '@/hooks/use-sessions'
 import type { Message } from '@/lib/conversations'
@@ -877,6 +879,11 @@ function ChatPage() {
     'prev-tab': { run: () => cycleTab(-1) },
     'next-tab': { run: () => cycleTab(1) },
     'toggle-sidebar': { run: toggleSidebar },
+    // The switcher at the top of the chat list (desktop app): the list is shown first when it is folded, then the switcher's own menu opens.
+    'switch-gateway': { run: () => {
+      if (listOpen) requestGatewaySwitcher()
+      else { setListOpenFromDrag(true); requestAnimationFrame(requestGatewaySwitcher) }
+    }, enabled: chatsSection && !viewport.mobile },
     'tab-1': { run: () => activateTab(0) },
     'tab-2': { run: () => activateTab(1) },
     'tab-3': { run: () => activateTab(2) },
@@ -972,6 +979,20 @@ function ChatPage() {
     else enterEmptyWorkspace()
   }, [chatTabs, enterEmptyWorkspace, gridPicker, handleSelect, leaveRoute, viewport.mobile, workingSet.split])
 
+  /**
+   * Close others: what a close does for each tab it takes out, in one edit (the layout remembers them for Reopen
+   * Closed Tab), with the route following the chat left in front when its own went.
+   */
+  const closeOtherWorkspace = useCallback(() => {
+    const kept = closeOtherUnpinned(workingSet.split.layout)
+    if (kept === workingSet.split.layout) return
+    const route = workingSetFromLayout(kept).focusedId
+    workingSet.split.closeOthers()
+    gridPicker.close()
+    if (route) { if (route !== selectedIdRef.current) handleSelect(route, { replace: true, navigateMobile: false }) }
+    else if (selectedIdRef.current) leaveRoute()
+  }, [gridPicker, handleSelect, leaveRoute, workingSet.split])
+
   const onMobileList = mobileView === 'sidebar'
   // The phone (plan D12): one pane drawing the layout's focused tab, and one strip holding every tab of the layout.
   const markNoChat = useCallback(() => { newChatIntentRef.current = true }, [])
@@ -1001,6 +1022,10 @@ function ChatPage() {
 
   /** A bar only offers the close when there is something to close. */
   const canCloseAllTabs = hasUnpinnedTabs(workingSet.split.layout) || chatTabs.tabs.some((tab) => !(tab.kind === 'session' && isPinned(workingSet.split.layout, tab.sessionId)))
+  useTabPaneCommands({
+    split: workingSet.split, mobile: viewport.mobile, closeAll: closeAllWorkspace, canCloseAll: canCloseAllTabs,
+    closeOthers: closeOtherWorkspace, canCloseOthers: hasOtherUnpinnedTabs(workingSet.split.layout), focusChat: handlePaneFocus,
+  })
 
   // A lone pane draws no title bar, so its tab closes from the header's menu (a wide window; a phone closes from its strip).
   const loneTabId = viewport.mobile || emptyWorkspace.active ? null : focusedTab(workingSet.split.layout)?.tabId ?? null
