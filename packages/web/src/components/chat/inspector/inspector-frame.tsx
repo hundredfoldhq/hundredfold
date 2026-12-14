@@ -57,6 +57,8 @@ interface SectionProps {
   title: string
   icon: ReactNode
   count?: number
+  /** A short reading on the header's right, ahead of the chevron (the context window's percentage). */
+  summary?: ReactNode
   defaultOpen?: boolean
   sessionId: string
   reveal: InspectorReveal
@@ -64,7 +66,7 @@ interface SectionProps {
 }
 
 /** A collapsible section. A reveal naming it opens it and scrolls it into view, once. */
-export function InspectorSectionBlock({ id, title, icon, count, defaultOpen = false, sessionId, reveal, children }: SectionProps) {
+export function InspectorSectionBlock({ id, title, icon, count, summary, defaultOpen = false, sessionId, reveal, children }: SectionProps) {
   const [open, setOpen] = useState(defaultOpen)
   const bodyId = useId()
   const ref = useRef<HTMLElement>(null)
@@ -87,6 +89,7 @@ export function InspectorSectionBlock({ id, title, icon, count, defaultOpen = fa
         >
           <span className="text-[var(--text-tertiary)]">{icon}</span>
           <span className="flex-1">{title}</span>
+          {summary}
           {count !== undefined && count > 0 && <span className={cn(INSPECTOR_LABEL, 'tabular-nums font-[var(--weight-regular)]')}>{count}</span>}
           <ChevronRight aria-hidden className={cn('text-[var(--text-tertiary)] transition-transform', open && 'rotate-90')} />
         </button>

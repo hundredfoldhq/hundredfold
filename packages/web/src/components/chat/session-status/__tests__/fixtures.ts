@@ -9,7 +9,7 @@ export function usageFixture(overrides: Partial<ContextUsageWire> = {}): Context
     modelLabel: 'Opus 5.5',
     contextTokens: 100_000,
     contextWindow: 200_000,
-    autoCompact: { enabled: false, budgetTokens: null },
+    autoCompact: { enabled: false, budgetTokens: null, coldTrigger: null, lastActivityAt: null },
     compact: { available: true },
     ...overrides,
   }
