@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { DepartmentScopeBadge } from "@/components/department-scope-badge"
 import type { DepartmentRowWire } from "@/lib/department-api"
+import { departmentTitleOf } from "@/lib/department-name"
 import { useSwitchBoard } from "./board-location"
 import { useMember } from "@/hooks/use-principal"
 import { isSameBoard, type BoardId } from "./board-route"
@@ -104,7 +105,7 @@ export function BoardSwitcher({ board, title, departments, attentionCount }: Boa
                 >
                   {dept.prefix}
                 </span>
-                <span className={`truncate ${dept.archived ? "text-[var(--text-tertiary)]" : ""}`}>{departmentTitle(dept.slug)}</span>
+                <span className={`truncate ${dept.archived ? "text-[var(--text-tertiary)]" : ""}`}>{departmentTitleOf(dept, dept.slug)}</span>
                 {dept.archived ? <ArchivedTag /> : <DepartmentScopeBadge scope={dept.scope} />}
                 {countOf(counts.data?.byDepartment[dept.slug])}
               </DropdownMenuItem>
@@ -166,8 +167,4 @@ export function ArchivedTag() {
  *  a place has a name in the ID scheme, a lens does not. */
 function LensIcon({ of: Icon }: { of: typeof Bell }) {
   return <Icon size={15} aria-hidden className="flex-none text-[var(--text-tertiary)]" />
-}
-
-export function departmentTitle(slug: string): string {
-  return slug.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
 }

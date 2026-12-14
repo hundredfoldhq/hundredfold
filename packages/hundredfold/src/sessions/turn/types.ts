@@ -118,6 +118,10 @@ export interface TurnPlan {
    *  cold auto-compaction met the refusal first), with this error: the turn goes
    *  straight to a fresh conversation rather than being refused a second time. */
   resumeRefused?: string;
+  /** The session's Claude account has no conversation of its own: the mirror names this thread, kept under another
+   *  account's slot (the account changed outside the override machinery). The turn starts a fresh conversation
+   *  handed the session so far, with a notice, rather than resume a thread this login will refuse. */
+  threadOnAnotherAccount?: string;
   mcpConfigPath?: string;
   resolvedMcp?: import("../../shared/types.js").ResolvedMcpConfig;
   runtimeSource: string;

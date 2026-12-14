@@ -16,7 +16,7 @@ import { useTheme } from "@/routes/providers"
 import { useEmployeesByName, useOrg, useTodoById } from "../use-todos"
 import { useKeepWorkItem } from "../board/use-board"
 import { parseBoardParam, boardPath, boardKey, subBoardRootOf } from "../board/board-route"
-import { departmentTitle } from "../board/board-switcher"
+import { departmentNameIn } from "@/lib/department-name"
 import { CrumbBar } from "./crumb-bar"
 import { ancestorsOf, nodeOf, workingElapsed } from "./task-tree"
 import { useIsTaskMobile } from "./use-task-mobile"
@@ -201,7 +201,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const board = parseBoardParam(boardKeyRaw)
   // Reached from a sub-board's card: the crumb names the Todo whose board it was, and back is the history entry the pop-up was opened from.
   const subBoardRoot = subBoardRootOf(routeState.fromBoard)
-  const boardLabel = subBoardRoot ?? (board.kind === "department" ? departmentTitle(board.slug)
+  const boardLabel = subBoardRoot ?? (board.kind === "department" ? departmentNameIn(departments.data, board.slug)
     : board.kind === "attention" ? "Attention"
     : "Everything")
   const goBack = useCallback(() => {
