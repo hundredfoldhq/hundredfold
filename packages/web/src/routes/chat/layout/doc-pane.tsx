@@ -13,7 +13,7 @@ export function DocPane({ doc, header, active }: { doc: DocTabRef; header: React
   return (
     <FileLinkSessionContext.Provider value={doc.kind === 'file' ? doc.file.sessionId : null}>
       <div data-testid={doc.kind === 'file' ? 'file-pane' : 'doc-pane'} data-doc-pane-kind={doc.kind} data-doc-pane-active={String(active)} className="group/doc-pane flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--bg)]">
-        <div className={`flex h-[34px] shrink-0 items-stretch transition-colors duration-[var(--duration-fast)] ${active ? 'bg-[var(--fill-secondary)]' : 'bg-transparent'}`}>{header}</div>
+        <div data-pane-bar className="flex h-[34px] shrink-0 items-stretch">{header}</div>
         <div data-testid={docViewTestId(doc)} className="relative flex min-h-0 flex-1 flex-col">
           <DocView doc={doc} />
         </div>

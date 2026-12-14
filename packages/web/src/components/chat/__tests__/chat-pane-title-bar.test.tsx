@@ -54,14 +54,17 @@ describe('ChatPaneTitleBar', () => {
     const emoji = screen.getByText(emojiForName('operator'))
     const title = document.querySelector<HTMLElement>('[data-chat-pane-title]')!
     const dotClass = screen.getByTestId('chat-pane-status-dot').className
-    expect(bar.className).toContain('bg-transparent')
+    // The band comes from the shared pane-bar rule, focused or not: the bar never turns transparent.
+    expect(bar.hasAttribute('data-pane-bar')).toBe(true)
+    expect(bar.className).not.toContain('bg-transparent')
     expect(title.className).toContain('text-[var(--text-tertiary)]')
     expect(emoji.className).toContain('opacity-50')
     expect(bar.className).not.toContain('transform')
     expect([bar, emoji, title].map((node) => node.className).join(' ')).not.toMatch(/accent|border|ring|backdrop|blur|translate|scale|transform|veil|gutter/)
 
     rerender(<ChatPaneTitleBar active title="Focus work" employee="operator" session={session} onClose={vi.fn()} />)
-    expect(bar.className).toContain('bg-[var(--fill-secondary)]')
+    expect(bar.hasAttribute('data-pane-bar')).toBe(true)
+    expect(bar.className).not.toContain('bg-transparent')
     expect(title.className).toContain('text-[var(--text-primary)]')
     expect(title.className).toContain('font-[var(--weight-medium)]')
     expect(emoji.className).toContain('opacity-100')

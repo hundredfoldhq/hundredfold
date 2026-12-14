@@ -204,8 +204,8 @@ export function ChatPaneTitleBar({ active, title, employee, session, backTo, onC
 
   return (
     <div
-      data-testid="chat-pane-title-bar" data-chat-pane-titlebar={String(active)}
-      className={`flex h-[34px] shrink-0 items-center gap-2 px-[8px] ${barInset(tabs !== null, backTo !== undefined)} transition-colors duration-[var(--duration-fast)] ${active ? 'bg-[var(--fill-secondary)]' : 'bg-transparent'}`}
+      data-testid="chat-pane-title-bar" data-pane-bar data-chat-pane-titlebar={String(active)}
+      className={`flex h-[34px] shrink-0 items-center gap-2 px-[8px] ${barInset(tabs !== null, backTo !== undefined)}`}
     >
       {backTo ? (
         <button
