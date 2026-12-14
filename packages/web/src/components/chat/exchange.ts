@@ -60,6 +60,7 @@ export function relayIsLong(text: string): boolean {
 /**
  * A half pairs with the next half from the opposite direction for the same other
  * chat, unless one from the same direction comes between them. Each is used once.
+ * A child reply or error only answers: it comes between, but never opens a pair.
  * A send that was refused never arrived, so it neither pairs nor comes between.
  */
 export function pairExchanges(halves: readonly ExchangeHalf[]): Exchange[] {
@@ -72,6 +73,8 @@ export function pairExchanges(halves: readonly ExchangeHalf[]): Exchange[] {
     if (earlier && earlier.direction !== half.direction) {
       answers.set(half.key, earlier)
       used.add(earlier.key)
+      open.delete(half.peerId)
+    } else if (half.kind === 'reply' || half.kind === 'error') {
       open.delete(half.peerId)
     } else {
       open.set(half.peerId, half)

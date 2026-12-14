@@ -67,6 +67,16 @@ describe('pairing', () => {
     expect(shape([send('qa', 'a'), send('qb', 'b'), relay('rb', 'b'), relay('ra', 'a')])).toEqual([['qb+rb', 'replied'], ['qa+ra', 'replied']])
   })
 
+  it('never lets a child reply or error stand as the request a later send answers', () => {
+    expect(shape([delegation('d', 'a'), child('r', 'a'), send('q', 'a')])).toEqual([['d+r', 'replied'], ['q', 'waiting']])
+    // The report answered the delegation, so the callback after it answers nothing and asks nothing.
+    expect(shape([delegation('d', 'a'), relay('report', 'a'), child('r', 'a'), send('q', 'a')]))
+      .toEqual([['d+report', 'replied'], ['r', 'message'], ['q', 'waiting']])
+    expect(shape([child('e', 'a', 'child-error'), send('q', 'a')])).toEqual([['e', 'failed'], ['q', 'waiting']])
+    // It still comes between: the earlier message is no longer the one being answered.
+    expect(shape([relay('m', 'a'), child('r', 'a'), send('q', 'a')])).toEqual([['m', 'message'], ['r', 'message'], ['q', 'waiting']])
+  })
+
   it('marks a refused send failed and keeps it out of the pairing', () => {
     expect(shape([send('x', 'a', { isError: true })])).toEqual([['x', 'failed']])
     // The earlier request still gets the reply: the refused one never arrived.

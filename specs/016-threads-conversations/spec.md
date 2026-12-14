@@ -38,6 +38,7 @@ The card is a single bordered surface:
 - The counterpart is the other chat's session id. For an outgoing half it is the dispatch target. For an incoming half it is `fromSessionId` for a relay, or `childSessionId` for a child reply or error.
 - A half pairs with the next half from the opposite direction for the same counterpart, unless another half in the same direction for that counterpart comes between them.
 - Each half is used once.
+- A child reply or error only answers: it never pairs with a later send.
 
 **Placement.** The card is drawn once, at the transcript position of its later half. The earlier half's own row is not drawn. So a request sits as Waiting where it was sent, and moves down to where the reply landed once the reply arrives, like a quoted reply in a chat app.
 
