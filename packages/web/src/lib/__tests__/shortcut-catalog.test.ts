@@ -90,6 +90,7 @@ describe('buildShortcuts', () => {
     built.forEach((shortcut, i) => {
       const meta = SHORTCUT_CATALOG[i]
       expect(shortcut.id).toBe(meta.id)
+      expect(shortcut.scope).toBe(meta.scope)
       expect(shortcut.key).toBe(meta.key)
       expect(shortcut.modifiers).toEqual(meta.modifiers)
       expect(shortcut.category).toBe(meta.category)

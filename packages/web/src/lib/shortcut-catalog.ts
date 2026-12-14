@@ -130,6 +130,7 @@ export function buildShortcuts(
     if (!binding) throw new Error(`Shortcut "${meta.id}" is catalogued but has no bound action`)
     return {
       id: meta.id,
+      scope: meta.scope,
       key: meta.key,
       modifiers: meta.modifiers,
       category: meta.category,

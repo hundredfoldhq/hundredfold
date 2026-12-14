@@ -105,6 +105,11 @@ and a menu activation reaches the page as a `hundredfold:menu-shortcut` event th
 same action as the key. On Linux, GTK keeps Ctrl+Shift+Tab for moving focus and never gives
 it to the web view, so `src/linux_keys.rs` takes that one chord on the window.
 
+The terminal tab keeps its own Ctrl keys for every shortcut a browser could already reach
+(Ctrl+\ is SIGQUIT there), and the desktop's tab keys win in it, as in a browser's tab strip:
+on Windows and Linux the menu takes Ctrl+W, Ctrl+T, Ctrl+1-9 before the terminal sees them, so a
+shell's delete-word is Alt+Backspace or Ctrl+Backspace there.
+
 Differences from macOS to know about:
 
 - Credentials live in memory off Apple platforms (see the voice section below), so on Windows

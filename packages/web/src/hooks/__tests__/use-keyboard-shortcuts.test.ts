@@ -339,3 +339,65 @@ describe('the desktop shell menu delivers the same shortcut', () => {
     expect(action).not.toHaveBeenCalled()
   })
 })
+
+describe('the embedded terminal keeps its own Ctrl keys', () => {
+  afterEach(() => { document.body.innerHTML = '' })
+
+  /** A focused element inside an xterm, as the terminal's hidden textarea is. */
+  function focusTerminal(): HTMLElement {
+    const host = document.body.appendChild(document.createElement('div'))
+    host.className = 'xterm'
+    const input = host.appendChild(document.createElement('textarea'))
+    input.focus()
+    return input
+  }
+
+  const toggleSidebar = (action: () => void): ShortcutDef => ({ ...def('\\', ['meta']), id: 'toggle-chat-list-alias', action })
+
+  it.each(['windows', 'linux'] as const)('does not run a Ctrl-mapped shortcut from the terminal on %s (Ctrl+\\ is SIGQUIT there)', (platform) => {
+    const action = vi.fn()
+    renderHook(() => useKeyboardShortcuts([toggleSidebar(action)], { platform }))
+    const terminal = focusTerminal()
+    const event = keydown({ key: '\\', ctrlKey: true, cancelable: true })
+    terminal.dispatchEvent(event)
+    expect(action).not.toHaveBeenCalled()
+    expect(event.defaultPrevented).toBe(false)
+  })
+
+  it('still runs it from an ordinary field on Windows and Linux, and from the terminal on a Mac (Command is not a terminal key)', () => {
+    const action = vi.fn()
+    renderHook(() => useKeyboardShortcuts([toggleSidebar(action)], { platform: 'linux' }))
+    const field = document.body.appendChild(document.createElement('textarea'))
+    field.focus()
+    field.dispatchEvent(keydown({ key: '\\', ctrlKey: true }))
+    expect(action).toHaveBeenCalledOnce()
+
+    const macAction = vi.fn()
+    renderHook(() => useKeyboardShortcuts([toggleSidebar(macAction)], { platform: 'mac' }))
+    focusTerminal().dispatchEvent(keydown({ key: '\\', metaKey: true }))
+    expect(macAction).toHaveBeenCalledOnce()
+  })
+
+  it('lets the desktop app\'s tab keys win in the terminal, as in a browser tab strip', () => {
+    const action = vi.fn()
+    renderHook(() => useKeyboardShortcuts([{ ...def('t', ['meta']), id: 'new-tab', scope: 'desktop', action }], { platform: 'linux' }))
+    focusTerminal().dispatchEvent(keydown({ key: 't', ctrlKey: true }))
+    expect(action).toHaveBeenCalledOnce()
+  })
+
+  it('lets the literal Ctrl+Tab through the terminal too, and a menu activation always runs', () => {
+    const tab = vi.fn()
+    const menuShortcut = vi.fn()
+    renderHook(() => useKeyboardShortcuts([
+      { ...def('Tab', ['ctrl']), id: 'next-tab-ctrl', scope: 'desktop', action: tab },
+      { ...def('w', ['meta']), id: 'close-tab', action: menuShortcut },
+    ], { platform: 'windows' }))
+    const terminal = focusTerminal()
+    terminal.dispatchEvent(keydown({ key: 'Tab', ctrlKey: true }))
+    expect(tab).toHaveBeenCalledOnce()
+    terminal.dispatchEvent(keydown({ key: 'w', ctrlKey: true }))
+    expect(menuShortcut).not.toHaveBeenCalled()
+    window.dispatchEvent(new CustomEvent(MENU_SHORTCUT_EVENT, { detail: 'close-tab' }))
+    expect(menuShortcut).toHaveBeenCalledOnce()
+  })
+})

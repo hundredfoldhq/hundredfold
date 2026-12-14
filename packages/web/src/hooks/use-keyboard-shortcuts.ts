@@ -9,6 +9,8 @@ import {
 export interface ShortcutDef {
   /** The catalog id (lib/shortcut-catalog.ts), which a native menu activation names. */
   id?: string
+  /** `desktop`: a key the desktop app owns outright, which wins even where a terminal would use it (see the terminal guard below). */
+  scope?: 'desktop'
   key: string
   /**
    * `meta` is the platform's primary modifier: Command on macOS, Control on Windows and Linux.
@@ -43,6 +45,11 @@ export const MENU_SHORTCUT_EVENT = 'hundredfold:menu-shortcut'
  * A shortcut the native menu and the page's own key handler can both deliver (Windows may give a key to
  * the menu and the WebView): the same shortcut arriving from the other source inside this window is the
  * same press. A source repeating itself (a held key, two quick presses) is never suppressed.
+ *
+ * Limits, by design: it is time-based, so a menu activation that reaches a busy page later than this window
+ * after the key would run twice, and a genuine second press arriving from the other source inside it is
+ * taken for an echo. Where the OS gives a key to the menu or the page, never both (macOS, GTK), neither
+ * can happen; Windows has not been run.
  */
 const SAME_PRESS_MS = 150
 type PressSource = 'key' | 'menu'
@@ -60,6 +67,12 @@ function isEchoOfPress(id: string | undefined, source: PressSource, now: number)
 /** Test hook: forget which presses already ran. */
 export function resetShortcutPressMemory(): void {
   lastRun.clear()
+}
+
+/** Whether the focus is inside the embedded terminal (xterm), whose Ctrl keys are the shell's, not the page's. */
+function focusInTerminal(): boolean {
+  const active = document.activeElement
+  return active instanceof Element && active.closest('.xterm') !== null
 }
 
 export function matchesShortcut(e: KeyboardEvent, s: ShortcutDef, platform: ShortcutPlatform = detectShortcutPlatform()): boolean {
@@ -106,6 +119,11 @@ export function useKeyboardShortcuts(shortcuts: ShortcutDef[], options: Shortcut
 
         // Modal guard: only Escape passes
         if (options.isModalOpen && !isThisEscape) continue
+
+        // Terminal guard: off a Mac, `meta` is Ctrl, and Ctrl+\, Ctrl+W and the rest are the terminal's own keys
+        // (SIGQUIT, delete-word). A shortcut a browser could already reach keeps out of the terminal, as it
+        // did when Ctrl matched nothing. The desktop app's tab keys (scope `desktop`) win there, as in a browser's tab strip.
+        if (family !== 'mac' && (s.modifiers ?? []).includes('meta') && s.scope !== 'desktop' && focusInTerminal()) continue
 
         // Input guard: block single-key shortcuts (except Escape) when editing
         if (isEditing && !hasModifiers && !isThisEscape) continue
