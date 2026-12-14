@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ScheduledMessageWire } from '@/lib/api'
 import { ScheduledBar } from '../scheduled-bar'
+import { COMPOSER_MEASURE_CLASS } from '../chat-composer-presentation'
 import { requestScheduledEdit } from '../scheduled-edit-request'
 import { act } from '@testing-library/react'
 import type { ScheduledMessages } from '../use-scheduled-messages'
@@ -46,6 +47,14 @@ describe('the scheduled strip', () => {
     expect(within(first).getByTestId('scheduled-when').textContent).toBe('Today 18:00')
     expect(within(first).getByTestId('scheduled-preview').textContent).toBe('Message a')
     expect(within(screen.getByTestId('scheduled-row-b')).getByTestId('scheduled-when').textContent).toBe('Mon 09:00')
+  })
+
+  it("sits in the composer's measure box, so its surface is exactly as wide as the composer card below it", () => {
+    const { container } = render(<ScheduledBar scheduled={scheduledOf([row({ id: 'a' })])} now={clock} />)
+    const measure = container.querySelector('[data-scheduled-measure]')
+    expect(measure?.className).toBe(COMPOSER_MEASURE_CLASS)
+    // No inset of its own outside that box: the side padding is the composer's, not added on top of it.
+    expect(container.querySelector('[data-scheduled-bar]')?.className).not.toMatch(/\bpx-/)
   })
 
   it('collapses and expands from the summary line', () => {

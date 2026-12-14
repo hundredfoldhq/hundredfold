@@ -1,5 +1,9 @@
 import type { CSSProperties } from 'react'
 
+/** The composer's column: the message text's measure plus the message rows' side insets. Anything stacked on the composer
+ *  (the scheduled strip) uses the same box, so it lines up edge for edge with the composer card. */
+export const COMPOSER_MEASURE_CLASS = 'mx-auto w-full max-w-[var(--chat-measure)] px-3 lg:px-8'
+
 export function composerCardPresentation(isActive: boolean, loading: boolean): {
   className: string
   style: CSSProperties | undefined
