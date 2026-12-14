@@ -26,7 +26,9 @@ import { MovedLabel } from "../moved-label"
  * cannot reach. The title is its one primary control (it opens the Todo), and its hit area is stretched over the whole
  * card by a pseudo-element, so a press anywhere on the card still opens it. The pin, the "Move to…" menu, the roll-up and
  * the tray are siblings of it, raised above that layer (CARD_CONTROL), each with its own focus stop. The ring on a
- * focused title is drawn round the card (globals.css, `[data-board-card]:has(...)`). */
+ * focused title is drawn round the card (globals.css, `[data-board-card]:has(...)`). What carries a native tooltip
+ * (the person and agent circles, the state glyph, the sprint and parent chips) is raised too, or the stretched layer
+ * would take the hover; a click on it reaches the card's own handler and opens the Todo. */
 
 /** What lifts a card's own controls above the title's stretched hit area (the tray and the move menu carry it too). */
 const CARD_CONTROL = "relative z-[1]"
@@ -171,6 +173,11 @@ export const BoardCard = memo(function BoardCard({
       data-board-card={item.id}
       data-testid={`board-card-${item.id}`}
       onPointerDown={(e) => onLiftPointerDown?.(e, item)}
+      // A press on a passive child that is raised for its tooltip (globals.css) lands on that child, not on the title's
+      // stretched layer, and opens the Todo all the same. The title's own click, and every control's, are theirs.
+      onClick={(e) => {
+        if (!(e.target as Element).closest("button, a, input, [data-board-card-tree]")) onOpen(item.id, item)
+      }}
       className={[
         // A phone card never skips its render: an estimated height moved the container's scrollHeight 2721 → 3981 mid-commit and scroll anchoring chased it to an edge. Desktop keeps skipping, at a fixed intrinsic size rather than `auto`, which remembers each card's last rendered height and revises it mid-scroll (8129 → 6112).
         "group relative flex cursor-pointer select-none flex-col gap-2 rounded-[var(--radius-md)] p-3 transition-colors duration-150 [content-visibility:auto] [contain-intrinsic-size:137px] max-[700px]:[content-visibility:visible] max-[700px]:[contain-intrinsic-size:auto]",

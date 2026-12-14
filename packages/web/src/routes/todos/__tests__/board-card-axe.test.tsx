@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import axe from "axe-core"
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemCompactWire, WorkItemListWire, WorkItemStatusWire, WorkItemTreeWire } from "@/lib/api"
@@ -222,6 +224,26 @@ describe("the card's keyboard model", () => {
     fireEvent.click(screen.getByTestId("board-rollup-TSK-1"))
     expect(onOpen).toHaveBeenCalledTimes(1)
     expect(onToggleTree).toHaveBeenCalledWith("TSK-1")
+  })
+
+  it("a click on a passive child (a titled circle or chip, raised for its tooltip) opens the Todo, once", () => {
+    const { card, onOpen } = renderFull({ item: compact("TSK-1", "executing", { sprint: { id: "spr_1", name: "Live", status: "active" } }) })
+    const sprint = within(card).getByTestId("board-sprint-TSK-1")
+    expect(sprint.getAttribute("title")).toBe("Sprint: Live")
+    fireEvent.click(sprint)
+    expect(onOpen).toHaveBeenCalledTimes(1)
+    fireEvent.click(within(card).getByTestId("agent-circle"))
+    expect(onOpen).toHaveBeenCalledTimes(2)
+    // Not a second open: the title's own click bubbles to the card, which leaves it be.
+    fireEvent.click(titleOf(card))
+    expect(onOpen).toHaveBeenCalledTimes(3)
+  })
+
+  it("keeps every tooltip reachable: globals.css raises each titled child of a card above the stretched layer", () => {
+    const css = readFileSync(resolve(__dirname, "../../globals.css"), "utf8")
+    const rule = css.match(/\[data-board-card\] \[title\]:not\(button\)\s*\{([^}]*)\}/)
+    expect(rule?.[1]).toMatch(/position:\s*relative/)
+    expect(rule?.[1]).toMatch(/z-index:\s*1\b/)
   })
 
   it("a press on the card reaches the drag, and the lifted copy has no title control to focus", () => {
