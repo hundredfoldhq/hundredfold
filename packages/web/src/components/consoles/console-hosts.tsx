@@ -56,19 +56,8 @@ function HostItem({ host, beside, onPick }: { host: TerminalHostWire; beside?: b
   )
 }
 
-/**
- * New console: a menu of the hosts, each opening a shell there. The new console opens with `onOpen`, or, from the
- * menu's second group when `onOpenBeside` is given, beside the current chat.
- */
-export function NewConsoleMenu({
-  hosts,
-  onOpen,
-  onOpenBeside,
-}: {
-  hosts: TerminalHostWire[]
-  onOpen: (sessionId: string) => void
-  onOpenBeside?: (sessionId: string) => void
-}) {
+/** Creates a console on a host and opens it, here or beside the current chat; the error, if it fails. */
+function useOpenNewConsole(onOpen: (sessionId: string) => void, onOpenBeside?: (sessionId: string) => void) {
   const createTerminal = useCreateTerminal()
   const [error, setError] = useState<string | null>(null)
   const open = (host: TerminalHostWire, beside: boolean) => {
@@ -84,13 +73,46 @@ export function NewConsoleMenu({
       onError: (err) => setError(err instanceof Error ? err.message : String(err)),
     })
   }
+  return { open, pending: createTerminal.isPending, error }
+}
+
+function HostMenuItems({ hosts, beside, onPick }: { hosts: TerminalHostWire[]; beside: boolean; onPick: (host: TerminalHostWire, beside: boolean) => void }) {
+  return (
+    <DropdownMenuContent align="end" className={cn(SESSION_MENU_CONTENT_CLASS, "w-64")}>
+      <DropdownMenuLabel className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">Open a console on</DropdownMenuLabel>
+      {hosts.map((host) => <HostItem key={host.id} host={host} onPick={(h) => onPick(h, false)} />)}
+      {beside ? (
+        <>
+          <DropdownMenuSeparator className={SESSION_MENU_SEPARATOR_CLASS} />
+          <DropdownMenuLabel className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">Open beside the current chat</DropdownMenuLabel>
+          {hosts.map((host) => <HostItem key={host.id} host={host} beside onPick={(h) => onPick(h, true)} />)}
+        </>
+      ) : null}
+    </DropdownMenuContent>
+  )
+}
+
+/**
+ * New console: a menu of the hosts, each opening a shell there. The new console opens with `onOpen`, or, from the
+ * menu's second group when `onOpenBeside` is given, beside the current chat.
+ */
+export function NewConsoleMenu({
+  hosts,
+  onOpen,
+  onOpenBeside,
+}: {
+  hosts: TerminalHostWire[]
+  onOpen: (sessionId: string) => void
+  onOpenBeside?: (sessionId: string) => void
+}) {
+  const { open, pending, error } = useOpenNewConsole(onOpen, onOpenBeside)
   return (
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            disabled={createTerminal.isPending || hosts.length === 0}
+            disabled={pending || hosts.length === 0}
             data-new-console
             className={cn(
               "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[length:var(--text-footnote)] font-[var(--weight-medium)]",
@@ -101,17 +123,7 @@ export function NewConsoleMenu({
             New console
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className={cn(SESSION_MENU_CONTENT_CLASS, "w-64")}>
-          <DropdownMenuLabel className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">Open a console on</DropdownMenuLabel>
-          {hosts.map((host) => <HostItem key={host.id} host={host} onPick={(h) => open(h, false)} />)}
-          {onOpenBeside ? (
-            <>
-              <DropdownMenuSeparator className={SESSION_MENU_SEPARATOR_CLASS} />
-              <DropdownMenuLabel className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">Open beside the current chat</DropdownMenuLabel>
-              {hosts.map((host) => <HostItem key={host.id} host={host} beside onPick={(h) => open(h, true)} />)}
-            </>
-          ) : null}
-        </DropdownMenuContent>
+        <HostMenuItems hosts={hosts} beside={Boolean(onOpenBeside)} onPick={open} />
       </DropdownMenu>
       {error ? <p role="alert" className="basis-full text-[length:var(--text-caption2)] text-[var(--system-red)]">{error}</p> : null}
     </>

@@ -41,29 +41,54 @@ function Field({ term, children, className }: { term: string; children: ReactNod
  *   auth proxy forwards who they are (`userId`).
  * - The linked session is `parentSessionId`, a link that opens or shows that chat's tab.
  */
-export function ConsoleDetails({ sessionId, className }: { sessionId: string; className?: string }) {
+function stringField(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null
+}
+
+/** The chat a console is linked to (its parent session), with the title the sessions list gives it. */
+function linkedChat(session: ConsoleSession | undefined, list: readonly Record<string, unknown>[]): { id: string; title: string } | null {
+  const id = stringField(session?.parentSessionId)
+  if (!id) return null
+  return { id, title: stringField(list.find((entry) => entry.id === id)?.title) ?? "Linked chat" }
+}
+
+function startedBy(session: ConsoleSession): string {
+  const when = startedAt(session.createdAt)
+  const who = stringField(session.userId) ?? "You"
+  return when ? `${who} · ${when}` : who
+}
+
+/** The console's session, its host and its linked chat, from the queries the workspace already holds. */
+function useConsoleRecord(sessionId: string) {
   const { data: sessions } = useSessions()
   const { data: hostList } = useTerminalHosts()
-  const open = useOpenSession()
-  const live = useConsoleLive(sessionId)
   const list = (sessions ?? []) as Record<string, unknown>[]
   const session = list.find((entry) => entry.id === sessionId) as ConsoleSession | undefined
   const host = session ? consoleHost(session, hostList?.hosts ?? EMPTY_HOSTS) : undefined
-  const command = consoleCommand(host)
-  const cwd = consoleStartDir(host)
-  const when = startedAt(session?.createdAt)
-  const linkedId = typeof session?.parentSessionId === "string" && session.parentSessionId ? session.parentSessionId : null
-  const linked = linkedId ? list.find((entry) => entry.id === linkedId) : undefined
-  const linkedTitle = (typeof linked?.title === "string" && linked.title.trim()) || "Linked chat"
-  const starter = typeof session?.userId === "string" && session.userId ? session.userId : "You"
+  return { session, host, linked: linkedChat(session, list) }
+}
+
+function LinkedChat({ chat }: { chat: { id: string; title: string } }) {
+  const open = useOpenSession()
   return (
-    <dl
-      role="group"
-      aria-label="Console details"
-      data-console-details
-      className={cn("m-0 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 px-4 pb-2 pt-3 text-[length:var(--text-caption1)]", className)}
-    >
-      {live ? <ConsoleStatus live={live} /> : null}
+    <Field term="Linked session">
+      <button
+        type="button"
+        onClick={() => open(chat.id)}
+        className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-[var(--fill-tertiary)] px-2.5 py-0.5 text-[var(--text-primary)] transition-colors hover:bg-[var(--fill-secondary)]"
+      >
+        <MessageSquare aria-hidden className="size-3.5 shrink-0" />
+        <span className="truncate">{chat.title}</span>
+      </button>
+    </Field>
+  )
+}
+
+function ShellFields({ host }: { host: TerminalHostWire | undefined }) {
+  const cwd = consoleStartDir(host)
+  const command = consoleCommand(host)
+  return (
+    <>
       {cwd ? (
         <Field term="Working directory">
           <Folder aria-hidden className="size-3.5 shrink-0" />
@@ -75,20 +100,25 @@ export function ConsoleDetails({ sessionId, className }: { sessionId: string; cl
           <code className="truncate rounded-md bg-[var(--fill-tertiary)] px-2 py-0.5 font-[family-name:var(--font-code)] text-[var(--text-primary)]">{command}</code>
         </Field>
       ) : null}
+    </>
+  )
+}
+
+export function ConsoleDetails({ sessionId, className }: { sessionId: string; className?: string }) {
+  const { session, host, linked } = useConsoleRecord(sessionId)
+  const live = useConsoleLive(sessionId)
+  return (
+    <dl
+      role="group"
+      aria-label="Console details"
+      data-console-details
+      className={cn("m-0 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 px-4 pb-2 pt-3 text-[length:var(--text-caption1)]", className)}
+    >
+      {live ? <ConsoleStatus live={live} /> : null}
+      <ShellFields host={host} />
       {session ? <Field term="Host">{host?.label ?? (session.sourceRef || "Unknown host")}</Field> : null}
-      {session ? <Field term="Started by">{when ? `${starter} · ${when}` : starter}</Field> : null}
-      {linkedId ? (
-        <Field term="Linked session">
-          <button
-            type="button"
-            onClick={() => open(linkedId)}
-            className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-[var(--fill-tertiary)] px-2.5 py-0.5 text-[var(--text-primary)] transition-colors hover:bg-[var(--fill-secondary)]"
-          >
-            <MessageSquare aria-hidden className="size-3.5 shrink-0" />
-            <span className="truncate">{linkedTitle}</span>
-          </button>
-        </Field>
-      ) : null}
+      {session ? <Field term="Started by">{startedBy(session)}</Field> : null}
+      {linked ? <LinkedChat chat={linked} /> : null}
     </dl>
   )
 }

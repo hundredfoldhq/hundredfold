@@ -10,7 +10,7 @@ import { useFeatures } from "@/hooks/use-features"
 import { prefetchRoute } from "@/lib/route-prefetch"
 import { PRODUCT_NAME } from "@/lib/brand"
 import { PortalMark } from "@/components/brand-mark"
-import { CHATS_SECTION, CONSOLES_SECTION, useShellSection } from "@/components/shell/shell-section"
+import { CHATS_SECTION, CONSOLES_SECTION, useShellSection, type ShellSection } from "@/components/shell/shell-section"
 
 // ---------------------------------------------------------------------------
 // Frosted pill primitives (mockup _shared.css `.pill` recipe)
@@ -182,6 +182,23 @@ function RibbonRow({
   )
 }
 
+/** What the rail's top toggle folds: the chat list, or in the Consoles section the consoles list, which keeps
+ *  its own fold. */
+function useSidebarToggle(shell: ShellSection | null, listOpen: boolean, onToggleList: (() => void) | undefined) {
+  if (shell?.section !== CONSOLES_SECTION) return { sidebarOpen: listOpen, toggleSidebar: onToggleList, sidebarName: "chats" }
+  const open = shell.consolesOpen !== false
+  return { sidebarOpen: open, toggleSidebar: () => shell.setConsolesOpen?.(!open), sidebarName: "consoles" }
+}
+
+/** The Consoles item, after Chat. In the workspace it picks the Consoles section; a section has no address, so
+ *  picking it moves no tab and no URL, and it is a button. Outside the workspace it goes there and asks for it. */
+function ConsolesRailRow({ shell }: { shell: ShellSection | null }) {
+  if (shell) {
+    return <RibbonRow Icon={SquareTerminal} label="Consoles" isActive={shell.section === CONSOLES_SECTION} onClick={() => shell.pick(CONSOLES_SECTION)} />
+  }
+  return <RibbonRow Icon={SquareTerminal} label="Consoles" href="/" state={{ section: CONSOLES_SECTION }} />
+}
+
 /** The slim icon nav rail. On the chat route `listOpen` + `onToggleList` drive
  *  the chat-list fold (top slot = logo↔toggle morph). Mounted globally elsewhere
  *  with NEITHER prop — then the top slot is a brand mark linking home, with no
@@ -204,11 +221,7 @@ export function NavRibbon({
   const shell = useShellSection()
   useDismissLabelOnEscape()
   const portalName = settings.portalName ?? PRODUCT_NAME
-  // In the Consoles section the top toggle folds the consoles list, which keeps its own fold.
-  const consolesShown = shell?.section === CONSOLES_SECTION
-  const sidebarOpen = consolesShown ? shell.consolesOpen !== false : listOpen
-  const toggleSidebar = consolesShown ? () => shell.setConsolesOpen?.(!sidebarOpen) : onToggleList
-  const sidebarName = consolesShown ? "consoles" : "chats"
+  const { sidebarOpen, toggleSidebar, sidebarName } = useSidebarToggle(shell, listOpen, onToggleList)
   // The Chat icon is OPEN-ONLY. While already on the chat route ("/") with the
   // list collapsed, a plain click reveals the list instead of firing a dead
   // same-route navigation. Not on "/" → the Link navigates as before; list
@@ -318,14 +331,7 @@ export function NavRibbon({
               onClick={item.href === "/" ? onChatIconClick : item.href === "/todos" ? (event) => openTodosFromLink(event, openTodosTab) : undefined}
             />
           )}
-          {item.href === CHATS_SECTION ? (
-            shell ? (
-              // A section has no address: picking it moves no tab and no URL, so it is a button.
-              <RibbonRow Icon={SquareTerminal} label="Consoles" isActive={consolesShown} onClick={() => shell.pick(CONSOLES_SECTION)} />
-            ) : (
-              <RibbonRow Icon={SquareTerminal} label="Consoles" href="/" state={{ section: CONSOLES_SECTION }} />
-            )
-          ) : null}
+          {item.href === CHATS_SECTION ? <ConsolesRailRow shell={shell} /> : null}
           </Fragment>
         ))}
       </nav>

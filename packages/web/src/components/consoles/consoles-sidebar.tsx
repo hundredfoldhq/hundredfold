@@ -7,7 +7,7 @@ import { chatSessionDragProps } from "@/routes/chat/chat-session-dnd"
 import type { TerminalHostWire } from "@/lib/api-terminals"
 import { cn } from "@/lib/utils"
 import { NewConsoleMenu, useTerminalHosts } from "./console-hosts"
-import { consoleCommand, consoleHost, consoleSections, consoleTitle, matchesConsoleSearch, terminalSessions, type ConsoleSession } from "./console-info"
+import { consoleCommand, consoleHost, consoleSections, consoleTitle, matchesConsoleSearch, terminalSessions, type ConsoleSection, type ConsoleSession } from "./console-info"
 import { consoleLiveLabel, useConsoleLiveMap, type ConsoleLive } from "./console-live"
 
 const EMPTY_HOSTS: TerminalHostWire[] = []
@@ -64,6 +64,76 @@ function ConsoleRow({ session, host, live, current, onOpen }: {
   )
 }
 
+/** The consoles to list, by host: every loaded one, or, while searching, those that match plus the ones the
+ *  gateway's session search finds beyond the loaded page (it holds a bounded window of each group). */
+function useConsoleList(query: string) {
+  const { data: sessions } = useSessions()
+  const { data: hostList } = useTerminalHosts()
+  const hosts = hostList?.enabled ? hostList.hosts : EMPTY_HOSTS
+  const searching = query.trim().length > 0
+  const { data: searchResults } = useSessionSearch(query)
+  const sections = useMemo(() => {
+    const loaded = terminalSessions(sessions)
+    if (!searching) return consoleSections(loaded, hosts)
+    const seen = new Set(loaded.map((session) => session.id))
+    const found = terminalSessions(searchResults).filter((session) => !seen.has(session.id))
+    const matching = [...loaded, ...found].filter((session) =>
+      found.includes(session) || matchesConsoleSearch(session, consoleHost(session, hosts), query))
+    return consoleSections(matching, hosts)
+  }, [query, hosts, searchResults, searching, sessions])
+  const emptyText = searching
+    ? "No consoles match."
+    : hostList && !hostList.enabled
+      ? hostList.disabledReason ?? "Consoles are off."
+      : "No consoles yet. New console opens a shell on one of the hosts."
+  return { sections, hosts, emptyText }
+}
+
+function ConsoleSearch({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="mx-3 mb-2 flex h-9 items-center gap-2 rounded-lg bg-[var(--fill-tertiary)] px-2.5 text-[var(--text-tertiary)] focus-within:outline focus-within:outline-2 focus-within:outline-[var(--accent)]">
+      <Search aria-hidden className="size-3.5 shrink-0" />
+      <input
+        type="search"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        aria-label="Search consoles"
+        placeholder="Search consoles"
+        autoComplete="off"
+        spellCheck={false}
+        className="min-w-0 flex-1 bg-transparent text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)]"
+      />
+    </label>
+  )
+}
+
+function HostSection({ section, hosts, focusedTabId, onOpen }: {
+  section: ConsoleSection
+  hosts: readonly TerminalHostWire[]
+  focusedTabId: string | null
+  onOpen: (sessionId: string) => void
+}) {
+  const live = useConsoleLiveMap()
+  return (
+    <section aria-label={section.label} data-console-host={section.hostId} className="pb-2">
+      <h3 className="flex items-center gap-2 px-2 pb-1 pt-2 text-[length:var(--text-caption2)] font-[var(--weight-medium)] text-[var(--text-tertiary)]">
+        <span className="truncate">{section.label}</span>
+        <span className="ml-auto tabular-nums text-[var(--text-quaternary)]">{section.consoles.length}</span>
+      </h3>
+      {section.consoles.map((session) => (
+        <ConsoleRow
+          key={session.id}
+          session={session}
+          host={consoleHost(session, hosts)}
+          live={live.get(session.id)}
+          current={focusedTabId === session.id}
+          onOpen={onOpen}
+        />
+      ))}
+    </section>
+  )
+}
+
 /**
  * The Consoles section's sidebar (plan D10, D15): the terminal sessions, one section per host, each row with what
  * its shell is doing; New console (the host menu); and a search. Picking a console opens its tab, or shows it
@@ -73,75 +143,20 @@ function ConsoleRow({ session, host, live, current, onOpen }: {
 export function ConsolesSidebar({ onOpenBeside }: { onOpenBeside?: (sessionId: string) => void }) {
   const open = useOpenSession()
   const focusedTabId = useContext(TabHostContext)?.focusedTabId ?? null
-  const { data: sessions } = useSessions()
-  const { data: hostList } = useTerminalHosts()
-  const hosts = hostList?.enabled ? hostList.hosts : EMPTY_HOSTS
   const [query, setQuery] = useState("")
-  const deferredQuery = useDeferredValue(query)
-  const searching = deferredQuery.trim().length > 0
-  // The sessions page holds a bounded window of each group; the gateway's search reaches the rest.
-  const { data: searchResults } = useSessionSearch(deferredQuery)
-  const live = useConsoleLiveMap()
-
-  const sections = useMemo(() => {
-    const loaded = terminalSessions(sessions)
-    if (!searching) return consoleSections(loaded, hosts)
-    const seen = new Set(loaded.map((session) => session.id))
-    const found = terminalSessions(searchResults).filter((session) => !seen.has(session.id))
-    const matching = [...loaded, ...found].filter((session) =>
-      found.includes(session) || matchesConsoleSearch(session, consoleHost(session, hosts), deferredQuery))
-    return consoleSections(matching, hosts)
-  }, [deferredQuery, hosts, searchResults, searching, sessions])
-
-  const hostOf = (session: ConsoleSession) => consoleHost(session, hosts)
-  const empty = sections.length === 0
+  const { sections, hosts, emptyText } = useConsoleList(useDeferredValue(query))
   return (
     <aside aria-label="Consoles" data-consoles-sidebar className="flex h-full min-w-0 flex-col">
       <div className="flex flex-wrap items-center gap-2 px-4 pb-2 pt-3">
         <h2 className="flex-1 text-[length:var(--text-headline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">Consoles</h2>
         <NewConsoleMenu hosts={hosts} onOpen={open} onOpenBeside={onOpenBeside} />
       </div>
-      <label className="mx-3 mb-2 flex h-9 items-center gap-2 rounded-lg bg-[var(--fill-tertiary)] px-2.5 text-[var(--text-tertiary)] focus-within:outline focus-within:outline-2 focus-within:outline-[var(--accent)]">
-        <Search aria-hidden className="size-3.5 shrink-0" />
-        <input
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          aria-label="Search consoles"
-          placeholder="Search consoles"
-          autoComplete="off"
-          spellCheck={false}
-          className="min-w-0 flex-1 bg-transparent text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)]"
-        />
-      </label>
+      <ConsoleSearch value={query} onChange={setQuery} />
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {sections.map((section) => (
-          <section key={section.hostId} aria-label={section.label} data-console-host={section.hostId} className="pb-2">
-            <h3 className="flex items-center gap-2 px-2 pb-1 pt-2 text-[length:var(--text-caption2)] font-[var(--weight-medium)] text-[var(--text-tertiary)]">
-              <span className="truncate">{section.label}</span>
-              <span className="ml-auto tabular-nums text-[var(--text-quaternary)]">{section.consoles.length}</span>
-            </h3>
-            {section.consoles.map((session) => (
-              <ConsoleRow
-                key={session.id}
-                session={session}
-                host={hostOf(session)}
-                live={live.get(session.id)}
-                current={focusedTabId === session.id}
-                onOpen={open}
-              />
-            ))}
-          </section>
+          <HostSection key={section.hostId} section={section} hosts={hosts} focusedTabId={focusedTabId} onOpen={open} />
         ))}
-        {empty ? (
-          <p className="px-2 pt-2 text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
-            {searching
-              ? "No consoles match."
-              : hostList && !hostList.enabled
-                ? hostList.disabledReason ?? "Consoles are off."
-                : "No consoles yet. New console opens a shell on one of the hosts."}
-          </p>
-        ) : null}
+        {sections.length === 0 ? <p className="px-2 pt-2 text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">{emptyText}</p> : null}
       </div>
     </aside>
   )
