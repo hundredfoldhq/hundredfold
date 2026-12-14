@@ -145,9 +145,10 @@ function useStripDrop(listRef: RefObject<HTMLElement | null>, handlers: DropHand
  * Focus a strip owes after a key moved it, held outside the strip. The strip sits in the title bar of the pane that
  * draws its shown tab, and a chat the arrows move to is drawn by a pane of its own, with a new strip: the strip that
  * took the key is then gone before the keyboard can land. A strip of the same group drawn after it takes the focus
- * over. A pointer press anywhere, a click on a tab, or a second going by drops what is owed.
+ * over, and Tab or Shift+Tab within the second goes where the strip places it. A pointer press anywhere, a click on a
+ * tab, a second going by or a second Tab drops what is owed.
  */
-let owedFocus: { groupId: string; tabId: string; from: object; at: number; tabbed: boolean; backed: boolean } | null = null
+let owedFocus: { groupId: string; tabId: string; from: object; at: number; tabbed: boolean; backed: boolean; paid: boolean } | null = null
 const OWED_FOCUS_MS = 1000
 
 function dropOwedFocus() {
@@ -157,34 +158,29 @@ function dropOwedFocus() {
 }
 
 /**
- * Tab pressed while focus is owed: the browser's own move is the user's last word, so the tab is no longer owed.
- * That move may have landed on a control of the strip that is about to be replaced (its layout menu, after the
- * tabs), which the replacement then destroys: the strip drawn after the move puts the focus on the same control
- * of its own (see payOwedFocus). A second Tab, or a pointer press, ends it; other keys change nothing.
- *
- * Shift+Tab is not left to the browser, which has nowhere good to go from the strip the arrow is replacing: its tab
- * stops still name the old active tab, so the move lands on that tab (which the replacement then destroys), and when
- * the old tab is already gone it starts from the body, or from wherever it last navigated, even forward into the
- * composer. The key goes where Shift+Tab from the newly shown tab goes, the control before the tabs, at once when a
- * strip of the group is in the page and otherwise on the strip drawn after it (see payOwedFocus).
+ * Tab pressed while focus is owed. The browser has nowhere good to go from the strip the arrow is replacing: its tab
+ * stops still name the old active tab, so a move lands on that tab (which the replacement then destroys), a control
+ * of the strip that is about to go (its layout menu, after the tabs), or, once the old tab is already gone, starts from
+ * the body or wherever it last navigated, even the composer. So the key is the strip's: it goes where the same key
+ * from the newly shown tab goes, the first control after the tabs for Tab and the last control before them for
+ * Shift+Tab, at once when a strip of the group is in the page, and again on the strip drawn after it (see
+ * payOwedFocus). A second Tab, or a pointer press, ends it and leaves the browser to move; other keys change nothing.
  */
 function onKeyWhileOwed(event: globalThis.KeyboardEvent) {
   // Only Tab says anything: a held or repeated arrow, a modifier or Escape in the gap leave what is owed alone.
   if (event.key !== 'Tab' || !owedFocus) return
-  // A second Tab, in either direction: the user is on their own.
-  if (owedFocus.tabbed || owedFocus.backed) return dropOwedFocus()
-  if (!event.shiftKey) {
-    owedFocus = { ...owedFocus, tabbed: true }
-    return
-  }
+  // A second Tab, in either direction, or one after the window: the user is on their own.
+  if (owedFocus.tabbed || owedFocus.backed || Date.now() - owedFocus.at > OWED_FOCUS_MS) return dropOwedFocus()
   event.preventDefault()
-  const control = controlBeforeTabs(document.querySelector<HTMLElement>(`[data-pane-tab-group="${CSS.escape(owedFocus.groupId)}"]`))
+  const list = document.querySelector<HTMLElement>(`[data-pane-tab-group="${CSS.escape(owedFocus.groupId)}"]`)
+  const control = event.shiftKey ? controlBeforeTabs(list) : controlAfterTabs(list)
   if (control) handKeyboardOn(control)
-  owedFocus = { ...owedFocus, backed: true }
+  // Still unpaid to any strip drawn after it, even where one has paid the tab already.
+  owedFocus = event.shiftKey ? { ...owedFocus, backed: true, paid: false } : { ...owedFocus, tabbed: true, paid: false }
 }
 
 function oweFocus(groupId: string, tabId: string, from: object) {
-  owedFocus = { groupId, tabId, from, at: Date.now(), tabbed: false, backed: false }
+  owedFocus = { groupId, tabId, from, at: Date.now(), tabbed: false, backed: false, paid: false }
   window.addEventListener('pointerdown', dropOwedFocus, true)
   // Capture, before the browser's own Tab move and before any handler of the strip that is about to be replaced.
   window.addEventListener('keydown', onKeyWhileOwed, true)
@@ -198,13 +194,6 @@ function focusLeftStrip(list: HTMLElement | null): boolean {
 
 const TABBABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
 
-/** The first control after the strip's tabs, which is where a Tab from the tabs goes. */
-function controlAfterTabs(list: HTMLElement | null): HTMLElement | null {
-  const strip = list?.parentElement
-  if (!list || !strip) return null
-  return Array.from(strip.querySelectorAll<HTMLElement>(TABBABLE)).find((node) => !list.contains(node) && node.tabIndex >= 0 && node.getAttribute('aria-hidden') !== 'true') ?? null
-}
-
 /** Whether a control can take the keyboard: not disabled, not taken out of the tab order, and drawn (when the page can say). */
 function reachable(node: HTMLElement): boolean {
   if (node.tabIndex < 0 || (node as HTMLButtonElement).disabled) return false
@@ -212,39 +201,45 @@ function reachable(node: HTMLElement): boolean {
   return typeof node.checkVisibility === 'function' ? node.checkVisibility({ visibilityProperty: true }) : true
 }
 
-/** The last control before the strip's tab list in the page, which is where a Shift+Tab from the tabs goes. */
-function controlBeforeTabs(list: HTMLElement | null): HTMLElement | null {
-  if (!list) return null
-  const before = Array.from(document.querySelectorAll<HTMLElement>(TABBABLE)).filter(
-    (node) => !node.contains(list) && Boolean(list.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING) && reachable(node),
-  )
-  return before.at(-1) ?? null
+/** The controls of the page the keyboard can reach and that lie outside the strip's tab list, in document order, with the side of the list they are on. */
+function controlsAround(list: HTMLElement): Array<{ node: HTMLElement; before: boolean }> {
+  return Array.from(document.querySelectorAll<HTMLElement>(TABBABLE))
+    .filter((node) => !node.contains(list) && !list.contains(node) && reachable(node))
+    .map((node) => ({ node, before: Boolean(list.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING) }))
 }
 
-/** Pays a Shift+Tab held back or already taken (see onKeyWhileOwed): it goes where Shift+Tab from the shown tab goes. With no control before the tabs it goes nowhere, so the tab keeps the focus. */
-function payBackedFocus(list: HTMLElement | null, tab: HTMLElement) {
-  const control = controlBeforeTabs(list)
+/** The first control after the strip's tab list, which is where a Tab from the tabs goes. */
+function controlAfterTabs(list: HTMLElement | null): HTMLElement | null {
+  return (list && controlsAround(list).find((control) => !control.before)?.node) ?? null
+}
+
+/** The last control before the strip's tab list, which is where a Shift+Tab from the tabs goes. */
+function controlBeforeTabs(list: HTMLElement | null): HTMLElement | null {
+  return (list && controlsAround(list).filter((control) => control.before).at(-1)?.node) ?? null
+}
+
+/** Pays a Tab or Shift+Tab the strip took (see onKeyWhileOwed): it goes where that key from the shown tab goes. With no control on that side it goes nowhere, so the tab keeps the focus. */
+function payKeyedFocus(list: HTMLElement | null, tab: HTMLElement, backwards: boolean) {
+  const control = backwards ? controlBeforeTabs(list) : controlAfterTabs(list)
   if (control) handKeyboardOn(control)
   else tab.focus()
-}
-
-/** Tab left the strip that is gone: focus is on the page body only if the control it reached went with the strip. */
-function payTabbedFocus(list: HTMLElement | null) {
-  if (document.activeElement === document.body) controlAfterTabs(list)?.focus()
-  dropOwedFocus()
 }
 
 /** Pays focus owed to this strip's group: a strip other than the one that owed it is the one drawn after the move. */
 function payOwedFocus(groupId: string, list: HTMLElement | null, self: object) {
   const owed = owedFocus
-  if (!owed || owed.groupId !== groupId || owed.from === self) return
+  if (!owed || owed.paid || owed.groupId !== groupId || owed.from === self) return
   if (Date.now() - owed.at > OWED_FOCUS_MS) return dropOwedFocus()
-  if (owed.tabbed) return payTabbedFocus(list)
   const node = tabNodes(list).find((tab) => tab.dataset.paneTabId === owed.tabId)
   if (!node) return
-  if (owed.backed) payBackedFocus(list, node)
-  else if (!focusLeftStrip(list)) node.focus()
-  dropOwedFocus()
+  if (owed.tabbed || owed.backed) {
+    payKeyedFocus(list, node, owed.backed)
+    return dropOwedFocus()
+  }
+  if (!focusLeftStrip(list)) node.focus()
+  // The tab has its focus back, and the window stays open: a Tab or Shift+Tab right after the arrow is still the strip's
+  // to place (onKeyWhileOwed), the same in every browser (Firefox would stop on the scrollable list first).
+  owedFocus = { ...owed, paid: true }
 }
 
 /**
