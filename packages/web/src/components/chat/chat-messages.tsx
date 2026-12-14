@@ -9,11 +9,9 @@ import { useMessageTts, stopMessageTts } from './use-message-tts'
 import { ChatBlockInline } from './chat-blocks'
 import { blockFallbackContent, isActiveDelegationStatus, type LiveBlockArrival } from '@/lib/blocks'
 import { isToolDone, ToolGroup, type OpenSubagentCard } from './tool-group'
-import { parseTeammateReply, TeammateReply } from './teammate-reply'
-import { parseAgentRelay, AgentRelay } from './agent-relay'
+import { exchangeHalves, isToolNamed, pairExchanges, type Exchange } from './exchange'
+import { ExchangeCard } from './exchange-card'
 import { FallbackHopCard, parseFallbackHop } from './fallback-hop'
-import { DispatchRow, SessionMessagedRow, dispatchTargetOf } from './dispatch-row'
-import { BURST_WINDOW_MS, CallbackBurst, type BurstEntry } from './callback-burst'
 import { FoldRegion } from './fold-region'
 import { openTurnIds, turnIdByIndex } from './turn-ids'
 import type { FoldSummaryData } from './fold-summary'
@@ -65,35 +63,27 @@ export { turnSpacerClass } from './turn-spacer'
 export type MessageItem =
   | { kind: 'message'; msg: Message; index: number }
   | { kind: 'tool-group'; msgs: Message[]; startIndex: number }
-  | { kind: 'dispatch-call'; msg: Message; index: number }
-  | { kind: 'callback-burst'; entries: BurstEntry[]; startIndex: number }
+  | { kind: 'exchange'; exchange: Exchange; msg: Message; index: number }
   | { kind: 'todo-burst'; msgs: Message[]; startIndex: number; endIndex: number }
 
-function isDelegationToolCall(msg: Message): boolean {
-  const name = msg.toolCall || ''
-  return name === 'delegate_task' || name.endsWith('__delegate_task')
-}
-
-// A follow-up sent into another session (usually a delegated child). Surfaced
-// as a distinct dispatch row rather than buried in the tool pile — but only in
-// its generic form: the transcript's tool call carries no target or text. Once
-// the gateway emits `dispatch` blocks (structured contract), those take over
-// and the raw tool calls are skipped like delegation ones.
+// A completed send or spawn is drawn by its exchange card, not buried in the tool pile.
 function isDispatchToolCall(msg: Message): boolean {
-  const name = msg.toolCall || ''
-  return name === 'send_to_session' || name.endsWith('__send_to_session')
+  return isToolNamed(msg, 'send_to_session')
 }
 
-/** A send into another session: the linked row when the call's input names the target, the generic line when it does not. */
-function DispatchCallRow({ msg }: { msg: Message }) {
-  const target = dispatchTargetOf(msg)
-  if (!target) return <DispatchRow />
-  return <SessionMessagedRow sessionId={target.sessionId} message={target.message} failed={target.failed} timestamp={msg.timestamp} messageId={msg.id || `dispatch-${msg.timestamp}`} />
-}
-
-/** A tool call that joins the run of calls it sits in (a follow-up to another session stands apart). */
+/** A tool call that joins the run of calls it sits in (a send to another session stands apart). */
 function isGroupableToolCall(msg: Message): boolean {
   return msg.role === 'assistant' && Boolean(msg.toolCall) && !isDispatchToolCall(msg)
+}
+
+/** A row without the blocks its exchange cards draw, or null when nothing else is in it. */
+function withoutBlocks(msg: Message, drawn: ReadonlySet<string>): Message | null {
+  const blocks = (msg.blocks ?? []).filter((block) => !drawn.has(block.id))
+  if (blocks.length > 0 || msg.media?.length) return { ...msg, blocks }
+  const content = msg.content.trim()
+  const fallback = (msg.blocks ?? []).some((block) => [blockFallbackContent(block), block.title, block.summary]
+    .some((words) => words?.trim() === content))
+  return content && !fallback ? { ...msg, blocks } : null
 }
 
 const ACTIVITY_BLOCK_TYPES = new Set(['todo-activity', 'workflow-definition', 'workflow-run'])
@@ -213,26 +203,33 @@ export function groupMessages(messages: Message[]): MessageItem[] {
   const hasDelegationBlock = messages.some((message) =>
     message.blocks?.some((block) => block.type === 'delegation'),
   )
-  // A send the gateway also drew as a `dispatch` block is skipped here, or it would show twice. The
-  // block names its target, so a send into any other session (no block) keeps its own row.
-  const dispatchBlockTargets = new Set<string>()
-  for (const message of messages) {
-    for (const block of message.blocks ?? []) {
-      if (block.type === 'dispatch' && typeof block.payload.targetSessionId === 'string') dispatchBlockTargets.add(block.payload.targetSessionId)
-    }
-  }
+  // What passed between this chat and others: each row that is one side of an exchange, and the
+  // exchange drawn at the row of its later side. The earlier side's row is not drawn.
+  const halves = exchangeHalves(messages)
+  const exchanges = new Map(pairExchanges(halves).map((exchange) => [exchange.id, exchange]))
+  const halvesAt = new Map<number, typeof halves>()
+  for (const half of halves) halvesAt.set(half.index, [...(halvesAt.get(half.index) ?? []), half])
   let i = 0
   while (i < messages.length) {
-    if (hasDelegationBlock && messages[i].role === 'assistant' && messages[i].toolCall && isDelegationToolCall(messages[i])) {
+    const here = halvesAt.get(i)
+    if (here) {
+      const msg = messages[i]
+      const drawn = new Set(here.flatMap((half) => half.blockId ? [half.blockId] : []))
+      const rest = drawn.size > 0 ? withoutBlocks(msg, drawn) : null
+      if (rest) items.push({ kind: 'message', msg: rest, index: i })
+      for (const half of here) {
+        const exchange = exchanges.get(half.key)
+        if (exchange) items.push({ kind: 'exchange', exchange, msg, index: i })
+      }
       i++
       continue
     }
-    if (messages[i].role === 'assistant' && messages[i].toolCall && isDispatchToolCall(messages[i])) {
-      const target = dispatchTargetOf(messages[i])
-      // A call whose input did not survive cannot be matched to a block, so any block is taken to cover it.
-      // A failed call made no block, so it keeps its own row (the sender must see it failed).
-      const covered = target ? !target.failed && dispatchBlockTargets.has(target.sessionId) : dispatchBlockTargets.size > 0
-      if (!covered) items.push({ kind: 'dispatch-call', msg: messages[i], index: i })
+    if (hasDelegationBlock && messages[i].role === 'assistant' && isToolNamed(messages[i], 'delegate_task')) {
+      i++
+      continue
+    }
+    // A send with no half is one the gateway's `dispatch` block already draws.
+    if (messages[i].role === 'assistant' && isDispatchToolCall(messages[i])) {
       i++
       continue
     }
@@ -250,37 +247,15 @@ export function groupMessages(messages: Message[]): MessageItem[] {
           i++
           continue
         }
-        if (!isGroupableToolCall(messages[i])) break
+        if (!isGroupableToolCall(messages[i]) || halvesAt.has(i)) break
         const suppressedByReceipt = Boolean(messages[i].id && suppressedToolIds.has(messages[i].id as string))
-        if ((!hasDelegationBlock || !isDelegationToolCall(messages[i])) && !suppressedByReceipt) {
+        if ((!hasDelegationBlock || !isToolNamed(messages[i], 'delegate_task')) && !suppressedByReceipt) {
           toolMsgs.push(messages[i])
         }
         i++
       }
       if (toolMsgs.length > 0) items.push({ kind: 'tool-group', msgs: toolMsgs, startIndex: start })
     } else {
-      // T3 burst grouping: 2+ consecutive callbacks landing within the burst
-      // window compose into ONE grouped entry — the pile gets quieter as it
-      // grows instead of louder.
-      const callback = messages[i].role === 'notification' ? parseTeammateReply(messages[i]) : null
-      if (callback) {
-        const start = i
-        const entries: BurstEntry[] = [{ data: callback, msg: messages[i], messageId: messages[i].id || `idx-${i}` }]
-        i++
-        while (i < messages.length && messages[i].role === 'notification') {
-          if (messages[i].timestamp - messages[i - 1].timestamp > BURST_WINDOW_MS) break
-          const next = parseTeammateReply(messages[i])
-          if (!next) break
-          entries.push({ data: next, msg: messages[i], messageId: messages[i].id || `idx-${i}` })
-          i++
-        }
-        if (entries.length >= 2) {
-          items.push({ kind: 'callback-burst', entries, startIndex: start })
-        } else {
-          items.push({ kind: 'message', msg: messages[start], index: start })
-        }
-        continue
-      }
       items.push({ kind: 'message', msg: messages[i], index: i })
       i++
     }
@@ -290,48 +265,31 @@ export function groupMessages(messages: Message[]): MessageItem[] {
 
 /* ── The post-turn fold — partitioning ──────────────────── */
 
-/** A centered bell banner: a notification that is neither a callback nor a
- *  relay. Banners stay OUTSIDE the fold (they're addressed to the user, not
- *  part of the model's work) — a mid-turn banner splits the region. */
-function isSystemBanner(msg: Message): boolean {
-  return msg.role === 'notification' && !parseTeammateReply(msg) && !parseAgentRelay(msg)
-}
-
 function itemHasAssistantMedia(item: MessageItem): boolean {
-  const messages = item.kind === 'tool-group' || item.kind === 'todo-burst'
-    ? item.msgs
-    : item.kind === 'callback-burst'
-      ? item.entries.map((entry) => entry.msg)
-      : [item.msg]
+  const messages = item.kind === 'tool-group' || item.kind === 'todo-burst' ? item.msgs : [item.msg]
   return messages.some((message) => message.role === 'assistant' && messageMedia(message).length > 0)
 }
 
 function itemFirstMsg(item: MessageItem): Message {
   if (item.kind === 'tool-group' || item.kind === 'todo-burst') return item.msgs[0]
-  if (item.kind === 'callback-burst') return item.entries[0].msg
   return item.msg
 }
 
 function itemFirstRawIndex(item: MessageItem): number {
-  if (item.kind === 'tool-group' || item.kind === 'callback-burst' || item.kind === 'todo-burst') return item.startIndex
+  if (item.kind === 'tool-group' || item.kind === 'todo-burst') return item.startIndex
   return item.index
 }
 
 function itemLastRawIndex(item: MessageItem): number {
   if (item.kind === 'tool-group') return item.startIndex + item.msgs.length - 1
   if (item.kind === 'todo-burst') return item.endIndex
-  if (item.kind === 'callback-burst') return item.startIndex + item.entries.length - 1
   return item.index
 }
 
 function itemHasActiveDelegation(item: MessageItem): boolean {
-  const rows = item.kind === 'tool-group' || item.kind === 'todo-burst'
-    ? item.msgs
-    : item.kind === 'callback-burst'
-      ? item.entries.map((entry) => entry.msg)
-      : [item.msg]
+  const rows = item.kind === 'tool-group' || item.kind === 'todo-burst' ? item.msgs : [item.msg]
   return rows.some((message) => message.blocks?.some((block) =>
-    (block.type === 'delegation' || block.payload.kind === 'native-agents') && isActiveDelegationStatus(block.status),
+    block.payload.kind === 'native-agents' && isActiveDelegationStatus(block.status),
   ))
 }
 
@@ -345,8 +303,8 @@ export function buildFoldSummary(run: MessageItem[], messages: Message[], answer
       tools += item.msgs.length
       continue
     }
-    // Dispatch rows, relays and callbacks are never inside a fold: they are read in the thread.
-    if (item.kind === 'dispatch-call' || item.kind === 'callback-burst' || item.kind === 'todo-burst') continue
+    // Exchange cards are never inside a fold: they are read in the thread.
+    if (item.kind === 'exchange' || item.kind === 'todo-burst') continue
     const msg = item.msg
     if (msg.role === 'notification') continue
     // Interim prose the model wrote on the way to the answer.
@@ -396,12 +354,9 @@ export function partitionForFold(
   const folds = (item: MessageItem): boolean => {
     const msg = itemFirstMsg(item)
     if (msg.role === 'user') return false
-    if (item.kind === 'message' && isSystemBanner(item.msg)) return false
-    // What another session said, and where this one sent a message, are read in the
-    // thread, not filed away behind the turn's fold.
-    if (item.kind === 'dispatch-call' || item.kind === 'callback-burst') return false
-    if (item.kind === 'message' && item.msg.blocks?.some((block) => block.type === 'dispatch')) return false
-    if (item.kind === 'message' && (parseAgentRelay(item.msg) || parseTeammateReply(item.msg))) return false
+    // What passed between this chat and others is read in the thread, not filed away behind the
+    // turn's fold. A banner is addressed to the reader, not part of the model's work.
+    if (item.kind === 'exchange' || (item.kind === 'message' && msg.role === 'notification')) return false
     if (itemHasAssistantMedia(item)) return false
     if (itemHasActiveDelegation(item)) return false
     if (incompleteTurnIds.has(turnIds[itemFirstRawIndex(item)])) return false
@@ -453,11 +408,7 @@ export function partitionForFold(
       items: run,
       answered,
       liveCompletion: messages[answer]?.id === liveFinalResponseId || run.some((item) => {
-        const rows = item.kind === 'tool-group' || item.kind === 'todo-burst'
-          ? item.msgs
-          : item.kind === 'callback-burst'
-            ? item.entries.map((entry) => entry.msg)
-            : [item.msg]
+        const rows = item.kind === 'tool-group' || item.kind === 'todo-burst' ? item.msgs : [item.msg]
         return rows.some((message) => message.blocks?.some((block) => liveTerminalDelegationIds.has(block.id)))
       }),
       collapseRequested: hasLaterAsk(messages, answer),
@@ -618,22 +569,16 @@ interface MessageRowProps {
   pendingWork?: PendingWork | null
   loading?: boolean
   onRetry?: (text: string, media?: MediaAttachment[]) => void
-  onPeek?: (peek: CommsPeekData) => void
-  /** Live-arrival stagger index for comms rows (null = not arriving). */
-  arrival?: number | null
   /** The row arrived live and owes its one enter animation. */
   entering?: boolean
-  blockArrivals?: ReadonlyMap<string, LiveBlockArrival>
 }
 
-const MessageRow = React.memo(function MessageRow({ msg, index: i, showTimestamp, prevRole, prevUserText, isFinalAnswer, pendingWork = null, loading, onRetry, onPeek, arrival, entering, blockArrivals }: MessageRowProps) {
+const MessageRow = React.memo(function MessageRow({ msg, index: i, showTimestamp, prevRole, prevUserText, isFinalAnswer, pendingWork = null, loading, onRetry, entering }: MessageRowProps) {
   const isUser = msg.role === 'user'
   const isNotification = msg.role === 'notification'
   const media = messageMedia(msg)
   const blocks = msg.blocks || []
   const hasBlocks = blocks.length > 0
-  const teammate = useMemo(() => parseTeammateReply(msg), [msg])
-  const relay = useMemo(() => (teammate ? null : parseAgentRelay(msg)), [msg, teammate])
   const hop = useMemo(() => parseFallbackHop(msg), [msg])
 
   // Strip media URLs from text for display
@@ -688,7 +633,7 @@ const MessageRow = React.memo(function MessageRow({ msg, index: i, showTimestamp
 
       {/* Notification message — centered system-style banner */}
       {hop && <FallbackHopCard hop={hop} />}
-      {isNotification && !teammate && !relay && !hop && (
+      {isNotification && !hop && (
         <div className="flex justify-center px-[var(--space-4)] mb-[var(--space-1)]">
           <div className="notification-msg-bubble flex items-start gap-[var(--space-2)] py-[var(--space-3)] px-[var(--space-4)] rounded-[var(--radius-md)] bg-[var(--fill-secondary)] text-[var(--text-secondary)] text-[length:var(--text-caption1)] leading-[var(--leading-relaxed)] max-w-[85%]">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 mt-0.5 opacity-60">
@@ -697,30 +642,6 @@ const MessageRow = React.memo(function MessageRow({ msg, index: i, showTimestamp
             </svg>
             <span>{formattedContent}</span>
           </div>
-        </div>
-      )}
-
-      {teammate && (
-        <div className="assistant-msg-row min-w-0">
-          <TeammateReply
-            data={teammate}
-            timestamp={msg.timestamp}
-            messageId={msg.id || `idx-${i}`}
-            arriving={arrival != null}
-            arrivalDelayMs={arrival != null ? commsArrivalDelayMs(arrival) : undefined}
-          />
-        </div>
-      )}
-
-      {relay && (
-        <div className="assistant-msg-row min-w-0">
-          <AgentRelay
-            data={relay}
-            timestamp={msg.timestamp}
-            messageId={msg.id || `idx-${i}`}
-            arriving={arrival != null}
-            arrivalDelayMs={arrival != null ? commsArrivalDelayMs(arrival) : undefined}
-          />
         </div>
       )}
 
@@ -744,12 +665,7 @@ const MessageRow = React.memo(function MessageRow({ msg, index: i, showTimestamp
           {blocks.length > 0 && (
             <div className="mt-1.5 flex min-w-0 max-w-full flex-col items-start gap-1.5">
               {blocks.map((block) => (
-                <ChatBlockInline
-                  key={block.id}
-                  block={block}
-                  onPeek={onPeek}
-                  arrival={blockArrivals?.get(block.id)}
-                />
+                <ChatBlockInline key={block.id} block={block} />
               ))}
             </div>
           )}
@@ -1148,9 +1064,27 @@ export function ChatMessages({
   // ONE renderer, used by both paths, so the windowed and plain transcripts
   // cannot drift apart.
   const renderItem = (item: MessageItem) => {
-    if (item.kind === 'tool-group' || item.kind === 'dispatch-call' || item.kind === 'callback-burst' || item.kind === 'todo-burst') {
+    if (item.kind === 'exchange') {
+      const { exchange, msg, index } = item
+      const later = exchange.halves[exchange.halves.length - 1]
+      const block = later.blockId ? blockArrivals.get(later.blockId) : undefined
+      const stagger = later.blockId ? null : commsArrival(msg.id)
+      const arrival = block ?? (stagger != null ? { delayMs: commsArrivalDelayMs(stagger) } : undefined)
+      return (
+        <div key={`ex-${exchange.id}`} data-message-id={later.blockId ?? later.messageId}>
+          {shouldShowTimestamp(messages, index) && <TimestampDivider label={formatTimestamp(msg.timestamp)} />}
+          {!shouldShowTimestamp(messages, index) && index > 0 && (
+            <div className={turnSpacerClass(messages[index - 1].role, 'assistant')} />
+          )}
+          <div className="assistant-msg-row mb-[var(--space-1)] min-w-0">
+            <ExchangeCard exchange={exchange} onPeek={onPeek} arrival={arrival} />
+          </div>
+        </div>
+      )
+    }
+    if (item.kind === 'tool-group' || item.kind === 'todo-burst') {
       const firstMsg = itemFirstMsg(item)
-      const startIndex = item.kind === 'dispatch-call' ? item.index : item.startIndex
+      const { startIndex } = item
       const showTimestamp = shouldShowTimestamp(messages, startIndex)
       const prevMsg = startIndex > 0 ? messages[startIndex - 1] : null
       const rowId = firstMsg.id || `tg-${startIndex}`
@@ -1169,19 +1103,6 @@ export function ChatMessages({
               isEntering={isEntering}
               onOpenSubagent={onOpenSubagent}
             />
-          )}
-          {item.kind === 'dispatch-call' && (
-            <div className="assistant-msg-row mb-[var(--space-1)] min-w-0">
-              <DispatchCallRow msg={item.msg} />
-            </div>
-          )}
-          {item.kind === 'callback-burst' && (
-            <div className="assistant-msg-row mb-[var(--space-1)] min-w-0">
-              <CallbackBurst
-                entries={item.entries}
-                arrivals={commsArrivals}
-              />
-            </div>
           )}
           {item.kind === 'todo-burst' && (
             <div className="assistant-msg-row mb-[var(--space-1)] min-w-0">
@@ -1221,10 +1142,7 @@ export function ChatMessages({
         pendingWork={i === pendingAnswerIndex ? pendingWork : null}
         loading={loading}
         onRetry={retry}
-        onPeek={onPeek}
-        arrival={commsArrival(msg.id)}
         entering={isEntering(msg.id)}
-        blockArrivals={blockArrivals}
       />
     )
   }

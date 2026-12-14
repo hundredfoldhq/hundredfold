@@ -448,12 +448,6 @@
       "complexity",
       "max-lines-per-function"
     ],
-    "packages/web/src/components/chat/callback-burst.tsx": [
-      "max-lines-per-function"
-    ],
-    "packages/web/src/components/chat/chat-blocks.tsx": [
-      "max-lines-per-function"
-    ],
     "packages/web/src/components/chat/chat-employee-picker.tsx": [
       "max-lines-per-function"
     ],
@@ -483,15 +477,8 @@
     "packages/web/src/components/chat/cli-keybar.tsx": [
       "max-lines-per-function"
     ],
-    "packages/web/src/components/chat/comms-callout.tsx": [
-      "complexity",
-      "max-lines-per-function"
-    ],
     "packages/web/src/components/chat/company-activity-card.tsx": [
       "complexity",
-      "max-lines-per-function"
-    ],
-    "packages/web/src/components/chat/dispatch-row.tsx": [
       "max-lines-per-function"
     ],
     "packages/web/src/components/chat/file-attachment.tsx": [
@@ -504,9 +491,6 @@
     ],
     "packages/web/src/components/chat/fold-region.tsx": [
       "complexity",
-      "max-lines-per-function"
-    ],
-    "packages/web/src/components/chat/handoff-card.tsx": [
       "max-lines-per-function"
     ],
     "packages/web/src/components/chat/media-preview.tsx": [

@@ -49,7 +49,8 @@ const OVERSCAN = 8
 /** Resting heights, in px. Wrong is fine — every mounted row re-measures. */
 const PLAIN_MESSAGE_SIZE = 140
 const TOOL_ROW_SIZE = 56
-const DISPATCH_ROW_SIZE = 44
+/** A collapsed exchange card: its header band and one line. */
+const EXCHANGE_SIZE = 92
 const BURST_SIZE = 72
 /** A fold rests closed: its summary line plus the inset above it. */
 const FOLDED_REGION_SIZE = 56
@@ -57,8 +58,7 @@ const FOLDED_REGION_SIZE = 56
 function estimateItemSize(item: MessageItem): number {
   switch (item.kind) {
     case 'tool-group': return TOOL_ROW_SIZE
-    case 'dispatch-call': return DISPATCH_ROW_SIZE
-    case 'callback-burst':
+    case 'exchange': return EXCHANGE_SIZE
     case 'todo-burst': return BURST_SIZE
     default: return PLAIN_MESSAGE_SIZE
   }
@@ -70,9 +70,8 @@ export function estimateGroupSize(group: RenderGroup): number {
 
 function itemKey(item: MessageItem): string {
   switch (item.kind) {
-    case 'message':
-    case 'dispatch-call': return item.msg.id || `i${item.index}`
-    case 'callback-burst': return item.entries[0].msg.id || `i${item.startIndex}`
+    case 'message': return item.msg.id || `i${item.index}`
+    case 'exchange': return item.exchange.id
     default: return item.msgs[0].id || `i${item.startIndex}`
   }
 }
