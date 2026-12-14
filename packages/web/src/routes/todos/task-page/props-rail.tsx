@@ -218,12 +218,12 @@ export function PropsRail({
             {/* Under the time, in line with its text: the rail is too narrow for the time and both actions on one line. */}
             <div className="-ml-2 flex items-center gap-0.5 pl-[23px]">
               {dispatchLaterPick && (
-                <Button type="button" size="sm" variant="ghost" data-testid="rail-scheduled-dispatch-change" aria-haspopup="menu" aria-expanded={dispatchLaterPick.open} onClick={dispatchLaterPick.onOpen}>
+                <Button type="button" size="sm" variant="ghost" data-testid="rail-scheduled-dispatch-change" className="max-md:min-h-11 max-md:min-w-11" aria-haspopup="menu" aria-expanded={dispatchLaterPick.open} onClick={dispatchLaterPick.onOpen}>
                   Change
                 </Button>
               )}
               {onCancelScheduledDispatch && (
-                <Button type="button" size="sm" variant="ghost" data-testid="rail-scheduled-dispatch-cancel" title="Cancel and clear the start date" onClick={onCancelScheduledDispatch}>
+                <Button type="button" size="sm" variant="ghost" data-testid="rail-scheduled-dispatch-cancel" className="max-md:min-h-11 max-md:min-w-11" title="Cancel and clear the start date" onClick={onCancelScheduledDispatch}>
                   Cancel
                 </Button>
               )}
@@ -232,7 +232,7 @@ export function PropsRail({
           {dispatchLaterPick?.picker}
         </div>
       )}
-      {(dispatch?.allowed || armed) && onDispatch && (
+      {(dispatch?.allowed || (armed && dispatch?.code === "TODO_START_DATE_AHEAD")) && onDispatch && (
         <button
           type="button"
           data-testid="rail-dispatch"

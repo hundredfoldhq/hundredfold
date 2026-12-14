@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { GatewayEventListener } from '@hundredfold/gateway-events'
 import { api, type ScheduledMessageWire } from '@/lib/api'
+import { restoreDraft } from './use-chat-draft'
 
 /* A session's scheduled (send-later) messages: the pending ones, and the failed ones from the last week, re-read on
  * every `scheduled-messages:updated` for the session. A message that fires is delivered through the ordinary message
@@ -17,6 +18,9 @@ export interface ScheduledMessages {
   sendNow: (id: string) => Promise<void>
   /** Cancels a pending row, or dismisses a failed one. */
   remove: (id: string) => Promise<void>
+  /** An open edit reports its text here (null once it is saved or discarded). A row that stops being pending while its edit is
+   *  still open (it fired, or was cancelled elsewhere) hands the edited text back to the chat's draft instead of losing it. */
+  trackEdit: (id: string, edit: { text: string; original: string } | null) => void
 }
 
 const EMPTY: ScheduledMessages = {
@@ -26,6 +30,7 @@ const EMPTY: ScheduledMessages = {
   edit: async () => {},
   sendNow: async () => {},
   remove: async () => {},
+  trackEdit: () => {},
 }
 
 export function orderScheduled(rows: readonly ScheduledMessageWire[]): ScheduledMessageWire[] {
@@ -41,11 +46,16 @@ export function useScheduledMessages(
   subscribe: (fn: GatewayEventListener) => () => void,
 ): ScheduledMessages {
   const [rows, setRows] = useState<readonly ScheduledMessageWire[]>([])
+  // The chat this hook is reading now: an answer for one the pane has since left is not this chat's list.
+  const current = useRef(sessionId)
+  current.current = sessionId
+  const edits = useRef(new Map<string, { text: string; original: string }>())
 
   const refresh = useCallback(async () => {
     if (!sessionId) return setRows([])
     try {
       const { scheduledMessages } = await api.listScheduledMessages(sessionId)
+      if (current.current !== sessionId) return
       setRows(orderScheduled(scheduledMessages))
     } catch {
       // Non-fatal: the strip keeps what the last good read said and the next event re-reads.
@@ -54,8 +64,19 @@ export function useScheduledMessages(
 
   useEffect(() => {
     setRows([])
+    edits.current.clear()
     void refresh()
   }, [refresh])
+
+  // An edit still open on a row that is no longer pending: the text goes back to the draft, once.
+  useEffect(() => {
+    if (!sessionId) return
+    for (const [id, edit] of [...edits.current]) {
+      if (rows.some((row) => row.id === id && row.status === 'pending')) continue
+      edits.current.delete(id)
+      if (edit.text.trim() && edit.text.trim() !== edit.original.trim()) restoreDraft(sessionId, edit.text)
+    }
+  }, [rows, sessionId])
 
   useEffect(() => subscribe((frame) => {
     if (frame.event !== 'scheduled-messages:updated' || frame.payload.sessionId !== sessionId) return
@@ -77,6 +98,7 @@ export function useScheduledMessages(
     edit: (id, patch) => act(() => api.updateScheduledMessage(id, patch)),
     sendNow: (id) => act(() => api.sendScheduledMessageNow(id)),
     remove: (id) => act(() => api.deleteScheduledMessage(id)),
+    trackEdit: (id, edit) => { if (edit) edits.current.set(id, edit); else edits.current.delete(id) },
   }, [sessionId, rows, act, refresh])
 }
 

@@ -5,6 +5,7 @@ import type { Session } from "../../shared/types.js";
 import { TOOL_CALL_HEADER, TOOL_CALL_HEADER_VALUE } from "../../mcp/identity.js";
 import { SCHEDULED_MESSAGES_PENDING_CAP, claimScheduledMessage, getScheduledMessage, insertScheduledMessage, markScheduledMessageFailed } from "../../sessions/scheduled-messages.js";
 import { readSendAt } from "../scheduled-messages-api.js";
+import { archiveSession, getSession } from "../../sessions/registry.js";
 import { sweepScheduledMessages, stopScheduledMessageTicker } from "../../sessions/scheduled-message-ticker.js";
 
 /**
@@ -435,5 +436,28 @@ describe("a route does not skip the claim", () => {
     const refused = await operator("POST", `/api/scheduled-messages/${made.id}/send`);
     expect(refused.status).toBe(409);
     expect(delivered(target, "later")).toBe(false);
+  });
+});
+
+describe("a send to an archived chat", () => {
+  it("send-now brings the chat back, delivers into it, and tells the session list", async () => {
+    const archived = await sessionOf(null);
+    archiveSession(archived.id);
+    const made = row({ target: archived });
+    const sent = await operator("POST", `/api/scheduled-messages/${made.id}/send`);
+    expect(sent.status).toBe(200);
+    expect(getSession(archived.id)?.archivedAt).toBeNull();
+    expect(delivered(archived, "later")).toBe(true);
+    expect(events).toContainEqual(["session:updated", { sessionId: archived.id }]);
+  });
+
+  it("the sweep does the same for a row that fell due", async () => {
+    const archived = await sessionOf(null);
+    archiveSession(archived.id);
+    const made = row({ target: archived });
+    dueNow(made.id);
+    await sweepScheduledMessages({ onTargetUnarchived: (sessionId) => context.emit("session:updated", { sessionId }) });
+    expect(getSession(archived.id)?.archivedAt).toBeNull();
+    expect(delivered(archived, "later")).toBe(true);
   });
 });

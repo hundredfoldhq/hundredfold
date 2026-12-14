@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initDb } from "../../shared/db.js";
-import { deleteSession, createSession } from "../registry.js";
+import { deleteSession, createSession, archiveSession, getSession } from "../registry.js";
+import { addPendingArchive, getPendingArchive } from "../todo-archive-pending.js";
 import { clearSessionStopped, markSessionStopped } from "../stopped-marker.js";
 import {
   CALLER_SESSION_CAPABILITY_HEADER,
@@ -97,6 +98,34 @@ describe("firing a scheduled message", () => {
       [CALLER_SESSION_CAPABILITY_HEADER]: `cap-${sender.id}`,
     });
     expect(seen[0].body).toEqual({ message: "hello later", delivery: "queue", idempotencyKey: row.id });
+  });
+
+  it("unarchives an archived target before the send, so the chat the sender asked to continue is in the list", async () => {
+    const unarchived: string[] = [];
+    let archivedAtSend: string | null | undefined = "unset";
+    const { seen, deps } = gateway((entry) => {
+      archivedAtSend = getSession(entry.url.split("/")[5])?.archivedAt;
+      return new Response("{}", { status: 200 });
+    });
+    const { target, row } = await scheduled("operator");
+    archiveSession(target.id);
+    addPendingArchive(target.id, "TSK-1");
+    expect(getSession(target.id)?.archivedAt).toBeTruthy();
+    const result = await fireScheduledMessage(row.id, { ...deps, onTargetUnarchived: (id) => unarchived.push(id) });
+    expect(result).toMatchObject({ sent: true, status: 200 });
+    expect(seen).toHaveLength(1);
+    expect(archivedAtSend).toBeNull();
+    expect(getSession(target.id)?.archivedAt).toBeNull();
+    expect(getPendingArchive(target.id)).toBeUndefined();
+    expect(unarchived).toEqual([target.id]);
+  });
+
+  it("tells nobody about the session list when the target was not archived", async () => {
+    const unarchived: string[] = [];
+    const { deps } = gateway();
+    const { row } = await scheduled("operator");
+    await fireScheduledMessage(row.id, { ...deps, onTargetUnarchived: (id) => unarchived.push(id) });
+    expect(unarchived).toEqual([]);
   });
 
   it("sends an operator's attachments as the file ids it was given", async () => {

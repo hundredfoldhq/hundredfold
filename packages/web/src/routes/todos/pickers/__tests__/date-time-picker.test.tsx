@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { DateTimePicker, type DateTimePickerProps } from "../date-time-picker"
+import { PickerPopover } from "../picker-shell"
 
 const local = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min)
 const NOW = local(2026, 12, 9, 10, 20) // a Wednesday morning
@@ -148,5 +149,51 @@ describe("DateTimePicker, with a time", () => {
     open({ ...timed, value: local(2026, 12, 18, 14, 0).toISOString() })
     expect((screen.getByTestId("when-time") as HTMLInputElement).value).toBe("14:00")
     expect(screen.getByTestId("when-day-18").getAttribute("aria-pressed")).toBe("true")
+  })
+
+  it("judges a time that has passed against the clock at confirm, not at render", () => {
+    let clock = local(2026, 12, 9, 10, 58)
+    const { onCommit, onDone } = open({ time: true, confirmLabel: "Schedule", now: () => clock })
+    fireEvent.change(screen.getByTestId("when-time"), { target: { value: "11:00" } })
+    expect((screen.getByTestId("when-confirm") as HTMLButtonElement).disabled).toBe(false)
+    clock = new Date(local(2026, 12, 9, 11, 0).getTime() + 30_000) // the picker sat open past the minute it named
+    fireEvent.click(screen.getByTestId("when-confirm"))
+    expect(onCommit).not.toHaveBeenCalled()
+    expect(onDone).not.toHaveBeenCalled()
+    expect(screen.getByRole("alert").textContent).toBe("That time has passed.")
+    expect((screen.getByTestId("when-confirm") as HTMLButtonElement).disabled).toBe(true)
+    // A different time starts clean.
+    fireEvent.change(screen.getByTestId("when-time"), { target: { value: "11:30" } })
+    expect(screen.queryByRole("alert")).toBeNull()
+    fireEvent.click(screen.getByTestId("when-confirm"))
+    expect(onCommit).toHaveBeenCalledWith(local(2026, 12, 9, 11, 30).toISOString())
+  })
+
+  it("judges Enter in the time field against the clock at that moment too", () => {
+    let clock = local(2026, 12, 9, 10, 58)
+    const { onCommit } = open({ time: true, now: () => clock })
+    const input = screen.getByTestId("when-time")
+    fireEvent.change(input, { target: { value: "11:00" } })
+    clock = new Date(local(2026, 12, 9, 11, 0).getTime() + 30_000)
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(onCommit).not.toHaveBeenCalled()
+  })
+
+  it("steps the time with ArrowUp and ArrowDown without the shell moving focus off the field", () => {
+    render(
+      <PickerPopover label="When" onClose={() => {}}>
+        <DateTimePicker value={null} onCommit={() => {}} onDone={() => {}} testPrefix="when" now={() => NOW} time presets confirmLabel="Schedule" />
+      </PickerPopover>,
+    )
+    const input = screen.getByTestId("when-time") as HTMLInputElement
+    input.focus()
+    expect(input.value).toBe("11:30")
+    fireEvent.keyDown(input, { key: "ArrowUp" })
+    fireEvent.keyDown(input, { key: "ArrowUp" })
+    expect(input.value).toBe("12:00")
+    expect(document.activeElement).toBe(input)
+    fireEvent.keyDown(input, { key: "ArrowDown" })
+    expect(input.value).toBe("11:45")
+    expect(document.activeElement).toBe(input)
   })
 })

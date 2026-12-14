@@ -47,8 +47,10 @@ export function ScheduleSurfaceView({ surface, error, onPick, onClose }: {
 }
 
 /** On touch, + leads to attaching or scheduling. Schedule is held until there is a draft, and says so. */
-export function PlusMenu({ canSchedule, onAttach, onSchedule, onClose }: {
+export function PlusMenu({ canSchedule, hint = 'Write a message first', onAttach, onSchedule, onClose }: {
   canSchedule: boolean
+  /** Why Schedule is held. */
+  hint?: string
   onAttach: () => void
   onSchedule: () => void
   onClose: () => void
@@ -59,9 +61,9 @@ export function PlusMenu({ canSchedule, onAttach, onSchedule, onClose }: {
       <PickerRow
         sheet
         label="Schedule message…"
-        sub={canSchedule ? undefined : 'Write a message first'}
+        sub={canSchedule ? undefined : hint}
         disabled={!canSchedule}
-        reason="Write a message first"
+        reason={hint}
         onSelect={onSchedule}
         testId="plus-menu-schedule"
       />

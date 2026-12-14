@@ -182,4 +182,34 @@ describe("Dispatch later", () => {
     expect(row.textContent).toMatch(/set by an agent/)
     expect(screen.queryByTestId("rail-dispatch-held")).toBeNull()
   })
+
+  it("opens the dispatch picker from the Start date row of an armed Todo, and a picked day keeps the armed time of day", async () => {
+    const armed = new Date(Date.now() + 3 * 86_400_000)
+    armed.setHours(15, 45, 0, 0)
+    const at = armed.toISOString()
+    getWorkItem.mockResolvedValue(detailOf(full({ startAt: at }), { at, by: "operator" }))
+    scheduleDispatch.mockResolvedValue({ scheduled: true, workItemId: "TSK-12", at: "x" })
+    renderTask()
+    fireEvent.click(await screen.findByTestId("rail-start"))
+    // Not the date-only picker: that one commits midnight, UTC, and would pull the dispatch hours early.
+    expect(await screen.findByTestId("dispatch-picker")).toBeTruthy()
+    expect(screen.queryByTestId("start-picker")).toBeNull()
+    expect((screen.getByTestId("dispatch-time") as HTMLInputElement).value).toBe("15:45")
+    const sameMonth = new Date(armed.getFullYear(), armed.getMonth(), armed.getDate() + 1).getMonth() === armed.getMonth()
+    const day = sameMonth ? armed.getDate() + 1 : armed.getDate() - 1
+    fireEvent.click(screen.getByTestId(`dispatch-day-${day}`))
+    fireEvent.click(screen.getByTestId("dispatch-confirm"))
+    await waitFor(() => expect(scheduleDispatch).toHaveBeenCalledTimes(1))
+    const when = new Date(scheduleDispatch.mock.calls[0][1] as string)
+    expect([when.getDate(), when.getHours(), when.getMinutes()]).toEqual([day, 15, 45])
+    expect(updateWorkItem).not.toHaveBeenCalled()
+  })
+
+  it("keeps the date-only Start date picker for a Todo that is not armed", async () => {
+    getWorkItem.mockResolvedValue(detailOf(full()))
+    renderTask()
+    fireEvent.click(await screen.findByTestId("rail-start"))
+    expect(await screen.findByTestId("start-picker")).toBeTruthy()
+    expect(screen.queryByTestId("dispatch-picker")).toBeNull()
+  })
 })

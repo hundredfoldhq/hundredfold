@@ -58,6 +58,14 @@ const PICKER_TITLE: Record<PickerKey, string> = {
 
 const PRIORITY_ORDER = [3, 2, 1, 0]
 
+/** The armed dispatch time, which only a backlog Todo has (the gateway disarms it on any other move). */
+const armedAt = (detail: WorkItemDetailWire): string | null =>
+  detail.workItem.status === "backlog" ? detail.scheduledDispatch?.at ?? null : null
+
+/** The picker's name: an armed Todo's Start date row is its dispatch time. */
+const pickerTitle = (key: PickerKey, detail: WorkItemDetailWire | undefined): string =>
+  key === "start" && detail && armedAt(detail) ? PICKER_TITLE.dispatchLater : PICKER_TITLE[key]
+
 export function useTaskPickers({
   detail,
   employees,
@@ -220,27 +228,30 @@ export function useTaskPickers({
     (key: PickerKey, sheet: boolean): React.ReactNode => {
       if (!detail) return null
       const shared = { detail, sheet, onDone: close, ...(memberCreator ? { memberCreator } : {}) }
+      const dispatchPicker = () => (
+        <DateTimePicker
+          value={detail.scheduledDispatch?.at ?? null}
+          onCommit={(at) => { if (at) commitDispatchLater(at) }}
+          onDone={close}
+          sheet={sheet}
+          testPrefix="dispatch"
+          time
+          presets
+          confirmLabel="Dispatch"
+          max={detail.workItem.dueAt ?? null}
+        />
+      )
       const renderers: Record<PickerKey, () => React.ReactNode> = {
         status: () => <StatusPickerContent {...shared} openChildren={openChildren} openDescendants={openDescendants} commit={transitionTo} />,
         priority: () => <PriorityPickerContent {...shared} commit={(priority) => patchField({ priority })} />,
         assignee: () => <AssigneePickerContent {...shared} employees={employees} commit={commitAssignee} />,
         person: () => <PersonPickerContent detail={detail} sheet={sheet} onDone={close} commit={commitPerson} board={board} />,
         labels: () => <LabelsPickerContent {...shared} commit={commitLabels} />,
-        start: () => <DuePickerContent {...shared} field="startAt" commit={(startAt) => patchField({ startAt })} />,
+        // An armed Todo's start date IS its dispatch time: the date-only picker would commit midnight and move the dispatch
+        // hours early, so the row opens the dispatch picker (seeded with the armed time, a picked day keeps its time of day).
+        start: () => armedAt(detail) ? dispatchPicker() : <DuePickerContent {...shared} field="startAt" commit={(startAt) => patchField({ startAt })} />,
         due: () => <DuePickerContent {...shared} commit={(dueAt) => patchField({ dueAt })} />,
-        dispatchLater: () => (
-          <DateTimePicker
-            value={detail.scheduledDispatch?.at ?? null}
-            onCommit={(at) => { if (at) commitDispatchLater(at) }}
-            onDone={close}
-            sheet={sheet}
-            testPrefix="dispatch"
-            time
-            presets
-            confirmLabel="Dispatch"
-            max={detail.workItem.dueAt ?? null}
-          />
-        ),
+        dispatchLater: dispatchPicker,
         department: () => <DepartmentPickerContent {...shared} departments={offeredDepartments(departments, detail.workItem.department)} commit={(department) => patchField({ department })} />,
       }
       return renderers[key]()
@@ -287,7 +298,7 @@ export function useTaskPickers({
           !mobile && openPicker === key ? (
             <PickerPopover
               key={key}
-              label={PICKER_TITLE[key]}
+              label={pickerTitle(key, detail)}
               onClose={close}
               currentIndex={currentIndexFor(key)}
               autoFocusFirst={key !== "assignee" && key !== "person"}
@@ -304,7 +315,7 @@ export function useTaskPickers({
   /** The one mobile sheet (law 4) — rendered at page level via a portal. */
   const mobileSheet =
     mobile && openPicker && detail ? (
-      <PickerSheet title={PICKER_TITLE[openPicker]} onClose={close} testId={`picker-sheet-${openPicker}`}>
+      <PickerSheet title={pickerTitle(openPicker, detail)} onClose={close} testId={`picker-sheet-${openPicker}`}>
         {contentFor(openPicker, true)}
       </PickerSheet>
     ) : null

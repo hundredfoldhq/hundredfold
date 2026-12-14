@@ -55,7 +55,7 @@ export function ScheduledBar({ scheduled, now }: ScheduledBarProps) {
           {open ? <ChevronDown size={14} aria-hidden className="shrink-0 text-[var(--text-quaternary)]" /> : <ChevronUp size={14} aria-hidden className="shrink-0 text-[var(--text-quaternary)]" />}
         </button>
         {open && (
-          <ul className="m-0 max-h-[40vh] list-none overflow-y-auto p-0 pb-[var(--space-1)] has-[[data-testid=scheduled-edit-picker]]:max-h-none">
+          <ul data-testid="scheduled-list" className="m-0 max-h-[50dvh] list-none overflow-y-auto p-0 pb-[var(--space-1)]">
             {items.map((row) => <ScheduledRow key={row.id} row={row} scheduled={scheduled} clock={clock} />)}
           </ul>
         )}
@@ -108,13 +108,13 @@ function RowButtons({ row, scheduled, busy, onEdit, run }: {
   run: (action: () => Promise<void>) => Promise<void>
 }) {
   if (row.status === 'failed') {
-    return <Button type="button" size="sm" variant="ghost" data-testid="scheduled-dismiss" disabled={busy} onClick={() => void run(() => scheduled.remove(row.id))}>Dismiss</Button>
+    return <Button type="button" size="sm" variant="ghost" className="max-md:min-h-11 max-md:min-w-11" data-testid="scheduled-dismiss" disabled={busy} onClick={() => void run(() => scheduled.remove(row.id))}>Dismiss</Button>
   }
   return (
     <>
-      <Button type="button" size="sm" variant="ghost" data-testid="scheduled-edit" disabled={busy} onClick={onEdit}>Edit</Button>
-      <Button type="button" size="sm" variant="ghost" data-testid="scheduled-send-now" disabled={busy} onClick={() => void run(() => scheduled.sendNow(row.id))}>Send now</Button>
-      <Button type="button" size="sm" variant="ghost" data-testid="scheduled-cancel" disabled={busy} onClick={() => void run(() => scheduled.remove(row.id))}>Cancel</Button>
+      <Button type="button" size="sm" variant="ghost" className="max-md:min-h-11 max-md:min-w-11" data-testid="scheduled-edit" disabled={busy} onClick={onEdit}>Edit</Button>
+      <Button type="button" size="sm" variant="ghost" className="max-md:min-h-11 max-md:min-w-11" data-testid="scheduled-send-now" disabled={busy} onClick={() => void run(() => scheduled.sendNow(row.id))}>Send now</Button>
+      <Button type="button" size="sm" variant="ghost" className="max-md:min-h-11 max-md:min-w-11" data-testid="scheduled-cancel" disabled={busy} onClick={() => void run(() => scheduled.remove(row.id))}>Cancel</Button>
     </>
   )
 }
@@ -124,6 +124,7 @@ function ScheduledRow({ row, scheduled, clock }: { row: ScheduledMessageWire; sc
   const { busy, error, run, clear } = useRowAction()
   const failed = row.status === 'failed'
   const sending = row.status === 'sending'
+  const keepEdit = (text: string) => scheduled.trackEdit(row.id, { text, original: row.message })
   const li = 'px-[var(--space-3)] py-[var(--space-2)] [&:not(:first-child)]:border-t [&:not(:first-child)]:border-[var(--separator)]'
 
   if (editing && !failed && !sending) {
@@ -132,8 +133,9 @@ function ScheduledRow({ row, scheduled, clock }: { row: ScheduledMessageWire; sc
         <ScheduledEditor
           row={row}
           clock={clock}
-          onCancel={() => { setEditing(false); clear() }}
-          onSave={(patch) => run(async () => { await scheduled.edit(row.id, patch); setEditing(false) })}
+          onText={keepEdit}
+          onCancel={() => { scheduled.trackEdit(row.id, null); setEditing(false); clear() }}
+          onSave={(patch) => run(async () => { await scheduled.edit(row.id, patch); scheduled.trackEdit(row.id, null); setEditing(false) })}
           busy={busy}
           error={error}
         />
@@ -188,13 +190,13 @@ function EditorFooter({ when, picking, onTogglePick, onCancel, onSave, canSave, 
 }) {
   return (
     <div className="flex flex-wrap items-center gap-[var(--space-2)]">
-      <Button type="button" size="sm" variant="secondary" data-testid="scheduled-edit-when" data-picker-anchor aria-expanded={picking} onClick={onTogglePick}>
+      <Button type="button" size="sm" variant="secondary" className="max-md:min-h-11" data-testid="scheduled-edit-when" data-picker-anchor aria-expanded={picking} onClick={onTogglePick}>
         <Clock size={13} aria-hidden />
         {when}
       </Button>
       <span className="flex-1" />
-      <Button type="button" size="sm" variant="ghost" data-testid="scheduled-edit-discard" disabled={busy} onClick={onCancel}>Discard</Button>
-      <Button type="button" size="sm" data-testid="scheduled-edit-save" disabled={!canSave} onClick={onSave}>
+      <Button type="button" size="sm" variant="ghost" className="max-md:min-h-11 max-md:min-w-11" data-testid="scheduled-edit-discard" disabled={busy} onClick={onCancel}>Discard</Button>
+      <Button type="button" size="sm" className="max-md:min-h-11 max-md:min-w-11" data-testid="scheduled-edit-save" disabled={!canSave} onClick={onSave}>
         Save
       </Button>
     </div>
@@ -219,13 +221,15 @@ function EditorTimePicker({ sendAt, clock, onPick, onClose }: { sendAt: string; 
     />
   )
   if (sheet) return <PickerSheet title="Send time" onClose={onClose} testId="scheduled-edit-picker">{picker}</PickerSheet>
-  return <PickerInline label="Send time" onClose={onClose} autoFocusFirst={false} testId="scheduled-edit-picker">{picker}</PickerInline>
+  return <PickerInline label="Send time" onClose={onClose} testId="scheduled-edit-picker">{picker}</PickerInline>
 }
 
 /** The row in edit: the text, and the time through the shared picker. Saves only what changed. */
-function ScheduledEditor({ row, clock, onSave, onCancel, busy, error }: {
+function ScheduledEditor({ row, clock, onText, onSave, onCancel, busy, error }: {
   row: ScheduledMessageWire
   clock: () => Date
+  /** The text as it stands, so an edit the row outlived by firing is not lost with it. */
+  onText: (text: string) => void
   onSave: (patch: EditPatch) => void
   onCancel: () => void
   busy: boolean
@@ -235,13 +239,17 @@ function ScheduledEditor({ row, clock, onSave, onCancel, busy, error }: {
   const [sendAt, setSendAt] = useState(row.sendAt)
   const [picking, setPicking] = useState(false)
   const area = useRef<HTMLTextAreaElement>(null)
+  const editor = useRef<HTMLDivElement>(null)
   useEffect(() => { area.current?.focus() }, [])
+  useEffect(() => { onText(text) }, [text]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The picker is taller than the strip's cap on a short pane: the strip scrolls, and the editor is kept in view as it opens.
+  useEffect(() => { editor.current?.scrollIntoView?.({ block: 'nearest' }) }, [picking])
 
   const patch = editPatch(row, text, sendAt)
   const changed = Object.keys(patch).length > 0
   const save = () => (changed ? onSave(patch) : onCancel())
   return (
-    <div data-testid="scheduled-editor" className="flex flex-col gap-[var(--space-2)]">
+    <div ref={editor} data-testid="scheduled-editor" className="flex flex-col gap-[var(--space-2)]">
       <textarea
         ref={area}
         aria-label="Message"

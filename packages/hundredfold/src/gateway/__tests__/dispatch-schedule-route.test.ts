@@ -343,9 +343,12 @@ describe("the edit pen", () => {
     const patched = await call("PATCH", `/api/work-items/${item.id}`, { startAt: moved, expectedVersion: workItems.getWorkItem(item.id)!.version });
     expect(patched.status).toBe(200);
     expect(schedule.scheduledDispatchOf(db, item.id)).toEqual({ at: moved, by: "operator" });
+    // The answer carries the armed dispatch as a read does: the moved time, then nothing once cleared.
+    expect(patched.body.scheduledDispatch).toEqual({ at: moved, by: "operator" });
 
     const cleared = await call("PATCH", `/api/work-items/${item.id}`, { startAt: null, expectedVersion: workItems.getWorkItem(item.id)!.version });
     expect(cleared.status).toBe(200);
+    expect(cleared.body).not.toHaveProperty("scheduledDispatch");
     expect(schedule.scheduledDispatchOf(db, item.id)).toBeUndefined();
     expect(kinds(item.id)).toContain("dispatch_schedule_cancelled");
   });

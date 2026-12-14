@@ -6,7 +6,8 @@ import {
   ensureSessionCapability,
 } from "../mcp/identity.js";
 import { internalGatewayConnection, internalGatewayHeaders } from "./callback-connection.js";
-import { getSession } from "./registry.js";
+import { getSession, unarchiveSession } from "./registry.js";
+import { deletePendingArchive } from "./todo-archive-pending.js";
 import { isStoppedByUser } from "./stopped-marker.js";
 import {
   claimScheduledMessage,
@@ -45,6 +46,8 @@ export interface ScheduledMessageFireDeps {
   now?: () => Date;
   /** A row changed: tell every view of the target session. */
   onChanged?: (message: ScheduledMessage) => void;
+  /** The target was archived and this delivery took it back: tell every view of the session list, as an operator unarchive does. */
+  onTargetUnarchived?: (sessionId: string) => void;
 }
 
 export interface ScheduledMessageFireResult {
@@ -113,6 +116,18 @@ function missingParty(message: ScheduledMessage): string | undefined {
   return isStoppedByUser(sender) ? SENDER_STOPPED_ERROR : undefined;
 }
 
+/**
+ * A scheduled delivery unarchives its target. The sender asked for that conversation to continue, and a chat archived while
+ * the send was pending (an idle chat is archived on its own after a while) would otherwise take the message into a chat
+ * nobody sees. The registry's own unarchive, and the pending-archive hold cleared as `POST /api/sessions/:id/unarchive` does.
+ */
+function unarchiveTarget(sessionId: string, deps: ScheduledMessageFireDeps): void {
+  if (!getSession(sessionId)?.archivedAt) return;
+  unarchiveSession(sessionId);
+  deletePendingArchive(sessionId);
+  deps.onTargetUnarchived?.(sessionId);
+}
+
 async function postToRoute(message: ScheduledMessage, deps: ScheduledMessageFireDeps): Promise<{ response?: Response; error?: string }> {
   const gateway = (deps.connection ?? internalGatewayConnection)();
   const controller = new AbortController();
@@ -144,6 +159,7 @@ export async function fireScheduledMessage(id: string, deps: ScheduledMessageFir
   deps.onChanged?.(claimed);
   const missing = missingParty(claimed);
   if (missing) return settle(deps, id, { sent: false, error: missing });
+  unarchiveTarget(claimed.targetSessionId, deps);
   const { response, error } = await postToRoute(claimed, deps);
   if (!response) return settle(deps, id, { sent: false, error: error! });
   if (response.ok) {

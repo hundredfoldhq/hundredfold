@@ -2791,7 +2791,9 @@ export async function handleApiRequest(
         actor: authority.actor,
       });
       if (!committed.ok) return json(res, committed.body, committed.status);
-      return json(res, withActivityReceipt({ workItem: committed.item, replayed: committed.replayed }, committed.activityReceiptId));
+      // The armed dispatch as the edit left it (a changed start date moves or disarms it), so the answer carries what a read would.
+      const armed = scheduledDispatchOf(initDb(), committed.item.id);
+      return json(res, withActivityReceipt({ workItem: committed.item, replayed: committed.replayed, ...(armed ? { scheduledDispatch: armed } : {}) }, committed.activityReceiptId));
     }
 
     // POST|PUT /api/work-items/:id/status — GRS-021c guarded status update.

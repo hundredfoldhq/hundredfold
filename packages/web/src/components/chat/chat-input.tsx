@@ -8,7 +8,7 @@ import { composerCardPresentation } from './chat-composer-presentation'
 import { useChatDraft } from './use-chat-draft'
 import { isCoarsePointer } from '@/lib/terminal-input'
 import { ChevronUp, Clock, Send, X } from '@/components/ui/icon'
-import { canScheduleSend, SCHEDULE_LONG_PRESS_MS, SEND_BUTTON_HINT, SEND_BUTTON_LABEL, sendButtonMode, type SendButtonMode } from './send-button-mode'
+import { canScheduleSend, scheduleHint, SCHEDULE_LONG_PRESS_MS, SCHEDULE_NEEDS_TEXT, SEND_BUTTON_HINT, SEND_BUTTON_LABEL, sendButtonMode, type SendButtonMode } from './send-button-mode'
 import { deliveryForSend, readSendDelivery, writeSendDelivery, type SendDelivery } from './send-delivery'
 
 // The calendar and the picker shells load when the first one is opened, not with every chat.
@@ -177,7 +177,7 @@ export function ChatInput({
   voiceSlot,
   onSchedule,
 }: ChatInputProps) {
-  const { value, setValue, pendingSend } = useChatDraft(sessionId)
+  const { value, setValue, pendingSend, restored, clearRestored } = useChatDraft(sessionId)
   const [employees, setEmployees] = useState<Employee[]>([])
   const [showMentions, setShowMentions] = useState(false)
   const [mentionFilter, setMentionFilter] = useState('')
@@ -197,6 +197,7 @@ export function ChatInput({
   const [plusMenuOpen, setPlusMenuOpen] = useState(false)
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const longPressed = useRef(false)
+  const chevronRef = useRef<HTMLButtonElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   // An input that mounts in a pane that is not active (a split remounts its panes) finds a request
   // already raised for the input before it: that one is spent, and must not fire when the pane is
@@ -332,6 +333,7 @@ export function ChatInput({
   function handleChange(e: React.ChangeEvent<HTMLTextAreaElement>) {
     const val = e.target.value
     setValue(val)
+    clearRestored()
 
     // Detect slash commands: text starts with / and has no space yet (still typing the command name)
     if (val.startsWith('/') && !val.includes(' ')) {
@@ -480,6 +482,11 @@ export function ChatInput({
     const text = valueRef.current.trim()
     const media = pendingAttachmentsRef.current
     if (!onSchedule || (!text && media.length === 0) || disabledRef.current || submittingRef.current) return false
+    // The gateway takes a scheduled message as it takes a sent one, and a sent one needs text: files alone cannot be scheduled.
+    if (!text) {
+      setScheduleError(SCHEDULE_NEEDS_TEXT)
+      return false
+    }
     if (resolveClientCommand(text)) {
       setScheduleError('Commands run now and cannot be scheduled.')
       return false
@@ -521,6 +528,16 @@ export function ChatInput({
     longPressTimer.current = null
   }
   useEffect(() => cancelLongPress, [])
+  // Escape on the popover hands focus back to the chevron it opened from (the keyboard user is not left on the body). Heard in
+  // capture on the document, after the picker's own listener has closed it; an outside press or a pick closes without it.
+  useEffect(() => {
+    if (scheduleShell !== 'popover') return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') queueMicrotask(() => chevronRef.current?.focus())
+    }
+    document.addEventListener('keydown', onKey, true)
+    return () => document.removeEventListener('keydown', onKey, true)
+  }, [scheduleShell])
   // The draft is gone (sent, or edited away) with the schedule picker open: nothing left to schedule.
   const draftEmpty = value.trim().length === 0 && pendingAttachments.length === 0
   useEffect(() => { if (draftEmpty) { setScheduleShell(null); setPlusMenuOpen(false) } }, [draftEmpty])
@@ -577,7 +594,9 @@ export function ChatInput({
 
   const hasContent = value.trim().length > 0 || pendingAttachments.length > 0
   const sendMode = sendButtonMode({ running: loading, canInterrupt: !!onInterrupt, hasContent, delivery: sendDelivery })
-  const canSchedule = !!onSchedule && !disabled && canScheduleSend({ mode: sendMode, hasSession: !!sessionId, clientCommand: resolveClientCommand(value.trim()) !== null })
+  const hasText = value.trim().length > 0
+  const canSchedule = !!onSchedule && !disabled && canScheduleSend({ mode: sendMode, hasSession: !!sessionId, clientCommand: resolveClientCommand(value.trim()) !== null, hasText })
+  const scheduleBlockedHint = scheduleHint({ hasText, hasAttachments: pendingAttachments.length > 0 })
   const touch = isCoarsePointer()
 
   return (
@@ -666,6 +685,7 @@ export function ChatInput({
         {plusMenuOpen && touch && onSchedule && (
           <PlusMenu
             canSchedule={canSchedule}
+            hint={scheduleBlockedHint}
             onAttach={() => { setPlusMenuOpen(false); fileInputRef.current?.click() }}
             onSchedule={() => openSchedule('sheet')}
             onClose={() => setPlusMenuOpen(false)}
@@ -709,6 +729,11 @@ export function ChatInput({
             ))}
             <span className="hidden text-[length:var(--text-caption2)] text-[var(--text-quaternary)] sm:inline">Alt+Enter flips</span>
           </div>
+        )}
+        {restored && (
+          <p role="status" data-testid="draft-restored-notice" className="m-0 px-1 pb-1 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+            That scheduled message is no longer scheduled. Your edit is back here as a draft.
+          </p>
         )}
         {/* Textarea */}
         <textarea
@@ -817,10 +842,11 @@ export function ChatInput({
           {onSchedule && !touch && (
             <button
               type="button"
+              ref={chevronRef}
               data-testid="schedule-chevron"
               data-picker-anchor
               aria-label="Schedule message…"
-              title={canSchedule ? 'Schedule message…' : 'Write a message to schedule it'}
+              title={canSchedule ? 'Schedule message…' : scheduleBlockedHint === SCHEDULE_NEEDS_TEXT ? SCHEDULE_NEEDS_TEXT : 'Write a message to schedule it'}
               aria-haspopup="menu"
               aria-expanded={scheduleShell === 'popover'}
               disabled={!canSchedule}
