@@ -39,21 +39,26 @@ function summaryOf(items: readonly ScheduledMessageWire[], clock: () => Date): {
   return { text, failed, pending: pending.length }
 }
 
-export function ScheduledBar({ scheduled, sessionId = null, now }: ScheduledBarProps) {
-  const { items } = scheduled
+/** The context inspector's request to edit one of this chat's messages, while that message is listed: the strip expands for it.
+ *  A request for a message that is no longer listed (it fired, or was cancelled) is dropped, not held for the next one. */
+function useAskedEdit(sessionId: string | null, items: readonly ScheduledMessageWire[], expand: () => void) {
   const request = useScheduledEditRequest(sessionId)
-  // On a phone the strip opens as the mock-up's one line (the count and the next time) and expands on a tap, unless a message
-  // failed: that one wants seeing.
-  const [open, setOpen] = useState(() => !isCoarsePointer() || items.some((row) => row.status === 'failed'))
-  // A request to edit a message expands a collapsed strip; the row takes it (and puts itself in edit) once it is drawn.
   const asked = request && items.some((row) => row.id === request.id) ? request : null
   useEffect(() => {
-    if (asked) setOpen(true)
+    if (asked) expand()
   }, [asked])
-  // A request for a message that is no longer listed (it fired, or was cancelled) is dropped, not held for the next one.
   useEffect(() => {
     if (request && sessionId && !asked && items.length > 0) takeScheduledEdit(sessionId, request.seq)
   }, [request, asked, items.length, sessionId])
+  return asked
+}
+
+export function ScheduledBar({ scheduled, sessionId = null, now }: ScheduledBarProps) {
+  const { items } = scheduled
+  // On a phone the strip opens as the mock-up's one line (the count and the next time) and expands on a tap, unless a message
+  // failed: that one wants seeing.
+  const [open, setOpen] = useState(() => !isCoarsePointer() || items.some((row) => row.status === 'failed'))
+  const asked = useAskedEdit(sessionId, items, () => setOpen(true))
   if (items.length === 0) return null
   const clock = now ?? (() => new Date())
   const { text: summary, failed, pending } = summaryOf(items, clock)
@@ -145,6 +150,15 @@ function RowButtons({ row, scheduled, busy, onEdit, run }: {
   )
 }
 
+/** Puts the row in edit when the context inspector asked for it, then marks the request handled. A row that cannot be edited (failed, sending) only hands it back. */
+function useEditOnRequest(request: { sessionId: string | null; seq: number } | null, editable: boolean, edit: () => void) {
+  useEffect(() => {
+    if (!request) return
+    if (editable) edit()
+    if (request.sessionId) takeScheduledEdit(request.sessionId, request.seq)
+  }, [request, editable])
+}
+
 function ScheduledRow({ row, scheduled, clock, editRequest }: {
   row: ScheduledMessageWire
   scheduled: ScheduledMessages
@@ -156,11 +170,7 @@ function ScheduledRow({ row, scheduled, clock, editRequest }: {
   const { busy, error, run, clear } = useRowAction()
   const failed = row.status === 'failed'
   const sending = row.status === 'sending'
-  useEffect(() => {
-    if (!editRequest) return
-    if (!failed && !sending) setEditing(true)
-    if (editRequest.sessionId) takeScheduledEdit(editRequest.sessionId, editRequest.seq)
-  }, [editRequest, failed, sending])
+  useEditOnRequest(editRequest, !failed && !sending, () => setEditing(true))
   const keepEdit = (text: string) => scheduled.trackEdit(row.id, { text, original: row.message })
   const li = 'px-[var(--space-3)] py-[var(--space-2)] [&:not(:first-child)]:border-t [&:not(:first-child)]:border-[var(--separator)]'
 

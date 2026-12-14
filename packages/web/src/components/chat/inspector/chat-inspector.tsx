@@ -94,7 +94,7 @@ export function ChatInspector(props: ChatInspectorProps) {
           <AttachmentsSection attachments={data?.attachments ?? []} sessionId={sessionId} reveal={reveal} />
           <ToolsSection data={data} sessionId={sessionId} reveal={reveal} />
           <SpendSection data={data} sessionId={sessionId} reveal={reveal} />
-          <ScheduledSection sends={data?.scheduledSends ?? []} sessionId={sessionId} reveal={reveal} />
+          <ScheduledSection data={data} sessionId={sessionId} reveal={reveal} />
         </div>
       </FileLinkSessionContext.Provider>
     </aside>
@@ -347,7 +347,8 @@ function SpendSection({ data, sessionId, reveal }: { data?: SessionInspectorWire
 /* ── Scheduled sends ─────────────────────────────────── */
 
 /** The chat's pending send-later messages, earliest first. A row opens that message's editor in the strip above the composer. */
-function ScheduledSection({ sends, sessionId, reveal }: { sends: ScheduledSend[]; sessionId: string; reveal: Reveal }) {
+function ScheduledSection({ data, sessionId, reveal }: { data?: SessionInspectorWire; sessionId: string; reveal: Reveal }) {
+  const sends: ScheduledSend[] = data?.scheduledSends ?? []
   if (sends.length === 0) return null
   const now = new Date()
   return (
