@@ -57,7 +57,7 @@ export interface TabLeadProps {
 
 /** On a mouse, an idle chat's emoji behind another tab takes no room until the tab is hovered or focused. A
  *  running chat always shows its disc: the ring is how the strip says it is working. */
-const EMOJI_REVEAL = 'transition-[max-width,margin,opacity] hoverable:-mr-1.5 hoverable:max-w-0 hoverable:opacity-0 hoverable:group-hover/pane-tab:mr-0 hoverable:group-hover/pane-tab:max-w-5 hoverable:group-hover/pane-tab:opacity-100 hoverable:group-focus-visible/pane-tab:mr-0 hoverable:group-focus-visible/pane-tab:max-w-5 hoverable:group-focus-visible/pane-tab:opacity-100'
+const EMOJI_REVEAL = 'transition-[max-width,margin,opacity] hoverable:-mr-1.5 hoverable:max-w-0 hoverable:opacity-0 hoverable:group-hover/pane-tab:mr-0 hoverable:group-hover/pane-tab:max-w-5 hoverable:group-hover/pane-tab:opacity-100 hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:mr-0 hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:max-w-5 hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:opacity-100'
 
 function ChatLead({ employee, running, active, reveal }: { employee?: string; running: boolean; active: boolean; reveal: boolean }) {
   const folds = reveal && !running && !active

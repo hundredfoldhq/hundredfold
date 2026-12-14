@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { CHAT_SESSION_DND_MIME, clearChatSessionDrag } from '../../chat-session-dnd'
 import { PANE_TAB_DND_MIME, clearPaneTabDrag, insertionIndexForPointer, reorderTarget } from '../pane-tab-dnd'
+import { cellOf, tabButton } from './pane-tab-cell'
 import { PaneTabStrip, tabKeyAction, type PaneTabItem, type PaneTabStripProps } from '../pane-tab-strip'
 
 const TABS: PaneTabItem[] = [
@@ -35,9 +36,9 @@ function setup(props: Partial<PaneTabStripProps> = {}) {
   }
   const utils = render(<PaneTabStrip groupId="g1" tabs={TABS} activeId="a" {...handlers} {...props} />)
   const tab = (id: string) => utils.container.querySelector<HTMLElement>(`[data-pane-tab-id="${id}"]`)!
-  // jsdom has no layout: give each tab a 100px slot so pointer x maps to a slot.
+  // jsdom has no layout: give each tab's pill a 100px slot so pointer x maps to a slot.
   TABS.forEach((item, i) => {
-    const node = utils.container.querySelector<HTMLElement>(`[data-pane-tab-id="${item.id}"]`)
+    const node = utils.container.querySelector<HTMLElement>(`[data-pane-tab-cell="${item.id}"]`)
     if (node) node.getBoundingClientRect = () => ({ left: i * 100, width: 100, right: i * 100 + 100, top: 0, bottom: 30, height: 30, x: i * 100, y: 0, toJSON: () => ({}) })
   })
   return { ...utils, ...handlers, tab, strip: screen.getByTestId('pane-tab-strip') }
@@ -77,6 +78,27 @@ describe('pure helpers', () => {
 })
 
 describe('PaneTabStrip', () => {
+  it('holds nothing but tabs: a tab nests nothing interactive, and its pin and close buttons beside it are for the pointer alone', () => {
+    const { tab, onClose } = setup({ onPin: vi.fn(), onUnpin: vi.fn() })
+    for (const id of ['a', 'b', 'c']) {
+      expect(tab(id).querySelectorAll('button, a[href], input, select, textarea, [tabindex]')).toHaveLength(0)
+      const cell = cellOf(tab(id))
+      expect(cell.getAttribute('role')).toBe('presentation')
+      for (const name of [/^Close tab /, /^Pin tab /]) {
+        const button = tabButton(name, cell)
+        expect(button.getAttribute('aria-hidden')).toBe('true')
+        expect(button.tabIndex).toBe(-1)
+      }
+    }
+    // A tablist may own tabs alone: nothing else in it is exposed.
+    const tablist = screen.getByRole('tablist')
+    expect(within(tablist).queryAllByRole('button')).toHaveLength(0)
+    expect(within(tablist).getAllByRole('tab')).toHaveLength(3)
+    // The pointer still closes a tab with its button.
+    fireEvent.click(tabButton(/^Close tab /, cellOf(tab('c'))))
+    expect(onClose).toHaveBeenCalledWith('c')
+  })
+
   it('renders an ARIA tablist with the active tab selected and a roving tab stop', () => {
     const { tab } = setup({ activeId: 'b' })
     expect(screen.getByRole('tablist')).toBeTruthy()
@@ -84,8 +106,8 @@ describe('PaneTabStrip', () => {
     expect(tab('b').tabIndex).toBe(0)
     expect(tab('a').tabIndex).toBe(-1)
     // Labels stay at or above text-secondary (>= 4.5:1 in every theme); the tertiary and quaternary ink is not.
-    expect(tab('a').className).toContain('text-[var(--text-secondary)]')
-    expect(tab('a').className).not.toMatch(/tertiary|quaternary/)
+    expect(cellOf(tab('a')).className).toContain('text-[var(--text-secondary)]')
+    expect(cellOf(tab('a')).className).not.toMatch(/tertiary|quaternary/)
     expect(within(tab('a')).getByText('#1').className).not.toMatch(/tertiary|quaternary/)
     expect(tab('b').querySelector('[data-pane-tab-title]')?.className).toContain('italic')
     expect(tab('a').querySelector('[data-pane-tab-title]')?.className).not.toContain('italic')
@@ -168,7 +190,7 @@ describe('PaneTabStrip', () => {
     fireEvent.dragStart(tab('a'), { dataTransfer })
     expect(dataTransfer.types).toContain(PANE_TAB_DND_MIME)
     dragAt('dragover', strip, dataTransfer, 260)
-    expect(tab('c').getAttribute('data-drop-after')).toBe('true')
+    expect(cellOf(tab('c')).getAttribute('data-drop-after')).toBe('true')
     dragAt('drop', strip, dataTransfer, 260)
     expect(onReorder).toHaveBeenCalledWith('a', 2)
     expect(onMoveIn).not.toHaveBeenCalled()
@@ -241,7 +263,7 @@ describe('PaneTabStrip', () => {
   it('marks the shown tab of the focused strip only, in the accent', () => {
     const { container, rerender } = setup({ focused: true })
     expect(container.querySelectorAll('[data-pane-tab-marker]')).toHaveLength(1)
-    expect(container.querySelector('[data-pane-tab-id="a"][data-pane-tab-marker]')).toBeTruthy()
+    expect(container.querySelector('[data-pane-tab-cell="a"][data-pane-tab-marker]')).toBeTruthy()
     expect(container.querySelector('[data-pane-tab-id="a"] [data-pane-tab-title]')!.className).toContain('text-[var(--accent-soft-foreground)]')
     rerender(<PaneTabStrip groupId="g1" tabs={TABS} activeId="a" focused={false} onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onMoveIn={vi.fn()} />)
     expect(container.querySelectorAll('[data-pane-tab-marker]')).toHaveLength(0)
@@ -249,8 +271,10 @@ describe('PaneTabStrip', () => {
   })
 
   it('names a tab\'s close control apart from the pane\'s own close', () => {
-    setup()
-    expect(screen.getAllByRole('button').every((button) => /^Close tab /.test(button.getAttribute('aria-label') ?? ''))).toBe(true)
+    const { container } = setup()
+    const labels = [...container.querySelectorAll('button')].map((button) => button.getAttribute('aria-label'))
+    expect(labels).toHaveLength(3)
+    expect(labels.every((label) => /^Close tab /.test(label ?? ''))).toBe(true)
   })
 
   it('scrolls sideways on a vertical wheel when the strip overflows', () => {

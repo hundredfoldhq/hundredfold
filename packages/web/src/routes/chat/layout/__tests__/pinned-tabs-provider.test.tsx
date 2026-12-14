@@ -1,4 +1,5 @@
 import "@/test/preload-menus"
+import { cellOf, tabButton } from './pane-tab-cell'
 import { useReducer } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
@@ -87,15 +88,15 @@ describe('PaneTabsProvider and pinned tabs', () => {
     render(<Mount h={h}><Strip sessionId="a" /></Mount>)
     expect(tabIds()).toEqual(['a', TODOS_TAB_ID, report, notes])
 
-    fireEvent.click(screen.getByRole('button', { name: `Pin tab ${'report.md'}` }))
-    fireEvent.click(screen.getByRole('button', { name: 'Pin tab Todos' }))
+    fireEvent.click(tabButton(`Pin tab ${'report.md'}`))
+    fireEvent.click(tabButton('Pin tab Todos'))
     expect(tabIds()).toEqual([report, TODOS_TAB_ID, 'a', notes])
     expect(h.layout.pinned).toEqual([report, TODOS_TAB_ID])
     const pinned = screen.getAllByRole('tab').slice(0, 2)
-    expect(pinned.map((tab) => tab.getAttribute('data-pinned'))).toEqual(['true', 'true'])
+    expect(pinned.map((tab) => cellOf(tab).getAttribute('data-pinned'))).toEqual(['true', 'true'])
     expect(pinned.every((tab) => tab.querySelector('[aria-label^="Close tab"]') === null)).toBe(true)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Unpin tab Todos' }))
+    fireEvent.click(tabButton('Unpin tab Todos'))
     expect(tabIds()).toEqual([report, TODOS_TAB_ID, 'a', notes])
     expect(h.layout.pinned).toEqual([report])
   })

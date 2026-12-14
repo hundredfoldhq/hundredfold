@@ -207,7 +207,6 @@ function AttachmentVideoDialog({
   onClose: () => void
 }) {
   const url = api.workItemAttachmentUrl(attachment.workItemId, attachment.id)
-  const media = useGatewayMediaSrc(url)
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       {/* `sm:max-w-lg` rides in DialogContent's own base class, so the 960px cap
@@ -221,13 +220,7 @@ function AttachmentVideoDialog({
         className="w-[min(960px,calc(100vw-24px))] max-w-none p-0 sm:max-w-none"
       >
         <DialogTitle className="sr-only">{attachment.filename}</DialogTitle>
-        {media.src ? (
-          <VideoPlayer src={media.src} name={attachment.filename} saveRef={gatewayFileRef(url, attachment.filename) ?? undefined} className="max-w-none" />
-        ) : (
-          <p role={media.failed ? "alert" : "status"} className="grid aspect-video place-items-center rounded-[var(--radius-lg)] bg-[var(--bg-tertiary)] px-6 text-center text-[var(--text-secondary)]">
-            {media.failed ? `${attachment.filename} could not be loaded.` : "Loading video…"}
-          </p>
-        )}
+        <VideoPlayer src={url} name={attachment.filename} saveRef={gatewayFileRef(url, attachment.filename) ?? undefined} className="max-w-none" />
         <button
           type="button"
           aria-label="Close video"

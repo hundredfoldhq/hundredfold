@@ -13,14 +13,41 @@ import './mobile-session-tabs.css'
  */
 export type MobileSessionTab = PaneTabItem
 
+const CLOSE_CLASS = 'inline-flex size-11 shrink-0 items-center justify-center text-[var(--text-secondary)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--text-primary)] active:bg-[var(--fill-secondary)]'
+
+/**
+ * The × in the front tab's cell: a touch target, hidden from assistive tech, because a tablist may hold nothing
+ * but tabs (axe aria-required-children). The named close is the button after the list (NamedClose).
+ */
 function CloseButton({ tab, onClose }: { tab: MobileSessionTab; onClose: (tabId: string) => void }) {
   return (
     <button
       type="button"
+      tabIndex={-1}
+      aria-hidden
       aria-label={`Close ${tab.title}`}
       data-mobile-session-tab-close={tab.id}
       onClick={() => onClose(tab.id)}
-      className="inline-flex size-11 shrink-0 items-center justify-center text-[var(--text-secondary)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--text-primary)] active:bg-[var(--fill-secondary)]"
+      className={CLOSE_CLASS}
+    >
+      <X size={12} aria-hidden />
+    </button>
+  )
+}
+
+/**
+ * The front tab's close for a screen reader and the keyboard, after the list: read straight after the tabs, and out
+ * of sight until the keyboard focuses it, when it shows at the strip's end as the same 44px square as the touch ×
+ * (not-sr-only resets the size to auto, so the reveal sets it again).
+ */
+function NamedClose({ tab, onClose }: { tab: MobileSessionTab; onClose: (tabId: string) => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={`Close ${tab.title}`}
+      data-mobile-session-tab-close-named={tab.id}
+      onClick={() => onClose(tab.id)}
+      className={cn('sr-only focus-visible:not-sr-only focus-visible:size-11', CLOSE_CLASS)}
     >
       <X size={12} aria-hidden />
     </button>
@@ -79,10 +106,24 @@ function TabCell({
   )
 }
 
+/** Keeps the tab in front in view. A title arriving widens its tab, which can push the focused one back out of
+ *  view, so the labels are as much a trigger as the focus and the count. */
+function useFrontInView(tabs: MobileSessionTab[], activeId: string | null) {
+  const activeRef = useRef<HTMLDivElement | null>(null)
+  const labels = tabs.map((tab) => tab.title).join('\u0000')
+  useEffect(() => {
+    const node = activeRef.current
+    if (node && typeof node.scrollIntoView === 'function') {
+      node.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+    }
+  }, [activeId, tabs.length, labels])
+  return activeRef
+}
+
 /**
  * The phone's strip: every tab the layout holds, of every kind, labelled as the desktop strip labels them and
- * scrolled sideways. Every target is 44px tall; the tab in front carries the close control and is kept in view as
- * the focus moves.
+ * scrolled sideways. Every target is 44px tall; the tab in front carries the close control (and a named one follows
+ * the list) and is kept in view as the focus moves.
  */
 export function MobileSessionTabs({
   tabs,
@@ -97,17 +138,8 @@ export function MobileSessionTabs({
   onClose: (tabId: string) => void
   onCloseAll?: () => void
 }) {
-  const activeRef = useRef<HTMLDivElement | null>(null)
-
-  // A title arriving widens its tab, which can push the focused one back out of
-  // view, so the labels are as much a trigger as the focus and the count.
-  const labels = tabs.map((tab) => tab.title).join('\u0000')
-  useEffect(() => {
-    const node = activeRef.current
-    if (node && typeof node.scrollIntoView === 'function') {
-      node.scrollIntoView({ inline: 'nearest', block: 'nearest' })
-    }
-  }, [activeId, tabs.length, labels])
+  const activeRef = useFrontInView(tabs, activeId)
+  const front = tabs.find((tab) => tab.id === activeId)
 
   return (
     <nav data-mobile-session-tabs aria-label="Open tabs" className="flex min-w-0 flex-1">
@@ -130,6 +162,7 @@ export function MobileSessionTabs({
           )
         })}
       </div>
+      {front && !front.pinned ? <NamedClose tab={front} onClose={onClose} /> : null}
       {onCloseAll ? <CloseAllTabsButton onClick={onCloseAll} compact /> : null}
     </nav>
   )

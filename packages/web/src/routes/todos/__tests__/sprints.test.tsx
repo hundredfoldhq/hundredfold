@@ -270,6 +270,19 @@ describe("the Todo page's Sprint row", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("which keeps it as its record")
   })
 
+  it("makes the row itself the menu's trigger: the button says it opens a menu, and nothing around it does", async () => {
+    renderRow({ detail: detail({ sprint: ACTIVE }), editable: true })
+    const row = screen.getByRole("button", { name: "Sprint" })
+    expect(row).toBe(screen.getByTestId("rail-sprint"))
+    expect(row.getAttribute("aria-haspopup")).toBe("menu")
+    expect(row.getAttribute("aria-expanded")).toBe("false")
+    // aria-expanded belongs on the button alone: on a plain wrapper it is not allowed (axe aria-allowed-attr).
+    expect([...document.querySelectorAll("[aria-expanded]")]).toEqual([row])
+    fireEvent.keyDown(row, { key: "Enter" })
+    await screen.findByTestId(`rail-sprint-${NEXT.id}`)
+    expect(row.getAttribute("aria-expanded")).toBe("true")
+  })
+
   it("offers no move for a finished Todo its closed sprint keeps", () => {
     renderRow({ detail: detail({ sprint: OLD, status: "done" }), editable: true })
     const row = screen.getByTestId("rail-sprint")

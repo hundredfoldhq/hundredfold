@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { cellOf } from './pane-tab-cell'
 import { render, screen, within } from '@testing-library/react'
 import { PaneTabStrip, type PaneTabItem } from '../pane-tab-strip'
 import { todoTabId } from '../core-tab-ids'
@@ -68,7 +69,7 @@ describe('app tabs (T501, plan D9)', () => {
   it('sets the app tabs apart from the rest with a divider after the last', () => {
     const { tab } = strip(tabs, 'c')
     expect(tab('app:cron').hasAttribute('data-app-last')).toBe(false)
-    expect(tab('app:settings').getAttribute('data-app-last')).toBe('true')
+    expect(cellOf(tab('app:settings')).getAttribute('data-app-last')).toBe('true')
   })
 })
 
@@ -86,7 +87,7 @@ describe('Todo runs (T502)', () => {
     expect(run.className).toContain('bg-[color-mix(in_oklab,var(--accent)_10%,transparent)]')
     expect(within(run).getAllByRole('tab').map((node) => node.getAttribute('data-pane-tab-id'))).toEqual([head, 'p1'])
     expect(run.contains(tab('q'))).toBe(false)
-    expect(tab(head).getAttribute('data-group-head')).toBe('true')
+    expect(cellOf(tab(head)).getAttribute('data-group-head')).toBe('true')
     expect(screen.getByRole('tab', { name: 'Export, in PLT-214' })).toBe(tab('p1'))
     expect(run.querySelector('[data-tab-group-label]')).toBeNull()
   })

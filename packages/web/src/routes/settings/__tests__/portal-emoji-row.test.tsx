@@ -14,7 +14,7 @@ beforeEach(() => {
 })
 
 describe("PortalEmojiRow", () => {
-  it("shows the glass mark while no emoji is set", () => {
+  it("shows the default mark while no emoji is set", () => {
     const { container } = render(<PortalEmojiRow />)
     expect(container.querySelector(`img[src="${BRAND_MARK_SRC}"]`)).toBeTruthy()
   })

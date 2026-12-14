@@ -110,6 +110,59 @@ describe("saving a gateway file", () => {
     expect(click).not.toHaveBeenCalled()
   })
 
+  it("asks the share sheet again only once: a second refusal is a failed Save, and the next tap starts over", async () => {
+    matchMedia({ standalone: true })
+    const denied = () => new DOMException("activation lapsed", "NotAllowedError")
+    const share = vi.fn().mockRejectedValueOnce(denied()).mockRejectedValueOnce(denied()).mockRejectedValueOnce(denied()).mockResolvedValue(undefined)
+    stubShare(share)
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
+    expect(await saveGatewayFile(file)).toBe("retry")
+    expect(await saveGatewayFile(file)).toBe("failed")
+    expect(share).toHaveBeenCalledTimes(2)
+    expect(requests).toEqual(["/api/files/doc-1"])
+    expect(await saveGatewayFile(file)).toBe("retry")
+    expect(requests).toEqual(["/api/files/doc-1", "/api/files/doc-1"])
+    expect(await saveGatewayFile(file)).toBe("shared")
+    expect(click).not.toHaveBeenCalled()
+  })
+
+  it("in an installed app says Save failed, and does not ask for a retry, when the share sheet fails for any other reason", async () => {
+    matchMedia({ standalone: true })
+    const share = vi.fn().mockRejectedValue(new DOMException("no space", "DataError"))
+    stubShare(share)
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
+    expect(await saveGatewayFile(file)).toBe("failed")
+    expect(await saveGatewayFile(file)).toBe("failed")
+    expect(share).toHaveBeenCalledTimes(2)
+    expect(requests).toEqual(["/api/files/doc-1", "/api/files/doc-1"])
+    expect(click).not.toHaveBeenCalled()
+  })
+
+  it("in an installed app says Save failed when the share sheet reports the files unsupported", async () => {
+    matchMedia({ standalone: true })
+    // canShare is true for the capability probe and false once the real file is offered, which the platform reports as unsupported.
+    let probed = false
+    stubShare(vi.fn(), () => { const answer = !probed; probed = true; return answer })
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
+    const outcome = await saveGatewayFile(file)
+    expect(outcome).toBe("failed")
+    expect(click).not.toHaveBeenCalled()
+  })
+
+  it("keeps a cancelled share cancelled, and forgets the held bytes", async () => {
+    matchMedia({ standalone: true })
+    const share = vi.fn()
+      .mockRejectedValueOnce(new DOMException("activation lapsed", "NotAllowedError"))
+      .mockRejectedValueOnce(new DOMException("cancelled", "AbortError"))
+      .mockRejectedValueOnce(new DOMException("activation lapsed", "NotAllowedError"))
+      .mockResolvedValue(undefined)
+    stubShare(share)
+    expect(await saveGatewayFile(file)).toBe("retry")
+    expect(await saveGatewayFile(file)).toBe("cancelled")
+    expect(await saveGatewayFile(file)).toBe("retry")
+    expect(await saveGatewayFile(file)).toBe("shared")
+  })
+
   it("keeps a phone browser tab downloading when the share sheet refuses, as a tab has a download that stays put", async () => {
     matchMedia({ "pointer: coarse": true })
     stubShare(vi.fn(async () => { throw new DOMException("activation lapsed", "NotAllowedError") }))

@@ -27,12 +27,13 @@ export const AUTH_SCREENS = [
     setup: async (page) => { await page.route(CHUNKS, (route) => route.abort()) },
   },
   {
-    // A route whose chunk is still on its way: the Suspense fallback.
+    // A route whose chunk is still on its way: the Suspense fallback. Every page is a tab of the workspace, whose
+    // fallback announces the chat's wait ("Loading chat", main.tsx); a page outside it says "Loading page".
     name: 'loading',
     title: 'Route loading',
     url: () => '/logs',
     waitUntil: 'load',
-    readyLocator: (page) => page.getByRole('status', { name: 'Loading page' }),
+    readyLocator: (page) => page.getByRole('status', { name: /^Loading (page|chat)$/ }),
     setup: async (page) => { await page.route(CHUNKS, () => {}) },
   },
 ]

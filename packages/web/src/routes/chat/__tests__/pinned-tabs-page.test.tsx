@@ -1,4 +1,5 @@
 import "@/test/preload-menus"
+import { tabButton } from '../layout/__tests__/pane-tab-cell'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { SPLIT_LAYOUT_STORAGE_KEY } from '../layout/split-layout-storage'
@@ -135,7 +136,7 @@ describe('pinned tabs on the chat page', () => {
       renderRoute('/?session=a')
       await waitFor(() => expect(tabIds()).toEqual([standalone, 'a']))
 
-      fireEvent.click(screen.getByRole('button', { name: 'Close tab Title a' }))
+      fireEvent.click(tabButton('Close tab Title a'))
 
       await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe(tabPath(standalone, undefined)))
       await settled()

@@ -142,7 +142,7 @@ describe("the board's surface stylesheet", () => {
 
   it("blurs nothing on the board: columns, headers and cards are solid surfaces", () => {
     const start = IDENTITY.indexOf('[data-shell="sheet"]:has([data-board-surface=""]')
-    const end = IDENTITY.indexOf(".glass-float, .glass-tint {")
+    const end = IDENTITY.indexOf(".tooltip, .popover { animation: none")
     expect(start).toBeGreaterThan(0)
     expect(end).toBeGreaterThan(start)
     expect(IDENTITY.slice(start, end)).not.toMatch(/backdrop-filter/)

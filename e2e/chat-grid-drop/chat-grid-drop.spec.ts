@@ -172,7 +172,9 @@ test('the composer clears a prior pane preview and rejects the drop', async ({ b
 
 test('ten consecutive member moves have no geometry drift or stale overlay', async ({ browser }) => {
   test.setTimeout(180_000)
-  const { context, page } = await openGridPage(browser, { reducedMotion: true, video: true })
+  // The walk can put all four panes in one row. At 1440px beside the chat list that row is under the 360px a pane
+  // needs (MIN_PANE_WIDTH), so the grid folds a pane away; a 1920px window holds the row.
+  const { context, page } = await openGridPage(browser, { reducedMotion: true, video: true, viewport: { width: 1920, height: 1080 } })
   const ids = await seededSessionIds(page)
   await setWorkingSet(page, ids.slice(0, 4))
 
@@ -185,7 +187,7 @@ test('ten consecutive member moves have no geometry drift or stale overlay', asy
     expectGeometryMatch(geometry.preview, geometry.result, `repeat ${index + 1} ${region}`)
     await expectNoDropOverlay(page)
   }
-  await page.screenshot({ path: artifactPath('chat-grid-drop-light-1440.png') })
+  await page.screenshot({ path: artifactPath('chat-grid-drop-light-1920.png') })
   await context.close()
 })
 

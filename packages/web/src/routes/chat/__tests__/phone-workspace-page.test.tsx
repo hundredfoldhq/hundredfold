@@ -277,4 +277,26 @@ describe('the phone holds every kind of tab in one strip', () => {
     await waitFor(() => expect(chatPanes()).toEqual(['new']))
     expect(document.querySelector('[data-chat-mobile-header]')!.textContent).toContain('New chat')
   })
+
+  it('names the employee picked in a new chat tab under the header, as the route composer does', async () => {
+    apiMocks.getOrg.mockResolvedValue({
+      employees: [{ name: 'lead-developer', displayName: 'Lead Developer', department: 'platform', rank: 'senior', engine: 'claude', model: 'opus', persona: 'Builds the platform.' }],
+    } as never)
+    try {
+      chatTabsMock.tabs = seededChatTabs().filter((tab) => tab.sessionId === 'a')
+      seedLayout([{ tabs: ['a', 'app:settings'], activeTab: 'a' }])
+      renderRoute('/?session=a')
+      await waitFor(() => expect(chatPanes()).toEqual(['a']))
+      await waitFor(() => expect(stripIds()).toEqual(['app:settings', 'a']))
+      fireEvent.click(screen.getAllByRole('button', { name: 'New chat' })[1])
+      await waitFor(() => expect(activeStripTab()).toMatch(/^new:/))
+
+      fireEvent.click(await screen.findByRole('option', { name: /Lead Developer/ }))
+
+      await waitFor(() => expect(document.querySelector('[data-chat-mobile-employee]')?.textContent).toBe('Lead Developer'))
+    } finally {
+      apiMocks.getOrg.mockReset()
+      apiMocks.getOrg.mockImplementation(async () => ({ employees: [] }))
+    }
+  })
 })

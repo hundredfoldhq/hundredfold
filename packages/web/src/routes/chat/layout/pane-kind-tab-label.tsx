@@ -58,7 +58,7 @@ function titleClass({ kind, active, focused, iconOnly, preview, groupHead, colla
 }
 
 /** A page's name folded away until its tab is hovered or keyboard-focused, on a pointer that can hover. */
-const APP_NAME_FOLD = 'transition-[max-width,margin] hoverable:-ml-1.5 hoverable:max-w-0 hoverable:group-hover/pane-tab:ml-0 hoverable:group-hover/pane-tab:max-w-[160px] hoverable:group-focus-visible/pane-tab:ml-0 hoverable:group-focus-visible/pane-tab:max-w-[160px]'
+const APP_NAME_FOLD = 'transition-[max-width,margin] hoverable:-ml-1.5 hoverable:max-w-0 hoverable:group-hover/pane-tab:ml-0 hoverable:group-hover/pane-tab:max-w-[160px] hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:ml-0 hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:max-w-[160px]'
 
 function kindIcon(kind: KindOfTab, tabId: string | undefined): IconComponent {
   return kind === 'app' && tabId ? tabIconComponent(tabId) : ICONS[kind]

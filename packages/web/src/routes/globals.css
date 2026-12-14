@@ -287,11 +287,7 @@
         again per theme, below.
      2. The product's semantic names as aliases of HeroUI tokens, so call sites
         keep their names. Declared on every [data-theme] as well as :root, so
-        a nested theme subtree resolves them against its own palette.
-     3. The old glass vocabulary as solid surfaces. The glass identity is gone:
-        nothing blurs and --glass-live is 0, which is the flat path every glass
-        rule already had for reduced transparency. Call sites still naming these
-        are restyled with the screens. */
+        a nested theme subtree resolves them against its own palette. */
 
 /* The accent is a step darker by day and lighter by night than HeroUI's, so it
    reads at AA as text on every ground as well as under its own foreground; by
@@ -382,24 +378,6 @@
   --radius-lg: 16px;
   --radius-xl: 24px;
   --radius-2xl: 24px;
-
-  /* Legacy glass names, solid. */
-  --app-backdrop: var(--background);
-  --glass-sheen: none;
-  --glass-chrome: var(--background);
-  --glass-float: var(--surface);
-  --glass-overlay: var(--overlay);
-  --glass-sheet: var(--surface);
-  --glass-chrome-opaque: var(--glass-chrome);
-  --glass-float-opaque: var(--glass-float);
-  --glass-overlay-opaque: var(--glass-overlay);
-  --glass-sheet-opaque: var(--glass-sheet);
-  --glass-edge: var(--border);
-  --glass-specular: transparent;
-  --glass-shadow: color-mix(in oklab, var(--foreground) 8%, transparent);
-  --glass-blur: none;
-  --glass-blur-strong: none;
-  --glass-live: 0;
 }
 
 /* Custom properties that script reads back with getComputedStyle (the PWA
@@ -1059,9 +1037,6 @@ h1, h2, h3, h4, h5, h6 {
 
 .react-flow__background { background: var(--bg) !important; }
 /* No rest hairlines on RF chrome — --shadow-overlay carries the faint ring. */
-/* The controls carry .glass-tint (set in org-map.tsx): tint, no blur. React Flow's own stylesheet loads
-   after this one with the same specificity for its box-shadow, so the selector is doubled. */
-.react-flow__controls.glass-tint { border: none !important; border-radius: var(--radius-md) !important; overflow: hidden; box-shadow: var(--shadow-overlay); }
 .react-flow__controls-button { background: transparent !important; border: none !important; color: var(--text-secondary) !important; }
 .react-flow__controls-button:hover { background: var(--fill-secondary) !important; color: var(--text-primary) !important; }
 /* Edge stroke/width/opacity are set per-edge inline by the layout seam. */
@@ -1433,35 +1408,6 @@ body { background: var(--background); }
 }
 [data-board-surface] [data-board-card]:hover {
   background: var(--surface-hover);
-}
-
-/* The old glass classes, solid. Each still names the role it had:
-     .glass-float / .glass-tint          a pill, button or card over content
-     .glass-float-bar / .glass-tint-bar  an edge-to-edge bar (data-edge="top" at the top)
-     .glass-card                         grouped content on the sheet
-     .glass-overlay                      what floats above the page and goes (tooltip, popover, dialog)
-   Call sites move to the HeroUI surfaces with the screens. */
-.glass-float, .glass-tint {
-  background: var(--overlay);
-  box-shadow: var(--overlay-shadow);
-}
-.glass-float-bar, .glass-tint-bar {
-  background: var(--surface);
-  border-color: var(--border);
-}
-.glass-float-bar { box-shadow: inset 0 1px 0 var(--border); }
-.glass-float-bar[data-edge="top"] { box-shadow: inset 0 -1px 0 var(--border); }
-.glass-card {
-  --bg-secondary: var(--surface-secondary);
-  background-color: var(--surface-secondary);
-}
-.glass-float:is(button, a):hover,
-.glass-card:is(button, a):hover {
-  background-image: linear-gradient(var(--fill-tertiary), var(--fill-tertiary));
-}
-.glass-overlay {
-  background: var(--overlay);
-  box-shadow: var(--overlay-shadow);
 }
 
 /* HeroUI's tooltip and popover animate through classes of their own, which

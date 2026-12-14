@@ -1,4 +1,4 @@
-// The dialogs, the lightbox and the phone sheet, each photographed open. They sit in their own file so
+// The dialogs and the phone sheet, each photographed open (an attachment opens in a view tab: todo-file). They sit in their own file so
 // screens.mjs stays small; it spreads them into SCREENS.
 const BOARD_READY = 'Draft the release checklist'
 
@@ -30,6 +30,8 @@ export const DIALOG_SCREENS = [
     url: () => '/todos',
     ready: BOARD_READY,
     setup: async (page) => { await page.route(/new-todo-dialog-.*\.js/, (route) => route.abort()) },
+    // The chunk is refused on purpose: Firefox also reports the refused import as a page error.
+    expectedErrors: /error loading dynamically imported module: .*\/new-todo-dialog-/,
     prepare: async (page) => {
       await visible(page, ['todo-new', 'todo-new-fab']).click()
       await page.getByText("The new Todo dialog couldn't load.").first().waitFor({ timeout: 10_000 })
@@ -72,18 +74,6 @@ export const DIALOG_SCREENS = [
     prepare: async (page) => {
       await openSprintPlanner(page, (page.viewportSize()?.width ?? 1440) < 700)
       await page.waitForTimeout(500)
-    },
-  },
-  {
-    // An attachment opened full screen, with its previous and next arrows.
-    name: 'lightbox',
-    title: 'Image lightbox',
-    url: (f) => `/todos/${f.todos[0]}`,
-    ready: 'Neutral fixture used for interface captures.',
-    prepare: async (page) => {
-      await page.locator('[data-testid^="attachment-tile-"]').locator('visible=true').first().click()
-      await page.getByTestId('attachment-lightbox-image').waitFor({ state: 'visible', timeout: 10_000 })
-      await page.waitForTimeout(600)
     },
   },
   {

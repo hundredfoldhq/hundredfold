@@ -6,6 +6,26 @@ export type GatewayFileKind = "image" | "video" | "audio" | "markdown" | "text" 
 /** The largest text the viewer reads and highlights; a bigger one is a file card with Save/Share. */
 export const TEXT_LIMIT_BYTES = 1024 * 1024
 
+/**
+ * Past either of these a text is shown as plain text: syntax highlighting (and its line numbers) makes a node per
+ * token, and a megabyte of source is hundreds of thousands of them, which stalls a phone's main thread until the
+ * OS kills the app.
+ */
+export const HIGHLIGHT_LIMIT_BYTES = 100 * 1024
+export const HIGHLIGHT_LIMIT_LINES = 3000
+
+/** Whether `text` is small enough, in bytes and in lines, to be highlighted (or rendered as markdown). */
+export function withinHighlightLimit(text: string): boolean {
+  // A character is at least one byte, so a text with more characters than the byte cap is over it without encoding.
+  if (text.length > HIGHLIGHT_LIMIT_BYTES) return false
+  if (new TextEncoder().encode(text).length > HIGHLIGHT_LIMIT_BYTES) return false
+  let lines = 1
+  for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) {
+    if (++lines > HIGHLIGHT_LIMIT_LINES) return false
+  }
+  return true
+}
+
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "svg", "apng"])
 const VIDEO_EXTS = new Set(["mp4", "webm", "mov", "m4v", "ogv"])
 const AUDIO_EXTS = new Set(["mp3", "wav", "m4a", "ogg", "oga", "flac", "aac", "opus"])

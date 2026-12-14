@@ -205,20 +205,35 @@ export function GlobalSearch({ initialOpen = false, initialScope, initialQuery }
           )}
 
           <div className="flex min-h-0 flex-1 max-[480px]:flex-col">
-            <div className="w-[396px] flex-none overflow-y-auto px-[10px] pb-[10px] pt-0.5 max-[480px]:w-full max-[480px]:flex-1 max-[480px]:px-2">
-              {mode ? (
-                <CommandList verbs={verbs} selectedIndex={selected} onSelect={setSelected} onPick={pickVerb} />
-              ) : (
-                <ResultList
-                  rows={rows}
-                  selectedIndex={selected}
-                  onSelect={setSelected}
-                  onActivate={activate}
-                  emptyLabel={typing ? "No results" : "Nothing opened from here yet"}
-                  loading={loading}
-                  selectedStatus={workbench?.status}
-                />
-              )}
+            {/* The column scrolls, and its options take no focus (the field's arrows choose them), so the column is
+                a tab stop of its own: the keyboard can reach it to scroll it. Its focus ring is drawn inside it by a
+                non-scrolling frame: the column sits flush with the dialog's clipped edges, so a ring outside it is
+                cut away, and an outline on a scroll container paints beneath its own scrolled content. */}
+            <div
+              data-scroll-frame
+              className="relative flex min-h-0 w-[396px] flex-none flex-col after:pointer-events-none after:absolute after:inset-0 after:z-10 after:hidden after:shadow-[inset_0_0_0_2px_var(--focus-ring)] has-[>[data-scrollable]:focus-visible]:after:block max-[480px]:w-full max-[480px]:flex-1"
+            >
+              <div
+                data-scrollable
+                role="region"
+                aria-label={mode ? "Commands" : "Results"}
+                tabIndex={0}
+                className="min-h-0 flex-1 overflow-y-auto px-[10px] pb-[10px] pt-0.5 outline-none! max-[480px]:px-2"
+              >
+                {mode ? (
+                  <CommandList verbs={verbs} selectedIndex={selected} onSelect={setSelected} onPick={pickVerb} />
+                ) : (
+                  <ResultList
+                    rows={rows}
+                    selectedIndex={selected}
+                    onSelect={setSelected}
+                    onActivate={activate}
+                    emptyLabel={typing ? "No results" : "Nothing opened from here yet"}
+                    loading={loading}
+                    selectedStatus={workbench?.status}
+                  />
+                )}
+              </div>
             </div>
             <div className="min-w-0 flex-1 overflow-y-auto bg-surface-secondary max-[480px]:max-h-[55%] max-[480px]:flex-none max-[480px]:rounded-t-[var(--radius-xl)] max-[480px]:bg-overlay max-[480px]:pt-2.5 max-[480px]:pb-[max(16px,env(safe-area-inset-bottom))] max-[480px]:shadow-overlay">
               <div aria-hidden="true" className="mx-auto mb-3.5 hidden h-1 w-9 rounded-full bg-[var(--fill-primary)] max-[480px]:block" />

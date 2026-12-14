@@ -140,6 +140,21 @@ describe("member request source", () => {
     expect(request).not.toHaveBeenCalled()
   })
 
+  it("forwards a HEAD on an attachment, by either route, so the viewer's header probe reaches the member route", async () => {
+    request.mockImplementation(async () => new Response(null, { status: 200 }))
+    await source("/api/member/todos/A-1/attachments/att_1", { method: "HEAD" })
+    await source("/api/work-items/A-1/attachments/att_1", { method: "HEAD" })
+    expect(calls()).toEqual([
+      { path: "/api/member/todos/A-1/attachments/att_1", method: "HEAD", body: undefined },
+      { path: "/api/member/todos/A-1/attachments/att_1", method: "HEAD", body: undefined },
+    ])
+    request.mockClear()
+    for (const [method, path] of [["HEAD", "/api/member/todos/A-1/secrets/att_1"], ["HEAD", "/api/member/todos/A-1/comments"], ["HEAD", "/api/member/boards/a/todos"]] as const) {
+      expect((await source(path, { method })).status, `${method} ${path}`).toBe(403)
+    }
+    expect(request).not.toHaveBeenCalled()
+  })
+
   it("answers the session list with none, and the session tree with an empty tree the page can read", async () => {
     expect(await (await source("/api/work-items/A-1/sessions", { method: "GET" })).json()).toEqual([])
     const tree = (await (await source("/api/work-items/A-1/sessions?tree=1", { method: "GET" })).json()) as { roots: unknown[]; directory: object; totals: { nodes: number } }

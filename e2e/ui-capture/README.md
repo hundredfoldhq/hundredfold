@@ -18,7 +18,9 @@ per screen.
   when a change touches one that is not listed. A screen that only makes sense
   at one width (the nav rail and the Todo mention's glance are desktop only)
   names it with `viewports: ['desktop']`; `prepare(page)` drives the page into
-  the state to photograph, by the pointer or by a real Tab and focus.
+  the state to photograph, by the pointer or by a real Tab and focus. A screen
+  that refuses a chunk on purpose names the page error that causes in
+  `expectedErrors`; any other page error still fails it.
 - `capture.mjs` takes the photographs. It fails a screen that never shows its
   fixture text, throws a page error, or shows the sandbox token or anything
   shaped like an id.
@@ -95,7 +97,7 @@ rewrites the rules path, because the gateway's own lines name the sandbox's path
 | `HUNDREDFOLD_CAPTURE_NODE` | node beside pnpm | Node binary for the sandbox and scripts. |
 | `HUNDREDFOLD_CAPTURE_BROWSER` | `firefox` | `firefox` or `chromium`. Use the same one for both sides. |
 | `HUNDREDFOLD_CAPTURE_KEEP_DRI` | unset | Set to leave `/dev/dri` visible to Chromium. |
-| `HUNDREDFOLD_CAPTURE_MESSAGES` | unset | Pads the seeded chat with generic filler to this many messages. The `chat-long` screen (the thread scrolled to the middle, so text passes under the glass chrome) is only captured when it is set, and the `chat` screen needs it unset. |
+| `HUNDREDFOLD_CAPTURE_MESSAGES` | unset | Pads the seeded chat with generic filler to this many messages. The `chat-long` screen (the thread scrolled to the middle, so text passes under the chrome) is only captured when it is set, and the `chat` screen needs it unset. |
 | `HUNDREDFOLD_CAPTURE_TOOL` | `capture.mjs` | The script to run against the sandbox: `capture.mjs`, `blur-count.mjs` or `perf.mjs` (below). |
 | `HUNDREDFOLD_SHEET_LABELS` | `Before,After` | Column names for `sheet.mjs`, e.g. `Firefox,Chromium` to compare two browsers. |
 
@@ -125,6 +127,18 @@ themselves.
 
 Captures run with reduced motion, so a sheet compares states rather than
 frames of a transition.
+
+## The tab system on video
+
+`HUNDREDFOLD_CAPTURE_TOOL=tabs-video.mjs` records the tab system (spec 014, US2) as one
+video of about half a minute: two chats side by side, every rail destination
+visited in turn (Settings included) while the other pane stays as it was, a
+reload that brings the same layout back, then Back and Forward. A caption names
+each step. It checks the layout at every step and exits non-zero when a check
+fails, and writes `tabs-us2.webm` to the out-dir. Run it with
+`HUNDREDFOLD_CAPTURE_BROWSER=chromium` (Playwright's Firefox reload makes a new
+history entry, which a real reload does not) and
+`HUNDREDFOLD_CAPTURE_SEED_PAGES=1` (which puts Notes on the rail).
 
 ## Blur budget and scroll frame times
 
