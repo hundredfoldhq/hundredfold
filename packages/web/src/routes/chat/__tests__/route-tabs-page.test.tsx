@@ -6,6 +6,7 @@ import { WORKING_SET_STORAGE_KEY } from '../working-set'
 import { loadSplitLayout, persistSplitLayout } from '../layout/split-layout-storage'
 import { createSplitLayout, focusedGroup, groupOfSession, groupsOf, type SplitLayout } from '../layout/split-layout'
 import { gateway, renderRoute, sessionIds, testNavigate } from './multi-pane-page-harness'
+import { railLink } from './todos-tab-page-support'
 
 // What a document tab draws is DocView's own business; here it says which tab it is drawing.
 vi.mock('@/components/chat/doc-view', () => ({
@@ -135,5 +136,31 @@ describe('addresses and tabs in the workspace', () => {
     expect(address()).toBe('/org?employee=c')
     expect(stored().tabState['app:org']).toEqual({ search: '?employee=c' })
     expect(groupsOf(stored()).flatMap((group) => group.tabs).some((id) => id.startsWith('new:'))).toBe(false)
+  })
+
+  // The rail picks a section (plan D10): a page's has no chat list, and its item goes to the page's tab as it was left.
+  it('shows no chat list for a page section, and goes back to a page tab where it was left', async () => {
+    renderRoute('/?session=b')
+    await waitFor(() => expect(chatPanes()).toEqual(['a', 'b']))
+    const chatList = () => document.querySelector<HTMLElement>('[data-chat-list-column]')!.dataset.chatListColumn
+    expect(railLink('Chat').getAttribute('aria-current')).toBe('page')
+    expect(chatList()).toBe('open')
+
+    fireEvent.click(railLink('Settings'))
+    await waitFor(() => expect(address()).toBe('/settings'))
+    expect(railLink('Settings').getAttribute('aria-current')).toBe('page')
+    expect(chatList()).toBe('closed')
+
+    go('/settings/voice')
+    await waitFor(() => expect(stored().tabState['app:settings']).toEqual({ section: 'voice' }))
+    const other = groupOfSession(stored(), 'app:settings')!.tabs.includes('a') ? 'b' : 'a'
+    fireEvent.click(document.querySelector(`[data-chat-pane-session="${other}"]`)!)
+    await waitFor(() => expect(address()).toBe(`/?session=${other}`))
+    expect(railLink('Settings').getAttribute('href')).toBe('/settings/voice')
+
+    fireEvent.click(railLink('Chat'))
+    await waitFor(() => expect(railLink('Chat').getAttribute('aria-current')).toBe('page'))
+    expect(chatList()).toBe('open')
+    expect(address()).toBe(`/?session=${other}`)
   })
 })

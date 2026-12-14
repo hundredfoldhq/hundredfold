@@ -156,34 +156,36 @@ describe('the Todos tab on the chat page', () => {
   describe('the nav', () => {
     const current = (name: string) => railLink(name).getAttribute('aria-current')
 
-    it('marks Todos while its tab is the focused one, and Chat while a chat is', async () => {
+    // The rail's current item is the section it picked (plan D10), which a focus elsewhere does not move.
+    it('marks the section the rail picked, whatever tab is focused after', async () => {
       seedLayout([{ tabs: ['a'] }, { tabs: ['todos:'] }])
       renderRoute('/?session=a')
       await waitFor(() => expect(todosPanes()).toHaveLength(1))
       await waitFor(() => expect(current('Chat')).toBe('page'))
       expect(current('Todos')).toBeNull()
 
-      fireEvent.click(document.querySelector('[data-doc-pane-kind="todos"]')!)
+      fireEvent.click(railLink('Todos'))
       await waitFor(() => expect(current('Todos')).toBe('page'))
-      expect(current('Chat')).toBeNull()
+      await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/todos'))
 
       fireEvent.click(document.querySelector('[data-chat-pane-session="a"]')!)
-      await waitFor(() => expect(current('Chat')).toBe('page'))
-      expect(current('Todos')).toBeNull()
+      await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/?session=a'))
+      expect(current('Todos')).toBe('page')
+      expect(current('Chat')).toBeNull()
     })
 
-    it('takes the Chat icon from the Todos tab to a chat of the layout, and Chat becomes current', async () => {
+    it('picks Chats from the Todos tab without moving a tab or the address', async () => {
       seedLayout([{ tabs: ['a'] }, { tabs: ['todos:'] }])
-      renderRoute('/?session=a')
+      renderRoute('/todos')
       await waitFor(() => expect(todosPanes()).toHaveLength(1))
-      fireEvent.click(document.querySelector('[data-doc-pane-kind="todos"]')!)
       await waitFor(() => expect(current('Todos')).toBe('page'))
 
       fireEvent.click(railLink('Chat'))
 
       await waitFor(() => expect(current('Chat')).toBe('page'))
       expect(current('Todos')).toBeNull()
-      expect(screen.getByTestId('route-location').textContent).toBe('/?session=a')
+      expect(screen.getByTestId('route-location').textContent).toBe('/todos')
+      expect(storedGroups().map((group) => group.tabs)).toEqual([['a'], ['todos:']])
     })
 
     it('tells what lives outside the page (the voice assistant\'s snapshot) while the tab is in front, and clears it when the page goes', async () => {
@@ -199,9 +201,9 @@ describe('the Todos tab on the chat page', () => {
       expect(getTodosTabFocused()).toBe(false)
     })
 
-    it('points the Todos item at the chat route with the open parameter', () => {
+    it('points the Todos item at the board\'s own address', () => {
       renderRoute('/?session=a')
-      expect(railLink('Todos').getAttribute('href')).toBe('/?open=todos')
+      expect(railLink('Todos').getAttribute('href')).toBe('/todos')
     })
   })
 })

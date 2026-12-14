@@ -42,6 +42,8 @@ import { useCopyFeedback } from './use-copy-feedback'
 import { useSessionLifecycleActions } from './use-session-lifecycle-actions'
 import { useChatTabSync } from './use-chat-tab-sync'
 import { useRouteSelection, useRouteTabs } from './use-route-tabs'
+import { useWorkspaceSection } from './use-workspace-section'
+import { CHATS_SECTION, ShellSectionProvider } from '@/components/shell/shell-section'
 // Lazy so the file viewer's syntax-highlighter grammars + react-markdown are
 // fetched only when a file tab is actually opened — not on the landing route.
 const FileView = lazy(() =>
@@ -170,6 +172,15 @@ function ChatPage() {
   const setListOpenFromDrag = useCallback((next: boolean) => {
     setListOpen((prev) => { if (prev === next) return prev; persistListOpen(next); return next })
   }, [persistListOpen])
+  // The rail's section (plan D10): the chat list shows for Chats alone; a page section has no sidebar.
+  const showChatList = useCallback(() => setListOpenFromDrag(true), [setListOpenFromDrag])
+  const shellSection = useWorkspaceSection(location, workingSet.split.layout, showChatList)
+  const chatsSection = shellSection.section === CHATS_SECTION
+  const { pick: pickSection } = shellSection
+  // The edge dragged open, from a page section, is the way back to Chats too.
+  const openListFromEdge = useCallback((next: boolean) => { if (next && !chatsSection) pickSection(CHATS_SECTION); else setListOpenFromDrag(next) }, [chatsSection, pickSection, setListOpenFromDrag])
+  // The ribbon's list toggle, from a page section, is the way back to Chats.
+  const toggleSidebar = useCallback(() => { if (chatsSection) toggleList(); else pickSection(CHATS_SECTION) }, [chatsSection, pickSection, toggleList])
   // Mobile: pop from the thread back to the chat list (the tab bar's Chat screen).
   const backToList = useCallback(() => { releaseMobilePicker(); setMobileView('sidebar') }, [releaseMobilePicker])
   const [threadPreview, setThreadPreview] = useState<CommsPeekData | null>(() => parseHistoryPreview(location.state))
@@ -862,8 +873,8 @@ function ChatPage() {
       } },
       'prev-tab': { action: () => cycleTab(-1) },
       'next-tab': { action: () => cycleTab(1) },
-      'toggle-chat-list': { action: toggleList },
-      'toggle-chat-list-alias': { action: toggleList },
+      'toggle-chat-list': { action: toggleSidebar },
+      'toggle-chat-list-alias': { action: toggleSidebar },
       'tab-1': { action: () => activateTab(0) },
       'tab-2': { action: () => activateTab(1) },
       'tab-3': { action: () => activateTab(2) },
@@ -874,7 +885,7 @@ function ChatPage() {
       'tab-8': { action: () => activateTab(7) },
       'tab-9': { action: () => activateTab(8) },
     })
-  }, [handleNewChat, navigateSession, cycleEmployee, copyChat, focusedSessionId, handleDeleteSession, showShortcutOverlay, showMoreMenu, chatTabs, toggleList, activateTab, cycleTab, groupTabs, groupShownTab, handleRemovePane, workingSet.split.layout])
+  }, [handleNewChat, navigateSession, cycleEmployee, copyChat, focusedSessionId, handleDeleteSession, showShortcutOverlay, showMoreMenu, chatTabs, toggleSidebar, activateTab, cycleTab, groupTabs, groupShownTab, handleRemovePane, workingSet.split.layout])
 
   useKeyboardShortcuts(shortcuts)
 
@@ -1024,6 +1035,7 @@ function ChatPage() {
   const desktopMultiPane = chatTabs.activeTab?.kind !== 'file' && !awaitingOpen && !viewport.mobile && (chatless || deriveChatGridIds({ sessionIds: gridPaneKeys, primaryPaneKey: paneKey, primarySessionId: committedId, pickerPaneKey: pickerPane?.paneKey }).length > 1 || hasTabbedGroup(workingSet.split.layout))
   return (
     <LayoutOpenProviders file={openFile} view={openView} todo={openTodo} subagent={openSubagent} session={handleOpenChat} todos={openTodosTab} todoBoard={pinTodoBoard}>
+    <ShellSectionProvider value={shellSection}>
     <NavSurfaceProvider surface={todosFocused ? 'todos' : 'chat'} onShowChat={showChat}>
     <PageLayout chromeless>
       <div className="flex overflow-hidden h-full">
@@ -1033,8 +1045,8 @@ function ChatPage() {
             width and never changes its internal measure during the fold.
             The sibling thread therefore owns the remaining width throughout. */}
         {!viewport.mobile && <div className="group/sidebar hidden h-full shrink-0 lg:flex">
-          <NavRibbon listOpen={listOpen} onToggleList={toggleList} />
-          <SidebarColumn open={listOpen} viewport={viewport} onOpenChange={setListOpenFromDrag}>
+          <NavRibbon listOpen={listOpen && chatsSection} onToggleList={toggleSidebar} />
+          <SidebarColumn open={listOpen && chatsSection} viewport={viewport} onOpenChange={openListFromEdge}>
             <ChatSidebar
               selectedId={selectedId}
               onSelect={handleOpenChat}
@@ -1213,6 +1225,7 @@ function ChatPage() {
       `}</style>
     </PageLayout>
     </NavSurfaceProvider>
+    </ShellSectionProvider>
     </LayoutOpenProviders>
   )
 }

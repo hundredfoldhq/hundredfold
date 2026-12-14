@@ -53,7 +53,7 @@ export function SidebarColumn({ open, viewport, onOpenChange, children }: {
       )}
       style={{ width: collapsed ? 0 : sidebar.width }}
     >
-      <div className="h-full overflow-hidden" aria-hidden={collapsed}>
+      <div className="h-full overflow-hidden" aria-hidden={collapsed} data-chat-list-column={collapsed ? "closed" : "open"}>
         <div className="h-full" style={{ width: sidebar.width }}>{children}</div>
       </div>
       <SidebarResizeHandle
