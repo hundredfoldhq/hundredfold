@@ -104,6 +104,7 @@ function ImageBody({ file }: { file: GatewayFileRef }) {
     <div
       {...zoomPan.keyProps}
       data-testid="gateway-file-image-stage"
+      role="group"
       aria-label={`${file.name}, zoom with + and -`}
       className="focus-outline relative flex min-h-0 flex-1 items-center justify-center overflow-hidden outline-none"
     >
