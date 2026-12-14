@@ -3,7 +3,7 @@ import type { EngineLogin } from "../../shared/engine-logins.js";
 import { UNREACHABLE } from "../../shared/engine-logins.js";
 import type { Employee, EngineLimitEngineSnapshot, HundredfoldConfig } from "../../shared/types.js";
 import { EngineLimitsFeed, type LimitsSources } from "../engine-limits-feed.js";
-import { HOST_SILENT, NO_FIGURES, READ_FAILED, SLOW_ENGINE, SLOW_HOST } from "../engine-limits-held.js";
+import { HOST_SILENT, keepSnapshot, keepUsage, NO_FIGURES, READ_FAILED, SLOW_ENGINE, SLOW_HOST, USAGE_UNANSWERED } from "../engine-limits-held.js";
 
 /**
  * `GET /api/engine-limits` answers from the limits feed. These drive it with
@@ -63,6 +63,45 @@ describe("which engines are answered for", () => {
     expect(Object.keys(one.engines)).toEqual(["grok"]);
     expect(one.logins).toEqual([]);
     expect(feed.read(config, { engine: "nonesuch" }).engines.nonesuch).toMatchObject({ unsupportedReason: "Unknown engine." });
+  });
+});
+
+describe("an engine asked for by name", () => {
+  it("lists its own logins even when the configured set has already been read", async () => {
+    const feed = new EngineLimitsFeed(fakes({
+      logins: async (_config, engines) => engines.map((engine) => login(engine, engine, "local")),
+    }));
+    feed.read(config);
+    await settled(feed);
+
+    await vi.waitFor(() => expect(feed.read(config, { engine: "grok" }).logins!.map((row) => row.key)).toEqual(["grok"]));
+    expect(feed.read(config).logins!.map((row) => row.key)).toEqual(["claude", "codex"]);
+  });
+});
+
+describe("a provider's own usage reading", () => {
+  const answered = { source: "go", status: "ok" as const, provider: "opencode-go", fetchedAt: "2026-01-01T00:00:00.000Z", windows: [{ name: "5h", usedPercent: 12 }] };
+  const failed = (code: "unauthorized" | "key-expired" | "no-subscription" | "timeout" | "network" | "rate-limited" | "http-error") =>
+    ({ source: "go", status: "unavailable" as const, provider: "opencode-go", fetchedAt: "2026-01-01T00:01:00.000Z", unavailable: { code, message: code } });
+  const held = reading("opencode", { status: "snapshot", windows: undefined, providerUsage: answered });
+  const unmetered = (code: Parameters<typeof failed>[0]) => reading("opencode", { status: "unsupported", windows: undefined, providerUsage: failed(code) });
+
+  it.each(["unauthorized", "key-expired", "no-subscription"] as const)("shows a refused key (%s) instead of the old figures", (code) => {
+    const next = unmetered(code);
+    expect(keepSnapshot(held, next)).toBe(next);
+    expect(keepUsage({ usage: new Map([["opencode-go", answered]]), held: new Set() }, new Map([["opencode-go", failed(code)]])).usage.get("opencode-go")).toEqual(failed(code));
+  });
+
+  it.each(["timeout", "network", "rate-limited", "http-error"] as const)("keeps the last figures when the provider did not answer (%s)", (code) => {
+    expect(keepSnapshot(held, unmetered(code))).toEqual({ ...held, outOfDate: USAGE_UNANSWERED });
+    const kept = keepUsage({ usage: new Map([["opencode-go", answered]]), held: new Set() }, new Map([["opencode-go", failed(code)]]));
+    expect(kept.usage.get("opencode-go")).toBe(answered);
+    expect([...kept.held]).toEqual(["opencode-go"]);
+  });
+
+  it("keeps the provider's last figures beside fresh metered ones", () => {
+    const metered = reading("opencode", { status: "snapshot", providerUsage: failed("timeout") });
+    expect(keepSnapshot(held, metered)).toEqual({ ...metered, providerUsage: answered, outOfDate: USAGE_UNANSWERED });
   });
 });
 

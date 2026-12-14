@@ -5,7 +5,9 @@ import type { EngineLimitEngineSnapshot, ProviderUsage } from "../shared/types.j
  * What survives a worse read. A CLI that timed out or a host that went quiet
  * still answers with something, and that something must not replace figures
  * already held: the held ones stay, with their own age and a fixed note saying
- * why they are not newer. Fixed copy only, never a collector's error text.
+ * why they are not newer. A refusal is different: a provider that rejects the
+ * key has answered, and that is shown. Fixed copy only, never a collector's
+ * error text.
  */
 
 export const NO_FIGURES = "The latest read returned no usage figures.";
@@ -31,8 +33,22 @@ function isOlder(next: EngineLimitEngineSnapshot, prev: EngineLimitEngineSnapsho
   return Date.parse(next.refreshedAt ?? "") < Date.parse(prev.refreshedAt ?? "");
 }
 
+/** The provider could not be asked or did not say, as against refusing the key. */
+const UNANSWERED: ReadonlySet<string> = new Set(["timeout", "network", "rate-limited", "http-error"]);
+
+const unanswered = (usage: ProviderUsage): boolean => UNANSWERED.has(usage.unavailable?.code ?? "");
+
+/** A reading whose provider was not heard from: that provider's last figures stay, beside whatever else is new. */
+function keepProviderReading(prev: EngineLimitEngineSnapshot, next: EngineLimitEngineSnapshot, reading: ProviderUsage): EngineLimitEngineSnapshot {
+  const last = prev.providerUsage;
+  if (last?.status !== "ok" || last.provider !== reading.provider) return hasFigures(next) ? next : { ...prev, outOfDate: NO_FIGURES };
+  return { ...(hasFigures(next) ? { ...next, providerUsage: last } : prev), outOfDate: USAGE_UNANSWERED };
+}
+
 export function keepSnapshot(prev: EngineLimitEngineSnapshot | undefined, next: EngineLimitEngineSnapshot): EngineLimitEngineSnapshot {
   if (!prev || !hasFigures(prev) || isDefinitive(next)) return next;
+  const reading = next.providerUsage;
+  if (reading?.status === "unavailable") return unanswered(reading) ? keepProviderReading(prev, next, reading) : next;
   if (!hasFigures(next)) return { ...prev, outOfDate: NO_FIGURES };
   return isOlder(next, prev) ? { ...prev, outOfDate: OLDER_READING } : next;
 }
@@ -42,8 +58,6 @@ export interface HeldUsage {
   /** Providers whose figures are from an earlier read than the latest. */
   held: Set<string>;
 }
-
-const unanswered = (usage: ProviderUsage): boolean => usage.unavailable?.code === "timeout" || usage.unavailable?.code === "network";
 
 /** A provider that did not answer keeps its last answered reading; a refusal or a missing key is shown as it is. */
 export function keepUsage(prev: HeldUsage | undefined, next: Map<string, ProviderUsage>): HeldUsage {

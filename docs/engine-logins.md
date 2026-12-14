@@ -76,7 +76,7 @@ per engine, per extra Claude account and per machine's logins. A response that i
 so: `refreshing` while anything is being read (ask again for the result), `pending: true` on a card not read yet,
 `loginsPending` for hosts whose logins are not in yet, and `outOfDate` (fixed text saying why) on a card or login
 row that is showing an older reading. A read that fails, or comes back without figures, never replaces figures
-already held. `POST /api/engine-limits/refresh` reads everything again, cached readings included, and also answers at
+already held, except where a provider has refused the key: that is an answer, and it is shown. `POST /api/engine-limits/refresh` reads everything again, cached readings included, and also answers at
 once.
 
 `GET /api/engine-limits` carries `logins`, one record per login: `key`, `engine`, `account`, `host`,

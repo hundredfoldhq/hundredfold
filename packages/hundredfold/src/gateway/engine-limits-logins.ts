@@ -29,16 +29,20 @@ function localHost(): string {
   }
 }
 
-/** The gateway's own logins first, then each remote destination that an account or an employee is on. */
+/**
+ * The gateway's own logins first, then each remote destination that an account or an employee is on. A scope's
+ * id names the engines asked about too, so a request for one more engine is not answered from a read without it.
+ */
 export function loginScopes({ config, engines, employees, claudeAccounts }: Roster): LoginScope[] {
+  const asked = engines.join(",");
   const local: LoginScope = {
-    id: "gateway", host: localHost(), remote: false,
+    id: `gateway ${asked}`, host: localHost(), remote: false,
     employees: employees.filter((employee) => !isRemoteTarget(employee)),
     claudeAccounts: claudeAccounts.filter((account) => !account.remote),
   };
   const remote = new Map<string, LoginScope>();
   const scope = (destination: string, host: string): LoginScope => {
-    const found = remote.get(destination) ?? { id: `ssh:${destination}`, host, remote: true, employees: [], claudeAccounts: [] };
+    const found = remote.get(destination) ?? { id: `ssh:${destination} ${asked}`, host, remote: true, employees: [], claudeAccounts: [] };
     remote.set(destination, found);
     return found;
   };
