@@ -948,10 +948,12 @@ function ChatPage() {
   // A tab's actions for what names it from outside the panes (the consoles list's menu): its rename and its pin.
   // A list row closes no tab, so none is offered.
   const layoutTabActions = useLayoutTabActionsOf(workingSet.split)
+  // A console deleted from the consoles list, which knows it is one even when no loaded row says so.
+  const deleteConsole = useCallback((sessionId: string) => { void handleDeleteSession(sessionId, { console: true }) }, [handleDeleteSession])
   // A console deleted from the phone's consoles list: the page's own delete, then the list stays the consoles list. The
   // delete of the page's own console with no chat to fall back to leaves a bare address, which asks for the chat list.
   const deleteFromPhoneConsoles = useCallback(async (sessionId: string) => {
-    await handleDeleteSession(sessionId)
+    await handleDeleteSession(sessionId, { console: true })
     if (window.location.pathname === '/' && !window.location.search) navigate('/', { replace: true, state: CONSOLES_LIST_STATE })
   }, [handleDeleteSession, navigate])
   // The phone's list view holds the chat list or, asked for by More's Consoles, the consoles list; a console's back returns to it.
@@ -1033,7 +1035,7 @@ function ChatPage() {
             The sibling thread therefore owns the remaining width throughout. */}
         {!viewport.mobile && <div className="group/sidebar hidden h-full shrink-0 lg:flex">
           <NavRibbon listOpen={listOpen && chatsSection} onToggleList={toggleSidebar} />
-          <SidebarColumn open={listOpen && chatsSection} viewport={viewport} onOpenChange={setListOpenFromDrag} onOpenBeside={gridAdd.addPane} onDeleteConsole={handleDeleteSession}>
+          <SidebarColumn open={listOpen && chatsSection} viewport={viewport} onOpenChange={setListOpenFromDrag} onOpenBeside={gridAdd.addPane} onDeleteConsole={deleteConsole}>
             <ChatSidebar
               selectedId={selectedId}
               onSelect={handleOpenChat}

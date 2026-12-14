@@ -152,6 +152,23 @@ describe('deleteSession: where the route goes once the open session is deleted',
     expect(values.navigate).toHaveBeenCalledWith('/', { replace: true })
   })
 
+  it('trusts the caller\'s word that it is a console when no loaded row names it (pinned or searched, beyond the page)', async () => {
+    mutation.mutateAsync.mockResolvedValue({})
+    const { values, result } = setup('far', () => '')
+    await result.current.deleteSession('far', { console: true })
+    expect(values.routeAfterClose).toHaveBeenCalledWith('far')
+    expect(values.selectSession).not.toHaveBeenCalled()
+    expect(values.navigate).toHaveBeenCalledWith('/', { replace: true })
+  })
+
+  it('falls back as for a chat when nothing says a session with no loaded row is a console', async () => {
+    mutation.mutateAsync.mockResolvedValue({})
+    const { values, result } = setup('far', () => '')
+    await result.current.deleteSession('far')
+    expect(values.routeAfterClose).not.toHaveBeenCalled()
+    expect(values.selectSession).toHaveBeenCalledWith('t1', { replace: true, navigateMobile: false })
+  })
+
   it('keeps a chat\'s fallback its neighbour in the chat list', async () => {
     mutation.mutateAsync.mockResolvedValue({})
     const { values, result } = setup('b', () => 't2')
