@@ -25,7 +25,6 @@ vi.mock('@/components/chat/chat-messages', () => ({ ChatMessages: () => <div dat
 vi.mock('@/components/chat/chat-employee-picker', () => ({ ChatEmployeePicker: () => null }))
 vi.mock('@/components/chat/background-activity-status', () => ({ BackgroundActivityStatus: () => null }))
 vi.mock('@/components/chat/cli-keybar', () => ({ CliKeybar: () => null }))
-vi.mock('@/components/chat/session-status/session-status-cluster', () => ({ SessionStatusCluster: () => null }))
 
 const reload = vi.fn()
 

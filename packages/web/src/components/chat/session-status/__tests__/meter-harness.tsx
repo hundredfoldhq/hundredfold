@@ -3,7 +3,7 @@ import { render, screen, fireEvent, type RenderResult } from '@testing-library/r
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { contextUsageApi, type ContextUsageWire } from '@/lib/api-context-usage'
 import type { ContextMeterProps } from '../context-meter'
-import { SessionStatusCluster } from '../session-status-cluster'
+import { ContextMeter } from '../context-meter'
 
 /**
  * Shared set-up for the meter's component tests. Each test file mocks
@@ -40,7 +40,7 @@ export function renderMeter(props: Partial<ContextMeterProps> = {}): RenderedMet
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const tree = (p: Partial<ContextMeterProps>) => (
     <QueryClientProvider client={client}>
-      <SessionStatusCluster {...BASE} {...p} />
+      <div data-testid="meter-host"><ContextMeter {...BASE} {...p} /></div>
     </QueryClientProvider>
   )
   const view = render(tree(props))

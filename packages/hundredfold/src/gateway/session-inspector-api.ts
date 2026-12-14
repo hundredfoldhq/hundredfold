@@ -85,17 +85,23 @@ function linkedTodos(session: Session, visible: (item: WorkItem) => boolean): Se
   return { main: main ? todoOf(main) : null, others: otherTodos(session.id, ids, main?.id, visible) };
 }
 
+/** The inspector only shows the set: a turn's resolution already logs its configuration warnings, once per turn. */
+const quiet = (): void => {};
+
+/** Exported for the test that pins its plan to the index. */
+export const SESSION_LINK_EVENTS_SQL = `
+  SELECT work_item_id AS id, MAX(created_at) AS at, MAX(rowid) AS seq FROM work_item_events
+  WHERE kind IN ('session_linked', 'delegation_landed')
+    AND (CASE WHEN json_valid(detail) THEN json_extract(detail, '$.sessionId') END) = ?
+  GROUP BY work_item_id
+  ORDER BY at DESC, seq DESC
+`;
+
 /** The Todos whose link or delegation events name this session, newest first. */
 function linkEventTodoIds(sessionId: string): string[] {
-  // `instr` before `json_extract`: a cheap filter, so only this session's rows are parsed.
-  const rows = initDb().prepare(`
-    SELECT work_item_id AS id, MAX(created_at) AS at, MAX(rowid) AS seq FROM work_item_events
-    WHERE kind IN ('session_linked', 'delegation_landed')
-      AND instr(detail, ?) > 0
-      AND CASE WHEN json_valid(detail) THEN json_extract(detail, '$.sessionId') END = ?
-    GROUP BY work_item_id
-    ORDER BY at DESC, seq DESC
-  `).all(sessionId, sessionId) as Array<{ id: string; at: string; seq: number }>;
+  // Read through idx_wi_events_session (work-items/migrate.ts): the kind filter and the expression must stay
+  // exactly the index's, or this becomes a scan of the whole events table.
+  const rows = initDb().prepare(SESSION_LINK_EVENTS_SQL).all(sessionId) as Array<{ id: string; at: string; seq: number }>;
   return rows.map((row) => row.id);
 }
 
@@ -180,7 +186,7 @@ function attachedMcpServers(session: Session, config: HundredfoldConfig, employe
   const builtin = builtinMcpServerName(config);
   if (employee?.toolset) return [builtin];
   const department = sessionScopeDepartment(session) ?? scopedDepartmentOf(employee?.name);
-  const resolved = confineMcpToDepartment(resolveMcpServers(config.mcp, employee, session.engine, builtin), department);
+  const resolved = confineMcpToDepartment(resolveMcpServers(config.mcp, employee, session.engine, builtin, quiet), department);
   return Object.keys(resolved.mcpServers);
 }
 

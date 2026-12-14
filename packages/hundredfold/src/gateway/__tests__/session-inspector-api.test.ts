@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { useContextMeterHarness } from "./session-context-api-harness.js";
 
 /** `GET /api/sessions/:id/inspector` (specs/014-hero-ui/contracts/http.md) against the real gateway API and stores. */
@@ -63,6 +63,27 @@ describe("GET /api/sessions/:id/inspector", () => {
     expect((await inspect(s.id)).body.todos).toEqual({ main: null, others: [] });
   });
 
+  it("finds a session's Todos through the session index, not a scan of every event", async () => {
+    const { initDb } = await import("../../shared/db.js");
+    const { SESSION_LINK_EVENTS_SQL } = await import("../session-inspector-api.js");
+    const plan = initDb().prepare(`EXPLAIN QUERY PLAN ${SESSION_LINK_EVENTS_SQL}`).all("any") as Array<{ detail: string }>;
+    const steps = plan.map((step) => step.detail).join(" | ");
+    expect(steps).toContain("idx_wi_events_session");
+    expect(steps).not.toMatch(/SCAN work_item_events(?! USING)/);
+  });
+
+  it("is not thrown by an event whose detail is not JSON", async () => {
+    const s = h.newSession("claude");
+    const linked = todo("linked");
+    store.linkSession(linked.id, s.id, "operator", "consult");
+    const { initDb } = await import("../../shared/db.js");
+    initDb().prepare("INSERT INTO work_item_events (id, work_item_id, kind, detail, created_at) VALUES (?, ?, 'session_linked', 'not json', ?)")
+      .run(`evt-bad-${s.id}`, linked.id, new Date().toISOString());
+    const res = await inspect(s.id);
+    expect(res.status).toBe(200);
+    expect(res.body.todos.others.map((t: { id: string }) => t.id)).toEqual([linked.id]);
+  });
+
   it("reads the engine, model, effort and profile from the session", async () => {
     const s = h.newSession("claude");
     h.registry.updateSession(s.id, { model: "opus", effortLevel: "high" } as never);
@@ -110,6 +131,22 @@ describe("GET /api/sessions/:id/inspector", () => {
     expect((await inspect(s.id)).body.mcpServers).toEqual(["browser"]);
     h.setExtraConfig({ mcp: { browser: { enabled: false }, fetch: { enabled: false }, gateway: { enabled: false } } });
     expect((await inspect(s.id)).body.mcpServers).toEqual([]);
+  });
+
+  it("does not log the MCP configuration warnings a turn logs, on every read", async () => {
+    const { logger } = await import("../../shared/logger.js");
+    const warn = vi.spyOn(logger, "warn");
+    const before = process.env.BRAVE_API_KEY;
+    delete process.env.BRAVE_API_KEY;
+    try {
+      h.setExtraConfig({ mcp: { search: { enabled: true }, browser: { enabled: false }, fetch: { enabled: false }, gateway: { enabled: false } } });
+      const s = h.newSession("claude");
+      expect((await inspect(s.id)).status).toBe(200);
+      expect(warn.mock.calls.filter(([message]) => String(message).includes("MCP search enabled"))).toEqual([]);
+    } finally {
+      warn.mockRestore();
+      if (before !== undefined) process.env.BRAVE_API_KEY = before;
+    }
   });
 
   it("gives the session's spend, and null for scheduled sends (send-later is not in this build)", async () => {

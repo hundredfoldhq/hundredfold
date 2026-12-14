@@ -40,7 +40,7 @@ vi.mock('@/hooks/use-gateway', () => ({ useGateway: () => ({ subscribe }) }))
 
 import { useLiveSession, __clearLiveSessionSnapshotCacheForTests } from '../use-live-session'
 import { useQueryInvalidation } from '../use-query-invalidation'
-import { SessionStatusCluster } from '@/components/chat/session-status/session-status-cluster'
+import { ContextMeter } from '@/components/chat/session-status/context-meter'
 
 const SID = 'sess-1'
 const WINDOW = 1_000_000
@@ -57,7 +57,7 @@ function Pane() {
   const session = live.session as { status?: string; lastContextTokens?: number | null } | null
   return (
     <>
-      <SessionStatusCluster
+      <ContextMeter
         sessionId={SID}
         loading={live.loading}
         status={session?.status}

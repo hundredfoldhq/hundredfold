@@ -65,11 +65,7 @@ describe('ContextMeter ring', () => {
     renderMeter()
     await waitFor(() => expect(api.getContextUsage).toHaveBeenCalled())
     expect(screen.queryByTestId('context-meter')).toBeNull()
-    const cluster = screen.getByTestId('session-status-cluster')
-    expect(cluster.childElementCount).toBe(0)
-    // Nothing inside, so the cluster's `empty:hidden` takes it out of the toolbar's flow.
-    expect(cluster.matches(':empty')).toBe(true)
-    expect(cluster.className).toContain('empty:hidden')
+    expect(screen.getByTestId('meter-host').childElementCount).toBe(0)
   })
 
   it('renders nothing while the first answer is pending or when it fails', async () => {

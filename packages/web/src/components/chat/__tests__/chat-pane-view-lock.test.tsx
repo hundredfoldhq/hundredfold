@@ -25,7 +25,6 @@ vi.mock('@/components/chat/chat-messages', () => ({ ChatMessages: () => null }))
 vi.mock('@/components/chat/chat-employee-picker', () => ({ ChatEmployeePicker: () => null }))
 vi.mock('@/components/chat/background-activity-status', () => ({ BackgroundActivityStatus: () => null }))
 vi.mock('@/components/chat/cli-keybar', () => ({ CliKeybar: () => null }))
-vi.mock('@/components/chat/session-status/session-status-cluster', () => ({ SessionStatusCluster: () => null }))
 // The real title bar's controls, reduced to what the pane hands it.
 vi.mock('@/components/chat/chat-pane-title-bar', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/chat/chat-pane-title-bar')>()),
