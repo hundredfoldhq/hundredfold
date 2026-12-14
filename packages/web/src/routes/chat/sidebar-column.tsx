@@ -70,7 +70,8 @@ export function SidebarColumn({ open: chatsOpen, viewport, onOpenChange: onChats
       )}
       style={{ width: collapsed ? 0 : sidebar.width }}
     >
-      <div className="h-full overflow-hidden" aria-hidden={collapsed} data-chat-list-column={collapsed ? "closed" : "open"}>
+      {/* Folded, the list is out of reach as well as out of sight: aria-hidden alone would leave its controls focusable. */}
+      <div className="h-full overflow-hidden" aria-hidden={collapsed} inert={collapsed} data-chat-list-column={collapsed ? "closed" : "open"}>
         <div className="h-full" style={{ width: sidebar.width }} hidden={consoles}>{children}</div>
         {consoles ? <div className="h-full" style={{ width: sidebar.width }}><ConsolesSidebar onOpenBeside={onOpenBeside} /></div> : null}
       </div>

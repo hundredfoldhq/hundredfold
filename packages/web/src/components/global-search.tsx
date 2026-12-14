@@ -205,7 +205,14 @@ export function GlobalSearch({ initialOpen = false, initialScope, initialQuery }
           )}
 
           <div className="flex min-h-0 flex-1 max-[480px]:flex-col">
-            <div className="w-[396px] flex-none overflow-y-auto px-[10px] pb-[10px] pt-0.5 max-[480px]:w-full max-[480px]:flex-1 max-[480px]:px-2">
+            {/* The column scrolls, and its options take no focus (the field's arrows choose them), so the column is
+                a tab stop of its own: the keyboard can reach it to scroll it. */}
+            <div
+              role="region"
+              aria-label={mode ? "Commands" : "Results"}
+              tabIndex={0}
+              className="focus-outline w-[396px] flex-none overflow-y-auto px-[10px] pb-[10px] pt-0.5 outline-none max-[480px]:w-full max-[480px]:flex-1 max-[480px]:px-2"
+            >
               {mode ? (
                 <CommandList verbs={verbs} selectedIndex={selected} onSelect={setSelected} onPick={pickVerb} />
               ) : (
