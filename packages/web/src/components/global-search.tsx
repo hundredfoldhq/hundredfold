@@ -304,7 +304,7 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
             <span className="flex-none rounded bg-[var(--fill-tertiary)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-tertiary)]">esc</span>
           </div>
 
-          {search.data && (
+          {!commandsMode && search.data && (
             <ReadBackLine parsed={search.data.parsed} onRemoveFacet={removeFacet} onToggleLiteral={toggleLiteral} />
           )}
 
