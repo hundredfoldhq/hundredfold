@@ -1,3 +1,4 @@
+import { tabPath } from '@/components/shell/tabs/registry'
 import { focusedGroup, groupOfSession, openDocTab, openStandaloneTab, paneSessionForTab, showTab, workingSetFromLayout, type SplitLayout } from './split-layout'
 
 /**
@@ -32,12 +33,16 @@ export function withTabState(layout: SplitLayout, tabId: string, state: unknown)
 /**
  * The tab an address names, opened or focused: shown where it is open, else opened in the focused pane (over
  * its chat, as a document opens), else, with no pane at all, in a pane of its own. Its state is what the address
- * says. Nothing else in the layout moves (plan D6, D9).
+ * says; an open tab the address names as it already is (a reload, a link to where it is) keeps the state it holds
+ * beyond its address, such as a panel open inside it. Nothing else in the layout moves (plan D6, D9).
  */
 export function openRouteTab(layout: SplitLayout, tab: RouteTab): SplitLayout {
-  const placed = groupOfSession(layout, tab.tabId) ? showTab(layout, tab.tabId) : openDocTab(layout, null, tab.tabId)
+  const wasOpen = groupOfSession(layout, tab.tabId) !== null
+  const placed = wasOpen ? showTab(layout, tab.tabId) : openDocTab(layout, null, tab.tabId)
   const opened = groupOfSession(placed, tab.tabId) ? placed : openStandaloneTab(layout, tab.tabId)
-  return withTabState(opened, tab.tabId, tab.state)
+  const held = layout.tabState[tab.tabId]
+  const asItIs = wasOpen && held !== undefined && tabPath(tab.tabId, held) !== null && tabPath(tab.tabId, held) === tabPath(tab.tabId, tab.state)
+  return asItIs ? opened : withTabState(opened, tab.tabId, tab.state)
 }
 
 /** The tab the focused pane shows, with its state; null for an empty layout. */

@@ -186,12 +186,30 @@ describe("the pop-up's Pin as tab", () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it("leaves the pop-up where it is when the layout cannot take the tab", async () => {
+  it("leaves the pop-up where it is when the layout cannot take the tab, and stops offering it", async () => {
     const pin = vi.fn(() => false)
     const onClose = vi.fn()
     mount("/todos/TSK-1", [{ path: "/todos/:todoId", element: <TodoBoardTabContext.Provider value={pin}><SubBoardDialog rootId="TSK-1" onClose={onClose} /></TodoBoardTabContext.Provider> }])
     fireEvent.click(await screen.findByTestId("sub-board-pin"))
     expect(onClose).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByTestId("sub-board-pin")).toBeNull())
+  })
+
+  it("is not offered in a pop-up the layout already refused as a tab", async () => {
+    const pin = vi.fn(() => true)
+    mount("/todos/TSK-1", [{ path: "/todos/:todoId", element: <TodoBoardTabContext.Provider value={pin}><SubBoardDialog rootId="TSK-1" onClose={vi.fn()} pinRefused /></TodoBoardTabContext.Provider> }])
+    await screen.findByTestId("board-card-TSK-2")
+    expect(screen.queryByTestId("sub-board-pin")).toBeNull()
+  })
+
+  it("is offered on a phone whose layout takes tabs: the opener decides, not the width", async () => {
+    phone(true)
+    const pin = vi.fn(() => true)
+    const onClose = vi.fn()
+    mount("/todos/TSK-1", [{ path: "/todos/:todoId", element: <TodoBoardTabContext.Provider value={pin}><SubBoardDialog rootId="TSK-1" onClose={onClose} /></TodoBoardTabContext.Provider> }])
+    fireEvent.click(await screen.findByTestId("sub-board-pin"))
+    expect(pin).toHaveBeenCalledWith("TSK-1")
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   it("asks the chat route for the tab, by a one-shot link, from the Todo's own page", async () => {
@@ -210,7 +228,7 @@ describe("the pop-up's Pin as tab", () => {
     expect(where()).toBe("/todos/TSK-1?view=board")
   })
 
-  it("is not offered on a phone, where the full-screen pop-up is the board", async () => {
+  it("is not offered on a phone outside any layout, where the full-screen pop-up is the board", async () => {
     phone(true)
     mount("/todos/TSK-1?view=board", popupRoutes())
     await screen.findByTestId("board-card-TSK-2")
@@ -218,7 +236,8 @@ describe("the pop-up's Pin as tab", () => {
   })
 })
 
-describe("the pop-up's Pin as tab at widths between the board's phone layout and the chat's", () => {
+/* Outside any layout the action is a link to the chat route, which only a window the chat lays out with tabs can take. */
+describe("the pop-up's Pin as tab outside a layout, at widths between the board's phone layout and the chat's", () => {
   afterEach(() => phone(false))
 
   it("is not offered at 900px, which the chat page lays out as mobile (no tab to land in)", async () => {

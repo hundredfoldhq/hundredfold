@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemCompactWire, WorkItemListWire, WorkItemStatusWire, WorkItemTreeWire } from "@/lib/api"
 import { clearBoardScrollCache } from "../board/board-route"
 import TodosTabView from "../board/todos-tab-view"
+import { TodoBoardTabContext } from "@/components/chat/file-open-context"
 import { clearTodosTabLocationMemory } from "../board/todos-tab-location"
 
 /* "View as board" from a card, on the boards a person actually reaches: the Todos tab of the chat layout (desktop and
@@ -80,7 +81,7 @@ function Probe() {
 }
 
 /** The tab inside the chat route (/chat), one entry after another page, so a back that leaves the board is visible. */
-function renderTab() {
+function renderTab(pinTab: ((todoId: string) => boolean) | null = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
@@ -93,7 +94,9 @@ function renderTab() {
               <>
                 {/* The same Todo on another board that is also on the page, ahead of this one in the document. */}
                 <div data-testid="other-board"><button type="button" data-board-card="TSK-3">other copy</button></div>
-                <TodosTabView />
+                <TodoBoardTabContext.Provider value={pinTab}>
+                  <TodosTabView />
+                </TodoBoardTabContext.Provider>
               </>
             }
           />
@@ -148,6 +151,38 @@ async function openFromMenu(id: string) {
 }
 
 describe("View as board in the Todos tab", () => {
+  it("opens the sub-board as a todo-board tab where the layout takes one: no pop-up, and no history entry of its own", async () => {
+    const pin = vi.fn(() => true)
+    renderTab(pin)
+    const key = () => screen.getByTestId("where").getAttribute("data-key")
+    await screen.findByTestId("board-card-TSK-3")
+    await waitFor(() => expect(screen.getByTestId("board-rollup-TSK-3")).toBeTruthy())
+    const before = key()
+
+    fireEvent.contextMenu(screen.getByTestId("board-card-TSK-3"), { clientX: 120, clientY: 90 })
+    fireEvent.click(await screen.findByTestId("board-card-view-board"))
+
+    await waitFor(() => expect(pin).toHaveBeenCalledWith("TSK-3"))
+    expect(pin).toHaveBeenCalledTimes(1)
+    expect(screen.queryByTestId("sub-board-dialog")).toBeNull()
+    expect(screen.queryByRole("dialog")).toBeNull()
+    // Focusing the tab is the layout's move (it keeps the address); the card pushes nothing of its own.
+    expect(key()).toBe(before)
+  })
+
+  it("on a phone, where the layout takes no tab, still opens the pop-up (the fallback)", async () => {
+    setViewport(true)
+    const pin = vi.fn(() => false)
+    renderTab(pin)
+    await screen.findByTestId("board-card-TSK-3")
+    await waitFor(() => expect(screen.getByTestId("board-rollup-TSK-3")).toBeTruthy())
+    fireEvent.pointerDown(screen.getByTestId("board-move-TSK-3"), { button: 0, ctrlKey: false })
+    fireEvent.click(screen.getByTestId("board-move-TSK-3"))
+    fireEvent.click(await screen.findByTestId("board-view-board-TSK-3"))
+    expect((await screen.findByTestId("sub-board-dialog")).getAttribute("data-root")).toBe("TSK-3")
+    expect(pin).toHaveBeenCalledWith("TSK-3")
+  })
+
   it("holds the pop-up in memory over the chat route: no history entry, a Todo it opens closes it, focus goes back to this board's card", async () => {
     renderTab()
     const key = () => screen.getByTestId("where").getAttribute("data-key")

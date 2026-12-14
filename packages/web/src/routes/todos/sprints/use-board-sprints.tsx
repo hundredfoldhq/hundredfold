@@ -1,41 +1,20 @@
-import { lazy, Suspense, useCallback, useMemo, useState } from "react"
+import { lazy, Suspense, useCallback, useMemo } from "react"
 import { LoadBoundary } from "@/components/ui/lazy-overlay"
 import type { TodoFilters } from "@/lib/todos"
 import { SprintStrip } from "./sprint-strip"
 import type { CardSprints } from "./sprint-card-menu"
+import { usePlannerState } from "./use-planner-state"
 import { sprintErrorMessage, useSetWorkItemSprint, useSprints } from "./use-sprints"
 
-/* The planner is only needed once someone opens it, so it stays out of the
- * board chunk and loads on first open. It then stays mounted, closed, so the
- * dialog plays its exit animation. */
-const SprintsDialog = lazy(() => import("./sprints-dialog").then((module) => ({ default: module.SprintsDialog })))
+/* The planner is only needed once someone opens it, so it stays out of the board chunk and loads on first open. */
+const SprintsPanel = lazy(() => import("./sprints-panel").then((module) => ({ default: module.SprintsPanel })))
 
-/** The lazily loaded planner. One that cannot load is dropped, not just closed, so the next open tries (and says so) again. */
-function PlannerHost({ planner, close, drop, onShowOnBoard }: {
-  planner: { open: boolean; completing?: string }
-  close: () => void
-  drop: () => void
-  onShowOnBoard: (sprintId: string) => void
-}) {
-  return (
-    <LoadBoundary what="The sprint planner" onFailed={drop}>
-      <Suspense fallback={null}>
-        <SprintsDialog
-          open={planner.open}
-          onOpenChange={(open) => { if (!open) close() }}
-          completing={planner.completing ?? null}
-          onShowOnBoard={onShowOnBoard}
-        />
-      </Suspense>
-    </LoadBoundary>
-  )
-}
+const QUIET_TEXT_CLASS = "px-[var(--space-3)] py-3 text-[length:var(--text-footnote)] text-[var(--text-tertiary)] md:px-[var(--space-10)]"
 
-/* Everything the board needs for sprints, in one place: the strip under the
- * filter row while a sprint filter is set, the planner dialog, and the card
- * sprints a card's right-click menu offers. The board mounts `strip` and
- * `overlays`, hands `openPlanner` to its filter controls, and gives
- * `cardSprints` to the card menu. */
+/* Everything the board needs for sprints, in one place: the strip under the filter row while a sprint filter is set,
+ * the planner panel that takes the board's body while it is open, and the card sprints a card's right-click menu
+ * offers. The board mounts `strip`, draws `planner` in place of its body when there is one, hands `openPlanner` to its
+ * filter controls, and gives `cardSprints` to the card menu. */
 
 export function useBoardSprints({ filters, setFilters, mobile, announce }: {
   filters: TodoFilters
@@ -43,7 +22,7 @@ export function useBoardSprints({ filters, setFilters, mobile, announce }: {
   mobile: boolean
   announce: (message: string) => void
 }) {
-  const [planner, setPlanner] = useState<null | { open: boolean; completing?: string }>(null)
+  const { planner: plannerState, setPlanner } = usePlannerState()
   const sprints = useSprints(!mobile)
   const openSprints = useMemo(() => (sprints.data ?? []).filter((sprint) => sprint.status !== "closed"), [sprints.data])
   const onMoveError = useCallback(
@@ -55,28 +34,29 @@ export function useBoardSprints({ filters, setFilters, mobile, announce }: {
     () => (mobile ? undefined : { sprints: openSprints, move: (item, sprint) => setSprint.mutate({ id: item.id, sprint }, { onError: onMoveError }) }),
     [mobile, openSprints, setSprint.mutate, onMoveError],
   )
-  const openPlanner = useCallback(() => setPlanner({ open: true }), [])
-  const closePlanner = useCallback(() => setPlanner((current) => (current ? { ...current, open: false } : current)), [])
+  const openPlanner = useCallback(() => setPlanner({}), [setPlanner])
+  const closePlanner = useCallback(() => setPlanner(null), [setPlanner])
 
   // The strip summarises one sprint; with several chosen there is no single one to describe.
   const stripFilter = filters.sprints?.length === 1 ? filters.sprints[0] : undefined
   const strip = stripFilter
-    ? <SprintStrip filter={stripFilter} onManage={openPlanner} onComplete={(id) => setPlanner({ open: true, completing: id })} />
+    ? <SprintStrip filter={stripFilter} onManage={openPlanner} onComplete={(id) => setPlanner({ completing: id })} />
     : null
-  const overlays = (
-    <>
-      {planner !== null && (
-        <PlannerHost
-          planner={planner}
-          close={closePlanner}
-          drop={() => setPlanner(null)}
+  // One that cannot load is closed, so the next open tries (and says so) again.
+  const planner = plannerState === null ? null : (
+    <LoadBoundary what="The sprint planner" onFailed={closePlanner}>
+      <Suspense fallback={<div role="status" className={QUIET_TEXT_CLASS}>Loading sprints…</div>}>
+        <SprintsPanel
+          completing={plannerState.completing ?? null}
+          onCompletingChange={(completing) => setPlanner(completing ? { completing } : {})}
+          onClose={closePlanner}
           onShowOnBoard={(sprintId) => {
             closePlanner()
             setFilters({ ...filters, sprints: [sprintId] })
           }}
         />
-      )}
-    </>
+      </Suspense>
+    </LoadBoundary>
   )
-  return { strip, overlays, openPlanner, cardSprints }
+  return { strip, planner, openPlanner, cardSprints }
 }
