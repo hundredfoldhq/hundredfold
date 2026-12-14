@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowUp, FileText, Image as ImageIcon, Paperclip, Trash2, X } from "@/components/ui/icon"
 import {
@@ -443,6 +443,22 @@ export function CommentsSection({
     "data-testid": "composer-input",
   }
 
+  // The fixed bar's height (a longer draft, a reply row or staged files grow it): the thread keeps
+  // that much room below its last row so the row can scroll clear. Zero while the bar is hidden.
+  const barRef = useRef<HTMLDivElement>(null)
+  const [barHeight, setBarHeight] = useState(0)
+  const barShown = mobile && caps.comment && !barHidden
+  useLayoutEffect(() => {
+    const bar = barRef.current
+    if (!barShown || !bar) { setBarHeight(0); return }
+    const measure = () => setBarHeight(Math.ceil(bar.getBoundingClientRect().height))
+    measure()
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(measure)
+    observer.observe(bar)
+    return () => observer.disconnect()
+  }, [barShown])
+
   const composerCore = (
     <div className="rounded-[22px] bg-[var(--bg-secondary)] p-3 shadow-[var(--shadow-card)]">
       {pendingChips && <div className="mb-[9px]">{pendingChips}</div>}
@@ -495,6 +511,7 @@ export function CommentsSection({
    * the safe area while the task-page takeover hides the tab bar. */
   const mobileBar = (
     <div
+      ref={barRef}
       data-testid="task-composer-mobile"
       hidden={barHidden}
       className="fixed inset-x-0 bottom-0 z-20 px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-2.5"
@@ -540,6 +557,8 @@ export function CommentsSection({
           </div>
         ))}
       </div>
+
+      {barShown && <div aria-hidden data-testid="task-comments-clearance" style={{ height: barHeight }} />}
 
       <input
         ref={fileRef}
