@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { doctorFindings } from "../doctor.js";
-import { opencodeFallbackFindings, remoteReports, type OpencodeFallbackReading } from "../doctor-opencode-fallback.js";
+import { localGateway, opencodeFallbackFindings, remoteReports, type OpencodeFallbackReading } from "../doctor-opencode-fallback.js";
 import { detectOpencodeInternalFallbackFindings } from "../../engines/opencode-internal-fallback.js";
 import { classifyFallbackPath, fixLine, internalFallbackFixLines } from "../../engines/opencode-internal-fallback-fix.js";
 
@@ -141,5 +141,45 @@ describe("doctor's request for the remote hosts' reports", () => {
     const got = await remoteReports({ fetchImpl, running: () => ({ running: false }) });
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(got.remoteNote).toContain("not running");
+  });
+});
+
+// The first call imports the gateway lifecycle module, which is slow on a loaded host.
+describe("doctor's default gateway connection", { timeout: 30_000 }, () => {
+  const fileToken = "f".repeat(40);
+  const envToken = "e".repeat(40);
+  let home: string;
+  beforeEach(() => {
+    home = fs.mkdtempSync(path.join(os.tmpdir(), "doctor-gateway-"));
+    fs.writeFileSync(path.join(home, "config.yaml"), "gateway:\n  port: 7123\n  host: 127.0.0.1\n");
+  });
+  afterEach(() => fs.rmSync(home, { recursive: true, force: true }));
+  const writeInfo = (token?: string) => fs.writeFileSync(path.join(home, "gateway.json"), JSON.stringify({ port: 7123, ...(token ? { token } : {}) }));
+  const connect = (env: NodeJS.ProcessEnv, owns = true) => localGateway({ home, env: { HUNDREDFOLD_HOME: home, ...env }, owns: () => owns });
+
+  it("uses the home's gateway.json token, and the configured port", async () => {
+    writeInfo(fileToken);
+    expect(await connect({ HUNDREDFOLD_GATEWAY_TOKEN: envToken })).toEqual({ baseUrl: "http://127.0.0.1:7123", token: fileToken });
+  });
+
+  it("falls back to the environment's token when gateway.json has none", async () => {
+    writeInfo();
+    expect((await connect({ HUNDREDFOLD_GATEWAY_TOKEN: envToken })).token).toBe(envToken);
+  });
+
+  it("has no token when neither source has one", async () => {
+    expect((await connect({})).token).toBeUndefined();
+  });
+
+  it("gives no token to a listener that is not this instance's gateway", async () => {
+    writeInfo(fileToken);
+    expect((await connect({ HUNDREDFOLD_GATEWAY_TOKEN: envToken }, false)).token).toBeUndefined();
+  });
+
+  it("sends nothing to a foreign listener on the port", async () => {
+    writeInfo(fileToken);
+    const fetchImpl = vi.fn(async () => new Response("{}", { status: 401 })) as unknown as typeof fetch;
+    await remoteReports({ fetchImpl, running: () => ({ running: true }), connection: () => connect({}, false) });
+    expect((fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1].headers).toEqual({});
   });
 });

@@ -23,15 +23,30 @@ export interface RemoteReportsDeps {
   connection?: () => Promise<{ baseUrl: string; token?: string }>;
 }
 
-async function localGateway(): Promise<{ baseUrl: string; token?: string }> {
-  const { resolveLocalGatewayConnection } = await import("../gateway/lifecycle.js");
+export interface LocalGatewayOptions {
+  home?: string;
+  env?: NodeJS.ProcessEnv;
+  /** Whether the listener on the port is this instance's own gateway. */
+  owns?: (port: number) => boolean;
+}
+
+/**
+ * Where this home's gateway listens, and the credential to ask it with. The
+ * credential goes only to a listener verified as this instance's own: when the
+ * gateway is down and something else holds the port, that process gets no token.
+ */
+export async function localGateway(opts: LocalGatewayOptions = {}): Promise<{ baseUrl: string; token?: string }> {
+  const { resolveLocalGatewayConnection, portOwnedByThisInstance } = await import("../gateway/lifecycle.js");
   const { gatewayBaseUrl } = await import("../gateway/gateway-info.js");
   const { HUNDREDFOLD_HOME } = await import("../shared/paths.js");
   const { readEnv } = await import("../shared/codename-env.js");
-  const connection = resolveLocalGatewayConnection(HUNDREDFOLD_HOME);
+  const env = opts.env ?? process.env;
+  const connection = resolveLocalGatewayConnection(opts.home ?? HUNDREDFOLD_HOME, undefined, env);
+  const baseUrl = gatewayBaseUrl(connection);
+  if (!(opts.owns ?? portOwnedByThisInstance)(connection.port)) return { baseUrl };
   // The home's own gateway.json credential first, then the process environment's.
-  const token = connection.token || readEnv(process.env, "GATEWAY_TOKEN") || undefined; // footgun: ok the CLI's own credential for this home's gateway
-  return { baseUrl: gatewayBaseUrl(connection), token };
+  const token = connection.token || readEnv(env, "GATEWAY_TOKEN") || undefined; // footgun: ok the CLI's own credential for this home's gateway
+  return { baseUrl, token };
 }
 
 type RemoteReading = Pick<OpencodeFallbackReading, "remote" | "remoteNote">;
