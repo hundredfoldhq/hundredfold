@@ -17,15 +17,21 @@ const DISABLED_STALE_CHAT: StaleChatPolicy = {
 export function useFeatures() {
   const [features, setFeatures] = useState<Features | undefined>()
   const [isPending, setIsPending] = useState(true)
+  // The read failed, so `data` is the fallback: every switch off for want of an answer, not because it is off.
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     api.getFeatures()
       .then((next) => { if (!cancelled) setFeatures(next) })
-      .catch(() => { if (!cancelled) setFeatures({ notesEnabled: false, calendarEnabled: false, staleChat: DISABLED_STALE_CHAT }) })
+      .catch(() => {
+        if (cancelled) return
+        setFailed(true)
+        setFeatures({ notesEnabled: false, calendarEnabled: false, staleChat: DISABLED_STALE_CHAT })
+      })
       .finally(() => { if (!cancelled) setIsPending(false) })
     return () => { cancelled = true }
   }, [])
 
-  return { data: features, isPending }
+  return { data: features, isPending, failed }
 }

@@ -22,7 +22,9 @@ function MemberBoardRoute() {
   return <BoardPage />
 }
 
-/** The calendar, only where it is on: otherwise its address goes home, as any address a member has no page at does. */
+/** The calendar, only where it is on: otherwise its address goes home, as any address a member has no page at does.
+ *  Members are not told the switch yet (member-source.ts answers it off, and the gateway has no member route for
+ *  `/api/features`), so in production this always goes home: specs/013-todo-calendar/tasks.md T040a. */
 function MemberCalendarRoute() {
   const { data: features, isPending } = useFeatures()
   if (isPending) return <RouteLoading />

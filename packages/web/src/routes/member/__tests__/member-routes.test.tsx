@@ -29,7 +29,8 @@ vi.mock("@/lib/accounts-api", async (importOriginal) => {
   }
 })
 
-// What the member's app is told about the instance; its own source answers this from a stub, with the calendar off.
+// What the member's app is told about the instance. In production its own source answers this from a stub, with the
+// calendar off, so a member does not reach the calendar yet (tasks.md T040a): "on" here only holds the route ready.
 const calendarEnabled = vi.hoisted(() => ({ current: false }))
 vi.mock("@/hooks/use-features", () => ({
   useFeatures: () => ({ data: { notesEnabled: false, calendarEnabled: calendarEnabled.current, staleChat: { enabled: false, tokenThreshold: 300000, staleAfterMinutes: 60 } }, isPending: false }),

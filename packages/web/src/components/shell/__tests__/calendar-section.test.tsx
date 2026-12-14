@@ -25,6 +25,7 @@ vi.mock('@/lib/route-prefetch', () => ({ prefetchRoute: vi.fn() }))
 
 import { NavRibbon } from '@/components/pill-nav'
 import { MobileTabBar } from '@/components/chat/mobile-tab-bar'
+import { CalendarSidebar } from '@/routes/calendar/calendar-sidebar'
 import { CALENDAR_SECTION, CHATS_SECTION, ShellSectionProvider, rememberSidebarSection } from '@/components/shell/shell-section'
 import { SidebarColumn } from '@/routes/chat/sidebar-column'
 import { toggleWorkspaceSidebar, useWorkspaceSection } from '@/routes/chat/use-workspace-section'
@@ -202,6 +203,14 @@ describe('a failed feature read', () => {
     await waitFor(() => expect(features.reads).toBeGreaterThan(0))
     await settled()
     expect(screen.getAllByRole('link').map((link) => link.getAttribute('aria-label'))).toEqual(['Chat', 'Todos', 'More'])
+  })
+
+  it('does not have the calendar claim it is switched off', async () => {
+    features.fails = true
+    renderAt('/', <CalendarSidebar />)
+    await waitFor(() => expect(features.reads).toBeGreaterThan(0))
+    await settled()
+    expect(document.querySelector('[data-calendar-placeholder]')).toBeNull()
   })
 })
 
