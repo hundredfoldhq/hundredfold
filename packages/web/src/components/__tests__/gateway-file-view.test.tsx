@@ -283,6 +283,24 @@ describe('the gateway file viewer', () => {
     expectNoFramedContent(container)
   })
 
+  it("does not say the file's name again in the body of a tab, for a card or a failure; the full page keeps both", async () => {
+    respond = () => served(new Uint8Array(2048), 'application/pdf')
+    const tab = render(<GatewayFileView file={file('spec.pdf')} embedded />)
+    const card = await screen.findByTestId('gateway-file-card')
+    expect(card.textContent).not.toContain('spec.pdf')
+    expect(card.textContent).toContain('application/pdf')
+    expect(card.textContent).toContain('2.0 KB')
+    tab.unmount()
+    respond = () => served('png', 'image/png')
+    const broken = render(<GatewayFileView file={file('shot.png', 'f2')} embedded />)
+    fireEvent.error(await screen.findByTestId('gateway-file-image'))
+    expect(screen.getByRole('alert').textContent).toBe('This image could not be loaded.')
+    broken.unmount()
+    respond = () => served(new Uint8Array(2048), 'application/pdf')
+    render(<GatewayFileView file={file('spec.pdf', 'f3')} />)
+    expect((await screen.findByTestId('gateway-file-card')).textContent).toContain('spec.pdf')
+  })
+
   it("names the file as the gateway does once it has answered, not by the text of the link that opened it", async () => {
     respond = () => served('# Notes', 'text/markdown', { 'content-disposition': 'attachment; filename="release-notes.md"' })
     render(<GatewayFileView file={file('the notes')} />)

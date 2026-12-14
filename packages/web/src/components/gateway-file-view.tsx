@@ -92,13 +92,13 @@ function Notice({ children, testId = "gateway-file-error" }: { children: ReactNo
  * arrows while the picture has focus. Keys are heard only there, never on the window: the viewer is often a tab beside
  * a chat, and a "-" typed into its composer is not a zoom.
  */
-function ImageBody({ file }: { file: GatewayFileRef }) {
+function ImageBody({ file, embedded }: { file: GatewayFileRef; embedded: boolean }) {
   const media = useGatewayMediaSrc(file.url)
   const [broken, setBroken] = useState(false)
   const [handle, setHandle] = useState<ImageViewerHandle | null>(null)
   const [zoom, setZoom] = useState(1)
   useEffect(() => preloadImageViewer(), [])
-  if (broken || media.failed) return <Notice>{file.name} could not be loaded.</Notice>
+  if (broken || media.failed) return <Notice>{embedded ? "This image" : file.name} could not be loaded.</Notice>
   if (!media.src) return <p className="m-auto text-[length:var(--text-body)] text-[var(--text-tertiary)]">Loading image…</p>
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -132,9 +132,9 @@ function VideoBody({ file }: { file: GatewayFileRef }) {
   )
 }
 
-function AudioBody({ file }: { file: GatewayFileRef }) {
+function AudioBody({ file, embedded }: { file: GatewayFileRef; embedded: boolean }) {
   const media = useGatewayMediaSrc(file.url)
-  if (media.failed) return <Notice>{file.name} could not be loaded.</Notice>
+  if (media.failed) return <Notice>{embedded ? "This file" : file.name} could not be loaded.</Notice>
   if (!media.src) return <p className="m-auto text-[length:var(--text-body)] text-[var(--text-tertiary)]">Loading audio…</p>
   return (
     <div className="m-auto w-full max-w-[560px] p-4">
@@ -201,7 +201,7 @@ function TextBody({ file, text, markdown }: { file: GatewayFileRef; text: string
   )
 }
 
-function FileCard({ file, mime, size, bytes }: { file: GatewayFileRef; mime: string; size: number | null; bytes?: Blob }) {
+function FileCard({ file, mime, size, bytes, embedded }: { file: GatewayFileRef; mime: string; size: number | null; bytes?: Blob; embedded: boolean }) {
   const type = mime.split(";")[0].trim() || "Unknown type"
   const [saveable] = useState(() => canSaveFiles())
   return (
@@ -210,8 +210,9 @@ function FileCard({ file, mime, size, bytes }: { file: GatewayFileRef; mime: str
         {fileIcon(mime, file.name)}
       </span>
       <div className="min-w-0 max-w-full">
-        <p className="break-words text-[length:var(--text-body)] font-medium text-[var(--text-primary)]">{file.name}</p>
-        <p className="mt-1 text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
+        {/* In a tab the file's name is the tab's own title, so the card does not say it again. */}
+        {!embedded && <p className="break-words text-[length:var(--text-body)] font-medium text-[var(--text-primary)]">{file.name}</p>}
+        <p className={`${embedded ? "" : "mt-1 "}text-[length:var(--text-footnote)] text-[var(--text-tertiary)]`}>
           {[type, size !== null ? formatSize(size) : null].filter(Boolean).join(" · ")}
         </p>
       </div>
@@ -232,16 +233,16 @@ function Loading() {
 }
 
 /** What the probe settled the file to be, drawn the one way each kind is drawn. */
-function Body({ file, probe }: { file: GatewayFileRef; probe: GatewayFileProbe }) {
+function Body({ file, probe, embedded }: { file: GatewayFileRef; probe: GatewayFileProbe; embedded: boolean }) {
   if (probe.status === "loading") return <Loading />
   if (probe.status === "error") return <Notice>{probe.message}</Notice>
-  if (probe.kind === "image") return <ImageBody file={file} />
+  if (probe.kind === "image") return <ImageBody file={file} embedded={embedded} />
   if (probe.kind === "video") return <VideoBody file={file} />
-  if (probe.kind === "audio") return <AudioBody file={file} />
+  if (probe.kind === "audio") return <AudioBody file={file} embedded={embedded} />
   if ((probe.kind === "text" || probe.kind === "markdown") && probe.text !== undefined) {
     return <TextBody file={file} text={probe.text} markdown={probe.kind === "markdown"} />
   }
-  return <FileCard file={file} mime={probe.mime} size={probe.size} bytes={probe.bytes} />
+  return <FileCard file={file} mime={probe.mime} size={probe.size} bytes={probe.bytes} embedded={embedded} />
 }
 
 function Header({ file, embedded, onBack, actions, save }: { file: GatewayFileRef; embedded: boolean; onBack?: () => void; actions?: ReactNode; save: ReactNode }) {
@@ -295,7 +296,7 @@ export function GatewayFileView({ file, embedded = false, onBack, actions }: {
       className={`flex min-h-0 flex-col overflow-hidden bg-[var(--bg)] text-[var(--text-primary)] ${embedded ? "h-full flex-1" : "h-[100dvh] w-full"}`}
     >
       <Header file={shown} embedded={embedded} onBack={onBack} actions={actions} save={showSave ? <SaveButton file={shown} bytes={bytes} /> : null} />
-      <div className="flex min-h-0 flex-1 flex-col overflow-auto"><Body file={shown} probe={probe} /></div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto"><Body file={shown} probe={probe} embedded={embedded} /></div>
     </div>
   )
 }
