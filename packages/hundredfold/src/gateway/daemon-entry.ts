@@ -20,18 +20,21 @@ repairNodePtySpawnHelper();
 const { loadConfig } = await import("../shared/config.js");
 const { startForeground } = await import("./lifecycle.js");
 const { logger } = await import("../shared/logger.js");
+const { reportRegistryFault } = await import("../shared/registry-fault.js");
 
 // Safety-net: log uncaught exceptions / unhandled rejections instead of letting them
 // silently kill the daemon process (stdio is ignored in daemon mode, so these would
 // otherwise disappear with no trace).
 process.on("uncaughtException", (err) => {
   logger.error(`Uncaught exception: ${err?.stack ?? err}`);
+  reportRegistryFault(err, "uncaught exception");
   // Do NOT re-throw or exit — keep the daemon alive.
 });
 
 process.on("unhandledRejection", (reason) => {
   const msg = reason instanceof Error ? reason.stack ?? reason.message : String(reason);
   logger.error(`Unhandled promise rejection: ${msg}`);
+  reportRegistryFault(reason, "unhandled rejection");
 });
 
 const config = loadConfig();
