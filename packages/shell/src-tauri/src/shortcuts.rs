@@ -63,6 +63,19 @@ pub const MENU_SHORTCUTS: &[MenuShortcut] = &[
     MenuShortcut { id: KEYBOARD_SHORTCUTS, label: "Keyboard Shortcuts", accelerator: None },
 ];
 
+/// Accelerators only macOS gets. Elsewhere Ctrl+B, Ctrl+\ and Ctrl+, are keys of the embedded terminal's shell
+/// (tmux prefix, SIGQUIT), and a menu accelerator would take them before the page's terminal guard can yield:
+/// the page binds these keys itself and leaves them to the terminal while it has the focus.
+pub const MAC_ONLY_ACCELERATORS: &[&str] = &[TOGGLE_SIDEBAR, SPLIT_RIGHT, OPEN_SETTINGS];
+
+/// The accelerator a shortcut's menu item carries on this platform.
+pub fn accelerator_here(shortcut: &MenuShortcut) -> Option<&'static str> {
+    if !cfg!(target_os = "macos") && MAC_ONLY_ACCELERATORS.contains(&shortcut.id) {
+        return None;
+    }
+    shortcut.accelerator
+}
+
 /// A menu item's id: the shortcut's, behind a prefix no other menu item uses.
 const MENU_PREFIX: &str = "cmd:";
 
@@ -143,6 +156,19 @@ mod tests {
         assert_eq!(accelerator(TOGGLE_SIDEBAR), Some("CmdOrCtrl+B"));
         assert_eq!(accelerator(SPLIT_RIGHT), Some("CmdOrCtrl+\\"));
         assert_eq!(accelerator(OPEN_SETTINGS), Some("CmdOrCtrl+,"));
+    }
+
+    #[test]
+    fn the_terminal_keys_are_macos_accelerators_only() {
+        for id in MAC_ONLY_ACCELERATORS {
+            assert!(accelerator(id).is_some(), "{id} has an accelerator to give macOS");
+        }
+        // The tab keys and the palette keys win in the terminal, so they stay everywhere.
+        assert!(!MAC_ONLY_ACCELERATORS.contains(&QUICK_OPEN));
+        assert!(!MAC_ONLY_ACCELERATORS.contains(&SHOW_COMMANDS));
+        assert!(!MAC_ONLY_ACCELERATORS.contains(&CLOSE_TAB));
+        let toggle = MENU_SHORTCUTS.iter().find(|s| s.id == TOGGLE_SIDEBAR).unwrap();
+        assert_eq!(accelerator_here(toggle).is_some(), cfg!(target_os = "macos"));
     }
 
     #[test]

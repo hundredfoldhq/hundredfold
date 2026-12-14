@@ -67,7 +67,7 @@ fn command_item<R: Runtime>(app: &AppHandle<R>, id: &str) -> tauri::Result<MenuI
         shortcuts::menu_id(shortcut),
         shortcut.label,
         true,
-        shortcut.accelerator,
+        shortcuts::accelerator_here(shortcut),
     )
 }
 
