@@ -65,19 +65,28 @@ function kindFromHeaders(res: Response, name: string, mime: string, size: number
   return { status: "ready", kind, mime, size }
 }
 
-/** What a HEAD told. `gone`: the file does not exist. null: it failed other than that (a 405, a network error) and told nothing. */
+/**
+ * What a HEAD told. `gone`: the file does not exist. null: it told nothing (a 405, a network error, or a 404 that a
+ * one-byte read does not repeat: a gateway older than its HEAD route answers 404 to a HEAD for a file it has).
+ */
 type HeadAnswer = { gone: true } | { gone?: false; mime: string; size: number | null; served: string | null } | null
 
 async function headOf(file: GatewayFileRef, signal: AbortSignal): Promise<HeadAnswer> {
   try {
     const res = await authFetch(file.url, { method: "HEAD", signal })
-    if (res.status === 404) return { gone: true }
+    if (res.status === 404) return await stillThere(file, signal) ? null : { gone: true }
     if (!res.ok) return null
     return { mime: res.headers.get("content-type") ?? "", size: declaredSize(res), served: dispositionName(res.headers.get("content-disposition")) }
   } catch {
     if (signal.aborted) throw new Error("aborted")
     return null
   }
+}
+
+/** Whether a one-byte read finds the file that a HEAD said was not there. */
+async function stillThere(file: GatewayFileRef, signal: AbortSignal): Promise<boolean> {
+  const res = await authFetch(file.url, { signal, headers: { Range: "bytes=0-0" } })
+  return res.status !== 404
 }
 
 const unreadable = (res: Response): GatewayFileProbe => failure(res.status === 404 ? "This file no longer exists." : "Can't open this file.")

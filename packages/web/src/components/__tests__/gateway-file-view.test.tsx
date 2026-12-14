@@ -446,11 +446,22 @@ describe('the viewer in the native shell, where a read of the body cannot be cut
     })
   })
 
-  it('still says a file that is gone no longer exists, with no body read', async () => {
-    respond = (_path, method) => (method === 'HEAD' ? new Response('no', { status: 404 }) : (() => { throw new Error('the body must not be read') })())
+  it('says a file that is gone no longer exists, once a one-byte read agrees, with no whole body read', async () => {
+    respond = () => new Response('no', { status: 404 })
     render(<GatewayFileView file={file('gone.png')} />)
     expect((await screen.findByTestId('gateway-file-error')).textContent).toContain('no longer exists')
-    expect(calls).toEqual(['HEAD /api/files/f1'])
+    expect(calls).toEqual(['HEAD /api/files/f1', 'GET /api/files/f1'])
+    expect(ranges).toEqual(['bytes=0-0'])
+  })
+
+  it('does not take a 404 on HEAD as the file being gone: a gateway older than its HEAD route answers that for a file it has', async () => {
+    respond = (_path, method) => {
+      if (method === 'HEAD') return new Response('no', { status: 404 })
+      return served('hello', 'text/plain')
+    }
+    render(<GatewayFileView file={file('a.txt', 'f5')} />)
+    expect((await screen.findByTestId('highlighted')).textContent).toBe('hello')
+    expect(ranges).toEqual(['bytes=0-0', `bytes=0-${TEXT_LIMIT_BYTES}`])
   })
 
   it('in a browser never sends a HEAD: it reads the body and drops it for media', async () => {

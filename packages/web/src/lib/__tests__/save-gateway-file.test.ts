@@ -145,7 +145,7 @@ describe("saving a gateway file", () => {
     stubShare(vi.fn(), () => { const answer = !probed; probed = true; return answer })
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
     const outcome = await saveGatewayFile(file)
-    expect(["failed", "unavailable"]).toContain(outcome)
+    expect(outcome).toBe("failed")
     expect(click).not.toHaveBeenCalled()
   })
 

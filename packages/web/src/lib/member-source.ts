@@ -243,8 +243,8 @@ const RULES: Rule[] = [
   },
   { pattern: COMMENT, verbs: ["PATCH", "DELETE"], handle: (m, _p, init) => forward(mine(m[1], `/comments/${m[2]}`), init) },
   { pattern: COMMENTS, verbs: ["GET", "POST"], handle: (m, path, init) => forward(mine(m[1], `/comments${withQuery(path)}`), init) },
-  { pattern: MEMBER_ATTACHMENT, verbs: ["GET"], handle: (_m, path, init) => forward(path, init) },
-  { pattern: ATTACHMENT, verbs: ["GET"], handle: (m, _p, init) => forward(mine(m[1], `/attachments/${m[2]}`), init) },
+  { pattern: MEMBER_ATTACHMENT, verbs: ["GET", "HEAD"], handle: (_m, path, init) => forward(path, init) },
+  { pattern: ATTACHMENT, verbs: ["GET", "HEAD"], handle: (m, _p, init) => forward(mine(m[1], `/attachments/${m[2]}`), init) },
   {
     pattern: ATTACHMENTS,
     verbs: ["GET", "POST"],
