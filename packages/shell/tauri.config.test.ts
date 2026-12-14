@@ -127,6 +127,24 @@ describe("bundled Tauri shell", () => {
     expect(record).not.toMatch(/crate::credentials|GatewayCredential|cookie_header|NativeState/)
   })
 
+  it("registers the credential store status command for the main window, and the keyring backends per target", () => {
+    const library = readFileSync(resolve(here, "src-tauri/src/lib.rs"), "utf8")
+    const commands = readFileSync(resolve(here, "src-tauri/src/commands.rs"), "utf8")
+    const manifest = readFileSync(resolve(here, "src-tauri/Cargo.toml"), "utf8")
+    // Both handler lists (desktop and mobile) carry it, and the bridge exposes it.
+    expect(library.match(/commands::credential_store_status/g)).toHaveLength(2)
+    expect(library).toContain("credentialStoreStatus: () => internals.invoke('credential_store_status', {})")
+    const command = commands.slice(commands.indexOf("fn credential_store_status"))
+    expect(command.slice(0, command.indexOf("\n}\n"))).toContain("confine(&window)?;")
+    // One OS-backed backend per desktop OS, each in its own target table; Android has none. No OpenSSL.
+    expect(manifest).toMatch(/\[target\.'cfg\(target_vendor = "apple"\)'\.dependencies\]\nkeyring = \{[^}]*"apple-native"/)
+    expect(manifest).toMatch(/\[target\.'cfg\(target_os = "windows"\)'\.dependencies\]\nkeyring = \{[^}]*"windows-native"/)
+    expect(manifest).toMatch(/\[target\.'cfg\(target_os = "linux"\)'\.dependencies\][^[]*keyring = \{[^}]*"sync-secret-service"[^}]*"crypto-rust"/)
+    expect(manifest).not.toContain("crypto-openssl")
+    expect(manifest).not.toMatch(/keyring = \{[^}]*"android/)
+    expect(manifest.match(/keyring = \{[^}]*default-features = false/g)).toHaveLength(3)
+  })
+
   it("contains no generated remote-window configuration path", () => {
     const sources = ["package.json", "src-tauri/tauri.conf.json", "src-tauri/src/lib.rs"]
       .map((path) => readFileSync(resolve(here, path), "utf8"))

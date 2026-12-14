@@ -62,6 +62,7 @@ const BRIDGE_SCRIPT: &str = r#"
         return internals.invoke('stream', { input, onEvent: on_event });
       },
       forget: (input) => invoke('forget', input),
+      credentialStoreStatus: () => internals.invoke('credential_store_status', {}),
       readWorkspaceState: () => internals.invoke('workspace_state_read', {}),
       writeWorkspaceState: (input) => invoke('workspace_state_write', input),
       /*voice*/
@@ -155,6 +156,7 @@ pub fn run() {
         commands::request,
         stream::stream,
         commands::forget,
+        commands::credential_store_status,
         workspace_state::workspace_state_read,
         workspace_state::workspace_state_write,
         voice::voice_start,
@@ -171,6 +173,7 @@ pub fn run() {
         commands::request,
         stream::stream,
         commands::forget,
+        commands::credential_store_status,
         workspace_state::workspace_state_read,
         workspace_state::workspace_state_write,
         voice::voice_start,
