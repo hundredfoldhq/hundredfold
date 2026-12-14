@@ -38,4 +38,16 @@ describe('scheduled-messages:updated', () => {
     await waitFor(() => expect(mine).toHaveBeenCalledTimes(2))
     expect(other).toHaveBeenCalledTimes(1)
   })
+
+  it('ignores an event that names no chat, whatever it carries', async () => {
+    const { mine, other } = setup()
+    await waitFor(() => expect(mine).toHaveBeenCalledTimes(1))
+    act(() => {
+      listener?.('scheduled-messages:updated', undefined)
+      listener?.('scheduled-messages:updated', {})
+    })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(mine).toHaveBeenCalledTimes(1)
+    expect(other).toHaveBeenCalledTimes(1)
+  })
 })
