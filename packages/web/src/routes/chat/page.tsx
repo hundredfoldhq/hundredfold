@@ -48,7 +48,7 @@ import { useDropGonePluginTabs } from './use-gone-plugin-tabs'
 import { CHATS_SECTION, ShellSectionProvider } from '@/components/shell/shell-section'
 import { TabHostContext, TabStateContext } from '@/components/shell/tabs/tab-state'
 import { LayoutTabActionsContext } from '@/components/chat/pane-tabs-context'
-import { useLayoutTabActionsOf } from './layout/pane-tabs-provider'
+import { routeAfterClose, useLayoutTabActionsOf } from './layout/pane-tabs-provider'
 import { CONSOLES_LIST_STATE } from '@/components/consoles/use-phone-consoles'
 import { LayoutOpenProviders, type OpenFile } from '@/components/chat/file-open-context'
 import { desktopTabBindings } from './desktop-tab-shortcuts'
@@ -557,6 +557,8 @@ function ChatPage() {
     [selectedId, handleSelect]
   )
 
+  const splitLayout = workingSet.split.layout
+  const routeAfterTabClose = useCallback((sessionId: string) => routeAfterClose(splitLayout, sessionId), [splitLayout])
   // Delete/archive own the atomic fallback navigation and working-set cleanup.
   const {
     deleteSession: handleDeleteSession,
@@ -568,6 +570,7 @@ function ChatPage() {
     pendingNavRef,
     sidebarOrderRef,
     sessionRows: sessionsQuery.data,
+    routeAfterClose: routeAfterTabClose,
     tabs: chatTabs,
     navigate,
     selectSession: handleSelect,

@@ -160,6 +160,13 @@ function chatAfterClose(next: SplitLayout, ownerId: string): string {
   return (pane ? routeSessionOf(pane, next.focusHistory) : '') || workingSetFromLayout(next).focusedId || ''
 }
 
+/** The chat the route moves to once `sessionId`'s tab closes, as a strip's close moves it. Empty when it is in no
+ *  tab, or when no chat is left. */
+export function routeAfterClose(layout: SplitLayout, sessionId: string): string {
+  const owner = groupOfSession(layout, sessionId)
+  return owner ? chatAfterClose(closeSession(layout, sessionId), owner.id) : ''
+}
+
 function useCloseTab(split: SplitLayoutControls, onSelect: (sessionId: string) => void, onLeaveRoute?: () => void) {
   const { layout } = split
   return useCallback((sessionId: string) => {
