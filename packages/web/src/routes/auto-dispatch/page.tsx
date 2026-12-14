@@ -65,9 +65,9 @@ function Body({ live, usage }: { live: PolledReadState<AutoDispatchLive>; usage:
         now={live.now}
         onShowCapacity={showCapacity}
       />
-      <TickHistory ticks={data.ticks} now={live.now} />
+      <TickHistory ticks={data.ticks} now={live.now} unread={!live.data} />
       <UsageCard samples={usage.data} starts={claudeStarts} now={live.now} error={usage.error} switcher={switcher} />
-      <SessionsList sessions={data.sessions} now={live.now} />
+      <SessionsList sessions={data.sessions} now={live.now} unread={!live.data} />
     </>
   )
 }

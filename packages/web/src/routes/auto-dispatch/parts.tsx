@@ -33,3 +33,7 @@ export function TodoLink({ id }: { id: string }) {
 }
 
 export const LINK_CLASS = "focus-outline rounded-[var(--radius-sm)] font-[var(--weight-semibold)] text-[var(--accent-soft-foreground)] outline-none hover:underline"
+
+/** A neutral chip that reads on the inset surface: the theme's default soft
+ *  chip is the surface's own grey there, so it shows as bare text. */
+export const NEUTRAL_CHIP = "![--chip-bg:var(--fill-tertiary)] ![--chip-fg:var(--text-primary)]"

@@ -64,7 +64,7 @@ export function UsageCard({ samples, starts, now, error, switcher }: {
   const weekly = weeklyVerdicts(all, now)
   const label = switcher?.accounts.find((option) => option.account === switcher.account)?.label
   return (
-    <section id="capacity" aria-labelledby="usage-heading" data-testid="usage" className="scroll-mt-[var(--space-4)]">
+    <section id="capacity" aria-labelledby="usage-heading" data-testid="usage" className="scroll-mt-24">
       <SectionHeading
         id="usage-heading"
         title={`Claude capacity${label ? ` — ${label}` : ""}`}

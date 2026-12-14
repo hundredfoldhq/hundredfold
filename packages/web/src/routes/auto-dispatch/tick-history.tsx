@@ -7,7 +7,7 @@ import { formatDuration, formatRunTime } from "@/lib/cron-utils"
 import type { TickRecord } from "@/lib/api-auto-dispatch"
 import { RunGlyph } from "../cron/shared"
 import { agoLabel } from "./format"
-import { LINK_CLASS, SURFACE, SectionHeading, TodoLink } from "./parts"
+import { LINK_CLASS, NEUTRAL_CHIP, SURFACE, SectionHeading, TodoLink } from "./parts"
 import {
   DECISION_GROUPS,
   GROUP_LABEL,
@@ -31,14 +31,14 @@ import {
 /** Ticks shown before "Show more": enough for a day of hourly runs at a glance. */
 export const TICKS_SHOWN = 8
 
-const GROUP_VARIANT: Record<DecisionGroup, "success" | "warning" | "destructive" | "default" | "secondary"> = {
+const GROUP_VARIANT: Record<DecisionGroup, "success" | "warning" | "default"> = {
   started: "success",
   stuck: "warning",
   unclear: "warning",
   refused: "default",
-  gated: "secondary",
-  ready: "secondary",
-  other: "secondary",
+  gated: "default",
+  ready: "default",
+  other: "default",
 }
 
 function Counts({ counts }: { counts: GroupCounts }) {
@@ -46,7 +46,7 @@ function Counts({ counts }: { counts: GroupCounts }) {
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-1" data-testid="tick-counts">
       {groups.map((group) => (
-        <Badge key={group} variant={GROUP_VARIANT[group]}>
+        <Badge key={group} variant={GROUP_VARIANT[group]} className={GROUP_VARIANT[group] === "default" ? NEUTRAL_CHIP : undefined}>
           <span className="chip__label tabular-nums">{counts[group]} {GROUP_LABEL[group].toLowerCase()}</span>
         </Badge>
       ))}
@@ -56,16 +56,14 @@ function Counts({ counts }: { counts: GroupCounts }) {
 
 function DecisionRow({ decision }: { decision: Decision }) {
   return (
-    <li className="grid gap-1 border-t border-[var(--separator)] py-2 first:border-t-0 sm:grid-cols-[auto_1fr] sm:gap-x-3" data-testid="decision-row">
-      <span className="flex items-start gap-2 sm:min-w-[96px]">
+    <li className="grid grid-cols-[auto_1fr] gap-x-3 border-t border-[var(--separator)] py-2 first:border-t-0" data-testid="decision-row">
+      <span className="flex items-start sm:min-w-[96px]">
         <TodoLink id={decision.workItemId} />
       </span>
       <span className="min-w-0">
         <span className="block text-[length:var(--text-footnote)] text-[var(--text-primary)]">{decision.reason}</span>
-        {decision.outcome && (
-          <span className="mt-0.5 block text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
-            {decision.kind} — {decision.outcome}
-          </span>
+        {decision.outcome && decision.outcome !== "left alone" && (
+          <span className="mt-0.5 block text-[length:var(--text-caption1)] text-[var(--text-secondary)]">{decision.outcome}</span>
         )}
       </span>
     </li>
@@ -87,6 +85,28 @@ function DecisionGroups({ groups, decisions, counts }: { groups: DecisionGroup[]
   ))
 }
 
+/** Past this many characters the model's own account opens on demand, like the tick itself. */
+export const MODEL_ACCOUNT_PREVIEW = 220
+
+function ModelAccount({ text }: { text: string }) {
+  const [whole, setWhole] = useState(false)
+  const long = text.length > MODEL_ACCOUNT_PREVIEW
+  return (
+    <p className="mt-1 text-[length:var(--text-footnote)] text-[var(--text-secondary)]" data-testid="model-account">
+      <span className="font-[var(--weight-medium)]">The model's account: </span>
+      {long && !whole ? `${text.slice(0, MODEL_ACCOUNT_PREVIEW).trimEnd()}…` : text}
+      {long && (
+        <>
+          {" "}
+          <button type="button" onClick={() => setWhole((was) => !was)} className={`${LINK_CLASS} min-h-6`} aria-expanded={whole}>
+            {whole ? "Show less" : "Show all"}
+          </button>
+        </>
+      )}
+    </p>
+  )
+}
+
 function TickDetail({ tick, decisions, counts, id }: { tick: TickRecord; decisions: Decision[]; counts: GroupCounts; id: string }) {
   const [filter, setFilter] = useState<"all" | DecisionGroup>("all")
   const present = DECISION_GROUPS.filter((group) => counts[group])
@@ -94,11 +114,7 @@ function TickDetail({ tick, decisions, counts, id }: { tick: TickRecord; decisio
   return (
     <div id={id} className="border-t border-[var(--separator)] bg-surface px-4 pb-4 pt-3" data-testid="tick-detail">
       <p className="text-[length:var(--text-footnote)] text-[var(--text-primary)]">{tick.summary}</p>
-      {tick.modelSummary && (
-        <p className="mt-1 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-          <span className="font-[var(--weight-medium)]">The model's account: </span>{tick.modelSummary}
-        </p>
-      )}
+      {tick.modelSummary && <ModelAccount text={tick.modelSummary} />}
       <p className="mt-2 flex flex-wrap gap-x-3 text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
         <span>{new Date(tick.at).toLocaleString()}</span>
         {tick.sessionId && (
@@ -163,7 +179,7 @@ function TickRow({ tick, now }: { tick: TickRecord; now: number }) {
         <ChevronDown
           size={16}
           aria-hidden
-          className={`col-start-3 row-start-1 justify-self-end text-[var(--text-secondary)] transition-transform duration-150 sm:col-start-auto ${open ? "rotate-180" : ""}`}
+          className={`col-start-3 row-start-1 justify-self-end text-[var(--text-secondary)] transition-transform duration-150 sm:col-start-auto sm:row-start-auto ${open ? "rotate-180" : ""}`}
         />
         <span className="sr-only">{open ? "Hide" : "Show"} this tick's detail</span>
       </button>
@@ -172,7 +188,8 @@ function TickRow({ tick, now }: { tick: TickRecord; now: number }) {
   )
 }
 
-export function TickHistory({ ticks, now }: { ticks: TickRecord[]; now: number }) {
+/** `unread`: the log could not be read at all, which is not the same as an empty one. */
+export function TickHistory({ ticks, now, unread = false }: { ticks: TickRecord[]; now: number; unread?: boolean }) {
   const [limit, setLimit] = useState(TICKS_SHOWN)
   const shown = ticks.slice(0, limit)
   return (
@@ -180,7 +197,7 @@ export function TickHistory({ ticks, now }: { ticks: TickRecord[]; now: number }
       <SectionHeading id="ticks-heading" title="Recent ticks" count={ticks.length > 0 ? String(ticks.length) : undefined} />
       <div className={SURFACE}>
         {ticks.length === 0 ? (
-          <p className="px-4 py-4 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">No ticks yet.</p>
+          <p className="px-4 py-4 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{unread ? "The tick log could not be read." : "No ticks yet."}</p>
         ) : (
           <ul>
             {shown.map((tick) => <TickRow key={`${tick.at}-${tick.trigger}`} tick={tick} now={now} />)}

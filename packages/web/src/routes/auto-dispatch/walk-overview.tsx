@@ -49,9 +49,9 @@ function Row({ label, children, wide = false, testId }: { label: string; childre
   return (
     <div
       data-testid={testId}
-      className={`flex min-h-[48px] flex-col justify-center gap-1 border-t border-[var(--separator)] px-4 py-2 sm:flex-row sm:items-center sm:justify-start sm:gap-3 ${wide ? "md:col-span-2" : ""}`}
+      className={`flex min-h-[48px] items-baseline gap-3 border-t border-[var(--separator)] px-4 py-[13px] ${wide ? "md:col-span-2" : ""}`}
     >
-      <dt className="flex-none text-[length:var(--text-caption1)] text-[var(--text-secondary)] sm:w-28">{label}</dt>
+      <dt className="w-[6.5rem] flex-none text-[length:var(--text-caption1)] text-[var(--text-secondary)] sm:w-28">{label}</dt>
       <dd className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[length:var(--text-footnote)] text-[var(--text-primary)]">{children}</dd>
     </div>
   )
@@ -167,7 +167,7 @@ function WalkRows({ status, ticks, sessions, glance, now, onShowCapacity }: Over
       <Row label="Last run" testId="walk-last-run"><LastRun tick={last} now={now} /></Row>
       <Row label="Next run" testId="walk-next-run"><NextRun status={status} now={now} /></Row>
       <Row label="Started" testId="walk-started">
-        <TodoIds ids={started.map((decision) => decision.workItemId)} empty="Nothing last tick" />
+        <TodoIds ids={started.map((decision) => decision.workItemId)} empty={last ? "Nothing last tick" : "Nothing yet"} />
         <Quiet>· {weekStarts} this week</Quiet>
       </Row>
       <Row label="Needs a person" testId="walk-needs-person">

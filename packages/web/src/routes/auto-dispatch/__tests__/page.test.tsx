@@ -138,10 +138,12 @@ describe("the Auto-Dispatch page", () => {
     const detail = within(rows[0]).getByTestId("tick-detail")
     expect(toggle.getAttribute("aria-controls")).toBe(detail.id)
     expect(within(detail).getByText(busyTick.summary)).toBeTruthy()
-    expect(within(detail).getByText(busyTick.modelSummary!)).toBeTruthy()
+    expect(within(detail).getByTestId("model-account").textContent).toContain(busyTick.modelSummary!)
     expect(within(detail).getByRole("link", { name: /Open the turn/ }).getAttribute("href")).toBe("/chat/walk-2")
     expect(within(detail).getByText("blocked on the operator for three days")).toBeTruthy()
-    expect(within(detail).getByText("stuck — flagged with a comment")).toBeTruthy()
+    expect(within(detail).getByText("flagged with a comment")).toBeTruthy()
+    // "left alone" says nothing the group heading does not.
+    expect(within(detail).queryByText("left alone")).toBeNull()
     expect(within(detail).getAllByTestId("decision-row")).toHaveLength(6)
 
     fireEvent.click(toggle)
@@ -164,10 +166,23 @@ describe("the Auto-Dispatch page", () => {
     const only = within(detail).getAllByTestId("decision-row")
     expect(only).toHaveLength(1)
     expect(within(only[0]).getByRole("link", { name: "ABC-13" }).getAttribute("href")).toBe("/todos/ABC-13")
-    expect(within(only[0]).getByText("refused — it refuses automatic starts (autoStart off)")).toBeTruthy()
+    expect(within(only[0]).getByText("it refuses automatic starts (autoStart off)")).toBeTruthy()
 
     fireEvent.click(within(filter).getByRole("radio", { name: "All 6" }))
     expect(within(detail).getAllByTestId("decision-row")).toHaveLength(6)
+  })
+
+  it("opens a long model account on demand", async () => {
+    const long = "The model read every open Todo and decided on each. ".repeat(10).trim()
+    reads.getBoardWalkTicks.mockResolvedValue([{ ...busyTick, modelSummary: long }])
+    render(<MemoryRouter><AutoDispatchPage /></MemoryRouter>)
+    const row = (await screen.findAllByTestId("tick-row"))[0]
+    fireEvent.click(within(row).getByRole("button", { expanded: false }))
+    const account = within(row).getByTestId("model-account")
+    expect(account.textContent).not.toContain(long)
+    fireEvent.click(within(account).getByRole("button", { name: "Show all" }))
+    expect(account.textContent).toContain(long)
+    expect(within(account).getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true")
   })
 
   it("keeps a long history short: the newest ticks, the rest on demand", async () => {
@@ -258,5 +273,9 @@ describe("the Auto-Dispatch page", () => {
     render(<MemoryRouter><AutoDispatchPage /></MemoryRouter>)
     expect((await screen.findByRole("alert")).textContent).toBe("boom")
     expect(screen.getByText("Its status could not be read.")).toBeTruthy()
+    // Unread is not empty.
+    expect(screen.getByText("The tick log could not be read.")).toBeTruthy()
+    expect(screen.getByText("The sessions could not be read.")).toBeTruthy()
+    expect(screen.queryByText("No ticks yet.")).toBeNull()
   })
 })

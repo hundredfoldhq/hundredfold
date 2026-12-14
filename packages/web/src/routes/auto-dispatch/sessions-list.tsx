@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge"
 import { STARTED_BY_LABEL, type StartedSession } from "@/lib/api-auto-dispatch"
 import { engineDisplayName } from "@/lib/engine-names"
 import { agoLabel } from "./format"
-import { SURFACE } from "./parts"
+import { NEUTRAL_CHIP, SURFACE } from "./parts"
 
 /**
  * Every session started on an engine, newest first, whatever started it — the
@@ -38,7 +38,7 @@ function SessionRow({ session, now }: { session: StartedSession; now: number }) 
             <span>· {session.status}</span>
           </span>
         </span>
-        <Badge variant={walk ? "success" : "secondary"}>{STARTED_BY_LABEL[session.startedBy]}</Badge>
+        <Badge variant={walk ? "success" : "default"} className={walk ? undefined : NEUTRAL_CHIP}>{STARTED_BY_LABEL[session.startedBy]}</Badge>
       </Link>
     </li>
   )
@@ -53,7 +53,7 @@ function SessionsTitle({ count }: { count: number }) {
   )
 }
 
-export function SessionsList({ sessions, now }: { sessions: StartedSession[]; now: number }) {
+export function SessionsList({ sessions, now, unread = false }: { sessions: StartedSession[]; now: number; unread?: boolean }) {
   const available = useMemo(() => engines(sessions), [sessions])
   const [picked, setPicked] = useState<string | null>(null)
   const engine = picked && available.includes(picked) ? picked : available[0]
@@ -62,7 +62,7 @@ export function SessionsList({ sessions, now }: { sessions: StartedSession[]; no
   const list = (
     <div className={SURFACE}>
       {rows.length === 0 ? (
-        <p className="px-4 py-4 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">No sessions started in the last week.</p>
+        <p className="px-4 py-4 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{unread ? "The sessions could not be read." : "No sessions started in the last week."}</p>
       ) : (
         <ul>
           {rows.slice(0, SHOWN).map((session) => <SessionRow key={session.id} session={session} now={now} />)}
@@ -74,7 +74,7 @@ export function SessionsList({ sessions, now }: { sessions: StartedSession[]; no
     </div>
   )
   return (
-    <section aria-labelledby="sessions-heading" data-testid="sessions">
+    <section aria-labelledby="sessions-heading" data-testid="sessions" className="scroll-mt-24">
       {available.length < 2 ? (
         <>
           <div className="px-2 pb-2">{title}</div>
