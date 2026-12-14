@@ -6,6 +6,7 @@ import type { WorkItemFullWire, WorkItemTreeNodeWire } from "@/lib/api"
 import type { BoardRole } from "@/lib/accounts-api"
 import TaskPage from "../task-page/task-page"
 import "@/test/preload-menus"
+import { openTaskTab } from "./fixtures/task-wire"
 
 type Principal = { kind: "operator" } | { kind: "member"; user: { id: string; email: string; displayName: string }; boards: { department: string; role: BoardRole }[] }
 let principal: Principal = { kind: "operator" }
@@ -77,24 +78,32 @@ describe("the Todo page for a member", () => {
     // The tree decides member-only, so the write controls arrive with it.
     expect(await screen.findByTestId("task-mark-done")).toBeTruthy()
     expect(screen.getByTestId("rail-priority").closest("button")).not.toBeNull()
-    expect(screen.getByTestId("subtask-add")).toBeTruthy()
-    expect(screen.getByTestId("task-composer")).toBeTruthy()
-    expect(screen.getByTestId("attachment-add")).toBeTruthy()
     // The operator's lanes: properties show as plain values (no picker to open), and dispatch, auto-start and spend are gone.
     for (const id of ["rail-status", "rail-assignee", "rail-department", "rail-due", "chip-status", "chip-assignee"]) {
       const el = screen.queryByTestId(id)
       expect(el === null || el.closest("button") === null, id).toBe(true)
     }
     for (const id of ["rail-dispatch", "rail-spend", "rail-labels", "rail-labels-add", "rail-assignee-clear"]) expect(screen.queryByTestId(id), id).toBeNull()
+    await openTaskTab("Sub-tasks")
+    expect(screen.getByTestId("subtask-add")).toBeTruthy()
+    await openTaskTab("Comments")
+    expect(screen.getByTestId("task-composer")).toBeTruthy()
+    await openTaskTab("Files")
+    expect(screen.getByTestId("attachment-add")).toBeTruthy()
   })
 
   it("keeps a viewer read-only: no composer, no attach, no close, no sub-task add", async () => {
     principal = member("viewer")
     setup(full("PLT-1"))
     await screen.findByTestId("task-title")
-    for (const id of ["task-composer", "attachment-add", "task-mark-done", "subtask-add"]) {
-      expect(screen.queryByTestId(id), id).toBeNull()
-    }
+    expect(screen.queryByTestId("task-mark-done")).toBeNull()
+    await openTaskTab("Sub-tasks")
+    expect(screen.queryByTestId("subtask-add")).toBeNull()
+    await openTaskTab("Comments")
+    expect(screen.queryByTestId("task-composer")).toBeNull()
+    await openTaskTab("Files")
+    expect(screen.queryByTestId("attachment-add")).toBeNull()
+    await openTaskTab("Overview")
     // Priority is shown as a plain row, not a control that opens a picker.
     expect(screen.getByTestId("rail-priority").closest("button")).toBeNull()
     expect(screen.queryByTestId("task-title-edit")).toBeNull()
@@ -104,10 +113,12 @@ describe("the Todo page for a member", () => {
     principal = member("collaborator")
     setup(full("PLT-1"), [full("PLT-2", { parentId: "PLT-1", createdBy: "hundredfold-dev" })])
     await screen.findByTestId("task-title")
-    expect(screen.getByTestId("task-composer")).toBeTruthy()
+    expect(screen.getByTestId("rail-priority").closest("button")).toBeNull()
+    await openTaskTab("Sub-tasks")
     await waitFor(() => expect(screen.queryByTestId("subtask-row-PLT-2")).toBeTruthy())
     for (const id of ["task-mark-done", "subtask-add"]) expect(screen.queryByTestId(id), id).toBeNull()
-    expect(screen.getByTestId("rail-priority").closest("button")).toBeNull()
+    await openTaskTab("Comments")
+    expect(screen.getByTestId("task-composer")).toBeTruthy()
   })
 
   it("shows a 404 Todo as the not-shared page, never as missing", async () => {
@@ -130,9 +141,11 @@ describe("the Todo page for a member", () => {
     principal = { kind: "operator" }
     setup(full("PLT-1", { createdBy: "operator" }))
     await screen.findByTestId("task-title")
-    for (const id of ["rail-status", "rail-assignee", "rail-dispatch", "rail-spend", "rail-labels", "task-composer", "chip-status"]) {
+    for (const id of ["rail-status", "rail-assignee", "rail-dispatch", "rail-spend", "rail-labels", "chip-status"]) {
       await waitFor(() => expect(screen.getByTestId(id), id).toBeTruthy())
     }
     expect(screen.queryByTestId("task-mark-done")).toBeNull()
+    await openTaskTab("Comments")
+    expect(screen.getByTestId("task-composer")).toBeTruthy()
   })
 })

@@ -10,20 +10,19 @@ import type {
   WorkItemRelationWire,
   WorkItemTreeNodeWire,
 } from "@/lib/api"
-import { ActivitySection } from "../task-page/activity"
+import { CommentsSection } from "../task-page/activity"
 import { RelationsSection } from "../task-page/relations"
 import TaskPage from "../task-page/task-page"
 import { CascadeCloseHost } from "../cascade-close-host"
 import { answerCascadeClose } from "@/test/cascade-close"
-import { comment, event } from "./fixtures/task-wire"
+import { comment, event, openTaskTab } from "./fixtures/task-wire"
 
-/* Todos v2 slice 6 — the task page sections (design-doc §7.2.8–11): sub-tasks
- * with hover quick actions (child status popover through the SAME legality
- * module, assign, open, add-row absent at the depth cap), attachments through
- * the multipart lane, and the merged activity feed (folds of ≥3 machine
- * events, comments never collapse, composer attaches pending files to the
- * comment it sends). Relations have left the page; the blocked-by swap
- * is now asserted against the component. */
+/* The task page's tabs: Sub-tasks with hover quick actions (child status
+ * popover through the SAME legality module, assign, open, add-row absent at the
+ * depth cap), Files through the multipart lane, Comments (comments never
+ * collapse, the composer attaches pending files to the comment it sends) and
+ * Activity (the history, nothing folded). Relations have left the page; the
+ * blocked-by swap is now asserted against the component. */
 
 vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
 vi.mock("@/routes/settings-provider", () => ({ useSettings: () => ({ settings: { employeeOverrides: {} } }) }))
@@ -147,7 +146,7 @@ function renderActivity(detail: WorkItemDetailWire) {
   const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <ActivitySection detail={detail} byName={new Map()} mobile={false} announce={vi.fn()} />
+        <CommentsSection detail={detail} byName={new Map()} mobile={false} announce={vi.fn()} />
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -185,6 +184,7 @@ describe("sub-tasks", () => {
     withChildren()
     setWorkItemStatus.mockResolvedValue({ workItem: full("TSK-16", { status: "executing" }), escalated: false })
     renderTask()
+    await openTaskTab("Sub-tasks")
 
     await waitFor(() => expect(screen.getByTestId("subtasks-done").textContent).toBe("1 of 3 done"))
     expect(screen.getByTestId("subtasks-progress").style.width).toBe("33%")
@@ -215,6 +215,7 @@ describe("sub-tasks", () => {
     }
     async function chooseDone() {
       withOpenGrandchild()
+      await openTaskTab("Sub-tasks")
       fireEvent.click(await screen.findByTestId("subtask-status-TSK-14"))
       fireEvent.click(await screen.findByTestId("subtask-status-option-done"))
     }
@@ -240,6 +241,7 @@ describe("sub-tasks", () => {
     withChildren()
     assignWorkItem.mockResolvedValue({ workItem: full("TSK-16", { assignee: "mason" }) })
     renderTask()
+    await openTaskTab("Sub-tasks")
 
     await screen.findByTestId("subtask-row-TSK-16")
     fireEvent.click(screen.getByTestId("subtask-assign-TSK-16"))
@@ -252,6 +254,7 @@ describe("sub-tasks", () => {
     let settle: (value: unknown) => void = () => {}
     createWorkItem.mockImplementation(() => new Promise((resolve) => (settle = resolve)))
     renderTask()
+    await openTaskTab("Sub-tasks")
     fireEvent.click(await screen.findByTestId("subtask-add"))
     const input = screen.getByTestId("subtask-add-input")
     fireEvent.change(input, { target: { value: "E-mail receipts" } })
@@ -266,6 +269,7 @@ describe("sub-tasks", () => {
     getWorkItem.mockResolvedValue(detailOf(item))
     getWorkItemTree.mockResolvedValue({ tree: { root: treeNode(full("TSK-12"), []), totals: {}, spendUsd: 0 } })
     renderTask("/todos/TSK-22")
+    await openTaskTab("Sub-tasks")
 
     await screen.findByTestId("task-title")
     await waitFor(() => expect(screen.queryByTestId("subtask-add")).toBeNull())
@@ -317,6 +321,7 @@ describe("attachments + activity", () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
     listWorkItemAttachments.mockResolvedValue({ attachments: [video] })
     renderTask()
+    await openTaskTab("Files")
 
     const tile = await screen.findByTestId("attachment-tile-wia_video")
     expect(tile.getAttribute("aria-label")).toBe("Play walkthrough.mp4")
@@ -333,13 +338,14 @@ describe("attachments + activity", () => {
     listWorkItemComments.mockResolvedValue({ comments: [note], total: 1 })
     listWorkItemAttachments.mockResolvedValue({ attachments: [videoAttachment("wia_comment_video", "result.mp4", note.id)] })
     renderTask()
+    await openTaskTab("Comments")
 
     fireEvent.click(await screen.findByTestId("comment-attachment-wia_comment_video"))
     const dialog = await screen.findByTestId("attachment-video-dialog")
     expect(within(dialog).getByLabelText("Play result.mp4")).toBeTruthy()
   })
 
-  it("chips item-level attachments under the description, uploads, and removes by id", async () => {
+  it("chips item-level attachments on the Files tab, uploads, and removes by id", async () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
     listWorkItemAttachments.mockResolvedValue({ attachments: [
       imageAttachment("wia_1", "checkout-flow.png"),
@@ -347,10 +353,12 @@ describe("attachments + activity", () => {
       { ...imageAttachment("wia_3", "release-notes.pdf"), mime: "application/pdf" },
     ] })
     renderTask()
+    await openTaskTab("Files")
 
-    const row = await screen.findByTestId("task-attachments")
-    expect(screen.getByTestId("task-body").compareDocumentPosition(row)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-    expect(row.compareDocumentPosition(await screen.findByTestId("task-subtasks"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    await screen.findByTestId("task-attachments")
+    // Files holds the Todo's own files only: no description or sub-tasks beside them.
+    expect(screen.queryByTestId("task-body")).toBeNull()
+    expect(screen.queryByTestId("task-subtasks")).toBeNull()
     expect(screen.getByTestId("attachment-caption-wia_1").textContent).toBe("checkout-flow.png")
     expect(screen.getByTestId("attachment-chip-wia_3").textContent).toBe("release-notes.pdf")
     // The comment-level attachment stays out of the item row.
@@ -365,6 +373,7 @@ describe("attachments + activity", () => {
   it("renders the paperclip alone when nothing is attached to the Todo", async () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
     renderTask()
+    await openTaskTab("Files")
     const row = await screen.findByTestId("task-attachments")
     expect(within(row).getByTestId("attachment-add").getAttribute("aria-label")).toBe("Attach a file")
     expect(row.textContent).toBe("")
@@ -375,6 +384,7 @@ describe("attachments + activity", () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
     listWorkItemAttachments.mockResolvedValue({ attachments: [imageAttachment("wia_shot", "shot.png")] })
     renderTask()
+    await openTaskTab("Files")
 
     const tile = await screen.findByTestId("attachment-tile-wia_shot")
     expect((screen.getByAltText("shot.png") as HTMLImageElement).getAttribute("src"))
@@ -391,6 +401,7 @@ describe("attachments + activity", () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
     listWorkItemAttachments.mockResolvedValue({ attachments: [first, second] })
     renderTask()
+    await openTaskTab("Files")
 
     const firstTile = await screen.findByTestId("attachment-tile-wia_first")
     fireEvent.click(firstTile)
@@ -413,6 +424,7 @@ describe("attachments + activity", () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
     listWorkItemAttachments.mockResolvedValue({ attachments: [imageAttachment("wia_only", "only.png")] })
     renderTask()
+    await openTaskTab("Files")
 
     fireEvent.click(await screen.findByTestId("attachment-tile-wia_only"))
     expect(screen.queryByTestId("attachment-lightbox-prev")).toBeNull()
@@ -423,6 +435,7 @@ describe("attachments + activity", () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
     listWorkItemAttachments.mockResolvedValue({ attachments: [imageAttachment("wia_close", "close.png")] })
     renderTask()
+    await openTaskTab("Files")
 
     const tile = await screen.findByTestId("attachment-tile-wia_close")
     fireEvent.click(tile)
@@ -445,6 +458,7 @@ describe("attachments + activity", () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
     listWorkItemAttachments.mockResolvedValue({ attachments: [first, second] })
     renderTask()
+    await openTaskTab("Files")
 
     fireEvent.click(await screen.findByTestId("attachment-tile-wia_zoom"))
     let image = screen.getByTestId("attachment-lightbox-image")
@@ -486,6 +500,7 @@ describe("attachments + activity", () => {
       ],
     })
     renderTask()
+    await openTaskTab("Comments")
 
     fireEvent.click(await screen.findByTestId("comment-attachment-wia_comment_a"))
     expect(screen.getByTestId("attachment-lightbox-image").getAttribute("alt")).toBe("comment-a.png")
@@ -495,7 +510,7 @@ describe("attachments + activity", () => {
     expect(screen.getByTestId("attachment-lightbox-image").getAttribute("alt")).toBe("comment-a.png")
   })
 
-  it("renders comments in the delegation grammar with their attachment chips, folds quiet updates, and sends with pending files", async () => {
+  it("renders comments in the delegation grammar with their attachment chips, keeps field changes on Activity, and sends with pending files", async () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12"), {
       events: [
         event("e1", "created", "2026-07-20T08:00:00.000Z"),
@@ -519,20 +534,16 @@ describe("attachments + activity", () => {
     addWorkItemComment.mockResolvedValue({ comment: comment("wic_3", "New note", "2026-07-23T08:00:00.000Z") })
     uploadWorkItemAttachment.mockResolvedValue({})
     renderTask()
+    await openTaskTab("Comments")
 
-    await waitFor(() => expect(screen.queryByTestId("task-page-skeleton")).toBeNull())
-    const activity = screen.getByTestId("task-activity")
-    await waitFor(() => expect(activity.textContent).toContain("Form states are in"))
+    const thread = screen.getByTestId("task-comments")
+    await waitFor(() => expect(thread.textContent).toContain("Form states are in"))
     // The reply is indented under the thread root, tombstone-shaped grammar intact.
     expect(screen.getByTestId("activity-comment-wic_2").className).toContain("ml-[30px]")
     // The comment's attachment renders as a chip aligned with the rail indent.
     expect(await screen.findByTestId("comment-attachment-wia_9")).toBeTruthy()
-    // The birth whisper stays visible; the trailing 3-event run folds.
-    expect(activity.textContent).toContain("created this todo")
-    const fold = screen.getByTestId("activity-fold-e2")
-    expect(fold.textContent).toContain("3 quiet updates")
-    fireEvent.click(fold)
-    expect(activity.textContent).toContain("changed the labels")
+    // Field changes are Activity's, not the thread's.
+    expect(thread.textContent).not.toContain("created this todo")
 
     // Send with a staged file: the comment posts first, the file attaches to it.
     const staged = new File(["img"], "shot.png", { type: "image/png" })
@@ -542,6 +553,12 @@ describe("attachments + activity", () => {
     fireEvent.click(screen.getByTestId("composer-send"))
     await waitFor(() => expect(addWorkItemComment).toHaveBeenCalledWith("TSK-12", "New note", undefined))
     await waitFor(() => expect(uploadWorkItemAttachment).toHaveBeenCalledWith("TSK-12", staged, "wic_3"))
+
+    await openTaskTab("Activity")
+    const history = screen.getByTestId("task-activity")
+    expect(history.textContent).toContain("created this todo")
+    expect(history.textContent).toContain("changed the labels")
+    expect(history.textContent).not.toContain("Form states are in")
   })
 
   it("renders comment markdown and line breaks while hiding pipeline markers", async () => {
@@ -559,6 +576,7 @@ describe("attachments + activity", () => {
       total: 1,
     })
     renderTask()
+    await openTaskTab("Comments")
 
     const block = await screen.findByTestId("activity-comment-wic_markdown")
     expect(block.querySelector("strong")?.textContent).toBe("PLAN done")
@@ -572,7 +590,7 @@ describe("attachments + activity", () => {
     expect(block.querySelector("ol li")?.textContent?.replace(/\s+/g, " ").trim()).toBe("item text")
   })
 
-  it("shows newest blocks first, keeps replies chronological, and expands quiet updates newest first", async () => {
+  it("shows newest threads first with replies chronological, and the history oldest first with nothing folded", async () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12"), {
       events: [
         event("e1", "created", "2026-07-20T08:00:00.000Z"),
@@ -591,10 +609,11 @@ describe("attachments + activity", () => {
       total: 4,
     })
     renderTask()
+    await openTaskTab("Comments")
 
     await screen.findByTestId("activity-comment-wic_newest")
-    const activity = screen.getByTestId("task-activity")
-    const comments = [...activity.querySelectorAll('[data-testid^="activity-comment-"]')]
+    const thread = screen.getByTestId("task-comments")
+    const comments = [...thread.querySelectorAll('[data-testid^="activity-comment-"]')]
       .map((node) => node.getAttribute("data-testid"))
     expect(comments).toEqual([
       "activity-comment-wic_newest",
@@ -603,14 +622,13 @@ describe("attachments + activity", () => {
       "activity-comment-wic_reply_2",
     ])
 
-    const fold = screen.getByTestId("activity-fold-e2")
-    fireEvent.click(fold)
-    const expandedEvents = [...fold.parentElement!.querySelectorAll('[data-testid^="whisper-"]')]
+    await openTaskTab("Activity")
+    const history = [...screen.getByTestId("task-activity").querySelectorAll('[data-testid^="whisper-"]')]
       .map((node) => node.getAttribute("data-testid"))
-    expect(expandedEvents).toEqual(["whisper-e4", "whisper-e3", "whisper-e2"])
+    expect(history).toEqual(["whisper-e1", "whisper-e2", "whisper-e3", "whisper-e4"])
   })
 
-  it("places the desktop composer after the feed and keeps an expanded fold open when a newer comment is prepended", async () => {
+  it("places the desktop composer after the thread and keeps it there when a newer comment is prepended", async () => {
     const events = [
       event("e1", "created", "2026-07-20T08:00:00.000Z"),
       event("e2", "metadata_edited", "2026-07-20T09:00:00.000Z"),
@@ -624,13 +642,9 @@ describe("attachments + activity", () => {
     })
     const { client } = renderActivity(detail)
 
-    const fold = await screen.findByTestId("activity-fold-e2")
+    const olderBlock = await screen.findByTestId("activity-comment-wic_older")
     const composer = screen.getByTestId("task-composer")
-    const olderBlock = screen.getByTestId("activity-comment-wic_older")
     expect(olderBlock.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-
-    fireEvent.click(fold)
-    expect(fold.getAttribute("aria-expanded")).toBe("true")
 
     const newer = comment("wic_newer", "Newer", "2026-07-22T08:00:00.000Z")
     act(() => {
@@ -640,8 +654,8 @@ describe("attachments + activity", () => {
       })
     })
 
-    expect(await screen.findByTestId("activity-comment-wic_newer")).toBeTruthy()
-    expect(screen.getByTestId("activity-fold-e2").getAttribute("aria-expanded")).toBe("true")
+    const newerBlock = await screen.findByTestId("activity-comment-wic_newer")
+    expect(newerBlock.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it("keeps tombstones italic and renders deleted text instead of stored markdown", async () => {
@@ -655,6 +669,7 @@ describe("attachments + activity", () => {
       total: 1,
     })
     renderTask()
+    await openTaskTab("Comments")
 
     const block = await screen.findByTestId("activity-comment-wic_deleted")
     const deleted = block.querySelector("span.italic")
@@ -676,6 +691,7 @@ describe("attachments + activity", () => {
     editWorkItemComment.mockResolvedValue({ comment: comment("wic_mine", editedBody, "2026-07-22T08:00:00.000Z", { authorKind: "operator", author: "operator", editedAt: "2026-07-23T09:00:00.000Z" }) })
     deleteWorkItemComment.mockResolvedValue({ comment: comment("wic_theirs", "", "2026-07-22T09:00:00.000Z", { deletedAt: "2026-07-23T09:00:00.000Z" }) })
     renderTask()
+    await openTaskTab("Comments")
 
     await screen.findByTestId("activity-comment-wic_mine")
     // Edit authority: only the operator's own words edit here.
@@ -704,6 +720,7 @@ describe("attachments + activity", () => {
       })
       deleteWorkItemComment.mockResolvedValue({ comment: comment("wic_theirs", "", "2026-07-22T09:00:00.000Z", { deletedAt: "2026-07-23T09:00:00.000Z" }) })
       renderTask()
+      await openTaskTab("Comments")
       await screen.findByTestId("activity-comment-wic_theirs")
     }
 
@@ -730,6 +747,7 @@ describe("attachments + activity", () => {
         total: 1,
       })
       renderTask()
+      await openTaskTab("Comments")
       await screen.findByTestId("activity-comment-wic_mine")
       fireEvent.click(screen.getByTestId("activity-delete-wic_mine"))
       expect(screen.getByText("Delete this comment?")).toBeTruthy()

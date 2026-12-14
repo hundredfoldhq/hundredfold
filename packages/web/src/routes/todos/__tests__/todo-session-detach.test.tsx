@@ -9,6 +9,7 @@ import type { DetachedRootWire, SessionTreeNodeWire, SessionTreeWire, TodoDispat
 import { TodoDetachError } from "@/lib/todo-session-detach-api"
 import TaskPage from "../task-page/task-page"
 import { whisperOf } from "../task-page/whisper"
+import { openTaskTab } from "./fixtures/task-wire"
 
 /* Detach a session from a Todo, in the real data router: the tree row's action and
  * its stop-choice dialog, the Detached group, and the rail's Dispatch / held-by line. */
@@ -99,6 +100,7 @@ describe("tree row Detach", () => {
   it("asks for the stop choice on a running session, with Stop and detach focused, and sends the choice made", async () => {
     getTree.mockResolvedValue(tree({ roots: [node({ id: "s1", status: "running" })], dispatch: { allowed: false, code: "EXISTING_EXECUTION", sessionId: "s1", reason: "held" } }))
     renderTask()
+    await openTaskTab("Sessions")
     fireEvent.click(await screen.findByTestId("session-tree-detach-s1"))
     const dialog = await screen.findByTestId("detach-dialog")
     expect(detach).not.toHaveBeenCalled()
@@ -110,6 +112,7 @@ describe("tree row Detach", () => {
   it("Detach only sends stop false; Cancel sends nothing", async () => {
     getTree.mockResolvedValue(tree({ roots: [node({ id: "s1", status: "waiting" })] }))
     renderTask()
+    await openTaskTab("Sessions")
     fireEvent.click(await screen.findByTestId("session-tree-detach-s1"))
     fireEvent.click(within(await screen.findByTestId("detach-dialog")).getByText("Cancel"))
     await waitFor(() => expect(screen.queryByTestId("detach-dialog")).toBeNull())
@@ -122,6 +125,7 @@ describe("tree row Detach", () => {
   it("detaches a finished session at once, leaving the stop choice out for the gateway to judge", async () => {
     getTree.mockResolvedValue(tree({ roots: [node({ id: "s1", status: "idle" })] }))
     renderTask()
+    await openTaskTab("Sessions")
     fireEvent.click(await screen.findByTestId("session-tree-detach-s1"))
     await waitFor(() => expect(detach).toHaveBeenCalledWith("TSK-12", "s1", undefined))
     expect(screen.queryByTestId("detach-dialog")).toBeNull()
@@ -131,6 +135,7 @@ describe("tree row Detach", () => {
     getTree.mockResolvedValue(tree({ roots: [node({ id: "s1", status: "idle" })] }))
     detach.mockRejectedValueOnce(new TodoDetachError(409, "Choose whether to stop it", "STOP_CHOICE_REQUIRED", "interrupted"))
     renderTask()
+    await openTaskTab("Sessions")
     fireEvent.click(await screen.findByTestId("session-tree-detach-s1"))
     expect(await screen.findByTestId("detach-dialog")).toBeTruthy()
     fireEvent.click(screen.getByTestId("detach-stop"))
@@ -141,6 +146,7 @@ describe("tree row Detach", () => {
     getTree.mockResolvedValue(tree({ roots: [node({ id: "s1", status: "idle" })] }))
     detach.mockRejectedValueOnce(new TodoDetachError(409, "That session is not a root of this Todo.", "NOT_A_ROOT"))
     renderTask()
+    await openTaskTab("Sessions")
     fireEvent.click(await screen.findByTestId("session-tree-detach-s1"))
     expect((await screen.findByTestId("todo-detach-refusal-message")).textContent).toBe("That session is not a root of this Todo.")
   })
@@ -148,6 +154,7 @@ describe("tree row Detach", () => {
   it("offers no Detach on a child row", async () => {
     getTree.mockResolvedValue(tree({ roots: [node({ id: "s1", children: [node({ id: "kid", isRootLink: false })] })] }))
     renderTask()
+    await openTaskTab("Sessions")
     await screen.findByTestId("session-tree-node-kid")
     expect(screen.queryByTestId("session-tree-detach-kid")).toBeNull()
     expect(screen.getByTestId("session-tree-detach-s1")).toBeTruthy()
@@ -158,6 +165,7 @@ describe("Detached group", () => {
   it("is collapsed with a count, then says when and by whom and re-attaches", async () => {
     getTree.mockResolvedValue(tree({ detached: [detachedRoot("d1", { stopped: true })] }))
     renderTask()
+    await openTaskTab("Sessions")
     const toggle = await screen.findByTestId("session-tree-detached-toggle")
     expect(toggle.textContent).toContain("Detached (1)")
     expect(screen.queryByTestId("session-tree-detached-d1")).toBeNull()
@@ -171,6 +179,7 @@ describe("Detached group", () => {
     getTree.mockResolvedValue(tree({ detached: [detachedRoot("d1")] }))
     reattach.mockRejectedValueOnce(new TodoDetachError(409, "Another session of mason is working this Todo.", "REATTACH_CONFLICT"))
     renderTask()
+    await openTaskTab("Sessions")
     fireEvent.click(await screen.findByTestId("session-tree-detached-toggle"))
     fireEvent.click(screen.getByTestId("session-tree-reattach-d1"))
     expect((await screen.findByTestId("todo-detach-refusal-message")).textContent).toContain("Another session of mason")
@@ -180,6 +189,7 @@ describe("Detached group", () => {
     getTree.mockResolvedValue(tree({ detached: [detachedRoot("d1")] }))
     reattach.mockRejectedValueOnce(new TodoDetachError(409, "session d1 is still detached from Todo TSK-3, above TSK-12; re-attach it there first", "ANCESTOR_DETACHED"))
     renderTask()
+    await openTaskTab("Sessions")
     fireEvent.click(await screen.findByTestId("session-tree-detached-toggle"))
     fireEvent.click(screen.getByTestId("session-tree-reattach-d1"))
     expect((await screen.findByTestId("todo-detach-refusal-message")).textContent).toContain("still detached from Todo TSK-3")
@@ -219,6 +229,7 @@ describe("comment marker", () => {
     getWorkItem.mockResolvedValue({ workItem: item("TSK-12"), spendUsd: 0, events: [], comments: { comments: [c("c1", "d1"), c("c2", "live")], total: 2 } })
     listComments.mockResolvedValue({ comments: [c("c1", "d1"), c("c2", "live")], total: 2 })
     renderTask()
+    await openTaskTab("Comments")
     expect(await screen.findByTestId("comment-detached-d1")).toBeTruthy()
     expect(screen.queryByTestId("comment-detached-live")).toBeNull()
   })

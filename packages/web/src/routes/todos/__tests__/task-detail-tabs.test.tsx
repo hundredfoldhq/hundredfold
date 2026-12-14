@@ -136,8 +136,8 @@ describe("Todo detail: one tab row", () => {
     await screen.findByTestId("task-props-rail")
     const lists = screen.getAllByRole("tablist")
     expect(lists).toHaveLength(1)
-    const names = within(lists[0]).getAllByRole("tab").map((tab) => tab.getAttribute("data-tab"))
-    expect(names).toEqual(["overview", "comments", "activity", "subtasks", "sessions", "files"])
+    const names = within(lists[0]).getAllByRole("tab").map((tab) => tab.querySelector("[data-tab-label]")?.textContent)
+    expect(names).toEqual(["Overview", "Comments", "Activity", "Sub-tasks", "Sessions", "Files"])
     expect(within(lists[0]).getByRole("tab", { name: /^Overview/ }).getAttribute("aria-selected")).toBe("true")
   })
 
@@ -177,7 +177,7 @@ describe("Todo detail: Activity is the history", () => {
     const activity = await screen.findByTestId("task-activity")
     await waitFor(() => expect(within(activity).getByTestId("run-r1").textContent).toMatch(/Mason worked on this · Completed/))
     expect(within(activity).getByTestId("run-handoff-r1").textContent).toContain("Peak memory down")
-    expect(within(activity).getByTestId("whisper-e2e").textContent).toMatch(/Backlog → Executing/)
+    expect(within(activity).getByTestId("whisper-e2").textContent).toMatch(/changed status To do → In progress/)
     expect(activity.textContent).not.toMatch(/Run \d|Run started/)
     // Comments have their own tab; no filter bar or second tab row under Activity.
     expect(within(activity).queryByText("A comment body")).toBeNull()

@@ -28,7 +28,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   }
 })
 
-import { ActivitySection } from "../task-page/activity"
+import { CommentsSection } from "../task-page/activity"
 import { SessionDirectoryProvider } from "../task-page/session-ref"
 
 const item = {
@@ -64,7 +64,7 @@ function renderThread(
             path="*"
             element={
               <SessionDirectoryProvider directory={directory}>
-                <ActivitySection detail={detail} byName={new Map()} mobile={false} announce={vi.fn()} />
+                <CommentsSection detail={detail} byName={new Map()} mobile={false} announce={vi.fn()} />
                 <Where />
               </SessionDirectoryProvider>
             }
