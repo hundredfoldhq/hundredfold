@@ -19,9 +19,10 @@ const ISOLATED = {
 }
 
 /**
- * A background sub-agent's conversation in a sheet over the chat, for where the layout has no tab to
- * put it in (a phone): the whole screen there. It is a dialog, not a route, so closing it leaves the
- * chat exactly as it was.
+ * A background sub-agent's conversation in a sheet over the chat, for the one moment the layout cannot
+ * take it as a tab: before the stored layout has loaded. Everywhere else, the phone included, it opens
+ * as a `subagent:` tab (use-subagent-view.tsx asks the layout first). The whole screen on a phone. It is
+ * a dialog, not a route, so closing it leaves the chat exactly as it was.
  */
 export default function SubagentTranscriptDialog({ sessionId, agent, returnFocusTo = null, onClose }: {
   sessionId: string
