@@ -615,7 +615,8 @@ function workItemWhere(filter: ListWorkItemsFilter, textIds?: readonly string[])
     // statuses are RECOVERY_SWEPT_STATUSES in work-items/recovery.ts; keep this list in step with it.
     // A dependency wait (`dependency-wait.ts`) is on other work, not on a person, and is left out whatever recovery says of it.
     // A Todo blocked on an open decision waits on the operator whoever it is assigned to: only the operator can answer it.
-    if (filter.needsAttentionOperator) ensureDecisionsTable(initDb());
+    // The statement names the table whichever queue is asked for, so it has to exist before the statement is prepared.
+    ensureDecisionsTable(initDb());
     conditions.push(
       `(((((assignee IN (?, ?) OR (? = 1 AND assignee IS NULL)) AND status = 'blocked') OR (? = 1 AND status = 'blocked' AND EXISTS (SELECT 1 FROM decisions dec WHERE dec.work_item_id = work_items.id AND dec.state = 'open')) OR EXISTS (SELECT 1 FROM work_item_recovery rec WHERE rec.work_item_id = work_items.id AND rec.lane IN ('recovering', 'manager') AND rec.reason NOT LIKE ? AND work_items.status IN ('executing', 'in_review', 'blocked'))) AND NOT EXISTS (SELECT 1 FROM work_item_stop_cause sc WHERE sc.work_item_id = work_items.id AND strftime('%s', sc.parked_until) > strftime('%s', ?) AND NOT EXISTS (SELECT 1 FROM work_item_recovery rec2 WHERE rec2.work_item_id = work_items.id AND rec2.lane IN ('recovering', 'manager')))) AND NOT ${dependencyWaitSql('work_items')})`,
     );
