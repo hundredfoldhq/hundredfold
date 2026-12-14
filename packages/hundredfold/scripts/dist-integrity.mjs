@@ -11,9 +11,8 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { createRequire } from "node:module";
-
-const ts = createRequire(import.meta.url)("typescript");
+import * as ts from "typescript/ast";
+import { API } from "typescript/sync";
 
 /** Errors worth another attempt: the directory changed or was held while it was removed. */
 const TRANSIENT = new Set(["ENOTEMPTY", "EBUSY", "EPERM", "EMFILE", "ENFILE"]);
@@ -88,22 +87,48 @@ export function assertFilesExist(expected, { exists = fs.existsSync } = {}) {
  * or `#hash` is not part of the file's name and is dropped.
  */
 export function relativeImports(source) {
-  const file = ts.createSourceFile("module.js", source, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
+  return withParser((specifiersOf) => specifiersOf(source));
+}
+
+/**
+ * Runs `use` with a source → specifiers reader. TypeScript 7 parses in the
+ * compiler's own executable, so one API connection serves every file and is
+ * closed afterwards; each parsed file is released as soon as it has been read.
+ */
+function withParser(use) {
+  const api = new API();
+  try {
+    return use((source) => {
+      const lease = api.createSourceFile("module.js", source, { scriptKind: ts.ScriptKind.JS });
+      try {
+        return specifiersIn(lease.sourceFile);
+      } finally {
+        lease.dispose();
+      }
+    });
+  } finally {
+    api.close();
+  }
+}
+
+function specifiersIn(file) {
   const specifiers = [];
   const visit = (node) => {
     const literal = moduleSpecifierOf(node);
     if (literal && /^\.{1,2}\//.test(literal.text)) specifiers.push(literal.text.replace(/[?#].*$/, ""));
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
-  visit(file);
+  file.forEachChild(visit);
   return specifiers;
 }
 
 function moduleSpecifierOf(node) {
-  const named = ts.isImportDeclaration(node) || ts.isExportDeclaration(node) ? node.moduleSpecifier : undefined;
+  // The kind, not ts.isImportDeclaration: TypeScript 7 also answers true for the
+  // node it synthesises from a JSDoc `@import` comment, which loads nothing.
+  const named = node.kind === ts.SyntaxKind.ImportDeclaration || ts.isExportDeclaration(node) ? node.moduleSpecifier : undefined;
   const dynamic = ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword ? node.arguments[0] : undefined;
   const literal = named ?? dynamic;
-  return literal && ts.isStringLiteralLike(literal) ? literal : undefined;
+  return literal && ts.isStringLiteralLikeNode(literal) ? literal : undefined;
 }
 
 /**
@@ -113,15 +138,15 @@ function moduleSpecifierOf(node) {
  */
 export function assertRelativeImportsResolve(roots) {
   const dangling = [];
-  const walk = (dir) => {
+  const walk = (dir, specifiersOf) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) walk(full);
-      else if (entry.isFile() && entry.name.endsWith(".js")) check(full);
+      if (entry.isDirectory()) walk(full, specifiersOf);
+      else if (entry.isFile() && entry.name.endsWith(".js")) check(full, specifiersOf);
     }
   };
-  const check = (file) => {
-    for (const specifier of relativeImports(fs.readFileSync(file, "utf8"))) {
+  const check = (file, specifiersOf) => {
+    for (const specifier of specifiersOf(fs.readFileSync(file, "utf8"))) {
       const resolved = path.resolve(path.dirname(file), specifier);
       // Only specifiers naming a file are checked; extensionless directory
       // imports do not exist under NodeNext.
@@ -129,9 +154,11 @@ export function assertRelativeImportsResolve(roots) {
       if (!fs.existsSync(resolved)) dangling.push(`${file} imports ${specifier}`);
     }
   };
-  for (const root of roots) {
-    if (fs.existsSync(root)) walk(root);
-  }
+  withParser((specifiersOf) => {
+    for (const root of roots) {
+      if (fs.existsSync(root)) walk(root, specifiersOf);
+    }
+  });
   if (dangling.length > 0) {
     const shown = dangling.slice(0, 10).join("\n  ");
     const more = dangling.length > 10 ? `\n  …and ${dangling.length - 10} more` : "";

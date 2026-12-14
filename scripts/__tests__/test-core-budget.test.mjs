@@ -135,10 +135,10 @@ test("two processes share one pool: the child's lease is visible to the parent",
     { stdio: ["pipe", "pipe", "inherit"] },
   );
   try {
-    await new Promise((resolve, reject) => {
+    await /** @type {Promise<void>} */ (new Promise((resolve, reject) => {
       child.stdout.on("data", (chunk) => String(chunk).includes("LEASED 8") && resolve());
       child.on("exit", (code) => reject(new Error(`child exited ${code} before leasing`)));
-    });
+    }));
     assert.equal(tryAcquireCores({ dir, budget, pid: process.pid }).cores, 4);
   } finally {
     child.stdin.end();
