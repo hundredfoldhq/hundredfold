@@ -155,7 +155,7 @@ describe("doctor's default gateway connection", { timeout: 30_000 }, () => {
   });
   afterEach(() => fs.rmSync(home, { recursive: true, force: true }));
   const writeInfo = (token?: string) => fs.writeFileSync(path.join(home, "gateway.json"), JSON.stringify({ port: 7123, ...(token ? { token } : {}) }));
-  const connect = (env: NodeJS.ProcessEnv, owns = true) => localGateway({ home, env: { HUNDREDFOLD_HOME: home, ...env }, owns: () => owns });
+  const connect = (env: NodeJS.ProcessEnv, owns = true) => localGateway({ home, owns: () => owns }, { HUNDREDFOLD_HOME: home, ...env });
 
   it("uses the home's gateway.json token, and the configured port", async () => {
     writeInfo(fileToken);

@@ -25,7 +25,6 @@ export interface RemoteReportsDeps {
 
 export interface LocalGatewayOptions {
   home?: string;
-  env?: NodeJS.ProcessEnv;
   /** Whether the listener on the port is this instance's own gateway. */
   owns?: (port: number) => boolean;
 }
@@ -35,17 +34,16 @@ export interface LocalGatewayOptions {
  * credential goes only to a listener verified as this instance's own: when the
  * gateway is down and something else holds the port, that process gets no token.
  */
-export async function localGateway(opts: LocalGatewayOptions = {}): Promise<{ baseUrl: string; token?: string }> {
+export async function localGateway({ home, owns }: LocalGatewayOptions = {}, env: NodeJS.ProcessEnv = process.env): Promise<{ baseUrl: string; token?: string }> {
   const { resolveLocalGatewayConnection, portOwnedByThisInstance } = await import("../gateway/lifecycle.js");
   const { gatewayBaseUrl } = await import("../gateway/gateway-info.js");
   const { HUNDREDFOLD_HOME } = await import("../shared/paths.js");
   const { readEnv } = await import("../shared/codename-env.js");
-  const env = opts.env ?? process.env;
-  const connection = resolveLocalGatewayConnection(opts.home ?? HUNDREDFOLD_HOME, undefined, env);
+  const connection = resolveLocalGatewayConnection(home ?? HUNDREDFOLD_HOME, undefined, env);
   const baseUrl = gatewayBaseUrl(connection);
-  if (!(opts.owns ?? portOwnedByThisInstance)(connection.port)) return { baseUrl };
+  if (!(owns ?? portOwnedByThisInstance)(connection.port)) return { baseUrl };
   // The home's own gateway.json credential first, then the process environment's.
-  const token = connection.token || readEnv(env, "GATEWAY_TOKEN") || undefined; // footgun: ok the CLI's own credential for this home's gateway
+  const token = connection.token || readEnv(env, "GATEWAY_TOKEN") || undefined;
   return { baseUrl, token };
 }
 
