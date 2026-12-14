@@ -98,6 +98,22 @@ describe("a Dispatcher the gateway started on a private Todo", () => {
     await expectOneTodo(live, todos);
   });
 
+  it("grants nothing to a session that links itself, even one the Dispatcher spawned", async () => {
+    const { own } = family();
+    const dispatcher = (await call("POST", `/api/work-items/${own}/dispatch`, {})).body.sessionId as string;
+    const spawned = registry.createSession({ engine: "codex", source: "web", sourceRef: "web:spawned", employee: "route-worker", parentSessionId: dispatcher } as never).id;
+    for (const [url, body] of [
+      [`/api/work-items/${own}/status`, { status: "executing" }],
+      [`/api/work-items/${own}/capture-landing`, {}],
+      [`/api/work-items/${own}/sessions/${spawned}/reattach`, {}],
+    ] as const) {
+      expect([url, await status(spawned, url, "POST", body)]).toEqual([url, 404]);
+    }
+    // And were such a link there all the same, it is not a delegation.
+    store.linkSession(own, spawned, `session:${spawned}`);
+    expect(await status(spawned, `/api/work-items/${own}`)).toBe(404);
+  });
+
   it("grants nothing for a link anything else made", async () => {
     const { own } = family();
     const delegator = session("route-worker");
