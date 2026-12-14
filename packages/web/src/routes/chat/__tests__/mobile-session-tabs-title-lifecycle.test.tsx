@@ -32,7 +32,6 @@ function NavBar({ title, openedId, loaded = true, initial = [] }: { title: strin
     frontId: openedId,
     sessions: loaded ? sessions : undefined,
     subscribe,
-    connectionSeq: 0,
     onSelect: noop,
     onClose: (id) => setClosed((current) => [...current, id]),
     dropChat: noop,

@@ -84,8 +84,6 @@ export interface PhoneStripArgs {
   frontId: string | null
   sessions: TabSessions
   subscribe: (listener: GatewayEventListener) => () => void
-  /** No longer read: the unread counts (tab-unread.ts) are kept across reconnects. */
-  connectionSeq?: number
   onSelect: (tabId: string) => void
   onClose: (tabId: string) => void
   /** Closes every unpinned tab; absent when every tab is pinned. */

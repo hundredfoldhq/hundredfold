@@ -1,22 +1,33 @@
 import { test, expect } from '@playwright/test'
 
-test.use({ serviceWorkers: 'block' })
+test.use({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } })
 
 const session = process.env.HUNDREDFOLD_QA_SESSION
 const other = process.env.HUNDREDFOLD_QA_OTHER_SESSION
 
 test.beforeEach(() => test.skip(!session || !other, 'Requires two synthetic conversations in an isolated gateway'))
 
+/** The phone strip's tab for a chat. */
+const tab = (id: string | undefined) => `[data-mobile-session-tab="${id}"]:not([inert] *)`
+
+/** Opens both chats, so the phone strip holds a tab for each, and leaves `front` in front. */
+async function openBoth(page: import('@playwright/test').Page, front: string | undefined) {
+  await page.goto(`/?session=${front === session ? other : session}`)
+  await expect(page.locator('#chat-textarea')).toBeEditable()
+  await page.goto(`/?session=${front}`)
+  await expect(page.locator(tab(front === session ? other : session))).toBeVisible()
+}
+
 test('unsent text survives chat switches, reload and offline recovery without sending', async ({ page, context }) => {
   let sends = 0
   page.on('request', request => { if (request.method() === 'POST' && /\/api\/sessions/.test(request.url())) sends++ })
-  await page.goto(`/?session=${session}`)
+  await openBoth(page, session)
   const input = page.locator('#chat-textarea')
   await input.fill('Unsent alpha draft')
-  await page.locator(`[data-mobile-working-set-chip="${other}"]:not([inert] *)`).click()
+  await page.locator(tab(other)).click()
   await expect(input).toHaveValue('')
   await input.fill('Unsent beta draft')
-  await page.locator(`[data-mobile-working-set-chip="${session}"]:not([inert] *)`).click()
+  await page.locator(tab(session)).click()
   await expect(input).toHaveValue('Unsent alpha draft')
   await page.reload()
   await expect(input).toHaveValue('Unsent alpha draft')
@@ -38,10 +49,11 @@ test('mobile targets stay reachable without overlap at narrow and enlarged text 
   for (const width of [320, 390]) {
     for (const theme of ['dark', 'light']) {
       await page.setViewportSize({ width, height: 844 })
-      await page.goto(`/?session=${session}`)
+      await openBoth(page, session)
       await expect(page.locator('#chat-textarea')).toBeEditable()
       await page.evaluate(({ theme }) => { document.documentElement.dataset.theme = theme; document.documentElement.style.fontSize = '160%' }, { theme })
-      const targets = page.locator('[data-mobile-working-set-chip], button[aria-label="Attach file"], button[aria-label="Send message"], button[aria-label^="Model and effort"]')
+      // The strip scrolls sideways, so a tab past its edge is reached by scrolling: the tab in front is the one in view.
+      const targets = page.locator('[data-mobile-session-tab-active="true"], button[aria-label="Attach file"], button[aria-label="Send message"], button[aria-label^="Model and effort"]')
       for (const target of await targets.all()) {
         const box = await target.boundingBox()
         expect(box).not.toBeNull()
@@ -55,7 +67,12 @@ test('mobile targets stay reachable without overlap at narrow and enlarged text 
         })
         expect(reachable).toBe(true)
       }
-      const boxes = await page.locator('[data-mobile-working-set-chip]').evaluateAll(els => els.map(el => { const r = el.getBoundingClientRect(); return { x: r.x, right: r.right } }))
+      for (const strip of await page.locator('[data-mobile-session-tab]').all()) {
+        const box = (await strip.boundingBox())!
+        expect(box.width).toBeGreaterThanOrEqual(40)
+        expect(box.height).toBeGreaterThanOrEqual(40)
+      }
+      const boxes = await page.locator('[data-mobile-session-tab-cell]').evaluateAll(els => els.map(el => { const r = el.getBoundingClientRect(); return { x: r.x, right: r.right } }))
       for (let i = 1; i < boxes.length; i++) expect(boxes[i].x).toBeGreaterThanOrEqual(boxes[i - 1].right)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     }
@@ -77,7 +94,7 @@ test('a controlled progressive response stops and keeps the next unsent draft', 
     await route.fulfill({ json: { status: 'stopped', sessionId: other } })
     deliver('session:stopped', { sessionId: other })
   })
-  await page.goto(`/?session=${other}`)
+  await openBoth(page, other)
   await page.locator('#chat-textarea').fill('Synthetic progressive response')
   await page.getByRole('button', { name: 'Send message', exact: true }).click()
   await expect.poll(() => sends).toBe(1)
@@ -91,8 +108,8 @@ test('a controlled progressive response stops and keeps the next unsent draft', 
   await expect(page.locator('[data-streaming]')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
   await page.locator('#chat-textarea').fill('Do not send this recovery draft')
-  await page.locator(`[data-mobile-working-set-chip="${session}"]:not([inert] *)`).click()
-  await page.locator(`[data-mobile-working-set-chip="${other}"]:not([inert] *)`).click()
+  await page.locator(tab(session)).click()
+  await page.locator(tab(other)).click()
   await expect(page.locator('#chat-textarea')).toHaveValue('Do not send this recovery draft')
   expect(sends).toBe(1)
 })
