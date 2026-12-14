@@ -30,6 +30,7 @@ import { usePaneIdentity } from './pane-identity'
 import { useChatPaneState } from './use-chat-pane-state'
 import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, closedTabs, focusedGroupTabs, hasTabbedGroup, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForTodoBoardOpen, selectTab, todosTabFocused, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
 import { ChatPageHeader } from './chat-page-header'
+import { currentWindowChromeKind } from '@/components/shell/window-chrome/window-chrome'
 import { SidebarColumn } from './sidebar-column'
 import { chatHeaderEmployee, chatHeaderEmployeeLine, chatHeaderTitle } from './header-title'
 import { TODOS_TAB_TITLE, parseNewChatTabId } from './layout/tab-kind'
@@ -1003,7 +1004,10 @@ function ChatPage() {
   const chatless = viewport.mobile ? !committedId && phone.frontNewChat !== null : !committedId && isChatlessLayout(workingSet.split.layout)
   // A phone draws one pane: the focused chat's, or the composer of the new chat in front.
   const paneKeys = phone.frontNewChat ? [phone.frontNewChat] : gridPaneKeys
-  const desktopMultiPane = !awaitingOpen && !viewport.mobile && (chatless || deriveChatGridIds({ sessionIds: gridPaneKeys, primaryPaneKey: paneKey, primarySessionId: committedId, pickerPaneKey: pickerPane?.paneKey }).length > 1 || hasTabbedGroup(workingSet.split.layout))
+  // Where the desktop shell has no OS title bar, the panes' own bars are the window's: a lone chat gets one too,
+  // never the floating header, so nothing sits above the tabs and the window controls have a row to line up with.
+  const ownsWindowTitleBar = currentWindowChromeKind() !== null
+  const desktopMultiPane = !awaitingOpen && !viewport.mobile && (chatless || deriveChatGridIds({ sessionIds: gridPaneKeys, primaryPaneKey: paneKey, primarySessionId: committedId, pickerPaneKey: pickerPane?.paneKey }).length > 1 || hasTabbedGroup(workingSet.split.layout) || ownsWindowTitleBar)
   return (
     <LayoutOpenProviders file={openFile} view={openView} todo={openTodo} subagent={openSubagent} session={handleOpenChat} todos={openTodosTab} todoBoard={pinTodoBoard}>
     <ShellSectionProvider value={shellSection}>

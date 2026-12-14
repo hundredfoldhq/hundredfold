@@ -17,7 +17,6 @@ const CLOSE_WINDOW: &str = "close-window";
 
 pub fn install<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) -> tauri::Result<()> {
     app.set_menu(build(app)?)?;
-
     let target = window.clone();
     app.on_menu_event(move |_app, event| {
         let id = event.id().as_ref();
@@ -33,6 +32,19 @@ pub fn install<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) -> tau
     });
 
     Ok(())
+}
+
+/// Windows and Linux draw a menu bar inside the window, which would sit above the page's own top row
+/// (window_chrome.rs). Hidden, the menu still owns its accelerators: the tab shortcuts and Reload keep
+/// working. macOS keeps its menu bar at the top of the screen, outside the window.
+///
+/// Called when the page has loaded, not when the menu is installed: showing the window shows
+/// everything in it, the hidden bar included, and the window is shown after the menu is set.
+#[cfg(not(target_os = "macos"))]
+pub fn hide_bar<R: Runtime>(window: &tauri::Window<R>) {
+    if let Err(error) = window.hide_menu() {
+        eprintln!("The window's menu bar could not be hidden: {error}");
+    }
 }
 
 fn run<R: Runtime>(window: &WebviewWindow<R>, script: &str) {

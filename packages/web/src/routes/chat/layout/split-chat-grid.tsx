@@ -31,6 +31,8 @@ interface PaneFrameProps {
   active: boolean
   singlePane: boolean
   rect: Rect
+  /** The pane's top row reaches the window's top-right corner (see touchesTopRight): where the desktop shell's window controls sit. */
+  topRight: boolean
   folded: boolean
   /** The pane mounts because its group switched to a tab it already held. */
   byTabSwitch: boolean
@@ -40,7 +42,7 @@ interface PaneFrameProps {
 }
 
 /** chat-grid.tsx's PaneFrame, placed by geometry instead of by CSS grid flow. */
-function PaneFrame({ paneKey, active, singlePane, rect, folded, byTabSwitch, onFocus, paneRef, children }: PaneFrameProps) {
+function PaneFrame({ paneKey, active, singlePane, rect, topRight, folded, byTabSwitch, onFocus, paneRef, children }: PaneFrameProps) {
   // Latched at mount: how the pane arrived does not change while it is showing.
   const [arrival] = useState(byTabSwitch ? 'tab-switch' : undefined)
   return (
@@ -52,6 +54,7 @@ function PaneFrame({ paneKey, active, singlePane, rect, folded, byTabSwitch, onF
       data-grid-active={String(active)}
       data-grid-motion="idle"
       data-chat-grid-folded={folded ? '' : undefined}
+      data-pane-top-right={topRight ? '' : undefined}
       hidden={folded}
       aria-current={!singlePane && active ? 'true' : undefined}
       onClick={() => onFocus(paneKey)}
@@ -86,6 +89,17 @@ function useBox(node: HTMLDivElement | null): { box: Rect; spacing: number; meas
   // Any measurement counts, 0x0 included: jsdom measures everything at 0x0, and on desktop the
   // grid is never display:none (page.tsx keeps the thread column lg:flex).
   return { box, spacing: measured?.spacing ?? 0, measured: measured !== null }
+}
+
+/**
+ * Whether a placed pane's top row reaches the grid's top-right corner. The desktop shell draws the window's controls
+ * there, so that pane's bar leaves room for them (window-chrome.css). The grid is inset by `spacing` on every side,
+ * and panes that touch the corner sit exactly on that inset; a lone pane fills the grid.
+ */
+export function touchesTopRight(rect: Rect, box: Rect, spacing: number, singlePane: boolean): boolean {
+  if (singlePane) return true
+  const edge = 1.5
+  return Math.abs(rect.top - (box.top + spacing)) <= edge && Math.abs(rect.left + rect.width - (box.left + box.width - spacing)) <= edge
 }
 
 interface DragOverride {
@@ -226,6 +240,7 @@ function SplitLayoutGrid(binding: ChatGridProps & SplitGridBinding) {
           active={paneKey === focusedId}
           singlePane={singlePane}
           rect={paneFor.get(paneKey)?.rect ?? grid.box}
+          topRight={touchesTopRight(paneFor.get(paneKey)?.rect ?? grid.box, grid.box, grid.spacing, singlePane) && !(paneFor.get(paneKey)?.folded ?? false)}
           folded={paneFor.get(paneKey)?.folded ?? false}
           byTabSwitch={switchedIn.has(paneKey)}
           onFocus={onFocus}

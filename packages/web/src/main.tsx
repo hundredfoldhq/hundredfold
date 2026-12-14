@@ -19,6 +19,9 @@ import { APP_ROUTES, type AppRouteId } from './lib/app-routes'
 import type { NativeGatewayProfiles, NativeGatewayProfilesSnapshot } from './lib/native-gateway-profiles'
 import { nativeBridge } from './platform/native-bridge'
 import './routes/app.css'
+import './components/shell/window-chrome/window-chrome.css'
+import { startWindowChrome } from './components/shell/window-chrome/window-chrome-state'
+import { WindowControls, WindowDragStrip } from './components/shell/window-chrome/window-controls'
 
 let profiles: NativeGatewayProfiles | undefined
 let initialNativeOrigin: string | undefined
@@ -152,11 +155,16 @@ function App() {
     () => undefined,
   )
   const nativeOrigin = snapshot?.profiles.find((profile) => profile.id === snapshot.activeId)?.origin ?? initialNativeOrigin
-  if (nativeBridge() && PairingScreen && nativeGatewayBlocked(snapshot, nativeOrigin)) return <PairingScreen />
+  // Where the desktop shell has no OS title bar the window controls are the page's, on every screen. The
+  // pairing screen has no top row to move the window by, so it gets a strip; the workspace's rows are the strips.
+  if (nativeBridge() && PairingScreen && nativeGatewayBlocked(snapshot, nativeOrigin)) return <><WindowDragStrip /><PairingScreen /><WindowControls /></>
   return (
-    <AppErrorBoundary>
-      <RouterProvider router={router} />
-    </AppErrorBoundary>
+    <>
+      <AppErrorBoundary>
+        <RouterProvider router={router} />
+      </AppErrorBoundary>
+      <WindowControls />
+    </>
   )
 }
 
@@ -180,6 +188,8 @@ const rootEl = document.getElementById('root')
 if (!rootEl) throw new Error('Root element #root not found')
 
 async function mount(): Promise<void> {
+  // Before the first render: the insets the stylesheet reads from <html> must be there for the first paint.
+  startWindowChrome()
   if (nativeBridge()) {
     const [bootstrap, pairing] = await Promise.all([
       import('./lib/native-gateway-bootstrap'),

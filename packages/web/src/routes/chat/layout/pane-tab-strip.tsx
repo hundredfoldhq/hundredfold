@@ -6,6 +6,7 @@ import { PaneTabFace } from './pane-tab-face'
 import { PaneTabMenu, TAB_FACE_CLASS, TabControls, endsPinnedRun, menuActions, sidewaysWheel, tabClassName, tabTooltip } from './pane-tab-controls'
 import type { PaneTabKind } from './tab-kind'
 import { isAppTabId } from '@/components/shell/tabs/registry'
+import { dragRegionProps } from '@/components/shell/window-chrome/window-chrome'
 import { QUIET_TAB_STATUS, tabStatusPhrases, type TabStatus } from './tab-status'
 import { TabPreview, TabPreviewTrigger } from './tab-preview'
 import {
@@ -402,9 +403,10 @@ export function PaneTabStrip(props: PaneTabStripProps) {
   // The button is a sibling of the tablist, not a child: a tablist's children are its tabs.
   const showCloseAll = Boolean(onCloseAll && props.focused)
   return (
-    <div className="flex h-full min-w-0 flex-1 items-stretch">
+    <div {...dragRegionProps()} className="flex h-full min-w-0 flex-1 items-stretch">
       <div
         ref={listRef}
+        {...dragRegionProps()}
         role="tablist"
         aria-orientation="horizontal"
         data-testid="pane-tab-strip"

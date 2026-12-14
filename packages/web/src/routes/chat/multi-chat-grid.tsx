@@ -15,6 +15,7 @@ import { isDocTabId, isNewChatTabId, parseNewChatTabId } from './layout/tab-kind
 import { useArrivedByTabSwitch } from '@/components/chat/tab-switch-mark'
 import { SessionPicker } from './session-picker'
 import type { SessionMeta } from './use-chat-pane-state'
+import { currentWindowChromeKind } from '@/components/shell/window-chrome/window-chrome'
 
 type PaneProps = ComponentProps<typeof ChatPane>
 type PaneMetaUpdate = Parameters<NonNullable<PaneProps['onSessionMetaChange']>>[0]
@@ -202,7 +203,7 @@ function GridChatPane({
       initialScrollTop={paneScrollTop(owner, sessionId)}
       initialAnchor={sessionId ? owner.anchorFor?.(sessionId) : undefined}
       isActive={active}
-      multiPane={multiPane || (tabbed && !owner.viewport.mobile)}
+      multiPane={multiPane || ((tabbed || currentWindowChromeKind() !== null) && !owner.viewport.mobile)}
       {...paneIdentity(owner, sessionId)}
       paneTitle={titleForGridId(owner, gridId)}
       onClose={() => removeGridPane(owner, gridId)}
