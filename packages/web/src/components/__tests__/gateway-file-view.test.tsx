@@ -5,6 +5,7 @@ import { DocView } from '../chat/doc-view'
 import { installGatewayTransport, type GatewayTransport } from '@/lib/gateway-transport'
 import { HIGHLIGHT_LIMIT_BYTES, HIGHLIGHT_LIMIT_LINES, TEXT_LIMIT_BYTES } from '@/lib/gateway-file-kind'
 import { NATIVE_MAX_RESPONSE_BYTES } from '@/platform/native-bridge'
+import { probeGatewayFile } from '@/lib/gateway-file-probe'
 
 vi.mock('@/routes/providers', () => ({ useTheme: () => ({ theme: 'light' }) }))
 vi.mock('@/components/markdown-view', () => ({
@@ -357,11 +358,32 @@ describe('the viewer in the native shell, where a read of the body cannot be cut
     expect(ranges).toEqual([`bytes=0-${TEXT_LIMIT_BYTES}`])
   })
 
-  it('holds a small file for Save with one GET after the HEAD', async () => {
-    gateway(() => head('application/pdf', { 'content-length': '5' }), () => served('hello', 'application/pdf'))
-    render(<GatewayFileView file={file('a.pdf')} />)
+  it('holds a small file for Save with one GET after the HEAD, where a share sheet can save it', async () => {
+    vi.stubGlobal('navigator', { ...navigator, canShare: () => true, share: async () => {} })
+    try {
+      gateway(() => head('application/pdf', { 'content-length': '5' }), () => served('hello', 'application/pdf'))
+      render(<GatewayFileView file={file('a.pdf')} />)
+      await screen.findByTestId('gateway-file-card')
+      expect(calls).toEqual(['HEAD /api/files/f1', 'GET /api/files/f1'])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('reads nothing of a file it cannot save: with no share sheet a small PDF is one HEAD and a card', async () => {
+    gateway(() => head('application/pdf', { 'content-length': '193' }), () => { throw new Error('the body must not be read') })
+    render(<GatewayFileView file={file('spec.pdf')} />)
+    const card = await screen.findByTestId('gateway-file-card')
+    expect(card.textContent).toContain('spec.pdf')
+    expect(calls).toEqual(['HEAD /api/files/f1'])
+  })
+
+  it('makes a card of a video past the bridge limit: the bridge would refuse its body, so Play could never load it', async () => {
+    gateway(() => head('video/webm', { 'content-length': String(NATIVE_MAX_RESPONSE_BYTES + 1) }), () => { throw new Error('the body must not be read') })
+    render(<GatewayFileView file={file('huge.webm')} />)
     await screen.findByTestId('gateway-file-card')
-    expect(calls).toEqual(['HEAD /api/files/f1', 'GET /api/files/f1'])
+    expect(screen.queryByLabelText('Play huge.webm')).toBeNull()
+    expect(calls).toEqual(['HEAD /api/files/f1'])
   })
 
   it('takes the name the gateway served on a HEAD', async () => {
@@ -462,6 +484,22 @@ describe('the viewer in the native shell, where a read of the body cannot be cut
     render(<GatewayFileView file={file('a.txt', 'f5')} />)
     expect((await screen.findByTestId('highlighted')).textContent).toBe('hello')
     expect(ranges).toEqual(['bytes=0-0', `bytes=0-${TEXT_LIMIT_BYTES}`])
+  })
+
+  it('in an installed app with no share sheet, drops a file\'s body once its headers are in rather than holding it for a Save', async () => {
+    delete (window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__
+    const matchMedia = window.matchMedia
+    window.matchMedia = ((query: string) => ({ matches: query === '(display-mode: standalone)', media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
+    try {
+      let cancelled = false
+      respond = () => new Response(new ReadableStream({ cancel() { cancelled = true } }), { status: 200, headers: { 'content-type': 'application/octet-stream', 'content-length': String(40 * MB) } })
+      const probe = await probeGatewayFile(file('huge.bin'), new AbortController().signal)
+      expect(probe).toMatchObject({ status: 'ready', kind: 'file', size: 40 * MB })
+      expect((probe as { bytes?: Blob }).bytes).toBeUndefined()
+      expect(cancelled).toBe(true)
+    } finally {
+      window.matchMedia = matchMedia
+    }
   })
 
   it('in a browser never sends a HEAD: it reads the body and drops it for media', async () => {

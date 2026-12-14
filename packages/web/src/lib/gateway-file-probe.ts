@@ -1,6 +1,7 @@
 import { authFetch } from "@/lib/auth"
 import { cleanFileName, type GatewayFileRef } from "@/lib/gateway-file"
 import { gatewayFileKind, TEXT_LIMIT_BYTES, type GatewayFileKind } from "@/lib/gateway-file-kind"
+import { canSaveFiles } from "@/lib/save-gateway-file"
 import { NATIVE_MAX_RESPONSE_BYTES, nativeBridge } from "@/platform/native-bridge"
 
 /** A file's bytes past this are not held in memory for a Save: the save fetches them when asked. */
@@ -52,12 +53,17 @@ function isMedia(kind: GatewayFileKind): boolean {
   return kind === "image" || kind === "video" || kind === "audio"
 }
 
-function settledByHeaders(kind: GatewayFileKind, size: number | null): boolean {
-  if (isMedia(kind)) return true
-  return kind === "file" && size !== null && size > holdLimit()
+/** Whether a file card's bytes are worth reading: only to hold them for a Save, so not where nothing can save them. */
+function holds(size: number | null): boolean {
+  return size !== null && size <= holdLimit() && canSaveFiles()
 }
 
-/** What the headers alone settle: media is left to its own element, an oversized file is never held. Null: read the body. */
+function settledByHeaders(kind: GatewayFileKind, size: number | null): boolean {
+  if (isMedia(kind)) return true
+  return kind === "file" && (size === null ? !canSaveFiles() : !holds(size))
+}
+
+/** What the headers alone settle: media is left to its own element, a file is not held when it is too big or nothing can save it. Null: read the body. */
 function kindFromHeaders(res: Response, name: string, mime: string, size: number | null): Ready | null {
   const kind = kindFor(mime, name, size)
   if (!settledByHeaders(kind, size)) return null
@@ -91,13 +97,19 @@ async function stillThere(file: GatewayFileRef, signal: AbortSignal): Promise<bo
 
 const unreadable = (res: Response): GatewayFileProbe => failure(res.status === 404 ? "This file no longer exists." : "Can't open this file.")
 
+/** Media the bridge can carry is left to its element; past the bridge limit its element could never load it, so it is a card. */
+function playableThroughBridge(kind: GatewayFileKind, size: number | null): GatewayFileKind {
+  return size !== null && size > NATIVE_MAX_RESPONSE_BYTES ? "file" : kind
+}
+
 /**
  * The native shell's probe. Its transport reads a whole response into memory before returning it, so a GET cannot be
  * cut short once the headers are in: every picture opened would be fetched here and again by its element, and a file
  * past the bridge's limit would fail outright instead of being offered for Save. So a HEAD comes first, and no
  * answer to it ever leads to an unbounded body read: media is left to its element (by its type, or by its name when
  * the HEAD told nothing), text is read with a range for no more than the limit, a file whose declared size is held
- * is read once, and everything else is a card.
+ * is read once when something here can save it, and everything else is a card. Media past the bridge limit is a card
+ * too: the bridge refuses a body that size, so its element could never load it.
  */
 async function probeNative(file: GatewayFileRef, signal: AbortSignal): Promise<GatewayFileProbe> {
   const head = await headOf(file, signal)
@@ -105,10 +117,10 @@ async function probeNative(file: GatewayFileRef, signal: AbortSignal): Promise<G
   const known = head ?? { mime: "", size: null, served: null }
   const { mime, size, served } = known
   const kind = kindFor(mime, served ?? file.name, size)
-  if (isMedia(kind)) return named({ status: "ready", kind, mime, size }, served)
+  if (isMedia(kind)) return named({ status: "ready", kind: playableThroughBridge(kind, size), mime, size }, served)
   if (isTextKind(kind)) return readText(file, signal, kind, mime, served)
-  // A file whose declared size is held is read once for Save; one of no declared size, or too big to hold, is not read at all.
-  if (size === null || size > holdLimit()) return named({ status: "ready", kind: "file", mime, size }, served)
+  // A file is read once only to hold it for a Save: not when its size is unknown or too big, nor when nothing here saves.
+  if (!holds(size)) return named({ status: "ready", kind: "file", mime, size }, served)
   const res = await authFetch(file.url, { signal })
   return res.ok ? named(await readBody(res, mime, "file"), served) : unreadable(res)
 }
