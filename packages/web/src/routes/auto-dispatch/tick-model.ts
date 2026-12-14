@@ -13,10 +13,10 @@ import type { TickEntry, TickRecord } from "@/lib/api-auto-dispatch"
  * the summary sentence already says them.
  */
 
-export type DecisionGroup = "started" | "stuck" | "unclear" | "refused" | "gated" | "ready" | "other"
+export type DecisionGroup = "started" | "stuck" | "unclear" | "refused" | "gated" | "ready" | "undecided" | "other"
 
 /** Display order: what the walk did, then what needs a person, then the rest. */
-export const DECISION_GROUPS: readonly DecisionGroup[] = ["started", "stuck", "unclear", "refused", "gated", "ready", "other"]
+export const DECISION_GROUPS: readonly DecisionGroup[] = ["started", "stuck", "unclear", "refused", "gated", "ready", "undecided", "other"]
 
 export const GROUP_LABEL: Record<DecisionGroup, string> = {
   started: "Started",
@@ -25,10 +25,13 @@ export const GROUP_LABEL: Record<DecisionGroup, string> = {
   refused: "Refused",
   gated: "Gated",
   ready: "Ready",
+  undecided: "Not decided",
   other: "Other",
 }
 
-/** The groups that need a person to act: the walk cannot move them itself. */
+/** The groups that need a person to act: the walk cannot move them itself.
+ *  `undecided` is not one: it is a Todo the walk never got to (a failed or cut-short
+ *  turn records one for every open Todo), which says nothing about the Todo. */
 export const NEEDS_A_PERSON: ReadonlySet<DecisionGroup> = new Set(["stuck", "unclear"])
 
 export interface Decision extends TickEntry {
@@ -39,7 +42,7 @@ export interface Decision extends TickEntry {
 const GROUP_OF_KIND: Partial<Record<string, DecisionGroup>> = {
   stuck: "stuck",
   unclear: "unclear",
-  undecided: "unclear",
+  undecided: "undecided",
   refused: "refused",
   gated: "gated",
   park: "gated",
@@ -83,6 +86,14 @@ export function tickHeadline(tick: TickRecord | undefined): { started: Decision[
     started: unique(decisions.filter((decision) => decision.group === "started")),
     needsPerson: unique(decisions.filter((decision) => NEEDS_A_PERSON.has(decision.group))),
   }
+}
+
+/** The newest tick that actually walked the board, which is what the overview's
+ *  "Started" and "Needs a person" describe: one that ran to the end, or one that
+ *  decided something before it stopped. A skipped tick (busy) or a turn that
+ *  failed before deciding anything says nothing about the board. */
+export function lastWalkedTick(ticks: readonly TickRecord[]): TickRecord | undefined {
+  return ticks.find((tick) => tick.outcome === "ok" || tick.entries.some((entry) => entry.workItemId && entry.kind !== "undecided"))
 }
 
 /** The tick outcome as the run glyph reads it. */

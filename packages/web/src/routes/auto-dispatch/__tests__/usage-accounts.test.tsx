@@ -114,5 +114,7 @@ describe("the usage card's account switcher", () => {
     await waitFor(() => expect(capacity.textContent).toContain("5h 15% used"))
     fireEvent.click(within(await screen.findByRole("radiogroup", { name: "Claude account" })).getByRole("radio", { name: ".claude-friend" }))
     await waitFor(() => expect(screen.getByTestId("walk-capacity").textContent).toContain("5h 72% used"))
+    // With several accounts the overview names the one it is showing.
+    expect(screen.getByTestId("walk-capacity").textContent).toContain(".claude-friend:")
   })
 })

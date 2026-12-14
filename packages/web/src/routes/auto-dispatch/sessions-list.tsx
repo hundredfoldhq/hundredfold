@@ -27,7 +27,7 @@ function SessionRow({ session, now }: { session: StartedSession; now: number }) 
     <li className="border-t border-[var(--separator)] first:border-t-0" data-testid="session-row">
       <Link
         to={`/chat/${session.id}`}
-        className="focus-outline flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 outline-none transition-colors duration-150 ease-[var(--ease-smooth)] hover:bg-surface-tertiary focus-visible:bg-surface-tertiary"
+        className="focus-outline flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 outline-none transition-colors duration-150 ease-[var(--ease-smooth)] hover:bg-surface-tertiary focus-visible:bg-surface-tertiary focus-visible:outline-offset-[-2px]!"
       >
         <span className="flex min-w-0 flex-1 basis-60 flex-col">
           <span className="truncate text-[length:var(--text-footnote)] text-[var(--text-primary)]">{session.title ?? session.id}</span>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { TickRecord } from "@/lib/api-auto-dispatch"
 import { capacityGlance } from "../usage-projection"
-import { countGroups, decisionsOf, groupOf, tickGlyph, tickHeadline } from "../tick-model"
+import { countGroups, decisionsOf, groupOf, lastWalkedTick, tickGlyph, tickHeadline } from "../tick-model"
 
 const tick = (entries: TickRecord["entries"]): TickRecord => ({ at: "2026-12-01T10:00:00.000Z", trigger: "schedule", outcome: "ok", summary: "", entries })
 
@@ -11,7 +11,9 @@ describe("tick decisions", () => {
     expect(groupOf({ kind: "dispatch", reason: "" })).toBe("other")
     expect(groupOf({ kind: "release", reason: "", outcome: "moved to backlog" })).toBe("ready")
     expect(groupOf({ kind: "park", reason: "", outcome: "parked until Monday" })).toBe("gated")
-    expect(groupOf({ kind: "undecided", reason: "" })).toBe("unclear")
+    // A Todo the walk never got to is not one it found unclear.
+    expect(groupOf({ kind: "undecided", reason: "" })).toBe("undecided")
+    expect(groupOf({ kind: "unclear", reason: "" })).toBe("unclear")
     expect(groupOf({ kind: "refused", reason: "" })).toBe("refused")
     expect(groupOf({ kind: "error", reason: "" })).toBe("other")
   })
@@ -39,6 +41,27 @@ describe("tick decisions", () => {
     expect(started.map((decision) => decision.workItemId)).toEqual(["A-4"])
     expect(needsPerson.map((decision) => decision.workItemId)).toEqual(["A-2", "A-5"])
     expect(tickHeadline(undefined)).toEqual({ started: [], needsPerson: [] })
+  })
+
+  it("does not count a Todo the walk never decided as needing a person", () => {
+    const { needsPerson } = tickHeadline(tick([
+      { kind: "undecided", workItemId: "A-1", reason: "no decision was made on it this tick" },
+      { kind: "unclear", workItemId: "A-2", reason: "" },
+    ]))
+    expect(needsPerson.map((decision) => decision.workItemId)).toEqual(["A-2"])
+  })
+
+  it("finds the newest tick that walked the board, past skipped and failed ones", () => {
+    const walked = tick([{ kind: "stuck", workItemId: "A-2", reason: "" }])
+    const busy: TickRecord = { ...tick([]), outcome: "busy" }
+    const failedBlind: TickRecord = { ...tick([{ kind: "undecided", workItemId: "A-1", reason: "" }, { kind: "error", reason: "turn failed" }]), outcome: "failed" }
+    const failedPartway: TickRecord = { ...tick([{ kind: "dispatch", workItemId: "A-3", reason: "", outcome: "started the Todo Dispatcher" }, { kind: "undecided", workItemId: "A-1", reason: "" }]), outcome: "failed" }
+    expect(lastWalkedTick([busy, failedBlind, walked])).toBe(walked)
+    expect(lastWalkedTick([failedPartway, walked])).toBe(failedPartway)
+    expect(lastWalkedTick([busy])).toBeUndefined()
+    // A tick that ran to the end walked the board even when it decided nothing.
+    const quiet: TickRecord = { ...tick([{ kind: "nothing", reason: "no open Todos" }]) }
+    expect(lastWalkedTick([quiet, walked])).toBe(quiet)
   })
 
   it("reads the tick outcome as a run glyph", () => {

@@ -62,6 +62,7 @@ function Body({ live, usage }: { live: PolledReadState<AutoDispatchLive>; usage:
         ticks={data.ticks}
         sessions={data.sessions}
         glance={capacityGlance(usage.data ?? [], live.now)}
+        capacityAccount={switcher?.accounts.find((option) => option.account === switcher.account)?.label}
         now={live.now}
         onShowCapacity={showCapacity}
       />

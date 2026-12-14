@@ -121,6 +121,36 @@ describe("the Auto-Dispatch page", () => {
     expect(within(person).getAllByRole("link").map((link) => link.textContent)).toEqual(["ABC-12", "ABC-15"])
   })
 
+  it("takes Started and Needs a person from the newest tick that walked the board, not a failed one", async () => {
+    // A turn that failed records "undecided" for every open Todo: the walk never looked at them.
+    const failed: TickRecord = {
+      at: ago(1), trigger: "schedule", outcome: "failed", summary: "the model turn failed: timed out", sessionId: "walk-3",
+      entries: [
+        ...["ABC-20", "ABC-21", "ABC-22"].map((id) => ({ kind: "undecided", workItemId: id, reason: "no decision was made on it this tick", outcome: "left as it was" })),
+        { kind: "hold", reason: "nothing was started", outcome: "nothing was started" },
+        { kind: "error", reason: "timed out" },
+      ],
+    }
+    reads.getBoardWalkTicks.mockResolvedValue([failed, busyTick])
+    render(<MemoryRouter><AutoDispatchPage /></MemoryRouter>)
+    const person = await screen.findByTestId("walk-needs-person")
+    expect(within(person).getAllByRole("link").map((link) => link.textContent)).toEqual(["ABC-12", "ABC-15"])
+    expect(within(screen.getByTestId("walk-started")).getByRole("link", { name: "ABC-11" })).toBeTruthy()
+    // Last run is still the newest tick, and its row says what it did not decide.
+    expect(within(screen.getByTestId("walk-last-run")).getByRole("img", { name: "Failed" })).toBeTruthy()
+    const row = screen.getAllByTestId("tick-row")[0]
+    expect(within(row).getByTestId("tick-counts").textContent).toBe("3 not decided")
+  })
+
+  it("looks past a skipped tick for what the walk started and left for a person", async () => {
+    const skipped: TickRecord = { at: ago(1), trigger: "schedule", outcome: "busy", summary: "the previous tick is still running; this one was skipped", entries: [] }
+    reads.getBoardWalkTicks.mockResolvedValue([skipped, busyTick])
+    render(<MemoryRouter><AutoDispatchPage /></MemoryRouter>)
+    const person = await screen.findByTestId("walk-needs-person")
+    expect(within(person).getAllByRole("link").map((link) => link.textContent)).toEqual(["ABC-12", "ABC-15"])
+    expect(within(screen.getByTestId("walk-started")).getByRole("link", { name: "ABC-11" })).toBeTruthy()
+  })
+
   it("shows one compact row per tick with counts, and the detail only when opened", async () => {
     reads.getBoardWalkTicks.mockResolvedValue([busyTick, tick])
     render(<MemoryRouter><AutoDispatchPage /></MemoryRouter>)

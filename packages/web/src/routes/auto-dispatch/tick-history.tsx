@@ -38,6 +38,7 @@ const GROUP_VARIANT: Record<DecisionGroup, "success" | "warning" | "default"> = 
   refused: "default",
   gated: "default",
   ready: "default",
+  undecided: "default",
   other: "default",
 }
 
@@ -157,7 +158,7 @@ function TickRow({ tick, now }: { tick: TickRecord; now: number }) {
         aria-expanded={open}
         aria-controls={open ? detailId : undefined}
         onClick={() => setOpen((was) => !was)}
-        className="focus-outline grid min-h-[52px] w-full grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1 px-4 py-2 text-left outline-none transition-colors duration-150 ease-[var(--ease-smooth)] hover:bg-surface-tertiary focus-visible:bg-surface-tertiary sm:grid-cols-[auto_minmax(9rem,auto)_1fr_auto_auto]"
+        className="focus-outline grid min-h-[52px] w-full grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1 px-4 py-2 text-left outline-none transition-colors duration-150 ease-[var(--ease-smooth)] hover:bg-surface-tertiary focus-visible:bg-surface-tertiary focus-visible:outline-offset-[-2px]! sm:grid-cols-[auto_minmax(9rem,auto)_1fr_auto_auto]"
       >
         <RunGlyph outcome={tickGlyph(tick.outcome)} size={24} label={OUTCOME_LABEL[tick.outcome]} />
         <span className="flex min-w-0 flex-col">
@@ -207,7 +208,7 @@ export function TickHistory({ ticks, now, unread = false }: { ticks: TickRecord[
           <button
             type="button"
             onClick={() => setLimit(ticks.length)}
-            className="focus-outline min-h-[44px] w-full border-t border-[var(--separator)] px-4 text-left text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--accent-soft-foreground)] outline-none hover:bg-surface-tertiary"
+            className="focus-outline min-h-[44px] w-full border-t border-[var(--separator)] px-4 text-left text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--accent-soft-foreground)] outline-none hover:bg-surface-tertiary focus-visible:outline-offset-[-2px]!"
           >
             Show {ticks.length - shown.length} older {ticks.length - shown.length === 1 ? "tick" : "ticks"}
           </button>

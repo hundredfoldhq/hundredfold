@@ -8,7 +8,7 @@ import type { BoardWalkStatus, StartedSession, TickRecord } from "@/lib/api-auto
 import { RunGlyph } from "../cron/shared"
 import { agoLabel, shortClock } from "./format"
 import { LINK_CLASS, SURFACE, SectionHeading, TodoLink } from "./parts"
-import { OUTCOME_LABEL, tickGlyph, tickHeadline } from "./tick-model"
+import { OUTCOME_LABEL, lastWalkedTick, tickGlyph, tickHeadline } from "./tick-model"
 import type { WindowGlance } from "./usage-projection"
 
 /**
@@ -101,10 +101,11 @@ function NextRun({ status, now }: { status: BoardWalkStatus; now: number }) {
   )
 }
 
-function Capacity({ glance, onShow }: { glance: WindowGlance[]; onShow: () => void }) {
+function Capacity({ glance, account, onShow }: { glance: WindowGlance[]; account?: string; onShow: () => void }) {
   const known = glance.filter((window) => window.usedPercent !== null)
   return (
     <>
+      {account && <span className="text-[var(--text-secondary)]">{account}:</span>}
       {known.length === 0 ? <Quiet>No reading yet</Quiet> : known.map((window) => (
         <span key={window.name} className="tabular-nums">
           {window.name} <span className="font-[var(--weight-semibold)]">{Math.round(window.usedPercent!)}%</span> used
@@ -152,14 +153,20 @@ interface OverviewProps {
   ticks: TickRecord[]
   sessions: StartedSession[]
   glance: WindowGlance[]
+  /** With several Claude accounts, the one the capacity line is for (the usage card's pick). */
+  capacityAccount?: string
   now: number
   onShowCapacity: () => void
 }
 
 /** The rows, for a walk whose status was read. */
-function WalkRows({ status, ticks, sessions, glance, now, onShowCapacity }: OverviewProps & { status: BoardWalkStatus }) {
+function WalkRows({ status, ticks, sessions, glance, capacityAccount, now, onShowCapacity }: OverviewProps & { status: BoardWalkStatus }) {
   const last = ticks[0] ?? status.lastTick
-  const { started, needsPerson } = tickHeadline(last)
+  // What the walk started and left for a person comes from the newest tick that
+  // walked the board; a skipped or failed tick on top of it says nothing of either.
+  const walked = lastWalkedTick(ticks.length > 0 ? ticks : status.lastTick ? [status.lastTick] : [])
+  const { started, needsPerson } = tickHeadline(walked)
+  const startedEmpty = walked ? (walked === last ? "Nothing last tick" : "Nothing at the last full tick") : "Nothing yet"
   const weekStarts = sessions.filter((session) => session.startedBy === "board-walk-dispatch").length
   const off = Object.entries(status.settings.actions).filter(([, on]) => !on).map(([name]) => name)
   return (
@@ -167,13 +174,13 @@ function WalkRows({ status, ticks, sessions, glance, now, onShowCapacity }: Over
       <Row label="Last run" testId="walk-last-run"><LastRun tick={last} now={now} /></Row>
       <Row label="Next run" testId="walk-next-run"><NextRun status={status} now={now} /></Row>
       <Row label="Started" testId="walk-started">
-        <TodoIds ids={started.map((decision) => decision.workItemId)} empty={last ? "Nothing last tick" : "Nothing yet"} />
+        <TodoIds ids={started.map((decision) => decision.workItemId)} empty={startedEmpty} />
         <Quiet>· {weekStarts} this week</Quiet>
       </Row>
       <Row label="Needs a person" testId="walk-needs-person">
         <TodoIds ids={needsPerson.map((decision) => decision.workItemId)} empty="Nothing" />
       </Row>
-      <Row label="Capacity" testId="walk-capacity"><Capacity glance={glance} onShow={onShowCapacity} /></Row>
+      <Row label="Capacity" testId="walk-capacity"><Capacity glance={glance} account={capacityAccount} onShow={onShowCapacity} /></Row>
       <Row label="Schedule" testId="walk-schedule"><Schedule status={status} state={walkState(status)} /></Row>
       <Row label="Runs as">
         <span>{status.settings.employee}</span>
