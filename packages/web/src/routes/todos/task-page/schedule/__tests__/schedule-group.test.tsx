@@ -31,13 +31,16 @@ const detail = { workItem: { id: "TSK-1", version: 3, dueAt: null } } as unknown
 
 function renderGroup(caps: TodoCapabilities = OPERATOR_CAPABILITIES) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  const group = (shown: WorkItemDetailWire) => (
     <QueryClientProvider client={queryClient}>
       <TodoCapabilitiesProvider value={caps}>
-        <ScheduleGroup detail={detail}><div data-testid="dates">dates</div></ScheduleGroup>
+        <ScheduleGroup detail={shown}><div data-testid="dates">dates</div></ScheduleGroup>
       </TodoCapabilitiesProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   )
+  const { rerender } = render(group(detail))
+  /** The page reads the Todo again at the version a write left it. */
+  return { readTodoAt: (version: number) => rerender(group({ workItem: { ...detail.workItem, version } } as WorkItemDetailWire)) }
 }
 
 beforeEach(() => {
@@ -71,11 +74,12 @@ describe("the rail's Schedule group", () => {
       getTodoSchedule.mockResolvedValue(written)
       return written
     })
-    renderGroup()
+    const page = renderGroup()
     fireEvent.click(await screen.findByTestId("rail-add-to-calendar"))
     await waitFor(() => expect(patchTodoSchedule).toHaveBeenCalledWith("TSK-1", {
       autoSchedule: true, expectedVersion: 3,
     }))
+    page.readTodoAt(4)
     await waitFor(() => expect(screen.getByTestId("rail-schedule-estimate").textContent).toContain("~30mDefault"))
     expect(screen.queryByTestId("rail-add-to-calendar")).toBeNull()
   })
