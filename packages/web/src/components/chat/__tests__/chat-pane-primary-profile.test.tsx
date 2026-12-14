@@ -1,6 +1,6 @@
 import '@/test/preload-menus'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type React from 'react'
 import type { EnginesResponse } from '@/lib/api'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -102,6 +102,8 @@ beforeEach(() => {
   }
 })
 
+const engines = () => within(screen.getByRole('group', { name: 'Engines' }))
+
 function renderExisting(session: Record<string, unknown>) {
   liveSessionState = { ...liveSessionState, session: { id: 's1', status: 'idle', engine: 'claude', model: 'opus', ...session } }
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -113,9 +115,9 @@ function renderExisting(session: Record<string, unknown>) {
 }
 const chipLabel = () => screen.getByRole('button', { name: /model and effort/i }).getAttribute('aria-label')
 async function pickRow(name: RegExp) {
-  fireEvent.keyDown(await screen.findByRole('button', { name: /model and effort/i }), { key: 'Enter' })
-  fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
-  fireEvent.click(await screen.findByRole('menuitem', { name }))
+  fireEvent.click(await screen.findByRole('button', { name: /model and effort/i }))
+  fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
+  fireEvent.click(await engines().findByRole('button', { name }))
 }
 
 function renderPane() {
@@ -161,9 +163,9 @@ describe('the new-chat pane and the Claude profile', () => {
   it('sends the bare engine once a remote employee is picked, and keeps the remembered profile for later', async () => {
     renderPane()
     // A deliberate pick in the selector marks the composer as hand-edited, so the employee does not reset it.
-    fireEvent.keyDown(await screen.findByRole('button', { name: /model and effort/i }), { key: 'Enter' })
-    fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: /claude · work/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /model and effort/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
+    fireEvent.click(await engines().findByRole('button', { name: /claude · work/i }))
     expect(remembered().profile).toBe('work')
 
     fireEvent.click(screen.getByRole('button', { name: 'pick remote employee' }))
@@ -220,17 +222,17 @@ describe('an existing chat and the Claude profile', () => {
     renderExisting({ claudeProfile: null })
     await pickRow(/claude · work/i)
     await waitFor(() => expect(chipLabel()).toContain('Claude · Own login'))
-    if (!screen.queryByText(/Cannot switch/)) fireEvent.keyDown(screen.getByRole('button', { name: /model and effort/i }), { key: 'Enter' })
+    if (!screen.queryByText(/Cannot switch/)) fireEvent.click(screen.getByRole('button', { name: /model and effort/i }))
     expect(await screen.findByText(/Cannot switch engine or profile while a turn is running/)).toBeTruthy()
   })
 
   it('offers the rows from the session\'s own employee, whatever employee the new-chat picker holds', async () => {
     // The pane's own session belongs to a remote employee: no rows, even though nothing is picked.
     const remote = renderExisting({ employee: 'remote-lead' })
-    fireEvent.keyDown(await screen.findByRole('button', { name: /model and effort/i }), { key: 'Enter' })
-    fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
-    expect(await screen.findByRole('menuitem', { name: /^claude$/i })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: /claude ·/i })).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: /model and effort/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
+    expect(await engines().findByRole('button', { name: /^claude$/i })).toBeTruthy()
+    expect(engines().queryByRole('button', { name: /claude ·/i })).toBeNull()
     remote.unmount()
     renderExisting({ employee: 'local-lead' })
     await pickRow(/claude · work/i)
@@ -244,9 +246,9 @@ describe('an existing chat and the Claude profile', () => {
     expect(apiMocks.updateSession.mock.calls[0][1]).not.toHaveProperty('profile')
     await screen.findByRole('button', { name: /model and effort/i })
     // The menu may still be open on the main panel after the pick; reach the engine panel either way.
-    if (!screen.queryByRole('menuitem', { name: /switch engine/i })) fireEvent.keyDown(screen.getByRole('button', { name: /model and effort/i }), { key: 'Enter' })
-    fireEvent.click(await screen.findByRole('menuitem', { name: /switch engine/i }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: /^claude · own login$/i }))
+    if (!screen.queryByRole('button', { name: /switch engine/i })) fireEvent.click(screen.getByRole('button', { name: /model and effort/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
+    fireEvent.click(await engines().findByRole('button', { name: /^claude · own login$/i }))
     await waitFor(() => expect(apiMocks.updateSession).toHaveBeenCalledTimes(2))
     expect(apiMocks.updateSession.mock.calls[1][1]).toMatchObject({ engine: 'claude', profile: null })
   })
@@ -276,7 +278,7 @@ describe('an existing chat and the Claude profile', () => {
 
   it('never sends the unknown label as a profile', async () => {
     renderExisting({ claudeProfile: { name: null, key: 'k' } })
-    fireEvent.keyDown(await screen.findByRole('button', { name: /model and effort/i }), { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('button', { name: /model and effort/i }))
     fireEvent.click((await screen.findAllByText('Opus')).at(-1)!)
     await waitFor(() => expect(apiMocks.updateSession).toHaveBeenCalled())
     expect(apiMocks.updateSession.mock.calls[0][1]).not.toHaveProperty('profile')
