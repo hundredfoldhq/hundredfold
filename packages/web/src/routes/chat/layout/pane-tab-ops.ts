@@ -4,7 +4,9 @@ import { fileTabTitle, parseFileTabId } from './file-tab'
 import { parseSubagentTabId, subagentTabTitle } from './subagent-tab'
 import { parseViewTabId, viewTabTitle } from './view-tab'
 import { isNewChatTabId, isTodosTabId, parseTodoBoardTabId, parseTodoTabId, TODOS_TAB_TITLE } from './tab-kind'
-import { isAppTabId, tabTitle } from '@/components/shell/tabs/registry'
+import { isAppTabId, tabIcon, tabTitle, type TabIconName } from '@/components/shell/tabs/registry'
+import { displayOrder, groupStripTabs, runsOf, storedSlot, todoOfTab, type StripEntry } from './tab-groups'
+import type { TabStatus } from './tab-status'
 
 /** What the strip shows for one session; supplied by whoever knows the session list. */
 export interface PaneTabSession {
@@ -14,14 +16,31 @@ export interface PaneTabSession {
   /** The employee's display name, where the roster has it. */
   employeeName?: string
   status?: PaneTabItem['status']
+  /** Running, waiting or failed, queued and unread (tab-status.ts). */
+  state?: TabStatus
+  /** The Todo the session is linked to, which groups its tab with the Todo's (tab-groups.ts). */
+  todoId?: string | null
+}
+
+/**
+ * A strip item as the layout hands it over: the strip's own item, plus what the tabs polish draws (its
+ * glyph, its state, and the Todo run it is drawn in). The strip draws these fields as it learns them.
+ */
+export interface PaneTabView extends PaneTabItem {
+  icon?: TabIconName
+  state?: TabStatus
+  /** The Todo whose run this tab is drawn in. */
+  group?: string
+  /** The Todo's own tab, which heads its run. */
+  groupHead?: boolean
 }
 
 export type PaneTabSessionLookup = (sessionId: string) => PaneTabSession | undefined
 
 /** A chat's tab: its title, else its employee's name, else "Chat"; the tooltip adds the employee. */
-function chatTabItem(sessionId: string, session: PaneTabSession | undefined, preview: boolean): PaneTabItem {
+function chatTabItem(sessionId: string, session: PaneTabSession | undefined, preview: boolean): PaneTabView {
   const title = session?.title || session?.employeeName || 'Chat'
-  return { id: sessionId, employee: session?.employee, status: session?.status, title, tooltip: chatTooltip(title, session?.employeeName), preview: preview || undefined }
+  return { id: sessionId, employee: session?.employee, status: session?.status, state: session?.state, title, tooltip: chatTooltip(title, session?.employeeName), preview: preview || undefined }
 }
 
 /** "<title> — <employee>", or nothing to add when the title already is the employee's name. */
@@ -29,13 +48,28 @@ function chatTooltip(title: string, employeeName: string | undefined): string | 
   return employeeName && employeeName !== title ? `${title} — ${employeeName}` : undefined
 }
 
-/** A group's tab list as strip items; the pinned ones are marked, and none of them can be closed. A
- * session the lookup does not know yet still gets a tab. */
-export function paneTabItems(group: LayoutGroup, lookup: PaneTabSessionLookup, pinned: readonly string[] = []): PaneTabItem[] {
-  return paneTabItemsOf(group, lookup).map((item) => (pinned.includes(item.id) ? { ...item, pinned: true, closable: false } : item))
+/** A group's tabs as the strip draws them (tab-groups.ts): app tabs, pinned tabs, then the rest with each Todo's tabs together. */
+export function stripEntries(group: LayoutGroup, lookup: PaneTabSessionLookup, pinned: readonly string[] = [], tabState: Readonly<Record<string, unknown>> = {}): StripEntry[] {
+  const inputs = { sessionTodo: (id: string) => lookup(id)?.todoId ?? null, tabState }
+  return groupStripTabs(group.tabs, pinned, (id) => todoOfTab(id, inputs))
 }
 
-function paneTabItemsOf(group: LayoutGroup, lookup: PaneTabSessionLookup): PaneTabItem[] {
+/** A group's tab list as strip items, in the order the strip draws them; the pinned ones are marked, and
+ * none of them can be closed. A session the lookup does not know yet still gets a tab. */
+export function paneTabItems(group: LayoutGroup, lookup: PaneTabSessionLookup, pinned: readonly string[] = [], tabState: Readonly<Record<string, unknown>> = {}): PaneTabView[] {
+  const entries = stripEntries(group, lookup, pinned, tabState)
+  const runOf = runsOf(entries)
+  const heads = new Set(entries.flatMap((entry) => (entry.type === 'group' && entry.head ? [entry.head] : [])))
+  const byId = new Map(paneTabItemsOf(group, lookup).map((item) => [item.id, item]))
+  return displayOrder(entries).map((id) => {
+    const item: PaneTabView = { ...byId.get(id)!, icon: tabIcon(id) }
+    const run = runOf(id)
+    if (run) { item.group = run; if (heads.has(id)) item.groupHead = true }
+    return pinned.includes(id) ? { ...item, pinned: true, closable: false } : item
+  })
+}
+
+function paneTabItemsOf(group: LayoutGroup, lookup: PaneTabSessionLookup): PaneTabView[] {
   return group.tabs.map((sessionId) => {
     const file = parseFileTabId(sessionId)
     if (file) return { id: sessionId, kind: 'file', title: fileTabTitle(file.path), filePath: file.path }
@@ -96,10 +130,18 @@ type StripHandlers = Pick<PaneTabStripProps, 'onActivate' | 'onClose' | 'onReord
 
 /**
  * The strip's callbacks for one group. Re-ordering, moving between groups and adding a sidebar chat
- * are all one placement; placing a tab shows it, so the route follows.
+ * are all one placement; placing a tab shows it, so the route follows. `drawn` is the order the strip
+ * drew the tabs in, with each tab's run (paneTabItems): the strip's drop index counts that order, and is
+ * mapped back to the stored one (tab-groups.ts storedSlot).
  */
-export function paneTabHandlers(groupId: string, ops: PaneTabOps): StripHandlers {
-  const place = (sessionId: string, index: number) => {
+export function paneTabHandlers(groupId: string, ops: PaneTabOps, drawn?: readonly Pick<PaneTabView, 'id' | 'group'>[]): StripHandlers {
+  const runOf = new Map((drawn ?? []).map((item) => [item.id, item.group ?? null]))
+  const storedIndex = (sessionId: string, index: number) => {
+    const stored = findGroup(ops.layout, groupId)?.tabs
+    return drawn && stored ? storedSlot(drawn.map((item) => item.id), stored, sessionId, index, (id) => runOf.get(id) ?? null) : index
+  }
+  const place = (sessionId: string, drawnIndex: number) => {
+    const index = storedIndex(sessionId, drawnIndex)
     const after = placeTab(ops.layout, groupId, sessionId, index)
     ops.place(groupId, sessionId, index)
     ops.select(sessionId, after)

@@ -79,7 +79,7 @@ describe('a view tab in the layout', () => {
 
   it('shows in the strip with the view kind and the file name', () => {
     const group = groupOfSession(openDocTab(layout(), 'a', tab), 'a')!
-    expect(paneTabItems(group, () => undefined).find((item) => item.id === tab)).toEqual({ id: tab, kind: 'view', title: 'tool-image.png' })
+    expect(paneTabItems(group, () => undefined).find((item) => item.id === tab)).toEqual({ id: tab, kind: 'view', icon: 'view', title: 'tool-image.png' })
   })
 
   it('closes with the chat it sat beside', () => {

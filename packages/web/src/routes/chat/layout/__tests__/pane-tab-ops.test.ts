@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { paneTabHandlers, paneTabItems, selectTab, tabsOfGroup, type PaneTabOps } from '../pane-tab-ops'
 import { fileTabId } from '../file-tab'
+import { viewTabId } from '../view-tab'
+import { todoTabId } from '../core-tab-ids'
 import { pinTab, unpinTab } from '../pinned-tabs'
 import {
   closeSession, createSplitLayout, findGroup, focusSession, groupOfSession, groupsOf, openDocTab, openInFocusedGroup, keepTab, placeTab, showTab, splitGroup, type SplitLayout,
@@ -143,5 +145,55 @@ describe('paneTabHandlers routing (selectTab, as the provider wires it)', () => 
     paneTabHandlers(target.id, run.ops).onMoveIn(groupOfSession(start, 'a')!.id, report, 1)
     expect(run.route).toHaveBeenCalledWith('b')
     expect(findGroup(run.layout, target.id)).toMatchObject({ tabs: ['b', report], activeTab: report })
+  })
+})
+
+describe('paneTabItems: Todo groups, app glyphs and chat state (U5)', () => {
+  const linked = (id: string) => ({
+    p1: { title: 'Export', state: { activity: 'running' as const, queued: 1, unread: 0 }, todoId: 'PLT-214' },
+    p2: { title: 'Fixture', todoId: 'PLT-214' },
+    q: { title: 'Triage', todoId: null },
+  })[id as 'p1']
+
+  /** One pane holding `tabs` in that order. */
+  function pane(tabs: string[]) {
+    let layout = createSplitLayout([tabs[0]], tabs[0])
+    const groupId = groupsOf(layout)[0].id
+    tabs.slice(1).forEach((tab, index) => { layout = placeTab(layout, groupId, tab, index + 1) })
+    return { layout, group: findGroup(layout, groupId)! }
+  }
+
+  it('draws a Todo\'s tabs together, headed by its Todo tab, each marked with the Todo', () => {
+    const { group } = pane(['p1', 'q', todoTabId('PLT-214'), 'p2'])
+    const items = paneTabItems(group, linked)
+    expect(items.map((item) => item.id)).toEqual([todoTabId('PLT-214'), 'p1', 'p2', 'q'])
+    expect(items.map((item) => item.group ?? null)).toEqual(['PLT-214', 'PLT-214', 'PLT-214', null])
+    expect(items.map((item) => Boolean(item.groupHead))).toEqual([true, false, false, false])
+  })
+
+  it('groups a file opened from the Todo, by the tab state the layout keeps', () => {
+    const picture = viewTabId({ url: '/api/files/shot-1', name: 'shot.png' })
+    const { group } = pane(['p1', 'q', picture])
+    const items = paneTabItems(group, linked, [], { [picture]: { openedFrom: 'PLT-214' } })
+    expect(items.map((item) => item.id)).toEqual(['p1', picture, 'q'])
+    expect(items.find((item) => item.id === picture)?.group).toBe('PLT-214')
+  })
+
+  it('carries a chat\'s state and an app tab\'s glyph', () => {
+    const { group } = pane(['p1', 'app:cron'])
+    const items = paneTabItems(group, linked)
+    expect(items[0]).toMatchObject({ id: 'app:cron', kind: 'app', icon: 'cron', title: 'Cron' })
+    expect(items[1]).toMatchObject({ id: 'p1', icon: 'chat', state: { activity: 'running', queued: 1, unread: 0 } })
+  })
+
+  it('maps a drop on the drawn strip back to the stored order, a run moving as one block', () => {
+    const { layout, group } = pane(['p1', 'q', todoTabId('PLT-214'), 'p2'])
+    const drawn = paneTabItems(group, linked)
+    expect(drawn.map((item) => item.id)).toEqual([todoTabId('PLT-214'), 'p1', 'p2', 'q'])
+    const run = drive(layout)
+    // q dragged to the front of the drawn strip goes before the whole PLT-214 run.
+    paneTabHandlers(group.id, run.ops, drawn).onReorder('q', 0)
+    expect(findGroup(run.layout, group.id)!.tabs).toEqual(['q', 'p1', todoTabId('PLT-214'), 'p2'])
+    expect(paneTabItems(findGroup(run.layout, group.id)!, linked).map((item) => item.id)).toEqual(['q', todoTabId('PLT-214'), 'p1', 'p2'])
   })
 })

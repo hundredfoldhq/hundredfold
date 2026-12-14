@@ -207,3 +207,20 @@ describe('a gateway file opened as a tab', () => {
     expect(groupsOf(result.current.split.layout)).toEqual([])
   })
 })
+
+describe('the layout menu\'s snap', () => {
+  it('splits the focused pane from the layout as shown (the URL\'s chat in front moves right), and keeps it after a reload', () => {
+    const sessions = [{ id: 'a' }, { id: 'b' }]
+    const first = renderHook(() => useSplitWorkingSet('a', sessions))
+    const groupId = groupOfSession(first.result.current.split.layout, 'a')!.id
+    act(() => first.result.current.split.place(groupId, 'b', 1))
+    act(() => first.result.current.split.snap(groupId, 'split-right', 1))
+    const layout = first.result.current.split.layout
+    expect(groupsOf(layout).map((group) => group.tabs)).toEqual([['b'], ['a']])
+    expect(layout.root).toMatchObject({ type: 'split', direction: 'row' })
+    expect(layout.focusedGroupId).toBe(groupOfSession(layout, 'a')!.id)
+    first.unmount()
+    const reloaded = renderHook(() => useSplitWorkingSet('a', sessions))
+    expect(groupsOf(reloaded.result.current.split.layout).map((group) => group.tabs)).toEqual([['b'], ['a']])
+  })
+})

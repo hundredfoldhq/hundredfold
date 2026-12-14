@@ -49,6 +49,7 @@ function harness(start: SplitLayout) {
     unpin: (id) => set(unpinTab(layout, id)),
     show: (id) => set(showTab(layout, id)),
     focusPane: vi.fn(),
+    snap: vi.fn(),
   })
   return { onSelect, controls, bind: (fn: () => void) => { rerender = fn }, get layout() { return layout } }
 }

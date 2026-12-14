@@ -48,6 +48,7 @@ import { capWindowWidth, savedSidebarWidth } from '../sidebar-width-store'
 import { applySplitDrop, type SplitDropContext } from './split-drop'
 import type { SplitDropHit } from './split-geometry'
 import { withOpenedFrom } from './tab-groups'
+import { snapLayout, type SnapId } from './layout-snap'
 
 function viewportCap(): number {
   if (typeof window === 'undefined') return 4
@@ -127,6 +128,8 @@ export interface SplitLayoutControls {
   show: (tabId: string) => void
   /** Focuses the pane holding a tab without changing the tab it shows (a pane with no chat). */
   focusPane: (tabId: string) => void
+  /** Snaps a pane from the layout menu (layout-snap.ts); `columns` is the auto grid's, as for resize. */
+  snap: (groupId: string, snap: SnapId, columns: number) => void
 }
 
 /**
@@ -258,7 +261,10 @@ function useSplitControls(
   const unpin = useCallback((tabId: string) => setLayout((current) => unpinTab(current, tabId)), [setLayout])
   const show = useCallback((tabId: string) => setLayout((current) => showTab(current, tabId)), [setLayout])
   const focusPane = useCallback((tabId: string) => setLayout((current) => focusGroupOfTab(current, tabId)), [setLayout])
-  return useMemo(() => ({ layout, resize, equalize, place, close, closeAll, keep, pin, unpin, show, focusPane }), [close, closeAll, equalize, focusPane, layout, keep, pin, place, resize, show, unpin])
+  const snap = useCallback((groupId: string, kind: SnapId, columns: number) => {
+    setLayout((current) => snapLayout(project(current), groupId, kind, columns))
+  }, [project, setLayout])
+  return useMemo(() => ({ layout, resize, equalize, place, close, closeAll, keep, pin, unpin, show, focusPane, snap }), [close, closeAll, equalize, focusPane, layout, keep, pin, place, resize, show, snap, unpin])
 }
 
 /** A document opened as the layout op leaves it. */

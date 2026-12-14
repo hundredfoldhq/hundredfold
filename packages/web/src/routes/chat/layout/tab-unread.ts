@@ -77,6 +77,13 @@ export function resetTabUnreadForTests(): void {
   listeners.clear()
 }
 
+/** Every chat's unread count, kept current. */
+export function useTabUnreadCounts(): UnreadCounts {
+  return useSyncExternalStore(subscribeStore, read, () => NONE)
+}
+
+const NONE: UnreadCounts = {}
+
 /** One chat's unread count, kept current. */
 export function useTabUnreadCount(sessionId: string): number {
   return useSyncExternalStore(subscribeStore, () => read()[sessionId] ?? 0, () => 0)
@@ -85,17 +92,18 @@ export function useTabUnreadCount(sessionId: string): number {
 type Subscribe = (listener: (frame: GatewayEvent) => void) => () => void
 
 /**
- * Keeps the counts: mounted once where the layout is known, with the gateway's `subscribe`, the chats open
- * as tabs and the ones in front. A chat brought to the front is cleared at once.
+ * Keeps the counts: mounted once where the layout is known, with the gateway's `subscribe` (null where none
+ * is mounted), the chats open as tabs and the ones in front. A chat brought to the front is cleared at once.
  */
-export function useTrackTabUnread(subscribe: Subscribe, openIds: readonly string[], shownIds: readonly string[]): void {
+export function useTrackTabUnread(subscribe: Subscribe | null, openIds: readonly string[], shownIds: readonly string[]): void {
   const sets = useRef({ open: new Set(openIds), shown: new Set(shownIds) })
   sets.current = { open: new Set(openIds), shown: new Set(shownIds) }
   const shownKey = shownIds.join('\n')
   useEffect(() => {
     write(markSeen(read(), new Set(shownKey ? shownKey.split('\n') : [])))
   }, [shownKey])
-  useEffect(() => subscribe(({ event, payload }) => {
+  // With no gateway mounted there are no events to count: the counts stay as stored.
+  useEffect(() => subscribe?.(({ event, payload }) => {
     const sessionId = (payload as { sessionId?: unknown } | undefined)?.sessionId
     write(countUnread(read(), event, sessionId, sets.current.open, sets.current.shown))
   }), [subscribe])

@@ -92,6 +92,12 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/** The gateway, or null where none is mounted (a component drawn on its own): for a caller that can do
+ *  without live events rather than fail. */
+export function useOptionalGateway(): GatewayContextValue | null {
+  return useContext(GatewayContext);
+}
+
 /**
  * Consumer hook. Returns the same shape callers already expect.
  * Does NOT open a WebSocket — that's GatewayProvider's job.

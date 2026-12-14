@@ -97,14 +97,24 @@ export function displayOrder(entries: readonly StripEntry[]): string[] {
 
 /**
  * Where a tab dropped at `displayIndex` of the drawn strip goes in the stored tab list: in front of the tab
- * it was dropped before, or at the end. `displayIndex` counts the drawn strip without the tab itself (a tab
- * of this strip being moved), as the strip's own reorder index does, and the result counts the stored list
- * the same way, as placeTab takes it.
+ * it was dropped before, or at the end. A run is one block to a tab not in it: dropped anywhere in front of
+ * or inside a run, it goes in front of the run's first stored tab, since a run stands where that tab does.
+ * `displayIndex` counts the drawn strip without the tab itself (a tab of this strip being moved), as the
+ * strip's own reorder index does, and the result counts the stored list the same way, as placeTab takes it.
  */
-export function storedSlot(display: readonly string[], stored: readonly string[], tabId: string, displayIndex: number): number {
+export function storedSlot(display: readonly string[], stored: readonly string[], tabId: string, displayIndex: number, groupOf: (tabId: string) => string | null = () => null): number {
   const drawn = display.filter((id) => id !== tabId)
   const kept = stored.filter((id) => id !== tabId)
   const before = drawn[displayIndex]
-  const index = before === undefined ? -1 : kept.indexOf(before)
-  return index < 0 ? kept.length : index
+  if (before === undefined) return kept.length
+  const run = groupOf(before)
+  const block = run && run !== groupOf(tabId) ? kept.filter((id) => groupOf(id) === run) : [before]
+  const index = Math.min(...block.map((id) => kept.indexOf(id)).filter((at) => at >= 0))
+  return Number.isFinite(index) ? index : kept.length
+}
+
+/** Which run each drawn tab is in, by tab id. */
+export function runsOf(entries: readonly StripEntry[]): (tabId: string) => string | null {
+  const run = new Map(entries.flatMap((entry) => (entry.type === 'group' ? [...(entry.head ? [entry.head] : []), ...entry.members].map((id) => [id, entry.todoId] as const) : [])))
+  return (tabId) => run.get(tabId) ?? null
 }

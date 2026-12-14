@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { displayOrder, groupStripTabs, storedSlot, todoOfTab, type StripEntry, type TabGroupInputs } from '../tab-groups'
+import { displayOrder, groupStripTabs, runsOf, storedSlot, todoOfTab, type StripEntry, type TabGroupInputs } from '../tab-groups'
 import { todoBoardTabId, todoTabId } from '../core-tab-ids'
 import { viewTabId } from '../view-tab'
 import { fileTabId } from '../file-tab'
@@ -110,6 +110,19 @@ describe('storedSlot: a slot in the drawn order, as an index in the stored one',
   it('puts a tab dropped past the last drawn tab at the stored end', () => {
     expect(storedSlot(display, stored, 's1', 3)).toBe(3)
     expect(storedSlot(display, stored, 'new', 4)).toBe(4)
+  })
+
+  it('treats a run as one block to a tab from outside it: dropped before its head, it goes before the run', () => {
+    // Stored: p1 (PLT-214), q, the Todo tab, p2 (PLT-214). Drawn: the PLT-214 run first, then q.
+    const storedTabs = ['s1', 's4', todoTabId('PLT-214'), 's2']
+    const entries = groupStripTabs(storedTabs, [], todoOf)
+    const drawn = displayOrder(entries)
+    expect(drawn).toEqual([todoTabId('PLT-214'), 's1', 's2', 's4'])
+    expect(storedSlot(drawn, storedTabs, 's4', 0, runsOf(entries))).toBe(0)
+    // Dropped inside the run, it still lands before it: a run is never split.
+    expect(storedSlot(drawn, storedTabs, 's4', 2, runsOf(entries))).toBe(0)
+    // A member moved within its own run goes before the member it was dropped on.
+    expect(storedSlot(drawn, storedTabs, 's2', 1, runsOf(entries))).toBe(0)
   })
 
   it('reads a tab coming in from elsewhere against the strip as it stands', () => {

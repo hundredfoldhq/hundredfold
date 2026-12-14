@@ -2,33 +2,52 @@ import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { PaneTabsContext, type PaneTabActions, type PaneTabsBinding, type PaneTitleDrag } from '@/components/chat/pane-tabs-context'
 import { useOrg } from '@/hooks/use-employees'
 import { useSessions, useUpdateSession } from '@/hooks/use-sessions'
+import { useOptionalGateway } from '@/hooks/use-gateway'
+import type { Session } from '@/components/chat/session-signals'
 import { safePaneTitle } from '@/components/chat/chat-pane-title-bar'
 import { paneTabHandlers, paneTabItems, selectTab, type PaneTabSession } from './pane-tab-ops'
 import { PaneTabStrip } from './pane-tab-strip'
-import { closeSession, findGroup, focusedGroup, groupIdsByPaneKey, groupOfSession, hasTabbedGroup, paneSessionOf, routeSessionOf, workingSetFromLayout, type LayoutGroup, type SplitLayout } from './split-layout'
+import { closeSession, findGroup, focusedGroup, groupIdsByPaneKey, groupOfSession, groupsOf, hasTabbedGroup, paneSessionOf, routeSessionOf, workingSetFromLayout, type LayoutGroup, type SplitLayout } from './split-layout'
 import { isChatTabId, parseDocTabId } from './tab-kind'
 import { DocPane, DocPaneTitle } from './doc-pane'
 import { canCloseTab, isPinned } from './pinned-tabs'
 import { paneTabDragProps } from './pane-tab-dnd'
 import type { SplitLayoutControls } from './use-split-working-set'
+import { tabStatusOf } from './tab-status'
+import { useTabUnreadCounts, useTrackTabUnread, type UnreadCounts } from './tab-unread'
 
 interface SessionRow {
   id?: unknown
   title?: unknown
   employee?: unknown
   status?: unknown
+  workItemId?: unknown
 }
 
-function tabSession(row: SessionRow | undefined, employeeNames: ReadonlyMap<string, string>): PaneTabSession | undefined {
+function tabSession(row: SessionRow | undefined, employeeNames: ReadonlyMap<string, string>, unread: UnreadCounts): PaneTabSession | undefined {
   if (!row) return undefined
   const status = row.status === 'running' || row.status === 'error' || row.status === 'waiting' ? row.status : undefined
   const employee = typeof row.employee === 'string' ? row.employee : undefined
+  const id = String(row.id ?? '')
   return {
     title: safePaneTitle(row.title) ?? '',
     employee,
     employeeName: employee ? employeeNames.get(employee) ?? employee : undefined,
     status,
+    // The record the sidebar paints its dot from: the tab and the list never disagree.
+    state: tabStatusOf({ ...(row as Session), id }, unread[id] ?? 0),
+    todoId: typeof row.workItemId === 'string' ? row.workItemId : null,
   }
+}
+
+/** Counts the replies that land on a chat tab behind another (tab-unread.ts), from the gateway's events. */
+function useUnreadTracking(layout: SplitLayout): UnreadCounts {
+  const gateway = useOptionalGateway()
+  const groups = groupsOf(layout)
+  const open = groups.flatMap((group) => group.tabs.filter(isChatTabId))
+  const shown = groups.map((group) => group.activeTab).filter(isChatTabId)
+  useTrackTabUnread(gateway?.subscribe ?? null, open, shown)
+  return useTabUnreadCounts()
 }
 
 /** The sessions list by id, for the tabs that show a session's title and status. */
@@ -171,6 +190,7 @@ export function PaneTabsProvider({ split, onSelect, onCloseAll, onLeaveRoute, ch
   const byId = useSessionsById()
   const employeeNames = useEmployeeNames()
   const { layout } = split
+  const unread = useUnreadTracking(layout)
 
   const keep = useKeepRequests(layout, split.keep)
   const closeTab = useCloseTab(split, onSelect, onLeaveRoute)
@@ -180,16 +200,19 @@ export function PaneTabsProvider({ split, onSelect, onCloseAll, onLeaveRoute, ch
   const binding = useMemo<PaneTabsBinding>(() => {
     const ops = { layout, place: split.place, close: closeTab, select: selectChosenTab, keep: split.keep, pin: split.pin, unpin: split.unpin, rename: renameChat }
     const tabActions = paneTabActions(layout, split, closeTab, renameChat)
-    const groupStrip = (group: LayoutGroup) => (
-      <PaneTabStrip
-        groupId={group.id}
-        tabs={paneTabItems(group, (id) => tabSession(byId.get(id), employeeNames), layout.pinned)}
-        activeId={group.activeTab}
-        focused={layout.focusedGroupId === group.id}
-        onCloseAll={onCloseAll}
-        {...paneTabHandlers(group.id, ops)}
-      />
-    )
+    const groupStrip = (group: LayoutGroup) => {
+      const tabs = paneTabItems(group, (id) => tabSession(byId.get(id), employeeNames, unread), layout.pinned, layout.tabState)
+      return (
+        <PaneTabStrip
+          groupId={group.id}
+          tabs={tabs}
+          activeId={group.activeTab}
+          focused={layout.focusedGroupId === group.id}
+          onCloseAll={onCloseAll}
+          {...paneTabHandlers(group.id, ops, tabs)}
+        />
+      )
+    }
     return {
       hasStrips: hasTabbedGroup(layout),
       closeAll: onCloseAll,
@@ -213,7 +236,7 @@ export function PaneTabsProvider({ split, onSelect, onCloseAll, onLeaveRoute, ch
       },
       renderDocPane: (paneKey) => docPane(layout, paneKey, groupStrip, closeTab, tabActions),
     }
-  }, [byId, closeTab, employeeNames, keep, layout, onCloseAll, renameChat, selectChosenTab, split])
+  }, [byId, closeTab, employeeNames, keep, layout, onCloseAll, renameChat, selectChosenTab, split, unread])
 
   return <PaneTabsContext.Provider value={binding}>{children}</PaneTabsContext.Provider>
 }

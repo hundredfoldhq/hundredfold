@@ -54,7 +54,7 @@ describe('a sub-agent tab in the layout', () => {
 
   it('shows in the strip with the sub-agent kind and its description', () => {
     const group = groupOfSession(openDocTab(layout(), 'a', tab), 'a')!
-    expect(paneTabItems(group, () => undefined).find((item) => item.id === tab)).toEqual({ id: tab, kind: 'subagent', title: 'Audit the storefront & files' })
+    expect(paneTabItems(group, () => undefined).find((item) => item.id === tab)).toEqual({ id: tab, kind: 'subagent', icon: 'subagent', title: 'Audit the storefront & files' })
   })
 
   it('closes back to the chat it sat beside', () => {

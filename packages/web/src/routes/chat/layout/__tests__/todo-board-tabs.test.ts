@@ -92,7 +92,7 @@ describe('a Todo board tab in a layout', () => {
   it('shows in the strip as a board tab for its Todo', () => {
     const layout = openPinnedDocTab(createSplitLayout(['a'], 'a'), board)
     const [group] = groupsOf(layout)
-    expect(paneTabItems(group, () => undefined, layout.pinned)).toContainEqual({ id: board, kind: 'todo-board', title: 'ACM-7', pinned: true, closable: false })
+    expect(paneTabItems(group, () => undefined, layout.pinned)).toContainEqual({ id: board, kind: 'todo-board', icon: 'todo-board', title: 'ACM-7', pinned: true, closable: false })
   })
 })
 
