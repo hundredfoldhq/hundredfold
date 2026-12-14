@@ -219,10 +219,14 @@ test('Notes stacks folders, list and note in a pane too narrow for its three col
   await page.screenshot({ path: artifactPath('07-notes-narrow-pane.png') })
 
   // Drill in: folders, then the list, then the note, whose body reads inside the pane.
+  // The first click lands, though the pane sits behind: focusing the pane on that click must not undo it.
   await notesPane.getByRole('button', { name: 'All Notes' }).first().click()
+  await expect(notesPane.getByRole('heading', { name: 'All Notes' })).toBeVisible()
   await notesPane.getByRole('button', { name: new RegExp(title) }).click()
   await expect(notesPane.getByLabel('Edit note body')).toContainText(body)
-  await expect(notesPane.getByRole('button', { name: 'Back to All Notes' })).toBeVisible()
   await page.screenshot({ path: artifactPath('11-notes-narrow-pane-note.png') })
+  // A wide window, a narrow pane: the way back is there all the same.
+  await notesPane.getByRole('button', { name: 'Back to All Notes' }).click()
+  await expect(notesPane.getByRole('heading', { name: 'All Notes' })).toBeVisible()
   await context.close()
 })
