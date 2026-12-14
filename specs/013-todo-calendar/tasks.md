@@ -254,6 +254,7 @@ Producer senior, QA senior. Depends on: B2, B3, E, G2, H. Starts once E, G2 and 
 - [ ] T066 [P] [US8] Skill `T/skills/calendar/SKILL.md` documenting `args` per op
 - [ ] T067 [US8] Budget: a second case in `G/mcp/__tests__/tool-manifest-budget.test.ts` with the calendar on, its ceiling pinned to the measured total (about +138 on pi); the default case unchanged at 4760 and 53 tools
 - [ ] T068 [US8] Owner rules for employees (spec A4): the operator's calendar open to any employee; another user's only when the session's requester is that user or the user granted the employee; recent changes list with undo for non-owner changes (FR-072)
+- [ ] T068a [US2] The MCP Todo tools' rows carry `dueDateOnly` and `startDateOnly` like the HTTP and socket rows (call C28, left open by A2), whatever `calendar.enabled` says; output only, so the default manifest budget is unchanged
 
 ### Stream H: Repeating Todos
 

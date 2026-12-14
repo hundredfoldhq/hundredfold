@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { GOOD_PASSWORD } from "./accounts-harness.js";
 import { startBoardHarness, type BoardHarness, type Member } from "./board-harness.js";
 
@@ -72,6 +72,77 @@ describe("a member and a Todo's scheduling fields", () => {
   });
 });
 
+describe("the Todo's person and its calendar", () => {
+  let person: Member;
+  let third: Member;
+  let theirs: string;
+  const slot = (member: Member) => `user:${member.userId}`;
+  const choose = (member: Member, owner: string | null) =>
+    h.as(member, "PATCH", `/api/member/todos/${theirs}/schedule`, { owner, expectedVersion: version(theirs) });
+  const operatorChooses = (owner: string | null) =>
+    h.operator("PATCH", `/api/work-items/${theirs}/schedule`, { owner, expectedVersion: version(theirs) });
+  const ownerNow = async () => (await h.operator("GET", `/api/work-items/${theirs}/schedule`)).body.owner;
+
+  beforeAll(async () => {
+    person = await h.join("person@example.test", "collaborator", "ops", "Priya Person");
+    third = await h.join("third@example.test", "collaborator", "ops", "Theo Third");
+    theirs = store.createWorkItem({ title: "Priya's Todo", department: "ops" }).id;
+    expect((await h.as(collab, "PUT", `/api/member/todos/${theirs}/person`, { person: slot(person) })).status).toBe(200);
+  });
+  // Each case starts with no calendar chosen.
+  beforeEach(async () => { await operatorChooses(null); });
+
+  it("lets them take back a Todo a collaborator moved to their own calendar", async () => {
+    expect(await ownerNow()).toBe(slot(person));
+    expect((await choose(collab, slot(collab))).status).toBe(200);
+    const back = await choose(person, slot(person));
+    expect([back.status, back.body.owner]).toEqual([200, slot(person)]);
+    expect((await choose(collab, slot(collab))).status).toBe(403);
+  });
+
+  it("lets them clear the choice, so it follows them again", async () => {
+    expect((await choose(collab, slot(collab))).status).toBe(200);
+    const cleared = await choose(person, null);
+    expect([cleared.status, cleared.body.owner]).toEqual([200, slot(person)]);
+  });
+
+  it("lets them take it back from a calendar they have no permission for, and move it nowhere else", async () => {
+    expect((await operatorChooses("@operator")).status).toBe(200);
+    expect((await choose(person, slot(third))).status).toBe(403);
+    expect((await choose(person, slot(collab))).status).toBe(403);
+    expect(await ownerNow()).toBe("@operator");
+    expect((await choose(person, slot(person))).status).toBe(200);
+  });
+
+  it("gives a third member none of that", async () => {
+    expect((await choose(collab, slot(collab))).status).toBe(200);
+    for (const owner of [null, slot(third), slot(person)]) expect([owner, (await choose(third, owner)).status]).toEqual([owner, 403]);
+    expect(await ownerNow()).toBe(slot(collab));
+  });
+
+  it("leaves the operator able to move and clear it", async () => {
+    expect((await operatorChooses(slot(third))).status).toBe(200);
+    expect((await operatorChooses(null)).status).toBe(200);
+    expect(await ownerNow()).toBe(slot(person));
+  });
+});
+
+describe("date-only flags", () => {
+  it("are on the Todo a member reads, writes and hears about", async () => {
+    const dated = store.createWorkItem({ title: "A day", department: "ops", createdBy: `user:${collab.userId}`, dueAt: "2026-03-05T00:00:00.000Z" }).id;
+    await h.operator("PATCH", `/api/work-items/${dated}/schedule`, { dueDateOnly: true, expectedVersion: version(dated) });
+    const flags = (row: { dueDateOnly?: boolean; startDateOnly?: boolean }) => [row.dueDateOnly, row.startDateOnly];
+    const rows = (await h.as(viewer, "GET", "/api/member/boards/ops/todos")).body.workItems as Array<{ id: string; dueDateOnly: boolean }>;
+    expect(flags(rows.find((row) => row.id === dated)!)).toEqual([true, false]);
+    expect(flags(rows.find((row) => row.id === todo)!)).toEqual([false, false]);
+    expect(flags((await h.as(viewer, "GET", `/api/member/todos/${dated}`)).body.workItem)).toEqual([true, false]);
+    expect(flags((await h.as(viewer, "GET", `/api/member/todos/${dated}/tree`)).body.tree.root)).toEqual([true, false]);
+    const named = await h.as(collab, "PUT", `/api/member/todos/${dated}/person`, { person: `user:${viewer.userId}` });
+    expect(flags(named.body.workItem)).toEqual([true, false]);
+    expect(flags(h.broadcasts.at(-1)!.payload.value)).toEqual([true, false]);
+  });
+});
+
 describe("time zones", () => {
   const zoneOf = (member: Member) => h.as(member, "GET", "/api/member/time-zone");
 
@@ -95,15 +166,24 @@ describe("time zones", () => {
 });
 
 describe("an operator signed in as an account", () => {
-  it("has the account's calendar and zone as their own, and may still name @operator's", async () => {
+  it("is shown @operator's calendar unless they name their own, and types times in their own zone", async () => {
     const set = await h.operator("POST", "/api/account/setup", { email: "op@example.test", displayName: "Op", password: GOOD_PASSWORD });
     const login = await h.request("POST", "/api/auth/login", { body: { email: "op@example.test", password: GOOD_PASSWORD } });
     const cookie = login.cookies.map((c) => c.split(";")[0]).join("; ");
     const owner = `user:${set.body.person.id}`;
     const zone = await h.request("GET", "/api/account/time-zone", { cookie });
     expect([zone.status, zone.body.owner]).toEqual([200, owner]);
-    expect((await h.request("GET", "/api/calendar/settings", { cookie })).body.owner).toBe(owner);
-    expect((await h.request("GET", "/api/calendar/settings?owner=@operator", { cookie })).status).toBe(200);
+    await h.operator("PATCH", "/api/account/time-zone", { timeZone: "America/New_York" });
+    await h.request("PATCH", "/api/account/time-zone", { cookie, body: { timeZone: "Asia/Tokyo" } });
+    const settings = async (query: string) => (await h.request("GET", `/api/calendar/settings${query}`, { cookie })).body;
+    expect(await settings("")).toMatchObject({ owner: "@operator", timeZone: "America/New_York" });
+    expect(await settings(`?owner=${owner}`)).toMatchObject({ owner, timeZone: "Asia/Tokyo" });
     expect((await h.operator("GET", "/api/calendar/settings")).body.owner).toBe("@operator");
+    const read = await h.request("GET", "/api/calendar?from=2026-07-01&to=2026-07-01", { cookie });
+    expect([read.body.owner, read.body.timeZone]).toEqual(["@operator", "America/New_York"]);
+    const typed = await h.request("PATCH", `/api/work-items/${todo}/schedule`, {
+      cookie, body: { fixedStart: "2026-07-01T09:00", fixedDurationMin: 30, expectedVersion: version() },
+    });
+    expect(typed.body.fixedStart, typed.text).toBe("2026-07-01T00:00:00.000Z");
   });
 });

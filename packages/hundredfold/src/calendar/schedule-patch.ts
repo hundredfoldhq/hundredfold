@@ -78,6 +78,8 @@ export interface ScheduleWriteContext {
   zone(owner: string): string;
   /** Whether this caller may put the Todo on that calendar. */
   mayChooseOwner(owner: string): boolean;
+  /** The caller's own person slot; a session has none. */
+  self: string | undefined;
   /** Read again inside the transaction, for a caller whose authority can be withdrawn. */
   refuse?(item: WorkItem): Refusal | undefined;
 }
@@ -102,11 +104,18 @@ function isAvailablePerson(db: DatabaseType, owner: string): boolean {
   return id !== undefined && getUserById(db, id)?.status === "active";
 }
 
-/** A stored choice of calendar is changed only by someone who could have made it. */
-const ownerRule: Rule = ({ db, patch, current, ctx }) => {
+/** The Todo's person bringing it back to their own calendar: by naming it, or by clearing the choice so it follows them. */
+function takesBack(item: WorkItem, owner: string | null, self: string | undefined): boolean {
+  return self !== undefined && self === item.humanAssignee && (owner === null || owner === self);
+}
+
+/** A stored choice of calendar is changed only by someone who could have made it, or by the Todo's person taking it back. */
+const ownerRule: Rule = ({ db, item, patch, current, ctx }) => {
   const owner = patch.owner;
   if (owner === undefined || owner === current.owner) return undefined;
-  if (current.owner !== null && !ctx.mayChooseOwner(current.owner)) return forbidden("You may not take a Todo off that calendar");
+  if (current.owner !== null && !takesBack(item, owner, ctx.self) && !ctx.mayChooseOwner(current.owner)) {
+    return forbidden("You may not take a Todo off that calendar");
+  }
   if (owner === null) return undefined;
   if (!isAvailablePerson(db, owner)) return invalid("owner is not an available person");
   return ctx.mayChooseOwner(owner) ? undefined : forbidden("You may not put a Todo on that calendar");
