@@ -86,7 +86,7 @@ describe("connecting through the API", () => {
       todoRules: {}, clientConfigured: true,
       calendars: [
         { id: ACCOUNT, name: ACCOUNT, primary: true, owned: true },
-        { id: "team@group.calendar.google.com", name: "Team", primary: false, owned: false },
+        { id: "team@group.example.com", name: "Team", primary: false, owned: false },
       ],
     });
   });

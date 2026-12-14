@@ -37,7 +37,7 @@ export async function allScopes(): Promise<string> {
 export const calendarList = (account: string = ACCOUNT) => ({
   items: [
     { id: account, summary: account, primary: true, accessRole: "owner" },
-    { id: "team@group.calendar.google.com", summary: "Team", accessRole: "writer" },
+    { id: "team@group.example.com", summary: "Team", accessRole: "writer" },
   ],
 });
 

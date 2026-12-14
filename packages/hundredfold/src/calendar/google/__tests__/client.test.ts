@@ -38,9 +38,9 @@ describe("the calendar list", () => {
       body: {
         items: [
           ...calendarList().items,
-          { id: "mine@group.calendar.google.com", summary: "Side", summaryOverride: "Renamed", accessRole: "owner", dataOwner: "owner@example.com" },
-          { id: "old@group.calendar.google.com", summary: "No data owner", accessRole: "owner" },
-          { id: "theirs@group.calendar.google.com", summary: "Shared with all rights", accessRole: "owner", dataOwner: "other@example.com" },
+          { id: "mine@group.example.com", summary: "Side", summaryOverride: "Renamed", accessRole: "owner", dataOwner: "owner@example.com" },
+          { id: "old@group.example.com", summary: "No data owner", accessRole: "owner" },
+          { id: "theirs@group.example.com", summary: "Shared with all rights", accessRole: "owner", dataOwner: "other@example.com" },
           { id: "reader@example.com", accessRole: "reader" },
         ],
       },
@@ -70,8 +70,8 @@ describe("the calendar list", () => {
 
 describe("making the dedicated calendar", () => {
   it("posts its name and zone, and returns its id", async () => {
-    google.handler = () => ({ body: { id: "made@group.calendar.google.com" } });
-    await expect(client.createCalendar("Hundredfold", "Europe/London")).resolves.toEqual({ id: "made@group.calendar.google.com" });
+    google.handler = () => ({ body: { id: "made@group.example.com" } });
+    await expect(client.createCalendar("Hundredfold", "Europe/London")).resolves.toEqual({ id: "made@group.example.com" });
     expect(google.calls[0]).toMatchObject({ method: "POST", json: { summary: "Hundredfold", timeZone: "Europe/London" } });
   });
 
@@ -85,10 +85,10 @@ describe("making the dedicated calendar", () => {
 describe("reading events", () => {
   it("reads everything from a time on first, without descriptions or who is invited", async () => {
     google.handler = () => events([timed("a")]);
-    const result = await client.listEvents("team#1@group.calendar.google.com", { timeMin: "2026-03-01T00:00:00Z" });
+    const result = await client.listEvents("team#1@group.example.com", { timeMin: "2026-03-01T00:00:00Z" });
     expect(result).toMatchObject({ full: true, nextSyncToken: "sync-2" });
     const [{ url }] = google.calls;
-    expect(url.pathname).toBe("/calendar/v3/calendars/team%231%40group.calendar.google.com/events");
+    expect(url.pathname).toBe("/calendar/v3/calendars/team%231%40group.example.com/events");
     expect(Object.fromEntries(url.searchParams)).toEqual({
       singleEvents: "true", showDeleted: "true", maxResults: "2500", fields: EVENT_FIELDS, timeMin: "2026-03-01T00:00:00Z",
     });

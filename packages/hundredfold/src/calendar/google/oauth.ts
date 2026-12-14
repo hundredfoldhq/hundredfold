@@ -34,7 +34,6 @@ const TOKEN_URL = "https://oauth2.googleapis.com/token";
 export const PENDING_MS = 10 * 60_000;
 /** A token this close to its end is refreshed before use. */
 const EXPIRY_MARGIN_MS = 60_000;
-const DEFAULT_PORT = 7777;
 
 export const AUTH_EXPIRED_MESSAGE = "Google access has expired or was removed. Connect Google again in the calendar's settings.";
 const CLIENT_REFUSED_MESSAGE = "Google refused the OAuth client. Check the client ID and secret.";
@@ -151,6 +150,13 @@ export class GoogleAuth {
     this.dropPending((entry) => entry.expiresAt <= this.now());
   }
 
+  /** The gateway's own port, so a browser on its host lands on the gateway and nothing else. */
+  private redirectUri(): string {
+    const url = new URL(CALLBACK_PATH, "http://127.0.0.1");
+    url.port = String(this.deps.config().gateway?.port ?? "");
+    return url.href;
+  }
+
   /** Begin a connection: the address to consent at. A second start replaces the owner's first. */
   start(owner: string): { authUrl: string; state: string } {
     const { clientId } = this.requireClient();
@@ -158,7 +164,7 @@ export class GoogleAuth {
     this.dropPending((entry) => entry.owner === owner);
     const state = random(32);
     const verifier = random(48);
-    const redirectUri = `http://127.0.0.1:${this.deps.config().gateway?.port ?? DEFAULT_PORT}${CALLBACK_PATH}`;
+    const redirectUri = this.redirectUri();
     this.pending.set(state, { owner, verifier, redirectUri, expiresAt: this.now() + PENDING_MS });
     const url = new URL(AUTH_URL);
     url.search = new URLSearchParams({

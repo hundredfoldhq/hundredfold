@@ -57,19 +57,14 @@ async function calendarsOf(auth: GoogleAuth, connection: GoogleConnection): Prom
   }
 }
 
-function statusBody(connection: GoogleConnection | undefined, clientConfigured: boolean, calendars: GoogleCalendar[] | undefined) {
-  return {
-    connected: connection !== undefined,
-    ...(connection ? { account: connection.account } : {}),
-    status: connection?.status ?? null,
-    lastSyncAt: connection?.lastSyncAt ?? null,
-    lastError: connection?.lastError ?? null,
-    ...(calendars ? { calendars } : {}),
-    readCalendars: connection?.readCalendars ?? [],
-    hideTitles: connection?.hideTitles ?? false,
-    todoRules: connection?.todoRules ?? {},
-    clientConfigured,
-  };
+/** The status of a calendar with no Google account. */
+const NOT_CONNECTED = {
+  connected: false, status: null, lastSyncAt: null, lastError: null, readCalendars: [], hideTitles: false, todoRules: {},
+};
+
+function connectionBody(connection: GoogleConnection) {
+  const { account, status, lastSyncAt, lastError, readCalendars, hideTitles, todoRules } = connection;
+  return { connected: true, account, status, lastSyncAt, lastError, readCalendars, hideTitles, todoRules };
 }
 
 export async function googleStatus(call: GoogleCall, requested: unknown): Promise<void> {
@@ -78,7 +73,12 @@ export async function googleStatus(call: GoogleCall, requested: unknown): Promis
   const before = readConnection(call.db, owner);
   const calendars = before && await calendarsOf(call.auth, before);
   // Read again: asking Google may have found the grant gone.
-  json(call.res, statusBody(readConnection(call.db, owner), call.auth.clientConfigured(), calendars));
+  const connection = readConnection(call.db, owner);
+  json(call.res, {
+    ...(connection ? connectionBody(connection) : NOT_CONNECTED),
+    ...(calendars ? { calendars } : {}),
+    clientConfigured: call.auth.clientConfigured(),
+  });
 }
 
 export function googleStart(call: GoogleCall, body: Record<string, unknown>): void {
