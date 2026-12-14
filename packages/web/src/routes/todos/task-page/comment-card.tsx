@@ -5,6 +5,7 @@ import { sessionIdFromActor } from "@/lib/session-tree-api"
 import type { CommentThreadNode } from "../comment-thread"
 import { formatRelativeTime } from "../util"
 import { CommentAuthor, CommentAvatar } from "../attribution"
+import { sessionRefLabel, useSessionDirectory } from "./session-ref"
 
 /* A Todo's comment thread as one card: the root comment, then a footer that opens the replies
  * as flat rows in the same surface. */
@@ -37,7 +38,9 @@ export function CommentCard({ node, byName, open, onToggle, renderEntry }: {
 
 /** The name in "last by": plain text, since a session link cannot sit inside the toggle. */
 function LastBy({ comment, byName }: { comment: WorkItemCommentWire; byName: Map<string, Employee> }) {
-  if (sessionIdFromActor(comment.author)) return <>a session</>
+  const directory = useSessionDirectory()
+  const sessionId = sessionIdFromActor(comment.author)
+  if (sessionId) return <>{sessionRefLabel(sessionId, directory, byName)}</>
   return <CommentAuthor comment={comment} byName={byName} />
 }
 

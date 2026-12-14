@@ -9,6 +9,7 @@ import { comment, workItemNode } from "./fixtures/task-wire"
 
 const listWorkItemAttachments = vi.fn()
 const editWorkItemComment = vi.fn()
+const addWorkItemComment = vi.fn()
 const deleteWorkItemComment = vi.fn()
 
 vi.mock("@/routes/settings-provider", () => ({ useSettings: () => ({ settings: { employeeOverrides: {} } }) }))
@@ -19,6 +20,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     api: {
       listWorkItemAttachments: (...args: unknown[]) => listWorkItemAttachments(...args),
       listWorkItemComments: vi.fn().mockResolvedValue({ comments: [], total: 0 }),
+      addWorkItemComment: (...args: unknown[]) => addWorkItemComment(...args),
       editWorkItemComment: (...args: unknown[]) => editWorkItemComment(...args),
       deleteWorkItemComment: (...args: unknown[]) => deleteWorkItemComment(...args),
       workItemAttachmentUrl: (id: string, aid: string) => `/api/work-items/${id}/attachments/${aid}`,
@@ -40,12 +42,12 @@ const THREAD: WorkItemCommentWire[] = [
   comment("emp", "Separate note", "2026-07-23T08:00:00.000Z", { author: "mason" }),
 ]
 
-function renderCards() {
+function renderCards(thread: WorkItemCommentWire[] = THREAD) {
   const detail = {
     workItem: workItemNode("TSK-12"),
     spendUsd: 0,
     events: [],
-    comments: { comments: THREAD, total: THREAD.length },
+    comments: { comments: thread, total: thread.length },
   } as unknown as WorkItemDetailWire
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   render(
@@ -64,6 +66,7 @@ beforeEach(() => {
   listWorkItemAttachments.mockResolvedValue({ attachments: [file("root-file", "op"), file("reply-file", "r1")] })
   editWorkItemComment.mockResolvedValue({})
   deleteWorkItemComment.mockResolvedValue({})
+  addWorkItemComment.mockResolvedValue({ comment: comment("new", "x", "2026-07-24T08:00:00.000Z") })
 })
 
 describe("the header band", () => {
@@ -96,6 +99,15 @@ describe("replies", () => {
     expect(within(card).getByTestId("activity-comment-r2")).toBeTruthy()
     fireEvent.click(toggle())
     expect(screen.queryByTestId("activity-comment-r1")).toBeNull()
+  })
+
+  it("open when a reply to the thread is sent", async () => {
+    renderCards()
+    fireEvent.click(screen.getByTestId("activity-reply-op"))
+    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "One more" } })
+    fireEvent.click(screen.getByTestId("composer-send"))
+    await waitFor(() => expect(addWorkItemComment).toHaveBeenCalledWith("TSK-12", "One more", "op"))
+    expect(toggle().getAttribute("aria-expanded")).toBe("true")
   })
 
   it("have no footer on a comment nobody answered", () => {
@@ -131,6 +143,14 @@ describe("attachments", () => {
 })
 
 describe("edit and delete", () => {
+  it("leave a long comment opened by Show more open after an edit is cancelled", () => {
+    renderCards([comment("long", "word ".repeat(100), "2026-07-22T08:00:00.000Z", { authorKind: "operator", author: "operator" })])
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }))
+    fireEvent.click(screen.getByTestId("activity-edit-start-long"))
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(screen.getByRole("button", { name: "Show less" })).toBeTruthy()
+  })
+
   it("still save an edit and delete after asking", async () => {
     renderCards()
     fireEvent.click(screen.getByTestId("activity-edit-start-op"))

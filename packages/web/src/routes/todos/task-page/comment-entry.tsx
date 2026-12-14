@@ -48,13 +48,15 @@ function useEdit(workItemId: string, comment: WorkItemCommentWire) {
 export function CommentEntry(props: CommentEntryProps) {
   const { comment, byName, attachments, workItemId, reply = false, repliedTo, onReply, onEdit, onDelete, busy } = props
   const edit = useEdit(workItemId, comment)
+  // Held here, not in Text, so a long comment stays open across an edit.
+  const [expanded, setExpanded] = useState(false)
   const tombstoned = comment.deletedAt !== null
   return (
     <section className="min-w-0 pb-1.5" data-testid={`activity-comment-${comment.id}`}>
       <CommentHeader comment={comment} byName={byName} reply={reply} />
       <div className="min-w-0 px-3.5 pt-2.5 text-[14.5px] leading-[1.5]">
         {repliedTo && <RepliedTo commentId={comment.id} repliedTo={repliedTo} byName={byName} />}
-        {edit.editing ? <EditBox {...props} edit={edit} /> : <Text {...props} />}
+        {edit.editing ? <EditBox {...props} edit={edit} /> : <Text {...props} expanded={expanded} onToggle={() => setExpanded((open) => !open)} />}
       </div>
       <AttachmentChips attachments={attachments} workItemId={workItemId} />
       {!tombstoned && !edit.editing && (
@@ -73,8 +75,7 @@ function RepliedTo({ commentId, repliedTo, byName }: { commentId: string; replie
   )
 }
 
-function Text({ comment, byName, isDark }: CommentEntryProps) {
-  const [expanded, setExpanded] = useState(false)
+function Text({ comment, byName, isDark, expanded, onToggle }: CommentEntryProps & { expanded: boolean; onToggle: () => void }) {
   if (comment.deletedAt !== null) return <span className="italic text-[var(--text-secondary)]">[deleted]</span>
   return (
     <CommentBody
@@ -82,7 +83,7 @@ function Text({ comment, byName, isDark }: CommentEntryProps) {
       byName={byName}
       isDark={isDark}
       expanded={expanded}
-      onToggle={() => setExpanded((open) => !open)}
+      onToggle={onToggle}
       previewTestId={`activity-preview-${comment.id}`}
     />
   )

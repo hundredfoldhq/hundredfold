@@ -103,8 +103,8 @@ export function SessionActor({
   return <SessionRef sessionId={sessionId} byName={byName} inline />
 }
 
-/** The "session" link in a comment's header: the session that wrote the comment.
- *  Absent when the gateway did not record one (older comments, and comments
+/** A "session" link to the session that wrote a comment: on a stored Blocked reason, and in a
+ *  comment card's header when that session no longer exists. Absent when the gateway did not record one (older comments, and comments
  *  written from the browser). */
 export function CommentSessionLink({ sessionId, byName }: { sessionId: string | undefined; byName: Map<string, Employee> }) {
   if (!sessionId) return null
