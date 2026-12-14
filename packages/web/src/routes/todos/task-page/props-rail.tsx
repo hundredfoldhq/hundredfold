@@ -249,7 +249,7 @@ export function PropsRail({
               {/* Under the time, in line with its text: the rail is too narrow for the time and both actions on one line. */}
               <div className="-ml-2 mt-0.5 flex items-center gap-1 pl-[20px]">
                 {dispatchLaterPick && (
-                  <Button type="button" size="sm" variant="ghost" data-testid="rail-scheduled-dispatch-change" className="max-md:min-h-11 max-md:min-w-11" aria-haspopup="menu" aria-expanded={dispatchLaterPick.open} onClick={dispatchLaterPick.onOpen}>
+                  <Button type="button" size="sm" variant="ghost" data-testid="rail-scheduled-dispatch-change" data-picker-anchor="dispatchLater" className="max-md:min-h-11 max-md:min-w-11" aria-haspopup="dialog" aria-expanded={dispatchLaterPick.open} onClick={dispatchLaterPick.onOpen}>
                     Change
                   </Button>
                 )}

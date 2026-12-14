@@ -59,7 +59,7 @@ export interface SessionInspector {
   scheduledSends: InspectorScheduledSend[] | null;
 }
 
-/** One waiting send: when it goes (ISO 8601) and the first line of its text. */
+/** One waiting send: when it goes (ISO 8601) and its text on one line (every line joined, whitespace collapsed, capped at 120 characters). */
 export interface InspectorScheduledSend { id: string; at: string; preview: string }
 
 /** The most Todos listed beside the main one, newest link first. */

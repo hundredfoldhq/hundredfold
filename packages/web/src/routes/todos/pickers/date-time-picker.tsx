@@ -55,7 +55,7 @@ function dayClass(opts: { time: boolean; picked: boolean; current: boolean; shee
     : current
       ? "bg-[var(--accent-fill)] font-semibold text-[var(--accent-soft-foreground)]"
       : "text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]"
-  return `grid ${sheet ? "h-10" : "h-8"} place-items-center rounded-lg text-[12.5px] tabular-nums outline-none focus-visible:bg-[var(--fill-tertiary)] ${time ? dim : ""} ${tone}`
+  return `grid ${sheet ? "h-11" : "h-8"} place-items-center rounded-lg text-[12.5px] tabular-nums outline-none focus-visible:bg-[var(--fill-tertiary)] ${time ? dim : ""} ${tone}`
 }
 
 function PresetList(props: Pick<DateTimePickerProps, "sheet" | "testPrefix" | "onCommit" | "onDone" | "max"> & { clock: () => Date }) {

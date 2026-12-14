@@ -104,6 +104,7 @@ export function PickerPopover({
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [shift, setShift] = useState(0)
+  const [shiftX, setShiftX] = useState(0)
   usePickerKeyboard(ref, onClose)
   useDismissOutside(ref, onClose)
 
@@ -118,6 +119,10 @@ export function PickerPopover({
     const overflowTop = 8 - rect.top
     if (overflowBottom > 0) setShift(-Math.min(overflowBottom, Math.max(0, rect.top - 8)))
     else if (overflowTop > 0) setShift(overflowTop)
+    // And across: an anchor near the window's right edge would push the 314px box past it. Slide it left
+    // until its right edge is 8px inside the window, never past its own left edge's 8px margin.
+    const overflowRight = rect.right - (window.innerWidth - 8)
+    if (overflowRight > 0) setShiftX(-Math.min(overflowRight, Math.max(0, rect.left - 8)))
   }, [])
 
   useEffect(() => {
@@ -134,7 +139,7 @@ export function PickerPopover({
       aria-label={label}
       data-testid={testId}
       className="absolute z-30 w-[314px] cursor-default rounded-[var(--radius-md)] bg-overlay p-1.5 shadow-overlay"
-      style={{ top: -7 - currentIndex * ROW_H + shift, left: -6 }}
+      style={{ top: -7 - currentIndex * ROW_H + shift, left: -6 + shiftX }}
     >
       {children}
     </div>

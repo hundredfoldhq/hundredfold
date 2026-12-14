@@ -134,10 +134,14 @@ describe("Dispatch later", () => {
     expect(screen.getByTestId("rail-dispatch").textContent).toBe("Dispatch now")
     expect(screen.queryByTestId("rail-dispatchLater")).toBeNull()
 
-    fireEvent.click(screen.getByTestId("rail-scheduled-dispatch-change"))
+    const change = screen.getByTestId("rail-scheduled-dispatch-change")
+    expect(change.getAttribute("aria-haspopup")).toBe("dialog")
+    fireEvent.click(change)
     expect(await screen.findByTestId("picker-dispatchLater")).toBeTruthy()
     fireEvent.keyDown(document, { key: "Escape" })
     await waitFor(() => expect(screen.queryByTestId("picker-dispatchLater")).toBeNull())
+    // Dispatch later is not drawn while armed, so closing hands focus back to Change, which opened it.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("rail-scheduled-dispatch-change")))
 
     fireEvent.click(screen.getByTestId("rail-scheduled-dispatch-cancel"))
     // Cancelling clears the start date it set (which disarms it), or the Todo would stay held until that date.

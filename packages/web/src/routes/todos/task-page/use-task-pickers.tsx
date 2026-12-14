@@ -98,8 +98,10 @@ export function useTaskPickers({
   const id = detail?.workItem.id
 
   const close = useCallback(() => setOpenPicker((current) => {
-    // Esc/commit returns focus to the anchor row (§7.3 keyboard contract).
-    if (current) queueMicrotask(() => root.current?.querySelector<HTMLElement>(`[data-testid="rail-${current}"]`)?.focus())
+    // Esc/commit returns focus to the anchor row (§7.3 keyboard contract). A picker with a second way in
+    // (Dispatch later is opened by Change while a dispatch is armed) marks that control `data-picker-anchor`:
+    // only one of the two is drawn at a time.
+    if (current) queueMicrotask(() => root.current?.querySelector<HTMLElement>(`[data-testid="rail-${current}"], [data-picker-anchor="${current}"]`)?.focus())
     return null
   }), [root])
 
