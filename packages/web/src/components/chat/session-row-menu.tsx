@@ -131,7 +131,7 @@ export function SessionRowMenu({
         <Trash2 aria-hidden />
         <span className="flex-1">Delete session</span>
         {variant === "context" ? (
-          <kbd className="ml-auto pl-3 font-mono text-[10px] text-[var(--text-tertiary)]">⌫</kbd>
+          <kbd className="ml-auto pl-3 font-mono text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">⌫</kbd>
         ) : null}
       </Item>
     </>

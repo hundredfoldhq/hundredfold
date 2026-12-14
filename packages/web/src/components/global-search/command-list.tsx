@@ -4,7 +4,7 @@ import type { Verb, VerbName } from "./verbs"
 /* The verb list, in the pane the results usually sit in. It wears the result
  * row's shape on purpose: ↑↓ and ⏎ mean what they meant a keystroke ago. */
 
-const GROUP_HEAD = "px-2.5 pt-3 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-[var(--text-quaternary)]"
+const GROUP_HEAD = "px-2.5 pt-3 pb-1 text-[length:var(--text-caption1)] font-semibold text-[var(--text-tertiary)]"
 const ROW = "flex min-h-[42px] cursor-default items-center gap-3 rounded-[var(--radius-md)] px-2.5 py-2"
 
 const VERB_ICON: Record<VerbName, IconComponent> = {

@@ -16,7 +16,7 @@ import type { Verb } from "./verbs"
  * fields — the same lanes the task page writes through. */
 
 const PANE = "px-6 py-5"
-const KICKER = "text-[10.5px] font-semibold uppercase tracking-[0.07em] text-[var(--text-quaternary)]"
+const KICKER = "text-[length:var(--text-caption1)] font-semibold text-[var(--text-tertiary)]"
 const TITLE = "mt-2.5 text-[19px] font-medium leading-[1.28] tracking-[-0.014em] text-[var(--text-primary)]"
 const META = "mt-2.5 flex flex-wrap items-center gap-2 text-[12.5px] text-[var(--text-tertiary)]"
 const QUIET = "mt-3.5 text-[13px] leading-[1.45] text-[var(--text-tertiary)]"
@@ -49,7 +49,7 @@ function ObjectMeta({ row, live }: { row: CommandObject; live: string | undefine
     <div className={META}>
       {parts.map((part, index) => (
         <Fragment key={index}>
-          {index > 0 && <span className="text-[var(--text-quaternary)]">·</span>}
+          {index > 0 && <span className="text-[var(--text-tertiary)]">·</span>}
           {part}
         </Fragment>
       ))}

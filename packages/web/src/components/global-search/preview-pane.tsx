@@ -6,10 +6,10 @@ import type { SearchRow } from "./rows"
 import { Workbench } from "./workbench"
 import type { TodoWorkbench } from "./use-todo-workbench"
 
-const KICKER = "text-[10.5px] font-semibold uppercase tracking-[0.07em] text-[var(--text-quaternary)]"
+const KICKER = "text-[length:var(--text-caption1)] font-semibold text-[var(--text-tertiary)]"
 const TITLE = "mt-2.5 text-[19px] font-medium leading-[1.28] tracking-[-0.014em] text-[var(--text-primary)]"
 const CARD = "mt-4 rounded-[var(--radius-lg)] bg-[var(--fill-tertiary)] px-[14px] py-3"
-const CARD_LABEL = "text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--text-quaternary)]"
+const CARD_LABEL = "text-[length:var(--text-caption1)] font-semibold text-[var(--text-tertiary)]"
 
 /** Where the snippet came from. A comment says so even when the field does not,
  *  and the count of the other comments is the rest of the answer. */
@@ -26,7 +26,7 @@ function WhyCard({ reasons }: { reasons: readonly SearchMatchReasonWire[] }) {
       <p className="mt-1.5 text-[13.5px] leading-[1.5] text-[var(--text-secondary)]">
         <MatchSnippet snippet={reasons[0].snippet} />
       </p>
-      <p className="mt-2 text-[12px] text-[var(--text-quaternary)]" data-testid="search-why-attribution">
+      <p className="mt-2 text-[12px] text-[var(--text-tertiary)]" data-testid="search-why-attribution">
         {attribution(reasons)}
       </p>
     </div>
@@ -112,7 +112,7 @@ function ResultPreview({ row, workbench }: {
       <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[12.5px] text-[var(--text-tertiary)]">
         {metaOf(preview, workbench?.status).map((part, index) => (
           <Fragment key={index}>
-            {index > 0 && <span className="text-[var(--text-quaternary)]">·</span>}
+            {index > 0 && <span className="text-[var(--text-tertiary)]">·</span>}
             {part}
           </Fragment>
         ))}

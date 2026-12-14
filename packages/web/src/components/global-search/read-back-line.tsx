@@ -1,6 +1,6 @@
 import type { GlobalSearchWire, QueryFacetWire } from "@/lib/search-api"
 
-const LINE = "flex flex-wrap items-center gap-2 px-5 pb-3 pl-12 text-[12.5px] text-[var(--text-quaternary)] max-[480px]:px-4 max-[480px]:pl-11"
+const LINE = "flex flex-wrap items-center gap-2 px-5 pb-3 pl-12 text-[12.5px] text-[var(--text-tertiary)] max-[480px]:px-4 max-[480px]:pl-11"
 const CHIP = "inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-2 py-1 text-[12px]"
 
 export interface ReadBackLineProps {

@@ -3,7 +3,7 @@ import { FIELD_LABEL, metaFor, statusTint } from "./kind-meta"
 import { MatchSnippet } from "./match-snippet"
 import type { SearchRow } from "./rows"
 
-const GROUP_HEAD = "px-2.5 pt-3 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-[var(--text-quaternary)]"
+const GROUP_HEAD = "px-2.5 pt-3 pb-1 text-[length:var(--text-caption1)] font-semibold text-[var(--text-tertiary)]"
 
 /** The wire title is plain text; the marked-up copy of it, when the words landed
  *  there, already comes back as a reason — so the same parser highlights both. */

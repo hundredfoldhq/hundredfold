@@ -39,7 +39,7 @@ const PALETTE = [
 
 const SCRIM = "bg-[var(--scrim)]"
 const PILL = "inline-flex flex-none items-center gap-1.5 rounded-full bg-[var(--accent-fill)] px-2.5 py-1 text-[13px] font-medium text-[var(--accent-soft-foreground)]"
-const FOOTER = "flex items-center gap-4 bg-surface-secondary px-5 py-2.5 text-[11.5px] text-[var(--text-quaternary)] max-[480px]:hidden"
+const FOOTER = "flex items-center gap-4 bg-surface-secondary px-5 py-2.5 text-[length:var(--text-caption1)] text-[var(--text-tertiary)] max-[480px]:hidden"
 const FOOTER_KEY = "font-medium text-[var(--text-tertiary)]"
 
 export interface GlobalSearchProps {
