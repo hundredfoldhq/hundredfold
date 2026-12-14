@@ -7,6 +7,8 @@ import { initDb } from "../shared/db.js";
 import { isTodoId } from "../work-items/id.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { entryTimeZone, resolveCalendarOwner, type CalendarCaller } from "./caller.js";
+import type { GoogleAuth } from "./google/oauth.js";
+import { googleFinish, googleStart, googleStatus, type GoogleCall } from "./google/routes.js";
 import { calendarView, readRange } from "./range.js";
 import { parseSchedulePatch, writeSchedule, type Refusal } from "./schedule-patch.js";
 import {
@@ -31,6 +33,8 @@ export interface CalendarApiDeps {
   refuseDetached(todoId: string): boolean;
   /** Tell the gateway's listeners a Todo's scheduling fields changed. */
   announce(item: WorkItem): void;
+  /** The gateway's Google connections. */
+  google(): GoogleAuth;
 }
 
 interface CalendarRequest {
@@ -181,12 +185,34 @@ async function patchSchedule(r: CalendarRequest): Promise<void> {
   json(r.res, scheduleView(db, written.item));
 }
 
+/** The Google routes' view of a request (google/routes.ts), or undefined once the caller is refused. */
+function googleCall(r: CalendarRequest): GoogleCall | undefined {
+  const caller = r.deps.caller();
+  return caller && { res: r.res, caller, auth: r.deps.google(), db: initDb() };
+}
+
+async function readGoogleStatus(r: CalendarRequest): Promise<void> {
+  const call = googleCall(r);
+  if (call) await googleStatus(call, r.route.url.searchParams.get("owner") ?? undefined);
+}
+
+function postGoogle(handle: (call: GoogleCall, body: Record<string, unknown>) => void | Promise<void>) {
+  return async (r: CalendarRequest): Promise<void> => {
+    const call = googleCall(r);
+    const body = call && await readCalendarBody(r.req, r.res);
+    if (call && body) await handle(call, body);
+  };
+}
+
 const ROUTES: ReadonlyArray<{ method: string; pattern: string; run(r: CalendarRequest): void | Promise<void> }> = [
   { method: "GET", pattern: "/api/calendar", run: readCalendar },
   { method: "GET", pattern: "/api/calendar/settings", run: readSettings },
   { method: "PATCH", pattern: "/api/calendar/settings", run: writeSettings },
   { method: "GET", pattern: "/api/work-items/:id/schedule", run: readSchedule },
   { method: "PATCH", pattern: "/api/work-items/:id/schedule", run: patchSchedule },
+  { method: "GET", pattern: "/api/calendar/google/status", run: readGoogleStatus },
+  { method: "POST", pattern: "/api/calendar/google/start", run: postGoogle(googleStart) },
+  { method: "POST", pattern: "/api/calendar/google/finish", run: postGoogle(googleFinish) },
 ];
 
 /** True when the request was answered. The caller hands over only calendar paths. */
