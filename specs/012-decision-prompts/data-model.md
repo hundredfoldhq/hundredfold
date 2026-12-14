@@ -105,7 +105,8 @@ stays true for the operator on a resolved decision. A card shows answer controls
 answer.
 
 An asker is gone when its session is missing, deleted or archived, or detached from the Todo (or an
-ancestor) for a Todo decision. A session that is idle, stopped or in error is not gone: the delivery
+ancestor) for a Todo decision. Detachment is a Todo's matter only: a chat decision's asker is not gone
+because it was detached from some Todo, its chat is still live. A session that is idle, stopped or in error is not gone: the delivery
 wakes it like any other.
 
 Member serialisation (every place a member reads this shape: the outward comment, `openDecision`)

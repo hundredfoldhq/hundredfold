@@ -14,6 +14,26 @@ beforeAll(async () => {
   port = (await import("../decision-port.js")).decisionPort();
 }, 60_000);
 
+
+/** A Todo and the comment that carries the decision, as an ask on it writes them. */
+async function todoComment(): Promise<{ workItemId: string; commentId: string }> {
+  const items = await import("../../work-items/store.js");
+  const comments = await import("../../work-items/comment-add.js");
+  const item = items.createWorkItem({ title: "voice decision fixture", status: "executing" });
+  const { comment } = comments.addCommentSilently({ workItemId: item.id, body: "Decision: Which tenants?", author: "scout", authorKind: "employee" });
+  return { workItemId: item.id, commentId: comment.id };
+}
+
+function askOnTodo(sessionId: string, target: { workItemId: string; commentId: string }, at: string): string {
+  const { workItemId, commentId } = target;
+  const id = store.newDecisionId();
+  store.insertDecision(db, {
+    id, askerSessionId: sessionId, askerEmployee: null, targetKind: "todo", targetKey: store.targetKeyOf({ kind: "todo", workItemId }), workItemId, commentId,
+    question: "Which tenants?", options: [{ n: 1, label: "Tenants" }, { n: 2, label: "Everyone" }], recommended: null, allowOther: true, context: null, createdAt: at,
+  });
+  return id;
+}
+
 function ask(sessionId: string, asker = sessionId): string {
   const id = store.newDecisionId();
   store.insertDecision(db, {
@@ -41,5 +61,19 @@ describe("the decision a call finds already open on its session", () => {
     expect(port.openFor("voice-nobody")).toBeNull();
     ask("voice-s4", "another-session");
     expect(port.openFor("voice-s4")).toBeNull();
+  });
+
+  it("is a decision its session has open on a Todo, and the newest when it has several", async () => {
+    const older = askOnTodo("voice-s5", await todoComment(), "2026-12-14T10:00:00.000Z");
+    expect(port.openFor("voice-s5")).toMatchObject({ id: older, question: "Which tenants?", allowOther: true });
+    const newer = ask("voice-s5");
+    expect(port.openFor("voice-s5")?.id).toBe(newer);
+    store.markWithdrawn(db, newer, "asker", new Date().toISOString());
+    expect(port.openFor("voice-s5")?.id).toBe(older);
+  });
+
+  it("is not another session's Todo decision", async () => {
+    askOnTodo("voice-s6-asker", await todoComment(), new Date().toISOString());
+    expect(port.openFor("voice-s6-other")).toBeNull();
   });
 });

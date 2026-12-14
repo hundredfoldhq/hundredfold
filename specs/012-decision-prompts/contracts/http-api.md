@@ -43,6 +43,7 @@ own chat.
 | --- | --- | --- |
 | 200 | — | `{ decision }` withdrawn (`asker`); a Todo blocked on it is `executing` |
 | 403 | `decision_not_asker` | Any other caller |
+| 403 | `decision_not_executing` | Todo target, and the asker was detached from the Todo (or an ancestor): it can no longer move the Todo, so it cannot withdraw on it. The Todo's owner can still act |
 | 404 | `not_found` | No such decision |
 | 409 | `decision_resolved` | Already answered or withdrawn; `decision` is the current state |
 

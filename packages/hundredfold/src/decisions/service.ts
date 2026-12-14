@@ -16,7 +16,7 @@ import { isExecutionAttempt } from "../work-items/link-role.js";
 import { holdLiveSignalsUntilCommit } from "../work-items/live-events.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { parentOwnerSession } from "../work-items/todo-owner-session.js";
-import { isDetachedFromTodoOrAncestor, openTodoDetachmentOfSession } from "../work-items/todo-detachments.js";
+import { isDetachedFromTodoOrAncestor } from "../work-items/todo-detachments.js";
 import { transition, TransitionError } from "../work-items/transitions.js";
 import { unlinkedExecutor } from "../work-items/unlinked-executor.js";
 import { writeCard, cardEnvelope } from "./cards.js";
@@ -217,6 +217,10 @@ export function withdrawDecision(id: string, callerSessionId: string): DecisionR
     const row = getDecision(db, id);
     if (!row) throw new DecisionError(404, "not_found", `decision ${id} not found`);
     if (row.askerSessionId !== callerSessionId) throw new DecisionError(403, "decision_not_asker", "only the session that asked a decision can withdraw it");
+    // The same standing an ask needs: withdrawing moves the Todo out of blocked, which a session the operator cut off from it may not do.
+    if (row.workItemId && isDetachedFromTodoOrAncestor(callerSessionId, row.workItemId)) {
+      throw new DecisionError(403, "decision_not_executing", `only the session executing ${row.workItemId} can withdraw a decision on it`);
+    }
     if (row.state !== "open" || !markWithdrawn(db, id, "asker", new Date().toISOString())) throw resolvedRefusal(getDecision(db, id)!);
     const item = row.workItemId ? getWorkItem(row.workItemId) : undefined;
     if (item?.status === "blocked") {
@@ -236,8 +240,8 @@ export type DecisionAnswerCaller = { kind: "operator" } | { kind: "member"; user
 /** Whether the asker can no longer be told: deleted, archived, in error or detached. A session the operator only stopped is not gone. */
 function askerIsGone(row: DecisionRow, asker: Session | undefined): boolean {
   if (!asker || asker.archivedAt || asker.sessionKey?.startsWith("archived:") || isTerminalSession(asker)) return true;
-  // A chat has no Todo to be detached from, so any detachment the operator made of this session cuts it off; on a Todo it is that Todo's (or an ancestor's).
-  return row.workItemId ? isDetachedFromTodoOrAncestor(asker.id, row.workItemId) : openTodoDetachmentOfSession(asker.id) !== undefined;
+  // Detachment is a Todo's matter (the operator cut the session off from that Todo or an ancestor): a chat decision is not on a Todo, so a session detached from some Todo is still reachable in its chat.
+  return row.workItemId ? isDetachedFromTodoOrAncestor(asker.id, row.workItemId) : false;
 }
 
 /** The employee that owns a Todo, as the roster knows them; undefined for an operator-held, unassigned or system-held Todo. */

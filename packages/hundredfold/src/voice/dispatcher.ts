@@ -107,7 +107,7 @@ export class Dispatcher {
     try {
       // Before anything is planned or delivered, so what the decision takes never reaches the session. Inside the try, so
       // the hold taken for an interruption is let go of whichever way this ends.
-      if (this.options.decisions?.hear(input.words)) return;
+      if (this.takenByDecision(input)) return;
       const plan = await this.plan();
       if (this.options.live()) await this.carryOut(plan, input);
     } catch (error) {
@@ -117,6 +117,17 @@ export class Dispatcher {
     } finally {
       if (interrupted) voice.endDeliveryHold();
     }
+  }
+
+  /**
+   * Whether the words were the open decision's. Then they are not delivered, and the reply they interrupted, which answers
+   * what came before them, is dropped unheard: the confirmation the decision just spoke is the last thing said before the
+   * operator's yes.
+   */
+  private takenByDecision(input: DispatchInput): boolean {
+    if (!this.options.decisions?.hear(input.words)) return false;
+    if (input.interrupted) this.options.voice.settleDelivery(true, input.interrupted.held === true);
+    return true;
   }
 
   // ── deciding ───────────────────────────────────────────────────────────────

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createHarness, OPERATOR, type Harness } from "./hub-harness.js";
+import { createHarness, OPERATOR, playedAll, type Harness } from "./hub-harness.js";
 import { settle } from "./fakes.js";
 
 /** A decision card as the asker's chat carries it: the operator's wire shape. */
@@ -93,6 +93,35 @@ describe("a decision asked in a call", () => {
     expect(h.tts.calls.at(-1)).toBe("Sent.");
     expect(decisionFrames(socket).at(-1)).toMatchObject({ phase: "idle", resolved: "answered", by: "operator" });
     expect(h.delivered).toEqual([]);
+  });
+
+  it("is never followed by a reply the words interrupted: the confirmation is the last thing spoken before the yes", async () => {
+    const h = createHarness();
+    const { socket, attachment } = h.connect();
+    await ask(h);
+    // The read-out has been heard in full, so what the operator says next interrupts nothing that is playing.
+    playedAll(socket, attachment);
+    h.tts.calls.length = 0;
+    socket.clear();
+    // An unrelated turn is writing a reply while the operator starts to answer over it: the reply's sentences are held, nothing of it played.
+    h.state.turnRunning = true;
+    h.event("session:started");
+    h.vad().start();
+    h.audio(attachment, 10);
+    h.delta("text", "Meanwhile the build finished. Everything is green. ");
+    await settle();
+    expect(socket.ofType("segment_start")).toHaveLength(0);
+    h.vad().end();
+    h.stt.last().final("the second one");
+    await settle();
+    // The utterance was the decision's, so it went no further; what it held back answered what came before it.
+    expect(h.delivered).toEqual([]);
+    expect(h.tts.calls).toEqual(["Send: option 2, Everyone at once?"]);
+    h.event("session:completed", { result: "Meanwhile the build finished. Everything is green.", error: null });
+    await settle();
+    expect(h.tts.calls).toEqual(["Send: option 2, Everyone at once?"]);
+    await h.say(attachment, "Yes.");
+    expect(h.answers).toEqual([{ id: ID, body: { option: 2 } }]);
   });
 
   it("takes free text in the operator's own words, confirmed before it is sent", async () => {

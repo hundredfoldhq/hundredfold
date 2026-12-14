@@ -135,6 +135,15 @@ export function openDecisionForTarget(db: DatabaseType, targetKey: string): Deci
   return row ? toRow(row) : undefined;
 }
 
+/** The newest decision this session has open, on its chat or on a Todo: what a call attached to the session has to read out. */
+export function newestOpenDecisionOfAsker(db: DatabaseType, sessionId: string): DecisionRow | undefined {
+  ensureDecisionsTable(db);
+  const row = db
+    .prepare("SELECT * FROM decisions WHERE asker_session_id = ? AND state = 'open' ORDER BY created_at DESC, rowid DESC LIMIT 1")
+    .get(sessionId) as DecisionSqlRow | undefined;
+  return row ? toRow(row) : undefined;
+}
+
 /** The decision a Todo comment is, if it is one. */
 export function decisionOfComment(db: DatabaseType, commentId: string): DecisionRow | undefined {
   ensureDecisionsTable(db);

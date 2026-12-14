@@ -43,11 +43,15 @@ describe("a chat decision whose asker is gone", () => {
     expect(h.deliveries(id)).toHaveLength(0);
   });
 
-  it("is refused 410 when the operator detached the asker from a Todo", async () => {
+  it("is delivered when the asker was detached from some Todo: detachment is a Todo's matter, the chat is still live", async () => {
     const { item, session } = h.executingTodo("alpha", "detached chat asker");
     const id = (await h.ask(session.id)).body.decision.id as string;
     expect(detachments.detachSessionFromTodo({ todoId: item.id, sessionId: session.id, by: "operator" }).ok).toBe(true);
-    expect(await h.answer(id, { option: 1 })).toMatchObject(GONE);
+    const res = await h.answer(id, { option: 1 });
+    expect(res.status).toBe(200);
+    expect(h.rowOf(id)!.state).toBe("answered");
+    expect(h.deliveries(id)).toHaveLength(1);
+    expect(h.rowOf(id)!.delivered_to).toBe(session.id);
   });
 
   it.each(["interrupted", "error"] as const)("is delivered when the asker is merely %s: a deliberate answer resumes it", async (status) => {
@@ -87,6 +91,19 @@ describe("a Todo decision whose asker is gone", () => {
     expect(owner).not.toBe(session.id);
     // Nothing was delivered to the detached session.
     expect(h.scalar("SELECT COUNT(*) FROM callback_deliveries WHERE target_session_id = ? AND delivery_kind = 'decision-answer'", session.id)).toBe(0);
+  });
+
+  it("cannot be withdrawn by an asker the operator detached from the Todo: it stays open and the Todo stays blocked", async () => {
+    const { item, session } = h.executingTodo("alpha", "detached withdrawer");
+    const id = (await h.ask(session.id, { workItemId: item.id })).body.decision.id as string;
+    expect(detachments.detachSessionFromTodo({ todoId: item.id, sessionId: session.id, by: "operator" }).ok).toBe(true);
+    const res = await h.withdraw(session.id, id);
+    expect(res).toMatchObject({ status: 403, body: { code: "decision_not_executing" } });
+    expect(h.rowOf(id)!.state).toBe("open");
+    expect(h.store.getWorkItem(item.id)!.status).toBe("blocked");
+    // The operator's answer still reaches the Todo's owner.
+    expect((await h.answer(id, { option: 1 })).status).toBe(200);
+    expect(h.store.getWorkItem(item.id)!.status).toBe("executing");
   });
 
   it("goes into the owner's live session when it has one", async () => {

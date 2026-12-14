@@ -59,7 +59,7 @@ describe("who may answer a Todo decision", () => {
     expect(await h.as(collab, "POST", answerUrl, { option: 1, surface: "todo" })).toMatchObject({ status: 403, body: refusal });
     expect(await h.as(viewer, "POST", answerUrl, { option: 1, surface: "todo" })).toMatchObject({ status: 403, body: refusal });
     // A Todo the member cannot read answers as one that does not exist.
-    expect(await h.as(outsider, "POST", answerUrl, { option: 1, surface: "todo" })).toMatchObject({ status: 404 });
+    expect(await h.as(outsider, "POST", answerUrl, { option: 1, surface: "todo" })).toMatchObject({ status: 404, body: { error: "Not found", code: "not_found" } });
     expect(await h.request("POST", `/api/decisions/${id}/answer`, { headers: headersOf(session.id), body: { option: 1, surface: "chat" } }))
       .toMatchObject({ status: 403, body: { code: "decision_agents_cannot_answer" } });
     expect(store.getWorkItem(item.id)!.status).toBe("blocked");

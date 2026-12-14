@@ -5,7 +5,8 @@ import { answerDecision, DecisionError } from "../decisions/service.js";
 import { decisionsTableExists, getDecision } from "../decisions/store.js";
 import { TODO_OWNERS_ONLY_REASON, type DecisionReader } from "../decisions/types.js";
 import { toWire } from "../decisions/wire.js";
-import { grantedTodo, roleAtLeast } from "./member-access.js";
+import { getWorkItem } from "../work-items/store.js";
+import { roleAtLeast, todoAccess } from "./member-access.js";
 import type { MemberRouteContext } from "./member-context.js";
 import { readObject } from "./member-input.js";
 
@@ -15,10 +16,12 @@ function refused(ctx: MemberRouteContext, row: ReturnType<typeof getDecision>): 
   if (row.targetKind !== "todo" || !row.workItemId) {
     return json(ctx.res, { error: "Only the operator can answer chat decisions", code: "decision_operator_only" }, 403), true;
   }
-  const granted = grantedTodo(ctx, row.workItemId);
-  if (!granted) return true;
+  // Written here, not by `grantedTodo`, so the 404 for a Todo the member cannot read carries the same code as a decision that does not exist.
+  const item = getWorkItem(row.workItemId);
+  const access = item ? todoAccess(ctx.deps.accounts.getDb(), ctx.principal.userId, item) : undefined;
+  if (!item || !access) return json(ctx.res, { error: "Not found", code: "not_found" }, 404), true;
   // Only an owner of the board the Todo is on; a member who reads the Todo as its creator, off their boards, holds no role on it.
-  if (granted.grant && roleAtLeast(granted.grant.role, "owner")) return false;
+  if (access.via === "board" && roleAtLeast(access.grant.role, "owner")) return false;
   return json(ctx.res, { error: TODO_OWNERS_ONLY_REASON, code: "role" }, 403), true;
 }
 
