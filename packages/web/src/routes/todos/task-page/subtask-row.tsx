@@ -45,7 +45,7 @@ export function SubTaskRow({ child, employees, mobile, picking, onPick, onOpenCh
   const onStatus = useStatusAction(child, picking, onPick, write.onChildStatus)
 
   return (
-    <div data-testid={`subtask-row-${child.id}`} className={`${ROW} hover:bg-[var(--fill-quaternary)]`}>
+    <div data-testid={`subtask-row-${child.id}`} data-subtask-card={child.id} className={`${ROW} hover:bg-[var(--fill-quaternary)]`}>
       {/* The disc IS a control: halo on hover, opens that child's
           legal-states popover. */}
       <StatusDisc child={child} onStatus={onStatus} />
@@ -57,6 +57,7 @@ export function SubTaskRow({ child, employees, mobile, picking, onPick, onOpenCh
       </span>
       <button
         type="button"
+        data-subtask-card-open={child.id}
         onClick={(event) => onOpenChild(child.id, event)}
         className={`focus-outline min-w-0 flex-1 truncate text-left outline-none ${
           closed ? "font-normal text-[var(--text-tertiary)]" : "font-medium text-[var(--text-primary)]"

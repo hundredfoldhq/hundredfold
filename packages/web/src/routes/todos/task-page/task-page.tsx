@@ -14,7 +14,7 @@ import { useMember, useMemberGrants } from "@/hooks/use-principal"
 import { NOT_SHARED } from "@/routes/member/board-not-shared"
 import { useTheme } from "@/routes/providers"
 import { useEmployeesByName, useOrg, useTodoById } from "../use-todos"
-import { useKeepWorkItem } from "../board/use-board"
+import { useDispatchWorkItem, useKeepWorkItem } from "../board/use-board"
 import { parseBoardParam, boardPath, boardKey, subBoardRootOf } from "../board/board-route"
 import { departmentNameIn } from "@/lib/department-name"
 import { CrumbBar } from "./crumb-bar"
@@ -204,6 +204,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
 
   // ── Board context (the crumb's back affordance) ───────────────────────────
   const keep = useKeepWorkItem(announce)
+  const dispatchSubTask = useDispatchWorkItem(announce)
   // A member's Todo that left their boards has no board of theirs to name: its crumb leads back to one they hold, not to "Everything".
   const memberBoard = member ? memberGrants?.[0]?.department : undefined
   const boardKeyRaw = routeState.fromBoard ?? item?.department ?? memberBoard ?? "everything"
@@ -452,6 +453,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                         onChildAssign={(childId, assignee) => childAssign.mutate({ childId, assignee })}
                         onAddSubTask={(nextTitle) => addSubTask.mutate(nextTitle)}
                         onViewBoard={subBoard.show}
+                        dispatch={{ run: dispatchSubTask.dispatch, pending: dispatchSubTask.pending }}
                       />
                     ),
                     sessions: () => (sessionTree && (sessionTree.roots.length > 0 || (sessionTree.detached?.length ?? 0) > 0)
