@@ -87,13 +87,31 @@ export function registerContributionPages(contributed: readonly ResolvedContribu
   setContributionPages(contributionPagesFor(contributed))
 }
 
+/** What the gateway lists of one installed plugin: its id and whether it runs. */
+export interface InstalledPlugin {
+  id: string
+  status: string
+}
+
 /**
- * The plugin page tabs among `tabIds` that no loaded plugin contributes any more: a plugin that is gone drops
- * its tab (spec edge cases). Ask only once the plugins have loaded, or every plugin tab is gone.
+ * The plugin page tabs among `tabIds` whose plugin is gone: a plugin that is gone drops its tab (spec edge
+ * cases). Gone needs evidence. The gateway's plugin list must have been read (`installed`; undefined while it
+ * has not, as when the gateway is unreachable), and must not name the page's plugin, or name it disabled. A page
+ * that is only not contributed right now (its plugin still loading, hidden by its own condition, or failing to
+ * compile while installed) keeps its tab. A contribution's id is `<pluginId>:<local id>` (plugin-context.ts).
  */
-export function goneContributionTabs(tabIds: readonly string[], contributed: readonly ResolvedContribution[]): string[] {
+export function goneContributionTabs(
+  tabIds: readonly string[],
+  contributed: readonly ResolvedContribution[],
+  installed: readonly InstalledPlugin[] | undefined,
+): string[] {
+  if (!installed) return []
   return tabIds.filter((tabId) => {
     const ref = parseAppTabId(tabId)
-    return ref?.page === 'contrib' && contributedPath(contributed.find((entry) => entry.id === ref.contributionId)) === null
+    if (ref?.page !== 'contrib') return false
+    if (contributedPath(contributed.find((entry) => entry.id === ref.contributionId)) !== null) return false
+    const pluginId = ref.contributionId.split(':')[0]
+    const plugin = installed.find((row) => row.id === pluginId)
+    return !plugin || plugin.status === 'disabled'
   })
 }
