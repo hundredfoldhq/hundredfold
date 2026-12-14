@@ -202,7 +202,7 @@ ${hideLabel ? "" : `<span class="label" data-slot="label">${esc(label)}</span><s
   // ================= v4 signature: the pane tab system =================
   // A tab: { kind, title, who, status: running|unread|failed|exited|idle, unread: n, pinned, preview, active, group }
   // Groups are tabs that belong to one Todo, drawn as a tinted run with the Todo id as its label.
-  const TKIND = { todos: "listChecks", file: "file", todo: "listTodo", "todo-board": "layers", "new": "pen", subagent: "bot", image: "image", console: "terminal", log: "file" };
+  const TKIND = { calendar: "calendar", todos: "listChecks", file: "file", todo: "listTodo", "todo-board": "layers", "new": "pen", subagent: "bot", image: "image", console: "terminal", log: "file" };
   const tabLead = t => {
     if (t.kind === "chat") return `<span class="h-tl h-tl--emo ${t.status === "running" ? "is-running" : ""}" aria-hidden="true"><span class="h-tl__e">${data.avatar[t.who]}</span></span>`;
     if (t.kind === "console") return `<span class="h-tl ${t.status === "running" ? "is-running" : ""}" aria-hidden="true">${ic("terminal", 16)}</span>`;
@@ -221,7 +221,7 @@ ${hideLabel ? "" : `<span class="label" data-slot="label">${esc(label)}</span><s
     // v4.1: a tab is a link to its screen when the mock-up has one (href), so clicking through keeps the same strip
     const open = (cls, attrs) => t.href ? `<a class="${cls}" role="tab" href="${t.href}" aria-selected="${!!t.active}" ${attrs}>` : `<button class="${cls}" role="tab" type="button" aria-selected="${!!t.active}" ${attrs}>`;
     const close = t.href ? "</a>" : "</button>";
-    const end = `<button class="h-tab__x" type="button" aria-label="Close ${esc(t.title)}" tabindex="-1">${ic("x", 14)}</button>`;
+    const end = `<button class="h-tab__x" type="button" aria-label="Close ${esc(t.title)}" tabindex="${t.active ? 0 : -1}">${ic("x", 14)}</button>`;
     // app tabs (Todos board, Calendar, Settings, Org, Cron, Limits): icon only until active, then icon + name
     if (t.kind === "app") return `<div class="h-tab h-tab--app ${t.active ? "is-active" : ""} ${t.active && focused ? "is-focus" : ""}" ${t.active ? "" : `title="${esc(t.title)}"`}>${open("h-tab__main", t.active ? "" : `aria-label="${esc(t.title)}"`)}<span class="h-tl" aria-hidden="true">${ic(t.icon, 16)}</span>${t.active ? `<span class="h-tab__t">${esc(t.title)}</span>` : ""}${close}${t.active ? end : ""}</div>`;
     if (t.pinned) return `<div class="h-tab h-tab--pinned ${t.active ? "is-active" : ""}" title="${esc(t.title)} · pinned">${open("h-tab__main", `aria-label="${esc(label)}"`)}${tabLead(t)}${ic("pin", 10, 'class="ic h-tab__pinmark"')}${close}</div>`;

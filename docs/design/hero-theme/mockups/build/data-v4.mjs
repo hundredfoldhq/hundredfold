@@ -10,7 +10,7 @@ export const railV4 = [
   { id: "chat", label: "Chat", screen: "chat" },
   { id: "consoles", label: "Consoles", screen: "console" },
   { id: "todos", label: "Todos", screen: "board" },
-  { id: "calendar", label: "Calendar", screen: "calendar" },
+  { id: "calendar", label: "Calendar", screen: "cal-side" },
   { id: "notes", label: "Notes", screen: null },
   { id: "org", label: "Organization", screen: "org" },
   { id: "cron", label: "Cron", screen: "utility" },

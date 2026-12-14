@@ -1,6 +1,7 @@
 import { kit, esc } from "./kit.mjs";
 import { px } from "./style.mjs";
 import { shell } from "./shell.mjs";
+import { calSidebar, calSections } from "./calside.mjs";
 
 // Hero · Advanced: the calendar (spec 013). The scheduler is a visible collaborator: a status + proposal bar,
 // per-day capacity in every day header, at-risk warnings on the blocks themselves, drag affordances.
@@ -92,7 +93,7 @@ export function schedBar(p, { mode = "moved", reviewOpen = false, n, line, sub, 
   const { ic, btn, chip, C } = p;
   const S = C.scheduler;
   const status = `<span class="h-cal-sched__ic">${ic("wand", 18)}</span>
-<div class="h-cal-sched__st"><p class="h-cal-sched__t"><strong>Scheduler</strong>${chip(S.state, { tone: "success", icon: ic("check", 12) })}</p><p class="h-cal-sched__s h-num">Last run ${S.lastRun} · next ${S.nextRun} · ${esc(S.runs)}</p></div>
+<div class="h-cal-sched__st"><p class="h-cal-sched__t"><strong>Scheduler</strong>${chip(S.state, { tone: "success", icon: ic("check", 12) })}</p><p class="h-cal-sched__s h-num">Last run ${S.lastRun} · next ${S.nextRun}</p></div>
 ${btn("Run scheduler now", { v: "tertiary", only: true, icon: ic("refresh", 16), cls: "h-cal-run" })}
 <span class="h-cal-sched__sep" aria-hidden="true"></span>`;
   if (mode === "warn") {
@@ -113,18 +114,18 @@ export function calendarScreen(ctx, o = {}) {
   const { k, C, ic, btn, chip, sel } = p;
   const { data } = ctx;
   const S = C.scheduler;
-  const days = C.days;
+  // At the tab's width (about 720px beside the sidebar) seven columns leave about 105px for a weekday, too narrow
+  // for block titles, so the tab opens on Week: the working days only (non-working days hidden), about 125px each.
+  // 7 days is one click away and keeps the weekend as two 40px strips.
+  const view = o.view || "Week";
+  const days = view === "7 days" ? C.days : C.days.filter(d => !d.weekend);
   const cols = days.map(d => d.weekend ? "40px" : "minmax(0,1fr)").join(" ");
 
-  // ---- header ----
-  const views = k.tabs(C.views.map(v => ({ label: v, selected: v === C.view })), { label: "Calendar view", cls: "h-cal-views" });
-  const header = `<header class="h-cal-head">
-<div class="h-cal-nav" role="group" aria-label="Date range">${btn("Previous week", { v: "ghost", only: true, icon: li("chevL", 16) })}${btn("Next week", { v: "ghost", only: true, icon: li("chevR", 16) })}${btn("Today", { v: "tertiary" })}</div>
-<h2 class="h-cal-range h-num">${esc(C.range)}</h2>
-<span class="h-grow"></span>
-<span class="h-cal-sync" title="${esc(C.sync.account)}">${ic("google", 16)}<span><strong>${esc(C.sync.provider)}</strong> · ${esc(C.sync.state)}</span>${ic("check", 14, 'class="ic h-cal-sync__ok"')}</span>
-${views}
-</header>`;
+  // ---- header: the standard in-tab page header (large title, sub, actions), as on Cron and Limits ----
+  const views = k.tabs(C.views.map(v => ({ label: v, selected: v === view })), { label: "Calendar view", cls: "h-cal-views" });
+  const nav = `<div class="h-cal-nav" role="group" aria-label="Date range">${btn("Previous week", { v: "ghost", only: true, icon: li("chevL", 16) })}${btn("Next week", { v: "ghost", only: true, icon: li("chevR", 16) })}${btn("Today", { v: "tertiary" })}</div>`;
+  const sync = `<span class="h-cal-sync" title="${esc(C.sync.account)}">${ic("google", 16)}<span><strong>${esc(C.sync.provider)}</strong> · ${esc(C.sync.state)}</span>${ic("check", 14, 'class="ic h-cal-sync__ok"')}</span>`;
+  const header = k.largeTitle("Calendar", { sub: `<span class="h-num">${esc(C.range)}</span>`, actions: `${nav}${views}${sync}` });
 
   // ---- scheduler bar: status + what the last run did ----
   const bar = o.bar ? o.bar(p) : schedBar(p, {});
@@ -233,20 +234,13 @@ ${views}
 <div class="h-cal-body">${lines}${gutter}${days.map(col).join("")}${o.card !== undefined ? o.card : selCard}</div>
 </div>`;
 
-  // ---- the tray under the grid: at risk, unscheduled (drag onto a day), repeating ----
-  const risk = `<section class="h-cal-tsec" aria-label="At risk"><h2 class="h-cal-sec__h">${ic("warn", 14)}<span>At risk</span><span class="h-count">${C.atRisk.length}</span></h2>
-${C.atRisk.map(r => `<a class="h-cal-li h-cal-li--risk" href="#"><span class="h-cal-li__t"><span class="h-cal-id">${r.todo}</span> ${esc(r.title)}</span><span class="h-cal-li__s">${r.state === "miss" ? `<span class="h-cal-risk h-cal-risk--miss">${ic("warn", 12)}Will miss</span> · ` : ""}${esc(r.why)}</span></a>`).join("")}</section>`;
-  const uns = `<section class="h-cal-tsec" aria-label="Unscheduled"><h2 class="h-cal-sec__h">${ic("inbox", 14)}<span>Unscheduled</span><span class="h-count">${C.unscheduled.length}</span><span class="h-cal-sec__hint">Drag onto a day</span></h2>
-${C.unscheduled.map(u => `<div class="h-cal-li h-cal-li--drag" draggable="true"><button class="h-cal-li__grip" type="button" aria-label="Drag ${u.todo} onto the calendar">${ic("grip", 14)}</button><span class="h-cal-li__b"><span class="h-cal-li__t"><span class="h-cal-id">${u.todo}</span> ${esc(u.title)}</span><span class="h-cal-li__s">${u.estimate ? `<span class="h-num">${u.estimate}</span> · ` : ""}${esc(u.why)}</span></span>${u.estimate ? "" : btn("Add estimate", { v: "ghost", cls: "h-cal-li__btn" })}</div>`).join("")}</section>`;
-  const rep = `<section class="h-cal-tsec" aria-label="Repeating"><h2 class="h-cal-sec__h">${ic("repeat", 14)}<span>Repeating</span><span class="h-count">${C.repeating.length}</span></h2>
-${C.repeating.map(r => `<div class="h-cal-li"><span class="h-cal-li__t">${esc(r.title)}<span class="h-cal-kind ${r.kind === "must-do" ? "is-must" : ""}">${r.kind === "must-do" ? "Must-do" : "Skippable"}</span></span><span class="h-cal-li__s h-num">${esc(r.rule)} · ${esc(r.note)}</span></div>`).join("")}</section>`;
-  const tray = o.tray ? o.tray(p) : `<div class="h-cal-tray">${risk}${uns}${rep}</div>`;
-
-  const body1 = `<div class="h-cal">${header}<div class="h-cal-left">${bar}${o.notice || ""}${grid}${tray}${o.leftExtra || ""}</div></div>`;
-  return shell(ctx, { rail: "calendar", a1: "calendar", focus: 1, body1, label1: "Calendar", cls1: "h-pane--cal", ...(o.shell || {}) });
+  // The tab is only the calendar: At risk, Unscheduled and Repeating live in the Calendar sidebar (calside.mjs).
+  const body1 = `<div class="h-page h-intab h-cal-tab">${header}<div class="h-cal-left">${bar}${o.notice || ""}${grid}${o.leftExtra || ""}</div></div>`;
+  return shell(ctx, { rail: "calendar", sidebar: calSidebar(ctx, p, o.side), cal: true, a1: "calendar", focus: 1, body1, label1: "Calendar", cls1: "h-pane--cal", ...(o.shell || {}) });
 }
 
-// ================================================================ phone: Day view of Fri 13
+// ================================================================ phone: the daily home (no sidebar on the phone)
+// Day view of Fri 13, then At risk / Unscheduled / Repeating (the sidebar's lists), then View all (the week view).
 const LONGDAY = { Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday", Sun: "Sunday" };
 // o: { C, dayIndex, isSel, noRisk, top(p, cur), overlay, tabBar }
 export function mCalendarScreen(ctx, o = {}) {
@@ -286,7 +280,8 @@ export function mCalendarScreen(ctx, o = {}) {
     const isNow = !!today.today && nowM >= r.s && nowM < r.e;
     const nowIn = isNow ? `<span class="h-mcal-now" style="top:${Math.round((nowM - r.s) * pxPer)}px" role="img" aria-label="Now, ${C.now}"><i></i><span class="h-num">${C.now}</span></span>` : "";
     const label = `${it.title}, ${it.start} to ${it.end}, ${p.kindWord(it)}${it.chunk ? ", chunk " + it.chunk : ""}${it.done ? ", done" : ""}`;
-    return `<li class="h-mcal-r ${it.outside ? "is-early" : ""}" style="height:${h(m)}px"><span class="h-mcal-t h-num">${isNow ? "" : it.start}${it.outside ? `<span class="h-mcal-t__e">Early</span>` : ""}</span>
+    const picked = o.scrollSel && p.isSel(today, it);
+    return `<li ${picked ? 'id="h-mcal-picked" ' : ""}class="h-mcal-r ${it.outside ? "is-early" : ""}" style="height:${h(m)}px"><span class="h-mcal-t h-num">${isNow ? "" : it.start}${it.outside ? `<span class="h-mcal-t__e">Early</span>` : ""}</span>
 ${it.stack ? `<span class="h-cal-stack h-mcal-stack" aria-hidden="true"></span>` : ""}<a class="${p.blockCls(today, it)} h-mcal-b" href="#" aria-label="${esc(label)}"><span class="h-cal-b__t">${p.kindIcon(it)}<span class="h-cal-b__tt">${esc(it.title)}</span>${it.stack ? `<span class="h-cal-x h-num">×${it.stack}</span>` : ""}</span>${m >= 45 || mt ? `<span class="h-cal-b__m">${stateOn ? p.stateTag(it, risk) + " " : ""}${mt ? mt + " · " : ""}<span class="h-num">${it.start}–${it.end}</span>${it.progress ? ` · <span class="h-num">${it.progress}</span>` : ""}</span>` : ""}</a>${nowIn}</li>`;
   };
 
@@ -299,8 +294,10 @@ ${it.stack ? `<span class="h-cal-stack h-mcal-stack" aria-hidden="true"></span>`
 <div class="h-mcal-sched">${ic("wand", 16)}<span class="h-mcal-sched__t"><strong>Scheduler moved ${C.scheduler.proposal.changes} blocks</strong><span class="h-num">Up to date · last run ${C.scheduler.lastRun}</span></span><button class="button button--secondary button--sm" type="button">Review</button><button class="button button--tertiary button--sm" type="button">Undo</button></div>
 </div>`;
   const top = o.top ? o.top(p, today) : defTop;
+  const secs = calSections(p, { mobile: true });
   return `<div class="h-m h-mcal ${o.cls || ""}">${nav}${daysBar}${top}
-<main class="h-mcal-tl"><ol class="h-mcal-list">${rows.map(row).join("")}</ol></main>
+<main class="h-mcal-tl"><ol class="h-mcal-list">${rows.map(row).join("")}</ol>
+<div class="h-mcal-secs">${secs.risk}${secs.uns}${secs.rep}<a class="button button--secondary h-mcal-all" href="#" aria-label="View all: open the week view">${ic("calendar", 20)}<span>View all</span><span class="h-mcal-all__h">Week view</span>${ic("chevron", 16)}</a></div>${o.scrollSel ? `<script>(function(){var r=document.getElementById("h-mcal-picked");if(r){var m=r.closest("main");m.scrollTop+=r.getBoundingClientRect().top-m.getBoundingClientRect().top-6}})()</script>` : ""}</main>
 ${k.tabBar("calendar")}${o.overlay || ""}
 </div>`;
 }
@@ -521,7 +518,21 @@ a.h-cal-li:hover{background:var(--surface-tertiary, var(--default))}
 .h-mcal-sched__t{display:flex;flex-direction:column;flex:1;min-width:0;font-size:var(--fs-xs);line-height:1rem;color:color-mix(in oklab,var(--accent-soft-foreground) 70%,var(--foreground))}
 .h-mcal-sched__t strong{font-size:.8125rem;line-height:1.25rem;color:var(--foreground);font-weight:600}
 .h-mcal-sched .button{--button-bg:var(--surface);background:var(--surface)}
-.h-mcal-tl{min-height:0;overflow:auto;padding:var(--s1) var(--s3) var(--s3) 0}
+.h-mcal-tl{min-height:0;overflow:auto;padding:var(--s1) 0 var(--s3)}
+.h-mcal-list{padding-right:var(--s3)}
+.h-mcal-secs{display:flex;flex-direction:column;gap:var(--s2);padding:var(--s3) var(--s3) var(--s2)}
+.h-mcal-secs .h-cal-tsec{padding:var(--s2);gap:6px}
+.h-mcal-secs .h-cal-sec__h{min-height:28px;font-size:.8125rem}
+.h-mcal-secs .h-cal-li{min-height:44px;justify-content:center;padding:6px var(--s3)}
+.h-mcal-secs .h-cal-li--drag{padding:0 6px 0 0;flex-direction:row;align-items:center;gap:2px}
+.h-mcal-secs .h-cal-li__grip{width:44px;height:44px}
+.h-mcal-secs .h-cal-li__t{font-size:var(--fs-sm);line-height:1.25rem;white-space:normal}
+.h-mcal-secs .h-cal-li__s{font-size:var(--fs-xs);white-space:normal}
+.h-mcal-secs .h-cal-li__btn.button{height:44px;min-height:44px;padding:0 var(--s3);font-size:.8125rem}
+.h-mcal-all.button{display:flex;align-items:center;gap:var(--s2);width:100%;min-height:48px;padding:0 var(--s4);font-weight:600;font-size:var(--fs-sm);margin-top:var(--s1)}
+.h-mcal-all.button>span:first-of-type{flex:1;text-align:left}
+.h-mcal-all__h{font-weight:500;font-size:var(--fs-xs);color:var(--ink-2)}
+.h-mcal-all.button>.ic:last-child{color:var(--ink-2)}
 .h-mcal-list{display:flex;flex-direction:column;gap:4px}
 .h-mcal-r{display:grid;grid-template-columns:56px minmax(0,1fr);position:relative}
 .h-mcal-t{display:flex;flex-direction:column;align-items:flex-end;padding:4px var(--s2) 0 0;font-size:var(--fs-xs);font-weight:500;color:var(--ink-2);line-height:1rem}
@@ -538,37 +549,29 @@ a.h-cal-li:hover{background:var(--surface-tertiary, var(--default))}
 .h-mcal-now i{position:absolute;left:0;top:-6px;width:10px;height:10px;border-radius:50%;background:var(--danger)}
 .h-mcal-now span{position:absolute;left:-50px;top:-9px;padding:0 4px;border-radius:5px;background:color-mix(in oklab,var(--danger) 78%,black);color:#fff;font-size:11px;font-weight:600;line-height:1rem}
 
-/* ============ v4.1: the calendar as a tab in pane 1, its section sidebar on the left ============ */
-.h-pane--cal .h-cal{flex:1;min-height:0;padding:var(--s2) var(--s3) 0}
-.h-pane--cal .h-cal-head{min-height:40px;padding:0 0 var(--s2);gap:var(--s2)}
-.h-pane--cal .h-cal-range{font-size:var(--fs-md);margin-left:var(--s1)}
-.h-pane--cal .h-cal-left{flex:1}
-.h-pane--cal .h-cal-sched{gap:var(--s2)}
+/* ============ the calendar is a regular tab in pane 1, beside its section sidebar ============ */
+.h-cal-tab{min-width:0}
+.h-cal-tab .h-pagehead{flex-wrap:wrap;gap:var(--s2) var(--s3);min-height:44px;padding-bottom:var(--s2)}
+.h-cal-tab .h-pagehead__a{gap:var(--s2);min-width:0}
+.h-pane--cal .h-cal-left{flex:1;gap:6px;padding-bottom:var(--s2)}
+.h-pane--cal .h-cal-sched{gap:var(--s2);min-height:48px;padding-top:4px;padding-bottom:4px}
 .h-pane--cal .h-cal-sched__st{flex:0 1 auto;min-width:0}
+.h-pane--cal .h-cal-prop{flex:1 0 0}
+.h-pane--cal .h-cal-prop__t{white-space:nowrap}
+.h-pane--cal .h-cal-prop__t strong{overflow:hidden;text-overflow:ellipsis}
 .h-pane--cal .h-cal-sched__s{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .h-pane--cal .h-cal-run.button{width:32px;min-width:32px}
 .h-pane--cal .h-cal-col{overflow:visible}
+.h-pane--cal .h-cal-dl{min-height:0}
+.h-cal-dlc__h{white-space:nowrap}
+.h-pane--cal .h-cal-b--l{padding:2px var(--s2);justify-content:center}
+.h-pane--cal .h-cal-tab,.h-cal-tab{--hh:39px}
 .h-cal-pop{position:absolute;left:calc(100% + 10px);width:300px;z-index:6;gap:var(--s2);padding:var(--s3)}
 .h-cal-pop .h-cal-props{gap:6px var(--s3)}
 .h-cal-pop{top:6px}
 .h-cal-body>.h-cal-pop{left:auto;right:2px;width:296px}
-.h-pane--cal .h-cal{--hh:39px}
-.h-pane--cal .h-cal-left{gap:var(--s2);padding-bottom:var(--s2)}
-.h-cal-tray{flex:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s2)}
-.h-cal-tsec{display:flex;flex-direction:column;gap:4px;padding:var(--s2);border-radius:var(--r-lg);background:var(--surface-secondary);min-width:0}
-.h-cal-tray .h-cal-li{padding:4px var(--s2)}
-.h-cal-tray .h-cal-li--drag{padding-left:2px}
-.h-cal-tray .h-cal-li__grip{height:28px}
-.h-cal-tray .h-cal-li__s{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h-cal-tsec{display:flex;flex-direction:column;gap:4px;padding:6px;border-radius:var(--r-lg);background:var(--surface-secondary);min-width:0}
 .h-cal-dh__off{font-size:11px;font-weight:500;color:var(--ink-2);line-height:1rem}
-.h-pane--cal .h-cal-dl{min-height:0}
-.h-pane--cal .h-cal-b--l{padding:2px var(--s2);justify-content:center}
-.h-pane--cal .h-cal-head{min-height:40px;padding-bottom:4px}
-.h-pane--cal .h-cal-sched{min-height:48px;padding-top:4px;padding-bottom:4px}
-.h-pane--cal .h-cal-left{gap:6px;padding-bottom:6px}
-.h-cal-tsec{padding:6px}
-.h-cal-tray .h-cal-li{padding:3px var(--s2)}
-.h-cal-tray .h-cal-li__t{line-height:1.125rem}
 .h-cal-b__pgi{display:inline-block;width:22px;height:4px;margin-right:4px;border-radius:2px;background:color-mix(in oklab,var(--accent) 22%,var(--surface));overflow:hidden;vertical-align:1px}
 .h-cal-b__pgi i{display:block;height:100%;background:var(--accent)}
 `);

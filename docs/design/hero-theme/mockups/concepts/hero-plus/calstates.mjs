@@ -3,6 +3,8 @@ import { px } from "./style.mjs";
 import { shell } from "./shell.mjs";
 import { calendarScreen, mCalendarScreen, calIcon as li, calParts, schedBar } from "./calendar.mjs";
 import { settingsTab, boardParts } from "./pages.mjs";
+import { chatPaneBody } from "./chat.mjs";
+import { calSidebar, schedLine } from "./calside.mjs";
 
 // Hero · Advanced: the calendar states the first mock-ups do not draw (spec 013).
 // Every screen reuses the calendar renderer, the shell and the shared primitives (one dialog, popover, menu, tabs);
@@ -23,6 +25,15 @@ function helpers(ctx) {
     ? `<span class="h-statechip h-statechip--miss ${sm ? "" : "is-lg"}">${ic("warn", 14)}Will miss</span>`
     : `<span class="h-statechip h-statechip--risk">${ic("warn", 14)}At risk</span>`;
   return { k, ic, select, input, stateChip };
+}
+
+// ============================================================== cal-side (desktop)
+// The moment after clicking the Calendar rail item: the Calendar sidebar on today, and the panes exactly as they
+// were (the chat tabs; no Calendar tab yet: "View all" is what opens it). The sidebar only opens things.
+export function calSideScreen(ctx) {
+  const p = calParts(ctx, { isSel: () => false });
+  const side = calSidebar(ctx, p, { hover: (d, it) => it.todo === "ME-17" && it.start === "14:00" });
+  return shell(ctx, { rail: "calendar", sidebar: side, a1: "chat", focus: 1, body1: chatPaneBody(ctx), label1: "Nightly export streaming", cls1: "h-pane--chat" });
 }
 
 // ============================================================== cal-risk (desktop)
@@ -58,14 +69,18 @@ ${btn("Move lowest-priority work", { v: "secondary", icon: ic("moveTo", 14), cls
 <p class="h-rk__p">Deadline <strong>${esc(R.deadline)}</strong> (${esc(R.deadlineKind.toLowerCase())}). <strong>${R.left} of work left</strong> and only <strong>${R.free} free</strong> before it.</p>
 <div class="h-rk__bar" role="img" aria-label="${R.left} left: ${R.free} fits, ${R.short} does not"><i class="h-rk__fit" style="width:${(R.freeMin / R.leftMin * 100)}%"></i><i class="h-rk__gap"></i></div>
 <ul class="h-rk__lg"><li><i class="h-rk__sw h-rk__sw--fit" aria-hidden="true"></i>Fits ${R.free}</li><li><i class="h-rk__sw h-rk__sw--gap" aria-hidden="true"></i>Short by ${R.short}</li></ul>
-<h4 class="h-rk__h">What took the time</h4>
-<ul class="h-rk__took">${R.took.map(t => `<li><span class="h-rk__tk">${esc(t.what)}</span><b class="h-num">${t.amount}</b></li>`).join("")}</ul>
 </div>
 <div class="h-rk__fixes"><h4 class="h-rk__h">Quick fixes</h4><ul class="h-rk__fl">${f}</ul></div>
+<div class="h-rk__took-w"><h4 class="h-rk__h">What took the time</h4>
+<ul class="h-rk__took">${R.took.map(t => `<li><span class="h-rk__tk">${esc(t.what)}</span><b class="h-num">${t.amount}</b></li>`).join("")}</ul></div>
 </div>
 <p class="h-rk__n">Choosing a fix applies it and plans again.</p></section>`;
 
-  return calendarScreen(ctx, { C, bar, notice, card: "", leftExtra: card, dayHead, isSel: (d, it) => d.key === "mon16" && it.todo === R.todo });
+  // The sidebar is on Mon 16 (a day away from today, so the Today button shows): the warning belongs there too,
+  // on the scheduler line, on the block ("Will miss") and in the At risk list.
+  const side = { dayIndex: 3, focusAt: "09:30", sel: (d, it) => it.todo === R.todo,
+    sched: p => schedLine(p, { mode: "warn", line: "2 Todos will miss their deadlines", sub: "ME-24 is short by 2h", reviewOpen: true }) };
+  return calendarScreen(ctx, { C, bar, notice, card: "", leftExtra: card, dayHead, side, isSel: (d, it) => d.key === "mon16" && it.todo === R.todo });
 }
 
 // ============================================================== cal-moved (desktop)
@@ -94,7 +109,9 @@ export function calMovedScreen(ctx) {
 <footer class="h-rev__f">${btn("Undo run", { v: "secondary", icon: li("undo", 14) })}<span class="h-rev__fh">Puts all ${M.n + 2} changes back.</span><span class="h-grow"></span>${btn("Mark reviewed", { v: "primary", icon: ic("check", 14) })}</footer>
 </section>`;
 
-  return calendarScreen(ctx, { C, bar: p => schedBar(p, { n: M.n, reviewOpen: true }), card: "", isSel: () => false, leftExtra: panel });
+  // The sidebar's scheduler line carries the same C17 wording with Review open, and today's moved block is flagged.
+  const side = { sched: p => schedLine(p, { n: M.n, reviewOpen: true }) };
+  return calendarScreen(ctx, { C, bar: p => schedBar(p, { n: M.n, reviewOpen: true }), card: "", isSel: () => false, leftExtra: panel, side });
 }
 
 // ============================================================== cal-google (desktop, Settings → Calendar)
@@ -198,7 +215,10 @@ ${field("Repeat", select(B.repeat, "Repeat"))}
 <footer class="h-bz__f">${btn("Delete", { v: "danger-soft", icon: ic("trash", 14) })}<span class="h-grow"></span>${btn("Cancel", { v: "tertiary" })}${btn("Save", { v: "primary" })}</footer>
 </section>`;
 
-  return calendarScreen(ctx, { C, noRisk: false, card, dayHead, colExtra, leftExtra: menu, isSel: (d, it) => d.key === "tue17" && it.title === "Dentist" });
+  // Today's day view in the sidebar shows the same override: the hours after the early stop are struck out.
+  const stop = D.menu.items.find(i => i.on).on;
+  const side = { extra: d => d.today ? `<div class="h-cal-offhrs" style="top:calc(var(--hh) * ${((early - DAYSTART) / 60).toFixed(4)});bottom:0" role="img" aria-label="Stopping early today, at ${stop}"><span>${ic("moveTo", 12)}Stop early · ${stop}</span></div>` : "" };
+  return calendarScreen(ctx, { C, noRisk: false, card, dayHead, colExtra, leftExtra: menu, side, isSel: (d, it) => d.key === "tue17" && it.title === "Dentist" });
 }
 
 // ============================================================== board-private (desktop)
@@ -261,7 +281,7 @@ export function mCalSheetScreen(ctx) {
 <div class="h-sheet__time" role="group" aria-label="Start time, ${esc(P.move.step)}">${stepBtn("5 minutes earlier", li("minus", 18))}<output class="h-sheet__tv h-num">${P.move.start}</output>${stepBtn("5 minutes later", ic("plus", 18))}</div>
 ${btn("Move", { v: "primary", sm: false, cls: "h-sheet__go" })}</div></div>
 </section></div>`;
-  return mCalendarScreen(ctx, { overlay: sheet, cls: "h-mcal--sheet", isSel: (d, it) => it.todo === P.todo && it.start === "15:30" });
+  return mCalendarScreen(ctx, { overlay: sheet, cls: "h-mcal--sheet", scrollSel: true, isSel: (d, it) => it.todo === P.todo && it.start === "15:30" });
 }
 
 // ============================================================== phone: deadline warning
@@ -273,6 +293,7 @@ export function mCalRiskScreen(ctx) {
   return `<div class="h-m h-mrisk">
 <header class="h-mnav h-mnav--todo"><a class="h-mback" href="${ctx.href("m-calendar")}" aria-label="Back to Calendar">${ic("back", 22)}<span>Calendar</span></a><span class="h-mnav__id h-mono">${R.todo}</span>${k.btn("Open Todo", { v: "ghost", only: true, icon: ic("open", 20) })}${k.btn("More actions", { v: "ghost", only: true, icon: ic("more", 20) })}</header>
 <main class="h-mrisk__main">
+<a class="h-mrisk__list" href="${ctx.href("m-calendar")}" aria-label="At risk, 1 of ${R.atRisk.length}. Next: ${esc(R.atRisk[1].todo)} ${esc(R.atRisk[1].title)}. Back to the At risk list on Calendar">${ic("warn", 16)}<span class="h-mrisk__lt"><strong>At risk · 1 of ${R.atRisk.length}</strong><span>Next: <span class="h-cal-id">${esc(R.atRisk[1].todo)}</span> ${esc(R.atRisk[1].title)}</span></span>${ic("chevron", 16)}</a>
 <div class="h-mrisk__head"><h1 class="h-mrisk__t">${esc(R.title)}</h1>
 <div class="h-mrisk__chips">${stateChip("miss", { sm: false })}<span class="h-mrisk__dl">${ic("flag", 14)}<span>Deadline <strong>${esc(R.deadline)}</strong></span></span></div></div>
 <section class="h-mrisk__card" aria-label="Why"><h2 class="h-rk__h">Why</h2>
@@ -333,10 +354,10 @@ export const css = px(String.raw`
 .h-cal-notice__t{flex:1;min-width:0;font-size:var(--fs-xs);line-height:1rem;color:var(--foreground)}
 .h-cal-notice__t strong{font-weight:600}
 .h-cal-notice__b.button{--button-bg:var(--surface);background:var(--surface);flex:none}
-.h-cal-left>.h-rk{left:auto;right:0;top:304px;width:468px;gap:10px;padding:var(--s3) var(--s4) var(--s3)}
+.h-cal-left>.h-rk{left:auto;right:0;top:182px;width:372px;max-height:calc(100% - 190px);overflow:auto;gap:6px;padding:var(--s3) var(--s3) var(--s2)}
 .h-rk__ic{background:var(--danger-soft) !important;color:var(--danger-soft-foreground) !important}
 .h-rk__state{display:flex;align-items:center;gap:var(--s2);font-size:.8125rem}
-.h-rk__cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:var(--s4)}
+.h-rk__cols{display:flex;flex-direction:column;gap:var(--s2)}
 .h-rk__h{font-size:var(--fs-xs);font-weight:600;color:var(--ink-2);line-height:1rem;margin:0 0 4px}
 .h-rk__why .h-rk__h:not(:first-child){margin-top:var(--s3)}
 .h-rk__p{font-size:.8125rem;line-height:1.25rem}
@@ -355,7 +376,7 @@ export const css = px(String.raw`
 .h-rk__took b{font-size:var(--fs-xs);font-weight:600;line-height:1rem;white-space:nowrap}
 .h-rk__fl{display:flex;flex-direction:column;gap:3px}
 .h-rk__fix b,.h-fix__e b{font-weight:600;color:var(--accent-soft-foreground)}
-.h-fix{display:flex;align-items:center;gap:var(--s2);width:100%;min-height:40px;padding:2px var(--s2);border:1px solid var(--separator);border-radius:var(--r-md);background:var(--surface);font:inherit;text-align:left;color:var(--foreground);cursor:pointer}
+.h-fix{display:flex;align-items:center;gap:var(--s2);width:100%;min-height:38px;padding:2px var(--s2);border:1px solid var(--separator);border-radius:var(--r-md);background:var(--surface);font:inherit;text-align:left;color:var(--foreground);cursor:pointer}
 .h-fix:hover{background:var(--hover)}
 .h-fix.is-best{border-color:color-mix(in oklab,var(--accent) 55%,transparent);background:var(--accent-soft)}
 .h-fix__ic{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:var(--r-sm);background:var(--surface-secondary);color:var(--ink-2);flex:none}
@@ -455,7 +476,7 @@ export const css = px(String.raw`
 .h-cal-dhm{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin-left:2px;border:0;border-radius:var(--r-sm);background:none;color:var(--ink-2);cursor:pointer;align-self:center}
 .h-cal-dhm.is-open{background:var(--accent-soft);color:var(--accent-soft-foreground)}
 .h-cal-offhrs{position:absolute;left:0;right:0;z-index:1;display:flex;align-items:flex-start;justify-content:center;padding-top:6px;background:repeating-linear-gradient(135deg,transparent 0 7px,color-mix(in oklab,var(--foreground) 9%,transparent) 7px 8px);border-top:2px solid color-mix(in oklab,var(--foreground) 35%,transparent)}
-.h-cal-offhrs span{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:11px;background:var(--surface);font-size:11px;font-weight:600;color:var(--foreground)}
+.h-cal-offhrs span{white-space:nowrap;display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:11px;background:var(--surface);font-size:11px;font-weight:600;color:var(--foreground)}
 .h-cal-buf{position:absolute;left:4px;right:4px;z-index:0;border-radius:4px;border:1px dashed color-mix(in oklab,var(--foreground) 35%,transparent);background:repeating-linear-gradient(135deg,transparent 0 4px,color-mix(in oklab,var(--foreground) 10%,transparent) 4px 5px)}
 .h-cal-menu{position:absolute;left:52px;top:118px;z-index:8;width:232px;color:var(--foreground)}
 .h-cal-menu .popover__dialog{display:flex;flex-direction:column;gap:2px;padding:var(--s2)}
@@ -468,10 +489,12 @@ export const css = px(String.raw`
 .h-cal-menu__r>span:first-of-type{flex:1}
 .h-cal-menu__v{font-weight:600}
 .h-cal-menu__f{font-size:11px;line-height:1rem;color:var(--ink-2);padding:6px var(--s2) 4px}
-.h-bz{width:316px !important;gap:var(--s2) !important}
+.h-bz{width:316px !important;gap:6px !important;padding:10px var(--s3) !important}
+.h-bz .h-in,.h-bz .h-sel{height:30px;min-height:30px}
+.h-bz .h-fld{gap:2px}
 .h-bz__ic{background:var(--surface-secondary) !important;color:var(--ink-2) !important}
 .h-bz__t3{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:6px}
-.h-bz__buf{display:flex;flex-direction:column;gap:6px;padding:var(--s2) var(--s3);border-radius:var(--r-md);background:var(--surface-secondary)}
+.h-bz__buf{display:flex;flex-direction:column;gap:4px;padding:6px var(--s3);border-radius:var(--r-md);background:var(--surface-secondary)}
 .h-bz__buf .h-fld .h-in,.h-bz__buf .h-fld .h-sel{background:var(--surface)}
 .h-bz__bh{font-size:var(--fs-xs);font-weight:600;line-height:1rem}
 .h-bz__b2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
@@ -536,6 +559,10 @@ export const css = px(String.raw`
 
 .h-mrisk{grid-template-rows:auto minmax(0,1fr) auto}
 .h-mrisk__main{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:var(--s3);padding:var(--s2) var(--s4) var(--s4)}
+.h-mrisk__list{display:flex;align-items:center;gap:var(--s3);min-height:48px;padding:4px var(--s3);border-radius:var(--r-md);background:var(--warning-soft);color:var(--warning-soft-foreground)}
+.h-mrisk__lt{display:flex;flex-direction:column;flex:1;min-width:0;font-size:var(--fs-xs);line-height:1rem;color:var(--foreground)}
+.h-mrisk__lt strong{font-size:.8125rem;line-height:1.25rem;font-weight:600}
+.h-mrisk__lt>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .h-mrisk__t{font-size:var(--fs-xl);font-weight:700;line-height:1.75rem;letter-spacing:-.015em}
 .h-mrisk__chips{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin-top:var(--s2)}
 .h-mrisk__dl{display:inline-flex;align-items:center;gap:6px;min-height:32px;font-size:.8125rem;color:var(--ink-2)}
