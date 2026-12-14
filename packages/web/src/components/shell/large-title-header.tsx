@@ -13,12 +13,12 @@ const INLINE_TITLE_CLASS =
 // The subtitle carries it; with no subtitle a spacer does. Never the title: the
 // large title is display:none under reduced motion and without scroll timelines,
 // and a hidden box takes its margin with it.
-const HEADER_GAP_CLASS = "mb-[22px]"
 // Where the title does not collapse (a page that scrolls its own body under the
 // header, like the Todos board) the same gap applies, but the header carries it
 // rather than the subtitle: when the trailing actions wrap under the title in a
 // narrow pane, the gap has to land after the wrapped row, not between the count
 // and the actions.
+const HEADER_GAP_CLASS = "mb-[22px]"
 
 function LargeTitle({ title }: { title: ReactNode }) {
   return (
