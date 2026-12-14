@@ -1,4 +1,5 @@
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import type { ReactNode } from 'react'
 import { ChevronUp, Sparkles } from '@/components/ui/icon'
 import { contextMeterModel } from '@/components/chat/session-status/context-meter-model'
 import { useCompactFlow } from '@/components/chat/session-status/use-compact-flow'
@@ -23,14 +24,41 @@ export function PhoneInspector({ open, onOpenChange, ...inspector }: PhoneInspec
   return (
     <>
       <InspectorContextLine sessionId={sessionId} flow={flow} onOpen={() => onOpenChange(true)} />
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        {/* Plan D19: the box keeps its handle and title still and the inspector's body scrolls; the 85dvh cap is the placement's. */}
-        <DialogContent placement="sheet-bottom" className="gap-0 overflow-hidden px-0" data-inspector-sheet>
-          <DialogTitle className="shrink-0 px-4 pb-2 text-[length:var(--text-headline)]">Context</DialogTitle>
-          <ChatInspector {...inspector} layout="sheet" compactFlow={flow} onClose={() => onOpenChange(false)} />
-        </DialogContent>
-      </Dialog>
+      <InspectorSheet open={open} onOpenChange={onOpenChange}>
+        <ChatInspector {...inspector} layout="sheet" compactFlow={flow} onClose={() => onOpenChange(false)} />
+      </InspectorSheet>
     </>
+  )
+}
+
+/** The phone's context sheet, from the bottom edge (U1a's `sheet-bottom`): a chat's inspector, or a console's. */
+export function InspectorSheet({ open, onOpenChange, children }: { open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {/* Plan D19: the box keeps its handle and title still and the inspector's body scrolls; the 85dvh cap is the placement's. */}
+      <DialogContent placement="sheet-bottom" className="gap-0 overflow-hidden px-0" data-inspector-sheet>
+        <DialogTitle className="shrink-0 px-4 pb-2 text-[length:var(--text-headline)]">Context</DialogTitle>
+        {children}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** The phone's one-line way into the context sheet: what it shows is the caller's, the press opens the sheet. */
+export function InspectorLineButton({ label, onOpen, children }: { label: string; onOpen: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      data-inspector-context-line
+      data-pane-focus-preserving
+      aria-haspopup="dialog"
+      aria-label={label}
+      onClick={onOpen}
+      className="relative z-[12] mx-[var(--space-4)] flex h-11 min-w-0 shrink-0 items-center gap-1.5 rounded-[var(--radius-md)] px-2 text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-primary)] transition-colors hover:bg-[var(--fill-secondary)] active:bg-[var(--fill-secondary)]"
+    >
+      {children}
+      <ChevronUp aria-hidden className="ml-auto size-3.5 shrink-0 text-[var(--text-tertiary)]" />
+    </button>
   )
 }
 
@@ -61,19 +89,10 @@ function InspectorContextLine({ sessionId, flow, onOpen }: { sessionId: string; 
   const { data } = useSessionInspector(sessionId)
   const { text, label } = contextLineWords(data, flow)
   return (
-    <button
-      type="button"
-      data-inspector-context-line
-      data-pane-focus-preserving
-      aria-haspopup="dialog"
-      aria-label={label}
-      onClick={onOpen}
-      className="relative z-[12] mx-[var(--space-4)] flex h-11 min-w-0 shrink-0 items-center gap-1.5 rounded-[var(--radius-md)] px-2 text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-primary)] transition-colors hover:bg-[var(--fill-secondary)] active:bg-[var(--fill-secondary)]"
-    >
+    <InspectorLineButton label={label} onOpen={onOpen}>
       <Sparkles aria-hidden className="size-3.5 shrink-0 text-[var(--text-tertiary)]" />
       <span className="min-w-0 truncate">{text}</span>
       <ContextReading flow={flow} />
-      <ChevronUp aria-hidden className="ml-auto size-3.5 shrink-0 text-[var(--text-tertiary)]" />
-    </button>
+    </InspectorLineButton>
   )
 }

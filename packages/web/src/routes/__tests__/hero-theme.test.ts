@@ -184,7 +184,9 @@ describe("the palette's shape", () => {
   })
 
   it("draws one focus ring from --focus for what the keyboard reaches", () => {
-    expect(GLOBALS).toMatch(/:focus-visible[^{]*\{\s*outline: 2px solid var\(--focus\);\s*outline-offset: 2px;/)
+    expect(GLOBALS).toMatch(/:focus-visible[^{]*\{\s*outline: 2px solid var\(--focus\);\s*\}/)
+    // The offset sits in the components layer so a utility can move the ring (see globals-focus-ring.test.ts).
+    expect(GLOBALS).toMatch(/@layer components \{\s*:where\([^)]*\):focus-visible[^{]*\{\s*outline-offset: 2px;/)
   })
 })
 

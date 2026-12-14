@@ -140,6 +140,9 @@ Every unit:
 - [x] T306 D16. If send-later is on `main`: merge `main` and restyle Dispatch later. Otherwise write
   "not on main" in the PR. The board clock chip is U1b's (T113).
 - [x] T307 Phone m-todo: nav ‹ Todos, the title and chips, scrollable one-row tabs, 44px targets.
+- [x] T308 The Overview tab is removed (FR-040, FR-044): the description, in full, sits above the tab
+  row; Comments is selected by default; under 720px and on the phone the rail folds into an "All
+  properties" disclosure. This supersedes the Overview parts of T301, T302 and T305.
 
 ## U4: Chat context inspector (wave 1)
 

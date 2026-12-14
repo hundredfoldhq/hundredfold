@@ -1,5 +1,5 @@
 import "@/test/preload-dialogs"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AttachmentRefText, AttachmentRefs, attachmentRefsOf } from "../attachment-ref-preview"
 import { parseAttachmentRef, type AttachmentRef } from "@/lib/attachment-ref"
@@ -68,13 +68,14 @@ describe("AttachmentRefs", () => {
     expect(screen.getByTestId("attachment-ref-file-wia_ab12cd34ef56")).toBeTruthy()
   })
 
-  it("opens the shared lightbox on the full-size image", () => {
+  it("opens the shared lightbox on the full-size image", async () => {
     render(<AttachmentRefs refs={[ref(IMAGE), ref(PDF)]} />)
     fireEvent.click(screen.getByTestId("attachment-ref-thumb-wia_ab12cd34ef56"))
 
+    // The viewer code is a chunk of its own, so the picture follows the dialog by a moment.
     const lightbox = screen.getByTestId("attachment-lightbox")
-    expect(lightbox.querySelector("img")?.getAttribute("src"))
-      .toBe(`/api/work-items/TSK-135/attachments/wia_ab12cd34ef56`)
+    await waitFor(() => expect(lightbox.querySelector("img")?.getAttribute("src"))
+      .toBe(`/api/work-items/TSK-135/attachments/wia_ab12cd34ef56`))
   })
 })
 

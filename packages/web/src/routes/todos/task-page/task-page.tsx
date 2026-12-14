@@ -35,7 +35,7 @@ import { isMemberIdentity } from "../attribution"
 import { useVisibleToMembers } from "@/hooks/use-visible-to-members"
 import { useMemberCreator } from "@/hooks/use-member-creator-keeps"
 import { useTaskPickers } from "./use-task-pickers"
-import { BodyEditor } from "./body-editor"
+import { FoldedProperties, TaskDescription, useFoldedProperties } from "./task-document"
 import { SubTasksSection } from "./subtasks"
 import { useSubBoardView } from "./use-sub-board-view"
 import { LazySubBoardDialog } from "../board/sub-board-dialog-lazy"
@@ -48,17 +48,15 @@ import { SessionTreePanel } from "./session-tree"
 import { TodoDetachProvider } from "./todo-detach"
 import { TaskTabs, type TaskTabCounts, type TaskTabId } from "./task-tabs"
 import { RAIL_FOLD_WIDTH, usePaneWidth } from "./use-pane-width"
-import { hasComposerFocusRequest, onComposerFocusRequest } from "./composer-focus"
+import { onComposerFocusRequest } from "./composer-focus"
 import { TaskEmpty, TaskPageSkeleton } from "./task-page-fallbacks"
 import { Button } from "@/components/ui/button"
-import { Slot } from "@/contrib/slot"
-import { AREAS } from "@/contrib/types"
 
-/* Todo detail (spec 014 US3): the title and chips, then one tab row (Overview ·
- * Comments · Activity · Sub-tasks · Sessions · Files), beside a rail of
- * properties only. Under 720px of pane width, and on a phone, the rail folds
- * into the top of Overview. The URL is still the Todo, and back restores the
- * list/board scroll position. */
+/* Todo detail (spec 014 US3): the title and chips, the description in full, then
+ * one tab row (Comments · Activity · Sub-tasks · Sessions · Files), beside a rail
+ * of properties only. Under 720px of pane width, and on a phone, the rail folds
+ * into a disclosure above the description. The URL is still the Todo, and back
+ * restores the list/board scroll position. */
 
 interface TaskRouteState {
   fromBoard?: string
@@ -124,13 +122,13 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   // `treeQuery` above is the Todo relations tree; this one is the sessions working it.
   const { tree: sessionTree, hasLiveSession, railSession, idleSession, sessions } = useTodoSessions(id, item)
 
-  // ── The tab row: Overview unless a move into Blocked asked for the composer, which is on Comments ──
-  const [tab, setTab] = useState<TaskTabId>(() => (id && hasComposerFocusRequest(id) ? "comments" : "overview"))
+  // ── The tab row: Comments for each Todo, and again when a move into Blocked asks for the composer ──
+  const [tab, setTab] = useState<TaskTabId>("comments")
   const shownId = useRef(id)
   useEffect(() => {
     if (shownId.current === id) return
     shownId.current = id
-    setTab(id && hasComposerFocusRequest(id) ? "comments" : "overview")
+    setTab("comments")
   }, [id])
   useEffect(() => onComposerFocusRequest((requested) => { if (requested === id) setTab("comments") }), [id])
   const [paneRef, paneWidth] = usePaneWidth()
@@ -174,6 +172,9 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   })
 
   const rowFor = useMemo(() => restrictRows(pickers.rowFor, caps), [pickers.rowFor, caps])
+  const properties = useFoldedProperties(id, narrow && !mobile && pickers.openPicker !== null, () => pickers.setOpenPicker(null))
+  // A phone's comment bar is fixed over the page's bottom edge: it stands aside while the description is typed in.
+  const [describing, setDescribing] = useState(false)
 
   // ── Section mutations (sub-tasks; attachments have their own hook) ──
   const qc = useQueryClient()
@@ -400,6 +401,19 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                 <MemberCloseControl status={detail.workItem.status} openChildren={closeGate.openChildren} onSet={pickers.transitionTo} />
               )}
 
+              {narrow && rail && <FoldedProperties open={properties.open} onToggle={properties.toggle} mobile={mobile}>{rail}</FoldedProperties>}
+              {item && (
+                <TaskDescription
+                  todoId={item.id}
+                  body={item.body}
+                  editable={caps.edit}
+                  isDark={isDark}
+                  onCommit={(markdown) => pickers.patchField({ body: markdown })}
+                  onEditingChange={setDescribing}
+                  contributed={!embedded}
+                />
+              )}
+
               {detail && item && (
                 <TaskTabs
                   value={tab}
@@ -407,30 +421,12 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                   mobile={mobile}
                   counts={tabCounts}
                   panels={{
-                    overview: () => (
-                      <>
-                        {/* A narrow pane has no room beside the tabs: the properties lead Overview instead. */}
-                        {narrow && <div className="mb-5">{rail}</div>}
-                        <div
-                          className="-mx-2 mt-4 rounded-[10px] px-2 py-1.5 transition-colors hover:bg-[var(--fill-quaternary)] focus-within:bg-[var(--fill-quaternary)]"
-                          data-testid="task-body"
-                        >
-                          <BodyEditor
-                            body={item.body}
-                            editable={caps.edit}
-                            isDark={isDark}
-                            onCommit={(markdown) => pickers.patchField({ body: markdown })}
-                          />
-                        </div>
-                        {/* Contributed sections close the document, after the app's own. */}
-                        {!embedded && <Slot area={AREAS.todoDetailSections} variant="pane" className="mt-8 flex flex-col gap-4" />}
-                      </>
-                    ),
                     comments: () => (
                       <CommentsSection
                         detail={detail}
                         byName={withMentionRootByName(byName, org.data?.virtualRoot)}
                         mobile={mobile}
+                        barHidden={describing}
                         isDark={isDark}
                         announce={announce}
                         visibleToMembers={visibleToMembers}

@@ -103,6 +103,25 @@ export const SHELL_SCREENS = [
     },
   },
   {
+    // Phone: a console's context line above its command line, pressed: the console's details as a sheet (the
+    // desktop shows them as the column beside the terminal, in the plain `consoles` screen).
+    name: 'consoles-phone-sheet',
+    viewports: ['narrow'],
+    title: 'Console context sheet, phone',
+    url: () => '/more',
+    ready: 'Consoles',
+    setup: consoleSetup,
+    serviceWorkers: 'block',
+    prepare: async (page) => {
+      await page.getByRole('link', { name: 'Consoles' }).click()
+      await page.getByRole('complementary', { name: 'Consoles' }).waitFor({ timeout: 10_000 })
+      await openConsole(page)
+      await page.locator('[data-inspector-context-line]').locator('visible=true').first().click()
+      await page.getByRole('dialog', { name: 'Context' }).waitFor({ timeout: 5_000 })
+      await page.waitForTimeout(500)
+    },
+  },
+  {
     // Global search over the chat: the command and results with the preview beside them.
     name: 'global-search',
     title: 'Global search',

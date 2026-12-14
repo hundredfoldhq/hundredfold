@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
 import type React from 'react'
 import { ChatPane } from '../chat-pane'
+import { resetInspectorStoreForTest } from '../inspector/inspector-store'
 
 // A terminal session renders as its shell alone: no transcript and no
 // composer, whether the pane learns it from session detail or from list meta.
@@ -27,6 +28,12 @@ vi.mock('@/components/chat/model-selector-row', () => ({ ModelSelectorRow: () =>
 vi.mock('@/components/chat/chat-employee-picker', () => ({ ChatEmployeePicker: () => null }))
 vi.mock('@/components/chat/background-activity-status', () => ({ BackgroundActivityStatus: () => null }))
 vi.mock('@/components/chat/cli-keybar', () => ({ CliKeybar: () => null }))
+// A console's context inspector holds its details; it reads its own queries, so here it only says whose it is.
+vi.mock('@/components/consoles/console-inspector', () => ({
+  ConsoleInspector: ({ sessionId, layout, onClose }: { sessionId: string; layout: string; onClose: () => void }) => (
+    <aside aria-label="Console context" data-session={sessionId} data-layout={layout}><button type="button" onClick={onClose}>Hide the console context</button></aside>
+  ),
+}))
 vi.mock('@/components/chat/terminal-pane-body', () => ({
   TerminalPaneBody: ({ sessionId }: { sessionId: string }) => <div data-testid="terminal-body" data-session={sessionId} />,
 }))
@@ -34,6 +41,11 @@ vi.mock('@/components/chat/terminal-pane-body', () => ({
 function renderPane(props: Partial<React.ComponentProps<typeof ChatPane>> = {}) {
   return render(<ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} {...props} />)
 }
+
+beforeEach(() => {
+  localStorage.clear()
+  resetInspectorStoreForTest()
+})
 
 describe('ChatPane for a terminal session', () => {
   it('renders the shell alone — no transcript, no composer', () => {
@@ -59,5 +71,28 @@ describe('ChatPane for a terminal session', () => {
     renderPane()
     expect(screen.queryByTestId('terminal-body')).toBeNull()
     expect(screen.getByTestId('chat-input')).toBeTruthy()
+  })
+
+  it('puts the console\'s details in the context inspector beside the terminal, not the chat\'s context', () => {
+    live.session = { id: 's1', status: 'idle', engine: 'terminal', source: 'terminal' }
+    live.hydrating = false
+    renderPane()
+    const aside = screen.getByRole('complementary', { name: 'Console context' })
+    expect(aside.getAttribute('data-session')).toBe('s1')
+    expect(aside.getAttribute('data-layout')).toBe('column')
+    expect(screen.queryByRole('complementary', { name: 'Context inspector' })).toBeNull()
+  })
+
+  it('folds the console\'s inspector to the chat\'s toggle and opens it again, and remembers it for that console', () => {
+    live.session = { id: 's1', status: 'idle', engine: 'terminal', source: 'terminal' }
+    live.hydrating = false
+    const { unmount } = renderPane()
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the console context' }))
+    expect(screen.queryByRole('complementary', { name: 'Console context' })).toBeNull()
+    unmount()
+    renderPane()
+    expect(screen.queryByRole('complementary', { name: 'Console context' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show the context inspector' }))
+    expect(screen.getByRole('complementary', { name: 'Console context' })).toBeTruthy()
   })
 })

@@ -1,0 +1,117 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Button } from '@/components/ui/button'
+import { ChevronRight, PanelRightOpen } from '@/components/ui/icon'
+import { cn } from '@/lib/utils'
+import { takeInspectorReveal, type InspectorSection, type useInspectorReveal } from './inspector-store'
+
+/**
+ * What a chat's context inspector and a console's are drawn with: the frame (beside the pane, over a narrow one,
+ * or in the phone's sheet), its collapsible sections and their rows. One frame, so a console tab's context
+ * sidebar opens, folds and narrows exactly as a chat's does.
+ */
+
+/** `column` beside the pane; `overlay` over a narrow pane's right side; `sheet` in a phone's sheet. */
+export type InspectorLayout = 'column' | 'overlay' | 'sheet'
+
+export const INSPECTOR_LABEL = 'text-[var(--text-tertiary)]'
+const VALUE = 'min-w-0 text-[var(--text-secondary)]'
+
+export function InspectorFrame({ layout, onClose, topInset, children }: {
+  layout: InspectorLayout
+  onClose: () => void
+  /** Space kept clear at the top for a header floating over the pane. */
+  topInset?: string
+  children: ReactNode
+}) {
+  return (
+    <aside
+      aria-label="Context inspector"
+      data-chat-inspector={layout}
+      data-pane-focus-preserving
+      className={cn(
+        'flex min-h-0 flex-col text-[length:var(--text-footnote)]',
+        layout === 'column' && 'w-[288px] shrink-0 border-l border-[var(--separator)] bg-surface',
+        layout === 'overlay' && 'absolute inset-y-0 right-0 z-[8] w-[min(320px,100%)] bg-overlay shadow-overlay',
+        // In the sheet the box draws the surface; the inspector fills what is left under its title and scrolls (D19).
+        layout === 'sheet' && 'w-full flex-1',
+      )}
+      style={topInset ? { paddingTop: topInset } : undefined}
+    >
+      {layout !== 'sheet' && (
+        <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--separator)] pl-4 pr-1.5">
+          <h2 className="text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">Context</h2>
+          <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Hide the context inspector" title="Hide the context inspector" onClick={onClose}>
+            <PanelRightOpen aria-hidden />
+          </Button>
+        </header>
+      )}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3 pt-1">{children}</div>
+    </aside>
+  )
+}
+
+export type InspectorReveal = ReturnType<typeof useInspectorReveal>
+
+interface SectionProps {
+  id: InspectorSection
+  title: string
+  icon: ReactNode
+  count?: number
+  defaultOpen?: boolean
+  sessionId: string
+  reveal: InspectorReveal
+  children: ReactNode
+}
+
+/** A collapsible section. A reveal naming it opens it and scrolls it into view, once. */
+export function InspectorSectionBlock({ id, title, icon, count, defaultOpen = false, sessionId, reveal, children }: SectionProps) {
+  const [open, setOpen] = useState(defaultOpen)
+  const bodyId = useId()
+  const ref = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!reveal || reveal.section !== id) return
+    setOpen(true)
+    ref.current?.scrollIntoView?.({ block: 'nearest' })
+    takeInspectorReveal(sessionId, reveal.seq)
+  }, [reveal, id, sessionId])
+  return (
+    <section ref={ref} aria-label={title} data-inspector-section={id} className="border-b border-[var(--separator)] last:border-b-0">
+      {/* The row's own padding keeps its rounded highlight off the dividers above and below. */}
+      <h3 className="m-0 py-1.5">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          onClick={() => setOpen((was) => !was)}
+          className="flex min-h-11 w-full items-center gap-2 rounded-[var(--radius-md)] px-2 text-left text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] md:min-h-9 [&_svg]:size-4 [&_svg]:shrink-0"
+        >
+          <span className="text-[var(--text-tertiary)]">{icon}</span>
+          <span className="flex-1">{title}</span>
+          {count !== undefined && count > 0 && <span className={cn(INSPECTOR_LABEL, 'tabular-nums font-[var(--weight-regular)]')}>{count}</span>}
+          <ChevronRight aria-hidden className={cn('text-[var(--text-tertiary)] transition-transform', open && 'rotate-90')} />
+        </button>
+      </h3>
+      {open && <div id={bodyId} className="px-2 pb-3 pt-0.5">{children}</div>}
+    </section>
+  )
+}
+
+/** A term and its value on one line, the value to the right. */
+export function InspectorRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-h-8 items-center justify-between gap-3">
+      <dt className={INSPECTOR_LABEL}>{label}</dt>
+      <dd className={cn(VALUE, 'm-0 flex min-w-0 justify-end')}>{children}</dd>
+    </div>
+  )
+}
+
+/** A term over its value, for a value that wants the section's full width (a path, a command, a chooser). */
+export function InspectorStackedRow({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <div className="flex flex-col gap-0.5 py-1">
+      <dt className={INSPECTOR_LABEL}>{label}</dt>
+      <dd className={cn(VALUE, 'm-0 flex min-w-0', className)}>{children}</dd>
+    </div>
+  )
+}

@@ -8,6 +8,7 @@ import { ChatInspector } from '@/components/chat/inspector/chat-inspector'
 import { InspectorToggle, INSPECTOR_MIN_PANE_WIDTH, usePaneWidth } from '@/components/chat/inspector/inspector-toggle'
 import { useInspectorOpen, useInspectorReveal } from '@/components/chat/inspector/inspector-store'
 import { PhoneInspector } from '@/components/chat/inspector/inspector-sheet'
+import { ConsoleInspector } from '@/components/consoles/console-inspector'
 import { useCanHoldTab } from '@/lib/tab-layout-width'
 import { CliKeybar } from '@/components/chat/cli-keybar'
 import { TerminalPaneBody } from '@/components/chat/terminal-pane-body'
@@ -627,11 +628,13 @@ export function ChatPane({
       save={sessionId ? undefined : newChatFallback.save}
     />
   )
-  // The context inspector (US4) belongs to an existing chat; a console has none, and a member reads no session.
-  const inspectorSessionId = sessionId && !terminalPane && principal?.kind !== 'member' ? sessionId : null
+  // The context inspector (US4) belongs to an existing session: a chat's holds its context, a console's its details
+  // (state, host, command, linked chat), so a console's tab is all terminal. A member reads no session.
+  const inspectorSessionId = sessionId && principal?.kind !== 'member' ? sessionId : null
   const [inspectorOpen, setInspectorOpen] = useInspectorOpen(inspectorSessionId)
   const [paneRef, paneWidth] = usePaneWidth()
-  // The phone (the page's mobile layout) has no column: a context line above the composer opens it as a sheet (T407).
+  // The phone (the page's mobile layout) has no column: a context line above the composer opens it as a sheet (T407);
+  // a console's line is the phone console's own, above its command line.
   const phone = !useCanHoldTab()
   // Under the threshold the column folds to its toggle, and opens over the chat rather than beside it.
   const narrowPane = !phone && paneWidth !== null && paneWidth < INSPECTOR_MIN_PANE_WIDTH
@@ -649,7 +652,16 @@ export function ChatPane({
     lastContextTokens: currentSession?.lastContextTokens as number | null | undefined,
     liveContextTokens,
   }
-  const inspector = inspectorSessionId && inspectorShown ? (
+  const closeInspector = () => { if (narrowPane) setInspectorTransient(false); else setInspectorOpen(false) }
+  const inspector = inspectorSessionId && inspectorShown ? terminalPane ? (
+    <ConsoleInspector
+      key={inspectorSessionId}
+      sessionId={inspectorSessionId}
+      layout={narrowPane ? 'overlay' : 'column'}
+      topInset={inspectorTopInset}
+      onClose={closeInspector}
+    />
+  ) : (
     <ChatInspector
       key={inspectorSessionId}
       sessionId={inspectorSessionId}
@@ -658,10 +670,10 @@ export function ChatPane({
       {...inspectorData}
       modelControl={modelControl}
       fallbackControl={fallbackControl}
-      onClose={() => { if (narrowPane) setInspectorTransient(false); else setInspectorOpen(false) }}
+      onClose={closeInspector}
     />
   ) : null
-  const phoneInspector = inspectorSessionId && phone ? inspectorSessionId : null
+  const phoneInspector = inspectorSessionId && phone && !terminalPane ? inspectorSessionId : null
 
   return (
     <div

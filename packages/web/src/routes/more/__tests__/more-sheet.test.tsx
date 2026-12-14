@@ -71,6 +71,15 @@ describe("the More sheet (g)", () => {
     expect(within(body).getByRole("link", { name: "Cron" })).toBeTruthy()
   })
 
+  // The rows fill an overflow-hidden well, which clips an outset focus ring on its sides.
+  it("draws each row's focus ring inside the row", async () => {
+    renderMore()
+    const sheet = await screen.findByRole("dialog", { name: "More" })
+    for (const name of ["Organization", "Cron", "Skills"]) {
+      expect(within(sheet).getByRole("link", { name }).className).toContain("focus-visible:outline-offset-[-2px]")
+    }
+  })
+
   it("lists the overflow destinations, Settings among them once", async () => {
     renderMore()
     const sheet = await screen.findByRole("dialog", { name: "More" })
