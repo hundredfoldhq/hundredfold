@@ -2,7 +2,7 @@ import { contributedRouteFor, type RouteContributionData } from '@/routes/contri
 import { contributions as registry } from '@/contrib/registry'
 import { AREAS, type ResolvedContribution } from '@/contrib/types'
 import { RESERVED_SEGMENTS } from '../page-routes'
-import { appTabId, setContributionPages, type AppTabState, type ContributionPages } from './app-tabs'
+import { appTabId, parseAppTabId, setContributionPages, type AppTabState, type ContributionPages } from './app-tabs'
 import { tabForLocation, type TabLocation } from './registry'
 
 /** What an address opens in the workspace: a tab and the state the address gives it. */
@@ -85,4 +85,15 @@ export function contributionPagesFor(contributed: readonly ResolvedContribution[
 /** Hands the registry the plugin pages loaded now, so their tabs have titles and addresses. */
 export function registerContributionPages(contributed: readonly ResolvedContribution[]): void {
   setContributionPages(contributionPagesFor(contributed))
+}
+
+/**
+ * The plugin page tabs among `tabIds` that no loaded plugin contributes any more: a plugin that is gone drops
+ * its tab (spec edge cases). Ask only once the plugins have loaded, or every plugin tab is gone.
+ */
+export function goneContributionTabs(tabIds: readonly string[], contributed: readonly ResolvedContribution[]): string[] {
+  return tabIds.filter((tabId) => {
+    const ref = parseAppTabId(tabId)
+    return ref?.page === 'contrib' && contributedPath(contributed.find((entry) => entry.id === ref.contributionId)) === null
+  })
 }

@@ -43,6 +43,7 @@ import { useSessionLifecycleActions } from './use-session-lifecycle-actions'
 import { useChatTabSync } from './use-chat-tab-sync'
 import { useRouteSelection, useRouteTabs } from './use-route-tabs'
 import { useWorkspaceSection } from './use-workspace-section'
+import { useDropGonePluginTabs } from './use-gone-plugin-tabs'
 import { CHATS_SECTION, ShellSectionProvider } from '@/components/shell/shell-section'
 import { TabStateContext } from '@/components/shell/tabs/tab-state'
 // Lazy so the file viewer's syntax-highlighter grammars + react-markdown are
@@ -176,6 +177,7 @@ function ChatPage() {
   // The rail's section (plan D10): the chat list shows for Chats alone; a page section has no sidebar.
   const showChatList = useCallback(() => setListOpenFromDrag(true), [setListOpenFromDrag])
   const shellSection = useWorkspaceSection(location, workingSet.split.layout, showChatList)
+  useDropGonePluginTabs(workingSet.split.layout, workingSet.split.close)
   const chatsSection = shellSection.section === CHATS_SECTION
   const { pick: pickSection } = shellSection
   // The edge dragged open, from a page section, is the way back to Chats too.
