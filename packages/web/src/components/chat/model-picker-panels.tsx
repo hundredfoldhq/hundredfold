@@ -41,7 +41,7 @@ export function BackRow({ onBack }: { onBack: () => void }) {
 }
 
 /** A finger opens the picker without the keyboard coming up over it: only a fine pointer puts the cursor in the field. */
-const focusFieldOnOpen = () => typeof window.matchMedia === 'function' && window.matchMedia('(pointer: fine)').matches
+export const focusFieldOnOpen = () => typeof window.matchMedia === 'function' && window.matchMedia('(pointer: fine)').matches
 
 /** The index the arrow keys start from: the selected model when it is listed, else the first row. */
 function startIndex(models: ModelInfo[], modelId: string): number {
@@ -83,13 +83,6 @@ function ModelOption({ id, model, selected, active, onPick, onActivate }: { id: 
   )
 }
 
-/**
- * The search field and the models it filters, as an ARIA 1.2 combobox over a listbox: the field is the
- * `combobox` and keeps focus; ArrowUp/Down (and Home/End) move the active option, which the field names with
- * `aria-activedescendant`; Enter picks it. Escape is not handled here, so it reaches the popover, which closes
- * and returns focus to its trigger. With no model to offer the listbox is not rendered and the field reports
- * itself collapsed.
- */
 /** The active option of the list and what moves it: the arrows, and Enter to pick it. */
 function useActiveOption(list: ModelList, modelId: string, onPickModel: (model: string) => void) {
   const models = list.visibleModels
@@ -112,6 +105,13 @@ function useActiveOption(list: ModelList, modelId: string, onPickModel: (model: 
   return { models, index, move, onKeyDown }
 }
 
+/**
+ * The search field and the models it filters, as an ARIA 1.2 combobox over a listbox: the field is the
+ * `combobox` and keeps focus; ArrowUp/Down (and Home/End) move the active option, which the field names with
+ * `aria-activedescendant`; Enter picks it. Escape is not handled here, so it reaches the popover, which closes
+ * and returns focus to its trigger. With no model to offer the listbox is not rendered and the field reports
+ * itself collapsed.
+ */
 function ModelCombobox({ list, modelId, onPickModel }: { list: ModelList; modelId: string; onPickModel: (model: string) => void }) {
   const baseId = useId()
   const listId = `${baseId}-models`

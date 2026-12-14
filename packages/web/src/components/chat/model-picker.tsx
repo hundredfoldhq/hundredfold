@@ -5,7 +5,7 @@ import { api, type EnginesResponse } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
 import { engineList } from '@/hooks/use-model-registry'
 import { useModelList, type ModelList } from './use-model-list'
-import { BackRow, EnginePanel, ModelListPanel, PickerButton, PickerSeparator } from './model-picker-panels'
+import { BackRow, EnginePanel, ModelListPanel, PickerButton, PickerSeparator, focusFieldOnOpen } from './model-picker-panels'
 import type { OpencodeAccountChoice } from './opencode-accounts'
 import { useOpencodeScope } from './use-opencode-scope'
 
@@ -48,8 +48,10 @@ function usePickerNav() {
   const first = useRef(true)
   useEffect(() => {
     if (first.current) { first.current = false; return }
-    const target = panel === 'main' ? root.current?.querySelector<HTMLElement>('[data-model-search]') : null
-    ;(target ?? root.current?.querySelector<HTMLElement>('button'))?.focus()
+    // On a touch screen the field must not take focus (the keyboard would come up over the picker): the surface does.
+    const field = panel === 'main' && focusFieldOnOpen() ? root.current?.querySelector<HTMLElement>('[data-model-search]') : null
+    const fallback = panel === 'main' ? root.current?.closest<HTMLElement>('[role="dialog"]') : root.current?.querySelector<HTMLElement>('button')
+    ;(field ?? fallback)?.focus()
   }, [panel])
   return { panel, goToPanel: setPanel, root }
 }

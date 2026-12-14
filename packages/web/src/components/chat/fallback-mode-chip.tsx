@@ -59,6 +59,8 @@ function ChipButton({ local, disabled, trigger: Trigger }: { local: SessionFallb
   )
 }
 
+const SURFACE = 'w-72 max-w-[calc(100vw-2rem)] rounded-[var(--radius-lg)] p-1.5'
+
 type Asked = { kind: 'mode'; value: string } | { kind: 'target'; choice: FallbackTargetChoice | null }
 
 /**
@@ -71,7 +73,7 @@ function useChildrenAsk(
   children: number,
   mode: string | undefined,
   send: { pick: (value: string, applyToChildren?: boolean) => Promise<boolean>; pickTarget: (choice: FallbackTargetChoice | null, applyToChildren?: boolean) => Promise<boolean> },
-  menu: { close: () => void; reopen: () => void },
+  menu: { close: () => void; reopen: () => void; restoreFocus: () => void },
 ) {
   const [ask, setAsk] = useState<Asked | null>(null)
   const take = (asked: Asked) => { menu.close(); setAsk(asked); return true }
@@ -85,7 +87,7 @@ function useChildrenAsk(
   return {
     ask,
     answer,
-    cancel: () => setAsk(null),
+    cancel: () => { setAsk(null); menu.restoreFocus() },
     askMode: (value: string) => children > 0 && value !== mode && take({ kind: 'mode', value }),
     askTarget: (choice: FallbackTargetChoice | null) => children > 0 && take({ kind: 'target', choice }),
   }
@@ -107,21 +109,21 @@ export function FallbackModeChip({ sessionId, view, disabled, subscribe, save }:
   // The picker is a popover and the mode list a menu, each with its own trigger element: once the picker has gone,
   // the mode list's trigger is the one to hand focus to.
   const frame = useRef<HTMLSpanElement>(null)
+  const focusChip = () => setTimeout(() => frame.current?.querySelector('button')?.focus(), 0)
   const closeAll = () => {
     const hadPicker = panel === 'pick'
     setOpen(false)
     setPanel('mode')
-    if (hadPicker) setTimeout(() => frame.current?.querySelector('button')?.focus(), 0)
+    if (hadPicker) focusChip()
   }
   // A target change closes the menu once the server has taken it; a refusal goes back to the list, which shows why.
-  const childAsk = useChildrenAsk(children, local?.mode, { pick, pickTarget }, { close: closeAll, reopen: () => { setPanel('mode'); setOpen(true) } })
+  const childAsk = useChildrenAsk(children, local?.mode, { pick, pickTarget }, { close: closeAll, restoreFocus: focusChip, reopen: () => { setPanel('mode'); setOpen(true) } })
   const applyTarget = (choice: FallbackTargetChoice | null) => {
     if (childAsk.askTarget(choice)) return
     void pickTarget(choice).then((ok) => { if (ok) closeAll(); else setPanel('mode') })
   }
   if (!local) return null
 
-  const surface = 'w-72 max-w-[calc(100vw-2rem)] rounded-[var(--radius-lg)] p-1.5'
   return (
     <>
     <span ref={frame} className="contents">
@@ -129,14 +131,14 @@ export function FallbackModeChip({ sessionId, view, disabled, subscribe, save }:
       // The model picker holds a search combobox, which a menu may not: it is a popover over the same chip.
       <Popover open onOpenChange={(next) => { if (!next) closeAll() }}>
         <ChipButton local={local} disabled={disabled} trigger={PopoverTrigger} />
-        <PopoverContent aria-label="Fallback model" side="top" align="start" sideOffset={8} collisionPadding={16} className={`max-h-[70vh] overflow-y-auto ${surface}`}>
+        <PopoverContent aria-label="Fallback model" side="top" align="start" sideOffset={8} collisionPadding={16} className={`max-h-[70vh] overflow-y-auto ${SURFACE}`}>
           <FallbackTargetPicker view={local} onBack={() => setPanel('mode')} onChoose={applyTarget} />
         </PopoverContent>
       </Popover>
     ) : (
       <DropdownMenu open={open} onOpenChange={(next) => { setOpen(next); if (next) setPanel('mode') }}>
         <ChipButton local={local} disabled={disabled} trigger={DropdownMenuTrigger} />
-        <DropdownMenuContent side="top" align="start" sideOffset={8} collisionPadding={16} className={surface}>
+        <DropdownMenuContent side="top" align="start" sideOffset={8} collisionPadding={16} className={SURFACE}>
           <FallbackModeMenu local={local} error={error} onPick={(value) => { if (!childAsk.askMode(value)) void pick(value) }} onChooseModel={() => setPanel('pick')} onUseConfig={() => applyTarget(null)} />
         </DropdownMenuContent>
       </DropdownMenu>

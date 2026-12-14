@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
@@ -151,6 +151,9 @@ describe('the model picker is a combobox with a listbox', () => {
   })
 
   it('goes to the engine list and back, with focus in each panel', async () => {
+    const original = window.matchMedia
+    window.matchMedia = ((query: string) => ({ matches: query.includes('fine'), media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as unknown as typeof window.matchMedia
+    afterEach(() => { window.matchMedia = original })
     renderPicker()
     await open()
     await userEvent.click(screen.getByRole('button', { name: /switch engine/i }))
@@ -160,5 +163,23 @@ describe('the model picker is a combobox with a listbox', () => {
     await userEvent.click(back)
     const field = await screen.findByRole('combobox', { name: 'Search models' })
     await waitFor(() => expect(document.activeElement).toBe(field))
+  })
+
+  it('does not put the cursor in the field on a touch screen, including after Back', async () => {
+    const original = window.matchMedia
+    window.matchMedia = ((query: string) => ({ matches: query.includes('coarse'), media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as unknown as typeof window.matchMedia
+    try {
+      renderPicker()
+      await userEvent.click(trigger())
+      const field = await screen.findByRole('combobox', { name: 'Search models' })
+      expect(document.activeElement).not.toBe(field)
+      await userEvent.click(screen.getByRole('button', { name: /switch engine/i }))
+      await userEvent.click(await screen.findByRole('button', { name: 'Back' }))
+      await screen.findByRole('combobox', { name: 'Search models' })
+      expect(document.activeElement).not.toBe(screen.getByRole('combobox', { name: 'Search models' }))
+      expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
+    } finally {
+      window.matchMedia = original
+    }
   })
 })

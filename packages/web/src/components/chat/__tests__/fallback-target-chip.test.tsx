@@ -89,6 +89,17 @@ describe('the chip menu', () => {
 })
 
 describe('the fallback model picker', () => {
+  it('gives focus back to the chip when the child-sessions question is cancelled', async () => {
+    renderChip(view({ childSessions: 1 }))
+    await openPicker()
+    await act(async () => { fireEvent.click(await screen.findByRole('option', { name: 'Sonnet' })) })
+    const ask = await screen.findByRole('alertdialog', undefined, { timeout: 4000 })
+    fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('fallback-mode-chip')))
+    expect(apiMocks.updateSession).not.toHaveBeenCalled()
+  })
+
   it('has no accessibility findings, and Escape closes it with focus back on the chip', async () => {
     renderChip(view())
     await openPicker()
