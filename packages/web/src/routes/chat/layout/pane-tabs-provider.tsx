@@ -111,6 +111,8 @@ interface PaneTabsProviderProps {
   onSelect: (sessionId: string) => void
   /** The route's chat closed and only standalone tabs are left: the page leaves the route. */
   onLeaveRoute?: () => void
+  /** The last tab of the last pane closed: the page shows the empty workspace, which leaves the route whatever it was on. */
+  onEmptied?: () => void
   children: ReactNode
 }
 
@@ -154,7 +156,7 @@ function chatAfterClose(next: SplitLayout, ownerId: string): string {
   return (pane ? routeSessionOf(pane, next.focusHistory) : '') || workingSetFromLayout(next).focusedId || ''
 }
 
-function useCloseTab(split: SplitLayoutControls, onSelect: (sessionId: string) => void, onLeaveRoute?: () => void) {
+function useCloseTab(split: SplitLayoutControls, onSelect: (sessionId: string) => void, onLeaveRoute?: () => void, onEmptied?: () => void) {
   const { layout } = split
   return useCallback((sessionId: string) => {
     if (!canCloseTab(layout, sessionId)) return
@@ -163,13 +165,15 @@ function useCloseTab(split: SplitLayoutControls, onSelect: (sessionId: string) =
     // pane that has no chat focused it is the working set's chat, so the route is that one's.
     const wasRoute = owner !== null && isRouteChat(layout, owner, sessionId)
     split.close(sessionId)
-    if (!owner || !wasRoute) return
     const next = closeSession(layout, sessionId)
+    // The last tab of the last pane: nothing is left to take the route, which the empty workspace leaves.
+    if (owner && next.root === null && onEmptied) { onEmptied(); return }
+    if (!owner || !wasRoute) return
     const replacement = chatAfterClose(next, owner.id)
     if (replacement) onSelect(replacement)
     // The route's last chat closed beside standalone tabs: the route has no chat left to name.
     else if (isChatTabId(sessionId) && next.root) onLeaveRoute?.()
-  }, [layout, onLeaveRoute, onSelect, split])
+  }, [layout, onEmptied, onLeaveRoute, onSelect, split])
 }
 
 /** Activating a tab, or placing one (resolved on the layout it lands in): selectTab. */
@@ -242,14 +246,14 @@ function useGroupStrip({ split, lookup, closeTab, selectTab, renameChat, onClose
  * those: a pane holding one tab (a chat, a new chat, a document) shows its plain title bar instead,
  * which drags that tab as a strip would.
  */
-export function PaneTabsProvider({ split, onSelect, onCloseAll, onLeaveRoute, children }: PaneTabsProviderProps) {
+export function PaneTabsProvider({ split, onSelect, onCloseAll, onLeaveRoute, onEmptied, children }: PaneTabsProviderProps) {
   const byId = useSessionsById()
   const employeeNames = useEmployeeNames()
   const { layout } = split
   const unread = useUnreadTracking(layout)
 
   const keep = useKeepRequests(layout, split.keep)
-  const closeTab = useCloseTab(split, onSelect, onLeaveRoute)
+  const closeTab = useCloseTab(split, onSelect, onLeaveRoute, onEmptied)
   const selectChosenTab = useSelectTab(split, onSelect)
   const renameChat = useRenameChat()
 

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, Copy, ExternalLink, MoreHorizontal, PanelRightOpen, Pin, PinOff, Search, Share2, Trash2 } from '@/components/ui/icon'
+import { Archive, ArchiveRestore, Copy, ExternalLink, MoreHorizontal, PanelRightOpen, Pin, PinOff, Search, Share2, Trash2, X } from '@/components/ui/icon'
 import { sessionUrl } from '@/components/chat/chat-route-helpers'
 import { useChildSessionsMenu } from '@/components/chat/child-sessions-menu'
 import { ViewModeItems } from '@/components/chat/view-mode-items'
@@ -7,6 +7,8 @@ import { SESSION_MENU_CONTENT_CLASS, SESSION_MENU_ITEM_CLASS, SESSION_MENU_SEPAR
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { usePins, useTogglePin } from '@/hooks/use-pins'
 import { openExternal } from '@/platform'
+import { isNativeShell } from '@/lib/app-shell'
+import { SHORTCUT_CATALOG, formatShortcutKeys } from '@/lib/shortcut-catalog'
 import type { ViewMode } from '@/lib/view-mode'
 
 const EMPTY_PINS = new Set<string>()
@@ -51,6 +53,8 @@ interface ChatHeaderMenuProps {
   onClearDebugLog: () => void
   onDeleteSession: (id: string) => void
   onOpenChatBeside: () => void
+  /** Closes the tab in front. Offered where the page draws no title bar to carry the close (a lone pane); absent otherwise. */
+  onCloseTab?: () => void
 }
 
 /** The items below the view toggle, where a session is guaranteed to exist. */
@@ -121,11 +125,24 @@ export function ChatHeaderMenu(props: ChatHeaderMenuProps) {
           <PanelRightOpen aria-hidden />
           <span className="flex-1">Open beside</span>
         </DropdownMenuItem>
+        {props.onCloseTab && <CloseTabItem onClose={props.onCloseTab} />}
         {selectedId && <SelectedChatItems {...props} selectedId={selectedId} childSessionsItem={childSessions.item} />}
       </DropdownMenuContent>
     </DropdownMenu>
     {childSessions.dialog}
     </>
+  )
+}
+
+/** The close a lone pane has no title bar for. Its key is shown where it is live: a browser keeps ⌘W for its own tab. */
+function CloseTabItem({ onClose }: { onClose: () => void }) {
+  const meta = isNativeShell() ? SHORTCUT_CATALOG.find((candidate) => candidate.id === 'close-tab') : undefined
+  return (
+    <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={onClose}>
+      <X aria-hidden />
+      <span className="flex-1">Close tab</span>
+      {meta && <kbd className="font-mono text-caption2 text-[var(--text-quaternary)]">{formatShortcutKeys(meta)}</kbd>}
+    </DropdownMenuItem>
   )
 }
 

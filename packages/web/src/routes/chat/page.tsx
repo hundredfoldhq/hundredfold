@@ -28,7 +28,7 @@ import { MultiChatGrid } from './multi-chat-grid'
 import { deriveChatGridIds } from './grid-placement'
 import { usePaneIdentity } from './pane-identity'
 import { useChatPaneState } from './use-chat-pane-state'
-import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, closedTabs, focusedGroupTabs, hasTabbedGroup, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForTodoBoardOpen, selectTab, todosTabFocused, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
+import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, closedTabs, loadsEmptyWorkspace, focusedGroupTabs, hasTabbedGroup, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForTodoBoardOpen, selectTab, todosTabFocused, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
 import { ChatPageHeader } from './chat-page-header'
 import { SidebarColumn } from './sidebar-column'
 import { chatHeaderEmployee, chatHeaderEmployeeLine, chatHeaderTitle } from './header-title'
@@ -40,6 +40,8 @@ import { useCopyFeedback } from './use-copy-feedback'
 import { useSessionLifecycleActions } from './use-session-lifecycle-actions'
 import { useChatTabSync } from './use-chat-tab-sync'
 import { useRouteSelection, useRouteTabs } from './use-route-tabs'
+import { useEmptyWorkspace } from './use-empty-workspace'
+import { EmptyWorkspace } from '@/components/chat/empty-workspace'
 import { toggleWorkspaceSidebar, useWorkspaceSection } from './use-workspace-section'
 import { ConsolesSidebar } from '@/components/consoles/consoles-sidebar'
 import { usePhoneConsoles } from '@/components/consoles/use-phone-consoles'
@@ -138,7 +140,9 @@ function ChatPage() {
   // Also the state of a page that opens on standalone tabs alone (the Todos tab), which has no chat to
   // auto-select: the newest chat stays closed, as it does once the last chat is closed beside that tab.
   // A page opened at another address (a page tab) names no chat either: the page takes the chat its tab covers.
-  const newChatIntentRef = useRef(!onChatRoute || loadsChatless(location.search, typeof window === 'undefined' ? null : window.localStorage))
+  const newChatIntentRef = useRef(!onChatRoute || loadsChatless(location.search, typeof window === 'undefined' ? null : window.localStorage)
+    // A window left on the empty workspace stays there on a reload: the newest chat is not opened over it.
+    || loadsEmptyWorkspace(location.search, typeof window === 'undefined' ? null : window.localStorage, typeof window === 'undefined' ? 0 : window.innerWidth))
   // A link to the Todos tab, or to a Todo's sub-board as a tab, names no chat, and nothing the page would select belongs in front of it.
   if (!selectedId && (hasTodosOpenIntent(location.search) || todoBoardOpenIntent(location.search))) newChatIntentRef.current = true
   const [systemPrimedId, setSystemPrimedId] = useState<string | null>(null)
@@ -150,6 +154,8 @@ function ChatPage() {
   const { paneKey, committedId, awaitingOpen, pendingMessage, paneSlotRef, revealSelection, adoptSession, startComposer } = usePaneIdentity(selectedId, pendingEmployee, { newChatIntent: newChatIntentRef.current, sessionsPending: sessionsQuery.isPending, sessionCount: sessionsQuery.data?.length ?? 0 })
   const { workingSet, gridPicker, gridState, releaseMobilePicker } = useSplitGridWorkspace(committedId, sessionsQuery.data, systemPrimedId)
   const { viewport, focusedSessionId, gridPaneKeys } = gridState
+  // The window the last tab was closed in: no pane, no composer, a screen to start from (use-empty-workspace.ts).
+  const emptyWorkspace = useEmptyWorkspace({ layoutEmpty: workingSet.split.layout.root === null, hydrated: workingSet.hydrated, selectedId, committedId, wide: !viewport.mobile })
   const { routeTab } = useRouteTabs({ location, navigate, workingSet, listShown: viewport.mobile && mobileView === 'sidebar', pendingNavRef, keptChat, setKeptChat })
   const { adoptRouteChat } = workingSet
   const paneState = useChatPaneState(committedId, focusedSessionId)
@@ -460,7 +466,8 @@ function ChatPage() {
 
   const openNewChatInLayout = useNewChatTabOpener(workingSet.openNewChat)
   const handleNewChat = useCallback(() => {
-    if (openNewChatInLayout(null)) { releaseMobilePicker(); setMobileView('chat'); return }
+    // From the empty workspace the new chat is the layout's first tab, not the route's own composer.
+    if (openNewChatInLayout(null, emptyWorkspace.active)) { releaseMobilePicker(); setMobileView('chat'); return }
     newChatIntentRef.current = true; releaseMobilePicker()
     startComposer()
     setPendingEmployee(null)
@@ -473,13 +480,13 @@ function ChatPage() {
       pendingNavRef.current = null
       navigate('/')
     }
-  }, [chatTabs, navigate, openNewChatInLayout, releaseMobilePicker, startComposer])
+  }, [chatTabs, emptyWorkspace.active, navigate, openNewChatInLayout, releaseMobilePicker, startComposer])
 
   // Start a new chat with a specific employee preselected — used when contacting
   // a session-less employee from the sidebar roster or via an ?employee= deep-link.
   // The actual session is created on first send (ChatPane → buildNewSessionParams).
   const contactEmployee = useCallback((name: string) => {
-    if (openNewChatInLayout(name)) { releaseMobilePicker(); setMobileView('chat'); return }
+    if (openNewChatInLayout(name, emptyWorkspace.active)) { releaseMobilePicker(); setMobileView('chat'); return }
     newChatIntentRef.current = true; releaseMobilePicker()
     startComposer()
     setPendingEmployee(name)
@@ -491,7 +498,7 @@ function ChatPage() {
       pendingNavRef.current = null
       navigate('/')
     }
-  }, [chatTabs, navigate, openNewChatInLayout, releaseMobilePicker, startComposer])
+  }, [chatTabs, emptyWorkspace.active, navigate, openNewChatInLayout, releaseMobilePicker, startComposer])
 
   // ?employee=<name> deep-link: an INTENT (compose to that employee), consumed once (use-layout-tab-openers).
   useEmployeeDeepLink(contactEmployee, !viewport.mobile && (!workingSet.hydrated || awaitingOpen) && !sessionsQuery.isError)
@@ -653,11 +660,6 @@ function ChatPage() {
     navigate(sessionPath(newId), { replace: history === 'replace' })
     qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
   }, [adoptSession, chatTabs, qc, navigate])
-  const newChatTabs = useNewChatTabHandlers(workingSet, handleSessionCreated)
-  const newChatTabsWithPick = useMemo(
-    () => ({ ...newChatTabs, onEmployeeChange: (tabId: string, employee: string | null) => setPickedEmployee({ paneKey: tabId, employee }) }),
-    [newChatTabs],
-  )
 
   // Tag incoming meta with the sessionId it belongs to so consumers (e.g.
   // the tab-label effect) can ignore stale meta from a previous session.
@@ -759,17 +761,41 @@ function ChatPage() {
     if (selectedIdRef.current) navigate('/')
   }, [gridPicker, navigate, startComposer])
 
+  // The last tab of the last pane closed, by the operator, in a wide window: the empty workspace, on the bare route.
+  // The route may be on the chat that closed, or keep one behind a page; neither is a chat the operator asked for now.
+  const enterEmptyWorkspace = useCallback(() => {
+    emptyWorkspace.enter(selectedIdRef.current)
+    chatTabs.closeAllTabs([])
+    setKeptChat(null)
+    gridPicker.close()
+    startComposer()
+    setPendingEmployee(null)
+    newChatIntentRef.current = true
+    pendingNavRef.current = null
+    // Replaced, not pushed: Back must not reopen what was closed.
+    if (selectedIdRef.current || !onChatRouteRef.current) navigate('/', { replace: true })
+  }, [chatTabs, emptyWorkspace, gridPicker, navigate, setKeptChat, startComposer])
+
   const handleRemovePane = useCallback((sessionId: string) => {
     // A pane's own close is the user's, and a pinned tab stays: a deleted session leaves through handleSessionsRemoved.
     if (isPinned(workingSet.split.layout, sessionId)) return
     workingSet.noteClosed(sessionId)
     const next = workingSet.afterRemove(sessionId)
-    const standaloneLeft = holdsAfterClose(workingSet.split.layout, sessionId)
+    const layoutLeft = holdsAfterClose(workingSet.split.layout, sessionId)
     workingSet.remove(sessionId)
+    // The last tab of the last pane: an empty workspace in a wide window (a phone's chat list is its own).
+    if (!layoutLeft && !viewport.mobile) { enterEmptyWorkspace(); return }
     if (workingSet.state.focusedId !== sessionId) return
     if (next.focusedId) handleSelect(next.focusedId, { replace: true, navigateMobile: false })
-    else if (standaloneLeft) leaveRoute() // only standalone tabs remain: the route has no chat to stay on
-  }, [handleSelect, leaveRoute, workingSet])
+    else if (layoutLeft) leaveRoute() // only standalone tabs remain: the route has no chat to stay on
+  }, [enterEmptyWorkspace, handleSelect, leaveRoute, viewport.mobile, workingSet])
+
+  // A new chat's tab closing is the user's close like any other: the last one left is the empty workspace.
+  const newChatTabs = useNewChatTabHandlers(workingSet, handleSessionCreated, viewport.mobile ? undefined : enterEmptyWorkspace)
+  const newChatTabsWithPick = useMemo(
+    () => ({ ...newChatTabs, onEmployeeChange: (tabId: string, employee: string | null) => setPickedEmployee({ paneKey: tabId, employee }) }),
+    [newChatTabs],
+  )
 
   const groupTabs = useMemo(() => focusedGroupTabs(workingSet.split.layout), [workingSet.split.layout])
   // The strip's shown tab as the operator last chose it: the switch in flight, then the route. The
@@ -829,9 +855,10 @@ function ChatPage() {
       'focus-chat': { action: () => document.querySelector<HTMLElement>('[data-chat-pane-active="true"] [data-chat-textarea]')?.focus() },
       'keyboard-shortcuts': { action: () => setShowShortcutOverlay(v => !v) },
       'close-tab': { action: () => {
-        const shown = groupTabs ? groupShownTab(groupTabs.tabs, groupTabs.active) : null
+        // The tab in front of the focused pane, a lone one included (a wide window); the phone and a layout with no pane use the open-chats list.
+        const shown = groupTabs ? groupShownTab(groupTabs.tabs, groupTabs.active) : viewport.mobile ? null : focusedTab(workingSet.split.layout)?.tabId ?? null
         if (shown) { if (canCloseTab(workingSet.split.layout, shown)) handleRemovePane(shown) }
-        else if (chatTabs.activeIndex >= 0) chatTabs.closeTab(chatTabs.activeIndex)
+        else if (!emptyWorkspace.active && chatTabs.activeIndex >= 0) chatTabs.closeTab(chatTabs.activeIndex)
       } },
       'prev-tab': { action: () => cycleTab(-1) },
       'next-tab': { action: () => cycleTab(1) },
@@ -848,7 +875,7 @@ function ChatPage() {
       'tab-9': { action: () => activateTab(8) },
       ...desktopTabBindings({ newTab: handleNewChat, reopenTab: reopenClosedTab, cycleTab, activateTab, tabCount }),
     })
-  }, [reopenClosedTab, tabCount, handleNewChat, navigateSession, cycleEmployee, copyChat, focusedSessionId, handleDeleteSession, showShortcutOverlay, showMoreMenu, chatTabs, toggleSidebar, activateTab, cycleTab, groupTabs, groupShownTab, handleRemovePane, workingSet.split.layout])
+  }, [reopenClosedTab, tabCount, handleNewChat, navigateSession, cycleEmployee, copyChat, focusedSessionId, handleDeleteSession, showShortcutOverlay, showMoreMenu, chatTabs, toggleSidebar, activateTab, cycleTab, groupTabs, groupShownTab, handleRemovePane, workingSet.split.layout, viewport.mobile, emptyWorkspace.active])
 
   useKeyboardShortcuts(shortcuts)
 
@@ -930,8 +957,10 @@ function ChatPage() {
       }
       return
     }
-    leaveRoute()
-  }, [chatTabs, gridPicker, handleSelect, leaveRoute, workingSet.split])
+    // Nothing pinned: in a wide window the empty workspace, on a phone the chat list.
+    if (viewport.mobile) leaveRoute()
+    else enterEmptyWorkspace()
+  }, [chatTabs, enterEmptyWorkspace, gridPicker, handleSelect, leaveRoute, viewport.mobile, workingSet.split])
 
   const onMobileList = mobileView === 'sidebar'
   // The phone (plan D12): one pane drawing the layout's focused tab, and one strip holding every tab of the layout.
@@ -959,6 +988,10 @@ function ChatPage() {
   /** A bar only offers the close when there is something to close. */
   const canCloseAllTabs = hasUnpinnedTabs(workingSet.split.layout) || chatTabs.tabs.some((tab) => !(tab.kind === 'session' && isPinned(workingSet.split.layout, tab.sessionId)))
 
+  // A lone pane draws no title bar, so its tab closes from the header's menu (a wide window; a phone closes from its strip).
+  const loneTabId = viewport.mobile || emptyWorkspace.active ? null : focusedTab(workingSet.split.layout)?.tabId ?? null
+  const loneTabClose = loneTabId && canCloseTab(workingSet.split.layout, loneTabId) ? () => { setShowMoreMenu(false); handleRemovePane(loneTabId) } : undefined
+
   const moreMenu = (
     <ChatHeaderMenu
       open={showMoreMenu}
@@ -980,6 +1013,7 @@ function ChatPage() {
       onClearDebugLog={clearDebugLog}
       onDeleteSession={handleDeleteSession}
       onOpenChatBeside={gridPicker.open}
+      onCloseTab={loneTabClose}
     />
   )
   // The conversation title — slim inline (desktop) / centered nav bar (mobile).
@@ -1044,11 +1078,11 @@ function ChatPage() {
           className="chat-pills-layout relative min-w-0 flex-1 flex-col overflow-hidden bg-background flex"
           // Set exactly where the pills + scrim are drawn, so a CLI or terminal
           // view clears them there and nowhere else (JIN-2; rule at the foot).
-          data-floating-header={desktopMultiPane ? undefined : ''}
+          data-floating-header={desktopMultiPane || emptyWorkspace.active ? undefined : ''}
         >
           {/* Single-pane content scrolls beneath the header scrim: a solid fade in the
               sheet's colour (globals.css, [data-chat-top-scrim]). */}
-          {!desktopMultiPane && <div
+          {!desktopMultiPane && !emptyWorkspace.active && <div
             aria-hidden data-chat-top-scrim data-chat-scrim-flat={effectiveViewMode === 'cli' ? '' : undefined}
             className={cn(
               "pointer-events-none absolute inset-x-0 top-0 z-[5] h-[var(--chat-top-scrim)]",
@@ -1066,7 +1100,7 @@ function ChatPage() {
             moreMenu={moreMenu}
             mobileWorkingSet={phone.strip}
             copiedField={desktopMultiPane ? null : copiedField}
-            hideDesktop={desktopMultiPane}
+            hideDesktop={desktopMultiPane || emptyWorkspace.active}
           />
 
           {viewport.mobile && <div className={onMobileList ? 'flex-1 overflow-hidden lg:hidden' : 'hidden'}>
@@ -1107,8 +1141,10 @@ function ChatPage() {
                 handling new-chat (sessionId=null) and the selected session. See
                 usePaneIdentity for what the key does and does not remount. */}
             {phone.frontDoc && phone.frontId ? (
-              <PhoneTabView tabId={phone.frontId} doc={phone.frontDoc} strip={Boolean(phone.strip)} bottomBar={phone.showsBottomBar} />            ) : awaitingOpen ? <div className="flex-1" /> : (
-              <SplitGridContext.Provider value={{ split: workingSet.split, sessionForKey: gridAdd.sessionForKey, onCloseAll: canCloseAllTabs ? handleCloseAllTabs : undefined, onLeaveRoute: leaveRoute }}>
+              <PhoneTabView tabId={phone.frontId} doc={phone.frontDoc} strip={Boolean(phone.strip)} bottomBar={phone.showsBottomBar} />            ) : emptyWorkspace.pending ? <div className="flex-1" /> : emptyWorkspace.active ? (
+              <EmptyWorkspace onNewChat={handleNewChat} onReopen={closedTabs.snapshot().length > 0 ? reopenClosedTab : undefined} onOpenTodos={() => { openTodosTab() }} />
+            ) : awaitingOpen ? <div className="flex-1" /> : (
+              <SplitGridContext.Provider value={{ split: workingSet.split, sessionForKey: gridAdd.sessionForKey, onCloseAll: canCloseAllTabs ? handleCloseAllTabs : undefined, onLeaveRoute: leaveRoute, onEmptied: viewport.mobile ? undefined : enterEmptyWorkspace }}>
               <MultiChatGrid
                 grid={SplitChatGrid}
                 sessionIds={paneKeys}
