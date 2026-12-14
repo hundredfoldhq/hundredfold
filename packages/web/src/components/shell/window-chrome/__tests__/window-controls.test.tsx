@@ -9,6 +9,7 @@ import { fakeWindow, installBridge, removeBridge } from './bridge'
 
 const chromeCss = readFileSync(path.resolve(__dirname, '../window-chrome.css'), 'utf8')
 const globalsCss = readFileSync(path.resolve(__dirname, '../../../../routes/globals.css'), 'utf8')
+const chatTabsSource = readFileSync(path.resolve(__dirname, '../../../chat/chat-tabs.tsx'), 'utf8')
 
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve() })
 
@@ -140,11 +141,32 @@ describe('WindowControls', () => {
 
   it('gives a narrow window\'s workspace the strip as well, and a wide one none', async () => {
     const { container } = await mount('linux')
-    expect(container.querySelector('[data-window-drag-strip]')!.getAttribute('class')).not.toMatch(/lg:hidden/)
+    const pairing = container.querySelector('[data-window-drag-strip]')!
+    expect(pairing.getAttribute('class')).not.toMatch(/lg:hidden/)
+    expect(pairing.getAttribute('class')).toMatch(/z-\[1\]/)
     const narrow = render(<WindowDragStrip narrowOnly />).container.querySelector('[data-window-drag-strip]')!
     expect(narrow.getAttribute('class')).toMatch(/lg:hidden/)
+    expect(narrow.getAttribute('data-tauri-drag-region')).toBe('')
     // Below 64rem the phone layout clears the row through its top inset; above it the cutout shows.
     expect(chromeCss).toMatch(/@media \(max-width: 63\.999rem\) \{\s*html\[data-window-chrome="custom-controls"\] \{\s*--safe-top: var\(--window-top-row-height\);/)
     expect(chromeCss).toMatch(/@media \(min-width: 64rem\) \{[^@]*\[data-window-controls-cutout\] \{\s*display: block;/)
+  })
+
+  it('lays the narrow strip over the phone headers that paint the row, and under dialogs and sheets', async () => {
+    await mount('windows')
+    const narrow = render(<WindowDragStrip narrowOnly />).container.querySelector('[data-window-drag-strip]')!
+    const z = Number(/(?:^|\s)z-\[(\d+)\]/.exec(narrow.getAttribute('class') ?? '')?.[1])
+    // The phone header that paints the row (chat-tabs.tsx) and the chrome band end at 40; dialogs start at 50.
+    const header = /data-chat-mobile-header[\s\S]{0,400}?\bz-(\d+)\b/.exec(chatTabsSource)
+    expect(header).not.toBeNull()
+    expect(z).toBeGreaterThan(Number(header![1]))
+    expect(z).toBeGreaterThan(40)
+    expect(z).toBeLessThan(50)
+  })
+
+  it('gives a narrow macOS window no strip: its headers start at the top, under the native buttons', async () => {
+    await mount('macos')
+    expect(render(<WindowDragStrip narrowOnly />).container.querySelector('[data-window-drag-strip]')).toBeNull()
+    expect(render(<WindowDragStrip />).container.querySelector('[data-window-drag-strip]')).not.toBeNull()
   })
 })

@@ -72,12 +72,14 @@ function WindowControlsCutout() {
 
 /**
  * The top of a screen that has no top row of its own: an empty strip that moves the window, clear of the window
- * controls. The pairing screen has it at every width. The workspace has it only where it is narrower than 64rem
- * (`narrowOnly`), where its phone layout leaves the top row empty for the controls (window-chrome.css); on a wide
- * window its sidebar header and pane strips are the drag space, and a strip over them would swallow their presses.
+ * controls. The pairing screen has it at every width. The workspace has it only on Windows and Linux and only where
+ * it is narrower than 64rem (`narrowOnly`): its phone layout leaves the top row empty for the controls
+ * (window-chrome.css), but the phone headers paint that inset at z-10, so the strip sits above them (45, over the
+ * chrome and below dialogs and sheets; overlay-layers.ts). On a wide window the sidebar header and pane strips are the
+ * drag space, and on macOS the narrow headers start at the window's top, where a strip over them would swallow presses.
  */
 export function WindowDragStrip({ narrowOnly = false }: { narrowOnly?: boolean }) {
   const { kind } = useWindowChrome()
-  if (kind === null) return null
-  return <div aria-hidden data-window-drag-strip {...dragRegionProps(kind)} className={cn('fixed inset-x-0 top-0 z-[1] h-[var(--window-top-row-height)]', narrowOnly && 'lg:hidden')} style={{ right: 'var(--window-controls-inset-right)' }} />
+  if (kind === null || (narrowOnly && kind !== 'custom-controls')) return null
+  return <div aria-hidden data-window-drag-strip {...dragRegionProps(kind)} className={cn('fixed inset-x-0 top-0 h-[var(--window-top-row-height)]', narrowOnly ? 'z-[45] lg:hidden' : 'z-[1]')} style={{ right: 'var(--window-controls-inset-right)' }} />
 }
