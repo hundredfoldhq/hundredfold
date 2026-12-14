@@ -5,15 +5,22 @@ import { LargeTitleHeader } from "@/components/shell/large-title-header"
 import { PageScaffold } from "@/components/shell/page-scaffold"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { PolledReadState } from "@/hooks/use-polled-read"
-import { BoardWalkCard } from "./board-walk-card"
 import { SessionsList } from "./sessions-list"
 import { DEFAULT_ACCOUNT, useAutoDispatchLive, useUsageSamples, type AutoDispatchLive, type UsageRead } from "./use-auto-dispatch"
+import { TickHistory } from "./tick-history"
 import { UsageCard } from "./usage-card"
+import { capacityGlance } from "./usage-projection"
+import { WalkOverview } from "./walk-overview"
 
 /**
  * Auto-Dispatch: what the board walk is doing, where the Claude allowance is
  * heading, and every session started on each engine. Read-only — what the
  * walk may start, and when, is prose in `board-walk.md`.
+ *
+ * Laid out for the glance first: the walk's overview (on or off, last and next
+ * run, what it started, what needs a person, capacity left), then the tick
+ * history as one compact row per tick with the detail on demand, then the
+ * capacity graph and the sessions list.
  */
 
 function RefreshButton({ onClick, busy }: { onClick: () => void; busy: boolean }) {
@@ -24,12 +31,19 @@ function RefreshButton({ onClick, busy }: { onClick: () => void; busy: boolean }
   )
 }
 
+/** The overview's "Graph" jumps to the capacity section, wherever the scroller is. */
+function showCapacity() {
+  const section = document.getElementById("capacity")
+  section?.scrollIntoView({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" })
+  section?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true })
+}
+
 function Body({ live, usage }: { live: PolledReadState<AutoDispatchLive>; usage: UsageRead }) {
   if (live.phase === "loading") {
     return (
       <>
-        <Skeleton height={140} className="rounded-[var(--radius-xl)]" />
-        <Skeleton height={320} className="rounded-[var(--radius-xl)]" />
+        <Skeleton height={248} className="rounded-[var(--radius-lg)]" />
+        <Skeleton height={320} className="rounded-[var(--radius-lg)]" />
       </>
     )
   }
@@ -42,9 +56,19 @@ function Body({ live, usage }: { live: PolledReadState<AutoDispatchLive>; usage:
   )
   return (
     <>
-      <BoardWalkCard status={data.status} ticks={data.ticks} absent={data.walkAbsent} now={live.now} />
+      <WalkOverview
+        status={data.status}
+        absent={data.walkAbsent}
+        ticks={data.ticks}
+        sessions={data.sessions}
+        glance={capacityGlance(usage.data ?? [], live.now)}
+        capacityAccount={switcher?.accounts.find((option) => option.account === switcher.account)?.label}
+        now={live.now}
+        onShowCapacity={showCapacity}
+      />
+      <TickHistory ticks={data.ticks} now={live.now} unread={!live.data} />
       <UsageCard samples={usage.data} starts={claudeStarts} now={live.now} error={usage.error} switcher={switcher} />
-      <SessionsList sessions={data.sessions} now={live.now} />
+      <SessionsList sessions={data.sessions} now={live.now} unread={!live.data} />
     </>
   )
 }
@@ -65,9 +89,9 @@ export default function AutoDispatchPage() {
           />
         }
       >
-        <div className="grid gap-[var(--space-5)]">
+        <div className="grid gap-[var(--space-8)]">
           {live.error && (
-            <div role="alert" className="rounded-[var(--radius-lg)] bg-danger-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">
+            <div role="alert" className="rounded-[var(--radius-lg)] bg-danger-soft px-4 py-3 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">
               {live.error}
             </div>
           )}

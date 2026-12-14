@@ -33,6 +33,7 @@ export function scopeEngineLimitsToConfigured(
   const names = configuredEngineNames(config, employees);
   const engines = Object.fromEntries(Object.entries(response.engines).filter(([name]) => names.has(name)));
   const scoped: EngineLimitsResponse = { ...response, engines };
+  if (response.logins) scoped.logins = response.logins.filter((login) => names.has(login.engine));
   if (response.accounts) {
     const accounts = Object.fromEntries(Object.entries(response.accounts).filter(([name]) => names.has(name)));
     if (Object.keys(accounts).length > 0) scoped.accounts = accounts;

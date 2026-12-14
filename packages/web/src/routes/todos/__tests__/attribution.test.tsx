@@ -164,6 +164,33 @@ describe("the Todo page's created-by row", () => {
     expect(screen.getByTestId("last-touched-by").textContent).toContain("Ada Lovelace")
   })
 
+  it("puts \"created <time>\" on its own line under the creator, without a leading dot", async () => {
+    rail(detailOf({
+      item: { createdBy: "user:ada1", source: "connector" },
+      events: [event("wie_1", "metadata_edited", "2026-07-20T09:00:00.000Z", { actor: "user:ada1" })],
+    }))
+    await waitFor(() => expect(screen.getByTestId("rail-created-by-creator").textContent).toContain("Ada Lovelace"))
+    const creator = screen.getByTestId("rail-created-by-creator")
+    const created = screen.getByTestId("rail-created-at")
+    // Siblings in one column, so the time sits below the creator, not beside it.
+    expect(created.parentElement).toBe(creator.parentElement)
+    expect(creator.compareDocumentPosition(created) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(created.textContent).toMatch(/^created \S/)
+    expect(created.textContent).not.toContain("·")
+    expect(created.className).toContain("whitespace-nowrap")
+    expect(creator.textContent).not.toContain("created")
+    const touched = screen.getByTestId("last-touched-by")
+    expect(touched.parentElement).toBe(creator.parentElement)
+    expect(touched.textContent).not.toContain("·")
+  })
+
+  it("keeps the same stacked layout for a plain label", () => {
+    rail(detailOf())
+    const creator = screen.getByTestId("rail-created-by-creator")
+    expect(creator.textContent).toBe("You")
+    expect(screen.getByTestId("rail-created-at").parentElement).toBe(creator.parentElement)
+  })
+
   it("keeps the operator's Todo as You, with no last-touched line", () => {
     rail(detailOf())
     expect(screen.getByTestId("rail-created-by").textContent).toContain("You")

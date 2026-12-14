@@ -24,7 +24,7 @@ const hoisted = vi.hoisted(() => ({
 
 vi.mock("../../sessions/registry.js", () => ({
   getSession: vi.fn(() => ({ id: "session-1", employee: "builder", model: "opus" })),
-  getEngineSessionRef: vi.fn(() => ({ id: "native-1" })),
+  terminalResumeId: vi.fn(() => "native-1"),
 }));
 
 vi.mock("../org-registry.js", () => ({

@@ -124,4 +124,16 @@ describe('MobileSessionTabs', () => {
     for (const tab of container.querySelectorAll('[data-mobile-session-tab]')) expect(tab.className).toContain('h-11')
     expect(container.querySelector('[data-mobile-session-tab-close]')!.className).toContain('size-11')
   })
+
+  it('fades an end of the strip only where tabs run past it', () => {
+    render(<MobileSessionTabs tabs={tabs} activeId="a" onSelect={vi.fn()} onClose={vi.fn()} />)
+    const list = screen.getByRole('tablist')
+    Object.defineProperty(list, 'scrollWidth', { value: 900, configurable: true })
+    Object.defineProperty(list, 'clientWidth', { value: 300, configurable: true })
+    fireEvent.scroll(list)
+    expect([list.hasAttribute('data-fade-start'), list.hasAttribute('data-fade-end')]).toEqual([false, true])
+    Object.defineProperty(list, 'scrollLeft', { value: 600, configurable: true })
+    fireEvent.scroll(list)
+    expect([list.hasAttribute('data-fade-start'), list.hasAttribute('data-fade-end')]).toEqual([true, false])
+  })
 })

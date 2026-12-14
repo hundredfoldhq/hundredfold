@@ -139,4 +139,36 @@ describe("auto-compaction through runTurn: when it does not succeed", () => {
 
     expect(seen.compactions).toEqual([]);
   });
+
+  it("a compaction refused because the conversation belongs to another account goes straight to a fresh conversation, with one notice", async () => {
+    // The session's profile now signs in as another account than the one that
+    // started its conversation: the cold /compact is refused at the resume.
+    const { conversationOnAnotherAccountFailure } = await import("../../shared/process-start.js");
+    const sessionId = coldSession("claude", "web:ac-other-account", 180_000, 30 * MINUTE);
+    const { engine, calls } = recordingEngine("claude", async (opts, call) => call === 1
+      ? { sessionId: "claude-thread-1", result: "", error: conversationOnAnotherAccountFailure("claude", opts.resumeSessionId!) }
+      : answered("claude-thread-2", "answered afresh"));
+    const { surface, seen } = recordingSurface();
+
+    await runOne(engine, sessionId, "carry on", surface, configWith(ENABLED));
+
+    // The compaction, then the message in a fresh conversation: no third run
+    // that resumes the refused conversation only to be refused again.
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.prompt).toMatch(/^\/compact /);
+    expect(calls[0]!.resumeSessionId).toBe("claude-thread-1");
+    expect(calls[1]!.resumeSessionId).toBeUndefined();
+    expect(calls[1]!.prompt).toMatch(/carry on$/);
+    // One notice, and it says why. Not "didn't complete … runs on the full
+    // context", which is not what happens next.
+    expect(seen.notices).toHaveLength(1);
+    expect(seen.notices[0]).toContain("another account");
+    expect(seen.notices.some((n) => n.includes("didn't complete"))).toBe(false);
+    expect(seen.receipts.map((r) => r.result)).toEqual(["answered afresh"]);
+
+    const settled = reg.getSession(sessionId)!;
+    expect(settled).toMatchObject({ status: "idle", lastError: null });
+    expect(reg.getEngineSessionRef(settled, "claude").id).toBe("claude-thread-2");
+  });
+
 });

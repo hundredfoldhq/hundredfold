@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Pin, X } from '@/components/ui/icon'
 import { CloseAllTabsButton } from '@/components/chat/close-all-tabs-button'
 import { cn } from '@/lib/utils'
+import { useScrollEdgeFade } from '@/hooks/use-scroll-edge-fade'
 import { PaneTabFace } from './layout/pane-tab-face'
 import type { PaneTabItem } from './layout/pane-tab-strip'
 import { QUIET_TAB_STATUS, tabAccessibleName } from './layout/tab-status'
@@ -139,14 +140,17 @@ export function MobileSessionTabs({
   onCloseAll?: () => void
 }) {
   const activeRef = useFrontInView(tabs, activeId)
+  const listRef = useRef<HTMLDivElement>(null)
+  useScrollEdgeFade(listRef)
   const front = tabs.find((tab) => tab.id === activeId)
 
   return (
-    <nav data-mobile-session-tabs aria-label="Open tabs" className="flex min-w-0 flex-1">
+    <nav data-mobile-session-tabs aria-label="Open tabs" className="flex min-w-0 flex-1 pr-1.5">
       <div
+        ref={listRef}
         role="tablist"
         aria-orientation="horizontal"
-        className="flex min-w-0 flex-1 items-stretch gap-1 overflow-x-auto overscroll-x-contain [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="scroll-edge-fade flex min-w-0 flex-1 items-stretch gap-1 overflow-x-auto pl-1.5 overscroll-x-contain [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {tabs.map((tab) => {
           const active = tab.id === activeId

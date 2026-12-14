@@ -55,7 +55,10 @@ in the implementation it hands off:
 2. **Switching section never swaps the open tabs.** The rail and the section sidebar (chat list,
    consoles list, and so on) change what you can *open*. The open tab set (panes, their tabs and
    splits) stays exactly the same when you move from Chats to Consoles to Calendar to Settings;
-   only the active tab changes, and only when you open something.
+   only the active tab changes, and only when you open something. Only Chats and Consoles have a
+   sidebar. Opening any other rail page leaves the sidebar (and its open or folded state) and the
+   active rail item exactly as they were, so nothing shifts; a link or reload on a page address
+   shows the last used sidebar, Chats if none.
 
 3. **Todo detail: one tab row.** No second row of tabs under Activity. The single top-level row is
    **Overview · Comments · Activity · Sub-tasks · Sessions · Files** (`todoTabsV41`). Comments is its
@@ -63,6 +66,10 @@ in the implementation it hands off:
    (`runLines`: "Kavya worked on this · Completed", never "Run 2"); no All / History / Runs /
    Sessions filter bar. This replaces v4 ask 3 (the Jira-style filter) everywhere: todo, the Todo
    tab in the chat pane, m-todo.
+   **Changed after v4.1:** there is no Overview tab. The description sits under the title and chips,
+   above a row of **Comments · Activity · Sub-tasks · Sessions · Files** with Comments selected, and
+   stays there on every tab. On a narrow pane or phone the rail folds into an "All properties"
+   disclosure above the description. The mock-ups still draw the earlier row.
 
 4. **Todo detail: no repeats in the right rail.** Nothing that has its own tab appears again in the
    right-hand rail: no session tree (Sessions tab), no attachment list (Files tab), no sub-task list
@@ -102,7 +109,7 @@ scroll inside themselves; the first viewport looks finished. Desktop rail uses `
    folded earlier turn, running turn, queued card) plus v4 asks 1, 2, 5 and send-later (7): the
    context surface, the Todo links in the chat header, the scheduled strip (2 pending), and the
    pared-down composer with the schedule control beside send. Right pane: the PLT-214 Todo tab at
-   pane width (Overview).
+   pane width (Overview in the mock-up; see the change under v4.1 item 3).
 2. **chat-solo**: the single-pane chat with its header and Todo links, the context surface, the
    **Schedule message popover open** from the send control (presets + date and time row), and the
    drag-to-split overlay (`dragSplit`).

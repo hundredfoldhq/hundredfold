@@ -27,130 +27,242 @@ function LightboxHarness({ onClose = vi.fn() }: { onClose?: () => void }) {
   )
 }
 
-function previewImage(): HTMLImageElement {
-  return screen.getByTestId("attachment-lightbox-image") as HTMLImageElement
+/** The viewer code is a chunk of its own, so the picture appears a moment after the dialog. */
+function previewImage(): Promise<HTMLImageElement> {
+  return screen.findByTestId("attachment-lightbox-image") as Promise<HTMLImageElement>
 }
 
-describe("ImageLightbox gestures", () => {
-  it("pinches between 1x and 4x as two pointers move apart and together", () => {
+const zoomButton = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement
+/** The picture is up and its keys and controls are wired: the controls enable once the stage has handed over its handle. */
+async function readyImage(): Promise<HTMLImageElement> {
+  const image = await previewImage()
+  await waitFor(() => expect(zoomButton("Zoom in").disabled).toBe(false))
+  return image
+}
+const stage = () => screen.getByRole("group", { name: /zoom with \+ and -/ })
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+describe("ImageLightbox zoom", () => {
+  it("shows the picture on no grey panel, and fits it to start with", async () => {
     render(<LightboxHarness />)
-    const image = previewImage()
-    expect(image.style.touchAction).toBe("none")
-    image.setPointerCapture = () => { throw new DOMException("Synthetic pointer") }
-
-    fireEvent.pointerDown(image, { pointerId: 1, clientX: 0, clientY: 0 })
-    fireEvent.pointerDown(image, { pointerId: 2, clientX: 100, clientY: 0 })
-    fireEvent.pointerMove(image, { pointerId: 2, clientX: 200, clientY: 0 })
-    expect(Number(image.dataset.zoom)).toBeGreaterThan(1)
-
-    fireEvent.pointerMove(image, { pointerId: 2, clientX: 50, clientY: 0 })
+    const image = await previewImage()
     expect(image.dataset.zoom).toBe("1")
-
-    fireEvent.pointerMove(image, { pointerId: 2, clientX: 1000, clientY: 0 })
-    expect(image.dataset.zoom).toBe("4")
+    expect(screen.getByTestId("attachment-lightbox").querySelector('[class*="bg-[var(--bg-secondary)]"]')).toBeNull()
   })
 
-  it("handles ctrl-wheel zoom without allowing browser page zoom", () => {
+  it("keeps the zoom buttons in the one row of the picture's actions, not in a row of their own", async () => {
     render(<LightboxHarness />)
-    const image = previewImage()
-    const wheel = new WheelEvent("wheel", {
-      bubbles: true,
-      cancelable: true,
-      clientX: 80,
-      clientY: 60,
-      ctrlKey: true,
-      deltaY: -120,
-    })
+    await readyImage()
+    const controls = screen.getByTestId("attachment-lightbox-zoom-controls")
+    expect(controls.className).not.toMatch(/\bbg-|shadow|absolute/)
+    expect(controls.parentElement).toBe(screen.getByRole("button", { name: "Close preview" }).parentElement)
+  })
 
-    fireEvent(image, wheel)
+  it("zooms with the buttons and fits again", async () => {
+    render(<LightboxHarness />)
+    const image = await previewImage()
+    await waitFor(() => expect(zoomButton("Zoom in").disabled).toBe(false))
+    fireEvent.click(zoomButton("Zoom in"))
+    await waitFor(() => expect(image.dataset.zoom).toBe("1.5"))
+    fireEvent.click(zoomButton("Zoom out"))
+    await waitFor(() => expect(image.dataset.zoom).toBe("1"))
+    fireEvent.click(zoomButton("Zoom in"))
+    await waitFor(() => expect(image.dataset.zoom).toBe("1.5"))
+    fireEvent.click(zoomButton("Zoom in"))
+    await waitFor(() => expect(image.dataset.zoom).toBe("2"))
+    fireEvent.click(zoomButton("Fit to window"))
+    await waitFor(() => expect(image.dataset.zoom).toBe("1"))
+  })
 
-    expect(Number(image.dataset.zoom)).toBeGreaterThan(1)
+  it("zooms on the wheel and keeps the browser from zooming the page", async () => {
+    render(<LightboxHarness />)
+    const image = await previewImage()
+    const wheel = new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: 80, clientY: 60, ctrlKey: true, deltaY: -120 })
+    fireEvent(stage(), wheel)
+    await waitFor(() => expect(Number(image.dataset.zoom)).toBeGreaterThan(1))
     expect(wheel.defaultPrevented).toBe(true)
   })
 
-  it("resets zoom and pan when navigating to another image", () => {
+  it("starts the next picture at fit", async () => {
     render(<LightboxHarness />)
-    let image = previewImage()
-    fireEvent.click(screen.getByTestId("attachment-lightbox-zoom"))
-    fireEvent.pointerDown(image, { pointerId: 1, clientX: 20, clientY: 30 })
-    fireEvent.pointerMove(image, { pointerId: 1, clientX: 45, clientY: 65 })
-    fireEvent.pointerUp(image, { pointerId: 1, clientX: 45, clientY: 65 })
-    expect(image.style.transform).toContain("translate(25px, 35px)")
+    let image = await previewImage()
+    await waitFor(() => expect(zoomButton("Zoom in").disabled).toBe(false))
+    fireEvent.click(zoomButton("Zoom in"))
+    await waitFor(() => expect(image.dataset.zoom).toBe("1.5"))
 
     fireEvent.click(screen.getByTestId("attachment-lightbox-next"))
 
-    image = previewImage()
-    expect(image.getAttribute("alt")).toBe("two.png")
+    await waitFor(() => expect(screen.getByTestId("attachment-lightbox-image").getAttribute("alt")).toBe("two.png"))
+    image = await previewImage()
     expect(image.dataset.zoom).toBe("1")
-    expect(image.style.transform).toContain("translate(0px, 0px)")
+    expect(zoomButton("Zoom out").disabled).toBe(true)
   })
 
-  it("navigates and wraps with horizontal swipes while fitted", () => {
+  it("toggles 2x on a double tap", async () => {
     render(<LightboxHarness />)
-    let image = previewImage()
+    const image = await previewImage()
+    for (let tap = 0; tap < 2; tap += 1) {
+      fireEvent.pointerDown(stage(), { pointerId: 1, clientX: 60, clientY: 60 })
+      fireEvent.pointerUp(stage(), { pointerId: 1, clientX: 60, clientY: 60 })
+    }
+    await waitFor(() => expect(image.dataset.zoom).toBe("2"))
+  })
+})
 
-    fireEvent.pointerDown(image, { pointerId: 1, clientX: 220, clientY: 120 })
-    fireEvent.pointerMove(image, { pointerId: 1, clientX: 100, clientY: 124 })
-    fireEvent.pointerUp(image, { pointerId: 1, clientX: 100, clientY: 124 })
-    image = previewImage()
-    expect(image.getAttribute("alt")).toBe("two.png")
+describe("ImageLightbox backdrop", () => {
+  /** jsdom has no layout: say where the picture is drawn. */
+  const pictureAt = (image: HTMLImageElement) => {
+    image.getBoundingClientRect = () => ({ left: 100, right: 300, top: 100, bottom: 200, width: 200, height: 100, x: 100, y: 100, toJSON: () => ({}) })
+  }
 
-    fireEvent.pointerDown(image, { pointerId: 2, clientX: 220, clientY: 120 })
-    fireEvent.pointerMove(image, { pointerId: 2, clientX: 100, clientY: 124 })
-    fireEvent.pointerUp(image, { pointerId: 2, clientX: 100, clientY: 124 })
-    expect(previewImage().getAttribute("alt")).toBe("one.png")
+  it("closes on a tap beside the picture, inside the stage, and not on one on the picture", async () => {
+    render(<LightboxHarness />)
+    pictureAt(await previewImage())
+    fireEvent.click(stage(), { clientX: 150, clientY: 150 })
+    expect(screen.getByTestId("attachment-lightbox")).toBeTruthy()
+
+    fireEvent.click(stage(), { clientX: 20, clientY: 150 })
+    await waitFor(() => expect(screen.queryByTestId("attachment-lightbox")).toBeNull())
+  })
+})
+
+describe("ImageLightbox gestures", () => {
+  it("keeps a drag that leaves the stage: the stage takes the pointer, so its release still arrives", async () => {
+    render(<LightboxHarness />)
+    await previewImage()
+    const capture = vi.fn()
+    stage().setPointerCapture = capture
+    fireEvent.pointerDown(stage(), { pointerId: 7, clientX: 200, clientY: 200 })
+    expect(capture).toHaveBeenCalledWith(7)
+  })
+
+  it("settles on 2x, not part way, when a third tap follows a double tap closely", async () => {
+    render(<LightboxHarness />)
+    const image = await previewImage()
+    // The third tap lands just after the double tap's zoom has started (it starts a moment after the second tap).
+    for (const gap of [40, 110, 0]) {
+      fireEvent.pointerDown(stage(), { pointerId: 1, clientX: 60, clientY: 60 })
+      // A press also reaches the library as a mouse event, which stops any zoom animation it has running.
+      fireEvent.mouseDown(stage(), { clientX: 60, clientY: 60 })
+      fireEvent.pointerUp(stage(), { pointerId: 1, clientX: 60, clientY: 60 })
+      await pause(gap)
+    }
+    await pause(300)
+    expect(image.dataset.zoom).toBe("2")
+  })
+
+  it("drops a pending double tap when the lightbox goes away", async () => {
+    const timers = vi.spyOn(window, "setTimeout")
+    const clear = vi.spyOn(window, "clearTimeout")
+    const { unmount } = render(<LightboxHarness />)
+    await previewImage()
+    for (let tap = 0; tap < 2; tap += 1) {
+      fireEvent.pointerDown(stage(), { pointerId: 1, clientX: 60, clientY: 60 })
+      fireEvent.pointerUp(stage(), { pointerId: 1, clientX: 60, clientY: 60 })
+    }
+    const pending = timers.mock.results.filter((_result, index) => timers.mock.calls[index][1] === 60).map((result) => result.value)
+    expect(pending.length).toBe(1)
+    unmount()
+    expect(clear).toHaveBeenCalledWith(pending[0])
+    timers.mockRestore()
+    clear.mockRestore()
+  })
+})
+
+describe("ImageLightbox swipes", () => {
+  const swipe = (from: [number, number], to: [number, number], pointerId = 1) => {
+    fireEvent.pointerDown(stage(), { pointerId, clientX: from[0], clientY: from[1] })
+    fireEvent.pointerMove(stage(), { pointerId, clientX: to[0], clientY: to[1] })
+    fireEvent.pointerUp(stage(), { pointerId, clientX: to[0], clientY: to[1] })
+  }
+
+  it("navigates and wraps with horizontal swipes while fitted", async () => {
+    render(<LightboxHarness />)
+    await readyImage()
+    swipe([220, 120], [100, 124])
+    await waitFor(() => expect(screen.getByTestId("attachment-lightbox-image").getAttribute("alt")).toBe("two.png"))
+    await previewImage()
+    swipe([220, 120], [100, 124], 2)
+    await waitFor(() => expect(screen.getByTestId("attachment-lightbox-image").getAttribute("alt")).toBe("one.png"))
   })
 
   it("closes on a downward swipe while fitted", async () => {
     render(<LightboxHarness />)
-    const image = previewImage()
-
-    fireEvent.pointerDown(image, { pointerId: 1, clientX: 120, clientY: 100 })
-    fireEvent.pointerMove(image, { pointerId: 1, clientX: 124, clientY: 220 })
-    fireEvent.pointerUp(image, { pointerId: 1, clientX: 124, clientY: 220 })
-
+    await previewImage()
+    swipe([120, 100], [124, 220])
     await waitFor(() => expect(screen.queryByTestId("attachment-lightbox")).toBeNull())
   })
 
-  it("pans instead of closing on the same downward drag while zoomed", () => {
+  it("does not swipe while zoomed in, or on a two-finger gesture", async () => {
     render(<LightboxHarness />)
-    fireEvent.click(screen.getByTestId("attachment-lightbox-zoom"))
-    const image = previewImage()
-
-    fireEvent.pointerDown(image, { pointerId: 1, clientX: 120, clientY: 100 })
-    fireEvent.pointerMove(image, { pointerId: 1, clientX: 124, clientY: 220 })
-    fireEvent.pointerUp(image, { pointerId: 1, clientX: 124, clientY: 220 })
-
+    const image = await previewImage()
+    await waitFor(() => expect(zoomButton("Zoom in").disabled).toBe(false))
+    fireEvent.pointerDown(stage(), { pointerId: 1, clientX: 100, clientY: 100 })
+    fireEvent.pointerDown(stage(), { pointerId: 2, clientX: 200, clientY: 100 })
+    fireEvent.pointerUp(stage(), { pointerId: 2, clientX: 200, clientY: 100 })
+    fireEvent.pointerUp(stage(), { pointerId: 1, clientX: 300, clientY: 100 })
+    fireEvent.click(zoomButton("Zoom in"))
+    await waitFor(() => expect(image.dataset.zoom).toBe("1.5"))
+    swipe([120, 100], [124, 220], 3)
+    await pause(100)
     expect(screen.getByTestId("attachment-lightbox")).toBeTruthy()
-    expect(image.style.transform).toContain("translate(4px, 120px)")
+    expect(image.getAttribute("alt")).toBe("one.png")
   })
 })
 
 /* The lightbox is what a picture with no gateway address still opens in (image-lightbox-view-tab.test.tsx has the
- * rest): its keyboard stays as it was. */
+ * rest). It owns the keyboard while it is up, so its keys are heard on the window. */
 describe("ImageLightbox keyboard", () => {
-  it("steps through the gallery with arrow keys, wrapping at either end", () => {
+  it("steps through the gallery with arrow keys, wrapping at either end", async () => {
     render(<LightboxHarness />)
-    expect(previewImage().getAttribute("alt")).toBe("one.png")
+    expect((await readyImage()).getAttribute("alt")).toBe("one.png")
     fireEvent.keyDown(window, { key: "ArrowRight" })
-    expect(previewImage().getAttribute("alt")).toBe("two.png")
+    await waitFor(() => expect(screen.getByTestId("attachment-lightbox-image").getAttribute("alt")).toBe("two.png"))
     fireEvent.keyDown(window, { key: "ArrowRight" })
-    expect(previewImage().getAttribute("alt")).toBe("one.png")
+    await waitFor(() => expect(screen.getByTestId("attachment-lightbox-image").getAttribute("alt")).toBe("one.png"))
     fireEvent.keyDown(window, { key: "ArrowLeft" })
-    expect(previewImage().getAttribute("alt")).toBe("two.png")
+    await waitFor(() => expect(screen.getByTestId("attachment-lightbox-image").getAttribute("alt")).toBe("two.png"))
   })
 
-  it("zooms with + and -, and resets with 0", () => {
+  it("zooms with + and -, and resets with 0", async () => {
     render(<LightboxHarness />)
-    const image = previewImage()
+    const image = await readyImage()
     fireEvent.keyDown(window, { key: "+" })
-    expect(image.dataset.zoom).toBe("1.5")
+    await waitFor(() => expect(image.dataset.zoom).toBe("1.5"))
     fireEvent.keyDown(window, { key: "-" })
-    expect(image.dataset.zoom).toBe("1")
-    fireEvent.doubleClick(image)
-    expect(image.dataset.zoom).toBe("2")
+    await waitFor(() => expect(image.dataset.zoom).toBe("1"))
+    fireEvent.keyDown(window, { key: "=" })
+    await waitFor(() => expect(image.dataset.zoom).toBe("1.5"))
+    fireEvent.keyDown(window, { key: "=" })
+    await waitFor(() => expect(image.dataset.zoom).toBe("2"))
     fireEvent.keyDown(window, { key: "0" })
+    await waitFor(() => expect(image.dataset.zoom).toBe("1"))
+  })
+
+  it("leaves keys typed into a field alone", async () => {
+    render(<LightboxHarness />)
+    const image = await readyImage()
+    const field = document.createElement("input")
+    document.body.append(field)
+    fireEvent.keyDown(field, { key: "+" })
+    await pause(200)
     expect(image.dataset.zoom).toBe("1")
+    field.remove()
+  })
+
+  it("keeps the arrows for the gallery at fit, and gives them to the picture once it is zoomed", async () => {
+    render(<LightboxHarness />)
+    const image = await readyImage()
+    fireEvent.keyDown(window, { key: "+" })
+    await waitFor(() => expect(image.dataset.zoom).toBe("1.5"))
+    fireEvent.keyDown(window, { key: "ArrowRight" })
+    await pause(200)
+    expect(screen.getByTestId("attachment-lightbox-image").getAttribute("alt")).toBe("one.png")
+    fireEvent.keyDown(window, { key: "0" })
+    // The lightbox hears the zoom through its controls: back at fit, Zoom out is off again.
+    await waitFor(() => expect(zoomButton("Zoom out").disabled).toBe(true))
+    fireEvent.keyDown(window, { key: "ArrowRight" })
+    await waitFor(() => expect(screen.getByTestId("attachment-lightbox-image").getAttribute("alt")).toBe("two.png"))
   })
 })
 
@@ -178,10 +290,10 @@ describe("ImageLightbox close controls", () => {
     await waitFor(() => expect(screen.queryByTestId("attachment-lightbox")).toBeNull())
   })
 
-  it("stays open when a drag starts on the image and releases over the backdrop", () => {
+  it("stays open when a drag starts on the image and releases over the backdrop", async () => {
     render(<LightboxHarness />)
     const backdrop = screen.getByTestId("attachment-lightbox")
-    const image = previewImage()
+    const image = await previewImage()
 
     fireEvent.pointerDown(image, { pointerId: 1, clientX: 120, clientY: 100 })
     fireEvent.pointerUp(image, { pointerId: 1, clientX: 138, clientY: 108 })
@@ -211,9 +323,9 @@ describe("ImageLightbox gateway media", () => {
     vi.restoreAllMocks()
   })
 
-  it("uses the plain url for the image and download link in a browser", () => {
+  it("uses the plain url for the image and download link in a browser", async () => {
     render(<ImageLightbox image={item} gallery={[item]} onNavigate={vi.fn()} onClose={vi.fn()} />)
-    expect(previewImage().getAttribute("src")).toBe("/api/files/lightbox-img")
+    expect((await previewImage()).getAttribute("src")).toBe("/api/files/lightbox-img")
     expect(screen.getByLabelText("Download shot.png").getAttribute("href")).toBe("/api/files/lightbox-img")
   })
 
@@ -224,7 +336,7 @@ describe("ImageLightbox gateway media", () => {
     const restore = transport(async () => new Response(new Blob(["png"]), { status: 200 }))
     try {
       render(<ImageLightbox image={item} gallery={[item]} onNavigate={vi.fn()} onClose={vi.fn()} />)
-      await waitFor(() => expect(previewImage().getAttribute("src")).toBe("blob:shell/lightbox"))
+      await waitFor(() => expect(screen.getByTestId("attachment-lightbox-image").getAttribute("src")).toBe("blob:shell/lightbox"))
       expect(screen.queryByLabelText("Download shot.png")).toBeNull()
     } finally {
       restore()
@@ -241,7 +353,7 @@ describe("ImageLightbox gateway media", () => {
     const restore = transport(async () => new Response(new Blob(["png"], { type: "image/png" }), { status: 200 }))
     try {
       render(<ImageLightbox image={item} gallery={[item]} onNavigate={vi.fn()} onClose={vi.fn()} />)
-      await waitFor(() => expect(previewImage().getAttribute("src")).toBe("blob:shell/lightbox"))
+      await waitFor(() => expect(screen.getByTestId("attachment-lightbox-image").getAttribute("src")).toBe("blob:shell/lightbox"))
       const save = screen.getByLabelText("Download shot.png")
       expect(save.tagName).toBe("BUTTON")
       fireEvent.click(save)

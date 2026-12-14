@@ -162,8 +162,9 @@ describe('addresses and tabs in the workspace', () => {
     expect(groupsOf(stored()).flatMap((group) => group.tabs).some((id) => id.startsWith('new:'))).toBe(false)
   })
 
-  // The rail picks a section (plan D10): a page's has no chat list, and its item goes to the page's tab as it was left.
-  it('shows no chat list for a page section, and goes back to a page tab where it was left', async () => {
+  // A page in the rail is no section (plan D10): it opens its tab, the chat list and the current item stay, and its
+  // item goes to the page's tab as it was left.
+  it('keeps the chat list and Chats current when a page opens, and returns to a page tab where it was left', async () => {
     renderRoute('/?session=b')
     await waitFor(() => expect(chatPanes()).toEqual(['a', 'b']))
     const chatList = () => document.querySelector<HTMLElement>('[data-chat-list-column]')!.dataset.chatListColumn
@@ -172,8 +173,9 @@ describe('addresses and tabs in the workspace', () => {
 
     fireEvent.click(railLink('Settings'))
     await waitFor(() => expect(address()).toBe('/settings'))
-    expect(railLink('Settings').getAttribute('aria-current')).toBe('page')
-    expect(chatList()).toBe('closed')
+    expect(railLink('Settings').getAttribute('aria-current')).toBeNull()
+    expect(railLink('Chat').getAttribute('aria-current')).toBe('page')
+    expect(chatList()).toBe('open')
 
     go('/settings/voice')
     await waitFor(() => expect(stored().tabState['app:settings']).toEqual({ section: 'voice' }))
@@ -181,6 +183,7 @@ describe('addresses and tabs in the workspace', () => {
     fireEvent.click(document.querySelector(`[data-chat-pane-session="${other}"]`)!)
     await waitFor(() => expect(address()).toBe(`/?session=${other}`))
     expect(railLink('Settings').getAttribute('href')).toBe('/settings/voice')
+    expect(chatList()).toBe('open')
 
     fireEvent.click(railLink('Chat'))
     await waitFor(() => expect(railLink('Chat').getAttribute('aria-current')).toBe('page'))

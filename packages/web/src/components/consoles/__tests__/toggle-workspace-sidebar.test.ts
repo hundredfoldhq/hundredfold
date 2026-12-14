@@ -3,7 +3,7 @@ import { CHATS_SECTION, CONSOLES_SECTION, type ShellSection } from '@/components
 import { toggleWorkspaceSidebar } from '@/routes/chat/use-workspace-section'
 
 // The workspace's sidebar toggle (the rail's top button, and the toggle-chat-list shortcuts ⌘\ and ⌘⌥S): it folds
-// the sidebar the section shows, and from a page it goes back to Chats.
+// the sidebar the section shows: a page is no section, so it folds the sidebar that was showing, not Chats' own.
 
 function section(name: string, consolesOpen = true): ShellSection & { pick: Mock<(section: string) => void>; setConsolesOpen: Mock<(open: boolean) => void> } {
   return { section: name, pick: vi.fn<(section: string) => void>(), addressOf: (href) => href, consolesOpen, setConsolesOpen: vi.fn<(open: boolean) => void>() }
@@ -31,11 +31,12 @@ describe('toggleWorkspaceSidebar', () => {
     expect(chats.pick).not.toHaveBeenCalled()
   })
 
-  it('goes back to Chats from a page section', () => {
+  it('never picks a section: a fold is not a section change', () => {
     const toggleChats = vi.fn()
-    const page = section('/settings')
-    toggleWorkspaceSidebar(page, toggleChats)
-    expect(page.pick).toHaveBeenCalledWith(CHATS_SECTION)
-    expect(toggleChats).not.toHaveBeenCalled()
+    for (const name of [CHATS_SECTION, CONSOLES_SECTION]) {
+      const shell = section(name)
+      toggleWorkspaceSidebar(shell, toggleChats)
+      expect(shell.pick).not.toHaveBeenCalled()
+    }
   })
 })
