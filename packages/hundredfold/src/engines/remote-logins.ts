@@ -53,7 +53,7 @@ function codex() {
     const t = parsed.tokens && typeof parsed.tokens === "object" ? parsed.tokens : {};
     return { found: true, mode: typeof parsed.auth_mode === "string" ? parsed.auth_mode : undefined,
       hasApiKey: text(parsed.OPENAI_API_KEY), hasTokens: text(t.access_token) || text(t.refresh_token) || text(t.id_token) };
-  } catch (err) { return { found: err && err.code !== "ENOENT" }; }
+  } catch (err) { return err && err.code === "ENOENT" ? { found: false } : { found: true, mode: "unreadable" }; }
 }
 const kind = (t) => t === "oauth" ? "oauth" : (t === "api" || t === "key" ? "api" : "other");
 function opencode() {

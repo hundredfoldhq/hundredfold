@@ -11,7 +11,7 @@ import {
   remoteLoginFactsFromOutput,
   type RemoteLoginsDeps,
 } from "../remote-logins.js";
-import type { RemoteLoginRequest } from "../../shared/engine-logins.js";
+import { codexLoginVerdict, type RemoteLoginRequest } from "../../shared/engine-logins.js";
 import type { RemoteFacts } from "../remote-stage.js";
 
 const SECRETS = ["sk-ant-oat01-REMOTEACCESS", "sk-ant-ort01-REMOTEREFRESH", "sk-live-REMOTEKEY", "rt-remote-codex"];
@@ -61,6 +61,14 @@ describe("the script a host runs", () => {
     }));
     const facts = remoteLoginFactsFromOutput(runScript(REQUEST), REQUEST)!;
     expect(facts.claude[""]).toEqual({ found: true, hasAccess: true, hasRefresh: true });
+  });
+
+  it("a Codex auth.json that cannot be parsed reads unknown, as the local reader does, never signed out", () => {
+    fs.mkdirSync(path.join(home, ".codex"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".codex", "auth.json"), '{"tokens": {"access_tok');
+    const facts = remoteLoginFactsFromOutput(runScript(REQUEST), REQUEST)!;
+    expect(facts.codex).toMatchObject({ found: true, mode: "unreadable" });
+    expect(codexLoginVerdict(facts.codex!)).toMatchObject({ state: "unknown" });
   });
 
   it("a host with no logins reports found: false, not an error", () => {

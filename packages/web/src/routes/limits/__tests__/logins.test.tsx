@@ -77,6 +77,13 @@ describe("LimitsPage — logins", () => {
     expect(row("claude@dev@buildbox").textContent).not.toContain("Renew")
   })
 
+  it("lets an unbroken path or host in the detail and Renew line wrap, so a phone never cuts the command off", () => {
+    show([login({ key: "claude:work", account: "work", state: "expiring", detail: "Expires soon.", renew: "run `claude auth login` with CLAUDE_CONFIG_DIR=/home/operator/.config/claude/profiles/work" })])
+    const detail = within(row("claude:work")).getByText(/Expires soon\./)
+    expect(detail.className).toContain("[overflow-wrap:anywhere]")
+    expect(detail.textContent).toContain("CLAUDE_CONFIG_DIR=/home/operator/.config/claude/profiles/work")
+  })
+
   it("renders nothing for a gateway that reports no logins", () => {
     show(undefined)
     expect(screen.queryByTestId("logins-section")).toBeNull()

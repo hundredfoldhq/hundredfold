@@ -73,7 +73,7 @@ function LoginRow({ login, now }: { login: EngineLogin; now: number }) {
       <Fact label="Last checked">
         <div className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{agoLabel(login.checkedAt, now)}</div>
       </Fact>
-      <div className="text-[length:var(--text-footnote)] text-[var(--text-secondary)] col-span-2 sm:col-span-4">
+      <div className="col-span-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)] [overflow-wrap:anywhere] sm:col-span-4">
         {login.detail}
         {needsAction(login.state) ? <span className="font-[var(--weight-medium)] text-[var(--text-primary)]"> Renew: {login.renew}.</span> : null}
       </div>
