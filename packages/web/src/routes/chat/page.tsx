@@ -140,14 +140,13 @@ function ChatPage() {
   const newChatIntentRef = useRef(!onChatRoute || loadsChatless(location.search, typeof window === 'undefined' ? null : window.localStorage))
   // A link to the Todos tab, or to a Todo's sub-board as a tab, names no chat, and nothing the page would select belongs in front of it.
   if (!selectedId && (hasTodosOpenIntent(location.search) || todoBoardOpenIntent(location.search))) newChatIntentRef.current = true
-  const [systemPrimedId, setSystemPrimedId] = useState<string | null>(null)
   // Employee to preselect for a brand-new chat (contacting a session-less
   // employee from the sidebar, or via an ?employee= deep-link). Null = none.
   const [pendingEmployee, setPendingEmployee] = useState<string | null>(null)
   const sessionsQuery = useSessions()
   // Which pane the route shows, when it may show it, and the optimistic bubble handed to the session the pane creates.
   const { paneKey, committedId, awaitingOpen, pendingMessage, paneSlotRef, revealSelection, adoptSession, startComposer } = usePaneIdentity(selectedId, pendingEmployee, { newChatIntent: newChatIntentRef.current, sessionsPending: sessionsQuery.isPending, sessionCount: sessionsQuery.data?.length ?? 0 })
-  const { workingSet, gridPicker, gridState, releaseMobilePicker } = useSplitGridWorkspace(committedId, sessionsQuery.data, systemPrimedId)
+  const { workingSet, gridPicker, gridState, releaseMobilePicker } = useSplitGridWorkspace(committedId, sessionsQuery.data)
   const { viewport, focusedSessionId, gridPaneKeys } = gridState
   const { routeTab } = useRouteTabs({ location, navigate, workingSet, listShown: viewport.mobile && mobileView === 'sidebar', pendingNavRef, keptChat, setKeptChat })
   const { adoptRouteChat } = workingSet
@@ -321,7 +320,7 @@ function ChatPage() {
       const currentId = selectedIdRef.current
       const currentScroller = document.querySelector<HTMLElement>('.chat-messages-scroll') // display-toggled away on a phone, where it reports scrollTop 0
       if (currentId && currentScroller?.clientHeight) saveReadPosition(currentId, currentScroller)
-      newChatIntentRef.current = false; setSystemPrimedId(opts?.system ? id : null); releaseMobilePicker()
+      newChatIntentRef.current = false; releaseMobilePicker()
       // On mobile, opening a session pushes from the list into the thread, and the
       // pane arrives with it (see revealSelection). The one exception is the
       // background auto-select of the most-recent session (handleSessionsLoaded):
@@ -397,10 +396,8 @@ function ChatPage() {
     // not back/forward, and nothing of ours has landed. Effects run a task after their commit, so a reader's tap can
     // be handled in between: its navigation stays marked in flight, or the tab→URL reconciler picks the tapped chat
     // again as one nobody asked for. A pick the page made by itself (the warm list's first report primes the newest
-    // chat in this same flush) is dropped as before, so the reconciler still restores the saved active tab over it,
-    // and the mark that pick set stays: the initial POP must not count the primed chat as opened.
+    // chat in this same flush) is dropped as before, so the reconciler still restores the saved active tab over it.
     if (didMountRef.current || !pendingNavIsReadersRef.current) pendingNavRef.current = undefined
-    if (didMountRef.current && navigationType === 'POP') setSystemPrimedId(null)
     // A commit the bulk archive overtook names a chat that is already gone, so it is
     // not an arrival: it must not clear the removed mark or open the tab back up.
     // The route follows the active tab instead — the step the tab→URL reconciler

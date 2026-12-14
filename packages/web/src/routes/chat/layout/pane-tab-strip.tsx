@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { CloseAllTabsButton } from '@/components/chat/close-all-tabs-button'
 import { activeChatSessionDrag, hasChatSessionDrag, readChatSessionDrop } from '../chat-session-dnd'
 import { useInlineRename } from './tab-rename'
@@ -150,11 +150,26 @@ const OWED_FOCUS_MS = 1000
 
 function dropOwedFocus() {
   owedFocus = null
+  window.removeEventListener('pointerdown', dropOwedFocus, true)
+  window.removeEventListener('keydown', dropOwedFocusOnTab, true)
+}
+
+/** Tab leaves the strip, so focus owed to it is owed no more: the browser's move is the user's last word. */
+function dropOwedFocusOnTab(event: globalThis.KeyboardEvent) {
+  if (event.key === 'Tab') dropOwedFocus()
 }
 
 function oweFocus(groupId: string, tabId: string, from: object) {
   owedFocus = { groupId, tabId, from, at: Date.now() }
-  window.addEventListener('pointerdown', dropOwedFocus, { once: true, capture: true })
+  window.addEventListener('pointerdown', dropOwedFocus, true)
+  // Capture, before the browser's own Tab move and before any handler of the strip that is about to be replaced.
+  window.addEventListener('keydown', dropOwedFocusOnTab, true)
+}
+
+/** Whether focus is somewhere other than the strip and the page body: it left the strip, and a deferred move must not take it back. */
+function focusLeftStrip(list: HTMLElement | null): boolean {
+  const active = document.activeElement
+  return Boolean(list && active && active !== document.body && !list.contains(active))
 }
 
 /** Pays focus owed to this strip's group: a strip other than the one that owed it is the one drawn after the move. */
@@ -164,8 +179,63 @@ function payOwedFocus(groupId: string, list: HTMLElement | null, self: object) {
   if (Date.now() - owed.at > OWED_FOCUS_MS) return dropOwedFocus()
   const node = tabNodes(list).find((tab) => tab.dataset.paneTabId === owed.tabId)
   if (!node) return
-  node.focus()
+  if (!focusLeftStrip(list)) node.focus()
   dropOwedFocus()
+}
+
+/**
+ * A pointer click on a chat tab hands the focus to that chat's composer once it is mounted: the click leaves it on
+ * the body otherwise, since the pane the tab opens is drawn after it. The keyboard keeps the strip's own focus.
+ * What the user does next (another press or key) cancels the wait.
+ */
+let composerWait: { stop: () => void } | null = null
+
+function composerOf(tabId: string): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`[data-chat-pane-session="${CSS.escape(tabId)}"] [data-chat-textarea]`)
+}
+
+function focusComposerWhenMounted(tabId: string) {
+  composerWait?.stop()
+  composerWait = null
+  const take = () => {
+    const composer = composerOf(tabId)
+    if (!composer) return false
+    composer.focus()
+    return true
+  }
+  // Once the click's own render has settled, so a composer that was already there is not beaten by the strip's re-render.
+  const settle = requestAnimationFrame(() => {
+    if (take()) return
+    const observer = new MutationObserver(() => { if (take()) wait.stop() })
+    observer.observe(document.body, { childList: true, subtree: true })
+    wait.observer = observer
+  })
+  const wait: { stop: () => void; observer?: MutationObserver } = {
+    stop: () => {
+      cancelAnimationFrame(settle)
+      wait.observer?.disconnect()
+      window.removeEventListener('pointerdown', wait.stop, true)
+      window.removeEventListener('keydown', wait.stop, true)
+      if (composerWait === wait) composerWait = null
+    },
+  }
+  composerWait = wait
+  window.addEventListener('pointerdown', wait.stop, { capture: true })
+  window.addEventListener('keydown', wait.stop, { capture: true })
+}
+
+/** A click the pointer made (not a key's) on a chat's tab activates it, and its composer takes the focus. */
+function usePointerActivation(tab: PaneTabItem, onActivate: () => void) {
+  const pressed = useRef(false)
+  return {
+    onPointerDown: (event: PointerEvent) => { pressed.current = event.button === 0 },
+    onClick: () => {
+      const byPointer = pressed.current
+      pressed.current = false
+      onActivate()
+      if (byPointer && !tab.kind) focusComposerWhenMounted(tab.id)
+    },
+  }
 }
 
 /** Keeps the active tab visible in an overflowing strip, and moves DOM focus after a keyboard move or reorder. */
@@ -178,7 +248,7 @@ function useTabVisibility(listRef: RefObject<HTMLElement | null>, groupId: strin
   }, [listRef, activeId, tabs.length])
   useEffect(() => {
     if (!focusId) return
-    tabNodes(listRef.current).find((tab) => tab.dataset.paneTabId === focusId)?.focus()
+    if (!focusLeftStrip(listRef.current)) tabNodes(listRef.current).find((tab) => tab.dataset.paneTabId === focusId)?.focus()
     setFocusId(null)
   }, [listRef, focusId, tabs])
   useEffect(() => payOwedFocus(groupId, listRef.current, self), [listRef, groupId, self, activeId, tabs])
@@ -258,6 +328,7 @@ function PaneTab({ tab, groupId, active, focused, tabStop, dropEdge, dividerAfte
     if (event.key === 'F2' && edit.start && event.target === event.currentTarget) { event.preventDefault(); edit.start() }
     else onKeyDown(event)
   }
+  const pointer = usePointerActivation(tab, onActivate)
   const titleId = `pane-tab-${groupId}-${tab.id}-title`
   return (
     <TabPreview tab={tab}>
@@ -268,7 +339,8 @@ function PaneTab({ tab, groupId, active, focused, tabStop, dropEdge, dividerAfte
           draggable={!edit.renaming}
           {...tabFlags(tab, active, { dropEdge, dividerAfter, appLast, focused })}
           {...paneTabDragProps({ groupId, tabId: tab.id })}
-          onClick={onActivate}
+          onPointerDown={pointer.onPointerDown}
+          onClick={pointer.onClick}
           onDoubleClick={tab.preview ? onKeep : undefined}
           onMouseDown={middleClickCloses(tab, onClose)}
           className={tabClassName(tab, active, dividerAfter, appLast)}
@@ -344,6 +416,7 @@ function handleTabKey(
   { tabs, onActivate, onClose, onReorder }: PaneTabStripProps,
   setFocusId: (tabId: string) => void,
 ): void {
+  if (event.key === 'Tab') return dropOwedFocus()
   const action = tabKeyAction(event.key, index, tabs.length, event.altKey)
   if (!action) return
   // Handled here and nowhere else: Delete and Backspace are also the app's delete-session keys, which
