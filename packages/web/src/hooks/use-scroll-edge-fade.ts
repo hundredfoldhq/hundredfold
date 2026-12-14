@@ -12,6 +12,8 @@ const hidden = (distance: number) => (distance < 1 ? 0 : Math.min(EDGE_FADE_PX, 
  * the edge and unfaded, and so is the last at the end. The strip is drawn by `.scroll-edge-fade` (globals.css), which
  * reads the two widths this sets, and `data-fade-start` / `data-fade-end` mark a faded end.
  *
+ * Left-to-right only: the ends are measured from scrollLeft and the mask runs `to right`, as the rest of the web app does.
+ *
  * The element is written straight to rather than through state: a scroll would otherwise render the whole strip.
  */
 export function useScrollEdgeFade(ref: RefObject<HTMLElement | null>): void {

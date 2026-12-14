@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { act, fireEvent, render, within } from '@testing-library/react'
 import { useRef } from 'react'
 import { describe, expect, it } from 'vitest'
@@ -54,5 +56,14 @@ describe('useScrollEdgeFade', () => {
   it('does not fade a strip whose tabs all fit, nor on a sub-pixel overhang', () => {
     expect(faded(mount({ scrollWidth: 400, clientWidth: 400 }).strip)).toEqual([false, false])
     expect(faded(mount({ scrollWidth: 400.4, clientWidth: 400 }).strip)).toEqual([false, false])
+  })
+
+  // jsdom cannot scroll, so the stylesheet is what keeps a tab scrolled into view out of the fade: the scroll padding
+  // must be as wide as the widest fade, or `scrollIntoView({ inline: 'nearest' })` leaves the tab flush against an edge
+  // where the mask is clear.
+  it('keeps scrolled-into-view tabs clear of the fade with scroll padding as wide as the fade', () => {
+    const css = readFileSync(path.join(__dirname, '../../routes/globals.css'), 'utf8')
+    const rule = css.match(/\.scroll-edge-fade \{([^}]*)\}/)?.[1] ?? ''
+    expect(rule).toContain(`scroll-padding-inline: ${EDGE_FADE_PX}px`)
   })
 })
