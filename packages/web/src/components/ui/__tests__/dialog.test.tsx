@@ -129,3 +129,59 @@ describe("Dialog", () => {
     expect(field.value).toBe("kept")
   })
 })
+
+describe("Dialog placements", () => {
+  async function open(content: Partial<React.ComponentProps<typeof DialogContent>> = {}) {
+    render(<Example {...content} />)
+    await userEvent.click(screen.getByRole("button", { name: "Open" }))
+    const box = await screen.findByRole("dialog", { name: "Title" })
+    // The mover is the box's parent and carries its enter/exit motion (`dialog-popup.tsx`).
+    return { box, mover: box.parentElement! }
+  }
+
+  it("centres the box and pops it in by default", async () => {
+    const { box, mover } = await open()
+    expect(box.getAttribute("data-placement")).toBe("center")
+    expect(box.className).toContain("-translate-y-1/2")
+    expect(mover.className).toContain("animate-pop-in")
+    expect(document.querySelector("[data-slot=dialog-grabber]")).toBeNull()
+  })
+
+  it("docks a bottom sheet to the bottom edge, full width, above the home indicator, and slides it up", async () => {
+    const { box, mover } = await open({ placement: "sheet-bottom" })
+    expect(box.getAttribute("data-placement")).toBe("sheet-bottom")
+    expect(box.className).toMatch(/\binset-x-0\b/)
+    expect(box.className).toMatch(/\bbottom-0\b/)
+    expect(box.className).not.toContain("-translate-y-1/2")
+    expect(box.className).toContain("safe-area-inset-bottom")
+    expect(mover.className).toContain("animate-sheet-in")
+    expect(mover.className).toContain("animate-sheet-out")
+    // The handle is drawn, and is not read out.
+    expect(box.querySelector("[data-slot=dialog-grabber]")?.getAttribute("aria-hidden")).toBe("true")
+  })
+
+  it("docks a side sheet to the end edge at full height and slides it in from the side", async () => {
+    const { box, mover } = await open({ placement: "sheet-side" })
+    expect(box.getAttribute("data-placement")).toBe("sheet-side")
+    expect(box.className).toMatch(/\binset-y-0\b/)
+    expect(box.className).toMatch(/\bright-0\b/)
+    expect(box.className).not.toContain("-translate-x-1/2")
+    expect(mover.className).toContain("animate-side-in")
+    expect(mover.className).toContain("animate-side-out")
+    expect(box.querySelector("[data-slot=dialog-grabber]")).toBeNull()
+  })
+
+  it("lets a caller's motion override the placement's", async () => {
+    const { mover } = await open({ placement: "sheet-bottom", motion: "pop" })
+    expect(mover.className).toContain("animate-pop-in")
+    expect(mover.className).not.toContain("animate-sheet-in")
+  })
+
+  it("is still a modal: a sheet closes on Escape and gives focus back", async () => {
+    await open({ placement: "sheet-side" })
+    const trigger = screen.getByRole("button", { name: "Open", hidden: true })
+    fireEvent.keyDown(document, { key: "Escape" })
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(trigger))
+  })
+})

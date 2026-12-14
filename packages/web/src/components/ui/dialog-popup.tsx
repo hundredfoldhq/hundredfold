@@ -32,9 +32,38 @@ const MOTION = {
   sheet: "motion-safe:data-[entering]:animate-sheet-in motion-safe:data-[exiting]:animate-sheet-out",
   "sheet-pop":
     "motion-safe:data-[entering]:animate-sheet-in motion-safe:data-[exiting]:animate-sheet-out sm:motion-safe:data-[entering]:animate-pop-in sm:motion-safe:data-[exiting]:animate-pop-out",
+  side: "motion-safe:data-[entering]:animate-side-in motion-safe:data-[exiting]:animate-side-out",
 } as const
 
 export type DialogMotion = keyof typeof MOTION
+
+/**
+ * Where the box sits, and so how it arrives unless the caller says otherwise. A caller that positions its own box
+ * (the Todo dialogs, the pickers) gives no placement and keeps its classes; `DialogContent` defaults to `center`.
+ *   center        in the middle, at most `lg` wide.
+ *   sheet-bottom  docked to the bottom edge at full width (at most `lg`, centred, from `sm` up), above the home
+ *                 indicator, with a drawn handle; slides up. The phone's sheets.
+ *   sheet-side    docked to the end edge at full height, at most 420px wide; slides in from the side.
+ */
+const PLACEMENT = {
+  center: {
+    motion: "pop",
+    className:
+      "absolute top-1/2 left-1/2 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-[var(--radius-xl)] p-6 sm:max-w-lg",
+  },
+  "sheet-bottom": {
+    motion: "sheet",
+    className:
+      "absolute inset-x-0 bottom-0 flex max-h-[85dvh] min-w-0 flex-col gap-4 overflow-y-auto rounded-t-[var(--radius-xl)] px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:mx-auto sm:max-w-lg",
+  },
+  "sheet-side": {
+    motion: "side",
+    className:
+      "absolute inset-y-0 right-0 flex w-[min(420px,calc(100%-2rem))] min-w-0 flex-col gap-4 overflow-y-auto rounded-l-[var(--radius-xl)] px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]",
+  },
+} as const satisfies Record<string, { motion: DialogMotion; className: string }>
+
+export type DialogPlacement = keyof typeof PLACEMENT
 
 const SCRIM_CLASS =
   "fixed inset-0 z-50 h-(--visual-viewport-height) bg-[var(--scrim)] motion-safe:data-[entering]:animate-overlay-in motion-safe:data-[exiting]:animate-overlay-out"
@@ -47,6 +76,9 @@ export type DialogPopupProps = Omit<React.ComponentProps<"section">, "role"> & {
   onOpenChange: (open: boolean) => void
   /** Whether a press on the scrim closes it. */
   dismissable?: boolean
+  /** Where the box sits (see `PLACEMENT`); none for a caller that positions the box itself. */
+  placement?: DialogPlacement
+  /** How the box arrives; by default its placement's motion, or `pop`. */
   motion?: DialogMotion
   /** `alertdialog` for a confirmation that interrupts, which a screen reader announces with its description. */
   role?: "dialog" | "alertdialog"
@@ -116,13 +148,22 @@ function PopupBox({
   onEscapeKeyDown,
   onOpenAutoFocus,
   close,
+  placement,
   ...props
 }: Omit<DialogPopupProps, "open" | "onOpenChange" | "dismissable" | "motion" | "overlayClassName"> & { close: () => void }) {
   const box = useObjectRef(ref as React.Ref<HTMLElement>)
   useEscape(box, onEscapeKeyDown, close)
   useOpenAutoFocus(box, onOpenAutoFocus)
   return (
-    <AriaDialog ref={box as React.RefObject<HTMLElement>} className={cn("pointer-events-auto outline-none", className)} {...props}>
+    <AriaDialog
+      ref={box as React.RefObject<HTMLElement>}
+      data-placement={placement}
+      className={cn("pointer-events-auto outline-none", placement && PLACEMENT[placement].className, className)}
+      {...props}
+    >
+      {placement === "sheet-bottom" && (
+        <span data-slot="dialog-grabber" aria-hidden className="mx-auto h-[5px] w-9 shrink-0 rounded-full bg-[var(--fill-primary)]" />
+      )}
       {/* React Aria's dialog passes on no key handler; one wrapper that takes no box of its own gives the box's
           content the `onKeyDown` a Radix content took. It is always there, so adding or dropping the handler on an
           open dialog does not remount what is inside. */}
@@ -135,7 +176,8 @@ export default function DialogPopup({
   open,
   onOpenChange,
   dismissable = true,
-  motion = "pop",
+  placement,
+  motion = placement ? PLACEMENT[placement].motion : "pop",
   overlayClassName,
   onEscapeKeyDown,
   ...box
@@ -152,7 +194,7 @@ export default function DialogPopup({
       className={cn(SCRIM_CLASS, overlayClassName)}
     >
       <Modal className={cn("pointer-events-none absolute inset-0 outline-none", MOTION[motion])}>
-        <PopupBox close={close} onEscapeKeyDown={onEscapeKeyDown} {...box} />
+        <PopupBox close={close} placement={placement} onEscapeKeyDown={onEscapeKeyDown} {...box} />
       </Modal>
     </ModalOverlay>
   )

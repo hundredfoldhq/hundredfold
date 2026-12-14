@@ -206,6 +206,8 @@
   --animate-pop-out: hundredfold-pop-out var(--duration-fast) var(--ease-smooth) both;
   --animate-sheet-in: hundredfold-sheet-in var(--duration-slow) var(--ease-snappy) both;
   --animate-sheet-out: hundredfold-sheet-out var(--duration-base) var(--ease-snappy) both;
+  --animate-side-in: hundredfold-side-in var(--duration-slow) var(--ease-snappy) both;
+  --animate-side-out: hundredfold-side-out var(--duration-base) var(--ease-snappy) both;
   --animate-capture-step-in: hundredfold-capture-step-in var(--duration-base) var(--ease-snappy) both;
 }
 
@@ -497,6 +499,8 @@ h1, h2, h3, h4, h5, h6 {
 @keyframes hundredfold-pop-out { to { opacity: 0; scale: 0.96; } }
 @keyframes hundredfold-sheet-in { from { translate: 0 100%; } }
 @keyframes hundredfold-sheet-out { to { translate: 0 100%; } }
+@keyframes hundredfold-side-in { from { translate: 100% 0; } }
+@keyframes hundredfold-side-out { to { translate: 100% 0; } }
 @keyframes hundredfold-capture-step-in { from { opacity: 0; translate: 0 4px; } }
 
 /* Route changes. React Router drives the native View Transition; all we own is

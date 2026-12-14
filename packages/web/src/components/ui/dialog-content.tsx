@@ -72,14 +72,12 @@ function useLoadFailure(open: boolean) {
   return [failed, setFailed] as const
 }
 
-const CONTENT_CLASS =
-  "absolute top-1/2 left-1/2 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-[var(--radius-xl)] p-6 sm:max-w-lg"
-
 export function DialogContent({
   className,
   children,
   showCloseButton = true,
   material = "overlay",
+  placement = "center",
   overlayClassName,
   id,
   ...props
@@ -102,8 +100,9 @@ export function DialogContent({
           open={root.open}
           onOpenChange={root.change}
           overlayClassName={overlayClassName}
+          placement={placement}
           id={id ?? root.contentId}
-          className={cn(CONTENT_CLASS, material === "overlay" && "glass-overlay", className)}
+          className={cn(material === "overlay" && "glass-overlay", className)}
           {...props}
           {...names}
         >
