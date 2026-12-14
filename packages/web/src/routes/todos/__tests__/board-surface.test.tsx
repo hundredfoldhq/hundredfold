@@ -136,6 +136,12 @@ describe("the board's surface stylesheet", () => {
     expect(IDENTITY).not.toMatch(/\[role=["']button["']\]\[aria-label\]/)
   })
 
+  it("rounds a stuck column header by painting both layers behind its corners itself", () => {
+    // A radius alone does not show once the header sticks: the well's straight sides are then behind it, in its colour.
+    expect(IDENTITY).toMatch(/\[data-board-column-head\]::before \{\s*background: var\(--bg\);/)
+    expect(IDENTITY).toMatch(/\[data-board-column-head\]::after \{\s*border-radius: inherit;\s*background: var\(--surface-secondary\);/)
+  })
+
   it("drops the reading sheet only while the board is shown", () => {
     expect(IDENTITY).toContain('[data-shell="sheet"]:has([data-board-surface=""]:not([hidden]))')
   })
