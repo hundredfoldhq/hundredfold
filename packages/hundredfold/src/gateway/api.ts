@@ -129,8 +129,7 @@ import { logger } from "../shared/logger.js";
 import { registryStatus, reportRegistryFault } from "../shared/registry-fault.js";
 import { redactText } from "../shared/redact.js";
 import { CODEX_HOMES_DIR, HUNDREDFOLD_HOME } from "../shared/paths.js";
-import { collectEngineLimits } from "../shared/engine-limits.js";
-import { scopeEngineLimitsToConfigured } from "../shared/engine-limits-configured.js";
+import { engineLimitsFeed } from "./engine-limits-feed.js";
 import { supersedeRunningTurn } from "../sessions/turn/superseded.js";
 import { dispatchWebSessionRun, resolveAttachmentPaths } from "./web-session-dispatch.js";
 import { spawnSession } from "./spawn-session.js";
@@ -4856,26 +4855,26 @@ export async function handleApiRequest(
     // GET /api/engine-limits — live/snapshot quota windows and static capability
     // metadata for each engine. Some CLIs expose full quota buckets (Codex), some
     // only expose session snapshots (Claude), and some expose no aggregate quota.
+    // Answered at once from the limits feed, which reads in the background: a CLI
+    // or SSH host that is slow delays its own card, never the response.
     // The dashboard's set is the configured one; `?engine=` still asks for one
     // engine by name, configured or not.
     if (method === "GET" && pathname === "/api/engine-limits") {
       const engine = url.searchParams.get("engine") || undefined;
       const config = context.getConfig();
-      const limits = await collectEngineLimits(config, { engine });
-      return json(res, engine ? limits : scopeEngineLimitsToConfigured(limits, config, orgRegistry(config).values()));
+      return json(res, engineLimitsFeed.read(config, { engine, employees: orgRegistry(config).values() }));
     }
 
     if (await handleBoardWalkApi(req, res, { method, pathname, url }, context)) return;
     if (await handleBoardHooksApi(req, res, { method, pathname, url }, context)) return;
 
-    // POST /api/engine-limits/refresh — the same read as GET, except that OpenCode Go
-    // is asked again instead of answered from its short-cached usage reading. Kept
-    // as a command-shaped endpoint so the UI/CLI can request a deliberate refresh.
+    // POST /api/engine-limits/refresh — read everything again, cached readings
+    // included, without waiting for it: the answer carries what is held now and
+    // `refreshing`, and a GET picks the new readings up as each one lands.
     if (method === "POST" && pathname === "/api/engine-limits/refresh") {
       const engine = url.searchParams.get("engine") || undefined;
       const config = context.getConfig();
-      const limits = await collectEngineLimits(config, { engine, fresh: true });
-      return json(res, engine ? limits : scopeEngineLimitsToConfigured(limits, config, orgRegistry(config).values()));
+      return json(res, engineLimitsFeed.refresh(config, { engine, employees: orgRegistry(config).values() }));
     }
 
     // GET /api/config

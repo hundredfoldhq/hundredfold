@@ -1,4 +1,5 @@
 import { AlertTriangle } from "@/components/ui/icon"
+import { Skeleton } from "@/components/ui/skeleton"
 import type { EngineLimitAccountSnapshot, EngineLimitEngineSnapshot, EngineLimitWindow } from "@/lib/api"
 import { engineDisplayName } from "@/lib/engine-names"
 import { accountStatus } from "./account-status"
@@ -12,6 +13,10 @@ import { deriveFreshness, type FreshnessKind } from "./use-engine-limits"
 // long-open tab can never present hours-old data as current.
 function badge(kind: FreshnessKind, engine: EngineLimitEngineSnapshot, now: number) {
   switch (kind) {
+    case "pending":
+      return { color: "var(--text-tertiary)", label: "Loading" }
+    case "outdated":
+      return { color: "var(--system-orange)", label: engine.refreshedAt ? `Out of date · ${agoLabel(engine.refreshedAt, now)}` : "Out of date" }
     case "live":
       return { color: "var(--system-green)", label: "Live" }
     case "fresh":
@@ -35,6 +40,9 @@ function badge(kind: FreshnessKind, engine: EngineLimitEngineSnapshot, now: numb
 // authored literal copy (never exception-derived) and is safe to surface.
 function noteFor(engine: EngineLimitEngineSnapshot, kind: FreshnessKind): string | null {
   switch (kind) {
+    case "pending":
+    case "outdated":
+      return engine.outOfDate ?? null
     case "stale":
       return engine.error
         ? "Couldn’t refresh — showing last-known values."
@@ -95,7 +103,7 @@ function toneAndNote(engine: EngineLimitEngineSnapshot, account: EngineLimitAcco
   const status = account ? accountStatus(account, now) : null
   if (status) return { tone: status, note: status.note }
   // The panel on the card says why; the engine's "not metered" copy would contradict a reading that failed.
-  if (engine.providerUsage?.status === "unavailable") return { tone: { color: "var(--system-orange)", label: "Usage unavailable" }, note: null }
+  if (!engine.pending && engine.providerUsage?.status === "unavailable") return { tone: { color: "var(--system-orange)", label: "Usage unavailable" }, note: null }
   const kind = deriveFreshness(engine, now).kind
   return { tone: badge(kind, engine, now), note: noteFor(engine, kind) }
 }
@@ -164,12 +172,23 @@ function Windows({ engine, now, emptyNote }: { engine: EngineLimitEngineSnapshot
   )
 }
 
+/** A card whose first reading is still being taken. */
+function PendingBody() {
+  return (
+    <div className="mt-[var(--space-6)] grid gap-[var(--space-5)]" role="status" aria-label="Reading limits" data-testid="card-pending">
+      <Skeleton height={36} />
+      <Skeleton height={36} />
+    </div>
+  )
+}
+
 function hasBucketWindows(engine: EngineLimitEngineSnapshot): boolean {
   return engine.buckets?.some((b) => (b.windows?.length ?? 0) + (b.primary ? 1 : 0) > 0) ?? false
 }
 
 /** An opencode account's figures and facts, an opencode engine's own buckets or provider reading, or any other engine's windows. */
 function CardBody({ engine, account, now, emptyNote }: { engine: EngineLimitEngineSnapshot; account?: EngineLimitAccountSnapshot; now: number; emptyNote?: string }) {
+  if (engine.pending) return <PendingBody />
   if (isOpencodeAccount(account)) {
     return (
       <>
