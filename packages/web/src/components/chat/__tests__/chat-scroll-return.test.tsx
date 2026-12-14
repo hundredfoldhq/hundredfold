@@ -68,10 +68,16 @@ afterEach(() => { vi.unstubAllGlobals(); DrivenResizeObserver.live.clear(); vi.r
 describe('the same windowed chat picked again from the list', () => {
   const messages = messageList(120)
   /** A phone: a question is a short card, an answer runs to a screen or three. */
+  /** Rows a test has made collapse to nothing while the pane is shown. */
+  const collapsed = new Set<number>()
+  beforeEach(() => collapsed.clear())
   const phoneHeight = (row: HTMLElement) => {
     const k = numberOf(row.querySelector('[data-message-id]') ?? row)
+    if (collapsed.has(k)) return 0
     return k % 2 === 0 ? 87 : 300 + ((k * 389) % 1700)
   }
+  const blockHeight = (view: { container: HTMLElement }) => Array.from(view.container.querySelectorAll<HTMLElement>('.chat-messages-scroll div'))
+    .find((el) => el.style.position === 'relative' && el.style.height)!.style.height
 
   function readMidHistory() {
     const vp = installVirtualLayout(phoneHeight, VIEWPORT_H, undefined, { eagerBinding: true })
@@ -97,12 +103,51 @@ describe('the same windowed chat picked again from the list', () => {
   it('keeps what it had measured: the total height does not shrink to zero-height rows while hidden', async () => {
     const { vp, view } = readMidHistory()
     await quiet()
-    const block = () => Array.from(view.container.querySelectorAll<HTMLElement>('.chat-messages-scroll div')).find((el) => el.style.position === 'relative' && el.style.height)!
-    const total = block().style.height
+    const total = blockHeight(view)
     vp.hide(); reportResizes()
-    expect(block().style.height).toBe(total)
+    expect(blockHeight(view)).toBe(total)
     vp.show(); reportResizes()
-    expect(block().style.height).toBe(total)
+    expect(blockHeight(view)).toBe(total)
+    vp.release()
+  })
+
+  it('still takes a row that really collapses to nothing while the pane is shown', async () => {
+    const { vp, view } = readMidHistory()
+    await quiet()
+    const before = parseFloat(blockHeight(view))
+    const row = vp.visibleMessageIds()[2]
+    collapsed.add(numberOf(document.querySelector(`[data-message-id="${row}"]`)!))
+    reportResizes()
+    expect(parseFloat(blockHeight(view))).toBeLessThan(before)
+    vp.release()
+  })
+
+  it('keeps the position from before a scroll the pane was hidden within a frame of', async () => {
+    const { vp, rowId, y } = readMidHistory()
+    await frames()
+    await quiet()
+    // A last scroll whose frame has not run yet when the pane is hidden.
+    act(() => { vp.scrollTo(30_400) })
+    vp.hide(); reportResizes()
+    await frames(2)
+    vp.show({ scrollTopLost: true }); reportResizes()
+    await frames(3)
+    expect(vp.mountedMessageIds()).toContain(rowId)
+    expect(Math.abs(vp.offsetOf(rowId) - y)).toBeLessThanOrEqual(4)
+    vp.release()
+  })
+
+  it('stops aiming when the pane is hidden again before the row has mounted', async () => {
+    const { vp } = readMidHistory()
+    await quiet()
+    vp.hide(); reportResizes()
+    vp.show({ scrollTopLost: true }); reportResizes()
+    const scroller = document.querySelector<HTMLElement>('.chat-messages-scroll')!
+    const aims = vi.fn(scroller.scrollTo.bind(scroller))
+    scroller.scrollTo = aims as unknown as HTMLElement['scrollTo']
+    vp.hide(); reportResizes()
+    await frames(3)
+    expect(aims).not.toHaveBeenCalled()
     vp.release()
   })
 
@@ -182,6 +227,7 @@ describe('a plain transcript after something above its rows changed height', () 
         fireEvent.scroll(scroller)
       },
       top: () => state.top,
+      maxTop: () => maxTop(document.querySelector('.chat-messages-scroll')!),
       hide: () => { state.hidden = true },
       show: ({ scrollTopLost = false } = {}) => { state.hidden = false; if (scrollTopLost) state.top = 0 },
       yOf: (id: string) => document.querySelector(`[data-message-id="${id}"]`)!.getBoundingClientRect().top,
@@ -284,15 +330,17 @@ describe('a plain transcript after something above its rows changed height', () 
 
     it('leaves a reader who was following the bottom to the stick-to-bottom hook', async () => {
       const layout = installPlainLayout({ px: BAND })
-      render(<ChatMessages messages={messages} loading={false} />)
+      const view = render(<ChatMessages messages={messages} loading={false} />)
       act(() => { layout.scrollTo(100_000) })
       reportResizes()
       await frames()
-      const bottom = layout.top()
       layout.hide(); reportResizes()
+      // Messages arrive while the pane is hidden.
+      view.rerender(<ChatMessages messages={messageList(46)} loading={false} />)
       layout.show({ scrollTopLost: true }); reportResizes()
-      // Not the row they were last on: the bottom, which is where following puts them.
-      expect(layout.top()).toBe(bottom)
+      // Not the row they were last on: the new bottom, which is where following puts them.
+      expect(layout.top()).toBe(layout.maxTop())
+      expect(layout.top()).toBeGreaterThan(0)
       layout.release()
     })
   })
