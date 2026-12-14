@@ -8,9 +8,12 @@ import type { DepartmentRowWire } from "@/lib/department-api"
  * fields, all optional so an older gateway still renders.
  */
 export function useDepartments() {
-  return useQuery({
-    queryKey: ["departments"],
-    queryFn: async (): Promise<DepartmentRowWire[]> => (await api.getDepartments()).departments as DepartmentRowWire[],
-    staleTime: 60_000,
-  })
+  return useQuery(departmentsQuery)
+}
+
+/** The options `useDepartments` reads with, for a hook that must pass its own client. */
+export const departmentsQuery = {
+  queryKey: ["departments"],
+  queryFn: async (): Promise<DepartmentRowWire[]> => (await api.getDepartments()).departments as DepartmentRowWire[],
+  staleTime: 60_000,
 }
