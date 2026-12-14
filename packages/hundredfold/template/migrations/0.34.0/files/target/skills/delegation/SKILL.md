@@ -5,7 +5,20 @@ description: Delegate tracked work and coordinate child sessions through Hundred
 
 # Delegation Skill
 
-Use this skill when another employee or engine is a better fit for a bounded piece of work. Delegate across roles; use native sub-agents only for extra hands inside your own role. Prefer the chain of command for multi-layer work, while keeping every brief and stop condition explicit.
+Use this skill when another employee or engine is a better fit for a bounded piece of work, or when you want extra hands. Delegate through Hundredfold: across roles to the fitting employee, and inside your own role by spawning another session of your own employee. Do not use the engine's native sub-agents (Claude Code's Agent and Task tools, OpenCode's task tool, Explore and similar): they are switched off by default (`engines.claude.disableSubagents`, `engines.opencode.disableSubagents`), and work they did would have no session, Todo or cost of its own. Prefer the chain of command for multi-layer work, while keeping every brief and stop condition explicit.
+
+## Instead of a native sub-agent
+
+If a prompt, skill or habit says to launch a sub-agent, Task or Explore agent, do the Hundredfold equivalent:
+
+| You would have used | Use instead |
+|---|---|
+| A sub-agent for a bounded job that needs an owner, status or review | `delegate_task` to the fitting employee |
+| A sub-agent for a quick question, a second opinion or a parallel slice | `spawn_session` (your own employee for same-role help, or a colleague) |
+| Several sub-agents fanned out in parallel | One `delegate_task` or `spawn_session` per slice, each with its own brief and stop condition, then end your turn and handle each callback |
+| Explore or a search agent | Search and read the code yourself with Grep, Glob and Read; delegate only if the investigation is a separate piece of work |
+
+Skills that describe fanning out through a native sub-agent (a review skill, for example) still apply: run the steps yourself, or spawn Hundredfold sessions for the independent parts, and report which you did.
 
 ## Choose the target
 

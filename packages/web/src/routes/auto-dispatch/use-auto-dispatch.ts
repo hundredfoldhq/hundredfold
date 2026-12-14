@@ -21,6 +21,9 @@ export const LIVE_REFRESH_INTERVAL_MS = 60_000
 export const USAGE_REFRESH_INTERVAL_MS = 5 * 60_000
 export const REQUEST_TIMEOUT_MS = 8_000
 export const TICK_MS = 30_000
+/** Ticks read for the history: two days of hourly runs. The page shows the
+ *  newest few and the rest on demand. */
+export const TICKS_READ = 50
 
 export interface AutoDispatchLive {
   /** Null when the gateway runs no board walk (a 503), which is a state, not an error. */
@@ -39,7 +42,7 @@ async function readLive(signal: AbortSignal): Promise<AutoDispatchLive> {
         throw error
       },
     ),
-    getBoardWalkTicks(10, { signal }),
+    getBoardWalkTicks(TICKS_READ, { signal }),
     getStartedSessions(168, { signal }),
   ])
   return { status: status.value, walkAbsent: status.absent, ticks, sessions }

@@ -389,6 +389,30 @@ describe("buildInteractiveArgs — system prompt + sentinel via CLI flag", () =>
   });
 });
 
+describe("buildInteractiveArgs — Claude Code's own subagents", () => {
+  const disallowed = (args: string[]): string[] => {
+    const i = args.indexOf("--disallowedTools");
+    const rest = args.slice(i + 1);
+    return rest.slice(0, rest.findIndex((a) => a.startsWith("--")));
+  };
+
+  it("disallows the subagent tool under both of its names, and Workflow, by default", () => {
+    const tools = disallowed(buildInteractiveArgs({ prompt: "hi", settingsPath: "/tmp/s.json" }));
+    expect(tools).toEqual(["AskUserQuestion", "ExitPlanMode", "Agent", "Task", "Workflow"]);
+    expect(disallowed(buildInteractiveArgs({ prompt: "hi", settingsPath: "/tmp/s.json", disableSubagents: true }))).toEqual(tools);
+  });
+
+  it("leaves them available when the switch is off", () => {
+    expect(disallowed(buildInteractiveArgs({ prompt: "hi", settingsPath: "/tmp/s.json", disableSubagents: false }))).toEqual(["AskUserQuestion", "ExitPlanMode"]);
+  });
+
+  it("keeps the list ahead of --settings and the prompt behind --", () => {
+    const args = buildInteractiveArgs({ prompt: "- ", settingsPath: "/tmp/s.json", resumeSessionId: "r" });
+    expect(args.indexOf("--disallowedTools")).toBeLessThan(args.indexOf("--settings"));
+    expect(args.slice(args.indexOf("--") + 1)).toEqual(["- "]);
+  });
+});
+
 /**
  * A prompt starting with `-` is read by the claude CLI's parser as a flag
  * (`error: unknown option '- '`) and the PTY dies before the turn starts. The

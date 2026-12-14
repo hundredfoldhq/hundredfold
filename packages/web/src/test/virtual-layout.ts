@@ -44,6 +44,11 @@ export interface VirtualLayout {
   scrollTop: () => number
   scrollTo: (top: number) => void
   scrollToBottom: () => void
+  /** Display-hide the scrollport the way an ancestor's `display: none` does: it reports a
+   *  height of 0 and a `scrollTop` of 0, and so does every row in it. */
+  hide: () => void
+  /** Show it again. The browser may give the old offset back (the default) or not. */
+  show: (options?: { scrollTopLost?: boolean }) => void
   release: () => void
 }
 
@@ -54,6 +59,8 @@ export type BlockOffset = () => number
 interface ScrollState {
   top: number
   contentHeight: () => number
+  /** Display-hidden: nothing in the scrollport has a box. */
+  hidden: boolean
 }
 
 const domRect = (top: number, height: number): DOMRect => ({
@@ -83,11 +90,13 @@ function installMeasurementSpies(
   const heightOf = typeof rowHeight === 'function' ? rowHeight : () => rowHeight
   const heightSpy = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
     .mockImplementation(function (this: HTMLElement) {
+      if (state.hidden) return 0
       if (isScroller(this)) return viewportHeight
       return this.hasAttribute('data-index') ? heightOf(this) : 0
     })
   const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
     .mockImplementation(function (this: HTMLElement) {
+      if (state.hidden) return domRect(0, 0)
       if (isScroller(this)) return domRect(0, viewportHeight)
       const blockTop = blockOffset() - state.top
       if (isBlock(this)) return domRect(blockTop, parseFloat(this.style.height) || 0)
@@ -104,20 +113,25 @@ function bindScroller(
   state: ScrollState,
   blockOffset: BlockOffset,
 ): void {
-  Object.defineProperty(node, 'clientHeight', { configurable: true, get: () => viewportHeight })
+  Object.defineProperty(node, 'clientHeight', { configurable: true, get: () => (state.hidden ? 0 : viewportHeight) })
   // The spacer the virtualizer sizes IS the scrollable content, so reading its
   // height back — plus whatever sits above it — is what a browser would report
   // for the scroller.
+  // The spacer stays in the DOM when the window has no rows to put in it (a
+  // display-hidden list), so it is remembered rather than found through a row.
+  let spacerEl: HTMLElement | null = null
   state.contentHeight = () => {
-    const spacer = node.querySelector<HTMLElement>('[data-index]')?.parentElement
+    const spacer = node.querySelector<HTMLElement>('[data-index]')?.parentElement ?? (spacerEl?.isConnected ? spacerEl : null)
+    if (spacer) spacerEl = spacer
     return spacer ? blockOffset() + (parseFloat(spacer.style.height) || 0) : 0
   }
   Object.defineProperty(node, 'scrollHeight', { configurable: true, get: () => state.contentHeight() })
   // Browsers clamp; without it a scroll past the end would stay past the end.
   Object.defineProperty(node, 'scrollTop', {
     configurable: true,
-    get: () => state.top,
+    get: () => (state.hidden ? 0 : state.top),
     set: (next: number) => {
+      if (state.hidden) return
       state.top = Math.max(0, Math.min(next, Math.max(0, state.contentHeight() - viewportHeight)))
     },
   })
@@ -211,7 +225,7 @@ export function installVirtualLayout(
   blockOffset: BlockOffset = () => 0,
   { eagerBinding = false }: { eagerBinding?: boolean } = {},
 ): VirtualLayout {
-  const state: ScrollState = { top: 0, contentHeight: () => 0 }
+  const state: ScrollState = { top: 0, contentHeight: () => 0, hidden: false }
   const releaseSpies = installMeasurementSpies(rowHeight, viewportHeight, targets, state, blockOffset)
   const releaseBinding = eagerBinding
     ? installEagerBinding(targets, (node) => bindScroller(node, viewportHeight, state, blockOffset))
@@ -242,9 +256,14 @@ export function installVirtualLayout(
 
   return {
     ...rowQueries(scroller, targets, viewportHeight),
-    scrollTop: () => state.top,
+    scrollTop: () => (state.hidden ? 0 : state.top),
     scrollTo,
     scrollToBottom: () => scrollTo(contentHeight()),
+    hide: () => { state.hidden = true },
+    show: ({ scrollTopLost = false } = {}) => {
+      state.hidden = false
+      if (scrollTopLost) state.top = 0
+    },
     release,
   }
 }

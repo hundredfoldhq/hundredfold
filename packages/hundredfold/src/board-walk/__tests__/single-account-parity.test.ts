@@ -130,7 +130,8 @@ beforeAll(async () => {
 
   // The Limits page's body: the default account read from a stubbed usage API.
   vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => ({ limits: [{ kind: "session", percent: 22, resets_at: new Date(secs(70) * 1000).toISOString() }] }) }) as unknown as Response);
-  const limitsBody = await collectEngineLimits(config, { engine: "claude" });
+  // The `logins` list is a separate, additive block (engine-logins.ts); the parity pinned here is the accounts-and-windows body.
+  const { logins: _logins, ...limitsBody } = await collectEngineLimits(config, { engine: "claude" });
 
   outputs = {
     snapshot: JSON.stringify(snapshot),

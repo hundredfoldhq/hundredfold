@@ -28,7 +28,7 @@ import { MultiChatGrid } from './multi-chat-grid'
 import { deriveChatGridIds } from './grid-placement'
 import { usePaneIdentity } from './pane-identity'
 import { useChatPaneState } from './use-chat-pane-state'
-import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, focusedGroupTabs, hasTabbedGroup, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForTodoBoardOpen, selectTab, todosTabFocused, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
+import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, closedTabs, focusedGroupTabs, hasTabbedGroup, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForTodoBoardOpen, selectTab, todosTabFocused, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
 import { ChatPageHeader } from './chat-page-header'
 import { SidebarColumn } from './sidebar-column'
 import { chatHeaderEmployee, chatHeaderEmployeeLine, chatHeaderTitle } from './header-title'
@@ -49,6 +49,7 @@ import { useDropGonePluginTabs } from './use-gone-plugin-tabs'
 import { CHATS_SECTION, ShellSectionProvider } from '@/components/shell/shell-section'
 import { TabHostContext, TabStateContext } from '@/components/shell/tabs/tab-state'
 import { LayoutOpenProviders, type OpenFile } from '@/components/chat/file-open-context'
+import { desktopTabBindings } from './desktop-tab-shortcuts'
 import { useEmployeeDeepLink, useNewChatTabHandlers, useNewChatTabOpener, sessionListFailed, useViewOpenIntent, useViewTabOpener, useSubagentTabOpener, usePageTodoBoardTabOpener, useTodoTabOpener } from './use-layout-tab-openers'
 import { useTodosTabPage } from './use-todos-tab-page'
 import { ShortcutOverlay } from '@/components/chat/shortcut-overlay'
@@ -169,17 +170,14 @@ function ChatPage() {
   const setListOpenFromDrag = useCallback((next: boolean) => {
     setListOpen((prev) => { if (prev === next) return prev; persistListOpen(next); return next })
   }, [persistListOpen])
-  // The rail's section (plan D10): the chat list shows for Chats alone; a page section has no sidebar.
+  // The rail's section (plan D10): the chat list shows for Chats, the consoles list for Consoles; a page is no section.
   const showChatList = useCallback(() => setListOpenFromDrag(true), [setListOpenFromDrag])
   const shellSection = useWorkspaceSection(location, workingSet.split.layout, showChatList)
   useDropGonePluginTabs(workingSet.split.layout, workingSet.split.close)
   const focusedTabId = focusedTab(workingSet.split.layout)?.tabId ?? null
   const tabHost = useMemo(() => ({ focusedTabId, setTabState: workingSet.setTabState }), [focusedTabId, workingSet.setTabState])
   const chatsSection = shellSection.section === CHATS_SECTION
-  const { pick: pickSection } = shellSection
-  // The edge dragged open, from a page section, is the way back to Chats too.
-  const openListFromEdge = useCallback((next: boolean) => { if (next && !chatsSection) pickSection(CHATS_SECTION); else setListOpenFromDrag(next) }, [chatsSection, pickSection, setListOpenFromDrag])
-  // The ribbon's list toggle, from a page section, is the way back to Chats.
+  // The ribbon's toggle folds the sidebar the section shows.
   const toggleSidebar = useCallback(() => toggleWorkspaceSidebar(shellSection, toggleList), [shellSection, toggleList])
   const sessionScrollRef = useRef(new Map<string, number>())
   // Beside the number, never instead of it: an unwindowed transcript restores exactly by `scrollTop`.
@@ -219,6 +217,7 @@ function ChatPage() {
   const handleSessionsRemoved = useCallback((ids: string[]) => {
     for (const id of ids) {
       removedSessionIdsRef.current.add(id)
+      closedTabs.forget(id)
       if (pendingNavRef.current === id) overtakenSelectionRef.current = id
       removeWorkingSetPane(id); closeSessionTab(id)
     }
@@ -277,6 +276,7 @@ function ChatPage() {
           updateTabStatus(sid, { status: 'idle' })
           break
         case 'session:deleted':
+          closedTabs.forget(sid)
           closeTabBySessionId(sid)
           break
         case 'session:updated':
@@ -757,6 +757,7 @@ function ChatPage() {
   const handleRemovePane = useCallback((sessionId: string) => {
     // A pane's own close is the user's, and a pinned tab stays: a deleted session leaves through handleSessionsRemoved.
     if (isPinned(workingSet.split.layout, sessionId)) return
+    workingSet.noteClosed(sessionId)
     const next = workingSet.afterRemove(sessionId)
     const standaloneLeft = holdsAfterClose(workingSet.split.layout, sessionId)
     workingSet.remove(sessionId)
@@ -800,6 +801,13 @@ function ChatPage() {
     activateTab((chatTabs.activeIndex + direction + count) % count)
   }, [chatTabs, groupTabs, groupShownTab, selectGroupTab, activateTab])
 
+  // The desktop app's browser-style keys (Mod+T, Mod+Shift+T, Ctrl+Tab, Mod+1-9): bindings in desktop-tab-shortcuts.ts.
+  const reopenClosedTab = useCallback(() => {
+    const reopened = workingSet.reopenClosed(() => true)
+    if (reopened?.kind === 'chat') handleSelect(reopened.sessionId)
+  }, [handleSelect, workingSet])
+  const tabCount = useCallback(() => (groupTabs ? groupTabs.tabs.length : chatTabs.tabs.length), [chatTabs.tabs.length, groupTabs])
+
   // Centralized keyboard shortcut registry. SHORTCUT_CATALOG describes the keys
   // (and is what Settings lists); this map is the behaviour behind each one.
   const shortcuts = useMemo<ShortcutDef[]>(() => {
@@ -833,8 +841,9 @@ function ChatPage() {
       'tab-7': { action: () => activateTab(6) },
       'tab-8': { action: () => activateTab(7) },
       'tab-9': { action: () => activateTab(8) },
+      ...desktopTabBindings({ newTab: handleNewChat, reopenTab: reopenClosedTab, cycleTab, activateTab, tabCount }),
     })
-  }, [handleNewChat, navigateSession, cycleEmployee, copyChat, focusedSessionId, handleDeleteSession, showShortcutOverlay, showMoreMenu, chatTabs, toggleSidebar, activateTab, cycleTab, groupTabs, groupShownTab, handleRemovePane, workingSet.split.layout])
+  }, [reopenClosedTab, tabCount, handleNewChat, navigateSession, cycleEmployee, copyChat, focusedSessionId, handleDeleteSession, showShortcutOverlay, showMoreMenu, chatTabs, toggleSidebar, activateTab, cycleTab, groupTabs, groupShownTab, handleRemovePane, workingSet.split.layout])
 
   useKeyboardShortcuts(shortcuts)
 
@@ -1006,7 +1015,7 @@ function ChatPage() {
             The sibling thread therefore owns the remaining width throughout. */}
         {!viewport.mobile && <div className="group/sidebar hidden h-full shrink-0 lg:flex">
           <NavRibbon listOpen={listOpen && chatsSection} onToggleList={toggleSidebar} />
-          <SidebarColumn open={listOpen && chatsSection} viewport={viewport} onOpenChange={openListFromEdge} onOpenBeside={gridAdd.addPane} chatId={consoleParentChat({ frontIsDoc, onComposerPane, frontTabId: viewport.mobile ? null : focusedTabId, focusedSessionId, selectedId })}>
+          <SidebarColumn open={listOpen && chatsSection} viewport={viewport} onOpenChange={setListOpenFromDrag} onOpenBeside={gridAdd.addPane} chatId={consoleParentChat({ frontIsDoc, onComposerPane, frontTabId: viewport.mobile ? null : focusedTabId, focusedSessionId, selectedId })}>
             <ChatSidebar
               selectedId={selectedId}
               onSelect={handleOpenChat}

@@ -56,7 +56,8 @@ turn, and compare the layout (panes, tabs, order, split sizes) before and after;
 1. **Given** any open layout, **When** the operator picks any rail destination (Chats, Consoles,
    Todos, Notes, Org, Cron, Limits, Auto-Dispatch, Hooks, Activity, Skills, Settings, a plugin
    page), **Then** that destination opens as a tab or is focused, and no other tab, pane or split
-   changes.
+   changes. A page leaves the sidebar and the current rail item as they were; only Chats and
+   Consoles change the sidebar.
 2. **Given** the Settings tab, **When** it is open, **Then** it shows its own section list inside
    the tab and the chosen section is remembered per tab and in the URL.
 3. **Given** a deep link such as `/?session=<id>`, `/todos/PLT-214`, `/settings/engines` or `/cron/<id>`, **When** it
@@ -202,8 +203,10 @@ its key row, the in-app file view, touch targets of at least 44px.
   active or hovered, and MUST be closeable.
 - **FR-024**: The rail, the section sidebars, links and the command palette MUST only open or focus
   tabs. Changing section MUST NOT add, remove, reorder or resize any tab or pane.
-- **FR-025**: Which sidebar is shown (chat list, consoles list, none) MUST be state separate from the
-  layout.
+- **FR-025**: Which sidebar is shown (chat list or consoles list) MUST be state separate from the
+  layout. Opening a page MUST NOT change it, nor the current rail item, nor reopen a folded sidebar;
+  only the Chats and Consoles rail items change it. A link or reload on a page address MUST open
+  on the sidebar last used (Chats when none).
 - **FR-026**: The URL MUST name the focused tab (its canonical path; a chat's stays `/?session=<id>`). Opening a URL MUST open or focus
   that tab in the focused pane. Back and forward MUST move through focus history, re-opening a
   closed tab when needed.

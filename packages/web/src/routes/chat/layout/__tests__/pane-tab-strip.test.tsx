@@ -481,3 +481,18 @@ describe('the close-all a strip carries', () => {
     expect(screen.queryByRole('button', { name: 'Close all tabs' })).toBeNull()
   })
 })
+
+describe('the strip\'s edges', () => {
+  it('fades an end only where tabs run past it, and starts the first tab clear of the edge without a dead gap', () => {
+    const { container } = setup()
+    const strip = container.querySelector<HTMLElement>('[data-testid="pane-tab-strip"]')!
+    expect(strip.className).toContain('pl-2')
+    Object.defineProperty(strip, 'scrollWidth', { value: 900, configurable: true })
+    Object.defineProperty(strip, 'clientWidth', { value: 300, configurable: true })
+    act(() => { fireEvent.scroll(strip) })
+    expect([strip.hasAttribute('data-fade-start'), strip.hasAttribute('data-fade-end')]).toEqual([false, true])
+    Object.defineProperty(strip, 'scrollLeft', { value: 600, configurable: true })
+    act(() => { fireEvent.scroll(strip) })
+    expect([strip.hasAttribute('data-fade-start'), strip.hasAttribute('data-fade-end')]).toEqual([true, false])
+  })
+})

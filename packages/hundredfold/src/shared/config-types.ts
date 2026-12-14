@@ -44,8 +44,8 @@ export interface PortalConfig {
 export type OperatorAlertEvent = "fallback" | "paused" | "stopped" | "resumed" | "claudeAuth" | "remoteHost" | "mcpAttach";
 /** `fallback`: a usage limit moved a session to another engine or model. `paused`: a usage limit parked a session
  *  (and its host was not ready on retry). `stopped`: a limit wait timed out, a balance ran dry, or the host never came back.
- *  `resumed`: a limit cleared or the session returned to its own target. `claudeAuth`: a Claude login outage, recovery
- *  or expiry warning. `remoteHost`: a remote host waking, ready or unavailable. `mcpAttach`: the hundredfold toolset
+ *  `resumed`: a limit cleared or the session returned to its own target. `claudeAuth`: an engine login outage or expiry warning (a Claude login's
+ *  recovery too). `remoteHost`: a remote host waking, ready or unavailable. `mcpAttach`: the hundredfold toolset
  *  is detached because the boot smoke test keeps failing, or it recovered. */
 export type OperatorAlertEvents = Partial<Record<OperatorAlertEvent, boolean>>;
 
@@ -113,6 +113,15 @@ export interface HundredfoldConfig {
       model: string;
       effortLevel?: string;
       childEffortOverride?: string;
+      /**
+       * Default true: Hundredfold starts every Claude Code session with its own
+       * subagent tools (`Agent`, formerly `Task`, and `Workflow`) disallowed, so
+       * an agent hands work to a colleague through Hundredfold (a child session or a
+       * delegation, which have an owner, a Todo and a cost) instead of through a
+       * subagent no one else can see. Set false to let Claude Code offer them.
+       * Read on every spawn: a PTY already running keeps the tools it started with.
+       */
+      disableSubagents?: boolean;
       /** Max idle warm processes (interactive PTYs, local opencode servers) on the
        *  gateway host itself; running or viewed ones never count. Default 8. A remote
        *  host's processes do not count toward it: see {@link maxLivePtysByHost}. */
@@ -190,6 +199,16 @@ export interface HundredfoldConfig {
        * opencode bundles `@ff-labs/fff-bun` >= 0.11 or #50719 is fixed.
        */
       disableFff?: boolean;
+      /**
+       * Default true: Hundredfold denies opencode's `subagent` tool (named `task` on
+       * opencode 1.x) on every opencode process it starts (run and server, local and
+       * remote), through `OPENCODE_CONFIG_CONTENT`, so an agent delegates through
+       * Hundredfold instead of a subagent no one else can see. Set false to let
+       * opencode offer it. Read on every spawn; a warm server is replaced when it
+       * changes. An agent the operator defines with its own `allow` for the
+       * subagent tool still gets it.
+       */
+      disableSubagents?: boolean;
       /**
        * The longest one shell command of an opencode turn may run, in ms
        * (default 1800000, 30 min; 0 turns it off). opencode lets the model pick a

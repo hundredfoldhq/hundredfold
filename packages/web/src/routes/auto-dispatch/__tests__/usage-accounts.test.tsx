@@ -64,7 +64,7 @@ describe("the usage card's account switcher", () => {
     await screen.findByTestId("usage")
     await waitFor(() => expect(reads.getUsageSamples).toHaveBeenCalled())
     expect(screen.queryByRole("radiogroup", { name: "Claude account" })).toBeNull()
-    expect(title()).toBe("Where the Claude allowance is heading")
+    expect(title()).toBe("Claude capacity")
     // No account filter: every Claude start is drawn.
     expect(screen.getByTestId("chart-starts").textContent).toBe("default-no-account,default-explicit,friend-start")
   })
@@ -83,7 +83,7 @@ describe("the usage card's account switcher", () => {
     const group = await screen.findByRole("radiogroup", { name: "Claude account" })
     expect(within(group).getByRole("radio", { name: "claude" }).getAttribute("aria-checked")).toBe("true")
     expect(within(group).getByRole("radio", { name: ".claude-friend" }).getAttribute("aria-checked")).toBe("false")
-    expect(title()).toBe("Where the Claude allowance is heading — claude")
+    expect(title()).toBe("Claude capacity — claude")
     expect(reads.getUsageSamples.mock.calls[0][1]).toBeUndefined()
     // Sessions without an account count as the default.
     expect(screen.getByTestId("chart-starts").textContent).toBe("default-no-account,default-explicit")
@@ -96,12 +96,25 @@ describe("the usage card's account switcher", () => {
     const group = await screen.findByRole("radiogroup", { name: "Claude account" })
     fireEvent.click(within(group).getByRole("radio", { name: ".claude-friend" }))
     await waitFor(() => expect(reads.getUsageSamples.mock.calls.some((call) => call[1] === FRIEND)).toBe(true))
-    await waitFor(() => expect(title()).toBe("Where the Claude allowance is heading — .claude-friend"))
+    await waitFor(() => expect(title()).toBe("Claude capacity — .claude-friend"))
     expect(screen.getByTestId("chart-starts").textContent).toBe("friend-start")
     expect(within(screen.getByRole("radiogroup", { name: "Claude account" })).getByRole("radio", { name: ".claude-friend" }).getAttribute("aria-checked")).toBe("true")
 
     fireEvent.click(screen.getByRole("radio", { name: "claude" }))
     await waitFor(() => expect(screen.getByTestId("chart-starts").textContent).toBe("default-no-account,default-explicit"))
     expect(reads.getUsageSamples.mock.calls.at(-1)?.[1]).toBeUndefined()
+  })
+
+  it("puts the picked account's capacity in the overview", async () => {
+    const reading = (used: number) => [{ at: Date.now() - 60_000, windows: [{ name: "5h", usedPercent: used, resetsAt: Math.floor(Date.now() / 1000) + 3600 }] }]
+    reads.getUsageSamples.mockImplementation(async (_hours: number, account?: string) =>
+      ({ samples: reading(account === FRIEND ? 72 : 15), account: account ?? "claude", accounts }))
+    render(<MemoryRouter><AutoDispatchPage /></MemoryRouter>)
+    const capacity = await screen.findByTestId("walk-capacity")
+    await waitFor(() => expect(capacity.textContent).toContain("5h 15% used"))
+    fireEvent.click(within(await screen.findByRole("radiogroup", { name: "Claude account" })).getByRole("radio", { name: ".claude-friend" }))
+    await waitFor(() => expect(screen.getByTestId("walk-capacity").textContent).toContain("5h 72% used"))
+    // With several accounts the overview names the one it is showing.
+    expect(screen.getByTestId("walk-capacity").textContent).toContain(".claude-friend:")
   })
 })

@@ -8,7 +8,7 @@ import type { DepartmentSummaryWire } from "@/lib/api"
 
 /** The rows a department picker offers: an unselectable department only when
  *  the Todo already sits in it, so the current value still reads. */
-export function offeredDepartments(departments: DepartmentSummaryWire[], current: string | null): DepartmentSummaryWire[] {
+export function offeredDepartments<T extends DepartmentSummaryWire>(departments: T[], current: string | null): T[] {
   return departments.filter((dept) => dept.selectable !== false || dept.slug === current)
 }
 

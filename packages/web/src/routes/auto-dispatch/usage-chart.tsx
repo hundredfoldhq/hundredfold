@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react"
 import { STARTED_BY_LABEL, type StartedSession, type UsageSample } from "@/lib/api-auto-dispatch"
 import { shortClock } from "./format"
-import { buildChartModel, type ChartFrame, type ChartModel, type ChartPoint } from "./usage-chart-model"
+import { buildChartModel, endLabelYs, type ChartFrame, type ChartModel, type ChartPoint } from "./usage-chart-model"
 import type { Projection } from "./usage-projection"
 
 /**
@@ -37,15 +37,18 @@ const path = (points: ChartPoint[]): string => points.map((point, i) => `${i ===
 
 /** The series name at its line's end — inside the plot when the line ends
  *  near the right edge, so a phone-width chart does not clip it. */
-function EndLabel({ name, last, right }: { name: string; last: ChartPoint; right: number }) {
+function EndLabel({ name, last, right, y }: { name: string; last: ChartPoint; right: number; y: number }) {
   const room = right - last.x
   const inward = room < 8 + name.length * 6
   return (
-    <text x={inward ? last.x - 4 : last.x + 4} y={last.y - 4} fontSize={12} textAnchor={inward ? "end" : "start"} fill="var(--text-tertiary)">{name}</text>
+    <text x={inward ? last.x - 4 : last.x + 4} y={y} fontSize={12} textAnchor={inward ? "end" : "start"} fill="var(--text-tertiary)">{name}</text>
   )
 }
 
 function Series({ model }: { model: ChartModel }) {
+  const ends = model.series.filter((series) => series.segments.length > 0)
+    .map((series) => ({ name: series.name, y: series.segments[series.segments.length - 1].at(-1)!.y }))
+  const labelY = endLabelYs(ends)
   return (
     <>
       {model.series.map((series) => (
@@ -53,7 +56,7 @@ function Series({ model }: { model: ChartModel }) {
           {series.segments.map((segment, i) => segment.length > 1
             ? <path key={i} d={path(segment)} fill="none" stroke={SERIES_STROKE[series.name] ?? WEEKLY_STROKE} strokeWidth={series.name === "5h" ? 2 : 1.5} strokeLinejoin="round" strokeLinecap="round" />
             : <circle key={i} cx={segment[0].x} cy={segment[0].y} r={2} fill={SERIES_STROKE[series.name] ?? WEEKLY_STROKE} />)}
-          {series.segments.length > 0 && <EndLabel name={series.name} last={series.segments[series.segments.length - 1].at(-1)!} right={model.x(model.domain.end)} />}
+          {series.segments.length > 0 && <EndLabel name={series.name} last={series.segments[series.segments.length - 1].at(-1)!} right={model.x(model.domain.end)} y={labelY.get(series.name) ?? 0} />}
         </g>
       ))}
     </>

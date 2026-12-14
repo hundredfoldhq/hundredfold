@@ -1,21 +1,22 @@
 import { ArrowUpRight, Calendar, CalendarClock, LoaderCircle, Send, UserRound } from "@/components/ui/icon"
-import type { DepartmentSummaryWire, Employee, LinkedSessionWire, WorkItemDetailWire } from "@/lib/api"
+import type { Employee, LinkedSessionWire, WorkItemDetailWire } from "@/lib/api"
+import type { DepartmentRowWire } from "@/lib/department-api"
 import { useOpenSession } from "@/components/chat/file-open-context"
 import { STATUS_LABEL, priorityLabel } from "@/lib/todos"
 import { EmployeeAvatar, OPERATOR_DEFAULT_EMOJI } from "@/components/ui/employee-avatar"
 import { StatusCircle } from "../state-glyph"
 import { StopCauseLead } from "../board/stop-cause"
-import { sessionIdFromActor, type SessionTreeWire } from "@/lib/session-tree-api"
+import type { SessionTreeWire } from "@/lib/session-tree-api"
 import { isSessionWaiting, SESSION_WAITING_COLOR } from "@/lib/session-waiting"
-import { SessionRef } from "./session-ref"
+import { CreatedByRow } from "./created-by-row"
 import { DetachedHolderLine } from "./dispatch-holder"
 import { LabelChip, RemoveButton } from "./label-chip"
-import { RailKicker, RailRow, RailPriorityBars, formatDueLong } from "./rail-rows"
+import { DepartmentPrefix, RailKicker, RailRow, RailPriorityBars, departmentTitleOf, formatDueLong } from "./rail-rows"
 import { AutoStartRow } from "./auto-start-row"
 import { SprintRailRow } from "../sprints/sprint-rail-row"
 import { ParentRailRow } from "./parent-rail-row"
-import { displayNameOf, formatRelativeTime } from "../util"
-import { isMemberIdentity, LastTouchedBy, MemberChip, useViewer } from "../attribution"
+import { displayNameOf } from "../util"
+import { useViewer } from "../attribution"
 import { agentOf, PersonCircle, PersonName, personRowFor, removePersonLabel, waitsOnOperator } from "../assignee-circles"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 
@@ -60,7 +61,7 @@ export function PropsRail({
 }: {
   detail: WorkItemDetailWire
   byName: Map<string, Employee>
-  departments: DepartmentSummaryWire[] | undefined
+  departments: DepartmentRowWire[] | undefined
   rowFor?: RailPickers["rowFor"]
   railSession?: LinkedSessionWire
   /** The assignee's session idle between turns on an executing Todo: Dispatch would be refused, so the rail offers to resume it. */
@@ -74,12 +75,8 @@ export function PropsRail({
   const item = detail.workItem
   const labels = detail.labels ?? []
   const dept = item.department ? departments?.find((d) => d.slug === item.department) : undefined
-  const deptTitle = item.department ? item.department.charAt(0).toUpperCase() + item.department.slice(1) : "No department"
-  const createdBySession = sessionIdFromActor(item.createdBy)
+  const deptTitle = item.department ? departmentTitleOf(dept, item.department) : "No department"
   const viewer = useViewer()
-  const createdByLabel = !item.createdBy || item.createdBy === "operator"
-    ? (viewer === "member" ? "Operator" : "You")
-    : displayNameOf(item.createdBy, byName, viewer)
   const overdue = !!item.dueAt && Date.parse(item.dueAt) < Date.now()
   // The gateway's answer, not a guess from the rail session's state: Dispatch is on offer only when it would start.
   const dispatch = sessionTree?.dispatch
@@ -273,25 +270,14 @@ export function PropsRail({
       <RailKicker later>Details</RailKicker>
       <div className="relative">
         <RailRow quiet testId="rail-department" label="Department" onOpen={deptPick?.onOpen} open={deptPick?.open}>
-          <span
-            className="w-4 text-center text-[11px] font-normal text-[var(--text-quaternary)]"
-            style={{ fontFamily: "var(--font-code)", letterSpacing: ".04em" }}
-          >
-            {dept?.prefix ?? "—"}
-          </span>
-          {deptTitle}
+          <DepartmentPrefix prefix={dept?.prefix} />
+          <span className="min-w-0 truncate">{deptTitle}</span>
         </RailRow>
         {deptPick?.picker}
       </div>
       {operatorControls && <ParentRailRow key={item.id} detail={detail} />}
       {operatorControls && <SprintRailRow detail={detail} editable={!!rowFor} />}
-      <RailRow quiet testId="rail-created-by">
-        <UserRound size={14} aria-hidden className="flex-none text-[var(--text-quaternary)]" />
-        {createdBySession ? <SessionRef sessionId={createdBySession} byName={byName} />
-          : isMemberIdentity(item.createdBy, viewer) ? <MemberChip identity={item.createdBy!} size={16} /> : createdByLabel}
-        <span className="text-[12px] font-normal text-[var(--text-quaternary)]">· created {formatRelativeTime(item.createdAt)}</span>
-        <LastTouchedBy events={detail.events} />
-      </RailRow>
+      <CreatedByRow detail={detail} byName={byName} />
       {operatorControls && detail.spendUsd !== null && <RailRow quiet testId="rail-spend">
         <span className="text-[11px] font-normal text-[var(--text-quaternary)]" style={{ fontFamily: "var(--font-code)" }}>
           ${detail.spendUsd.toFixed(2)}

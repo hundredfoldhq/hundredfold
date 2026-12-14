@@ -14,9 +14,10 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app"],
+    "targets": "all",
     "category": "Productivity",
-    "icon": ["icons/icon.png", "icons/icon.icns"]
+    "shortDescription": "Hundredfold desktop app",
+    "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"]
   },
   "plugins": {
     "deep-link": {

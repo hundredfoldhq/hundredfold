@@ -45,7 +45,6 @@ vi.mock("../../shared/logger.js", () => ({
 import { recordEngineUnavailable } from "../../shared/engine-health.js";
 import { activeClaudeAuthOutage, CLAUDE_AUTH_RECHECK_MS, LOCAL_CLAUDE_AUTH_SCOPE } from "../../shared/claude-auth-outage.js";
 import {
-  checkClaudeRefreshExpiry,
   claudeAuthScope,
   isClaudeAuthFailure,
   observeClaudeCredentialsValid,
@@ -281,39 +280,5 @@ describe("observeClaudeCredentialsValid", () => {
     observeClaudeCredentialsValid(at(120_000));
     expect(activeClaudeAuthOutage(LOCAL_CLAUDE_AUTH_SCOPE)).toBeUndefined();
     expect(hoisted.sent.at(-1)).toContain("✅ Claude authentication recovered");
-  });
-});
-
-describe("checkClaudeRefreshExpiry", () => {
-  it("warns once, ahead of the refresh token's expiry", () => {
-    hoisted.status = { state: "ok", fingerprint: "pair-A", refreshExpiresAt: NOW.getTime() + 24 * 60 * 60_000 };
-    checkClaudeRefreshExpiry(NOW);
-    settle();
-    checkClaudeRefreshExpiry(at(60_000));
-    expect(hoisted.sent).toHaveLength(1);
-    expect(hoisted.sent[0]).toContain("⚠️ The Claude login on");
-    expect(hoisted.sent[0]).toContain("expires in 24 h");
-  });
-
-  // review: the marker has to be written before the send (the tick
-  // would otherwise re-announce while the first is in flight), so a dropped
-  // alert must hand it back — this expiry gets one warning and an instance
-  // with no operator channel was spending it on nobody.
-  it("announces the expiry again when the warning did not land", () => {
-    hoisted.status = { state: "ok", fingerprint: "pair-A", refreshExpiresAt: NOW.getTime() + 24 * 60 * 60_000 };
-    hoisted.deliver = false;
-
-    checkClaudeRefreshExpiry(NOW);
-    settle();
-    expect(hoisted.sent).toHaveLength(1);
-
-    hoisted.deliver = true;
-    checkClaudeRefreshExpiry(at(15 * 60_000));
-    settle();
-    expect(hoisted.sent).toHaveLength(2);
-
-    // And once it lands, it is spent again.
-    checkClaudeRefreshExpiry(at(30 * 60_000));
-    expect(hoisted.sent).toHaveLength(2);
   });
 });
