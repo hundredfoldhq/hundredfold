@@ -21,7 +21,7 @@ import { CONSOLES_LIST_STATE } from "@/components/consoles/use-phone-consoles"
 
 // Every row leads with its glyph on a neutral tile, as the consoles list and the
 // chat list draw theirs: colour stays for selection and state.
-const ROW_TILE = "flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--fill-primary)] text-[var(--text-secondary)]"
+const ROW_TILE = "flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--fill-primary)] text-[var(--text-secondary)]"
 
 /** The workspace's consoles list (plan D10): no route of its own, so the row goes to the workspace asking for it. */
 const CONSOLES_ROW = { href: "/", label: "Consoles", icon: SquareTerminal, state: CONSOLES_LIST_STATE }
