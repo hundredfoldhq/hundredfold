@@ -122,6 +122,7 @@ describe('deleteSession: where the route goes once the open session is deleted',
       sessionRows: rows,
       isConsole: (id: string) => rows.some((row) => row.id === id && row.engine === 'terminal'),
       routeAfterClose: vi.fn(routeAfterClose),
+      markNoChat: vi.fn(),
       tabs: { closeTabBySessionId: vi.fn() },
       navigate: vi.fn(),
       selectSession: vi.fn(),
@@ -142,6 +143,7 @@ describe('deleteSession: where the route goes once the open session is deleted',
     expect(values.removePane).toHaveBeenCalledWith('t2', 'a')
     expect(values.selectSession).toHaveBeenCalledWith('a', { replace: true, navigateMobile: false })
     expect(values.navigate).not.toHaveBeenCalled()
+    expect(values.markNoChat).not.toHaveBeenCalled()
   })
 
   it('goes home when a console\'s tab was the last one, rather than opening another session', async () => {
@@ -151,6 +153,8 @@ describe('deleteSession: where the route goes once the open session is deleted',
     expect(values.removePane).toHaveBeenCalledWith('t2', null)
     expect(values.selectSession).not.toHaveBeenCalled()
     expect(values.navigate).toHaveBeenCalledWith('/', { replace: true })
+    // The bare address is left empty on purpose, so no chat is picked to fill it.
+    expect(values.markNoChat).toHaveBeenCalled()
   })
 
   it('trusts the caller\'s word that it is a console when no loaded row names it (pinned or searched, beyond the page)', async () => {

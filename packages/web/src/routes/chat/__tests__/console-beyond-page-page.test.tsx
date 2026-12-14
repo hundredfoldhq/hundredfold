@@ -4,7 +4,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 // The harness first: its mocks (the gateway, the API, the sidebar) must be in place before the page loads.
-import { apiMocks, chatTabsMock, gateway, renderRoute, sessionIds } from './multi-pane-page-harness'
+import { apiMocks, chatTabsMock, gateway, listReport, renderRoute, sessionIds } from './multi-pane-page-harness'
 import { resetShortcutPressMemory } from '@/hooks/use-keyboard-shortcuts'
 import { seedLayout, setViewport } from './todos-tab-page-support'
 
@@ -64,10 +64,13 @@ describe('a console on no loaded page of the sessions list', () => {
       await waitFor(() => expect(route()).toBe('/?session=b'))
     })
 
-    it('goes home when its tab was the only one', async () => {
+    it('goes home when its tab was the only one, and stays there when the chat list reports again', async () => {
       await openConsole(['far'])
       await remove()
       await waitFor(() => expect(apiMocks.deleteSession).toHaveBeenCalledWith('far'))
+      await settled()
+      // The list reports its sessions again after a delete, and a report on a bare address opens the newest chat.
+      await act(async () => { listReport.current!() })
       await settled()
       expect(route()).toBe('/')
     })

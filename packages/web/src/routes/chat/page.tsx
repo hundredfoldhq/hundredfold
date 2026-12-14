@@ -560,6 +560,7 @@ function ChatPage() {
   const splitLayout = workingSet.split.layout
   const routeAfterTabClose = useCallback((sessionId: string) => routeAfterClose(splitLayout, sessionId), [splitLayout])
   const isConsole = useIsConsole(sessionsQuery.data, paneState.metaById)
+  const markNoChat = useCallback(() => { newChatIntentRef.current = true }, [])
   // Delete/archive own the atomic fallback navigation and working-set cleanup.
   const {
     deleteSession: handleDeleteSession,
@@ -573,6 +574,7 @@ function ChatPage() {
     sessionRows: sessionsQuery.data,
     isConsole,
     routeAfterClose: routeAfterTabClose,
+    markNoChat,
     tabs: chatTabs,
     navigate,
     selectSession: handleSelect,
@@ -940,7 +942,6 @@ function ChatPage() {
 
   const onMobileList = mobileView === 'sidebar'
   // The phone (plan D12): one pane drawing the layout's focused tab, and one strip holding every tab of the layout.
-  const markNoChat = useCallback(() => { newChatIntentRef.current = true }, [])
   const showPhonePane = useCallback(() => setMobileView('chat'), [])
   const phone = usePhoneWorkspace({
     mobile: viewport.mobile, workingSet, onList: viewport.mobile && onMobileList, onChatRoute, selectedIdRef, navigate, handleSelect,

@@ -21,6 +21,8 @@ interface LifecycleOptions {
   isConsole?: (sessionId: string) => boolean
   /** The chat the route moves to once a session's tab closes (empty when none): where a console falls back to. */
   routeAfterClose?: (sessionId: string) => string
+  /** Says the bare address is meant to stay empty, so no chat is picked to fill it. */
+  markNoChat?: () => void
   tabs: Tabs
   navigate: NavigateFunction
   selectSession: SelectSession
@@ -116,18 +118,23 @@ export function useSessionLifecycleActions(options: LifecycleOptions) {
   const closeTab = useCallback((id: string) => {
     closeTabBySessionId(id)
   }, [closeTabBySessionId])
-  const { sessionRows, sidebarOrderRef, routeAfterClose, isConsole } = options
+  const { sessionRows, sidebarOrderRef, routeAfterClose, isConsole, markNoChat } = options
   // A console is in no chat list, so it has no neighbour there: the tab that takes its tab's place takes over, as
   // when its tab closes, never the newest session of any kind. A caller that knows says which it is (`console`);
   // without a word, the page's `isConsole` decides.
   const fallbackFor = useCallback((id: string, knownConsole?: boolean) => {
-    if (routeAfterClose && (knownConsole ?? isConsole?.(id))) return routeAfterClose(id) || null
+    if (routeAfterClose && (knownConsole ?? isConsole?.(id))) {
+      const next = routeAfterClose(id) || null
+      // With no tab left, the chat list's next report would open its newest chat on the bare address.
+      if (!next) markNoChat?.()
+      return next
+    }
     return pickDeleteFallbackId(
       sidebarOrderRef.current.sessionIds,
       (sessionRows ?? []).map((session) => String(session.id ?? '')),
       id,
     )
-  }, [isConsole, routeAfterClose, sessionRows, sidebarOrderRef])
+  }, [isConsole, markNoChat, routeAfterClose, sessionRows, sidebarOrderRef])
   const deleteSession = useDeleteAction(options, closeTab, fallbackFor)
   const archiveSession = useArchiveAction(options, closeTab, fallbackFor)
   const closeArchivedSession = useArchivedByGateway(options, closeTab, fallbackFor)
