@@ -51,6 +51,8 @@
     "@types/better-sqlite3": "^7.6.0",
     "@types/node": "^22.0.0",
     "eslint": "^10.8.0",
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.0.2009",
     "turbo": "^2.4.0",
     "typescript": "^5.8.0",
     "typescript-eslint": "^8.66.0"
