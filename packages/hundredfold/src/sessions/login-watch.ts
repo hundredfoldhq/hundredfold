@@ -1,9 +1,8 @@
 import { logger } from "../shared/logger.js";
 import { redactText } from "../shared/redact.js";
 import { loadConfig } from "../shared/config.js";
-import { engineAvailable } from "../shared/models.js";
 import { isRemoteTarget, sshDestination } from "../shared/remote-target.js";
-import { configuredEngineNames } from "../shared/engine-limits-configured.js";
+import { configuredEngineNames, shownEngineNames } from "../shared/engine-limits-configured.js";
 import { rosterClaudeAccounts, rosterEmployees } from "../shared/engine-limits-accounts.js";
 import {
   activeClaudeAuthOutage,
@@ -24,6 +23,7 @@ import {
 import {
   claudeOutageScope,
   collectEngineLogins,
+  installedEngineNames,
   isLoginRefusal,
   localCodexFingerprint,
   loginOutageScope,
@@ -178,25 +178,18 @@ function considerLogin(login: EngineLogin, now: Date, claudeScopes: ClaudeScopes
   }
 }
 
-/** The engines this instance uses and can run: no one is warned about a login nothing reads. */
-function watchedEngines(config: HundredfoldConfig, employees: Iterable<Employee>): string[] {
-  return [...configuredEngineNames(config, employees)].filter((name) => {
-    try {
-      return engineAvailable(config, name as Parameters<typeof engineAvailable>[1]);
-    } catch {
-      return false;
-    }
-  });
-}
-
 /** One pass. Called from the periodic engine-health tick; never throws. */
 export async function checkEngineLogins(config: HundredfoldConfig = loadConfig(), now: Date = new Date()): Promise<EngineLogin[]> {
   try {
     const employees = [...rosterEmployees()];
-    const engines = watchedEngines(config, employees);
+    const engines = [...configuredEngineNames(config, employees)];
     const claudeAccounts = engines.includes("claude") ? rosterClaudeAccounts(config) : [];
     const claudeScopes: ClaudeScopes = new Map(claudeAccounts.map((account) => [account.key, claudeOutageScope(account)]));
-    const logins = await collectEngineLogins(config, engines, { now, employees, claudeAccounts });
+    const read = await collectEngineLogins(config, engines, { now, employees, claudeAccounts });
+    // Only an engine that is installed, and in use or signed in: no one is warned about a login nothing reads.
+    const installed = installedEngineNames(config, engines, employees, claudeAccounts);
+    const shown = shownEngineNames(config, employees, { installed, logins: read });
+    const logins = read.filter((login) => shown.has(login.engine));
     for (const login of logins) {
       try {
         considerLogin(login, now, claudeScopes);

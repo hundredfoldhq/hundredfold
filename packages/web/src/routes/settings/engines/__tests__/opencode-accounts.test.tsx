@@ -45,9 +45,9 @@ vi.mock('@/routes/auth-provider', () => ({
   useAuth: () => ({ authState: {}, devices: [], createPairingCode: vi.fn(), logout: vi.fn(), unpairDevice: vi.fn() }),
 }))
 
-const limits = vi.hoisted(() => ({ current: undefined as unknown, calls: 0 }))
+const limits = vi.hoisted(() => ({ current: undefined as unknown, calls: 0, asked: [] as (string | undefined)[] }))
 vi.mock('@/routes/limits/use-engine-limits', () => ({
-  useEngineLimits: () => { limits.calls += 1; return { data: limits.current } },
+  useEngineLimits: (engine?: string) => { limits.calls += 1; limits.asked.push(engine); return { data: limits.current } },
 }))
 
 const model = (id: string, label = id, extra: Record<string, unknown> = {}) => ({ id, label, supportsEffort: false, effortLevels: [], ...extra })
@@ -61,6 +61,7 @@ async function renderSettings() {
 beforeEach(() => {
   vi.clearAllMocks()
   limits.calls = 0
+  limits.asked = []
   chains.current = undefined
   registry.current = { default: 'claude', engines: { claude: engine('claude'), opencode: engine('opencode') } }
   apiMocks.updateConfig.mockResolvedValue({})
@@ -83,6 +84,9 @@ describe('opencode accounts list', () => {
       'go-a': { provider: 'opencode-go' },
     } } } } })
     await renderSettings()
+
+    // By name: the dashboard answer drops the accounts of an opencode not yet set up.
+    expect(new Set(limits.asked)).toEqual(new Set(['opencode']))
 
     const b = document.querySelector('[data-opencode-account="go-b"]') as HTMLElement
     expect(within(b).getByText('Go (second)')).toBeTruthy()
