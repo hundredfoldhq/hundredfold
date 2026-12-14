@@ -19,8 +19,12 @@ export interface ConsoleSession {
   userId?: string | null
 }
 
+/** The Pinned section's key: no host id can be it (configured ids admit no ":", derived ones start "ssh:"). */
+export const PINNED_CONSOLES = ":pinned"
+
 export interface ConsoleSection {
-  /** The host's id; an id the gateway no longer lists keeps its own section, named by the id. */
+  /** The host's id; an id the gateway no longer lists keeps its own section, named by the id. `PINNED_CONSOLES`
+   *  for the Pinned section. */
   hostId: string
   label: string
   detail?: string
@@ -69,18 +73,30 @@ export function matchesConsoleSearch(session: ConsoleSession, host: TerminalHost
     .some((text) => typeof text === "string" && text.toLowerCase().includes(q))
 }
 
-/** The consoles, one section per host in the gateway's host order (hosts it no longer lists last), each section
- *  most recent first. Sessions that are not terminals are left out. */
-export function consoleSections(sessions: readonly ConsoleSession[], hosts: readonly TerminalHostWire[]): ConsoleSection[] {
+/** Terminal sessions split into the pinned ones and the rest by host id. */
+function groupConsoles(sessions: readonly ConsoleSession[], pins: ReadonlySet<string>) {
   const byHost = new Map<string, ConsoleSession[]>()
-  for (const session of sessions) {
-    if (!isTerminalSession(session)) continue
+  const pinned: ConsoleSession[] = []
+  for (const session of sessions.filter((entry) => isTerminalSession(entry))) {
+    if (pins.has(session.id)) {
+      pinned.push(session)
+      continue
+    }
     const hostId = session.sourceRef || ""
-    const list = byHost.get(hostId) ?? []
-    list.push(session)
-    byHost.set(hostId, list)
+    byHost.set(hostId, [...(byHost.get(hostId) ?? []), session])
   }
-  const sections: ConsoleSection[] = []
+  return { pinned, byHost }
+}
+
+/** The consoles: the pinned ones first in a Pinned section, then one section per host in the gateway's host order
+ *  (hosts it no longer lists last), each section most recent first. Sessions that are not terminals are left out. */
+export function consoleSections(
+  sessions: readonly ConsoleSession[],
+  hosts: readonly TerminalHostWire[],
+  pins: ReadonlySet<string> = new Set(),
+): ConsoleSection[] {
+  const { pinned, byHost } = groupConsoles(sessions, pins)
+  const sections: ConsoleSection[] = pinned.length ? [{ hostId: PINNED_CONSOLES, label: "Pinned", consoles: pinned }] : []
   for (const host of hosts) {
     const consoles = byHost.get(host.id)
     if (!consoles) continue

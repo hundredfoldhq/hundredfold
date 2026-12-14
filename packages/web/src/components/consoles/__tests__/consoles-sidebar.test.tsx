@@ -10,6 +10,8 @@ import type React from 'react'
 const data = vi.hoisted(() => ({
   sessions: [] as Record<string, unknown>[],
   search: undefined as Record<string, unknown>[] | undefined,
+  pinnedRows: [] as Record<string, unknown>[],
+  pins: new Set<string>(),
   hosts: { enabled: true, hosts: [] as Record<string, unknown>[], problems: [] as string[] } as Record<string, unknown>,
   createTerminal: vi.fn(async (_hostId: string) => ({ id: 'term-new' }) as Record<string, unknown>),
 }))
@@ -17,6 +19,11 @@ const data = vi.hoisted(() => ({
 vi.mock('@/hooks/use-sessions', () => ({
   useSessions: () => ({ data: data.sessions, isLoading: false }),
   useSessionSearch: () => ({ data: data.search }),
+  usePinnedSessions: () => ({ data: data.pinnedRows }),
+}))
+
+vi.mock('@/hooks/use-pins', () => ({
+  usePins: () => ({ data: data.pins }),
 }))
 
 vi.mock('@/lib/api-terminals', () => ({
@@ -75,6 +82,8 @@ beforeEach(() => {
     terminal('term-b', 'build', 'Build host', 5),
   ]
   data.search = undefined
+  data.pinnedRows = []
+  data.pins = new Set()
   data.hosts = { enabled: true, hosts: HOSTS, problems: [] }
   data.createTerminal.mockClear()
   resetConsoleLiveForTests()
@@ -91,6 +100,17 @@ describe('the Consoles sidebar', () => {
     expect(screen.queryByText('A chat')).toBeNull()
     // Each row says how the shell was started.
     expect(within(build).getByText('ssh builder@10.0.0.5')).toBeTruthy()
+  })
+
+  it('lists pinned consoles first, in their own section, including one the sessions page has not loaded', async () => {
+    data.pins = new Set(['term-old', 'term-far'])
+    data.pinnedRows = [terminal('term-far', 'build', 'nightly export', 900)]
+    renderSidebar()
+    const pinned = await screen.findByRole('region', { name: 'Pinned' })
+    expect(rowIds(pinned)).toEqual(['term-old', 'term-far'])
+    expect(document.querySelector('[data-console-host]')).toBe(pinned)
+    expect(rowIds(await screen.findByRole('region', { name: 'gateway-host' }))).toEqual(['term-new'])
+    expect(rowIds(screen.getByRole('region', { name: 'Build host' }))).toEqual(['term-b'])
   })
 
   it('shows each console\'s state in words, as its terminal reports it', async () => {

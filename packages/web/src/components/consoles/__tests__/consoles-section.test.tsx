@@ -11,7 +11,9 @@ import { useCallback, useState } from 'react'
 vi.mock('@/hooks/use-sessions', () => ({
   useSessions: () => ({ data: [{ id: 'term-1', title: 'gateway-host', source: 'terminal', engine: 'terminal', sourceRef: 'local' }], isLoading: false }),
   useSessionSearch: () => ({ data: undefined }),
+  usePinnedSessions: () => ({ data: [] }),
 }))
+vi.mock('@/hooks/use-pins', () => ({ usePins: () => ({ data: new Set<string>() }) }))
 vi.mock('@/lib/api-terminals', () => ({
   terminalsApi: {
     listTerminalHosts: () => Promise.resolve({ enabled: true, hosts: [{ id: 'local', label: 'gateway-host', kind: 'local' }], problems: [] }),

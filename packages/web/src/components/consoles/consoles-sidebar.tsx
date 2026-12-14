@@ -2,7 +2,8 @@ import { useContext, useDeferredValue, useMemo, useState } from "react"
 import { Search, SquareTerminal } from "@/components/ui/icon"
 import { useOpenSession } from "@/components/chat/file-open-context"
 import { TabHostContext } from "@/components/shell/tabs/tab-state"
-import { useSessionSearch, useSessions } from "@/hooks/use-sessions"
+import { usePinnedSessions, useSessionSearch, useSessions } from "@/hooks/use-sessions"
+import { usePins } from "@/hooks/use-pins"
 import { chatSessionDragProps } from "@/routes/chat/chat-session-dnd"
 import type { TerminalHostWire } from "@/lib/api-terminals"
 import { cn } from "@/lib/utils"
@@ -64,23 +65,40 @@ function ConsoleRow({ session, host, live, current, onOpen }: {
   )
 }
 
-/** The consoles to list, by host: every loaded one, or, while searching, those that match plus the ones the
- *  gateway's session search finds beyond the loaded page (it holds a bounded window of each group). */
-function useConsoleList(query: string) {
+const NO_PINS: ReadonlySet<string> = new Set()
+
+/** The loaded consoles, with any pinned one the sessions page has not loaded, as the chat list adds its pins. */
+function useLoadedConsoles(): { loaded: ConsoleSession[]; pins: ReadonlySet<string> } {
   const { data: sessions } = useSessions()
+  const { data: pinnedRows } = usePinnedSessions()
+  const { data: pins = NO_PINS } = usePins()
+  const loaded = useMemo(() => {
+    const list = terminalSessions(sessions)
+    const ids = new Set(list.map((session) => session.id))
+    for (const session of terminalSessions(pinnedRows as Record<string, unknown>[] | undefined)) {
+      if (!ids.has(session.id)) list.push(session)
+    }
+    return list
+  }, [pinnedRows, sessions])
+  return { loaded, pins }
+}
+
+/** The consoles to list, pinned first and then by host: every loaded one, or, while searching, those that match
+ *  plus the ones the gateway's session search finds beyond the loaded page (it holds a bounded window of each group). */
+function useConsoleList(query: string) {
+  const { loaded, pins } = useLoadedConsoles()
   const { data: hostList } = useTerminalHosts()
   const hosts = hostList?.enabled ? hostList.hosts : EMPTY_HOSTS
   const searching = query.trim().length > 0
   const { data: searchResults } = useSessionSearch(query)
   const sections = useMemo(() => {
-    const loaded = terminalSessions(sessions)
-    if (!searching) return consoleSections(loaded, hosts)
+    if (!searching) return consoleSections(loaded, hosts, pins)
     const seen = new Set(loaded.map((session) => session.id))
     const found = terminalSessions(searchResults).filter((session) => !seen.has(session.id))
     const matching = [...loaded, ...found].filter((session) =>
       found.includes(session) || matchesConsoleSearch(session, consoleHost(session, hosts), query))
-    return consoleSections(matching, hosts)
-  }, [query, hosts, searchResults, searching, sessions])
+    return consoleSections(matching, hosts, pins)
+  }, [query, hosts, loaded, pins, searchResults, searching])
   const emptyText = searching
     ? "No consoles match."
     : hostList && !hostList.enabled

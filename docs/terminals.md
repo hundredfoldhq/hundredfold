@@ -17,7 +17,8 @@ The consoles sidebar has:
 - **New console**, a menu of every machine the gateway can open a shell on. The
   new console opens as a tab in the focused pane.
 - A search over the consoles' names and hosts.
-- The consoles, in one section per host (the gateway's host order, then any
+- Pinned consoles first, in a **Pinned** section.
+- The other consoles, in one section per host (the gateway's host order, then any
   host it no longer lists), most recent first. Each row shows how the shell was
   started and, once a view has attached to it since the page loaded, its state:
   **Running**, **Connecting** or **Exit _code_**.
@@ -29,8 +30,9 @@ console's session menu in its pane, as for a chat, because a console is a sessio
 with 409, and it has no composer.
 
 Above its terminal, a console tab shows its details: its state, the directory
-the shell started in (the host's `cwd`, else home; the shell's current directory
-is not tracked), the command that started it (a login shell, or `ssh` to the
+the shell starts in (the host's `cwd`, else home; if that directory is missing
+the shell stays in home, and the shell's current directory is not tracked), the
+command that started it (a login shell, or `ssh` to the
 host), its host, who started it (you, or the name an auth proxy forwards) and,
 when the session has a parent, the linked chat, which opens that chat's tab.
 

@@ -65,7 +65,7 @@ describe('ConsoleDetails', () => {
   it('shows the cwd, the command, who started it and the linked session', async () => {
     const open = renderDetails('term-b')
     expect(await within(details()).findByText('/srv/app')).toBeTruthy()
-    expect(value('Working directory').textContent).toContain('/srv/app')
+    expect(value('Starts in').textContent).toContain('/srv/app')
     expect(value('Command').textContent).toBe('ssh builder@10.0.0.5')
     expect(value('Started by').textContent).toMatch(/^You · /)
     expect(value('Host').textContent).toBe('Build host')
@@ -84,7 +84,7 @@ describe('ConsoleDetails', () => {
   it('a console opened on its own has no linked session, and a login shell starts at home', async () => {
     renderDetails('term-l')
     expect(await within(details()).findByText('Login shell')).toBeTruthy()
-    expect(value('Working directory').textContent).toContain('~')
+    expect(value('Starts in').textContent).toContain('~')
     expect(within(details()).queryByText('Linked session')).toBeNull()
   })
 
@@ -103,7 +103,7 @@ describe('ConsoleDetails', () => {
     renderDetails('term-l')
     await within(details()).findByText('Started by')
     expect(within(details()).queryByText('Command')).toBeNull()
-    expect(within(details()).queryByText('Working directory')).toBeNull()
+    expect(within(details()).queryByText('Starts in')).toBeNull()
     expect(value('Host').textContent).toBe('retired')
   })
 })

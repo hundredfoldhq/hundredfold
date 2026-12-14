@@ -35,8 +35,8 @@ function Field({ term, children, className }: { term: string; children: ReactNod
  * command that started it, who started it, its host and the chat it is linked to. Everything comes from the session
  * record and `GET /api/terminals/hosts`; a field neither carries is left out rather than guessed.
  *
- * - The working directory is where the shell started (the host's configured directory, else home); the shell's
- *   live directory is not reported.
+ * - Starts in: the directory the shell is started in (the host's configured directory, else home). It does not
+ *   follow the shell, and if the start directory is missing the shell stays in home; neither is reported.
  * - Started by: a terminal is opened by the operator alone (the terminal routes are operator-only), named when an
  *   auth proxy forwards who they are (`userId`).
  * - The linked session is `parentSessionId`, a link that opens or shows that chat's tab.
@@ -90,7 +90,7 @@ function ShellFields({ host }: { host: TerminalHostWire | undefined }) {
   return (
     <>
       {cwd ? (
-        <Field term="Working directory">
+        <Field term="Starts in">
           <Folder aria-hidden className="size-3.5 shrink-0" />
           <span className="truncate font-[family-name:var(--font-code)] text-[var(--text-primary)]">{cwd}</span>
         </Field>

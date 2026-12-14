@@ -1,6 +1,7 @@
 import { lazy, Suspense, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { ArrowDown, ArrowUp, ChevronLeft, CornerDownLeft } from "@/components/ui/icon"
 import type { CliTerminalHandle } from "@/components/cli-terminal"
+import { CLI_KEYS } from "@/components/chat/cli-keybar"
 import { cn } from "@/lib/utils"
 import { ConsoleDetails } from "./console-details"
 
@@ -11,16 +12,17 @@ const TARGET: CSSProperties = { minHeight: 44, minWidth: 44 }
 
 export type KeyRowKey = "esc" | "tab" | "up" | "down" | "interrupt"
 
-/** What a key of the row sends. Ctrl changes the arrows (xterm's modifier form); Esc, Tab and ^C are the same
- *  bytes with it or without. */
+/** The bytes of the keys the CLI key bar shares with this row. */
+const KEY_BAR_INPUT = { esc: "Escape", tab: "Tab", up: "Arrow up", down: "Arrow down" } as const
+const keyBarData = (aria: string): string => CLI_KEYS.find((key) => key.aria === aria)?.data ?? ""
+
+/** What a key of the row sends: the CLI key bar's bytes, and ^C. Ctrl changes the arrows (xterm's modifier form);
+ *  Esc, Tab and ^C are the same bytes with it or without. */
 export function keyRowInput(key: KeyRowKey, ctrl: boolean): string {
-  switch (key) {
-    case "esc": return "\x1b"
-    case "tab": return "\t"
-    case "up": return ctrl ? "\x1b[1;5A" : "\x1b[A"
-    case "down": return ctrl ? "\x1b[1;5B" : "\x1b[B"
-    case "interrupt": return "\x03"
-  }
+  if (key === "interrupt") return "\x03"
+  if (ctrl && key === "up") return "\x1b[1;5A"
+  if (ctrl && key === "down") return "\x1b[1;5B"
+  return keyBarData(KEY_BAR_INPUT[key])
 }
 
 /** The control character Ctrl makes of a typed character, as a terminal keyboard does; null for one it does not. */
