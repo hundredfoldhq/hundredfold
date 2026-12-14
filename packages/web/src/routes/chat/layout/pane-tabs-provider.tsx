@@ -5,6 +5,8 @@ import { useSessions } from '@/hooks/use-sessions'
 import { useGateway } from '@/hooks/use-gateway'
 import type { Session } from '@/components/chat/session-signals'
 import { safePaneTitle } from '@/components/chat/chat-pane-title-bar'
+import { TERMINAL_AVATAR } from '@/components/ui/employee-avatar'
+import { isTerminalSession } from '@/lib/terminal-session'
 import { paneTabHandlers, paneTabItems, selectTab, type PaneTabSession } from './pane-tab-ops'
 import { PaneTabStrip } from './pane-tab-strip'
 import { closeSession, findGroup, focusedGroup, groupIdsByPaneKey, groupOfSession, groupsOf, hasTabbedGroup, paneSessionOf, routeSessionOf, workingSetFromLayout, type LayoutGroup, type SplitLayout } from './split-layout'
@@ -19,6 +21,7 @@ import { snapLayout, type SnapId } from './layout-snap'
 import { useTabUnreadCounts, useTrackTabUnread, type UnreadCounts } from './tab-unread'
 import { useChatViewport } from '../use-chat-viewport'
 import { useRenameChat } from './use-rename-chat'
+import { useOffListTabSessions } from '../use-off-list-tab-sessions'
 
 interface SessionRow {
   id?: unknown
@@ -26,14 +29,22 @@ interface SessionRow {
   employee?: unknown
   status?: unknown
   workItemId?: unknown
+  engine?: unknown
+  source?: unknown
+}
+
+/** A console has no employee: it wears the console glyph, as the phone's strip draws it. */
+function tabEmployee(row: SessionRow): string | undefined {
+  if (isTerminalSession(row)) return TERMINAL_AVATAR
+  return typeof row.employee === 'string' ? row.employee : undefined
 }
 
 function tabSession(row: SessionRow | undefined, employeeNames: ReadonlyMap<string, string>, unread: UnreadCounts): PaneTabSession | undefined {
   if (!row) return undefined
-  const employee = typeof row.employee === 'string' ? row.employee : undefined
+  const employee = tabEmployee(row)
   const id = String(row.id ?? '')
   return {
-    title: safePaneTitle(row.title) ?? '',
+    title: safePaneTitle(row.title) ?? (employee === TERMINAL_AVATAR ? 'Console' : ''),
     employee,
     employeeName: employee ? employeeNames.get(employee) ?? employee : undefined,
     // The record the sidebar paints its dot from: the tab and the list never disagree.
@@ -72,10 +83,23 @@ function useUnreadTracking(layout: SplitLayout): UnreadCounts {
   return useTabUnreadCounts()
 }
 
-/** The sessions list by id, for the tabs that show a session's title and status. */
-function useSessionsById(): ReadonlyMap<string, SessionRow> {
+const KEEP_GONE = () => {}
+
+/**
+ * The sessions by id, for the tabs that show a session's title and status: the loaded sessions list (the newest
+ * of each group) and, for a chat tab it does not carry, the session looked up once, as the phone's strip does
+ * (use-mobile-session-tabs.tsx). A phone keeps its own lookup, so none is made here. A tab whose session is gone
+ * is left to the layout's own pruning; this only labels.
+ */
+function useSessionsById(layout: SplitLayout, mobile: boolean): ReadonlyMap<string, SessionRow> {
   const sessions = useSessions().data as SessionRow[] | undefined
-  return useMemo(() => new Map((sessions ?? []).map((row) => [String(row.id ?? ''), row])), [sessions])
+  const listedIds = useMemo(() => (sessions ? new Set(sessions.map((row) => String(row.id ?? ''))) : null), [sessions])
+  const chatIds = useMemo(() => (mobile ? NO_IDS : groupsOf(layout).flatMap((group) => group.tabs.filter(isChatTabId))), [layout, mobile])
+  const offList = useOffListTabSessions(chatIds, listedIds, KEEP_GONE, { keepArchived: true })
+  return useMemo(() => new Map([
+    ...Object.entries(offList) as Array<[string, SessionRow]>,
+    ...(sessions ?? []).map((row): [string, SessionRow] => [String(row.id ?? ''), row]),
+  ]), [offList, sessions])
 }
 
 /** The roster's display names by employee name, for a chat tab that has no title of its own. */
@@ -256,9 +280,10 @@ function useGroupStrip({ split, lookup, closeTab, selectTab, renameChat, onClose
  * which drags that tab as a strip would.
  */
 export function PaneTabsProvider({ split, onSelect, onCloseAll, onLeaveRoute, children }: PaneTabsProviderProps) {
-  const byId = useSessionsById()
-  const employeeNames = useEmployeeNames()
   const { layout } = split
+  const { mobile } = useChatViewport()
+  const byId = useSessionsById(layout, mobile)
+  const employeeNames = useEmployeeNames()
   const unread = useUnreadTracking(layout)
 
   const keep = useKeepRequests(layout, split.keep)
