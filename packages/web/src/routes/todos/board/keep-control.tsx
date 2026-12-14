@@ -40,7 +40,7 @@ export function KeepToggle(
       className={[
         "focus-outline grid size-[22px] flex-none place-items-center rounded-md outline-none transition-colors duration-150",
         kept
-          ? "text-[var(--accent-soft-foreground)] hover:bg-[var(--accent-fill)]"
+          ? "text-[var(--accent)] hover:bg-[var(--accent-fill)]"
           : "text-[var(--text-tertiary)] hover:bg-[var(--fill-quaternary)] hover:text-[var(--text-secondary)]",
         className,
       ].join(" ")}

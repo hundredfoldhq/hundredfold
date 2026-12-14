@@ -96,7 +96,7 @@ export function BoardColumn({
       aria-label={`${label} column, ${count} items`}
     >
       <div data-board-column-head="" className="group/colhead sticky top-0 z-[2] flex items-center gap-2 px-[11px] pb-2.5 pt-0.5 max-[700px]:static">
-        <StateCircle keyOf={stateKeyOf(status)} size={20} />
+        <StateCircle keyOf={stateKeyOf(status)} size={20} decorative />
         <span className="text-[calc(13px*var(--text-scale))] font-semibold text-[var(--text-secondary)]">{label}</span>
         <span className="text-[calc(12px*var(--text-scale))] tabular-nums text-[var(--text-quaternary)]">{count}</span>
         {onQuickAdd && (

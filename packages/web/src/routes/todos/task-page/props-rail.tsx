@@ -108,7 +108,7 @@ export function PropsRail({
       <RailKicker>Properties</RailKicker>
       <div className="relative">
         <RailRow testId="rail-status" label="Status" onOpen={statusPick?.onOpen} open={statusPick?.open}>
-          <StatusCircle status={item.status} size={18} />
+          <StatusCircle status={item.status} size={18} decorative />
           {STATUS_LABEL[item.status]}
         </RailRow>
         {statusPick?.picker}

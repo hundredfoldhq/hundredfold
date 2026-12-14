@@ -129,7 +129,7 @@ function RouteMenu({
             }`}
           >
             <span className="flex items-center gap-2">
-              <StatusCircle status={target.status} size={18} />
+              <StatusCircle status={target.status} size={18} decorative />
               {STATUS_LABEL[target.status]}
             </span>
             {target.reason && (
