@@ -171,7 +171,9 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   })
 
   const rowFor = useMemo(() => restrictRows(pickers.rowFor, caps), [pickers.rowFor, caps])
-  const properties = useFoldedProperties(id, !mobile && pickers.openPicker !== null)
+  const properties = useFoldedProperties(id, narrow && !mobile && pickers.openPicker !== null, () => pickers.setOpenPicker(null))
+  // A phone's comment bar is fixed over the page's bottom edge: it stands aside while the description is typed in.
+  const [describing, setDescribing] = useState(false)
 
   // ── Section mutations (sub-tasks; attachments have their own hook) ──
   const qc = useQueryClient()
@@ -398,6 +400,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                   editable={caps.edit}
                   isDark={isDark}
                   onCommit={(markdown) => pickers.patchField({ body: markdown })}
+                  onEditingChange={setDescribing}
                   contributed={!embedded}
                 />
               )}
@@ -414,6 +417,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                         detail={detail}
                         byName={withMentionRootByName(byName, org.data?.virtualRoot)}
                         mobile={mobile}
+                        barHidden={describing}
                         isDark={isDark}
                         announce={announce}
                         visibleToMembers={visibleToMembers}

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react"
+import { lazy, Suspense, useEffect, useState } from "react"
 import { MarkdownView } from "@/components/markdown-view"
 import { BODY_PLACEHOLDER } from "./body-editor-constants"
 
@@ -14,15 +14,23 @@ export function BodyEditor({
   editable,
   isDark,
   onCommit,
+  onEditingChange,
   editorRef,
 }: {
   body: string | null
   editable: boolean
   isDark: boolean
   onCommit: (markdown: string) => void
+  onEditingChange?: (editing: boolean) => void
   editorRef?: React.MutableRefObject<unknown | null>
 }) {
   const [editing, setEditing] = useState(false)
+  // Reported as an effect so an editor unmounted while open (another Todo) still reports its end.
+  useEffect(() => {
+    if (!editing) return
+    onEditingChange?.(true)
+    return () => onEditingChange?.(false)
+  }, [editing, onEditingChange])
   const readView = body ? (
     <MarkdownView content={body} isDark={isDark} mentions />
   ) : (

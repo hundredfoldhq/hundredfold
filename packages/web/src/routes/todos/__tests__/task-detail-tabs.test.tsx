@@ -372,17 +372,28 @@ describe("Todo detail: a narrow pane", () => {
   const RealObserver = globalThis.ResizeObserver
   afterEach(() => { globalThis.ResizeObserver = RealObserver })
 
-  /** A pane `width` wide, whose content box is 80px narrower (the page's side padding). */
-  function paneWidth(width: number) {
+  /** A pane `width` wide, whose content box is 80px narrower (the page's side padding).
+   *  Returns a resize: every element already observed is reported again at the new width. */
+  function paneWidth(width: number): (next: number) => void {
+    let current = width
+    const reports = new Set<() => void>()
     globalThis.ResizeObserver = class {
       constructor(private callback: ResizeObserverCallback) {}
       observe(target: Element) {
-        const entry = { target, contentRect: { width: width - 80 }, borderBoxSize: [{ inlineSize: width, blockSize: 900 }] }
-        this.callback([entry as unknown as ResizeObserverEntry], this as unknown as ResizeObserver)
+        const report = () => {
+          const entry = { target, contentRect: { width: current - 80 }, borderBoxSize: [{ inlineSize: current, blockSize: 900 }] }
+          this.callback([entry as unknown as ResizeObserverEntry], this as unknown as ResizeObserver)
+        }
+        reports.add(report)
+        report()
       }
       unobserve() {}
       disconnect() {}
     } as unknown as typeof ResizeObserver
+    return (next) => {
+      current = next
+      act(() => reports.forEach((report) => report()))
+    }
   }
 
   it("keeps the rail beside the tabs at 720px and wider, padding included", async () => {
@@ -420,5 +431,32 @@ describe("Todo detail: a narrow pane", () => {
     expect(await screen.findByTestId("picker-priority")).toBeTruthy()
     expect(screen.getByTestId("task-properties-toggle").getAttribute("aria-expanded")).toBe("true")
     expect(screen.getByTestId("task-props-rail").contains(screen.getByTestId("rail-priority"))).toBe(true)
+  })
+
+  it("still opens a chip's picker after the rail was collapsed from the keyboard with one open", async () => {
+    paneWidth(719)
+    renderTask()
+    await screen.findByTestId("task-properties-toggle")
+    fireEvent.click(screen.getByTestId("chip-status"))
+    await screen.findByTestId("picker-status")
+    // Enter on the focused toggle is a click with no pointer press, so nothing else closed the picker.
+    fireEvent.click(screen.getByTestId("task-properties-toggle"))
+    expect(screen.queryByTestId("task-props-rail")).toBeNull()
+
+    fireEvent.click(screen.getByTestId("chip-priority"))
+    expect(await screen.findByTestId("picker-priority")).toBeTruthy()
+  })
+
+  it("stays collapsed when a pane narrows after a picker was used in the side rail", async () => {
+    const resize = paneWidth(900)
+    renderTask()
+    await screen.findByTestId("task-props-rail")
+    fireEvent.click(screen.getByTestId("chip-priority"))
+    await screen.findByTestId("picker-priority")
+    fireEvent.click(screen.getByTestId("chip-priority"))
+    await waitFor(() => expect(screen.queryByTestId("picker-priority")).toBeNull())
+
+    resize(719)
+    expect(screen.getByTestId("task-properties-toggle").getAttribute("aria-expanded")).toBe("false")
   })
 })
