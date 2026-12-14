@@ -1,5 +1,6 @@
 import { vi } from "vitest";
 import type { Database as DatabaseType } from "better-sqlite3";
+import type { CalendarRepair } from "../repair-service.js";
 import { call, config, context, startRouteHarness, stopRouteHarness } from "../../gateway/__tests__/todo-route-harness.js";
 
 /**
@@ -20,14 +21,16 @@ export const sent: string[] = [];
 export let delivered = true;
 export const setDelivered = (value: boolean): void => void (delivered = value);
 
-export async function startCalendar() {
+type Harness = Awaited<ReturnType<typeof startRouteHarness>>;
+
+export async function startCalendar(): Promise<Harness & { db: DatabaseType; repair: CalendarRepair; context: typeof context }> {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(at(MONDAY, "08:00")));
   const harness = await startRouteHarness();
   const db: DatabaseType = (await import("../../shared/db.js")).initDb();
-  const { CalendarRepair } = await import("../repair-service.js");
+  const { CalendarRepair: Repair } = await import("../repair-service.js");
   (context as { getConfig: typeof config }).getConfig = () => ({ ...config(), calendar });
-  const repair = new CalendarRepair({
+  const repair = new Repair({
     config: () => context.getConfig(),
     debounceMs: 10,
     notify: (message, onResult) => {

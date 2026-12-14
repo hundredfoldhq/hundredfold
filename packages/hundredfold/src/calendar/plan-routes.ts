@@ -117,7 +117,7 @@ function editSchedule({ db, item, r, caller, owner }: FixWrite, fields: Body): v
   if (!parsed.ok) throw new CalendarError(parsed.status, parsed.code, parsed.error);
   const written = writeSchedule(db, item.id, parsed.patch, {
     expectedVersion: item.version, actor: caller.actor, person: true,
-    zone: () => ownerTimeZone(db, owner, r.deps.getConfig()), mayChooseOwner: () => false,
+    zone: () => ownerTimeZone(db, owner, r.deps.getConfig()), mayChooseOwner: () => false, self: caller.kind === "person" ? caller.slot : undefined,
   });
   if (!written.ok) throw new CalendarError(written.status, written.code, written.error);
   if (written.updatedFields.length > 0) r.deps.announce(written.item);
