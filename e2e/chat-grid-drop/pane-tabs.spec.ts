@@ -101,7 +101,8 @@ test('sidebar clicks preview, double-click keeps, and the strip re-orders and cl
   await page.screenshot({ path: artifactPath('pane-tabs-preview.png') })
 
   // Re-order: drag the first tab past the last.
-  const last = await tab(page, d).boundingBox()
+  // The drop slot is the whole pill, the tab's buttons included.
+  const last = await cell(page, d).boundingBox()
   await drag(page, tab(page, a), { x: last!.x + last!.width - 4, y: last!.y + last!.height / 2 })
   await expect.poll(() => tabIds(strip(page))).toEqual([c, d, a])
 
@@ -276,9 +277,10 @@ for (const theme of ['light', 'dark'] as const) {
       const active = document.querySelector<HTMLElement>('[data-pane-tab-id][aria-selected="true"]')!
       const idle = document.querySelector<HTMLElement>('[data-pane-tab-id][aria-selected="false"]')!
       const bar = document.querySelector<HTMLElement>('[data-testid="chat-pane-title-bar"]')!
-      // The fill is the tab's pill, which holds the tab and its buttons.
-      const fill = (node: HTMLElement) => getComputedStyle(node.closest<HTMLElement>('[data-pane-tab-cell]')!).backgroundColor
-      return { active: fill(active), idle: fill(idle), bar: fill(bar) }
+      const fill = (node: HTMLElement) => getComputedStyle(node).backgroundColor
+      // A tab's fill is its pill's, which holds the tab and its buttons.
+      const pill = (node: HTMLElement) => node.closest<HTMLElement>('[data-pane-tab-cell]')!
+      return { active: fill(pill(active)), idle: fill(pill(idle)), bar: fill(bar) }
     })
     // The shown tab is filled where the resting ones are not, so it reads as selected.
     expect(fills.active).not.toBe(fills.idle)
