@@ -147,7 +147,7 @@ export default function MorePage() {
   // Subscribed, not a module-time snapshot: this list is the phone's only route
   // to an overflow destination, so a sidebar.nav row from a plugin enabled after
   // boot has to reach it. Settings is held out for the App group below.
-  const navigation = useNavigation(features?.notesEnabled === true)
+  const navigation = useNavigation(features?.notesEnabled === true, features?.calendarEnabled === true)
   const overflowLinks = navigation.overflowItems.filter((item) => item.href !== "/settings")
   const settings = navigation.items.find((item) => item.href === "/settings")!
   const close = useCloseSheet()

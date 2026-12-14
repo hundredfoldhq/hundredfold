@@ -1,16 +1,17 @@
 import { type ComponentType, Fragment, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect } from "react"
 import { Link, useLocation } from "react-router-dom"
-import { PanelLeft, SquareTerminal } from "@/components/ui/icon"
+import { Calendar, PanelLeft, SquareTerminal } from "@/components/ui/icon"
 import { useSettings } from "@/routes/settings-provider"
 import { useNavigation } from "@/lib/use-navigation"
-import { isNavLinkActive, openTodosFromLink, useNavSurface, useShowChatFromLink } from "@/components/nav-surface"
+import { isNavLinkActive, openTabFromLink, useNavSurface, useShowChatFromLink } from "@/components/nav-surface"
 import { useOpenTodosTab } from "@/components/chat/file-open-context"
 import { cn } from "@/lib/utils"
 import { useFeatures } from "@/hooks/use-features"
 import { prefetchRoute } from "@/lib/route-prefetch"
 import { PRODUCT_NAME } from "@/lib/brand"
 import { PortalMark } from "@/components/brand-mark"
-import { CHATS_SECTION, CONSOLES_SECTION, useShellSection, type ShellSection } from "@/components/shell/shell-section"
+import { CALENDAR_SECTION, CHATS_SECTION, CONSOLES_SECTION, useShellSection, type ShellSection } from "@/components/shell/shell-section"
+import { CALENDAR_NAV_ITEM } from "@/lib/nav"
 
 // ---------------------------------------------------------------------------
 // Pill primitives
@@ -179,11 +180,13 @@ function RibbonRow({
   )
 }
 
-/** The sidebar the rail's top toggle folds, and whether it is open: the chat list, or in the Consoles section the
- *  consoles list, which keeps its own fold. The toggle itself is the workspace's (`toggleWorkspaceSidebar`). */
+/** The sidebar the rail's top toggle folds, and whether it is open: the chat list, or in the Consoles or Calendar
+ *  section that section's own, which keeps its own fold. The toggle itself is the workspace's
+ *  (`toggleWorkspaceSidebar`). */
 function useSidebarToggle(shell: ShellSection | null, listOpen: boolean, onToggleList: (() => void) | undefined) {
-  if (shell?.section !== CONSOLES_SECTION) return { sidebarOpen: listOpen, toggleSidebar: onToggleList, sidebarName: "chats" }
-  return { sidebarOpen: shell.consolesOpen !== false, toggleSidebar: onToggleList, sidebarName: "consoles" }
+  if (shell?.section === CONSOLES_SECTION) return { sidebarOpen: shell.consolesOpen !== false, toggleSidebar: onToggleList, sidebarName: "consoles" }
+  if (shell?.section === CALENDAR_SECTION) return { sidebarOpen: shell.calendarOpen !== false, toggleSidebar: onToggleList, sidebarName: "calendar" }
+  return { sidebarOpen: listOpen, toggleSidebar: onToggleList, sidebarName: "chats" }
 }
 
 /** The Consoles item, after Chat. In the workspace it picks the Consoles section; a section has no address, so
@@ -193,6 +196,14 @@ function ConsolesRailRow({ shell }: { shell: ShellSection | null }) {
     return <RibbonRow Icon={SquareTerminal} label="Consoles" isActive={shell.section === CONSOLES_SECTION} onClick={() => shell.pick(CONSOLES_SECTION)} />
   }
   return <RibbonRow Icon={SquareTerminal} label="Consoles" href="/" state={{ section: CONSOLES_SECTION }} />
+}
+
+/** The Calendar item, after Consoles, and a section as that is: the workspace's sidebar changes, no tab or URL does. */
+function CalendarRailRow({ shell }: { shell: ShellSection | null }) {
+  if (shell) {
+    return <RibbonRow Icon={Calendar} label="Calendar" isActive={shell.section === CALENDAR_SECTION} onClick={() => shell.pick(CALENDAR_SECTION)} />
+  }
+  return <RibbonRow Icon={Calendar} label="Calendar" href="/" state={{ section: CALENDAR_SECTION }} />
 }
 
 /** The slim icon nav rail. On the chat route `listOpen` + `onToggleList` drive
@@ -207,7 +218,9 @@ export function NavRibbon({
   onToggleList?: () => void
 }) {
   const { data: features } = useFeatures()
-  const navItems = useNavigation(features?.notesEnabled === true).items
+  const calendarEnabled = features?.calendarEnabled === true
+  // The calendar is left out of the page links: the rail draws it as a section, below.
+  const navItems = useNavigation(features?.notesEnabled === true, calendarEnabled).items.filter((item) => item.href !== CALENDAR_NAV_ITEM.href)
   const pathname = useLocation().pathname
   const surface = useNavSurface()
   const openTodosTab = useOpenTodosTab()
@@ -304,7 +317,7 @@ export function NavRibbon({
           )}
         </div>
 
-        {/* Nav icons — per-icon piano reveal. Consoles follows Chat: a section, not a page (plan D10). */}
+        {/* Nav icons — per-icon piano reveal. Consoles and Calendar follow Chat: sections, not pages (plan D10). */}
         {navItems.map((item) => (
           <Fragment key={item.href}>
           {shell ? (
@@ -325,10 +338,11 @@ export function NavRibbon({
               href={item.href}
               to={item.to}
               isActive={isNavLinkActive(item.href, pathname, surface)}
-              onClick={item.href === "/" ? onChatIconClick : item.href === "/todos" ? (event) => openTodosFromLink(event, openTodosTab) : undefined}
+              onClick={item.href === "/" ? onChatIconClick : item.href === "/todos" ? (event) => openTabFromLink(event, openTodosTab) : undefined}
             />
           )}
           {item.href === CHATS_SECTION ? <ConsolesRailRow shell={shell} /> : null}
+          {item.href === CHATS_SECTION && calendarEnabled ? <CalendarRailRow shell={shell} /> : null}
           </Fragment>
         ))}
       </nav>

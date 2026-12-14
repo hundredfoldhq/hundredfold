@@ -50,7 +50,7 @@ function resultsForKind(kind: SearchKind, parsed: ParsedQuery, request: GlobalSe
   if (kind === "employee") return searchEntities(kind, employeeCandidates(config), words, limit);
   if (kind === "cron") return searchEntities(kind, cronCandidates(), words, limit);
   if (kind === "skill") return searchEntities(kind, skillCandidates(), words, limit);
-  return searchEntities(kind, pageCandidates(config.gateway.notesEnabled === true), words, limit);
+  return searchEntities(kind, pageCandidates(config.gateway.notesEnabled === true, config.calendar?.enabled === true), words, limit);
 }
 
 /** Notes are a gated feature; when it is off the kind does not exist, exactly as

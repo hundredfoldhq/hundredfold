@@ -10,7 +10,7 @@ import { navigationFor } from "./nav"
  * enabled after the rail mounted would sit in the registry unrendered until
  * something unrelated re-rendered it.
  */
-export function useNavigation(notesEnabled: boolean): ReturnType<typeof navigationFor> {
+export function useNavigation(notesEnabled: boolean, calendarEnabled = false): ReturnType<typeof navigationFor> {
   useContributions(AREAS.sidebarNav)
-  return navigationFor(notesEnabled)
+  return navigationFor(notesEnabled, calendarEnabled)
 }

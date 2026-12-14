@@ -1,11 +1,11 @@
-import { Bot, FileText, Image, Layers, ListChecks, ListTodo, Settings, SquarePen, type IconComponent } from '@/components/ui/icon'
+import { Bot, Calendar, FileText, Image, Layers, ListChecks, ListTodo, Settings, SquarePen, type IconComponent } from '@/components/ui/icon'
 import { useTodoPreview } from '@/lib/todo-preview'
 import type { PaneTabKind } from './tab-kind'
 import { tabIconComponent } from './tab-icons'
 
 type KindOfTab = Exclude<PaneTabKind, 'chat'>
 
-const ICONS: Record<KindOfTab, IconComponent> = { app: Settings, unknown: FileText, file: FileText, todo: ListTodo, 'new-chat': SquarePen, subagent: Bot, view: Image, todos: ListChecks, 'todo-board': Layers }
+const ICONS: Record<KindOfTab, IconComponent> = { app: Settings, unknown: FileText, file: FileText, todo: ListTodo, 'new-chat': SquarePen, subagent: Bot, view: Image, todos: ListChecks, calendar: Calendar, 'todo-board': Layers }
 
 /** The label of a tab that is no chat: its kind's glyph and its title (a file's basename in code type,
  * a Todo's id, then its title once the preview cache has it). A page's glyph is its own, from the registry

@@ -11,6 +11,7 @@ import { TODOS_TAB_SCREENS } from './screens-todos-tab.mjs'
 import { ADMIN_SCREENS } from './screens-admin.mjs'
 import { SHELL_SCREENS } from './screens-shell.mjs'
 import { TODOS_SCREENS } from './screens-todos.mjs'
+import { CALENDAR_SCREENS } from './screens-calendar.mjs'
 
 export const SCREENS = [
   {
@@ -308,6 +309,7 @@ export const SCREENS = [
   ...CHAT_SCREENS,
   ...TODOS_TAB_SCREENS,
   ...ADMIN_SCREENS,
+  ...CALENDAR_SCREENS,
   ...SHELL_SCREENS,
   ...TODOS_SCREENS,
 ]

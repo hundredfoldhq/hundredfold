@@ -1,6 +1,6 @@
 import { matchPath } from "react-router-dom"
 
-export type AppRouteAvailability = "always" | "notes-enabled"
+export type AppRouteAvailability = "always" | "notes-enabled" | "calendar-enabled"
 
 export interface AppRouteDescriptor {
   id: string
@@ -22,6 +22,7 @@ export const APP_ROUTES = [
   { id: "todos-index", path: "/todos", availability: "always", surface: "todos" },
   { id: "todo-board", path: "/todos/b/:board", availability: "always", surface: "todos" },
   { id: "todo-detail", path: "/todos/:todoId", availability: "always", surface: "todo" },
+  { id: "calendar", path: "/calendar", availability: "calendar-enabled", surface: "calendar" },
   { id: "notes-list", path: "/notes", availability: "notes-enabled", surface: "notes" },
   { id: "notes", path: "/notes/*", availability: "notes-enabled", surface: "notes" },
   { id: "kanban-redirect", path: "/kanban", availability: "always", surface: "todos" },
