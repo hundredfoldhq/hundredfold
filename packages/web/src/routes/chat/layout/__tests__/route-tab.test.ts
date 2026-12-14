@@ -36,6 +36,15 @@ describe('openRouteTab', () => {
     expect(openRouteTab(bare, { tabId: 'app:settings' })).toBe(bare)
   })
 
+  it('keeps the state an open tab holds beyond its address when the address names it as it already is (a reload)', () => {
+    const open = withTabState(openRouteTab(createSplitLayout(['a'], 'a'), { tabId: 'todos:', state: { board: 'eng' } }), 'todos:', { board: 'eng', planner: {} })
+    const reloaded = openRouteTab(open, { tabId: 'todos:', state: { board: 'eng' } })
+    expect(reloaded.tabState['todos:']).toEqual({ board: 'eng', planner: {} })
+    // An address that says something else replaces it, inner state and all.
+    const moved = openRouteTab(open, { tabId: 'todos:', state: {} })
+    expect(moved.tabState['todos:']).toBeUndefined()
+  })
+
   it('leaves the other panes alone', () => {
     const before = openDocTab(createSplitLayout(['a', 'b'], 'a'), 'a', 'todo:ENG-1')
     const after = openRouteTab(before, { tabId: 'app:limits' })

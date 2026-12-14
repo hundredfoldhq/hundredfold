@@ -1,17 +1,15 @@
-import { useEffect, useState } from "react"
-import { Play, Trash2 } from "@/components/ui/icon"
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { useEffect, useRef, useState } from "react"
+import { ChevronRight, Play, Trash2 } from "@/components/ui/icon"
 import type { SprintWire } from "@/lib/sprint-api"
 import { CompletePanel } from "./sprint-complete-panel"
 import { CreateSprintForm } from "./sprint-create-form"
 import { sprintDates, useDeleteSprint, useSprints, useStartSprint, sprintErrorMessage } from "./use-sprints"
 
-/* The sprint planner: one dialog that creates sprints, starts the next one,
- * and completes the running one. Completing is the step with consequences, so
- * it opens its own panel that says how many Todos are unfinished and asks
- * where they go — the next planned sprint, a new one, or out of any sprint —
- * before anything closes. Deleting is offered for planned sprints only: a
- * closed sprint is the record of what shipped. */
+/* The sprint planner: a panel of the board's tab that takes the board's body, with a way back to it. It creates
+ * sprints, starts the next one, and completes the running one. Completing is the step with consequences, so it opens
+ * its own step that says how many Todos are unfinished and asks where they go — the next planned sprint, a new one, or
+ * out of any sprint — before anything closes. Deleting is offered for planned sprints only: a closed sprint is the
+ * record of what shipped. Whether it is open, and the sprint it is completing, are the tab's (use-planner-state.ts). */
 
 const SECTION_LABEL_CLASS =
   "px-1 pb-1.5 pt-4 text-[length:var(--text-caption1)] font-semibold uppercase tracking-[0.06em] text-[var(--text-tertiary)]"
@@ -22,37 +20,43 @@ const ACCENT_BUTTON_CLASS = `${ROW_BUTTON_CLASS} bg-[var(--accent-fill)] text-[v
 const ERROR_CLASS = "rounded-[var(--radius-md)] p-[10px_13px] text-[length:var(--text-footnote)] text-[var(--system-red)]"
 const QUIET_TEXT_CLASS = "px-1 py-3 text-[length:var(--text-footnote)] text-[var(--text-tertiary)]"
 
-export interface SprintsDialogProps {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  /** Scope the board to a sprint (and close the dialog). */
+export interface SprintsPanelProps {
+  /** Back to the board. */
+  onClose: () => void
+  /** Scope the board to a sprint (and go back to it). */
   onShowOnBoard: (sprintId: string) => void
-  /** Open straight onto the complete panel for this sprint. */
-  completing?: string | null
+  /** The sprint whose complete step is showing, or null for the list. */
+  completing: string | null
+  onCompletingChange: (sprintId: string | null) => void
 }
 
-export function SprintsDialog({ open, onOpenChange, onShowOnBoard, completing: completingProp }: SprintsDialogProps) {
-  const sprints = useSprints(open)
-  const { completing, setCompleting, error, setError } = usePlannerState(open, completingProp ?? null)
+const TITLE_ID = "sprints-panel-title"
+
+export function SprintsPanel({ onClose, onShowOnBoard, completing, onCompletingChange }: SprintsPanelProps) {
+  const sprints = useSprints(true)
+  const [error, setError] = useState<string | null>(null)
+  const closeRef = useFocusOnOpen()
 
   const list = sprints.data ?? []
   const completingSprint = completing ? list.find((s) => s.id === completing) : undefined
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="max-h-[calc(100dvh-32px)] max-w-[560px] overflow-y-auto p-6"
-        data-testid="sprints-dialog"
-      >
-        <PlannerHeading />
+    <section
+      aria-labelledby={TITLE_ID}
+      data-testid="sprints-panel"
+      data-scrollable
+      className="min-h-0 flex-1 overflow-y-auto px-[var(--space-3)] pb-[var(--hundredfold-scaffold-bottom)] md:px-[var(--space-10)] lg:pb-10"
+    >
+      <div className="grid max-w-[640px] gap-2 pt-1">
+        <PlannerHeading closeRef={closeRef} onClose={onClose} />
         {error && <ErrorNote message={error} />}
         {completingSprint ? (
           <CompletePanel
             sprint={completingSprint}
             planned={list.filter((s) => s.status === "planned")}
-            onCancel={() => setCompleting(null)}
+            onCancel={() => onCompletingChange(null)}
             onDone={(nextId) => {
-              setCompleting(null)
+              onCompletingChange(null)
               if (nextId) onShowOnBoard(nextId)
             }}
             onError={setError}
@@ -65,38 +69,51 @@ export function SprintsDialog({ open, onOpenChange, onShowOnBoard, completing: c
               <SprintList
                 sprints={list}
                 onShow={onShowOnBoard}
-                onComplete={(id) => { setError(null); setCompleting(id) }}
+                onComplete={(id) => { setError(null); onCompletingChange(id) }}
                 onError={setError}
               />
             )}
           </>
         )}
-      </DialogContent>
-    </Dialog>
+      </div>
+    </section>
   )
 }
 
-function PlannerHeading() {
+/** The panel's title row, in the board header's weight: the way back, then what this is. */
+function PlannerHeading({ closeRef, onClose }: { closeRef: React.RefObject<HTMLButtonElement | null>; onClose: () => void }) {
   return (
-    <>
-      <DialogTitle className="text-[length:var(--text-title3)]">Sprints</DialogTitle>
-      <DialogDescription className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+    <header className="grid gap-1 pt-2">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <button
+          ref={closeRef}
+          type="button"
+          data-testid="sprints-panel-close"
+          aria-label="Back to the board"
+          onClick={onClose}
+          className={`${QUIET_BUTTON_CLASS} pl-2`}
+        >
+          <ChevronRight size={13} aria-hidden className="rotate-180" /> Board
+        </button>
+        <h2 id={TITLE_ID} className="truncate text-[length:var(--text-title3)] font-semibold text-[var(--text-primary)]">Sprints</h2>
+      </div>
+      <p className="px-1 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
         Group Todos into time-boxed sprints. One sprint runs at a time; completing it carries unfinished work forward.
-      </DialogDescription>
-    </>
+      </p>
+    </header>
   )
 }
 
-/** Which panel shows and the last refusal, both reset each time the dialog opens. */
-function usePlannerState(open: boolean, completingOnOpen: string | null) {
-  const [completing, setCompleting] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+/** The way back takes focus as the panel opens, since the control that opened it went with the board's body; not when
+ *  focus is on something still on screen (a composer in another pane, while a reload restores the panel). */
+function useFocusOnOpen() {
+  const ref = useRef<HTMLButtonElement | null>(null)
   useEffect(() => {
-    if (!open) return
-    setCompleting(completingOnOpen)
-    setError(null)
-  }, [open, completingOnOpen])
-  return { completing, setCompleting, error, setError }
+    const active = document.activeElement
+    if (active instanceof HTMLElement && active !== document.body && !active.closest("[hidden]") && active.isConnected) return
+    ref.current?.focus({ preventScroll: true })
+  }, [])
+  return ref
 }
 
 /** Loading and failure lines for the registry query; nothing once it has loaded. */

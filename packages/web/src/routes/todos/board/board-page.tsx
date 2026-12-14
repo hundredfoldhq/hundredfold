@@ -673,6 +673,10 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
           />
         }
       >
+        {sprintTools.planner}
+        {/* The planner takes the board's body while it is open; the board stays mounted behind it, so its scroll and
+            loaded columns are where they were on the way back. */}
+        <div hidden={!!sprintTools.planner} className={sprintTools.planner ? undefined : "contents"} data-testid="board-body">
         {!isAttention && !mobile && !gate.member && (
           <div className="flex-none px-[var(--space-3)] md:px-[var(--space-10)]">
             <FilterBar
@@ -839,6 +843,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
           </div>
           </>
         )}
+        </div>
       </PageScaffold>
 
       {/* Drag ghost — lifted card follows the pointer (scale 1.02 + 1.2° tilt). */}
@@ -920,7 +925,6 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
 
       {cardMenu.menu}
       {cardSubBoard.openId && !gate.member && <LazySubBoardDialog rootId={cardSubBoard.openId} onClose={cardSubBoard.hide} closeOnOpenTodo={!cardSubBoard.pushes} />}
-      {sprintTools.overlays}
     </Frame>
   )
 }
