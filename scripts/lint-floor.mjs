@@ -117,11 +117,26 @@ function inTrees(file, trees) {
   return trees.some((tree) => path.posix.matchesGlob(visible, tree))
 }
 
+/** The tracked or addable files of `trees` that are on disk: what the lint floor
+ *  judges. Tracked means tracked: an ignore file does not take one out. */
+function floorFiles(root, trees) {
+  const listed = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
+  return listed.filter((file) => file && inTrees(file, trees) && existsSync(path.join(root, file)))
+}
+
 /** `file:line` of every directive comment in the tracked or addable files of `trees`. */
 export function directivesIn(root, trees) {
-  const listed = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
-  const linted = listed.filter((file) => file && inTrees(file, trees))
-  return linted
-    .filter((file) => existsSync(path.join(root, file)))
+  return floorFiles(root, trees)
     .flatMap((file) => directiveLines(readFileSync(path.join(root, file), "utf8")).map((line) => `${file}:${line}`))
+}
+
+/**
+ * Files of `trees` that oxlint did not lint (`linted`, the paths it walked) and
+ * that no pattern of the config's `ignores` excuses. oxlint also skips what
+ * `.gitignore`, `.eslintignore` and `.git/info/exclude` list, which ESLint never
+ * did, so an ignore file would otherwise be a second suppression channel.
+ */
+export function unlintedIn(root, trees, ignores, linted) {
+  const seen = new Set([...linted].map((file) => file.split(path.sep).join("/")))
+  return floorFiles(root, trees).filter((file) => !seen.has(file) && !inTrees(file, ignores))
 }

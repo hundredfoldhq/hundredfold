@@ -94,7 +94,17 @@ const CAPS: NonNullable<OxlintOverride["rules"]> = {
   // The `_name` prefix is this codebase's existing marker for a binding a
   // signature forces to exist and the body has no use for. Honouring it keeps
   // the rule pointed at real dead code.
-  "no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" }],
+  "no-unused-vars": [
+    "error",
+    {
+      argsIgnorePattern: "^_",
+      varsIgnorePattern: "^_",
+      caughtErrorsIgnorePattern: "^_",
+      // typescript-eslint reports a value only ever used as a type
+      // (`const x = 1; type T = typeof x`); oxlint does only with this on.
+      reportVarsOnlyUsedAsTypes: true,
+    },
+  ],
 }
 
 export const CAPPED_RULES = Object.keys(CAPS)
@@ -195,6 +205,9 @@ export default defineConfig({
   // rather than complement it. A stray `.mjs` outside those trees matches no
   // `files` glob and gets no rules.
   ignorePatterns: [
+    // `pnpm lint` runs with `--no-ignore=vcs,cli`, so ignore files cannot drop a
+    // file from the lint; this list and nothing else decides what is skipped.
+    "**/node_modules/**",
     "**/dist/**",
     "**/out/**",
     "**/coverage/**",

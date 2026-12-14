@@ -23,19 +23,24 @@ import {
   renamesSince,
   renderBaseline,
   staleness,
+  unlintedIn,
 } from "./lint-floor.mjs"
 
 // Loaded at run time: a static import of a `.mts` file would need
 // `allowImportingTsExtensions` in the tsconfig that checks these scripts.
 const config = new URL("../oxlint.config.mts", import.meta.url).href
-const { CAPPED_RULES, LINTED } = await import(config)
+const { CAPPED_RULES, LINTED, default: CONFIG } = await import(config)
+
+// The same flags `pnpm lint` passes. `--no-ignore=vcs,cli` stops ignore files
+// from dropping a file; the config's `ignorePatterns` alone decide what is skipped.
+const OXLINT_FLAGS = ["--disable-nested-config", "--no-ignore=vcs,cli"]
 
 const root = fileURLToPath(new URL("..", import.meta.url))
 const target = path.join(root, BASELINE)
 
 function measure() {
   const oxlint = path.join(root, "node_modules/oxlint/bin/oxlint")
-  const args = [oxlint, "-c", "oxlint.measure.config.mts", "--disable-nested-config", "--format=json"]
+  const args = [oxlint, "-c", "oxlint.measure.config.mts", ...OXLINT_FLAGS, "--format=json"]
   const run = spawnSync(process.execPath, args, { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 })
   // 1 means findings, which are what is being measured.
   if (run.status !== 0 && run.status !== 1) throw new Error(`oxlint did not run: ${run.error ?? run.stderr}`)
@@ -46,6 +51,23 @@ function measure() {
     throw new Error(`oxlint did not report:\n${run.stdout}${run.stderr}`)
   }
   return filesFromDiagnostics(report.diagnostics, CAPPED_RULES)
+}
+
+/** The paths oxlint walks under the real config and flags, without linting them. */
+function walked() {
+  const oxlint = path.join(root, "node_modules/oxlint/bin/oxlint")
+  const args = [oxlint, "-c", "oxlint.config.mts", ...OXLINT_FLAGS, "--debug=files"]
+  const run = spawnSync(process.execPath, args, { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 })
+  if (run.status !== 0) throw new Error(`oxlint did not list its files: ${run.error ?? run.stderr}`)
+  return run.stdout.split(/\r?\n/).filter(Boolean)
+}
+
+function unlintedProblems() {
+  return unlintedIn(root, LINTED, CONFIG.ignorePatterns, walked()).map(
+    (file) =>
+      `${file}: in the linted trees, but oxlint did not lint it. Only the config's ignorePatterns may skip a ` +
+      "file: no ignore file (.gitignore, .eslintignore, .git/info/exclude) takes one out of the lint floor.",
+  )
 }
 
 function ratchet(ref, committed) {
@@ -65,6 +87,7 @@ function check(base) {
   const text = readFileSync(target, "utf8")
   const problems = [
     ...directiveProblems(),
+    ...unlintedProblems(),
     ...staleness(text, measure()),
     ...(base ? ratchet(base, JSON.parse(text).files) : []),
   ]

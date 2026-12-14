@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { afterEach, describe, it } from "node:test"
@@ -14,6 +14,7 @@ import {
   renamesSince,
   renderBaseline,
   staleness,
+  unlintedIn,
 } from "../lint-floor.mjs"
 
 const RULES = ["max-depth", "typescript/no-floating-promises", "no-unused-vars"]
@@ -152,5 +153,27 @@ describe("directive comments", () => {
     const { root } = repository({ "scripts/.hidden/a.mjs": `// ${DISABLE}\n`, "scripts/.b.mjs": `// ${DISABLE}\n` })
     const found = directivesIn(root, ["scripts/**/*.mjs"]).sort()
     assert.deepEqual(found, ["scripts/.b.mjs:1", "scripts/.hidden/a.mjs:1"])
+  })
+})
+
+describe("ignore files", () => {
+  it("cannot take a tracked file out of the lint", () => {
+    const { root } = repository({ "scripts/a.mjs": "", "scripts/hidden/b.mjs": "", "scripts/hidden/.gitignore": "*.mjs\n" })
+    git(root, "add", "--force", "scripts/hidden/b.mjs")
+    // What oxlint walks when it honours that .gitignore.
+    assert.deepEqual(unlintedIn(root, ["scripts/**/*.mjs"], [], ["scripts/a.mjs"]), ["scripts/hidden/b.mjs"])
+    assert.deepEqual(unlintedIn(root, ["scripts/**/*.mjs"], [], ["scripts/a.mjs", "scripts/hidden/b.mjs"]), [])
+  })
+
+  it("leaves a file the config's own ignorePatterns skip", () => {
+    const { root } = repository({ "scripts/a.mjs": "", "scripts/dist/b.mjs": "" })
+    assert.deepEqual(unlintedIn(root, ["scripts/**/*.mjs"], ["**/dist/**"], ["scripts/a.mjs"]), [])
+  })
+
+  it("are switched off wherever the lint runs", () => {
+    const root = path.join(import.meta.dirname, "..", "..")
+    const lint = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).scripts.lint
+    assert.match(lint, /oxlint [^&]*--no-ignore=vcs,cli/)
+    assert.match(readFileSync(path.join(root, "scripts", "lint-baseline.mjs"), "utf8"), /"--no-ignore=vcs,cli"/)
   })
 })

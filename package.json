@@ -12,7 +12,7 @@
     "site:dev": "pnpm --filter @hundredfold/site site:dev",
     "site:build": "pnpm --filter @hundredfold/site site:build",
     "site:preview": "pnpm --filter @hundredfold/site site:preview",
-    "lint": "turbo run build --filter=@hundredfold/gateway-events && oxlint -c oxlint.config.mts --disable-nested-config && node scripts/lint-baseline.mjs --check",
+    "lint": "turbo run build --filter=@hundredfold/gateway-events && oxlint -c oxlint.config.mts --disable-nested-config --no-ignore=vcs,cli && node scripts/lint-baseline.mjs --check",
     "typecheck": "turbo typecheck && pnpm typecheck:root",
     "typecheck:root": "tsc --noEmit -p tsconfig.e2e.json && tsc --noEmit -p tsconfig.scripts.json",
     "test": "node scripts/run-package-tests.mjs && pnpm test:node && pnpm test:node:posix",

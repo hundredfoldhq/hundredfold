@@ -81,7 +81,8 @@ jobs:
               Remove the binding. If a signature forces it to exist, rename it with
               a leading underscore.
 
-          Inline oxlint-disable and eslint-disable comments are rejected, so
+          Inline oxlint-disable and eslint-disable comments are rejected, and no
+          ignore file (.gitignore, .eslintignore) can take a linted file out, so
           lint-baseline.json is the only suppression channel. It grandfathers code
           that predates the floor and only ever shrinks: run
           `node scripts/lint-baseline.mjs` after a fix removes an entry, never to
