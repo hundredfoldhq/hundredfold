@@ -36,8 +36,9 @@ into **streams**, and streams into **waves**.
   workers, `nice -n 10`), `pnpm build` and `node scripts/check-footguns.mjs --diff
   origin/feat/todo-calendar`, with the output in the PR.
 - Every new table: DDL constant, `REQUIRED_TABLE_SQL`, `V2_ADDITIVE_TABLES`, a row-soundness
-  check, and a frozen-shape test. Two streams adding tables in the same wave append to
-  `V2_ADDITIVE_TABLES` in stream order (A, B1, C2, G1, E, G2, H, I); the later one rebases.
+  check, and a frozen-shape test. Streams append to `V2_ADDITIVE_TABLES` in the order they
+  merge into the integration branch (the whole release ships at once, and missing additive
+  tables are created whatever their order); the later stream rebases and appends after.
 - Anything under `T/` changed: regenerate and check the instance migration bundle.
 - UI follows the Hero design on `main` (spec FR-007, FR-007a; plan §7): Hero tokens and
   the shared primitives only (one dialog, popover, menu and tab system), every destination a
