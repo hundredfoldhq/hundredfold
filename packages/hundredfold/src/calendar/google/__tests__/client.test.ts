@@ -41,6 +41,8 @@ describe("the calendar list", () => {
           ...calendarList().items,
           { id: "mine@group.example.com", summary: "Side", summaryOverride: "Renamed", accessRole: "owner", dataOwner: "owner@example.com" },
           { id: "old@group.example.com", summary: "No data owner", accessRole: "owner" },
+          // A colleague's own calendar, shared with every right: not primary here, and naming no data owner.
+          { id: "other@example.com", summary: "Colleague", accessRole: "owner" },
           { id: "theirs@group.example.com", summary: "Shared with all rights", accessRole: "owner", dataOwner: "other@example.com" },
           { id: "reader@example.com", accessRole: "reader" },
         ],
@@ -48,11 +50,16 @@ describe("the calendar list", () => {
     });
     const calendars = await client.listCalendars();
     expect(calendars.map((calendar) => [calendar.name, calendar.owned])).toEqual([
-      ["owner@example.com", true], ["Team", false], ["Renamed", true], ["No data owner", true], ["Shared with all rights", false],
+      ["owner@example.com", true], ["Team", false], ["Renamed", true], ["No data owner", false], ["Colleague", false], ["Shared with all rights", false],
       ["reader@example.com", false],
     ]);
     expect(calendars[0].primary).toBe(true);
     expect(google.calls[0].authorization).toBe("Bearer first");
+  });
+
+  it("owns nothing but a primary calendar when the list names no account", async () => {
+    google.handler = () => ({ body: { items: [{ id: "a@group.example.com", accessRole: "owner" }] } });
+    expect((await client.listCalendars()).map((calendar) => calendar.owned)).toEqual([false]);
   });
 
   it("follows pages", async () => {

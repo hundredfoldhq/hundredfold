@@ -114,7 +114,9 @@ function toEvent(value: unknown): GoogleEvent | undefined {
 
 function toCalendars(items: unknown[]): GoogleCalendar[] {
   const entries = items.map(object).filter((entry) => text(entry.id) !== "");
-  // The primary calendar's id is the account's address, which `dataOwner` names for the user's own calendars.
+  // The primary calendar's id is the account's address, which `dataOwner` names on the user's own secondary ones.
+  // Full rights are not ownership: a colleague's primary calendar shared with them reads `owner` and names no
+  // `dataOwner`, as a room's does. So anything that does not say it is the user's is read-only.
   const account = text(entries.find((entry) => entry.primary === true)?.id);
   return entries.map((entry) => {
     const primary = entry.primary === true;
@@ -123,7 +125,7 @@ function toCalendars(items: unknown[]): GoogleCalendar[] {
       id: text(entry.id),
       name: text(entry.summaryOverride) || text(entry.summary) || text(entry.id),
       primary,
-      owned: entry.accessRole === "owner" && (primary || dataOwner === "" || dataOwner === account),
+      owned: entry.accessRole === "owner" && (primary || (dataOwner !== "" && dataOwner === account)),
     };
   });
 }
