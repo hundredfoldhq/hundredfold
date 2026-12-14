@@ -1,3 +1,4 @@
+import { Fragment } from "react"
 import { AlertTriangle } from "@/components/ui/icon"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { EngineLimitAccountSnapshot, EngineLimitEngineSnapshot, EngineLimitWindow } from "@/lib/api"
@@ -55,6 +56,11 @@ function noteFor(engine: EngineLimitEngineSnapshot, kind: FreshnessKind): string
     default:
       return null
   }
+}
+
+/** A break opportunity at each dot of a dotted config key, so a long one wraps between its parts. */
+function breakableAtDots(text: string) {
+  return text.split(/(?<=\w\.)(?=\w{4})/).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)
 }
 
 function WindowBar({ window, now }: { window: EngineLimitWindow; now: number }) {
@@ -222,8 +228,9 @@ export function EngineCard({ engine, now, account, title, emptyNote }: EngineCar
   return (
     // A well on the tab's panel (the mock-ups' limit card): surface-secondary, no
     // border or shadow. `h-full` in an even-row grid gives every card the same
-    // height whatever it has to say.
-    <article className="flex h-full flex-col rounded-[var(--radius-xl)] bg-surface-secondary p-[var(--space-5)]" data-testid="engine-card">
+    // height whatever it has to say. Its notes name config keys and env vars
+    // longer than a card is wide, so anything that wraps may break inside one.
+    <article className="flex h-full flex-col rounded-[var(--radius-xl)] bg-surface-secondary p-[var(--space-5)] [overflow-wrap:anywhere]" data-testid="engine-card">
       <CardHeader engine={engine} account={account} title={title} tone={tone} />
 
       {account && account.employees.length > 0 && (
@@ -245,7 +252,7 @@ export function EngineCard({ engine, now, account, title, emptyNote }: EngineCar
       {note && (
         <div className="mt-[var(--space-5)] flex items-start gap-[var(--space-2)] border-t border-[var(--separator)] pt-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
           <span className="flex h-[1lh] flex-none items-center"><AlertTriangle size={14} aria-hidden style={{ color: tone.color }} /></span>
-          <span>{note}</span>
+          <span>{breakableAtDots(note)}</span>
         </div>
       )}
     </article>
