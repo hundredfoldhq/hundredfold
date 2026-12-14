@@ -77,7 +77,7 @@ export function CronRow({
         type="button"
         data-cron-open
         onClick={() => onOpen(job.id)}
-        className="focus-outline flex min-h-[44px] min-w-0 flex-1 cursor-pointer items-center gap-3 self-stretch rounded-[var(--radius-sm)] py-2 text-left"
+        className="focus-outline flex min-h-[44px] min-w-0 flex-1 cursor-pointer items-center gap-3 self-stretch rounded-[var(--radius-sm)] py-2 text-left focus-visible:outline-offset-[-2px]"
       >
       {/* A switched-off job reads quieter by its ink, not by fading, so its text still clears AA; the switch says it is off. */}
       <span className="flex min-w-0 flex-1 flex-col gap-1">
