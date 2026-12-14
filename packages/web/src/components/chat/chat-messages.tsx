@@ -402,6 +402,8 @@ export function partitionForFold(
     // thread, not filed away behind the turn's fold.
     if (item.kind === 'dispatch-call' || item.kind === 'callback-burst') return false
     if (item.kind === 'message' && item.msg.blocks?.some((block) => block.type === 'dispatch')) return false
+    // A question put to the operator, open or answered, is read in the thread: the turn that follows must not file it away.
+    if (item.kind === 'message' && item.msg.blocks?.some((block) => block.type === 'decision')) return false
     if (item.kind === 'message' && (parseAgentRelay(item.msg) || parseTeammateReply(item.msg))) return false
     if (itemHasAssistantMedia(item)) return false
     if (itemHasActiveDelegation(item)) return false
