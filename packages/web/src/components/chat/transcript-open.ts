@@ -92,6 +92,9 @@ function useOpeningWrite(state: MutableRefObject<OpenState>, options: Transcript
     else if (initialAnchor?.restore(node)) open.anchored = true
     else node.scrollTop = initialScrollTop
     open.phase = 'opening'
+    // An input while the transcript was still loading is not the reader taking a
+    // position the window has not held yet.
+    open.readerTook = false
     open.openedAt = now()
     open.size = contentSize(node)
     onOpened(node)
@@ -113,7 +116,7 @@ function useSettleWindow(state: MutableRefObject<OpenState>, options: Transcript
     if (open.phase !== 'settling') return
     const size = contentSize(node)
     if (initialAnchor && open.anchored) {
-      holdAnchor(open, node, initialAnchor, size, now)
+      holdAnchor(open, node, initialAnchor, now)
       return
     }
     if (size === open.size || now() - open.openedAt >= SETTLE_WINDOW_MS) {
@@ -145,7 +148,6 @@ function holdAnchor(
   open: OpenState,
   node: HTMLDivElement,
   anchor: OpenAnchor,
-  size: number,
   now: () => number,
 ): void {
   // It does not close early on a quiet commit, as the bottom's window does: a row
@@ -154,6 +156,7 @@ function holdAnchor(
   // the viewport as growth above the reader. Only the row's rect says where it is.
   // Invariant S2 again: the reader who touched the scroller owns the position.
   if (open.readerTook || now() - open.openedAt >= SETTLE_WINDOW_MS) { open.phase = 'closed'; return }
+  // A scroll that is not a reader input (find-in-page, a script) is fought for
+  // these 400ms, which is the price of holding the row at all.
   anchor.align(node)
-  open.size = size
 }

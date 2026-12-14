@@ -205,4 +205,15 @@ describe('useTranscriptOpen — a position left as a row', () => {
     act(() => { rerender(<Harness {...state.options} />) })
     expect(calls.align).toBe(aligned)
   })
+
+  it('does not count an input made before the opening write as the reader taking over', () => {
+    const { calls, initialAnchor } = anchored()
+    calls.mounted = true
+    const state = rig({ ready: false, initialScrollTop: 420, initialAnchor })
+    const { rerender, getByTestId } = render(<Harness {...state.options} />)
+    act(() => { getByTestId('scroller').dispatchEvent(new Event('pointerdown')) })
+    rerender(<Harness {...state.options} ready />)
+    for (const clock of [16, 32]) { state.clock = clock; act(() => { rerender(<Harness {...state.options} ready />) }) }
+    expect(calls.align).toBeGreaterThan(0)
+  })
 })

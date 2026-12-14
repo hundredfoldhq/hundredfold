@@ -76,6 +76,11 @@ import { setTodosTabFocused } from '@/lib/todos-tab-focus'
 import { NavSurfaceProvider } from '@/components/nav-surface'
 import { DocView } from '@/components/chat/doc-view'
 
+/** An attribute value safe inside a `[name="…"]` selector. */
+function escapeAttributeValue(value: string): string {
+  return typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(value) : value.replace(/["\\]/g, '\\$&')
+}
+
 export default function ChatPageWrapper() {
   return (
     <ChatErrorBoundary>
@@ -178,7 +183,9 @@ function ChatPage() {
   // is hidden from here on and reports no position, so this is the last moment it can be read.
   const backToList = useCallback(() => {
     const leaving = selectedIdRef.current
-    const scroller = document.querySelector<HTMLElement>('.chat-messages-scroll')
+    const scroller = leaving
+      ? document.querySelector<HTMLElement>(`[data-chat-pane-session="${escapeAttributeValue(leaving)}"] .chat-messages-scroll`)
+      : null
     if (leaving && scroller?.clientHeight) saveReadPosition(leaving, scroller)
     releaseMobilePicker(); setMobileView('sidebar')
   }, [releaseMobilePicker, saveReadPosition])
