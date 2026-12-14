@@ -31,7 +31,7 @@ import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canClo
 import { ChatPageHeader } from './chat-page-header'
 import { SidebarColumn } from './sidebar-column'
 import { chatHeaderEmployee, chatHeaderEmployeeLine, chatHeaderTitle } from './header-title'
-import { TODOS_TAB_TITLE } from './layout/tab-kind'
+import { TODOS_TAB_TITLE, parseNewChatTabId } from './layout/tab-kind'
 import { PhoneTabView, usePhoneWorkspace } from './phone-workspace'
 import { adjacentSessionId } from './session-navigation'
 import { usePaneSessionActions } from './use-pane-session-actions'
@@ -631,6 +631,10 @@ function ChatPage() {
     qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
   }, [adoptSession, chatTabs, qc, navigate])
   const newChatTabs = useNewChatTabHandlers(workingSet, handleSessionCreated)
+  const newChatTabsWithPick = useMemo(
+    () => ({ ...newChatTabs, onEmployeeChange: (tabId: string, employee: string | null) => setPickedEmployee({ paneKey: tabId, employee }) }),
+    [newChatTabs],
+  )
 
   // Tag incoming meta with the sessionId it belongs to so consumers (e.g.
   // the tab-label effect) can ignore stale meta from a previous session.
@@ -947,11 +951,16 @@ function ChatPage() {
   const tabHeaderTitle = viewport.mobile ? phone.title : todosFocused ? TODOS_TAB_TITLE : null
   const headerTitle = tabHeaderTitle ?? chatHeaderTitle({ focusedSessionId, meta: sessionMeta, sessions: sessionsQuery.data, employees: headerEmployees })
   // A composer pane keeps its key through its first send, so the pick follows the chat it becomes until
-  // the chat's own meta lands; any other pane's key retires it.
-  const onComposerPane = paneKey.startsWith('__new__')
-  const composerPick = !onComposerPane ? null : pickedEmployee?.paneKey === paneKey ? pickedEmployee.employee : pendingEmployee
+  // the chat's own meta lands; any other pane's key retires it. On a phone the composer in front may be a new
+  // chat tab's, whose pick starts from the employee the tab was opened for.
+  const composerKey = phone.frontNewChat ?? paneKey
+  const newChatTab = phone.frontNewChat ? parseNewChatTabId(phone.frontNewChat) : null
+  const onComposerPane = newChatTab !== null || paneKey.startsWith('__new__')
+  const composerStart = newChatTab ? newChatTab.employee : pendingEmployee
+  const composerPick = !onComposerPane ? null : pickedEmployee?.paneKey === composerKey ? pickedEmployee.employee : composerStart
   useEffect(() => { if (!onComposerPane) setPickedEmployee(null) }, [onComposerPane])
-  const headerEmployee = chatHeaderEmployee({ focusedSessionId, meta: sessionMeta, sessions: sessionsQuery.data, employees: headerEmployees, portalName, picked: composerPick })
+  // A new chat tab in front has no session yet: its composer, not the chat behind it, says who it runs as.
+  const headerEmployee = chatHeaderEmployee({ focusedSessionId: newChatTab ? null : focusedSessionId, meta: sessionMeta, sessions: sessionsQuery.data, employees: headerEmployees, portalName, picked: composerPick })
   const pickerPane = gridPicker.bind(gridAdd.addPane, workingSet.add, handleSessionCreated)
   // Standalone tabs alone (no chat, no route composer): the panes carry their own identity, a lone one included.
   const chatless = viewport.mobile ? !committedId && phone.frontNewChat !== null : !committedId && isChatlessLayout(workingSet.split.layout)
@@ -1099,7 +1108,7 @@ function ChatPage() {
                 onRefresh={handleRefresh}
                 onStartFreshChat={handleStartFreshChat}
                 pickerPane={pickerPane}
-                newChat={newChatTabs}
+                newChat={newChatTabsWithPick}
               />
               </SplitGridContext.Provider>
             )}
