@@ -9,6 +9,8 @@ mod deep_link;
 mod display;
 #[cfg(target_os = "ios")]
 mod ios;
+#[cfg(target_os = "linux")]
+mod linux_keys;
 #[cfg(desktop)]
 mod menu;
 mod navigation;
@@ -181,6 +183,8 @@ pub fn run() {
             #[cfg(desktop)]
             {
                 menu::install(app.handle(), &window)?;
+                #[cfg(target_os = "linux")]
+                linux_keys::install(&window);
                 if probe::requested() {
                     probe::open(app.handle())?;
                 }

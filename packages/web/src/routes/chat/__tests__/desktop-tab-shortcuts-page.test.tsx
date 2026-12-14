@@ -21,7 +21,7 @@ function seed(tabs: string[], activeTab: string) {
   }))
 }
 
-function press(key: string, init: KeyboardEventInit = {}, target: EventTarget = window) {
+function press(key: string, init: KeyboardEventInit = {}, target: Window | Element = window) {
   fireEvent.keyDown(target, { key, ...init })
 }
 
