@@ -13,7 +13,7 @@ import { useCallback, useSyncExternalStore } from 'react'
 export const INSPECTOR_STORAGE_KEY = 'hundredfold-chat-inspector'
 export const INSPECTOR_STORE_MAX = 200
 
-export type InspectorSection = 'todos' | 'model' | 'context' | 'teammates' | 'attachments' | 'tools' | 'spend'
+export type InspectorSection = 'todos' | 'model' | 'context' | 'teammates' | 'attachments' | 'tools' | 'spend' | 'scheduled'
 
 type OpenMap = Record<string, boolean>
 

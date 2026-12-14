@@ -14,6 +14,7 @@ export const queryKeys = {
     transcript: (id: string) => ['sessions', id, 'transcript'] as const,
     queue: (id: string) => ['sessions', id, 'queue'] as const,
     contextUsage: (id: string) => ['sessions', id, 'context-usage'] as const,
+    inspector: (id: string) => ['sessions', id, 'inspector'] as const,
   },
   /** A session's name for a link in a transcript; its own root so a sessions invalidation does not refetch every link. */
   sessionLinkName: (id: string) => ['session-link-name', id] as const,

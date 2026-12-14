@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ScheduledMessageWire } from '@/lib/api'
 import { ScheduledBar } from '../scheduled-bar'
+import { requestScheduledEdit } from '../scheduled-edit-request'
+import { act } from '@testing-library/react'
 import type { ScheduledMessages } from '../use-scheduled-messages'
 
 const NOW = new Date(2026, 11, 9, 10, 0) // a Wednesday
@@ -236,5 +238,24 @@ describe('the strip beside the composer, with an edit open', () => {
     // Nothing was picked: the editor still shows the row's own time and has nothing to save.
     expect(screen.getAllByTestId('scheduled-edit-picker').length).toBeGreaterThan(0)
     expect((screen.getByTestId('scheduled-edit-save') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it("opens a row's editor when the context inspector asks, expanding a collapsed strip", () => {
+    setPointer('coarse') // a phone opens the strip collapsed
+    render(<ScheduledBar scheduled={scheduledOf([row({ id: 'a' }), row({ id: 'b', message: 'Second one' })])} sessionId="s1" now={clock} />)
+    expect(screen.queryByTestId('scheduled-list')).toBeNull()
+    act(() => { requestScheduledEdit('s1', 'b') })
+    expect(screen.getByTestId('scheduled-list')).toBeTruthy()
+    const editor = within(screen.getByTestId('scheduled-row-b')).getByTestId('scheduled-editor')
+    expect((within(editor).getByTestId('scheduled-edit-text') as HTMLTextAreaElement).value).toBe('Second one')
+    expect(within(screen.getByTestId('scheduled-row-a')).queryByTestId('scheduled-editor')).toBeNull()
+  })
+
+  it('drops a request for a message that is no longer listed, so a later one with that id is not opened by it', () => {
+    const { rerender } = render(<ScheduledBar scheduled={scheduledOf([row({ id: 'a' })])} sessionId="s2" now={clock} />)
+    act(() => { requestScheduledEdit('s2', 'gone') })
+    expect(screen.queryByTestId('scheduled-editor')).toBeNull()
+    rerender(<ScheduledBar scheduled={scheduledOf([row({ id: 'a' }), row({ id: 'gone' })])} sessionId="s2" now={clock} />)
+    expect(screen.queryByTestId('scheduled-editor')).toBeNull()
   })
 })

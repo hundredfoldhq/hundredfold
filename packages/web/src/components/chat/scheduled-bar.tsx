@@ -9,6 +9,7 @@ import { isCoarsePointer } from '@/lib/terminal-input'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import type { ScheduledMessages } from './use-scheduled-messages'
+import { takeScheduledEdit, useScheduledEditRequest } from './scheduled-edit-request'
 
 /* The strip above the composer while messages are scheduled for later: every pending one and any that failed in the
  * last week, each with the time it is due, its text, and what can be done with it. A pending row can be edited (its text
@@ -17,6 +18,8 @@ import type { ScheduledMessages } from './use-scheduled-messages'
 
 interface ScheduledBarProps {
   scheduled: ScheduledMessages
+  /** The chat the strip belongs to: a request from the context inspector to edit one of its messages is addressed to it. */
+  sessionId?: string | null
   /** The clock; tests pass a fixed one. */
   now?: () => Date
 }
@@ -36,11 +39,21 @@ function summaryOf(items: readonly ScheduledMessageWire[], clock: () => Date): {
   return { text, failed, pending: pending.length }
 }
 
-export function ScheduledBar({ scheduled, now }: ScheduledBarProps) {
+export function ScheduledBar({ scheduled, sessionId = null, now }: ScheduledBarProps) {
   const { items } = scheduled
+  const request = useScheduledEditRequest(sessionId)
   // On a phone the strip opens as the mock-up's one line (the count and the next time) and expands on a tap, unless a message
   // failed: that one wants seeing.
   const [open, setOpen] = useState(() => !isCoarsePointer() || items.some((row) => row.status === 'failed'))
+  // A request to edit a message expands a collapsed strip; the row takes it (and puts itself in edit) once it is drawn.
+  const asked = request && items.some((row) => row.id === request.id) ? request : null
+  useEffect(() => {
+    if (asked) setOpen(true)
+  }, [asked])
+  // A request for a message that is no longer listed (it fired, or was cancelled) is dropped, not held for the next one.
+  useEffect(() => {
+    if (request && sessionId && !asked && items.length > 0) takeScheduledEdit(sessionId, request.seq)
+  }, [request, asked, items.length, sessionId])
   if (items.length === 0) return null
   const clock = now ?? (() => new Date())
   const { text: summary, failed, pending } = summaryOf(items, clock)
@@ -65,7 +78,7 @@ export function ScheduledBar({ scheduled, now }: ScheduledBarProps) {
         </button>
         {open && (
           <ul data-testid="scheduled-list" className="m-0 max-h-[50dvh] list-none overflow-y-auto p-0 pb-[var(--space-1)]">
-            {items.map((row) => <ScheduledRow key={row.id} row={row} scheduled={scheduled} clock={clock} />)}
+            {items.map((row) => <ScheduledRow key={row.id} row={row} scheduled={scheduled} clock={clock} editRequest={asked?.id === row.id ? { sessionId, seq: asked.seq } : null} />)}
           </ul>
         )}
       </div>
@@ -132,11 +145,22 @@ function RowButtons({ row, scheduled, busy, onEdit, run }: {
   )
 }
 
-function ScheduledRow({ row, scheduled, clock }: { row: ScheduledMessageWire; scheduled: ScheduledMessages; clock: () => Date }) {
+function ScheduledRow({ row, scheduled, clock, editRequest }: {
+  row: ScheduledMessageWire
+  scheduled: ScheduledMessages
+  clock: () => Date
+  /** Set while the context inspector has asked for this row's editor. */
+  editRequest: { sessionId: string | null; seq: number } | null
+}) {
   const [editing, setEditing] = useState(false)
   const { busy, error, run, clear } = useRowAction()
   const failed = row.status === 'failed'
   const sending = row.status === 'sending'
+  useEffect(() => {
+    if (!editRequest) return
+    if (!failed && !sending) setEditing(true)
+    if (editRequest.sessionId) takeScheduledEdit(editRequest.sessionId, editRequest.seq)
+  }, [editRequest, failed, sending])
   const keepEdit = (text: string) => scheduled.trackEdit(row.id, { text, original: row.message })
   const li = 'px-[var(--space-3)] py-[var(--space-2)] [&:not(:first-child)]:border-t [&:not(:first-child)]:border-[var(--separator)]'
 

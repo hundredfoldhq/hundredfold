@@ -758,7 +758,7 @@ export function ChatPane({
       {/* Queued messages wait above the composer too: force-send them all,
           in order, without hunting for each card in the transcript. */}
       {sessionId ? <QueuedBar count={sessionQueue.pendingCount} onSendAllNow={sessionQueue.sendAllNow} /> : null}
-      {sessionId && scheduled.items.length > 0 ? <Suspense fallback={null}><ScheduledBar scheduled={scheduled} /></Suspense> : null}
+      {sessionId && scheduled.items.length > 0 ? <Suspense fallback={null}><ScheduledBar scheduled={scheduled} sessionId={sessionId} /></Suspense> : null}
       <VoiceCaption voice={voice} />
       {/* The phone's context line, above the composer; the sheet it opens portals itself. */}
       {phoneInspector ? (

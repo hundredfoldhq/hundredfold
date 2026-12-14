@@ -9,6 +9,7 @@ import type { ContextUsageWire } from '@/lib/api-context-usage'
 import { ChatInspector } from '../chat-inspector'
 import type { SessionInspectorWire } from '../inspector-api'
 import { resetInspectorStoreForTest, revealInspectorSection } from '../inspector-store'
+import { takeScheduledEdit, useScheduledEditRequest } from '@/components/chat/scheduled-edit-request'
 
 const fetchMock = vi.fn()
 vi.mock('@/lib/auth', async (orig) => ({ ...(await orig<typeof import('@/lib/auth')>()), authFetch: (...a: unknown[]) => fetchMock(...a) }))
@@ -157,7 +158,7 @@ describe('the context inspector', () => {
     renderInspector()
     const model = await section('Model')
     await waitFor(() => expect(within(model).getByText('Codex')).toBeTruthy())
-    for (const name of ['Todos', 'Attachments', 'Skills and MCP servers', 'Spend', 'Context window', 'Teammates']) {
+    for (const name of ['Todos', 'Attachments', 'Skills and MCP servers', 'Spend', 'Scheduled sends', 'Context window', 'Teammates']) {
       expect(screen.queryByRole('region', { name })).toBeNull()
     }
     expect(within(model).queryByText('Own login')).toBeNull()
@@ -178,5 +179,60 @@ describe('the context inspector', () => {
     expect(within(attachments).queryByRole('link')).toBeNull()
     act(() => { revealInspectorSection('S1', 'attachments') })
     await waitFor(() => expect(within(attachments).getByRole('link', { name: /shot\.png/ })).toBeTruthy())
+  })
+
+  describe('scheduled sends', () => {
+    const sends = [
+      { id: 'sm-1', at: new Date(2026, 11, 9, 9, 0).toISOString(), preview: 'Send the weekly report' },
+      { id: 'sm-2', at: new Date(2026, 11, 9, 14, 30).toISOString(), preview: 'Ping the reviewer' },
+    ]
+
+    it('is hidden when nothing is scheduled, and when the gateway answers null', async () => {
+      inspector = fixture({ scheduledSends: [] })
+      const first = renderInspector()
+      await section('Spend')
+      expect(screen.queryByRole('region', { name: 'Scheduled sends' })).toBeNull()
+      first.unmount()
+      inspector = fixture({ scheduledSends: null })
+      renderInspector()
+      await section('Spend')
+      expect(screen.queryByRole('region', { name: 'Scheduled sends' })).toBeNull()
+    })
+
+    it('lists each send in the order given, with its count, time and preview, after Spend', async () => {
+      inspector = fixture({ scheduledSends: sends })
+      renderInspector()
+      const region = await section('Scheduled sends')
+      const rows = within(region).getAllByRole('button').filter((b) => b.hasAttribute('data-inspector-scheduled'))
+      expect(rows.map((row) => row.getAttribute('data-inspector-scheduled'))).toEqual(['sm-1', 'sm-2'])
+      expect(rows[0].textContent).toMatch(/09:00.*Send the weekly report/)
+      expect(rows[1].textContent).toMatch(/14:30.*Ping the reviewer/)
+      expect(within(region).getByRole('heading').textContent).toContain('2')
+      const order = [...document.querySelectorAll('[data-inspector-section]')].map((el) => el.getAttribute('data-inspector-section'))
+      expect(order.indexOf('scheduled')).toBeGreaterThan(order.indexOf('spend'))
+    })
+
+    it("asks the strip to open that row's editor when it is clicked", async () => {
+      inspector = fixture({ scheduledSends: sends })
+      const seen: Array<string | undefined> = []
+      function Watch() {
+        seen.push(useScheduledEditRequest('S1')?.id)
+        return null
+      }
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter>
+            <Watch />
+            <ChatInspector sessionId="S1" layout="column" loading={false} status="idle" modelControl={<span />} fallbackControl={<span />} onClose={() => {}} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+      const region = await section('Scheduled sends')
+      fireEvent.click(within(region).getByText('Ping the reviewer'))
+      await waitFor(() => expect(seen.at(-1)).toBe('sm-2'))
+      act(() => { takeScheduledEdit('S1', 1e9) }) // a stale take changes nothing
+      expect(seen.at(-1)).toBe('sm-2')
+    })
   })
 })
