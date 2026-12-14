@@ -126,7 +126,7 @@ test('on the phone a chat picture opens the viewer full screen, with a way back'
   const cx = box.x + box.width / 2
   const cy = box.y + box.height / 2
   const cdp = await context.newCDPSession(page)
-  const touch = (type: string, spread: number) => cdp.send('Input.dispatchTouchEvent', {
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', spread: number) => cdp.send('Input.dispatchTouchEvent', {
     type,
     touchPoints: type === 'touchEnd' ? [] : [{ x: cx - spread, y: cy, id: 1 }, { x: cx + spread, y: cy, id: 2 }],
   })
