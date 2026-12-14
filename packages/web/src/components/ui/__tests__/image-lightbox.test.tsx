@@ -33,6 +33,12 @@ function previewImage(): Promise<HTMLImageElement> {
 }
 
 const zoomButton = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement
+/** The picture is up and its keys and controls are wired: the controls enable once the stage has handed over its handle. */
+async function readyImage(): Promise<HTMLImageElement> {
+  const image = await previewImage()
+  await waitFor(() => expect(zoomButton("Zoom in").disabled).toBe(false))
+  return image
+}
 const stage = () => screen.getByRole("group", { name: /zoom with \+ and -/ })
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -104,7 +110,7 @@ describe("ImageLightbox swipes", () => {
 
   it("navigates and wraps with horizontal swipes while fitted", async () => {
     render(<LightboxHarness />)
-    await previewImage()
+    await readyImage()
     swipe([220, 120], [100, 124])
     await waitFor(() => expect(screen.getByTestId("attachment-lightbox-image").getAttribute("alt")).toBe("two.png"))
     await previewImage()
@@ -141,7 +147,7 @@ describe("ImageLightbox swipes", () => {
 describe("ImageLightbox keyboard", () => {
   it("steps through the gallery with arrow keys, wrapping at either end", async () => {
     render(<LightboxHarness />)
-    expect((await previewImage()).getAttribute("alt")).toBe("one.png")
+    expect((await readyImage()).getAttribute("alt")).toBe("one.png")
     fireEvent.keyDown(window, { key: "ArrowRight" })
     await waitFor(() => expect(screen.getByTestId("attachment-lightbox-image").getAttribute("alt")).toBe("two.png"))
     fireEvent.keyDown(window, { key: "ArrowRight" })
@@ -152,7 +158,7 @@ describe("ImageLightbox keyboard", () => {
 
   it("zooms with + and -, and resets with 0", async () => {
     render(<LightboxHarness />)
-    const image = await previewImage()
+    const image = await readyImage()
     fireEvent.keyDown(window, { key: "+" })
     await waitFor(() => expect(image.dataset.zoom).toBe("1.5"))
     fireEvent.keyDown(window, { key: "-" })
@@ -167,7 +173,7 @@ describe("ImageLightbox keyboard", () => {
 
   it("leaves keys typed into a field alone", async () => {
     render(<LightboxHarness />)
-    const image = await previewImage()
+    const image = await readyImage()
     const field = document.createElement("input")
     document.body.append(field)
     fireEvent.keyDown(field, { key: "+" })
@@ -178,14 +184,15 @@ describe("ImageLightbox keyboard", () => {
 
   it("keeps the arrows for the gallery at fit, and gives them to the picture once it is zoomed", async () => {
     render(<LightboxHarness />)
-    const image = await previewImage()
+    const image = await readyImage()
     fireEvent.keyDown(window, { key: "+" })
     await waitFor(() => expect(image.dataset.zoom).toBe("1.5"))
     fireEvent.keyDown(window, { key: "ArrowRight" })
     await pause(200)
     expect(screen.getByTestId("attachment-lightbox-image").getAttribute("alt")).toBe("one.png")
     fireEvent.keyDown(window, { key: "0" })
-    await waitFor(() => expect(image.dataset.zoom).toBe("1"))
+    // The lightbox hears the zoom through its controls: back at fit, Zoom out is off again.
+    await waitFor(() => expect(zoomButton("Zoom out").disabled).toBe(true))
     fireEvent.keyDown(window, { key: "ArrowRight" })
     await waitFor(() => expect(screen.getByTestId("attachment-lightbox-image").getAttribute("alt")).toBe("two.png"))
   })
