@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { decisionTestHome, loadDecisionHarness, sessionHeaders } from "./decision-harness.js";
+import { decisionTestHome, loadDecisionHarness } from "./decision-harness.js";
 
 decisionTestHome();
 

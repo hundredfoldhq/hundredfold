@@ -3,7 +3,7 @@ import { UNIDENTIFIED_TOOL_CALL_ERROR } from "../mcp/identity.js";
 import { initDb } from "../shared/db.js";
 import { answerDecision, askDecision, DecisionError, readDecision, withdrawDecision } from "../decisions/service.js";
 import { toWire } from "../decisions/wire.js";
-import type { DecisionReader } from "../decisions/types.js";
+import type { DecisionReader, DecisionRow } from "../decisions/types.js";
 import { readJsonBody } from "./http-helpers.js";
 import { json, matchRoute, type ParsedRoute } from "./route-helpers.js";
 import type { CallerIdentity } from "./session-comm-guards.js";
@@ -41,17 +41,54 @@ async function readBody(req: IncomingMessage, res: ServerResponse): Promise<Reco
   return parsed.body as Record<string, unknown>;
 }
 
-/** Runs the service call, answering a refusal itself; true when it answered. */
-function refused(res: ServerResponse, reader: DecisionReader, run: () => void): boolean {
+type Handler = (req: IncomingMessage, res: ServerResponse, identity: CallerIdentity, id: string) => Promise<void>;
+
+const OPERATOR: DecisionReader = { kind: "operator" };
+
+/** Run a service call that returns a row; answer its refusal, or the decision, as the reader sees it. */
+async function respond(req: IncomingMessage, res: ServerResponse, status: number, run: (body: Record<string, unknown>) => DecisionRow): Promise<void> {
+  const body = await readBody(req, res);
+  if (!body) return;
   try {
-    run();
-    return false;
+    json(res, { decision: toWire(initDb(), run(body), OPERATOR) }, status);
   } catch (error) {
     if (!(error instanceof DecisionError)) throw error;
-    sendDecisionError(res, error, reader);
-    return true;
+    sendDecisionError(res, error, OPERATOR);
   }
 }
+
+const ask: Handler = async (req, res, identity) => {
+  if (identity.kind !== "session") return json(res, { error: "only a verified agent session can ask a decision", code: "decision_session_only" }, 403);
+  await respond(req, res, 201, (body) => askDecision(identity.callerId, body).row);
+};
+
+const withdraw: Handler = async (req, res, identity, id) => {
+  if (identity.kind !== "session") return json(res, { error: "only the session that asked a decision can withdraw it", code: "decision_not_asker" }, 403);
+  await respond(req, res, 200, () => withdrawDecision(id, identity.callerId));
+};
+
+const answer: Handler = async (req, res, identity, id) => {
+  if (identity.kind === "unauthenticated") return json(res, { error: UNIDENTIFIED_TOOL_CALL_ERROR }, 403);
+  // Any agent, verified or not, is refused: a decision is answered by a person.
+  if (identity.kind !== "operator") return json(res, { error: "agents cannot answer decisions; a person does", code: "decision_agents_cannot_answer" }, 403);
+  await respond(req, res, 200, (body) => answerDecision(id, { kind: "operator" }, body).row);
+};
+
+const read: Handler = async (_req, res, identity, id) => {
+  if (identity.kind !== "operator") {
+    return json(res, { error: identity.kind === "session" ? "agents read their decisions through their own tool results and transcript" : UNIDENTIFIED_TOOL_CALL_ERROR }, 403);
+  }
+  const wire = readDecision(id, OPERATOR);
+  if (!wire) return json(res, { error: `decision ${id} not found`, code: "not_found" }, 404);
+  json(res, { decision: wire });
+};
+
+const ROUTES: ReadonlyArray<{ method: string; pattern: string; handler: Handler }> = [
+  { method: "POST", pattern: "/api/decisions", handler: ask },
+  { method: "POST", pattern: "/api/decisions/:id/withdraw", handler: withdraw },
+  { method: "POST", pattern: "/api/decisions/:id/answer", handler: answer },
+  { method: "GET", pattern: "/api/decisions/:id", handler: read },
+];
 
 export async function handleDecisionApi(
   req: IncomingMessage,
@@ -59,69 +96,11 @@ export async function handleDecisionApi(
   route: ParsedRoute,
   options: DecisionApiOptions,
 ): Promise<boolean> {
-  const { method, pathname } = route;
-  if (!pathname.startsWith("/api/decisions")) return false;
-  const operator: DecisionReader = { kind: "operator" };
-
-  if (method === "POST" && pathname === "/api/decisions") {
-    const identity = options.resolveCaller();
-    if (identity.kind !== "session") {
-      json(res, { error: "only a verified agent session can ask a decision", code: "decision_session_only" }, 403);
-      return true;
-    }
-    const body = await readBody(req, res);
-    if (!body) return true;
-    let wire;
-    if (refused(res, operator, () => { wire = toWire(initDb(), askDecision(identity.callerId, body).row, operator); })) return true;
-    json(res, { decision: wire }, 201);
-    return true;
-  }
-
-  const withdraw = method === "POST" ? matchRoute("/api/decisions/:id/withdraw", pathname) : null;
-  if (withdraw) {
-    const identity = options.resolveCaller();
-    if (identity.kind !== "session") {
-      json(res, { error: "only the session that asked a decision can withdraw it", code: "decision_not_asker" }, 403);
-      return true;
-    }
-    const body = await readBody(req, res);
-    if (!body) return true;
-    let wire;
-    if (refused(res, operator, () => { wire = toWire(initDb(), withdrawDecision(withdraw.id, identity.callerId), operator); })) return true;
-    json(res, { decision: wire });
-    return true;
-  }
-
-  const answer = method === "POST" ? matchRoute("/api/decisions/:id/answer", pathname) : null;
-  if (answer) {
-    const identity = options.resolveCaller();
-    if (identity.kind === "unauthenticated") {
-      json(res, { error: UNIDENTIFIED_TOOL_CALL_ERROR }, 403);
-      return true;
-    }
-    // Any agent, verified or not, is refused: a decision is answered by a person.
-    if (identity.kind !== "operator") {
-      json(res, { error: "agents cannot answer decisions; a person does", code: "decision_agents_cannot_answer" }, 403);
-      return true;
-    }
-    const body = await readBody(req, res);
-    if (!body) return true;
-    let wire;
-    if (refused(res, operator, () => { wire = toWire(initDb(), answerDecision(answer.id, { kind: "operator" }, body).row, operator); })) return true;
-    json(res, { decision: wire });
-    return true;
-  }
-
-  const read = method === "GET" ? matchRoute("/api/decisions/:id", pathname) : null;
-  if (read) {
-    const identity = options.resolveCaller();
-    if (identity.kind !== "operator") {
-      json(res, { error: identity.kind === "session" ? "agents read their decisions through their own tool results and transcript" : UNIDENTIFIED_TOOL_CALL_ERROR }, 403);
-      return true;
-    }
-    const wire = readDecision(read.id, operator);
-    if (!wire) json(res, { error: `decision ${read.id} not found`, code: "not_found" }, 404);
-    else json(res, { decision: wire });
+  if (!route.pathname.startsWith("/api/decisions")) return false;
+  for (const { method, pattern, handler } of ROUTES) {
+    const params = method === route.method ? matchRoute(pattern, route.pathname) : null;
+    if (!params) continue;
+    await handler(req, res, options.resolveCaller(), params.id ?? "");
     return true;
   }
   return false;

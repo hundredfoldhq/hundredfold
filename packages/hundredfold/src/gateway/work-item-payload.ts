@@ -67,7 +67,7 @@ function reviewLaneOf(item: WorkItem, recovery: { lane: string; reason: string }
 }
 
 /** The decision open on a blocked Todo, as the reader sees it; absent for every other Todo (only a blocked one can have one). */
-export function openDecisionField(item: Pick<WorkItem, "id" | "status">, reader: DecisionReader): { openDecision?: NonNullable<ReturnType<typeof openDecisionOf>> } {
+export function openDecisionField(item: Pick<WorkItem, "id" | "status">, reader: DecisionReader = { kind: "operator" }): { openDecision?: NonNullable<ReturnType<typeof openDecisionOf>> } {
   if (item.status !== "blocked") return {};
   const open = openDecisionOf(initDb(), item.id, reader);
   return open ? { openDecision: open } : {};
@@ -84,8 +84,8 @@ export function compactWorkItem(
     /** What each dependency wait on the page waits on (`dependencyWaitsFor`). */
     waitingOn?: Map<string, string[]>;
   },
-  /** Whose view of a decision the row carries; a board member's rows pass their own. */
-  reader: DecisionReader = { kind: "operator" },
+  /** Whose view of a decision the row carries; a board member's rows pass their own, and the operator's is the default. */
+  reader?: DecisionReader,
 ): Record<string, unknown> {
   const waitingOn = waitingOnOf(item, extras);
   return {

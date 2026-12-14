@@ -34,7 +34,7 @@ describe("asking a decision on a Todo", () => {
     expect(detail.unblockHint).toMatchObject({ who: "@operator" });
     const event = detail.events.filter((e: any) => e.toStatus === "blocked").at(-1);
     expect(event.detail.blockerCommentId).toBe(decision.target.commentId);
-    expect(h.db.prepare("SELECT kind FROM work_item_blocks WHERE work_item_id = ?").pluck().get(item.id)).toBe("needs_input");
+    expect(h.scalar("SELECT kind FROM work_item_blocks WHERE work_item_id = ?", item.id)).toBe("needs_input");
 
     const comment = detail.comments.comments.find((c: any) => c.id === decision.target.commentId);
     expect(comment.decision.id).toBe(decision.id);
@@ -164,6 +164,6 @@ describe("refusals when asking", () => {
     await bad({ context: "c".repeat(1001) }, "context");
     await bad({ recommended: 3, options: [{ label: "a" }, { label: "b" }] }, "recommended");
     await bad({ options: [{ label: "a" }, { label: "<script>x</script>" }] }, "cannot carry");
-    expect(h.db.prepare("SELECT COUNT(*) FROM decisions WHERE asker_session_id = ?").pluck().get(asker.id)).toBe(0);
+    expect(h.scalar("SELECT COUNT(*) FROM decisions WHERE asker_session_id = ?", asker.id)).toBe(0);
   });
 });

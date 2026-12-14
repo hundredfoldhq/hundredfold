@@ -64,28 +64,37 @@ export function decisionFallbackText(view: TextView): string {
   return lines.join("\n");
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object";
+const asString = (value: unknown): string | null => (typeof value === "string" ? value : null);
+const asNumber = (value: unknown): number | null => (typeof value === "number" ? value : null);
+
+function optionsOfPayload(payload: Record<string, unknown>): TextView["options"] {
+  const options = Array.isArray(payload.options) ? payload.options : [];
+  return options.filter((o): o is { n: number; label: string; detail?: string } => isRecord(o) && typeof o.n === "number" && typeof o.label === "string");
+}
+
+/** Who answered, as the wire carries it: the member's name, else the operator. */
+function answererOfPayload(answer: Record<string, unknown>): string {
+  return (isRecord(answer.by) ? asString(answer.by.name) : null) ?? "the operator";
+}
+
+const stateOfPayload = (state: unknown): TextView["state"] => (state === "answered" || state === "withdrawn" ? state : "open");
+
 /** The fallback of a `decision` block, read back from the wire payload it carries. Unreadable parts read as absent. */
 export function decisionBlockFallback(payload: Record<string, unknown>): string {
-  const options = Array.isArray(payload.options)
-    ? payload.options.filter((o): o is { n: number; label: string; detail?: string } => !!o && typeof o === "object" && typeof (o as { n?: unknown }).n === "number" && typeof (o as { label?: unknown }).label === "string")
-    : [];
-  const answer = (payload.answer && typeof payload.answer === "object" ? payload.answer : undefined) as
-    { option?: number | null; text?: string | null; at?: string; by?: unknown } | undefined;
-  const withdrawn = (payload.withdrawn && typeof payload.withdrawn === "object" ? payload.withdrawn : undefined) as { reason?: DecisionWithdrawReason } | undefined;
-  const by = answer?.by;
-  const byName = by && typeof by === "object" && typeof (by as { name?: unknown }).name === "string" ? (by as { name: string }).name : "the operator";
-  const state = payload.state === "answered" || payload.state === "withdrawn" ? payload.state : "open";
+  const answer = isRecord(payload.answer) ? payload.answer : {};
+  const withdrawn = isRecord(payload.withdrawn) ? payload.withdrawn : {};
   return decisionFallbackText({
-    question: typeof payload.question === "string" ? payload.question : "A decision",
-    options,
-    recommended: typeof payload.recommended === "number" ? payload.recommended : null,
+    question: asString(payload.question) ?? "A decision",
+    options: optionsOfPayload(payload),
+    recommended: asNumber(payload.recommended),
     allowOther: payload.allowOther === true,
-    state,
-    answerOption: typeof answer?.option === "number" ? answer.option : null,
-    answerText: typeof answer?.text === "string" ? answer.text : null,
-    answeredAt: answer?.at ?? null,
-    answeredBy: byName,
-    withdrawnReason: withdrawn?.reason ?? null,
+    state: stateOfPayload(payload.state),
+    answerOption: asNumber(answer.option),
+    answerText: asString(answer.text),
+    answeredAt: asString(answer.at),
+    answeredBy: answererOfPayload(answer),
+    withdrawnReason: asString(withdrawn.reason) as DecisionWithdrawReason | null,
   });
 }
 

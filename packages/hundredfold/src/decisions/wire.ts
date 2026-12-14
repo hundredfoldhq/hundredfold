@@ -49,22 +49,32 @@ export function textViewOf(row: DecisionRow): TextView {
   };
 }
 
+/** Who answered, as this reader is told: a member's id only to the operator, never to another member. */
+function answererWire(row: DecisionRow, reader: DecisionReader): NonNullable<DecisionWire["answer"]>["by"] {
+  const by = row.answeredBy;
+  if (!by || by === "operator") return "operator";
+  const userId = memberIdOf(by);
+  return reader.kind === "operator" && userId ? { userId, name: memberDisplayName(by) } : { name: memberDisplayName(by) };
+}
+
+function answerWire(row: DecisionRow, reader: DecisionReader): Pick<DecisionWire, "answer"> {
+  if (row.state !== "answered" || !row.answeredAt || !row.answerSurface) return {};
+  const option = row.answerOption === null ? undefined : row.options.find((o) => o.n === row.answerOption);
+  return { answer: { option: row.answerOption, label: option?.label ?? null, text: row.answerText, by: answererWire(row, reader), surface: row.answerSurface, at: row.answeredAt } };
+}
+
+function targetWire(row: DecisionRow): DecisionWire["target"] {
+  return row.targetKind === "chat"
+    ? { kind: "chat", sessionId: row.askerSessionId }
+    : { kind: "todo", workItemId: row.workItemId!, commentId: row.commentId! };
+}
+
 export function toWire(db: DatabaseType, source: DecisionRow, reader: DecisionReader): DecisionWire {
   const orphaned = orphanedOpenTodoDecision(db, source);
   const row: DecisionRow = orphaned ? { ...source, state: "withdrawn", withdrawnReason: "todo-closed", withdrawnAt: source.createdAt } : source;
-  const optionLabel = row.answerOption === null ? undefined : row.options.find((option) => option.n === row.answerOption);
-  const answeredBy = row.answeredBy;
-  const answererId = answeredBy ? memberIdOf(answeredBy) : undefined;
-  const by: NonNullable<DecisionWire["answer"]>["by"] = !answeredBy || answeredBy === "operator"
-    ? "operator"
-    : reader.kind === "operator" && answererId
-      ? { userId: answererId, name: memberDisplayName(answeredBy) }
-      : { name: memberDisplayName(answeredBy) };
   return {
     id: row.id,
-    target: row.targetKind === "chat"
-      ? { kind: "chat", sessionId: row.askerSessionId }
-      : { kind: "todo", workItemId: row.workItemId!, commentId: row.commentId! },
+    target: targetWire(row),
     asker: { sessionId: reader.kind === "operator" ? row.askerSessionId : "", employee: row.askerEmployee },
     question: row.question,
     options: row.options.map((option) => ({ n: option.n, label: option.label, ...(option.detail ? { detail: option.detail } : {}) })),
@@ -72,9 +82,7 @@ export function toWire(db: DatabaseType, source: DecisionRow, reader: DecisionRe
     allowOther: row.allowOther,
     context: row.context,
     state: row.state,
-    ...(row.state === "answered" && row.answeredAt && row.answerSurface
-      ? { answer: { option: row.answerOption, label: optionLabel?.label ?? null, text: row.answerText, by, surface: row.answerSurface, at: row.answeredAt } }
-      : {}),
+    ...answerWire(row, reader),
     ...(row.state === "withdrawn" && row.withdrawnReason && row.withdrawnAt ? { withdrawn: { reason: row.withdrawnReason, at: row.withdrawnAt } } : {}),
     createdAt: row.createdAt,
     viewer: viewerOf(row, reader),

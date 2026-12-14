@@ -19,6 +19,9 @@ export const OPTIONS = [
 export async function loadDecisionHarness() {
   const h = await loadMentionHarness();
   const db = (await import("../../shared/db.js")).initDb();
+  /** One value from SQL (`SELECT COUNT(*)…`), or undefined. */
+  const scalar = (sql: string, ...params: unknown[]): unknown => db.prepare(sql).pluck().get(...params);
+  const run = (sql: string, ...params: unknown[]): void => { db.prepare(sql).run(...params); };
 
   /** An open Todo `employee` is executing, with the linked running session doing it. */
   function executingTodo(employee = "alpha", title = "Streaming export") {
@@ -38,5 +41,5 @@ export async function loadDecisionHarness() {
     db.prepare("SELECT * FROM callback_deliveries WHERE source_attempt = ?").all(`decision:${decisionId}`) as Array<Record<string, any>>;
   const rowOf = (decisionId: string) => db.prepare("SELECT * FROM decisions WHERE id = ?").get(decisionId) as Record<string, any> | undefined;
 
-  return { ...h, db, executingTodo, ask, withdraw, answer, read, deliveries, rowOf };
+  return { ...h, scalar, run, executingTodo, ask, withdraw, answer, read, deliveries, rowOf };
 }

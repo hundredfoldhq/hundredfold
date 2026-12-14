@@ -1,4 +1,4 @@
-import { gatewayRequest, HundredfoldMcpToolError, type HundredfoldMcpTool } from "./toolkit.js";
+import { gatewayRequest, HundredfoldMcpToolError, type HundredfoldMcpContext, type HundredfoldMcpTool } from "./toolkit.js";
 import { assertIdentity, gatewayFailure } from "./work-item-result.js";
 
 /**
@@ -26,30 +26,33 @@ const askDecision: HundredfoldMcpTool = {
   },
   handler: async (args, ctx) => {
     assertIdentity(ctx);
-    if (args.withdraw !== undefined) {
-      if (typeof args.withdraw !== "string" || !args.withdraw.trim()) throw new HundredfoldMcpToolError("withdraw must be a decision id such as dec_0a1b2c3d4e5f");
-      const id = args.withdraw.trim();
-      const { status, body } = await gatewayRequest(ctx, "POST", `/api/decisions/${encodeURIComponent(id)}/withdraw`, {});
-      if (status >= 400) throw gatewayFailure(`withdrawing decision "${id}"`, status, body);
-      return { decision: (body as { decision?: unknown }).decision, hint: "Withdrawn." };
-    }
-    if (typeof args.question !== "string" || !Array.isArray(args.options)) {
-      throw new HundredfoldMcpToolError("send question and options (2 to 4, each with a label), or withdraw with a decision id");
-    }
-    const payload: Record<string, unknown> = { question: args.question, options: args.options };
-    if (args.recommended !== undefined) payload.recommended = args.recommended;
-    if (args.other !== undefined) payload.allowOther = args.other;
-    if (args.context !== undefined) payload.context = args.context;
-    if (args.todo !== undefined) payload.workItemId = args.todo;
-    const { status, body } = await gatewayRequest(ctx, "POST", "/api/decisions", payload);
-    if (status >= 400) throw gatewayFailure("asking the decision", status, body);
-    const decision = (body as { decision?: { id?: unknown; state?: unknown; target?: unknown } }).decision ?? {};
-    return {
-      decision: { id: decision.id, state: decision.state, target: decision.target },
-      hint: "End your turn now; the answer arrives as a message.",
-    };
+    return args.withdraw !== undefined ? withdraw(args.withdraw, ctx) : ask(args, ctx);
   },
 };
+
+async function withdraw(value: unknown, ctx: HundredfoldMcpContext): Promise<unknown> {
+  if (typeof value !== "string" || !value.trim()) throw new HundredfoldMcpToolError("withdraw must be a decision id such as dec_0a1b2c3d4e5f");
+  const id = value.trim();
+  const { status, body } = await gatewayRequest(ctx, "POST", `/api/decisions/${encodeURIComponent(id)}/withdraw`, {});
+  if (status >= 400) throw gatewayFailure(`withdrawing decision "${id}"`, status, body);
+  return { decision: (body as { decision?: unknown }).decision, hint: "Withdrawn." };
+}
+
+/** The tool's names for the gateway's: `other` is `allowOther`, `todo` is `workItemId`. */
+const ASK_FIELDS: ReadonlyArray<[tool: string, route: string]> = [
+  ["question", "question"], ["options", "options"], ["recommended", "recommended"], ["other", "allowOther"], ["context", "context"], ["todo", "workItemId"],
+];
+
+async function ask(args: Record<string, unknown>, ctx: HundredfoldMcpContext): Promise<unknown> {
+  if (typeof args.question !== "string" || !Array.isArray(args.options)) {
+    throw new HundredfoldMcpToolError("send question and options (2 to 4, each with a label), or withdraw with a decision id");
+  }
+  const payload = Object.fromEntries(ASK_FIELDS.filter(([tool]) => args[tool] !== undefined).map(([tool, route]) => [route, args[tool]]));
+  const { status, body } = await gatewayRequest(ctx, "POST", "/api/decisions", payload);
+  if (status >= 400) throw gatewayFailure("asking the decision", status, body);
+  const decision = (body as { decision?: { id?: unknown; state?: unknown; target?: unknown } }).decision ?? {};
+  return { decision: { id: decision.id, state: decision.state, target: decision.target }, hint: "End your turn now; the answer arrives as a message." };
+}
 
 export function buildDecisionTools(): HundredfoldMcpTool[] {
   return [askDecision];

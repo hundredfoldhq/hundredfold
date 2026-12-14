@@ -21,7 +21,7 @@ beforeAll(async () => {
 
 /** A session working a Todo is linked to it and cannot be deleted; one that was unlinked first (or never linked) can. */
 function deleteAsker(sessionId: string): void {
-  h.db.prepare("UPDATE sessions SET work_item_id = NULL WHERE id = ?").run(sessionId);
+  h.run("UPDATE sessions SET work_item_id = NULL WHERE id = ?", sessionId);
   expect(h.registry.deleteSession(sessionId)).toBe(true);
 }
 
@@ -87,7 +87,7 @@ describe("a Todo decision whose asker is gone", () => {
     expect(owner).toBeTruthy();
     expect(owner).not.toBe(session.id);
     // Nothing was delivered to the detached session.
-    expect(h.db.prepare("SELECT COUNT(*) FROM callback_deliveries WHERE target_session_id = ? AND delivery_kind = 'decision-answer'").pluck().get(session.id)).toBe(0);
+    expect(h.scalar("SELECT COUNT(*) FROM callback_deliveries WHERE target_session_id = ? AND delivery_kind = 'decision-answer'", session.id)).toBe(0);
   });
 
   it("goes into the owner's live session when it has one", async () => {
