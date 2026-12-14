@@ -5,14 +5,18 @@ import { VideoPlayer } from "@/components/ui/video-player"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { api, type WorkItemAttachmentWire } from "@/lib/api"
 import { gatewayFileRef } from "@/lib/gateway-file"
+import { useOpenGatewayFile } from "@/components/chat/file-open-context"
 import { useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
 
 /* Todos v2 — an image attachment is something you look at, not a filename you
  * download: ONE thumbnail tile shared by the item-level grid (attachments.tsx)
- * and the comment chip row (activity.tsx), opening that source's image gallery
- * in the shared dialog. A URL that fails to decode drops out of `canPreview`,
- * so the call site falls back to its row treatment instead of parking a
- * broken-image glyph in the page. */
+ * and the comment chip row (activity.tsx). A tap opens the attachment in the
+ * in-app viewer, never a modal: a `view:` tab beside the chat where the layout
+ * has one, else the viewer's full-screen route. The viewer shows one file, so
+ * each tile is its own tap and the gallery has no previous/next. The dialogs
+ * below remain only for a place with no router to open the viewer in. A URL
+ * that fails to decode drops out of `canPreview`, so the call site falls back
+ * to its row treatment instead of parking a broken-image glyph in the page. */
 
 export function isImageMime(mime: string): boolean {
   return mime.startsWith("image/")
@@ -39,6 +43,7 @@ export function useAttachmentPreview(): AttachmentPreview {
   const [active, setActive] = useState<ActivePreview | null>(null)
   const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set())
   const opener = useRef<HTMLElement | null>(null)
+  const openFile = useOpenGatewayFile()
 
   const close = useCallback(() => {
     setActive(null)
@@ -54,6 +59,8 @@ export function useAttachmentPreview(): AttachmentPreview {
   return {
     canPreview: (attachment) => isVideoMime(attachment.mime) || (isImageMime(attachment.mime) && !broken.has(attachment.id)),
     open: (attachment, gallery, target) => {
+      const file = gatewayFileRef(api.workItemAttachmentUrl(attachment.workItemId, attachment.id), attachment.filename)
+      if (file && openFile(file)) return
       opener.current = target
       setActive({ attachment, gallery })
     },

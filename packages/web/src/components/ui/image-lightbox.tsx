@@ -35,16 +35,7 @@ type Gesture =
 
 const SWIPE_THRESHOLD = 88
 
-export function ImageLightbox({
-  image,
-  gallery,
-  onNavigate,
-  onClose,
-  onError,
-  closeLabel = "Close preview",
-  downloadLabel,
-  openInNewTabLabel,
-}: {
+export interface ImageLightboxProps {
   image: ImageLightboxItem
   gallery: ImageLightboxItem[]
   onNavigate: (image: ImageLightboxItem) => void
@@ -53,7 +44,48 @@ export function ImageLightbox({
   closeLabel?: string
   downloadLabel?: string
   openInNewTabLabel?: string
-}) {
+}
+
+/**
+ * Shows a picture someone tapped. A picture the gateway holds is never a modal: it opens in the in-app viewer, as a
+ * `view:` tab beside the chat where the layout has one and as the viewer's full-screen route anywhere else (the
+ * phone, a page outside the chat), and the lightbox closes at once, so its callers need not know. The viewer shows
+ * one file, so the gallery's previous/next does not come with it: each picture is its own tap, and its own tab.
+ *
+ * A picture with no gateway address (a `data:` URL, another site's image) has no viewer to go to: the viewer only
+ * fetches a registered gateway file (lib/gateway-file.ts), and a tab id naming any address would undo that. Those,
+ * and the rare place with no router to open the viewer in, keep the full-screen lightbox below.
+ */
+export function ImageLightbox(props: ImageLightboxProps) {
+  const { image, onClose } = props
+  const openFile = useOpenGatewayFile()
+  const file = gatewayFileRef(image.url, image.name)
+  // Once the lightbox is showing it stays the lightbox: stepping through a gallery inside it does not leave it.
+  const [modal, setModal] = useState(file === null)
+  // Which picture has been handed to the viewer. A ref survives StrictMode's doubled effects, so one tap is one tab.
+  const handedOff = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (modal || !file || handedOff.current === file.url) return
+    handedOff.current = file.url
+    if (openFile(file)) onClose()
+    else setModal(true)
+  }, [file, modal, onClose, openFile])
+
+  if (modal || !file) return <LightboxDialog {...props} />
+  return null
+}
+
+function LightboxDialog({
+  image,
+  gallery,
+  onNavigate,
+  onClose,
+  onError,
+  closeLabel = "Close preview",
+  downloadLabel,
+  openInNewTabLabel,
+}: ImageLightboxProps) {
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const [dragging, setDragging] = useState(false)
