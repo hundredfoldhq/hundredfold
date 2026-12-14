@@ -42,14 +42,13 @@ import { useChatTabSync } from './use-chat-tab-sync'
 import { useRouteSelection, useRouteTabs } from './use-route-tabs'
 import { toggleWorkspaceSidebar, useWorkspaceSection } from './use-workspace-section'
 import { ConsolesSidebar } from '@/components/consoles/consoles-sidebar'
-import { usePhoneConsoles } from '@/components/consoles/use-phone-consoles'
+import { useDeleteFromPhoneConsoles, usePhoneConsoles } from '@/components/consoles/use-phone-consoles'
 import { focusedTab } from './layout/route-tab'
 import { useDropGonePluginTabs } from './use-gone-plugin-tabs'
 import { CHATS_SECTION, ShellSectionProvider } from '@/components/shell/shell-section'
 import { TabHostContext, TabStateContext } from '@/components/shell/tabs/tab-state'
 import { LayoutTabActionsContext } from '@/components/chat/pane-tabs-context'
 import { routeAfterClose, useLayoutTabActionsOf } from './layout/pane-tabs-provider'
-import { CONSOLES_LIST_STATE } from '@/components/consoles/use-phone-consoles'
 import { LayoutOpenProviders, type OpenFile } from '@/components/chat/file-open-context'
 import { desktopTabBindings } from './desktop-tab-shortcuts'
 import { useEmployeeDeepLink, useNewChatTabHandlers, useNewChatTabOpener, sessionListFailed, useViewOpenIntent, useViewTabOpener, useSubagentTabOpener, useTodoBoardTabPinner, useTodoTabOpener } from './use-layout-tab-openers'
@@ -948,14 +947,7 @@ function ChatPage() {
   // A tab's actions for what names it from outside the panes (the consoles list's menu): its rename and its pin.
   // A list row closes no tab, so none is offered.
   const layoutTabActions = useLayoutTabActionsOf(workingSet.split)
-  // A console deleted from the consoles list, which knows it is one even when no loaded row says so.
-  const deleteConsole = useCallback((sessionId: string) => { void handleDeleteSession(sessionId, { console: true }) }, [handleDeleteSession])
-  // A console deleted from the phone's consoles list: the page's own delete, then the list stays the consoles list. The
-  // delete of the page's own console with no chat to fall back to leaves a bare address, which asks for the chat list.
-  const deleteFromPhoneConsoles = useCallback(async (sessionId: string) => {
-    await handleDeleteSession(sessionId, { console: true })
-    if (window.location.pathname === '/' && !window.location.search) navigate('/', { replace: true, state: CONSOLES_LIST_STATE })
-  }, [handleDeleteSession, navigate])
+  const deleteFromPhoneConsoles = useDeleteFromPhoneConsoles(handleDeleteSession, navigate)
   // The phone's list view holds the chat list or, asked for by More's Consoles, the consoles list; a console's back returns to it.
   const phoneConsoles = usePhoneConsoles({ mobile: viewport.mobile, onList: onMobileList, location, navigationType, frontId: phone.frontId, sessions: sessionsQuery.data, showList: showPhoneList, showPane: showPhonePane })
   // The tab in front is no chat (a page, the Todos board, a file): its title is the tab's, and no chat's header actions apply.
@@ -1035,7 +1027,7 @@ function ChatPage() {
             The sibling thread therefore owns the remaining width throughout. */}
         {!viewport.mobile && <div className="group/sidebar hidden h-full shrink-0 lg:flex">
           <NavRibbon listOpen={listOpen && chatsSection} onToggleList={toggleSidebar} />
-          <SidebarColumn open={listOpen && chatsSection} viewport={viewport} onOpenChange={setListOpenFromDrag} onOpenBeside={gridAdd.addPane} onDeleteConsole={deleteConsole}>
+          <SidebarColumn open={listOpen && chatsSection} viewport={viewport} onOpenChange={setListOpenFromDrag} onOpenBeside={gridAdd.addPane} onDeleteConsole={handleDeleteSession}>
             <ChatSidebar
               selectedId={selectedId}
               onSelect={handleOpenChat}
@@ -1104,7 +1096,7 @@ function ChatPage() {
                 onSessionsRemoved={handleSessionsRemoved}
               />
             </div>
-            {phoneConsoles.shown && <ConsolesSidebar phone onDelete={(sessionId) => { void deleteFromPhoneConsoles(sessionId) }} />}
+            {phoneConsoles.shown && <ConsolesSidebar phone onDelete={(sessionId, options) => { void deleteFromPhoneConsoles(sessionId, options) }} />}
           </div>}
 
           <div

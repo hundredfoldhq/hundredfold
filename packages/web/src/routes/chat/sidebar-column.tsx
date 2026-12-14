@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 import { SidebarResizeHandle } from './sidebar-resize-handle'
 import { clampSidebarWidth, collapsesSidebar, resolveSidebarWidth } from './sidebar-width'
 import { useSidebarWidth } from './use-sidebar-width'
+import type { SessionDeleteOptions } from '@/components/chat/pane-session-actions'
 
 /** What a release means for the list. A keyboard step (`dragging` false) never folds it: it
  * stops an open list at the open minimum, and reopens a folded one at its last open width (a
@@ -34,7 +35,7 @@ interface SidebarColumnProps {
   /** Puts a new console in the panes beside the current chat (the consoles list's New console). */
   onOpenBeside?: (sessionId: string) => void
   /** Deletes a console, once its row's Delete console is confirmed: the page's own delete. */
-  onDeleteConsole?: (sessionId: string) => void
+  onDeleteConsole?: (sessionId: string, options: SessionDeleteOptions) => void
   children: ReactNode
 }
 

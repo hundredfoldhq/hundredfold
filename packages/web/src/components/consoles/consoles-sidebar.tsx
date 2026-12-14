@@ -13,6 +13,7 @@ import type { TerminalHostWire } from "@/lib/api-terminals"
 import { cn } from "@/lib/utils"
 import { NewConsoleMenu, useTerminalHosts } from "./console-hosts"
 import { ConsoleDeleteDialog, DeleteConsoleItem, type ConsoleDeleteTarget } from "./console-delete"
+import type { SessionDeleteOptions } from "@/components/chat/pane-session-actions"
 import { consoleCommand, consoleHost, consoleSections, consoleTitle, matchesConsoleSearch, terminalSessions, type ConsoleSection, type ConsoleSession } from "./console-info"
 import { consoleLiveLabel, useConsoleLiveMap, type ConsoleLive } from "./console-live"
 
@@ -227,11 +228,12 @@ function HostSection({ section, hosts, focusedTabId, onOpen, onAskDelete }: {
  * where it is already open, through the workspace's session opener: a console tab is a session tab, bare id and
  * all. It changes nothing else: no tab is opened, closed or moved by showing this list. On the phone (`phone`) it is
  * the list view More's Consoles opens (use-phone-consoles.ts): full width, under the safe area, with 44px targets.
- * `onDelete` is the page's delete, which a row's Delete console runs once it is confirmed; absent, no row offers it.
+ * `onDelete` is the page's delete, which a row's Delete console runs once it is confirmed, saying the session is a
+ * console (a pinned or searched one may be on no page the page has loaded); absent, no row offers it.
  */
 export function ConsolesSidebar({ onOpenBeside, onDelete, phone = false }: {
   onOpenBeside?: (sessionId: string) => void
-  onDelete?: (sessionId: string) => void
+  onDelete?: (sessionId: string, options: SessionDeleteOptions) => void
   phone?: boolean
 }) {
   const open = useOpenSession()
@@ -253,7 +255,7 @@ export function ConsolesSidebar({ onOpenBeside, onDelete, phone = false }: {
         {sections.length === 0 ? <p className="px-2 pt-2 text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">{emptyText}</p> : null}
       </div>
       {onDelete ? (
-        <ConsoleDeleteDialog target={deleting} onCancel={() => setDeleting(null)} onConfirm={(sessionId) => { setDeleting(null); onDelete(sessionId) }} />
+        <ConsoleDeleteDialog target={deleting} onCancel={() => setDeleting(null)} onConfirm={(sessionId) => { setDeleting(null); onDelete(sessionId, { console: true }) }} />
       ) : null}
     </aside>
   )

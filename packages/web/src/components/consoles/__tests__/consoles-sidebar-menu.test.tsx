@@ -280,7 +280,8 @@ describe('deleting a console from its row', () => {
     await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Delete' })))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
 
-    expect(onDelete).toHaveBeenCalledExactlyOnceWith('term-b')
+    // It says the session is a console: the page's fallback cannot tell from a row it may never have loaded.
+    expect(onDelete).toHaveBeenCalledExactlyOnceWith('term-b', { console: true })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
