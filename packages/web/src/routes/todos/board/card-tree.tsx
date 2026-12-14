@@ -60,7 +60,7 @@ export const CardTree = memo(function CardTree({
   return (
     <div
       data-testid="board-card-tree"
-      className="mt-2 flex w-full flex-col rounded-[10px] bg-[var(--fill-quaternary)] p-[3px] motion-safe:animate-[treeGrow_200ms_var(--ease-smooth)]"
+      className="relative z-[1] mt-2 flex w-full flex-col rounded-[10px] bg-[var(--fill-quaternary)] p-[3px] motion-safe:animate-[treeGrow_200ms_var(--ease-smooth)]"
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
     >
