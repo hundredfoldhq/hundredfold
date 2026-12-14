@@ -22,7 +22,7 @@ describe('closing a lone chat from its own title bar in the desktop shell', () =
   })
   afterEach(() => removeBridge())
 
-  it('closes the only tab and lands on the bare route with a composer', async () => {
+  it('closes the only tab and lands on the empty workspace on the bare route', async () => {
     localStorage.setItem(WORKING_SET_STORAGE_KEY, JSON.stringify({ version: 1, sessionIds: ['a'], focusedId: 'a', focusHistory: ['a'] }))
     renderRoute()
     await waitFor(() => expect(sessionPanes()).toHaveLength(1))
@@ -32,7 +32,8 @@ describe('closing a lone chat from its own title bar in the desktop shell', () =
 
     await waitFor(() => expect(sessionPanes()).toHaveLength(0))
     expect(screen.getByTestId('route-location').textContent).toBe('/')
-    expect(document.querySelector('[data-chat-pane-session="new"]')).not.toBeNull()
+    await waitFor(() => expect(document.querySelector('[data-empty-workspace]')).not.toBeNull())
+    expect(document.querySelector('[data-chat-pane-session="new"]')).toBeNull()
     const layout = JSON.parse(localStorage.getItem(SPLIT_LAYOUT_STORAGE_KEY) ?? '{}') as { root?: unknown }
     expect(layout.root ?? null).toBeNull()
   })
@@ -68,7 +69,7 @@ describe('closing a lone chat from its own title bar in the desktop shell', () =
       expect(paneClose()).not.toBeNull()
     })
 
-    it('offers none once the chat beside it closes and it is all that is left', async () => {
+    it('still closes once the chat beside it closes and it is all that is left, into the empty workspace', async () => {
       seedTabs(['a', 'new:1'])
       renderRoute('/?session=a')
       await waitFor(() => expect(newTabPane()).not.toBeNull())
@@ -77,7 +78,12 @@ describe('closing a lone chat from its own title bar in the desktop shell', () =
 
       await waitFor(() => expect(document.querySelector('[data-pane-tab-id="a"]')).toBeNull())
       expect(newTabPane()).not.toBeNull()
-      expect(paneClose()).toBeNull()
+      const close = paneClose()
+      expect(close).not.toBeNull()
+      fireEvent.click(close!)
+
+      await waitFor(() => expect(document.querySelector('[data-empty-workspace]')).not.toBeNull())
+      expect(newTabPane()).toBeNull()
     })
   })
 })
