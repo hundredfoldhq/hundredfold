@@ -1397,41 +1397,41 @@ body { background: var(--background); }
 /* The board drops the sheet: its columns sit on the canvas as panels of their
    own. The board shown as a chat layout tab marks itself `tab` and keeps the
    sheet it is in. */
-[data-shell="sheet"]:has([data-board-glass=""]:not([hidden])) {
+[data-shell="sheet"]:has([data-board-surface=""]:not([hidden])) {
   --bg: var(--background);
   background: transparent;
   box-shadow: none;
 }
 /* Each column is a well, its cards white panels in it (the Hero board): the
    well is the surface's second step, a card the surface with its shadow. */
-[data-board-glass] [data-board-column],
-[data-board-glass] [data-board-rail] {
+[data-board-surface] [data-board-column],
+[data-board-surface] [data-board-rail] {
   padding: 12px 8px 8px;
   border-radius: var(--radius-lg);
   background: var(--surface-secondary);
 }
-[data-board-glass] [data-board-rail] {
+[data-board-surface] [data-board-rail] {
   padding: 8px 0 12px;
 }
-[data-board-glass] [data-board-rail]:hover {
+[data-board-surface] [data-board-rail]:hover {
   background-color: var(--surface-tertiary);
 }
 /* A desktop column header sticks, so cards scroll under it: it is the well's
    own colour and spans the well's width. */
 @media (min-width: 701px) {
-  [data-board-glass] [data-board-column-head] {
+  [data-board-surface] [data-board-column-head] {
     margin: -12px -8px 0;
     padding: 12px 20px 8px;
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     background: var(--surface-secondary);
   }
 }
-[data-board-glass] [data-board-card],
-[data-board-glass] [data-board-skeleton-card] {
+[data-board-surface] [data-board-card],
+[data-board-surface] [data-board-skeleton-card] {
   background: var(--surface);
   box-shadow: var(--surface-shadow);
 }
-[data-board-glass] [data-board-card]:hover {
+[data-board-surface] [data-board-card]:hover {
   background: var(--surface-hover);
 }
 

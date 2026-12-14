@@ -8,7 +8,7 @@ import type { WorkItemCompactWire, WorkItemListWire, WorkItemStatusWire } from "
 import TodoBoardPage from "../board/board-page"
 import { clearBoardScrollCache } from "../board/board-route"
 
-/* The glass board's hooks: what the stylesheet selects (columns, the Closed column and its
+/* The board's surface hooks: what the stylesheet selects (columns, the Closed column and its
  * cards, headers, the board container) is marked in the DOM, and the stylesheet selects those
  * marks, not a role and a label that any control in a card could match. */
 
@@ -95,20 +95,20 @@ beforeEach(() => {
   listWorkItems.mockImplementation((params: { status?: WorkItemStatusWire }) => Promise.resolve(listResponse(params)))
 })
 
-describe("the glass board's markup", () => {
+describe("the board's surface markup", () => {
   it("marks the board container, each column with its sticky header, and every card", async () => {
     renderBoard()
     await screen.findByTestId("board-card-TSK-3")
 
     const board = screen.getByTestId("todo-board-scroll")
-    expect(board.hasAttribute("data-board-glass")).toBe(true)
+    expect(board.hasAttribute("data-board-surface")).toBe(true)
     const executing = screen.getByTestId("board-column-executing")
     expect(executing.getAttribute("data-board-column")).toBe("executing")
     expect(executing.querySelector("[data-board-column-head]")).toBeTruthy()
     expect(executing.querySelector("[data-board-card]")).toBe(screen.getByTestId("board-card-TSK-3"))
   })
 
-  it("gives the opened Closed column the same marks, so its cards take the card glass", async () => {
+  it("gives the opened Closed column the same marks, so its cards take the card surface", async () => {
     renderBoard("/todos/b/platform?status=all")
     await screen.findByTestId("board-card-TSK-3")
     screen.getByTestId("board-closed-rail").click()
@@ -130,18 +130,18 @@ describe("the glass board's markup", () => {
   })
 })
 
-describe("the glass board's stylesheet", () => {
+describe("the board's surface stylesheet", () => {
   it("styles cards by their mark, never by role and label", () => {
-    expect(IDENTITY).toContain("[data-board-glass] [data-board-card]")
+    expect(IDENTITY).toContain("[data-board-surface] [data-board-card]")
     expect(IDENTITY).not.toMatch(/\[role=["']button["']\]\[aria-label\]/)
   })
 
   it("drops the reading sheet only while the board is shown", () => {
-    expect(IDENTITY).toContain('[data-shell="sheet"]:has([data-board-glass=""]:not([hidden]))')
+    expect(IDENTITY).toContain('[data-shell="sheet"]:has([data-board-surface=""]:not([hidden]))')
   })
 
-  it("blurs nothing on the board: columns, headers and cards are tints", () => {
-    const start = IDENTITY.indexOf('[data-shell="sheet"]:has([data-board-glass=""]')
+  it("blurs nothing on the board: columns, headers and cards are solid surfaces", () => {
+    const start = IDENTITY.indexOf('[data-shell="sheet"]:has([data-board-surface=""]')
     const end = IDENTITY.indexOf(".glass-float, .glass-tint {")
     expect(start).toBeGreaterThan(0)
     expect(end).toBeGreaterThan(start)
