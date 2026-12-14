@@ -169,9 +169,7 @@ describe("the palette's shape", () => {
 
   it("keeps nothing that blurs", () => {
     const code = GLOBALS.replace(/\/\*[\s\S]*?\*\//g, "")
-    expect(code).not.toMatch(/backdrop-filter\s*:\s*(?!none|var\(--glass-blur)/)
-    expect(tokens("light").get("--glass-blur")).toBe("none")
-    expect(tokens("light").get("--glass-live")).toBe("0")
+    expect(code).not.toMatch(/backdrop-filter\s*:\s*(?!none)/)
   })
 
   it("uses Hero's radii, 8 / 12 / 16 / 24px", () => {
@@ -190,27 +188,25 @@ describe("the palette's shape", () => {
   })
 })
 
-/** The components U1a owns (plan.md, Units table). Glass at every other call site is U1b's to rename. */
-const U1A_COMPONENTS = [
-  ...sources(path.join(SRC, "components/ui")).filter((file) => !file.endsWith("image-lightbox.tsx")),
-  ...sources(path.join(SRC, "components/stt")),
-  ...sources(path.join(ROUTES, "auto-dispatch")),
-  path.join(SRC, "components/global-search.tsx"),
-  path.join(SRC, "components/cli-terminal.tsx"),
-  path.join(ROUTES, "cron/page.tsx"),
-  path.join(ROUTES, "todos/todo-filter-sheet.tsx"),
-  path.join(ROUTES, "todos/todo-filter-sheet-lazy.tsx"),
-].filter((file) => file.endsWith(".tsx") && !file.includes("__tests__"))
+/** Where the word may still appear in the app's own code, and why: each line is a comment or a test
+ *  that names what was retired, so a stored value or an old file is recognised and dropped. */
+const GLASS_EXPLAINED: Record<string, RegExp> = {
+  "lib/settings.ts": /Retired with the glass identity/,
+  "routes/providers.tsx": /stale ids from removed themes \(glass\//,
+}
 
-describe("U1a's components", () => {
-  it("draw on HeroUI's surfaces, with no glass class or glass token", () => {
-    const offenders = U1A_COMPONENTS.flatMap((file) =>
-      read(file)
-        .split("\n")
-        .map((line, index) => [index + 1, line] as const)
-        .filter(([, line]) => /\bglass-|--glass-/.test(line))
-        .map(([line]) => `${path.relative(SRC, file)}:${line}`),
-    )
+describe("the glass identity", () => {
+  it("is gone from the app: no glass class, glass token or glass wording outside a line that explains it", () => {
+    const offenders = sources(SRC)
+      .filter((file) => !file.includes("__tests__"))
+      .flatMap((file) => {
+        const explained = GLASS_EXPLAINED[path.relative(SRC, file)]
+        return read(file)
+          .split("\n")
+          .map((line, index) => [index + 1, line] as const)
+          .filter(([, line]) => /glass/i.test(line) && !explained?.test(line))
+          .map(([line]) => `${path.relative(SRC, file)}:${line}`)
+      })
     expect(offenders).toEqual([])
   })
 })

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react"
 /** How wide the strip on the left of the screen is that a back drag may start
  *  in. Measured from the physical edge rather than from `--safe-left`: the
  *  inset moves the *content* in on a notched phone, but the finger still
- *  arrives at the glass. */
+ *  lands on the screen's own edge. */
 export const EDGE_GUTTER_PX = 24
 
 /** The same distance the chat row swipes use. Below it nothing moves, and the
