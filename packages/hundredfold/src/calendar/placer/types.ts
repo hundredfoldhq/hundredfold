@@ -213,8 +213,8 @@ export interface Unplaced {
 }
 
 export interface ConflictWith {
-  kind: "block" | "busy" | "external" | "override"
-  /** Block, busy block or event id; the date for an override. */
+  kind: "todo" | "busy" | "external" | "override"
+  /** The other Todo, busy block or event; the date for an override. */
   id: string
 }
 
@@ -222,7 +222,8 @@ export type AtRiskItem =
   | { kind: "deadline"; todoId: string; state: Exclude<DeadlineState, "on_track">; shortfallMin: number }
   | { kind: "unplaced"; todoId: string; min: number; why: UnplacedWhy }
   | { kind: "needs_estimate"; todoId: string }
-  | { kind: "conflict"; todoId: string; blockId: string; with: ConflictWith }
+  /** `blockId` is null for a fixed block this result adds. */
+  | { kind: "conflict"; todoId: string; blockId: string | null; with: ConflictWith }
 
 export type LoadLevel = "ok" | "near" | "over"
 

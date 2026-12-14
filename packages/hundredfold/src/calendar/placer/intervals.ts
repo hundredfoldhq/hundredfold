@@ -32,6 +32,20 @@ function firstAfter(spans: readonly Span[], min: number): number {
   return low
 }
 
+/** Adds a span to a merged list in place, joining what it touches. */
+export function insert(spans: Span[], span: Span): void {
+  if (span.end <= span.start) return
+  const from = firstAfter(spans, span.start - 1)
+  let to = from
+  let { start, end } = span
+  while (to < spans.length && spans[to].start <= end) {
+    start = Math.min(start, spans[to].start)
+    end = Math.max(end, spans[to].end)
+    to++
+  }
+  spans.splice(from, to - from, { start, end })
+}
+
 /** The parts of `span` inside merged `spans`. */
 export function within(spans: readonly Span[], span: Span): Span[] {
   const found: Span[] = []
