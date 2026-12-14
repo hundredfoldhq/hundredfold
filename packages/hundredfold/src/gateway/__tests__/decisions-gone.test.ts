@@ -32,7 +32,6 @@ describe("a chat decision whose asker is gone", () => {
   it.each([
     ["deleted", (id: string) => h.registry.deleteSession(id)],
     ["archived", (id: string) => h.registry.archiveSession(id)],
-    ["in error", (id: string) => h.registry.updateSession(id, { status: "error" })],
   ])("is refused 410 and stays open when the asker is %s", async (_name, end) => {
     const asker = h.employeeSession("alpha");
     const id = (await h.ask(asker.id)).body.decision.id as string;
@@ -51,10 +50,10 @@ describe("a chat decision whose asker is gone", () => {
     expect(await h.answer(id, { option: 1 })).toMatchObject(GONE);
   });
 
-  it("is delivered when the operator merely stopped the asker: a deliberate answer resumes it", async () => {
+  it.each(["interrupted", "error"] as const)("is delivered when the asker is merely %s: a deliberate answer resumes it", async (status) => {
     const asker = h.employeeSession("alpha");
     const id = (await h.ask(asker.id)).body.decision.id as string;
-    h.registry.updateSession(asker.id, { status: "interrupted" });
+    h.registry.updateSession(asker.id, { status });
     expect((await h.answer(id, { option: 1 })).status).toBe(200);
     expect(h.deliveries(id)).toHaveLength(1);
   });

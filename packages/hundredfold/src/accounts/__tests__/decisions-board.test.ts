@@ -68,7 +68,7 @@ describe("who may answer a Todo decision", () => {
     expect(answered.status).toBe(200);
     // A member reads their own name and never a user id; the operator reads the id too.
     expect(answered.body.decision.answer.by).toEqual({ name: "Olive Owner" });
-    expect(answered.body.decision.asker.sessionId).toBe("");
+    expect(Object.keys(answered.body.decision.asker)).toEqual(["employee"]);
     expect((await h.operator("GET", `/api/decisions/${id}`)).body.decision.answer.by).toEqual({ userId: owner.userId, name: "Olive Owner" });
     expect(store.getWorkItem(item.id)!.status).toBe("executing");
     const event = store.listWorkItemEvents(item.id).filter((e) => e.toStatus === "executing").at(-1)!;
@@ -80,13 +80,19 @@ describe("who may answer a Todo decision", () => {
     const id = (await ask(session.id, { workItemId: item.id })).body.decision.id as string;
     const detailOf = async (m: Member) => (await h.as(m, "GET", `/api/member/todos/${item.id}`)).body;
     const asOwner = await detailOf(owner);
-    expect(asOwner.openDecision).toEqual({ id, question: "How should the export roll out?", state: "open", viewer: { canAnswer: true } });
+    // The full wire of the open decision, as the owner reads it: options and all, the asker's session key absent.
+    expect(asOwner.openDecision).toMatchObject({ id, question: "How should the export roll out?", state: "open", viewer: { canAnswer: true }, target: { kind: "todo", workItemId: item.id } });
+    expect(asOwner.openDecision.options.length).toBeGreaterThanOrEqual(2);
+    expect(Object.keys(asOwner.openDecision.asker)).toEqual(["employee"]);
+    expect(JSON.stringify(asOwner)).not.toContain(session.id);
     for (const m of [collab, viewer]) {
       const detail = await detailOf(m);
       expect(detail.openDecision.viewer).toEqual({ canAnswer: false, reason: "Only the operator and owners of this board can answer" });
       const comment = detail.comments.comments.find((c: any) => c.decision);
       expect(comment.decision.id).toBe(id);
       expect(comment.decision.viewer.canAnswer).toBe(false);
+      expect(detail.openDecision.options).toEqual(comment.decision.options);
+      expect(Object.keys(comment.decision.asker)).toEqual(["employee"]);
       // No raw id reaches a member: not the asker's session, not the comment's session.
       expect(JSON.stringify(detail)).not.toContain(session.id);
     }

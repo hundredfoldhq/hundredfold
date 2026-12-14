@@ -60,7 +60,8 @@ export interface DecisionViewer {
 export type DecisionWire = {
   id: string;
   target: { kind: "chat"; sessionId: string } | { kind: "todo"; workItemId: string; commentId: string };
-  asker: { sessionId: string; employee: string | null };
+  /** `sessionId` is the operator's to see: a member read omits the key. */
+  asker: { sessionId?: string; employee: string | null };
   question: string;
   options: Array<{ n: number; label: string; detail?: string }>;
   recommended: number | null;
@@ -80,14 +81,6 @@ export type DecisionWire = {
   createdAt: string;
   viewer: DecisionViewer;
 };
-
-/** What a Todo payload carries while a decision is open on it. */
-export interface OpenDecisionRef {
-  id: string;
-  question: string;
-  state: "open";
-  viewer: DecisionViewer;
-}
 
 export const DECISION_ID_PATTERN = /^dec_[0-9a-f]{12}$/;
 

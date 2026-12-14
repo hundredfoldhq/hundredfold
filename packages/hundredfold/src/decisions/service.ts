@@ -235,7 +235,7 @@ export type DecisionAnswerCaller = { kind: "operator" } | { kind: "member"; user
 
 /** Whether the asker can no longer be told: deleted, archived, in error or detached. A session the operator only stopped is not gone. */
 function askerIsGone(row: DecisionRow, asker: Session | undefined): boolean {
-  if (!asker || asker.archivedAt || asker.status === "error" || asker.sessionKey?.startsWith("archived:") || isTerminalSession(asker)) return true;
+  if (!asker || asker.archivedAt || asker.sessionKey?.startsWith("archived:") || isTerminalSession(asker)) return true;
   // A chat has no Todo to be detached from, so any detachment the operator made of this session cuts it off; on a Todo it is that Todo's (or an ancestor's).
   return row.workItemId ? isDetachedFromTodoOrAncestor(asker.id, row.workItemId) : openTodoDetachmentOfSession(asker.id) !== undefined;
 }

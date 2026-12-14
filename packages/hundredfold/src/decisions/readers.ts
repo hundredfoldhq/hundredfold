@@ -1,7 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { decisionsOfComments, decisionsTableExists, openDecisionOfTodo } from "./store.js";
-import type { DecisionReader, DecisionWire, OpenDecisionRef } from "./types.js";
-import { openRefOf, toWire } from "./wire.js";
+import type { DecisionReader, DecisionWire } from "./types.js";
+import { openWireOf, toWire } from "./wire.js";
 
 /**
  * How other payloads carry a decision: a Todo comment that is a decision gains `decision`, and a Todo with one open
@@ -19,8 +19,8 @@ export function withComments<T extends { id: string }>(db: DatabaseType, comment
   });
 }
 
-export function openDecisionOf(db: DatabaseType, workItemId: string, reader: DecisionReader): OpenDecisionRef | undefined {
+export function openDecisionOf(db: DatabaseType, workItemId: string, reader: DecisionReader): DecisionWire | undefined {
   if (!decisionsTableExists(db)) return undefined;
   const row = openDecisionOfTodo(db, workItemId);
-  return row ? openRefOf(db, row, reader) : undefined;
+  return row ? openWireOf(db, row, reader) : undefined;
 }

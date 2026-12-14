@@ -29,7 +29,7 @@ describe("asking a decision on a Todo", () => {
 
     const detail = (await h.call("GET", `/api/work-items/${item.id}`, {})).body;
     expect(detail.blockReason).toMatchObject({ text: "How should the streaming export roll out?", source: "comment", commentId: decision.target.commentId });
-    expect(detail.openDecision).toMatchObject({ id: decision.id, state: "open", viewer: { canAnswer: true } });
+    expect(detail.openDecision).toMatchObject({ id: decision.id, state: "open", viewer: { canAnswer: true }, options: decision.options, asker: decision.asker, target: decision.target });
     expect(detail.attentionLane).toBe("operator");
     expect(detail.unblockHint).toMatchObject({ who: "@operator" });
     const event = detail.events.filter((e: any) => e.toStatus === "blocked").at(-1);

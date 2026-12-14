@@ -36,9 +36,10 @@ export function cardEnvelope(op: "put" | "patch", wire: DecisionWire, version: n
 
 /** Put or patch the card in the asker's chat, and tell open clients. Best effort: the decision is already durable. */
 export function writeCard(op: "put" | "patch", wire: DecisionWire, version: number): void {
-  const sessionId = wire.asker.sessionId;
+  // Only the operator's wire reaches here (the card is the operator's surface), so the key is there.
+  const sessionId = wire.asker.sessionId ?? "";
   try {
-    if (!getSession(sessionId)) return;
+    if (!sessionId || !getSession(sessionId)) return;
     const envelope = cardEnvelope(op, wire, version);
     const fallback = decisionBlockFallback(envelope.block.payload);
     applyBlockEnvelope(sessionId, envelope, fallback);

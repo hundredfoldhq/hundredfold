@@ -3,7 +3,7 @@ import { memberDisplayName, memberIdOf } from "../work-items/member-identity.js"
 import type { TextView } from "./text.js";
 import {
   CHAT_ONLY_OPERATOR_REASON, TODO_OWNERS_ONLY_REASON,
-  type DecisionReader, type DecisionRow, type DecisionViewer, type DecisionWire, type OpenDecisionRef,
+  type DecisionReader, type DecisionRow, type DecisionViewer, type DecisionWire,
 } from "./types.js";
 
 /**
@@ -75,7 +75,7 @@ export function toWire(db: DatabaseType, source: DecisionRow, reader: DecisionRe
   return {
     id: row.id,
     target: targetWire(row),
-    asker: { sessionId: reader.kind === "operator" ? row.askerSessionId : "", employee: row.askerEmployee },
+    asker: reader.kind === "operator" ? { sessionId: row.askerSessionId, employee: row.askerEmployee } : { employee: row.askerEmployee },
     question: row.question,
     options: row.options.map((option) => ({ n: option.n, label: option.label, ...(option.detail ? { detail: option.detail } : {}) })),
     recommended: row.recommended,
@@ -89,8 +89,8 @@ export function toWire(db: DatabaseType, source: DecisionRow, reader: DecisionRe
   };
 }
 
-/** The decision ref a Todo payload carries while one is open on it. */
-export function openRefOf(db: DatabaseType, row: DecisionRow, reader: DecisionReader): OpenDecisionRef | undefined {
+/** The decision a Todo payload carries while one is open on it: the same wire the decision's own routes return, for this reader. */
+export function openWireOf(db: DatabaseType, row: DecisionRow, reader: DecisionReader): DecisionWire | undefined {
   if (row.state !== "open" || orphanedOpenTodoDecision(db, row)) return undefined;
-  return { id: row.id, question: row.question, state: "open", viewer: viewerOf(row, reader) };
+  return toWire(db, row, reader);
 }
