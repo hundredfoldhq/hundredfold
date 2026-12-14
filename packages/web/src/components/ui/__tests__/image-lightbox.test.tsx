@@ -131,12 +131,13 @@ describe("ImageLightbox gestures", () => {
   it("settles on 2x, not part way, when a third tap follows a double tap closely", async () => {
     render(<LightboxHarness />)
     const image = await previewImage()
-    for (let tap = 0; tap < 3; tap += 1) {
+    // The third tap lands just after the double tap's zoom has started (it starts a moment after the second tap).
+    for (const gap of [40, 110, 0]) {
       fireEvent.pointerDown(stage(), { pointerId: 1, clientX: 60, clientY: 60 })
       // A press also reaches the library as a mouse event, which stops any zoom animation it has running.
       fireEvent.mouseDown(stage(), { clientX: 60, clientY: 60 })
       fireEvent.pointerUp(stage(), { pointerId: 1, clientX: 60, clientY: 60 })
-      await pause(40)
+      await pause(gap)
     }
     await pause(300)
     expect(image.dataset.zoom).toBe("2")
