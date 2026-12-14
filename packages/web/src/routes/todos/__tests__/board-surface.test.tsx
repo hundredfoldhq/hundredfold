@@ -130,10 +130,37 @@ describe("the board's surface markup", () => {
   })
 })
 
+/** What the stylesheet declares for `selector`, across every rule that lists it. */
+function declarations(selector: string): Record<string, string> {
+  const found: Record<string, string> = {}
+  for (const [, selectors, body] of IDENTITY.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!selectors.split(",").some((listed) => listed.trim() === selector)) continue
+    for (const declaration of body.split(";")) {
+      const colon = declaration.indexOf(":")
+      if (colon > 0) found[declaration.slice(0, colon).trim()] = declaration.slice(colon + 1).trim()
+    }
+  }
+  return found
+}
+
 describe("the board's surface stylesheet", () => {
   it("styles cards by their mark, never by role and label", () => {
     expect(IDENTITY).toContain("[data-board-surface] [data-board-card]")
     expect(IDENTITY).not.toMatch(/\[role=["']button["']\]\[aria-label\]/)
+  })
+
+  it("rounds a stuck column header by painting both layers behind its corners itself", () => {
+    // A radius alone does not show once the header sticks: the well's straight sides are then behind it, in its colour.
+    const head = "[data-board-surface] [data-board-column-head]"
+    const behind = declarations(`${head}::before`)
+    const over = declarations(`${head}::after`)
+    // Both layers cover the header and sit under its label.
+    for (const layer of [behind, over]) {
+      expect(layer).toMatchObject({ content: '""', position: "absolute", inset: "0", "z-index": "-1" })
+    }
+    expect(behind.background).toBe("var(--bg)")
+    expect(behind["border-radius"]).toBeUndefined()
+    expect(over).toMatchObject({ background: "var(--surface-secondary)", "border-radius": "inherit" })
   })
 
   it("drops the reading sheet only while the board is shown", () => {
