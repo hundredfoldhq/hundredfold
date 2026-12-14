@@ -1,9 +1,11 @@
 import { act, render } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GatewayEventListener } from '@hundredfold/gateway-events'
 import { usePhoneStrip } from '../use-mobile-session-tabs'
 import { resetTabUnreadForTests } from '../layout/tab-unread'
 import { stripLayout } from './phone-strip-support'
+import { phoneStripIds } from '../phone-strip'
 
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
@@ -61,5 +63,21 @@ describe('the phone tab strip\'s chat states', () => {
 
     rerender(<Strip frontId="d" />)
     expect(tab('d').querySelector('[data-tab-state="unread"]')).toBeNull()
+  })
+
+  it('keeps the phone\'s own order and draws no Todo group: a Todo\'s tab is no group head there', () => {
+    const view = `view:${new URLSearchParams({ url: '/api/files/report.png', name: 'report.png' })}`
+    const layout = { ...stripLayout(['a', 'todo:ABC-1', 'b', view], 'a'), tabState: { [view]: { openedFrom: 'ABC-1' } } }
+    function Grouped() {
+      return <div>{usePhoneStrip({ enabled: true, layout, frontId: 'a', sessions, subscribe, onSelect: noop, onClose: noop, dropChat: noop })}</div>
+    }
+    const { container } = render(<QueryClientProvider client={new QueryClient()}><Grouped /></QueryClientProvider>)
+
+    const drawn = [...container.querySelectorAll('[data-mobile-session-tab]')].map((tab) => tab.getAttribute('data-mobile-session-tab'))
+    expect(drawn).toEqual(phoneStripIds(layout))
+    expect(drawn).toEqual(['a', 'todo:ABC-1', 'b', view])
+    const todoTitle = container.querySelector('[data-mobile-session-tab="todo:ABC-1"] [data-pane-tab-title]')!
+    expect(todoTitle.className).not.toContain('font-semibold')
+    expect(container.querySelector('[data-tab-group]')).toBeNull()
   })
 })

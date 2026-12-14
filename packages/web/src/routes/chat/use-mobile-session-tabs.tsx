@@ -47,7 +47,9 @@ function stripItems(layout: SplitLayout, ids: readonly string[], lookup: (id: st
     if (!item) return []
     // A page's name carries the section its state names (registry), as its address does.
     const title = item.kind === 'app' ? tabTitle(id, layout.tabState[id]) : item.title
-    return [{ ...item, title }]
+    // The phone keeps its own order, pinned first then reading order (plan D12), so a Todo's tabs are not one run:
+    // it draws no group, and the Todo's tab no group head.
+    return [{ ...item, title, group: undefined, groupHead: false }]
   })
 }
 
