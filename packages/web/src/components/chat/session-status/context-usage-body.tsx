@@ -60,11 +60,6 @@ function useNow(active: boolean): number | null {
   return active ? now : null
 }
 
-/**
- * Amber, with an icon and words: the next message will compact the session before it runs, because its prompt
- * cache has gone cold (the gateway's cold trigger, see `coldIdleMs`). Not shown while a turn runs: the idle clock
- * moves when the turn ends, and the answer in hand is from before it.
- */
 /** True from a turn's start until an answer shows the idle clock moved: the answer in hand predates the turn. */
 function useClockPending(clock: string | null, turnRan: boolean): boolean {
   const before = useRef<string | null | undefined>(undefined)
@@ -73,6 +68,11 @@ function useClockPending(clock: string | null, turnRan: boolean): boolean {
   return before.current !== undefined
 }
 
+/**
+ * Amber, with an icon and words: the next message will compact the session before it runs, because its prompt
+ * cache has gone cold (the gateway's cold trigger, see `coldIdleMs`). Not shown while a turn runs: the idle clock
+ * moves when the turn ends, and the answer in hand is from before it.
+ */
 function IdleNotice({ data, busy, turnRan }: { data: ContextUsageWire; busy: boolean; turnRan: boolean }) {
   // The pane's turn flag clears before the refetch it triggers lands; a turn moves the clock, so wait for that.
   const stale = useClockPending(data.autoCompact.lastActivityAt, turnRan) || busy
