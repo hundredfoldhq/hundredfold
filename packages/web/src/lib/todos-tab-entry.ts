@@ -3,7 +3,7 @@
  * link to it is a link to that route carrying a one-shot intent: the page opens (or focuses) the
  * tab, then drops the parameter, so a reload or a copied address never replays it.
  *
- * A Todo's sub-board as a pinned tab is asked for the same way: `/?open=todo-board:<id>`, and a gateway file (an
+ * A Todo's sub-board as a tab is asked for the same way: `/?open=todo-board:<id>`, and a gateway file (an
  * attachment) as a view tab with `/?open=view&src=<address>&name=<name>`.
  */
 
@@ -18,12 +18,12 @@ export const TODOS_TAB_HREF = `/?${OPEN_PARAM}=${OPEN_TODOS}`
 
 const OPEN_TODO_BOARD_PREFIX = 'todo-board:'
 
-/** The chat route, asking for a Todo's sub-board as a pinned tab. */
+/** The chat route, asking for a Todo's sub-board as a tab. */
 export function todoBoardTabHref(todoId: string): string {
   return `/?${OPEN_PARAM}=${OPEN_TODO_BOARD_PREFIX}${todoId}`
 }
 
-/** The Todo whose sub-board the query string asks to pin as a tab, if it asks for one and names a valid Todo id. */
+/** The Todo whose sub-board the query string asks to open as a tab, if it asks for one and names a valid Todo id. */
 export function todoBoardOpenIntent(search: string): string | null {
   const value = new URLSearchParams(search).get(OPEN_PARAM)
   if (!value?.startsWith(OPEN_TODO_BOARD_PREFIX)) return null

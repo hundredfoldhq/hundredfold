@@ -168,7 +168,7 @@ export function sessionListFailed(query: { isError: boolean; data?: unknown }): 
 }
 
 /**
- * The `?open=todo-board:<id>` link (lib/todos-tab-entry.ts): an intent to pin that Todo's sub-board as a tab, consumed
+ * The `?open=todo-board:<id>` link (lib/todos-tab-entry.ts): an intent to open that Todo's sub-board as a tab, consumed
  * the same way, at every width: `open` says whether it moved the route itself (to the chat the tab opened beside), which
  * leaves the address as it set it. A link naming no valid Todo opens nothing and is dropped from the address all the same, and so is one the layout can
  * never take because the session list it hydrates from failed (`failed`): nothing is left to wait for, and the link must
@@ -195,8 +195,8 @@ export function useTodoBoardOpenIntent({ open, ready, failed = false }: { open: 
 }
 
 /**
- * A Todo's sub-board pinned as a tab: the page's opener for the board pop-up's "Pin as tab", and the `?open=` link that asks
- * for the same. A phone pins it as every width does: it is a tab of its strip.
+ * A Todo's sub-board opened as a tab, unpinned so it joins its Todo's run (plan D14): the page's opener for "View as
+ * board", and the `?open=` link that asks for the same. A phone opens it as every width does: it is a tab of its strip.
  */
 export function useTodoBoardTabPinner(pinTodoBoard: (todoId: string) => boolean, { hydrated, failed = false }: { hydrated: boolean; failed?: boolean }): PinTodoBoardTab {
   useTodoBoardOpenIntent({ open: pinTodoBoard, ready: hydrated, failed })

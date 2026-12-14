@@ -70,9 +70,14 @@ async function audit(page, label) {
   try {
     const { violations, incomplete } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
     const summary = (list) => list.map((rule) => ({ id: rule.id, impact: rule.impact, nodes: rule.nodes.length, targets: rule.nodes.slice(0, 3).map((node) => node.target.join(' ')) }))
-    axeReport.push({ label, violations: summary(violations), incomplete: summary(incomplete) })
+    // The document itself never scrolls (the Hero contract): regions scroll inside themselves.
+    const scroll = await page.evaluate(() => {
+      const root = document.scrollingElement ?? document.documentElement
+      return [root.scrollWidth > root.clientWidth ? 'HSCROLL' : null, root.scrollHeight > root.clientHeight ? 'VSCROLL' : null].filter(Boolean)
+    })
+    axeReport.push({ label, violations: summary(violations), incomplete: summary(incomplete), scroll })
     const found = violations.map((rule) => `${rule.id} x${rule.nodes.length}`).join(', ')
-    console.log(`  axe ${label}: ${violations.length} violation${violations.length === 1 ? '' : 's'}${found ? ` (${found})` : ''}, ${incomplete.length} to review`)
+    console.log(`  axe ${label}: ${violations.length} violation${violations.length === 1 ? '' : 's'}${found ? ` (${found})` : ''}, ${incomplete.length} to review${scroll.length ? `, document scrolls (${scroll.join(', ')})` : ''}`)
   } catch (err) {
     console.log(`  axe ${label}: audit failed: ${String(err.message).split('\n')[0]}`)
   }

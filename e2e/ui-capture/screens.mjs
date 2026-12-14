@@ -9,6 +9,7 @@ import { PAGE_SCREENS } from './screens-pages.mjs'
 import { CHAT_SCREENS } from './screens-chat.mjs'
 import { TODOS_TAB_SCREENS } from './screens-todos-tab.mjs'
 import { SHELL_SCREENS } from './screens-shell.mjs'
+import { TODOS_SCREENS } from './screens-todos.mjs'
 
 export const SCREENS = [
   {
@@ -292,6 +293,7 @@ export const SCREENS = [
   ...CHAT_SCREENS,
   ...TODOS_TAB_SCREENS,
   ...SHELL_SCREENS,
+  ...TODOS_SCREENS,
 ]
 
 /** @type {Array<'light' | 'dark'>} */

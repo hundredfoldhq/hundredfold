@@ -788,7 +788,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
             onKeyDown={cardMenu.onKeyDown}
             hidden={mobile && mobileView !== "board"}
             data-testid="todo-board-scroll"
-            data-board-glass={subtree ? undefined : embedded ? "tab" : ""}
+            data-board-surface={embedded ? "tab" : ""}
             data-scrollable
             className="min-h-0 flex-1 overflow-auto pb-[var(--hundredfold-scaffold-bottom)] max-[700px]:snap-x max-[700px]:snap-mandatory max-[700px]:scroll-px-4 lg:pb-10"
           >
@@ -799,7 +799,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
             ) : filteredEmpty ? (
               <FilteredEmptyCard count={filterCount} onClear={clearAllFilters} />
             ) : (
-            <div className={`flex min-h-full items-start gap-3 px-10 pb-8 pt-5 max-[700px]:w-max max-[700px]:px-4 max-[700px]:pt-3 ${embedded ? TAB_COLUMNS : ""}`}>
+            <div className={`flex min-h-full items-stretch gap-3 px-10 pb-8 pt-5 max-[700px]:w-max max-[700px]:items-start max-[700px]:px-4 max-[700px]:pt-3 ${embedded ? TAB_COLUMNS : ""}`}>
               {visibleStatuses.map((status) => columnFor(status))}
               {CLOSED_STATUSES.some(listStatusInScope) && (closedOpen ? (
                 <section
@@ -867,7 +867,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
         <div
           role="status"
           data-testid="board-callout"
-          className={`${embedded ? "absolute" : "fixed"} bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-[var(--radius-lg)] glass-overlay px-4 py-2.5 text-[length:var(--text-footnote)] text-[var(--text-primary)]`}
+          className={`${embedded ? "absolute" : "fixed"} bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-[var(--radius-lg)] bg-overlay px-4 py-2.5 shadow-overlay text-[length:var(--text-footnote)] text-[var(--text-primary)]`}
         >
           {callout}
         </div>

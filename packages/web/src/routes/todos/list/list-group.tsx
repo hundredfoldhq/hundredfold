@@ -27,10 +27,10 @@ export function TodoListGroupHeader({
   archiveDone?: ArchiveDoneScope
 }) {
   const headerGlyph = group.key === "recovering"
-    ? <StatusCircle status="blocked" size={16} />
+    ? <StatusCircle status="blocked" size={16} decorative />
     : group.key === "closed"
-      ? <StatusCircle status="done" size={16} />
-      : <StatusCircle status={group.statuses[0] as WorkItemStatusWire} size={16} />
+      ? <StatusCircle status="done" size={16} decorative />
+      : <StatusCircle status={group.statuses[0] as WorkItemStatusWire} size={16} decorative />
 
   return (
     <div className="flex min-h-[34px] items-center gap-2 rounded-[var(--radius-sm)] bg-[var(--fill-quaternary)] px-2.5">

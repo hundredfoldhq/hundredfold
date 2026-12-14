@@ -489,7 +489,7 @@ function ChatPage() {
   const openViewFromIntent = useCallback((file: GatewayFileRef) => workingSet.openView(selectedIdRef.current, file), [workingSet])
   // Held while a bare `/` is still settling on its chat: the tab opens beside a chat, and none is on screen until then.
   useViewOpenIntent(openViewFromIntent, workingSet.hydrated && !awaitingOpen, sessionListFailed(sessionsQuery))
-  // A sub-board pinned as a tab: the route follows to the chat of the pane that takes it, as it does for the Todos tab, or the page draws its composer over the tab.
+  // A sub-board opened as a tab: the route follows to the chat of the pane that takes it, as it does for the Todos tab, or the page draws its composer over the tab.
   const pinTodoBoardTab = useCallback((todoId: string): boolean => {
     const chat = routeChatForTodoBoardOpen(workingSet.split.layout, todoId)
     workingSet.pinTodoBoard(todoId)
