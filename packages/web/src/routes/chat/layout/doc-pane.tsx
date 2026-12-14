@@ -10,6 +10,7 @@ import { viewTabTitle } from './view-tab'
 import { PaneKindTabLabel } from './pane-kind-tab-label'
 import { PaneTitleTabButton, useTabPointMenu } from './pane-tab-controls'
 import { TODOS_TAB_TITLE, type DocTabRef } from './tab-kind'
+import { tabTitle } from '@/components/shell/tabs/registry'
 
 /**
  * A pane that holds only documents: a file, a Todo or a sub-agent's conversation dragged out of a chat's strip to its own side of
@@ -34,6 +35,7 @@ function docTitle(doc: DocTabRef): string {
   if (doc.kind === 'file') return fileTabTitle(doc.file.path)
   if (doc.kind === 'todos') return TODOS_TAB_TITLE
   if (doc.kind === 'view') return viewTabTitle(doc.view)
+  if (doc.kind === 'app') return tabTitle(doc.tabId, undefined)
   return doc.kind === 'todo' || doc.kind === 'todo-board' ? doc.todoId : subagentTabTitle(doc.subagent)
 }
 

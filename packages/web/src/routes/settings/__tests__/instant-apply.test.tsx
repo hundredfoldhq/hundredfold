@@ -40,8 +40,14 @@ function served(config: Record<string, unknown>) {
 }
 
 async function renderSettings() {
-  render(<MemoryRouter><SettingsPage /></MemoryRouter>)
+  render(<MemoryRouter initialEntries={['/settings/sessions']}><SettingsPage /></MemoryRouter>)
   return screen.findByRole('switch', INTERRUPT)
+}
+
+/** Settings on the Gateway section, whose host field is typed into. */
+async function renderGatewaySettings() {
+  render(<MemoryRouter initialEntries={['/settings/gateway']}><SettingsPage /></MemoryRouter>)
+  return screen.findByPlaceholderText('127.0.0.1')
 }
 
 /** Long enough that a second write, if the page had one queued, would have gone. */
@@ -97,8 +103,7 @@ describe('one edit, one write', () => {
   })
 
   it('writes ten keystrokes once, not once each', async () => {
-    await renderSettings()
-    const host = screen.getByPlaceholderText('127.0.0.1')
+    const host = await renderGatewaySettings()
 
     const typed = '10.0.0.42'
     for (let i = 1; i <= typed.length; i++) {

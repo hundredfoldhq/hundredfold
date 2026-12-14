@@ -214,14 +214,20 @@ const appKind: TabKindDef<AppTabRef, Record<string, unknown>> = {
   parse: parseAppTabId,
   idOf: appTabId,
   singleton: true,
+  // A page's query (a list's filters, a selected row) is its tab's too: kept as `search`, so a tab in the
+  // background shows what it showed when it was last in front, and its URL comes back whole.
   matchPath: (location) => {
     for (const page of APP_PAGES) {
       const match = page.matchPath(location.pathname)
-      if (match) return { ref: { page: page.id }, state: match.state }
+      if (match) return { ref: { page: page.id }, state: location.search ? { ...match.state, search: location.search } : match.state }
     }
     return null
   },
-  toPath: (ref, state) => appPage(ref)?.toPath(state) ?? null,
+  toPath: (ref, state) => {
+    const path = appPage(ref)?.toPath(state) ?? null
+    const search = typeof state?.search === 'string' && state.search.startsWith('?') ? state.search : ''
+    return path === null ? null : `${path}${search}`
+  },
   title: (ref) => appPage(ref)?.title ?? 'Page',
   icon: (ref) => appPage(ref)?.icon ?? 'plugin',
 }

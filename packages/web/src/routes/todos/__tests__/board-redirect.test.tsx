@@ -71,8 +71,9 @@ describe("/todos route arrangement", () => {
 // and the mobile tab bar visibly flashed out on every chat → todos tap. The
 // board is a tab of the chat route now, so the loader points the tab at the
 // board the address names and sends the page to the chat route to open it.
-describe("the board address loaders", () => {
+describe("the board address loaders, on a phone", () => {
   beforeEach(() => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 390 })
     localStorage.clear()
     clearTodosTabLocationMemory()
   })
@@ -127,5 +128,34 @@ describe("the board address loaders", () => {
     const { todosBoardLoader } = await import("../board/todos-index-redirect")
     await todosBoardLoader({ request: new Request("http://x/todos/b/%20"), params: { board: " " }, context: {} } as never)
     expect(seeded()).toMatchObject({ board: "everything" })
+  })
+})
+
+// On a window that lays out tabs the workspace takes /todos itself (plan D6, D7): the loaders only point the
+// tab at the board the address names, and the address becomes the board tab's own.
+describe("the board address loaders, on a tabbed window", () => {
+  beforeEach(() => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 })
+    localStorage.clear()
+    clearTodosTabLocationMemory()
+  })
+
+  const seeded = () => JSON.parse(localStorage.getItem(TODOS_TAB_LOCATION_KEY) ?? "{}") as { board?: string; search?: string }
+
+  it("renders a bare /todos in place, and leaves the tab on the board it was on", async () => {
+    seedTodosTabLocation({ kind: "department", slug: "platform" } satisfies BoardId, "q=old")
+    const { todosIndexLoader } = await import("../board/todos-index-redirect")
+    expect(await todosIndexLoader({ request: new Request("http://x/todos"), params: {}, context: {} } as never)).toBeNull()
+    expect(seeded()).toMatchObject({ board: "platform", search: "q=old" })
+  })
+
+  it("seeds the tab from a board address or a filtered /todos, and lands on /todos", async () => {
+    const { todosBoardLoader, todosIndexLoader } = await import("../board/todos-index-redirect")
+    const board = (await todosBoardLoader({ request: new Request("http://x/todos/b/platform?assignee=scout"), params: { board: "platform" }, context: {} } as never)) as Response
+    expect(board.headers.get("Location")).toBe("/todos")
+    expect(seeded()).toMatchObject({ board: "platform", search: "assignee=scout" })
+    const filtered = (await todosIndexLoader({ request: new Request("http://x/todos?view=needs"), params: {}, context: {} } as never)) as Response
+    expect(filtered.headers.get("Location")).toBe("/todos")
+    expect(seeded()).toMatchObject({ board: "attention" })
   })
 })

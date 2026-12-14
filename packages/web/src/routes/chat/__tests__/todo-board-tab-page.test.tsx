@@ -1,12 +1,19 @@
 import "@/test/preload-menus"
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import { apiMocks, chatTabsMock, gateway, renderRoute, seededChatTabs, sessionIds } from './multi-pane-page-harness'
-import { chatPanes, composerPanes, seedLayout, settled, setViewport, storedGroups } from './todos-tab-page-support'
+import { chatPanes, composerPanes, seedLayout, setViewport, storedGroups } from './todos-tab-page-support'
 
 // The sub-board has its own suites; here it is a stand-in that says it is on screen.
 vi.mock('@/routes/todos/board/sub-board-tab-view', () => ({ default: ({ todoId }: { todoId: string }) => <div data-testid={`sub-board-stub-${todoId}`} /> }))
 
+// The tab's body is a lazy chunk; under a loaded host its first import can outlast a query's own timeout. It is
+// loaded once here, so every wait below is for the page's own effects, not for a module to arrive.
+beforeAll(async () => {
+  await import('@/routes/todos/board/sub-board-tab-view')
+})
+
+const tabsOf = () => storedGroups().map((group) => group.tabs)
 const boardPanes = () => document.querySelectorAll('[data-doc-pane-kind="todo-board"]')
 const route = () => screen.getByTestId('route-location').textContent
 
@@ -29,8 +36,7 @@ describe('the sub-board tab opened by a link, on the chat page', () => {
 
     expect(await screen.findByTestId('sub-board-stub-TSK-1')).toBeTruthy()
     await waitFor(() => expect(route()).toBe('/?session=a'))
-    await settled()
-    expect(storedGroups().map((group) => group.tabs)).toEqual([['todo-board:TSK-1', 'a']])
+    await waitFor(() => expect(tabsOf()).toEqual([['todo-board:TSK-1', 'a']]))
     expect(composerPanes()).toHaveLength(0)
     expect(screen.getByTestId('sub-board-stub-TSK-1')).toBeTruthy()
   })
@@ -41,8 +47,7 @@ describe('the sub-board tab opened by a link, on the chat page', () => {
 
     expect(await screen.findByTestId('sub-board-stub-TSK-1')).toBeTruthy()
     await waitFor(() => expect(route()).toBe('/?session=a'))
-    await settled()
-    expect(storedGroups().map((group) => group.tabs)).toEqual([['a'], ['todo-board:TSK-1', 'todos:']])
+    await waitFor(() => expect(tabsOf()).toEqual([['a'], ['todo-board:TSK-1', 'todos:']]))
     expect(chatPanes()).toEqual(['a'])
     expect(composerPanes()).toHaveLength(0)
   })
@@ -53,7 +58,7 @@ describe('the sub-board tab opened by a link, on the chat page', () => {
 
     expect(await screen.findByTestId('sub-board-stub-TSK-1')).toBeTruthy()
     await waitFor(() => expect(route()).toBe('/?session=a'))
-    await settled()
+    await waitFor(() => expect(tabsOf().flat()).toContain('todo-board:TSK-1'))
     expect(composerPanes()).toHaveLength(0)
   })
 
@@ -62,7 +67,7 @@ describe('the sub-board tab opened by a link, on the chat page', () => {
 
     expect(await screen.findByTestId('sub-board-stub-TSK-1')).toBeTruthy()
     await waitFor(() => expect(route()).toBe('/'))
-    await settled()
+    await waitFor(() => expect(tabsOf()).toEqual([['todo-board:TSK-1']]))
     expect(boardPanes()).toHaveLength(1)
     expect(chatPanes()).toEqual([])
     expect(composerPanes()).toHaveLength(0)
@@ -74,7 +79,8 @@ describe('the sub-board tab opened by a link, on the chat page', () => {
     renderRoute('/?open=todo-board:TSK-1')
 
     expect(await screen.findByTestId('sub-board-stub-TSK-1')).toBeTruthy()
-    await settled()
+    await waitFor(() => expect(route()).not.toContain('open='))
+    await waitFor(() => expect(tabsOf().flat()).toContain('todo-board:TSK-1'))
     expect(chatPanes()).toEqual([])
     expect(composerPanes()).toHaveLength(0)
   })
@@ -84,9 +90,8 @@ describe('the sub-board tab opened by a link, on the chat page', () => {
     renderRoute('/?session=a&open=todo-board:TSK-1')
 
     expect(await screen.findByTestId('sub-board-stub-TSK-1')).toBeTruthy()
-    await settled()
+    await waitFor(() => expect(route()).toBe('/?session=a'))
     expect(composerPanes()).toHaveLength(0)
-    expect(route()).toBe('/?session=a')
   })
 
   it('drops a link that names no valid Todo from the address, as a valid one is dropped, and opens nothing', async () => {
@@ -94,8 +99,7 @@ describe('the sub-board tab opened by a link, on the chat page', () => {
     renderRoute('/?open=todo-board:nope&view=x')
 
     await waitFor(() => expect(route()).not.toContain('open='))
-    await settled()
+    await waitFor(() => expect(tabsOf().flat()).toEqual(['a']))
     expect(boardPanes()).toHaveLength(0)
-    expect(storedGroups().flatMap((group) => group.tabs)).toEqual(['a'])
   })
 })

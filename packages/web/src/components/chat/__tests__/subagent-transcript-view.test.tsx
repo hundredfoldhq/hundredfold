@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -82,6 +82,12 @@ async function openSubagentRow() {
   await user.click(row)
   return user
 }
+
+// The view is a lazy chunk; under a loaded host its first import can outlast a query's own timeout. It is loaded
+// once here, so the waits below are for the view's own fetches, not for a module to arrive.
+beforeAll(async () => {
+  await Promise.all([import('@/components/chat/subagent-transcript-dialog'), import('@/components/chat/subagent-chat-view')])
+})
 
 describe('a background sub-agent row in the waiting-on popup', () => {
   beforeEach(() => {

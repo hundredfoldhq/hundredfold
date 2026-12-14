@@ -2,6 +2,7 @@ import { parseFileTabId, type FileTabRef } from './file-tab'
 import { parseSubagentTabId, type SubagentTabRef } from './subagent-tab'
 import { parseViewTabId, type ViewTabRef } from './view-tab'
 import { tabKindOf, type TabKindName } from '@/components/shell/tabs/registry'
+import { parseAppTabId, type AppTabRef } from '@/components/shell/tabs/app-tabs'
 import { isTodosTabId, parseTodoBoardTabId, parseTodoTabId } from './core-tab-ids'
 
 export * from './core-tab-ids'
@@ -51,7 +52,7 @@ export function paneTabKind(tabId: string): PaneTabKind {
 }
 
 /** What a document tab shows. */
-export type DocTabRef = { kind: 'file'; file: FileTabRef } | { kind: 'todo'; todoId: string } | { kind: 'subagent'; subagent: SubagentTabRef } | { kind: 'view'; view: ViewTabRef } | { kind: 'todos' } | { kind: 'todo-board'; todoId: string }
+export type DocTabRef = { kind: 'file'; file: FileTabRef } | { kind: 'todo'; todoId: string } | { kind: 'subagent'; subagent: SubagentTabRef } | { kind: 'view'; view: ViewTabRef } | { kind: 'todos' } | { kind: 'todo-board'; todoId: string } | { kind: 'app'; tabId: string; app: AppTabRef }
 
 export function parseDocTabId(tabId: string): DocTabRef | null {
   if (isTodosTabId(tabId)) return { kind: 'todos' }
@@ -63,6 +64,8 @@ export function parseDocTabId(tabId: string): DocTabRef | null {
   if (boardOf) return { kind: 'todo-board', todoId: boardOf }
   const view = parseViewTabId(tabId)
   if (view) return { kind: 'view', view }
+  const app = parseAppTabId(tabId)
+  if (app) return { kind: 'app', tabId, app }
   const subagent = parseSubagentTabId(tabId)
   return subagent ? { kind: 'subagent', subagent } : null
 }

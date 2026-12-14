@@ -1,14 +1,13 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { capForViewport } from '../grid-layout'
+import { capForViewport, columnsThatFit } from '../grid-layout'
 import { MIN_PANE_WIDTH } from '../layout/split-geometry'
 import { DEFAULT_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, NAV_RIBBON_WIDTH, SIDEBAR_WIDTH_STORAGE_KEY } from '../sidebar-width'
 import { capWindowWidth, storeSidebarWidth, useSavedSidebarWidth } from '../sidebar-width-store'
 import { useChatGridState } from '../use-chat-grid-state'
 import type { ChatWorkingSet } from '../working-set'
 
-/** Whole columns of the cap's own arithmetic (grid-layout.ts capForViewport), 376px of chrome. */
-const capColumns = (width: number) => Math.max(1, Math.floor((width - 376) / MIN_PANE_WIDTH))
+const capColumns = columnsThatFit
 
 describe('capWindowWidth', () => {
   it('leaves the window alone at or below the default list width', () => {
@@ -31,9 +30,9 @@ describe('capWindowWidth', () => {
     }
   })
 
-  it('fewer panes at 1440 with the list at its maximum than at its default', () => {
-    expect(capForViewport(capWindowWidth(1440, DEFAULT_SIDEBAR_WIDTH), 900)).toBe(6)
-    expect(capForViewport(capWindowWidth(1440, MAX_SIDEBAR_WIDTH), 900)).toBe(4)
+  it('fewer panes at 1920 with the list at its maximum than at its default', () => {
+    expect(capForViewport(capWindowWidth(1920, DEFAULT_SIDEBAR_WIDTH), 1080)).toBe(8)
+    expect(capForViewport(capWindowWidth(1920, MAX_SIDEBAR_WIDTH), 1080)).toBe(6)
   })
 })
 
@@ -45,7 +44,8 @@ describe('the grid follows the saved list width', () => {
 
   beforeEach(() => {
     localStorage.clear()
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+    // Three 360px columns fit at the default list width, two at the widest (plan D11).
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1500 })
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
   })
   afterEach(() => {

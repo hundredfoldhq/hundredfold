@@ -65,6 +65,13 @@ describe('paths and tabs', () => {
     expect(tabPath(tabId, tab?.state)).toBe(path)
   })
 
+  it('keeps an app page\'s query as tab state, so a filtered list comes back as it was', () => {
+    const tab = at('/cron?status=failed&q=nightly')
+    expect(tab).toEqual({ tabId: 'app:cron', state: { search: '?status=failed&q=nightly' } })
+    expect(tabPath('app:cron', tab?.state)).toBe('/cron?status=failed&q=nightly')
+    expect(tabPath('app:cron', { jobId: 'nightly', search: '?tab=runs' })).toBe('/cron/nightly?tab=runs')
+  })
+
   it('opens a gateway file at /view as a view tab', () => {
     const tab = at('/view?src=%2Fapi%2Ffiles%2Fshot-1&name=chart.png')
     expect(tab?.tabId).toBe('view:url=%2Fapi%2Ffiles%2Fshot-1&name=chart.png')

@@ -11,6 +11,7 @@ import {
   type SplitLayout,
 } from './split-layout'
 import { isChatTabId } from './tab-kind'
+import { DEFAULT_TAB_MIN_WIDTH, tabMinWidth } from '@/components/shell/tabs/registry'
 
 /**
  * Where every pane and splitter sits, as one pure function of the layout and the grid's box.
@@ -31,11 +32,17 @@ export interface SplitMetrics {
   gap: number
 }
 
-/** Below these a chat pane stops being usable. The width is the upstream grid's own pane floor
- * (grid-layout.ts MIN_PANE_WIDTH): narrower, the composer's send button is clipped. The height
- * leaves a few transcript lines between the title bar and the composer. */
-export const MIN_PANE_WIDTH = 340
+/** Below these a pane stops being usable. The width is the narrowest any kind of tab is laid out for
+ * (plan D11, the registry's DEFAULT_TAB_MIN_WIDTH); a kind may ask for more (`minWidth`), and a pane is as
+ * wide as the widest of its tabs needs. The height leaves a few transcript lines between the title bar and
+ * the composer. */
+export const MIN_PANE_WIDTH = DEFAULT_TAB_MIN_WIDTH
 export const MIN_PANE_HEIGHT = 240
+
+/** The narrowest a pane holding `tabs` may be drawn: what its widest kind of tab needs. */
+export function paneMinWidth(tabs: readonly string[]): number {
+  return tabs.reduce((widest, tabId) => Math.max(widest, tabMinWidth(tabId)), MIN_PANE_WIDTH)
+}
 
 export interface PaneBox {
   /** The grid key the pane renders under (a session id, the route pane, or a picker). */
@@ -94,7 +101,7 @@ function inset(box: Rect, by: number): Rect {
 }
 
 function minimumExtent(node: LayoutNode, axis: SplitDirection, gap: number): number {
-  if (node.type === 'group') return axis === 'row' ? MIN_PANE_WIDTH : MIN_PANE_HEIGHT
+  if (node.type === 'group') return axis === 'row' ? paneMinWidth(node.tabs) : MIN_PANE_HEIGHT
   const childMinimums = node.children.map((child) => minimumExtent(child, axis, gap))
   return node.direction === axis
     ? childMinimums.reduce((sum, value) => sum + value, 0) + gap * (node.children.length - 1)

@@ -10,6 +10,7 @@ import { useFeatures } from "@/hooks/use-features"
 import { prefetchRoute } from "@/lib/route-prefetch"
 import { PRODUCT_NAME } from "@/lib/brand"
 import { PortalMark } from "@/components/brand-mark"
+import { CHATS_SECTION, useShellSection } from "@/components/shell/shell-section"
 
 // ---------------------------------------------------------------------------
 // Frosted pill primitives (mockup _shared.css `.pill` recipe)
@@ -196,6 +197,8 @@ export function NavRibbon({
   const openTodosTab = useOpenTodosTab()
   const showChatFromLink = useShowChatFromLink()
   const { settings } = useSettings()
+  // In the workspace the rail picks a section (plan D10); a page at its own address has none, and the path decides.
+  const shell = useShellSection()
   useDismissLabelOnEscape()
   const portalName = settings.portalName ?? PRODUCT_NAME
   // The Chat icon is OPEN-ONLY. While already on the chat route ("/") with the
@@ -206,6 +209,12 @@ export function NavRibbon({
   // control never means both open and close.
   const onChatIconClick = (e: ReactMouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    // In the workspace Chats is a section: it shows the chat list and moves no tab and no address.
+    if (shell) {
+      e.preventDefault()
+      shell.pick(CHATS_SECTION)
+      return
+    }
     showChatFromLink(e)
     if (e.defaultPrevented) return
     if (onToggleList && pathname === "/" && !listOpen) {
@@ -280,15 +289,28 @@ export function NavRibbon({
 
         {/* Nav icons — per-icon piano reveal. */}
         {navItems.map((item) => (
-          <RibbonRow
-            key={item.href}
-            Icon={item.icon}
-            label={item.label}
-            href={item.href}
-            to={item.to}
-            isActive={isNavLinkActive(item.href, pathname, surface)}
-            onClick={item.href === "/" ? onChatIconClick : item.href === "/todos" ? (event) => openTodosFromLink(event, openTodosTab) : undefined}
-          />
+          shell ? (
+            // A page opens or focuses its tab where it was left; the section moves with the pick.
+            <RibbonRow
+              key={item.href}
+              Icon={item.icon}
+              label={item.label}
+              href={item.href}
+              to={item.href === CHATS_SECTION ? item.href : shell.addressOf(item.href)}
+              isActive={shell.section === item.href}
+              onClick={item.href === CHATS_SECTION ? onChatIconClick : (event) => { if (!(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) shell.pick(item.href) }}
+            />
+          ) : (
+            <RibbonRow
+              key={item.href}
+              Icon={item.icon}
+              label={item.label}
+              href={item.href}
+              to={item.to}
+              isActive={isNavLinkActive(item.href, pathname, surface)}
+              onClick={item.href === "/" ? onChatIconClick : item.href === "/todos" ? (event) => openTodosFromLink(event, openTodosTab) : undefined}
+            />
+          )
         ))}
       </nav>
     </div>

@@ -1,8 +1,8 @@
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import type React from 'react'
-import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SettingsPage from '../page'
+import { forEachConfigSection, renderSettingsAt } from './settings-sections-support'
 
 /* A `<select>` shows only the option it is on, never what it is for, so its only
  * name is the `ariaLabel` the call site passes. Eight settings selects shipped
@@ -54,40 +54,32 @@ beforeEach(() => {
   apiMocks.getOrg.mockResolvedValue({ employees: [] })
 })
 
-async function renderSettings() {
-  render(
-    <MemoryRouter>
-      <SettingsPage />
-    </MemoryRouter>,
-  )
-  await screen.findByRole('combobox')
-}
-
 describe('Settings selects', () => {
-  it('names every select on the page, and names them apart', async () => {
-    await renderSettings()
-
+  it('names every select in every section, and names them apart', async () => {
     // The `name` option asks for the computed accessible name, the same one axe
     // reads. An omitted `ariaLabel` leaves the select in `selects` but out of
     // `named`, which is the shape of the violation this page recorded nine times.
-    const selects = screen.getAllByRole('combobox')
-    const named = screen.queryAllByRole('combobox', { name: /./ })
-    expect(named).toHaveLength(selects.length)
-
     // Three engines and a cron row all read "Model" or "Connector" on screen, so
     // the names must disagree — otherwise a screen reader cannot say which menu
     // it is on. Any distinct naming passes; only a collision fails.
-    const names = named.map((select) => select.getAttribute('aria-label'))
+    const names: (string | null)[] = []
+    await forEachConfigSection(SettingsPage, () => {
+      const selects = screen.queryAllByRole('combobox')
+      const named = screen.queryAllByRole('combobox', { name: /./ })
+      expect(named).toHaveLength(selects.length)
+      names.push(...named.map((select) => select.getAttribute('aria-label')))
+    })
+    expect(names.length).toBeGreaterThan(3)
     expect(new Set(names).size).toBe(names.length)
   })
 
   it('labels each select with its own row, not an orphan label', async () => {
-    await renderSettings()
+    renderSettingsAt(SettingsPage, 'logging')
 
     // FieldRow's words are a real label for the control it names: the DOM itself
     // reports the association (`labels`), and it survives a call site that
     // forgets an ariaLabel.
-    const level = screen.getByRole('combobox', { name: 'Log level' })
+    const level = await screen.findByRole('combobox', { name: 'Log level' })
     expect((level as HTMLSelectElement).labels?.[0]?.textContent).toBe('Level')
   })
 })

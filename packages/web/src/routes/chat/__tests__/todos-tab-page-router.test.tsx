@@ -1,5 +1,5 @@
 import "@/test/preload-menus"
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { apiMocks, chatTabsMock, gateway, renderDataRoute, seededChatTabs, sessionIds } from './multi-pane-page-harness'
 import { chatPanes, railLink, seedLayout, settled, setViewport, storedGroups, todosPanes } from './todos-tab-page-support'
@@ -117,42 +117,20 @@ describe('the Todos tab on a data router', () => {
   describe('on the desktop', () => {
     beforeEach(() => setViewport(1440, 900))
 
-    it('opens the list\'s newest chat from the nav\'s Chat link when the layout holds no chat', async () => {
+    // The rail picks a section (plan D10): Chats changes only the sidebar, so no chat opens and the address stays.
+    it('shows the chat list from the nav\'s Chat link, opening no chat and leaving the address and the tabs alone', async () => {
       seedLayout([{ tabs: ['todos:'] }])
-      renderDataRoute('/')
+      renderDataRoute('/todos')
       await waitFor(() => expect(todosPanes()).toHaveLength(1))
-      expect(chatPanes()).toEqual([])
+      expect(railLink('Todos').getAttribute('aria-current')).toBe('page')
 
       fireEvent.click(railLink('Chat'))
 
-      await waitFor(() => expect(chatPanes()).toEqual(['a']))
-      expect(routeLocation()).toBe('/?session=a')
-      expect(railLink('Chat').getAttribute('aria-current')).toBe('page')
-    })
-
-    describe('with sessions of every source', () => {
-      const listed = apiMocks.getSessions.getMockImplementation()!
-      afterEach(() => { apiMocks.getSessions.mockImplementation(listed) })
-
-      it('opens the newest chat the list shows, not a connector\'s session or the first row the API returned', async () => {
-        apiMocks.getSessions.mockImplementation(async () => ({
-          sessions: [
-            { id: 'c', title: 'Title c', status: 'idle', source: 'telegram', lastActivity: '2026-01-04T00:00:00Z' },
-            { id: 'a', title: 'Title a', status: 'idle', lastActivity: '2026-01-01T00:00:00Z' },
-            { id: 'b', title: 'Title b', status: 'idle', lastActivity: '2026-01-03T00:00:00Z' },
-          ],
-          counts: {},
-          perGroup: {},
-        }))
-        seedLayout([{ tabs: ['todos:'] }])
-        renderDataRoute('/')
-        await waitFor(() => expect(todosPanes()).toHaveLength(1))
-
-        fireEvent.click(railLink('Chat'))
-
-        await waitFor(() => expect(chatPanes()).toEqual(['b']))
-        expect(routeLocation()).toBe('/?session=b')
-      })
+      await waitFor(() => expect(railLink('Chat').getAttribute('aria-current')).toBe('page'))
+      await settled()
+      expect(chatPanes()).toEqual([])
+      expect(routeLocation()).toBe('/todos')
+      expect(storedGroups().map((group) => group.tabs)).toEqual([['todos:']])
     })
   })
 })

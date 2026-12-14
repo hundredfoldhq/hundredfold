@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { renderHook } from '@testing-library/react'
 import { act } from '@testing-library/react'
 import { fileTabId } from '../file-tab'
@@ -16,7 +16,17 @@ function storeTabbedPane() {
   window.localStorage.setItem(WORKING_SET_STORAGE_KEY, serializeWorkingSet(workingSetFromLayout(layout)))
 }
 
-afterEach(() => window.localStorage.clear())
+// A desktop window that holds four panes at the 360px minimum (plan D11); jsdom's own 1024px holds two.
+const jsdomWindow = { width: window.innerWidth, height: window.innerHeight }
+beforeEach(() => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 })
+  Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 900 })
+})
+afterEach(() => {
+  window.localStorage.clear()
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: jsdomWindow.width })
+  Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: jsdomWindow.height })
+})
 
 describe('a chat deleted while the page was closed', () => {
   it('is what the stored layout holds and the session list does not', () => {

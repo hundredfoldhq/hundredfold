@@ -42,6 +42,7 @@ import { isChatTabId, isNewChatTabId, todoTabId } from './tab-kind'
 import { useTodosTabOpener } from './use-todos-tab-opener'
 import { useTodoBoardTabOpener } from './use-todo-board-tab-opener'
 import { useForgetClosedBoardTabs } from './use-forget-closed-board-tabs'
+import { openRouteTab, withTabState, type RouteTab } from './route-tab'
 import { forgetNewChatDraft } from '@/components/chat/use-chat-draft'
 import { capWindowWidth, savedSidebarWidth } from '../sidebar-width-store'
 import { applySplitDrop, type SplitDropContext } from './split-drop'
@@ -181,11 +182,7 @@ function useLayoutSync(
     setLayout(restored)
   }, [committedId, sessions, setLayout])
 
-  useEffect(() => {
-    if (!hydratedRef.current || !committedId || deadRef.current.has(committedId)) return
-    deadRef.current = NO_IDS
-    setLayout((current) => openInFocusedGroup(current, committedId))
-  }, [committedId, setLayout])
+  const adoptRouteChat = useFollowCommitted(committedId, hydratedRef, deadRef, setLayout)
 
   // The URL selection lands in the layout from an effect, a commit after the grid already
   // shows it (use-chat-grid-state.ts substitutes it synchronously). Rendering from the
@@ -199,7 +196,28 @@ function useLayoutSync(
     persistSplitLayout(window.localStorage, layout)
     persistWorkingSet(window.localStorage, workingSetFromLayout(layout))
   }, [layout])
-  return { shown, state, project, hydrated: hydratedRef.current }
+  return { shown, state, project, hydrated: hydratedRef.current, adoptRouteChat }
+}
+
+/**
+ * The URL's chat, once the layout has loaded, opened where the operator is looking (focused) as it changes. A chat
+ * the page adopted as its own while a page tab is in front (the returned `adoptRouteChat`) is already where it
+ * belongs: focusing it would take focus from the tab the address just opened.
+ */
+function useFollowCommitted(
+  committedId: string | null,
+  hydratedRef: { current: boolean },
+  deadRef: { current: ReadonlySet<string> },
+  setLayout: Dispatch<SetStateAction<SplitLayout>>,
+) {
+  const adoptedRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!hydratedRef.current || !committedId || deadRef.current.has(committedId)) return
+    deadRef.current = NO_IDS
+    if (adoptedRef.current === committedId) { adoptedRef.current = null; return }
+    setLayout((current) => openInFocusedGroup(current, committedId))
+  }, [committedId, deadRef, hydratedRef, setLayout])
+  return useCallback((sessionId: string | null) => { adoptedRef.current = sessionId }, [])
 }
 
 function useSplitControls(
@@ -262,8 +280,16 @@ function useTabOpeners(
   const openTodosTab = useTodosTabOpener(hydrated, project, setLayout)
   /** A Todo's sub-board, opened and pinned as a tab. */
   const pinTodoBoard = useTodoBoardTabOpener(hydrated, project, setLayout)
+  /** The tab an address names (route-tab.ts), opened or focused with the state it carries. */
+  const openRoute = useCallback((tab: RouteTab) => {
+    setLayout((current) => openRouteTab(project(current), tab))
+  }, [project, setLayout])
+  /** A tab's inner state set where it is, focusing nothing: a page behind another settling its own address. */
+  const setTabState = useCallback((tabId: string, state: unknown) => {
+    setLayout((current) => withTabState(project(current), tabId, state))
+  }, [project, setLayout])
 
-  return { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard }
+  return { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, openRoute, setTabState }
 }
 
 /**
@@ -278,7 +304,7 @@ export function useSplitWorkingSet(
   const [layout, setLayout] = useState<SplitLayout>(() => (
     committedId ? createPreviewLayout(committedId) : emptySplitLayout()
   ))
-  const { shown, state, project, hydrated } = useLayoutSync(committedId, sessions, layout, setLayout)
+  const { shown, state, project, hydrated, adoptRouteChat } = useLayoutSync(committedId, sessions, layout, setLayout)
   const split = useSplitControls(shown, setLayout, project)
 
   const add = useCallback((sessionId: string) => {
@@ -297,8 +323,8 @@ export function useSplitWorkingSet(
    * prediction (removeWorkingSetSession on `state`) cannot see a group's hidden tabs, which is
    * what the pane falls back to. */
   const afterRemove = useCallback((sessionId: string) => workingSetFromLayout(closeSession(shown, sessionId)), [shown])
-  const { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard } = useTabOpeners(shown, hydrated, project, setLayout)
+  const { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, openRoute, setTabState } = useTabOpeners(shown, hydrated, project, setLayout)
   useForgetClosedBoardTabs(layout)
 
-  return { state, add, focus, remove, drop, split, afterRemove, openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, hydrated }
+  return { state, add, focus, remove, drop, split, afterRemove, openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, openRoute, setTabState, adoptRouteChat, hydrated }
 }

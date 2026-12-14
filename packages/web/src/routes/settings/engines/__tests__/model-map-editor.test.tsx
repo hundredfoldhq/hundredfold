@@ -50,8 +50,8 @@ function card(name: string): HTMLElement {
 }
 
 async function renderSettings() {
-  render(<MemoryRouter><SettingsPage /></MemoryRouter>)
-  await screen.findByRole('switch', { name: 'Interrupt on new message' })
+  render(<MemoryRouter initialEntries={['/settings/engines']}><SettingsPage /></MemoryRouter>)
+  await screen.findByText('Engine Configuration')
 }
 
 /** Settings save themselves; what a test waits for is the write. */
@@ -197,7 +197,8 @@ describe('an entry the substitute stopped serving', () => {
     )).toBeTruthy()
 
     // Any edit now asks for a write, and this document is the one that cannot have one.
-    fireEvent.click(screen.getByRole('switch', { name: 'Interrupt on new message' }))
+    // An edit elsewhere in the section asks for a write of the whole document.
+    fireEvent.change(screen.getAllByPlaceholderText('claude')[0]!, { target: { value: 'claude-bin' } })
 
     expect(await screen.findByText(/Cannot save: engines\.claude\.fallbackModelMap/)).toBeTruthy()
     // Refused before the wire, not by the gateway after a round trip.
