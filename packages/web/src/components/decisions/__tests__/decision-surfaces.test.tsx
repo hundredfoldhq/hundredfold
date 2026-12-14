@@ -221,6 +221,17 @@ describe("the compact row: board card and Todo page", () => {
     expect(text.className).toContain("line-clamp-3")
   })
 
+  it("says the question once on the board card, though the gateway also files it as the unblock hint", () => {
+    const item = { id: "TSK-9", version: 1, title: "Roll out the export", status: "blocked", assignee: "scout", department: "platform", source: "human", sourceRef: null, createdBy: "operator", parentId: null, rootId: "TSK-9", depth: 0, dueAt: null, labels: [], blocked: false, updatedAt: "2026-12-14T08:00:00.000Z", rank: null, unblockHint: { what: "Which rollout?", who: "operator" } } as WorkItemCompactWire
+    const props = { byName: new Map(), expanded: false, onToggleTree: () => {}, onOpen: () => {}, onOpenChild: () => {} }
+    const plain = render(<BoardCard item={item} {...props} />)
+    expect(screen.getAllByText(/Which rollout\?/)).toHaveLength(1)
+    plain.unmount()
+    render(<BoardCard item={{ ...item, openDecision: open("Which rollout?") }} {...props} />)
+    expect(screen.getAllByText(/Which rollout\?/)).toHaveLength(1)
+    expect(screen.getByTestId("decision-row-chip")).toBeTruthy()
+  })
+
   it("is a row on the board card of a Todo with an open decision, and absent on one without", () => {
     const item = { id: "TSK-9", version: 1, title: "Roll out the export", status: "blocked", assignee: "scout", department: "platform", source: "human", sourceRef: null, createdBy: "operator", parentId: null, rootId: "TSK-9", depth: 0, dueAt: null, labels: [], blocked: false, updatedAt: "2026-12-14T08:00:00.000Z", rank: null } as WorkItemCompactWire
     const props = { byName: new Map(), expanded: false, onToggleTree: () => {}, onOpen: () => {}, onOpenChild: () => {} }
@@ -248,8 +259,8 @@ describe("Todo page status", () => {
     return screen.getByTestId("rail-status").textContent ?? ""
   }
 
-  it("reads Blocked · Waiting on you for a reader who may answer, with the question under it and no second chip", () => {
-    expect(rail({ openDecision: open() })).toContain("Blocked · Waiting on you")
+  it("reads Blocked · Waiting on you for a reader who may answer, with the question under it once (the gateway also files it as the unblock hint) and no second chip", () => {
+    expect(rail({ openDecision: open(), unblockHint: { what: "How should the export roll out?", who: "operator" } } as never)).toContain("Blocked · Waiting on you")
     expect(screen.getByText("How should the export roll out?")).toBeTruthy()
     expect(screen.queryByTestId("decision-row-chip")).toBeNull()
   })

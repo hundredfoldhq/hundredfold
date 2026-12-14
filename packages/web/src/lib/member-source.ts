@@ -64,7 +64,8 @@ function query(path: string): URLSearchParams {
   return new URLSearchParams(at < 0 ? "" : path.slice(at + 1))
 }
 
-const EMPTY_SESSION_TREE = { roots: [], directory: {}, truncated: { depth: false, count: false }, totals: { nodes: 0, live: 0 } }
+// `detached` is read unguarded by the `~` session picker the Todo page's status menu builds, so the empty tree carries it.
+const EMPTY_SESSION_TREE = { roots: [], detached: [], directory: {}, truncated: { depth: false, count: false }, totals: { nodes: 0, live: 0 } }
 
 const EMPTY_LIST = { workItems: [], total: 0, nextOffset: null, totals: {} }
 

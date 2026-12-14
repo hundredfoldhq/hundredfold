@@ -37,7 +37,8 @@ export interface DecisionViewerWire {
 export interface DecisionWire {
   id: string
   target: { kind: "chat"; sessionId: string } | { kind: "todo"; workItemId: string; commentId: string }
-  asker: { sessionId: string; employee: string | null }
+  /** A member's read omits the session id. */
+  asker: { sessionId?: string; employee: string | null }
   question: string
   options: DecisionOptionWire[]
   recommended: number | null
@@ -148,7 +149,7 @@ export function parseDecisionWire(value: unknown): DecisionWire | null {
   return {
     id,
     target: parseTarget(value.target),
-    asker: { sessionId: text(asker.sessionId) ?? "", employee: text(asker.employee) ?? null },
+    asker: { ...(text(asker.sessionId) ? { sessionId: text(asker.sessionId) } : {}), employee: text(asker.employee) ?? null },
     question,
     options,
     recommended: typeof value.recommended === "number" ? value.recommended : null,

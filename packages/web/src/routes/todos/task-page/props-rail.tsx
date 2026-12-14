@@ -114,7 +114,8 @@ export function PropsRail({
         {/* A waiting decision is the block's reason: its question and whose move it is, with the card itself in the thread. */}
         {item.status === "blocked" && openDecision && <DecisionStatusRow decision={openDecision} chip={false} className="mb-1 ml-[26px]" />}
         {/* What a blocked Todo waits on and whose move it is, quiet under the status. The reason is a comment in the thread. */}
-        {item.status === "blocked" && (
+        {/* The gateway files the question as the unblock hint too, so a decision's Todo leaves this line to the row above. */}
+        {item.status === "blocked" && !openDecision && (
           <StopCauseLead
             item={{ id: item.id, parkedUntil: detail.parkedUntil, unblockHint: detail.unblockHint, waitingOn: detail.waitingOn }}
             className="mb-1 ml-[26px]"

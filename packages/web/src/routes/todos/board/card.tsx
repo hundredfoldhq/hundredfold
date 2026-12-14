@@ -179,7 +179,8 @@ export const BoardCard = memo(function BoardCard({
         dragging ? "opacity-0" : "",
       ].join(" ")}
     >
-      {hasStopLead(item) && <StopCauseLead item={item} />}
+      {/* The gateway files the question as the Todo's unblock hint, so the stop lead would say it a second time above the decision row. */}
+      {hasStopLead(item) && !item.openDecision && <StopCauseLead item={item} />}
 
       {/* Row 1 — which Todo, and whose (the person's circle, then the agent's). The row is as tall as the ID's own line
        *  rather than as tall as the avatar: centring 11px text inside a 20px
