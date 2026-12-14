@@ -99,6 +99,7 @@ describe("remote live-database refusal", () => {
     `ssh gateway-host "sqlite3 -readonly ~/.hundredfold/sessions/registry.db 'select ...'"`,
     `ssh gateway-host "sqlite3 -readonly ~/.hundredfold/sessions/registry.db \\"vacuum into '/tmp/registry-snapshot.db'\\""`,
     "scp gateway-host:/tmp/registry-snapshot.db . && ssh gateway-host rm /tmp/registry-snapshot.db",
+    "scp gateway-host:/var/tmp/registry-snapshot.db . && ssh gateway-host rm /var/tmp/registry-snapshot.db",
     "sqlite3 registry-snapshot.db 'select 1'",
   ])("allows the documented safe route when both hosts share a user name: %s", (command) => {
     const sameUser = { ...REMOTE, gatewayHome: `${USER_HOME}/.hundredfold` };
