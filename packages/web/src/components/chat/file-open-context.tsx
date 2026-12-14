@@ -107,11 +107,11 @@ export function useOpenTodosTab(): OpenTodosTab | null {
  * open). Provided by the chat page. Returns false when it could not (a phone has no tab to put it in), so the caller does without; without a
  * provider the board is not in the chat page at all, and the caller asks the chat route for it (lib/todos-tab-entry.ts).
  */
-export type PinTodoBoardTab = (todoId: string) => boolean
+export type OpenTodoBoardTab = (todoId: string) => boolean
 
-export const TodoBoardTabContext = createContext<PinTodoBoardTab | null>(null)
+export const TodoBoardTabContext = createContext<OpenTodoBoardTab | null>(null)
 
-export function usePinTodoBoardTab(): PinTodoBoardTab | null {
+export function useOpenTodoBoardTab(): OpenTodoBoardTab | null {
   return useContext(TodoBoardTabContext)
 }
 
@@ -146,7 +146,7 @@ export function LayoutOpenProviders({ file, view = null, todo, subagent, session
   subagent: OpenSubagent
   session: OpenSession
   todos: OpenTodosTab
-  todoBoard?: PinTodoBoardTab | null
+  todoBoard?: OpenTodoBoardTab | null
   children: ReactNode
 }) {
   return (

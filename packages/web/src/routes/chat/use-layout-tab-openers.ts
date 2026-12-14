@@ -4,7 +4,7 @@ import { hasTodoBoardOpenParam, hasTodosOpenIntent, hasViewOpenParam, todoBoardO
 import { hasAppPageBehind, VIEW_NO_TAB_STATE, viewHref, type GatewayFileRef } from '@/lib/gateway-file'
 import type { Message } from '@/lib/conversations'
 import { resolveDeepLink } from '@/components/chat/chat-route-helpers'
-import type { OpenSubagent, OpenTodo, OpenViewTab, PinTodoBoardTab } from '@/components/chat/file-open-context'
+import type { OpenSubagent, OpenTodo, OpenViewTab, OpenTodoBoardTab } from '@/components/chat/file-open-context'
 import type { useSplitWorkingSet } from './layout/use-split-working-set'
 
 type SplitWorkingSet = ReturnType<typeof useSplitWorkingSet>
@@ -198,10 +198,10 @@ export function useTodoBoardOpenIntent({ open, ready, failed = false }: { open: 
  * A Todo's sub-board opened as a tab, unpinned so it joins its Todo's run (plan D14): the page's opener for "View as
  * board", and the `?open=` link that asks for the same. A phone opens it as every width does: it is a tab of its strip.
  */
-export function useTodoBoardTabPinner(pinTodoBoard: (todoId: string) => boolean, { hydrated, failed = false }: { hydrated: boolean; failed?: boolean }): PinTodoBoardTab {
-  useTodoBoardOpenIntent({ open: pinTodoBoard, ready: hydrated, failed })
+export function usePageTodoBoardTabOpener(openTodoBoard: (todoId: string) => boolean, { hydrated, failed = false }: { hydrated: boolean; failed?: boolean }): OpenTodoBoardTab {
+  useTodoBoardOpenIntent({ open: openTodoBoard, ready: hydrated, failed })
   return useCallback((todoId) => {
-    pinTodoBoard(todoId)
+    openTodoBoard(todoId)
     return true
-  }, [pinTodoBoard])
+  }, [openTodoBoard])
 }
