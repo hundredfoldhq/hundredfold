@@ -117,11 +117,13 @@ function missingParty(message: ScheduledMessage): string | undefined {
 }
 
 /**
- * A scheduled delivery that the message route took (any 2xx) unarchives its target. The sender asked for that conversation to
- * continue, and a chat archived while the send was pending would otherwise take the message into a chat nobody sees. Never on a
- * refused or failed send: nothing continued. It has an operator unarchive's standing, as `POST /api/sessions/:id/unarchive`
- * gives it: the registry's own unarchive, and the Todo-done archive's wait for this session cleared, so the sweep that archives a
- * busy session once it settles does not take it back when the turn this message started ends.
+ * A scheduled delivery from the operator that the message route took (any 2xx) unarchives its target. The sender asked for that
+ * conversation to continue, and a chat archived while the send was pending would otherwise take the message into a chat nobody
+ * sees. Never on a refused or failed send: nothing continued. It has an operator unarchive's standing, as
+ * `POST /api/sessions/:id/unarchive` gives it: the registry's own unarchive, and the Todo-done archive's wait for this session
+ * cleared, so the sweep that archives a busy session once it settles does not take it back when the turn this message started
+ * ends. Only the operator holds that power: a session sender is refused the unarchive route, so its scheduled send does what its
+ * immediate send does, delivered with the archive left as it stands.
  */
 function continueTarget(sessionId: string, deps: ScheduledMessageFireDeps): void {
   const wasArchived = !!getSession(sessionId)?.archivedAt;
@@ -165,7 +167,7 @@ export async function fireScheduledMessage(id: string, deps: ScheduledMessageFir
   if (!response) return settle(deps, id, { sent: false, error: error! });
   if (response.ok) {
     await response.text().catch(() => "");
-    continueTarget(claimed.targetSessionId, deps);
+    if (claimed.sender.kind !== "session") continueTarget(claimed.targetSessionId, deps);
     return settle(deps, id, { sent: true }, response.status);
   }
   return settle(deps, id, { sent: false, error: await refusalText(response) }, response.status);

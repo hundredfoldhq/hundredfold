@@ -134,6 +134,25 @@ describe("firing a scheduled message", () => {
     }
   });
 
+  it("leaves an archived target, and the Todo-done archive's wait for it, alone when a session sent it: unarchive is the operator's", async () => {
+    const unarchived: string[] = [];
+    const { seen, deps } = gateway();
+    const sender = await session("sender");
+    const { target, row } = await scheduled({ sessionId: sender.id });
+    archiveSession(target.id);
+    addPendingArchive(target.id, "TSK-1");
+    const pendingOnly = await scheduled({ sessionId: sender.id });
+    addPendingArchive(pendingOnly.target.id, "TSK-2");
+    expect(await fireScheduledMessage(row.id, { ...deps, onTargetUnarchived: (id) => unarchived.push(id) })).toMatchObject({ sent: true, status: 200 });
+    expect(await fireScheduledMessage(pendingOnly.row.id, { ...deps, onTargetUnarchived: (id) => unarchived.push(id) })).toMatchObject({ sent: true, status: 200 });
+    expect(seen).toHaveLength(2);
+    expect(getSession(target.id)?.archivedAt).toBeTruthy();
+    expect(getPendingArchive(target.id)).toBeDefined();
+    expect(getSession(pendingOnly.target.id)?.archivedAt).toBeNull();
+    expect(getPendingArchive(pendingOnly.target.id)).toBeDefined();
+    expect(unarchived).toEqual([]);
+  });
+
   it("tells nobody about the session list when the target was not archived", async () => {
     const unarchived: string[] = [];
     const { deps } = gateway();
