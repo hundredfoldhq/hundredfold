@@ -19,7 +19,15 @@ const LEVEL_STYLE: Record<string, { tone: string; label: string; word: string }>
 
 function formatTime(ts: string): string {
   if (!ts) return ""
-  // "2026-12-14T06:01:57.126Z" or "2026-03-07 12:00:00": show the time of day, to the second.
+  // The gateway's ISO lines carry their zone ("2026-12-14T06:01:57.126Z"): shown at the reader's own time of day.
+  if (ts.includes("T")) {
+    const at = new Date(ts)
+    if (!Number.isNaN(at.getTime())) {
+      const two = (n: number) => String(n).padStart(2, "0")
+      return `${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}`
+    }
+  }
+  // A zoneless line ("2026-03-07 12:00:00") is shown as written, to the second.
   const time = ts.split(/T|\s+/)[1]
   return time ? time.slice(0, 8) : ts
 }
