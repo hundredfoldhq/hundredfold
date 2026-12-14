@@ -11,9 +11,9 @@ type ContextLineProps = Pick<ChatInspectorProps, 'sessionId' | 'loading' | 'stat
   onOpen: () => void
 }
 
-/** The session's model, from the inspector or, before it has answered, the context reading. */
+/** The session's model by its display name (as the sheet's context section names it), else its id. */
 function modelOf(inspector: SessionInspectorWire | undefined, usage: ContextUsageWire | undefined): string | null {
-  return inspector?.engine.model ?? usage?.modelLabel ?? usage?.model ?? null
+  return usage?.modelLabel ?? inspector?.engine.model ?? usage?.model ?? null
 }
 
 /** The line's words: the model and its effort, and the label a screen reader hears for the whole line. */

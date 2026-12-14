@@ -62,11 +62,11 @@ function renderPhone() {
 }
 
 describe('the phone context line and sheet', () => {
-  it('reads the model, its effort and how full the window is', async () => {
+  it('reads the model by its display name, its effort and how full the window is', async () => {
     renderPhone()
-    const line = await screen.findByRole('button', { name: /^Context: opus, high effort, \d+% of the context window\. Open the context sheet$/ })
+    const line = await screen.findByRole('button', { name: /^Context: Opus 5\.5, high effort, \d+% of the context window\. Open the context sheet$/ })
     expect(line.getAttribute('aria-haspopup')).toBe('dialog')
-    expect(line.textContent).toContain('opus · high')
+    expect(line.textContent).toContain('Opus 5.5 · high')
     await waitFor(() => expect(within(line).getByTestId('inspector-context-line-percent').textContent).toMatch(/^\d+%$/))
   })
 
