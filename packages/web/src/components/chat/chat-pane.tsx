@@ -24,6 +24,7 @@ import { usePrincipal } from '@/hooks/use-principal'
 import { VoiceCaption } from '@/components/chat/voice-caption'
 import { VoiceControl } from '@/components/chat/voice-control'
 import { QueuedBar } from '@/components/chat/queued-bar'
+import { CHAT_COMPOSER_MEASURE } from '@/components/chat/chat-composer-presentation'
 import { splitParkedMessages } from '@/components/chat/parked-messages'
 import { BackgroundActivityStatus } from '@/components/chat/background-activity-status'
 import { useSubagentView } from '@/components/chat/use-subagent-view'
@@ -747,7 +748,7 @@ export function ChatPane({
       <Slot
         area={AREAS.chatComposer}
         variant="chip"
-        className="relative z-[12] mb-[var(--composer-overlap,0px)] flex shrink-0 flex-wrap items-center gap-1 px-[var(--space-4)] py-[var(--space-1)]"
+        className={`relative z-[12] mb-[var(--composer-overlap,0px)] flex shrink-0 flex-wrap items-center gap-1 py-[var(--space-1)] ${CHAT_COMPOSER_MEASURE}`}
       />
 
       {/* Queued messages wait above the composer too: force-send them all,

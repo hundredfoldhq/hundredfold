@@ -8,8 +8,18 @@ import { EngineCards } from "./account-cards"
 import { LoginsSection } from "./logins-section"
 import { useEngineLimits } from "./use-engine-limits"
 
+function RefreshButton({ reading, onClick }: { reading: boolean; onClick: () => void }) {
+  return (
+    <Button variant="ghost" size="icon" onClick={onClick} aria-label="Refresh engine limits" aria-busy={reading}>
+      <RefreshCw size={17} className={reading ? "animate-spin" : ""} />
+    </Button>
+  )
+}
+
 export default function LimitsPage() {
-  const { data, phase, refreshing, error, now, refresh } = useEngineLimits()
+  const { data, phase, refreshing, error, now, forceRefresh } = useEngineLimits()
+  // Either a request is out, or the gateway is still reading behind the last answer.
+  const reading = refreshing || (!error && data?.refreshing === true)
 
   return (
     <PageLayout>
@@ -19,11 +29,7 @@ export default function LimitsPage() {
           <LargeTitleHeader
             title="Limits"
             subtitle="Engine usage windows and quotas"
-            trailing={
-              <Button variant="ghost" size="icon" onClick={refresh} aria-label="Refresh engine limits" aria-busy={refreshing}>
-                <RefreshCw size={17} className={refreshing ? "animate-spin" : ""} />
-              </Button>
-            }
+            trailing={<RefreshButton reading={reading} onClick={forceRefresh} />}
           />
         }
       >
@@ -45,7 +51,7 @@ export default function LimitsPage() {
             <EngineCards data={data} now={now} />
           )}
 
-          {phase !== "loading" && <LoginsSection logins={data?.logins} now={now} />}
+          {phase !== "loading" && <LoginsSection logins={data?.logins} pending={data?.loginsPending} now={now} />}
         </div>
       </PageScaffold>
     </PageLayout>

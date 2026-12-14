@@ -1,5 +1,5 @@
 import { fallbackGroupOf, fallbackLinkOf } from "./fallback-chain-wire.js";
-import type { Employee, EngineLimitsResponse, HundredfoldConfig } from "./types.js";
+import type { Employee, HundredfoldConfig } from "./types.js";
 
 /**
  * What "configured" means for the Limits surface, stated once, from the same
@@ -20,26 +20,6 @@ export function configuredEngineNames(config: HundredfoldConfig, employees: Iter
     addLinks(names, employee.fallback);
   }
   return names;
-}
-
-/** The Limits response without engines (and their accounts) this instance does
- *  not use. `?engine=<name>` bypasses this: asking for one engine by name is an
- *  explicit request, not the dashboard's configured set. */
-export function scopeEngineLimitsToConfigured(
-  response: EngineLimitsResponse,
-  config: HundredfoldConfig,
-  employees: Iterable<Employee> = [],
-): EngineLimitsResponse {
-  const names = configuredEngineNames(config, employees);
-  const engines = Object.fromEntries(Object.entries(response.engines).filter(([name]) => names.has(name)));
-  const scoped: EngineLimitsResponse = { ...response, engines };
-  if (response.logins) scoped.logins = response.logins.filter((login) => names.has(login.engine));
-  if (response.accounts) {
-    const accounts = Object.fromEntries(Object.entries(response.accounts).filter(([name]) => names.has(name)));
-    if (Object.keys(accounts).length > 0) scoped.accounts = accounts;
-    else delete scoped.accounts;
-  }
-  return scoped;
 }
 
 function addConfigEngines(names: Set<string>, engines: Record<string, unknown>): void {

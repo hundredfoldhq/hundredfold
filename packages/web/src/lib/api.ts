@@ -12,7 +12,7 @@ import { createConfigApi } from "@/lib/api-config"
 import { createDictationApi } from "@/lib/api-dictation"
 import { createVoiceApi } from "@/lib/api-voice"
 import { createTodoCaptureApi } from "@/lib/api-todo-capture"
-import type { EngineLimitsResponse } from "@/lib/api-engine-limits"
+import type { EngineLimitReadState, EngineLimitsResponse } from "@/lib/api-engine-limits"
 import type { SessionWaitsResponse } from "@/lib/session-waits"
 export type { EngineLimitAccountSnapshot, EngineLimitsResponse, EngineLogin, EngineLoginState, ProviderUsage } from "@/lib/api-engine-limits"
 export type { TodoCaptureWire, TodoCaptureStageWire, TodoCaptureRouteWire } from "@/lib/api-todo-capture"
@@ -334,7 +334,7 @@ export interface EngineLimitBucket {
   windows?: EngineLimitWindow[];
 }
 
-export interface EngineLimitEngineSnapshot {
+export interface EngineLimitEngineSnapshot extends EngineLimitReadState {
   name: string;
   available: boolean;
   // `unavailable` = engine CLI not installed (temporary); `unsupported` = CLI
