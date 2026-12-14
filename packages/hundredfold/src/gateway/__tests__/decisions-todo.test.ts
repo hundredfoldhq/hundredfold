@@ -97,6 +97,27 @@ describe("asking a decision on a Todo", () => {
   });
 });
 
+describe("the operator's Needs-you feed", () => {
+  const queue = async (who: string) => ((await h.call("GET", `/api/work-items?needsAttentionFor=${who}&limit=100`, {})).body.workItems as Array<{ id: string; openDecision?: { id: string; question: string; state: string } }>);
+
+  it("holds a Todo blocked on an open decision whoever it is assigned to, and drops it when the decision resolves", async () => {
+    const { item, session } = h.executingTodo("alpha", "assigned to an employee");
+    const plain = h.executingTodo("alpha", "plainly blocked");
+    expect((await h.call("POST", `/api/work-items/${plain.item.id}/status`, { status: "blocked" }, sessionHeaders(plain.session.id))).status).toBeLessThan(500);
+    const id = (await askOn(item.id, session.id)).body.decision.id;
+
+    const mine = await queue("me");
+    expect(mine.find((row) => row.id === item.id)?.openDecision).toMatchObject({ id, state: "open", question: "How should the streaming export roll out?" });
+    // The feed is the operator's: an ordinary block on an employee's Todo is still that employee's to chase, not a decision.
+    expect(mine.some((row) => row.id === plain.item.id)).toBe(false);
+    // The employee's own queue is as it was.
+    expect((await queue("alpha")).some((row) => row.id === item.id)).toBe(true);
+
+    expect((await h.withdraw(session.id, id)).status).toBe(200);
+    expect((await queue("me")).some((row) => row.id === item.id)).toBe(false);
+  });
+});
+
 describe("what is not an answer", () => {
   it("a plain reply under the decision comment answers nothing: the Todo stays blocked and the decision open", async () => {
     const { item, session } = h.executingTodo("alpha", "plain reply");
