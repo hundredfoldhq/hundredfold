@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import type { WorkItemCompactWire, WorkItemStatusWire } from "@/lib/api"
@@ -140,7 +141,11 @@ describe("the Kept · <department> caption", () => {
   })
 
   it("renders the caption when there is one", () => {
-    render(<KeptCaption item={compact({ id: "TSK-11", kept: true, department: "growth" })} />)
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <KeptCaption item={compact({ id: "TSK-11", kept: true, department: "growth" })} />
+      </QueryClientProvider>,
+    )
     expect(screen.getByTestId("kept-caption-TSK-11").textContent).toContain("Kept · Growth")
   })
 })

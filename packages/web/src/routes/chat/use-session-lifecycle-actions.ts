@@ -2,6 +2,7 @@ import { useCallback, type Dispatch, type RefObject, type SetStateAction } from 
 import type { NavigateFunction } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import type { SidebarOrder } from '@/components/chat/chat-sidebar-types'
+import type { SessionDeleteOptions } from '@/components/chat/pane-session-actions'
 import { pickDeleteFallbackId } from '@/components/chat/session-delete-fallback'
 import { removeFromSessionsCache, useArchiveSession, useDeleteSession, useUnarchiveSession } from '@/hooks/use-sessions'
 import type { useChatTabs } from '@/hooks/use-chat-tabs'
@@ -16,6 +17,12 @@ interface LifecycleOptions {
   pendingNavRef: RefObject<string | null | undefined>
   sidebarOrderRef: RefObject<SidebarOrder>
   sessionRows: Array<{ id?: unknown }> | undefined
+  /** Whether a session is a console, however far down the list it is (`useIsConsole`). */
+  isConsole?: (sessionId: string) => boolean
+  /** The chat the route moves to once a session's tab closes (empty when none): where a console falls back to. */
+  routeAfterClose?: (sessionId: string) => string
+  /** Says the bare address is meant to stay empty, so no chat is picked to fill it. */
+  markNoChat?: () => void
   tabs: Tabs
   navigate: NavigateFunction
   selectSession: SelectSession
@@ -24,12 +31,12 @@ interface LifecycleOptions {
   setMenuOpen: Dispatch<SetStateAction<boolean>>
 }
 
-function useDeleteAction({ selectedIdRef, pendingNavRef, removePane, setMenuOpen, selectSession, navigate }: LifecycleOptions, closeTab: (id: string) => void, fallbackFor: (id: string) => string | null) {
+function useDeleteAction({ selectedIdRef, pendingNavRef, removePane, setMenuOpen, selectSession, navigate }: LifecycleOptions, closeTab: (id: string) => void, fallbackFor: (id: string, knownConsole?: boolean) => string | null) {
   const mutation = useDeleteSession()
   const qc = useQueryClient()
-  return useCallback(async (id: string) => {
+  return useCallback(async (id: string, options?: SessionDeleteOptions) => {
     const wasActive = selectedIdRef.current === id
-    const fallback = wasActive ? fallbackFor(id) : null
+    const fallback = wasActive ? fallbackFor(id, options?.console) : null
     if (wasActive) pendingNavRef.current = fallback
     try { await mutation.mutateAsync(id) } catch { /* it may already be gone */ }
     clearIntermediateMessages(id)
@@ -111,11 +118,23 @@ export function useSessionLifecycleActions(options: LifecycleOptions) {
   const closeTab = useCallback((id: string) => {
     closeTabBySessionId(id)
   }, [closeTabBySessionId])
-  const fallbackFor = useCallback((id: string) => pickDeleteFallbackId(
-    options.sidebarOrderRef.current.sessionIds,
-    (options.sessionRows ?? []).map((session) => String(session.id ?? '')),
-    id,
-  ), [options.sessionRows, options.sidebarOrderRef])
+  const { sessionRows, sidebarOrderRef, routeAfterClose, isConsole, markNoChat } = options
+  // A console is in no chat list, so it has no neighbour there: the tab that takes its tab's place takes over, as
+  // when its tab closes, never the newest session of any kind. A caller that knows says which it is (`console`);
+  // without a word, the page's `isConsole` decides.
+  const fallbackFor = useCallback((id: string, knownConsole?: boolean) => {
+    if (routeAfterClose && (knownConsole ?? isConsole?.(id))) {
+      const next = routeAfterClose(id) || null
+      // With no tab left, the chat list's next report would open its newest chat on the bare address.
+      if (!next) markNoChat?.()
+      return next
+    }
+    return pickDeleteFallbackId(
+      sidebarOrderRef.current.sessionIds,
+      (sessionRows ?? []).map((session) => String(session.id ?? '')),
+      id,
+    )
+  }, [isConsole, markNoChat, routeAfterClose, sessionRows, sidebarOrderRef])
   const deleteSession = useDeleteAction(options, closeTab, fallbackFor)
   const archiveSession = useArchiveAction(options, closeTab, fallbackFor)
   const closeArchivedSession = useArchivedByGateway(options, closeTab, fallbackFor)

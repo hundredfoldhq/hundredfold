@@ -1,6 +1,8 @@
 import { Pin } from "@/components/ui/icon"
 import type { WorkItemCompactWire } from "@/lib/api"
-import { departmentTitle } from "./board-switcher"
+import { useDepartments } from "@/hooks/use-departments"
+import type { DepartmentRowWire } from "@/lib/department-api"
+import { departmentNameIn } from "@/lib/department-name"
 
 /* Keeping a Todo on Home, and saying whose work a kept Todo is.
  *
@@ -54,13 +56,20 @@ export function KeepToggle(
  *  line never reads `Kept · undefined`. Every kept Todo captions: `created_by`
  *  says nothing about who asked for it, so a Todo the operator
  *  "created" is no more theirs than one an agent raised. */
-export function keptCaptionOf(item: WorkItemCompactWire): string | null {
+export function keptCaptionOf(item: WorkItemCompactWire, departments?: DepartmentRowWire[]): string | null {
   if (item.kept !== true || !item.department) return null
-  return `Kept · ${departmentTitle(item.department)}`
+  return `Kept · ${departmentNameIn(departments, item.department)}`
 }
 
 export function KeptCaption({ item, className = "" }: { item: WorkItemCompactWire; className?: string }) {
-  const caption = keptCaptionOf(item)
+  // Only a kept Todo with a department captions, so only then does a row ask for the department names.
+  if (keptCaptionOf(item) === null) return null
+  return <NamedKeptCaption item={item} className={className} />
+}
+
+function NamedKeptCaption({ item, className }: { item: WorkItemCompactWire; className: string }) {
+  const departments = useDepartments()
+  const caption = keptCaptionOf(item, departments.data)
   if (!caption) return null
   return (
     <div

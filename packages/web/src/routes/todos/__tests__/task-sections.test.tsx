@@ -367,8 +367,8 @@ describe("attachments + activity", () => {
     await openTaskTab("Files")
 
     await screen.findByTestId("task-attachments")
-    // Files holds the Todo's own files only: no description or sub-tasks beside them.
-    expect(screen.queryByTestId("task-body")).toBeNull()
+    // Files holds the Todo's own files only: the description sits above the tabs, and no sub-tasks come beside them.
+    expect(screen.getByTestId("task-tab-files").contains(screen.getByTestId("task-body"))).toBe(false)
     expect(screen.queryByTestId("task-subtasks")).toBeNull()
     expect(screen.getByTestId("attachment-caption-wia_1").textContent).toBe("checkout-flow.png")
     expect(screen.getByTestId("attachment-chip-wia_3").textContent).toBe("release-notes.pdf")

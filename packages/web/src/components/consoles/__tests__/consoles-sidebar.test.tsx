@@ -20,6 +20,8 @@ vi.mock('@/hooks/use-sessions', () => ({
   useSessions: () => ({ data: data.sessions, isLoading: false }),
   useSessionSearch: () => ({ data: data.search }),
   usePinnedSessions: () => ({ data: data.pinnedRows }),
+  // A row renames its console (consoles-sidebar-menu.test.tsx).
+  useUpdateSession: () => ({ mutateAsync: vi.fn() }),
 }))
 
 vi.mock('@/hooks/use-pins', () => ({

@@ -110,3 +110,75 @@ describe('closeArchivedSession: a session the gateway archived (its Todo finishe
     expect(gateway.values.pendingNavRef.current).toBe(manual.values.pendingNavRef.current)
   })
 })
+
+describe('deleteSession: where the route goes once the open session is deleted', () => {
+  // Chats a, b, c in the chat list; consoles t1 (newest of all) and t2, which no chat list holds.
+  const rows = [{ id: 't1', engine: 'terminal', source: 'terminal' }, { id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 't2', engine: 'terminal', source: 'terminal' }]
+  function setup(selected: string, routeAfterClose: (id: string) => string) {
+    const values = {
+      selectedIdRef: { current: selected as string | null },
+      pendingNavRef: { current: undefined as string | null | undefined },
+      sidebarOrderRef: { current: { sessionIds: ['a', 'b', 'c'], employeeNames: [], employeeSessionMap: {} } },
+      sessionRows: rows,
+      isConsole: (id: string) => rows.some((row) => row.id === id && row.engine === 'terminal'),
+      routeAfterClose: vi.fn(routeAfterClose),
+      markNoChat: vi.fn(),
+      tabs: { closeTabBySessionId: vi.fn() },
+      navigate: vi.fn(),
+      selectSession: vi.fn(),
+      removePane: vi.fn(),
+      setMenuOpen: vi.fn(),
+    }
+    const client = new QueryClient()
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    const { result } = renderHook(() => useSessionLifecycleActions(values), { wrapper })
+    return { values, result }
+  }
+
+  it('hands a console\'s place to the tab that takes over when its tab closes, not to the newest session', async () => {
+    mutation.mutateAsync.mockResolvedValue({})
+    const { values, result } = setup('t2', () => 'a')
+    await result.current.deleteSession('t2')
+    expect(values.routeAfterClose).toHaveBeenCalledWith('t2')
+    expect(values.removePane).toHaveBeenCalledWith('t2', 'a')
+    expect(values.selectSession).toHaveBeenCalledWith('a', { replace: true, navigateMobile: false })
+    expect(values.navigate).not.toHaveBeenCalled()
+    expect(values.markNoChat).not.toHaveBeenCalled()
+  })
+
+  it('goes home when a console\'s tab was the last one, rather than opening another session', async () => {
+    mutation.mutateAsync.mockResolvedValue({})
+    const { values, result } = setup('t2', () => '')
+    await result.current.deleteSession('t2')
+    expect(values.removePane).toHaveBeenCalledWith('t2', null)
+    expect(values.selectSession).not.toHaveBeenCalled()
+    expect(values.navigate).toHaveBeenCalledWith('/', { replace: true })
+    // The bare address is left empty on purpose, so no chat is picked to fill it.
+    expect(values.markNoChat).toHaveBeenCalled()
+  })
+
+  it('trusts the caller\'s word that it is a console when no loaded row names it (pinned or searched, beyond the page)', async () => {
+    mutation.mutateAsync.mockResolvedValue({})
+    const { values, result } = setup('far', () => '')
+    await result.current.deleteSession('far', { console: true })
+    expect(values.routeAfterClose).toHaveBeenCalledWith('far')
+    expect(values.selectSession).not.toHaveBeenCalled()
+    expect(values.navigate).toHaveBeenCalledWith('/', { replace: true })
+  })
+
+  it('falls back as for a chat when nothing says a session with no loaded row is a console', async () => {
+    mutation.mutateAsync.mockResolvedValue({})
+    const { values, result } = setup('far', () => '')
+    await result.current.deleteSession('far')
+    expect(values.routeAfterClose).not.toHaveBeenCalled()
+    expect(values.selectSession).toHaveBeenCalledWith('t1', { replace: true, navigateMobile: false })
+  })
+
+  it('keeps a chat\'s fallback its neighbour in the chat list', async () => {
+    mutation.mutateAsync.mockResolvedValue({})
+    const { values, result } = setup('b', () => 't2')
+    await result.current.deleteSession('b')
+    expect(values.routeAfterClose).not.toHaveBeenCalled()
+    expect(values.selectSession).toHaveBeenCalledWith('c', { replace: true, navigateMobile: false })
+  })
+})

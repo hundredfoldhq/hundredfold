@@ -9,7 +9,7 @@ const packageJson = JSON.parse(readFileSync(resolve(here, "package.json"), "utf8
 }
 const tauriConfig = JSON.parse(readFileSync(resolve(here, "src-tauri/tauri.conf.json"), "utf8")) as {
   identifier: string
-  build: { frontendDist: string }
+  build: { frontendDist: string; beforeBuildCommand?: string }
   app: { windows: Array<{ label: string; url?: string }>; security: { csp: string | null } }
   plugins: { "deep-link": { desktop: { schemes: string[] }; mobile: Array<{ scheme: string[] }> } }
 }
@@ -24,7 +24,15 @@ describe("bundled Tauri shell", () => {
   it("is the one cross-platform shell package and builds the web bundle first", () => {
     expect(packageJson.name).toBe("@hundredfold/shell")
     expect(existsSync(resolve(here, "../shell-ios"))).toBe(false)
-    expect(packageJson.scripts["desktop:build"]).toMatch(/^pnpm --filter @hundredfold\/web build .*node scripts\/desktop-build\.mjs$/)
+    // Every `tauri build`, `tauri ios build` and `tauri android build` stages a web bundle built from the same
+    // checkout. The bundle is embedded in the binary, so a build that skipped this step ships whatever bundle
+    // was last staged, however old: a phone build once carried a dashboard from before chat images learned to
+    // load through the native transport, and showed every picture as broken.
+    expect(tauriConfig.build.beforeBuildCommand).toBe("pnpm run build:frontend")
+    expect(packageJson.scripts["build:frontend"]).toBe(
+      "pnpm --filter @hundredfold/gateway-events build && pnpm --filter @hundredfold/web build && pnpm run prepare:frontend",
+    )
+    expect(packageJson.scripts["desktop:build"]).toBe("node scripts/desktop-build.mjs")
     expect(readFileSync(resolve(here, "scripts/desktop-build.mjs"), "utf8")).toContain('"tauri", "build"')
     expect(packageJson.scripts["desktop:build"]).not.toContain("HUNDREDFOLD_SHELL_SERVER_URL")
     // The native leg runs through a runner rather than inline `cargo test`: the crate

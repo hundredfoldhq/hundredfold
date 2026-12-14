@@ -117,6 +117,10 @@ export class SpeechPipeline {
   private generation = 0;
   private abort = new AbortController();
   private held = false;
+  /** The reply's own sentences wait while this is set; a holding line still goes out (see `holdReplies`). */
+  private repliesHeld = false;
+  /** The segment `drain` is sending now: it goes out whole or is cut, never dropped from under the send. */
+  private sending: Segment | null = null;
   private running = false;
   private closed = false;
   private idleWaiters: Array<() => void> = [];
@@ -177,6 +181,34 @@ export class SpeechPipeline {
   release(): void {
     this.held = false;
     this.kick();
+  }
+
+  /**
+   * Keep the reply's sentences back while set, queued in order, and let a holding line through ahead of them: the
+   * person is speaking, or what they said is still being delivered, and only the holding line answers that.
+   */
+  holdReplies(on: boolean): void {
+    if (this.repliesHeld === on) return;
+    this.repliesHeld = on;
+    if (!on) this.kick();
+  }
+
+  /**
+   * Drop the reply sentences queued and not yet started, and the unfinished sentence still being written: none of
+   * it was heard. A holding line queued among them stays, and so does a sentence already going out.
+   */
+  discardQueuedReplies(): boolean {
+    const dropped = this.queue.filter((s) => !s.holding && s.state !== "sent" && s !== this.sending);
+    if (dropped.length === 0 && !this.splitter.hasPending()) return false;
+    for (const segment of dropped) {
+      segment.state = "cut";
+      this.jobs.delete(segment.id);
+    }
+    this.queue = this.queue.filter((s) => !dropped.includes(s));
+    this.splitter.reset();
+    this.trace.info("pipeline_discard_queued_replies", { dropped: dropped.length, queued: this.queue.length });
+    this.notifyIdle();
+    return true;
   }
 
   /** Whether any sentence is queued, being made, or sent and not yet reported played. */
@@ -382,7 +414,7 @@ export class SpeechPipeline {
   /** While a segment is being sent, the one after it is already being made. */
   private prefetch(): void {
     if (!this.running || this.held || this.closed) return;
-    for (const segment of this.queue.slice(0, 2)) this.ensureJob(segment);
+    for (const segment of this.playable().slice(0, 2)) this.ensureJob(segment);
   }
 
   private newSegment(text: string, holding = false, key: number | undefined = this.replyKey): Segment {
@@ -395,7 +427,7 @@ export class SpeechPipeline {
   }
 
   private kick(): void {
-    if (this.running || this.held || this.closed || this.queue.length === 0) return;
+    if (this.running || this.held || this.closed || this.playable().length === 0) return;
     this.running = true;
     void this.drain().finally(() => {
       this.running = false;
@@ -405,14 +437,25 @@ export class SpeechPipeline {
   }
 
   private async drain(): Promise<void> {
-    while (!this.held && !this.closed && this.queue.length > 0) {
+    while (!this.held && !this.closed) {
+      const [segment, next] = this.playable();
+      if (!segment) break;
       const generation = this.generation;
-      const segment = this.queue[0];
       this.ensureJob(segment);
-      if (this.queue[1]) this.ensureJob(this.queue[1]);
-      await this.send(segment, generation);
-      if (generation === this.generation) this.queue.shift();
+      if (next) this.ensureJob(next);
+      this.sending = segment;
+      try {
+        await this.send(segment, generation);
+      } finally {
+        this.sending = null;
+      }
+      if (generation === this.generation) this.queue = this.queue.filter((s) => s !== segment);
     }
+  }
+
+  /** The queued segments that may go out now, in order: all of them, or only holding lines while replies are held. */
+  private playable(): Segment[] {
+    return this.repliesHeld ? this.queue.filter((s) => s.holding) : this.queue;
   }
 
   private notifyIdle(): void {

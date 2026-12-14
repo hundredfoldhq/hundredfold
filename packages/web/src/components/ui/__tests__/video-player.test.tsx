@@ -213,5 +213,16 @@ describe("VideoPlayer in the native shell", () => {
     fireEvent.click(await screen.findByLabelText("Play clip.mp4"))
     await waitFor(() => expect((screen.getByTestId("video-player-element") as HTMLVideoElement).getAttribute("src")).toMatch(/^blob:/))
   })
+
+  it("leaves the name out of the failure notice when told the player's surroundings already show it", async () => {
+    const request = vi.fn(async (path: string) =>
+      path.includes("poster") ? new Response(new Blob(["x"], { type: "image/jpeg" }), { status: 200 }) : new Response("boom", { status: 500 }),
+    )
+    native(request)
+    render(<VideoPlayer src="/api/files/nameless" name="clip.mp4" nameless />)
+    await waitFor(() => expect(screen.getByAltText("clip.mp4 preview").getAttribute("src")).toMatch(/^blob:/))
+    fireEvent.click(screen.getByLabelText("Play clip.mp4"))
+    await waitFor(() => expect(screen.getByTestId("video-player-error").textContent).toBe("Couldn't load this videoTry again"))
+  })
 })
 

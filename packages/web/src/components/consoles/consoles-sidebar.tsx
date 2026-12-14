@@ -1,13 +1,19 @@
-import { useContext, useDeferredValue, useMemo, useState } from "react"
+import { useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 import { Search, SquareTerminal } from "@/components/ui/icon"
 import { useOpenSession } from "@/components/chat/file-open-context"
+import { useLayoutTabActions } from "@/components/chat/pane-tabs-context"
 import { TabHostContext } from "@/components/shell/tabs/tab-state"
 import { usePinnedSessions, useSessionSearch, useSessions } from "@/hooks/use-sessions"
 import { usePins } from "@/hooks/use-pins"
 import { chatSessionDragProps } from "@/routes/chat/chat-session-dnd"
+import { TabContextMenu } from "@/routes/chat/layout/pane-tab-controls"
+import { useRenameChat } from "@/routes/chat/layout/use-rename-chat"
+import { TabRenameInput, useInlineRename } from "@/routes/chat/layout/tab-rename"
 import type { TerminalHostWire } from "@/lib/api-terminals"
 import { cn } from "@/lib/utils"
 import { NewConsoleMenu, useTerminalHosts } from "./console-hosts"
+import { ConsoleDeleteDialog, DeleteConsoleItem, type ConsoleDeleteTarget } from "./console-delete"
+import type { SessionDeleteOptions } from "@/components/chat/pane-session-actions"
 import { consoleCommand, consoleHost, consoleSections, consoleTitle, matchesConsoleSearch, terminalSessions, type ConsoleSection, type ConsoleSession } from "./console-info"
 import { consoleLiveLabel, useConsoleLiveMap, type ConsoleLive } from "./console-live"
 
@@ -42,41 +48,88 @@ export function ConsoleStatus({ live, className }: { live: ConsoleLive | undefin
   )
 }
 
-function ConsoleRow({ session, host, live, current, onOpen }: {
+const ROW_CLASS = "flex min-h-11 w-full items-center gap-2 rounded-[var(--radius-md)] py-1.5 pl-1.5 pr-2 text-left transition-colors"
+
+function ConsoleGlyph({ current, live }: { current: boolean; live: ConsoleLive | undefined }) {
+  return (
+    <span aria-hidden className={cn(
+      "grid size-7 shrink-0 place-items-center rounded-[var(--radius-sm)]",
+      current ? "bg-[var(--surface)]" : "bg-[var(--fill-primary)]",
+      live?.state === "running" ? "text-[var(--accent-soft-foreground)]" : "text-[var(--text-secondary)]",
+    )}>
+      <SquareTerminal className="size-4" />
+    </span>
+  )
+}
+
+/**
+ * A console's rename, from its row: the same save as its tab's (its session's title), so the row and the tab
+ * show the new title together, whether or not the tab is open. An edit ended by the keyboard hands focus back to
+ * the row, once the row is drawn again in place of the field.
+ */
+function useConsoleRename(sessionId: string) {
+  const renameSession = useRenameChat()
+  const rowRef = useRef<HTMLButtonElement>(null)
+  const refocus = useRef(false)
+  const save = useCallback((title: string) => renameSession(sessionId, title).catch(() => {}), [renameSession, sessionId])
+  const edit = useInlineRename(save, () => { refocus.current = true })
+  useEffect(() => {
+    if (edit.renaming || !refocus.current) return
+    refocus.current = false
+    rowRef.current?.focus()
+  }, [edit.renaming])
+  return { edit, rowRef }
+}
+
+/**
+ * One console in the list. Its menu (right-click, Shift+F10 or the Menu key, a held touch) is its tab's menu: Rename
+ * always, as the title is the console's own; Pin tab or Unpin tab only while its tab is open, as it acts on the tab.
+ * A row closes no tab (the page offers none: page.tsx), and adds Delete console of its own. F2 renames, as on the tab.
+ */
+function ConsoleRow({ session, host, live, current, onOpen, onAskDelete }: {
   session: ConsoleSession
   host: TerminalHostWire | undefined
   live: ConsoleLive | undefined
   current: boolean
   onOpen: (sessionId: string) => void
+  onAskDelete?: (target: ConsoleDeleteTarget) => void
 }) {
   const command = consoleCommand(host)
+  const title = consoleTitle(session)
+  const tab = useLayoutTabActions(session.id)
+  const { edit, rowRef } = useConsoleRename(session.id)
+  const status = <ConsoleStatus live={live} className="shrink-0" />
+  if (edit.input) {
+    return (
+      <div data-console-row={session.id} data-console-renaming="" className={cn(ROW_CLASS, current && "bg-[var(--fill-primary)]")}>
+        <ConsoleGlyph current={current} live={live} />
+        <TabRenameInput value={title} label="Rename console" {...edit.input} className="text-[length:var(--text-subheadline)]" />
+        {status}
+      </div>
+    )
+  }
   return (
-    <button
-      type="button"
-      data-console-row={session.id}
-      aria-current={current ? "true" : undefined}
-      onClick={() => onOpen(session.id)}
-      // A console drags into the panes like a chat row: it is a session.
-      draggable
-      {...chatSessionDragProps(session.id)}
-      className={cn(
-        "flex min-h-11 w-full items-center gap-2 rounded-[var(--radius-md)] py-1.5 pl-1.5 pr-2 text-left transition-colors",
-        current ? "bg-[var(--fill-primary)]" : "hover:bg-[var(--fill-secondary)]",
-      )}
-    >
-      <span aria-hidden className={cn(
-        "grid size-7 shrink-0 place-items-center rounded-[var(--radius-sm)]",
-        current ? "bg-[var(--surface)]" : "bg-[var(--fill-primary)]",
-        live?.state === "running" ? "text-[var(--accent-soft-foreground)]" : "text-[var(--text-secondary)]",
-      )}>
-        <SquareTerminal className="size-4" />
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className={cn("truncate text-[length:var(--text-subheadline)] text-[var(--text-primary)]", current && "font-[var(--weight-semibold)]")}>{consoleTitle(session)}</span>
-        {command ? <span className="truncate font-[family-name:var(--font-code)] text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">{command}</span> : null}
-      </span>
-      <ConsoleStatus live={live} className="shrink-0" />
-    </button>
+    <TabContextMenu actions={tab} onRename={edit.start} after={onAskDelete ? <DeleteConsoleItem onSelect={() => onAskDelete({ id: session.id, title })} /> : undefined}>
+      <button
+        ref={rowRef}
+        type="button"
+        data-console-row={session.id}
+        aria-current={current ? "true" : undefined}
+        onClick={() => onOpen(session.id)}
+        onKeyDown={(event) => { if (event.key === "F2" && edit.start) { event.preventDefault(); edit.start() } }}
+        // A console drags into the panes like a chat row: it is a session.
+        draggable
+        {...chatSessionDragProps(session.id)}
+        className={cn(ROW_CLASS, current ? "bg-[var(--fill-primary)]" : "hover:bg-[var(--fill-secondary)]")}
+      >
+        <ConsoleGlyph current={current} live={live} />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className={cn("truncate text-[length:var(--text-subheadline)] text-[var(--text-primary)]", current && "font-[var(--weight-semibold)]")}>{title}</span>
+          {command ? <span className="truncate font-[family-name:var(--font-code)] text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">{command}</span> : null}
+        </span>
+        {status}
+      </button>
+    </TabContextMenu>
   )
 }
 
@@ -140,11 +193,12 @@ function ConsoleSearch({ value, onChange, phone }: { value: string; onChange: (v
   )
 }
 
-function HostSection({ section, hosts, focusedTabId, onOpen }: {
+function HostSection({ section, hosts, focusedTabId, onOpen, onAskDelete }: {
   section: ConsoleSection
   hosts: readonly TerminalHostWire[]
   focusedTabId: string | null
   onOpen: (sessionId: string) => void
+  onAskDelete?: (target: ConsoleDeleteTarget) => void
 }) {
   const live = useConsoleLiveMap()
   return (
@@ -161,6 +215,7 @@ function HostSection({ section, hosts, focusedTabId, onOpen }: {
           live={live.get(session.id)}
           current={focusedTabId === session.id}
           onOpen={onOpen}
+          onAskDelete={onAskDelete}
         />
       ))}
     </section>
@@ -168,7 +223,7 @@ function HostSection({ section, hosts, focusedTabId, onOpen }: {
 }
 
 /** The chat a new console links to: the one in front, unless that is itself a console. */
-function useParentChatId(chatId: string | null): string | null {
+function useParentChatId(chatId: string | null | undefined): string | null {
   const { data: sessions } = useSessions()
   if (!chatId) return null
   return terminalSessions(sessions).some((session) => session.id === chatId) ? null : chatId
@@ -180,9 +235,12 @@ function useParentChatId(chatId: string | null): string | null {
  * where it is already open, through the workspace's session opener: a console tab is a session tab, bare id and
  * all. It changes nothing else: no tab is opened, closed or moved by showing this list. On the phone (`phone`) it is
  * the list view More's Consoles opens (use-phone-consoles.ts): full width, under the safe area, with 44px targets.
+ * `onDelete` is the page's delete, which a row's Delete console runs once it is confirmed, saying the session is a
+ * console (a pinned or searched one may be on no page the page has loaded); absent, no row offers it.
  */
-export function ConsolesSidebar({ onOpenBeside, chatId = null, phone = false }: {
+export function ConsolesSidebar({ onOpenBeside, onDelete, chatId, phone = false }: {
   onOpenBeside?: (sessionId: string) => void
+  onDelete?: (sessionId: string, options: SessionDeleteOptions) => void
   /** The chat in front when the list is open: a console opened now is linked to it. A console is never a chat. */
   chatId?: string | null
   phone?: boolean
@@ -191,6 +249,7 @@ export function ConsolesSidebar({ onOpenBeside, chatId = null, phone = false }: 
   const open = useOpenSession()
   const focusedTabId = useContext(TabHostContext)?.focusedTabId ?? null
   const [query, setQuery] = useState("")
+  const [deleting, setDeleting] = useState<ConsoleDeleteTarget | null>(null)
   const { sections, hosts, emptyText } = useConsoleList(useDeferredValue(query))
   return (
     <aside aria-label="Consoles" data-consoles-sidebar className={cn("flex h-full min-w-0 flex-col", phone && "bg-[var(--sidebar-bg)]")}>
@@ -201,10 +260,13 @@ export function ConsolesSidebar({ onOpenBeside, chatId = null, phone = false }: 
       <ConsoleSearch value={query} onChange={setQuery} phone={phone} />
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {sections.map((section) => (
-          <HostSection key={section.hostId} section={section} hosts={hosts} focusedTabId={focusedTabId} onOpen={open} />
+          <HostSection key={section.hostId} section={section} hosts={hosts} focusedTabId={focusedTabId} onOpen={open} onAskDelete={onDelete ? setDeleting : undefined} />
         ))}
         {sections.length === 0 ? <p className="px-2 pt-2 text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">{emptyText}</p> : null}
       </div>
+      {onDelete ? (
+        <ConsoleDeleteDialog target={deleting} onCancel={() => setDeleting(null)} onConfirm={(sessionId) => { setDeleting(null); onDelete(sessionId, { console: true }) }} />
+      ) : null}
     </aside>
   )
 }

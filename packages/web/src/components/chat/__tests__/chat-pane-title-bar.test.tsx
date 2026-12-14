@@ -170,6 +170,18 @@ describe('ChatPaneTitleBar', () => {
     childMenu.item = null
   })
 
+  it.each([
+    ['a console', { id: 'pane-t', status: 'idle', engine: 'terminal', source: 'terminal' }, true],
+    ['a chat', { id: 'pane-c', status: 'idle', engine: 'claude' }, false],
+  ])('says whether the session it deletes is a console when it is %s', async (_kind, session, isConsole) => {
+    const actions = { pinnedIds: new Set<string>(), rename: vi.fn(), togglePin: vi.fn(), duplicate: vi.fn(), archive: vi.fn(), stop: vi.fn(), copyId: vi.fn(), delete: vi.fn() }
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<ChatPaneTitleBar active title="Pane" employee="platform-lead" session={session as unknown as Session} sessionActions={actions} onClose={vi.fn()} />)
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Actions for Pane' }), { button: 0, ctrlKey: false })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete session' }))
+    expect(actions.delete).toHaveBeenCalledWith(session.id, { console: isConsole })
+  })
+
   it('renames the owning pane immediately through its dropdown', async () => {
     const actions = {
       pinnedIds: new Set<string>(),

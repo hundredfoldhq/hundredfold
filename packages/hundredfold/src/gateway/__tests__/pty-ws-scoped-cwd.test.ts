@@ -15,7 +15,7 @@ const hoisted = vi.hoisted(() => ({ session: undefined as undefined | Record<str
 
 vi.mock("../../sessions/registry.js", () => ({
   getSession: vi.fn(() => hoisted.session),
-  getEngineSessionRef: vi.fn(() => ({ id: "native-1" })),
+  terminalResumeId: vi.fn(() => "native-1"),
 }));
 vi.mock("../org-registry.js", () => ({ orgRegistry: vi.fn(() => new Map()) }));
 
