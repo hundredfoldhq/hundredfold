@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { NativeVoiceSession, type NativeVoiceBridge } from '@/lib/voice/native'
 import { INITIAL_VOICE_STATE, type VoiceDecisionUi, type VoiceUiState } from '@/lib/voice/state'
 import type { UseVoice } from '../use-voice'
 import { RESOLVED_VISIBLE_MS, VoiceDecision } from '../voice-decision'
@@ -88,5 +89,45 @@ describe('VoiceDecision', () => {
     render(<VoiceDecision voice={voiceWith(decision({ phase: 'withdrawn' }))} />)
     expect(screen.getByText('Withdrawn')).toBeTruthy()
     expect(screen.getByText('Withdrawn by the agent')).toBeTruthy()
+  })
+})
+
+describe('VoiceDecision on the native shell controller', () => {
+  const READY = { type: 'ready', protocol: 1, sessionId: 's', input: { encoding: 'pcm16', sampleRate: 16000 }, output: { encoding: 'pcm16', sampleRate: 24000 }, stt: { provider: 'local', partials: true }, tts: { provider: 'local', voice: null }, onset: { threshold: 0.02, minSpeechMs: 250 }, backgrounding: 'native', limits: { maxUtteranceSeconds: 60 } }
+  const CONFIRM = { type: 'decision', decisionId: ID, phase: 'confirm', question: 'Which tenants go first?', choice: CHOICE }
+
+  /** A real native voice session on a stubbed shell bridge, as the page has it after the shell forwards a decision frame. */
+  async function shellVoice(extra: Record<string, unknown>) {
+    let forward: (frame: unknown) => void = () => {}
+    const bridge = {
+      runtime: 'tauri', voiceStart: vi.fn(async (_input: unknown, onFrame: (frame: unknown) => void) => { forward = onFrame; return { ok: true } }),
+      voiceStop: vi.fn(async () => ({ ok: true })), voicePtt: vi.fn(async () => ({ ok: true })), ...extra,
+    } as unknown as NativeVoiceBridge
+    const session = new NativeVoiceSession(bridge, { sessionId: 's', mode: 'hands-free', origin: 'https://gw.example.test' })
+    await session.start()
+    forward(READY)
+    forward(CONFIRM)
+    const voice = voiceWith(null, session as unknown as Record<string, unknown>)
+    return { session, voice: { ...voice, state: session.getSnapshot(), inShell: true } }
+  }
+
+  it.each([
+    ['Yes', 'yes'],
+    ['No', 'no'],
+    ['Cancel, decide later', 'cancel'],
+  ])('a tap on %s reaches the shell command with the decision id and the word', async (name, reply) => {
+    const voiceDecisionReply = vi.fn(async () => ({ ok: true }))
+    const { voice } = await shellVoice({ voiceDecisionReply })
+    render(<VoiceDecision voice={voice} />)
+    fireEvent.click(screen.getByRole('button', { name }))
+    expect(voiceDecisionReply).toHaveBeenCalledTimes(1)
+    expect(voiceDecisionReply).toHaveBeenCalledWith({ decisionId: ID, reply })
+  })
+
+  it('shows the words to say, and no buttons, on a shell that has no decision command', async () => {
+    const { voice } = await shellVoice({})
+    render(<VoiceDecision voice={voice} />)
+    expect(screen.getByText('Send: 2 · Everyone at once?')).toBeTruthy()
+    expect(screen.queryByRole('button')).toBeNull()
   })
 })
