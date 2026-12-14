@@ -663,6 +663,19 @@ every documented `curl` in it — delegation included — depends on that being
 true. They are sourced from a file rather than inlined into the remote command
 because a command line is readable by every process on that host.
 
+## The company toolset after a restart
+
+A turn gets the built-in `hundredfold` MCP server only while the gateway's authed
+health probe passes, and the probe starts over at boot and on every config or org
+reload. A turn that reaches its launch while a verdict is still coming waits for
+it, including the retry of a first probe that timed out on a busy boot. An outage
+that has failed three probes in a row holds no turn: those run without the
+toolset, and a warm Claude Code process started that way is restarted (with
+`--resume`) by the first turn that can attach it.
+
+Claude Code lists a resumed conversation's MCP tools as disconnected while the new
+process is still connecting to them. That notice alone is not a lost connection.
+
 ## When the host is off
 
 A desktop is usually off, so this is part of the feature rather than an error

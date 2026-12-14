@@ -24,6 +24,7 @@ import { withLeftBackgroundNote } from "../left-background-tasks.js";
 import { backgroundSessionMayHoldPrompt, isConversationOnAnotherAccount, isLostConversationError, isProcessStartFailure } from "../../shared/process-start.js";
 import { isRawEngineCommand } from "../../shared/skill-commands.js";
 import { ensureRemoteHostReady } from "./remote-ready.js";
+import { settleHundredfoldAttachGate } from "../../mcp/attachment.js";
 import { runRateLimitTurn } from "./rate-limit-turn.js";
 import {
   clearDeadEngineSession,
@@ -70,6 +71,9 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   const terminalFields = (): UpdateSessionFields => input.terminalFields?.() ?? {};
 
   await awaitEffortLevels(input.config, input.session.engine, input.session, input.employee);
+  // Preflight fixes the turn's MCP servers, and turns replayed right after a boot can
+  // get here before the MCP health probe has passed.
+  await settleHundredfoldAttachGate();
   const plan = preflightTurn(input);
   if (!plan.ok) {
     if (plan.declined) await settleDeclinedTurn(input, surface, plan.error, terminalFields);

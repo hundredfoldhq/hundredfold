@@ -116,6 +116,7 @@ export function setHundredfoldAttachGate(result: HundredfoldSmokeResult | null):
   cancelRetry();
   resetOutage();
   attachGate = result;
+  announceVerdict();
 }
 
 /**
@@ -313,6 +314,13 @@ function cancelRetry(): void {
   retryTimer = null;
 }
 
+// Turns parked until the probe they are waiting on lands ({@link settleHundredfoldAttachGate}).
+let verdictWaiters: Array<() => void> = [];
+
+function announceVerdict(): void {
+  for (const resolve of verdictWaiters.splice(0)) resolve();
+}
+
 // The current outage, as module state tied to the gate rather than to one arm:
 // a config/org reload during an outage starts a new arm, and the failure count
 // and "operator told" flag must carry across it, so the operator is neither
@@ -331,6 +339,19 @@ export const SMOKE_NOTIFY_AFTER_FAILURES = 3;
 /** First retry delay and the ceiling the doubling backoff stops at. */
 export const SMOKE_RETRY_BASE_MS = 5_000;
 export const SMOKE_RETRY_MAX_MS = 5 * 60_000;
+
+/**
+ * What a turn awaits before it resolves its MCP servers: a turn resolved while the
+ * gate is denying runs without the company toolset, and a warm engine process keeps
+ * that set. So while a verdict is still coming (a probe in flight, or the retry of a
+ * young outage) this waits for it. Undefined when there is nothing to wait for: no
+ * gate, a passing one, or an outage that has already failed
+ * {@link SMOKE_NOTIFY_AFTER_FAILURES} probes in a row, which no turn is held for.
+ */
+export function settleHundredfoldAttachGate(): Promise<void> | undefined {
+  if (!attachGate || attachGate.ok || outageFailures >= SMOKE_NOTIFY_AFTER_FAILURES) return undefined;
+  return new Promise<void>((resolve) => verdictWaiters.push(resolve)).then(() => settleHundredfoldAttachGate());
+}
 
 /** Delay before retry number `attempt` (1-based): 5s, 10s, 20s … capped at 5 minutes. */
 export function defaultSmokeRetryDelayMs(attempt: number): number {
@@ -387,6 +408,7 @@ export async function armHundredfoldAttachGate(
   if (killSwitch || (!hundredfoldAttachGloballyOn(globalMcp) && !anyEmployeeForcesHundredfold(opts.employees))) {
     attachGate = null;
     resetOutage();
+    announceVerdict();
     return null;
   }
   // FAIL CLOSED while probing — replaces any stale verdict before the await.
@@ -402,6 +424,10 @@ export async function armHundredfoldAttachGate(
   const warn = (msg: string): void => { try { opts.log?.warn(msg); } catch { /* best effort */ } };
   const notify = (msg: string, onResult?: (sent: boolean) => void): void => { try { opts.notify?.(msg, onResult); } catch { onResult?.(false); } };
   const settle = (result: HundredfoldSmokeResult): void => {
+    record(result);
+    announceVerdict();
+  };
+  const record = (result: HundredfoldSmokeResult): void => {
     if (result.ok) {
       info(
         outageFailures > 0

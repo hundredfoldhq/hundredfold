@@ -36,6 +36,7 @@ import { extractToolImages } from "../shared/tool-images.js";
 import { costOfUsage } from "../shared/model-pricing.js";
 import { claudeResetsAtSeconds, type ClaudeResetSource } from "../shared/engine-reset-times.js";
 import { writeMcpConfigFile } from "../mcp/resolver.js";
+import { findBuiltinMcp } from "../mcp/builtin-name.js";
 import { parsePermissionPrompt, chooseApproval, keystrokesToSelect } from "./claude-permission-prompt.js";
 import { USER_MESSAGE_INTERRUPTION_REASON, USER_STOP_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
 import { assertRemoteTarget, isRemoteTarget, resolveRemoteClaudeConfigDir, sshDestination } from "../shared/remote-target.js";
@@ -117,6 +118,11 @@ function launchProfileKey(opts: { claudeProfile?: ClaudeProfile; remoteHost?: st
  *  A PTY with no recorded profile (spawned before this was recorded) is never judged. */
 function warmProfileChanged(prev: { profileKey?: string | null } | undefined, wanted: string | null): boolean {
   return prev?.profileKey !== undefined && prev.profileKey !== wanted;
+}
+
+/** Whether a launch is given the gateway's own MCP server, the company toolset. */
+function hasCompanyTools(opts: { resolvedMcp?: ResolvedMcpConfig }): boolean {
+  return Boolean(findBuiltinMcp(opts.resolvedMcp?.mcpServers));
 }
 
 /**
@@ -1875,7 +1881,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    *  the warm PTY (which would keep running the old model). So does the Claude
    *  profile (`profileKey`: a local profile's key, or a remote launch's directory on its host): a session moved onto another
    *  account and back must not keep answering in the other account's process. */
-  private spawnParams = new Map<string, { model?: string; effortLevel?: string; appendApplied?: boolean; profileKey?: string | null }>();
+  private spawnParams = new Map<string, { model?: string; effortLevel?: string; appendApplied?: boolean; profileKey?: string | null; companyTools?: boolean }>();
   /** Sessions with a post-failure recovery listener armed (turn settled as an
    *  API error, but the CLI may still finish — a late Stop supersedes). */
   private lateRecovery = new Map<string, { timer: NodeJS.Timeout }>();
@@ -2718,8 +2724,12 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       // the conversation.
       const missingPrompt = !prev || prev.appendApplied !== true;
       const profileChanged = warmProfileChanged(prev, launchProfileKey(opts));
-      if (modelOrEffortChanged || missingPrompt || profileChanged) {
-        const why = profileChanged ? "Claude profile changed" : modelOrEffortChanged ? "model/effort changed" : "warm PTY missing --append-system-prompt";
+      // MCP servers bind at spawn too: a PTY started while the gateway could not attach
+      // its toolset would keep running without it. Only a gain respawns.
+      const toolsGained = prev?.companyTools === false && hasCompanyTools(opts);
+      if (modelOrEffortChanged || missingPrompt || profileChanged || toolsGained) {
+        const why = profileChanged ? "Claude profile changed" : modelOrEffortChanged ? "model/effort changed"
+          : toolsGained ? "warm PTY started without the Hundredfold toolset" : "warm PTY missing --append-system-prompt";
         logger.info(`InteractiveClaudeEngine: cold respawn for ${hundredfoldSessionId} (${why})`);
         this.lifecycle.releaseSession(hundredfoldSessionId);
         warm = undefined;
@@ -3580,7 +3590,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       cwd: HUNDREDFOLD_HOME,
       env: this.buildPtyEnv(hundredfoldSessionId, { sshClient: true }),
     });
-    this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: opts.effortLevel, appendApplied: true, profileKey: launchProfileKey(opts) });
+    this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: opts.effortLevel, appendApplied: true, profileKey: launchProfileKey(opts), companyTools: hasCompanyTools(opts) });
     // No proxy argument: a remote session runs without the SSE forward proxy, so
     // there is nothing to tear down when the PTY exits.
     return this.wireProcToStream(hundredfoldSessionId, proc);
@@ -3635,7 +3645,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       cwd: opts.cwd || HUNDREDFOLD_HOME,
       env,
     });
-    this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: opts.effortLevel, appendApplied: true, profileKey: launchProfileKey(opts) });
+    this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: opts.effortLevel, appendApplied: true, profileKey: launchProfileKey(opts), companyTools: hasCompanyTools(opts) });
     return this.wireProcToStream(hundredfoldSessionId, proc, port ? proxy : undefined);
   }
 
