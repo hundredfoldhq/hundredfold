@@ -60,7 +60,7 @@ describe("decideAutoCompaction", () => {
   });
 
   it.each([
-    ["disabled by default", { config: config("claude", undefined) }, "disabled"],
+    ["opencode by default", { config: config("opencode", undefined), engine: "opencode", session: session("opencode") }, "disabled"],
     ["explicitly disabled", { config: config("claude", { ...ON, enabled: false }) }, "disabled"],
     ["an engine with no compaction", { engine: "codex", session: session("codex") }, "disabled"],
     ["opencode in run mode", { config: config("opencode", ON), engine: "opencode", session: session("opencode"), opencodeMode: "run" }, "opencode-run-mode"],
@@ -208,17 +208,23 @@ describe("decideAutoCompaction — claude's default budget", () => {
   it("compacts at 400k with no autoCompact block at all", () => {
     expect(decideAutoCompaction(warm(400_000))).toEqual({
       compact: true, trigger: "budget", contextTokens: 400_000, budgetTokens: 400_000,
-      policy: { coldTrigger: false, cacheWindowSeconds: 3600, minContextTokens: 100_000, maxContextTokens: 400_000 },
+      policy: { coldTrigger: true, cacheWindowSeconds: 3600, minContextTokens: 100_000, maxContextTokens: 400_000 },
     });
   });
 
-  it("leaves a session under it alone however long it has sat idle: the cold trigger is opt-in", () => {
-    expect(decideAutoCompaction(warm(399_999, undefined, 30 * 24 * 60 * MINUTE))).toEqual({ compact: false, skip: "disabled" });
+  it("compacts a session at the cold trigger once its cache has gone stale, with no block at all", () => {
+    expect(decideAutoCompaction(warm(100_000, undefined, 3600_000))).toMatchObject({ compact: true, trigger: "cold" });
+    expect(decideAutoCompaction(warm(399_999, undefined, 30 * 24 * 60 * MINUTE))).toMatchObject({ compact: true, trigger: "cold" });
+  });
+
+  it("leaves a warm session under the budget, and a stale one under 100k, alone", () => {
+    expect(decideAutoCompaction(warm(399_999))).toMatchObject({ compact: false, skip: "cache-warm" });
+    expect(decideAutoCompaction(warm(99_999, undefined, 30 * 24 * 60 * MINUTE))).toMatchObject({ compact: false });
   });
 
   it("takes an explicit budget over the default, without enabled", () => {
     expect(decideAutoCompaction(warm(200_000, { maxContextTokens: 200_000 }))).toMatchObject({ compact: true, trigger: "budget", budgetTokens: 200_000 });
-    expect(decideAutoCompaction(warm(500_000, { maxContextTokens: 600_000 }))).toEqual({ compact: false, skip: "disabled" });
+    expect(decideAutoCompaction(warm(500_000, { maxContextTokens: 600_000 }))).toMatchObject({ compact: false, skip: "cache-warm" });
   });
 
   it("is turned off by enabled: false, an explicit budget included", () => {

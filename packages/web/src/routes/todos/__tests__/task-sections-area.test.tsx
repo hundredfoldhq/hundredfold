@@ -68,7 +68,7 @@ const ITEM = {
   closedAt: null,
 } as unknown as WorkItemFullWire
 
-/** One attempt, so the page has history on its Activity tab beside the contributed section on Overview. */
+/** One attempt, so the page has history on its Activity tab below the contributed section. */
 const RUN = {
   id: "wir_000000000001",
   workItemId: "TSK-12",
@@ -123,17 +123,16 @@ afterEach(() => {
   dispose = null
 })
 
-it("puts a contributed section on Overview, after the description", async () => {
+it("puts a contributed section with the description, above the tabs and on every one of them", async () => {
   dispose = contributeProbes(AREAS.todoDetailSections, [{ id: "widget" }])
 
   await renderTaskPage()
 
   const contributed = screen.getByTestId("probe-widget")
   const body = screen.getByTestId("task-body")
-  expect(screen.getByTestId("task-tab-overview").contains(contributed)).toBe(true)
   expect(body.compareDocumentPosition(contributed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(contributed.compareDocumentPosition(screen.getByRole("tablist")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
-  // It belongs to Overview: the other tabs do not carry it.
   await openTaskTab("Activity")
-  expect(screen.queryByTestId("probe-widget")).toBeNull()
+  expect(screen.getByTestId("probe-widget")).toBeTruthy()
 })

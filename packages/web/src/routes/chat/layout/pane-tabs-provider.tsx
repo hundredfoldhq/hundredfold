@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
-import { PaneTabsContext, type PaneTabsBinding } from '@/components/chat/pane-tabs-context'
+import { PaneTabsContext, type PaneTabActions, type PaneTabsBinding } from '@/components/chat/pane-tabs-context'
 import { useOrg } from '@/hooks/use-employees'
-import { useSessions, useUpdateSession } from '@/hooks/use-sessions'
+import { useSessions } from '@/hooks/use-sessions'
 import { useGateway } from '@/hooks/use-gateway'
 import type { Session } from '@/components/chat/session-signals'
 import { safePaneTitle } from '@/components/chat/chat-pane-title-bar'
@@ -10,13 +10,14 @@ import { PaneTabStrip } from './pane-tab-strip'
 import { closeSession, findGroup, focusedGroup, groupIdsByPaneKey, groupOfSession, groupsOf, hasPaneGroup, paneSessionOf, routeSessionOf, workingSetFromLayout, type LayoutGroup, type SplitLayout } from './split-layout'
 import { isChatTabId, parseDocTabId } from './tab-kind'
 import { DocPane } from './doc-pane'
-import { canCloseTab } from './pinned-tabs'
+import { canCloseTab, isPinned } from './pinned-tabs'
 import type { SplitLayoutControls } from './use-split-working-set'
 import { tabStatusOf } from './tab-status'
 import { LayoutMenu } from './layout-menu'
 import { snapLayout, type SnapId } from './layout-snap'
 import { useTabUnreadCounts, useTrackTabUnread, type UnreadCounts } from './tab-unread'
 import { useChatViewport } from '../use-chat-viewport'
+import { useRenameChat } from './use-rename-chat'
 
 interface SessionRow {
   id?: unknown
@@ -82,10 +83,28 @@ function useEmployeeNames(): ReadonlyMap<string, string> {
   return useMemo(() => new Map((org?.employees ?? []).map((employee) => [employee.name, employee.displayName || employee.name])), [org])
 }
 
-/** Saves a chat tab's new title to its session; the sessions list shows it at once and the sidebar with it. */
-function useRenameChat() {
-  const { mutateAsync: updateSession } = useUpdateSession()
-  return useCallback((sessionId: string, title: string) => updateSession({ id: sessionId, data: { title } }).then(() => undefined), [updateSession])
+
+/** What a tab's menu acts on, by tab id; null for a tab not in the layout. With no
+ *  `closeTab` the tab cannot be closed from there (Close tab is not offered). */
+function paneTabActions(layout: SplitLayout, split: SplitLayoutControls, closeTab: ((tabId: string) => void) | undefined, renameChat: (sessionId: string, title: string) => Promise<void>) {
+  return (tabId: string): PaneTabActions | null => (groupOfSession(layout, tabId) ? {
+    pinned: isPinned(layout, tabId),
+    canClose: closeTab !== undefined && canCloseTab(layout, tabId),
+    pin: () => split.pin(tabId),
+    unpin: () => split.unpin(tabId),
+    close: () => closeTab?.(tabId),
+    // Only a chat's tab has a title of its own to change: it is its session's.
+    rename: isChatTabId(tabId) ? (title) => renameChat(tabId, title) : undefined,
+  } : null)
+}
+
+/**
+ * The layout's tab actions by tab id, as the strips offer them. `close` is how a tab closes from
+ * there; without it the actions offer no close, as for what names a tab from outside the panes (the consoles list).
+ */
+export function useLayoutTabActionsOf(split: SplitLayoutControls, close?: (tabId: string) => void): (tabId: string) => PaneTabActions | null {
+  const renameChat = useRenameChat()
+  return useMemo(() => paneTabActions(split.layout, split, close, renameChat), [close, renameChat, split])
 }
 
 interface PaneTabsProviderProps {
@@ -138,6 +157,13 @@ function isRouteChat(layout: SplitLayout, owner: LayoutGroup, sessionId: string)
 function chatAfterClose(next: SplitLayout, ownerId: string): string {
   const pane = findGroup(next, ownerId) ?? focusedGroup(next)
   return (pane ? routeSessionOf(pane, next.focusHistory) : '') || workingSetFromLayout(next).focusedId || ''
+}
+
+/** The chat the route moves to once `sessionId`'s tab closes, as a strip's close moves it. Empty when it is in no
+ *  tab, or when no chat is left. */
+export function routeAfterClose(layout: SplitLayout, sessionId: string): string {
+  const owner = groupOfSession(layout, sessionId)
+  return owner ? chatAfterClose(closeSession(layout, sessionId), owner.id) : ''
 }
 
 function useCloseTab(split: SplitLayoutControls, onSelect: (sessionId: string) => void, onLeaveRoute?: () => void) {

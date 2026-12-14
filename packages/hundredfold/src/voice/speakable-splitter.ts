@@ -65,6 +65,11 @@ export class SpeakableSplitter {
     return out;
   }
 
+  /** Whether text is held that has not yet made a sentence. */
+  hasPending(): boolean {
+    return this.pending.trim() !== "" || this.tail.trim() !== "";
+  }
+
   /** Forget everything held, as a barge-in does to a reply nobody will hear the rest of. */
   reset(): void {
     this.pending = "";

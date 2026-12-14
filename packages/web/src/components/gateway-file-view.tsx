@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react"
-import { ArrowLeft, Download, ZoomIn } from "@/components/ui/icon"
+import { ArrowLeft, Download } from "@/components/ui/icon"
+import { ImageViewer, ImageZoomControls, preloadImageViewer, type ImageViewerHandle } from "@/components/ui/image-viewer"
 import { MarkdownView, SyntaxHighlighter, oneDark, oneLight } from "@/components/markdown-view"
 import { VideoPlayer } from "@/components/ui/video-player"
 import { fileIcon } from "@/components/chat/file-attachment"
@@ -9,7 +10,6 @@ import { gatewayFileLanguage, withinHighlightLimit } from "@/lib/gateway-file-ki
 import { probeGatewayFile, type GatewayFileProbe } from "@/lib/gateway-file-probe"
 import { canSaveFiles, saveGatewayFile, type SaveOutcome } from "@/lib/save-gateway-file"
 import { useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
-import { useZoomPan } from "@/lib/use-zoom-pan"
 import { useTheme } from "@/routes/providers"
 
 /**
@@ -87,66 +87,54 @@ function Notice({ children, testId = "gateway-file-error" }: { children: ReactNo
 }
 
 /**
- * A picture, fitted to the viewer, that zooms the way the lightbox it replaced did (lib/use-zoom-pan.ts): pinch,
- * ctrl-wheel, double-click, the zoom control, and + / - / 0 while the viewer has focus. Keys are heard only here, never
- * on the window: the viewer is often a tab beside a chat, and a "-" typed into its composer is not a zoom.
+ * A picture, fitted to the viewer, on the tab's own surface. The zoom and pan are the shared image viewer's
+ * (ui/image-viewer.tsx): wheel and trackpad zoom around the pointer, pinch, drag, double-click, and + / - / 0 and the
+ * arrows while the picture has focus. Keys are heard only there, never on the window: the viewer is often a tab beside
+ * a chat, and a "-" typed into its composer is not a zoom.
  */
-function ImageBody({ file }: { file: GatewayFileRef }) {
+function ImageBody({ file, embedded }: { file: GatewayFileRef; embedded: boolean }) {
   const media = useGatewayMediaSrc(file.url)
   const [broken, setBroken] = useState(false)
-  const zoomPan = useZoomPan({ keys: "element" })
-  const { zoom, dragging, toggleZoom, reset } = zoomPan
-  useEffect(() => reset(), [file.url, reset])
-  if (broken || media.failed) return <Notice>{file.name} could not be loaded.</Notice>
+  const [handle, setHandle] = useState<ImageViewerHandle | null>(null)
+  const [zoom, setZoom] = useState(1)
+  useEffect(() => preloadImageViewer(), [])
+  if (broken || media.failed) return <Notice>{embedded ? "This image" : file.name} could not be loaded.</Notice>
   if (!media.src) return <p className="m-auto text-[length:var(--text-body)] text-[var(--text-tertiary)]">Loading image…</p>
-  // Always an <img>, never a document: an SVG here cannot run script.
   return (
-    <div
-      {...zoomPan.keyProps}
-      data-testid="gateway-file-image-stage"
-      role="group"
-      aria-label={`${file.name}, zoom with + and -`}
-      className="focus-outline relative m-3 flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-[var(--radius-lg)] bg-surface-secondary outline-none"
-    >
-      <img
-        ref={zoomPan.imageRef}
-        {...zoomPan.imageProps}
-        data-testid="gateway-file-image"
-        src={media.src}
-        alt={file.name}
-        decoding="async"
-        onError={() => setBroken(true)}
-        className={`block max-h-full max-w-full select-none object-contain p-4 ${
-          zoom > 1 ? (dragging ? "cursor-grabbing" : "cursor-grab") : "cursor-zoom-in"
-        } ${dragging ? "" : "transition-transform duration-150 ease-out"}`}
-      />
-      <button
-        type="button"
-        data-testid="gateway-file-zoom"
-        aria-label={zoom === 1 ? "Zoom in" : "Reset zoom"}
-        title={zoom === 1 ? "Zoom in" : "Reset zoom"}
-        onClick={toggleZoom}
-        className={`${ICON_BUTTON} absolute bottom-[max(12px,env(safe-area-inset-bottom))] right-3 bg-overlay shadow-overlay`}
-      >
-        <ZoomIn size={16} aria-hidden />
-      </button>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="relative min-h-0 flex-1">
+        <div className="absolute inset-x-3 bottom-0 top-3">
+          <ImageViewer
+            src={media.src}
+            alt={file.name}
+            keys="element"
+            label={`${file.name}, zoom with + and -`}
+            stageTestId="gateway-file-image-stage"
+            imageTestId="gateway-file-image"
+            handleRef={setHandle}
+            onScaleChange={setZoom}
+            onError={() => setBroken(true)}
+          />
+        </div>
+      </div>
+      <ImageZoomControls handle={handle} zoom={zoom} testIdPrefix="gateway-file" className="mx-auto my-1 pb-[env(safe-area-inset-bottom)]" />
     </div>
   )
 }
 
-function VideoBody({ file }: { file: GatewayFileRef }) {
+function VideoBody({ file, embedded }: { file: GatewayFileRef; embedded: boolean }) {
   // The player takes the gateway address itself and routes its poster and bytes through the transport: nothing is
   // fetched whole here first, and the poster and the data-saver variant stay available.
   return (
     <div data-testid="gateway-file-video" className="m-auto w-full max-w-[960px] p-3">
-      <VideoPlayer src={file.url} name={file.name} saveRef={file} className="max-w-none" />
+      <VideoPlayer src={file.url} name={file.name} saveRef={file} nameless={embedded} className="max-w-none" />
     </div>
   )
 }
 
-function AudioBody({ file }: { file: GatewayFileRef }) {
+function AudioBody({ file, embedded }: { file: GatewayFileRef; embedded: boolean }) {
   const media = useGatewayMediaSrc(file.url)
-  if (media.failed) return <Notice>{file.name} could not be loaded.</Notice>
+  if (media.failed) return <Notice>{embedded ? "This file" : file.name} could not be loaded.</Notice>
   if (!media.src) return <p className="m-auto text-[length:var(--text-body)] text-[var(--text-tertiary)]">Loading audio…</p>
   return (
     <div className="m-auto w-full max-w-[560px] p-4">
@@ -213,7 +201,7 @@ function TextBody({ file, text, markdown }: { file: GatewayFileRef; text: string
   )
 }
 
-function FileCard({ file, mime, size, bytes }: { file: GatewayFileRef; mime: string; size: number | null; bytes?: Blob }) {
+function FileCard({ file, mime, size, bytes, embedded }: { file: GatewayFileRef; mime: string; size: number | null; bytes?: Blob; embedded: boolean }) {
   const type = mime.split(";")[0].trim() || "Unknown type"
   const [saveable] = useState(() => canSaveFiles())
   return (
@@ -222,8 +210,9 @@ function FileCard({ file, mime, size, bytes }: { file: GatewayFileRef; mime: str
         {fileIcon(mime, file.name)}
       </span>
       <div className="min-w-0 max-w-full">
-        <p className="break-words text-[length:var(--text-body)] font-medium text-[var(--text-primary)]">{file.name}</p>
-        <p className="mt-1 text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
+        {/* In a tab the file's name is the tab's own title, so the card does not say it again. */}
+        {!embedded && <p className="break-words text-[length:var(--text-body)] font-medium text-[var(--text-primary)]">{file.name}</p>}
+        <p className={`${embedded ? "" : "mt-1 "}text-[length:var(--text-footnote)] text-[var(--text-tertiary)]`}>
           {[type, size !== null ? formatSize(size) : null].filter(Boolean).join(" · ")}
         </p>
       </div>
@@ -244,16 +233,16 @@ function Loading() {
 }
 
 /** What the probe settled the file to be, drawn the one way each kind is drawn. */
-function Body({ file, probe }: { file: GatewayFileRef; probe: GatewayFileProbe }) {
+function Body({ file, probe, embedded }: { file: GatewayFileRef; probe: GatewayFileProbe; embedded: boolean }) {
   if (probe.status === "loading") return <Loading />
   if (probe.status === "error") return <Notice>{probe.message}</Notice>
-  if (probe.kind === "image") return <ImageBody file={file} />
-  if (probe.kind === "video") return <VideoBody file={file} />
-  if (probe.kind === "audio") return <AudioBody file={file} />
+  if (probe.kind === "image") return <ImageBody file={file} embedded={embedded} />
+  if (probe.kind === "video") return <VideoBody file={file} embedded={embedded} />
+  if (probe.kind === "audio") return <AudioBody file={file} embedded={embedded} />
   if ((probe.kind === "text" || probe.kind === "markdown") && probe.text !== undefined) {
     return <TextBody file={file} text={probe.text} markdown={probe.kind === "markdown"} />
   }
-  return <FileCard file={file} mime={probe.mime} size={probe.size} bytes={probe.bytes} />
+  return <FileCard file={file} mime={probe.mime} size={probe.size} bytes={probe.bytes} embedded={embedded} />
 }
 
 function Header({ file, embedded, onBack, actions, save }: { file: GatewayFileRef; embedded: boolean; onBack?: () => void; actions?: ReactNode; save: ReactNode }) {
@@ -268,7 +257,7 @@ function Header({ file, embedded, onBack, actions, save }: { file: GatewayFileRe
             <ArrowLeft size={18} aria-hidden />
           </button>
         )}
-        <h1 data-testid="gateway-file-name" className="min-w-0 flex-1 truncate px-1 text-[length:var(--text-headline)] font-semibold text-[var(--text-primary)]">
+        <h1 data-testid="gateway-file-name" className={`min-w-0 flex-1 truncate px-1 text-[length:var(--text-headline)] font-semibold text-[var(--text-primary)] ${embedded ? "sr-only" : ""}`}>
           {file.name}
         </h1>
       </div>
@@ -307,7 +296,7 @@ export function GatewayFileView({ file, embedded = false, onBack, actions }: {
       className={`flex min-h-0 flex-col overflow-hidden bg-[var(--bg)] text-[var(--text-primary)] ${embedded ? "h-full flex-1" : "h-[100dvh] w-full"}`}
     >
       <Header file={shown} embedded={embedded} onBack={onBack} actions={actions} save={showSave ? <SaveButton file={shown} bytes={bytes} /> : null} />
-      <div className="flex min-h-0 flex-1 flex-col overflow-auto"><Body file={shown} probe={probe} /></div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto"><Body file={shown} probe={probe} embedded={embedded} /></div>
     </div>
   )
 }

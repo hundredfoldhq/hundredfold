@@ -32,7 +32,10 @@ console's session menu in its pane, as for a chat, because a console is a sessio
 `terminal`). A console never runs an agent turn: a message sent to it is refused
 with 409, and it has no composer.
 
-Above its terminal, a console tab shows its details: its state, the directory
+A console tab is all terminal. Its details are in the tab's context sidebar,
+on the right where a chat's context is, with the same toggle: it folds to a
+slim strip and stays as you left it for that console, and a narrow pane opens
+it over the terminal rather than beside it. The **Console** section holds its state, the directory
 the shell starts in (the host's `cwd`, else home; if that directory is missing
 the shell stays in home, and the shell's current directory is not tracked), the
 command that started it (a login shell, or `ssh` to the
@@ -48,8 +51,9 @@ A phone has no rail: **More → Consoles** shows the consoles list (New console,
 search, the same sections) in place of the chat list, and the bar's **Chat**
 brings the chats back. A console fills the screen under the header and tab
 strip; the header's **‹ Consoles** goes back to the consoles list. Below it are its
-details, the output (display-only, swipe to scroll), a command line and a key
-row of Esc, Tab, Ctrl, ↑, ↓ and ^C. Ctrl stays down for the next key only,
+output (display-only, swipe to scroll), a context line naming its host and
+state, which opens its details as a sheet from the bottom as a chat's context
+line does, a command line and a key row of Esc, Tab, Ctrl, ↑, ↓ and ^C. Ctrl stays down for the next key only,
 whether that key is in the row or typed on the phone's keyboard. A wider touch
 device keeps the display-only terminal with a command line, a `^C` button and
 the key bar below it.

@@ -1,14 +1,13 @@
 import type { ReactNode } from "react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
-/* Todo detail's one tab row (spec 014 FR-040): Overview · Comments · Activity · Sub-tasks ·
- * Sessions · Files, the same at the route, in a Todo tab of any width and on the phone. There is
+/* Todo detail's one tab row (spec 014 FR-040): Comments · Activity · Sub-tasks ·
+ * Sessions · Files, under the description, the same at the route, in a Todo tab of any width and on the phone. There is
  * no second row under any of them. Only the selected tab's content is mounted. */
 
-export type TaskTabId = "overview" | "comments" | "activity" | "subtasks" | "sessions" | "files"
+export type TaskTabId = "comments" | "activity" | "subtasks" | "sessions" | "files"
 
 export const TASK_TABS: ReadonlyArray<{ id: TaskTabId; label: string }> = [
-  { id: "overview", label: "Overview" },
   { id: "comments", label: "Comments" },
   { id: "activity", label: "Activity" },
   { id: "subtasks", label: "Sub-tasks" },

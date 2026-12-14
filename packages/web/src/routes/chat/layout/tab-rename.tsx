@@ -13,6 +13,8 @@ interface TabRenameInputProps {
   onCommit: (title: string, byBlur: boolean) => void
   /** Escape, or Enter or leaving the field with nothing new in it. */
   onCancel: (byBlur: boolean) => void
+  /** What the field is called to assistive tech: what is being renamed. */
+  label?: string
   className?: string
 }
 
@@ -21,7 +23,7 @@ interface TabRenameInputProps {
  * does an empty or unchanged title. Its keys and presses stop here: a tab's own handlers would read
  * the arrows, Delete and Backspace as moving or closing the tab, and a press would start its drag.
  */
-export function TabRenameInput({ value, onCommit, onCancel, className = '' }: TabRenameInputProps) {
+export function TabRenameInput({ value, onCommit, onCancel, label = 'Rename tab', className = '' }: TabRenameInputProps) {
   const ref = useRef<HTMLInputElement>(null)
   // Enter and Escape end the edit, and the blur that follows must not end it a second time.
   const done = useRef(false)
@@ -45,7 +47,7 @@ export function TabRenameInput({ value, onCommit, onCancel, className = '' }: Ta
       autoFocus
       data-pane-focus-preserving
       data-pane-tab-rename
-      aria-label="Rename tab"
+      aria-label={label}
       defaultValue={value}
       maxLength={200}
       onKeyDown={onKeyDown}

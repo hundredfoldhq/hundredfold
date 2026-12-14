@@ -1,7 +1,7 @@
 import type { ReactNode, RefObject, WheelEvent } from 'react'
 import { Pencil, Pin, X } from '@/components/ui/icon'
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
-import { SESSION_MENU_CONTENT_CLASS, SESSION_MENU_ITEM_CLASS } from '@/components/chat/session-row-menu'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { SESSION_MENU_CONTENT_CLASS, SESSION_MENU_ITEM_CLASS, SESSION_MENU_SEPARATOR_CLASS } from '@/components/chat/session-row-menu'
 import type { PaneTabActions } from '@/components/chat/pane-tabs-context'
 import type { PaneTabItem } from './pane-tab-strip'
 
@@ -18,7 +18,9 @@ const REVEAL_CLASS = 'transition-[width,margin,opacity] hoverable:w-0 hoverable:
  * In a strip, a tab's buttons are shortcuts for the pointer alone, hidden from assistive tech: a tablist may hold
  * nothing but tabs, so a named button beside a tab is invalid there (axe aria-required-children), as one inside it
  * is (nested-interactive). The keyboard and a screen reader reach the same actions on the tab itself: Delete closes
- * it, and its menu (Shift+F10 or the Menu key) pins, unpins, renames and closes it. */
+ * it, and its menu (Shift+F10 or the Menu key) pins, unpins, renames and closes it. A lone pane's title bar is no
+ * tablist, and its button stays a named button.
+ */
 const pointerOnlyProps = (pointerOnly: boolean) => (pointerOnly ? { 'aria-hidden': true } : {})
 
 /** The pin button of an unpinned tab: out of sight (and out of the tab's width) until the tab is hovered or focused on a mouse; always there on touch. */
@@ -59,39 +61,58 @@ export function TabUnpinButton({ title, onUnpin, className = '', pointerOnly = f
   )
 }
 
-/** The items of a tab's menu: Rename for a chat's, Pin tab / Unpin tab, and Close tab unless the tab cannot be closed. */
-function TabMenuContent({ actions, onRename }: { actions: PaneTabActions; onRename?: () => void }) {
+/**
+ * The items of a tab's menu: Rename when there is a way to rename (`onRename`), and with a tab open (`actions`)
+ * Pin tab / Unpin tab, and Close tab unless the tab cannot be closed. `after` is what the element that opens it adds
+ * of its own (a console row's Delete console), set apart below.
+ */
+function TabMenuContent({ actions, onRename, after }: { actions: PaneTabActions | null; onRename?: () => void; after?: ReactNode }) {
   return (
     <ContextMenuContent className={SESSION_MENU_CONTENT_CLASS} aria-label="Tab menu">
-      {actions.rename && onRename ? (
+      {onRename ? (
         <ContextMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={onRename}>
           <Pencil aria-hidden />
           Rename
         </ContextMenuItem>
       ) : null}
-      <ContextMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={actions.pinned ? actions.unpin : actions.pin}>
-        <Pin aria-hidden />
-        {actions.pinned ? 'Unpin tab' : 'Pin tab'}
-      </ContextMenuItem>
-      {actions.canClose ? (
+      {actions ? (
+        <ContextMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={actions.pinned ? actions.unpin : actions.pin}>
+          <Pin aria-hidden />
+          {actions.pinned ? 'Unpin tab' : 'Pin tab'}
+        </ContextMenuItem>
+      ) : null}
+      {actions?.canClose ? (
         <ContextMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={actions.close}>
           <X aria-hidden />
           Close tab
         </ContextMenuItem>
       ) : null}
+      {after ? <><ContextMenuSeparator className={SESSION_MENU_SEPARATOR_CLASS} />{after}</> : null}
     </ContextMenuContent>
+  )
+}
+
+/** Rename is offered on a tab only when the tab has a title of its own to change. */
+const tabRename = (actions: PaneTabActions, onRename?: () => void) => (actions.rename ? onRename : undefined)
+
+/**
+ * The tab menu around the one element that opens it, for whatever stands for a tab: a strip's tab (PaneTabMenu), or a
+ * row in a list that names a tab by its id, open or not (the consoles list). With nothing to offer it is no menu.
+ */
+export function TabContextMenu({ actions, onRename, after, children }: { actions: PaneTabActions | null; onRename?: () => void; after?: ReactNode; children: ReactNode }) {
+  if (!actions && !onRename && !after) return <>{children}</>
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+      <TabMenuContent actions={actions} onRename={onRename} after={after} />
+    </ContextMenu>
   )
 }
 
 /** A tab's context menu around the one element that opens it (a tab of a strip, which the keyboard can reach). */
 export function PaneTabMenu({ actions, onRename, children }: { actions: PaneTabActions | null; onRename?: () => void; children: ReactNode }) {
   if (!actions) return <>{children}</>
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
-      <TabMenuContent actions={actions} onRename={onRename} />
-    </ContextMenu>
-  )
+  return <TabContextMenu actions={actions} onRename={tabRename(actions, onRename)}>{children}</TabContextMenu>
 }
 
 function TabCloseButton({ title, active, giveWay, onClose }: { title: string; active: boolean; giveWay: boolean; onClose: () => void }) {

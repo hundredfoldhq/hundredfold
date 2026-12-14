@@ -826,6 +826,17 @@ describe("the switcher-in-title", () => {
     expect(screen.getByTestId("board-menu-everything")).toBeTruthy()
   })
 
+  it("titles a department board, and lists it in the menu, by its display name", async () => {
+    getDepartments.mockResolvedValue({ departments: [{ slug: "platform", prefix: "TSK", createdAt: "2026-07-01", todoCount: 3, displayName: "Platform engineering" }] })
+    renderBoard("/todos/b/platform")
+    const trigger = await screen.findByTestId("board-switcher")
+    await waitFor(() => expect(trigger.textContent).toContain("Platform engineering"))
+    expect(trigger.getAttribute("aria-label")).toBe("Board: Platform engineering — switch board")
+    fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+    fireEvent.click(trigger)
+    await waitFor(() => expect(screen.getByTestId("board-menu-platform").textContent).toContain("Platform engineering"))
+  })
+
   it("switches boards through the menu", async () => {
     renderBoard("/todos/b/platform")
     const trigger = await screen.findByTestId("board-switcher")
@@ -896,6 +907,30 @@ describe("the Todos dash on a phone", () => {
     expect(screen.queryByLabelText("Status")).toBeNull()
     expect(screen.queryByLabelText("Department")).toBeNull()
     expect(screen.getByLabelText("Person")).toBeTruthy()
+  })
+})
+
+describe("the department filter on the Everything board", () => {
+  it("names the set department by its display name on the filter chip", async () => {
+    getDepartments.mockResolvedValue({ departments: [{ slug: "platform", prefix: "TSK", createdAt: "2026-07-01", todoCount: 3, displayName: "Platform engineering" }] })
+    renderBoard("/todos/b/everything?department=platform")
+    expect(await screen.findByRole("button", { name: "Remove Platform engineering" })).toBeTruthy()
+  })
+
+  it("names it by its display name in the phone filter sheet", async () => {
+    getDepartments.mockResolvedValue({ departments: [{ slug: "platform", prefix: "TSK", createdAt: "2026-07-01", todoCount: 3, displayName: "Platform engineering" }] })
+    window.matchMedia = ((query: string) => ({
+      matches: query === "(max-width: 700px)", media: "", onchange: null, addEventListener: () => {}, removeEventListener: () => {},
+      addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia
+    try {
+      renderBoard("/todos/b/everything?department=platform")
+      fireEvent.click(await screen.findByTestId("todo-mobile-filters"))
+      await waitFor(() => expect(screen.getByTestId("todo-filter-sheet")).toBeTruthy())
+      await waitFor(() => expect(screen.getByLabelText("Department").textContent).toContain("Platform engineering"))
+    } finally {
+      delete (window as { matchMedia?: unknown }).matchMedia
+    }
   })
 })
 

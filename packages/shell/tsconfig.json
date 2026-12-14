@@ -4,8 +4,9 @@
     "rootDir": ".",
     "outDir": "dist",
     "types": ["node"],
+    "allowJs": true,
     "allowImportingTsExtensions": true,
     "rewriteRelativeImportExtensions": true
   },
-  "include": ["tauri.config.test.ts", "vitest.config.ts"]
+  "include": ["*.test.ts", "vitest.config.ts"]
 }
