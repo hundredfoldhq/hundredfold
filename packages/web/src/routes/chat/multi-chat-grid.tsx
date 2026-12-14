@@ -57,7 +57,7 @@ interface MultiChatGridProps {
   onPeek: (sessionId: string, peek: CommsPeekData) => void
   onNewChat: PaneProps['onNewChat']
   onRefresh: PaneProps['onRefresh']
-  onContentReady: PaneProps['onContentReady']
+  onContentReady?: PaneProps['onContentReady']
   onStartFreshChat: PaneProps['onStartFreshChat']
   pickerPane?: {
     paneKey: string
