@@ -3,7 +3,7 @@
 Input: spec.md, plan.md, research.md, data-model.md, contracts/, quickstart.md.
 `G/` = `packages/hundredfold/src/`, `W/` = `packages/web/src/`, `T/` = `packages/hundredfold/template/`.
 
-Regenerated 2026-12-14 for parallel work (plan calls C20 to C24). The tasks are the
+Regenerated 2026-12-14 for parallel work (plan calls C20 to C25). The tasks are the
 earlier T001 to T089, unchanged in substance, plus T017a, T031a, T039a, T039b, T046a, T046b, T052a and T080a; they are grouped
 into **streams**, and streams into **waves**.
 
@@ -62,11 +62,11 @@ into **streams**, and streams into **waves**.
 | 2 | G1 | Google OAuth and REST client | senior | principal | A |
 | 3 | B2 | Personal boards, board changes, dispatch refusals, notices | senior | principal | B1 |
 | 3 | B3 | Session reads, marks, the gate, calendar redaction and realtime | senior | principal | B1, C2 |
-| 3 | D3 | Calendar views: grid, strip, sidebar, phone home, editors | senior | senior | C2, D1 |
+| 3 | D3 | Calendar views: grid, strip, sidebar, phone home, editors | senior | senior | C2, D1, D2 |
 | 3 | E | Scheduler runs and the config file | senior | principal | B1, C2 |
 | 3 | G2 | Google sync, two-way rules, disconnect, docs | senior | principal | C2, G1 |
 | 4 | F | Agent tool | senior | senior | B2, B3, E, G2, H |
-| 4 | H | Repeating Todos | senior | senior | C2 |
+| 4 | H | Repeating Todos | senior | senior | C2, D3 |
 | 4 | I | Hooks and notifications | senior | senior | E |
 | 4 | D4 | Settings, runs history, live wiring, Hero conformance | senior | senior | B2, D3, E, G2, H |
 | 4 | J | User documentation | junior | junior | B3, E, F, G2, H, I |
@@ -74,7 +74,7 @@ into **streams**, and streams into **waves**.
 ```text
 A ──► B1 ──► B2
 B1, C2 ──► B3, E
-A, C1 ──► C2 ──► D3 (also D1), G2 (also G1), H
+A, C1 ──► C2 ──► D3 (also D1, D2), G2 (also G1), H (also D3)
 A, D1 ──► D2
 A ──► G1
 E ──► I
@@ -158,7 +158,7 @@ Producer senior, QA senior. Depends on: A, C1. Wires C1's placer to tables and r
 
 ### Stream D2: Todo time fields in the web app
 
-Producer senior, QA senior. Depends on: A, D1. The date-or-time picker and the Todo rail's Schedule group, against A's `/schedule` routes. "Add to calendar" is defined by plan call C25 (auto-schedule on; "Open in calendar" once placed). The deadline state and why-at-risk on the rail are D3's (T046a). Screenshots per the UI rule.
+Producer senior, QA senior. Depends on: A, D1. The date-or-time picker and the Todo rail's Schedule group, against A's `/schedule` routes. "Add to calendar" is defined by plan call C25 (auto-schedule on; "Open in calendar" once placed). The deadline state and why-at-risk on the rail are D3's (T046a). D2's button only turns auto-scheduling on; D3's T046a switches it to "Open in calendar" (call C25). Screenshots per the UI rule.
 
 - [ ] T047 [US2] Date-or-time picker replacing the 12:00/00:00 UTC writes (`W/routes/todos/pickers/picker-contents.tsx`); `formatDue`, `formatDueLong`, `matchesDueFilter` in the user's zone (`W/routes/todos/board/card.tsx`, `W/routes/todos/task-page/rail-rows.tsx`, `W/lib/todos.ts`)
 - [ ] T048 [US2] Scheduling fields in the Todo rail's Schedule group as drawn in `todo.html`: estimate (with suggested and default marks), progress, chunking, daily cap, schedule, deadline kind, fixed time, auto-schedule, Add to calendar (`W/routes/todos/task-page/`)
@@ -199,7 +199,7 @@ Producer senior, QA principal. Depends on: B1, C2. SC-010's red tests and the re
 
 ### Stream D3: Calendar views: grid, strip, sidebar, phone home, editors
 
-Producer senior, QA senior. Depends on: C2, D1. States that later streams build are drawn here from contract-shaped fixtures and wired live elsewhere: the repeating lists by H (T084), the banner's Undo and `lastRun` by D4 (T046b, after E), and `sync` by D4 (T046b, after G2). D3 listens for the contract's `entity: "calendar"` frames (B3 emits them). Checkpoint: a user can plan a week by hand and see the placer's plan on phone and desktop.
+Producer senior, QA senior. Depends on: C2, D1, D2. States that later streams build are drawn here from contract-shaped fixtures and wired live elsewhere: the repeating lists by H (T084), the banner's Undo and `lastRun` by D4 (T046b, after E), and `sync` by D4 (T046b, after G2). D3 listens for the contract's `entity: "calendar"` frames (B3 emits them). Checkpoint: a user can plan a week by hand and see the placer's plan on phone and desktop.
 
 - [ ] T041 [US1] Calendar data hook under `['work-items', 'calendar', owner]` in `W/routes/calendar/use-calendar.ts`; invalidated by `company:changed`
 - [ ] T042 [US1] Day and week grid on CSS grid in `W/routes/calendar/grid/`, shared by the sidebar's day view and the calendar tab, drawn to `docs/design/hero-theme/mockups/site/hero-plus/calendar.html` and `cal-side.html` with Hero tokens and shared primitives only (FR-001 to FR-003, FR-007); zone arithmetic with `@internationalized/date`; opening an item opens its Todo tab (FR-005)
@@ -207,7 +207,7 @@ Producer senior, QA senior. Depends on: C2, D1. States that later streams build 
 - [ ] T044 [P] [US1] Phone daily home drawn to `m-calendar.html` and `m-cal-home.html`: day switcher, deadline strip, now line, then the at-risk, unscheduled and repeating lists and View all opening the week, no horizontal scroll (FR-002, SC-006); block actions in the shared sheet and menu: mark done, move, re-plan (FR-008)
 - [ ] T045 [US1] Desktop drag to move and resize blocks, and to place unscheduled Todos from the side list, using the `useBoardDrag` pattern (FR-006)
 - [ ] T046 [P] [US1] The Calendar sidebar drawn to `cal-side.html` (today's day view across work hours with the now line; the at-risk, unscheduled and repeating lists further down; View all pinned) and, in the calendar tab, day load, the "Scheduler moved N blocks · Review / Undo" banner (call C17), why-here popover, scheduler and sync status (FR-030, FR-034, FR-035, FR-039, FR-009); every state named in text as well as colour
-- [ ] T046a [P] [US4] Deadline state and why-at-risk on the Todo (FR-032, FR-033): the Todo rail's Schedule group shows `deadlineState` and `riskReason` from `/schedule` in text as well as colour, and offers the placer's quick fixes (C2's T036 routes) from the rail and from at-risk items on the calendar; choosing one applies it and shows the result
+- [ ] T046a [P] [US4] Deadline state and why-at-risk on the Todo (FR-032, FR-033): the Todo rail's Schedule group shows `deadlineState` and `riskReason` from `/schedule` in text as well as colour, and offers the placer's quick fixes (C2's T036 routes) from the rail and from at-risk items on the calendar; choosing one applies it and shows the result; and the rail's "Add to calendar" becomes "Open in calendar" once the calendar read shows a block for the Todo, opening or focusing the calendar tab on its first block (call C25)
 - [ ] T049 [P] [US3] Busy blocks, time off and day override editors on the calendar
 - [ ] T051 [P] [US4] `deadline` attention kind in `W/routes/todos/needs-you-support.ts` and the Needs-you view
 
@@ -256,12 +256,12 @@ Producer senior, QA senior. Depends on: B2, B3, E, G2, H. Starts once E, G2 and 
 
 ### Stream H: Repeating Todos
 
-Producer senior, QA senior. Depends on: C2.
+Producer senior, QA senior. Depends on: C2, D3.
 
 - [ ] T081 [US7] Tables `calendar_series`, `calendar_occurrences`; series routes including pause and end date (FR-040, FR-048)
 - [ ] T082 [US7] Materialiser in `G/calendar/series.ts`: occurrences created lead time ahead, linked, fixed time or auto-scheduled within the period (FR-041, FR-042)
 - [ ] T083 [US7] Must-do stacking, oldest first, stack limit to at-risk (FR-043, FR-044); skippable auto-close as `cancelled` with outcome `skipped` (FR-045, research R10); skip by hand (FR-046); edits affect future occurrences only (FR-047); tests with an injected clock across missed periods
-- [ ] T084 [P] [US7] Web: series editor, stacked count, faded skipped occurrences
+- [ ] T084 [P] [US7] Web: series editor, stacked count ("×2 overdue"), faded skipped occurrences, and the live repeating lists in the Calendar sidebar and the phone daily home, replacing the fixtures D3 drew them from; Hero screenshots per the UI rule
 
 ### Stream I: Hooks and notifications
 
