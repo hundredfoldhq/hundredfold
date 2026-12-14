@@ -1009,7 +1009,7 @@ function ChatPage() {
             The sibling thread therefore owns the remaining width throughout. */}
         {!viewport.mobile && <div className="group/sidebar hidden h-full shrink-0 lg:flex">
           <NavRibbon listOpen={listOpen && chatsSection} onToggleList={toggleSidebar} />
-          <SidebarColumn open={listOpen && chatsSection} viewport={viewport} onOpenChange={openListFromEdge} onOpenBeside={gridAdd.addPane} chatId={consoleParentChat({ frontIsDoc, onComposerPane, focusedSessionId, selectedId })}>
+          <SidebarColumn open={listOpen && chatsSection} viewport={viewport} onOpenChange={openListFromEdge} onOpenBeside={gridAdd.addPane} chatId={consoleParentChat({ frontIsDoc, onComposerPane, frontTabId: viewport.mobile ? null : focusedTabId, focusedSessionId, selectedId })}>
             <ChatSidebar
               selectedId={selectedId}
               onSelect={handleOpenChat}

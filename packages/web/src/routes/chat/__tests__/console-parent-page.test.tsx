@@ -1,0 +1,48 @@
+import "@/test/preload-menus"
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { screen, waitFor } from '@testing-library/react'
+import { CONSOLES_SECTION } from '@/components/shell/shell-section'
+import { chatTabsMock, gateway, renderRoute, seededChatTabs, sessionIds } from './multi-pane-page-harness'
+import { seedLayout, setViewport } from './todos-tab-page-support'
+
+// The consoles list has its own suites (the create request it sends); here it says which chat the page linked it to.
+vi.mock('@/components/consoles/consoles-sidebar', () => ({
+  ConsolesSidebar: ({ chatId }: { chatId?: string | null }) => <div data-testid="consoles-list" data-chat-id={chatId ?? 'none'} />,
+}))
+vi.mock('@/routes/todos/board/todos-tab-view', () => ({ default: () => <div data-testid="todos-board-stub" /> }))
+
+const linkedChat = () => screen.getByTestId('consoles-list').getAttribute('data-chat-id')
+const frontTab = () => document.querySelector('[data-pane-tab-id][aria-selected="true"]')?.getAttribute('data-pane-tab-id') ?? null
+const consolesEntry = (search: string, pathname = '/') => ({ pathname, search, state: { section: CONSOLES_SECTION } })
+
+describe('the chat a console opened from the desktop consoles list is linked to', () => {
+  beforeEach(() => {
+    sessionIds.splice(0, sessionIds.length, 'a', 'b', 'c', 'd')
+    localStorage.clear()
+    gateway.listeners.clear()
+    chatTabsMock.tabs = seededChatTabs()
+    setViewport(1440, 900)
+  })
+
+  it('is the chat in the focused pane', async () => {
+    seedLayout([{ tabs: ['a'] }, { tabs: ['b'] }], { focused: 1 })
+    renderRoute(consolesEntry('?session=b'))
+    await waitFor(() => expect(linkedChat()).toBe('b'))
+  })
+
+  it('is none when a new chat\'s tab is in front, though a chat is open behind it', async () => {
+    seedLayout([{ tabs: ['a', 'new:n=1'], activeTab: 'new:n=1' }])
+    renderRoute(consolesEntry('?session=a'))
+    await screen.findByTestId('consoles-list')
+    await waitFor(() => expect(frontTab()).toBe('new:n=1'))
+    expect(linkedChat()).toBe('none')
+  })
+
+  it('is none when a Todo\'s tab is in front of a chat', async () => {
+    seedLayout([{ tabs: ['a', 'todo:ACM-1'], activeTab: 'todo:ACM-1' }])
+    renderRoute(consolesEntry('', '/todos/ACM-1'))
+    await screen.findByTestId('consoles-list')
+    await waitFor(() => expect(frontTab()).toBe('todo:ACM-1'))
+    expect(linkedChat()).toBe('none')
+  })
+})
