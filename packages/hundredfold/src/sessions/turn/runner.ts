@@ -71,9 +71,7 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   const terminalFields = (): UpdateSessionFields => input.terminalFields?.() ?? {};
 
   await awaitEffortLevels(input.config, input.session.engine, input.session, input.employee);
-  // Preflight fixes the turn's MCP servers, and turns replayed right after a boot can
-  // get here before the MCP health probe has passed.
-  await settleHundredfoldAttachGate();
+  if (!await awaitCompanyToolset(input)) return undefined;
   const plan = preflightTurn(input);
   if (!plan.ok) {
     if (plan.declined) await settleDeclinedTurn(input, surface, plan.error, terminalFields);
@@ -109,6 +107,19 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   markTurnOutput(sessionId, run.turnStartedAt);
 
   return await runPlannedTurn(run);
+}
+
+/**
+ * Preflight fixes the turn's MCP servers, and a turn replayed right after a boot can
+ * get there before the MCP health probe has passed, so wait for its verdict. False
+ * when the turn was stopped or replaced during the wait: it must not be run.
+ */
+async function awaitCompanyToolset(input: TurnInput): Promise<boolean> {
+  const settling = settleHundredfoldAttachGate();
+  if (!settling) return true;
+  await settling;
+  const live = getSession(input.session.id);
+  return live?.attemptToken === input.attemptToken && live.status !== "interrupted";
 }
 
 /** From the engine run to the terminal receipt, or to the hand-back's re-run. */
