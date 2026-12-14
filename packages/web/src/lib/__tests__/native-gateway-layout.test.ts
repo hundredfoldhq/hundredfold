@@ -215,6 +215,8 @@ describe("what the app really writes", () => {
       "hundredfold-chat-list-open", "hundredfold-sidebar-focus-mode", "hundredfold-sidebar-older-expanded",
       "hundredfold-sidebar-pinned-expanded", "hundredfold-model-picker-expanded", "hundredfold-board-phone-view",
       "hundredfold-board-show-sub-todos", "hundredfold.chatSendDelivery", "hundredfold:voice-debug",
+      // Which commands the person ran last: command ids name no gateway.
+      "hundredfold-command-mru",
       // Drafts are kept under the origin of the gateway they were written for.
       "hundredfold-chat-draft:",
       "hundredfold:chunk-retry:",

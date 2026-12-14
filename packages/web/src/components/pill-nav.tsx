@@ -1,6 +1,6 @@
 import { type ComponentType, Fragment, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect } from "react"
 import { Link, useLocation } from "react-router-dom"
-import { PanelLeft, SquareTerminal } from "@/components/ui/icon"
+import { PanelLeft, Search, SquareTerminal } from "@/components/ui/icon"
 import { useSettings } from "@/routes/settings-provider"
 import { useNavigation } from "@/lib/use-navigation"
 import { isNavLinkActive, openTodosFromLink, useNavSurface, useShowChatFromLink } from "@/components/nav-surface"
@@ -10,6 +10,9 @@ import { useFeatures } from "@/hooks/use-features"
 import { prefetchRoute } from "@/lib/route-prefetch"
 import { currentWindowChromeKind, dragRegionProps } from "@/components/shell/window-chrome/window-chrome"
 import { PRODUCT_NAME } from "@/lib/brand"
+import { isNativeShell } from "@/lib/app-shell"
+import { COMMAND_CATALOG, formatKeybinding } from "@/lib/commands"
+import { useSearchOverlay } from "@/components/search-overlay-context"
 import { PortalMark } from "@/components/brand-mark"
 import { CHATS_SECTION, CONSOLES_SECTION, useShellSection, type ShellSection } from "@/components/shell/shell-section"
 
@@ -119,6 +122,7 @@ const restoreLabel = (event: { currentTarget: HTMLElement }) => {
 function RibbonRow({
   Icon,
   label,
+  hint,
   isActive,
   href,
   to = href,
@@ -127,6 +131,8 @@ function RibbonRow({
 }: {
   Icon: ComponentType<{ size?: number | string; className?: string }>
   label: string
+  /** Shown after the label in the floating pill: the key that does the same thing. */
+  hint?: string
   isActive?: boolean
   /** The route the row stands for: what is prefetched. */
   href?: string
@@ -152,7 +158,10 @@ function RibbonRow({
       {/* Piano reveal — floats past the rail edge; flex-centers vertically so the
           inner pill is free to animate on the X axis. */}
       <span aria-hidden className="pointer-events-none absolute inset-y-0 left-full z-50 ml-2 flex items-center">
-        <span className={RIBBON_LABEL_PILL}>{label}</span>
+        <span className={RIBBON_LABEL_PILL}>
+          {label}
+          {hint ? <span className="ml-2 text-[var(--text-tertiary)]">{hint}</span> : null}
+        </span>
       </span>
     </>
   )
@@ -194,6 +203,29 @@ function ConsolesRailRow({ shell }: { shell: ShellSection | null }) {
     return <RibbonRow Icon={SquareTerminal} label="Consoles" isActive={shell.section === CONSOLES_SECTION} onClick={() => shell.pick(CONSOLES_SECTION)} />
   }
   return <RibbonRow Icon={SquareTerminal} label="Consoles" href="/" state={{ section: CONSOLES_SECTION }} />
+}
+
+/** The key that opens quick open in this host, as it is written there: Mod+K in a browser, Mod+P in the desktop app. */
+function quickOpenHint(): string | undefined {
+  const native = isNativeShell()
+  const binding = COMMAND_CATALOG.find(meta => meta.id === "quick-open")?.keybindings?.find(
+    kb => kb.host === undefined || kb.host === "both" || (kb.host === "desktop") === native,
+  )
+  return binding ? formatKeybinding(binding) : undefined
+}
+
+/** The palette's visible opener, at the head of the rail and on every route that has one. It only asks the shell
+ *  to open the palette: nothing of the palette loads with the rail. */
+function SearchRailRow() {
+  const { openSearch } = useSearchOverlay()
+  return (
+    <RibbonRow
+      Icon={Search}
+      label="Search or run a command"
+      hint={quickOpenHint()}
+      onClick={() => openSearch({ mode: "quick" })}
+    />
+  )
 }
 
 /** The slim icon nav rail. On the chat route `listOpen` + `onToggleList` drive
@@ -307,6 +339,8 @@ export function NavRibbon({
             </Link>
           )}
         </div>
+
+        <SearchRailRow />
 
         {/* Nav icons — per-icon piano reveal. Consoles follows Chat: a section, not a page (plan D10). */}
         {navItems.map((item) => (
