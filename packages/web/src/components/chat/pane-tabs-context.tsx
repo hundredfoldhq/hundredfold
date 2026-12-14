@@ -1,4 +1,4 @@
-import { createContext, useContext, type DragEvent, type ReactNode } from 'react'
+import { createContext, useContext, type ReactNode } from 'react'
 import type { DocTabRef } from '@/routes/chat/layout/tab-kind'
 
 /**
@@ -9,7 +9,7 @@ export interface PaneTabsBinding {
   renderStrip: (sessionId: string) => ReactNode | null
   /** Closes every open tab, in every pane and on the phone's strip. Absent when there is nothing to close. */
   closeAll?: () => void
-  /** Whether any pane has a strip to show, so single-group layouts with tabs still get a title bar. */
+  /** Whether any pane holds more than one tab, so a single-group layout with tabs still gets a title bar (and its strip). */
   hasStrips: boolean
   /** The operator is working in this chat: keep its tab if it is a preview. */
   keep: (sessionId: string) => void
@@ -19,17 +19,12 @@ export interface PaneTabsBinding {
   closable: (sessionId: string) => boolean
   /** The body of a document-only pane (a document dragged out to a pane of its own), by its pane key. */
   renderDocPane?: (paneKey: string) => ReactNode | null
-  /** For a pane holding one tab, which shows no strip: its title bar drags that tab, as its strip
-   *  would. Null when the pane has a strip (its tabs are dragged there) or is not in the layout. */
-  titleDrag?: (paneTabId: string) => PaneTitleDrag | null
   /** Pins a tab, wherever it is: the strips and title bars, the page's shortcuts and the phone's switcher. */
   pin?: (tabId: string) => void
   unpin?: (tabId: string) => void
-  /** What a lone tab's title bar (it has no strip) offers for the tab: its menu and its pin glyph. */
-  tabActions?: (paneTabId: string) => PaneTabActions | null
 }
 
-/** One tab's pinning and closing as a menu offers them. A pinned tab cannot be closed by the user. */
+/** One tab's pinning and closing as a strip tab's menu offers them. A pinned tab cannot be closed by the user. */
 export interface PaneTabActions {
   pinned: boolean
   canClose: boolean
@@ -38,12 +33,6 @@ export interface PaneTabActions {
   close: () => void
   /** Saves a new title for the tab; absent for a tab that has no title of its own to change (a document, a new chat). */
   rename?: (title: string) => void | Promise<void>
-}
-
-export interface PaneTitleDrag {
-  draggable: true
-  onDragStart: (event: DragEvent) => void
-  onDragEnd: () => void
 }
 
 export const PaneTabsContext = createContext<PaneTabsBinding | null>(null)
@@ -63,20 +52,6 @@ export function usePaneTabId(sessionId: string | null): string | null {
 export function usePaneTabsStrip(sessionId: string): ReactNode | null {
   const tabId = useContext(PaneTabIdContext) ?? sessionId
   return useContext(PaneTabsContext)?.renderStrip(tabId) ?? null
-}
-
-/** The drag a lone pane's title bar carries in place of a strip (PaneTabsBinding.titleDrag), if any:
- *  never beside a strip, which a pane only has with more than one tab. */
-export function usePaneTitleDrag(sessionId: string): PaneTitleDrag | null {
-  const tabId = useContext(PaneTabIdContext) ?? sessionId
-  return useContext(PaneTabsContext)?.titleDrag?.(tabId) ?? null
-}
-
-/** The pin menu actions of the tab a pane's title bar sits in, or null when it has none (no layout binding). */
-export function usePaneTabActions(sessionId: string | null): PaneTabActions | null {
-  const tabId = useContext(PaneTabIdContext) ?? sessionId
-  const binding = useContext(PaneTabsContext)
-  return tabId ? binding?.tabActions?.(tabId) ?? null : null
 }
 
 /** The close-all a bar offers, or null when nothing is open to close. */

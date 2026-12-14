@@ -1,8 +1,8 @@
 import { useReducer } from 'react'
-import { cellOf } from './pane-tab-cell'
+import { cellOf, tabButton } from './pane-tab-cell'
 import { describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { PaneTabsContext, usePaneTabsDocPane, usePaneTabsKeep, usePaneTabsStrip, usePaneTitleDrag } from '@/components/chat/pane-tabs-context'
+import { PaneTabsContext, usePaneTabsDocPane, usePaneTabsKeep, usePaneTabsStrip } from '@/components/chat/pane-tabs-context'
 import { PaneTabsProvider } from '../pane-tabs-provider'
 import { closeSession, createSplitLayout, findGroup, focusSession, groupOfSession, groupsOf, materializeLayout, openDocTab, openInFocusedGroup, openNewChatTab, keepTab, placeTab, showTab, splitGroup, type SplitLayout } from '../split-layout'
 import { isNewChatTabId, todoTabId } from '../tab-kind'
@@ -82,10 +82,6 @@ function Probe({ sessionId, keepId }: { sessionId: string; keepId?: string }) {
   )
 }
 
-function TitleDragProbe({ tabId }: { tabId: string }) {
-  return <output data-testid={`drag-${tabId}`}>{String(usePaneTitleDrag(tabId)?.draggable ?? false)}</output>
-}
-
 function Mount({ h, sessionId, keepId }: { h: ReturnType<typeof harness>; sessionId: string; keepId?: string }) {
   const [, force] = useReducer((n: number) => n + 1, 0)
   h.bind(force)
@@ -99,10 +95,11 @@ function Mount({ h, sessionId, keepId }: { h: ReturnType<typeof harness>; sessio
 const twoTabs = () => openInFocusedGroup(createSplitLayout(['a'], 'a'), 'x')
 
 describe('PaneTabsProvider', () => {
-  it('renders a strip only for a group with more than one tab', () => {
+  it('renders a strip for a group with one tab as it does for one with several', () => {
     const single = harness(createSplitLayout(['a'], 'a'))
     const { unmount } = render(<Mount h={single} sessionId="a" />)
-    expect(screen.queryByTestId('pane-tab-strip')).toBeNull()
+    expect(screen.getByTestId('pane-tab-strip')).toBeTruthy()
+    expect(screen.getAllByRole('tab').map((tab) => tab.getAttribute('data-pane-tab-id'))).toEqual(['a'])
     unmount()
 
     const tabbed = harness(twoTabs())
@@ -243,14 +240,14 @@ describe('PaneTabsProvider', () => {
       )
     }
 
-    it('renders a lone file under a plain title bar, no strip, which drags it like its tab', async () => {
+    it('renders a lone file under the same strip as a pane of several, its tab draggable', async () => {
       const h = harness(splitOut())
       render(<MountFile h={h} paneKey={report} />)
       expect((await screen.findByTestId('file-view')).textContent).toBe('docs/report.md')
-      expect(screen.queryByTestId('pane-tab-strip')).toBeNull()
-      const title = screen.getByTestId('doc-pane-title')
-      expect(title.textContent).toContain('report.md')
-      expect(title.getAttribute('draggable')).toBe('true')
+      const tab = screen.getByRole('tab', { name: /report\.md/ })
+      expect(screen.getByTestId('pane-tab-strip').querySelectorAll('[role="tab"]')).toHaveLength(1)
+      expect(cellOf(tab).getAttribute('draggable')).toBe('true')
+      expect(screen.queryByTestId('doc-pane-title')).toBeNull()
     })
 
     it('shows a strip once the pane holds a second document', () => {
@@ -259,7 +256,6 @@ describe('PaneTabsProvider', () => {
       const h = harness(placeTab(openDocTab(layout, 'a', notes), groupOfSession(layout, report)!.id, notes))
       render(<MountFile h={h} paneKey={notes} />)
       expect(screen.getByTestId('pane-tab-strip').querySelectorAll('[role="tab"]')).toHaveLength(2)
-      expect(screen.queryByTestId('doc-pane-title')).toBeNull()
     })
 
     it('renders nothing for a pane key that is no file-only pane', () => {
@@ -271,7 +267,7 @@ describe('PaneTabsProvider', () => {
     it('closing its tab closes the pane and leaves the route where it was', () => {
       const h = harness(splitOut())
       render(<MountFile h={h} paneKey={report} />)
-      fireEvent.click(screen.getByLabelText('Close report.md'))
+      fireEvent.click(tabButton('Close tab report.md'))
       expect(groupOfSession(h.layout, report)).toBeNull()
       expect(h.onSelect).not.toHaveBeenCalledWith(report)
     })
@@ -307,39 +303,29 @@ describe('PaneTabsProvider', () => {
     expect(screen.queryByTestId('pane-tab-strip')).toBeNull()
   })
 
-  it('shows no strip for the lone pane of a new chat, whose title bar drags it instead', () => {
+  it('shows a strip for the lone pane of a new chat too, its tab dragged and closed like any other', () => {
     const layout = openNewChatTab(createSplitLayout(['a'], 'a'))
     const fresh = groupsOf(layout)[0].tabs.find(isNewChatTabId)!
     const h = harness(splitGroup(layout, groupsOf(layout)[0].id, 'right', fresh))
     render(<Mount h={h} sessionId={fresh} />)
-    expect(screen.queryByTestId('pane-tab-strip')).toBeNull()
-    render(<PaneTabsProvider split={h.controls()} onSelect={h.onSelect}><TitleDragProbe tabId={fresh} /><TitleDragProbe tabId="a" /></PaneTabsProvider>)
-    expect(screen.getByTestId(`drag-${fresh}`).textContent).toBe('true')
-    // A lone chat's pane drags by its title bar too; a pane with a strip drags by its tabs.
-    expect(screen.getByTestId('drag-a').textContent).toBe('true')
+    const tab = screen.getByRole('tab', { name: /New chat/ })
+    expect(screen.getByTestId('pane-tab-strip').querySelectorAll('[role="tab"]')).toHaveLength(1)
+    expect(cellOf(tab).getAttribute('draggable')).toBe('true')
+    fireEvent.click(tabButton(/^Close tab New chat/))
+    expect(groupOfSession(h.layout, fresh)).toBeNull()
   })
 
-  it('gives a pane with a strip no title-bar drag, and starts the drag of a lone pane as its tab would', () => {
-    const tabbed = harness(twoTabs())
-    render(<PaneTabsProvider split={tabbed.controls()} onSelect={tabbed.onSelect}><TitleDragProbe tabId="x" /></PaneTabsProvider>)
-    expect(screen.getByTestId('drag-x').textContent).toBe('false')
-
+  it('starts the drag of a lone chat\'s tab as the tab of a pane with several would', () => {
     const lone = harness(createSplitLayout(['a'], 'a'))
-    let drag: ReturnType<typeof usePaneTitleDrag> = null
-    function Capture() { drag = usePaneTitleDrag('a'); return null }
-    render(<PaneTabsProvider split={lone.controls()} onSelect={lone.onSelect}><Capture /></PaneTabsProvider>)
+    render(<Mount h={lone} sessionId="a" />)
     const data = new Map<string, string>()
     const dataTransfer = { get types() { return [...data.keys()] }, setData: (type: string, value: string) => { data.set(type, value) }, effectAllowed: 'none' }
-    const bar = document.createElement('div')
-    drag!.onDragStart({ dataTransfer, currentTarget: bar, target: bar } as never)
+    const cell = cellOf(screen.getByRole('tab', { name: /Alpha/ }))
+    const event = new Event('dragstart', { bubbles: true, cancelable: true })
+    Object.assign(event, { dataTransfer })
+    act(() => { cell.dispatchEvent(event) })
     expect(JSON.parse(data.get(PANE_TAB_DND_MIME)!)).toEqual({ groupId: groupsOf(lone.layout)[0].id, tabId: 'a' })
     expect(data.get(CHAT_SESSION_DND_MIME)).toBe('a')
-    drag!.onDragEnd()
-
-    // A drag out of a portaled menu bubbles through the bar but did not start in it: no tab drag.
-    data.clear()
-    drag!.onDragStart({ dataTransfer, currentTarget: bar, target: document.createElement('div') } as never)
-    expect(data.size).toBe(0)
   })
 
   it('shows a Todo tab over its chat, titled from the preview cache', () => {

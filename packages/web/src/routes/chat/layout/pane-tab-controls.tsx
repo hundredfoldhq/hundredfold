@@ -1,11 +1,11 @@
-import { useState, type MouseEvent, type ReactNode, type RefObject, type WheelEvent } from 'react'
+import type { ReactNode, RefObject, WheelEvent } from 'react'
 import { Pencil, Pin, X } from '@/components/ui/icon'
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger, PointMenu } from '@/components/ui/context-menu'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { SESSION_MENU_CONTENT_CLASS, SESSION_MENU_ITEM_CLASS } from '@/components/chat/session-row-menu'
 import type { PaneTabActions } from '@/components/chat/pane-tabs-context'
 import type { PaneTabItem } from './pane-tab-strip'
 
-/** The pieces of a tab's pinning that a strip's tab and a lone pane's title bar share: the buttons that pin
+/** The pieces of a tab's pinning a strip's tab carries: the buttons that pin
  * and unpin it, and the menu that offers them (right-click, or Shift+F10 / the Menu key on the focused tab). */
 
 const GLYPH_CLASS = 'grid size-4 shrink-0 place-items-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-opacity duration-[var(--duration-fast)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]'
@@ -18,9 +18,7 @@ const REVEAL_CLASS = 'transition-[width,margin,opacity] hoverable:w-0 hoverable:
  * In a strip, a tab's buttons are shortcuts for the pointer alone, hidden from assistive tech: a tablist may hold
  * nothing but tabs, so a named button beside a tab is invalid there (axe aria-required-children), as one inside it
  * is (nested-interactive). The keyboard and a screen reader reach the same actions on the tab itself: Delete closes
- * it, and its menu (Shift+F10 or the Menu key) pins, unpins, renames and closes it. A lone pane's title bar is no
- * tablist, and its button stays a named button.
- */
+ * it, and its menu (Shift+F10 or the Menu key) pins, unpins, renames and closes it. */
 const pointerOnlyProps = (pointerOnly: boolean) => (pointerOnly ? { 'aria-hidden': true } : {})
 
 /** The pin button of an unpinned tab: out of sight (and out of the tab's width) until the tab is hovered or focused on a mouse; always there on touch. */
@@ -61,22 +59,6 @@ export function TabUnpinButton({ title, onUnpin, className = '', pointerOnly = f
   )
 }
 
-/** The close button of a lone pane's title bar, or its unpin glyph when the tab is pinned (which a user cannot close). */
-export function PaneTitleTabButton({ title, actions, onClose }: { title: string; actions: PaneTabActions | null; onClose: () => void }) {
-  if (actions?.pinned) return <TabUnpinButton title={title} onUnpin={actions.unpin} className="size-[26px]" />
-  return (
-    <button
-      type="button"
-      data-pane-focus-preserving
-      aria-label={`Close ${title}`}
-      onClick={(event) => { event.stopPropagation(); onClose() }}
-      className="grid size-[26px] shrink-0 place-items-center rounded-[var(--radius-sm)] border-0 bg-transparent text-[var(--text-secondary)] opacity-0 transition-[color,opacity] duration-[var(--duration-fast)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] focus-visible:opacity-100 group-hover/doc-pane:opacity-100"
-    >
-      <X size={14} aria-hidden />
-    </button>
-  )
-}
-
 /** The items of a tab's menu: Rename for a chat's, Pin tab / Unpin tab, and Close tab unless the tab cannot be closed. */
 function TabMenuContent({ actions, onRename }: { actions: PaneTabActions; onRename?: () => void }) {
   return (
@@ -110,24 +92,6 @@ export function PaneTabMenu({ actions, onRename, children }: { actions: PaneTabA
       <TabMenuContent actions={actions} onRename={onRename} />
     </ContextMenu>
   )
-}
-
-/**
- * The same menu for a lone pane's title bar, as a handler for the bar and a menu to render beside it,
- * so the bar keeps its place in the tree whether or not it has a menu (a strip replacing it, a tab
- * not yet in the layout) and nothing inside it remounts.
- */
-export function useTabPointMenu(actions: PaneTabActions | null, onRename?: () => void): { onContextMenu?: (event: MouseEvent) => void; menu: ReactNode } {
-  const [point, setPoint] = useState<{ x: number; y: number } | null>(null)
-  if (!actions) return { menu: null }
-  return {
-    onContextMenu: (event) => { event.preventDefault(); setPoint({ x: event.clientX, y: event.clientY }) },
-    menu: point ? (
-      <PointMenu point={point} onOpenChange={(open) => { if (!open) setPoint(null) }}>
-        <TabMenuContent actions={actions} onRename={onRename} />
-      </PointMenu>
-    ) : null,
-  }
 }
 
 function TabCloseButton({ title, active, giveWay, onClose }: { title: string; active: boolean; giveWay: boolean; onClose: () => void }) {

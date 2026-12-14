@@ -261,7 +261,7 @@ describe('paneViewControls', () => {
   })
 })
 
-describe('the close-all a lone pane carries', () => {
+describe('the close-all a pane with no strip carries', () => {
   /** The binding the layout gives a pane's bar; `strip` draws a tab strip for the pane. */
   function binding({ closeAll, strip = null }: { closeAll?: () => void; strip?: ReactNode | null }): PaneTabsBinding {
     return { renderStrip: () => strip, hasStrips: strip !== null, keep: () => {}, shownDoc: () => null, closable: () => true, closeAll }

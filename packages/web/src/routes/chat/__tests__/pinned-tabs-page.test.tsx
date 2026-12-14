@@ -93,17 +93,17 @@ describe('pinned tabs on the chat page', () => {
     expect(document.querySelector('[data-chat-pane-session="a"] [data-pane-tab-unpin]')).not.toBeNull()
   })
 
-  it('pins a lone chat from its title bar menu, and unpins it again', async () => {
+  it('pins a lone chat from its strip\'s menu, and unpins it again', async () => {
     seedLayout([{ tabs: ['a'] }, { tabs: ['b'] }], [])
     renderRoute('/?session=a')
     await waitFor(() => expect(panes()).toEqual(['a', 'b']))
-    const bar = () => document.querySelector<HTMLElement>('[data-chat-pane-session="b"] [data-testid="chat-pane-title-bar"]')!
+    const tab = () => document.querySelector<HTMLElement>('[data-chat-pane-session="b"] [data-pane-tab-id="b"]')!
 
-    fireEvent.contextMenu(bar(), { clientX: 20, clientY: 20 })
+    fireEvent.contextMenu(tab(), { clientX: 20, clientY: 20 })
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Pin tab' }))
     await waitFor(() => expect(storedLayout().pinned).toEqual(['b']))
 
-    fireEvent.contextMenu(bar(), { clientX: 20, clientY: 20 })
+    fireEvent.contextMenu(tab(), { clientX: 20, clientY: 20 })
     expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['Rename', 'Unpin tab'])
     fireEvent.click(screen.getByRole('menuitem', { name: 'Unpin tab' }))
     await waitFor(() => expect(storedLayout().pinned).toEqual([]))
