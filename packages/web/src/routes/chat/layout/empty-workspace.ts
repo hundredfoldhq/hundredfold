@@ -1,6 +1,7 @@
 import { parseSelectedSession } from '@/components/chat/chat-route-helpers'
 import { isTabLayoutWidth } from '@/lib/tab-layout-width'
-import type { SplitLayout } from './split-layout'
+import { groupsOf, type SplitLayout } from './split-layout'
+import { parseNewChatTabId } from './tab-kind'
 
 /**
  * The empty workspace: what a wide window shows once its last tab is closed. An emptied layout is the
@@ -47,4 +48,15 @@ export function isEmptyLayout(layout: SplitLayout): boolean {
  */
 export function loadsEmptyWorkspace(search: string, storage: MarkStorage | null, width: number): boolean {
   return isTabLayoutWidth(width) && parseSelectedSession(search) === null && readEmptyWorkspace(storage)
+}
+
+/**
+ * The tab of a layout that is one new chat's composer and nothing else: the one pane with no title bar and no page
+ * header to close from, so it gets a close of its own. Null for any other layout, one more tab or pane included.
+ */
+export function loneComposerTabId(layout: SplitLayout): string | null {
+  const groups = groupsOf(layout)
+  if (groups.length !== 1 || groups[0].tabs.length !== 1) return null
+  const [tabId] = groups[0].tabs
+  return parseNewChatTabId(tabId) !== null ? tabId : null
 }

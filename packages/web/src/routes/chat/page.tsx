@@ -28,11 +28,12 @@ import { MultiChatGrid } from './multi-chat-grid'
 import { deriveChatGridIds } from './grid-placement'
 import { usePaneIdentity } from './pane-identity'
 import { useChatPaneState } from './use-chat-pane-state'
-import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, closedTabs, loadsEmptyWorkspace, focusedGroupTabs, hasTabbedGroup, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForTodoBoardOpen, selectTab, todosTabFocused, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
+import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, closedTabs, loadsEmptyWorkspace, loneComposerTabId, focusedGroupTabs, hasTabbedGroup, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForTodoBoardOpen, selectTab, todosTabFocused, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
 import { ChatPageHeader } from './chat-page-header'
 import { SidebarColumn } from './sidebar-column'
 import { chatHeaderEmployee, chatHeaderEmployeeLine, chatHeaderTitle } from './header-title'
 import { TODOS_TAB_TITLE, parseNewChatTabId } from './layout/tab-kind'
+import { LoneComposerClose } from './layout/lone-composer-close'
 import { PhoneTabView, usePhoneWorkspace } from './phone-workspace'
 import { adjacentSessionId } from './session-navigation'
 import { usePaneSessionActions } from './use-pane-session-actions'
@@ -991,6 +992,8 @@ function ChatPage() {
   // A lone pane draws no title bar, so its tab closes from the header's menu (a wide window; a phone closes from its strip).
   const loneTabId = viewport.mobile || emptyWorkspace.active ? null : focusedTab(workingSet.split.layout)?.tabId ?? null
   const loneTabClose = loneTabId && canCloseTab(workingSet.split.layout, loneTabId) ? () => { setShowMoreMenu(false); handleRemovePane(loneTabId) } : undefined
+  // A new chat's composer, alone in the window, has neither a title bar nor the page header's menu to close from.
+  const loneComposerClose = loneTabClose && loneTabId !== null && loneTabId === loneComposerTabId(workingSet.split.layout) ? loneTabClose : undefined
 
   const moreMenu = (
     <ChatHeaderMenu
@@ -1187,6 +1190,7 @@ function ChatPage() {
               </SplitGridContext.Provider>
             )}
             <SplitDropOverlay placement={gridAdd.drop.placement} />
+            {loneComposerClose && !emptyWorkspace.active && !awaitingOpen ? <LoneComposerClose onClose={loneComposerClose} /> : null}
           </div>
 
         </div>
