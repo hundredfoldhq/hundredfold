@@ -382,6 +382,21 @@ servers do for STT and TTS), `adb reverse` its port, mint a pairing code with
 `hundredfold pair`, and give the shell that origin, the code and an existing session id
 in place of the fake's pairing step.
 
+## App icons
+
+Nothing here is drawn by hand. `src-tauri/icons/` (`icon.png`, `icon.ico`, `icon.icns`), the Android launcher
+icons (an adaptive icon plus the legacy square and round ones, under `gen/android/.../res/mipmap-*`) and the
+iOS `AppIcon` set are all generated from the mark the web sidebar draws,
+`packages/web/public/icons/hundredfold-mark.svg`, together with the web icons and the marketing site's favicon:
+
+```sh
+pnpm --filter @hundredfold/web icons:brand           # regenerate every icon from the SVG
+node packages/web/scripts/brand-icons.mjs --check   # fail if one is stale (the web tests run this)
+```
+
+To change the icon, edit that SVG and rerun the command; do not edit a generated file. The script header lists
+every output.
+
 ## Retained desktop behavior
 
 The native menu, icon, restored window geometry, `hundredfold://` deep links, and the
