@@ -94,6 +94,7 @@ vi.mock("../../platform", () => ({
 }));
 
 import { CliTerminal } from "../cli-terminal";
+import { readConsoleLive, resetConsoleLiveForTests } from "../consoles/console-live";
 
 class FakeWebSocket {
   static CONNECTING = 0;
@@ -284,6 +285,33 @@ describe("CliTerminal recovery protocol", () => {
     act(() => live()[0]!.control({ type: "exited", exitCode: 1, signal: 0 }));
     expect(screen.getByText(/Terminal exited with code 1/i)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Restart terminal" })).toBeTruthy();
+  });
+
+  it("reports a console's shell to the Consoles list as its socket tells it", () => {
+    resetConsoleLiveForTests();
+    const view = render(<CliTerminal sessionId="console-1" shell />);
+    expect(readConsoleLive("console-1")).toEqual({ state: "connecting" });
+    openReady();
+    expect(readConsoleLive("console-1")).toEqual({ state: "running" });
+    act(() => live()[0]!.control({ type: "exited", exitCode: 1, signal: 0 }));
+    expect(readConsoleLive("console-1")).toEqual({ state: "exited", code: 1 });
+    // An exit is still true once nobody is watching; a running shell is no longer known to be.
+    view.unmount();
+    expect(readConsoleLive("console-1")).toEqual({ state: "exited", code: 1 });
+    render(<CliTerminal sessionId="console-2" shell />);
+    openReady();
+    cleanup();
+    expect(readConsoleLive("console-2")).toBeUndefined();
+  });
+
+  it("forgets a console whose session was deleted, and reports nothing for an agent's CLI view", () => {
+    resetConsoleLiveForTests();
+    render(<CliTerminal sessionId="console-1" shell />);
+    act(() => live()[0]!.open());
+    act(() => live()[0]!.control({ type: "error", message: "This terminal was deleted.", recoverable: false }));
+    expect(readConsoleLive("console-1")).toBeUndefined();
+    render(<CliTerminal sessionId="agent-1" />);
+    expect(readConsoleLive("agent-1")).toBeUndefined();
   });
 
   it("drops the view and stops reconnecting when the terminal's own session was deleted", () => {

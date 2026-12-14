@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { ExternalLink, Pin, RefreshCw } from "@/components/ui/icon"
+import { ExternalLink, RefreshCw } from "@/components/ui/icon"
 import type { WorkItemTreeWire } from "@/lib/api"
 import { stateKeyOf } from "@/lib/todos"
 import { StateCircle } from "../state-glyph"
@@ -74,14 +74,13 @@ function RetryAction({ onRetry }: { onRetry: () => void }) {
   )
 }
 
-function RootLine({ rootId, tree, missing, error, onRetry, onOpenRoot, onPin }: {
+function RootLine({ rootId, tree, missing, error, onRetry, onOpenRoot }: {
   rootId: string
   tree: WorkItemTreeWire | undefined
   missing: boolean
   error: boolean
   onRetry: () => void
   onOpenRoot: () => void
-  onPin?: () => void
 }) {
   const root = tree?.root
   const rollup = rollupOf(tree, root?.status ?? "backlog")
@@ -111,12 +110,6 @@ function RootLine({ rootId, tree, missing, error, onRetry, onOpenRoot, onPin }: 
         <ExternalLink size={13} aria-hidden />
         Open
       </HeaderAction>
-      {onPin && (
-        <HeaderAction testId="sub-board-pin" onClick={onPin}>
-          <Pin size={13} aria-hidden />
-          Pin as tab
-        </HeaderAction>
-      )}
     </div>
   )
 }
@@ -136,8 +129,6 @@ export function SubBoardHeader({
   depth: SubBoardDepth
   onDepth: (depth: SubBoardDepth) => void
   onOpenRoot: () => void
-  /** Pins this board as a chat layout tab; absent where it cannot be (a phone, or the tab itself). */
-  onPin?: () => void
 }) {
   return (
     <div data-testid="sub-board-header" className="flex flex-wrap items-center gap-x-4 gap-y-2 pr-10 max-[700px]:pr-12">

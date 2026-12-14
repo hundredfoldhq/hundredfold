@@ -5,6 +5,7 @@ import type { WorkItemStatusWire, WorkItemTreeNodeWire } from "@/lib/api"
 import { workItemNode } from "./fixtures/task-wire"
 import { SubTasksSection } from "../task-page/subtasks"
 import { PENDING_SUBTASK_PREFIX } from "../task-page/use-subtask-mutations"
+import { TodoBoardTabContext } from "@/components/chat/file-open-context"
 
 vi.mock("../board/sub-board-dialog-lazy", () => ({ SUB_BOARD_PRELOAD: {} }))
 
@@ -14,10 +15,12 @@ vi.mock("../board/sub-board-dialog-lazy", () => ({ SUB_BOARD_PRELOAD: {} }))
 
 const child = (id: string, status: WorkItemStatusWire = "executing") => workItemNode(id, { status })
 
-function renderSection(children: WorkItemTreeNodeWire[], parentDepth = 0) {
+/** `tabHost`: the chat layout's sub-board opener, there for the operator; a board member's app has none. */
+function renderSection(children: WorkItemTreeNodeWire[], parentDepth = 0, tabHost: boolean = true) {
   const onAddSubTask = vi.fn()
   const onViewBoard = vi.fn()
   render(
+    <TodoBoardTabContext.Provider value={tabHost ? () => true : null}>
     <SubTasksSection
       node={{ ...child("TSK-12"), depth: 0, parentId: null, children }}
       parentDepth={parentDepth}
@@ -29,7 +32,8 @@ function renderSection(children: WorkItemTreeNodeWire[], parentDepth = 0) {
       onChildAssign={vi.fn()}
       onAddSubTask={onAddSubTask}
       onViewBoard={onViewBoard}
-    />,
+    />
+    </TodoBoardTabContext.Provider>,
   )
   return { onAddSubTask, onViewBoard }
 }
@@ -145,6 +149,19 @@ describe("sub-tasks group", () => {
 
   it("has no View as board on a Todo with no sub-tasks", () => {
     renderSection([])
+    expect(screen.queryByTestId("subtasks-view-board")).toBeNull()
+  })
+})
+
+describe("View as board on the sub-tasks group", () => {
+  it("is offered where the chat layout can hold the board as a tab", () => {
+    renderSection([child("TSK-13")])
+    expect(screen.getByTestId("subtasks-view-board")).toBeTruthy()
+  })
+
+  it("is absent in a board member's app, which has no tab host to open the board in", () => {
+    renderSection([child("TSK-13")], 0, false)
+    expect(screen.getByTestId("subtask-row-TSK-13")).toBeTruthy()
     expect(screen.queryByTestId("subtasks-view-board")).toBeNull()
   })
 })

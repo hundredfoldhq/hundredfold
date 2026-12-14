@@ -8,12 +8,11 @@ import type { BoardRole } from "@/lib/accounts-api"
 import { BOARD_FILTERS_STORAGE_KEY } from "@/lib/todos"
 import { TodoBoard } from "../board/board-page"
 import { clearBoardScrollCache, type BoardId } from "../board/board-route"
-import SubBoardDialog from "../board/sub-board-dialog"
 import { SubBoardLocationProvider } from "../board/sub-board-location"
 import { useSubBoardRoot } from "../board/sub-board-root"
 
 /* A Todo's sub-Todos as a board: the same board over the sub-board location, scoped to one Todo, its own header in
- * place of the title, none of the main board's chrome, and filters that stay in the pop-up. */
+ * place of the title, none of the main board's chrome, and filters that stay with the sub-board. */
 
 type Principal = { kind: "operator" } | { kind: "member"; user: { id: string; email: string; displayName: string }; boards: { department: string; role: BoardRole }[] }
 let principal: Principal = { kind: "operator" }
@@ -86,14 +85,13 @@ function Probe() {
   return <span data-testid="location" data-state={JSON.stringify(location.state ?? {})}>{location.pathname}</span>
 }
 
-const onClose = vi.fn()
 function renderSubBoard(initialDepth: "children" | "all" = "children", rootId = "TSK-1") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/page"]}>
         <Routes>
-          <Route path="/page" element={<SubBoardLocationProvider rootId={rootId} initialDepth={initialDepth} onClose={onClose}><TodoBoard embedded /></SubBoardLocationProvider>} />
+          <Route path="/page" element={<SubBoardLocationProvider rootId={rootId} initialDepth={initialDepth}><TodoBoard embedded /></SubBoardLocationProvider>} />
           <Route path="/todos/:todoId" element={<Probe />} />
         </Routes>
       </MemoryRouter>
@@ -153,7 +151,7 @@ describe("the sub-board's data", () => {
     expect(rollup.textContent).toBe("0/1")
   })
 
-  it("the depth toggle moves between the two scopes without leaving the pop-up", async () => {
+  it("the depth toggle moves between the two scopes in place", async () => {
     renderSubBoard()
     await screen.findByTestId("board-card-TSK-2")
     fireEvent.click(screen.getByTestId("sub-board-depth-all").querySelector("input")!)
@@ -161,29 +159,10 @@ describe("the sub-board's data", () => {
     expect(screen.getByTestId("sub-board-depth-all").getAttribute("data-selected")).toBe("true")
     fireEvent.click(screen.getByTestId("sub-board-depth-children").querySelector("input")!)
     await waitFor(() => expect(screen.queryByTestId("board-card-TSK-4")).toBeNull())
-    expect(onClose).not.toHaveBeenCalled()
   })
 })
 
 describe("the sub-board's chrome", () => {
-  it("opens as a wide dialog: its width is not capped by the base dialog's sm:max-w-lg", async () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-    render(
-      <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={["/page"]}>
-          <Routes>
-            <Route path="/page" element={<SubBoardDialog rootId="TSK-1" onClose={onClose} />} />
-          </Routes>
-        </MemoryRouter>
-      </QueryClientProvider>,
-    )
-    const box = await screen.findByTestId("sub-board-dialog")
-    // A responsive max-width in the base classes outranks a bare max-w-none, so the wide dialog names its own at sm.
-    expect(box.className).toContain("sm:max-w-none")
-    expect(box.className).toContain("w-[min(1280px,calc(100vw-32px))]")
-    await screen.findByTestId("board-card-TSK-2")
-  })
-
   it("is headed by the root Todo, with no board switcher, quick capture or New Todo button", async () => {
     renderSubBoard()
     await screen.findByTestId("board-card-TSK-2")
@@ -207,11 +186,10 @@ describe("the sub-board's chrome", () => {
     expect(localStorage.getItem(BOARD_FILTERS_STORAGE_KEY)).toBe("agent=scout&department=platform")
   })
 
-  it("opens the root Todo from the header, closing the pop-up first", async () => {
+  it("opens the root Todo from the header", async () => {
     renderSubBoard()
     await screen.findByTestId("board-card-TSK-2")
     fireEvent.click(screen.getByTestId("sub-board-open-root"))
-    expect(onClose).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/todos/TSK-1"))
     expect(JSON.parse(screen.getByTestId("location").dataset.state!)).toEqual({ fromBoard: "sub:TSK-1:children" })
   })
@@ -219,7 +197,6 @@ describe("the sub-board's chrome", () => {
   it("opens a card's Todo with the sub-board as where it came from", async () => {
     renderSubBoard("all")
     fireEvent.click(await screen.findByTestId("board-card-TSK-4"))
-    expect(onClose).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/todos/TSK-4"))
     expect(JSON.parse(screen.getByTestId("location").dataset.state!)).toMatchObject({ fromBoard: "sub:TSK-1:all" })
   })
