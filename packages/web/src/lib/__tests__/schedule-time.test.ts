@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { formatWhen, MAX_SCHEDULE_DAYS, nextStep, parseClock, schedulePresets, scheduleRefusal, stepClock } from "../schedule-time"
+import { formatFullWhen, formatStarts, formatWhen, MAX_SCHEDULE_DAYS, nextStep, parseClock, schedulePresets, scheduleRefusal, stepClock } from "../schedule-time"
 
 // Local-time constructor: the helpers read the viewer's zone, so the fixtures are built in it too.
 const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min)
@@ -89,5 +89,21 @@ describe("scheduleRefusal", () => {
   it("refuses a time after the latest allowed", () => {
     expect(scheduleRefusal(at(2026, 12, 12, 9, 0), now, at(2026, 12, 11, 12, 0).toISOString())).toBe("That is after the due date.")
     expect(scheduleRefusal(at(2026, 12, 11, 9, 0), now, at(2026, 12, 11, 12, 0).toISOString())).toBeNull()
+  })
+})
+
+describe("formatStarts and formatFullWhen", () => {
+  const now = at(2026, 12, 9, 10, 20) // a Wednesday
+
+  it("words the chip as prose: the day word is lower-case after Starts, a weekday keeps its capital", () => {
+    expect(formatStarts(at(2026, 12, 9, 18).toISOString(), now)).toBe("Starts today 18:00")
+    expect(formatStarts(at(2026, 12, 10, 9).toISOString(), now)).toBe("Starts tomorrow 09:00")
+    expect(formatStarts(at(2026, 12, 14, 9).toISOString(), now)).toBe("Starts Mon 09:00")
+    expect(formatStarts(at(2026, 12, 28, 9).toISOString(), now)).toBe("Starts Dec 28, 09:00")
+  })
+
+  it("gives the full date, year and 24-hour time for a tooltip", () => {
+    expect(formatFullWhen(at(2026, 12, 14, 9).toISOString())).toBe("Mon, Dec 14, 2026, 09:00")
+    expect(formatFullWhen("not a date")).toBe("not a date")
   })
 })

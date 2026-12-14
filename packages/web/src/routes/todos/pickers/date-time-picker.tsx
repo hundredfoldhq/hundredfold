@@ -4,6 +4,7 @@ import { formatClock, formatWhen, schedulePresets, scheduleRefusal } from "@/lib
 import { PickerRow } from "./picker-shell"
 import { inMonth, monthDays, partsOf, useCalendar, useTimeDraft, type TimeDraft, type View, type Ymd } from "./date-time-picker-model"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 
 /* The calendar behind every date a Todo or a message can be set to. One component, two modes:
  *
@@ -37,6 +38,8 @@ export interface DateTimePickerProps {
   max?: string | null
   /** With `time`: the clock; tests pass a fixed one. */
   now?: () => Date
+  /** With `time`: a Cancel beside the confirm button, for a surface with no row to click away on (the composer's popover and sheet). */
+  onCancel?: () => void
 }
 
 const arrow = "focus-outline grid size-7 max-md:size-11 place-items-center rounded-lg text-[var(--text-tertiary)] outline-none hover:bg-[var(--fill-tertiary)]"
@@ -46,9 +49,9 @@ const dim = "disabled:opacity-30 disabled:hover:bg-transparent"
 function dayClass(opts: { time: boolean; picked: boolean; current: boolean; sheet?: boolean }): string {
   const { time, picked, current, sheet } = opts
   const tone = time && picked
-    ? "bg-[var(--accent-fill)] font-semibold text-[var(--accent)] shadow-[inset_0_0_0_1.5px_var(--accent)]"
+    ? "bg-[var(--accent-fill)] font-semibold text-[var(--accent-soft-foreground)] shadow-[inset_0_0_0_1.5px_var(--accent)]"
     : current
-      ? "bg-[var(--accent-fill)] font-semibold text-[var(--accent)]"
+      ? "bg-[var(--accent-fill)] font-semibold text-[var(--accent-soft-foreground)]"
       : "text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]"
   return `grid ${sheet ? "h-10" : "h-8"} place-items-center rounded-lg text-[12.5px] tabular-nums outline-none focus-visible:bg-[var(--fill-tertiary)] ${time ? dim : ""} ${tone}`
 }
@@ -63,6 +66,7 @@ function PresetList(props: Pick<DateTimePickerProps, "sheet" | "testPrefix" | "o
       {list.map((preset) => (
         <PickerRow
           key={preset.id}
+          role="button"
           sheet={sheet}
           label={preset.label}
           trailing={preset.id === "hour" ? <span className="tabular-nums text-[12px] text-[var(--text-tertiary)]">{formatClock(preset.at)}</span> : undefined}
@@ -153,7 +157,7 @@ function TimeInput({ testPrefix, sheet, draft, onConfirm, autoFocus }: {
   return (
     <div className="flex items-center gap-2">
       <label htmlFor={`${testPrefix}-time`} className="text-[12.5px] text-[var(--text-secondary)]">Time</label>
-      <input
+      <Input
         id={`${testPrefix}-time`}
         ref={input}
         data-testid={`${testPrefix}-time`}
@@ -166,7 +170,7 @@ function TimeInput({ testPrefix, sheet, draft, onConfirm, autoFocus }: {
         onChange={(e) => { draft.setText(e.target.value); draft.setInvalid(false) }}
         onBlur={draft.settle}
         onKeyDown={(e) => timeKey(e, draft, onConfirm)}
-        className={`h-9 max-md:h-11 w-[84px] rounded-[9px] bg-[var(--fill-tertiary)] px-2.5 text-center text-[16px] tabular-nums text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)] focus-visible:shadow-[0_0_0_2px_var(--accent)] sm:text-[13.5px] ${draft.invalid ? "shadow-[0_0_0_1.5px_var(--system-red)]" : ""}`}
+        className="h-9 w-[84px] px-2.5 text-center text-[16px] tabular-nums max-md:h-11 sm:text-[13.5px]"
       />
       <button type="button" aria-label="Later by 15 minutes" data-testid={`${testPrefix}-time-up`} onClick={() => draft.step(1)} className={stepper}>
         <ChevronUp size={14} aria-hidden />
@@ -185,13 +189,14 @@ function timeNote(draft: TimeDraft, clock: () => Date): string {
   return draft.chosen ? `Your time zone: ${formatWhen(draft.chosen.toISOString(), clock())}` : ""
 }
 
-function TimeRow({ testPrefix, sheet, draft, confirmLabel, clock, onConfirm, autoFocus }: {
+function TimeRow({ testPrefix, sheet, draft, confirmLabel, clock, onConfirm, onCancel, autoFocus }: {
   testPrefix: string
   sheet?: boolean
   draft: TimeDraft
   confirmLabel: string
   clock: () => Date
   onConfirm: () => void
+  onCancel?: () => void
   autoFocus: boolean
 }) {
   const { invalid, refusal, chosen } = draft
@@ -204,15 +209,22 @@ function TimeRow({ testPrefix, sheet, draft, confirmLabel, clock, onConfirm, aut
       <div role={flagged ? "alert" : undefined} data-testid={`${testPrefix}-note`} className={`min-h-[18px] pt-1 text-[12px] ${flagged ? "text-[var(--system-red)]" : "text-[var(--text-tertiary)]"}`}>
         {note}
       </div>
-      <Button
-        type="button"
-        data-testid={`${testPrefix}-confirm`}
-        disabled={!chosen || !!refusal}
-        onClick={onConfirm}
-        className={`mt-1 w-full ${sheet ? "h-11" : ""}`}
-      >
-        {confirmLabel}{when}
-      </Button>
+      <div className="mt-1 flex items-center gap-2">
+        {onCancel && (
+          <Button type="button" variant="ghost" data-testid={`${testPrefix}-cancel`} className={sheet ? "h-11" : ""} onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
+        <Button
+          type="button"
+          data-testid={`${testPrefix}-confirm`}
+          disabled={!chosen || !!refusal}
+          onClick={onConfirm}
+          className={`min-w-0 flex-1 ${sheet ? "h-11" : ""}`}
+        >
+          <span className="truncate">{confirmLabel}{when}</span>
+        </Button>
+      </div>
     </div>
   )
 }
@@ -273,7 +285,7 @@ export function DateTimePicker(props: DateTimePickerProps) {
       {time && props.presets && <PresetList sheet={sheet} testPrefix={testPrefix} onCommit={onCommit} onDone={onDone} max={max} clock={clock} />}
       <MonthHeader sheet={sheet} view={cal.view} move={cal.move} backDisabled={time && cal.view.year === today.y && cal.view.month === today.m} />
       <DayGrid view={cal.view} time={time} sheet={sheet} testPrefix={testPrefix} picked={cal.picked} current={cal.current} clock={clock} onTap={tapDay} />
-      {time && <TimeRow testPrefix={testPrefix} sheet={sheet} draft={draft} confirmLabel={props.confirmLabel ?? "Confirm"} clock={clock} onConfirm={confirm} autoFocus={!props.presets} />}
+      {time && <TimeRow testPrefix={testPrefix} sheet={sheet} draft={draft} confirmLabel={props.confirmLabel ?? "Confirm"} clock={clock} onConfirm={confirm} onCancel={props.onCancel} autoFocus={!props.presets} />}
       <ClearRow props={props} />
     </div>
   )

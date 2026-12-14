@@ -178,6 +178,8 @@ No violations; Complexity Tracking is empty.
   `main` when U3 or U4 starts its final pass, that unit merges `main` and restyles its pieces (U3:
   Dispatch later and the board clock chip; U4: the scheduled strip and Schedule split). Otherwise
   the unit's PR says "not on main", and the separate retrofit Todo keeps them.
+  **Landed:** the retrofit merged `main` into the send-later branch and restyled the strip, the Schedule split,
+  Dispatch later and the board clock chip (T113) there, on the app's own popover, menu and picker shells.
 - **D17 Members.** Members (`member-routes.tsx:24-33`) get the restyle only. They stay outside the
   tab shell, with their three routes, and their sign-ins dialog stays a transient dialog.
 

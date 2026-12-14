@@ -1,6 +1,8 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@/test/preload-dialogs'
+import '@/test/preload-menus'
 import { ChatInput } from '../chat-input'
 import { restoreDraft } from '../use-chat-draft'
 import { canScheduleSend, SCHEDULE_LONG_PRESS_MS } from '../send-button-mode'
@@ -68,7 +70,7 @@ describe('the chevron beside Send', () => {
     draft('  check the build  ')
     fireEvent.click(screen.getByTestId('schedule-chevron'))
     expect(await screen.findByTestId('schedule-popover')).toBeTruthy()
-    fireEvent.click(screen.getByTestId('schedule-preset-tomorrow'))
+    fireEvent.click(await screen.findByTestId('schedule-preset-tomorrow'))
     await waitFor(() => expect(onSchedule).toHaveBeenCalledTimes(1))
     const [message, media, at] = onSchedule.mock.calls[0]
     expect(message).toBe('check the build')
@@ -81,19 +83,20 @@ describe('the chevron beside Send', () => {
     expect(onSend).not.toHaveBeenCalled()
   })
 
-  it('lifts the composer above the strip while the picker is open, and puts focus in the picker', async () => {
+  it('draws the popover on the app\'s popover layer, not in a stack of the composer\'s own, and puts focus in it', async () => {
     render(<ChatInput {...base} onSend={vi.fn()} onSchedule={vi.fn().mockResolvedValue(undefined)} />)
     const bar = document.querySelector('[data-chat-composer]') as HTMLElement
-    expect(bar.className).not.toContain('z-[13]')
     draft('later')
     fireEvent.click(screen.getByTestId('schedule-chevron'))
     const popover = await screen.findByTestId('schedule-popover')
-    expect(bar.className).toContain('z-[13]')
-    expect(bar.hasAttribute('data-picker-open')).toBe(true)
+    // Portalled out of the composer, so the strips above it cannot cover it and it needs no z-index of its own.
+    expect(bar.contains(popover)).toBe(false)
+    expect(bar.className).not.toContain('z-[')
+    expect(bar.hasAttribute('data-picker-open')).toBe(false)
+    expect(within(popover).getByRole('dialog', { name: 'Schedule message' })).toBeTruthy()
     await waitFor(() => expect(popover.contains(document.activeElement)).toBe(true))
-    fireEvent.keyDown(document, { key: 'Escape' })
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByTestId('schedule-popover')).toBeNull())
-    expect(bar.className).not.toContain('z-[13]')
   })
 
   it('returns focus to the chevron when Escape closes the picker', async () => {
@@ -102,6 +105,7 @@ describe('the chevron beside Send', () => {
     const chevron = screen.getByTestId('schedule-chevron')
     fireEvent.click(chevron)
     const popover = await screen.findByTestId('schedule-popover')
+    await screen.findByTestId('schedule-preset-tomorrow')
     await waitFor(() => expect(popover.contains(document.activeElement)).toBe(true))
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByTestId('schedule-popover')).toBeNull())
@@ -115,7 +119,7 @@ describe('the chevron beside Send', () => {
     draft('later')
     fireEvent.click(screen.getByTestId('schedule-chevron'))
     await screen.findByTestId('schedule-popover')
-    fireEvent.change(screen.getByTestId('schedule-time'), { target: { value: '11:00' } })
+    fireEvent.change(await screen.findByTestId('schedule-time'), { target: { value: '11:00' } })
     expect((screen.getByTestId('schedule-confirm') as HTMLButtonElement).disabled).toBe(false)
     vi.setSystemTime(new Date(2026, 11, 9, 11, 0, 30))
     fireEvent.click(screen.getByTestId('schedule-confirm'))
@@ -139,7 +143,7 @@ describe('the chevron beside Send', () => {
     draft('later')
     fireEvent.click(screen.getByTestId('schedule-chevron'))
     await screen.findByTestId('schedule-popover')
-    const input = screen.getByTestId('schedule-time')
+    const input = await screen.findByTestId('schedule-time')
     // Tomorrow's date is always ahead: pick the last day of next month in the grid to stay clear of month ends.
     fireEvent.click(screen.getByLabelText('Next month'))
     fireEvent.click(screen.getByTestId('schedule-day-15'))
@@ -179,15 +183,18 @@ describe('the chevron beside Send', () => {
   })
 
   it('closes on Escape and toggles from the chevron itself', async () => {
+    const user = userEvent.setup()
     render(<ChatInput {...base} onSend={vi.fn()} onSchedule={vi.fn()} />)
     draft('x')
-    fireEvent.click(screen.getByTestId('schedule-chevron'))
+    await user.click(screen.getByTestId('schedule-chevron'))
     expect(await screen.findByTestId('schedule-popover')).toBeTruthy()
-    fireEvent.click(screen.getByTestId('schedule-chevron'))
-    expect(screen.queryByTestId('schedule-popover')).toBeNull()
-    fireEvent.click(screen.getByTestId('schedule-chevron'))
+    await user.click(screen.getByTestId('schedule-chevron'))
+    await waitFor(() => expect(screen.queryByTestId('schedule-popover')).toBeNull())
+    await user.click(screen.getByTestId('schedule-chevron'))
     await screen.findByTestId('schedule-popover')
-    fireEvent.keyDown(document, { key: 'Escape' })
+    await screen.findByTestId('schedule-preset-tomorrow')
+    await waitFor(() => expect(screen.getByTestId('schedule-popover').contains(document.activeElement)).toBe(true))
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByTestId('schedule-popover')).toBeNull())
   })
 })
@@ -195,26 +202,37 @@ describe('the chevron beside Send', () => {
 describe('on touch', () => {
   beforeEach(() => setPointer('coarse'))
 
-  it('has no chevron; + opens a menu with Attach and Schedule, and Schedule is held until there is a draft', async () => {
+  it('has a clock beside Send in place of the chevron; + opens a menu with Attach and Schedule, and Schedule is held until there is a draft', async () => {
+    const user = userEvent.setup()
     render(<ChatInput {...base} onSend={vi.fn()} onSchedule={vi.fn()} />)
     expect(screen.queryByTestId('schedule-chevron')).toBeNull()
-    fireEvent.click(screen.getByLabelText('Attach or schedule'))
+    expect((screen.getByTestId('schedule-clock') as HTMLButtonElement).disabled).toBe(true)
+    await user.click(screen.getByLabelText('Attach or schedule'))
     expect(await screen.findByTestId('plus-menu')).toBeTruthy()
     expect(screen.getByTestId('plus-menu-attach')).toBeTruthy()
     expect(screen.getByTestId('plus-menu-schedule').getAttribute('aria-disabled')).toBe('true')
-    fireEvent.click(screen.getByLabelText('Attach or schedule'))
-    expect(screen.queryByTestId('plus-menu')).toBeNull()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByTestId('plus-menu')).toBeNull())
     draft('hello')
-    fireEvent.click(screen.getByLabelText('Attach or schedule'))
-    fireEvent.click(await screen.findByTestId('plus-menu-schedule'))
+    await user.click(screen.getByLabelText('Attach or schedule'))
+    await user.click(await screen.findByTestId('plus-menu-schedule'))
     expect(await screen.findByTestId('schedule-sheet')).toBeTruthy()
-    expect(screen.queryByTestId('plus-menu')).toBeNull()
+    await waitFor(() => expect(screen.queryByTestId('plus-menu')).toBeNull())
+  })
+
+  it('opens the sheet from the clock beside Send once there is a draft', async () => {
+    render(<ChatInput {...base} onSend={vi.fn()} onSchedule={vi.fn()} />)
+    draft('hello')
+    const clock = screen.getByTestId('schedule-clock') as HTMLButtonElement
+    expect(clock.disabled).toBe(false)
+    fireEvent.click(clock)
+    expect(await screen.findByTestId('schedule-sheet')).toBeTruthy()
   })
 
   it('holds Schedule in the + menu for files alone, with the line that says text is needed', async () => {
     render(<ChatInput {...base} onSend={vi.fn()} onSchedule={vi.fn()} />)
     await attach('notes.txt')
-    fireEvent.click(screen.getByLabelText('Attach or schedule'))
+    await userEvent.setup().click(screen.getByLabelText('Attach or schedule'))
     const row = await screen.findByTestId('plus-menu-schedule')
     expect(row.getAttribute('aria-disabled')).toBe('true')
     expect(row.textContent).toContain('Add some text to schedule a message')

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from '@testing-library/react'
 import type React from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ChatPane } from '../chat-pane'
 import { INITIAL_VOICE_STATE } from '@/lib/voice/state'
 
@@ -42,7 +43,8 @@ vi.mock('@/components/chat/background-activity-status', () => ({ BackgroundActiv
 vi.mock('@/components/chat/cli-keybar', () => ({ CliKeybar: () => null }))
 
 function renderPane(props: Partial<React.ComponentProps<typeof ChatPane>> = {}) {
-  return render(<ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} {...props} />)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(<QueryClientProvider client={client}><ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} {...props} /></QueryClientProvider>)
 }
 
 beforeEach(() => {

@@ -6,6 +6,7 @@ import { DateTimePicker } from '@/routes/todos/pickers/date-time-picker'
 import { PickerInline, PickerSheet } from '@/routes/todos/pickers/picker-shell'
 import { isCoarsePointer } from '@/lib/terminal-input'
 import { Button } from '@/components/ui/button'
+import { Textarea } from '@/components/ui/textarea'
 import type { ScheduledMessages } from './use-scheduled-messages'
 
 /* The strip above the composer while messages are scheduled for later: every pending one and any that failed in the
@@ -42,16 +43,17 @@ export function ScheduledBar({ scheduled, now }: ScheduledBarProps) {
       data-scheduled-bar
       className="relative z-[12] mb-[var(--composer-overlap,0px)] shrink-0 px-[var(--space-4)] py-[var(--space-2)]"
     >
-      <div className="mx-auto w-full max-w-[var(--chat-measure)] rounded-[var(--radius-lg)] bg-[var(--bg-secondary)] shadow-[var(--shadow-subtle)]">
+      {/* The Hero strip: a secondary surface, a clock and the summary on its header, one row per message below. */}
+      <div className="mx-auto w-full max-w-[var(--chat-measure)] rounded-[var(--radius-lg)] bg-surface-secondary">
         <button
           type="button"
           aria-expanded={open}
           data-testid="scheduled-toggle"
           onClick={() => setOpen((v) => !v)}
-          className="focus-outline flex min-h-9 w-full cursor-pointer items-center gap-[var(--space-2)] rounded-[var(--radius-lg)] border-none bg-transparent px-[var(--space-3)] text-left outline-none"
+          className="focus-outline flex min-h-9 max-md:min-h-11 w-full cursor-pointer items-center gap-[var(--space-2)] rounded-[var(--radius-lg)] border-none bg-transparent px-[var(--space-3)] text-left outline-none"
         >
-          <Clock size={14} aria-hidden className="shrink-0 text-[var(--accent)]" />
-          <span data-testid="scheduled-summary" className={`min-w-0 flex-1 truncate text-[length:var(--text-caption1)] ${failed > 0 && pending.length === 0 ? 'text-[var(--system-red)]' : 'text-[var(--text-secondary)]'}`}>{summary}</span>
+          <Clock size={14} aria-hidden className={`shrink-0 ${failed > 0 && pending.length === 0 ? 'text-[var(--danger-soft-foreground)]' : 'text-[var(--text-secondary)]'}`} />
+          <span data-testid="scheduled-summary" className={`min-w-0 flex-1 truncate text-[length:var(--text-caption1)] font-semibold tabular-nums ${failed > 0 && pending.length === 0 ? 'text-[var(--danger-soft-foreground)]' : 'text-[var(--text-secondary)]'}`}>{summary}</span>
           {open ? <ChevronDown size={14} aria-hidden className="shrink-0 text-[var(--text-quaternary)]" /> : <ChevronUp size={14} aria-hidden className="shrink-0 text-[var(--text-quaternary)]" />}
         </button>
         {open && (
@@ -86,19 +88,23 @@ function useRowAction() {
 function RowHeader({ row, clock }: { row: ScheduledMessageWire; clock: () => Date }) {
   const sender = senderLabel(row)
   return (
-    <div className="flex min-w-0 items-baseline gap-[var(--space-2)] text-[length:var(--text-caption1)]">
+    <div className="flex min-w-0 items-center gap-[var(--space-2)] text-[length:var(--text-caption1)]">
       {row.status === 'failed' ? (
         <>
-          <span className="shrink-0 font-medium text-[var(--system-red)]">Not sent</span>
-          <span className="shrink-0 tabular-nums text-[var(--text-tertiary)]">was due {formatWhen(row.sendAt, clock())}</span>
+          <span className="shrink-0 font-semibold text-[var(--danger-soft-foreground)]">Not sent</span>
+          <span className="shrink-0 tabular-nums text-[var(--text-secondary)]">was due {formatWhen(row.sendAt, clock())}</span>
         </>
       ) : (
-        <span data-testid="scheduled-when" className="shrink-0 font-medium tabular-nums text-[var(--accent)]">{row.status === 'sending' ? 'Sending…' : formatWhen(row.sendAt, clock())}</span>
+        <span data-testid="scheduled-when" className="shrink-0 rounded-lg bg-[var(--surface)] px-2 py-0.5 font-semibold tabular-nums text-[var(--text-primary)]">{row.status === 'sending' ? 'Sending…' : formatWhen(row.sendAt, clock())}</span>
       )}
-      {sender && <span className="min-w-0 truncate text-[var(--text-tertiary)]">{sender}</span>}
+      {sender && <span className="min-w-0 truncate text-[var(--text-secondary)]">{sender}</span>}
     </div>
   )
 }
+
+/** The strip's actions read as links, as the mock-up draws them: the accent for what keeps the message, the danger tone for what drops it. */
+const ACCENT_LINK = 'text-[var(--accent-soft-foreground)]'
+const DANGER_LINK = 'text-[var(--danger-soft-foreground)]'
 
 function RowButtons({ row, scheduled, busy, onEdit, run }: {
   row: ScheduledMessageWire
@@ -108,13 +114,13 @@ function RowButtons({ row, scheduled, busy, onEdit, run }: {
   run: (action: () => Promise<void>) => Promise<void>
 }) {
   if (row.status === 'failed') {
-    return <Button type="button" size="sm" variant="ghost" className="max-md:min-h-11 max-md:min-w-11" data-testid="scheduled-dismiss" disabled={busy} onClick={() => void run(() => scheduled.remove(row.id))}>Dismiss</Button>
+    return <Button type="button" size="sm" variant="ghost" className={`max-md:min-h-11 max-md:min-w-11 ${DANGER_LINK}`} data-testid="scheduled-dismiss" disabled={busy} onClick={() => void run(() => scheduled.remove(row.id))}>Dismiss</Button>
   }
   return (
     <>
-      <Button type="button" size="sm" variant="ghost" className="max-md:min-h-11 max-md:min-w-11" data-testid="scheduled-edit" disabled={busy} onClick={onEdit}>Edit</Button>
-      <Button type="button" size="sm" variant="ghost" className="max-md:min-h-11 max-md:min-w-11" data-testid="scheduled-send-now" disabled={busy} onClick={() => void run(() => scheduled.sendNow(row.id))}>Send now</Button>
-      <Button type="button" size="sm" variant="ghost" className="max-md:min-h-11 max-md:min-w-11" data-testid="scheduled-cancel" disabled={busy} onClick={() => void run(() => scheduled.remove(row.id))}>Cancel</Button>
+      <Button type="button" size="sm" variant="ghost" className={`max-md:min-h-11 max-md:min-w-11 ${ACCENT_LINK}`} data-testid="scheduled-edit" disabled={busy} onClick={onEdit}>Edit</Button>
+      <Button type="button" size="sm" variant="ghost" className={`max-md:min-h-11 max-md:min-w-11 ${ACCENT_LINK}`} data-testid="scheduled-send-now" disabled={busy} onClick={() => void run(() => scheduled.sendNow(row.id))}>Send now</Button>
+      <Button type="button" size="sm" variant="ghost" className={`max-md:min-h-11 max-md:min-w-11 ${DANGER_LINK}`} data-testid="scheduled-cancel" disabled={busy} onClick={() => void run(() => scheduled.remove(row.id))}>Cancel</Button>
     </>
   )
 }
@@ -144,15 +150,19 @@ function ScheduledRow({ row, scheduled, clock }: { row: ScheduledMessageWire; sc
   }
   return (
     <li data-testid={`scheduled-row-${row.id}`} data-status={row.status} className={li}>
-      <RowHeader row={row} clock={clock} />
-      <p data-testid="scheduled-preview" className="m-0 mt-0.5 line-clamp-2 whitespace-pre-wrap break-words text-[length:var(--text-footnote)] text-[var(--text-primary)]">{row.message}</p>
-      {failed && row.error && <p role="note" className="m-0 mt-0.5 break-words text-[length:var(--text-caption1)] text-[var(--system-red)]">{row.error}</p>}
-      {error && error !== row.error && <p role="alert" className="m-0 mt-0.5 break-words text-[length:var(--text-caption1)] text-[var(--system-red)]">{error}</p>}
-      {!sending && (
-        <div className="-ml-[var(--space-3)] mt-1 flex flex-wrap items-center gap-x-1">
-          <RowButtons row={row} scheduled={scheduled} busy={busy} onEdit={() => setEditing(true)} run={run} />
-        </div>
-      )}
+      {/* On a pointer device the mock-up's one line: the time, the text (one line, whole in its tooltip) and the actions.
+          On a phone the actions wrap under a two-line preview, at 44px targets. */}
+      <div className="md:flex md:items-center md:gap-[var(--space-2)]">
+        <div className="md:flex-none"><RowHeader row={row} clock={clock} /></div>
+        <p data-testid="scheduled-preview" title={row.message} className="m-0 mt-0.5 line-clamp-2 whitespace-pre-wrap break-words text-[length:var(--text-footnote)] text-[var(--text-primary)] md:mt-0 md:line-clamp-1 md:min-w-0 md:flex-1">{row.message}</p>
+        {!sending && (
+          <div className="-ml-[var(--space-3)] mt-1 flex flex-wrap items-center gap-x-1 md:ml-0 md:mt-0 md:-mr-2 md:flex-none">
+            <RowButtons row={row} scheduled={scheduled} busy={busy} onEdit={() => setEditing(true)} run={run} />
+          </div>
+        )}
+      </div>
+      {failed && row.error && <p role="note" className="m-0 mt-0.5 break-words text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">{row.error}</p>}
+      {error && error !== row.error && <p role="alert" className="m-0 mt-0.5 break-words text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">{error}</p>}
     </li>
   )
 }
@@ -250,7 +260,7 @@ function ScheduledEditor({ row, clock, onText, onSave, onCancel, busy, error }: 
   const save = () => (changed ? onSave(patch) : onCancel())
   return (
     <div ref={editor} data-testid="scheduled-editor" className="flex flex-col gap-[var(--space-2)]">
-      <textarea
+      <Textarea
         ref={area}
         aria-label="Message"
         data-testid="scheduled-edit-text"
@@ -258,11 +268,11 @@ function ScheduledEditor({ row, clock, onText, onSave, onCancel, busy, error }: 
         rows={3}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={EditorKeys(onCancel, save, !!text.trim())}
-        className="w-full resize-y rounded-[var(--radius-md)] border-none bg-[var(--fill-tertiary)] p-[var(--space-2)] text-[16px] text-[var(--text-primary)] outline-none focus-visible:shadow-[0_0_0_2px_var(--accent)] md:text-[length:var(--text-footnote)]"
+        className="text-[16px] md:text-[length:var(--text-footnote)]"
       />
       <EditorFooter when={formatWhen(sendAt, clock())} picking={picking} onTogglePick={() => setPicking((v) => !v)} onCancel={onCancel} onSave={save} canSave={!busy && !!text.trim() && changed} busy={busy} />
       {picking && <EditorTimePicker sendAt={sendAt} clock={clock} onPick={setSendAt} onClose={() => setPicking(false)} />}
-      {error && <p role="alert" className="m-0 break-words text-[length:var(--text-caption1)] text-[var(--system-red)]">{error}</p>}
+      {error && <p role="alert" className="m-0 break-words text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">{error}</p>}
     </div>
   )
 }

@@ -92,6 +92,8 @@ export function PropsRail({
   const railSessionLive = LIVE_RAIL_STATES.has(railSession?.status ?? "")
   const railSessionWaiting = isSessionWaiting(railSession?.status)
 
+  // Armed Todos exist only in the backlog: the gateway starts them at the time and disarms on any other move.
+  const armed = item.status === "backlog" ? detail.scheduledDispatch ?? null : null
   const showHolder = !!railSession && railSession.id !== holderId
   const showDispatch = showHolder || (!!dispatch && !dispatch.allowed) || (!!dispatch?.allowed && !!onDispatch) || operatorControls || !!armed
 
@@ -108,8 +110,6 @@ export function PropsRail({
   const startPick = pick("start")
   const duePick = pick("due")
   const dispatchLaterPick = pick("dispatchLater")
-  // Armed Todos exist only in the backlog: the gateway starts them at the time and disarms on any other move.
-  const armed = item.status === "backlog" ? detail.scheduledDispatch ?? null : null
   // An armed Todo still has a future start date, which the gateway refuses a plain Dispatch for; pressing it there means now.
   const dispatchOffered = !!onDispatch && (!!dispatch?.allowed || (!!armed && dispatch?.code === "TODO_START_DATE_AHEAD"))
   const dispatchLaterOffered = !armed && item.status === "backlog" && !!dispatchLaterPick && (!!dispatch?.allowed || dispatch?.code === "TODO_START_DATE_AHEAD")

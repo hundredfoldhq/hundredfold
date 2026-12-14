@@ -24,7 +24,7 @@ const ROW_H = 36
  *  (disabled rows are focusable so screen readers hear the reason — skipped by
  *  Enter, which each row enforces via aria-disabled); Esc closes and returns
  *  focus to the anchor row. */
-function usePickerKeyboard(containerRef: React.RefObject<HTMLDivElement | null>, onClose: () => void) {
+function usePickerKeyboard(containerRef: React.RefObject<HTMLElement | null>, onClose: () => void) {
   // Esc is heard on the document, in capture, rather than on the picker: the
   // sheet shell takes no focus of its own, so on the phone the key never enters
   // the picker's subtree and a container listener never fires. Capture also puts
@@ -41,6 +41,12 @@ function usePickerKeyboard(containerRef: React.RefObject<HTMLDivElement | null>,
     return () => document.removeEventListener("keydown", onKey, true)
   }, [onClose])
 
+  usePickerArrows(containerRef)
+}
+
+/** ↑↓ move among a container's option rows (`data-picker-row`). Exported for a surface that is not one of these shells but
+ *  holds the same rows (the composer's Schedule popover, which the app's popover draws). */
+export function usePickerArrows(containerRef: React.RefObject<HTMLElement | null>) {
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
@@ -60,7 +66,7 @@ function usePickerKeyboard(containerRef: React.RefObject<HTMLDivElement | null>,
     }
     container.addEventListener("keydown", onKey)
     return () => container.removeEventListener("keydown", onKey)
-  }, [containerRef, onClose])
+  }, [containerRef])
 }
 
 function useDismissOutside(containerRef: React.RefObject<HTMLElement | null>, onClose: () => void) {
@@ -129,43 +135,6 @@ export function PickerPopover({
       data-testid={testId}
       className="absolute z-30 w-[314px] cursor-default rounded-[var(--radius-md)] bg-overlay p-1.5 shadow-overlay"
       style={{ top: -7 - currentIndex * ROW_H + shift, left: -6 }}
-    >
-      {children}
-    </div>
-  )
-}
-
-/** A fourth shell, for a picker opened from a control that sits at the bottom of the screen (the chat composer): it opens
- *  upward from its anchor's wrapper rather than over a row. The caller positions it with `className`
- *  (`absolute bottom-full right-0 mb-2` and the like). Same material, same keys (Esc closes), same outside-press close. */
-export function PickerDropUp({
-  label,
-  onClose,
-  children,
-  testId,
-  className = "right-0",
-  width = 314,
-}: {
-  label: string
-  onClose: () => void
-  children: React.ReactNode
-  testId?: string
-  className?: string
-  width?: number
-}) {
-  const ref = useRef<HTMLDivElement>(null)
-  usePickerKeyboard(ref, onClose)
-  useDismissOutside(ref, onClose)
-  // Opened from the keyboard, focus goes in (the first row), so Tab and the arrow keys work from there; Esc hands it back.
-  useEffect(() => { ref.current?.querySelector<HTMLElement>("[data-picker-row]")?.focus() }, [])
-  return (
-    <div
-      ref={ref}
-      role="menu"
-      aria-label={label}
-      data-testid={testId}
-      className={`absolute bottom-full z-30 mb-2 max-h-[min(600px,calc(100dvh-140px))] max-w-[calc(100vw-24px)] cursor-default overflow-y-auto rounded-[14px] p-1.5 ${className}`}
-      style={{ width, background: "var(--material-thick-opaque)", boxShadow: "var(--shadow-overlay)" }}
     >
       {children}
     </div>
@@ -279,6 +248,7 @@ export function PickerRow({
   testId,
   trailing,
   sheet,
+  role = "menuitem",
 }: {
   glyph?: React.ReactNode
   label: React.ReactNode
@@ -291,11 +261,13 @@ export function PickerRow({
   testId?: string
   trailing?: React.ReactNode
   sheet?: boolean
+  /** `button` for a row that is not inside a menu (the quick times in a popover or sheet). */
+  role?: "menuitem" | "button"
 }) {
   return (
     <button
       type="button"
-      role="menuitem"
+      role={role}
       data-picker-row
       data-testid={testId}
       aria-disabled={disabled || undefined}

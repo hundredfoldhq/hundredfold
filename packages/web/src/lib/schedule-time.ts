@@ -98,6 +98,19 @@ export function formatWhen(iso: string, now: Date = new Date()): string {
   return `${date}, ${clock}`
 }
 
+/** The chip's words for a scheduled dispatch: `Starts Mon 09:00`, `Starts today 18:00` (the day word reads as prose after "Starts"). */
+export function formatStarts(iso: string, now: Date = new Date()): string {
+  return `Starts ${formatWhen(iso, now).replace(/^(Today|Tomorrow)/, (word) => word.toLowerCase())}`
+}
+
+const FULL_WHEN = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+
+/** A scheduled time in full, for a tooltip or an accessible name: `Mon, Dec 16, 2026, 09:00`. */
+export function formatFullWhen(iso: string): string {
+  const at = new Date(iso)
+  return Number.isNaN(at.getTime()) ? iso : FULL_WHEN.format(at)
+}
+
 /** Why `at` cannot be scheduled, or null when it can. The gateway judges the same two limits. */
 export function scheduleRefusal(at: Date, now: Date = new Date(), maxIso?: string | null): string | null {
   if (at.getTime() <= now.getTime()) return "That time has passed."

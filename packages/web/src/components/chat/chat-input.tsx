@@ -9,12 +9,26 @@ import { composerCardPresentation } from './chat-composer-presentation'
 import { useChatDraft } from './use-chat-draft'
 import { isCoarsePointer } from '@/lib/terminal-input'
 import { ChevronUp, Clock, Send, X } from '@/components/ui/icon'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { canScheduleSend, scheduleHint, SCHEDULE_LONG_PRESS_MS, SCHEDULE_NEEDS_TEXT, SEND_BUTTON_HINT, SEND_BUTTON_LABEL, sendButtonMode, type SendButtonMode } from './send-button-mode'
 import { deliveryForSend, readSendDelivery, writeSendDelivery, type SendDelivery } from './send-delivery'
 
-// The calendar and the picker shells load when the first one is opened, not with every chat.
-const ScheduleSurfaceView = lazy(() => import('./schedule-surfaces').then((m) => ({ default: m.ScheduleSurfaceView })))
-const PlusMenu = lazy(() => import('./schedule-surfaces').then((m) => ({ default: m.PlusMenu })))
+// The calendar and the picker load when the first one is opened, not with every chat.
+const SchedulePopoverBody = lazy(() => import('./schedule-surfaces').then((m) => ({ default: m.SchedulePopoverBody })))
+const ScheduleSheet = lazy(() => import('./schedule-surfaces').then((m) => ({ default: m.ScheduleSheet })))
+
+const PLUS_BUTTON_CLASS = 'size-11 md:size-9 shrink-0 rounded-full flex items-center justify-center bg-transparent border-none cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] transition-colors'
+const PLUS_GLYPH = (
+  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M12 5v14M5 12h14" />
+  </svg>
+)
+/** The Schedule segment attached to Send (the mock-up's split button): where the row has room for it (the floors leave 36px to
+ *  spare from 340px up, so below that it is hidden, never pushing Send out). */
+const SCHEDULE_SEGMENT_CLASS = 'hidden @min-[340px]/composer:flex h-11 w-11 md:h-[38px] md:w-[30px] pointer-coarse:w-11 shrink-0 items-center justify-center rounded-l-[6px] rounded-r-full border-none transition-colors duration-200'
+const SCHEDULE_SEGMENT_ON = 'cursor-pointer bg-[var(--accent)] text-[var(--accent-contrast)] hover:bg-[color-mix(in_oklab,var(--foreground)_18%,var(--accent))] aria-expanded:bg-[color-mix(in_oklab,var(--foreground)_18%,var(--accent))]'
+const SCHEDULE_SEGMENT_OFF = 'cursor-default bg-[var(--fill-tertiary)] text-[var(--text-quaternary)]'
 
 interface Employee {
   name: string
@@ -529,7 +543,7 @@ export function ChatInput({
   }
   useEffect(() => cancelLongPress, [])
   // Escape on the popover hands focus back to the chevron it opened from (the keyboard user is not left on the body). Heard in
-  // capture on the document, after the picker's own listener has closed it; an outside press or a pick closes without it.
+  // capture on the document and acted on after the popover has closed; an outside press or a pick closes without it.
   useEffect(() => {
     if (scheduleShell !== 'popover') return
     const onKey = (event: KeyboardEvent) => {
@@ -600,7 +614,7 @@ export function ChatInput({
   const touch = isCoarsePointer()
 
   return (
-    <div data-chat-composer data-picker-open={scheduleShell || plusMenuOpen ? '' : undefined} className={`pt-[var(--space-3)] pb-[max(var(--keyboard-inset),var(--safe-bottom),var(--space-3))] bg-[var(--bg)] shrink-0 relative ${scheduleShell || plusMenuOpen ? 'z-[13]' : ''}`}>
+    <div data-chat-composer className="pt-[var(--space-3)] pb-[max(var(--keyboard-inset),var(--safe-bottom),var(--space-3))] bg-[var(--bg)] shrink-0 relative">
       {/* Soft top scrim — fades scrolling content into the composer instead of a
           hard 1px divider. Borderless, readable over the thread in both themes.
           Stays full-bleed (spans the whole thread width). */}
@@ -679,22 +693,13 @@ export function ChatInput({
         </div>
       )}
 
-      {/* The + menu on touch, and the schedule picker: a popover above the chevron, or a sheet. Siblings of the card, so
-          the card's click-to-focus does not swallow their presses. */}
-      <Suspense fallback={null}>
-        {plusMenuOpen && touch && onSchedule && (
-          <PlusMenu
-            canSchedule={canSchedule}
-            hint={scheduleBlockedHint}
-            onAttach={() => { setPlusMenuOpen(false); fileInputRef.current?.click() }}
-            onSchedule={() => openSchedule('sheet')}
-            onClose={() => setPlusMenuOpen(false)}
-          />
-        )}
-        {scheduleShell && onSchedule && (
-          <ScheduleSurfaceView surface={scheduleShell} error={scheduleError} onPick={(at) => void scheduleText(at)} onClose={closeSchedule} />
-        )}
-      </Suspense>
+      {/* The schedule sheet (touch): a sibling of the card, so the card's click-to-focus does not swallow its presses. The
+          popover is the app's, beside the chevron below; the + menu is the app's menu, on the + button. */}
+      {scheduleShell === 'sheet' && onSchedule && (
+        <Suspense fallback={null}>
+          <ScheduleSheet error={scheduleError} onPick={(at) => void scheduleText(at)} onClose={closeSchedule} />
+        </Suspense>
+      )}
 
       {/* Composer card — borderless: soft fill + shadow do the separating, no
           hairline at rest. A low-opacity accent ring (not a 1px border) marks
@@ -771,26 +776,49 @@ export function ChatInput({
 
         {/* Toolbar: [+ attach] · [model chip] · spacer · [terminal keys] · [voice mode] · [send]. A container, so the chip degrades against THIS composer's width — a pane in a 3-column grid is narrow while the viewport is not. */}
         <div className="@container/composer flex items-center gap-[var(--space-2)]">
-          {/* Attach */}
-          <button
-            aria-label={touch && onSchedule ? 'Attach or schedule' : 'Attach file'}
-            title={touch && onSchedule ? 'Attach or schedule' : 'Attach file'}
-            data-picker-anchor
-            aria-haspopup={touch && onSchedule ? 'menu' : undefined}
-            aria-expanded={touch && onSchedule ? plusMenuOpen : undefined}
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={() => {
-              // On touch, + is a menu (attach, or schedule the draft): a long press on Send is not discoverable, and the
-              // keyboard-less phone has no chevron. A pointer device keeps its one-tap attach.
-              if (touch && onSchedule) setPlusMenuOpen((open) => !open)
-              else { setScheduleShell(null); fileInputRef.current?.click() }
-            }}
-            className="size-11 md:size-9 shrink-0 rounded-full flex items-center justify-center bg-transparent border-none cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] transition-colors"
-          >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </button>
+          {/* Attach. On touch with scheduling, + is a menu (attach, or schedule the draft): a long press on Send is not
+              discoverable on its own. A pointer device keeps its one-tap attach. */}
+          {touch && onSchedule ? (
+            <DropdownMenu open={plusMenuOpen} onOpenChange={setPlusMenuOpen}>
+              <DropdownMenuTrigger asChild>
+                <button
+                  aria-label="Attach or schedule"
+                  title="Attach or schedule"
+                  data-testid="plus-menu-trigger"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className={PLUS_BUTTON_CLASS}
+                >
+                  {PLUS_GLYPH}
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top" align="start" data-testid="plus-menu" aria-label="Composer actions" className="min-w-[220px]">
+                <DropdownMenuItem data-testid="plus-menu-attach" className="min-h-11" onSelect={() => { setScheduleShell(null); fileInputRef.current?.click() }}>
+                  Attach file
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  data-testid="plus-menu-schedule"
+                  className="min-h-11"
+                  disabled={!canSchedule}
+                  onSelect={() => openSchedule('sheet')}
+                >
+                  <span className="flex min-w-0 flex-col">
+                    <span>Schedule message…</span>
+                    {!canSchedule && <span className="text-[length:var(--text-caption1)] font-normal text-[var(--text-tertiary)]">{scheduleBlockedHint}</span>}
+                  </span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            <button
+              aria-label="Attach file"
+              title="Attach file"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => { setScheduleShell(null); fileInputRef.current?.click() }}
+              className={PLUS_BUTTON_CLASS}
+            >
+              {PLUS_GLYPH}
+            </button>
+          )}
 
           {/* Model chip — wrapped so clicks on the trigger (and its inline popover)
               don't re-trigger card focus. The cap bounds a long model label, and
@@ -829,28 +857,6 @@ export function ChatInput({
               Send; absent (no box, no gap) unless voice is on. */}
           {voiceSlot}
 
-          {/* Schedule — the chevron beside Send, on a pointer device and where the row has room for it: the floors above
-              leave 36px to spare from 340px up, so it is hidden below that, never pushing Send out. Touch has the long
-              press on Send and the + menu instead. */}
-          {onSchedule && !touch && (
-            <button
-              type="button"
-              ref={chevronRef}
-              data-testid="schedule-chevron"
-              data-picker-anchor
-              aria-label="Schedule message…"
-              title={canSchedule ? 'Schedule message…' : scheduleBlockedHint === SCHEDULE_NEEDS_TEXT ? SCHEDULE_NEEDS_TEXT : 'Write a message to schedule it'}
-              aria-haspopup="menu"
-              aria-expanded={scheduleShell === 'popover'}
-              disabled={!canSchedule}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => (scheduleShell === 'popover' ? closeSchedule() : openSchedule('popover'))}
-              className="-mr-1 hidden size-7 shrink-0 items-center justify-center rounded-full border-none bg-transparent text-[var(--text-tertiary)] transition-colors enabled:cursor-pointer enabled:hover:bg-[var(--fill-secondary)] enabled:hover:text-[var(--text-primary)] disabled:opacity-40 @min-[340px]/composer:flex"
-            >
-              <ChevronUp size={15} aria-hidden />
-            </button>
-          )}
-
           {/* One persistent circular button whose icon states what pressing it does:
                 • idle      — empty field, nothing running (muted, inert)
                 • send      — a draft, nothing running (solid accent arrow)
@@ -877,7 +883,10 @@ export function ChatInput({
                 'data-active': on ? 'true' : 'false',
               }
             }
+            const scheduleTitle = canSchedule ? 'Schedule message…' : scheduleBlockedHint === SCHEDULE_NEEDS_TEXT ? SCHEDULE_NEEDS_TEXT : 'Write a message to schedule it'
+            const segmentClass = `${SCHEDULE_SEGMENT_CLASS} ${canSchedule ? SCHEDULE_SEGMENT_ON : SCHEDULE_SEGMENT_OFF}`
             return (
+              <span className="inline-flex shrink-0 items-stretch gap-0.5">
               <button
                 onPointerDown={(e) => {
                   e.stopPropagation()
@@ -904,7 +913,7 @@ export function ChatInput({
                 aria-label={SEND_BUTTON_LABEL[mode]}
                 title={SEND_BUTTON_HINT[mode]}
                 data-send-mode={mode}
-                className={`relative size-11 md:size-[38px] rounded-full border-none flex items-center justify-center shrink-0 transition-[background-color,color,opacity,box-shadow] duration-200 ease-in-out ${
+                className={`relative size-11 md:size-[38px] rounded-full ${onSchedule ? '@min-[340px]/composer:rounded-r-[6px]' : ''} border-none flex items-center justify-center shrink-0 transition-[background-color,color,opacity,box-shadow] duration-200 ease-in-out ${
                   mode === 'stop'
                     ? 'bg-[var(--danger)] text-[var(--danger-foreground)] cursor-pointer'
                     : mode === 'interrupt'
@@ -943,6 +952,57 @@ export function ChatInput({
                   </span>
                 </span>
               </button>
+              {/* Schedule: the segment beside Send. A popover from the chevron on a pointer device, the sheet from the clock on
+                  touch (which also has the long press on Send and the + menu). */}
+              {onSchedule && (touch ? (
+                <button
+                  type="button"
+                  data-testid="schedule-clock"
+                  data-picker-anchor
+                  aria-label="Schedule message…"
+                  title={scheduleTitle}
+                  aria-haspopup="dialog"
+                  aria-expanded={scheduleShell === 'sheet'}
+                  disabled={!canSchedule}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => openSchedule('sheet')}
+                  className={segmentClass}
+                >
+                  <Clock size={16} aria-hidden />
+                </button>
+              ) : (
+                <Popover open={scheduleShell === 'popover'} onOpenChange={(next) => (next ? openSchedule('popover') : closeSchedule())}>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      ref={chevronRef}
+                      data-testid="schedule-chevron"
+                      aria-label="Schedule message…"
+                      title={scheduleTitle}
+                      disabled={!canSchedule}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      className={segmentClass}
+                    >
+                      <ChevronUp size={15} aria-hidden />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    side="top"
+                    align="end"
+                    aria-label="Schedule message"
+                    data-testid="schedule-popover"
+                    // Portalled, but a React child of the card: its press-to-focus must not take the focus the time field holds.
+                    onClick={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="max-h-[min(640px,calc(100dvh-96px))] w-[328px] max-w-[calc(100vw-16px)] overflow-y-auto p-3"
+                  >
+                    <Suspense fallback={null}>
+                      <SchedulePopoverBody error={scheduleError} onPick={(at) => void scheduleText(at)} onClose={closeSchedule} />
+                    </Suspense>
+                  </PopoverContent>
+                </Popover>
+              ))}
+              </span>
             )
           })()}
         </div>
