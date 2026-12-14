@@ -60,7 +60,7 @@ export function TodoDialog({
       overlayClassName="md:bg-transparent"
       data-testid={testId}
       aria-label={label}
-      className={cn("glass-overlay absolute", className)}
+      className={cn("absolute bg-overlay shadow-overlay", className)}
       // The dialog itself takes focus, so a field that wants it asks (the title's own autoFocus).
       onOpenAutoFocus={(event) => event.preventDefault()}
       onEscapeKeyDown={(event) => {

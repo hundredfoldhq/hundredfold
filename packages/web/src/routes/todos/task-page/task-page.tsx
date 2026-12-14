@@ -401,7 +401,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                     overview: () => (
                       <>
                         {/* A narrow pane has no room beside the tabs: the properties lead Overview instead. */}
-                        {narrow && <div className="mb-5 border-b border-[var(--separator)] pb-5">{rail}</div>}
+                        {narrow && <div className="mb-5">{rail}</div>}
                         <div
                           className="-mx-2 mt-4 rounded-[10px] px-2 py-1.5 transition-colors hover:bg-[var(--fill-quaternary)] focus-within:bg-[var(--fill-quaternary)]"
                           data-testid="task-body"
@@ -474,7 +474,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
         <div
           role="status"
           data-testid="task-callout"
-          className="pointer-events-none fixed bottom-6 left-1/2 z-[130] -translate-x-1/2 rounded-[var(--radius-lg)] glass-overlay px-4 py-2.5 text-[length:var(--text-footnote)] text-[var(--text-primary)]"
+          className="pointer-events-none fixed bottom-6 left-1/2 z-[130] -translate-x-1/2 rounded-[var(--radius-lg)] bg-overlay px-4 py-2.5 shadow-overlay text-[length:var(--text-footnote)] text-[var(--text-primary)]"
         >
           {callout}
         </div>

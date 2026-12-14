@@ -22,7 +22,7 @@ export function NoteSidebar({ folders, total, selectedFolder, listOpen, mobile, 
           </h1>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2">
-          <div className="glass-card overflow-hidden rounded-[var(--radius-xl)] p-[5px]">
+          <div className="overflow-hidden rounded-[var(--radius-lg)] bg-surface-secondary p-1">
             <MobileFolderRow
               name="All Notes"
               count={total}
@@ -103,10 +103,10 @@ function DesktopFolderRow({
           : "hover:bg-[var(--fill-secondary)]",
       )}
     >
-      <Icon size={17} className={cn("shrink-0", selected ? "text-[var(--accent)]" : "text-[var(--text-tertiary)]")} aria-hidden />
+      <Icon size={17} className={cn("shrink-0", selected ? "text-[var(--accent-soft-foreground)]" : "text-[var(--text-tertiary)]")} aria-hidden />
       <span className={cn(
         "min-w-0 flex-1 truncate text-[length:var(--text-subheadline)] font-[var(--weight-medium)]",
-        selected ? "text-[var(--accent)]" : "text-[var(--text-primary)]",
+        selected ? "text-[var(--accent-soft-foreground)]" : "text-[var(--text-primary)]",
       )}>
         {name}
       </span>

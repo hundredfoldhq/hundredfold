@@ -356,7 +356,7 @@ export function NoteEditor({
         <div
           role="status"
           aria-label={editor.phase === "conflict" ? "Note changed elsewhere" : "Note save paused"}
-          className="absolute inset-x-4 top-14 z-20 mx-auto flex max-w-[680px] items-center gap-3 rounded-[var(--radius-xl)] glass-card p-3 lg:top-16"
+          className="absolute inset-x-4 top-14 z-20 mx-auto flex max-w-[680px] items-center gap-3 rounded-[var(--radius-lg)] bg-overlay p-3 shadow-overlay lg:top-16"
         >
           {editor.phase === "conflict" ? (
             <ShieldAlert size={20} className="shrink-0 text-[var(--system-orange)]" aria-hidden />

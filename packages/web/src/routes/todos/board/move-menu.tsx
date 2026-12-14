@@ -114,7 +114,7 @@ export function MoveToMenu({ item, openChildren, onMove, onViewAsBoard }: MoveTo
               >
                 <span className="flex flex-col items-start">
                   <span className="flex items-center gap-2">
-                    <StatusCircle status={row.status} size={18} />
+                    <StatusCircle status={row.status} size={18} decorative />
                     {STATUS_LABEL[row.status]}
                   </span>
                   {row.reason && <span className="pl-[26px] text-[11px] font-normal text-[var(--text-tertiary)]">{row.reason}</span>}

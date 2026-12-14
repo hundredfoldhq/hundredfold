@@ -275,7 +275,7 @@ export function DuePickerContent({
               }}
               className={`grid ${sheet ? "h-10" : "h-8"} place-items-center rounded-lg text-[12.5px] tabular-nums outline-none focus-visible:bg-[var(--fill-tertiary)] ${
                 isCurrent(day)
-                  ? "bg-[var(--accent-fill)] font-semibold text-[var(--accent)]"
+                  ? "bg-[var(--accent-fill)] font-semibold text-[var(--accent-soft-foreground)]"
                   : "text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]"
               }`}
             >

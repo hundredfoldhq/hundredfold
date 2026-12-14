@@ -30,7 +30,7 @@ export function BoardErrorCard({ error, testId = "board-error" }: { error: unkno
 export function BoardSkeleton({ embedded = false }: { embedded?: boolean }) {
   const cardsPerColumn = [3, 2, 3, 2, 1]
   return (
-    <div className={`flex min-h-full items-start gap-3 px-10 pb-8 pt-5 max-[700px]:w-max max-[700px]:px-4 max-[700px]:pt-3 ${embedded ? TAB_COLUMNS : ""}`} data-testid="board-skeleton" aria-hidden>
+    <div className={`flex min-h-full items-stretch gap-3 px-10 pb-8 pt-5 max-[700px]:w-max max-[700px]:items-start max-[700px]:px-4 max-[700px]:pt-3 ${embedded ? TAB_COLUMNS : ""}`} data-testid="board-skeleton" aria-hidden>
       {cardsPerColumn.map((cards, column) => (
         <div key={column} data-board-column="loading" className="flex min-w-0 flex-1 flex-col max-[700px]:w-[84vw] max-[700px]:flex-none">
           <div className="flex items-center gap-2 px-[11px] pb-2.5 pt-0.5">

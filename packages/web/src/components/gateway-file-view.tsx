@@ -61,7 +61,7 @@ function SaveButton({ file, bytes, label, labelled = false }: { file: GatewayFil
   }
   return (
     <>
-      {message && <span role="status" data-testid="gateway-file-save-status" className="truncate text-[12px] text-[var(--text-tertiary)]">{message}</span>}
+      {message && <span role="status" data-testid="gateway-file-save-status" className="truncate text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">{message}</span>}
       <button
         type="button"
         data-testid="gateway-file-save"
@@ -104,8 +104,9 @@ function ImageBody({ file }: { file: GatewayFileRef }) {
     <div
       {...zoomPan.keyProps}
       data-testid="gateway-file-image-stage"
+      role="group"
       aria-label={`${file.name}, zoom with + and -`}
-      className="focus-outline relative flex min-h-0 flex-1 items-center justify-center overflow-hidden outline-none"
+      className="focus-outline relative m-3 flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-[var(--radius-lg)] bg-surface-secondary outline-none"
     >
       <img
         ref={zoomPan.imageRef}
@@ -115,7 +116,7 @@ function ImageBody({ file }: { file: GatewayFileRef }) {
         alt={file.name}
         decoding="async"
         onError={() => setBroken(true)}
-        className={`block max-h-full max-w-full select-none object-contain p-3 ${
+        className={`block max-h-full max-w-full select-none object-contain p-4 ${
           zoom > 1 ? (dragging ? "cursor-grabbing" : "cursor-grab") : "cursor-zoom-in"
         } ${dragging ? "" : "transition-transform duration-150 ease-out"}`}
       />
@@ -125,7 +126,7 @@ function ImageBody({ file }: { file: GatewayFileRef }) {
         aria-label={zoom === 1 ? "Zoom in" : "Reset zoom"}
         title={zoom === 1 ? "Zoom in" : "Reset zoom"}
         onClick={toggleZoom}
-        className={`${ICON_BUTTON} absolute bottom-[max(12px,env(safe-area-inset-bottom))] right-3 bg-[var(--material-thick-opaque)] shadow-[var(--shadow-overlay)]`}
+        className={`${ICON_BUTTON} absolute bottom-[max(12px,env(safe-area-inset-bottom))] right-3 bg-overlay shadow-overlay`}
       >
         <ZoomIn size={16} aria-hidden />
       </button>
@@ -197,7 +198,7 @@ function FileCard({ file, mime, size, bytes }: { file: GatewayFileRef; mime: str
   const [saveable] = useState(() => canSaveFiles())
   return (
     <div data-testid="gateway-file-card" className="m-auto flex w-full max-w-[360px] flex-col items-center gap-4 p-6 text-center">
-      <span className="grid size-16 place-items-center rounded-[18px] bg-[var(--fill-tertiary)] text-[var(--text-secondary)] [&_svg]:size-8">
+      <span className="grid size-16 place-items-center rounded-[var(--radius-lg)] bg-[var(--fill-tertiary)] text-[var(--text-secondary)] [&_svg]:size-8">
         {fileIcon(mime, file.name)}
       </span>
       <div className="min-w-0 max-w-full">
@@ -247,7 +248,7 @@ function Header({ file, embedded, onBack, actions, save }: { file: GatewayFileRe
             <ArrowLeft size={18} aria-hidden />
           </button>
         )}
-        <h1 data-testid="gateway-file-name" className="min-w-0 flex-1 truncate px-1 text-[length:var(--text-body)] font-medium text-[var(--text-primary)]">
+        <h1 data-testid="gateway-file-name" className="min-w-0 flex-1 truncate px-1 text-[length:var(--text-headline)] font-semibold text-[var(--text-primary)]">
           {file.name}
         </h1>
       </div>

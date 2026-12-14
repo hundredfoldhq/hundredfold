@@ -19,7 +19,7 @@ async function openSprintPlanner(page, narrow) {
     await page.getByTestId('filter-chip-sprint').click()
     await page.getByTestId('filter-sprint-manage').click()
   }
-  await page.getByTestId('sprints-dialog').waitFor({ state: 'visible', timeout: 10_000 })
+  await page.getByTestId('sprints-panel').waitFor({ state: 'visible', timeout: 10_000 })
 }
 
 export const DIALOG_SCREENS = [
@@ -65,8 +65,8 @@ export const DIALOG_SCREENS = [
   },
   {
     // The sprint planner, opened from the filter menu on a desktop and from the filter sheet on a phone.
-    name: 'sprints-dialog',
-    title: 'Sprints dialog',
+    name: 'sprints-panel',
+    title: 'Sprints panel',
     url: () => '/todos',
     ready: BOARD_READY,
     prepare: async (page) => {

@@ -131,6 +131,12 @@ describe('the gateway file viewer zooms a picture', () => {
     expect(image.style.transform).toBe('translate(0px, 0px) scale(1)')
   })
 
+  it('names the stage a reader focuses to zoom: a labelled group, so its name is read out', async () => {
+    const image = await picture()
+    const stage = screen.getByRole('group', { name: 'shot.png, zoom with + and -' })
+    expect(stage.contains(image)).toBe(true)
+  })
+
   it('offers a zoom control for a reader with no pinch or keyboard', async () => {
     const image = await picture()
     fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))

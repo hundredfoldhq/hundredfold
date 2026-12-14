@@ -103,8 +103,8 @@ export function useOpenTodosTab(): OpenTodosTab | null {
 }
 
 /**
- * Pins a Todo's sub-board as a tab of the chat layout (or shows and pins the one already open). Provided by the chat
- * page. Returns false when it could not (a phone has no tab to put it in), so the caller does without; without a
+ * Opens a Todo's sub-board as a tab of the chat layout, unpinned so it joins its Todo's run (or shows the one already
+ * open). Provided by the chat page. Returns false when it could not (a phone has no tab to put it in), so the caller does without; without a
  * provider the board is not in the chat page at all, and the caller asks the chat route for it (lib/todos-tab-entry.ts).
  */
 export type PinTodoBoardTab = (todoId: string) => boolean
