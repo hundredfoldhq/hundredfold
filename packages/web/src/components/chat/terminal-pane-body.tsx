@@ -1,27 +1,35 @@
 import { lazy, Suspense, useRef, useState, type RefObject } from 'react'
 import { CornerDownLeft } from '@/components/ui/icon'
 import { CliKeybar } from '@/components/chat/cli-keybar'
+import { ConsoleDetails } from '@/components/consoles/console-details'
 import type { CliTerminalHandle } from '@/components/cli-terminal'
 import { isCoarsePointer } from '@/lib/terminal-input'
 
 const CliTerminal = lazy(() => import('@/components/cli-terminal').then((m) => ({ default: m.CliTerminal })))
 
 /**
- * An operator terminal's pane body: the shell and nothing else.
+ * A console's pane body (an operator terminal): its details, then the shell.
  * There is no composer — a terminal takes no messages — so on a desktop the
  * terminal itself is the input. A touch device keeps the display-only terminal
  * (swipe to scroll), so it gets a line input and the key bar instead.
+ *
+ * The details take the top inset the page gives a terminal under its floating
+ * header (`--cli-terminal-top-inset`), so the terminal below them needs only a
+ * small one of its own.
  */
 export function TerminalPaneBody({ sessionId }: { sessionId: string }) {
   const terminalRef = useRef<CliTerminalHandle | null>(null)
   const [touch] = useState(() => isCoarsePointer())
   return (
-    <>
-      <Suspense fallback={<div style={{ flex: 1, minHeight: 0, background: 'var(--bg)' }} />}>
-        <CliTerminal ref={terminalRef} sessionId={sessionId} shell />
-      </Suspense>
+    <div data-console-pane className="flex min-h-0 flex-1 flex-col">
+      <ConsoleDetails sessionId={sessionId} className="pt-[var(--cli-terminal-top-inset,0.75rem)]" />
+      <div className="flex min-h-0 flex-1 flex-col [--cli-terminal-top-inset:0.25rem]">
+        <Suspense fallback={<div style={{ flex: 1, minHeight: 0, background: 'var(--bg)' }} />}>
+          <CliTerminal ref={terminalRef} sessionId={sessionId} shell />
+        </Suspense>
+      </div>
       {touch ? <TerminalTouchInput terminalRef={terminalRef} /> : null}
-    </>
+    </div>
   )
 }
 

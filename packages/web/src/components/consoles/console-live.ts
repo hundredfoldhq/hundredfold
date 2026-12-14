@@ -65,6 +65,11 @@ export function consoleLiveLabel(state: ConsoleLive | undefined): string | null 
   return state.code === null ? "Exited" : `Exit ${state.code}`
 }
 
+/** What is known of a console now, outside React. */
+export function readConsoleLive(sessionId: string): ConsoleLive | undefined {
+  return live.get(sessionId)
+}
+
 /** Tests only: forget every report. */
 export function resetConsoleLiveForTests(): void {
   live.clear()

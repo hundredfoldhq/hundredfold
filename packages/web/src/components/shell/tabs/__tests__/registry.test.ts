@@ -36,6 +36,12 @@ describe('the unknown-kind rule', () => {
     expect(tabTitle(SESSION, undefined, terminal)).toBe('build')
     expect(tabIcon(SESSION)).toBe('chat')
   })
+
+  it('names an untitled console a console, not a chat', () => {
+    const terminal: TabContext = { session: () => ({ id: SESSION, engine: 'terminal', source: 'terminal', title: null }) }
+    expect(tabTitle(SESSION, undefined, terminal)).toBe('Console')
+    expect(tabTitle(SESSION)).toBe('Chat')
+  })
 })
 
 describe('paths and tabs', () => {
