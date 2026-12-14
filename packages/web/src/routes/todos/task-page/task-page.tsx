@@ -293,6 +293,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
               onOpenAncestor={openTodo}
               onCopyId={copyId}
               mobile={mobile}
+              mobileBackLabel={routeState.returnBack ? "Back" : "Todos"}
               pageSlots={!embedded}
             />
             <div
@@ -335,6 +336,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
             onOpenAncestor={openTodo}
             onCopyId={copyId}
             mobile={mobile}
+            mobileBackLabel={routeState.returnBack ? "Back" : "Todos"}
             pageSlots={!embedded}
           />
 

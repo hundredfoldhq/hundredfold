@@ -208,7 +208,9 @@ describe("the Todo page's back affordance", () => {
     stubViewport(true)
     renderRoute(fromMention)
 
-    fireEvent.click(await screen.findByTestId("task-crumb-back"))
+    const back = await screen.findByTestId("task-crumb-back")
+    expect(back.textContent).toBe("Back")
+    fireEvent.click(back)
 
     expect(await screen.findByTestId("chat-probe")).toBeTruthy()
   })
@@ -217,7 +219,9 @@ describe("the Todo page's back affordance", () => {
     stubViewport(true)
     renderRoute(["/", "/todos/TSK-12"])
 
-    fireEvent.click(await screen.findByTestId("task-crumb-back"))
+    const back = await screen.findByTestId("task-crumb-back")
+    expect(back.textContent).toBe("Todos")
+    fireEvent.click(back)
 
     expect(await screen.findByTestId("board-probe")).toBeTruthy()
   })
