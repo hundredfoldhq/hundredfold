@@ -3,6 +3,8 @@ import { isAppTabId } from '@/components/shell/tabs/registry'
 import { parseTodoBoardTabId, parseTodoTabId, todoTabId } from './core-tab-ids'
 import { isViewTabId } from './view-tab'
 import { isChatTabId } from './tab-kind'
+import { focusedGroup, groupOfSession, type SplitLayout } from './split-layout'
+import { withTabState } from './route-tab'
 
 /**
  * Todo groups (plan D14): the tabs of one strip that belong to one Todo, drawn together as a tinted run.
@@ -30,6 +32,19 @@ export function openedFromOf(state: unknown): string | null {
   if (!state || typeof state !== 'object') return null
   const openedFrom = (state as Partial<OpenedFromState>).openedFrom
   return typeof openedFrom === 'string' && isTodoId(openedFrom) ? openedFrom : null
+}
+
+/**
+ * The layout once `viewId` opened (`after`), recording the Todo it was opened from: the Todo whose tab was in
+ * front of the focused pane (`before`), when the opener named no chat. A view already open keeps what it had.
+ */
+export function withOpenedFrom(before: SplitLayout, after: SplitLayout, viewId: string, ownerSessionId: string | null): SplitLayout {
+  if (ownerSessionId || groupOfSession(before, viewId) || !groupOfSession(after, viewId)) return after
+  const front = focusedGroup(before)?.activeTab
+  const todoId = front ? parseTodoTabId(front) : null
+  if (!todoId || !isTodoId(todoId)) return after
+  const state = after.tabState[viewId]
+  return withTabState(after, viewId, { ...(state && typeof state === 'object' ? state : {}), openedFrom: todoId } satisfies OpenedFromState)
 }
 
 /** The Todo a tab belongs to, or null. */
