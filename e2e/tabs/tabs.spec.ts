@@ -43,8 +43,9 @@ function focused(layout: StoredLayout): StoredGroup {
 const address = (page: Page) => page.evaluate(() => `${location.pathname}${location.search}`)
 const rail = (page: Page, label: string) => page.locator('nav[aria-label="Primary"]').getByRole('link', { name: label, exact: true })
 
-/** The second pane's tabs, its share of the width, and the window's size; by default a second chat, half of a desktop. */
-interface PaneOptions { second?: (chat: string) => string[]; share?: number; viewport?: { width: number; height: number } }
+/** The first pane's tabs (from the seeded chats, the first first), the second pane's, its share of the width, and the
+ *  window's size; by default one chat each, half of a desktop. */
+interface PaneOptions { first?: (chats: string[]) => string[]; second?: (chat: string) => string[]; share?: number; viewport?: { width: number; height: number } }
 
 /** A context on the sandbox with two panes side by side, the first (a chat) focused, before the app's first script runs. */
 async function openTwoPanes(browser: Browser, options: PaneOptions = {}): Promise<{ context: BrowserContext; page: Page; chats: [string, string] }> {
@@ -57,11 +58,13 @@ async function openTwoPanes(browser: Browser, options: PaneOptions = {}): Promis
   })
   const probe = await context.newPage()
   await probe.goto('/', { waitUntil: 'networkidle' })
-  const [a, b] = await seededSessionIds(probe)
+  const seeded = await seededSessionIds(probe)
+  const [a, b] = seeded
   await probe.close()
+  const first = options.first?.(seeded) ?? [a!]
   const second = options.second?.(b!) ?? [b!]
   const share = options.share ?? 0.5
-  await context.addInitScript(({ key, a, second, share }: { key: string; a: string; second: string[]; share: number }) => {
+  await context.addInitScript(({ key, a, first, second, share }: { key: string; a: string; first: string[]; second: string[]; share: number }) => {
     if (sessionStorage.getItem('tabs-e2e-seeded')) return
     sessionStorage.setItem('tabs-e2e-seeded', '1')
     localStorage.setItem('hundredfold-onboarded', 'true')
@@ -78,10 +81,10 @@ async function openTwoPanes(browser: Browser, options: PaneOptions = {}): Promis
       tabState: {},
       root: {
         type: 'split', id: 's1', direction: 'row', sizes: [1 - share, share],
-        children: [{ type: 'group', id: 'g1', tabs: [a], activeTab: a }, { type: 'group', id: 'g2', tabs: second, activeTab: second[0] }],
+        children: [{ type: 'group', id: 'g1', tabs: first, activeTab: a }, { type: 'group', id: 'g2', tabs: second, activeTab: second[0] }],
       },
     }))
-  }, { key: LAYOUT_KEY, a: a!, second, share })
+  }, { key: LAYOUT_KEY, a: a!, first, second, share })
   const page = await context.newPage()
   await page.goto(`/?session=${a}`, { waitUntil: 'networkidle' })
   await expect(page.locator(`[data-chat-pane-session="${a}"]`)).toBeVisible()
@@ -166,6 +169,36 @@ test('Back and Forward move focus between tabs, re-opening a closed one', async 
   await expect.poll(async () => focused(await storedLayout(page)).activeTab).toBe('app:cron')
   await expect.poll(() => address(page)).toBe('/cron')
   expect(focused(await storedLayout(page)).tabs).toContain(a)
+  await context.close()
+})
+
+test('the arrow keys walk the strip across chats and the keyboard stays on the strip; a click still focuses the composer', async ({ browser }) => {
+  const { context, page, chats: [a] } = await openTwoPanes(browser, { first: (chats) => [chats[0]!, chats[2]!, chats[3]!] })
+  const order = focused(await storedLayout(page)).tabs
+  const strip = page.locator('[data-pane-tab-group="g1"]')
+  const tab = (id: string) => strip.locator(`[data-pane-tab-id="${id}"]`)
+  const focusedTab = () => page.evaluate(() => document.activeElement?.getAttribute('data-pane-tab-id') ?? document.activeElement?.tagName ?? null)
+  // The composer takes focus a frame after a chat shows; give it every chance before reading where focus is.
+  const settled = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+
+  await tab(a).focus()
+  for (const next of order.slice(1)) {
+    await page.keyboard.press('ArrowRight')
+    await expect(page.locator(`[data-chat-pane-session="${next}"]`)).toBeVisible()
+    await settled()
+    await expect.poll(focusedTab).toBe(next)
+    await expect(tab(next)).toHaveAttribute('aria-selected', 'true')
+  }
+  // From the last tab the arrow wraps to the first.
+  await page.keyboard.press('ArrowRight')
+  await expect(page.locator(`[data-chat-pane-session="${order[0]}"]`)).toBeVisible()
+  await settled()
+  await expect.poll(focusedTab).toBe(order[0])
+
+  // A chat chosen with the pointer is for writing to: its composer has the keyboard.
+  await tab(order[1]!).click()
+  await expect(page.locator(`[data-chat-pane-session="${order[1]}"]`)).toBeVisible()
+  await expect.poll(focusedTab).toBe('TEXTAREA')
   await context.close()
 })
 
@@ -349,6 +382,39 @@ test.describe('on a phone (390x844)', () => {
     await expect.poll(async () => focused(await storedLayout(page)).activeTab).toBe('app:cron')
     await expect(page.locator('[data-phone-tab="app:cron"]')).toBeVisible()
     expect(groupsOf((await storedLayout(page)).root).map((group) => group.tabs)).toEqual(groupsOf(after.root).map((group) => group.tabs))
+    await context.close()
+  })
+
+  test('the consoles list lights More; after its back, Back then Forward brings the console to the front again', async ({ browser }) => {
+    const { context, page } = await openPhone(browser)
+    const created = await page.request.post('/api/terminals', { data: { hostId: 'local' } })
+    expect(created.ok()).toBe(true)
+    const consoleId = String((await created.json()).id)
+    const list = page.getByRole('complementary', { name: 'Consoles' })
+    const consoleBack = page.getByRole('button', { name: 'Back to Consoles' })
+
+    // The bar shows on the list, not over a chat.
+    await page.getByRole('button', { name: 'Back to chats' }).click()
+    await fromMore(page, 'Consoles')
+    await expect(list).toBeVisible()
+    // The consoles list is a More destination: the bar says so, not Chat.
+    await expect(bottomBar(page, 'More')).toHaveAttribute('aria-current', 'page')
+    await expect(bottomBar(page, 'Chat')).not.toHaveAttribute('aria-current', 'page')
+    await page.screenshot({ path: artifactPath('phone-05-consoles-list.png') })
+
+    await list.locator(`[data-console-row="${consoleId}"]`).click()
+    await expect(consoleBack).toBeVisible()
+    await expect.poll(() => address(page)).toBe(`/?session=${consoleId}`)
+
+    await consoleBack.click()
+    await expect(list).toBeVisible()
+    await page.goBack()
+    await expect(list).toBeVisible()
+    await page.goForward()
+    await expect.poll(() => address(page)).toBe(`/?session=${consoleId}`)
+    await expect(consoleBack).toBeVisible()
+    await expect(list).toBeHidden()
+    await page.screenshot({ path: artifactPath('phone-06-console-after-forward.png') })
     await context.close()
   })
 
