@@ -21,6 +21,7 @@ mod probe;
 mod shortcuts;
 mod stream;
 mod voice;
+mod window_chrome;
 mod workspace_state;
 
 #[cfg(desktop)]
@@ -64,6 +65,7 @@ const BRIDGE_SCRIPT: &str = r#"
       readWorkspaceState: () => internals.invoke('workspace_state_read', {}),
       writeWorkspaceState: (input) => invoke('workspace_state_write', input),
       /*voice*/
+      /*window*/
     }),
   });
 })();
@@ -85,14 +87,49 @@ const VOICE_METHODS: &str = r#"voiceStart: (input, onFrame) => {
 #[cfg(not(mobile))]
 const VOICE_METHODS: &str = "";
 
+/// The main window's controls and state, which the page needs where it draws its own title bar
+/// (window_chrome.rs). Desktop only, and through the window plugin's own commands: the main
+/// window's capability grants exactly the ones used here. `state()` reads the real maximised and
+/// fullscreen state; `onState` calls back whenever the window is resized, which is every time either
+/// changes, and resolves to the function that stops listening.
+#[cfg(desktop)]
+const WINDOW_METHODS: &str = r#"windowControls: Object.freeze({
+        minimize: () => internals.invoke('plugin:window|minimize'),
+        toggleMaximize: () => internals.invoke('plugin:window|toggle_maximize'),
+        close: () => internals.invoke('plugin:window|close'),
+        state: async () => ({
+          maximized: await internals.invoke('plugin:window|is_maximized'),
+          fullscreen: await internals.invoke('plugin:window|is_fullscreen'),
+        }),
+        onState: async (onChange) => {
+          const event = 'tauri://resize';
+          const target = { kind: 'Window', label: internals.metadata.currentWindow.label };
+          const handler = internals.transformCallback(() => { onChange(); });
+          const eventId = await internals.invoke('plugin:event|listen', { event, target, handler });
+          return () => {
+            internals.unregisterCallback(handler);
+            internals.invoke('plugin:event|unlisten', { event, eventId }).catch(() => {});
+          };
+        },
+      }),"#;
+#[cfg(not(desktop))]
+const WINDOW_METHODS: &str = "";
+
 /// The OS the shell runs on, which the page reads to decide Command or Control as the primary modifier
 /// (a WebView's user agent names its engine, not always the OS). One of `macos`, `windows`, `linux`, `ios`, `android`.
 const PLATFORM: &str = std::env::consts::OS;
+
+/// Everything the window-state plugin saves and restores except the window frame.
+#[cfg(desktop)]
+fn window_state_flags() -> tauri_plugin_window_state::StateFlags {
+    tauri_plugin_window_state::StateFlags::all() - tauri_plugin_window_state::StateFlags::DECORATIONS
+}
 
 fn bridge_script() -> String {
     BRIDGE_SCRIPT
         .replace("/*platform*/", PLATFORM)
         .replace("/*voice*/", VOICE_METHODS)
+        .replace("/*window*/", WINDOW_METHODS)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -105,7 +142,13 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init());
 
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_window_state::Builder::default().build());
+    let builder = builder.plugin(
+        tauri_plugin_window_state::Builder::default()
+            // The frame is the shell's to set (window_chrome.rs): a saved `decorated: true` from
+            // before the page drew its own title bar must not put the native one back.
+            .with_state_flags(window_state_flags())
+            .build(),
+    );
     #[cfg(desktop)]
     let builder = builder.invoke_handler(tauri::generate_handler![
         commands::pair,
@@ -144,7 +187,12 @@ pub fn run() {
             match payload.event() {
                 PageLoadEvent::Started => display::announce_refresh_rate(window),
                 PageLoadEvent::Finished if window.label() == probe::LABEL => probe::run(window),
-                PageLoadEvent::Finished => {}
+                PageLoadEvent::Finished => {
+                    #[cfg(not(target_os = "macos"))]
+                    if window.label() == MAIN_WINDOW {
+                        menu::hide_bar(&window.window());
+                    }
+                }
             }
             #[cfg(mobile)]
             let _ = (window, payload);
@@ -161,6 +209,8 @@ pub fn run() {
             let builder = builder
                 .inner_size(1280.0, 860.0)
                 .min_inner_size(390.0, 480.0);
+            #[cfg(desktop)]
+            let builder = window_chrome::apply(builder);
             let window = builder
                 .initialization_script(bridge_script())
                 .on_navigation(move |url| match navigation::decide(url) {
@@ -212,6 +262,27 @@ mod tests {
         assert_eq!(script.contains("voicePause"), cfg!(mobile));
         assert_eq!(script.contains("voiceResume"), cfg!(mobile));
         assert!(!script.contains("/*voice*/"));
+    }
+
+    #[test]
+    fn the_bridge_exposes_window_controls_on_desktop_only() {
+        let script = bridge_script();
+        assert_eq!(script.contains("windowControls"), cfg!(desktop));
+        assert_eq!(script.contains("plugin:window|toggle_maximize"), cfg!(desktop));
+        assert!(!script.contains("/*window*/"));
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn a_saved_window_frame_is_never_restored() {
+        // The plugin applies and records `decorated` only when DECORATIONS is in the flags it is
+        // given (checked against tauri-plugin-window-state's restore and save paths), so a file from
+        // an older build holding `decorated: true` is never applied. The mock window cannot report a
+        // frame change, so the flags are what this test can pin.
+        use tauri_plugin_window_state::StateFlags;
+        let flags = super::window_state_flags();
+        assert!(!flags.contains(StateFlags::DECORATIONS));
+        assert!(flags.contains(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED | StateFlags::FULLSCREEN));
     }
 
     #[test]

@@ -114,6 +114,8 @@ interface ChatPaneProps {
   /** Warm list/meta fallback while the pane's authoritative session detail loads. */
   paneTitle?: string
   paneEmployee?: string
+  /** False when closing this pane would do nothing (a lone composer with nothing behind it): its title bar offers no close. */
+  closeOffered?: boolean
   onClose?: () => void; sessionActions?: PaneSessionActions; paneBackTo?: { label: string; onClick: () => void }; copyNotice?: boolean
 }
 export type { FreshChatSourceSession }
@@ -142,7 +144,7 @@ export function ChatPane({
   multiPane = false,
   terminal = false,
   paneTitle, paneEmployee,
-  onClose, sessionActions, paneBackTo, copyNotice,
+  onClose, closeOffered = true, sessionActions, paneBackTo, copyNotice,
 }: ChatPaneProps) {
   const seedFromOnboarding = useOnboardingSeed(sessionId, pendingUserMessage)
   // Sending from a pane is the operator working in that chat: a preview tab for it becomes a kept one.
@@ -574,7 +576,7 @@ export function ChatPane({
   const titleBar = multiPane && onClose
   const paneTabId = usePaneTabId(sessionId)
   const shownFile = usePaneShownDoc(titleBar ? paneTabId : null)
-  const closable = usePaneClosable(sessionId)
+  const closable = usePaneClosable(sessionId) && closeOffered
   const detachState = useSessionChildren(sessionId && !terminalPane ? sessionId : null)
   const { parentDetached, todoDetachment } = detachState
   // A lone chat's page header floats over the pane's top; the transcript clears it with a padded band.

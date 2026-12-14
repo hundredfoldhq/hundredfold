@@ -1,0 +1,45 @@
+/*
+ * The desktop shell's own title bar (components/shell/window-chrome). Everything here is keyed on
+ * the attributes the shell state puts on <html>, so a browser, a phone and a shell that predates
+ * the controls match none of it and render as before.
+ *
+ *   html[data-window-chrome="macos-overlay"]   the native window buttons sit over the rail's top, the page's top left
+ *   html[data-window-chrome="custom-controls"] the page draws minimise / maximise / close at the top right
+ *   html[data-window-fullscreen]               macOS hides its buttons in native fullscreen
+ *
+ * --window-top-row-height is the page's top row: the 8px the panes are inset from the window's edge plus their
+ * 34px bars, whose middle is 25px down. The shell's window_chrome.rs mirrors both (TOP_ROW_HEIGHT, TOP_ROW_MIDDLE)
+ * to put the macOS buttons on that middle; a shell test keeps the two in step.
+ */
+:root {
+  --window-top-row-height: 42px;
+  --window-controls-inset-right: 0px;
+}
+
+/* Windows and Linux: three 44px caption buttons. */
+html[data-window-chrome="custom-controls"] {
+  --window-controls-inset-right: calc(3 * 44px);
+}
+
+/* The top row, per kind of window. */
+/* The caption buttons are 42px tall, flush with the top of the window, and draw their glyph on the bar's middle. */
+html[data-window-chrome="custom-controls"] [data-window-control] {
+  padding-top: 8px;
+}
+
+/* The pane whose top row reaches the top-right corner leaves room for them (its grid is inset 8px from the edge). */
+html[data-window-chrome="custom-controls"] [data-pane-top-right] [data-window-top-row] {
+  padding-right: calc(var(--window-controls-inset-right) - 8px);
+}
+
+/* The sidebar's header is a row of its own with the 8px inset above it: its middle is the bars' middle too. */
+html[data-window-chrome] [data-chat-list-controls] {
+  padding-top: 0;
+}
+html[data-window-chrome="custom-controls"] nav[aria-label="Primary"] {
+  padding-top: 4px;
+}
+/* macOS: the native buttons sit over the rail's top, so its icons start below them (none in native fullscreen). */
+html[data-window-chrome="macos-overlay"]:not([data-window-fullscreen]) nav[aria-label="Primary"] {
+  padding-top: calc(var(--window-top-row-height) + 8px);
+}

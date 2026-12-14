@@ -30,6 +30,7 @@ import { usePaneIdentity } from './pane-identity'
 import { useChatPaneState } from './use-chat-pane-state'
 import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, closedTabs, focusedGroupTabs, hasTabbedGroup, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForTodoBoardOpen, selectTab, todosTabFocused, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
 import { ChatPageHeader } from './chat-page-header'
+import { currentWindowChromeKind } from '@/components/shell/window-chrome/window-chrome'
 import { SidebarColumn } from './sidebar-column'
 import { chatHeaderEmployee, chatHeaderEmployeeLine, chatHeaderTitle } from './header-title'
 import { TODOS_TAB_TITLE, parseNewChatTabId } from './layout/tab-kind'
@@ -655,8 +656,12 @@ function ChatPage() {
   }, [adoptSession, chatTabs, qc, navigate])
   const newChatTabs = useNewChatTabHandlers(workingSet, handleSessionCreated)
   const newChatTabsWithPick = useMemo(
-    () => ({ ...newChatTabs, onEmployeeChange: (tabId: string, employee: string | null) => setPickedEmployee({ paneKey: tabId, employee }) }),
-    [newChatTabs],
+    () => ({
+      ...newChatTabs,
+      canClose: (tabId: string) => holdsAfterClose(workingSet.split.layout, tabId),
+      onEmployeeChange: (tabId: string, employee: string | null) => setPickedEmployee({ paneKey: tabId, employee }),
+    }),
+    [newChatTabs, workingSet.split.layout],
   )
 
   // Tag incoming meta with the sessionId it belongs to so consumers (e.g.
@@ -759,6 +764,9 @@ function ChatPage() {
     if (selectedIdRef.current) navigate('/')
   }, [gridPicker, navigate, startComposer])
 
+  // Where the desktop shell has no OS title bar, the panes' own bars are the window's: a lone chat gets one too,
+  // never the floating header, so nothing sits above the tabs and the window controls have a row to line up with.
+  const ownsWindowTitleBar = currentWindowChromeKind() !== null
   const handleRemovePane = useCallback((sessionId: string) => {
     // A pane's own close is the user's, and a pinned tab stays: a deleted session leaves through handleSessionsRemoved.
     if (isPinned(workingSet.split.layout, sessionId)) return
@@ -768,8 +776,8 @@ function ChatPage() {
     workingSet.remove(sessionId)
     if (workingSet.state.focusedId !== sessionId) return
     if (next.focusedId) handleSelect(next.focusedId, { replace: true, navigateMobile: false })
-    else if (standaloneLeft) leaveRoute() // only standalone tabs remain: the route has no chat to stay on
-  }, [handleSelect, leaveRoute, workingSet])
+    else if (standaloneLeft || ownsWindowTitleBar) leaveRoute() // only standalone tabs remain, or the title bar closed the last chat: the route has no chat to stay on
+  }, [handleSelect, leaveRoute, ownsWindowTitleBar, workingSet])
 
   const groupTabs = useMemo(() => focusedGroupTabs(workingSet.split.layout), [workingSet.split.layout])
   // The strip's shown tab as the operator last chose it: the switch in flight, then the route. The
@@ -1003,7 +1011,7 @@ function ChatPage() {
   const chatless = viewport.mobile ? !committedId && phone.frontNewChat !== null : !committedId && isChatlessLayout(workingSet.split.layout)
   // A phone draws one pane: the focused chat's, or the composer of the new chat in front.
   const paneKeys = phone.frontNewChat ? [phone.frontNewChat] : gridPaneKeys
-  const desktopMultiPane = !awaitingOpen && !viewport.mobile && (chatless || deriveChatGridIds({ sessionIds: gridPaneKeys, primaryPaneKey: paneKey, primarySessionId: committedId, pickerPaneKey: pickerPane?.paneKey }).length > 1 || hasTabbedGroup(workingSet.split.layout))
+  const desktopMultiPane = !awaitingOpen && !viewport.mobile && (chatless || deriveChatGridIds({ sessionIds: gridPaneKeys, primaryPaneKey: paneKey, primarySessionId: committedId, pickerPaneKey: pickerPane?.paneKey }).length > 1 || hasTabbedGroup(workingSet.split.layout) || ownsWindowTitleBar)
   return (
     <LayoutOpenProviders file={openFile} view={openView} todo={openTodo} subagent={openSubagent} session={handleOpenChat} todos={openTodosTab} todoBoard={pinTodoBoard}>
     <ShellSectionProvider value={shellSection}>
@@ -1120,7 +1128,7 @@ function ChatPage() {
                   initialEmployee: committedId ? undefined : pendingEmployee,
                   onSessionCreated: handleSessionCreated,
                   onNewChatEmployeeChange: (employee) => setPickedEmployee({ paneKey, employee }),
-                  onClose: () => { if (workingSet.state.focusedId) handleFocusPane(workingSet.state.focusedId) },
+                  onClose: workingSet.state.focusedId ? () => handleFocusPane(workingSet.state.focusedId as string) : undefined,
                   viewMode: effectiveViewMode,
                   focusTrigger: paneState.focusTriggerFor(committedId),
                   delegatedActivity: focusedDelegatedActivity,
