@@ -5,6 +5,7 @@ import { ChevronRight } from "@/components/ui/icon"
 import { api } from "@/lib/api"
 import { agoLabel, describeCron, formatNextRun, nextCronDate } from "@/lib/cron-utils"
 import { Button } from "@/components/ui/button"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PageLayout } from "@/components/page-layout"
 import { PageScaffold } from "@/components/shell/page-scaffold"
 import { CronListHeader } from "./list-header"
@@ -190,48 +191,31 @@ export default function CronPage() {
           />
         }
       >
-        <div>
-          {/* Lens control — fixed geometry, only the region below swaps. */}
+        <Tabs value={lens} onValueChange={(value) => setLens(value as Lens)}>
+          {/* The lens is the app's in-page tabs; only the panel below swaps. */}
           <div className="mb-3.5 flex max-md:justify-center">
-            <div className="inline-flex gap-0.5 rounded-[12px] bg-[var(--fill-tertiary)] p-[3px] shadow-[inset_0_0_0_1px_var(--glass-edge)]" role="tablist">
+            <TabsList aria-label="View">
               {([
                 { id: "jobs", label: "Jobs", count: jobsQuery.isSuccess ? jobs.length : null },
                 { id: "week", label: "Week", count: null },
-              ] as { id: Lens; label: string; count: number | null }[]).map((it) => {
-                const active = lens === it.id
-                return (
-                  <Button
-                    key={it.id}
-                    variant="ghost"
-                    role="tab"
-                    aria-selected={active}
-                    data-testid={`cron-tab-${it.id}`}
-                    onClick={() => setLens(it.id)}
-                    className={`segment h-[34px] rounded-[9px] px-[15px] md:h-[34px] ${active ? "font-semibold" : ""}`}
-                  >
-                    {it.label}
-                    {it.count != null && it.count > 0 && (
-                      <span
-                        className="inline-grid h-[18px] min-w-[18px] place-items-center rounded-[9px] px-1.5 text-[length:var(--text-caption2)] font-semibold tabular-nums"
-                        style={
-                          active
-                            ? { background: "var(--fill-primary)", color: "var(--text-secondary)" }
-                            : { background: "var(--fill-secondary)", color: "var(--text-tertiary)" }
-                        }
-                      >
-                        {it.count}
-                      </span>
-                    )}
-                  </Button>
-                )
-              })}
-            </div>
+              ] as { id: Lens; label: string; count: number | null }[]).map((it) => (
+                <TabsTrigger key={it.id} value={it.id} data-testid={`cron-tab-${it.id}`}>
+                  {it.label}
+                  {it.count != null && it.count > 0 && (
+                    <span className="ml-1.5 inline-grid h-[18px] min-w-[18px] place-items-center rounded-[9px] bg-[var(--fill-secondary)] px-1.5 text-[length:var(--text-caption2)] font-semibold tabular-nums text-[var(--text-secondary)]">
+                      {it.count}
+                    </span>
+                  )}
+                </TabsTrigger>
+              ))}
+            </TabsList>
           </div>
 
-          <div key={lens} className="motion-safe:animate-[lensFade_120ms_var(--ease-smooth)]">
-            {lens === "week" ? (
-              <WeeklySchedule crons={jobs} />
-            ) : jobsQuery.isLoading ? (
+          <TabsContent value="week" className="motion-safe:animate-[lensFade_120ms_var(--ease-smooth)]">
+            <WeeklySchedule crons={jobs} />
+          </TabsContent>
+          <TabsContent value="jobs" className="motion-safe:animate-[lensFade_120ms_var(--ease-smooth)]">
+            {jobsQuery.isLoading ? (
               <>
                 <ListSkeleton />
                 <ListSkeleton />
@@ -247,7 +231,7 @@ export default function CronPage() {
                 </Button>
               </div>
             ) : jobs.length === 0 ? (
-              <div className="glass-card rounded-[var(--radius-xl)]" data-testid="cron-empty">
+              <div className="rounded-[var(--radius-xl)] bg-surface-secondary" data-testid="cron-empty">
                 <div className="px-6 py-12 text-center">
                   <h3 className="text-[length:var(--text-title3)] font-bold tracking-[var(--tracking-tight)] text-[var(--text-primary)]">
                     No cron jobs yet
@@ -308,7 +292,7 @@ export default function CronPage() {
                           {group.jobs.length}
                         </span>
                       </div>
-                      <div className="glass-card rounded-[var(--radius-xl)] p-[5px]">
+                      <div className="rounded-[var(--radius-xl)] bg-surface-secondary p-[5px]">
                         {group.jobs.map((job) => (
                           <CronRow key={job.id} job={job} now={now} onToggle={onToggle} onOpen={onOpen} />
                         ))}
@@ -318,8 +302,8 @@ export default function CronPage() {
                 )}
               </>
             )}
-          </div>
-        </div>
+          </TabsContent>
+        </Tabs>
       </PageScaffold>
     </PageLayout>
   )

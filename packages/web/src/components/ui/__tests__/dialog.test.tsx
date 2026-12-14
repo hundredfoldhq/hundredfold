@@ -1,4 +1,5 @@
 import "@/test/preload-dialogs"
+import * as React from "react"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
@@ -183,5 +184,29 @@ describe("Dialog placements", () => {
     fireEvent.keyDown(document, { key: "Escape" })
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     await waitFor(() => expect(document.activeElement).toBe(trigger))
+  })
+})
+
+describe("Dialog onExited", () => {
+  function Controlled({ onExited }: { onExited: () => void }) {
+    const [open, setOpen] = React.useState(true)
+    return (
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent aria-label="Sheet" onExited={onExited}>
+          <p>Inside</p>
+        </DialogContent>
+      </Dialog>
+    )
+  }
+
+  it("reports once the closed box has left the page, and not while it is open", async () => {
+    const onExited = vi.fn()
+    render(<Controlled onExited={onExited} />)
+    await screen.findByRole("dialog", { name: "Sheet" })
+    expect(onExited).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(document, { key: "Escape" })
+    await waitFor(() => expect(onExited).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole("dialog")).toBeNull()
   })
 })

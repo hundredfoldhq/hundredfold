@@ -235,12 +235,12 @@ describe("Tooltip", () => {
     })
   })
 
-  it("draws on the overlay glass and HeroUI's tooltip classes", async () => {
+  it("draws on HeroUI's tooltip surface, with no glass", async () => {
     render(<Example delayDuration={0} />)
     await hover(screen.getByRole("button", { name: "Archive" }))
 
     const tip = await screen.findByRole("tooltip")
     expect(tip.classList.contains("tooltip")).toBe(true)
-    expect(tip.classList.contains("glass-overlay")).toBe(true)
+    expect(tip.className).not.toMatch(/glass/)
   })
 })

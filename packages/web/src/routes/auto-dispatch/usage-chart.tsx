@@ -76,7 +76,7 @@ function Markers({ model }: { model: ChartModel }) {
       )}
       <line data-marker="now" x1={model.nowX} x2={model.nowX} y1={top} y2={bottom} stroke="var(--separator)" strokeWidth={1} />
       {model.starts.map((start) => (
-        <circle key={start.start.id} data-marker="start" cx={start.x} cy={start.y} r={start.start.startedBy === "board-walk-dispatch" ? 5 : 3.5} fill={start.start.startedBy === "board-walk-dispatch" ? "var(--system-green)" : "var(--text-tertiary)"} stroke="var(--bg-secondary)" strokeWidth={2}>
+        <circle key={start.start.id} data-marker="start" cx={start.x} cy={start.y} r={start.start.startedBy === "board-walk-dispatch" ? 5 : 3.5} fill={start.start.startedBy === "board-walk-dispatch" ? "var(--system-green)" : "var(--text-tertiary)"} stroke="var(--surface-secondary)" strokeWidth={2}>
           <title>{start.start.title ?? start.start.id} — {STARTED_BY_LABEL[start.start.startedBy]}, {shortClock(Date.parse(start.start.createdAt))}</title>
         </circle>
       ))}

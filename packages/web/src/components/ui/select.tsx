@@ -122,7 +122,7 @@ function SelectContent({ className, children }: { className?: string; children?:
       {...{ [MENU_SURFACE_ATTR]: "" }}
       offset={4}
       containerPadding={8}
-      className={cn("select__popover glass-overlay", className)}
+      className={cn("select__popover", className)}
     >
       <ListBox className="list-box outline-none" data-slot="list-box">
         {children}

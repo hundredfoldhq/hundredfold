@@ -181,3 +181,28 @@ describe("the palette's shape", () => {
     expect(GLOBALS).toMatch(/:focus-visible[^{]*\{\s*outline: 2px solid var\(--focus\);\s*outline-offset: 2px;/)
   })
 })
+
+/** The components U1a owns (plan.md, Units table). Glass at every other call site is U1b's to rename. */
+const U1A_COMPONENTS = [
+  ...sources(path.join(SRC, "components/ui")).filter((file) => !file.endsWith("image-lightbox.tsx")),
+  ...sources(path.join(SRC, "components/stt")),
+  ...sources(path.join(ROUTES, "auto-dispatch")),
+  path.join(SRC, "components/global-search.tsx"),
+  path.join(SRC, "components/cli-terminal.tsx"),
+  path.join(ROUTES, "cron/page.tsx"),
+  path.join(ROUTES, "todos/todo-filter-sheet.tsx"),
+  path.join(ROUTES, "todos/todo-filter-sheet-lazy.tsx"),
+].filter((file) => file.endsWith(".tsx") && !file.includes("__tests__"))
+
+describe("U1a's components", () => {
+  it("draw on HeroUI's surfaces, with no glass class or glass token", () => {
+    const offenders = U1A_COMPONENTS.flatMap((file) =>
+      read(file)
+        .split("\n")
+        .map((line, index) => [index + 1, line] as const)
+        .filter(([, line]) => /\bglass-|--glass-/.test(line))
+        .map(([line]) => `${path.relative(SRC, file)}:${line}`),
+    )
+    expect(offenders).toEqual([])
+  })
+})
