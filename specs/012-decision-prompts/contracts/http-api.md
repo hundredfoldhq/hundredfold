@@ -100,6 +100,17 @@ The `answer.by` field is `{ userId, name }` in operator reads, and the name only
   wire shape of the open decision, `viewer` per reader; members get no raw ids beyond the decision
   id). `blockReason.text` is the question when the blocker is a decision comment.
 
+## Existing comment routes gain refusals
+
+`PATCH` and `DELETE` on `/api/work-items/:id/comments/:cid` and `/api/member/todos/:id/comments/:cid`
+(enforced once, in the shared comment writer; authorship is checked first, so a non-author still gets
+the existing 403):
+
+| Status | `code` | When |
+|---|---|---|
+| 409 | `decision_open` | `DELETE` on a comment that holds an open decision ("Withdraw or answer the decision first"). Once the decision is resolved, delete works and the decision row stays readable. |
+| 409 | `decision_comment` | `PATCH` on a decision comment, in any state: its body is generated from the decision. |
+
 ## Department scope and remote MCP
 
 **Department scope** (`gateway/department-scope/rules.ts`):
