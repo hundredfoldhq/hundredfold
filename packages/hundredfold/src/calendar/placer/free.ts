@@ -4,7 +4,7 @@
  * are not here; they are what a placement pass changes.
  */
 
-import { merge, without, type Span } from "./intervals.js"
+import { merge, subtract, without, type Span } from "./intervals.js"
 import { expandBusy } from "./repeat.js"
 import type { BufferOverride, PlacerSchedule, PlacerSnapshot } from "./types.js"
 import { addDays, clockMin, toMin, weekdayOf, Zone } from "./zone.js"
@@ -46,7 +46,12 @@ export interface Calendar {
   scheduleSpans(scheduleId: string | null): Span[]
   /** Merged hours of every schedule together. */
   anyScheduleSpans(): Span[]
+  /** A schedule's hours, or every schedule's for null hours, less commitments. */
+  openSpans(hours: Hours, buffered: boolean): Span[]
 }
+
+/** Which hours to search: one schedule's (null = the default), all of them, or all of time. */
+export type Hours = { schedule: string | null } | "any" | "all"
 
 interface Timed extends Commitment, BufferOverride {
   allDay: boolean
@@ -101,6 +106,40 @@ function hoursOf(schedule: PlacerSchedule, zone: Zone, window: Span): Span[] {
   return merge(spans)
 }
 
+/**
+ * How far the spans must reach: the horizon, or within the cap the last
+ * deadline, block or fixed time beyond it.
+ */
+function reach(snapshot: PlacerSnapshot, zone: Zone, today: string, horizonEnd: number): number {
+  let latest = horizonEnd
+  for (const block of snapshot.blocks) latest = Math.max(latest, toMin(block.end))
+  for (const { deadline, fixed } of snapshot.todos) {
+    if (fixed) latest = Math.max(latest, toMin(fixed.start) + fixed.durationMin)
+    if (!deadline) continue
+    const due = "at" in deadline.due ? toMin(deadline.due.at) : zone.startOfDay(addDays(deadline.due.date, 1))
+    latest = Math.max(latest, due)
+  }
+  return Math.min(latest, Math.max(horizonEnd, zone.startOfDay(addDays(today, MAX_DEADLINE_DAYS))))
+}
+
+/** Open time does not change within a placement, so each kind is worked out once. */
+function openReader(calendar: Omit<Calendar, "openSpans">, window: Span) {
+  const cache = new Map<string, Span[]>()
+  return (hours: Hours, buffered: boolean): Span[] => {
+    const name = typeof hours === "string" ? hours : `schedule ${hours.schedule ?? calendar.snapshot.defaultScheduleId}`
+    const key = `${buffered} ${name}`
+    let open = cache.get(key)
+    if (!open) {
+      const base =
+        hours === "all" ? [window] : hours === "any" ? calendar.anyScheduleSpans() : calendar.scheduleSpans(hours.schedule)
+      open = subtract(subtract(base, calendar.meetings), calendar.away)
+      if (buffered) open = subtract(open, calendar.buffers)
+      cache.set(key, open)
+    }
+    return open
+  }
+}
+
 function scheduleReader(snapshot: PlacerSnapshot, owner: Zone, window: Span) {
   const byId = new Map(snapshot.schedules.map((schedule) => [schedule.id, schedule]))
   const cache = new Map<string, Span[]>()
@@ -127,13 +166,13 @@ export function buildCalendar(snapshot: PlacerSnapshot, now: number): Calendar {
   const zone = new Zone(snapshot.timeZone)
   const today = zone.dateOf(now)
   const horizonEnd = zone.startOfDay(addDays(today, snapshot.settings.horizonDays))
-  const end = Math.max(horizonEnd, zone.startOfDay(addDays(today, MAX_DEADLINE_DAYS)))
+  const end = reach(snapshot, zone, today, horizonEnd)
   const window = { start: zone.startOfDay(addDays(today, -1)), end }
   const timed = busyTimes(snapshot, zone, window)
   const meetings = timed.filter((time) => !time.allDay)
   const exclusions = overrideExclusions(snapshot, zone)
   const commitments: Commitment[] = [...timed, ...exclusions]
-  return {
+  const calendar = {
     snapshot,
     zone,
     now,
@@ -147,4 +186,5 @@ export function buildCalendar(snapshot: PlacerSnapshot, now: number): Calendar {
     buffers: meetingBuffers(snapshot, meetings),
     ...scheduleReader(snapshot, zone, window),
   }
+  return { ...calendar, openSpans: openReader(calendar, window) }
 }

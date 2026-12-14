@@ -3,7 +3,7 @@
  * FR-023, FR-024, FR-027, FR-038).
  */
 
-import { ceilGrid, floorGrid, GRID_MIN, type Calendar } from "./free.js"
+import { ceilGrid, floorGrid, GRID_MIN, type Calendar, type Hours } from "./free.js"
 import { insert, subtract, within, type Span } from "./intervals.js"
 import type { PlacerDate, PlacerTodo } from "./types.js"
 import { addDays, toMin } from "./zone.js"
@@ -80,7 +80,7 @@ export type TierName = "schedule" | "buffer" | "outside" | "anytime"
 
 interface Tier {
   name: TierName
-  hours: readonly Span[]
+  hours: Hours
   from: number
   to: number
   /** False where a hard deadline may use buffer time: meetings, gaps and breaks (FR-025). */
@@ -93,7 +93,7 @@ interface Tier {
  * before the deadline (FR-024); only then does it run late, like a soft one.
  */
 function tiersFor(calendar: Calendar, job: Job, until: number): Tier[] {
-  const own = calendar.scheduleSpans(job.todo.scheduleId)
+  const own = { schedule: job.todo.scheduleId }
   const from = Math.max(calendar.earliest, job.notBefore)
   const inside = (name: TierName, start: number, end: number): Tier => ({ name, hours: own, from: start, to: end, buffered: true })
   if (!job.hard || job.dueAt === null) return [inside("schedule", from, until)]
@@ -101,30 +101,30 @@ function tiersFor(calendar: Calendar, job: Job, until: number): Tier[] {
   return [
     inside("schedule", from, due),
     { ...inside("buffer", from, due), buffered: false },
-    { name: "outside", hours: calendar.anyScheduleSpans(), from, to: due, buffered: false },
-    { name: "anytime", hours: [{ start: from, end: due }], from, to: due, buffered: false },
+    { name: "outside", hours: "any", from, to: due, buffered: false },
+    { name: "anytime", hours: "all", from, to: due, buffered: false },
     inside("schedule", Math.max(from, job.dueAt), until),
   ]
 }
 
 /** A day cap counts whole local days, so no block may cross midnight. */
-function byDay(calendar: Calendar, span: Span): Span[] {
+function byDay(calendar: Calendar, spans: readonly Span[]): Span[] {
   const pieces: Span[] = []
-  let start = span.start
-  while (start < span.end) {
-    const midnight = calendar.zone.startOfDay(addDays(calendar.zone.dateOf(start), 1))
-    pieces.push({ start, end: Math.min(span.end, midnight) })
-    start = midnight
+  for (const span of spans) {
+    let start = span.start
+    while (start < span.end) {
+      const midnight = calendar.zone.startOfDay(addDays(calendar.zone.dateOf(start), 1))
+      pieces.push({ start, end: Math.min(span.end, midnight) })
+      start = midnight
+    }
   }
   return pieces
 }
 
 function freeSpans(calendar: Calendar, work: Workload, tier: Tier): Span[] {
   if (tier.to <= tier.from) return []
-  let free = within(tier.hours, { start: tier.from, end: tier.to })
-  free = subtract(subtract(free, calendar.meetings), calendar.away)
-  free = tier.buffered ? subtract(subtract(free, calendar.buffers), work.padded) : subtract(free, work.spans)
-  return free.flatMap((span) => byDay(calendar, span))
+  const open = within(calendar.openSpans(tier.hours, tier.buffered), { start: tier.from, end: tier.to })
+  return byDay(calendar, subtract(open, tier.buffered ? work.padded : work.spans))
 }
 
 /** Work that runs up to `at` with no break in it. */
@@ -182,17 +182,20 @@ export interface Filling {
   used: Map<string, number>
 }
 
+function capLeft(calendar: Calendar, { job, used }: Filling, at: number): number {
+  return job.dailyCap === null ? Infinity : job.dailyCap - (used.get(calendar.zone.dateOf(at)) ?? 0)
+}
+
 /** The next block of `filling` that fits in `span`, if any. */
 function nextChunk(calendar: Calendar, work: Workload, filling: Filling, span: Span, rested: boolean): Span | null {
-  const { job, left, used } = filling
-  const capLeft = job.dailyCap === null ? Infinity : job.dailyCap - (used.get(calendar.zone.dateOf(span.start)) ?? 0)
+  const { job, left } = filling
   // The final remainder may be short (FR-023), and so may a block a cap smaller than the chunk allows.
   const minimum = job.todo.noChunks ? left : Math.min(job.minChunk, left, job.dailyCap ?? Infinity)
   // One block longer than a stretch of work cannot take a break.
   const unbreakable = job.todo.noChunks && left > (calendar.snapshot.buffers.breakAfterMin ?? Infinity)
   const open = { start: span.start, end: floorGrid(span.end) }
   const window = unbreakable || !rested ? open : restedWindow(calendar, work, open, minimum)
-  const size = floorGrid(Math.min(left, window.end - window.start, capLeft))
+  const size = floorGrid(Math.min(left, window.end - window.start, capLeft(calendar, filling, span.start)))
   return size > 0 && size >= minimum ? { start: window.start, end: window.start + size } : null
 }
 
@@ -212,12 +215,21 @@ function fillSpan(calendar: Calendar, work: Workload, filling: Filling, span: Sp
   return blocks
 }
 
+/**
+ * Two placements that may be written as one block: they touch on one day, and
+ * not at a hard deadline, past which the stretched rules of the first stop.
+ */
+function touching(calendar: Calendar, job: Job, last: Span, next: Span): boolean {
+  if (last.end !== next.start || (job.hard && next.start === job.dueAt)) return false
+  return calendar.zone.dateOf(last.start) === calendar.zone.dateOf(next.start)
+}
+
 /** Blocks of one job that touch are one block; it is named for the tier that had to stretch. */
-function joined(calendar: Calendar, placed: Placement[]): Placement[] {
+function joined(calendar: Calendar, job: Job, placed: Placement[]): Placement[] {
   const blocks: Placement[] = []
   for (const next of placed.sort((a, b) => a.start - b.start)) {
     const last = blocks[blocks.length - 1]
-    if (last && last.end === next.start && calendar.zone.dateOf(last.start) === calendar.zone.dateOf(next.start)) {
+    if (last && touching(calendar, job, last, next)) {
       last.end = next.end
       if (last.tier === "schedule") last.tier = next.tier
     } else blocks.push({ ...next })
@@ -235,5 +247,5 @@ export function fill(calendar: Calendar, work: Workload, filling: Filling, until
       placed.push(...blocks.map((block) => ({ ...block, tier: tier.name })))
     }
   }
-  return joined(calendar, placed)
+  return joined(calendar, filling.job, placed)
 }

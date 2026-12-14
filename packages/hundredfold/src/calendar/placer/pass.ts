@@ -2,9 +2,10 @@
  * One placement over the whole calendar (plan §2). Repair and replan differ
  * only in which movable blocks are let go before the free time is filled.
  *
- * What is never moved: a block that has started (FR-031), a pinned block, one
- * with work marked done, and one whose Todo the snapshot does not know
- * (FR-022, SC-007).
+ * Never moved: a block that has started (FR-031), a pinned block (FR-022,
+ * SC-007), one with work marked done, and one whose Todo the snapshot does not
+ * know. Two things still change what a person set: a fixed block follows its
+ * Todo's fixed time, and a closed Todo loses its future blocks (FR-028).
  */
 
 import { ceilGrid, type Calendar } from "./free.js"
@@ -186,10 +187,14 @@ function judge(state: State, job: Job, block: PlanBlock): void {
   else keep(state, block)
 }
 
-/** Frozen blocks claim their time before any other movable one. */
+/**
+ * Who claims its time first: a block that cannot be put back if it is let go
+ * (its Todo is not auto-scheduled), then frozen ones, then the rest.
+ */
 function acceptMovable(state: State, jobs: readonly Job[]): void {
   const turns = jobs.flatMap((job) => (state.movable.get(job.todo.id) ?? []).map((block) => ({ job, block })))
-  const rank = (turn: { block: PlanBlock }) => (isFrozen(state.calendar, turn.block) ? 0 : 1)
+  const rank = ({ job, block }: { job: Job; block: PlanBlock }) =>
+    !job.schedulable ? 0 : isFrozen(state.calendar, block) ? 1 : 2
   // The sort is stable, so within a turn the jobs keep their order and each job's blocks their time order.
   turns.sort((a, b) => rank(a) - rank(b))
   turns.forEach(({ job, block }) => judge(state, job, block))
@@ -219,11 +224,16 @@ function rejoin(state: State, job: Job): void {
   blocks.forEach((block) => drop(state, block, "Re-placed as one block"))
 }
 
-/** Only the last short block can be the final remainder (FR-023). */
+/**
+ * A short block can stay only as the final remainder (FR-023): none can while
+ * work is still waiting to be placed, and only the last one can otherwise.
+ */
 function dropShort(state: State, job: Job): void {
-  const short = trimmable(state, job).filter((block) => block.end - block.start < job.minChunk)
+  const smallest = Math.min(job.minChunk, job.dailyCap ?? Infinity)
+  const short = trimmable(state, job).filter((block) => block.end - block.start < smallest)
+  const waiting = job.need > plannedMin(state.calendar, ownBlocks(state, job))
   short
-    .slice(0, -1)
+    .slice(0, waiting ? short.length : -1)
     .filter((block) => !isFrozen(state.calendar, block))
     .forEach((block) => drop(state, block, "Was shorter than the minimum chunk"))
 }
@@ -245,8 +255,9 @@ function cutExcess(state: State, job: Job): void {
 function trim(state: State, job: Job): void {
   if (!job.schedulable) return
   if (job.todo.noChunks) rejoin(state, job)
-  else dropShort(state, job)
   cutExcess(state, job)
+  // After the cut, which may have left a short block of its own.
+  if (!job.todo.noChunks) dropShort(state, job)
 }
 
 function reasonFor(state: State, job: Job, { tier, end }: Placement): string {
@@ -256,9 +267,12 @@ function reasonFor(state: State, job: Job, { tier, end }: Placement): string {
   const name = schedules.find((schedule) => schedule.id === id)?.name ?? "its schedule"
   const due = job.dueAt === null ? "" : `, due ${formatDay(calendar.zone.dateOf(job.dueAt - 1))}`
   const first = state.options.urgent.has(job.todo.id) ? ", placed first as a hard deadline at risk" : ""
-  if (tier === "outside") return `Outside ${name} to meet a hard deadline${first}`
-  if (tier === "anytime") return `Outside every schedule to meet a hard deadline${first}`
-  if (tier === "buffer") return `In buffer time in ${name} to meet a hard deadline${first}`
+  const stretched: Partial<Record<Placement["tier"], string>> = {
+    outside: `Outside ${name}`,
+    anytime: "Outside every schedule",
+    buffer: `In buffer time in ${name}`,
+  }
+  if (stretched[tier]) return `${stretched[tier]} to meet a hard deadline${first}`
   if (job.dueAt !== null && end > job.dueAt) return `Earliest free time in ${name}; no room before the deadline`
   return `Earliest free time in ${name}${due}${first}`
 }

@@ -55,28 +55,37 @@ export function within(spans: readonly Span[], span: Span): Span[] {
   return found
 }
 
-/** The parts of `span` outside merged `cuts`. */
-export function without(span: Span, cuts: readonly Span[]): Span[] {
+// Plain loops: these run for every Todo in every pass, and `flatMap` costs several times as much.
+export function subtract(spans: readonly Span[], cuts: readonly Span[]): Span[] {
   const rest: Span[] = []
-  let start = span.start
-  for (const cut of within(cuts, span)) {
-    if (cut.start > start) rest.push({ start, end: cut.start })
-    start = cut.end
+  for (const span of spans) {
+    let start = span.start
+    for (let i = firstAfter(cuts, span.start); i < cuts.length && cuts[i].start < span.end; i++) {
+      if (cuts[i].start > start) rest.push({ start, end: cuts[i].start })
+      start = cuts[i].end
+    }
+    if (span.end > start) rest.push({ start, end: span.end })
   }
-  if (span.end > start) rest.push({ start, end: span.end })
   return rest
 }
 
-export function subtract(spans: readonly Span[], cuts: readonly Span[]): Span[] {
-  return spans.flatMap((span) => without(span, cuts))
-}
-
 export function intersect(spans: readonly Span[], others: readonly Span[]): Span[] {
-  return spans.flatMap((span) => within(others, span))
+  const found: Span[] = []
+  for (const span of spans) {
+    for (let i = firstAfter(others, span.start); i < others.length && others[i].start < span.end; i++) {
+      found.push({ start: Math.max(others[i].start, span.start), end: Math.min(others[i].end, span.end) })
+    }
+  }
+  return found
 }
 
 export function total(spans: readonly Span[]): number {
   return spans.reduce((sum, span) => sum + span.end - span.start, 0)
+}
+
+/** The parts of `span` outside merged `cuts`. */
+export function without(span: Span, cuts: readonly Span[]): Span[] {
+  return subtract([span], cuts)
 }
 
 /** True when merged `spans` cover the whole of `span`. */

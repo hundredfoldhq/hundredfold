@@ -67,16 +67,25 @@ interface Plan {
   groups: Map<string, PlanBlock[]>
   /** Unfinished blocks a person holds in place, and each Todo's other unfinished ones. */
   pinned: PlanBlock[]
-  movable: Map<string, Span[]>
+  movable: PlanBlock[]
 }
 
 const isHeld = (block: PlanBlock) => block.pinned || block.source === "fixed"
 
 function planOf(calendar: Calendar, pass: Pass): Plan {
   const open = pass.blocks.filter((block) => unfinished(calendar, block))
-  const movable = new Map<string, Span[]>()
-  for (const [todoId, blocks] of byTodo(open.filter((block) => !isHeld(block)))) movable.set(todoId, merge(blocks))
-  return { calendar, groups: byTodo(pass.blocks), pinned: open.filter(isHeld), movable }
+  return { calendar, groups: byTodo(pass.blocks), pinned: open.filter(isHeld), movable: open.filter((block) => !isHeld(block)) }
+}
+
+/** Each other Todo's minutes inside `rest`. Placed blocks never overlap, so none is counted twice. */
+function takenByTodo(blocks: readonly PlanBlock[], rest: readonly Span[], own: string): { todoId: string; min: number }[] {
+  const minutes = new Map<string, number>()
+  for (const block of blocks) {
+    if (block.todoId === own) continue
+    const min = total(within(rest, block))
+    if (min > 0) minutes.set(block.todoId, (minutes.get(block.todoId) ?? 0) + min)
+  }
+  return [...minutes].map(([todoId, min]) => ({ todoId, min })).sort((a, b) => b.min - a.min)
 }
 
 /** Where the time before a deadline went, and how much of it is left (FR-033). */
@@ -93,14 +102,9 @@ function whyAtRisk(plan: Plan, job: Job, dueAt: number): Omit<RiskReason, "text"
   const busyMin = take(calendar.meetings)
   const bufferMin = take(calendar.buffers)
   const pinnedMin = take(merge(plan.pinned.filter((block) => block.todoId !== job.todo.id)))
-  const todos: { todoId: string; min: number }[] = []
-  for (const [todoId, spans] of plan.movable) {
-    if (todoId === job.todo.id) continue
-    const min = take(spans)
-    if (min > 0) todos.push({ todoId, min })
-  }
-  todos.sort((a, b) => b.min - a.min)
-  return { neededMin: job.need, freeMin: total(rest), taken: { offMin, busyMin, bufferMin, pinnedMin, todos } }
+  const todos = takenByTodo(plan.movable, rest, job.todo.id)
+  const freeMin = Math.max(0, total(rest) - todos.reduce((sum, other) => sum + other.min, 0))
+  return { neededMin: job.need, freeMin, taken: { offMin, busyMin, bufferMin, pinnedMin, todos } }
 }
 
 interface Fit {

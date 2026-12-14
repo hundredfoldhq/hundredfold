@@ -38,14 +38,28 @@ export function toInstant(min: number): Instant {
   return new Date(min * MINUTE_MS).toISOString()
 }
 
+// A placement turns the same few hundred dates into numbers and back tens of thousands of times.
+const dayNumbers = new Map<LocalDate, number>()
+const dates = new Map<number, LocalDate>()
+
 /** Whole days since 1970-01-01 for a calendar date, ignoring zones. */
 export function dayNumber(date: LocalDate): number {
-  const [year, month, day] = date.split("-").map(Number)
-  return Math.floor(Date.UTC(year, month - 1, day) / (DAY_MIN * MINUTE_MS))
+  let found = dayNumbers.get(date)
+  if (found === undefined) {
+    const [year, month, day] = date.split("-").map(Number)
+    found = Math.floor(Date.UTC(year, month - 1, day) / (DAY_MIN * MINUTE_MS))
+    dayNumbers.set(date, found)
+  }
+  return found
 }
 
 export function dateOfDay(day: number): LocalDate {
-  return new Date(day * DAY_MIN * MINUTE_MS).toISOString().slice(0, 10)
+  let date = dates.get(day)
+  if (date === undefined) {
+    date = new Date(day * DAY_MIN * MINUTE_MS).toISOString().slice(0, 10)
+    dates.set(day, date)
+  }
+  return date
 }
 
 export function addDays(date: LocalDate, days: number): LocalDate {
@@ -53,7 +67,8 @@ export function addDays(date: LocalDate, days: number): LocalDate {
 }
 
 export function weekdayOf(date: LocalDate): Weekday {
-  return WEEKDAYS[new Date(dayNumber(date) * DAY_MIN * MINUTE_MS).getUTCDay()]
+  // 1970-01-01 was a Thursday.
+  return WEEKDAYS[(((dayNumber(date) + 4) % 7) + 7) % 7]
 }
 
 /** `"17:30"` as minutes after midnight. */
@@ -68,10 +83,25 @@ export interface LocalTime {
   minute: number
 }
 
-export class Zone {
-  private readonly offsets = new Map<number, number>()
+/** Reading an offset through `Intl` is the slow part, and an offset never changes, so every call shares them. */
+const offsetsByZone = new Map<string, Map<number, number>>()
 
-  constructor(readonly name: string) {}
+function offsetsFor(zone: string): Map<number, number> {
+  let offsets = offsetsByZone.get(zone)
+  if (!offsets) {
+    offsets = new Map()
+    offsetsByZone.set(zone, offsets)
+  }
+  return offsets
+}
+
+export class Zone {
+  private readonly offsets: Map<number, number>
+  private readonly midnights = new Map<LocalDate, number>()
+
+  constructor(readonly name: string) {
+    this.offsets = offsetsFor(name)
+  }
 
   /** Minutes to add to an instant to get this zone's wall clock. */
   private offset(min: number): number {
@@ -129,14 +159,22 @@ export class Zone {
   }
 
   startOfDay(date: LocalDate): number {
-    return this.at(date, 0)
+    let start = this.midnights.get(date)
+    if (start === undefined) {
+      start = this.at(date, 0)
+      this.midnights.set(date, start)
+    }
+    return start
   }
 }
 
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+/** `"Fri 8 Jan"`. */
 export function formatDay(date: LocalDate): string {
-  const value = new Date(dayNumber(date) * DAY_MIN * MINUTE_MS)
-  const name = value.toLocaleDateString("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" })
-  return name.replace(",", "")
+  const [, month, day] = date.split("-").map(Number)
+  return `${DAY_NAMES[WEEKDAYS.indexOf(weekdayOf(date))]} ${day} ${MONTH_NAMES[month - 1]}`
 }
 
 export function formatClock(minute: number): string {

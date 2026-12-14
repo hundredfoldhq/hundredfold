@@ -105,6 +105,13 @@ describe("pins and fixed times", () => {
     expect(result.atRisk).toContainEqual({ kind: "conflict", todoId: "a", blockId: null, with: { kind: "todo", id: "b" } })
   })
 
+  it("flags a pin beyond the horizon that a meeting lands on", () => {
+    const pin = block("pin", "a", "2027-03-01T09:00:00.000Z", "2027-03-01T10:00:00.000Z", { pinned: true, source: "person" })
+    const external = [meeting("offsite", "2027-03-01T09:00:00.000Z", "2027-03-01T12:00:00.000Z")]
+    const { result } = run(snapshot({ todos: [todo("a", { autoSchedule: false })], blocks: [pin], external }))
+    expect(result.atRisk).toContainEqual({ kind: "conflict", todoId: "a", blockId: "pin", with: { kind: "external", id: "offsite" } })
+  })
+
   it("does not count pinned time twice", () => {
     const pin = block("pin", "a", at(6, "09:00"), at(6, "10:00"), { pinned: true, source: "person" })
     const { plan } = run(snapshot({ todos: [todo("a", { estimateMin: 150 })], blocks: [pin] }))
@@ -237,6 +244,13 @@ describe("repair of blocks that became invalid", () => {
   it.each(MODES)("%s leaves the blocks of a Todo that is not auto-scheduled", (mode) => {
     const manual = { ...input, todos: [todo("a", { autoSchedule: false, estimateMin: 600, scheduleId: "gone" })] }
     expect(changes(run(manual, mode).result)).toEqual(untouched)
+  })
+
+  it.each(MODES)("%s moves the auto-scheduled block, not the one it cannot put back", (mode) => {
+    const blocks = [block("auto", "auto", at(5, "09:00"), at(5, "10:00")), block("hand", "hand", at(5, "09:00"), at(5, "10:00"))]
+    const todos = [todo("auto", { priority: 3 }), todo("hand", { autoSchedule: false, priority: 0 })]
+    const { result } = run(snapshot({ todos, blocks }), mode)
+    expect(touched(result)).toEqual(["auto"])
   })
 
   it("leaves a block whose Todo it was not told about", () => {

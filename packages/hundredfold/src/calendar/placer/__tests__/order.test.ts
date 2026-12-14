@@ -95,6 +95,17 @@ describe("a hard deadline", () => {
     const relaxed = run(snapshot({ external, buffers, todos: [todo("a", { deadline: soft(due) })] }))
     expect(timesOf(relaxed.plan, "a")).toEqual(["4 10:00-11:00"])
   })
+
+  it("does not join a stretched block to the late one after the deadline", () => {
+    const early = busy("early", at(4, "08:00"), at(4, "09:30"), { bufferAfterMin: 30 })
+    const due = todo("a", { estimateMin: 90, deadline: hard(at(4, "10:30")) })
+    const { plan, result } = run(snapshot({ busy: [early], todos: [due] }))
+    // 09:30 to 10:30 uses the buffer, which the half hour past the deadline may not.
+    expect(timesOf(plan, "a")).toEqual(["4 09:30-10:30", "4 10:30-11:00"])
+    expect(result.adds[0].reason).toContain("In buffer time")
+    const again = run(plan).result
+    expect([again.adds, again.moves, again.removes]).toEqual([[], [], []])
+  })
 })
 
 describe("order (FR-027)", () => {
