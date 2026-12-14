@@ -178,6 +178,39 @@ describe('the phone holds every kind of tab in one strip', () => {
     await waitFor(() => expect(address()).toBe('/?session=c'))
   })
 
+  it('(d) closing the chat in front closes it when its neighbour is a tab with its own address', async () => {
+    chatTabsMock.tabs = seededChatTabs().filter((tab) => tab.sessionId === 'a' || tab.sessionId === 'b')
+    seedLayout([{ tabs: ['a', 'todos:', 'b'], activeTab: 'a' }])
+    renderRoute(['/?session=c', '/?session=a'])
+    await waitFor(() => expect(activeStripTab()).toBe('a'))
+
+    fireEvent.click(stripTab('a').parentElement!.querySelector<HTMLElement>('[data-mobile-session-tab-close]')!)
+
+    await waitFor(() => expect(address()).toBe('/todos'))
+    await settled()
+    expect(storedTabs()).toEqual([['todos:', 'b']])
+    expect(focusedGroup(stored())!.activeTab).toBe('todos:')
+    await waitFor(() => expect(activeStripTab()).toBe('todos:'))
+    fireEvent.click(screen.getByRole('button', { name: 'Test browser back' }))
+    await waitFor(() => expect(address()).toBe('/?session=c'))
+  })
+
+  it('(d) closing the last chat leaves its page neighbour alone in front, adding no pane', async () => {
+    chatTabsMock.tabs = seededChatTabs().filter((tab) => tab.sessionId === 'a')
+    seedLayout([{ tabs: ['a', 'app:settings'], activeTab: 'a' }])
+    renderRoute(['/?session=c', '/?session=a'])
+    await waitFor(() => expect(activeStripTab()).toBe('a'))
+
+    fireEvent.click(stripTab('a').parentElement!.querySelector<HTMLElement>('[data-mobile-session-tab-close]')!)
+
+    await waitFor(() => expect(address()).toBe('/settings'))
+    await settled()
+    expect(storedTabs()).toEqual([['app:settings']])
+    await waitFor(() => expect(screen.getByTestId('doc-view-probe').dataset.docTab).toBe('app:settings'))
+    fireEvent.click(screen.getByRole('button', { name: 'Test browser back' }))
+    await waitFor(() => expect(address()).toBe('/?session=c'))
+  })
+
   it('(e) moves the chats the phone kept in its own store into the layout, then forgets the store', async () => {
     seedLayout([{ tabs: ['a', 'b'] }])
     localStorage.setItem(LEGACY_MOBILE_TABS_STORAGE_KEY, JSON.stringify({ version: 1, sessionIds: ['b', 'c', 'd'] }))

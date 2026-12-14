@@ -164,6 +164,8 @@ function closePhoneTab(args: PhoneWorkspaceArgs, tabId: string): void {
   const next = closeUserTab(layout, tabId)
   if (next === layout) return
   const neighbour = neighbourAfterClose(phoneStripIds(layout), tabId, next)
+  // The page's own chat closing: the pane keeps naming it until the next chat paints, which must not reopen it.
+  if (tabId === args.selectedIdRef.current) workingSet.releaseCommitted(tabId)
   workingSet.split.close(tabId)
   if (!neighbour) return leaveRoute()
   workingSet.split.show(neighbour)
