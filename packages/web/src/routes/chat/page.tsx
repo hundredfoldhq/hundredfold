@@ -946,8 +946,8 @@ function ChatPage() {
     const kept = closeAllUnpinned(workingSet.split.layout)
     const route = workingSetFromLayout(kept).focusedId
     workingSet.split.closeAll()
-    chatTabs.closeAllTabs(pinnedChats(kept))
     if (route) {
+      chatTabs.closeAllTabs(pinnedChats(kept))
       gridPicker.close()
       if (route !== selectedIdRef.current) {
         // Away from the chat route (a page in front) the page only takes the chat as its own, and the pane's chat
@@ -958,8 +958,8 @@ function ChatPage() {
       }
       return
     }
-    // Nothing pinned: in a wide window the empty workspace, on a phone the chat list.
-    if (viewport.mobile) leaveRoute()
+    // Nothing pinned: in a wide window the empty workspace (which clears the open-chats list itself), on a phone the chat list.
+    if (viewport.mobile) { chatTabs.closeAllTabs([]); leaveRoute() }
     else enterEmptyWorkspace()
   }, [chatTabs, enterEmptyWorkspace, gridPicker, handleSelect, leaveRoute, viewport.mobile, workingSet.split])
 
