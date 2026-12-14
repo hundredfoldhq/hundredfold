@@ -44,7 +44,10 @@ select and copy (Ctrl/Cmd+C with a selection, Ctrl+Shift+C/V). The viewer
 that has focus answers the programs' terminal queries (cursor position,
 colours), so `vim`, `less` and friends work.
 
-On a phone a console fills the screen under the header and tab strip: its
+A phone has no rail: **More → Consoles** shows the consoles list (New console,
+search, the same sections) in place of the chat list, and the bar's **Chat**
+brings the chats back. A console fills the screen under the header and tab
+strip; the header's **‹ Consoles** goes back to the consoles list. Below it are its
 details, the output (display-only, swipe to scroll), a command line and a key
 row of Esc, Tab, Ctrl, ↑, ↓ and ^C. Ctrl stays down for the next key only,
 whether that key is in the row or typed on the phone's keyboard. A wider touch

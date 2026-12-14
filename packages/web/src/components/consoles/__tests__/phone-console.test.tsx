@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { forwardRef, useImperativeHandle } from 'react'
 
-// The phone console (m-console): ‹ Consoles, the output, the input and the key row. Keys go to the terminal
+// The phone console (m-console): the output, the input and the key row, under the page header's ‹ Consoles. Keys go to the terminal
 // through its own input path (CliTerminalHandle.sendInput), the one socket the terminal holds.
 
 const sent = vi.hoisted(() => ({ input: [] as string[], mounted: 0 }))
@@ -20,13 +20,12 @@ vi.mock('@/components/consoles/console-details', () => ({
 
 import { PhoneConsole, ctrlChar, keyRowInput } from '../phone-console'
 
-function renderPhone(onBack = vi.fn()) {
+function renderPhone() {
   render(
     <div style={{ width: 390, height: 844 }}>
-      <PhoneConsole sessionId="term-1" title="export tests" onBack={onBack} />
+      <PhoneConsole sessionId="term-1" />
     </div>,
   )
-  return onBack
 }
 
 const keys = () => screen.getByRole('toolbar', { name: 'Terminal keys' })
@@ -39,11 +38,10 @@ beforeEach(() => {
 })
 
 describe('the phone console', () => {
-  it('has a back control to Consoles, the title, the output and the input', async () => {
-    const onBack = renderPhone()
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Consoles' }))
-    expect(onBack).toHaveBeenCalled()
-    expect(screen.getByRole('heading', { name: 'export tests' })).toBeTruthy()
+  it('has the details, the output and the input, and no back of its own: the page header holds the one back', async () => {
+    renderPhone()
+    expect(screen.queryByRole('button', { name: /^Back/ })).toBeNull()
+    expect(screen.getByTestId('details').getAttribute('data-session')).toBe('term-1')
     expect((await screen.findByTestId('output')).getAttribute('data-session')).toBe('term-1')
     expect(line()).toBeTruthy()
   })
@@ -78,7 +76,7 @@ describe('the phone console', () => {
   it('gives every key and control a target of at least 44px', async () => {
     renderPhone()
     await screen.findByTestId('output')
-    const targets = [...within(keys()).getAllByRole('button'), screen.getByRole('button', { name: 'Back to Consoles' }), screen.getByRole('button', { name: 'Run' })]
+    const targets = [...within(keys()).getAllByRole('button'), screen.getByRole('button', { name: 'Run' })]
     for (const target of targets) {
       expect(parseFloat(target.style.minHeight), target.getAttribute('aria-label')!).toBeGreaterThanOrEqual(44)
       expect(parseFloat(target.style.minWidth), target.getAttribute('aria-label')!).toBeGreaterThanOrEqual(44)

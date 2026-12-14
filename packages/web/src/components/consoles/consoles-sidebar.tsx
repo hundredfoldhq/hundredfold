@@ -107,9 +107,9 @@ function useConsoleList(query: string) {
   return { sections, hosts, emptyText }
 }
 
-function ConsoleSearch({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+function ConsoleSearch({ value, onChange, phone }: { value: string; onChange: (value: string) => void; phone: boolean }) {
   return (
-    <label className="mx-3 mb-2 flex h-9 items-center gap-2 rounded-lg bg-[var(--fill-tertiary)] px-2.5 text-[var(--text-tertiary)] focus-within:outline focus-within:outline-2 focus-within:outline-[var(--accent)]">
+    <label className={cn("mx-3 mb-2 flex items-center", phone ? "h-11" : "h-9", " gap-2 rounded-lg bg-[var(--fill-tertiary)] px-2.5 text-[var(--text-tertiary)] focus-within:outline focus-within:outline-2 focus-within:outline-[var(--accent)]")}>
       <Search aria-hidden className="size-3.5 shrink-0" />
       <input
         type="search"
@@ -156,20 +156,21 @@ function HostSection({ section, hosts, focusedTabId, onOpen }: {
  * The Consoles section's sidebar (plan D10, D15): the terminal sessions, one section per host, each row with what
  * its shell is doing; New console (the host menu); and a search. Picking a console opens its tab, or shows it
  * where it is already open, through the workspace's session opener: a console tab is a session tab, bare id and
- * all. It changes nothing else: no tab is opened, closed or moved by showing this list.
+ * all. It changes nothing else: no tab is opened, closed or moved by showing this list. On the phone (`phone`) it is
+ * the list view More's Consoles opens (use-phone-consoles.ts): full width, under the safe area, with 44px targets.
  */
-export function ConsolesSidebar({ onOpenBeside }: { onOpenBeside?: (sessionId: string) => void }) {
+export function ConsolesSidebar({ onOpenBeside, phone = false }: { onOpenBeside?: (sessionId: string) => void; phone?: boolean }) {
   const open = useOpenSession()
   const focusedTabId = useContext(TabHostContext)?.focusedTabId ?? null
   const [query, setQuery] = useState("")
   const { sections, hosts, emptyText } = useConsoleList(useDeferredValue(query))
   return (
-    <aside aria-label="Consoles" data-consoles-sidebar className="flex h-full min-w-0 flex-col">
-      <div className="flex flex-wrap items-center gap-2 px-4 pb-2 pt-3">
-        <h2 className="flex-1 text-[length:var(--text-headline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">Consoles</h2>
-        <NewConsoleMenu hosts={hosts} onOpen={open} onOpenBeside={onOpenBeside} />
+    <aside aria-label="Consoles" data-consoles-sidebar className={cn("flex h-full min-w-0 flex-col", phone && "bg-[var(--sidebar-bg)]")}>
+      <div className={cn("flex flex-wrap items-center gap-2 px-4 pb-2", phone ? "pt-[max(var(--safe-top),8px)]" : "pt-3")}>
+        <h2 className={cn("flex-1 font-[var(--weight-semibold)] text-[var(--text-primary)]", phone ? "text-[length:var(--text-title2)]" : "text-[length:var(--text-headline)]")}>Consoles</h2>
+        <NewConsoleMenu hosts={hosts} onOpen={open} onOpenBeside={onOpenBeside} className={phone ? "h-11 px-3" : undefined} />
       </div>
-      <ConsoleSearch value={query} onChange={setQuery} />
+      <ConsoleSearch value={query} onChange={setQuery} phone={phone} />
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {sections.map((section) => (
           <HostSection key={section.hostId} section={section} hosts={hosts} focusedTabId={focusedTabId} onOpen={open} />

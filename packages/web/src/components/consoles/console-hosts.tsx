@@ -100,10 +100,13 @@ export function NewConsoleMenu({
   hosts,
   onOpen,
   onOpenBeside,
+  className,
 }: {
   hosts: TerminalHostWire[]
   onOpen: (sessionId: string) => void
   onOpenBeside?: (sessionId: string) => void
+  /** The button's own classes on top of its resting ones: the phone's list makes it a 44px target. */
+  className?: string
 }) {
   const { open, pending, error } = useOpenNewConsole(onOpen, onOpenBeside)
   return (
@@ -117,6 +120,7 @@ export function NewConsoleMenu({
             className={cn(
               "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[length:var(--text-footnote)] font-[var(--weight-medium)]",
               "bg-[var(--fill-tertiary)] text-[var(--text-primary)] transition-colors hover:bg-[var(--fill-secondary)] disabled:opacity-50",
+              className,
             )}
           >
             <Plus aria-hidden className="size-3.5" />

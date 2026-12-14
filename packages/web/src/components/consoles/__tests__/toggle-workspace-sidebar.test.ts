@@ -1,12 +1,12 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, type Mock } from 'vitest'
 import { CHATS_SECTION, CONSOLES_SECTION, type ShellSection } from '@/components/shell/shell-section'
 import { toggleWorkspaceSidebar } from '@/routes/chat/use-workspace-section'
 
 // The workspace's sidebar toggle (the rail's top button, and the toggle-chat-list shortcuts ⌘\ and ⌘⌥S): it folds
 // the sidebar the section shows, and from a page it goes back to Chats.
 
-function section(name: string, consolesOpen = true): ShellSection & { pick: ReturnType<typeof vi.fn>; setConsolesOpen: ReturnType<typeof vi.fn> } {
-  return { section: name, pick: vi.fn(), addressOf: (href) => href, consolesOpen, setConsolesOpen: vi.fn() }
+function section(name: string, consolesOpen = true): ShellSection & { pick: Mock<(section: string) => void>; setConsolesOpen: Mock<(open: boolean) => void> } {
+  return { section: name, pick: vi.fn<(section: string) => void>(), addressOf: (href) => href, consolesOpen, setConsolesOpen: vi.fn<(open: boolean) => void>() }
 }
 
 describe('toggleWorkspaceSidebar', () => {

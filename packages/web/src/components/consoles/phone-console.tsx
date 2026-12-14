@@ -1,5 +1,5 @@
 import { lazy, Suspense, useRef, useState, type CSSProperties, type ReactNode } from "react"
-import { ArrowDown, ArrowUp, ChevronLeft, CornerDownLeft } from "@/components/ui/icon"
+import { ArrowDown, ArrowUp, CornerDownLeft } from "@/components/ui/icon"
 import type { CliTerminalHandle } from "@/components/cli-terminal"
 import { CLI_KEYS } from "@/components/chat/cli-keybar"
 import { cn } from "@/lib/utils"
@@ -82,24 +82,6 @@ function useConsoleKeys(send: (data: string) => void) {
   return { line, ctrl, press, type, submit, toggleCtrl: () => setCtrl((on) => !on) }
 }
 
-function PhoneConsoleHeader({ title, onBack }: { title: string; onBack: () => void }) {
-  return (
-    <header className="flex shrink-0 items-center gap-1 px-1 pt-[var(--safe-top,0px)]">
-      <button
-        type="button"
-        aria-label="Back to Consoles"
-        onClick={onBack}
-        style={TARGET}
-        className="inline-flex shrink-0 items-center rounded-lg pr-2 text-[length:var(--text-body)] text-[var(--accent)]"
-      >
-        <ChevronLeft aria-hidden className="size-5" />
-        <span aria-hidden>Consoles</span>
-      </button>
-      <h1 className="min-w-0 flex-1 truncate pr-12 text-center text-[length:var(--text-headline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">{title}</h1>
-    </header>
-  )
-}
-
 function LineInput({ keys }: { keys: ReturnType<typeof useConsoleKeys> }) {
   return (
     <form
@@ -143,18 +125,18 @@ function KeyRow({ keys }: { keys: ReturnType<typeof useConsoleKeys> }) {
 }
 
 /**
- * The console drawn full screen on a phone (the m-console mock-up): ‹ Consoles, the console's name and details,
- * its output, a line input and the key row Esc, Tab, Ctrl, ↑, ↓ and ^C. Ctrl latches: it modifies the next key,
+ * The console drawn full screen on a phone (the m-console mock-up): its details, its output, a line input and the key
+ * row Esc, Tab, Ctrl, ↑, ↓ and ^C. It sits under the page's header, whose back reads "‹ Consoles" and goes to the
+ * consoles list (use-phone-consoles.ts), and whose tab strip holds the console's tab: one back, not two. Ctrl latches: it modifies the next key,
  * from the row or typed on the phone's keyboard, then lets go. Every key goes through the terminal's own input
  * path (`sendInput`), on the one socket its terminal holds.
  */
-export function PhoneConsole({ sessionId, title, onBack }: { sessionId: string; title?: string; onBack?: () => void }) {
+export function PhoneConsole({ sessionId }: { sessionId: string }) {
   const terminalRef = useRef<CliTerminalHandle | null>(null)
   const keys = useConsoleKeys((data) => terminalRef.current?.sendInput(data))
   return (
     <div data-phone-console className="flex h-full min-h-0 flex-col bg-[var(--bg)]">
-      {onBack ? <PhoneConsoleHeader title={title ?? "Console"} onBack={onBack} /> : null}
-      <ConsoleDetails sessionId={sessionId} className={cn("border-b border-[var(--separator)] px-4 pb-2", onBack ? "pt-1" : "pt-[var(--cli-terminal-top-inset,0.75rem)]")} />
+      <ConsoleDetails sessionId={sessionId} className="border-b border-[var(--separator)] px-4 pb-2 pt-[var(--cli-terminal-top-inset,0.75rem)]" />
       <div className="mx-3 mt-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl [--cli-terminal-top-inset:0.5rem]">
         <Suspense fallback={<div style={{ flex: 1, minHeight: 0, background: "var(--bg)" }} />}>
           <CliTerminal ref={terminalRef} sessionId={sessionId} shell />

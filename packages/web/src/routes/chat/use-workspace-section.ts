@@ -4,6 +4,7 @@ import { AREAS } from '@/contrib/types'
 import { useContributions } from '@/contrib/use-contributions'
 import { CHATS_SECTION, CONSOLES_SECTION, sectionForPath, type ShellSection } from '@/components/shell/shell-section'
 import { tabPath } from '@/components/shell/tabs/registry'
+import { consolesAsked } from '@/components/consoles/use-phone-consoles'
 import { routeTabFor } from '@/components/shell/tabs/route-location'
 import { groupOfSession, type SplitLayout } from './layout/split-layout'
 
@@ -39,8 +40,4 @@ export function toggleWorkspaceSidebar(shell: ShellSection, toggleChats: () => v
   if (shell.section === CHATS_SECTION) return toggleChats()
   if (shell.section === CONSOLES_SECTION) return shell.setConsolesOpen?.(shell.consolesOpen === false)
   shell.pick(CHATS_SECTION)
-}
-
-function consolesAsked(state: unknown): boolean {
-  return (state as { section?: unknown } | null)?.section === CONSOLES_SECTION
 }

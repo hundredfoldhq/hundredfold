@@ -18,6 +18,15 @@ function commitAction(width: number, dragging: boolean, collapsed: boolean, view
   return resolved.collapsed ? { fold: true } : { fold: false, width: resolved.width }
 }
 
+/** The column's fold: the chat list's in Chats, the consoles list's own in Consoles. */
+function useSectionFold(chatsOpen: boolean, onChatsOpenChange: (open: boolean) => void) {
+  const shell = useShellSection()
+  const consoles = shell?.section === CONSOLES_SECTION
+  const open = consoles ? shell.consolesOpen !== false : chatsOpen
+  const onOpenChange = consoles ? (next: boolean) => shell.setConsolesOpen?.(next) : onChatsOpenChange
+  return { consoles, open, onOpenChange }
+}
+
 /**
  * The desktop chat list's column: it folds by animating its width, and its right edge drags to
  * resize or, pulled down into the collapse zone (sidebar-width.ts), to shut the list. The list
@@ -36,10 +45,7 @@ export function SidebarColumn({ open: chatsOpen, viewport, onOpenChange: onChats
   onOpenBeside?: (sessionId: string) => void
   children: ReactNode
 }) {
-  const shell = useShellSection()
-  const consoles = shell?.section === CONSOLES_SECTION
-  const open = consoles ? shell.consolesOpen !== false : chatsOpen
-  const onOpenChange = consoles ? (next: boolean) => shell.setConsolesOpen?.(next) : onChatsOpenChange
+  const { consoles, open, onOpenChange } = useSectionFold(chatsOpen, onChatsOpenChange)
   const sidebar = useSidebarWidth(viewport.width)
   // While dragging the pointer decides; otherwise the persisted state does. A previewed collapse
   // is not made permanent until release.

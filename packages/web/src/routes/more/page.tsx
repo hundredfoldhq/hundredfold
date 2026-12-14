@@ -1,7 +1,7 @@
 import { useCallback, useRef, type TouchEvent } from "react"
 import { Button } from "@/components/ui/button"
 import { Link, useLocation, useNavigate } from "react-router-dom"
-import { ChevronRight, Sun, Moon, Palette, type IconComponent } from "@/components/ui/icon"
+import { ChevronRight, Sun, Moon, Palette, SquareTerminal, type IconComponent } from "@/components/ui/icon"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { useTheme } from "@/routes/providers"
 import { THEMES, type ThemeId } from "@/lib/themes"
@@ -10,6 +10,7 @@ import { useNavigation } from "@/lib/use-navigation"
 import { cn } from "@/lib/utils"
 import { useFeatures } from "@/hooks/use-features"
 import { WorkspacesGroup } from "./workspaces-group"
+import { CONSOLES_LIST_STATE } from "@/components/consoles/use-phone-consoles"
 // GRS-022, plan D12: the phone's "More" overflow. The 4th bottom-tab slot opens
 // this grouped iOS-Settings-style sheet holding every destination that isn't a
 // primary tab. Its address is /more (deep-linkable); it is drawn over the tab in
@@ -30,10 +31,16 @@ const TINT: Record<string, { bg: string; fg: string }> = {
   "/auto-dispatch": { bg: "var(--system-orange)", fg: "#fff" },
   "/hooks": { bg: "var(--system-purple)", fg: "#fff" },
   "/settings": { bg: "var(--text-tertiary)", fg: "var(--bg-secondary)" },
+  consoles: { bg: "var(--system-indigo)", fg: "#fff" },
 }
 
-function RowIcon({ Icon, href }: { Icon: IconComponent; href: string }) {
-  const tint = TINT[href] ?? { bg: "var(--text-tertiary)", fg: "#fff" }
+/** The workspace's consoles list (plan D10): no route of its own, so the row goes to the workspace asking for it. */
+const CONSOLES_ROW = { href: "/", label: "Consoles", icon: SquareTerminal, tint: "consoles", state: CONSOLES_LIST_STATE }
+
+type RowItem = Pick<NavItem, "href" | "label" | "icon"> & { tint?: string; state?: unknown }
+
+function RowIcon({ Icon, tintKey }: { Icon: IconComponent; tintKey: string }) {
+  const tint = TINT[tintKey] ?? { bg: "var(--text-tertiary)", fg: "#fff" }
   return (
     <span
       className="flex size-[29px] shrink-0 items-center justify-center rounded-[8px]"
@@ -44,19 +51,20 @@ function RowIcon({ Icon, href }: { Icon: IconComponent; href: string }) {
   )
 }
 
-function LinkRow({ item, first }: { item: NavItem; first: boolean }) {
+function LinkRow({ item, first }: { item: RowItem; first: boolean }) {
   const Icon = item.icon
   return (
     // In place of the sheet's own entry: the sheet closes as the tab opens, and Back does not reopen it.
     <Link
       to={item.href}
+      state={item.state}
       replace
       className={cn(
         "flex min-h-[52px] flex-wrap items-center gap-3 py-1.5 px-3.5 text-[var(--text-primary)] transition-colors active:bg-[var(--fill-secondary)]",
         !first && "border-t-[0.5px] border-[var(--separator)]",
       )}
     >
-      <RowIcon Icon={Icon} href={item.href} />
+      <RowIcon Icon={Icon} tintKey={item.tint ?? item.href} />
       <span className="flex-1 text-[length:var(--text-body)] font-[var(--weight-medium)] tracking-[-0.01em]">
         {item.label}
       </span>
@@ -172,8 +180,9 @@ export default function MorePage() {
         </div>
         <div data-more-sheet-body className="min-h-0 overflow-y-auto overscroll-contain px-4 pb-2">
           <Card>
-            {overflowLinks.map((item, i) => (
-              <LinkRow key={item.href} item={item} first={i === 0} />
+            <LinkRow item={CONSOLES_ROW} first />
+            {overflowLinks.map((item) => (
+              <LinkRow key={item.href} item={item} first={false} />
             ))}
           </Card>
 
