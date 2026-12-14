@@ -73,9 +73,6 @@ function useDismissOutside(containerRef: React.RefObject<HTMLElement | null>, on
   useEffect(() => {
     const onPointerDown = (event: PointerEvent) => {
       const container = containerRef.current
-      // The control that opened it says so (`data-picker-anchor`): pressing it again is its own toggle, not an outside press that
-      // closes the picker an instant before the press reopens it.
-      if (event.target instanceof Element && event.target.closest("[data-picker-anchor]")) return
       if (container && !container.contains(event.target as Node)) onClose()
     }
     // Capture phase so a click that also toggles the anchor row still closes.

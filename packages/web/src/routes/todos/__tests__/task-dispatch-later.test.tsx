@@ -95,6 +95,18 @@ describe("Dispatch later", () => {
     expect(when.getTime()).toBeGreaterThan(Date.now())
   })
 
+  it("names the pickers that hold a calendar or a time field dialogs, and the option lists menus", async () => {
+    getWorkItem.mockResolvedValue(detailOf(full()))
+    renderTask()
+    // A menu may hold only items: the pickers with days and a time field are dialogs; status and priority stay menus.
+    for (const [row, picker, role] of [["rail-dispatchLater", "picker-dispatchLater", "dialog"], ["rail-start", "picker-start", "dialog"], ["rail-due", "picker-due", "dialog"], ["rail-priority", "picker-priority", "menu"], ["rail-status", "picker-status", "menu"]] as const) {
+      fireEvent.click(await screen.findByTestId(row))
+      expect((await screen.findByTestId(picker)).getAttribute("role")).toBe(role)
+      fireEvent.keyDown(document, { key: "Escape" })
+      await waitFor(() => expect(screen.queryByTestId(picker)).toBeNull())
+    }
+  })
+
   it("is offered on a backlog Todo only", async () => {
     getWorkItem.mockResolvedValue(detailOf(full({ status: "blocked" })))
     renderTask()

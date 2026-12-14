@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ScheduledMessageWire } from '@/lib/api'
 import { ScheduledBar } from '../scheduled-bar'
 import type { ScheduledMessages } from '../use-scheduled-messages'
@@ -22,6 +22,14 @@ function scheduledOf(items: ScheduledMessageWire[], over: Partial<ScheduledMessa
     sendNow: vi.fn().mockResolvedValue(undefined), remove: vi.fn().mockResolvedValue(undefined), trackEdit: vi.fn(), ...over,
   }
 }
+
+function setPointer(kind: 'coarse' | 'fine') {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: kind === 'coarse' && query === '(pointer: coarse)',
+    media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn(),
+  }))
+}
+afterEach(() => { vi.unstubAllGlobals() })
 
 describe('the scheduled strip', () => {
   it('renders nothing with nothing scheduled', () => {
@@ -46,6 +54,30 @@ describe('the scheduled strip', () => {
     expect(screen.getByTestId('scheduled-summary')).toBeTruthy()
     fireEvent.click(screen.getByTestId('scheduled-toggle'))
     expect(screen.getByTestId('scheduled-row-a')).toBeTruthy()
+  })
+
+  it('opens with its rows on a pointer device', () => {
+    setPointer('fine')
+    render(<ScheduledBar scheduled={scheduledOf([row({ id: 'a' }), row({ id: 'b' })])} now={clock} />)
+    expect(screen.getByTestId('scheduled-toggle').getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByTestId('scheduled-row-a')).toBeTruthy()
+  })
+
+  it('opens collapsed to its summary line on a phone, and expands on a tap', () => {
+    setPointer('coarse')
+    render(<ScheduledBar scheduled={scheduledOf([row({ id: 'a' }), row({ id: 'b' })])} now={clock} />)
+    expect(screen.getByTestId('scheduled-toggle').getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByTestId('scheduled-summary').textContent).toBe('2 scheduled, next Tomorrow 09:00')
+    expect(screen.queryByTestId('scheduled-row-a')).toBeNull()
+    fireEvent.click(screen.getByTestId('scheduled-toggle'))
+    expect(screen.getByTestId('scheduled-row-a')).toBeTruthy()
+  })
+
+  it('opens expanded on a phone when a message failed, so it is seen', () => {
+    setPointer('coarse')
+    render(<ScheduledBar scheduled={scheduledOf([row({ id: 'a' }), row({ id: 'f', status: 'failed', error: 'The chat is gone.' })])} now={clock} />)
+    expect(screen.getByTestId('scheduled-toggle').getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByTestId('scheduled-row-f')).toBeTruthy()
   })
 
   it('Send now and Cancel call the list, and say a refusal in the row', async () => {
@@ -152,6 +184,20 @@ describe('the strip beside the composer, with an edit open', () => {
     expect(list.className).not.toContain('max-h-none')
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
     expect(scrollIntoView.mock.contexts.at(-1)).toBe(screen.getByTestId('scheduled-editor'))
+  })
+
+  it("the edit's time picker has a Cancel that closes it and keeps the time the row had, and its Set time button is not widened by the time", async () => {
+    render(<ScheduledBar scheduled={scheduledOf([row({ id: 'a', sendAt: at(10, 9) })])} now={clock} />)
+    fireEvent.click(screen.getByTestId('scheduled-edit'))
+    fireEvent.click(screen.getByTestId('scheduled-edit-when'))
+    fireEvent.click(await screen.findByTestId('scheduled-edit-preset-evening'))
+    fireEvent.click(screen.getByTestId('scheduled-edit-when'))
+    // The confirm button shares its row with Cancel in a narrow popover; the chosen time is on the field and in the note.
+    expect(screen.getByTestId('scheduled-edit-confirm').textContent).toBe('Set time')
+    fireEvent.click(await screen.findByTestId('scheduled-edit-cancel'))
+    expect(screen.queryByTestId('scheduled-edit-picker')).toBeNull()
+    expect(screen.getByTestId('scheduled-edit-when').textContent).toBe('Today 18:00')
+    expect((screen.getByTestId('scheduled-edit-save') as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('takes focus into the time picker when it opens', async () => {

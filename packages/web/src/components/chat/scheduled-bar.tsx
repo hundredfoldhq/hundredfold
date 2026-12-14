@@ -250,6 +250,7 @@ function EditorTimePicker({ sendAt, clock, onPick, onClose, sheet }: { sendAt: s
       time
       presets
       confirmLabel="Set time"
+      showWhen={false}
       now={clock}
     />
   )

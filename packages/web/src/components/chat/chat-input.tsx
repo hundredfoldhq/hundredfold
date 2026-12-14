@@ -959,7 +959,6 @@ export function ChatInput({
                 <button
                   type="button"
                   data-testid="schedule-clock"
-                  data-picker-anchor
                   aria-label="Schedule message…"
                   title={scheduleTitle}
                   aria-haspopup="dialog"

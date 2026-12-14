@@ -94,9 +94,23 @@ describe('the chevron beside Send', () => {
     expect(bar.className).not.toContain('z-[')
     expect(bar.hasAttribute('data-picker-open')).toBe(false)
     expect(within(popover).getByRole('dialog', { name: 'Schedule message' })).toBeTruthy()
-    await waitFor(() => expect(popover.contains(document.activeElement)).toBe(true))
+    // The first quick time takes the focus (not merely the popover), so the arrow keys step through the choices from the start.
+    const first = await screen.findByTestId('schedule-preset-hour')
+    await waitFor(() => expect(document.activeElement).toBe(first))
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByTestId('schedule-popover')).toBeNull())
+  })
+
+  it('has a Cancel that closes the popover, schedules nothing and keeps the draft', async () => {
+    const onSchedule = vi.fn().mockResolvedValue(undefined)
+    render(<ChatInput {...base} onSend={vi.fn()} onSchedule={onSchedule} />)
+    draft('keep me')
+    fireEvent.click(screen.getByTestId('schedule-chevron'))
+    await screen.findByTestId('schedule-popover')
+    fireEvent.click(await screen.findByTestId('schedule-cancel'))
+    await waitFor(() => expect(screen.queryByTestId('schedule-popover')).toBeNull())
+    expect(onSchedule).not.toHaveBeenCalled()
+    expect(composer().value).toBe('keep me')
   })
 
   it('returns focus to the chevron when Escape closes the picker', async () => {
@@ -227,6 +241,18 @@ describe('on touch', () => {
     expect(clock.disabled).toBe(false)
     fireEvent.click(clock)
     expect(await screen.findByTestId('schedule-sheet')).toBeTruthy()
+  })
+
+  it("the sheet's Cancel closes it, schedules nothing and keeps the draft", async () => {
+    const onSchedule = vi.fn().mockResolvedValue(undefined)
+    render(<ChatInput {...base} onSend={vi.fn()} onSchedule={onSchedule} />)
+    draft('keep me')
+    fireEvent.click(screen.getByTestId('schedule-clock'))
+    await screen.findByTestId('schedule-sheet')
+    fireEvent.click(await screen.findByTestId('schedule-cancel'))
+    await waitFor(() => expect(screen.queryByTestId('schedule-sheet')).toBeNull())
+    expect(onSchedule).not.toHaveBeenCalled()
+    expect(composer().value).toBe('keep me')
   })
 
   it('holds Schedule in the + menu for files alone, with the line that says text is needed', async () => {
