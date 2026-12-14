@@ -128,6 +128,8 @@ export interface CreateWorkItemInput {
   /** `dueAt` or `startAt` names a whole day, not a time (calendar/precision.ts). */
   dueDateOnly?: boolean;
   startDateOnly?: boolean;
+  /** The zone of whoever is writing the dates, which the order rule reads a time's day in (start-date.ts). UTC when absent. */
+  dateZone?: () => string;
   priority?: number;
   source?: WorkItemSource;
   /**
@@ -360,7 +362,7 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
   const now = new Date().toISOString();
   // Before the allocator: a refused create must not burn a Todo number.
   const startAt = startAtInstant(input.startAt);
-  assertTodoDateOrder(startAt, input.dueAt);
+  assertTodoDateOrder({ startAt, dueAt: input.dueAt, startDateOnly: input.startDateOnly, dueDateOnly: input.dueDateOnly }, input.dateZone?.());
   // The burn commits before the create. An idempotent hit or a lost race discards the
   // claim and leaves a permanent gap in the company Todo sequence, which is valid by design.
   // A configless disposable/test home retains the historical JIN default. Once a
@@ -801,6 +803,8 @@ export interface ConditionalWorkItemUpdateOptions {
   expectedVersion: number;
   idempotencyKey?: string;
   actor?: string | null; origin?: WriteOrigin;
+  /** As `CreateWorkItemInput.dateZone`. */
+  dateZone?: () => string;
 }
 
 export interface ConditionalWorkItemUpdateResult {
@@ -875,7 +879,7 @@ export function updateWorkItemConditional(
         .filter((key) => owned[key] !== undefined)
         .map((key) => ({ column: UPDATE_FIELD_COLUMNS[key], name: key, value: owned[key] }));
       guardWorkItemUpdate(db, current, owned, opts.actor, appendWorkItemEvent);
-      const startDateEdited = applyStartAtEdit(db, current, input);
+      const startDateEdited = applyStartAtEdit(db, current, input, opts.dateZone);
       applyDateOnly(db, id, input);
       if (typeof input.department === 'string') ensureDepartmentRegistered(input.department);
       const now = new Date().toISOString();

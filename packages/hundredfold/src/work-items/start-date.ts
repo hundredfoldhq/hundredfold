@@ -1,4 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { readDateOnly } from "../calendar/precision.js";
+import { localDate } from "../calendar/time.js";
 
 /** A Todo's start date: the moment before which nothing starts it.
  *
@@ -69,9 +71,45 @@ export function startAtInstant<T extends string | null | undefined>(value: T): T
   return new Date(at).toISOString();
 }
 
-export function assertTodoDateOrder(startAt: string | null | undefined, dueAt: string | null | undefined): void {
-  if (startAt && dueAt && Date.parse(startAt) > Date.parse(dueAt)) throw new TodoDateOrderError(startAt, dueAt);
+/** A Todo's two dates as the order rule reads them: the instants, and which of them name a whole day. */
+export interface TodoDates {
+  startAt: string | null | undefined;
+  dueAt: string | null | undefined;
+  startDateOnly?: boolean;
+  dueDateOnly?: boolean;
 }
+
+/** Whether the start falls after the due date. Two times are compared as instants. Where either is a whole day
+ *  the two are compared as days, so both may name the same one: a whole day's is the UTC date of its instant, a
+ *  time's is the date `zone` reads it as, which is the zone of whoever is writing. */
+export function startsAfterDue({ startAt, dueAt, startDateOnly, dueDateOnly }: TodoDates, zone = "UTC"): boolean {
+  if (!startAt || !dueAt) return false;
+  if (!startDateOnly && !dueDateOnly) return Date.parse(startAt) > Date.parse(dueAt);
+  const day = (at: string, dateOnly: boolean | undefined) => localDate(Date.parse(at), dateOnly ? "UTC" : zone);
+  return day(startAt, startDateOnly) > day(dueAt, dueDateOnly);
+}
+
+export function assertTodoDateOrder(dates: TodoDates, zone?: string): void {
+  if (startsAfterDue(dates, zone)) throw new TodoDateOrderError(dates.startAt!, dates.dueAt!);
+}
+
+/** The dates an edit leaves: a date it names takes the edit's flag, the other keeps its stored one. */
+function editedDates(
+  db: DatabaseType,
+  current: { id: string; startAt: string | null; dueAt: string | null },
+  input: TodoDateEdit,
+  startAt: string | null | undefined,
+): TodoDates {
+  const stored = readDateOnly(db, current.id);
+  return {
+    startAt: startAt !== undefined ? startAt : current.startAt,
+    startDateOnly: startAt !== undefined ? input.startDateOnly : stored.start,
+    dueAt: input.dueAt !== undefined ? input.dueAt : current.dueAt,
+    dueDateOnly: input.dueAt !== undefined ? input.dueDateOnly : stored.due,
+  };
+}
+
+type TodoDateEdit = { startAt?: string | null; dueAt?: string | null; startDateOnly?: boolean; dueDateOnly?: boolean };
 
 /** The metadata pen's half for the start date, inside its transaction: refuse
  *  a result whose start is after its due date, then write the start date if the
@@ -79,11 +117,12 @@ export function assertTodoDateOrder(startAt: string | null | undefined, dueAt: s
 export function applyStartAtEdit(
   db: DatabaseType,
   current: { id: string; startAt: string | null; dueAt: string | null },
-  input: { startAt?: string | null; dueAt?: string | null },
+  input: TodoDateEdit,
+  zone?: () => string,
 ): boolean {
   if (input.startAt === undefined && input.dueAt === undefined) return false;
   const startAt = startAtInstant(input.startAt);
-  assertTodoDateOrder(startAt !== undefined ? startAt : current.startAt, input.dueAt !== undefined ? input.dueAt : current.dueAt);
+  assertTodoDateOrder(editedDates(db, current, input, startAt), zone?.());
   if (startAt === undefined) return false;
   writeWorkItemStartAt(db, current.id, startAt);
   return true;

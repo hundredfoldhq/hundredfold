@@ -89,6 +89,8 @@ describe("the four rows, in order", () => {
     title: "Ship the parser",
     assignee: "scout",
     dueAt: "2026-08-29T00:00:00.000Z",
+    dueDateOnly: true,
+    startDateOnly: true,
     labels: [{ id: "lbl_1", name: "infra", color: "#5B9BD5", department: null, createdAt: "2026-08-01" }],
   })
   const enrichment = { tree: tree("TSK-1", { totals: { executing: 2, done: 1 }, spendUsd: 4.2 }) }

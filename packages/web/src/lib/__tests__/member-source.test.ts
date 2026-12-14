@@ -26,6 +26,12 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks())
 
 describe("member request source", () => {
+  it("reads the time zone from the member's own route, and refuses to change it from a shared surface", async () => {
+    await source("/api/account/time-zone", { method: "GET" })
+    expect(calls()).toEqual([{ path: "/api/member/time-zone", method: "GET", body: undefined }])
+    expect((await source("/api/account/time-zone", { method: "PATCH", body: "{}" })).status).toBe(403)
+  })
+
   it("reads a board through the member board route, keeping the query", async () => {
     await source("/api/work-items?department=platform&rootsOnly=true&status=backlog&limit=20", { method: "GET" })
     expect(calls()).toEqual([{ path: "/api/member/boards/platform/todos?rootsOnly=true&status=backlog&limit=20", method: "GET", body: undefined }])

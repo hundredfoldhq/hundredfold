@@ -11,6 +11,7 @@ export function createDetail({
   humanAssignee = null,
   priority,
   dueAt,
+  dueDateOnly,
   labels,
 }: {
   title: string
@@ -19,6 +20,7 @@ export function createDetail({
   humanAssignee?: string | null
   priority: number
   dueAt: string | null
+  dueDateOnly?: boolean
   labels: WorkItemLabelWire[]
 }): WorkItemDetailWire {
   const now = new Date().toISOString()
@@ -39,6 +41,7 @@ export function createDetail({
       rounds: 0,
       budgetUsd: null,
       dueAt,
+      dueDateOnly,
       createdAt: now,
       updatedAt: now,
       closedAt: null,
