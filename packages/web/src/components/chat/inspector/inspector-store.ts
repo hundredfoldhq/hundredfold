@@ -1,10 +1,10 @@
 import { useCallback, useSyncExternalStore } from 'react'
 
 /**
- * Whether each chat's context inspector is open (plan D18). The inspector belongs to the chat, not to
- * the tab or pane it is shown in, so its state is kept per session id here, in its own key, and every
- * pane showing that chat agrees. A chat with no entry shows it open. The map keeps the most recently
- * changed chats only, so the key cannot grow without end.
+ * Whether each session's context inspector is open (plan D18): a chat's, or a console's. The inspector
+ * belongs to the session, not to the tab or pane it is shown in, so its state is kept per session id here,
+ * in its own key, and every pane showing that session agrees. A session with no entry shows it open. The map
+ * keeps the most recently changed sessions only, so the key cannot grow without end.
  *
  * Beside the open state, a request to show one section (the chat menu's Teammates entry, say) is held
  * in memory for the inspector to take: it opens the inspector, expands that section and scrolls it in.
