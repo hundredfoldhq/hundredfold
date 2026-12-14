@@ -41,6 +41,8 @@ export const ADMIN_SCREENS = [
     url: () => '/',
     ready: 'Your boards',
     setup: asMember,
+    // The service worker would answer the routed requests itself (capture.mjs).
+    serviceWorkers: 'block',
   },
   {
     name: 'member-not-shared',
@@ -48,12 +50,15 @@ export const ADMIN_SCREENS = [
     url: () => '/todos/b/finance',
     ready: "This board isn't shared with you",
     setup: asMember,
+    // The service worker would answer the routed requests itself (capture.mjs).
+    serviceWorkers: 'block',
   },
   {
     name: 'invite',
     title: 'Invite link',
     url: () => '/invite#token=sample-invite',
     ready: "You're invited to Design",
+    serviceWorkers: 'block',
     setup: async (page) => {
       await signedOut(page)
       await page.route('**/api/auth/invites/inspect', (route) => route.fulfill({
@@ -66,6 +71,7 @@ export const ADMIN_SCREENS = [
     title: 'Password reset link',
     url: () => '/reset#token=sample-reset',
     ready: 'Choose a new password',
+    serviceWorkers: 'block',
     setup: async (page) => {
       await signedOut(page)
       await page.route('**/api/auth/resets/inspect', (route) => route.fulfill({ json: { email: 'member@example.com', displayName: 'Sample Member' } }))

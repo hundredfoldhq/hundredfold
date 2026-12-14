@@ -30,15 +30,14 @@ function Refusal({ message, holders }: { message: string; holders: DepartmentHol
     <div
       role="alert"
       data-testid="department-scope-error"
-      className="mt-[var(--space-3)] rounded-[var(--radius-md,12px)] px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-caption1)] text-[var(--system-red)]"
-      style={{ background: "color-mix(in srgb, var(--system-red) 10%, transparent)", border: "1px solid color-mix(in srgb, var(--system-red) 30%, transparent)" }}
+      className="mt-[var(--space-3)] rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-caption1)] text-danger-soft-foreground"
     >
       <p className="m-0">{message}</p>
       {holders.length > 0 && (
         <ul data-testid="department-scope-holders" className="m-0 mt-[var(--space-2)] flex list-none flex-col gap-1 p-0">
           {holders.map((holder) => (
             <li key={holder.todo} className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-              <Link to={`/todos/${encodeURIComponent(holder.todo)}`} className="font-[var(--weight-semibold)] text-[var(--system-red)] underline">
+              <Link to={`/todos/${encodeURIComponent(holder.todo)}`} className="font-[var(--weight-semibold)] text-danger-soft-foreground underline">
                 {holder.todo}
               </Link>
               <span className="min-w-0 break-all text-[var(--text-secondary)]">held by {holder.assignee}</span>

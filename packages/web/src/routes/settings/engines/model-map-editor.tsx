@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Plus, X } from "@/components/ui/icon"
+import { ArrowRight, Plus, X } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { SettingsSelect } from "../shared"
@@ -54,12 +54,12 @@ function MapRow({ engine, from, to, targets, problem, onRetarget, onRemove }: {
   onRemove: () => void
 }) {
   return (
-    <div data-model-map-pair={from} className="flex flex-col gap-[2px]">
-      <div className="flex items-center gap-[var(--space-1)] rounded-[10px] bg-[var(--fill-tertiary)] py-[3px] pl-[var(--space-2)] pr-[3px]">
+    <div data-model-map-pair={from} className="flex flex-col gap-[var(--space-1)]">
+      <div className="flex items-center gap-[var(--space-1)] rounded-[var(--radius-md)] bg-surface py-[var(--space-1)] pl-[var(--space-2)] pr-[var(--space-1)]">
         <span className="min-w-0 flex-1 truncate text-[length:var(--text-footnote)] text-[var(--text-primary)]">
           {from}
         </span>
-        <span aria-hidden className="shrink-0 text-[length:var(--text-footnote)] text-[var(--text-quaternary)]">→</span>
+        <ArrowRight size={12} aria-hidden className="shrink-0 text-[var(--text-tertiary)]" />
         <TargetSelect
           label={`Model ${from} runs as on the ${engineDisplayName(engine)} stand-in`}
           value={to}
@@ -77,7 +77,7 @@ function MapRow({ engine, from, to, targets, problem, onRetarget, onRemove }: {
         </Button>
       </div>
       {problem && (
-        <p data-model-map-problem={from} className="px-[var(--space-2)] text-[length:var(--text-caption2)]" style={{ color: "var(--system-red)" }}>
+        <p data-model-map-problem={from} className="px-[var(--space-2)] text-[length:var(--text-caption2)] text-[var(--danger-soft-foreground)]">
           {problem}
         </p>
       )}
@@ -138,7 +138,7 @@ function AddMapping({ engine, sources, targets, onAdd, onCancel }: {
         <datalist id={listId}>
           {sources.map((id) => <option key={id} value={id} />)}
         </datalist>
-        <span aria-hidden className="shrink-0 text-[length:var(--text-footnote)] text-[var(--text-quaternary)]">→</span>
+        <ArrowRight size={12} aria-hidden className="shrink-0 text-[var(--text-tertiary)]" />
         <TargetSelect label={`Model to run as instead, for ${label}`} value={to} options={targets} onChange={setTo} />
       </div>
       <AddActions ready={Boolean(from.trim() && to.trim())} onCancel={onCancel} />

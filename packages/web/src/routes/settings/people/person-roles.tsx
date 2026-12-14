@@ -109,7 +109,7 @@ function BoardRoleRow({ person, grant }: { person: PersonWire; grant: BoardGrant
   })
   return (
     <li data-testid={`board-role-${person.id}-${grant.department}`} className="flex flex-col gap-1">
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-3">
         <span className="min-w-0 flex-1 truncate text-[length:var(--text-footnote)] text-[var(--text-primary)]">{grant.department}</span>
         <div className="w-[150px] shrink-0">
           <SettingsSelect

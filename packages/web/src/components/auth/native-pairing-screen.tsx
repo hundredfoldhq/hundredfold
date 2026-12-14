@@ -20,17 +20,17 @@ import { nativeErrorMessage } from "@/lib/native-error"
 import { detectRuntime } from "@/platform/runtime"
 
 const INPUT_SHELL =
-  "flex h-11 w-full items-center gap-2 rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] px-3 shadow-[inset_0_0_0_1px_var(--separator)] transition-[box-shadow] duration-150 [transition-timing-function:var(--ease-smooth)] focus-within:shadow-[inset_0_0_0_1px_var(--accent),0_0_0_4px_var(--accent-fill)]"
+  "flex h-11 w-full items-center gap-2 rounded-[var(--radius-md)] bg-surface px-3 shadow-[inset_0_0_0_1px_var(--separator)] transition-[box-shadow] duration-150 [transition-timing-function:var(--ease-smooth)] focus-within:shadow-[inset_0_0_0_1px_var(--accent),0_0_0_4px_var(--accent-fill)]"
 const INPUT =
   "min-w-0 flex-1 bg-transparent text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)]"
 const LABEL = "text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)]"
-const PANEL = "rounded-[var(--radius-lg)] bg-[var(--fill-quaternary)] p-[var(--space-4)]"
+const PANEL = "rounded-[var(--radius-lg)] bg-surface-secondary p-[var(--space-4)]"
 const ACCENT_BUTTON =
   "inline-flex h-11 items-center justify-center gap-2 rounded-[var(--radius-md)] bg-[var(--accent)] px-[var(--space-4)] text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--accent-contrast)] transition-[transform,filter,opacity] duration-150 [transition-timing-function:var(--ease-snappy)] hover:brightness-[1.04] active:scale-[0.96] disabled:opacity-55 disabled:hover:brightness-100 disabled:active:scale-100"
 const QUIET_BUTTON =
-  "inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--accent)] transition-[transform,background-color] duration-150 [transition-timing-function:var(--ease-snappy)] hover:bg-[var(--accent-fill)] active:scale-[0.96] disabled:opacity-45"
+  "inline-flex min-h-11 items-center justify-center gap-[var(--space-2)] rounded-[var(--radius-sm)] px-[var(--space-3)] text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--accent-soft-foreground)] transition-[transform,background-color] duration-150 [transition-timing-function:var(--ease-snappy)] hover:bg-[var(--accent-fill)] active:scale-[0.96] disabled:opacity-45"
 const ICON_BUTTON =
-  "inline-flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-tertiary)] transition-[transform,background-color,color] duration-150 [transition-timing-function:var(--ease-snappy)] hover:bg-[var(--fill-secondary)] hover:text-[var(--system-red)] active:scale-[0.96] disabled:opacity-45"
+  "inline-flex size-11 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-tertiary)] transition-[transform,background-color,color] duration-150 [transition-timing-function:var(--ease-snappy)] hover:bg-surface-tertiary hover:text-[var(--system-red)] active:scale-[0.96] disabled:opacity-45"
 
 const LOOPBACK_ORIGIN = "http://127.0.0.1:7779"
 const REMOTE_ORIGIN_EXAMPLE = "https://gateway.example.com"
@@ -80,7 +80,7 @@ function ErrorNote({ message }: { message?: string }) {
   return (
     <p
       role="alert"
-      className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--system-red)_12%,transparent)] px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-footnote)] text-[var(--system-red)]"
+      className="rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-footnote)] text-danger-soft-foreground"
     >
       {message}
     </p>
@@ -122,8 +122,8 @@ export function NativePairingDialog({ open, onOpenChange }: { open: boolean; onO
               <ErrorNote message={error} />
             </div>
           </div>
-          <DialogFooter className="rounded-[var(--radius-lg)] bg-[var(--fill-quaternary)] p-3 sm:items-center">
-            <button type="button" disabled={busy} onClick={() => onOpenChange(false)} className="min-h-10 rounded-[var(--radius-md)] px-4 text-subheadline text-[var(--text-secondary)]">Cancel</button>
+          <DialogFooter className="rounded-[var(--radius-lg)] bg-surface-secondary p-3 sm:items-center">
+            <button type="button" disabled={busy} onClick={() => onOpenChange(false)} className="min-h-11 rounded-[var(--radius-md)] px-4 text-subheadline text-[var(--text-secondary)]">Cancel</button>
             <button type="submit" disabled={busy || !origin.trim() || !code.trim()} className={`${ACCENT_BUTTON} min-w-[132px]`}>
               {busy && <LoaderCircle size={16} className="animate-spin" aria-hidden />}
               {busy ? "Pairing..." : "Pair gateway"}
@@ -145,14 +145,14 @@ function GatewayRow({ profile, isActive, busy, disabled, onUse, onRemove }: {
 }) {
   const host = new URL(profile.origin).host
   return (
-    <div className="flex min-h-12 items-center gap-[var(--space-3)] rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] px-[var(--space-3)] py-[var(--space-2)]">
+    <div className="flex min-h-12 items-center gap-[var(--space-3)] rounded-[var(--radius-md)] bg-surface px-[var(--space-3)] py-[var(--space-2)]">
       <div className="min-w-0 flex-1">
         <div className="truncate text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]">{profile.name}</div>
         <div className="truncate text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{isActive ? `${host} · last opened` : host}</div>
       </div>
-      {busy && <LoaderCircle size={16} className="shrink-0 animate-spin text-[var(--text-tertiary)]" aria-hidden />}
+      {busy && <LoaderCircle size={16} role="img" aria-label={`Connecting to ${profile.name}`} className="shrink-0 animate-spin text-[var(--text-tertiary)]" />}
       {!busy && (
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-[var(--space-1)]">
           <button type="button" className={QUIET_BUTTON} disabled={disabled} onClick={onUse}>
             {isActive && <RefreshCw size={13} aria-hidden />}
             {isActive ? "Retry" : "Use"}
@@ -229,7 +229,7 @@ function PairForm({ titled, busy, error, onSubmit, ...fields }: FieldsProps & {
 
 function ConnectingScreen({ name }: { name: string }) {
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-[var(--space-3)] bg-[var(--bg)] p-[var(--space-6)] text-[var(--text-tertiary)]">
+    <main className="flex min-h-dvh flex-col items-center justify-center gap-[var(--space-3)] bg-background p-[var(--space-6)] text-[var(--text-tertiary)]">
       <LoaderCircle size={20} className="animate-spin" aria-hidden />
       <p className="text-[length:var(--text-footnote)]">Connecting to {name}...</p>
     </main>
@@ -295,8 +295,8 @@ export function NativePairingScreen({ onPaired }: { onPaired?: (origin: string) 
   if (checking) return <ConnectingScreen name={active?.name ?? "the gateway"} />
 
   return (
-    <main className="h-dvh overflow-y-auto bg-[var(--bg)] text-[var(--text-primary)] flex items-start sm:items-center justify-center px-[var(--space-4)] py-[max(var(--safe-top),var(--space-8))]">
-      <section className="w-full max-w-[560px] glass-card rounded-[var(--radius-xl)] p-[var(--space-6)]">
+    <main className="h-dvh overflow-y-auto bg-background text-[var(--text-primary)] flex items-start sm:items-center justify-center px-[var(--space-4)] py-[max(var(--safe-top),var(--space-8))]">
+      <section className="w-full max-w-[560px] rounded-[var(--radius-xl)] bg-surface p-[var(--space-6)] shadow-surface">
         <ScreenHeader unreachableName={unreachable?.name} />
         {notice ? <p role="status" data-testid="workspace-notice" className={`mb-[var(--space-5)] text-[length:var(--text-footnote)] text-[var(--text-secondary)] ${PANEL}`}>{notice}</p> : null}
         <PairedGateways

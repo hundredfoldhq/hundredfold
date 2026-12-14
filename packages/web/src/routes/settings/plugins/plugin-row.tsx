@@ -3,20 +3,12 @@ import { Button } from "@/components/ui/button"
 import { ToggleSwitch } from "../shared"
 import type { PluginInventoryRow, PluginStatus } from "./inventory"
 
-/** The pill's colour per status. Errors read as a red wash rather than a solid
+/** The pill's words and tint per status. Errors read as the soft danger tint rather than a solid
  *  alarm block, the same restraint the Reset section uses. */
-const STATUS_TINT: Record<PluginStatus, { label: string; fg: string; bg: string }> = {
-  loaded: {
-    label: "Loaded",
-    fg: "var(--system-green)",
-    bg: "color-mix(in srgb, var(--system-green) 13%, transparent)",
-  },
-  disabled: { label: "Disabled", fg: "var(--text-tertiary)", bg: "var(--fill-tertiary)" },
-  error: {
-    label: "Error",
-    fg: "var(--system-red)",
-    bg: "color-mix(in srgb, var(--system-red) 13%, transparent)",
-  },
+const STATUS_TINT: Record<PluginStatus, { label: string; className: string }> = {
+  loaded: { label: "Loaded", className: "bg-success-soft text-[var(--success-soft-foreground)]" },
+  disabled: { label: "Disabled", className: "bg-surface text-[var(--text-tertiary)]" },
+  error: { label: "Error", className: "bg-danger-soft text-[var(--danger-soft-foreground)]" },
 }
 
 const KIND_LABEL: Record<PluginInventoryRow["kind"], string> = {
@@ -25,12 +17,11 @@ const KIND_LABEL: Record<PluginInventoryRow["kind"], string> = {
 }
 
 function StatusPill({ status }: { status: PluginStatus }) {
-  const { label, fg, bg } = STATUS_TINT[status]
+  const { label, className } = STATUS_TINT[status]
   return (
     <span
       data-testid={`plugin-status-${status}`}
-      className="inline-flex h-[22px] flex-none items-center rounded-full px-2.5 text-[length:var(--text-caption2)] font-semibold"
-      style={{ background: bg, color: fg }}
+      className={`inline-flex h-[24px] flex-none items-center rounded-full px-2 text-[length:var(--text-caption2)] font-semibold ${className}`}
     >
       {label}
     </span>
@@ -41,22 +32,22 @@ function StatusPill({ status }: { status: PluginStatus }) {
  *  running when it is not. */
 function PluginIdentity({ plugin }: { plugin: PluginInventoryRow }) {
   return (
-    <span className="flex min-w-0 flex-1 basis-[200px] flex-col gap-[3px]">
+    <span className="flex min-w-0 flex-1 basis-[200px] flex-col gap-[var(--space-1)]">
       <span className="flex min-w-0 items-center gap-2">
         <span className="truncate text-[length:var(--text-subheadline)] font-medium leading-[1.3] text-[var(--text-primary)]">
           {plugin.name}
         </span>
         <StatusPill status={plugin.status} />
       </span>
-      <span className="flex min-w-0 items-center gap-[7px] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+      <span className="flex min-w-0 items-center gap-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
         <span className="tabular-nums">v{plugin.version}</span>
-        <span className="text-[var(--text-quaternary)]">·</span>
+        <span aria-hidden>·</span>
         <span className="truncate">{KIND_LABEL[plugin.kind]}</span>
       </span>
       {plugin.error && (
         <span
           data-testid={`plugin-error-${plugin.id}`}
-          className="text-[length:var(--text-caption1)] leading-[1.4] text-[var(--system-red)]"
+          className="text-[length:var(--text-caption1)] leading-[1.4] text-[var(--danger-soft-foreground)]"
         >
           {plugin.error}
         </span>
@@ -89,12 +80,12 @@ export function PluginRow({
   return (
     <div
       data-testid={`plugin-row-${plugin.id}`}
-      className="flex min-h-[56px] flex-wrap items-center gap-x-3 gap-y-2 rounded-[13px] px-3 py-2.5 transition-colors duration-150 ease-[var(--ease-smooth)] hover:bg-[var(--fill-quaternary)]"
+      className="flex min-h-[56px] flex-wrap items-center gap-x-3 gap-y-2 border-t border-[var(--separator)] px-4 py-2 transition-colors duration-150 ease-[var(--ease-smooth)] first:border-t-0 hover:bg-surface-tertiary"
     >
       <PluginIdentity plugin={plugin} />
 
       <span className="flex flex-none items-center gap-1">
-        <Button variant="ghost" size="icon-sm" aria-label={`Open the ${plugin.name} folder`} onClick={onReveal} className="size-[34px] min-h-0 text-[var(--text-tertiary)]">
+        <Button variant="ghost" size="icon-sm" aria-label={`Open the ${plugin.name} folder`} onClick={onReveal} className="size-[36px] min-h-0 text-[var(--text-tertiary)]">
           <FolderOpen size={15} aria-hidden />
         </Button>
         {/* The switch's width is held whether or not there is a switch, so the

@@ -119,7 +119,11 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
     effortLevel: DEFAULT_EFFORT,
   })
 
-  const TOTAL_STEPS = 5
+  /** A choice card in the wizard: a well, or the accent's soft fill and edge when chosen (its aria-pressed says so too). */
+const OPTION = (active: boolean) =>
+  active ? "bg-[var(--accent-fill)] border-[var(--accent)]" : "bg-surface-secondary border-[var(--separator)] hover:bg-surface-tertiary"
+
+const TOTAL_STEPS = 5
   const todoPrefixPreview = resolveTodoIdPrefix(localCompany, localCompanyPrefix || undefined)
 
   // First-run detection — check server-side flag, not just localStorage
@@ -297,7 +301,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
   // and non-blank, and the chat does not show through while the route mounts.
   if (launching) {
     return (
-      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-[var(--space-4)] bg-[var(--bg)]">
+      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-[var(--space-4)] bg-background">
         <BrandMark size={72} className="animate-pulse" />
         <p className="brand-wordmark text-[length:var(--text-title3)] text-[var(--text-primary)]">
           Summoning {localName || PRODUCT_NAME}…
@@ -308,13 +312,14 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--scrim)]">
-      <div className="glass-overlay animate-fade-in w-full max-w-[520px] mx-[var(--space-4)] rounded-[var(--radius-xl)] overflow-hidden flex flex-col max-h-[90vh]">
-        {/* Step indicator — frosted header strip */}
+      <div className="animate-fade-in w-full max-w-[520px] mx-[var(--space-4)] rounded-[var(--radius-xl)] bg-overlay shadow-overlay overflow-hidden flex flex-col max-h-[90vh]">
+        {/* Step indicator: the dots draw progress, the words under them say it */}
         <div className="flex flex-col items-center pt-[var(--space-5)] px-[var(--space-5)] pb-[var(--space-4)] border-b border-[var(--separator)]">
           <div className="flex justify-center gap-[var(--space-2)]">
             {Array.from({ length: TOTAL_STEPS }).map((_, i) => (
               <div
                 key={i}
+                aria-hidden
                 className="h-1.5 rounded-full transition-all duration-300"
                 style={{
                   width: i === step ? 28 : 8,
@@ -324,7 +329,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
               />
             ))}
           </div>
-          <p className="text-[length:var(--text-caption1)] text-[var(--text-quaternary)] mt-[var(--space-2)] font-[var(--weight-medium)] tracking-[var(--tracking-wide)] uppercase">
+          <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)] mt-[var(--space-2)] font-[var(--weight-medium)]">
             Step {step + 1} of {TOTAL_STEPS}
           </p>
         </div>
@@ -353,7 +358,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                   <input
                     id="onboarding-company-name"
                     type="text"
-                    className="apple-input w-full bg-[var(--fill-tertiary)] rounded-[var(--radius-md)] px-3 py-2 text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none border border-transparent focus:border-[var(--accent)] transition-colors placeholder:text-[var(--text-quaternary)]"
+                    className="apple-input min-h-11 w-full bg-surface-secondary rounded-[var(--radius-md)] px-3 py-2 text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none border border-transparent focus:border-[var(--accent)] transition-colors placeholder:text-[var(--text-tertiary)]"
                     placeholder="Acme Labs"
                     value={localCompany}
                     onChange={(e) => setLocalCompany(e.target.value)}
@@ -366,7 +371,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                     id="onboarding-company-prefix"
                     type="text"
                     maxLength={3}
-                    className="apple-input w-full bg-[var(--fill-tertiary)] rounded-[var(--radius-md)] px-3 py-2 text-[length:var(--text-subheadline)] text-[var(--text-primary)] uppercase outline-none border border-transparent focus:border-[var(--accent)] transition-colors placeholder:text-[var(--text-quaternary)]"
+                    className="apple-input min-h-11 w-full bg-surface-secondary rounded-[var(--radius-md)] px-3 py-2 text-[length:var(--text-subheadline)] text-[var(--text-primary)] uppercase outline-none border border-transparent focus:border-[var(--accent)] transition-colors placeholder:text-[var(--text-tertiary)]"
                     placeholder="Optional, e.g. MRD"
                     value={localCompanyPrefix}
                     onChange={(e) => setLocalCompanyPrefix(e.target.value.toUpperCase())}
@@ -384,12 +389,13 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                   )}
                 </div>
                 <div>
-                  <label className="block text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-[var(--space-1)]">
+                  <label htmlFor="onboarding-portal-name" className="block text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-[var(--space-1)]">
                     Portal Name
                   </label>
                   <input
+                    id="onboarding-portal-name"
                     type="text"
-                    className="apple-input w-full bg-[var(--fill-tertiary)] rounded-[var(--radius-md)] px-3 py-2 text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none border border-transparent focus:border-[var(--accent)] transition-colors placeholder:text-[var(--text-quaternary)]"
+                    className="apple-input min-h-11 w-full bg-surface-secondary rounded-[var(--radius-md)] px-3 py-2 text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none border border-transparent focus:border-[var(--accent)] transition-colors placeholder:text-[var(--text-tertiary)]"
                     placeholder={PRODUCT_NAME}
                     value={localName}
                     onChange={(e) => setLocalName(e.target.value)}
@@ -397,12 +403,13 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                 </div>
 
                 <div>
-                  <label className="block text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-[var(--space-1)]">
+                  <label htmlFor="onboarding-operator-name" className="block text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-[var(--space-1)]">
                     What should we call you?
                   </label>
                   <input
+                    id="onboarding-operator-name"
                     type="text"
-                    className="apple-input w-full bg-[var(--fill-tertiary)] rounded-[var(--radius-md)] px-3 py-2 text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none border border-transparent focus:border-[var(--accent)] transition-colors placeholder:text-[var(--text-quaternary)]"
+                    className="apple-input min-h-11 w-full bg-surface-secondary rounded-[var(--radius-md)] px-3 py-2 text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none border border-transparent focus:border-[var(--accent)] transition-colors placeholder:text-[var(--text-tertiary)]"
                     placeholder="Your Name"
                     value={localOperator}
                     onChange={(e) => setLocalOperator(e.target.value)}
@@ -410,13 +417,14 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                 </div>
 
                 <div>
-                  <label className="block text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-[var(--space-1)]">
+                  <label htmlFor="onboarding-language" className="block text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-[var(--space-1)]">
                     Preferred Language
                   </label>
                   <select
+                    id="onboarding-language"
                     value={localLanguage}
                     onChange={(e) => setLocalLanguage(e.target.value)}
-                    className="w-full bg-[var(--fill-tertiary)] rounded-[var(--radius-md)] px-3 py-2 text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none border border-transparent focus:border-[var(--accent)] transition-colors cursor-pointer"
+                    className="min-h-11 w-full bg-surface-secondary rounded-[var(--radius-md)] px-3 py-2 text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none border border-transparent focus:border-[var(--accent)] transition-colors cursor-pointer"
                   >
                     <option value="English">English</option>
                     <option value="Spanish">Spanish</option>
@@ -455,28 +463,11 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                     <button
                       key={t.id}
                       onClick={() => setTheme(t.id)}
-                      className="flex flex-col items-center gap-[var(--space-2)] px-[var(--space-3)] py-[var(--space-4)] rounded-[var(--radius-md)] cursor-pointer transition-all duration-150"
-                      style={{
-                        background: isActive
-                          ? "color-mix(in srgb, var(--accent) 8%, var(--fill-quaternary))"
-                          : "var(--fill-quaternary)",
-                        border: isActive
-                          ? "1.5px solid var(--accent)"
-                          : "1.5px solid var(--separator)",
-                      }}
+                      aria-pressed={isActive}
+                      className={`flex flex-col items-center gap-[var(--space-2)] px-[var(--space-3)] py-[var(--space-4)] rounded-[var(--radius-md)] border cursor-pointer transition-all duration-150 ${OPTION(isActive)}`}
                     >
-                      <span className="text-[28px]">{t.emoji}</span>
-                      <span
-                        className="text-[length:var(--text-footnote)]"
-                        style={{
-                          fontWeight: isActive
-                            ? "var(--weight-semibold)"
-                            : "var(--weight-medium)",
-                          color: isActive
-                            ? "var(--accent)"
-                            : "var(--text-secondary)",
-                        }}
-                      >
+                      <span className="text-[length:var(--text-title1)]" aria-hidden>{t.emoji}</span>
+                      <span className={`text-[length:var(--text-footnote)] ${isActive ? "font-[var(--weight-semibold)] text-[var(--accent-soft-foreground)]" : "font-[var(--weight-medium)] text-[var(--text-secondary)]"}`}>
                         {t.label}
                       </span>
                     </button>
@@ -496,7 +487,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                 Personalize with your favorite color.
               </p>
 
-              <div className="bg-[var(--fill-quaternary)] rounded-[var(--radius-md)] p-[var(--space-5)]">
+              <div className="bg-surface-secondary rounded-[var(--radius-lg)] p-[var(--space-5)]">
                 <div className="grid grid-cols-6 gap-[var(--space-4)] justify-items-center">
                   {ACCENT_PRESETS.map((preset) => {
                     const isActive = settings.accentColor === preset.value
@@ -505,6 +496,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                         key={preset.value}
                         onClick={() => setAccentColor(preset.value)}
                         aria-label={preset.label}
+                        aria-pressed={isActive}
                         title={preset.label}
                         className="w-10 h-10 rounded-full border-none cursor-pointer flex items-center justify-center transition-all duration-150"
                         style={{
@@ -513,8 +505,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                           outline: isActive
                             ? `3px solid ${preset.value}`
                             : "none",
-                          outlineOffset: 3,
-                          boxShadow: isActive ? `0 2px 8px ${preset.value}55` : "none",
+                          outlineOffset: 4,
                         }}
                       >
                         {isActive && (
@@ -545,14 +536,14 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                 </div>
               ) : !enginesData || Object.values(enginesData.engines ?? {}).every(e => !e.models?.length) ? (
                 /* Registry fetch failed or no models available — safe fallback */
-                <div className="px-[var(--space-4)] py-[var(--space-3)] rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] border border-[var(--separator)] text-[length:var(--text-subheadline)] text-[var(--text-secondary)]">
+                <div className="px-[var(--space-4)] py-[var(--space-3)] rounded-[var(--radius-md)] bg-surface-secondary text-[length:var(--text-subheadline)] text-[var(--text-secondary)]">
                   Using your default engine. You can configure models in Settings anytime.
                 </div>
               ) : (
                 <>
                   {/* (a) Engine selector */}
                   <div className="mb-[var(--space-4)]">
-                    <p className="text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] uppercase tracking-[var(--tracking-wide)] mb-[var(--space-2)]">
+                    <p className="text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-[var(--space-2)]">
                       Engine
                     </p>
                     <div className="flex flex-col gap-[var(--space-2)]">
@@ -572,28 +563,15 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                                   effortLevel: defaultEffort(effortLevelsFor(enginesData, key, newModel)) ?? DEFAULT_EFFORT,
                                 })
                               }}
-                              className="flex items-center gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-2)] rounded-[var(--radius-md)] cursor-pointer transition-all duration-150 text-left"
-                              style={{
-                                background: isActive
-                                  ? "color-mix(in srgb, var(--accent) 8%, var(--fill-quaternary))"
-                                  : "var(--fill-quaternary)",
-                                border: isActive
-                                  ? "1.5px solid var(--accent)"
-                                  : "1.5px solid var(--separator)",
-                              }}
+                              aria-pressed={isActive}
+                              className={`flex min-h-11 items-center gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-2)] rounded-[var(--radius-md)] border cursor-pointer transition-all duration-150 text-left ${OPTION(isActive)}`}
                             >
-                              <div
-                                className="flex-1 text-[length:var(--text-subheadline)]"
-                                style={{
-                                  fontWeight: "var(--weight-semibold)",
-                                  color: isActive ? "var(--accent)" : "var(--text-primary)",
-                                }}
-                              >
+                              <div className={`flex-1 text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] ${isActive ? "text-[var(--accent-soft-foreground)]" : "text-[var(--text-primary)]"}`}>
                                 {engineDisplayName(key)}
                               </div>
                               {isActive && (
                                 <div className="w-5 h-5 rounded-full bg-[var(--accent)] flex items-center justify-center shrink-0">
-                                  <Check size={11} color="var(--accent-contrast)" />
+                                  <Check size={12} color="var(--accent-contrast)" aria-hidden />
                                 </div>
                               )}
                             </button>
@@ -614,7 +592,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                       )
                     return (
                       <div>
-                        <p className="text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] uppercase tracking-[var(--tracking-wide)] mb-[var(--space-2)]">
+                        <p className="text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-[var(--space-2)]">
                           Model
                         </p>
                         <div className="flex flex-col gap-[var(--space-2)]">
@@ -631,38 +609,25 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                                     effortLevel: defaultEffort(effortLevelsFor(enginesData, engineChoice.engine, m.id)) ?? DEFAULT_EFFORT,
                                   })
                                 }
-                                className="flex items-center gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-3)] rounded-[var(--radius-md)] cursor-pointer transition-all duration-150 text-left"
-                                style={{
-                                  background: isActive
-                                    ? "color-mix(in srgb, var(--accent) 8%, var(--fill-quaternary))"
-                                    : "var(--fill-quaternary)",
-                                  border: isActive
-                                    ? "1.5px solid var(--accent)"
-                                    : "1.5px solid var(--separator)",
-                                }}
+                                aria-pressed={isActive}
+                                className={`flex items-center gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-3)] rounded-[var(--radius-md)] border cursor-pointer transition-all duration-150 text-left ${OPTION(isActive)}`}
                               >
                                 <div className="flex-1 min-w-0">
                                   {eyebrow && (
-                                    <div className="text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] uppercase tracking-[var(--tracking-wide)] mb-0.5">
+                                    <div className="text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-px">
                                       {eyebrow}
                                     </div>
                                   )}
-                                  <div
-                                    className="text-[length:var(--text-subheadline)]"
-                                    style={{
-                                      fontWeight: "var(--weight-semibold)",
-                                      color: isActive ? "var(--accent)" : "var(--text-primary)",
-                                    }}
-                                  >
+                                  <div className={`text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] ${isActive ? "text-[var(--accent-soft-foreground)]" : "text-[var(--text-primary)]"}`}>
                                     {m.label}
                                   </div>
-                                  <div className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)] mt-0.5">
+                                  <div className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)] mt-px">
                                     {m.id}
                                   </div>
                                 </div>
                                 {isActive && (
                                   <div className="w-5 h-5 rounded-full bg-[var(--accent)] flex items-center justify-center shrink-0">
-                                    <Check size={11} color="var(--accent-contrast)" />
+                                    <Check size={12} color="var(--accent-contrast)" aria-hidden />
                                   </div>
                                 )}
                               </button>
@@ -693,12 +658,12 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                   return (
                     <div
                       key={f.name}
-                      className="flex items-center gap-[var(--space-3)] px-[var(--space-3)] py-[var(--space-3)] rounded-[var(--radius-md)] bg-[var(--fill-quaternary)]"
+                      className="flex items-center gap-[var(--space-3)] px-[var(--space-3)] py-[var(--space-3)] rounded-[var(--radius-md)] bg-surface-secondary"
                     >
                       <div className="w-9 h-9 rounded-[var(--radius-md)] bg-[var(--accent-fill)] flex items-center justify-center shrink-0">
                         <Icon
                           size={18}
-                          className="text-[var(--accent)]"
+                          className="text-[var(--accent-soft-foreground)]"
                         />
                       </div>
                       <div className="min-w-0">
@@ -731,7 +696,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
           {step > 0 ? (
             <button
               onClick={handleBack}
-              className="px-[var(--space-4)] py-[var(--space-2)] rounded-[var(--radius-md)] bg-transparent hover:bg-[var(--fill-secondary)] text-[var(--text-secondary)] border-none cursor-pointer text-[length:var(--text-subheadline)] font-[var(--weight-medium)] transition-all duration-150 inline-flex items-center gap-1.5"
+              className="px-[var(--space-4)] py-[var(--space-2)] rounded-[var(--radius-md)] bg-transparent hover:bg-[var(--fill-tertiary)] text-[var(--text-secondary)] border-none cursor-pointer text-[length:var(--text-subheadline)] font-[var(--weight-medium)] transition-all duration-150 inline-flex min-h-11 items-center gap-[var(--space-2)]"
             >
               <ArrowLeft size={16} />
               Back
@@ -742,7 +707,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
           <button
             onClick={handleNext}
             disabled={submitting || (step === 0 && !todoPrefixPreview)}
-            className="px-[var(--space-6)] py-[var(--space-2)] rounded-[var(--radius-md)] bg-[var(--accent)] text-[var(--accent-contrast)] border-none cursor-pointer text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] transition-all duration-150 inline-flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
+            className="px-[var(--space-6)] py-[var(--space-2)] rounded-[var(--radius-md)] bg-[var(--accent)] text-[var(--accent-contrast)] border-none cursor-pointer text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] transition-all duration-150 inline-flex min-h-11 items-center gap-[var(--space-2)] disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {step === 0
               ? "Next"

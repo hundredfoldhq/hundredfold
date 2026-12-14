@@ -8,17 +8,16 @@ import { OPERATOR_DEFAULT_EMOJI } from "@/components/ui/employee-avatar"
 import { useSettings } from "@/routes/settings-provider"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { FIELD_CLASS } from "./shared"
+import { FIELD_CLASS, FieldBlock } from "./shared"
 
 /* The two identity emoji controls in Branding. Each owns its picker state, so
  * the settings page carries one line per row instead of the whole popover. */
 
-const LABEL_CLASS = "block text-[length:var(--text-caption1)] text-[var(--text-tertiary)] mb-[var(--space-1)]"
-const SWATCH_CLASS = "size-[44px] min-h-0 shrink-0 rounded-[13px] p-0 text-[26px] leading-none"
+const LABEL_CLASS = "block text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]"
+const SWATCH_CLASS = "size-[44px] min-h-0 shrink-0 rounded-[var(--radius-md)] p-0 text-[26px] leading-none"
 
 const ERROR_CLASS =
-  "mt-[var(--space-2)] rounded-[var(--radius-lg)] p-[8px_10px] text-[length:var(--text-caption1)] text-[var(--system-red)]"
-const ERROR_WASH = { background: "color-mix(in srgb, var(--system-red) 8%, transparent)" }
+  "rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]"
 
 /** The icon on the operator's own comments and messages. Persisted in gateway
  *  config rather than localStorage, so it follows them to any browser. */
@@ -47,7 +46,7 @@ export function OperatorEmojiRow() {
   }
 
   return (
-    <div>
+    <FieldBlock>
       <label className={LABEL_CLASS}>Operator Emoji</label>
       <div className="relative flex items-center">
         <Button
@@ -64,12 +63,12 @@ export function OperatorEmojiRow() {
         )}
       </div>
       {saveError && (
-        <p role="alert" className={ERROR_CLASS} style={ERROR_WASH}>
+        <p role="alert" className={ERROR_CLASS}>
           Could not save the operator emoji: {saveError}. It is unchanged. Check that the gateway
           is running and pick again.
         </p>
       )}
-    </div>
+    </FieldBlock>
   )
 }
 
@@ -87,7 +86,7 @@ export function PortalEmojiRow() {
   }, [settings.portalEmoji])
 
   return (
-    <div>
+    <FieldBlock>
       <label className={LABEL_CLASS}>Portal Emoji</label>
       <div className="relative flex items-center gap-[var(--space-3)]">
         <Button
@@ -118,6 +117,6 @@ export function PortalEmojiRow() {
           />
         )}
       </div>
-    </div>
+    </FieldBlock>
   )
 }

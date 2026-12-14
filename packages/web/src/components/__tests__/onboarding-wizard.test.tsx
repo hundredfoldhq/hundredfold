@@ -107,6 +107,15 @@ describe("OnboardingWizard model registry", () => {
     expect(setCompanyName).toHaveBeenCalledWith("AC-MEDIA")
   })
 
+  it("names every field on the first step by its label", async () => {
+    renderWizard()
+
+    expect(await screen.findByRole("textbox", { name: "Company Name" })).toBeTruthy()
+    expect(screen.getByRole("textbox", { name: "Portal Name" })).toBeTruthy()
+    expect(screen.getByRole("textbox", { name: "What should we call you?" })).toBeTruthy()
+    expect(screen.getByRole("combobox", { name: "Preferred Language" })).toBeTruthy()
+  })
+
   it("allows an explicit canonical prefix override before allocation", async () => {
     renderWizard()
 
@@ -153,5 +162,18 @@ describe("OnboardingWizard model registry", () => {
 
     await waitFor(() => expect(completeOnboarding).toHaveBeenCalled())
     expect(completeOnboarding.mock.calls[0][0]).toMatchObject({ engine: "codex", model: "gpt-5.5", effortLevel: "high" })
+  })
+
+  it("says which choice is selected in words, not by its colour alone", async () => {
+    renderWizard()
+
+    await screen.findByRole("textbox", { name: "Company Name" })
+    fireEvent.click(screen.getByRole("button", { name: "Next" }))
+    expect(screen.getByRole("button", { name: /Dark/, pressed: true })).toBeTruthy()
+    expect(screen.getByRole("button", { name: /Light/, pressed: false })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }))
+    expect(screen.getByRole("button", { name: "Blue", pressed: true })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Red", pressed: false })).toBeTruthy()
   })
 })

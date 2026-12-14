@@ -3,11 +3,11 @@ import { Button } from "@/components/ui/button"
 import { Section } from "./shared"
 
 export function ResetSection({ resetAll }: { resetAll: () => void }) {
-  // Destructive actions use a quiet red wash rather than a solid alarm block.
+  // Destructive actions use the quiet danger tint rather than a solid alarm block.
   return (
     <Section title="Reset">
       <div
-        className="flex flex-wrap items-center gap-[var(--space-3)]"
+        className="flex flex-wrap items-center gap-[var(--space-3)] py-[var(--space-3)]"
       >
         <Button
           variant="secondary"
@@ -21,7 +21,7 @@ export function ResetSection({ resetAll }: { resetAll: () => void }) {
         </Button>
         <Button
           variant="ghost"
-          className="text-[var(--system-red)] [--button-bg:color-mix(in_srgb,var(--system-red)_8%,transparent)] [--button-bg-hover:color-mix(in_srgb,var(--system-red)_14%,transparent)]"
+          className="text-[var(--danger-soft-foreground)] [--button-bg:var(--danger-soft)] [--button-bg-hover:var(--danger-soft-hover)]"
           onClick={() => {
             if (
               window.confirm("Reset all settings to defaults?")

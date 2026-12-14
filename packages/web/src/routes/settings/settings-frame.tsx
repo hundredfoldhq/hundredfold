@@ -47,7 +47,7 @@ export function SettingsFrame({ section, status, children }: { section: Settings
       <div data-settings-section={shown} className={cn("min-h-0 min-w-0 flex-1 flex-col", section ? "flex" : "hidden @min-[640px]/settings:flex")}>
         <Link
           to="/settings"
-          className="flex min-h-[44px] shrink-0 items-center gap-1 px-[var(--space-3)] text-[length:var(--text-subheadline)] text-[var(--accent)] @min-[640px]/settings:hidden"
+          className="flex min-h-[44px] shrink-0 items-center gap-1 px-[var(--space-3)] text-[length:var(--text-subheadline)] text-[var(--accent-soft-foreground)] @min-[640px]/settings:hidden"
         >
           <ChevronLeft size={16} aria-hidden />
           Settings
@@ -72,12 +72,12 @@ function SectionList({ section, shown }: { section: SettingsSectionId | null; sh
     <nav
       aria-label="Settings sections"
       className={cn(
-        "h-full min-h-0 shrink-0 overflow-y-auto px-[var(--space-3)] pt-[var(--space-5)] @min-[640px]/settings:block @min-[640px]/settings:w-52 @min-[640px]/settings:border-r @min-[640px]/settings:border-[var(--separator)]",
+        "h-full min-h-0 shrink-0 overflow-y-auto px-[var(--space-3)] pt-[var(--space-5)] @min-[640px]/settings:block @min-[640px]/settings:w-54 @min-[640px]/settings:border-r @min-[640px]/settings:border-[var(--separator)]",
         section ? "hidden" : "block w-full",
       )}
     >
       <h1 className="mb-[var(--space-3)] px-[var(--space-2)] text-[length:var(--text-title2)] font-[var(--weight-bold)] text-[var(--text-primary)]">Settings</h1>
-      <ul className="flex flex-col gap-0.5">
+      <ul className="flex flex-col gap-px">
         {SETTINGS_SECTIONS.map((id) => (
           <li key={id}>
             <Link
@@ -85,13 +85,13 @@ function SectionList({ section, shown }: { section: SettingsSectionId | null; sh
               aria-current={id === shown ? "page" : undefined}
               data-settings-section-link={id}
               className={cn(
-                "flex min-h-[40px] items-center justify-between rounded-[10px] px-[var(--space-2)] text-[length:var(--text-subheadline)] transition-colors",
-                "hover:bg-[var(--fill-quaternary)] aria-[current=page]:@min-[640px]/settings:bg-[var(--fill-secondary)] aria-[current=page]:@min-[640px]/settings:text-[var(--text-primary)]",
+                "flex min-h-[44px] items-center justify-between rounded-[var(--radius-md)] px-[var(--space-2)] text-[length:var(--text-subheadline)] transition-colors @min-[640px]/settings:min-h-[32px]",
+                "hover:bg-[var(--fill-tertiary)] hover:text-[var(--text-primary)] aria-[current=page]:@min-[640px]/settings:bg-[var(--accent-fill)] aria-[current=page]:@min-[640px]/settings:font-[var(--weight-semibold)] aria-[current=page]:@min-[640px]/settings:text-[var(--accent-soft-foreground)]",
                 "text-[var(--text-secondary)]",
               )}
             >
               {SETTINGS_SECTION_TITLES[id]}
-              <ChevronRight size={14} aria-hidden className="text-[var(--text-quaternary)] @min-[640px]/settings:hidden" />
+              <ChevronRight size={14} aria-hidden className="text-[var(--text-tertiary)] @min-[640px]/settings:hidden" />
             </Link>
           </li>
         ))}

@@ -13,16 +13,16 @@ import { projectWindow, readout, weeklyVerdicts, type Projection } from "./usage
 
 function Legend() {
   const item = (mark: React.ReactNode, label: string) => (
-    <span className="inline-flex items-center gap-[6px]">{mark}{label}</span>
+    <span className="inline-flex items-center gap-2">{mark}{label}</span>
   )
   return (
     <div className="mt-[var(--space-2)] flex flex-wrap gap-x-[var(--space-4)] gap-y-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
       {item(<span className="inline-block h-[2px] w-4 rounded bg-[var(--accent)]" />, "5h used")}
-      {item(<span className="inline-block h-[2px] w-4 rounded bg-[var(--text-quaternary)]" />, "weekly buckets")}
+      {item(<span className="inline-block h-[2px] w-4 rounded bg-[var(--text-tertiary)]" />, "weekly buckets")}
       {item(<span className="inline-block h-[2px] w-4 rounded border-t-2 border-dashed border-[var(--accent)]" />, "projection")}
       {item(<span className="inline-block size-[10px] rounded-full bg-[var(--system-green)]" />, "board walk start")}
       {item(<span className="inline-block size-[8px] rounded-full bg-[var(--text-tertiary)]" />, "other session start")}
-      {item(<span className="inline-block h-3 w-[1px] bg-[var(--text-quaternary)]" />, "window reset")}
+      {item(<span className="inline-block h-3 w-px bg-[var(--text-tertiary)]" />, "window reset")}
     </div>
   )
 }

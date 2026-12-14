@@ -23,6 +23,7 @@ import { TEXT_SCALES } from "@/lib/settings"
 import { THEMES } from "@/lib/themes"
 import { useTheme } from "@/routes/providers"
 import { useSettings } from "@/routes/settings-provider"
+import { FieldBlock } from "./shared"
 
 /**
  * The Appearance section's two step pickers.
@@ -34,7 +35,7 @@ import { useSettings } from "@/routes/settings-provider"
 
 function PickerLabel({ children }: { children: React.ReactNode }) {
   return (
-    <div className="text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-secondary)] mb-[var(--space-2)]">
+    <div className="text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]">
       {children}
     </div>
   )
@@ -57,19 +58,20 @@ function StepButton({
       onClick={onClick}
       aria-pressed={isActive}
       className={cn(
-        "h-auto min-h-0 w-full flex-col gap-[var(--space-1)] rounded-[13px] px-[var(--space-2)] py-[var(--space-3)] md:h-auto",
+        "h-auto min-h-0 w-full flex-col gap-[var(--space-1)] rounded-[var(--radius-md)] px-[var(--space-2)] py-[var(--space-3)] md:h-auto",
         isActive
           ? "[--button-bg:var(--accent-fill)] [--button-bg-hover:var(--accent-fill)]"
-          : "[--button-bg:var(--fill-quaternary)] [--button-bg-hover:var(--fill-tertiary)]",
+          : "[--button-bg:var(--surface)] [--button-bg-hover:var(--surface-tertiary)]",
       )}
     >
       {glyph}
       <span
-        className="text-[length:var(--text-caption2)]"
-        style={{
-          fontWeight: isActive ? "var(--weight-semibold)" : "var(--weight-medium)",
-          color: isActive ? "var(--accent)" : "var(--text-secondary)",
-        }}
+        className={cn(
+          "text-[length:var(--text-caption2)]",
+          isActive
+            ? "font-[var(--weight-semibold)] text-[var(--accent-soft-foreground)]"
+            : "font-[var(--weight-medium)] text-[var(--text-secondary)]",
+        )}
       >
         {label}
       </span>
@@ -81,9 +83,9 @@ export function ThemePicker() {
   const { theme, setTheme } = useTheme()
 
   return (
-    <>
+    <FieldBlock>
       <PickerLabel>Theme</PickerLabel>
-      <div className="grid grid-cols-3 gap-[var(--space-2)] mb-[var(--space-4)]">
+      <div className="grid grid-cols-3 gap-[var(--space-2)]">
         {THEMES.map((t) => (
           <StepButton
             key={t.id}
@@ -94,7 +96,7 @@ export function ThemePicker() {
           />
         ))}
       </div>
-    </>
+    </FieldBlock>
   )
 }
 
@@ -102,9 +104,9 @@ export function TextSizePicker() {
   const { settings, setTextScale } = useSettings()
 
   return (
-    <>
+    <FieldBlock>
       <PickerLabel>Text Size</PickerLabel>
-      <div className="grid grid-cols-4 gap-[var(--space-2)] mb-[var(--space-4)]">
+      <div className="grid grid-cols-4 gap-[var(--space-2)]">
         {TEXT_SCALES.map((step) => (
           <StepButton
             key={step.value}
@@ -114,7 +116,7 @@ export function TextSizePicker() {
             // the labels below stay on one line.
             glyph={
               <span
-                className="flex h-[30px] items-center leading-none text-[var(--text-primary)]"
+                className="flex h-[32px] items-center leading-none text-[var(--text-primary)]"
                 style={{ fontSize: `calc(1.25rem * ${step.value})` }}
               >
                 Aa
@@ -126,6 +128,6 @@ export function TextSizePicker() {
           />
         ))}
       </div>
-    </>
+    </FieldBlock>
   )
 }

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ChevronRight } from "@/components/ui/icon"
 import { api } from "@/lib/api"
 import { agoLabel, describeCron, formatNextRun, nextCronDate } from "@/lib/cron-utils"
 import { Button } from "@/components/ui/button"
@@ -67,58 +66,52 @@ export function CronRow({
   )
 
   return (
+    // The job opens from one button, its name and schedule; the switch and the actions menu sit beside it, so no
+    // control nests in another.
     <div
-      role="button"
-      tabIndex={0}
       data-testid={`cron-row-${job.id}`}
-      onClick={() => onOpen(job.id)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault()
-          onOpen(job.id)
-        }
-      }}
-      className="flex min-h-[56px] cursor-pointer items-center gap-2.5 rounded-[13px] py-2 pl-2.5 pr-3 transition-colors duration-150 ease-[var(--ease-smooth)] hover:bg-[var(--fill-quaternary)] focus-visible:bg-[var(--fill-quaternary)] focus-visible:outline-none"
+      className="flex min-h-[52px] items-center gap-3 border-t border-[var(--separator)] pl-4 pr-3 transition-colors duration-150 ease-[var(--ease-smooth)] first:border-t-0 hover:bg-surface-tertiary has-[[data-cron-open]:focus-visible]:bg-surface-tertiary"
     >
-      <span style={job.enabled ? undefined : { opacity: 0.55 }} className="flex flex-none">
-        <RunGlyph outcome={outcome} />
-      </span>
+      <RunGlyph outcome={outcome} />
+      <button
+        type="button"
+        data-cron-open
+        onClick={() => onOpen(job.id)}
+        className="focus-outline flex min-h-[44px] min-w-0 flex-1 cursor-pointer items-center gap-3 self-stretch rounded-[var(--radius-sm)] py-2 text-left"
+      >
       {/* A switched-off job reads quieter by its ink, not by fading, so its text still clears AA; the switch says it is off. */}
-      <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className={`truncate text-[length:var(--text-subheadline)] font-medium leading-[1.3] ${job.enabled ? "text-[var(--text-primary)]" : "text-[var(--text-tertiary)]"}`}>
           {job.name}
         </span>
-        <span className="flex min-w-0 items-center gap-[7px] whitespace-nowrap text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+        <span className="flex min-w-0 items-center gap-2 whitespace-nowrap text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
           <span className="truncate">{describeCron(job.schedule)}</span>
-          <span
-            className="flex-none text-[11px] text-[var(--text-quaternary)] max-[500px]:hidden"
-            style={{ fontFamily: "var(--font-code)" }}
-          >
+          <code className="flex-none font-mono text-[length:var(--text-caption1)] text-[var(--text-tertiary)] max-[500px]:hidden">
             {job.schedule}
-          </span>
-          <span
-            className="flex-none"
-            style={{ color: outcome === "error" ? "var(--system-red)" : "var(--text-quaternary)" }}
-          >
+          </code>
+          <span className={`flex-none ${outcome === "error" ? "text-[var(--danger-soft-foreground)]" : "text-[var(--text-tertiary)]"}`}>
             · {lastLabel}
           </span>
         </span>
       </span>
-      {next && (
+      {next ? (
         <span
-          className="flex-none text-[length:var(--text-caption1)] tabular-nums text-[var(--text-quaternary)] max-[640px]:hidden"
+          className="flex-none text-[length:var(--text-caption1)] tabular-nums text-[var(--text-tertiary)] max-[640px]:hidden"
           data-testid={`cron-next-${job.id}`}
         >
           next {next}
         </span>
+      ) : !job.enabled && (
+        // A switched-off job says so in words beside its switch.
+        <span className="flex-none text-[length:var(--text-caption1)] text-[var(--text-tertiary)] max-[640px]:hidden">Paused</span>
       )}
+      </button>
       <ToggleSwitch
         checked={job.enabled}
         onChange={(v) => onToggle(job, v)}
         label={job.enabled ? `Disable ${job.name}` : `Enable ${job.name}`}
       />
       <CronDeleteMenu job={job} variant="row" />
-      <ChevronRight size={14} className="flex-none text-[var(--text-quaternary)]" aria-hidden />
     </div>
   )
 }
@@ -194,7 +187,7 @@ export default function CronPage() {
       >
         <Tabs value={lens} onValueChange={(value) => setLens(value as Lens)}>
           {/* The lens is the app's in-page tabs; only the panel below swaps. */}
-          <div className="mb-3.5 flex max-md:justify-center">
+          <div className="mb-4 flex max-md:justify-center">
             <TabsList aria-label="View">
               {([
                 { id: "jobs", label: "Jobs", count: jobsQuery.isSuccess ? jobs.length : null },
@@ -203,7 +196,7 @@ export default function CronPage() {
                 <TabsTrigger key={it.id} value={it.id} data-testid={`cron-tab-${it.id}`}>
                   {it.label}
                   {it.count != null && it.count > 0 && (
-                    <span className="ml-1.5 inline-grid h-[18px] min-w-[18px] place-items-center rounded-[9px] bg-[var(--fill-secondary)] px-1.5 text-[length:var(--text-caption2)] font-semibold tabular-nums text-[var(--text-secondary)]">
+                    <span className="ml-2 inline-grid h-5 min-w-5 place-items-center rounded-full bg-[var(--fill-secondary)] px-1 text-[length:var(--text-caption2)] font-semibold tabular-nums text-[var(--text-secondary)]">
                       {it.count}
                     </span>
                   )}
@@ -222,10 +215,7 @@ export default function CronPage() {
                 <ListSkeleton />
               </>
             ) : jobsQuery.isError ? (
-              <div
-                className="rounded-[var(--radius-lg)] p-4 text-[length:var(--text-subheadline)] text-[var(--system-red)]"
-                style={{ background: "color-mix(in srgb, var(--system-red) 8%, transparent)" }}
-              >
+              <div className="rounded-[var(--radius-lg)] bg-danger-soft p-4 text-[length:var(--text-subheadline)] text-[var(--danger-soft-foreground)]">
                 {jobsQuery.error instanceof Error ? jobsQuery.error.message : "Failed to load cron jobs"}
                 <Button variant="link" size="sm" className="ml-3" onClick={() => void jobsQuery.refetch()}>
                   Retry
@@ -244,7 +234,7 @@ export default function CronPage() {
               </div>
             ) : (
               <>
-                <div className="mb-3.5 flex gap-2" role="group" aria-label="Filter jobs">
+                <div className="mb-4 flex gap-2" role="group" aria-label="Filter jobs">
                   {filters.map((f) => {
                     const active = filter === f.id
                     return (
@@ -255,7 +245,7 @@ export default function CronPage() {
                         data-testid={`cron-filter-${f.id}`}
                         aria-pressed={active}
                         onClick={() => setFilter(f.id)}
-                        className={`h-[28px] gap-[5px] px-[13px] md:h-[28px] ${
+                        className={`h-8 gap-1 px-3 max-md:min-h-[44px] md:h-8 ${
                           active
                             ? "font-semibold text-[var(--accent-soft-foreground)] [--button-bg:var(--accent-fill)] [--button-bg-hover:var(--accent-fill)]"
                             : "text-[var(--text-secondary)] [--button-bg:var(--fill-tertiary)] [--button-bg-hover:var(--fill-secondary)]"
@@ -269,7 +259,7 @@ export default function CronPage() {
                 </div>
 
                 {shown.length === 0 ? (
-                  <div className="px-6 py-14 text-center" data-testid="cron-no-match">
+                  <div className="px-6 py-12 text-center" data-testid="cron-no-match">
                     <p className="text-[length:var(--text-subheadline)] text-[var(--text-tertiary)]">No jobs match.</p>
                     <Button variant="link" className="mt-2" onClick={() => setFilter("all")}>
                       Clear filter
@@ -277,23 +267,23 @@ export default function CronPage() {
                   </div>
                 ) : (
                   groups.map((group) => (
-                    <section key={group.employee ?? "_unassigned"} className="mb-[22px]">
-                      <div className="flex items-center gap-2 px-1.5 pb-2">
+                    <section key={group.employee ?? "_unassigned"} className="mb-6">
+                      <div className="flex items-center gap-2 px-2 pb-2">
                         {group.employee ? (
                           <EmployeeAvatar name={group.employee} size={20} fontSize={11} className="bg-[var(--fill-secondary)]" />
                         ) : (
-                          <span className="grid size-5 flex-none place-items-center rounded-full bg-[var(--fill-tertiary)] text-[10px] text-[var(--text-quaternary)]" aria-hidden>
+                          <span className="grid size-5 flex-none place-items-center rounded-full bg-[var(--fill-tertiary)] text-[length:var(--text-caption2)] text-[var(--text-tertiary)]" aria-hidden>
                             —
                           </span>
                         )}
-                        <span className="text-[length:var(--text-footnote)] font-semibold tracking-[var(--tracking-tight)] text-[var(--text-secondary)]">
+                        <h2 className="text-[length:var(--text-subheadline)] font-semibold text-[var(--text-primary)]">
                           {displayNameOf(group.employee, byName)}
-                        </span>
-                        <span className="text-[length:var(--text-caption1)] tabular-nums text-[var(--text-quaternary)]">
+                        </h2>
+                        <span className="inline-grid h-5 min-w-5 place-items-center rounded-full bg-[var(--fill-secondary)] px-1 text-[length:var(--text-caption2)] font-medium tabular-nums text-[var(--text-secondary)]">
                           {group.jobs.length}
                         </span>
                       </div>
-                      <div className="rounded-[var(--radius-xl)] bg-surface-secondary p-[5px]">
+                      <div className="overflow-hidden rounded-[var(--radius-lg)] bg-surface-secondary">
                         {group.jobs.map((job) => (
                           <CronRow key={job.id} job={job} now={now} onToggle={onToggle} onOpen={onOpen} />
                         ))}

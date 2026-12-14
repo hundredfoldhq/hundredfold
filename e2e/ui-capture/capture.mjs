@@ -64,7 +64,7 @@ const jobs = screens.flatMap((screen) => THEMES.flatMap((theme) => VIEWPORTS
 async function audit(page, label) {
   try {
     const { violations, incomplete } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
-    const summary = (list) => list.map((rule) => ({ id: rule.id, impact: rule.impact, nodes: rule.nodes.length, targets: rule.nodes.slice(0, 3).map((node) => node.target.join(' ')) }))
+    const summary = (list) => list.map((rule) => ({ id: rule.id, impact: rule.impact, nodes: rule.nodes.length, targets: rule.nodes.slice(0, 3).map((node) => node.target.join(' ')), detail: rule.nodes.slice(0, 6).map((node) => `${node.html.slice(0, 220)} :: ${(node.failureSummary || '').replace(/\s+/g, ' ').slice(0, 220)}`) }))
     // The document never scrolls (regions scroll inside themselves): any overflow of the root is reported.
     const docScroll = await page.evaluate(() => {
       const root = document.scrollingElement ?? document.documentElement

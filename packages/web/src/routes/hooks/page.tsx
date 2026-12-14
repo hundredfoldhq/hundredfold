@@ -29,8 +29,7 @@ function Alert({ children }: { children: ReactNode }) {
   return (
     <div
       role="alert"
-      className="rounded-[var(--radius-lg)] p-[10px_13px] text-[length:var(--text-footnote)] text-[var(--system-red)]"
-      style={{ background: "color-mix(in srgb, var(--system-red) 8%, transparent)" }}
+      className="rounded-[var(--radius-lg)] bg-danger-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]"
     >
       {children}
     </div>

@@ -20,36 +20,32 @@ interface SessionData {
   [key: string]: unknown;
 }
 
-function RankBadge({ rank }: { rank: string }) {
-  const colors: Record<string, { bg: string; text: string }> = {
-    executive: {
-      bg: "color-mix(in srgb, var(--system-purple) 15%, transparent)",
-      text: "var(--system-purple)",
-    },
-    manager: {
-      bg: "color-mix(in srgb, var(--system-blue) 15%, transparent)",
-      text: "var(--system-blue)",
-    },
-    senior: {
-      bg: "color-mix(in srgb, var(--system-green) 15%, transparent)",
-      text: "var(--system-green)",
-    },
-    employee: {
-      bg: "var(--fill-tertiary)",
-      text: "var(--text-tertiary)",
-    },
-  };
-  const c = colors[rank] || colors.employee;
+/** The rank as a soft chip, its word capitalised by CSS (the text stays the rank's own). */
+const RANK_TONE: Record<string, string> = {
+  executive: "bg-[color-mix(in_oklab,var(--system-purple)_14%,transparent)] text-[var(--system-purple)]",
+  manager: "bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)]",
+  senior: "bg-success-soft text-success-soft-foreground",
+  employee: "bg-default text-default-foreground",
+};
 
+function RankBadge({ rank }: { rank: string }) {
   return (
     <span
-      className="text-[length:var(--text-caption2)] font-[var(--weight-semibold)] px-[10px] py-[2px] rounded-[10px] uppercase tracking-[0.02em]"
-      style={{ color: c.text, background: c.bg }}
+      className={`rounded-full px-[var(--space-2)] text-[length:var(--text-caption1)] leading-6 font-[var(--weight-semibold)] capitalize ${RANK_TONE[rank] ?? RANK_TONE.employee}`}
     >
       {rank}
     </span>
   );
 }
+
+/** A label above a value in the facts well and the sections below it: sentence case, never an eyebrow. */
+const FACT_LABEL = "m-0 mb-[var(--space-1)] text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)]";
+
+/** A session's state in words, on a tint that matches: the word carries it, the colour repeats it. */
+const SESSION_TONE: Record<string, string> = {
+  running: "bg-success-soft text-success-soft-foreground",
+  error: "bg-danger-soft text-danger-soft-foreground",
+};
 
 export function EmployeeDetail({
   name,
@@ -98,7 +94,7 @@ export function EmployeeDetail({
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-64 text-[var(--text-tertiary)] text-[length:var(--text-caption1)]">
+      <div className="flex items-center justify-center h-64 text-[var(--text-tertiary)] text-[length:var(--text-subheadline)]">
         Loading...
       </div>
     );
@@ -106,10 +102,7 @@ export function EmployeeDetail({
 
   if (error) {
     return (
-      <div
-        className="rounded-[var(--radius-md,12px)] px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-caption1)] text-[var(--system-red)]"
-        style={{ background: "color-mix(in srgb, var(--system-red) 10%, transparent)", border: "1px solid color-mix(in srgb, var(--system-red) 30%, transparent)" }}
-      >
+      <div className="rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-subheadline)] text-danger-soft-foreground">
         Failed to load employee: {error}
       </div>
     );
@@ -141,14 +134,14 @@ export function EmployeeDetail({
 
   return (
     <div className="flex flex-col gap-[var(--space-6)]">
-      {/* Main info card */}
-      <div className="rounded-[var(--radius-lg,16px)] border border-[var(--separator)] bg-[var(--material-regular)] p-[var(--space-6)]">
-        <div className="flex items-start justify-between mb-[var(--space-4)]">
-          <div className="flex items-center gap-[var(--space-3)]">
+      {/* The panel is the card: header, a facts well, then the sections, never a card inside it. */}
+      <div>
+        <div className="flex items-start justify-between gap-[var(--space-3)] mb-[var(--space-4)]">
+          <div className="flex min-w-0 items-center gap-[var(--space-3)]">
             <div className="relative">
               <EmployeeAvatar
                 name={employee.name}
-                size={36}
+                size={44}
                 onClick={() => setShowAvatarPicker(!showAvatarPicker)}
               />
               {showAvatarPicker && (
@@ -162,16 +155,16 @@ export function EmployeeDetail({
                 />
               )}
             </div>
-            <div>
-              <h2 className="text-[length:var(--text-title2)] font-[var(--weight-bold)] tracking-[var(--tracking-tight)] text-[var(--text-primary)] m-0">
+            <div className="min-w-0">
+              <h2 className="m-0 text-[length:var(--text-title3)] font-[var(--weight-semibold)] tracking-[var(--tracking-tight)] text-[var(--text-primary)] break-words">
                 {employee.displayName || employee.name}
               </h2>
-              <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)] mt-[2px] mb-0 ml-0 mr-0 font-[family-name:var(--font-mono)]">
+              <p className="m-0 text-[length:var(--text-caption1)] text-[var(--text-tertiary)] font-[family-name:var(--font-mono)]">
                 {employee.name}
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-[var(--space-2)]">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-[var(--space-2)]">
             <CloseTodosBadge closeTodos={employee.closeTodos} />
             <RankBadge rank={rank} />
             {/* The COO node is injected client-side (no YAML) — not editable. */}
@@ -183,20 +176,20 @@ export function EmployeeDetail({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-[var(--space-4)]">
+        <div className="grid grid-cols-2 gap-[var(--space-4)] rounded-[var(--radius-lg)] bg-surface-secondary px-[var(--space-4)] py-[var(--space-3)]">
           <div>
-            <p className="text-[length:var(--text-caption2)] font-[var(--weight-semibold)] uppercase tracking-[var(--tracking-wide)] text-[var(--text-tertiary)] mb-[var(--space-1)]">
+            <p className={FACT_LABEL}>
               Department
             </p>
-            <p className="text-[length:var(--text-body)] text-[var(--text-primary)] m-0">
+            <p className="text-[length:var(--text-body)] font-[var(--weight-medium)] text-[var(--text-primary)] m-0">
               {employee.department || "None"}
             </p>
           </div>
           <div>
-            <p className="text-[length:var(--text-caption2)] font-[var(--weight-semibold)] uppercase tracking-[var(--tracking-wide)] text-[var(--text-tertiary)] mb-[var(--space-1)]">
+            <p className={FACT_LABEL}>
               Engine
             </p>
-            <p className="text-[length:var(--text-body)] text-[var(--text-primary)] m-0">
+            <p className="text-[length:var(--text-body)] font-[var(--weight-medium)] text-[var(--text-primary)] m-0">
               {employee.engine || "claude"}{" "}
               <span className="text-[var(--text-tertiary)]">
                 / {employee.model || "default"}
@@ -209,7 +202,7 @@ export function EmployeeDetail({
 
         {persona && (
           <div className="mt-[var(--space-4)] pt-[var(--space-4)] border-t border-[var(--separator)]">
-            <p className="text-[length:var(--text-caption2)] font-[var(--weight-semibold)] uppercase tracking-[var(--tracking-wide)] text-[var(--text-tertiary)] mb-[var(--space-2)]">
+            <p className={FACT_LABEL}>
               Persona
             </p>
             <p className="text-[length:var(--text-body)] text-[var(--text-secondary)] leading-[var(--leading-relaxed)] whitespace-pre-wrap m-0">
@@ -226,25 +219,25 @@ export function EmployeeDetail({
 
       {/* Recent Sessions */}
       <div>
-        <h3 className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] tracking-[var(--tracking-wide)] uppercase text-[var(--text-tertiary)] mb-[var(--space-3)]">
+        <h3 className="m-0 mb-[var(--space-2)] text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">
           Recent Sessions
         </h3>
         {sessions.length === 0 ? (
-          <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)] text-center py-[var(--space-6)] px-0">
+          <p className="rounded-[var(--radius-lg)] bg-surface-secondary px-[var(--space-4)] py-[var(--space-6)] text-center text-[length:var(--text-subheadline)] text-[var(--text-tertiary)] m-0">
             No sessions found for this employee.
           </p>
         ) : (
-          <div className="rounded-[var(--radius-lg,16px)] border border-[var(--separator)] bg-[var(--material-regular)] overflow-hidden">
+          <div className="rounded-[var(--radius-lg)] bg-surface-secondary overflow-hidden">
             {sessions.map((session, idx) => (
               <div
                 key={session.id}
-                className={`px-[var(--space-5)] py-[var(--space-3)] flex items-center justify-between${idx > 0 ? " border-t border-[var(--separator)]" : ""}`}
+                className={`min-h-[52px] px-[var(--space-4)] py-[var(--space-2)] flex items-center justify-between gap-[var(--space-3)]${idx > 0 ? " border-t border-[var(--separator)]" : ""}`}
               >
                 <div>
                   <p className="text-[length:var(--text-body)] font-[family-name:var(--font-mono)] text-[var(--text-primary)] m-0">
                     {session.id.slice(0, 8)}
                   </p>
-                  <p className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)] mt-[2px]">
+                  <p className="m-0 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
                     {session.source || "unknown"}{" "}
                     {session.createdAt
                       ? new Date(session.createdAt).toLocaleDateString()
@@ -252,25 +245,7 @@ export function EmployeeDetail({
                   </p>
                 </div>
                 <span
-                  className="text-[length:var(--text-caption2)] font-[var(--weight-semibold)] py-[2px] px-[8px] rounded-[10px]"
-                  style={
-                    session.status === "running"
-                      ? {
-                          background:
-                            "color-mix(in srgb, var(--system-green) 15%, transparent)",
-                          color: "var(--system-green)",
-                        }
-                      : session.status === "error"
-                        ? {
-                            background:
-                              "color-mix(in srgb, var(--system-red) 15%, transparent)",
-                            color: "var(--system-red)",
-                          }
-                        : {
-                            background: "var(--fill-tertiary)",
-                            color: "var(--text-tertiary)",
-                          }
-                  }
+                  className={`shrink-0 rounded-full px-[var(--space-2)] text-[length:var(--text-caption1)] leading-6 font-[var(--weight-semibold)] ${SESSION_TONE[session.status ?? ""] ?? "bg-surface text-[var(--text-secondary)]"}`}
                 >
                   {session.status || "idle"}
                 </span>
