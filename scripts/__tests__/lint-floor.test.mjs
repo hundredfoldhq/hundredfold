@@ -147,4 +147,10 @@ describe("directive comments", () => {
     write(root, "scripts/deep/c.mjs", `\n// ${DISABLE}\n`)
     assert.deepEqual(directivesIn(root, ["scripts/**/*.mjs"]).sort(), ["scripts/a.mjs:1", "scripts/deep/c.mjs:2"])
   })
+
+  it("are searched for in dot files and directories, which oxlint lints too", () => {
+    const { root } = repository({ "scripts/.hidden/a.mjs": `// ${DISABLE}\n`, "scripts/.b.mjs": `// ${DISABLE}\n` })
+    const found = directivesIn(root, ["scripts/**/*.mjs"]).sort()
+    assert.deepEqual(found, ["scripts/.b.mjs:1", "scripts/.hidden/a.mjs:1"])
+  })
 })

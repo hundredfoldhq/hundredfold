@@ -110,10 +110,17 @@ export function directiveLines(source) {
   return [...source.matchAll(DIRECTIVE)].map((match) => source.slice(0, match.index).split("\n").length)
 }
 
+// oxlint lints dot files and directories, which `matchesGlob` never matches
+// through a wildcard, so each leading dot is masked for the comparison.
+function inTrees(file, trees) {
+  const visible = file.replace(/(^|\/)\./g, "$1_")
+  return trees.some((tree) => path.posix.matchesGlob(visible, tree))
+}
+
 /** `file:line` of every directive comment in the tracked or addable files of `trees`. */
 export function directivesIn(root, trees) {
   const listed = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
-  const linted = listed.filter((file) => file && trees.some((tree) => path.posix.matchesGlob(file, tree)))
+  const linted = listed.filter((file) => file && inTrees(file, trees))
   return linted
     .filter((file) => existsSync(path.join(root, file)))
     .flatMap((file) => directiveLines(readFileSync(path.join(root, file), "utf8")).map((line) => `${file}:${line}`))
