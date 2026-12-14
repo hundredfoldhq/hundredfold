@@ -167,10 +167,10 @@ Producer senior, QA senior. Depends on: A, D1. The date-or-time picker and the T
 
 Producer senior, QA principal. Depends on: A. Built and tested against a fake transport. T072 (the live scope check, FR-068) needs a Google test account and an OAuth client from the operator, asked for at the start of wave 1; if they have not arrived when the rest of G1 is done, T072 moves to G2's end, and it gates the release reaching `main`.
 
-- [ ] T069 [US6] Tables `calendar_connections`, `calendar_external_events`; token files under `secrets/calendar/` with mode 0600, never read by sessions (`G/shared/protected-home-entries.ts`)
-- [ ] T070 [US6] OAuth with PKCE and paste-back in `G/calendar/google/oauth.ts`: start, finish, state and verifier kept 10 minutes; refresh with backoff; status `auth_expired` told once
-- [ ] T071 [US6] REST client over `fetch` with fakeable transport in `G/calendar/google/client.ts`; dedicated calendar create, calendar list with ownership, incremental event reads with `syncToken` and full resync on 410
-- [ ] T072 [US6] Scope check on a test account (research R7); record the final set in `docs/calendar.md`
+- [x] T069 [US6] Tables `calendar_connections`, `calendar_external_events`; token files under `secrets/calendar/` with mode 0600, never read by sessions (`G/shared/protected-home-entries.ts`)
+- [x] T070 [US6] OAuth with PKCE and paste-back in `G/calendar/google/oauth.ts`: start, finish, state and verifier kept 10 minutes; refresh with backoff; status `auth_expired` told once
+- [x] T071 [US6] REST client over `fetch` with fakeable transport in `G/calendar/google/client.ts`; dedicated calendar create, calendar list with ownership, incremental event reads with `syncToken` and full resync on 410
+- [ ] T072 [US6] Scope check on a test account (research R7); record the final set in `docs/calendar.md`. On the same account check that the four scopes are granted as a set, that the calendar list names `dataOwner` on the user's own secondary calendars (without it they read as not owned, so linked events there are read-only), and that a full events read with `timeMin` and the client's `fields` mask returns `nextSyncToken` (without it every sync fails)
 
 ## Wave 3
 
