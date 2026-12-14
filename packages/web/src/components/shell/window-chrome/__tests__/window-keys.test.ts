@@ -67,6 +67,7 @@ describe('the menu keys the page answers where the native menu bar is hidden', (
     start('linux')
     press({ key: 'r' })
     press({ key: 'r', metaKey: true })
+    press({ key: 'r', ctrlKey: true, metaKey: true })
     press({ key: 'r', ctrlKey: true, altKey: true })
     press({ key: 'q', ctrlKey: true })
     const handled = new KeyboardEvent('keydown', { key: 'r', ctrlKey: true, bubbles: true, cancelable: true })

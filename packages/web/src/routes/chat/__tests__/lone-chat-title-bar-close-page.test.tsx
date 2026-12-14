@@ -36,4 +36,34 @@ describe('closing a lone chat from its own title bar in the desktop shell', () =
     const layout = JSON.parse(localStorage.getItem(SPLIT_LAYOUT_STORAGE_KEY) ?? '{}') as { root?: unknown }
     expect(layout.root ?? null).toBeNull()
   })
+
+  it('drops the floating page header for the bar the pane draws', async () => {
+    localStorage.setItem(WORKING_SET_STORAGE_KEY, JSON.stringify({ version: 1, sessionIds: ['a'], focusedId: 'a', focusHistory: ['a'] }))
+    renderRoute()
+    await screen.findByTestId('chat-pane-title-bar')
+    expect(document.querySelector('[data-floating-header]')).toBeNull()
+  })
+
+  it('offers no close on a lone new chat, which has nothing to close back to', async () => {
+    sessionIds.splice(0, sessionIds.length)
+    chatTabsMock.tabs = []
+    localStorage.setItem(WORKING_SET_STORAGE_KEY, JSON.stringify({ version: 1, sessionIds: [], focusedId: null, focusHistory: [] }))
+    renderRoute('/')
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Start empty chat' }))[0])
+    const bar = await screen.findByTestId('chat-pane-title-bar')
+    expect(within(bar).queryByRole('button', { name: /^Close (?!all tabs)/ })).toBeNull()
+  })
+
+  it('offers no close on a lone new chat tab', async () => {
+    const layout = (tabs: string[]) => JSON.stringify({
+      version: 1, auto: false, focusedGroupId: 'g1', focusHistory: tabs, nextId: 9, root: { type: 'group', id: 'g1', tabs, activeTab: tabs[0] }, pinned: [],
+    })
+    sessionIds.splice(0, sessionIds.length)
+    chatTabsMock.tabs = []
+    localStorage.setItem(WORKING_SET_STORAGE_KEY, JSON.stringify({ version: 1, sessionIds: [], focusedId: null, focusHistory: [] }))
+    localStorage.setItem(SPLIT_LAYOUT_STORAGE_KEY, layout(['new:1']))
+    renderRoute('/')
+    const bar = await screen.findByTestId('chat-pane-title-bar')
+    expect(within(bar).queryByRole('button', { name: /^Close (?!all tabs)/ })).toBeNull()
+  })
 })

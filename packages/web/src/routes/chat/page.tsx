@@ -656,8 +656,12 @@ function ChatPage() {
   }, [adoptSession, chatTabs, qc, navigate])
   const newChatTabs = useNewChatTabHandlers(workingSet, handleSessionCreated)
   const newChatTabsWithPick = useMemo(
-    () => ({ ...newChatTabs, onEmployeeChange: (tabId: string, employee: string | null) => setPickedEmployee({ paneKey: tabId, employee }) }),
-    [newChatTabs],
+    () => ({
+      ...newChatTabs,
+      canClose: (tabId: string) => holdsAfterClose(workingSet.split.layout, tabId),
+      onEmployeeChange: (tabId: string, employee: string | null) => setPickedEmployee({ paneKey: tabId, employee }),
+    }),
+    [newChatTabs, workingSet.split.layout],
   )
 
   // Tag incoming meta with the sessionId it belongs to so consumers (e.g.
@@ -1124,7 +1128,7 @@ function ChatPage() {
                   initialEmployee: committedId ? undefined : pendingEmployee,
                   onSessionCreated: handleSessionCreated,
                   onNewChatEmployeeChange: (employee) => setPickedEmployee({ paneKey, employee }),
-                  onClose: () => { if (workingSet.state.focusedId) handleFocusPane(workingSet.state.focusedId) },
+                  onClose: workingSet.state.focusedId ? () => handleFocusPane(workingSet.state.focusedId as string) : undefined,
                   viewMode: effectiveViewMode,
                   focusTrigger: paneState.focusTriggerFor(committedId),
                   delegatedActivity: focusedDelegatedActivity,

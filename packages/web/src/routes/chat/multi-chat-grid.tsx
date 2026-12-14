@@ -74,6 +74,8 @@ interface MultiChatGridProps {
     /** The tab's first send made a session: it becomes that chat's tab, in place. */
     onSessionCreated: (tabId: string, sessionId: string, pending?: Parameters<NonNullable<PaneProps['onSessionCreated']>>[1]) => void
     onClose: (tabId: string) => void
+    /** Whether closing the tab leaves anything to show; a lone new chat tab has no close to offer. */
+    canClose?: (tabId: string) => boolean
     /** The employee picked in the tab's composer, before its first send (the phone's header names them). */
     onEmployeeChange?: (tabId: string, employee: string | null) => void
   }
@@ -154,6 +156,14 @@ function removeGridPane(owner: MultiChatGridProps, gridId: string): void {
   else if (gridId === owner.primary.paneKey) owner.primary.onClose?.()
 }
 
+/** Whether the pane's title bar offers a close: not for a composer with nothing behind it, whose close would do nothing. */
+function closeOfferedFor(owner: MultiChatGridProps, gridId: string): boolean {
+  if (gridId === owner.pickerPane?.paneKey) return true
+  if (isNewChatTabId(gridId)) return owner.newChat?.canClose?.(gridId) ?? true
+  if (sessionForGridId(owner, gridId)) return true
+  return gridId !== owner.primary.paneKey || Boolean(owner.primary.onClose)
+}
+
 function paneChrome(owner: MultiChatGridProps, sessionId: string | null): Pick<PaneProps, 'sessionActions' | 'paneBackTo' | 'copyNotice'> {
   return {
     sessionActions: owner.sessionActions,
@@ -207,6 +217,7 @@ function GridChatPane({
       {...paneIdentity(owner, sessionId)}
       paneTitle={titleForGridId(owner, gridId)}
       onClose={() => removeGridPane(owner, gridId)}
+      closeOffered={closeOfferedFor(owner, gridId)}
       onFocus={() => { if (sessionId) owner.onFocus(sessionId) }}
       onNewChat={owner.onNewChat}
       onSessionMetaChange={(update) => updatePaneMeta(owner, sessionId, update)}
