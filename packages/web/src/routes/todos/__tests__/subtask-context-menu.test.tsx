@@ -176,7 +176,7 @@ describe("sub-task right-click menu", () => {
   })
 
   it("is the operator's: a member's list keeps the browser's menu", () => {
-    renderSection([row("TSK-13")], { capabilities: memberCapabilities("contributor", true) })
+    renderSection([row("TSK-13")], { capabilities: memberCapabilities("collaborator", true) })
     const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true })
     screen.getByTestId("subtask-row-TSK-13").dispatchEvent(event)
     expect(event.defaultPrevented).toBe(false)
