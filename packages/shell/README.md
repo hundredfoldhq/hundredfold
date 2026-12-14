@@ -46,8 +46,14 @@ pnpm --filter @hundredfold/shell ios:init
 pnpm --filter @hundredfold/shell android:init
 ```
 
-`desktop:build` first builds `@hundredfold/web`, atomically stages that output with the
-refresh probe, then creates the unsigned installers for the OS it runs on
+Every `cargo tauri build`, `cargo tauri ios build` and `cargo tauri android build` first runs
+`build:frontend` (the `beforeBuildCommand` in `tauri.conf.json`): it builds `@hundredfold/web` and
+atomically stages that output with the refresh probe. The bundle is embedded in the binary, so
+this is what keeps an app from shipping a dashboard older than the checkout it was built from.
+A build started from Xcode itself (`cargo tauri ios open`, then Build or Archive) does not run the
+hook and embeds whatever is staged, so run `pnpm --filter @hundredfold/shell build:frontend` first.
+
+`desktop:build` creates the unsigned installers for the OS it runs on
 (`scripts/desktop-build.mjs`). A desktop installer is built on its own OS:
 
 | OS | Installers | Written under `src-tauri/target/release/bundle/` |
@@ -310,12 +316,9 @@ cargo install tauri-cli --version "^2" --locked        # provides `cargo tauri`
 ```
 
 Build a debug APK (the emulator below is x86_64; add `--target aarch64` for phones).
-The web bundle must exist first:
+The build stages a fresh web bundle itself (`build:frontend`):
 
 ```sh
-pnpm --filter @hundredfold/gateway-events build
-pnpm --filter @hundredfold/web build
-pnpm --filter @hundredfold/shell prepare:frontend
 cd packages/shell
 cargo tauri android build --debug --apk --target x86_64 --config src-tauri/tauri.conf.json --ci
 # -> src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk

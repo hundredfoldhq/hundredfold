@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "identifier": "run.hundredfold.shell",
   "build": {
+    "beforeBuildCommand": "pnpm run build:frontend",
     "frontendDist": "../dist/web"
   },
   "app": {
