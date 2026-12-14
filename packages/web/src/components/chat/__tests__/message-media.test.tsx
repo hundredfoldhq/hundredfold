@@ -96,22 +96,23 @@ describe('MessageMedia (multi-file)', () => {
     expect(dialog.closest('[data-slot="dialog-overlay"]')?.parentElement).toBe(document.body)
   })
 
-  it('navigates and wraps a message image gallery with buttons and arrow keys', () => {
+  it('navigates and wraps a message image gallery with buttons and arrow keys', async () => {
     render(<MessageMedia media={mixed} isUser={false} />)
     fireEvent.click(screen.getByLabelText('Open one.png'))
 
-    const preview = () => screen.getByTestId('attachment-lightbox-image')
-    expect(preview().getAttribute('alt')).toBe('one.png')
+    // The viewer code is a chunk of its own, so the picture follows the dialog by a moment.
+    const shown = (name: string) => waitFor(() => expect(screen.getByTestId('attachment-lightbox-image').getAttribute('alt')).toBe(name))
+    await shown('one.png')
 
     fireEvent.click(screen.getByLabelText('Previous image'))
-    expect(preview().getAttribute('alt')).toBe('three.png')
+    await shown('three.png')
     fireEvent.click(screen.getByLabelText('Next image'))
-    expect(preview().getAttribute('alt')).toBe('one.png')
+    await shown('one.png')
 
     fireEvent.keyDown(window, { key: 'ArrowLeft' })
-    expect(preview().getAttribute('alt')).toBe('three.png')
+    await shown('three.png')
     fireEvent.keyDown(window, { key: 'ArrowRight' })
-    expect(preview().getAttribute('alt')).toBe('one.png')
+    await shown('one.png')
   })
 
   it('renders a single image larger (no grid) without error', () => {
