@@ -114,6 +114,20 @@ Differences from macOS to know about:
   Service on Linux) is a separate security change.
 - Native voice mode is mobile only; on the desktop the web client uses the browser's audio.
 
+## Android system bars
+
+The Android activity draws edge to edge with transparent system bars. Chromium reports
+only display cutouts through `env(safe-area-inset-*)`, never the status bar, the
+navigation bar (three buttons or the gesture handle) or the keyboard, so the page could
+not keep bottom-pinned controls (the composer, the tab bar, the image lightbox toolbar)
+clear of them. The activity therefore pads its content view by the system bars and the
+keyboard and consumes those insets: the WebView is only as large as the usable area,
+`window.innerHeight` matches it, and `env(safe-area-inset-*)` stays 0 inside the page.
+The strips behind the bars are painted with the page's backdrop for its current theme
+(read back from `data-theme` once a second while the app is in front), and the bar icons
+follow that theme's contrast. The arithmetic is `SystemInsets.kt` and `PageTheme.kt`, with
+JVM unit tests next to the other Kotlin ones.
+
 ## Native voice mode (locked-screen voice)
 
 Voice mode has to keep working with the screen locked, and a web page cannot keep
