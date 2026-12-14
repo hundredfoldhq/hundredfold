@@ -5,7 +5,7 @@ import type { ContextUsageWire } from '@/lib/api-context-usage'
 export type ContextMeterModel =
   | { kind: 'hidden' }
   | { kind: 'unknown'; tooltip: string }
-  | { kind: 'known'; usage: ContextUsage; percent: string; tooltip: string }
+  | { kind: 'known'; usage: ContextUsage; percent: string; /** What the percentage is of, for a screen reader: "of the context window" or "of the way to compaction". */ percentOf: string; tooltip: string }
 
 /** The tokens the meter shows: the live figure while a turn streams, else the fetched one. */
 export function shownTokens(
@@ -27,7 +27,7 @@ function modelName(data: ContextUsageWire): string {
 
 function tooltipFor(data: ContextUsageWire, tokens: number | null, usage: ContextUsage | null): string {
   const name = modelName(data)
-  if (tokens != null && usage) return `${usage.label} tokens · ${name}`
+  if (tokens != null && usage) return `${usage.label} tokens${usage.budgeted ? ' to compaction' : ''} · ${name}`
   if (tokens != null) return `${fmtK(tokens)} tokens · ${name}`
   return `Context size unknown · ${name}`
 }
@@ -52,6 +52,7 @@ export function contextMeterModel(
     kind: 'known',
     usage,
     percent: `${Math.round(usage.rawPct * 100)}%`,
+    percentOf: usage.budgeted ? 'of the way to compaction' : 'of the context window',
     tooltip: tooltipFor(data, tokens, usage),
   }
 }

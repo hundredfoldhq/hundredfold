@@ -32,6 +32,21 @@ export function ContextReading({ flow }: { flow: CompactFlow }) {
   )
 }
 
+/** The percentage the section's header carries, coloured as the ring is; nothing when it is not known. */
+export function ContextWindowSummary({ flow }: { flow: CompactFlow }) {
+  const meter = contextMeterModel(flow.data, flow.live)
+  if (meter.kind !== 'known') return null
+  return (
+    <span
+      data-testid="context-section-percent"
+      className="font-[family-name:var(--font-mono)] text-[length:var(--text-footnote)] font-[var(--weight-semibold)] tabular-nums text-[var(--text-primary)]"
+      style={meter.usage.color ? { color: meter.usage.color } : undefined}
+    >
+      {meter.percent}
+    </span>
+  )
+}
+
 /** The figures and Compact now, or nothing when the engine can neither measure nor compact. */
 export function ContextWindowBody({ flow, loading }: { flow: CompactFlow; loading: boolean }) {
   const meter = contextMeterModel(flow.data, flow.live)

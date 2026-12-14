@@ -120,9 +120,11 @@ describe("a Todo opened as a tab", () => {
     expect((await screen.findByTestId("task-title")).textContent).toBe("Item TSK-12")
     expect(screen.getByTestId("todo-tab-view")).toBeTruthy()
     expect(screen.queryByTestId("page-layout")).toBeNull()
-    for (const testId of ["task-crumb-bar", "task-chip-cluster", "task-body", "task-props-rail"]) {
+    for (const testId of ["task-crumb-bar", "task-body", "task-props-rail"]) {
       expect(screen.getByTestId(testId), testId).toBeTruthy()
     }
+    // The rail is beside it, so the chip row that repeated it is not drawn.
+    expect(screen.queryByTestId("task-chip-cluster")).toBeNull()
     // The same one tab row as the page.
     expect(screen.getAllByRole("tablist")).toHaveLength(1)
     await openTaskTab("Sub-tasks")

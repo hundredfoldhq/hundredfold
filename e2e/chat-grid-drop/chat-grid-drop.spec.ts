@@ -99,7 +99,7 @@ for (const viewport of [DESKTOP, { width: 1920, height: 1080 }]) {
         const expected = cellRectForIndex(index, count, geometry.grid, {
           w: viewport.width,
           h: viewport.height,
-        }, { padding: spacing, gap: spacing })
+        }, { padding: 0, gap: spacing })
         const delta = rectDelta(expected, pane)
         for (const [axis, value] of Object.entries(delta)) {
           expect(Math.abs(value), `${count} panes, index ${index}, ${axis}`).toBeLessThanOrEqual(1)

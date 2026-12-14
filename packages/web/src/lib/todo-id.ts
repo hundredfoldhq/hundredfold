@@ -37,3 +37,8 @@ export function isTodoId(value: unknown): value is string {
 export function todoPath(id: string): string {
   return isTodoId(id) ? `/todos/${id}` : "/todos"
 }
+
+/** A board member's page for a Todo's sub-board: the same view the chat layout's `todo-board:` tab holds, as a full page. */
+export function memberSubBoardPath(id: string): string {
+  return isTodoId(id) ? `/todos/${id}/board` : "/todos"
+}

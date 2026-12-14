@@ -177,6 +177,7 @@ describe("a restart mid-turn on a child Todo the restart nudge resumes", () => {
     resumedTurnSucceeds(t.sessionId);
     expectNoFlap(t, before);
     expect(runs.listWorkItemRuns(t.child.id)).toMatchObject([{ id: t.runId, outcome: "completed" }]);
+    expect(db.prepare("SELECT body FROM work_item_comments WHERE work_item_id = ?").all(t.child.id)).toEqual([]);
   });
 
   it("keeps the child executing when its session asked for the restart itself", () => {
@@ -250,7 +251,34 @@ describe("a restart mid-turn on a child Todo the restart nudge resumes", () => {
   });
 });
 
+function commentsOn(id: string): string[] {
+  return (db.prepare("SELECT body FROM work_item_comments WHERE work_item_id = ?").all(id) as { body: string }[])
+    .map((row) => row.body);
+}
+
 describe("a restart mid-turn on a child Todo nothing resumes", () => {
+  it("says on the Todo why it was blocked, once", () => {
+    const t = childMidTurn("explained", { queued: false });
+    gatewayConfig.resumeInterruptedSessions = false;
+
+    restartResume.interruptRunningSessionsForShutdown(OLD_GATEWAY);
+    boot();
+    sweep();
+    sweep();
+
+    expectBlocked(t);
+    expect(commentsOn(t.child.id)).toEqual([expect.stringContaining('"Interrupted: gateway shutting down gracefully"')]);
+  });
+
+  it("says nothing on a Todo blocked by a turn that failed on its own", () => {
+    const t = childMidTurn("failed-alone", { queued: false });
+    registry.updateSession(t.sessionId, { status: "error", attemptOutcome: "failed", lastError: "engine crashed" });
+    sweep();
+
+    expect(store.getWorkItem(t.child.id)?.status).toBe("blocked");
+    expect(commentsOn(t.child.id)).toEqual([]);
+  });
+
   it("derives blocked on the first sweep after the boot when the restart nudges are off", () => {
     gatewayConfig.resumeInterruptedSessions = false;
     const t = childMidTurn("nudges-off", { queued: false });

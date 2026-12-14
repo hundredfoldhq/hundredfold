@@ -222,6 +222,13 @@ function HostSection({ section, hosts, focusedTabId, onOpen, onAskDelete }: {
   )
 }
 
+/** The chat a new console links to: the one in front, unless that is itself a console. */
+function useParentChatId(chatId: string | null | undefined): string | null {
+  const { data: sessions } = useSessions()
+  if (!chatId) return null
+  return terminalSessions(sessions).some((session) => session.id === chatId) ? null : chatId
+}
+
 /**
  * The Consoles section's sidebar (plan D10, D15): the terminal sessions, one section per host, each row with what
  * its shell is doing; New console (the host menu); and a search. Picking a console opens its tab, or shows it
@@ -231,11 +238,14 @@ function HostSection({ section, hosts, focusedTabId, onOpen, onAskDelete }: {
  * `onDelete` is the page's delete, which a row's Delete console runs once it is confirmed, saying the session is a
  * console (a pinned or searched one may be on no page the page has loaded); absent, no row offers it.
  */
-export function ConsolesSidebar({ onOpenBeside, onDelete, phone = false }: {
+export function ConsolesSidebar({ onOpenBeside, onDelete, chatId, phone = false }: {
   onOpenBeside?: (sessionId: string) => void
   onDelete?: (sessionId: string, options: SessionDeleteOptions) => void
+  /** The chat in front when the list is open: a console opened now is linked to it. A console is never a chat. */
+  chatId?: string | null
   phone?: boolean
 }) {
+  const parentChatId = useParentChatId(chatId)
   const open = useOpenSession()
   const focusedTabId = useContext(TabHostContext)?.focusedTabId ?? null
   const [query, setQuery] = useState("")
@@ -245,7 +255,7 @@ export function ConsolesSidebar({ onOpenBeside, onDelete, phone = false }: {
     <aside aria-label="Consoles" data-consoles-sidebar className={cn("flex h-full min-w-0 flex-col", phone && "bg-[var(--sidebar-bg)]")}>
       <div className={cn("flex flex-wrap items-center gap-2 px-4 pb-2", phone ? "pt-[max(var(--safe-top),8px)]" : "pt-3")}>
         <h2 className={cn("flex-1 font-[var(--weight-semibold)] text-[var(--text-primary)]", phone ? "text-[length:var(--text-title2)]" : "text-[length:var(--text-headline)]")}>Consoles</h2>
-        <NewConsoleMenu hosts={hosts} onOpen={open} onOpenBeside={onOpenBeside} className={phone ? "h-11 px-3" : undefined} />
+        <NewConsoleMenu hosts={hosts} onOpen={open} onOpenBeside={onOpenBeside} chatId={parentChatId} className={phone ? "h-11 px-3" : undefined} />
       </div>
       <ConsoleSearch value={query} onChange={setQuery} phone={phone} />
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">

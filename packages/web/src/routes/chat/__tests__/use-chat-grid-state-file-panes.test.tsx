@@ -33,7 +33,6 @@ describe('the grid state with a file-only pane in the layout', () => {
     const { result } = renderHook(() => useChatGridState({
       committedId: 'a',
       workingSet: workingSetFromLayout(layout),
-      sessions: [{ id: 'a' }, { id: 'b' }],
       layout,
     }))
 
@@ -47,7 +46,6 @@ describe('the grid state with a file-only pane in the layout', () => {
     const { result } = renderHook(() => useChatGridState({
       committedId: 'a',
       workingSet: workingSetFromLayout(layout),
-      sessions: [{ id: 'a' }, { id: 'b' }],
       layout,
     }))
 
@@ -60,7 +58,6 @@ describe('the grid state with a file-only pane in the layout', () => {
     const { result } = renderHook(() => useChatGridState({
       committedId: 'a',
       workingSet: workingSetFromLayout(layout),
-      sessions: ids.map((id) => ({ id })),
       layout,
     }))
     expect(result.current.gridPaneKeys).toHaveLength(5)
@@ -78,7 +75,6 @@ describe('the grid state with a file-only pane in the layout', () => {
     const { result } = renderHook(() => useChatGridState({
       committedId: 'a',
       workingSet: workingSetFromLayout(layout),
-      sessions: [{ id: 'a' }, { id: 'b' }],
       layout,
     }))
 

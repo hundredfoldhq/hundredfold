@@ -183,6 +183,11 @@ function engineBinOverride(config: HundredfoldConfig, name: EngineName): string 
   return (config.engines as unknown as Record<string, { bin?: string } | undefined>)[name]?.bin;
 }
 
+/** Each engine's CLI by its default name: what a remote host is searched for, where `engines.<name>.bin` does not apply. */
+export function engineBinaries(): Record<string, string> {
+  return { ...ENGINE_BIN };
+}
+
 /** Whether an engine's binary is installed (gates UI visibility). */
 export function engineAvailable(config: HundredfoldConfig, name: EngineName): boolean {
   const bin = ENGINE_BIN[name];
@@ -427,6 +432,12 @@ let cached: ModelRegistry | null = null;
 /** Clear the cached registry. Call on config reload / PUT /api/config. */
 export function invalidateModelRegistry(): void {
   cached = null;
+}
+
+/** Drop the cached registry when a CLI has appeared or gone since it was built, so `available` is what is installed now. */
+export function syncInstalledEngines(config: HundredfoldConfig): void {
+  const registry = getModelRegistry(config);
+  if (ENGINE_NAMES.some((name) => registry[name] !== undefined && registry[name].available !== engineAvailable(config, name))) invalidateModelRegistry();
 }
 
 /** Resolve the registry (cached). Pass the current config; cache is keyed by

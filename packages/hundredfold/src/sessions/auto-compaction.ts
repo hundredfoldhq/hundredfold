@@ -188,14 +188,39 @@ function turnSkip(input: AutoCompactInput): AutoCompactSkip | undefined {
   return undefined;
 }
 
+/**
+ * The cold-cache rule, the one place it is written: the last turn's context is at
+ * least `minContextTokens` and the engine has been idle at least
+ * `cacheWindowSeconds`. The decision below and the context meter's idle notice
+ * (which reads the same settings and the same idle clock, `lastEngineActivityMs`)
+ * both come through here.
+ */
+export function coldCacheVerdict(input: {
+  contextTokens: number;
+  minContextTokens: number;
+  cacheWindowSeconds: number;
+  /** `lastEngineActivityMs`: undefined when nothing says. */
+  lastActivityMs: number | undefined;
+  now: number;
+}): { cold: true; idleMs: number } | { cold: false; skip: "context-small" | "activity-unknown" | "cache-warm" } {
+  if (input.contextTokens < input.minContextTokens) return { cold: false, skip: "context-small" };
+  if (input.lastActivityMs === undefined) return { cold: false, skip: "activity-unknown" };
+  const idleMs = input.now - input.lastActivityMs;
+  if (idleMs < input.cacheWindowSeconds * 1000) return { cold: false, skip: "cache-warm" };
+  return { cold: true, idleMs };
+}
+
 /** The cold-cache trigger alone: long enough, and idle past the window. */
 function decideCold(input: AutoCompactInput, policy: AutoCompactPolicy, contextTokens: number): AutoCompactDecision {
-  if (contextTokens < policy.minContextTokens) return { compact: false, skip: "context-small" };
-  const lastActivity = lastEngineActivityMs(input.session, input.engine);
-  if (lastActivity === undefined) return { compact: false, skip: "activity-unknown" };
-  const idleMs = input.now - lastActivity;
-  if (idleMs < policy.cacheWindowSeconds * 1000) return { compact: false, skip: "cache-warm" };
-  return { compact: true, trigger: "cold", contextTokens, idleMs, policy };
+  const verdict = coldCacheVerdict({
+    contextTokens,
+    minContextTokens: policy.minContextTokens,
+    cacheWindowSeconds: policy.cacheWindowSeconds,
+    lastActivityMs: lastEngineActivityMs(input.session, input.engine),
+    now: input.now,
+  });
+  if (!verdict.cold) return { compact: false, skip: verdict.skip };
+  return { compact: true, trigger: "cold", contextTokens, idleMs: verdict.idleMs, policy };
 }
 
 /**

@@ -131,22 +131,29 @@ function customizeSkillFixture(home, delta) {
   const operatorFile = path.join(home, "skills", "operator-authored", "SKILL.md")
   fs.mkdirSync(path.dirname(operatorFile), { recursive: true })
   fs.writeFileSync(operatorFile, SENTINEL)
+  const operatorModifiedFile = path.join(home, "skills", "operator-modified", "SKILL.md")
+  fs.mkdirSync(path.dirname(operatorModifiedFile), { recursive: true })
+  fs.writeFileSync(operatorModifiedFile, `BASE OPERATOR SKILL${MODIFIED_SENTINEL}`)
   const corruptedFile = path.join(home, "skills", delta.common, "SKILL.md")
   fs.appendFileSync(corruptedFile, REWRITE_SENTINEL)
-  const preservedRetired = delta.retired[0] ?? null
-  let preservedModifiedFile
-  if (preservedRetired) {
-    preservedModifiedFile = path.join(home, "skills", preservedRetired, "SKILL.md")
-    fs.appendFileSync(preservedModifiedFile, MODIFIED_SENTINEL)
-  } else {
-    preservedModifiedFile = path.join(home, "skills", "operator-modified", "SKILL.md")
-    fs.mkdirSync(path.dirname(preservedModifiedFile), { recursive: true })
-    fs.writeFileSync(preservedModifiedFile, `BASE OPERATOR SKILL${MODIFIED_SENTINEL}`)
-  }
+  // A retired skill in the previous receipt is removed even when modified, but its pre-upgrade bytes are backed up.
+  const modifiedRetired = delta.retired[0] ?? null
+  const modifiedRetiredFile = modifiedRetired ? path.join(home, "skills", modifiedRetired, "SKILL.md") : null
+  if (modifiedRetiredFile) fs.appendFileSync(modifiedRetiredFile, MODIFIED_SENTINEL)
   const restoredMissing = delta.candidateSkills.find((name) => name !== delta.common && delta.baselineSkills.includes(name)) ?? null
   if (restoredMissing) fs.rmSync(path.join(home, "skills", restoredMissing), { recursive: true })
   poisonVersionMarker(home)
-  return { operatorFile, corruptedFile, corruptedBytes: fs.readFileSync(corruptedFile), preservedRetired, preservedModifiedFile, preservedModifiedBytes: fs.readFileSync(preservedModifiedFile), restoredMissing }
+  return {
+    operatorFile,
+    operatorModifiedFile,
+    operatorModifiedBytes: fs.readFileSync(operatorModifiedFile),
+    corruptedFile,
+    corruptedBytes: fs.readFileSync(corruptedFile),
+    modifiedRetired,
+    modifiedRetiredFile,
+    modifiedRetiredBytes: modifiedRetiredFile ? fs.readFileSync(modifiedRetiredFile) : null,
+    restoredMissing,
+  }
 }
 
 function assertCustomFixture(home, fixture) {
@@ -155,19 +162,21 @@ function assertCustomFixture(home, fixture) {
   if (fixture.restoredMissing && !fs.existsSync(path.join(home, "skills", fixture.restoredMissing))) {
     throw new Error(`missing shipped skill ${fixture.restoredMissing} was not added on boot`)
   }
-  const value = fs.readFileSync(fixture.preservedModifiedFile)
-  if (!value.equals(fixture.preservedModifiedBytes)) throw new Error(`operator-modified skill ${path.basename(path.dirname(fixture.preservedModifiedFile))} did not survive untouched`)
+  const value = fs.readFileSync(fixture.operatorModifiedFile)
+  if (!value.equals(fixture.operatorModifiedBytes)) throw new Error(`operator-modified skill ${path.basename(path.dirname(fixture.operatorModifiedFile))} did not survive untouched`)
 }
 
-function assertRetiredRemoved(home, retired, preserved) {
-  const removed = retired.filter((name) => name !== preserved)
-  for (const name of removed) if (fs.existsSync(path.join(home, "skills", name))) throw new Error(`retired skill ${name} survived boot-sync`)
-  return removed
+function assertRetiredRemoved(home, retired) {
+  for (const name of retired) if (fs.existsSync(path.join(home, "skills", name))) throw new Error(`retired skill ${name} survived boot-sync`)
+  return retired
 }
 
 function exactBackupCopies(home, configBefore, fixture) {
   const copies = [{ file: path.join(home, "config.yaml"), bytes: configBefore }]
-  if (fixture) copies.push({ file: fixture.corruptedFile, bytes: fixture.corruptedBytes })
+  if (fixture) {
+    copies.push({ file: fixture.corruptedFile, bytes: fixture.corruptedBytes })
+    if (fixture.modifiedRetiredFile) copies.push({ file: fixture.modifiedRetiredFile, bytes: fixture.modifiedRetiredBytes })
+  }
   return copies
 }
 
@@ -194,7 +203,7 @@ async function verifyScenario({ scenario, root, baseline, candidate }) {
   await boot(candidateInstall.cli, layout, port, "candidate-first-boot")
   assertShippedSkillsConverged(layout.home, candidateInstall.packageRoot, delta.candidateSkills)
   assertCustomFixture(layout.home, fixture)
-  const removed = assertRetiredRemoved(layout.home, delta.retired, fixture?.preservedRetired)
+  const removed = assertRetiredRemoved(layout.home, delta.retired)
   assertReceipt(layout.home, candidateInstall.version, delta.candidateSkills)
   assertVersionStamped(layout.home, candidateInstall.version)
   const backup = assertBackups(layout.home, candidateInstall.version, removed, exactBackupCopies(layout.home, configBefore, fixture))
@@ -203,8 +212,8 @@ async function verifyScenario({ scenario, root, baseline, candidate }) {
   await boot(candidateInstall.cli, layout, port, "candidate-second-boot")
   const secondBootSurface = hashUpgradeSurface(layout.home)
   if (JSON.stringify(secondBootSurface) !== JSON.stringify(firstBootSurface)) throw new Error("second candidate boot changed the upgrade-owned surface")
-  const preservedModified = fixture ? path.basename(path.dirname(fixture.preservedModifiedFile)) : null
-  return { scenario, port, candidateVersion: candidateInstall.version, added: delta.added, restoredMissing: fixture?.restoredMissing ?? null, retired: removed, preservedModified, rewritten: rewriteEvidence(delta, fixture), backup: path.relative(root, backup) }
+  const preservedModified = fixture ? path.basename(path.dirname(fixture.operatorModifiedFile)) : null
+  return { scenario, port, candidateVersion: candidateInstall.version, added: delta.added, restoredMissing: fixture?.restoredMissing ?? null, retired: removed, modifiedRetired: fixture?.modifiedRetired ?? null, preservedModified, rewritten: rewriteEvidence(delta, fixture), backup: path.relative(root, backup) }
 }
 
 export async function main(argv = process.argv.slice(2)) {
@@ -221,7 +230,7 @@ export async function main(argv = process.argv.slice(2)) {
     for (const scenario of SCENARIOS) scenarios.push(await verifyScenario({ scenario, root, baseline, candidate }))
     result = { baselineVersion: baseline.version, candidateSha256: candidate.sha256, scenarios }
     console.log(`PASS published ${BASELINE_PACKAGE}@${baseline.version} -> candidate hundredfold@${scenarios[0].candidateVersion} sha256=${candidate.sha256}`)
-    for (const item of scenarios) console.log(`PASS ${item.scenario} port=${item.port} rewritten=${item.rewritten} added=${item.added.length} restoredMissing=${item.restoredMissing ?? "n/a"} retired=${item.retired.length} preservedModified=${item.preservedModified ?? "n/a"} backup=${item.backup}`)
+    for (const item of scenarios) console.log(`PASS ${item.scenario} port=${item.port} rewritten=${item.rewritten} added=${item.added.length} restoredMissing=${item.restoredMissing ?? "n/a"} retired=${item.retired.length} modifiedRetired=${item.modifiedRetired ?? "n/a"} preservedModified=${item.preservedModified ?? "n/a"} backup=${item.backup}`)
     return result
   } finally {
     try {

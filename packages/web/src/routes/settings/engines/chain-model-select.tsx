@@ -1,12 +1,7 @@
+import { useState } from "react"
 import { CheckIcon, ChevronDownIcon } from "@/components/ui/icon"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { ModelListPanel } from "@/components/chat/model-picker-panels"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { ModelListPanel, PickerButton, PickerSeparator } from "@/components/chat/model-picker-panels"
 import { useModelList } from "@/components/chat/use-model-list"
 import { accountBadgeText, accountOfModel, useAccountLabels, useAccountProviders } from "@/hooks/account-labels"
 import { providerOf } from "@/hooks/use-model-registry"
@@ -34,12 +29,14 @@ export function ChainModelSelect({ registry, engine, value, noModelText, ariaLab
   onChange: (model: string) => void
 }) {
   const list = useModelList(registry, engine, value)
+  const [open, setOpen] = useState(false)
+  const choose = (model: string) => { onChange(model); setOpen(false) }
   const picked = value ? list.models.find((m) => m.id === value) : undefined
   const shown = picked?.label ?? (value || noModelText)
   const { account, badge } = usePickedBadge(picked)
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
         <button
           type="button"
           aria-label={`${ariaLabel}: ${shown}${badge ? ` (${badge})` : ""}`}
@@ -56,18 +53,15 @@ export function ChainModelSelect({ registry, engine, value, noModelText, ariaLab
           </span>
           <ChevronDownIcon aria-hidden className="select__indicator pointer-events-none size-4" />
         </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" sideOffset={6} collisionPadding={16} className="w-72 max-w-[calc(100vw-2rem)] rounded-[var(--radius-lg)] p-2">
-        <DropdownMenuItem
-          onSelect={() => onChange("")}
-          className="justify-between rounded-[var(--radius-md)] py-2 pl-2 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]"
-        >
+      </PopoverTrigger>
+      <PopoverContent aria-label={ariaLabel} align="start" sideOffset={6} collisionPadding={16} className="max-h-[70vh] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-[var(--radius-lg)] p-2">
+        <PickerButton onClick={() => choose("")} className="justify-between rounded-[var(--radius-md)] py-2 pl-2 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
           <span className={value === "" ? "font-[var(--weight-semibold)] text-[var(--text-primary)]" : undefined}>{noModelText}</span>
-          {value === "" && <CheckIcon className="size-3.5 shrink-0 text-[var(--accent-soft-foreground)]" />}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator className="bg-[var(--separator)]" />
-        <ModelListPanel engine={engine} modelId={value} list={list} onPickModel={onChange} />
-      </DropdownMenuContent>
-    </DropdownMenu>
+          {value === "" && <CheckIcon aria-hidden className="size-3.5 shrink-0 text-[var(--accent-soft-foreground)]" />}
+        </PickerButton>
+        <PickerSeparator />
+        <ModelListPanel engine={engine} modelId={value} list={list} onPickModel={choose} />
+      </PopoverContent>
+    </Popover>
   )
 }

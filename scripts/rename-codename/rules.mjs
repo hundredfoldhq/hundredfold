@@ -57,8 +57,6 @@ function releasedBundleFile(file) {
 
 /** Paths whose content is never rewritten (a path in this list is still allowed to hold the old name). */
 const KEEP_CONTENT_PATHS = [
-  // Released history: past sections.
-  /^CHANGELOG\.md$/,
   // The skills as an earlier release shipped them, which the tests compare a stored copy against byte for byte.
   /^packages\/hundredfold\/src\/migrations\/__tests__\/fixtures\/v\d/,
   // The one place the old names are spelled, for the compatibility layer.

@@ -5,6 +5,7 @@ import { EmployeeAvatar } from '@/components/ui/employee-avatar'
 import { cn } from '@/lib/utils'
 import type { Employee } from '@/lib/api'
 import { PortalMark } from "@/components/brand-mark"
+import { useDepartmentName } from '@/hooks/use-department-name'
 
 type PickerEmployee = Pick<Employee, 'name' | 'displayName' | 'department' | 'rank'>
 
@@ -35,6 +36,7 @@ export function ChatEmployeePicker({
   portalName,
 }: ChatEmployeePickerProps) {
   const [search, setSearch] = useState('')
+  const departmentName = useDepartmentName()
   const [searchOpen, setSearchOpen] = useState(false)
   const [highlightIdx, setHighlightIdx] = useState(-1) // -1 = COO
   const listRef = useRef<HTMLDivElement>(null)
@@ -49,15 +51,16 @@ export function ChatEmployeePicker({
       e =>
         e.name?.toLowerCase().includes(q) ||
         e.displayName?.toLowerCase().includes(q) ||
-        e.department?.toLowerCase().includes(q)
+        e.department?.toLowerCase().includes(q) ||
+        (e.department ? departmentName(e.department).toLowerCase().includes(q) : false)
     )
-  }, [employees, search])
+  }, [employees, search, departmentName])
 
   // Group filtered employees by department (preserving insertion order)
   const groups = useMemo(() => {
     const map = new Map<string, PickerEmployee[]>()
     for (const emp of filtered) {
-      const dept = emp.department || 'other'
+      const dept = emp.department || ''
       if (!map.has(dept)) map.set(dept, [])
       map.get(dept)!.push(emp)
     }
@@ -259,10 +262,10 @@ export function ChatEmployeePicker({
 
         {/* Department groups */}
         {Array.from(groups.entries()).map(([dept, emps]) => (
-          <div key={dept}>
+          <div key={dept || '\u0000none'}>
             {/* Department header */}
             <div className="px-3 pt-3 pb-1 text-[length:var(--text-caption2)] font-[var(--weight-semibold)] text-[var(--text-tertiary)] uppercase tracking-wider">
-              {dept}
+              {dept ? departmentName(dept) : 'other'}
             </div>
 
             {/* Employee rows */}

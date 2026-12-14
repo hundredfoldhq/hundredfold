@@ -1,11 +1,5 @@
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-} from '@/components/ui/dropdown-menu'
-import { useEffect } from 'react'
+import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
+import { useEffect, useState } from 'react'
 import type { EnginesResponse } from '@/lib/api'
 import { useModelRegistry, engineList, effortLevelsFor, findModel, defaultEffort, clampEffort, contextWindowFor } from '@/hooks/use-model-registry'
 import { fmtK, formatContextUsage, type ContextUsage } from '@/lib/context-usage'
@@ -14,7 +8,7 @@ import { usePrimaryProfiles } from './use-primary-profiles'
 import { useOpencodeAccounts } from './use-opencode-accounts'
 import { accountOfModelId, accountSelection, opencodeAvailable, type OpencodeAccountChoice } from './opencode-accounts'
 import { engineDisplayName } from '@/lib/engine-names'
-import { BALANCED_LABEL, MAIN_LOGIN_LABEL, OPENCODE_BALANCED_LABEL, OWN_LOGIN_LABEL } from './model-picker-panels'
+import { BALANCED_LABEL, MAIN_LOGIN_LABEL, OPENCODE_BALANCED_LABEL, OWN_LOGIN_LABEL, PickerSeparator, PickerText } from './model-picker-panels'
 import { OWN_LOGIN_PROFILE } from './new-chat-helpers'
 
 export interface SelectorValue {
@@ -103,7 +97,7 @@ function describeSelection(registry: EnginesResponse, engine: string, value: Sel
 /** The chip: `✦ Model · Effort ▾`. */
 function SelectorTrigger({ engineLabel, profileLabel, modelLabel, effortLabel, disabled }: { engineLabel?: string; profileLabel?: string; modelLabel: string; effortLabel: string | undefined; disabled?: boolean }) {
   return (
-    <DropdownMenuTrigger asChild disabled={disabled}>
+    <PopoverTrigger asChild disabled={disabled}>
       <button
         type="button"
         disabled={disabled}
@@ -123,7 +117,7 @@ function SelectorTrigger({ engineLabel, profileLabel, modelLabel, effortLabel, d
         )}
         <span aria-hidden className="shrink-0 text-[8px] leading-none text-[var(--text-quaternary)] group-hover:text-[var(--text-tertiary)]">▾</span>
       </button>
-    </DropdownMenuTrigger>
+    </PopoverTrigger>
   )
 }
 
@@ -132,11 +126,11 @@ function EffortRow({ efforts, effort, onPick }: { efforts: string[]; effort: str
   if (efforts.length === 0) return null
   return (
     <>
-      <DropdownMenuSeparator className="bg-[var(--separator)]" />
-      <DropdownMenuLabel className="pt-0.5 pb-1 text-[length:var(--text-caption2)] font-[var(--weight-bold)] uppercase tracking-[0.4px] text-[var(--text-quaternary)]">
+      <PickerSeparator />
+      <PickerText className="px-2 pt-0.5 pb-1 text-[length:var(--text-caption2)] font-[var(--weight-bold)] uppercase tracking-[0.4px] text-[var(--text-quaternary)]">
         Effort
-      </DropdownMenuLabel>
-      <DropdownMenuLabel
+      </PickerText>
+      <PickerText
         data-testid="effort-levels"
         className={`flex gap-1 px-1 pt-0 pb-1 font-normal ${efforts.length > 4 ? 'overflow-x-auto [-webkit-overflow-scrolling:touch]' : ''}`}
       >
@@ -158,7 +152,7 @@ function EffortRow({ efforts, effort, onPick }: { efforts: string[]; effort: str
             </button>
           )
         })}
-      </DropdownMenuLabel>
+      </PickerText>
     </>
   )
 }
@@ -168,8 +162,8 @@ function ContextFooter({ usage }: { usage: ContextUsage | null }) {
   if (!usage) return null
   return (
     <>
-      <DropdownMenuSeparator className="bg-[var(--separator)]" />
-      <DropdownMenuLabel className="pt-0.5 pb-1.5 font-normal">
+      <PickerSeparator />
+      <PickerText className="px-2 pt-0.5 pb-1.5 font-normal">
         <div className="flex items-center justify-between text-[length:var(--text-caption1)]">
           <span className="text-[var(--text-tertiary)]">Context</span>
           {usage.tokens > 0 ? (
@@ -194,7 +188,7 @@ function ContextFooter({ usage }: { usage: ContextUsage | null }) {
             />
           </div>
         )}
-      </DropdownMenuLabel>
+      </PickerText>
     </>
   )
 }
@@ -202,9 +196,9 @@ function ContextFooter({ usage }: { usage: ContextUsage | null }) {
 /** The notes under the effort row of a persisted chat: a rejected update, or "applies to your next message". */
 function SelectorNotes({ mode, errorNote, pendingNote }: Pick<ModelSelectorRowProps, 'mode' | 'errorNote' | 'pendingNote'>) {
   if (mode !== 'existing') return null
-  if (errorNote) return <DropdownMenuLabel className="pt-0 pb-1 text-[length:var(--text-caption2)] font-normal text-[var(--system-red)]">{errorNote}</DropdownMenuLabel>
+  if (errorNote) return <PickerText className="px-2 pt-0 pb-1 text-[length:var(--text-caption2)] font-normal text-[var(--system-red)]">{errorNote}</PickerText>
   if (!pendingNote) return null
-  return <DropdownMenuLabel className="pt-0 pb-1 text-[length:var(--text-caption2)] font-normal italic text-[var(--text-quaternary)]">Applies to your next message</DropdownMenuLabel>
+  return <PickerText className="px-2 pt-0 pb-1 text-[length:var(--text-caption2)] font-normal italic text-[var(--text-quaternary)]">Applies to your next message</PickerText>
 }
 
 /** Keep the chosen profile when a pick stays on claude; drop it when it leaves. */
@@ -266,6 +260,7 @@ function chipProfileLabel(o: { engine: string; modelId: string; accounts: Openco
  */
 export function ModelSelectorRow({ mode, value, onChange, pendingNote, errorNote, disabled, contextTokens, allowProfiles, employeeRemote, employee, ownLoginChosen, onEffectiveProfile }: ModelSelectorRowProps) {
   const { data: registry, isLoading } = useModelRegistry()
+  const [open, setOpen] = useState(false)
   const engine = useResolvedEngine(registry, mode, value, onChange)
   const profilesEnabled = Boolean(allowProfiles)
   const { profiles, effective: effectiveProfile, balanced, ownLoginLabel, balancedProvider } = usePrimaryProfiles(profilesEnabled, value.profile, employeeRemote, employee)
@@ -289,20 +284,21 @@ export function ModelSelectorRow({ mode, value, onChange, pendingNote, errorNote
   const profileLabel = chipProfileLabel({ engine, modelId, accounts: opencodeAccounts, balancedAccount, claude: { mode, employeeRemote, effective: effectiveProfile, own: value.profile, balanced, ownLoginLabel, ownLoginChosen } })
 
   return (
-    <DropdownMenu>
+    <Popover open={open} onOpenChange={setOpen}>
       <SelectorTrigger engineLabel={engineDisplayName(engine)} profileLabel={profileLabel} modelLabel={modelLabel} effortLabel={effortLabel} disabled={disabled} />
-      <DropdownMenuContent
+      <PopoverContent
+        aria-label="Model and effort"
         side="top"
         align="start"
         sideOffset={8}
-        className="w-64 max-w-[calc(100vw-2rem)] rounded-[var(--radius-lg)] p-1.5"
+        className="max-h-[70vh] w-64 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-[var(--radius-lg)] p-1.5"
       >
-        <ModelPicker registry={registry} engine={engine} modelId={modelId} onPickEngine={pickEngine} onPickModel={pickModel} profiles={profilesEnabled ? profiles : undefined} profile={mode === 'existing' ? value.profile : effectiveProfile} balanced={mode === 'new' && balanced} ownLoginLabel={ownLoginLabel} onPickProfile={profilesEnabled ? pickProfile : undefined} accounts={opencodeAccounts} onPickAccount={pickAccount} balancedAccount={balancedAccount}>
+        <ModelPicker registry={registry} engine={engine} modelId={modelId} onPickEngine={pickEngine} onPickModel={(next) => { pickModel(next); setOpen(false) }} profiles={profilesEnabled ? profiles : undefined} profile={mode === 'existing' ? value.profile : effectiveProfile} balanced={mode === 'new' && balanced} ownLoginLabel={ownLoginLabel} onPickProfile={profilesEnabled ? pickProfile : undefined} accounts={opencodeAccounts} onPickAccount={pickAccount} balancedAccount={balancedAccount}>
           <EffortRow efforts={efforts} effort={effort} onPick={(level) => onChange(withProfile({ engine, model: modelId, effortLevel: level }, value.profile))} />
           <SelectorNotes mode={mode} errorNote={errorNote} pendingNote={pendingNote} />
           <ContextFooter usage={formatContextUsage(contextTokens, contextWindowFor(registry, engine, modelId))} />
         </ModelPicker>
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </PopoverContent>
+    </Popover>
   )
 }

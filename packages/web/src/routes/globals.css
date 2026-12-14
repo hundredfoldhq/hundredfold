@@ -1029,6 +1029,28 @@ h1, h2, h3, h4, h5, h6 {
   }
 }
 
+/* A board card's ring: the card is a container and its title the one focus stop, so the ring follows the title's focus
+ * (keyboard only) round the whole card, as it did when the card itself held focus. */
+[data-board-card]:has([data-board-card-open]:focus-visible) {
+  outline: 2px solid var(--focus);
+}
+/* Its offset is layered like the shared rings' below, so a utility can still move it. */
+@layer components {
+  [data-board-card]:has([data-board-card-open]:focus-visible) {
+    outline-offset: 2px;
+  }
+}
+/* What on a card carries a native tooltip sits above the title's stretched hit area, or that layer takes the hover and
+ * the tooltip never shows. A click on it bubbles to the card, which opens the Todo (card.tsx). */
+[data-board-card] [title]:not(button) {
+  position: relative;
+  z-index: 1;
+}
+/* The global ring below would draw a second one round the title alone. */
+[data-board-card] [data-board-card-open]:focus-visible {
+  outline: none;
+}
+
 /* Nav item */
 .nav-item {
   transition: background-color 150ms var(--ease-smooth), color 150ms var(--ease-smooth);
@@ -1386,6 +1408,21 @@ body { background: var(--background); }
   }
 }
 
+/* Split chat panes drop it too: each is a panel of its own on the canvas, level
+   with the chat list's. --bg stays the surface, which the panes paint, and
+   nothing around the grid clips, or the outer panes lose their rings and
+   shadows. Two or more panes only: a lone pane is the sheet. */
+@media (min-width: 64rem) {
+  [data-shell="sheet"]:has([data-split-layout][data-single-pane="false"]) {
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
+  }
+  [data-shell="sheet"] [data-chat-grid-drop-surface]:has([data-split-layout][data-single-pane="false"]) {
+    overflow: visible;
+  }
+}
+
 /* The board drops the sheet: its columns sit on the canvas as panels of their
    own. The board shown as a chat layout tab marks itself `tab` and keeps the
    sheet it is in. */
@@ -1409,12 +1446,28 @@ body { background: var(--background); }
   background-color: var(--surface-tertiary);
 }
 /* A desktop column header sticks, so cards scroll under it: it is the well's
-   own colour and spans the well's width. */
+   own colour and spans the well's width. Stuck, the well's own top is gone and
+   its straight sides are behind the header's corners, so the header paints
+   both layers itself: the colour behind the well, square, and over it the
+   rounded top. */
 @media (min-width: 701px) {
   [data-board-surface] [data-board-column-head] {
     margin: -12px -8px 0;
     padding: 12px 20px 8px;
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  }
+  [data-board-surface] [data-board-column-head]::before,
+  [data-board-surface] [data-board-column-head]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+  }
+  [data-board-surface] [data-board-column-head]::before {
+    background: var(--bg);
+  }
+  [data-board-surface] [data-board-column-head]::after {
+    border-radius: inherit;
     background: var(--surface-secondary);
   }
 }
@@ -1481,10 +1534,11 @@ body { background: var(--background); }
 /* Several panes: each is a framed panel, the focused one ringed in the accent.
    A single pane has no frame (it is the sheet). */
 [data-single-pane="false"] [data-chat-grid-pane] {
-  box-shadow: 0 0 0 1px var(--border);
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--border), var(--surface-shadow);
 }
 [data-single-pane="false"] [data-chat-grid-pane][data-grid-active="true"] {
-  box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent) 50%, var(--border));
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent) 50%, var(--border)), var(--surface-shadow);
 }
 /* A pane's header bar, a chat's title bar or a document pane's strip row: one band and one divider whatever the
    pane's focus, tab count or kind. The focus is the pane's frame and the accent on its shown tab. */

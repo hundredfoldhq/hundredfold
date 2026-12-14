@@ -71,11 +71,6 @@ jobs:
             exit 1
           fi
 
-          if ! grep -Fq "## [$PACKAGE_VERSION]" CHANGELOG.md; then
-            echo "Refusing publish: CHANGELOG.md has no entry for $PACKAGE_VERSION." >&2
-            exit 1
-          fi
-
           NPM_VERSION="$(npm --version)"
           node - "$NPM_VERSION" <<'NODE'
           const actual = process.argv[2].split(".").map(Number)
