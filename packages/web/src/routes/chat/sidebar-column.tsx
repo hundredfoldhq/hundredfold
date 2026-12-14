@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { ConsolesSidebar } from '@/components/consoles/consoles-sidebar'
+import { CONSOLES_SECTION, useShellSection } from '@/components/shell/shell-section'
 import { cn } from '@/lib/utils'
 import { SidebarResizeHandle } from './sidebar-resize-handle'
 import { clampSidebarWidth, collapsesSidebar, resolveSidebarWidth } from './sidebar-width'
@@ -22,13 +24,20 @@ function commitAction(width: number, dragging: boolean, collapsed: boolean, view
  * inside keeps its dragged width, so its contents don't reflow mid-fold. The width follows the
  * pointer while the handle drags, so it must not ease behind it. The handle stays mounted while
  * the list is folded, at the ribbon's edge, so dragging back out reopens it.
+ *
+ * In the Consoles section (plan D10) the column holds the consoles list instead, with its own fold. The chat
+ * list stays mounted behind it, hidden: it reports the chat order the workspace's shortcuts walk.
  */
-export function SidebarColumn({ open, viewport, onOpenChange, children }: {
+export function SidebarColumn({ open: chatsOpen, viewport, onOpenChange: onChatsOpenChange, children }: {
   open: boolean
   viewport: { width: number; height: number }
   onOpenChange: (open: boolean) => void
   children: ReactNode
 }) {
+  const shell = useShellSection()
+  const consoles = shell?.section === CONSOLES_SECTION
+  const open = consoles ? shell.consolesOpen !== false : chatsOpen
+  const onOpenChange = consoles ? (next: boolean) => shell.setConsolesOpen?.(next) : onChatsOpenChange
   const sidebar = useSidebarWidth(viewport.width)
   // While dragging the pointer decides; otherwise the persisted state does. A previewed collapse
   // is not made permanent until release.
@@ -54,7 +63,8 @@ export function SidebarColumn({ open, viewport, onOpenChange, children }: {
       style={{ width: collapsed ? 0 : sidebar.width }}
     >
       <div className="h-full overflow-hidden" aria-hidden={collapsed} data-chat-list-column={collapsed ? "closed" : "open"}>
-        <div className="h-full" style={{ width: sidebar.width }}>{children}</div>
+        <div className="h-full" style={{ width: sidebar.width }} hidden={consoles}>{children}</div>
+        {consoles ? <div className="h-full" style={{ width: sidebar.width }}><ConsolesSidebar /></div> : null}
       </div>
       <SidebarResizeHandle
         width={collapsed ? 0 : sidebar.width}

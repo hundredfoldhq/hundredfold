@@ -1,6 +1,6 @@
-import { type ComponentType, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect } from "react"
+import { type ComponentType, Fragment, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect } from "react"
 import { Link, useLocation } from "react-router-dom"
-import { PanelLeft } from "@/components/ui/icon"
+import { PanelLeft, SquareTerminal } from "@/components/ui/icon"
 import { useSettings } from "@/routes/settings-provider"
 import { useNavigation } from "@/lib/use-navigation"
 import { isNavLinkActive, openTodosFromLink, useNavSurface, useShowChatFromLink } from "@/components/nav-surface"
@@ -10,7 +10,7 @@ import { useFeatures } from "@/hooks/use-features"
 import { prefetchRoute } from "@/lib/route-prefetch"
 import { PRODUCT_NAME } from "@/lib/brand"
 import { PortalMark } from "@/components/brand-mark"
-import { CHATS_SECTION, useShellSection } from "@/components/shell/shell-section"
+import { CHATS_SECTION, CONSOLES_SECTION, useShellSection } from "@/components/shell/shell-section"
 
 // ---------------------------------------------------------------------------
 // Frosted pill primitives (mockup _shared.css `.pill` recipe)
@@ -124,6 +124,7 @@ function RibbonRow({
   isActive,
   href,
   to = href,
+  state,
   onClick,
 }: {
   Icon: ComponentType<{ size?: number | string; className?: string }>
@@ -133,6 +134,8 @@ function RibbonRow({
   href?: string
   /** Where the link goes, when that is not the route itself (the Todos tab opens through the chat route). */
   to?: string
+  /** History state the link carries (the Consoles item asks the workspace for its section this way). */
+  state?: unknown
   // Receives the click event so a link row can preventDefault a no-op
   // same-route navigation (used by the Chat icon to reveal the list instead).
   onClick?: (e: ReactMouseEvent) => void
@@ -158,7 +161,7 @@ function RibbonRow({
   if (href) {
     return (
       <Link
-        to={to ?? href} viewTransition
+        to={to ?? href} state={state} viewTransition
         data-rail-row=""
         onClick={onClick}
         onPointerEnter={(event) => { restoreLabel(event); prefetchRoute(href) }}
@@ -173,7 +176,7 @@ function RibbonRow({
     )
   }
   return (
-    <button type="button" data-rail-row="" onClick={onClick} onPointerEnter={restoreLabel} onFocus={restoreLabel} onBlur={restoreLabel} aria-label={label} className={cls}>
+    <button type="button" data-rail-row="" onClick={onClick} onPointerEnter={restoreLabel} onFocus={restoreLabel} onBlur={restoreLabel} aria-label={label} aria-current={isActive ? "page" : undefined} className={cls}>
       {inner}
     </button>
   )
@@ -201,6 +204,11 @@ export function NavRibbon({
   const shell = useShellSection()
   useDismissLabelOnEscape()
   const portalName = settings.portalName ?? PRODUCT_NAME
+  // In the Consoles section the top toggle folds the consoles list, which keeps its own fold.
+  const consolesShown = shell?.section === CONSOLES_SECTION
+  const sidebarOpen = consolesShown ? shell.consolesOpen !== false : listOpen
+  const toggleSidebar = consolesShown ? () => shell.setConsolesOpen?.(!sidebarOpen) : onToggleList
+  const sidebarName = consolesShown ? "consoles" : "chats"
   // The Chat icon is OPEN-ONLY. While already on the chat route ("/") with the
   // list collapsed, a plain click reveals the list instead of firing a dead
   // same-route navigation. Not on "/" → the Link navigates as before; list
@@ -241,13 +249,13 @@ export function NavRibbon({
             pt-3.5 centers the 44px button on the same y (~36px) as the thread's
             right actions pill, so rail-top and header read as one row. */}
         <div className="group/logo mb-1">
-          {onToggleList ? (
+          {toggleSidebar ? (
             <button
               type="button"
-              onClick={onToggleList}
-              title={listOpen ? "Hide chats" : "Show chats"}
-              aria-label={listOpen ? "Hide chats" : "Show chats"}
-              aria-expanded={listOpen}
+              onClick={toggleSidebar}
+              title={`${sidebarOpen ? "Hide" : "Show"} ${sidebarName}`}
+              aria-label={`${sidebarOpen ? "Hide" : "Show"} ${sidebarName}`}
+              aria-expanded={sidebarOpen}
               className="relative flex size-11 items-center justify-center rounded-[12px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]"
             >
               {/* The glass mark, or the operator's own glyph. A glyph gets
@@ -287,12 +295,12 @@ export function NavRibbon({
           )}
         </div>
 
-        {/* Nav icons — per-icon piano reveal. */}
+        {/* Nav icons — per-icon piano reveal. Consoles follows Chat: a section, not a page (plan D10). */}
         {navItems.map((item) => (
-          shell ? (
+          <Fragment key={item.href}>
+          {shell ? (
             // A page opens or focuses its tab where it was left; the section moves with the pick.
             <RibbonRow
-              key={item.href}
               Icon={item.icon}
               label={item.label}
               href={item.href}
@@ -302,7 +310,6 @@ export function NavRibbon({
             />
           ) : (
             <RibbonRow
-              key={item.href}
               Icon={item.icon}
               label={item.label}
               href={item.href}
@@ -310,7 +317,16 @@ export function NavRibbon({
               isActive={isNavLinkActive(item.href, pathname, surface)}
               onClick={item.href === "/" ? onChatIconClick : item.href === "/todos" ? (event) => openTodosFromLink(event, openTodosTab) : undefined}
             />
-          )
+          )}
+          {item.href === CHATS_SECTION ? (
+            shell ? (
+              // A section has no address: picking it moves no tab and no URL, so it is a button.
+              <RibbonRow Icon={SquareTerminal} label="Consoles" isActive={consolesShown} onClick={() => shell.pick(CONSOLES_SECTION)} />
+            ) : (
+              <RibbonRow Icon={SquareTerminal} label="Consoles" href="/" state={{ section: CONSOLES_SECTION }} />
+            )
+          ) : null}
+          </Fragment>
         ))}
       </nav>
     </div>

@@ -49,7 +49,6 @@ import { buildSessionForest, flattenSessionForest, subtreeSessions, type Session
 import { Slot } from "@/contrib/slot"
 import { AREAS } from "@/contrib/types"
 import { mergeSidebarEmployees, bucketByDay, isFocusedSession } from "@/components/chat/chat-route-helpers"
-import { TerminalSectionHeader, useTerminalHosts } from "@/components/chat/sidebar-terminals"
 import { isTerminalSession } from "@/lib/terminal-session"
 import { TERMINAL_AVATAR } from "@/components/ui/employee-avatar"
 import { compareByRecency, isVisibleSource } from "@/components/chat/session-sources"
@@ -106,7 +105,6 @@ interface FlatRow {
 // backend registry (sessions are bounded per group; "load more" fetches the rest).
 const DIRECT_GROUP = "__direct__"
 const CRON_GROUP = "__cron__"
-const TERMINAL_GROUP = "__terminal__"
 
 const OLDER_EXPANDED_STORAGE_KEY = "hundredfold-sidebar-older-expanded"
 const PINNED_EXPANDED_STORAGE_KEY = "hundredfold-sidebar-pinned-expanded"
@@ -187,6 +185,11 @@ export function resolveRowIdentity(
   }
   const emp = s.employee
   return { avatarName: emp, displayName: employeeData.get(emp)?.displayName || titleCase(emp) }
+}
+
+/** The chat list lists chats only: a terminal session is a console, listed in the Consoles sidebar (components/consoles). */
+function isChatListSession(session: Session): boolean {
+  return isVisibleSource(session) && !isTerminalSession(session)
 }
 
 function isCronSession(session: Pick<Session, "source" | "sourceRef">): boolean {
@@ -866,7 +869,6 @@ export function ChatSidebar({
   onOrderComputed,
   onContactEmployee,
   onSessionsRemoved,
-  onOpenBeside,
   variant = "desktop",
 }: ChatSidebarProps) {
   const { settings } = useSettings()
@@ -887,15 +889,14 @@ export function ChatSidebar({
   const bulkDeleteMutation = useBulkDeleteSessions()
   const duplicateSessionMutation = useDuplicateSession()
   const { data: pinnedSessions = EMPTY_PINNED_SESSIONS } = usePins()
-  const { data: terminalHosts } = useTerminalHosts()
   const { mutate: mutatePin } = useTogglePin()
 
   const sessions = useMemo(() => {
     if (!rawSessions) return []
-    const filtered = (rawSessions as Session[]).filter(isVisibleSource)
+    const filtered = (rawSessions as Session[]).filter(isChatListSession)
     const loadedIds = new Set(filtered.map((session) => session.id))
     for (const session of pinnedSessionRows as Session[]) {
-      if (isVisibleSource(session) && !loadedIds.has(session.id)) {
+      if (isChatListSession(session) && !loadedIds.has(session.id)) {
         filtered.push(session)
         loadedIds.add(session.id)
       }
@@ -1178,7 +1179,6 @@ export function ChatSidebar({
     pinnedFlat,
     unpinnedFlat,
     cronTotal,
-    terminalRows,
     treeToday,
     treeYesterday,
     treeOlder,
@@ -1187,7 +1187,7 @@ export function ChatSidebar({
     // disabled in this mode since totals reflect the search, not each group.
     const searching = search.trim().length > 0
     const displayed = searching
-      ? ((searchResults as Session[] | undefined) ?? []).filter(isVisibleSource)
+      ? ((searchResults as Session[] | undefined) ?? []).filter(isChatListSession)
       : sessions
 
     // Resolve the avatar slug + human label for a flat row (see resolveRowIdentity).
@@ -1210,7 +1210,6 @@ export function ChatSidebar({
         pinnedFlat: [] as FlatItem[],
         unpinnedFlat: [] as FlatItem[],
         cronTotal: 0,
-        terminalRows: [] as FlatRow[],
         treeToday: [] as SessionTreeNode[],
         treeYesterday: [] as SessionTreeNode[],
         treeOlder: [] as SessionTreeNode[],
@@ -1236,8 +1235,6 @@ export function ChatSidebar({
     // sessions; the deep tail beyond the per-group window is reachable via
     // search, and per-employee history via the Team directory).
     const olderRows: FlatRow[] = []
-    // Terminals get their own section and never count as chats.
-    const terminalRows: FlatRow[] = []
     let hiddenAutomated = 0
     // Tree: every session All would show as a flat row, pinned ones included —
     // a pinned parent must not strand its children as orphans.
@@ -1248,11 +1245,6 @@ export function ChatSidebar({
         cronLoaded += 1
         // A pinned cron session still floats — pins are explicit intent.
         if (shouldFloatPinned(s, pinnedSessions)) pinnedRows.push(toRow(s))
-        continue
-      }
-      if (isTerminalSession(s)) {
-        if (shouldFloatPinned(s, pinnedSessions)) pinnedRows.push(toRow(s))
-        else terminalRows.push(toRow(s))
         continue
       }
       const isDirect = isDirectSession(s, portalSlug)
@@ -1366,7 +1358,6 @@ export function ChatSidebar({
       pinnedFlat,
       unpinnedFlat,
       cronTotal,
-      terminalRows,
       treeToday,
       treeYesterday,
       treeOlder,
@@ -1376,10 +1367,10 @@ export function ChatSidebar({
   // The Tree view's visible rows per bucket, honouring folded parents. Split
   // from the memo above so folding a parent does not rebuild the forest.
   const treeRows = useMemo(() => {
-    // Sessions the tree leaves out on purpose (Scheduled runs, terminals) are
-    // still loaded; a child of one is started automatically, not orphaned.
+    // Sessions the tree leaves out on purpose (Scheduled runs) are still
+    // loaded; a child of one is started automatically, not orphaned.
     const loadedElsewhere = new Set<string>()
-    for (const s of sessions) if (isCronSession(s) || isTerminalSession(s)) loadedElsewhere.add(s.id)
+    for (const s of sessions) if (isCronSession(s)) loadedElsewhere.add(s.id)
     const rowsFor = (roots: SessionTreeNode[]): TreeVisibleRow[] =>
       flattenSessionForest(roots, treeCollapsed).map((tree) => {
         const hiddenSignal = tree.collapsed ? hiddenTreeSignal(subtreeSessions(tree.node).slice(1), readSessions) : null
@@ -1449,7 +1440,6 @@ export function ChatSidebar({
     if (olderExpanded) {
       for (const r of treeRows.older) push(r.row.session.id)
     }
-    for (const r of terminalRows) push(r.session.id)
     if (focusMode !== "focused") {
       for (const item of [...pinnedFlat, ...unpinnedFlat]) {
         const sessionIds = item.sessions!.map((s) => s.id)
@@ -1468,7 +1458,7 @@ export function ChatSidebar({
       empMap[name] = item.sessions!.map((s) => s.id)
     }
     return { sessionIds: ids, employeeNames: empNames, employeeSessionMap: empMap }
-  }, [searching, searchRows, pinnedRows, pinnedExpanded, todayRows, yesterdayRows, olderExpanded, focusMode, olderRows, treeRows, terminalRows, expanded, pinnedFlat, unpinnedFlat])
+  }, [searching, searchRows, pinnedRows, pinnedExpanded, todayRows, yesterdayRows, olderExpanded, focusMode, olderRows, treeRows, expanded, pinnedFlat, unpinnedFlat])
 
   useEffect(() => {
     const key = allFlatIds.sessionIds.join(',')
@@ -1546,7 +1536,6 @@ export function ChatSidebar({
     | { kind: "older-header" }
     | { kind: "employee"; item: FlatItem }
     | { kind: "cron-link" }
-    | { kind: "terminals" }
 
   const virtualItems = useMemo<VirtualItem[]>(() => {
     const list: VirtualItem[] = []
@@ -1598,13 +1587,6 @@ export function ChatSidebar({
         for (const visible of treeRows.older) list.push({ kind: "tree", visible })
       }
     }
-    // Terminals sit just above the Team directory: the header's host menu opens
-    // one, and the rows below it are the terminal sessions.
-    const hosts = terminalHosts?.enabled ? terminalHosts.hosts : []
-    if (hosts.length > 0 || terminalRows.length > 0) {
-      list.push({ kind: "terminals" })
-      for (const row of terminalRows) list.push({ kind: "flat", row })
-    }
     // All and Tree: the Team directory — every employee with sessions as an
     // expandable group (full history, authoritative counts, load-more; a page
     // loaded here re-nests into the tree above). The contactable roster tail
@@ -1623,7 +1605,7 @@ export function ChatSidebar({
     }
     if (cronTotal > 0) list.push({ kind: "cron-link" })
     return list
-  }, [searching, searchRows, pinnedRows, pinnedExpanded, todayRows, yesterdayRows, olderRows, olderExpanded, treeRows, focusMode, pinnedFlat, unpinnedFlat, contactableEmployees.length, onContactEmployee, cronTotal, terminalHosts, terminalRows])
+  }, [searching, searchRows, pinnedRows, pinnedExpanded, todayRows, yesterdayRows, olderRows, olderExpanded, treeRows, focusMode, pinnedFlat, unpinnedFlat, contactableEmployees.length, onContactEmployee, cronTotal])
 
   // The selectable sessions in the order they are rendered — the only ordering
   // a shift-range can trust. Only `flat` rows are selectable in selection mode:
@@ -1708,7 +1690,6 @@ export function ChatSidebar({
       const vi = virtualItems[index]
       switch (vi.kind) {
         case "section": return 32
-        case "terminals": return 36
         case "older-header": return 36
         case "older-line": return 40
         case "pinned-more": return 30
@@ -1732,15 +1713,6 @@ export function ChatSidebar({
   // virtualized and plain render paths so they can never drift apart.
   const renderItem = (vi: VirtualItem): React.ReactNode => {
     switch (vi.kind) {
-      case "terminals":
-        return (
-          <TerminalSectionHeader
-            count={Math.max(counts[TERMINAL_GROUP] ?? 0, terminalRows.length)}
-            hosts={terminalHosts?.enabled ? terminalHosts.hosts : []}
-            onOpen={(id) => onSelect(id)}
-            onOpenBeside={onOpenBeside}
-          />
-        )
       case "section":
         return (
           <div className="flex items-center gap-2 px-4 pb-1 pt-3">

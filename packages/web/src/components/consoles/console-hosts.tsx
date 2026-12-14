@@ -16,9 +16,9 @@ import { queryKeys } from "@/lib/query-keys"
 import { cn } from "@/lib/utils"
 
 /**
- * The sidebar's Terminals section: a header with a host menu that
- * opens a shell on any machine the gateway is configured to reach, above the
- * terminal sessions themselves (rendered by the sidebar as ordinary rows).
+ * The machines a console can open on, and the New console menu that opens one. A console is a terminal session
+ * (the API and config keep the word "terminal"): the gateway reports its hosts, and creating one is
+ * `POST /api/terminals`; everything after that goes through the ordinary session calls.
  */
 
 const TERMINAL_HOSTS_KEY = ["terminal-hosts"] as const
@@ -28,7 +28,7 @@ export function useTerminalHosts() {
     queryKey: TERMINAL_HOSTS_KEY,
     queryFn: () => terminalsApi.listTerminalHosts(),
     staleTime: 30_000,
-    // An older gateway has no route; the section simply stays hidden.
+    // An older gateway has no route; the menu simply has no hosts.
     retry: false,
   })
 }
@@ -40,9 +40,6 @@ export function useCreateTerminal() {
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.sessions.all }),
   })
 }
-
-const LABEL_CLASS = "text-caption2 font-[var(--weight-medium)] tracking-[0.06em] text-[var(--text-tertiary)]"
-const COUNT_CLASS = "text-caption2 tabular-nums text-[var(--text-quaternary)]"
 
 function HostItem({ host, beside, onPick }: { host: TerminalHostWire; beside?: boolean; onPick: (host: TerminalHostWire) => void }) {
   const Icon = beside ? PanelRightOpen : SquareTerminal
@@ -59,55 +56,15 @@ function HostItem({ host, beside, onPick }: { host: TerminalHostWire; beside?: b
   )
 }
 
-function TerminalHostMenu({
-  hosts,
-  pending,
-  beside,
-  onPick,
-}: {
-  hosts: TerminalHostWire[]
-  pending: boolean
-  beside: boolean
-  onPick: (host: TerminalHostWire, beside: boolean) => void
-}) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label="Open a terminal"
-          title="Open a terminal"
-          disabled={pending}
-          className={cn(
-            "ml-auto flex size-6 items-center justify-center rounded-md text-[var(--text-tertiary)] transition-colors",
-            "hover:bg-[var(--fill-tertiary)] hover:text-[var(--accent)] disabled:opacity-50",
-          )}
-        >
-          <Plus className="size-3.5" />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className={cn(SESSION_MENU_CONTENT_CLASS, "w-64")}>
-        <DropdownMenuLabel className="text-caption2 text-[var(--text-tertiary)]">Open a terminal on</DropdownMenuLabel>
-        {hosts.map((host) => <HostItem key={host.id} host={host} onPick={(h) => onPick(h, false)} />)}
-        {beside ? (
-          <>
-            <DropdownMenuSeparator className={SESSION_MENU_SEPARATOR_CLASS} />
-            <DropdownMenuLabel className="text-caption2 text-[var(--text-tertiary)]">Open beside the current chat</DropdownMenuLabel>
-            {hosts.map((host) => <HostItem key={host.id} host={host} beside onPick={(h) => onPick(h, true)} />)}
-          </>
-        ) : null}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
-}
-
-export function TerminalSectionHeader({
-  count,
+/**
+ * New console: a menu of the hosts, each opening a shell there. The new console opens with `onOpen`, or, from the
+ * menu's second group when `onOpenBeside` is given, beside the current chat.
+ */
+export function NewConsoleMenu({
   hosts,
   onOpen,
   onOpenBeside,
 }: {
-  count: number
   hosts: TerminalHostWire[]
   onOpen: (sessionId: string) => void
   onOpenBeside?: (sessionId: string) => void
@@ -128,15 +85,35 @@ export function TerminalSectionHeader({
     })
   }
   return (
-    <div data-sidebar-terminals>
-      <div className="flex items-center gap-2 px-4 pb-1 pt-3">
-        <span className={LABEL_CLASS}>Terminals</span>
-        {count > 0 ? <span className={COUNT_CLASS}>{count}</span> : null}
-        {hosts.length > 0 ? (
-          <TerminalHostMenu hosts={hosts} pending={createTerminal.isPending} beside={Boolean(onOpenBeside)} onPick={open} />
-        ) : null}
-      </div>
-      {error ? <p role="alert" className="px-4 pb-1 text-caption2 text-[var(--system-red)]">{error}</p> : null}
-    </div>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            disabled={createTerminal.isPending || hosts.length === 0}
+            data-new-console
+            className={cn(
+              "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-footnote font-[var(--weight-medium)]",
+              "bg-[var(--fill-tertiary)] text-[var(--text-primary)] transition-colors hover:bg-[var(--fill-secondary)] disabled:opacity-50",
+            )}
+          >
+            <Plus aria-hidden className="size-3.5" />
+            New console
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className={cn(SESSION_MENU_CONTENT_CLASS, "w-64")}>
+          <DropdownMenuLabel className="text-caption2 text-[var(--text-tertiary)]">Open a console on</DropdownMenuLabel>
+          {hosts.map((host) => <HostItem key={host.id} host={host} onPick={(h) => open(h, false)} />)}
+          {onOpenBeside ? (
+            <>
+              <DropdownMenuSeparator className={SESSION_MENU_SEPARATOR_CLASS} />
+              <DropdownMenuLabel className="text-caption2 text-[var(--text-tertiary)]">Open beside the current chat</DropdownMenuLabel>
+              {hosts.map((host) => <HostItem key={host.id} host={host} beside onPick={(h) => open(h, true)} />)}
+            </>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {error ? <p role="alert" className="basis-full text-caption2 text-[var(--system-red)]">{error}</p> : null}
+    </>
   )
 }
