@@ -88,17 +88,4 @@ describe("a turn that starts before the MCP health probe has passed", () => {
     expect(turn.probes()).toBe(2);
     expect(findBuiltinMcp(turn.launches[0]?.resolvedMcp?.mcpServers)).toBeDefined();
   });
-
-  it("does not run when it is stopped during the wait", async () => {
-    const turn = await turnBeforeTheProbePasses("stub:restart-mcp-stopped");
-    await eventually(() => turn.session()?.status === "running");
-    registry.updateSession(turn.session()!.id, { status: "interrupted", attemptOutcome: "interrupted" });
-    await turn.routed;
-    await eventually(() => attachment.getHundredfoldAttachGate()?.ok === true);
-    // The waiting turn is released by the same verdict; give it the chance to launch.
-    await new Promise((resolve) => setTimeout(resolve, 100));
-
-    expect(turn.launches).toEqual([]);
-    expect(turn.session()?.status).toBe("interrupted");
-  });
 });

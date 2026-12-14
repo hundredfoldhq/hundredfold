@@ -22,16 +22,22 @@ afterAll(() => {
   fs.rmSync(home, { recursive: true, force: true });
 });
 
-/** Arm a gate whose first probe times out, send a turn into the wait, and record what reaches the engine. */
-async function sendIntoTheWait(suffix: string, retryMs: number) {
+/**
+ * Arm a gate whose first probe times out and whose retry answers only when
+ * `passProbe` is called, send a turn into the wait, and record what reaches the
+ * engine. The retry is held by hand, so no case depends on how fast it runs.
+ */
+async function sendIntoTheWait(suffix: string) {
   let probes = 0;
+  let answer: (res: Response) => void = () => {};
+  const held = new Promise<Response>((resolve) => { answer = resolve; });
   await attachment.armHundredfoldAttachGate(undefined, {
     gatewayUrl: "http://127.0.0.1:1",
     home,
-    retryDelayMs: () => retryMs,
+    retryDelayMs: () => 1,
     fetchFn: (async () => {
       if (++probes === 1) throw new Error("This operation was aborted");
-      return { status: 200 } as Response;
+      return held;
     }) as unknown as typeof fetch,
   });
   const prompts: string[] = [];
@@ -49,38 +55,41 @@ async function sendIntoTheWait(suffix: string, retryMs: number) {
   const session = createParent(suffix);
   await send(context, session.id, "delete the old thing");
   await eventually(() => expect(registry.getSession(session.id)?.status).toBe("running"));
-  return { context, session, prompts };
+  const passProbe = async (): Promise<void> => {
+    answer({ status: 200 } as Response);
+    await eventually(() => expect(attachment.getHundredfoldAttachGate()?.ok).toBe(true));
+  };
+  return { context, session, prompts, passProbe };
 }
 
-async function probePassed(): Promise<void> {
-  await eventually(() => expect(attachment.getHundredfoldAttachGate()?.ok).toBe(true));
-  // Long enough for every turn the verdict released to reach the engine.
-  await new Promise((resolve) => setTimeout(resolve, 300));
-}
+/** Long enough for every turn the verdict released to reach the engine. */
+const released = () => new Promise((resolve) => setTimeout(resolve, 300));
 
 describe("a turn waiting for the MCP health probe", () => {
   it("does not run once stopped", async () => {
-    const { context, session, prompts } = await sendIntoTheWait("stop-only", 500);
+    const { context, session, prompts, passProbe } = await sendIntoTheWait("stop-only");
     await request(context, "POST", `/api/sessions/${session.id}/stop`);
-    await probePassed();
+    await passProbe();
+    await released();
     expect(prompts).toEqual([]);
   });
 
   it("does not run once stopped, even when a new message has set the session running again", async () => {
-    const { context, session, prompts } = await sendIntoTheWait("stop-send", 500);
+    const { context, session, prompts, passProbe } = await sendIntoTheWait("stop-send");
     await request(context, "POST", `/api/sessions/${session.id}/stop`);
     await send(context, session.id, "no, do this instead");
-    await probePassed();
+    await passProbe();
+    await eventually(() => expect(prompts).toContain("no, do this instead"), 20_000);
+    await released();
     expect(prompts).toEqual(["no, do this instead"]);
-  });
+  }, 30_000);
 
   it("keeps the session's heartbeat fresh, so the status reconciler leaves it alone", async () => {
-    const { session, prompts } = await sendIntoTheWait("heartbeat", 6_000);
+    const { session, prompts, passProbe } = await sendIntoTheWait("heartbeat");
     const before = registry.getSession(session.id)!.lastActivity;
-    await new Promise((resolve) => setTimeout(resolve, 5_500));
+    await eventually(() => expect(registry.getSession(session.id)!.lastActivity > before).toBe(true), 20_000);
     expect(prompts).toEqual([]);
-    expect(registry.getSession(session.id)!.lastActivity > before).toBe(true);
-    await probePassed();
-    expect(prompts).toEqual(["delete the old thing"]);
-  }, 30_000);
+    await passProbe();
+    await eventually(() => expect(prompts).toEqual(["delete the old thing"]), 20_000);
+  }, 60_000);
 });
