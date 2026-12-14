@@ -6,7 +6,7 @@ import { PaneTabStrip, tabKeyAction, type PaneTabItem, type PaneTabStripProps } 
 
 const TABS: PaneTabItem[] = [
   { id: 'a', title: '#1 - Alpha', employee: 'op' },
-  { id: 'b', title: 'Beta', employee: 'op', preview: true, status: 'running' },
+  { id: 'b', title: 'Beta', employee: 'op', preview: true, state: { activity: 'running', queued: 0, unread: 0 } },
   { id: 'c', title: 'Gamma', employee: 'op' },
 ]
 
@@ -89,16 +89,15 @@ describe('PaneTabStrip', () => {
     expect(within(tab('a')).getByText('#1').className).not.toMatch(/tertiary|quaternary/)
     expect(tab('b').querySelector('[data-pane-tab-title]')?.className).toContain('italic')
     expect(tab('a').querySelector('[data-pane-tab-title]')?.className).not.toContain('italic')
-    expect(tab('b').querySelector('[data-pane-tab-status="running"]')).toBeTruthy()
+    expect(tab('b').querySelector('[data-tab-run-ring]')).toBeTruthy()
   })
 
-  it('marks a tab whose session is paused on a limit with the amber waiting dot, not the running one', () => {
-    const tabs = TABS.map((item) => (item.id === 'c' ? { ...item, status: 'waiting' as const } : item))
+  it('marks a tab whose session is paused on a limit as waiting, with no running ring', () => {
+    const tabs = TABS.map((item) => (item.id === 'c' ? { ...item, state: { activity: 'waiting' as const, queued: 0, unread: 0 } } : item))
     const { tab } = setup({ tabs })
-    const dot = tab('c').querySelector<HTMLElement>('[data-pane-tab-status="waiting"]')
-    expect(dot).toBeTruthy()
-    expect(dot!.style.background).toBe('var(--system-yellow)')
-    expect(tab('c').querySelector('[data-pane-tab-status="running"]')).toBeNull()
+    expect(tab('c').querySelector('[data-tab-state="waiting"]')).toBeTruthy()
+    expect(tab('c').querySelector('[data-tab-run-ring]')).toBeNull()
+    expect(screen.getByRole('tab', { name: 'Gamma, waiting' })).toBe(tab('c'))
   })
 
   it('activates on click, closes on × and middle-click, keeps a preview on double-click', () => {
@@ -216,12 +215,14 @@ describe('PaneTabStrip', () => {
     }
   })
 
-  it('marks the shown tab of the focused strip only', () => {
+  it('marks the shown tab of the focused strip only, in the accent', () => {
     const { container, rerender } = setup({ focused: true })
     expect(container.querySelectorAll('[data-pane-tab-marker]')).toHaveLength(1)
-    expect(container.querySelector('[data-pane-tab-id="a"] [data-pane-tab-marker]')).toBeTruthy()
+    expect(container.querySelector('[data-pane-tab-id="a"][data-pane-tab-marker]')).toBeTruthy()
+    expect(container.querySelector('[data-pane-tab-id="a"] [data-pane-tab-title]')!.className).toContain('text-[var(--accent-soft-foreground)]')
     rerender(<PaneTabStrip groupId="g1" tabs={TABS} activeId="a" focused={false} onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onMoveIn={vi.fn()} />)
     expect(container.querySelectorAll('[data-pane-tab-marker]')).toHaveLength(0)
+    expect(container.querySelector('[data-pane-tab-id="a"] [data-pane-tab-title]')!.className).not.toContain('accent-soft-foreground')
   })
 
   it('names a tab\'s close control apart from the pane\'s own close', () => {
