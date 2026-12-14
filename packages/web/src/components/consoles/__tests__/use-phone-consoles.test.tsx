@@ -2,10 +2,7 @@ import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { CONSOLES_LIST_STATE, useDeleteFromPhoneConsoles, usePhoneConsoles, type PhoneConsolesArgs } from '../use-phone-consoles'
 
-const SESSIONS = [
-  { id: 'chat-1', engine: 'claude', source: 'web' },
-  { id: 'term-1', engine: 'terminal', source: 'terminal' },
-]
+const isConsole = (sessionId: string) => sessionId === 'term-1'
 
 function at(key: string, pathname = '/', search = '', state: unknown = null) {
   return { key, pathname, search, state }
@@ -15,7 +12,7 @@ function setup(overrides: Partial<PhoneConsolesArgs> = {}) {
   const showList = vi.fn()
   const showPane = vi.fn()
   const initialProps: PhoneConsolesArgs = {
-    mobile: true, onList: true, location: at('a'), navigationType: 'PUSH', frontId: null, sessions: SESSIONS, showList, showPane, ...overrides,
+    mobile: true, onList: true, location: at('a'), navigationType: 'PUSH', frontId: null, isConsole, showList, showPane, ...overrides,
   }
   const hook = renderHook((props: PhoneConsolesArgs) => usePhoneConsoles(props), { initialProps })
   return { ...hook, showList, showPane, props: initialProps }
