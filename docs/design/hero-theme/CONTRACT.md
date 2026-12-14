@@ -220,3 +220,27 @@ node build/check.mjs hero-plus     # screenshots + overflow + contrast into shot
 
 Index: `?c=hero-plus&s=<screen>&t=light|dark|both`. On a phone-width window the index turns into a
 list of direct links; every page also works opened on its own.
+
+## 8. Calendar states (spec 013), added after v4.1
+
+Eight more screens draw the calendar states the first 18 do not. They use the same shell, open tab
+set, tab strip and primitives (one dialog, popover, menu, tabs, switch, select), Hero tokens only,
+and meet the same quality bar (`node build/check.mjs hero-plus` covers all 26 screens). Where they
+differ from an earlier item, this section wins. In particular the scheduler banner reads
+**"Scheduler moved N blocks · Review / Undo"** everywhere (runs apply their change set and are
+undone, spec call C17); the earlier "proposes … Accept all" wording no longer applies.
+
+| Screen | Shows |
+|---|---|
+| `cal-risk` | A deadline warning open on a block: state "Will miss", why (work left against free time before the deadline, what took the time), shortfall, five quick fixes (FR-032, FR-033). One day over capacity with "Move lowest-priority work" (FR-035). |
+| `cal-moved` | The banner with Review open: what moved, was added and removed, each with its reason; the run's trigger, cost and what it decided against; Undo run (FR-034, FR-039, FR-057). |
+| `cal-google` | Settings → Calendar with a failing Google sync: last sync time, the fix as the reconnect steps (open Google, paste the address from the browser bar), calendars to read, ignore or turn off, hide titles, rules for events that become Todos (FR-009, FR-060 to FR-069). |
+| `cal-series` | The repeating-series editor in the shared dialog (rule, fixed time, must-do or skippable in one line each, stack limit, pause, end date) over the calendar, with a stacked "Weekly review ×2" and a faded skipped occurrence behind it (FR-040 to FR-048). |
+| `cal-dayoff` | The single-day override menu (Start later today, Stop early, Block 13:00–15:00, No tasks today, Reset) and the busy block editor with repeat and per-event buffers (FR-025, FR-029a). |
+| `board-private` | A private board: lock badge and "Private" in text, the personal board listed apart in the board switcher, the confirm when making a board not private (FR-073, FR-075, FR-076). |
+| `m-cal-sheet` | Phone: the block action sheet: Mark done, Mark 30m done, Move to (day and 5-minute time steps), Re-plan from now (FR-008, FR-036). |
+| `m-cal-risk` | Phone: the deadline warning with its fixes, pushed from the calendar with the tab bar. |
+
+Sample data is `calendarStates` in `build/data-v4.mjs` (invented content only). The screens are
+`concepts/hero-plus/calstates.mjs`; the calendar renderer in `calendar.mjs` takes options so every
+state reuses the same blocks, day heads, deadline strip and tray.

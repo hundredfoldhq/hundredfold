@@ -12,7 +12,8 @@ const ids = fs.readdirSync(site).filter(d => fs.existsSync(path.join(site, d, "m
 const concepts = ids.map(id => ({ ...JSON.parse(fs.readFileSync(path.join(site, id, "meta.json"), "utf8")), id }));
 fs.writeFileSync(path.join(site, "concepts.json"), JSON.stringify(concepts, null, 2));
 
-const SCREEN_LABELS = { chat: "Chat (split)", "chat-solo": "Chat (single)", viewer: "Attachment tab", console: "Consoles", board: "Board", todo: "Todo detail", calendar: "Calendar", palette: "⌘K", org: "Org", utility: "Cron", limits: "Limits", settings: "Settings", "m-chat": "Phone chat", "m-board": "Phone board", "m-todo": "Phone Todo", "m-calendar": "Phone calendar", "m-viewer": "Phone attachment", "m-console": "Phone console" };
+const SCREEN_LABELS = { chat: "Chat (split)", "chat-solo": "Chat (single)", viewer: "Attachment tab", console: "Consoles", board: "Board", todo: "Todo detail", calendar: "Calendar", palette: "⌘K", org: "Org", utility: "Cron", limits: "Limits", settings: "Settings", "m-chat": "Phone chat", "m-board": "Phone board", "m-todo": "Phone Todo", "m-calendar": "Phone calendar", "m-viewer": "Phone attachment", "m-console": "Phone console",
+  "cal-risk": "Calendar: deadline warning", "cal-moved": "Calendar: scheduler moved", "cal-google": "Calendar: Google sync", "cal-series": "Calendar: repeating series", "cal-dayoff": "Calendar: day off and busy", "board-private": "Private board", "m-cal-sheet": "Phone: block actions", "m-cal-risk": "Phone: deadline warning" };
 
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">

@@ -92,8 +92,12 @@ All content is invented sample data.
      - pinned fixed-time Todos, and busy blocks and external meetings;
      - repeating Todos: must-do ones stack ("×2"), skippable ones do not;
      - suggested estimates ("~45m"), time off and non-working weekends.
-   - **The scheduler as a collaborator:** a proposal banner ("Scheduler proposes 3 changes":
-     Review / Accept), per-day capacity, and at-risk flags on the blocks themselves.
+   - **The scheduler as a collaborator:** a banner that says what the last run did ("Scheduler
+     moved 3 blocks": Review / Undo; runs apply their change set and are undone, not accepted),
+     per-day capacity, and at-risk flags on the blocks themselves.
+   - **More calendar states** are drawn in section 8 of `CONTRACT.md` (the `cal-*`,
+     `board-private` and `m-cal-*` screens): deadline warning, what a run moved, Google
+     connection, repeating series, day override, private boards and the phone sheets.
    - **Side lists:** at risk, unscheduled, and repeating.
    - **Settings → Calendar** covers Google Calendar sync, working hours, time zone, default
      estimate and chunk, and the scheduler.
@@ -177,7 +181,7 @@ All content is invented sample data.
 - **Mock-up compromises, not intended behaviour:**
   - chat-solo shows a single pane being split, which is a layout the user chose;
   - the hover card is shown open over Limits;
-  - the calendar proposal summary is truncated;
+  - the scheduler banner's summary line is truncated;
   - the phone key row reads "Ctrl";
   - m-todo keeps an attachment row that repeats its Files tab, because the contract asked for it
     as the link to the phone viewer.
@@ -201,7 +205,7 @@ All content is invented sample data.
 6. **Consoles (S–M).** Their own sidebar, console tabs in the shared strip, read-only with Take
    over.
 7. **Calendar UI (L).** Waits on the calendar spec. Covers the views, deadline strip, blocks,
-   proposal review and side lists.
+   run review (Review / Undo) and side lists.
 8. **Phone (M, alongside each phase).** Tab bar with Calendar, the mixed tab strip, m-todo,
    m-calendar and m-console.
 
