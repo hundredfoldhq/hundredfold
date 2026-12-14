@@ -66,6 +66,8 @@ function CommentBlock({
   busy?: boolean
 }) {
   const tombstoned = comment.deletedAt !== null
+  // The gateway refuses to edit a decision comment, and to delete one while its decision is open; the controls are absent rather than offered and refused.
+  const canDelete = onDelete && comment.decision?.state !== "open"
   // One parsed object per wire object, so the card tells a newer page from its own state. A decision the card cannot read falls back to the comment's text.
   const decision = useMemo(() => parseDecisionWire(comment.decision), [comment.decision])
   const [expanded, setExpanded] = useState(false)
@@ -173,7 +175,7 @@ function CommentBlock({
               Reply
             </button>
           )}
-          {onEdit && (
+          {onEdit && !comment.decision && (
             <button
               type="button"
               data-testid={`activity-edit-start-${comment.id}`}
@@ -188,7 +190,7 @@ function CommentBlock({
               Edit
             </button>
           )}
-          {onDelete && !confirmingDelete && (
+          {canDelete && !confirmingDelete && (
             <button
               ref={deleteRef}
               type="button"
@@ -201,7 +203,7 @@ function CommentBlock({
               Delete
             </button>
           )}
-          {onDelete && confirmingDelete && (
+          {canDelete && confirmingDelete && (
             <div
               role="group"
               aria-label="Confirm deleting this comment"

@@ -121,7 +121,7 @@ describe("who answered", () => {
 })
 
 describe("Todo comment thread", () => {
-  function thread(wire: ReturnType<typeof decision>) {
+  function thread(wire: ReturnType<typeof decision> | null, announce: (message: string) => void = vi.fn()) {
     const item = {
       id: "TSK-12", version: 1, title: "Item", body: null, status: "blocked", department: null,
       assignee: null, priority: 2, rank: null, source: "human", sourceRef: null, rounds: 0, budgetUsd: null,
@@ -133,13 +133,13 @@ describe("Todo comment thread", () => {
       spendUsd: 0,
       events: [],
       comments: {
-        comments: [comment("wic_000000000001", "How should the export roll out?\n1. Every tenant tonight", "2026-12-14T12:04:00.000Z", { decision: wire as never })],
+        comments: [comment("wic_000000000001", "How should the export roll out?\n1. Every tenant tonight", "2026-12-14T12:04:00.000Z", { authorKind: "operator", author: "operator", ...(wire ? { decision: wire as never } : {}) })],
         total: 1,
       },
     } as unknown as WorkItemDetailWire
     render(
       <QueryClientProvider client={client()}>
-        <MemoryRouter><CommentsSection detail={detail} byName={new Map()} mobile={false} announce={vi.fn()} /></MemoryRouter>
+        <MemoryRouter><CommentsSection detail={detail} byName={new Map()} mobile={false} announce={announce} /></MemoryRouter>
       </QueryClientProvider>,
     )
   }
@@ -160,6 +160,36 @@ describe("Todo comment thread", () => {
     expect(screen.getByTestId("decision-reason").textContent).toBe("Only the operator and owners of this board can answer")
     expect(screen.queryByRole("button", { name: /Choose option/ })).toBeNull()
     expect(screen.queryByTestId("decision-send")).toBeNull()
+  })
+
+  const todoTarget = { kind: "todo" as const, workItemId: "TSK-12", commentId: "wic_000000000001" }
+
+  it("offers Edit and Delete on an ordinary operator comment, so the checks below mean something", () => {
+    thread(null)
+    expect(screen.getByTestId("activity-edit-start-wic_000000000001")).toBeTruthy()
+    expect(screen.getByTestId("activity-delete-wic_000000000001")).toBeTruthy()
+  })
+
+  it("offers neither Edit nor Delete on a comment whose decision is open, and keeps Reply", () => {
+    thread(decision({ target: todoTarget }))
+    expect(screen.queryByTestId("activity-edit-start-wic_000000000001")).toBeNull()
+    expect(screen.queryByTestId("activity-delete-wic_000000000001")).toBeNull()
+    expect(screen.getByTestId("activity-reply-wic_000000000001")).toBeTruthy()
+  })
+
+  it("offers Delete but never Edit once the decision is resolved", () => {
+    thread(answered({ target: todoTarget }))
+    expect(screen.queryByTestId("activity-edit-start-wic_000000000001")).toBeNull()
+    expect(screen.getByTestId("activity-delete-wic_000000000001")).toBeTruthy()
+  })
+
+  it("says why in words when a stale page's Delete is refused because the decision is still open", async () => {
+    const announce = vi.fn()
+    authFetch.mockImplementation(async () => jsonResponse({ error: "Withdraw or answer the decision first", code: "decision_open" }, 409))
+    thread(answered({ target: todoTarget }), announce)
+    fireEvent.click(screen.getByTestId("activity-delete-wic_000000000001"))
+    fireEvent.click(screen.getByTestId("activity-delete-yes-wic_000000000001"))
+    await waitFor(() => expect(announce).toHaveBeenCalledWith("This comment holds an open decision. Answer or withdraw the decision first."))
   })
 
   it("keeps the comment's text when the card cannot read the decision", () => {
