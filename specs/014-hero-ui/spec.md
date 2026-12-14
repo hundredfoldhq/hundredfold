@@ -271,6 +271,7 @@ its key row, the in-app file view, touch targets of at least 44px.
 | Employee consoles that are read-only with Take over | The product has no employee-owned console: a console is an operator-opened shell. Nothing to take over. |
 | Scheduler proposals ("Scheduler proposes 3 changes"), at-risk flags, capacity | Spec 013. |
 | Send-later strip, Schedule split, Dispatch later, board clock chip, *if* their branch is not on `main` when U3/U4 make their final pass | They are being built on `feat/scheduled-dispatch-send-later`. They are restyled here only once on `main`; otherwise a separate retrofit owns them (A4, plan D16). |
+| Old → new values for every field change in Activity | The gateway records old and new values for status and sprint only; other edits record which fields changed. Those lines name the fields ("changed the priority and due date"). Recording values is a gateway change for a follow-up. |
 | The tool list in the inspector | The gateway decides which MCP servers attach (`Employee.mcp`, `hundredfoldMcp`, `toolset`) but not the tools they expose, and engines add their own built-ins. The inspector shows skills and the attached MCP servers instead. |
 
 ### Key Entities
