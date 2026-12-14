@@ -149,7 +149,7 @@ scroll inside themselves; the first viewport looks finished. Desktop rail uses `
 
 Every link is a relative `href(screen)` so it works at `http://<host>:8828/<id>/<screen>.html`.
 - Desktop: rail items; chat-list rows → chat; the Todo link chip PLT-214 → todo; board card PLT-214
-  → todo; an attachment chip → viewer; the Consoles rail item → console; Calendar → calendar.
+  → todo; an attachment chip → viewer; the Consoles rail item → console; the Calendar rail item → cal-side (its View all → calendar).
 - Phone: tab bar Chat → m-chat, Todos → m-board, Calendar → m-calendar, More → m-console (stands in
   for the More sheet); m-board card PLT-214 → m-todo; the Todo chip in m-chat → m-todo; ‹ in m-todo
   → m-board; the attachment row in m-todo → m-viewer; ‹ in m-viewer → m-todo; ‹ in m-console →
@@ -280,7 +280,8 @@ banner (C17), grid, deadline rows and block popover stay. The At risk / Unschedu
 from the tab; they live in the sidebar.
 
 **C. Phone.** No sidebar. `m-calendar` is the same daily home: the day view, then At risk / Unscheduled /
-Repeating, then View all (opens the week view). The bottom tab bar is unchanged (C18). `m-cal-home` draws the home scrolled to the lists
+Repeating, then View all (opens the week view). Phone has no drag: Unscheduled shows a Place button that opens
+the move sheet (the board's phone rule), and its hint reads "Tap Place to pick a time". The bottom tab bar is unchanged (C18). `m-cal-home` draws the home scrolled to the lists
 (the first viewport of `m-calendar` is the day view); `m-cal-sheet` opens over
 the home with the picked block behind the scrim; `m-cal-risk` carries an "At risk · 1 of 2" row back to the list.
 

@@ -167,7 +167,13 @@ Lines verified against `origin/main` at `5ae42c4f8` (after the Hero UI merge). `
 | `W/components/shell/page-routes.tsx:39` | `PAGE_ROUTE_ELEMENTS`, read at `W/main.tsx:104` | entry added |
 | `G/gateway/api.ts:1440` | `GET /api/features`: `notesEnabled`, `staleChat` from config | gains `calendarEnabled` (contracts/calendar-api.md, "Feature flag") |
 | `W/hooks/use-features.ts:6` | `Features`; error fallback `notesEnabled: false` (:24) | gains `calendarEnabled`, false in the fallback |
-| `W/lib/nav.ts:56` | `BASE_NAV_ITEMS`; phone tab bar (`primaryHrefs` :95) | Calendar in the rail when `calendar.enabled` is true; on phones it then takes the tab bar slot Notes has and Notes moves to More (Hero handover; spec 014 A6) |
+| `W/lib/nav.ts:56` | `BASE_NAV_ITEMS`; `navigationFor` :82; phone tab bar (`primaryHrefs` :95, `mobileItems` :96 drawn from the items) | a `/calendar` item when `calendar.enabled` is true, for the phone bar (it takes the slot Notes has and Notes moves to More; Hero handover, spec 014 A6) and the More sheet; the desktop rail does not draw it as a link (next row) |
+| `W/components/pill-nav.tsx:191` | `ConsolesRailRow`: a section's rail item is a button calling `shell.pick`, or outside the workspace a link to `/` with `state={{ section }}`; drawn after Chat at :331; the `NavItem` rows at :308 are links to pages | **pattern followed**: `CalendarRailRow` after Consoles, shown when `calendarEnabled`; the `/calendar` item is skipped in the rail's link rows |
+| `W/components/pill-nav.tsx:184` | `useSidebarToggle`: the rail's top toggle folds the chat list or the consoles list | folds the Calendar sidebar in the Calendar section |
+| `W/routes/chat/use-workspace-section.ts:19` | `useWorkspaceSection`: initial section and `pick`; `toggleWorkspaceSidebar` :46 folds the chat list for any section that is not Consoles | gains the Calendar section and its own fold, like Consoles |
+| `W/components/shell/tabs/registry.ts:185` | `todosKind`: `matchPath` for its addresses, `singleton`, `title`, `icon` | **pattern followed** for `calendarKind`: `/calendar` opens or focuses the one calendar tab |
+| `W/lib/todos-tab-entry.ts:17` | `TODOS_TAB_HREF`, the `?open=` intent for the Todos tab | **pattern followed** for the calendar tab's open intent (View all, "open in calendar") |
+| `W/routes/chat/layout/pane-kind-tab-label.tsx:63` | `kindIcon` | the `calendar` kind's icon |
 | `W/routes/chat/layout/tab-kind.ts:31` | `PaneTabKind`; `app` tabs collapse to an icon when inactive (`W/routes/chat/layout/pane-kind-tab-label.tsx:30`) | gains `calendar`, a doc tab kind like `todos`, so the calendar is an ordinary titled tab (call C19) |
 | `W/routes/chat/layout/core-tab-ids.ts:11` | `TODOS_TAB_ID`, `TODOS_TAB_TITLE` :14, `isTodosTabId` :20: the Todos board as a singleton doc tab | **pattern followed** for `CALENDAR_TAB_ID` |
 | `W/components/shell/tabs/app-tabs.ts:10` | `AppPageId`; `APP_PAGES` :79 | unchanged: the calendar is not an app page |
@@ -427,7 +433,9 @@ tab), `m-calendar.html` and `m-cal-home.html` (the phone daily home), `settings.
   Notes has, and Notes, when on, moves to the More sheet (Hero handover; spec 014 A6 ties
   this to spec 013). A viewer whose own calendar is off sees the calendar tab's turn-on
   state. The calendar is not a third view in the Board/List switch. The phone view is
-  the day view with the day switcher; block actions use the shared sheet and menu.
+  the daily home: the day view with the day switcher, then the at-risk, unscheduled and
+  repeating lists, then View all opening the week; block actions and placing an unscheduled
+  Todo use the shared sheet and menu, never drag.
 - **Shared primitives only.** One dialog (`W/components/ui/dialog.tsx`), the shared popover,
   menu, tabs, switch and select. Block detail is a popover or the side panel as drawn; no
   calendar-only dialog or menu component.
