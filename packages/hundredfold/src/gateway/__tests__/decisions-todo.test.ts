@@ -18,6 +18,28 @@ const askOn = (todoId: string, sessionId: string, body: Record<string, unknown> 
 const statusOf = (todoId: string) => h.store.getWorkItem(todoId)!.status;
 const operatorMove = (todoId: string, status: string) => h.call("PUT", `/api/work-items/${todoId}/status`, { status });
 
+describe("asking again and again on one Todo", () => {
+  it("is the ordinary block-loop breaker: the third needs_input block is recorded as an escalation and the Todo still waits on the decision", async () => {
+    const { item, session } = h.executingTodo();
+    for (let round = 0; round < 2; round++) {
+      const id = (await askOn(item.id, session.id)).body.decision.id;
+      expect((await h.answer(id, { option: 1, surface: "needs-you" })).status).toBe(200);
+      expect(statusOf(item.id)).toBe("executing");
+    }
+    const third = await askOn(item.id, session.id);
+    expect(third.status).toBe(201);
+    expect(statusOf(item.id)).toBe("blocked");
+    const events = h.store.listWorkItemEvents(item.id).filter((e) => e.toStatus === "blocked");
+    expect(events.map((e) => e.kind)).toEqual(["status_change", "status_change", "escalated"]);
+    expect(events.at(-1)!.detail).toMatchObject({ reason: "block_loop_detected", blockKind: "needs_input", blockerCommentId: third.body.decision.target.commentId });
+    // The decision is still the thing the Todo waits on, and still answerable.
+    const detail = (await h.call("GET", `/api/work-items/${item.id}`, {})).body;
+    expect(detail.openDecision).toMatchObject({ id: third.body.decision.id, state: "open" });
+    expect((await h.answer(third.body.decision.id, { option: 2, surface: "needs-you" })).status).toBe(200);
+    expect(statusOf(item.id)).toBe("executing");
+  });
+});
+
 describe("asking a decision on a Todo", () => {
   it("blocks the Todo on the decision's comment, in one step, as an ordinary needs_input stop", async () => {
     const { item, session } = h.executingTodo();
