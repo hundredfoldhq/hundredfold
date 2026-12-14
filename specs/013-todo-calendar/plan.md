@@ -256,7 +256,7 @@ the size of the feature, not an abstraction.
 
 All new state lives in side tables registered in `REQUIRED_TABLE_SQL` and appended to
 `V2_ADDITIVE_TABLES`, each with a frozen-shape test and a row-soundness check. Owners are
-person slots: `@operator` (an operator with no user account) or `user:<id>`. Times are UTC
+person slots: `@operator` (the operator's calendar, call C27) or `user:<id>`. Times are UTC
 instants; zones are IANA names; dates without a time are kept with a `date_only` flag in
 `todo_time_precision`, so a deadline with no time means "the whole day in the owner's zone".
 
@@ -489,6 +489,9 @@ recommendations. research.md gives the reasoning for each.
 | C23 | (Re-analysis.) Reading another owner's calendar redacts as the contract says: a block whose Todo the viewer cannot read carries no `title` or `todoId`; an external event carries `title` only for its owner and granted employees. This was in the contract with no task; it is now T039a. |
 | C24 | (Re-analysis.) Risk R-e's backup option was named but had no task; it is now T080a: the backup settings gain an option to leave `secrets/calendar/` out of the archive (`G/backup/archive.ts:9`), off by default so restores keep working as today, and the docs say what is lost (Google must be reconnected after a restore). |
 | C25 | (Task-list review.) "Add to calendar" in the Todo rail's Schedule group (`todo.html`) turns auto-scheduling on for the Todo, with the default estimate marked `default` when it has none, so the next repair places it; it never places a block itself. D2 builds it that way, on A's `/schedule` route. Switching it to "Open in calendar" once the Todo has a block, which opens or focuses the calendar tab on its first block, is D3's (T046a), because blocks are C2's and `/schedule` carries none. |
+| C26 | (Foundations review.) A Todo's human assignee may always set its calendar back to their own slot, or clear the stored choice, whatever calendar it is on. Otherwise as before: a move needs permission for the calendar it goes to and the one it leaves. |
+| C27 | (Foundations review.) For a signed-in instance owner a calendar request with no `owner` is about `@operator`, where every `@operator` Todo is placed; they can still name their own `user:<id>`, and members are unchanged. A time they type is still read in their own zone (FR-011). |
+| C28 | (Foundations review.) The Todo payloads carry `dueDateOnly` and `startDateOnly`, read-only, whether or not the calendar is on, so the date-or-time picker (C20) can tell a whole day from a time. A list reads them in one query. |
 
 ## Phases
 

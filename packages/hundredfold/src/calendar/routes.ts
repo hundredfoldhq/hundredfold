@@ -174,6 +174,7 @@ async function patchSchedule(r: CalendarRequest): Promise<void> {
     zone: (owner) => entryTimeZone(db, r.deps.getConfig(), caller, owner),
     // The operator can put a Todo on anyone's calendar, as they can already name its person.
     mayChooseOwner: (owner) => (caller.kind === "person" && caller.operator) || resolveCalendarOwner(caller, owner).ok,
+    self: caller.kind === "person" ? caller.slot : undefined,
   });
   if (!written.ok) return answerRefusal(r.res, written);
   if (written.updatedFields.length > 0) r.deps.announce(written.item);

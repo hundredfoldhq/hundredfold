@@ -1,11 +1,12 @@
 # Contract: calendar HTTP API
 
 All routes are under `/api/calendar` unless stated. `owner` defaults to the caller's own
-person slot, or for a session, its requester; a session with no requester must name it.
+person slot (for an instance owner, signed in or not, `@operator`: call C27), or for a
+session, its requester; a session with no requester must name it.
 Every `/api/work-items/:id/*` route answers `404` to a caller that may not read the Todo. JSON in and out. Every route resolves the
 caller (operator, user, identified session) with the existing resolvers and applies, in
 order: the instance switch (`calendar.enabled`, else `404 calendar_disabled`); the owner
-check (`owner` defaults to the caller's own person slot; another owner needs the rules of
+check (`owner` defaults as above; another owner needs the rules of
 spec A4, else `403 calendar_owner_forbidden`); the privacy filter (FR-073); and, for writes,
 the private-mark gate (FR-078). Writes record a `calendar_changes` row and return the new
 `version` of what they changed. Errors use the gateway's `{ error, code }` shape.
@@ -56,8 +57,16 @@ Rules: `estimateKind` may be set to `confirmed` only with `estimateMin` or alone
 (over-runs happen) but remaining is floored at 0. `409 todo_version_conflict` on a stale
 version. Members need the collaborator role on the Todo's board (research R11).
 
+Changing `owner` needs permission for the calendar the Todo moves to and, when one is stored,
+the one it leaves, else `403 calendar_owner_forbidden`. The Todo's human assignee may always
+set it to their own slot or to null, whatever calendar it is on (call C26).
+
 The existing `PATCH /api/work-items/:id` keeps `dueAt` and `startAt`, and gains
 `dueDateOnly` and `startDateOnly` booleans (default: true when the value has no time part).
+
+Every payload that carries a Todo row (lists, detail, trees, write responses, the member
+routes and `company:changed` values) has `dueDateOnly` and `startDateOnly` beside `dueAt` and
+`startAt`, whether or not `calendar.enabled` is on (call C28). They are read-only there.
 
 ## Calendar edits
 

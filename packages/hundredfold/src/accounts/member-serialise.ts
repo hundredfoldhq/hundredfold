@@ -15,6 +15,7 @@ import { getSession } from "../sessions/registry.js";
 import { listWorkItemEvents, type WorkItem, type WorkItemEvent, type queryWorkItems } from "../work-items/store.js";
 import { readStopCause } from "../work-items/stop-cause.js";
 import { initDb } from "../shared/db.js";
+import { readDateOnlyOf, withDateOnly } from "../calendar/precision.js";
 import { TODO_ID_PATTERN } from "../work-items/id.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { boardOfTodo, creatorAccess, isClosedStatus } from "./member-access.js";
@@ -169,7 +170,7 @@ export function memberHuman(person: string | null, viewer: Viewer): string | nul
 }
 
 /** A Todo as a member reads it: the operator's row without the session-bearing `sourceRef`, budget, session creator or another board's name. */
-export function memberWorkItem(item: WorkItem, viewer: Viewer): WorkItem {
+export function memberWorkItem<T extends WorkItem>(item: T, viewer: Viewer): T {
   return {
     ...item, sourceRef: null, budgetUsd: null, createdBy: memberWho(item.createdBy, viewer), department: memberDepartment(item.department, viewer),
     humanAssignee: memberHuman(item.humanAssignee, viewer),
@@ -226,6 +227,7 @@ export function memberPagePayload(page: ReturnType<typeof queryWorkItems>, viewe
     // One query for the page, as the operator's list reads it, rather than one per row (the lane itself is not shown to members).
     recovery: recoveryByItem(ids),
     waitingOn: dependencyWaitsFor(page.workItems.filter((item) => item.status === "blocked").map((item) => item.id)),
+    dateOnly: readDateOnlyOf(initDb(), ids),
   };
   const workItems = page.workItems.map((item) => memberCompact(item, extras, viewer));
   // As the operator's list does: the names of the people the rows name, so a reader can say who they are.
@@ -410,7 +412,7 @@ function memberBlockReason(item: WorkItem, viewer: Viewer): TodoBlockReason | nu
 export function memberDetailPayload(viewer: Viewer, item: WorkItem): Record<string, unknown> {
   const events = memberEvents(listWorkItemEvents(item.id), item.createdBy, viewer);
   const comments = memberCommentPage(commentsTail(item.id), viewer);
-  const workItem = memberWorkItem(item, viewer);
+  const workItem = memberWorkItem(withDateOnly(initDb(), item), viewer);
   const members = membersNamed([workItem.createdBy, workItem.humanAssignee, ...events.map((event) => event.actor), ...comments.comments.map((comment) => comment.author)]);
   const stop = item.status === "blocked" ? readStopCause(initDb(), item.id) ?? {} : {};
   return {

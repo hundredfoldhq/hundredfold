@@ -2,6 +2,8 @@ import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { boardOfTodo } from "../work-items/board-of.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { memberWorkItem, type Viewer } from "./member-serialise.js";
+import { withDateOnly } from "../calendar/precision.js";
+import { initDb } from "../shared/db.js";
 
 /**
  * What a board member's socket is told about a gateway event, or nothing.
@@ -80,7 +82,7 @@ function changeFrame(change: TodoChange, item: WorkItem, viewer: Viewer): Member
     event: "company:changed",
     payload: {
       entity: "todo", action: change.action, id: change.id, version: item.version,
-      ...(change.hadValue ? { value: memberWorkItem(item, viewer) } : {}),
+      ...(change.hadValue ? { value: memberWorkItem(withDateOnly(initDb(), item), viewer) } : {}),
     },
   };
 }
