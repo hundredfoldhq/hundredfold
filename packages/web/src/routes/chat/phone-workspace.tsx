@@ -80,7 +80,6 @@ export interface PhoneWorkspaceArgs {
   showPane: () => void
   sessions: ReadonlyArray<TabSession> | undefined
   subscribe: (listener: GatewayEventListener) => () => void
-  connectionSeq: number
   onCloseAll?: () => void
 }
 
@@ -91,7 +90,7 @@ export interface PhoneWorkspaceArgs {
  * visit at phone width.
  */
 export function usePhoneWorkspace(args: PhoneWorkspaceArgs) {
-  const { mobile, workingSet, onList, sessions, subscribe, connectionSeq, onCloseAll } = args
+  const { mobile, workingSet, onList, sessions, subscribe, onCloseAll } = args
   const { layout } = workingSet.split
   useAdoptLegacyPhoneTabs(workingSet)
   const front = focusedTab(layout)
@@ -112,7 +111,7 @@ export function usePhoneWorkspace(args: PhoneWorkspaceArgs) {
   const dropChat = useCallback((sessionId: string) => latest.current.workingSet.remove(sessionId), [])
 
   const strip = usePhoneStrip({
-    enabled: mobile, layout, frontId, sessions, subscribe, connectionSeq,
+    enabled: mobile, layout, frontId, sessions, subscribe,
     onSelect: select, onClose: close, onCloseAll, dropChat,
   })
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { overflowForViewport } from './grid-layout'
-import { mobileWorkingSetIds } from './mobile-working-set-activity'
+import { mobileWorkingSetIds } from './mobile-working-set-slots'
 import { useChatTouchOrder, type ChatTouchOrder } from './use-chat-touch-order'
 import { capWindowWidth, useSavedSidebarWidth } from './sidebar-width-store'
 import { useChatViewport } from './use-chat-viewport'

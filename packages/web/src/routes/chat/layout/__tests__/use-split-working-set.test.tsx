@@ -172,11 +172,55 @@ describe('a gateway file opened as a tab', () => {
     expect(groupOfSession(reloaded.result.current.split.layout, viewTabId(picture))).not.toBeNull()
   })
 
+  it('records the Todo it was opened from when a Todo tab is in front, so the strip can group it with the Todo (plan D14)', () => {
+    const { result } = renderHook(() => useSplitWorkingSet('a', sessions))
+    act(() => { result.current.openTodo('a', 'PLT-214') })
+    act(() => { result.current.openView(null, picture) })
+    expect(result.current.split.layout.tabState[viewTabId(picture)]).toEqual({ openedFrom: 'PLT-214' })
+  })
+
+  it('records no Todo for a file opened from a chat, or from a Todo tab that is not in front', () => {
+    const { result } = renderHook(() => useSplitWorkingSet('a', sessions))
+    act(() => { result.current.openView('a', picture) })
+    expect(result.current.split.layout.tabState[viewTabId(picture)]).toBeUndefined()
+    const other = { url: '/api/files/shot-2', name: 'other.png' }
+    act(() => { result.current.openTodo('a', 'PLT-214') })
+    act(() => { result.current.split.show('a') })
+    act(() => { result.current.openView(null, other) })
+    expect(result.current.split.layout.tabState[viewTabId(other)]).toBeUndefined()
+  })
+
+  it('keeps the Todo a file was first opened from when it is opened again from another', () => {
+    const { result } = renderHook(() => useSplitWorkingSet('a', sessions))
+    act(() => { result.current.openTodo('a', 'PLT-214') })
+    act(() => { result.current.openView(null, picture) })
+    act(() => { result.current.openTodo('a', 'SUP-79') })
+    act(() => { result.current.openView(null, picture) })
+    expect(result.current.split.layout.tabState[viewTabId(picture)]).toEqual({ openedFrom: 'PLT-214' })
+  })
+
   it('is not opened when there is no chat on screen to open it beside: the caller falls back to the viewer page', () => {
     const { result } = renderHook(() => useSplitWorkingSet(null, []))
     let opened = true
     act(() => { opened = result.current.openView(null, picture) })
     expect(opened).toBe(false)
     expect(groupsOf(result.current.split.layout)).toEqual([])
+  })
+})
+
+describe('the layout menu\'s snap', () => {
+  it('splits the focused pane from the layout as shown (the URL\'s chat in front moves right), and keeps it after a reload', () => {
+    const sessions = [{ id: 'a' }, { id: 'b' }]
+    const first = renderHook(() => useSplitWorkingSet('a', sessions))
+    const groupId = groupOfSession(first.result.current.split.layout, 'a')!.id
+    act(() => first.result.current.split.place(groupId, 'b', 1))
+    act(() => first.result.current.split.snap(groupId, 'split-right', 1))
+    const layout = first.result.current.split.layout
+    expect(groupsOf(layout).map((group) => group.tabs)).toEqual([['b'], ['a']])
+    expect(layout.root).toMatchObject({ type: 'split', direction: 'row' })
+    expect(layout.focusedGroupId).toBe(groupOfSession(layout, 'a')!.id)
+    first.unmount()
+    const reloaded = renderHook(() => useSplitWorkingSet('a', sessions))
+    expect(groupsOf(reloaded.result.current.split.layout).map((group) => group.tabs)).toEqual([['b'], ['a']])
   })
 })

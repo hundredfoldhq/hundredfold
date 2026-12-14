@@ -175,12 +175,16 @@ Every unit:
 - [ ] T502 Todo groups (plan D14): members kept adjacent in their strip, a tinted group headed by
   the Todo tab.
 - [ ] T503 Chat tabs show a running ring and an unread count, distinct from failed and queued (with
-  text or an icon too).
+  text or an icon too). The gateway keeps no unread count (the sidebar has only a read flag), so the
+  count is kept per browser: replies and notices that arrive on the existing event stream while the
+  tab is open but not in front, cleared when it comes to the front.
 - [ ] T504 A hover preview card on tabs (`popover` hover mode).
 - [ ] T505 Layout menu: split right, split down, or 2×2 for the focused group, honouring the 360px
   minimum. Drag-to-split, pin and preview stay as they are for every kind.
 - [ ] T506 Strip states drawn as in the mock-ups: pinned, preview (italic), running, unread,
-  failed, close ×, and the focused strip.
+  failed, close ×, and the focused strip. One deliberate departure: pinned tabs keep their full
+  width with the mock-ups' pin mark, not the compact glyph-only tab, because compact pinned tabs
+  were already tried and reversed for truncating their titles.
 
 ## U6: Consoles (wave 2, after U2)
 

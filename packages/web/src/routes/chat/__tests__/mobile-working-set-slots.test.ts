@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import {
-  clearMobileWorkingSetMoved,
-  lastMessagePreview,
-  mobileWorkingSetIds,
-  reduceMobileWorkingSetActivity,
-  type MobileWorkingSetActivity,
-} from '../mobile-working-set-activity'
+import { mobileWorkingSetIds } from '../mobile-working-set-slots'
 
-describe('mobile working-set activity', () => {
+describe('mobile working-set slots', () => {
   it('fills four fixed slots without changing existing presentation order', () => {
     const sessions = [
       { id: 'd' },
@@ -95,60 +89,5 @@ describe('mobile working-set activity', () => {
     expect(ids.length).toBeLessThanOrEqual(4)
     expect(new Set(ids).size).toBe(ids.length)
     expect(ids.every((id) => availableIds.has(id))).toBe(true)
-  })
-
-  it('cross-fades once per message while appending streamed chunks without duplication', () => {
-    const initial: Record<string, MobileWorkingSetActivity> = {}
-    const first = reduceMobileWorkingSetActivity(initial, ['a', 'b'], 'a', {
-      event: 'session:delta',
-      payload: { sessionId: 'b', type: 'text', content: 'work' },
-    })
-    const second = reduceMobileWorkingSetActivity(first, ['a', 'b'], 'a', {
-      event: 'session:delta',
-      payload: { sessionId: 'b', type: 'text', content: 'ing' },
-    })
-    const snapshot = reduceMobileWorkingSetActivity(second, ['a', 'b'], 'a', {
-      event: 'session:delta',
-      payload: { sessionId: 'b', type: 'text_snapshot', content: 'working safely' },
-    })
-
-    expect(first.b).toMatchObject({ preview: 'Work', revision: 1, moved: true, receivingText: true })
-    expect(second.b).toMatchObject({ preview: 'Working', revision: 1, moved: true, receivingText: true })
-    expect(snapshot.b).toMatchObject({ preview: 'Working safely', revision: 1, moved: true })
-  })
-
-  it('starts a new revision for complete messages, ignores outsiders, and clears moved on focus', () => {
-    const initial: Record<string, MobileWorkingSetActivity> = {}
-    const ignored = reduceMobileWorkingSetActivity(initial, ['a', 'b'], 'a', {
-      event: 'session:delta',
-      payload: { sessionId: 'outside', type: 'text', content: 'nope' },
-    })
-    const notified = reduceMobileWorkingSetActivity(ignored, ['a', 'b'], 'a', {
-      event: 'session:notification',
-      payload: { sessionId: 'b', content: 'background finished' },
-    })
-
-    expect(ignored).toBe(initial)
-    expect(notified.b).toMatchObject({ preview: 'Background finished', revision: 1, moved: true, receivingText: false })
-    expect(clearMobileWorkingSetMoved(notified, 'b').b.moved).toBe(false)
-  })
-
-  it('previews a notification from the field the gateway actually sends', () => {
-    const initial: Record<string, MobileWorkingSetActivity> = {}
-    const notified = reduceMobileWorkingSetActivity(initial, ['a', 'b'], 'a', {
-      event: 'session:notification',
-      payload: { sessionId: 'b', message: '🗜️ Context compacted.' },
-    })
-    expect(notified.b?.preview).toContain('Context compacted')
-  })
-
-  it('previews what was said, never the reasoning behind it', () => {
-    const rows = [
-      { role: 'assistant', content: 'The deploy finished.' },
-      { role: 'thinking', content: 'Now to word the summary.' },
-      { role: 'thinking', content: 'Keep it short.' },
-    ]
-    expect(lastMessagePreview({ messages: rows })).toBe('The deploy finished.')
-    expect(lastMessagePreview({ messages: [{ role: 'thinking', content: 'Only thoughts.' }] })).toBe('')
   })
 })
