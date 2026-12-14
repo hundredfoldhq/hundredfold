@@ -66,6 +66,7 @@ describe("warnings", () => {
     expect(sent[0]).toContain("Quick fixes: move the deadline to");
     repair.run("@operator");
     repair.sweep();
+    await settle();
     expect(sent).toHaveLength(1);
     expect(state(id)).toMatchObject({ toldState: "will_miss" });
 
@@ -85,9 +86,23 @@ describe("warnings", () => {
     expect(state(id)).toMatchObject({ toldState: null });
     setDelivered(true);
     repair.sweep();
+    await settle();
     repair.sweep();
+    await settle();
     expect(sent).toHaveLength(2);
     expect(state(id)).toMatchObject({ toldState: "will_miss" });
+  });
+
+  it("puts several newly at risk into one message, with fixes for the first few", async () => {
+    // Made with the calendar off, so all five are new to the first placement.
+    await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: false }), 200);
+    for (let number = 1; number <= 5; number += 1) await tooMuch(`piece ${number}`);
+    await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: true }), 200);
+    await settle();
+    expect(sent).toHaveLength(1);
+    for (let number = 1; number <= 5; number += 1) expect(sent[0]).toContain(`piece ${number}`);
+    expect(sent[0]!.match(/Quick fixes:/g)!.length).toBe(3);
+    expect(db.prepare("SELECT COUNT(*) FROM calendar_deadline_states WHERE told_state IS NULL").pluck().get()).toBe(0);
   });
 
   it("puts the Todo in the operator's attention queue while it is at risk", async () => {

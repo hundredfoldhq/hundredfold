@@ -1,4 +1,3 @@
-import type { Database as DatabaseType } from "better-sqlite3";
 import { notifyOperatorChannel } from "../sessions/operator-notification.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
@@ -38,6 +37,7 @@ const message = (error: unknown): string => (error instanceof Error ? error.mess
 export class CalendarRepair {
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private readonly sending = new Set<string>();
+  private readonly warnings = new Map<string, NodeJS.Immediate>();
   private readonly unsubscribe: Array<() => void>;
   private sweeping: NodeJS.Timeout | undefined;
 
@@ -87,14 +87,29 @@ export class CalendarRepair {
     const config = this.options.config();
     const now = this.options.now?.() ?? Date.now();
     const applied = repairCalendar(db, owner, { config, now, mode });
-    if (applied) this.warn(db, owner, config, now);
+    if (applied) this.warnSoon(owner);
     // A calendar turned off raises no attention.
     else db.prepare("DELETE FROM calendar_deadline_states WHERE owner = ?").run(owner);
     return applied;
   }
 
-  private warn(db: DatabaseType, owner: string, config: CalendarConfigSource, now: number): void {
-    sendDeadlineWarnings({ db, config, now, notify: this.options.notify ?? notifyOperatorChannel, sending: this.sending }, owner);
+  /** Warnings place many copies of the calendar to find fixes, so whoever asked for the repair is answered first. */
+  private warnSoon(owner: string): void {
+    if (this.warnings.has(owner)) return;
+    this.warnings.set(owner, setImmediate(() => {
+      this.warnings.delete(owner);
+      try {
+        this.warn(owner);
+      } catch (error) {
+        logger.warn(`[calendar] could not send the deadline warnings for ${owner}: ${message(error)}`);
+      }
+    }));
+  }
+
+  private warn(owner: string): void {
+    const notify = this.options.notify ?? notifyOperatorChannel;
+    const context = { db: initDb(), config: this.options.config(), now: this.options.now?.() ?? Date.now(), notify, sending: this.sending };
+    sendDeadlineWarnings(context, owner);
   }
 
   /** Run a waiting repair now, so what is about to be read is up to date. */
@@ -131,6 +146,7 @@ export class CalendarRepair {
   stop(): void {
     clearInterval(this.sweeping);
     for (const owner of [...this.timers.keys()]) this.cancel(owner);
+    for (const warning of this.warnings.values()) clearImmediate(warning);
     for (const stop of this.unsubscribe) stop();
   }
 }

@@ -41,7 +41,7 @@ const RANK: Record<DeadlineState, number> = { on_track: 0, at_risk: 1, will_miss
 const HIGHEST_PRIORITY = 3;
 /** How far out a later deadline is looked for, and how many blocks are tried. */
 const MAX_LATER_DAYS = 60;
-const MAX_BLOCKS_TRIED = 8;
+const MAX_BLOCKS_TRIED = 5;
 
 interface Search extends FixInput {
   todo: PlacerTodo;

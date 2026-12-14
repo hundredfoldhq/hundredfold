@@ -77,8 +77,8 @@ export const blocksOf = async (todoId: string): Promise<Block[]> =>
 export const spans = (blocks: readonly { start: string; end: string }[]): string[] =>
   blocks.map((block) => `${block.start.slice(8, 10)} ${block.start.slice(11, 16)}-${block.end.slice(11, 16)}`);
 
-/** Wait out the repair service's debounce without reading, as a change with nobody looking would be. */
-export const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 60));
+/** Wait out the repair service's debounce without reading, and the warnings it sends once it has answered. */
+export const settle = (): Promise<void> => new Promise((resolve) => setTimeout(() => setImmediate(resolve), 60));
 
 /** Take every Todo and calendar entry off, so the next test starts on an empty calendar. */
 export function emptyCalendar(db: import("better-sqlite3").Database): void {
