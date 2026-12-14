@@ -179,6 +179,25 @@ describe("the pinned sub-board tab", () => {
     expect(note.textContent).toContain("This Todo's board isn't available")
     expect(note.textContent).not.toMatch(/tab/i)
   })
+
+  it("heads a page of its own with an h1, its Todo's title, where a layout tab has a section heading", async () => {
+    mount("/", [{ path: "/", element: <SubBoardTabView todoId="TSK-1" page /> }])
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Ship the importer"))
+    expect(screen.getByTestId("sub-board-root-title").tagName).toBe("H1")
+  })
+
+  it("heads the 'not available' page with an h1 as well", async () => {
+    rootMissing = true
+    mount("/", [{ path: "/", element: <SubBoardTabView todoId="TSK-1" page /> }])
+    const note = await screen.findByTestId("sub-board-tab-unavailable")
+    expect(within(note).getByRole("heading", { level: 1 }).textContent).toContain("This Todo's board isn't available")
+  })
+
+  it("keeps a layout tab's title a section heading, not a second h1", async () => {
+    mount("/", tabRoutes())
+    await waitFor(() => expect(screen.getByTestId("sub-board-root-title").tagName).toBe("H2"))
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull()
+  })
 })
 
 /** Stands in for whatever the Todo page draws while its board is asked for, with the page's close on a button. */
