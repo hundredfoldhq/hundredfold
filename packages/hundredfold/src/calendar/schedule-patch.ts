@@ -5,6 +5,8 @@ import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { writeWorkItemStartAt } from "../work-items/start-date.js";
 import { appendWorkItemEvent, getWorkItem, type WorkItem } from "../work-items/store.js";
 import { dateOnlyChanges, readDateOnly, writeDateOnly, type DateField } from "./precision.js";
+import { commitChangeSet } from "./changes.js";
+import { sessionActor } from "./request.js";
 import { ownsSchedule } from "./store.js";
 import { GRID_MIN, isOnGrid, localDate, readDateInput } from "./time.js";
 import {
@@ -219,6 +221,15 @@ function writeMovedDates({ db, item, dates }: Draft): void {
   if (dates.dueAt !== undefined) db.prepare("UPDATE work_items SET due_at = ? WHERE id = ?").run(dates.dueAt, item.id);
 }
 
+/** The scheduling fields are on the calendar's record too (FR-072), so the owner sees who changed them. */
+function recordScheduleChange({ db, item, patch, current, next, ctx }: Draft, fields: ReadonlyArray<keyof ScheduleFields>): void {
+  const owner = scheduleOwnerOf(next, item);
+  const actor = ctx.actor === "operator" ? "@operator" : ctx.person ? ctx.actor : sessionActor(ctx.actor);
+  const author = { actor, source: ctx.person ? ("web" as const) : ("tool" as const), reason: patch.reason };
+  const pick = (values: ScheduleFields) => Object.fromEntries(fields.map((key) => [key, values[key]]));
+  commitChangeSet(db, owner, author, (set) => set.record("todo_schedule", item.id, pick(current), pick(next)));
+}
+
 /** Store what differs, and record it on the Todo, which advances its version. */
 function commit(draft: Draft): { item: WorkItem; updatedFields: string[] } {
   const { db, item, patch, current, next, ctx } = draft;
@@ -230,6 +241,7 @@ function commit(draft: Draft): { item: WorkItem; updatedFields: string[] } {
   if (fields.length > 0) writeScheduleFields(db, item.id, next, new Date().toISOString());
   for (const [field, value] of flags) writeDateOnly(db, item.id, field, value);
   writeMovedDates(draft);
+  if (fields.length > 0) recordScheduleChange(draft, fields);
   appendWorkItemEvent({
     workItemId: item.id,
     kind: "metadata_edited",

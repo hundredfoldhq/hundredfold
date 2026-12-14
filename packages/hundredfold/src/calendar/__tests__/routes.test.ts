@@ -366,10 +366,16 @@ describe("GET /api/calendar", () => {
     await patchSchedule(manual.id, { estimateMin: 30 });
     const fixed = await create({ title: "fixed" });
     await patchSchedule(fixed.id, { autoSchedule: true, fixedStart: "2026-07-01T09:00Z", fixedDurationMin: 30 });
+    // With the calendar off for its owner nothing is placed, so each still has no block.
+    await call("PATCH", "/api/calendar/settings", { enabled: false });
     const listed = (await read("2026-03-02", "2026-03-08")).unscheduled;
     const ids = listed.map((row: any) => row.todoId);
     expect(ids).toEqual(expect.arrayContaining([waiting.id, unsized.id]));
     for (const absent of [done, manual, fixed]) expect(ids).not.toContain(absent.id);
     expect(listed.find((row: any) => row.todoId === waiting.id)).toMatchObject({ remainingMin: 45, estimateKind: "confirmed", reason: null });
+    // Turned on, the placer gives each a block and it leaves the list.
+    await call("PATCH", "/api/calendar/settings", { enabled: true });
+    const placed = (await read("2026-03-02", "2026-03-08")).unscheduled.map((row: any) => row.todoId);
+    for (const id of [waiting.id, unsized.id]) expect(placed).not.toContain(id);
   });
 });

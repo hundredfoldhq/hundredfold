@@ -1,0 +1,129 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { START_AT_COLUMN_SQL } from "../work-items/start-date.js";
+import { listBlocks, listBusy, listOverrides } from "./placement-store.js";
+import type { PlacerBuffers, PlacerDate, PlacerExternalEvent, PlacerSettings, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
+import { listSchedules, ownerTimeZone, readCalendarOwner, type CalendarConfigSource } from "./store.js";
+import { CALENDAR_OF_TODO_SQL } from "./todo-schedule.js";
+
+/** The placer's input, filled from the tables (plan §2). The placer itself reads nothing. */
+
+/** The owner's placement rules: the config file's defaults (contracts/config-file.md), until runs read the file. */
+export const DEFAULT_BUFFERS: PlacerBuffers =
+  { beforeMeetingMin: 0, afterMeetingMin: 10, betweenBlocksMin: 0, breakAfterMin: null, breakMin: null };
+export const DEFAULT_SETTINGS: PlacerSettings = {
+  defaultEstimateMin: 30, defaultMinChunkMin: 30, freezeWindowMin: 60, horizonDays: 14,
+  warnMarginDays: { soft: 1, hard: 2 }, dayLoadWarnPercent: 85,
+};
+
+/** An external calendar's event as the calendar keeps it, with the Todo it was turned into, if any. */
+export interface ExternalEvent extends Omit<PlacerExternalEvent, "ignored"> {
+  ignored: boolean;
+  linkedTodoId: string | null;
+}
+
+interface TodoRow {
+  id: string;
+  status: string;
+  priority: number;
+  createdAt: string;
+  dueAt: string | null;
+  start_at: string | null;
+  dueDateOnly: number;
+  startDateOnly: number;
+  calendar: string;
+  estimateMin: number | null;
+  estimateKind: PlacerTodo["estimateKind"];
+  progressMin: number | null;
+  autoSchedule: number | null;
+  minChunkMin: number | null;
+  noChunks: number | null;
+  dailyCapMin: number | null;
+  scheduleId: string | null;
+  deadlineKind: "soft" | "hard" | null;
+  fixedStart: string | null;
+  fixedDurationMin: number | null;
+}
+
+const flag = (field: "due" | "start") =>
+  `EXISTS (SELECT 1 FROM todo_time_precision p WHERE p.todo_id = work_items.id AND p.field = '${field}')`;
+
+/**
+ * Every Todo with a block on this calendar, closed ones included (FR-028), and every open one on it that the placer
+ * gives time or a deadline state.
+ */
+const TODOS_SQL = `
+  SELECT work_items.id AS id, work_items.status AS status, work_items.priority AS priority,
+    work_items.created_at AS createdAt, work_items.due_at AS dueAt, ${START_AT_COLUMN_SQL},
+    ${flag("due")} AS dueDateOnly, ${flag("start")} AS startDateOnly, ${CALENDAR_OF_TODO_SQL} AS calendar,
+    ts.estimate_min AS estimateMin, ts.estimate_kind AS estimateKind, ts.progress_min AS progressMin,
+    ts.auto_schedule AS autoSchedule, ts.min_chunk_min AS minChunkMin, ts.no_chunks AS noChunks,
+    ts.daily_cap_min AS dailyCapMin, ts.schedule_id AS scheduleId, ts.deadline_kind AS deadlineKind,
+    ts.fixed_start AS fixedStart, ts.fixed_duration_min AS fixedDurationMin
+  FROM work_items LEFT JOIN todo_schedule ts ON ts.todo_id = work_items.id
+  WHERE work_items.id IN (SELECT todo_id FROM calendar_work_blocks WHERE owner = @owner)
+    OR (work_items.status NOT IN ('done', 'cancelled') AND ${CALENDAR_OF_TODO_SQL} = @owner
+        AND (ts.auto_schedule = 1 OR ts.fixed_start IS NOT NULL OR (ts.estimate_min IS NOT NULL AND work_items.due_at IS NOT NULL)))
+  ORDER BY work_items.created_at, work_items.id`;
+
+const dateOf = (at: string, dateOnly: number): PlacerDate => (dateOnly === 1 ? { date: at.slice(0, 10) } : { at });
+
+const isClosed = (status: string): boolean => status === "done" || status === "cancelled";
+
+function placerTodo(row: TodoRow, owner: string, schedules: ReadonlySet<string>): PlacerTodo {
+  return {
+    id: row.id,
+    // A Todo that moved to another calendar gives up its future blocks here, as a closed one does: it is planned there.
+    closed: isClosed(row.status) || row.calendar !== owner,
+    autoSchedule: row.autoSchedule === 1,
+    priority: row.priority,
+    createdAt: row.createdAt,
+    estimateMin: row.estimateMin,
+    estimateKind: row.estimateKind,
+    progressMin: row.progressMin ?? 0,
+    minChunkMin: row.minChunkMin,
+    noChunks: row.noChunks === 1,
+    dailyCapMin: row.dailyCapMin,
+    scheduleId: row.scheduleId && schedules.has(row.scheduleId) ? row.scheduleId : null,
+    deadline: row.dueAt ? { due: dateOf(row.dueAt, row.dueDateOnly), kind: row.deadlineKind ?? "soft" } : null,
+    start: row.start_at ? dateOf(row.start_at, row.startDateOnly) : null,
+    fixed: row.fixedStart && row.fixedDurationMin ? { start: row.fixedStart, durationMin: row.fixedDurationMin } : null,
+  };
+}
+
+/**
+ * Events as the placer reads them. One linked to a Todo that is planned here at a fixed time is that Todo's own
+ * time seen twice, so it is passed as ignored: counted, it would be a conflict with the Todo's own block.
+ */
+export function placerExternal(events: readonly ExternalEvent[], todos: readonly PlacerTodo[]): PlacerExternalEvent[] {
+  const fixed = new Set(todos.filter((todo) => todo.fixed && !todo.closed).map((todo) => todo.id));
+  return events.map(({ linkedTodoId, ignored, ...event }) =>
+    ({ ...event, ignored: ignored || (linkedTodoId !== null && fixed.has(linkedTodoId)) }));
+}
+
+export interface Snapshot {
+  snapshot: PlacerSnapshot;
+  /** Todos with blocks here that are now planned on another calendar. */
+  moved: ReadonlySet<string>;
+}
+
+/** `events` are the owner's external events; there are none until an external calendar is synced. */
+export function buildSnapshot(db: DatabaseType, owner: string, config: CalendarConfigSource, events: readonly ExternalEvent[] = []): Snapshot {
+  const schedules = listSchedules(db, owner);
+  const known = new Set(schedules.map((schedule) => schedule.id));
+  const rows = db.prepare(TODOS_SQL).all({ owner }) as TodoRow[];
+  const todos = rows.map((row) => placerTodo(row, owner, known));
+  const snapshot: PlacerSnapshot = {
+    timeZone: ownerTimeZone(db, owner, config),
+    defaultScheduleId: readCalendarOwner(db, owner)?.defaultScheduleId ?? schedules[0]?.id ?? "",
+    schedules,
+    overrides: listOverrides(db, owner),
+    busy: listBusy(db, owner),
+    external: placerExternal(events, todos),
+    blocks: listBlocks(db, owner),
+    todos,
+    buffers: DEFAULT_BUFFERS,
+    settings: DEFAULT_SETTINGS,
+  };
+  const moved = new Set(rows.filter((row) => !isClosed(row.status) && row.calendar !== owner).map((row) => row.id));
+  return { snapshot, moved };
+}

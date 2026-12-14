@@ -15,6 +15,7 @@ import { addresseeOfParent, reviewAddressee, type ReviewAddressee } from "../wor
 import { dependencyWaitOn, dependencyWaitsFor } from "../work-items/dependency-wait.js";
 import { dateOnlyFields, readDateOnly, readDateOnlyOf, withDateOnly, type DateOnlyFields, type DateOnlyFlags } from "../calendar/precision.js";
 import { initDb } from "../shared/db.js";
+import { deadlineLane } from "../calendar/attention.js";
 
 /** The wire projections of a Todo the API routes return: one compact shape for
  *  lists, one enriched shape for the board, one full shape for the detail route. */
@@ -43,7 +44,8 @@ function attentionLaneOf(
 /** Waiting on other work is nobody's desk: the blockers' owners are already on it, and a
  *  recovery row left by the run that declared the block must not put it on one. */
 function attentionLaneFor(item: WorkItem, recovery: import("../work-items/recovery.js").WorkItemRecovery | undefined, waitingOn: readonly string[] | undefined): string | null {
-  return waitingOn ? null : attentionLaneOf(item, recovery);
+  // A deadline at risk is the operator's to see whatever else the Todo is waiting on.
+  return (waitingOn ? null : attentionLaneOf(item, recovery)) ?? deadlineLane(item.id);
 }
 
 /** What a dependency wait waits on: from the page's batch when there is one, else asked of this Todo alone. */

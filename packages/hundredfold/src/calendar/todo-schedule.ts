@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import type { WorkItem } from "../work-items/store.js";
+import { HUMAN_ASSIGNEE_EXPR_SQL } from "../work-items/todo-people.js";
 import { dateOnlyFields, readDateOnly } from "./precision.js";
 import { ownsSchedule } from "./store.js";
 
@@ -61,6 +62,9 @@ export function writeScheduleFields(db: DatabaseType, todoId: string, fields: Sc
   ).run(todoId, ...values, at);
 }
 
+/** `scheduleOwnerOf` as SQL, for a query on `work_items` left-joined to `todo_schedule` as `ts`. */
+export const CALENDAR_OF_TODO_SQL = `COALESCE(ts.owner, ${HUMAN_ASSIGNEE_EXPR_SQL}, '${OPERATOR_ASSIGNEE}')`;
+
 /**
  * Whose calendar a Todo is on: the one chosen for it, else its person's, else the operator's. A personal
  * board's owner joins this order once boards can be personal.
@@ -72,6 +76,13 @@ export function scheduleOwnerOf(fields: Pick<ScheduleFields, "owner">, item: Pic
 /** Null when the Todo has no estimate. Progress past the estimate leaves nothing, not less than nothing. */
 export function remainingMinutes(fields: Pick<ScheduleFields, "estimateMin" | "progressMin">): number | null {
   return fields.estimateMin === null ? null : Math.max(0, fields.estimateMin - fields.progressMin);
+}
+
+/** What the last placement said of the Todo's deadline; a Todo it has not placed has no state. */
+function deadlineOf(db: DatabaseType, todoId: string): { deadlineState: string | null; riskReason: string | null } {
+  const row = db.prepare("SELECT state, why FROM calendar_deadline_states WHERE todo_id = ?").get(todoId) as
+    { state: string; why: string | null } | undefined;
+  return { deadlineState: row?.state ?? null, riskReason: row?.why ?? null };
 }
 
 /** The `GET /api/work-items/:id/schedule` body. */
@@ -96,9 +107,7 @@ export function scheduleView(db: DatabaseType, item: WorkItem) {
     fixedDurationMin: fields.fixedDurationMin,
     seriesId: fields.seriesId,
     ...dateOnlyFields(item, readDateOnly(db, item.id)),
-    // The placer computes these; until it runs a Todo has no state.
-    deadlineState: null as string | null,
-    riskReason: null as string | null,
+    ...deadlineOf(db, item.id),
     version: item.version,
   };
 }

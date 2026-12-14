@@ -1,0 +1,211 @@
+import { randomUUID } from "node:crypto";
+import type { Database as DatabaseType } from "better-sqlite3";
+import type { ChangeSet } from "./changes.js";
+import type { BlockSource, OverrideKind, PlacerRepeat } from "./placer/types.js";
+import type { Weekly } from "./time.js";
+
+/**
+ * Reads and writes of busy time, day overrides, work blocks and schedules. Every write takes the change set it
+ * belongs to and records itself there (FR-072), so nothing on a calendar changes without a row saying who did it.
+ */
+
+export const newId = (prefix: string): string => `${prefix}_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+
+/* ── Busy time ──────────────────────────────────────────────────────────────── */
+
+export interface BusyBlock {
+  id: string;
+  owner: string;
+  title: string;
+  start: string;
+  end: string;
+  /** An all-day busy block is time off. */
+  allDay: boolean;
+  repeat: PlacerRepeat | null;
+  bufferBeforeMin: number | null;
+  bufferAfterMin: number | null;
+  createdBy: string;
+  reason: string | null;
+}
+
+const BUSY_SELECT = `SELECT id, owner, title, "start" AS start, "end" AS "end", all_day AS allDay, repeat,
+  buffer_before_min AS bufferBeforeMin, buffer_after_min AS bufferAfterMin, created_by AS createdBy, reason
+  FROM calendar_busy_blocks`;
+
+type BusyRow = Omit<BusyBlock, "allDay" | "repeat"> & { allDay: number; repeat: string | null };
+
+const busyOf = (row: BusyRow): BusyBlock =>
+  ({ ...row, allDay: row.allDay === 1, repeat: row.repeat === null ? null : (JSON.parse(row.repeat) as PlacerRepeat) });
+
+export function listBusy(db: DatabaseType, owner: string): BusyBlock[] {
+  return (db.prepare(`${BUSY_SELECT} WHERE owner = ? ORDER BY "start", id`).all(owner) as BusyRow[]).map(busyOf);
+}
+
+export function readBusy(db: DatabaseType, id: string): BusyBlock | undefined {
+  const row = db.prepare(`${BUSY_SELECT} WHERE id = ?`).get(id) as BusyRow | undefined;
+  return row && busyOf(row);
+}
+
+const busyImage = ({ title, start, end, allDay, repeat, bufferBeforeMin, bufferAfterMin }: BusyBlock) =>
+  ({ title, start, end, allDay, repeat, bufferBeforeMin, bufferAfterMin });
+
+/** Add a busy block, or write it over the one with its id. */
+export function writeBusy(db: DatabaseType, set: ChangeSet, block: BusyBlock): number {
+  const before = readBusy(db, block.id);
+  db.prepare(
+    `INSERT INTO calendar_busy_blocks (id, owner, title, "start", "end", all_day, repeat, buffer_before_min,
+       buffer_after_min, created_by, reason, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET title = excluded.title, "start" = excluded."start", "end" = excluded."end",
+       all_day = excluded.all_day, repeat = excluded.repeat, buffer_before_min = excluded.buffer_before_min,
+       buffer_after_min = excluded.buffer_after_min, reason = excluded.reason, updated_at = excluded.updated_at`,
+  ).run(block.id, block.owner, block.title, block.start, block.end, Number(block.allDay),
+    block.repeat && JSON.stringify(block.repeat), block.bufferBeforeMin, block.bufferAfterMin, block.createdBy,
+    block.reason, set.at, set.at);
+  return set.record("busy", block.id, before ? busyImage(before) : null, busyImage(block));
+}
+
+export function deleteBusy(db: DatabaseType, set: ChangeSet, block: BusyBlock): number {
+  db.prepare("DELETE FROM calendar_busy_blocks WHERE id = ?").run(block.id);
+  return set.record("busy", block.id, busyImage(block), null);
+}
+
+/* ── Day overrides ──────────────────────────────────────────────────────────── */
+
+export interface DayOverride {
+  owner: string;
+  /** A date in the owner's zone. */
+  date: string;
+  kind: OverrideKind;
+  /** The parts of the day that stay open, for every schedule; empty closes the day. */
+  ranges: Array<[string, string]>;
+  reason: string | null;
+  createdBy: string;
+}
+
+const OVERRIDE_SELECT = "SELECT owner, date, kind, ranges, reason, created_by AS createdBy FROM calendar_day_overrides";
+
+type OverrideRow = Omit<DayOverride, "ranges"> & { ranges: string };
+
+const overrideOf = (row: OverrideRow): DayOverride => ({ ...row, ranges: JSON.parse(row.ranges) as Array<[string, string]> });
+
+export function listOverrides(db: DatabaseType, owner: string): DayOverride[] {
+  return (db.prepare(`${OVERRIDE_SELECT} WHERE owner = ? ORDER BY date`).all(owner) as OverrideRow[]).map(overrideOf);
+}
+
+export function readOverride(db: DatabaseType, owner: string, date: string): DayOverride | undefined {
+  const row = db.prepare(`${OVERRIDE_SELECT} WHERE owner = ? AND date = ?`).get(owner, date) as OverrideRow | undefined;
+  return row && overrideOf(row);
+}
+
+const overrideId = (owner: string, date: string): string => `${owner}/${date}`;
+const overrideImage = ({ date, kind, ranges }: DayOverride) => ({ date, kind, ranges });
+
+export function writeOverride(db: DatabaseType, set: ChangeSet, override: DayOverride): number {
+  const before = readOverride(db, override.owner, override.date);
+  db.prepare(
+    `INSERT OR REPLACE INTO calendar_day_overrides (owner, date, kind, ranges, reason, created_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(override.owner, override.date, override.kind, JSON.stringify(override.ranges), override.reason, override.createdBy, set.at);
+  return set.record("override", overrideId(override.owner, override.date), before ? overrideImage(before) : null, overrideImage(override));
+}
+
+export function deleteOverride(db: DatabaseType, set: ChangeSet, override: DayOverride): number {
+  db.prepare("DELETE FROM calendar_day_overrides WHERE owner = ? AND date = ?").run(override.owner, override.date);
+  return set.record("override", overrideId(override.owner, override.date), overrideImage(override), null);
+}
+
+/* ── Work blocks ────────────────────────────────────────────────────────────── */
+
+export interface WorkBlock {
+  id: string;
+  todoId: string;
+  owner: string;
+  start: string;
+  end: string;
+  source: BlockSource;
+  pinned: boolean;
+  doneMin: number;
+  runId: string | null;
+  reason: string;
+  version: number;
+}
+
+const BLOCK_SELECT = `SELECT id, todo_id AS todoId, owner, "start" AS start, "end" AS "end", source, pinned,
+  done_min AS doneMin, run_id AS runId, reason, version FROM calendar_work_blocks`;
+
+type BlockRow = Omit<WorkBlock, "pinned"> & { pinned: number };
+
+const blockOf = (row: BlockRow): WorkBlock => ({ ...row, pinned: row.pinned === 1 });
+
+export function listBlocks(db: DatabaseType, owner: string): WorkBlock[] {
+  return (db.prepare(`${BLOCK_SELECT} WHERE owner = ? ORDER BY "start", id`).all(owner) as BlockRow[]).map(blockOf);
+}
+
+export function readBlock(db: DatabaseType, id: string): WorkBlock | undefined {
+  const row = db.prepare(`${BLOCK_SELECT} WHERE id = ?`).get(id) as BlockRow | undefined;
+  return row && blockOf(row);
+}
+
+const blockImage = ({ todoId, start, end, source, pinned, doneMin, reason }: WorkBlock) =>
+  ({ todoId, start, end, source, pinned, doneMin, reason });
+
+export function insertBlock(db: DatabaseType, set: ChangeSet, block: Omit<WorkBlock, "id" | "owner" | "version">): WorkBlock {
+  const row: WorkBlock = { ...block, id: newId("blk"), owner: set.owner, version: 1 };
+  db.prepare(
+    `INSERT INTO calendar_work_blocks (id, todo_id, owner, "start", "end", source, pinned, done_min, run_id, reason,
+       version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+  ).run(row.id, row.todoId, row.owner, row.start, row.end, row.source, Number(row.pinned), row.doneMin, row.runId,
+    row.reason, set.at, set.at);
+  set.record("block", row.id, null, blockImage(row), row.reason);
+  return row;
+}
+
+/** Write `after` over a block, moving its version on. `why` is the change's reason when it is not the block's. */
+export function updateBlock(db: DatabaseType, set: ChangeSet, before: WorkBlock, after: WorkBlock, why?: string): WorkBlock {
+  const row: WorkBlock = { ...after, version: before.version + 1 };
+  db.prepare(
+    `UPDATE calendar_work_blocks SET "start" = ?, "end" = ?, pinned = ?, done_min = ?, run_id = ?, reason = ?,
+       version = ?, updated_at = ? WHERE id = ?`,
+  ).run(row.start, row.end, Number(row.pinned), row.doneMin, row.runId, row.reason, row.version, set.at, row.id);
+  set.record("block", row.id, blockImage(before), blockImage(row), why);
+  return row;
+}
+
+export function deleteBlock(db: DatabaseType, set: ChangeSet, block: WorkBlock, why?: string): void {
+  db.prepare("DELETE FROM calendar_work_blocks WHERE id = ?").run(block.id);
+  set.record("block", block.id, blockImage(block), null, why);
+}
+
+/* ── Schedules ──────────────────────────────────────────────────────────────── */
+
+export interface ScheduleRow {
+  id: string;
+  owner: string;
+  name: string;
+  timeZone: string | null;
+  weekly: Weekly;
+}
+
+export function readScheduleRow(db: DatabaseType, id: string): ScheduleRow | undefined {
+  const row = db.prepare("SELECT id, owner, name, time_zone AS timeZone, weekly FROM calendar_schedules WHERE id = ?").get(id) as
+    (Omit<ScheduleRow, "weekly"> & { weekly: string }) | undefined;
+  return row && { ...row, weekly: JSON.parse(row.weekly) as Weekly };
+}
+
+const scheduleImage = ({ name, timeZone, weekly }: ScheduleRow) => ({ name, timeZone, weekly });
+
+export function writeScheduleRow(db: DatabaseType, set: ChangeSet, schedule: ScheduleRow): number {
+  const before = readScheduleRow(db, schedule.id);
+  db.prepare(
+    `INSERT INTO calendar_schedules (id, owner, name, time_zone, weekly, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET name = excluded.name, time_zone = excluded.time_zone, weekly = excluded.weekly,
+       updated_at = excluded.updated_at`,
+  ).run(schedule.id, schedule.owner, schedule.name, schedule.timeZone, JSON.stringify(schedule.weekly), set.at, set.at);
+  return set.record("schedule", schedule.id, before ? scheduleImage(before) : null, scheduleImage(schedule));
+}
+
+export function deleteScheduleRow(db: DatabaseType, set: ChangeSet, schedule: ScheduleRow): number {
+  db.prepare("DELETE FROM calendar_schedules WHERE id = ?").run(schedule.id);
+  return set.record("schedule", schedule.id, scheduleImage(schedule), null);
+}

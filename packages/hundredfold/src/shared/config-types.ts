@@ -42,13 +42,13 @@ export interface PortalConfig {
 }
 
 /** The categories of LLM-free operator alert, each of which `notifications.events` can silence on its own. */
-export type OperatorAlertEvent = "fallback" | "paused" | "stopped" | "resumed" | "claudeAuth" | "remoteHost" | "mcpAttach" | "registryFault";
+export type OperatorAlertEvent = "fallback" | "paused" | "stopped" | "resumed" | "claudeAuth" | "remoteHost" | "mcpAttach" | "registryFault" | "calendar";
 /** `fallback`: a usage limit moved a session to another engine or model. `paused`: a usage limit parked a session
  *  (and its host was not ready on retry). `stopped`: a limit wait timed out, a balance ran dry, or the host never came back.
  *  `resumed`: a limit cleared or the session returned to its own target. `claudeAuth`: an engine login outage or expiry warning (a Claude login's
  *  recovery too). `remoteHost`: a remote host waking, ready or unavailable. `mcpAttach`: the hundredfold toolset
  *  is detached because the boot smoke test keeps failing, or it recovered. `registryFault`: the session
- *  database reads as corrupted or not a database. */
+ *  database reads as corrupted or not a database. `calendar`: a deadline on the operator's calendar is at risk. */
 export type OperatorAlertEvents = Partial<Record<OperatorAlertEvent, boolean>>;
 
 export interface HundredfoldConfig {

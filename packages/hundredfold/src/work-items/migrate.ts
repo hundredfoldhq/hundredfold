@@ -18,6 +18,7 @@ import { ACCOUNT_TABLES } from "../accounts/schema.js";
 import { WORK_ITEM_RECOVERY_TABLES } from "./recovery.js";
 import { clearAutoKeptOnce, WORK_ITEM_KEPT_DDL } from "./kept.js";
 import { CALENDAR_TABLES, calendarRowsAreSound } from "../calendar/schema.js";
+import { PLACEMENT_TABLES, placementRowsAreSound } from "../calendar/placement-schema.js";
 import { migrateRetiredWorkItemData } from "./retired-approvals.js";
 import { hasFiveOutcomeRunTable, widenRunOutcomes } from "./runs-migrate.js";
 import { WORK_ITEM_RUNS_DDL, WORK_ITEM_RUNS_TABLE_DDL, workItemRunRowsAreSound } from "./runs-schema.js";
@@ -532,6 +533,7 @@ const REQUIRED_TABLE_SQL = new Map<string, string>([
   ["department_archives", DEPARTMENT_ARCHIVES_TABLE_DDL],
   ...ACCOUNT_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
   ...CALENDAR_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
+  ...PLACEMENT_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
 ]);
 
 /** Tables added additively AFTER the v2 rebuild first shipped, in ship order. A v2 database whose
@@ -567,6 +569,7 @@ const V2_ADDITIVE_TABLES: ReadonlyArray<{ name: string; ddl: string }> = [
   WORK_ITEM_RECOVERY_TABLES,
   ACCOUNT_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
   CALENDAR_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
+  PLACEMENT_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
 );
 /**
  * Copy a shadow-column table's `approval_*` values into `work_item_approvals`,
@@ -814,7 +817,7 @@ export function verifyCurrentWorkItemSchema(db: DatabaseType): void {
   if (!workItemDispatchRowsAreSound(db, (id) => byId.has(id))) refusal();
   if (!workItemCreateReceiptRowsAreSound(db, (id) => byId.has(id))) refusal();
   if (!workItemAutoStartRowsAreSound(db, (id) => byId.has(id))) refusal();
-  if (!calendarRowsAreSound(db)) refusal();
+  if (!calendarRowsAreSound(db) || !placementRowsAreSound(db)) refusal();
 }
 
 /** Corruption or an I/O failure — never a schema shape. Other SQLite errors

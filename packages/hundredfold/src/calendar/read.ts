@@ -1,0 +1,161 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { isPlaced } from "./apply.js";
+import { blockChangesSince, type CalendarChange } from "./changes.js";
+import { listBusy, listOverrides, type BusyBlock } from "./placement-store.js";
+import { expandBusy, place } from "./placer/place.js";
+import type { PlacerResult, PlacerSnapshot, UnplacedWhy } from "./placer/types.js";
+import type { Range } from "./range.js";
+import { buildSnapshot } from "./snapshot.js";
+import type { CalendarConfigSource } from "./store.js";
+import { DAY_MS, localDate, MINUTE_MS, toInstant, zoneOf } from "./time.js";
+
+/**
+ * The part of `GET /api/calendar` that comes from the placer's tables: what is stored, plus what the placer says
+ * about it (at risk, day load, why a Todo has no block). Reading places a copy and writes nothing.
+ */
+
+/** "What moved" goes back no further than this for someone who has not looked in longer. */
+const SEEN_WINDOW_MS = 14 * DAY_MS;
+
+export interface PlacementQuery {
+  db: DatabaseType;
+  owner: string;
+  range: Range;
+  config: CalendarConfigSource;
+  now: number;
+}
+
+function titlesOf(db: DatabaseType, ids: Iterable<string>): Map<string, string> {
+  const rows = db.prepare("SELECT id, title FROM work_items WHERE id IN (SELECT value FROM json_each(?))")
+    .all(JSON.stringify([...new Set(ids)])) as Array<{ id: string; title: string }>;
+  return new Map(rows.map((row) => [row.id, row.title]));
+}
+
+function overlapping(range: Range) {
+  return (item: { start: string; end: string }) => Date.parse(item.start) < range.to && Date.parse(item.end) > range.from;
+}
+
+/** Busy time as it falls in the range: one entry per occurrence, with the stored block's own times for editing it. */
+function busyIn(stored: readonly BusyBlock[], snapshot: PlacerSnapshot, range: Range) {
+  const byId = new Map(stored.map((block) => [block.id, block]));
+  const window = { start: Math.floor(range.from / MINUTE_MS), end: Math.ceil(range.to / MINUTE_MS) };
+  return expandBusy(snapshot.busy, zoneOf(snapshot.timeZone), window)
+    .sort((a, b) => a.start - b.start)
+    .map(({ block, start, end }) => {
+      const row = byId.get(block.id)!;
+      return {
+        id: row.id, title: row.title, start: toInstant(start), end: toInstant(end), allDay: row.allDay, repeat: row.repeat,
+        bufferBeforeMin: row.bufferBeforeMin, bufferAfterMin: row.bufferAfterMin, seriesStart: row.start, seriesEnd: row.end,
+      };
+    });
+}
+
+function blocksIn(query: PlacementQuery, snapshot: PlacerSnapshot, titles: Map<string, string>, states: Map<string, string>) {
+  const stored = query.db.prepare("SELECT id, reason FROM calendar_work_blocks WHERE owner = ?").all(query.owner) as
+    Array<{ id: string; reason: string }>;
+  const reasons = new Map(stored.map((block) => [block.id, block.reason]));
+  return snapshot.blocks.filter(overlapping(query.range)).map((block) => ({
+    id: block.id, todoId: block.todoId, title: titles.get(block.todoId) ?? null, start: block.start, end: block.end,
+    source: block.source, pinned: block.pinned, doneMin: block.doneMin, deadlineState: states.get(block.todoId) ?? null,
+    // Private boards are read by the privacy rules (FR-073); no board is private yet.
+    private: false, reason: reasons.get(block.id) ?? "",
+  }));
+}
+
+function atRiskView(result: PlacerResult, titles: Map<string, string>) {
+  const statuses = new Map(result.deadlines.map((status) => [status.todoId, status]));
+  return result.atRisk.map((item) => {
+    const title = titles.get(item.todoId) ?? null;
+    const status = item.kind === "deadline" ? statuses.get(item.todoId) : undefined;
+    return status ? { ...item, title, dueAt: status.dueAt, reason: status.why?.text ?? null } : { ...item, title };
+  });
+}
+
+interface Netted { first: CalendarChange; last: CalendarChange; others: boolean }
+
+/** Each block's changes as one: how it was when last seen, and how it is now. */
+function netByBlock(changes: readonly CalendarChange[], owner: string): Netted[] {
+  const byId = new Map<string, Netted>();
+  for (const change of changes) {
+    const seen = byId.get(change.entityId);
+    const others = change.actor !== owner;
+    if (seen) byId.set(change.entityId, { first: seen.first, last: change, others: seen.others || others });
+    else byId.set(change.entityId, { first: change, last: change, others });
+  }
+  return [...byId.values()].filter((net) => net.others);
+}
+
+interface Image { todoId: string; start: string; end: string }
+
+/** What became of a block between the two images; null when the owner would see no difference. */
+function movedKind(before: Image | null, after: Image | null): "added" | "removed" | "moved" | null {
+  if (!before) return after ? "added" : null;
+  if (!after) return "removed";
+  return before.start === after.start && before.end === after.end ? null : "moved";
+}
+
+function movedEntry({ first, last }: Netted) {
+  const before = first.before as Image | null;
+  const after = last.after as Image | null;
+  const kind = movedKind(before, after);
+  if (!kind) return undefined;
+  const image = (after ?? before)!;
+  return {
+    kind, blockId: last.entityId, todoId: image.todoId, start: image.start, end: image.end,
+    from: kind === "moved" ? { start: before!.start, end: before!.end } : null,
+    reason: last.reason, actor: last.actor, at: last.at,
+  };
+}
+
+/** The blocks somebody else moved, added or removed since the owner last looked (FR-034). */
+export function changedSinceSeen(db: DatabaseType, owner: string, now: number) {
+  const seen = db.prepare("SELECT changes_seen_at FROM calendar_owners WHERE owner = ?").pluck().get(owner) as string | null | undefined;
+  const oldest = new Date(now - SEEN_WINDOW_MS).toISOString();
+  const since = seen && seen > oldest ? seen : oldest;
+  const entries = netByBlock(blockChangesSince(db, owner, since), owner).map(movedEntry).filter((entry) => entry !== undefined);
+  const titles = titlesOf(db, entries.map((entry) => entry.todoId));
+  return entries.map((entry) => ({ ...entry, title: titles.get(entry.todoId) ?? null }));
+}
+
+/** The dates the range covers in the owner's zone. */
+function datesOf(range: Range, zone: string): { first: string; last: string } {
+  return { first: localDate(range.from, zone), last: localDate(range.to - 1, zone) };
+}
+
+export interface PlacementView {
+  overrides: unknown[];
+  busy: unknown[];
+  blocks: unknown[];
+  atRisk: unknown[];
+  days: unknown[];
+  changedSinceSeen: unknown[];
+  /** Deadline state by Todo, and why each Todo the placer could not place has no time. */
+  states: Map<string, string>;
+  unplaced: Map<string, UnplacedWhy>;
+  /** Todos holding a block that has not ended. */
+  held: Set<string>;
+}
+
+export function placementView(query: PlacementQuery): PlacementView {
+  const { db, owner, range, config, now } = query;
+  const { snapshot } = buildSnapshot(db, owner, config);
+  const at = new Date(now).toISOString();
+  // A calendar that is off is not placed, so the placer has nothing true to say about it.
+  const result = isPlaced(db, owner, config) ? place(snapshot, at, "repair") : undefined;
+  const states = new Map((result?.deadlines ?? []).map((status) => [status.todoId, status.state]));
+  const titles = titlesOf(db, [...snapshot.todos.map((todo) => todo.id), ...snapshot.blocks.map((block) => block.todoId)]);
+  const days = datesOf(range, snapshot.timeZone);
+  return {
+    overrides: listOverrides(db, owner).filter((override) => override.date >= days.first && override.date <= days.last)
+      .map(({ date, kind, ranges, reason }) => ({ date, kind, ranges, reason })),
+    busy: busyIn(listBusy(db, owner), snapshot, range),
+    blocks: blocksIn(query, snapshot, titles, states),
+    atRisk: result ? atRiskView(result, titles) : [],
+    days: (result?.days ?? []).filter((day) => day.date >= days.first && day.date <= days.last),
+    changedSinceSeen: changedSinceSeen(db, owner, now),
+    states,
+    unplaced: new Map((result?.unplaced ?? []).map((item) => [item.todoId, item.why])),
+    held: new Set(snapshot.blocks.filter((block) => block.end > at).map((block) => block.todoId)),
+  };
+}
+

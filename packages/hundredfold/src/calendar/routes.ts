@@ -1,13 +1,16 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { readJsonBody } from "../gateway/http-helpers.js";
-import { isJsonMediaType } from "../gateway/media-type.js";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "../gateway/route-helpers.js";
 import { readTodoEditPrecondition } from "../gateway/todo-edit-precondition.js";
 import { initDb } from "../shared/db.js";
 import { isTodoId } from "../work-items/id.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
+import { BLOCK_ROUTES } from "./block-routes.js";
+import { BUSY_ROUTES } from "./busy-routes.js";
 import { entryTimeZone, resolveCalendarOwner, type CalendarCaller } from "./caller.js";
+import { PLAN_ROUTES } from "./plan-routes.js";
 import { calendarView, readRange } from "./range.js";
+import type { CalendarRepair } from "./repair-service.js";
+import { CalendarError, ownerFor, readCalendarBody, type CalendarRequest, type CalendarRoute } from "./request.js";
 import { parseSchedulePatch, writeSchedule, type Refusal } from "./schedule-patch.js";
 import {
   configPathOf, ownerTimeZone, readCalendarOwner, UnknownScheduleError, updateOwnerSettings,
@@ -21,7 +24,7 @@ import { scheduleView } from "./todo-schedule.js";
  * `/api/work-items/:id/schedule`. All of it answers 404 while `calendar.enabled` is off.
  */
 
-export const CALENDAR_BODY_MAX_BYTES = 64 * 1024;
+export { readCalendarBody };
 
 export interface CalendarApiDeps {
   getConfig(): CalendarConfigSource;
@@ -31,14 +34,8 @@ export interface CalendarApiDeps {
   refuseDetached(todoId: string): boolean;
   /** Tell the gateway's listeners a Todo's scheduling fields changed. */
   announce(item: WorkItem): void;
-}
-
-interface CalendarRequest {
-  req: IncomingMessage;
-  res: ServerResponse;
-  route: ParsedRoute;
-  deps: CalendarApiDeps;
-  params: Record<string, string>;
+  /** The gateway's repair service, which keeps each calendar placed. */
+  repair(): CalendarRepair;
 }
 
 export function refuseCalendarDisabled(res: ServerResponse): void {
@@ -48,24 +45,6 @@ export function refuseCalendarDisabled(res: ServerResponse): void {
 export function answerRefusal(res: ServerResponse, refusal: Refusal): void {
   const { ok: _ok, status, ...body } = refusal;
   json(res, body, status);
-}
-
-/** A JSON object body, or undefined once the answer is written. */
-export async function readCalendarBody(req: IncomingMessage, res: ServerResponse): Promise<Record<string, unknown> | undefined> {
-  if (!isJsonMediaType(req.headers["content-type"])) return void badRequest(res, "request body must be JSON");
-  const parsed = await readJsonBody(req, res, { maxBytes: CALENDAR_BODY_MAX_BYTES, rejectDuplicateTopLevelKeys: true });
-  if (!parsed.ok) return undefined;
-  if (parsed.body && typeof parsed.body === "object" && !Array.isArray(parsed.body)) return parsed.body as Record<string, unknown>;
-  badRequest(res, "request body must be a JSON object");
-  return undefined;
-}
-
-/** The calendar a request names (`owner`), if this caller may use it; else undefined once answered. */
-function ownerFor(r: CalendarRequest, caller: CalendarCaller, requested: unknown): string | undefined {
-  const resolved = resolveCalendarOwner(caller, requested);
-  if (resolved.ok) return resolved.owner;
-  json(r.res, { error: resolved.error, code: resolved.code }, resolved.status);
-  return undefined;
 }
 
 function readCalendar(r: CalendarRequest): void {
@@ -78,6 +57,7 @@ function readCalendar(r: CalendarRequest): void {
   const config = r.deps.getConfig();
   const range = readRange(query.get("from"), query.get("to"), ownerTimeZone(db, owner, config));
   if (!range.ok) return badRequest(r.res, range.error);
+  r.deps.repair().flush(owner);
   json(r.res, calendarView(db, owner, range.range, config));
 }
 
@@ -138,6 +118,8 @@ async function writeSettings(r: CalendarRequest): Promise<void> {
     if (err instanceof UnknownScheduleError) return badRequest(r.res, err.message);
     throw err;
   }
+  // Turned on, or moved to another zone: what is placed depends on both.
+  r.deps.repair().request(owner);
   json(r.res, settingsBody(owner, config));
 }
 
@@ -152,7 +134,11 @@ function namedTodo(r: CalendarRequest): WorkItem | undefined {
 function readSchedule(r: CalendarRequest): void {
   if (!r.deps.caller()) return;
   const item = namedTodo(r);
-  if (item) json(r.res, scheduleView(initDb(), item));
+  if (!item) return;
+  const db = initDb();
+  const view = scheduleView(db, item);
+  r.deps.repair().flush(view.owner);
+  json(r.res, scheduleView(db, item));
 }
 
 async function patchSchedule(r: CalendarRequest): Promise<void> {
@@ -181,12 +167,15 @@ async function patchSchedule(r: CalendarRequest): Promise<void> {
   json(r.res, scheduleView(db, written.item));
 }
 
-const ROUTES: ReadonlyArray<{ method: string; pattern: string; run(r: CalendarRequest): void | Promise<void> }> = [
+const ROUTES: readonly CalendarRoute[] = [
   { method: "GET", pattern: "/api/calendar", run: readCalendar },
   { method: "GET", pattern: "/api/calendar/settings", run: readSettings },
   { method: "PATCH", pattern: "/api/calendar/settings", run: writeSettings },
   { method: "GET", pattern: "/api/work-items/:id/schedule", run: readSchedule },
   { method: "PATCH", pattern: "/api/work-items/:id/schedule", run: patchSchedule },
+  ...BUSY_ROUTES,
+  ...BLOCK_ROUTES,
+  ...PLAN_ROUTES,
 ];
 
 /** True when the request was answered. The caller hands over only calendar paths. */
@@ -203,7 +192,12 @@ export async function handleCalendarApi(
   for (const candidate of ROUTES) {
     const params = candidate.method === route.method ? matchRoute(candidate.pattern, route.pathname) : null;
     if (!params) continue;
-    await candidate.run({ req, res, route, deps, params });
+    try {
+      await candidate.run({ req, res, route, deps, params });
+    } catch (error) {
+      if (!(error instanceof CalendarError)) throw error;
+      json(res, { error: error.message, code: error.code }, error.status);
+    }
     return true;
   }
   return false;
