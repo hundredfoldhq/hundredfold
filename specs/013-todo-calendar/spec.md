@@ -4,8 +4,8 @@
 
 **Created**: 2026-12-13
 
-**Status**: Draft. All clarification questions (Q1 to Q7) are answered; see
-[Clarifications](#clarifications). Ready for the plan.
+**Status**: Ready to build. All clarification questions (Q1 to Q7) are answered; see
+[Clarifications](#clarifications). Re-checked against `main` on 2026-12-14.
 
 **Input**: Extend Todos into a calendar with automatic scheduling, so the operator can plan
 their own day in Hundredfold instead of a separate AI calendar product such as Motion. The
@@ -21,12 +21,12 @@ comes later, and nothing in this spec may rule it out.
 ## Problem
 
 Todos already carry a start date, a deadline, a priority and a sprint. Nothing turns them
-into a plan for the day. Verified on `main` (5ae42c4f8):
+into a plan for the day. Verified on `main` (0de6e984f; first verified at 5ae42c4f8):
 
 - `startAt` and `dueAt` are stored as UTC instants. The API accepts a time of day
   (`packages/hundredfold/src/gateway/work-item-query.ts:56`). The web date picker has no
   time of day: it writes 12:00 UTC for a deadline and 00:00 UTC for a start
-  (`packages/web/src/routes/todos/pickers/picker-contents.tsx:273`). Neither the instance nor
+  (`packages/web/src/routes/todos/pickers/picker-contents.tsx:274`). Neither the instance nor
   the operator has a time zone setting.
 - `startAt` only holds a backlog Todo back from dispatch
   (`packages/hundredfold/src/work-items/start-date.ts:99`). `dueAt` is display only.
@@ -901,6 +901,17 @@ applies. FR-007 is rewritten and FR-007a added: Hero tokens and shared primitive
 every destination a tab, no raw colours or `.glass-*` classes, state shown with text as
 well as colour, desktop 1440×900 and phone 390×844, light and dark, zero AA contrast
 failures, no clipping.
+
+### Re-check before the build (2026-12-14)
+
+The clarify and analyze passes were run again against `main` at `0de6e984f`, after the Hero
+UI merge and 130 further commits. The coverage scan found no ambiguity that needs the
+operator: every category is clear or covered by a recorded call. The analysis found two
+requirements with no task (redaction of another owner's calendar, and risk R-e's backup
+option) and the build order needed splitting for parallel work; plan calls C20 to C24 and
+the regenerated tasks.md cover them. Drifted `path:line` references were re-pinned. The
+operator's security sign-off on tokens in backups (plan R-e) is still open and is asked for
+when the Google sync stream passes review.
 
 ### Research on what users love and request (folded in 2026-12-13)
 

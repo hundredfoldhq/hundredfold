@@ -3,53 +3,97 @@
 Input: spec.md, plan.md, research.md, data-model.md, contracts/, quickstart.md.
 `G/` = `packages/hundredfold/src/`, `W/` = `packages/web/src/`, `T/` = `packages/hundredfold/template/`.
 
+Regenerated 2026-12-14 for parallel work (plan calls C20 to C24). The tasks are the
+earlier T001 to T089, unchanged in substance, plus T031a, T039a and T080a; they are grouped
+into **streams**, and streams into **waves**.
+
 ## How the work ships
 
-Each **ship unit** below is one pull request off `main` and one child Todo for the senior
-developer. Units B (privacy), E (runs) and G (Google) are reviewed by principal QA; the
-others by senior QA. The order is the dependency graph at the end. Tasks inside a unit are
-ordered; `[P]` marks tasks that touch different files and can be done in parallel.
+- **Integration branch** `feat/todo-calendar`, cut from `spec/todo-calendar` (call C20).
+  Each stream is one branch, `feat/todo-calendar-<stream>` (for example
+  `feat/todo-calendar-c1`), cut from the integration branch at the start of the stream, and
+  one PR against the integration branch. One PR from the integration branch to `main`
+  carries the release; `calendar.enabled` stays off by default throughout.
+- **Waves.** A wave's streams run in parallel; no wave has more than five. A stream starts
+  when every stream it depends on has merged into the integration branch, so a stream may
+  start before the rest of its wave has finished, and late streams of one wave may overlap
+  the next as long as no more than five run at once.
+- **Review.** Each stream's PR is reviewed by the QA tier in its row before it merges, then
+  checked by the principal for fit with the other streams. The principal merges it into the
+  integration branch and takes `main` into that branch between waves.
+- **Inside a stream** tasks run in the order listed unless marked `[P]` (different files, no
+  dependency on an unfinished task of the stream).
 
-**Rules for every unit.**
+## Rules for every stream
 
-- Re-verify the plan's `path:line` rows the unit touches before starting.
+- Re-verify the plan's `path:line` rows the stream touches before starting (verified at
+  `0de6e984f`).
 - Tests follow Principle VI: branching logic, time and boundary cases with injected clocks;
   red tests where the spec names one (SC-007, SC-009, SC-010); no snapshot tests.
-- Run `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build` and
-  `node scripts/check-footguns.mjs --diff origin/main`.
+- GitHub Actions is off on this repository, so the local run is the gate. While iterating,
+  run only the tests for the files touched, capped (`vitest run <files> --maxWorkers=4`).
+  Once, before asking for review: `pnpm typecheck`, `pnpm lint`, `pnpm test` (capped
+  workers, `nice -n 10`), `pnpm build` and `node scripts/check-footguns.mjs --diff
+  origin/feat/todo-calendar`, with the output in the PR.
 - Every new table: DDL constant, `REQUIRED_TABLE_SQL`, `V2_ADDITIVE_TABLES`, a row-soundness
-  check, and a frozen-shape test.
+  check, and a frozen-shape test. Two streams adding tables in the same wave append to
+  `V2_ADDITIVE_TABLES` in stream order (A, B1, C2, G1, E, G2, H, I); the later one rebases.
 - Anything under `T/` changed: regenerate and check the instance migration bundle.
 - UI follows the Hero design on `main` (spec FR-007, FR-007a; plan §7): Hero tokens and
   the shared primitives only (one dialog, popover, menu and tab system), every destination a
   tab, no raw colours, no `.glass-*` classes, states shown with text as well as colour.
   Each UI task attaches screenshots of every state at 1440×900 and 390×844, light and dark,
   next to the matching Hero mock-up, with zero AA contrast failures and nothing clipped.
-- QA diffs every route the unit adds against contracts/calendar-api.md, endpoint by endpoint.
+- QA diffs every route the stream adds against contracts/calendar-api.md, endpoint by endpoint.
 - Docs the change makes false are fixed in the same PR (Principle VIII).
+- The repository is public: no internal ids, hostnames or names of people or projects in
+  code, commits or PRs.
 
-| Unit | Content | User stories | QA |
-|---|---|---|---|
-| A | Foundations | setup, foundational | senior |
-| B | Private boards | US11 | principal |
-| C | Placer, rules, warnings | US3, US4 (placement), US5 | senior |
-| D | Web calendar | US1, US2, and the UI of US3, US4, US5 | senior |
-| E | Scheduler runs and config | US4 (runs), US9 | principal |
-| F | Agent tool | US8 | senior |
-| G | Google sync | US6 | principal |
-| H | Repeating Todos | US7 | senior |
-| I | Hooks and notifications | FR-037, FR-054 hooks | senior |
+## Waves and streams
 
----
+| Wave | Stream | Content | Producer | QA | Depends on |
+|---|---|---|---|---|---|
+| 1 | A | Foundations | senior | senior | none |
+| 1 | C1 | Pure placer | senior | senior | none (types first, T031a) |
+| 1 | D1 | Web shell: rail section, calendar tab, nav, feature flag | senior | senior | none |
+| 2 | B1 | Privacy, read side | senior | principal | A |
+| 2 | C2 | Placer storage, routes, repair service, warnings | senior | senior | A, C1 |
+| 2 | D2 | Todo time fields in the web app | senior | senior | A |
+| 2 | G1 | Google OAuth and REST client | senior | principal | A |
+| 3 | B2 | Personal boards, board changes, dispatch refusals, notices | senior | principal | B1 |
+| 3 | B3 | Session reads, marks and the gate | senior | principal | B1 |
+| 3 | D3 | Calendar views: grid, strip, sidebar, phone home, editors | senior | senior | C2, D1 |
+| 3 | E | Scheduler runs and the config file | senior | principal | C2 |
+| 3 | G2 | Google sync, two-way rules, disconnect, docs | senior | principal | C2, G1 |
+| 4 | F | Agent tool | senior | senior | B2, B3, C2 |
+| 4 | H | Repeating Todos | senior | senior | C2 |
+| 4 | I | Hooks and notifications | senior | senior | E |
+| 4 | D4 | Settings, runs history, Hero conformance | senior | senior | D3, E, G2 |
+| 4 | J | User documentation | junior | junior | B3, E, G2 |
 
-## Phase 1: Setup (unit A)
+```text
+A  ──► B1 ──► B2, B3 ──► F
+A, C1 ──► C2 ──► D3 (also D1), E, G2 (also G1), H, F
+A ──► D2, G1
+E ──► I
+D3, E, G2 ──► D4
+B3, E, G2 ──► J
+C1, D1: no dependency (wave 1, beside A)
+```
+
+Story 10 has no tasks in this release. The closing task, T089 (end-to-end run of
+quickstart.md on a sandbox, evidence on the integration PR), is the principal's, after
+wave 4.
+
+## Wave 1
+
+### Stream A: Foundations
+
+Producer senior, QA senior. Depends on: none. D1 owns the `calendar.enabled` key and the `calendarEnabled` feature flag; T002 adds the rest of the `calendar` config block beside it. Checkpoint: scheduling fields and dates with times round-trip through the API.
 
 - [ ] T001 Create the module skeleton `G/calendar/` (`schema.ts`, `store.ts`, `time.ts`, `routes.ts`) and register the routes behind `calendar.enabled` in `G/gateway/api.ts`
 - [ ] T002 [P] Add the instance keys of data-model.md "Configuration" to `G/shared/config-types.ts`, with problems validation in `G/shared/config.ts`; the client secret is matched by `isSensitiveConfigKey` (`G/gateway/config-payload.ts`) and withheld from children (`G/shared/child-env.ts`)
 - [ ] T003 [P] Time helpers in `G/calendar/time.ts`: zone validation, start of day in a zone, date-only to instant range, offset-less local date-times read in a given zone, 5-minute grid rounding, working-day counting; tests across both daylight-saving changes
-
-## Phase 2: Foundational (unit A)
-
 - [ ] T004 Side tables `calendar_owners`, `todo_schedule`, `todo_time_precision`, `calendar_schedules` in `G/calendar/schema.ts`, registered in `G/work-items/migrate.ts`; frozen-shape tests and soundness checks
 - [ ] T005 Date-only backfill (research R9) at boot with a state marker, in `G/calendar/backfill.ts`; test: picker-written values are flagged, typed times are not, a second boot does nothing
 - [ ] T006 Accept date-times without an offset (FR-011): widen `ISO_DATE_OR_INSTANT` and `readStartAtField` (`G/gateway/work-item-query.ts`) and the inline `dueAt` parse in `G/gateway/api.ts` to read them in the caller's zone; `PATCH /api/work-items/:id` gains `dueDateOnly`/`startDateOnly`
@@ -58,13 +102,27 @@ ordered; `[P]` marks tasks that touch different files and can be done in paralle
 - [ ] T009 Calendar range read `GET /api/calendar` returning schedules, overrides, deadlines (via `idx_work_items_due`) and Todos with remaining minutes; blocks and busy arrive in later units
 - [ ] T010 [P] Per-user time zone in the account routes (`G/accounts/routes-account.ts`) backed by `calendar_owners.time_zone`, with the operator-without-user fallback to `@operator`
 
-**Checkpoint A**: scheduling fields and dates with times round-trip through the API.
+### Stream C1: Pure placer
 
----
+Producer senior, QA senior. Depends on: none (types first, T031a). Pure functions under `G/calendar/placer/` only, tested on fixtures with an injected clock. Repair, replan, freeze window, pins never moved (SC-007 red test at the placer level), deadline states from a replan dry run, at-risk list and day load. No routes, tables or services: C2 wires them. T088's placer half (repair under 50 ms for 200 Todos over 14 days) is checked here.
 
-## Phase 3: User Story 11 - Private boards (unit B, P1)
+- [ ] T031a Placer types in `G/calendar/placer/types.ts`, written first: the snapshot (`schedules`, `overrides`, `busy` with expanded repeats, `external`, `buffers`, `pinned`, `fixed`, schedulable Todos with remaining minutes, chunk rules, daily cap, deadline and kind, start date, priority, age), `now`, `mode` (`repair` or `replan`), and the result (adds, moves, removes, each with a reason; the at-risk list; deadline states; day load), all from data-model.md. No store imports: the placer is pure
+- [ ] T031 [P] [US4] Placer core in `G/calendar/placer/place.ts`: free-time computation from schedules, overrides, busy, external events (not ignored ones), pins and buffers (FR-021, FR-025, FR-029, FR-029a), including repeating busy blocks; tests on fixtures
+- [ ] T032 [US4] Placer ordering and chunking (FR-015, FR-023, FR-024, FR-027, FR-038) in `G/calendar/placer/order.ts`; tests: hard deadline outside hours, no-chunks, final short remainder, daily cap spreading
+- [ ] T033 [US4] Repair and replan modes (plan §2), freeze window (FR-026), pins never moved (FR-022, SC-007 red test), past blocks untouched (FR-031), a reason on every block (FR-039)
+- [ ] T034 [US4] Deadline states from a replan dry run, never from repair's placement (plan §2); the at-risk list (FR-030), why at risk (FR-033), day load (FR-035) in `G/calendar/placer/risk.ts`; tests at each margin boundary and a test that a new urgent Todo behind valid blocks is not `will_miss` when a replan meets its deadline
 
-Independent test: spec story 11 and SC-010.
+### Stream D1: Web shell: rail section, calendar tab, nav, feature flag
+
+Producer senior, QA senior. Depends on: none. The Calendar sidebar and the calendar tab render a placeholder state ("Calendar is off" / empty day) drawn in Hero tokens; their content comes in D3. Owns `calendar.enabled` in config types and `calendarEnabled` on `GET /api/features`.
+
+- [ ] T040 [US1] Route, rail, section and tab: `PaneTabKind` gains `calendar` (`W/routes/chat/layout/tab-kind.ts`) with `CALENDAR_TAB_ID` beside `TODOS_TAB_ID` (`W/routes/chat/layout/core-tab-ids.ts`), so the full calendar is an ordinary titled doc tab, never collapsed to an icon (call C19); `calendarKind` in the tab registry (`W/components/shell/tabs/registry.ts`, after `todosKind`) so `/calendar` opens or focuses the one tab, with an open intent beside `TODOS_TAB_HREF` (`W/lib/todos-tab-entry.ts`) and its icon in `kindIcon`; `CALENDAR_SECTION` (`W/components/shell/shell-section.tsx`) makes the rail's Calendar item a section: the desktop rail draws it as `CalendarRailRow` after `ConsolesRailRow` (`W/components/pill-nav.tsx`), a button calling `shell.pick` (a link with the section state outside the workspace), never as a `NavItem` link, while the phone bar keeps the `/calendar` item; `useWorkspaceSection` and `toggleWorkspaceSidebar` (`W/routes/chat/use-workspace-section.ts`) and `useSidebarToggle` give the section its own fold, `W/routes/chat/sidebar-column.tsx` shows its sidebar, and `lastSidebarSection` remembers it but falls back to Chats when the calendar is off; `APP_ROUTES` (`W/lib/app-routes.ts`), `PAGE_ROUTE_ELEMENTS` (`W/components/shell/page-routes.tsx`), `BASE_NAV_ITEMS` (`W/lib/nav.ts`), member routes (`W/routes/member/member-routes.tsx`); `GET /api/features` (`G/gateway/api.ts`) returns `calendarEnabled` (`config.calendar.enabled === true`) and `useFeatures` (`W/hooks/use-features.ts`) carries it, false in its error fallback, per contracts/calendar-api.md "Feature flag"; `navigationFor` (`W/lib/nav.ts`) takes `calendarEnabled` beside `notesEnabled`: with it off the rail and phone bar are unchanged; with it on the rail gains Calendar and the phone bar is `/`, `/todos`, `/calendar`, More, with Notes (when on) in More. Tests cover all four combinations of the two switches, the route's key with the switch on, off and missing, and a failed feature read leaving the nav unchanged. Tests also cover: the rail item switches the sidebar and leaves the open tabs alone, and is not a link to `/calendar`; the rail's top toggle folds the Calendar sidebar; a remembered Calendar section opens on Chats after the switch is turned off; View all and `/calendar` open or focus one calendar tab; switching section keeps it open; an inactive calendar tab keeps its title. The Board/List switch is unchanged
+
+## Wave 2
+
+### Stream B1: Privacy, read side
+
+Producer senior, QA principal. Depends on: A. Every read path filtered for non-members; T012's tests and T014's "private boards only when named" default for identified sessions are the heart of it.
 
 - [ ] T011 [US11] Tables `board_privacy`, `board_employee_grants`, `session_requesters`, `session_private_marks` in `G/accounts/privacy-schema.ts`, registered; soundness: a personal board is private
 - [ ] T012 [US11] Session requesters (research R15) in `G/calendar/privacy/requesters.ts`: person-started sessions in the app; `@operator` for connector messages and connector voice calls; inherited with scope on spawn and delegation (`G/gateway/spawn-session.ts`, delegation route); the human assignee scoped to the Todo's board on dispatch (`G/gateway/todo-dispatch.ts`); the owner on calendar runs. Tests per source, including: a session dispatched for user B on a shared Todo gets 404 on B's personal-board Todo; a connector session reads the operator's personal Todo; a scoped employee's requester never widens its department scope
@@ -73,68 +131,76 @@ Independent test: spec story 11 and SC-010.
 - [ ] T015 [US11] Every `/api/work-items/:id/*` route, reads and writes (status, assign, PATCH, tree, comments, attachments, sessions, schedule), answers 404 to a non-reader; one guard before the per-Todo routes in `G/gateway/api.ts` and the route files outside it
 - [ ] T016 [P] [US11] Relations through `visibleRelations` for every caller (`G/accounts/member-serialise.ts`, `G/gateway/work-item-payload.ts`)
 - [ ] T017 [P] [US11] Socket feeds: operator broadcast filter beside the broadcast in `G/gateway/server.ts`, and `memberFrameFor` (`G/accounts/member-feed.ts`)
-- [ ] T018 [US11] Session reads for sessions holding private content, limited to members: `GET /api/sessions/:id` with messages, `/messages`, `/transcript`, `/children`, `/context`, the session list (`G/gateway/sessions-list-api.ts`), `/api/search/sessions` and message search (`G/gateway/search-api.ts`), session file reads (`G/gateway/session-file-read.ts`), tool details (`G/gateway/tool-details-api.ts`) and subagent transcripts (`G/gateway/subagent-transcript-api.ts`); remote MCP inherits this
-- [ ] T019 [US11] Read inventory test built on the full route list in `G/gateway/department-scope/rules.ts` (`SCOPED_ROUTES` and `REFUSED_ROUTES`): fail when a `GET` route that can return a Todo, a session or a run (including `/api/auto-dispatch/sessions`, `/api/hooks/runs`, `/api/cron/:id/runs`) has no reader rule
-- [ ] T020 [US11] Personal boards and user boards: `GET /api/boards/personal` (created on first call via `ensureDepartmentRegistered` and a free prefix), `POST /api/boards` (private by default, the user its owner; call C16), `PATCH /api/departments/:slug {private, confirm}`, employee grants routes; personal boards refuse archive (`G/gateway/departments-api.ts`) and invites (`G/accounts/routes-boards.ts`) with `409 personal_board`
-- [ ] T021 [US11] Board-change rule: department move (`G/gateway/work-item-department-move-api.ts`) and reparent (`G/gateway/work-item-reparent-api.ts`) off a private board to one with other readers need the owner and `confirm`; onto a personal board, only its owner; tests for a reparent under a shared root
-- [ ] T022 [US11] Dispatch refusals for personal boards at `preSpawnRefusal` (`G/gateway/todo-dispatch.ts`), `noAutoStartReason` (`G/board-walk/board.ts`), delegation to an existing Todo (`G/gateway/api.ts`), `wakeOnTodo` (`G/gateway/todo-employee-session.ts`), capture-landing (`G/gateway/todo-capture-api.ts`) and hook dispatch (`G/board-hooks/dispatcher.ts`); non-member dispatch refused on other private boards; red test per route (SC-009)
-- [ ] T023 [US11] Board walk digest and tick log exclude private boards (`listOpenTodos` in `G/board-walk/board.ts`, `G/board-walk/store.ts`); hook payloads and the hook run log carry no private titles for non-member hooks
-- [ ] T024 [US11] Private-board notice (FR-077) added by the gateway to `skillsPromptPrefix` (`G/work-items/dispatch-config.ts`), hook spawns (`G/board-hooks/actions.ts`), delegation briefs, and every response carrying private content (single Todo, named lists, comments), so every Todo tool's result starts with it
-- [ ] T025 [US11] Marks in `G/calendar/privacy/marks.ts`: recorded when private content is returned to an identified member session
-- [ ] T026 [US11] Mark gate beside `handleScopedCaller` at the pre-route gate (`G/gateway/api.ts`), table-driven on `SCOPED_ROUTES` kinds: refuse note writes, wider-readership Todo and comment writes, delegation, spawn and messages to non-members; allow a new session with the same member requester and replies to the requester; each refusal recorded; a test fails when a write route has no classification
-- [ ] T027 [P] [US11] Web: private toggle with confirmation, lock badge, personal board listed apart in the board switcher, "new board" for users (`W/routes/todos/`)
-- [ ] T028 [P] [US11] Docs: `docs/private-boards.md`, including what is enforced and what is instructions only (FR-079), and the instance-owner note (research R12)
 
-**Checkpoint B**: SC-009 and SC-010 red tests pass; the read inventory test is green.
+### Stream C2: Placer storage, routes, repair service, warnings
 
----
-
-## Phase 4: User Stories 3, 4 and 5 - placement (unit C, P1)
-
-Independent test: quickstart §2.
+Producer senior, QA senior. Depends on: A, C1. Wires C1's placer to tables and routes. Checkpoint: the placer keeps a calendar valid with no session; SC-002 and SC-007 pass through the API.
 
 - [ ] T029 [US3] Tables `calendar_day_overrides`, `calendar_busy_blocks`, `calendar_work_blocks`, `calendar_deadline_states`, `calendar_changes`; store functions in `G/calendar/store.ts`; every write records a change (FR-072)
 - [ ] T030 [P] [US3] Busy, time-off, override and schedule routes per contracts/calendar-api.md in `G/calendar/routes.ts`
-- [ ] T031 [P] [US4] Placer core in `G/calendar/placer/place.ts`: free-time computation from schedules, overrides, busy, external events (not ignored ones), pins and buffers (FR-021, FR-025, FR-029, FR-029a), including repeating busy blocks; tests on fixtures
-- [ ] T032 [US4] Placer ordering and chunking (FR-015, FR-023, FR-024, FR-027, FR-038) in `G/calendar/placer/order.ts`; tests: hard deadline outside hours, no-chunks, final short remainder, daily cap spreading
-- [ ] T033 [US4] Repair and replan modes (plan §2), freeze window (FR-026), pins never moved (FR-022, SC-007 red test), past blocks untouched (FR-031), a reason on every block (FR-039)
-- [ ] T034 [US4] Deadline states from a replan dry run, never from repair's placement (plan §2); the at-risk list (FR-030), why at risk (FR-033), day load (FR-035) in `G/calendar/placer/risk.ts`; tests at each margin boundary and a test that a new urgent Todo behind valid blocks is not `will_miss` when a replan meets its deadline
 - [ ] T035 [US4] Repair service in `G/calendar/repair-service.ts`: debounced per owner on every relevant change, a 5-minute sweep for time-based states; applies repair as a change set with block versions bumped; time off clears a day within 1 minute (SC-002)
 - [ ] T036 [US4] Warnings (FR-033): attention items of kind `deadline`; the operator's connector through `notifyOperatorChannel` with the told-once marker released on failure; quick fixes as routes that apply and repair
 - [ ] T037 [P] [US4] Re-plan from now (FR-036) and day-load defer (FR-035) routes
 - [ ] T038 [P] [US5] Progress: `doneMin` on blocks and `progressMin` on the Todo, remaining recomputed, done or closed Todos lose future blocks (FR-014, FR-028)
 - [ ] T039 [P] [US4] Block routes (person-placed, move or resize pins, delete) and "what moved since seen" (FR-034)
+- [ ] T039a Redaction on `GET /api/calendar` for a viewer other than the owner (call C23, contracts/calendar-api.md "Reading"): a block whose Todo the viewer cannot read has no `title` or `todoId` and reads as busy; `external[]` carries `title` only for the owner and employees granted on the owner's personal board; deadlines and unscheduled Todos the viewer cannot read are left out. Until B1 lands the readable check is the existing `todoAccess`; B1 swaps in the readable-boards rule. Tests per viewer kind
+- [ ] T088 Performance check: placer repair under 50 ms for 200 Todos over 14 days; calendar read under 150 ms for a week
 
-**Checkpoint C**: the placer keeps a calendar valid with no session; SC-002 and SC-007 pass.
+### Stream D2: Todo time fields in the web app
 
----
+Producer senior, QA senior. Depends on: A. The date-or-time picker and the Todo rail's Schedule group, against A's `/schedule` routes. Screenshots per the UI rule.
 
-## Phase 5: User Stories 1 and 2 - the calendar on screen (unit D, P1)
+- [ ] T047 [US2] Date-or-time picker replacing the 12:00/00:00 UTC writes (`W/routes/todos/pickers/picker-contents.tsx`); `formatDue`, `formatDueLong`, `matchesDueFilter` in the user's zone (`W/routes/todos/board/card.tsx`, `W/routes/todos/task-page/rail-rows.tsx`, `W/lib/todos.ts`)
+- [ ] T048 [US2] Scheduling fields in the Todo rail's Schedule group as drawn in `todo.html`: estimate (with suggested and default marks), progress, chunking, daily cap, schedule, deadline kind, fixed time, auto-schedule, Add to calendar (`W/routes/todos/task-page/`)
 
-Independent test: spec stories 1 and 2; quickstart §6.
+### Stream G1: Google OAuth and REST client
 
-- [ ] T040 [US1] Route, rail, section and tab: `PaneTabKind` gains `calendar` (`W/routes/chat/layout/tab-kind.ts`) with `CALENDAR_TAB_ID` beside `TODOS_TAB_ID` (`W/routes/chat/layout/core-tab-ids.ts`), so the full calendar is an ordinary titled doc tab, never collapsed to an icon (call C19); `calendarKind` in the tab registry (`W/components/shell/tabs/registry.ts`, after `todosKind`) so `/calendar` opens or focuses the one tab, with an open intent beside `TODOS_TAB_HREF` (`W/lib/todos-tab-entry.ts`) and its icon in `kindIcon`; `CALENDAR_SECTION` (`W/components/shell/shell-section.tsx`) makes the rail's Calendar item a section: the desktop rail draws it as `CalendarRailRow` after `ConsolesRailRow` (`W/components/pill-nav.tsx`), a button calling `shell.pick` (a link with the section state outside the workspace), never as a `NavItem` link, while the phone bar keeps the `/calendar` item; `useWorkspaceSection` and `toggleWorkspaceSidebar` (`W/routes/chat/use-workspace-section.ts`) and `useSidebarToggle` give the section its own fold, `W/routes/chat/sidebar-column.tsx` shows its sidebar, and `lastSidebarSection` remembers it but falls back to Chats when the calendar is off; `APP_ROUTES` (`W/lib/app-routes.ts`), `PAGE_ROUTE_ELEMENTS` (`W/components/shell/page-routes.tsx`), `BASE_NAV_ITEMS` (`W/lib/nav.ts`), member routes (`W/routes/member/member-routes.tsx`); `GET /api/features` (`G/gateway/api.ts`) returns `calendarEnabled` (`config.calendar.enabled === true`) and `useFeatures` (`W/hooks/use-features.ts`) carries it, false in its error fallback, per contracts/calendar-api.md "Feature flag"; `navigationFor` (`W/lib/nav.ts`) takes `calendarEnabled` beside `notesEnabled`: with it off the rail and phone bar are unchanged; with it on the rail gains Calendar and the phone bar is `/`, `/todos`, `/calendar`, More, with Notes (when on) in More. Tests cover all four combinations of the two switches, the route's key with the switch on, off and missing, and a failed feature read leaving the nav unchanged. Tests also cover: the rail item switches the sidebar and leaves the open tabs alone, and is not a link to `/calendar`; the rail's top toggle folds the Calendar sidebar; a remembered Calendar section opens on Chats after the switch is turned off; View all and `/calendar` open or focus one calendar tab; switching section keeps it open; an inactive calendar tab keeps its title. The Board/List switch is unchanged
+Producer senior, QA principal. Depends on: A. Built and tested against a fake transport. T072 (the live scope check) needs a Google test account and an OAuth client the operator provides; if none is available when the rest is done, the stream records that and T072 moves to G2's end.
+
+- [ ] T069 [US6] Tables `calendar_connections`, `calendar_external_events`; token files under `secrets/calendar/` with mode 0600, never read by sessions (`G/shared/protected-home-entries.ts`)
+- [ ] T070 [US6] OAuth with PKCE and paste-back in `G/calendar/google/oauth.ts`: start, finish, state and verifier kept 10 minutes; refresh with backoff; status `auth_expired` told once
+- [ ] T071 [US6] REST client over `fetch` with fakeable transport in `G/calendar/google/client.ts`; dedicated calendar create, calendar list with ownership, incremental event reads with `syncToken` and full resync on 410
+- [ ] T072 [US6] Scope check on a test account (research R7); record the final set in `docs/calendar.md`
+
+## Wave 3
+
+### Stream B2: Personal boards, board changes, dispatch refusals, notices
+
+Producer senior, QA principal. Depends on: B1. SC-009's red test per dispatch route.
+
+- [ ] T020 [US11] Personal boards and user boards: `GET /api/boards/personal` (created on first call via `ensureDepartmentRegistered` and a free prefix), `POST /api/boards` (private by default, the user its owner; call C16), `PATCH /api/departments/:slug {private, confirm}`, employee grants routes; personal boards refuse archive (`G/gateway/departments-api.ts`) and invites (`G/accounts/routes-boards.ts`) with `409 personal_board`
+- [ ] T021 [US11] Board-change rule: department move (`G/gateway/work-item-department-move-api.ts`) and reparent (`G/gateway/work-item-reparent-api.ts`) off a private board to one with other readers need the owner and `confirm`; onto a personal board, only its owner; tests for a reparent under a shared root
+- [ ] T022 [US11] Dispatch refusals for personal boards at `preSpawnRefusal` (`G/gateway/todo-dispatch.ts`), `noAutoStartReason` (`G/board-walk/board.ts`), delegation to an existing Todo (`G/gateway/api.ts`), `wakeOnTodo` (`G/gateway/todo-employee-session.ts`), capture-landing (`G/gateway/todo-capture-api.ts`) and hook dispatch (`G/board-hooks/dispatcher.ts`); non-member dispatch refused on other private boards; red test per route (SC-009)
+- [ ] T023 [US11] Board walk digest and tick log exclude private boards (`listOpenTodos` in `G/board-walk/board.ts`, `G/board-walk/store.ts`); hook payloads and the hook run log carry no private titles for non-member hooks
+- [ ] T024 [US11] Private-board notice (FR-077) added by the gateway to `skillsPromptPrefix` (`G/work-items/dispatch-config.ts`), hook spawns (`G/board-hooks/actions.ts`), delegation briefs, and every response carrying private content (single Todo, named lists, comments), so every Todo tool's result starts with it
+- [ ] T027 [P] [US11] Web: private toggle with confirmation, lock badge, personal board listed apart in the board switcher, "new board" for users (`W/routes/todos/`)
+
+### Stream B3: Session reads, marks and the gate
+
+Producer senior, QA principal. Depends on: B1. SC-010's red tests and the read inventory test. Touches `G/gateway/api.ts` beside B2: B2 and B3 each keep their guards in their own files and add one call each at the pre-route gate.
+
+- [ ] T018 [US11] Session reads for sessions holding private content, limited to members: `GET /api/sessions/:id` with messages, `/messages`, `/transcript`, `/children`, `/context`, the session list (`G/gateway/sessions-list-api.ts`), `/api/search/sessions` and message search (`G/gateway/search-api.ts`), session file reads (`G/gateway/session-file-read.ts`), tool details (`G/gateway/tool-details-api.ts`) and subagent transcripts (`G/gateway/subagent-transcript-api.ts`); remote MCP inherits this
+- [ ] T019 [US11] Read inventory test built on the full route list in `G/gateway/department-scope/rules.ts` (`SCOPED_ROUTES` and `REFUSED_ROUTES`): fail when a `GET` route that can return a Todo, a session or a run (including `/api/auto-dispatch/sessions`, `/api/hooks/runs`, `/api/cron/:id/runs`) has no reader rule
+- [ ] T025 [US11] Marks in `G/calendar/privacy/marks.ts`: recorded when private content is returned to an identified member session
+- [ ] T026 [US11] Mark gate beside `handleScopedCaller` at the pre-route gate (`G/gateway/api.ts`), table-driven on `SCOPED_ROUTES` kinds: refuse note writes, wider-readership Todo and comment writes, delegation, spawn and messages to non-members; allow a new session with the same member requester and replies to the requester; each refusal recorded; a test fails when a write route has no classification
+- [ ] T028 [P] [US11] Docs: `docs/private-boards.md`, including what is enforced and what is instructions only (FR-079), and the instance-owner note (research R12)
+
+### Stream D3: Calendar views: grid, strip, sidebar, phone home, editors
+
+Producer senior, QA senior. Depends on: C2, D1. Checkpoint: a user can plan a week by hand and see the placer's plan on phone and desktop.
+
 - [ ] T041 [US1] Calendar data hook under `['work-items', 'calendar', owner]` in `W/routes/calendar/use-calendar.ts`; invalidated by `company:changed`
 - [ ] T042 [US1] Day and week grid on CSS grid in `W/routes/calendar/grid/`, shared by the sidebar's day view and the calendar tab, drawn to `docs/design/hero-theme/mockups/site/hero-plus/calendar.html` and `cal-side.html` with Hero tokens and shared primitives only (FR-001 to FR-003, FR-007); zone arithmetic with `@internationalized/date`; opening an item opens its Todo tab (FR-005)
 - [ ] T043 [P] [US1] Deadline strip at the top of each day, "Deadline: X" with the time when set (FR-004)
 - [ ] T044 [P] [US1] Phone daily home drawn to `m-calendar.html` and `m-cal-home.html`: day switcher, deadline strip, now line, then the at-risk, unscheduled and repeating lists and View all opening the week, no horizontal scroll (FR-002, SC-006); block actions in the shared sheet and menu: mark done, move, re-plan (FR-008)
 - [ ] T045 [US1] Desktop drag to move and resize blocks, and to place unscheduled Todos from the side list, using the `useBoardDrag` pattern (FR-006)
 - [ ] T046 [P] [US1] The Calendar sidebar drawn to `cal-side.html` (today's day view across work hours with the now line; the at-risk, unscheduled and repeating lists further down; View all pinned) and, in the calendar tab, day load, the "Scheduler moved N blocks · Review / Undo" banner (call C17), why-here popover, scheduler and sync status (FR-030, FR-034, FR-035, FR-039, FR-009); every state named in text as well as colour
-- [ ] T047 [US2] Date-or-time picker replacing the 12:00/00:00 UTC writes (`W/routes/todos/pickers/picker-contents.tsx`); `formatDue`, `formatDueLong`, `matchesDueFilter` in the user's zone (`W/routes/todos/board/card.tsx`, `W/routes/todos/task-page/rail-rows.tsx`, `W/lib/todos.ts`)
-- [ ] T048 [US2] Scheduling fields in the Todo rail's Schedule group as drawn in `todo.html`: estimate (with suggested and default marks), progress, chunking, daily cap, schedule, deadline kind, fixed time, auto-schedule, Add to calendar (`W/routes/todos/task-page/`)
 - [ ] T049 [P] [US3] Busy blocks, time off and day override editors on the calendar
-- [ ] T050 [P] [US1] Settings → Calendar as a section of the Settings tab, drawn to `settings.html`: time zone, schedules, buffers, Google, the scheduler, config file editor with problems (`W/routes/settings/page.tsx`); member time zone in `W/components/member/account-menu.tsx`
 - [ ] T051 [P] [US4] `deadline` attention kind in `W/routes/todos/needs-you-support.ts` and the Needs-you view
 
-- [ ] T051a [US1] Hero conformance pass for unit D: render every calendar screen and state at 1440×900 and 390×844 in light and dark, drive the screens with Playwright on a sandbox gateway seeded with calendar data and apply the rules of the mock-ups' `build/contrast.mjs` (WCAG AA: 4.5, or 3 for large text, backgrounds composited from ancestors) plus a check that no element is clipped or overflows its box (scrollWidth against clientWidth, ellipsis only where drawn); `build/check.mjs` itself checks only the static mock-ups, and compare with `calendar.html`, `m-calendar.html`, `settings.html` and `todo.html`
+### Stream E: Scheduler runs and the config file
 
-**Checkpoint D**: a user can plan a week by hand and see the placer's plan on phone and desktop.
-
----
-
-## Phase 6: User Stories 4 and 9 - scheduler runs and the config file (unit E, P1/P2)
-
-Independent test: quickstart §3; spec story 9.
+Producer senior, QA principal. Depends on: C2. Checkpoint: hourly runs adjust and explain the plan; a quiet hour costs nothing (SC-004).
 
 - [ ] T052 [US9] Template `T/calendar.md` and per-user seeding with `wx` on enable; parser with problems in `G/calendar/runs/config.ts` (contracts/config-file.md), including the operator's `calendar.runs.allowed` list; problems hold runs, not the placer
 - [ ] T053 [US9] `autoScheduleNewPersonalTodos` (FR-020): a Todo created on the owner's personal board starts auto-scheduled when the config says so (`G/calendar/store.ts`, hooked from Todo creation)
@@ -147,33 +213,12 @@ Independent test: quickstart §3; spec story 9.
 - [ ] T060 [US4] Cron action `calendar`: `CronAction` and `CRON_ACTIONS` (`G/shared/types.ts`, `G/cron/actions.ts`), job seeded disabled with its own marker and enabled on the first calendar enable (FR-052); fix the stale comment at `G/shared/types.ts:680`
 - [ ] T061 [US4] Built-in triggers: time off, busy blocks, overrides, sync changes and scheduling edits request a run after a 2-minute quiet period, folded; during a run they set `run_requested_at` (FR-054, FR-055)
 - [ ] T062 [P] [US9] Skill `T/skills/calendar-scheduler/SKILL.md`: what to adjust, estimates as suggested (Q3), ordering, rules from the config, explaining decisions and what it decided against
-- [ ] T063 [P] [US4] Web: runs history, a run's detail and undo, "Run now"
 - [ ] T064 [US4] SC-001 fixture test: 20 auto-scheduled Todos and a week of meetings, a scripted run, every placement scored by the T058 checker
 
-**Checkpoint E**: hourly runs adjust and explain the plan; a quiet hour costs nothing (SC-004).
+### Stream G2: Google sync, two-way rules, disconnect, docs
 
----
+Producer senior, QA principal. Depends on: C2, G1. Operator's security sign-off (plan R-e) is requested when G2 passes QA, and is required before the release reaches `main`.
 
-## Phase 7: User Story 8 - employees change the calendar (unit F, P2)
-
-Independent test: spec story 8.
-
-- [ ] T065 [US8] Gated compact `calendar` tool in `G/mcp/calendar-tools.ts`, built only when `calendar.enabled` (`buildTools` option `calendarEnabled`, default false, in `G/mcp/server.ts`), per contracts/mcp-calendar.md; `owner` defaults to the requester
-- [ ] T066 [P] [US8] Skill `T/skills/calendar/SKILL.md` documenting `args` per op
-- [ ] T067 [US8] Budget: a second case in `G/mcp/__tests__/tool-manifest-budget.test.ts` with the calendar on, its ceiling pinned to the measured total (about +138 on pi); the default case unchanged at 4760 and 53 tools
-- [ ] T068 [US8] Owner rules for employees (spec A4): the operator's calendar open to any employee; another user's only when the session's requester is that user or the user granted the employee; recent changes list with undo for non-owner changes (FR-072)
-
----
-
-## Phase 8: User Story 6 - Google (unit G, P1)
-
-Independent test: quickstart §5. Security sign-off by the operator before this unit merges
-(plan R-e).
-
-- [ ] T069 [US6] Tables `calendar_connections`, `calendar_external_events`; token files under `secrets/calendar/` with mode 0600, never read by sessions (`G/shared/protected-home-entries.ts`)
-- [ ] T070 [US6] OAuth with PKCE and paste-back in `G/calendar/google/oauth.ts`: start, finish, state and verifier kept 10 minutes; refresh with backoff; status `auth_expired` told once
-- [ ] T071 [US6] REST client over `fetch` with fakeable transport in `G/calendar/google/client.ts`; dedicated calendar create, calendar list with ownership, incremental event reads with `syncToken` and full resync on 410
-- [ ] T072 [US6] Scope check on a test account (research R7); record the final set in `docs/calendar.md`
 - [ ] T073 [US6] Writes of blocks, fixed times and deadlines with the private marker and version; closed or deleted Todos' events removed at the next sync; never an unmarked write (FR-061, FR-062, FR-065)
 - [ ] T074 [US6] Two-way rules of FR-064 in `G/calendar/google/reconcile.ts`: own events moved, renamed, deleted; linked events edited only when `editable` (organiser, no other attendees, owned calendar); later wins; tests per rule with a fake Google
 - [ ] T075 [US6] Automatic Todos from `todo_rules` (chosen calendars or a title tag), linked, created once per event (FR-064)
@@ -182,57 +227,49 @@ Independent test: quickstart §5. Security sign-off by the operator before this 
 - [ ] T078 [P] [US6] Disconnect with optional calendar deletion (FR-065)
 - [ ] T079 [P] [US6] Web: connect flow with the paste-back step, calendar choice, hide titles, Todo rules, ignore, status; operator client settings
 - [ ] T080 [P] [US6] Docs: Google setup in about 15 minutes (SC-008), the unverified screen, the 100-user cap, backups include tokens (plan R-e)
+- [ ] T080a Backup option to leave `secrets/calendar/` out of the archive (`G/backup/archive.ts:9`, plan R-e, call C24), off by default; documented with what a restore then loses (Google must be reconnected); a test that the option drops exactly that folder
 
----
+## Wave 4
 
-## Phase 9: User Story 7 - repeating Todos (unit H, P1)
+### Stream F: Agent tool
 
-Independent test: spec story 7.
+Producer senior, QA senior. Depends on: B2, B3, C2. The default manifest stays at 53 tools and 4760 tokens; the calendar-on case is pinned to its measured total.
+
+- [ ] T065 [US8] Gated compact `calendar` tool in `G/mcp/calendar-tools.ts`, built only when `calendar.enabled` (`buildTools` option `calendarEnabled`, default false, in `G/mcp/server.ts`), per contracts/mcp-calendar.md; `owner` defaults to the requester
+- [ ] T066 [P] [US8] Skill `T/skills/calendar/SKILL.md` documenting `args` per op
+- [ ] T067 [US8] Budget: a second case in `G/mcp/__tests__/tool-manifest-budget.test.ts` with the calendar on, its ceiling pinned to the measured total (about +138 on pi); the default case unchanged at 4760 and 53 tools
+- [ ] T068 [US8] Owner rules for employees (spec A4): the operator's calendar open to any employee; another user's only when the session's requester is that user or the user granted the employee; recent changes list with undo for non-owner changes (FR-072)
+
+### Stream H: Repeating Todos
+
+Producer senior, QA senior. Depends on: C2.
 
 - [ ] T081 [US7] Tables `calendar_series`, `calendar_occurrences`; series routes including pause and end date (FR-040, FR-048)
 - [ ] T082 [US7] Materialiser in `G/calendar/series.ts`: occurrences created lead time ahead, linked, fixed time or auto-scheduled within the period (FR-041, FR-042)
 - [ ] T083 [US7] Must-do stacking, oldest first, stack limit to at-risk (FR-043, FR-044); skippable auto-close as `cancelled` with outcome `skipped` (FR-045, research R10); skip by hand (FR-046); edits affect future occurrences only (FR-047); tests with an injected clock across missed periods
 - [ ] T084 [P] [US7] Web: series editor, stacked count, faded skipped occurrences
 
----
+### Stream I: Hooks and notifications
 
-## Phase 10: Hooks and notifications (unit I)
+Producer senior, QA senior. Depends on: E.
 
 - [ ] T085 Board hook events `todo.scheduling_changed` (`G/shared/board-hooks-config.ts`, `G/board-hooks/events.ts`) and the calendar events of research R8, including `calendar.block_changed` for a work block pinned or moved, with a calendar payload and the `calendar_hook_runs` table; `docs/board-hooks.md` updated and its "time-based events out of scope" line corrected
 - [ ] T086 Block-start notifications and the daily plan (FR-037), off by default, from the repair service's timer; the operator's connector, in-app, and phone notifications through the shell's `notifications.present` (`W/platform/contracts.ts`)
 
----
+### Stream D4: Settings, runs history, Hero conformance
 
-## Phase 11: Polish
+Producer senior, QA senior. Depends on: D3, E, G2. T051a covers every calendar screen and state from D1 to D4, plus B2's private toggle (T027), G2's connect flow (T079) and H's series editor (T084) once they are on the branch.
+
+- [ ] T050 [P] [US1] Settings → Calendar as a section of the Settings tab, drawn to `settings.html`: time zone, schedules, buffers, Google, the scheduler, config file editor with problems (`W/routes/settings/page.tsx`); member time zone in `W/components/member/account-menu.tsx`
+- [ ] T063 [P] [US4] Web: runs history, a run's detail and undo, "Run now"
+- [ ] T051a [US1] Hero conformance pass for unit D: render every calendar screen and state at 1440×900 and 390×844 in light and dark, drive the screens with Playwright on a sandbox gateway seeded with calendar data and apply the rules of the mock-ups' `build/contrast.mjs` (WCAG AA: 4.5, or 3 for large text, backgrounds composited from ancestors) plus a check that no element is clipped or overflows its box (scrollWidth against clientWidth, ellipsis only where drawn); `build/check.mjs` itself checks only the static mock-ups, and compare with `calendar.html`, `m-calendar.html`, `settings.html` and `todo.html`
+
+### Stream J: User documentation
+
+Producer junior, QA junior. Depends on: B3, E, G2. Docs only, from the spec, plan and contracts and the merged code; no code changes.
 
 - [ ] T087 [P] `docs/calendar.md`: using the calendar, the config file, runs and their costs and caps, privacy
-- [ ] T088 Performance check: placer repair under 50 ms for 200 Todos over 14 days; calendar read under 150 ms for a week
-- [ ] T089 End-to-end run of quickstart.md on a sandbox; evidence on the last PR
 
-## Dependencies
+## Closing
 
-```text
-A ──► B
-A ──► C ──► D
-        ├──► E ──► I
-        ├──► F (also needs B)
-        ├──► H
-        └──► G (writes and reconcile: T073 onwards)
-A ──► G (OAuth and client: T069 to T072)
-```
-
-After A: B, C and the OAuth and client half of G (T069 to T072) can be built in parallel.
-The rest of G, and D, E, F and H, follow C. I follows E. Story 10 has no tasks in this
-release.
-
-## Parallel examples
-
-- After A: one developer on B (privacy), one on C (placer), one on G's OAuth and client.
-- Inside C: T030, T031 and T038 touch different files.
-- Inside D: T043, T044, T046, T049, T050 and T051 are separate components.
-
-## Implementation strategy
-
-MVP for the operator: A, C, D and E give a working personal calendar with auto-scheduling
-and no external sync. B ships before any user other than the operator turns a calendar on.
-G is the next most valuable unit. H, F and I complete release 1.
+- [ ] T089 End-to-end run of quickstart.md on a sandbox; evidence on the last PR (principal, after wave 4)

@@ -29,7 +29,7 @@ tab in the one tab system, with no calendar library.
 
 ## What already exists (Principle VII)
 
-Lines verified against `origin/main` at `5ae42c4f8` (after the Hero UI merge). `G/` = `packages/hundredfold/src/`,
+Lines verified against `origin/main` at `0de6e984f` (after the Hero UI merge). `G/` = `packages/hundredfold/src/`,
 `W/` = `packages/web/src/`, `E/` = `packages/gateway-events/src/`, `T/` =
 `packages/hundredfold/template/`.
 
@@ -43,7 +43,7 @@ Lines verified against `origin/main` at `5ae42c4f8` (after the Hero UI merge). `
 | `G/work-items/migrate.ts:660` | `verifyCurrentWorkItemSchema`: refuses boot on drift | the reason all new data is side tables |
 | `G/work-items/migrate.ts:772` | boot row-soundness checks (`startDateRowsAreSound`) | pattern for each new table's check |
 | `G/work-items/migrate.ts:104` | `idx_work_items_due` | used by the calendar range read on deadlines |
-| `G/work-items/department-scopes-schema.ts:1` | `department_scopes`: "never a column on departments or work_items" | **template** for `board_privacy` |
+| `G/work-items/department-scopes-schema.ts:8` | `department_scopes`: "never a column on departments or work_items" | **template** for `board_privacy` |
 | `G/accounts/schema.ts:78` | `todo_people` side table (no foreign key) | **template** for per-Todo and per-person tables |
 | `G/accounts/schema.ts:12` | `users` table, no time zone | time zone goes in a side table |
 | `G/work-items/start-date.ts:17` | `work_item_start_dates` side table | the precedent for dates outside `work_items` |
@@ -55,7 +55,7 @@ Lines verified against `origin/main` at `5ae42c4f8` (after the Hero UI merge). `
 | `G/work-items/store.ts:879` | date edits write `metadata_edited` with `updatedFields` (:884) | scheduling edits do the same |
 | `G/gateway/todo-edit-authority.ts:10` | `TODO_CONTENT_FIELDS`: any session may set dates | scheduling fields join the content class |
 | `G/accounts/member-input.ts:52` | `OPERATOR_ONLY_FIELDS` (members cannot set dates) | members may set scheduling fields on boards where they collaborate (call C9) |
-| `W/routes/todos/pickers/picker-contents.tsx:273` | picker writes 12:00 UTC due / 00:00 UTC start | replaced by a date-or-time picker |
+| `W/routes/todos/pickers/picker-contents.tsx:274` | picker writes 12:00 UTC due / 00:00 UTC start | replaced by a date-or-time picker |
 | `W/routes/todos/board/card.tsx:64` | `formatDue` in the browser's zone | moves to the user's zone |
 | `W/lib/todos.ts:263` | `matchesDueFilter` from local midnight | moves to the user's zone |
 
@@ -72,32 +72,32 @@ Lines verified against `origin/main` at `5ae42c4f8` (after the Hero UI merge). `
 | `G/accounts/member-access.ts:78` | `todoAccess`: the one member read rule | **extended** with the private flag |
 | `G/accounts/member-serialise.ts:387` | `visibleRelations`: drops relations a member cannot hold | **reused** for operator and employee payloads |
 | `G/work-items/store.ts:546` | `workItemWhere`: shared WHERE for list, search, global search (`rootDepartment` :590) | **extended** with a readable-boards clause |
-| `G/gateway/api.ts:2447` | `GET /api/work-items`: no reader filter | narrowed for private boards |
+| `G/gateway/api.ts:2451` | `GET /api/work-items`: no reader filter | narrowed for private boards |
 | `G/gateway/search-api.ts:155` | Todo search: no reader filter | narrowed |
 | `G/search/todo-results.ts:62` | global search Todos | narrowed |
 | `G/work-items/relations.ts:199` | `listRelations` returns the other Todo's title | filtered through `visibleRelations` |
 | `G/gateway/department-scope/redact.ts:36` | scoped redactor; leaves titles (:29) | rejected for privacy: titles leak |
-| `G/gateway/server.ts:832` | operator `company:changed` broadcast, unfiltered | filtered per private board |
+| `G/gateway/server.ts:834` | operator `company:changed` broadcast, unfiltered | filtered per private board |
 | `G/accounts/member-feed.ts:71` | `memberFrameFor`: member socket filter | **extended** |
 | `G/board-walk/board.ts:177` | `listOpenTodos`: every open Todo into the walk's prompt | private boards excluded |
 | `G/board-walk/board.ts:91` | `noAutoStartReason` (`@operator` skip :93) | personal-board reason added |
 | `G/gateway/todo-dispatch.ts:234` | `preSpawnRefusal`: Dispatcher choke point (button, walk, recovery, sweeps) | personal-board refusal added |
-| `G/gateway/api.ts:3823` | delegation to an existing Todo: bypasses `preSpawnRefusal` | refusal added |
+| `G/gateway/api.ts:3827` | delegation to an existing Todo: bypasses `preSpawnRefusal` | refusal added |
 | `G/gateway/todo-employee-session.ts:209` | `wakeOnTodo` (mention/reply wakes): bypasses the Dispatcher | refusal added |
 | `G/board-hooks/dispatcher.ts:46` | `processEvent` (gate point before `fireHook`) | private boards: no hook to non-members |
-| `G/gateway/api.ts:1405` | pre-route gate for identified (MCP) callers, before `handleScopedCaller` | **the private-mark gate goes here** |
+| `G/gateway/api.ts:1412` | the scope gate for identified (MCP) callers, `handleScopedCaller` | **the private-mark gate goes here** |
 | `G/gateway/department-scope/gate.ts:273` | `handleScopedCaller`: table-driven gate | **pattern followed** by the private-mark gate |
 | `G/gateway/department-scope/rules.ts:59` | `SCOPED_ROUTES`: write routes classified by kind | reused to classify refused routes |
-| `G/gateway/api.ts:2023` | GET session messages: checks existence only | narrowed for marked sessions |
-| `G/gateway/api.ts:3616` | GET session transcript | narrowed |
+| `G/gateway/api.ts:2027` | GET session messages: checks existence only | narrowed for marked sessions |
+| `G/gateway/api.ts:3620` | GET session transcript | narrowed |
 | `G/gateway/search-api.ts:77` | `searchMessagesRoute`: no scoping | narrowed |
 | `G/work-items/dispatch-config.ts:308` | `skillsPromptPrefix`: per-Todo instruction prefix | **carries the private-board notice** |
 | `G/board-hooks/actions.ts:11` | `runSpawnAction`: skips the per-Todo prefix | adds the notice |
-| `G/gateway/api.ts:3121` | Todo comments, any caller | narrowed |
-| `G/gateway/api.ts:2620` | `GET /api/work-items/trees`: reads by id, skips `workItemWhere` | narrowed |
-| `G/gateway/api.ts:3112` | `GET /api/work-items/:id/tree` | narrowed |
-| `G/gateway/api.ts:2034` | `GET /api/sessions/:id`: returns messages unless `messages=0` | narrowed (transcript) |
-| `G/gateway/api.ts:2412`, `:2425` | `/api/sessions/:id/children`, `/context` | narrowed |
+| `G/gateway/api.ts:3125` | Todo comments, any caller | narrowed |
+| `G/gateway/api.ts:2624` | `GET /api/work-items/trees`: reads by id, skips `workItemWhere` | narrowed |
+| `G/gateway/api.ts:3116` | `GET /api/work-items/:id/tree` | narrowed |
+| `G/gateway/api.ts:2038` | `GET /api/sessions/:id`: returns messages unless `messages=0` | narrowed (transcript) |
+| `G/gateway/api.ts:2416`, `:2429` | `/api/sessions/:id/children`, `/context` | narrowed |
 | `G/gateway/sessions-list-api.ts:59` | session list; a dispatched session's title is its Todo's | narrowed |
 | `G/gateway/search-api.ts:240` | `/api/search/sessions` | narrowed |
 | `G/gateway/session-file-read.ts:199` | session file reads | narrowed |
@@ -109,7 +109,7 @@ Lines verified against `origin/main` at `5ae42c4f8` (after the Hero UI merge). `
 | `G/gateway/work-item-reparent-api.ts:147` | reparent; the board is the root's, so this can change board | **board-change rule** |
 | `G/gateway/todo-capture-api.ts:211` | capture-landing binds an employee session to a Todo | refused on personal boards (it is dispatch) |
 | `G/shared/types.ts:533` | `Session.userId` (SSO only); no requester field | rejected: a session requester is added (data-model) |
-| `G/gateway/api.ts:3341` | Todo attachments, any caller | narrowed |
+| `G/gateway/api.ts:3345` | Todo attachments, any caller | narrowed |
 
 ### Scheduler runtime
 
@@ -131,7 +131,7 @@ Lines verified against `origin/main` at `5ae42c4f8` (after the Hero UI merge). `
 | `G/gateway/spawn-session.ts:289` | `spawnSession`: employee may be null | starts the run session |
 | `G/sessions/turn/preflight.ts:75` | budget enforced only when the session has an employee | the run cap is the calendar's own (FR-058) |
 | `G/mcp/toolsets.ts:12` | `board-walk` toolset | gains `calendar-run` |
-| `G/shared/types.ts:1082` | `HundredfoldToolset` | gains `"calendar-run"` |
+| `G/shared/types.ts:1090` | `HundredfoldToolset` | gains `"calendar-run"` |
 | `G/mcp/board-walk-tools.ts:57` | `buildBoardWalkTools`: gateway-checked tools for one system session | **template** for the run tools |
 | `G/migrations/sync-template-skills.ts:62` | shipped skills overwritten on boot | the skill ships here; the user's config never does |
 | `T/skills/cron-manager/SKILL.md:1` | skill format | followed by `calendar-scheduler` |
@@ -156,7 +156,7 @@ Lines verified against `origin/main` at `5ae42c4f8` (after the Hero UI merge). `
 | `G/gateway/config-payload.ts:12` | `isSensitiveConfigKey`, redacted on GET | the OAuth client secret is redacted |
 | `G/shared/protected-home-entries.ts:41` | `secrets/` never readable or attachable | tokens are stored under `secrets/calendar/` |
 | `G/shared/child-env.ts:73` | keys withheld from child processes | the OAuth secret is withheld |
-| `G/backup/archive.ts:9` | `secrets/` is in backups | stated risk R5 |
+| `G/backup/archive.ts:9` | `secrets/` is in backups | stated risk R-e; T080a adds an option to leave `secrets/calendar/` out |
 | `G/gateway/remote-mcp/access-jwt.ts:3` | inbound JWT check only | rejected: no outbound OAuth exists to reuse |
 
 ### Web
@@ -178,7 +178,7 @@ Lines verified against `origin/main` at `5ae42c4f8` (after the Hero UI merge). `
 | `W/routes/chat/layout/core-tab-ids.ts:11` | `TODOS_TAB_ID`, `TODOS_TAB_TITLE` :14, `isTodosTabId` :20: the Todos board as a singleton doc tab | **pattern followed** for `CALENDAR_TAB_ID` |
 | `W/components/shell/tabs/app-tabs.ts:10` | `AppPageId`; `APP_PAGES` :79 | unchanged: the calendar is not an app page |
 | `W/components/shell/shell-section.tsx:8` | `CONSOLES_SECTION`; `ShellSection` :17; `lastSidebarSection` :41 | gains `CALENDAR_SECTION`, a third rail section with a sidebar of its own |
-| `W/routes/chat/sidebar-column.tsx:24` | picks the consoles list or the chat list by section | shows the Calendar sidebar in the Calendar section |
+| `W/routes/chat/sidebar-column.tsx:25` | picks the consoles list or the chat list by section, both drawn on the same panel since `af4919dc2` | shows the Calendar sidebar in the Calendar section |
 | `W/components/ui/dialog.tsx:29` | the one dialog primitive | used for every calendar dialog |
 | `W/components/ui/popover.tsx:343` | the shared popover | block detail, quick actions |
 | `W/components/ui/menu-root.tsx:87` | the shared menu | block and day menus |
@@ -244,7 +244,7 @@ instance in practice.
 | IV. Footprint Ladder | Scheduling fields on Todos: rung 3, a config-gated `calendar` tool, off unless the instance turns the calendar on, so the default manifest stays at 53 tools and 4760 tokens. Scheduler run: a confined toolset like the board walk's, on no other session's belt. Arithmetic in research R4. Rung 1 (extending `edit_work_item`) rejected: it taxes every session even with the calendar off. |
 | V. No speculative infrastructure | Each table and config key has a consumer in the spec. Owners are person slots (`@operator`, `user:<id>`) already used by `todo_people`; no owner abstraction is added for story 10. Only Google ships; no provider interface is extracted until a second provider exists (FR-066 asks only that adding one changes no scheduling code, which keeping Google behind `calendar/google/` meets). |
 | VI. Tests that can fail | Placer, deadline states, repeat rules, sync conflict rules and the privacy gates are branching logic with injected clocks and red tests (SC-007, SC-009, SC-010). No snapshot tests. |
-| VII. `file:line` table | Above, re-verified at `5ae42c4f8`. |
+| VII. `file:line` table | Above, re-verified at `0de6e984f`. |
 | VIII. Comments | Comments made false by the change are fixed with it: `CronJob`'s comment on actions ignoring runner fields (`G/shared/types.ts:680`) and the board-hooks doc's "time-based events out of scope". |
 
 No violation needs Complexity Tracking, with one note: the number of new tables (19) is
@@ -483,27 +483,22 @@ recommendations. research.md gives the reasoning for each.
 | C17 | The calendar follows the Hero design on `main`; the mock-ups' accept-a-proposal banner becomes a moved-blocks banner with Review / Undo, since runs apply and can be undone. |
 | C18 | The calendar's place in the rail and phone tab bar follows the instance switch `calendar.enabled`, not each viewer's own calendar; with it off the nav is unchanged, and the calendar is its own tab rather than a third Board/List view. |
 | C19 | (Operator, 2026-12-14.) The rail's Calendar item opens a Calendar sidebar with today's day view and the at-risk, unscheduled and repeating lists; View all opens the full calendar as an ordinary doc tab (`calendar` kind, like `todos`), not an `app` page that collapses to an icon. "View all" opens the calendar, not the Todos board. |
+| C20 | (Re-analysis, 2026-12-14.) Build on one integration branch, `feat/todo-calendar`, cut from this spec branch. Every stream in tasks.md is its own PR against that branch, reviewed and merged there; the branch takes `main` in regularly; one PR from it to `main` carries the whole release. Each stream gets a reviewable PR without waiting on `main` merges, and `main` never gets half a feature. Everything ships behind `calendar.enabled` (default off). |
+| C21 | (Re-analysis.) The placer's input and output types (`G/calendar/placer/types.ts`, from data-model.md) are written first, inside the first wave, so the pure placer is built beside the foundations instead of after them. Its store adapters come in the next wave. |
+| C22 | (Re-analysis.) Large units are split into streams that one developer can finish and one reviewer can hold: B into B1 (read side), B2 (personal boards, dispatch, notices) and B3 (session reads, marks, gate); C into C1 (pure placer) and C2 (tables, routes, repair service); D into D1 (shell and nav), D2 (Todo time fields), D3 (calendar views), D4 (settings and conformance); G into G1 (OAuth and client) and G2 (sync). |
+| C23 | (Re-analysis.) Reading another owner's calendar redacts as the contract says: a block whose Todo the viewer cannot read carries no `title` or `todoId`; an external event carries `title` only for its owner and granted employees. This was in the contract with no task; it is now T039a. |
+| C24 | (Re-analysis.) Risk R-e's backup option was named but had no task; it is now T080a: the backup settings gain an option to leave `secrets/calendar/` out of the archive (`G/backup/archive.ts:9`), off by default so restores keep working as today, and the docs say what is lost (Google must be reconnected after a restore). |
 
 ## Phases
 
-The build is split into child Todos for the senior developer (Q1 asked for small jobs).
-tasks.md gives the task list; each phase is one or more children. Phases 2 (privacy), 5
-(runs) and 7 (Google) are reviewed by principal QA; the rest by senior QA.
-
-| Phase | Content | Depends on | Rough effort |
-|---|---|---|---|
-| 1 Foundations | side tables, time precision, per-user zone, scheduling fields API, calendar range read | none | 3 days |
-| 2 Privacy | private flag, personal boards, read filters, dispatch refusals, notices, marks and gate | 1 | 4 days |
-| 3 Placer | placer (repair, replan), buffers, deadline states, warnings | 1 | 4 days |
-| 4 Web calendar | view, pickers, settings, attention kind, private toggle | 1, 3 | 5 days |
-| 5 Scheduler runs | cron action, config file, skill, run toolset, validation, records, undo, triggers | 3 | 4 days |
-| 6 Agent tool | gated compact `calendar` tool, its skill and its budget test | 1, 3, 2 | 1.5 days |
-| 7 Google sync | OAuth and client (needs 1); writes, two-way rules, linking, disconnect (need 3) | 1, 3 | 5 days |
-| 8 Repeating Todos | series, occurrences, stacking, skipping | 3 | 3 days |
-| 9 Hooks | calendar hook events and their run log | 5 | 1.5 days |
-
-After phase 1, phases 2 and 3 and the OAuth and client half of phase 7 run in parallel;
-the rest of 7 follows 3, and 4, 5, 6, 8 and 9 follow 3. About 33 developer-days in total.
+The build order, waves and streams are in [tasks.md](tasks.md) (calls C20 to C22). In
+short: wave 1 builds the foundations, the pure placer and the web shell side by side; wave 2
+the privacy read side, the placer's storage and repair service, the Todo time fields and
+Google's OAuth and client; wave 3 the rest of privacy, the calendar views, scheduler runs
+and Google sync; wave 4 the agent tool, repeating Todos, hooks and notifications, settings
+and the conformance pass. No wave runs more than five streams. Streams B2, B3, E, G1 and G2
+are reviewed by principal QA, the rest by senior QA, and every stream's PR is checked by
+the principal before it merges into `feat/todo-calendar`.
 
 ## Risks
 
