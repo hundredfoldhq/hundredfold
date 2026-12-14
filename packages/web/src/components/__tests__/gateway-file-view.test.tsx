@@ -471,6 +471,25 @@ describe('the viewer in the native shell, where a read of the body cannot be cut
     ;(window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {}
   })
 
+  it("does not say the name again when audio or a video cannot be loaded in a tab; the full page does", async () => {
+    gateway(() => head('audio/mpeg'), () => new Response('boom', { status: 500 }))
+    const tabAudio = render(<GatewayFileView file={file('voice.mp3')} embedded />)
+    expect((await screen.findByRole('alert')).textContent).toBe('This file could not be loaded.')
+    tabAudio.unmount()
+    const pageAudio = render(<GatewayFileView file={file('voice.mp3', 'f2')} />)
+    expect((await screen.findByRole('alert')).textContent).toBe('voice.mp3 could not be loaded.')
+    pageAudio.unmount()
+
+    gateway(() => head('video/mp4'), (path) => (path.includes('poster') ? served('jpg', 'image/jpeg') : new Response('boom', { status: 500 })))
+    const tabVideo = render(<GatewayFileView file={file('clip.mp4', 'f3')} embedded />)
+    fireEvent.click(await screen.findByLabelText('Play clip.mp4'))
+    expect((await screen.findByTestId('video-player-error')).textContent).toBe("Couldn't load this videoTry again")
+    tabVideo.unmount()
+    render(<GatewayFileView file={file('clip.mp4', 'f4')} />)
+    fireEvent.click(await screen.findByLabelText('Play clip.mp4'))
+    expect((await screen.findByTestId('video-player-error')).textContent).toBe("Couldn't load clip.mp4Try again")
+  })
+
   it('opens a picture with a HEAD and then one body read, by its element', async () => {
     gateway(() => head('image/png', { 'content-length': '4' }), () => served('png', 'image/png'))
     render(<GatewayFileView file={file('shot.png')} />)

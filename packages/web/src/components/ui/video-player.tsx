@@ -72,10 +72,10 @@ function useVideoSources(src: string, quality: VideoQuality, playing: boolean, p
   return { poster, posterMedia, videoMedia, showVideo, canChooseQuality, stage }
 }
 
-function VideoError({ name, onRetry }: { name: string; onRetry: () => void }) {
+function VideoError({ name, nameless, onRetry }: { name: string; nameless?: boolean; onRetry: () => void }) {
   return (
     <div data-testid="video-player-error" role="alert" className="flex size-full flex-col items-center justify-center gap-2 text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
-      <span>Couldn't load {name}</span>
+      <span>Couldn't load {nameless ? "this video" : name}</span>
       <button type="button" onClick={onRetry} className="focus-outline rounded-[var(--radius-md)] bg-[var(--material-thick-opaque)] px-3 py-1.5 text-[var(--text-primary)] outline-none">
         Try again
       </button>
@@ -124,12 +124,19 @@ function VideoPoster({ name, src, poster, posterSrc, posterBroken, loading, onPo
 }
 
 /** A retry remounts the body, which starts every transport fetch again (a failed fetch is remembered per mount). */
-export function VideoPlayer(props: { src: string; name: string; className?: string; saveRef?: GatewayFileRef }) {
+export function VideoPlayer(props: {
+  src: string
+  name: string
+  className?: string
+  saveRef?: GatewayFileRef
+  /** The player is in a tab that already shows the file's name, so its failure notice does not say it again. */
+  nameless?: boolean
+}) {
   const [attempt, setAttempt] = useState(0)
   return <VideoPlayerBody key={attempt} {...props} onRetry={() => setAttempt((n) => n + 1)} />
 }
 
-function VideoPlayerBody({ src, name, className, saveRef, onRetry }: { src: string; name: string; className?: string; saveRef?: GatewayFileRef; onRetry: () => void }) {
+function VideoPlayerBody({ src, name, className, saveRef, nameless, onRetry }: { src: string; name: string; className?: string; saveRef?: GatewayFileRef; nameless?: boolean; onRetry: () => void }) {
   const [quality, setQuality] = useState<VideoQuality>("low")
   const [playing, setPlaying] = useState(false)
   const [posterFailed, setPosterFailed] = useState(false)
@@ -173,7 +180,7 @@ function VideoPlayerBody({ src, name, className, saveRef, onRetry }: { src: stri
           className="block size-full bg-[var(--bg-tertiary)] object-contain"
         />
       ) : stage === "error" ? (
-        <VideoError name={name} onRetry={onRetry} />
+        <VideoError name={name} nameless={nameless} onRetry={onRetry} />
       ) : (
         <VideoPoster
           name={name}

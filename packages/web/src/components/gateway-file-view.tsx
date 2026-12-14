@@ -122,12 +122,12 @@ function ImageBody({ file, embedded }: { file: GatewayFileRef; embedded: boolean
   )
 }
 
-function VideoBody({ file }: { file: GatewayFileRef }) {
+function VideoBody({ file, embedded }: { file: GatewayFileRef; embedded: boolean }) {
   // The player takes the gateway address itself and routes its poster and bytes through the transport: nothing is
   // fetched whole here first, and the poster and the data-saver variant stay available.
   return (
     <div data-testid="gateway-file-video" className="m-auto w-full max-w-[960px] p-3">
-      <VideoPlayer src={file.url} name={file.name} saveRef={file} className="max-w-none" />
+      <VideoPlayer src={file.url} name={file.name} saveRef={file} nameless={embedded} className="max-w-none" />
     </div>
   )
 }
@@ -237,7 +237,7 @@ function Body({ file, probe, embedded }: { file: GatewayFileRef; probe: GatewayF
   if (probe.status === "loading") return <Loading />
   if (probe.status === "error") return <Notice>{probe.message}</Notice>
   if (probe.kind === "image") return <ImageBody file={file} embedded={embedded} />
-  if (probe.kind === "video") return <VideoBody file={file} />
+  if (probe.kind === "video") return <VideoBody file={file} embedded={embedded} />
   if (probe.kind === "audio") return <AudioBody file={file} embedded={embedded} />
   if ((probe.kind === "text" || probe.kind === "markdown") && probe.text !== undefined) {
     return <TextBody file={file} text={probe.text} markdown={probe.kind === "markdown"} />
