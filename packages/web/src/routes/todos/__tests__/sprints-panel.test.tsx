@@ -146,6 +146,9 @@ describe("the sprint planner in the Todos tab", () => {
   it("Complete sprint on the strip opens the planner on that sprint's complete step", async () => {
     seedTodosTabLocation({ kind: "everything" }, filtersToSearchParams({ status: "open", sprints: [ACTIVE.id] }).toString())
     mount()
+    const actions = await screen.findByTestId("sprint-strip-actions")
+    fireEvent.pointerDown(actions, { button: 0, pointerType: "mouse" })
+    fireEvent.click(actions)
     fireEvent.click(await screen.findByTestId("sprint-strip-complete"))
     const panel = await screen.findByTestId("sprints-panel")
     expect(await within(panel).findByTestId("sprint-complete-panel")).toBeTruthy()
