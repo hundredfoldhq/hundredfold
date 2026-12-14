@@ -69,11 +69,11 @@ Exactly one of `option` or `text` is required. `surface` is one of `chat`, `todo
 | Status | `code` | When |
 | --- | --- | --- |
 | 200 | — | `{ decision }` answered. A Todo moved `blocked → executing`. One `decision-answer` delivery is claimed and sent |
-| 400 | `decision_invalid` | No option or text, or both; unknown option; text empty ("Write an answer, or pick an option") or over 2,000; text while Other is off |
+| 400 | `decision_invalid` | No option or text, or both; unknown option; text empty ("Write an answer, or pick an option") or over 2,000; text while Other is off; text the block validator refuses (markup such as `<script` or a `javascript:` URL) |
 | 403 | `decision_agents_cannot_answer` | A session caller |
 | 404 | `not_found` | No such decision |
 | 409 | `decision_resolved` | Lost the race, or already answered or withdrawn. Message: "Already answered: 2 · <label>, by <who>, at <time>", or "This decision was withdrawn by the agent", or "…closed with the Todo". `decision` is the current state |
-| 410 | `decision_asker_gone` | A chat decision whose asker is deleted, archived, in error, or detached. The decision stays open. A Todo decision never answers 410 (D2) |
+| 410 | `decision_asker_gone` | A chat decision whose asker is gone: missing, deleted, archived, or a session that cannot be resumed. An idle, stopped or errored asker is not gone; delivery wakes it. The decision stays open. A Todo decision never answers 410 (D2) |
 
 ## `GET /api/decisions/:id` — read (operator)
 
