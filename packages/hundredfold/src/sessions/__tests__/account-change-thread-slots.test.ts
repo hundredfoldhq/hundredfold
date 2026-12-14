@@ -167,6 +167,40 @@ describe("clearing a dead Claude thread", () => {
 });
 
 describe("the first turn after the session's account changed", () => {
+  it("declines a native command sent first, rather than start an empty conversation the next turn carries on in", async () => {
+    const claude = scriptedEngine("claude", [
+      engineResult({ sessionId: "native-1", result: "hello", cost: 0.01, numTurns: 1 }),
+      engineResult({ sessionId: "native-2", result: "answered on the new account", cost: 0.01, numTurns: 1 }),
+    ]);
+    const resumedWith: Array<string | undefined> = [];
+    const prompts: string[] = [];
+    const run = claude.run.bind(claude);
+    claude.run = async (opts: { sessionId?: string; resumeSessionId?: string; prompt?: string }) => {
+      resumedWith.push(opts.resumeSessionId);
+      prompts.push(opts.prompt ?? "");
+      return run(opts);
+    };
+    const manager = new ManagerClass(testConfig(), new Map([["claude", claude]]) as never, "account-change-command-boot");
+    const key = `stub:account-change-command-${Math.random().toString(16).slice(2)}`;
+    const connector = connectorStub();
+    const employee = { name: EMPLOYEE, engine: "claude", persona: "Account change fixture" };
+    const first = await manager.route(connectorMessage(key, "one"), connector, { employee: employee as never });
+    const id = first!.sessionId;
+
+    account = NEW;
+    await manager.route(connectorMessage(key, "/usage"), connector, { employee: employee as never });
+    expect(claude.runs).toBe(1);
+    expect(registry.getSession(id)!.engineSessions?.[NEW]?.id).toBeUndefined();
+    expect(connector.replies.some((reply) => reply.includes("`/usage` was not run"))).toBe(true);
+
+    await manager.route(connectorMessage(key, "three"), connector, { employee: employee as never });
+    expect(resumedWith).toEqual([undefined, undefined]);
+    expect(prompts[1]).toContain("USER: one");
+    expect(prompts[1]).toMatch(/CURRENT MESSAGE:\nthree$/);
+    expect(registry.getSession(id)!.engineSessions?.[NEW]?.id).toBe("native-2");
+    expect(connector.replies.filter((reply) => reply.includes("could not be resumed"))).toHaveLength(1);
+  });
+
   it("starts fresh with the session so far even when the terminal was opened first", async () => {
     const claude = scriptedEngine("claude", [
       engineResult({ sessionId: "native-1", result: "hello", cost: 0.01, numTurns: 1 }),
