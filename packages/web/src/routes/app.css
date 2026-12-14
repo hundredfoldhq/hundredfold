@@ -19,10 +19,9 @@
  * data-theme one.
  */
 @import "./globals.css";
-/* An alias, not a path: the package exports this file under a pattern with two
-   wildcards that no resolver accepts. vite.config.ts defines the alias. */
-@import "heroui-theme-map";
-@import "@heroui/styles/themes/default/variables.css" layer(theme);
+/* HeroUI's default theme: its theme map, then its variables in the theme layer
+   (its own entry file, the one export of either that a resolver accepts). */
+@import "@heroui/styles/themes/default";
 @import "@heroui/styles/utilities";
 @import "@heroui/styles/base/base.css" layer(base);
 /* One import per HeroUI component an adapter in components/ui draws. A control

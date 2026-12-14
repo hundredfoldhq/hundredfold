@@ -43,7 +43,7 @@ const herouiThemeMap = path.join(
  * font that never gets drawn is a wasted request.
  */
 function preloadUiFont(): Plugin {
-  const uiFont = /^assets\/geist-latin-var-[^/]+\.woff2$/
+  const uiFont = /^assets\/inter-latin-var-[^/]+\.woff2$/
   return {
     name: 'hundredfold-preload-ui-font',
     apply: 'build',
@@ -53,7 +53,7 @@ function preloadUiFont(): Plugin {
         const emitted = Object.keys(ctx.bundle ?? {}).find((name) => uiFont.test(name))
         if (!emitted) {
           throw new Error(
-            'hundredfold-preload-ui-font: no geist-latin-var woff2 in the bundle. ' +
+            'hundredfold-preload-ui-font: no inter-latin-var woff2 in the bundle. ' +
               'If the file was renamed, update the pattern; if the face was dropped, drop this plugin.',
           )
         }

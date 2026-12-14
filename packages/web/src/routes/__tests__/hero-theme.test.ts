@@ -44,11 +44,12 @@ describe("the retired stylesheets", () => {
 describe("app.css", () => {
   const imports = [...APP.matchAll(/@import\s+["']([^"']+)["']/g)].map((m) => m[1])
 
-  it("imports HeroUI's default theme variables after its theme map, and not its variants", () => {
-    const map = imports.indexOf("heroui-theme-map")
-    const variables = imports.indexOf("@heroui/styles/themes/default/variables.css")
-    expect(map).toBeGreaterThan(imports.indexOf("./globals.css"))
-    expect(variables).toBeGreaterThan(map)
+  it("imports HeroUI's default theme (its theme map, then its variables) after globals.css, and not its variants", () => {
+    expect(imports.indexOf("@heroui/styles/themes/default")).toBeGreaterThan(imports.indexOf("./globals.css"))
+    // The entry imports the theme map and then the variables, in that order.
+    const entry = read(path.join(HEROUI, "dist/themes/default/index.css"))
+    expect(entry.indexOf("../shared/theme.css")).toBeGreaterThan(-1)
+    expect(entry.indexOf("./variables.css")).toBeGreaterThan(entry.indexOf("../shared/theme.css"))
     expect(imports.some((file) => file.includes("variants"))).toBe(false)
   })
 
