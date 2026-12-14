@@ -1,5 +1,6 @@
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { TodoBoard } from "./board-page"
+import { BoardTabContext } from "./board-tab"
 import { SubBoardLocationProvider } from "./sub-board-location"
 import { usePinSubBoard } from "./use-pin-sub-board"
 
@@ -17,9 +18,12 @@ export default function SubBoardDialog({ rootId, onClose, closeOnOpenTodo, pinRe
         className="flex h-[min(88dvh,920px)] w-[min(1280px,calc(100vw-32px))] max-w-none sm:max-w-none flex-col gap-0 overflow-hidden p-0 pt-4 max-[700px]:fixed max-[700px]:inset-0 max-[700px]:top-0 max-[700px]:left-0 max-[700px]:h-dvh max-[700px]:w-screen max-[700px]:translate-x-0 max-[700px]:translate-y-0 max-[700px]:rounded-none"
       >
         <DialogTitle className="sr-only">Sub-Todos of {rootId} as a board</DialogTitle>
-        <SubBoardLocationProvider rootId={rootId} onClose={onClose} closeOnOpenTodo={closeOnOpenTodo} onPin={onPin}>
-          <TodoBoard embedded />
-        </SubBoardLocationProvider>
+        {/* The pop-up's board is no tab's, even over one: what it keeps (the sprint planner) is its own, not the tab's below. */}
+        <BoardTabContext.Provider value={null}>
+          <SubBoardLocationProvider rootId={rootId} onClose={onClose} closeOnOpenTodo={closeOnOpenTodo} onPin={onPin}>
+            <TodoBoard embedded />
+          </SubBoardLocationProvider>
+        </BoardTabContext.Provider>
       </DialogContent>
     </Dialog>
   )

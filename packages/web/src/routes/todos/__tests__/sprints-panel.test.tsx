@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import "@/test/preload-menus"
+import "@/test/preload-dialogs"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { useMemo, useState } from "react"
 import { MemoryRouter } from "react-router-dom"
@@ -48,6 +49,8 @@ vi.mock("@/lib/sprint-api", async (importOriginal) => {
 })
 
 const { default: TodosTabView } = await import("../board/todos-tab-view")
+const { default: SubBoardDialog } = await import("../board/sub-board-dialog")
+const { BoardTabContext } = await import("../board/board-tab")
 
 beforeAll(async () => {
   await import("../sprints/sprints-panel")
@@ -155,5 +158,32 @@ describe("the sprint planner in the Todos tab", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "Back" }))
     await waitFor(() => expect(within(screen.getByTestId("sprints-panel")).queryByTestId("sprint-complete-panel")).toBeNull())
     expect(tabState[TODOS_TAB_ID]).toMatchObject({ planner: {} })
+  })
+})
+
+describe("the sprint planner in the sub-board pop-up over a tab", () => {
+  it("is the pop-up's own: opening it there leaves the tab below untouched", async () => {
+    const setTabState = vi.fn()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/todos"]}>
+          <TabHostContext.Provider value={{ focusedTabId: TODOS_TAB_ID, setTabState }}>
+            <TabStateContext.Provider value={{}}>
+              <BoardTabContext.Provider value={TODOS_TAB_ID}>
+                <SubBoardDialog rootId="TSK-1" onClose={() => {}} />
+              </BoardTabContext.Provider>
+            </TabStateContext.Provider>
+          </TabHostContext.Provider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    const dialog = await screen.findByTestId("sub-board-dialog")
+    const chip = await within(dialog).findByTestId("filter-chip-sprint")
+    fireEvent.pointerDown(chip, { button: 0, pointerType: "mouse" })
+    fireEvent.click(chip)
+    fireEvent.click(await screen.findByTestId("filter-sprint-manage"))
+    expect(await within(dialog).findByTestId("sprints-panel")).toBeTruthy()
+    expect(setTabState).not.toHaveBeenCalled()
   })
 })
