@@ -1,0 +1,71 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { CONSOLES_SECTION } from "@/components/shell/shell-section"
+import { isTerminalSession } from "@/lib/terminal-session"
+
+/** The history state of an address that asks the workspace for its consoles list: More's Consoles row, and the
+ *  rail's Consoles item on a page outside the workspace. */
+export const CONSOLES_LIST_STATE = { section: CONSOLES_SECTION } as const
+
+export function consolesAsked(state: unknown): boolean {
+  return (state as { section?: unknown } | null)?.section === CONSOLES_SECTION
+}
+
+type SessionRow = { id?: unknown; engine?: unknown; source?: unknown }
+
+export interface PhoneConsolesArgs {
+  mobile: boolean
+  /** The phone's list view is in front of the pane. */
+  onList: boolean
+  location: { key: string; pathname: string; search: string; state: unknown }
+  /** The tab in front. */
+  frontId: string | null
+  sessions: ReadonlyArray<SessionRow> | undefined
+  /** Puts the phone's list view in front of the pane. */
+  showList: () => void
+}
+
+export interface PhoneConsoles {
+  /** The list view draws the consoles list in place of the chat list. */
+  shown: boolean
+  /** A console in front: the header's back reads "Consoles" and goes to the consoles list. */
+  backTo: { label: string; onClick: () => void } | undefined
+  /** The header's own back, for anything else in front: to the chat list. */
+  onBack: () => void
+}
+
+/**
+ * The phone's list view holds the chat list or the consoles list (the phone has no rail, so no section to pick).
+ * More's Consoles row asks for the consoles list with an address carrying {@link CONSOLES_LIST_STATE}; a console in
+ * front goes back to it, under a "Consoles" back. Anything else shows the chat list: the header's back from a chat,
+ * the bar's Chat (a bare address), and any way back to the list once the pane has been in front.
+ */
+export function usePhoneConsoles({ mobile, onList, location, frontId, sessions, showList }: PhoneConsolesArgs): PhoneConsoles {
+  const [asked, setAsked] = useState(() => consolesAsked(location.state))
+  const latest = useRef({ mobile, location, showList })
+  latest.current = { mobile, location, showList }
+  // The pane in front spends the ask: the next way back to the list chooses again. Declared before the address's
+  // effect, so an address asking for the consoles while the pane is in front still wins.
+  useEffect(() => { if (!onList) setAsked(false) }, [onList])
+  // A new history entry, not a new `showList`: an identity that moves must not replay the ask.
+  useEffect(() => {
+    const { mobile: phone, location: where, showList: show } = latest.current
+    if (consolesAsked(where.state)) {
+      setAsked(true)
+      if (phone) show()
+    } else if (where.pathname === "/" && !where.search) {
+      setAsked(false)
+    }
+  }, [location.key])
+
+  const frontIsConsole = useMemo(
+    () => frontId !== null && (sessions ?? []).some((session) => String(session.id ?? "") === frontId && isTerminalSession(session)),
+    [frontId, sessions],
+  )
+  const showConsoles = useCallback(() => { setAsked(true); showList() }, [showList])
+  const onBack = useCallback(() => { setAsked(false); showList() }, [showList])
+  const backTo = useMemo(
+    () => (mobile && frontIsConsole ? { label: "Consoles", onClick: showConsoles } : undefined),
+    [frontIsConsole, mobile, showConsoles],
+  )
+  return { shown: mobile && onList && asked, backTo, onBack }
+}

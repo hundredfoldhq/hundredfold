@@ -33,6 +33,29 @@ function renderMore(entries: string[] = ["/settings", "/more"]) {
   )
 }
 
+function WhereWithState() {
+  const location = useLocation()
+  return <output data-testid="where-state">{`${location.pathname} ${JSON.stringify(location.state)}`}</output>
+}
+
+describe("the More sheet: Consoles", () => {
+  it("lists Consoles, which goes to the workspace asking for its consoles list, in the sheet's place", async () => {
+    render(
+      <MemoryRouter initialEntries={["/", "/more"]} initialIndex={1}>
+        <WhereWithState />
+        <Routes>
+          <Route path="/more" element={<MorePage />} />
+          <Route path="*" element={null} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    const sheet = await screen.findByRole("dialog", { name: "More" })
+    fireEvent.click(within(sheet).getByRole("link", { name: "Consoles" }))
+    await waitFor(() => expect(screen.getByTestId("where-state").textContent).toBe('/ {"section":"consoles"}'))
+    expect(screen.queryByRole("dialog", { name: "More" })).toBeNull()
+  })
+})
+
 describe("the More sheet (g)", () => {
   it("is a sheet-bottom dialog whose body scrolls inside it, under the 85dvh cap", async () => {
     renderMore()

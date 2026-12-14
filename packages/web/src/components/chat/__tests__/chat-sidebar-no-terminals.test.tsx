@@ -3,12 +3,13 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type React from 'react'
 
-// The sidebar's Terminals section: terminal sessions leave the chat
-// buckets for their own section, whose header opens a shell on any host the
-// gateway reports — here or beside the current chat.
+// The chat list is chats only: terminal sessions are consoles, listed in the Consoles section's own
+// sidebar (components/consoles), so the chat list has no Terminals section and no terminal rows.
 
 const data = vi.hoisted(() => ({
   sessions: [] as Record<string, unknown>[],
+  search: undefined as Record<string, unknown>[] | undefined,
+  pins: new Set<string>(),
   hosts: { enabled: true, hosts: [] as Record<string, unknown>[], problems: [] as string[] },
   createTerminal: vi.fn(async (_hostId: string) => ({ id: 'term-new' }) as Record<string, unknown>),
 }))
@@ -17,7 +18,7 @@ vi.mock('@/hooks/use-sessions', () => ({
   useSessions: () => ({ data: data.sessions, isLoading: false }),
   usePinnedSessions: () => ({ data: [] }),
   useSessionCounts: () => ({ data: { counts: {}, perGroup: 8 } }),
-  useSessionSearch: () => ({ data: undefined }),
+  useSessionSearch: () => ({ data: data.search }),
   useUpdateSession: () => ({ mutate: vi.fn() }),
   useDeleteSession: () => ({ mutateAsync: vi.fn() }),
   useStopSession: () => ({ mutate: vi.fn() }),
@@ -28,7 +29,7 @@ vi.mock('@/hooks/use-sessions', () => ({
 }))
 
 vi.mock('@/hooks/use-pins', () => ({
-  usePins: () => ({ data: new Set<string>() }),
+  usePins: () => ({ data: data.pins }),
   useTogglePin: () => ({ mutate: vi.fn() }),
 }))
 
@@ -71,77 +72,59 @@ import { MemoryRouter } from 'react-router-dom'
 import { ChatSidebar } from '../chat-sidebar'
 
 const NOW = new Date().toISOString()
+const CHAT = { id: 'chat-1', title: 'A real chat', source: 'web', lastActivity: NOW }
+const TERMINAL = { id: 'term-1', title: 'gateway-host', source: 'terminal', engine: 'terminal', sourceRef: 'local', lastActivity: NOW }
 
-function renderSidebar(props: { onSelect?: (id: string) => void; onOpenBeside?: (id: string) => void } = {}) {
+function renderSidebar() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter>
-        <ChatSidebar selectedId={null} onSelect={props.onSelect ?? vi.fn()} onNewChat={vi.fn()} onOpenBeside={props.onOpenBeside} />
+        <ChatSidebar selectedId={null} onSelect={vi.fn()} onNewChat={vi.fn()} onOpenBeside={vi.fn()} />
       </MemoryRouter>
     </QueryClientProvider>,
   )
 }
 
+const rowIds = (container: HTMLElement) =>
+  [...container.querySelectorAll('[data-chat-session-row]')].map((el) => el.getAttribute('data-chat-session-row'))
+
 beforeEach(() => {
   localStorage.clear()
   data.sessions = []
-  data.hosts = { enabled: true, hosts: [], problems: [] }
+  data.search = undefined
+  data.pins = new Set()
+  data.hosts = { enabled: true, hosts: [{ id: 'local', label: 'gateway-host', kind: 'local', detail: 'This gateway' }], problems: [] }
   data.createTerminal.mockClear()
 })
 
-describe('sidebar Terminals section', () => {
-  it('lists terminal sessions in their own section, not among today\'s chats', async () => {
-    data.sessions = [
-      { id: 'chat-1', title: 'A real chat', source: 'web', lastActivity: NOW },
-      { id: 'term-1', title: 'gateway-host', source: 'terminal', engine: 'terminal', sourceRef: 'local', lastActivity: NOW },
-    ]
+describe('the chat sidebar is chats only', () => {
+  it('has no Terminals section and no terminal rows, even with hosts to open one on', async () => {
+    data.sessions = [CHAT, TERMINAL]
     const { container } = renderSidebar()
-    const header = await waitFor(() => container.querySelector('[data-sidebar-terminals]')!)
-    expect(within(header as HTMLElement).getByText('Terminals')).toBeTruthy()
-    const rows = [...container.querySelectorAll('[data-chat-session-row]')].map((el) => el.getAttribute('data-chat-session-row'))
-    // The terminal row renders once, after the chats (below its header).
-    expect(rows.filter((id) => id === 'term-1')).toHaveLength(1)
-    expect(rows.indexOf('term-1')).toBeGreaterThan(rows.indexOf('chat-1'))
-    const today = screen.getByText('Today').parentElement!
-    expect(today.textContent).toContain('1')
-  })
-
-  it('hides the section when there are no hosts and no terminals', async () => {
-    data.hosts = { enabled: false, hosts: [], problems: [] }
-    const { container } = renderSidebar()
-    await new Promise((r) => setTimeout(r, 20))
+    await waitFor(() => expect(rowIds(container)).toContain('chat-1'))
     expect(container.querySelector('[data-sidebar-terminals]')).toBeNull()
+    expect(screen.queryByText('Terminals')).toBeNull()
+    expect(screen.queryByLabelText('Open a terminal')).toBeNull()
+    expect(rowIds(container)).not.toContain('term-1')
+    expect(within(screen.getByText('Today').parentElement!).getByText('1')).toBeTruthy()
   })
 
-  it('opens a terminal on the chosen host and selects it', async () => {
-    data.hosts = {
-      enabled: true,
-      hosts: [
-        { id: 'local', label: 'gateway-host', kind: 'local', detail: 'This gateway' },
-        { id: 'build', label: 'Build host', kind: 'ssh', detail: 'builder@10.0.0.5' },
-      ],
-      problems: [],
-    }
-    const onSelect = vi.fn()
-    renderSidebar({ onSelect })
-    const menu = await screen.findByTestId('menu')
-    expect(within(menu).getByText('This gateway')).toBeTruthy()
-    fireEvent.click(within(menu).getByText('Build host'))
-    await waitFor(() => expect(onSelect).toHaveBeenCalledWith('term-new'))
-    expect(data.createTerminal).toHaveBeenCalledWith('build')
+  it('leaves a pinned terminal out of Pinned', async () => {
+    data.sessions = [CHAT, TERMINAL]
+    data.pins = new Set(['term-1'])
+    const { container } = renderSidebar()
+    await waitFor(() => expect(rowIds(container)).toContain('chat-1'))
+    expect(rowIds(container)).not.toContain('term-1')
+    expect(screen.queryByText('Pinned')).toBeNull()
   })
 
-  it('opens a terminal beside the current chat when asked', async () => {
-    data.hosts = { enabled: true, hosts: [{ id: 'local', label: 'gateway-host', kind: 'local' }], problems: [] }
-    const onSelect = vi.fn()
-    const onOpenBeside = vi.fn()
-    renderSidebar({ onSelect, onOpenBeside })
-    const menu = await screen.findByTestId('menu')
-    const items = within(menu).getAllByText('gateway-host')
-    expect(items).toHaveLength(2)
-    fireEvent.click(items[1])
-    await waitFor(() => expect(onOpenBeside).toHaveBeenCalledWith('term-new'))
-    expect(onSelect).not.toHaveBeenCalled()
+  it('leaves terminals out of search results', async () => {
+    data.sessions = [CHAT, TERMINAL]
+    data.search = [{ ...CHAT, title: 'gateway notes' }, TERMINAL]
+    const { container } = renderSidebar()
+    fireEvent.change(await screen.findByPlaceholderText(/search/i), { target: { value: 'gateway' } })
+    await waitFor(() => expect(rowIds(container)).toContain('chat-1'))
+    expect(rowIds(container)).not.toContain('term-1')
   })
 })
