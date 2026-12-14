@@ -137,15 +137,27 @@ export interface SplitLayoutControls {
 }
 
 /**
+ * The chat the route puts in front: the committed one, or the URL's while the pane is held on the chat before it
+ * (`heldId`, selection-commit.ts) when the layout already holds it. That hold keeps a chat's transcript on screen
+ * until the next can paint, which is for a chat the layout has yet to open; one already a tab was chosen there
+ * (its tab, the list, a New chat tab's first send), and holding the chat before it in front puts another tab over
+ * the one chosen for as long as the transcript takes to load.
+ */
+export function routeChatShown(layout: SplitLayout, committedId: string | null, heldId: string | null): string | null {
+  return heldId && groupOfSession(layout, heldId) ? heldId : committedId
+}
+
+/**
  * The layout as shown: the URL's chat opened in it, ahead of the effect that commits that. A focused
  * pane showing no chat (a document-only pane, a new chat) may leave the route on another chat while
  * it holds focus: the chat the URL names is already in the layout, and is not focused over it.
  */
-function useProjection(committedId: string | null, hydratedRef: { current: boolean }, deadRef: { current: ReadonlySet<string> }, releasedRef: { current: string | null }) {
+function useProjection(committedId: string | null, heldId: string | null, hydratedRef: { current: boolean }, deadRef: { current: ReadonlySet<string> }, releasedRef: { current: string | null }) {
   return useCallback((current: SplitLayout) => {
-    if (!hydratedRef.current || !committedId || deadRef.current.has(committedId) || releasedRef.current === committedId) return current
-    return chatlessFocused(current) && groupOfSession(current, committedId) ? current : openInFocusedGroup(current, committedId)
-  }, [committedId, deadRef, hydratedRef])
+    const routeChat = routeChatShown(current, committedId, heldId)
+    if (!hydratedRef.current || !routeChat || deadRef.current.has(routeChat) || releasedRef.current === routeChat) return current
+    return chatlessFocused(current) && groupOfSession(current, routeChat) ? current : openInFocusedGroup(current, routeChat)
+  }, [committedId, deadRef, heldId, hydratedRef])
 }
 
 /** A new chat tab's draft goes with the tab: closing it abandons the draft, as closing a browser tab
@@ -163,6 +175,7 @@ function useForgetClosedNewChats(layout: SplitLayout) {
  * as use-chat-working-set.ts does; persists both keys from then on. */
 function useLayoutSync(
   committedId: string | null,
+  heldId: string | null,
   sessions: Array<{ id?: unknown }> | undefined,
   layout: SplitLayout,
   setLayout: Dispatch<SetStateAction<SplitLayout>>,
@@ -197,7 +210,7 @@ function useLayoutSync(
   // projected layout keeps that one commit from laying the newcomer out as a stray column.
   useForgetClosedNewChats(layout)
   const { releasedRef, releaseCommitted } = useReleasedCommitted(committedId)
-  const project = useProjection(committedId, hydratedRef, deadRef, releasedRef)
+  const project = useProjection(committedId, heldId, hydratedRef, deadRef, releasedRef)
   const shown = useMemo(() => project(layout), [layout, project])
   const state = useMemo(() => workingSetFromLayout(shown), [shown])
   useEffect(() => {
@@ -375,11 +388,13 @@ function useClosedTabControls(shown: SplitLayout, project: (layout: SplitLayout)
 export function useSplitWorkingSet(
   committedId: string | null,
   sessions: Array<{ id?: unknown }> | undefined,
+  /** The URL's selection while the pane is held on the chat before it (selection-commit.ts). */
+  heldId: string | null = null,
 ) {
   const [layout, setLayout] = useState<SplitLayout>(() => (
     committedId ? createPreviewLayout(committedId) : emptySplitLayout()
   ))
-  const { shown, state, project, hydrated, adoptRouteChat, releaseCommitted } = useLayoutSync(committedId, sessions, layout, setLayout)
+  const { shown, state, project, hydrated, adoptRouteChat, releaseCommitted } = useLayoutSync(committedId, heldId, sessions, layout, setLayout)
   const split = useSplitControls(shown, setLayout, project)
 
   const add = useCallback((sessionId: string) => {
