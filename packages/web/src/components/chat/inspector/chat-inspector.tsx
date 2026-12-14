@@ -210,7 +210,11 @@ function ModelSection({ data, modelControl, fallbackControl, sessionId, reveal }
     <Section id="model" title="Model" icon={<Bot aria-hidden />} defaultOpen sessionId={sessionId} reveal={reveal}>
       <dl className="m-0 flex flex-col">
         {engine && <Row label="Engine">{engineDisplayName(engine.engine)}</Row>}
-        <Row label="Model">{modelControl}</Row>
+        {/* The chooser names the model, effort, engine and account, so it gets the full width rather than a value's half. */}
+        <div className="flex flex-col gap-0.5 py-1">
+          <dt className={LABEL}>Model</dt>
+          <dd className="m-0 -mx-1.5 flex min-w-0" data-inspector-model-control>{modelControl}</dd>
+        </div>
         <Row label="Fallback">{fallbackControl}</Row>
         {engine?.fallback && engine.fallback.chain.length > 0 && (
           <p className="m-0 mb-1 text-right text-[length:var(--text-caption2)] text-[var(--text-tertiary)]" data-testid="inspector-fallback-chain">
