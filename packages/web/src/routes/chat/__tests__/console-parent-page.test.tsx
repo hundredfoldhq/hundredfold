@@ -46,3 +46,20 @@ describe('the chat a console opened from the desktop consoles list is linked to'
     expect(linkedChat()).toBe('none')
   })
 })
+
+describe('the chat a console opened from the phone consoles list is linked to', () => {
+  beforeEach(() => {
+    sessionIds.splice(0, sessionIds.length, 'a', 'b', 'c', 'd')
+    localStorage.clear()
+    gateway.listeners.clear()
+    chatTabsMock.tabs = seededChatTabs()
+    setViewport(390, 844)
+  })
+
+  it('is none when the Todos page is in front, though a chat was shown before it', async () => {
+    seedLayout([{ tabs: ['a', 'todos:'], activeTab: 'todos:' }])
+    renderRoute(consolesEntry('', '/'))
+    await screen.findByTestId('consoles-list')
+    await waitFor(() => expect(linkedChat()).toBe('none'))
+  })
+})

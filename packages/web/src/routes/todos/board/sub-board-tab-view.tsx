@@ -8,9 +8,10 @@ import { useSubBoardTabState } from "./sub-board-tab-state"
 
 /** A tab whose Todo is gone, or not one this person can see: calm, and the tab stays closable and unpinnable from its strip. */
 function Unavailable({ page }: { page: boolean }) {
+  const Title = page ? "h1" : "p"
   return (
     <div role="status" data-testid="sub-board-tab-unavailable" className="flex flex-1 flex-col items-center justify-center gap-1.5 p-8 text-center">
-      <p className="text-[length:var(--text-subheadline)] font-medium text-[var(--text-secondary)]">This Todo&apos;s board isn&apos;t available</p>
+      <Title className="text-[length:var(--text-subheadline)] font-medium text-[var(--text-secondary)]">This Todo&apos;s board isn&apos;t available</Title>
       <p className="max-w-sm text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
         {page ? "It may have been removed, or you may not be able to see it." : "It may have been removed, or you may not be able to see it. You can close or unpin this tab."}
       </p>
@@ -20,7 +21,7 @@ function Unavailable({ page }: { page: boolean }) {
 
 function Body({ todoId, page }: { todoId: string; page: boolean }) {
   const { missing } = useSubBoardRoot({ kind: "subtree", rootId: todoId, depth: "children" })
-  return missing ? <Unavailable page={page} /> : <TodoBoard embedded />
+  return missing ? <Unavailable page={page} /> : <TodoBoard embedded pageHeading={page} />
 }
 
 /** A Todo's sub-board as a chat layout tab: the board over the sub-board location (sub-board-location.tsx) with its depth
