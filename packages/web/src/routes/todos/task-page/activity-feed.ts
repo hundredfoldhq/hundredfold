@@ -4,7 +4,8 @@ import { buildCommentThread, type CommentThreadNode } from "../comment-thread"
 /* The pure models behind two tabs of Todo detail. Activity is the history:
  * audit events (field changes) and run attempts, oldest first, one line each and
  * nothing folded away, since that tab exists to be read in full. Comments is the
- * thread: each root comment with its replies, newest thread first. The rendering
+ * thread: each root comment with its replies, oldest thread first, so the newest
+ * sits by the composer below it. The rendering
  * lives in history.tsx and activity.tsx. */
 
 const HTML_COMMENT_LINE = /^\s*<!--(?:(?!-->).)*-->\s*$/
@@ -21,7 +22,7 @@ export type HistoryEntry =
 
 /** Where a thread sorts. Threading is single-level, so a thread carries several
  *  timestamps and gets one position: its newest, so a thread with a fresh reply
- *  comes back to the top. */
+ *  moves down beside the composer. */
 function threadAt(node: CommentThreadNode): string {
   return node.replies.reduce((latest, reply) => (reply.createdAt > latest ? reply.createdAt : latest), node.comment.createdAt)
 }
@@ -66,11 +67,11 @@ export function buildHistory(events: WorkItemEventWire[], runs: WorkItemRunWire[
   ].sort((a, b) => a.at.localeCompare(b.at))
 }
 
-/** The Comments tab's threads, newest first. */
+/** The Comments tab's threads, oldest first. */
 export function commentThreads(comments: WorkItemCommentWire[]): CommentThreadNode[] {
   return buildCommentThread(comments)
     .map((node) => ({ node, at: threadAt(node) }))
-    .sort((a, b) => b.at.localeCompare(a.at))
+    .sort((a, b) => a.at.localeCompare(b.at))
     .map(({ node }) => node)
 }
 

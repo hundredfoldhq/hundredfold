@@ -590,7 +590,7 @@ describe("attachments + activity", () => {
     expect(block.querySelector("ol li")?.textContent?.replace(/\s+/g, " ").trim()).toBe("item text")
   })
 
-  it("shows newest threads first with replies chronological, and the history oldest first with nothing folded", async () => {
+  it("shows threads oldest first with replies chronological, and the history oldest first with nothing folded", async () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12"), {
       events: [
         event("e1", "created", "2026-07-20T08:00:00.000Z"),
@@ -616,10 +616,10 @@ describe("attachments + activity", () => {
     const comments = [...thread.querySelectorAll('[data-testid^="activity-comment-"]')]
       .map((node) => node.getAttribute("data-testid"))
     expect(comments).toEqual([
-      "activity-comment-wic_newest",
       "activity-comment-wic_parent",
       "activity-comment-wic_reply_1",
       "activity-comment-wic_reply_2",
+      "activity-comment-wic_newest",
     ])
 
     await openTaskTab("Activity")
@@ -628,7 +628,7 @@ describe("attachments + activity", () => {
     expect(history).toEqual(["whisper-e1", "whisper-e2", "whisper-e3", "whisper-e4"])
   })
 
-  it("places the desktop composer after the thread and keeps it there when a newer comment is prepended", async () => {
+  it("places the desktop composer after the thread, and a newer comment lands just above it", async () => {
     const events = [
       event("e1", "created", "2026-07-20T08:00:00.000Z"),
       event("e2", "metadata_edited", "2026-07-20T09:00:00.000Z"),
@@ -656,6 +656,7 @@ describe("attachments + activity", () => {
 
     const newerBlock = await screen.findByTestId("activity-comment-wic_newer")
     expect(newerBlock.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(olderBlock.compareDocumentPosition(newerBlock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it("keeps tombstones italic and renders deleted text instead of stored markdown", async () => {

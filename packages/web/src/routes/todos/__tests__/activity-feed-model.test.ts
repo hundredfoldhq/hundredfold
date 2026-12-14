@@ -36,14 +36,14 @@ describe("the history model", () => {
 })
 
 describe("the comment threads", () => {
-  it("lists threads newest first, a thread sorted by its latest reply", () => {
+  it("lists threads oldest first, a thread sorted by its latest reply", () => {
     const threads = commentThreads([
       comment("wic_old", "Older root", "2026-07-22T09:00:00.000Z"),
       comment("wic_root", "Starting", "2026-07-22T09:50:00.000Z"),
       comment("wic_new", "Newer root", "2026-07-22T10:00:00.000Z"),
       comment("wic_reply", "Late reply", "2026-07-22T10:20:00.000Z", { parentCommentId: "wic_old" }),
     ])
-    expect(threads.map((node) => node.comment.id)).toEqual(["wic_old", "wic_new", "wic_root"])
+    expect(threads.map((node) => node.comment.id)).toEqual(["wic_root", "wic_new", "wic_old"])
   })
 })
 

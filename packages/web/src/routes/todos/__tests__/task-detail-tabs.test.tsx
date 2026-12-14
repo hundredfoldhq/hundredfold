@@ -169,6 +169,35 @@ describe("Todo detail: one tab row", () => {
   })
 })
 
+describe("Todo detail: a draft on Comments", () => {
+  it("survives a switch to another tab and back: the text, the reply target, the staged files and an edit", async () => {
+    const detail = state.detail as WorkItemDetailWire
+    state.detail = { ...detail, comments: { comments: [
+      comment("c1", "A comment body", "2026-07-21T09:00:00.000Z"),
+      comment("c2", "My own words", "2026-07-21T10:00:00.000Z", { authorKind: "operator", author: "operator" }),
+    ], total: 2 } }
+    renderTask()
+    await screen.findByTestId("task-props-rail")
+    await openTab(/^Comments/)
+
+    fireEvent.click(await screen.findByTestId("activity-reply-c1"))
+    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "half-written comment" } })
+    const staged = new File(["log"], "trace.txt", { type: "text/plain" })
+    fireEvent.change(screen.getByTestId("composer-file-input"), { target: { files: [staged] } })
+    fireEvent.click(screen.getByTestId("activity-edit-start-c2"))
+    fireEvent.change(screen.getByTestId("activity-edit-c2"), { target: { value: "My edited words" } })
+
+    await openTab(/^Activity/)
+    expect(screen.queryByTestId("composer-input")).toBeNull()
+    await openTab(/^Comments/)
+
+    expect((screen.getByTestId("composer-input") as HTMLTextAreaElement).value).toBe("half-written comment")
+    expect(screen.getByTestId("composer-input").getAttribute("aria-label")).toBe("Reply")
+    expect(screen.getByTestId("composer-pending").textContent).toContain("trace.txt")
+    expect((screen.getByTestId("activity-edit-c2") as HTMLTextAreaElement).value).toBe("My edited words")
+  })
+})
+
 describe("Todo detail: Activity is the history", () => {
   it("shows field changes old → new and each run as one plain line with its handoff", async () => {
     renderTask()
@@ -223,26 +252,28 @@ describe("Todo detail: a narrow pane", () => {
   const RealObserver = globalThis.ResizeObserver
   afterEach(() => { globalThis.ResizeObserver = RealObserver })
 
+  /** A pane `width` wide, whose content box is 80px narrower (the page's side padding). */
   function paneWidth(width: number) {
     globalThis.ResizeObserver = class {
       constructor(private callback: ResizeObserverCallback) {}
       observe(target: Element) {
-        this.callback([{ target, contentRect: { width } } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver)
+        const entry = { target, contentRect: { width: width - 80 }, borderBoxSize: [{ inlineSize: width, blockSize: 900 }] }
+        this.callback([entry as unknown as ResizeObserverEntry], this as unknown as ResizeObserver)
       }
       unobserve() {}
       disconnect() {}
     } as unknown as typeof ResizeObserver
   }
 
-  it("keeps the rail beside the tabs at 720px and wider", async () => {
-    paneWidth(900)
+  it("keeps the rail beside the tabs at 720px and wider, padding included", async () => {
+    paneWidth(760)
     renderTask()
     const rail = await screen.findByTestId("task-props-rail")
     expect(screen.getByTestId("task-tab-overview").contains(rail)).toBe(false)
   })
 
   it("folds the rail into the top of Overview under 720px", async () => {
-    paneWidth(600)
+    paneWidth(719)
     renderTask()
     const rail = await screen.findByTestId("task-props-rail")
     expect(screen.getByTestId("task-tab-overview").contains(rail)).toBe(true)

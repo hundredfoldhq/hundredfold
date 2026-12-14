@@ -19,12 +19,13 @@ import { CommentSessionLink } from "./session-ref"
 import { COMMENT_COLLAPSE_THRESHOLD, CommentBody } from "./comment-body"
 import { onComposerFocusRequest, takeComposerFocus } from "./composer-focus"
 import { commentThreads } from "./activity-feed"
+import { useCommentDraft } from "./comment-draft"
 import { commentPowers } from "@/lib/todo-capabilities"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import { VisibleToCreatorHint, VisibleToMembersHint } from "../visibility-hint"
 import { useMember } from "@/hooks/use-principal"
 
-/* The Comments tab: every thread, newest first, and the composer. (The file keeps
+/* The Comments tab: every thread, oldest first, and the composer below them. (The file keeps
  * its old name from when comments and history shared one feed; the history is
  * history.tsx.) Long comments collapse independently to a clamped preview; the
  * preview renders the same Markdown as the expanded body so links stay
@@ -64,8 +65,9 @@ function CommentBlock({
 }) {
   const tombstoned = comment.deletedAt !== null
   const [expanded, setExpanded] = useState(false)
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState("")
+  // An edit in progress survives a switch to another tab and back (comment-draft.ts).
+  const [editing, setEditing] = useCommentDraft(`${workItemId}:edit:${comment.id}`, false)
+  const [draft, setDraft] = useCommentDraft(`${workItemId}:edit-text:${comment.id}`, "")
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const deleteRef = useRef<HTMLButtonElement>(null)
   const cancelDeleteRef = useRef<HTMLButtonElement>(null)
@@ -293,9 +295,10 @@ export function CommentsSection({
       : undefined
   const threads = useMemo(() => commentThreads(comments), [comments])
 
-  const [draft, setDraft] = useState("")
-  const [replyTo, setReplyTo] = useState<WorkItemCommentWire | null>(null)
-  const [pending, setPending] = useState<PendingFile[]>([])
+  // Kept per Todo outside this tab, so a half-written comment survives a switch to another tab.
+  const [draft, setDraft] = useCommentDraft(`${id}:composer`, "")
+  const [replyTo, setReplyTo] = useCommentDraft<WorkItemCommentWire | null>(`${id}:reply-to`, null)
+  const [pending, setPending] = useCommentDraft<PendingFile[]>(`${id}:pending`, [])
   const fileRef = useRef<HTMLInputElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
 
