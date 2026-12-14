@@ -6,8 +6,6 @@ import { SubBoardLocationProvider, type SubBoardStore } from "./sub-board-locati
 import { useSubBoardRoot } from "./sub-board-root"
 import { useSubBoardTabState } from "./sub-board-tab-state"
 
-const NO_OP = () => {}
-
 /** A tab whose Todo is gone, or not one this person can see: calm, and the tab stays closable and unpinnable from its strip. */
 function Unavailable() {
   return (
@@ -33,9 +31,9 @@ export default function SubBoardTabView({ todoId }: { todoId: string }) {
   const store = useMemo<SubBoardStore>(() => ({ ...state, setDepth, setSearch }), [state, setDepth, setSearch])
   return (
     <div data-testid="sub-board-tab-view" className="relative flex h-full min-h-0 flex-1 flex-col">
-      {/* A card opens its Todo as a tab where the layout takes one; there is no pop-up to close, and nothing to pin. */}
+      {/* A card opens its Todo as a tab where the layout takes one. */}
       <BoardTabContext.Provider value={todoBoardTabId(todoId)}>
-        <SubBoardLocationProvider rootId={todoId} onClose={NO_OP} closeOnOpenTodo={false} store={store}>
+        <SubBoardLocationProvider rootId={todoId} store={store}>
           <Body todoId={todoId} />
         </SubBoardLocationProvider>
       </BoardTabContext.Provider>

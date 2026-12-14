@@ -9,7 +9,7 @@ import type { WorkItemListWire, WorkItemStatusWire } from "@/lib/api"
 import type { SprintWire } from "@/lib/sprint-api"
 import { filtersToSearchParams } from "@/lib/todos"
 import { TabHostContext, TabStateContext } from "@/components/shell/tabs/tab-state"
-import { TODOS_TAB_ID } from "@/routes/chat/layout/core-tab-ids"
+import { TODOS_TAB_ID, todoBoardTabId } from "@/routes/chat/layout/core-tab-ids"
 import { clearBoardScrollCache } from "../board/board-route"
 import { clearTodosTabLocationMemory, seedTodosTabLocation } from "../board/todos-tab-location"
 
@@ -49,8 +49,7 @@ vi.mock("@/lib/sprint-api", async (importOriginal) => {
 })
 
 const { default: TodosTabView } = await import("../board/todos-tab-view")
-const { default: SubBoardDialog } = await import("../board/sub-board-dialog")
-const { BoardTabContext } = await import("../board/board-tab")
+const { default: SubBoardTabView } = await import("../board/sub-board-tab-view")
 
 beforeAll(async () => {
   await import("../sprints/sprints-panel")
@@ -161,29 +160,38 @@ describe("the sprint planner in the Todos tab", () => {
   })
 })
 
-describe("the sprint planner in the sub-board pop-up over a tab", () => {
-  it("is the pop-up's own: opening it there leaves the tab below untouched", async () => {
+describe("the sprint planner in a sub-board tab", () => {
+  it("is that tab's own: opening it keeps it in the todo-board tab's state, never the Todos tab's, and draws no dialog", async () => {
     const setTabState = vi.fn()
     const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    const boardTab = todoBoardTabId("TSK-1")
+    const root = {
+      id: "TSK-1", version: 1, title: "Ship the importer", status: "executing", assignee: null, department: "platform", source: "human",
+      sourceRef: null, createdBy: "operator", parentId: null, rootId: "TSK-1", depth: 0, dueAt: null, labels: [], blocked: false,
+      updatedAt: "2026-10-01T09:00:00.000Z", rank: null, body: null, priority: 2, rounds: 0, budgetUsd: null,
+      createdAt: "2026-10-01T09:00:00.000Z", closedAt: null, children: [],
+    }
+    const { api } = await import("@/lib/api")
+    vi.mocked(api.getWorkItemTrees).mockResolvedValue({ trees: { "TSK-1": { root, totals: {}, spendUsd: 0 } } } as never)
     render(
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={["/todos"]}>
-          <TabHostContext.Provider value={{ focusedTabId: TODOS_TAB_ID, setTabState }}>
+        <MemoryRouter initialEntries={["/"]}>
+          <TabHostContext.Provider value={{ focusedTabId: boardTab, setTabState }}>
             <TabStateContext.Provider value={{}}>
-              <BoardTabContext.Provider value={TODOS_TAB_ID}>
-                <SubBoardDialog rootId="TSK-1" onClose={() => {}} />
-              </BoardTabContext.Provider>
+              <SubBoardTabView todoId="TSK-1" />
             </TabStateContext.Provider>
           </TabHostContext.Provider>
         </MemoryRouter>
       </QueryClientProvider>,
     )
-    const dialog = await screen.findByTestId("sub-board-dialog")
-    const chip = await within(dialog).findByTestId("filter-chip-sprint")
+    const view = await screen.findByTestId("sub-board-tab-view")
+    const chip = await within(view).findByTestId("filter-chip-sprint")
     fireEvent.pointerDown(chip, { button: 0, pointerType: "mouse" })
     fireEvent.click(chip)
     fireEvent.click(await screen.findByTestId("filter-sprint-manage"))
-    expect(await within(dialog).findByTestId("sprints-panel")).toBeTruthy()
-    expect(setTabState).not.toHaveBeenCalled()
+    await waitFor(() => expect(setTabState).toHaveBeenCalledWith(boardTab, expect.objectContaining({ planner: {} })))
+    expect(setTabState.mock.calls.every(([tabId]) => tabId === boardTab)).toBe(true)
+    expect(screen.queryByRole("dialog")).toBeNull()
+    vi.mocked(api.getWorkItemTrees).mockResolvedValue({ trees: {} })
   })
 })

@@ -345,15 +345,21 @@ describe("Notes page", () => {
       renderPage("/notes/f/product/n/product/principles", { inTab: true })
       expect(await screen.findByText("Objects get cards. Voices get text.")).toBeTruthy()
       expect(document.querySelector("[data-notes-columns]")).toBeNull()
-      fireEvent.click(screen.getByRole("button", { name: "Back to Product" }))
+      const back = screen.getByRole("button", { name: "Back to Product" })
+      // The window is wide; the pane is not. A class keyed on the window's width (lg:hidden) would hide the only
+      // way back on a desktop, which jsdom cannot see, so the class is checked.
+      expect(back.className.split(/\s+/).filter((name) => /^(sm|md|lg|xl|2xl):hidden$/.test(name))).toEqual([])
+      fireEvent.click(back)
       expect(await screen.findByRole("heading", { name: "Product" })).toBeTruthy()
     })
 
-    it("keeps three columns in a pane wide enough for them", async () => {
+    it("keeps three columns in a pane wide enough for them, with no Back: the list is beside the note", async () => {
       setMobile(false)
       paneWidth(1200)
-      const { container } = renderPage("/notes", { inTab: true })
+      const { container } = renderPage("/notes/f/product/n/product/principles", { inTab: true })
+      expect(await screen.findByText("Objects get cards. Voices get text.")).toBeTruthy()
       await waitFor(() => expect(container.querySelector("[data-notes-columns]")).toBeTruthy())
+      expect(screen.queryByRole("button", { name: "Back to Product" })).toBeNull()
     })
   })
 

@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import "@/test/preload-menus"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemCompactWire, WorkItemListWire, WorkItemStatusWire, WorkItemTreeWire } from "@/lib/api"
@@ -15,14 +15,8 @@ import { clearTodosTabLocationMemory } from "../board/todos-tab-location"
 vi.mock("@/routes/settings-provider", () => ({ useSettings: () => ({ settings: { employeeOverrides: {} } }) }))
 
 const preload = vi.hoisted(() => vi.fn())
-vi.mock("../board/sub-board-dialog-lazy", () => ({
-  LazySubBoardDialog: ({ rootId, onClose, closeOnOpenTodo }: { rootId: string; onClose: () => void; closeOnOpenTodo?: boolean }) => (
-    <div data-testid="sub-board-dialog" data-root={rootId} data-close-on-open={String(closeOnOpenTodo)}>
-      <button type="button" onClick={onClose}>Close pop-up</button>
-      {/* Two callers closing in one tick (a double click, a second onClose caller), before the first close has landed. */}
-      <button type="button" onClick={() => { onClose(); onClose() }}>Close pop-up twice</button>
-    </div>
-  ),
+vi.mock("../board/sub-board-dialog-lazy", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../board/sub-board-dialog-lazy")>()),
   preloadSubBoardDialog: preload,
 }))
 
@@ -70,11 +64,11 @@ function tree(item: WorkItemCompactWire, children: number): WorkItemTreeWire {
 let rows: Partial<Record<WorkItemStatusWire, WorkItemCompactWire[]>> = {}
 
 function Probe() {
-  const { pathname, key } = useLocation()
+  const { pathname, search, key } = useLocation()
   const navigate = useNavigate()
   return (
     <>
-      <span data-testid="where" data-path={pathname} data-key={key} />
+      <span data-testid="where" data-path={`${pathname}${search}`} data-key={key} />
       <button type="button" data-testid="history-back" onClick={() => navigate(-1)} />
     </>
   )
@@ -101,6 +95,7 @@ function renderTab(pinTab: ((todoId: string) => boolean) | null = null) {
             }
           />
           <Route path="/before" element={<span />} />
+          <Route path="/" element={<span />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -140,71 +135,69 @@ afterEach(() => {
   Object.defineProperty(window, "matchMedia", { configurable: true, value: originalMatchMedia })
 })
 
-const boardCard = (id: string) => within(screen.getByTestId("todo-board-scroll")).getByTestId(`board-card-${id}`)
 
-async function openFromMenu(id: string) {
+async function chooseViewAsBoard(id: string) {
   await screen.findByTestId(`board-card-${id}`)
   await waitFor(() => expect(screen.getByTestId(`board-rollup-${id}`)).toBeTruthy())
   fireEvent.contextMenu(screen.getByTestId(`board-card-${id}`), { clientX: 120, clientY: 90 })
   fireEvent.click(await screen.findByTestId("board-card-view-board"))
-  return screen.findByTestId("sub-board-dialog")
+}
+
+async function chooseOnPhone(id: string) {
+  await screen.findByTestId(`board-card-${id}`)
+  await waitFor(() => expect(screen.getByTestId(`board-rollup-${id}`)).toBeTruthy())
+  fireEvent.pointerDown(screen.getByTestId(`board-move-${id}`), { button: 0, ctrlKey: false })
+  fireEvent.click(screen.getByTestId(`board-move-${id}`))
+  const row = await screen.findByTestId(`board-view-board-${id}`)
+  // Fetched as the menu opens, before the tap that chooses the row.
+  expect(preload).toHaveBeenCalled()
+  fireEvent.click(row)
 }
 
 describe("View as board in the Todos tab", () => {
-  it("opens the sub-board as a todo-board tab where the layout takes one: no pop-up, and no history entry of its own", async () => {
+  it("opens the sub-board as a todo-board tab: no pop-up, and no history entry of its own", async () => {
     const pin = vi.fn(() => true)
     renderTab(pin)
     const key = () => screen.getByTestId("where").getAttribute("data-key")
     await screen.findByTestId("board-card-TSK-3")
-    await waitFor(() => expect(screen.getByTestId("board-rollup-TSK-3")).toBeTruthy())
     const before = key()
 
-    fireEvent.contextMenu(screen.getByTestId("board-card-TSK-3"), { clientX: 120, clientY: 90 })
-    fireEvent.click(await screen.findByTestId("board-card-view-board"))
+    await chooseViewAsBoard("TSK-3")
 
     await waitFor(() => expect(pin).toHaveBeenCalledWith("TSK-3"))
     expect(pin).toHaveBeenCalledTimes(1)
-    expect(screen.queryByTestId("sub-board-dialog")).toBeNull()
     expect(screen.queryByRole("dialog")).toBeNull()
+    expect(screen.queryByTestId("sub-board-loading")).toBeNull()
     // Focusing the tab is the layout's move (it keeps the address); the card pushes nothing of its own.
     expect(key()).toBe(before)
   })
 
-  it("on a phone, where the layout takes no tab, still opens the pop-up (the fallback)", async () => {
+  it("on a phone (390px), opens the same tab from the Move to menu, never a full-screen dialog", async () => {
     setViewport(true)
-    const pin = vi.fn(() => false)
+    const pin = vi.fn(() => true)
     renderTab(pin)
-    await screen.findByTestId("board-card-TSK-3")
-    await waitFor(() => expect(screen.getByTestId("board-rollup-TSK-3")).toBeTruthy())
-    fireEvent.pointerDown(screen.getByTestId("board-move-TSK-3"), { button: 0, ctrlKey: false })
-    fireEvent.click(screen.getByTestId("board-move-TSK-3"))
-    fireEvent.click(await screen.findByTestId("board-view-board-TSK-3"))
-    expect((await screen.findByTestId("sub-board-dialog")).getAttribute("data-root")).toBe("TSK-3")
-    expect(pin).toHaveBeenCalledWith("TSK-3")
+    await chooseOnPhone("TSK-3")
+    await waitFor(() => expect(pin).toHaveBeenCalledWith("TSK-3"))
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(screen.getByTestId("where").getAttribute("data-path")).toBe("/chat")
   })
 
-  it("holds the pop-up in memory over the chat route: no history entry, a Todo it opens closes it, focus goes back to this board's card", async () => {
-    renderTab()
-    const key = () => screen.getByTestId("where").getAttribute("data-key")
-    await screen.findByTestId("board-card-TSK-3")
-    const before = key()
+  it("draws nothing even if the layout's opener says no", async () => {
+    const pin = vi.fn(() => false)
+    renderTab(pin)
+    await chooseViewAsBoard("TSK-3")
+    await waitFor(() => expect(pin).toHaveBeenCalledWith("TSK-3"))
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(screen.getByTestId("where").getAttribute("data-path")).toBe("/chat")
+  })
 
-    const dialog = await openFromMenu("TSK-3")
-
-    expect(dialog.getAttribute("data-root")).toBe("TSK-3")
-    // The chat route is not the pop-up's to write; and a Todo chosen inside it closes it before the hand-off.
-    expect(key()).toBe(before)
-    expect(dialog.getAttribute("data-close-on-open")).toBe("true")
-    expect(preload).toHaveBeenCalled()
-
-    // The menu's own refocus (keyboard opens) is not what this is: nothing has focus when the pop-up closes.
-    ;(document.activeElement as HTMLElement | null)?.blur()
-    fireEvent.click(screen.getByText("Close pop-up"))
-
-    await waitFor(() => expect(screen.queryByTestId("sub-board-dialog")).toBeNull())
-    await waitFor(() => expect(document.activeElement).toBe(boardCard("TSK-3")))
-    expect(document.activeElement).not.toBe(within(screen.getByTestId("other-board")).getByRole("button"))
-    expect(key()).toBe(before)
+  it("with no layout to ask, asks the chat route for the tab by its one-shot address, a push that Back undoes", async () => {
+    renderTab(null)
+    await chooseViewAsBoard("TSK-3")
+    await waitFor(() => expect(screen.getByTestId("where").getAttribute("data-path")).toBe("/?open=todo-board:TSK-3"))
+    expect(screen.queryByRole("dialog")).toBeNull()
+    fireEvent.click(screen.getByTestId("history-back"))
+    await waitFor(() => expect(screen.getByTestId("where").getAttribute("data-path")).toBe("/chat"))
   })
 
   it("has no row on a card without sub-Todos", async () => {
@@ -214,40 +207,5 @@ describe("View as board in the Todos tab", () => {
     fireEvent.contextMenu(screen.getByTestId("board-card-TSK-4"), { clientX: 120, clientY: 90 })
     await screen.findByTestId("board-card-menu")
     expect(screen.queryByTestId("board-card-view-board")).toBeNull()
-  })
-
-  it("on a phone, pushes a history entry that Back closes, and a double close does not leave the board", async () => {
-    setViewport(true)
-    renderTab()
-    await screen.findByTestId("board-card-TSK-3")
-    await waitFor(() => expect(screen.getByTestId("board-rollup-TSK-3")).toBeTruthy())
-    const entry = screen.getByTestId("where").getAttribute("data-key")
-
-    fireEvent.pointerDown(screen.getByTestId("board-move-TSK-3"), { button: 0, ctrlKey: false })
-    fireEvent.click(screen.getByTestId("board-move-TSK-3"))
-    const row = await screen.findByTestId("board-view-board-TSK-3")
-    // Fetched as the menu opens, before the tap that chooses the row.
-    expect(preload).toHaveBeenCalled()
-    fireEvent.click(row)
-    const dialog = await screen.findByTestId("sub-board-dialog")
-
-    expect(dialog.getAttribute("data-close-on-open")).toBe("false")
-    expect(screen.getByTestId("where").getAttribute("data-key")).not.toBe(entry)
-
-    // A second close before the first has landed would go back past the board.
-    fireEvent.click(screen.getByText("Close pop-up twice"))
-
-    await waitFor(() => expect(screen.queryByTestId("sub-board-dialog")).toBeNull())
-    await waitFor(() => expect(screen.getByTestId("where").getAttribute("data-key")).toBe(entry))
-    expect(screen.getByTestId("where").getAttribute("data-path")).toBe("/chat")
-
-    // And the browser's Back closes it as well.
-    fireEvent.pointerDown(screen.getByTestId("board-move-TSK-3"), { button: 0, ctrlKey: false })
-    fireEvent.click(screen.getByTestId("board-move-TSK-3"))
-    fireEvent.click(await screen.findByTestId("board-view-board-TSK-3"))
-    await screen.findByTestId("sub-board-dialog")
-    fireEvent.click(screen.getByTestId("history-back"))
-    await waitFor(() => expect(screen.queryByTestId("sub-board-dialog")).toBeNull())
-    expect(screen.getByTestId("where").getAttribute("data-path")).toBe("/chat")
   })
 })

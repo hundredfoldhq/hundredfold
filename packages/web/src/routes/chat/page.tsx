@@ -20,19 +20,16 @@ import { NavRibbon } from '@/components/pill-nav'
 import { MobileTabBar } from '@/components/chat/mobile-tab-bar'
 import type { FreshChatSourceSession } from '@/components/chat/chat-pane'
 import { cliUnavailableTitle, viewSwitchLockedEngine, viewSwitchLockedTitle } from '@/components/chat/chat-pane-title-bar'
-import { ThreadPeek, type CommsPeekData } from '@/components/chat/thread-peek'
+import type { CommsPeekData } from '@/components/chat/thread-peek'
 import { ChatErrorBoundary } from './chat-error-boundary'
 import { ChatHeaderMenu } from './chat-header-menu'
 import { MultiChatGrid } from './multi-chat-grid'
 import { deriveChatGridIds } from './grid-placement'
 import { usePaneIdentity } from './pane-identity'
 import { useChatPaneState } from './use-chat-pane-state'
-import { historyRecord, parseHistoryPreview } from './chat-history'
 import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, focusedGroupTabs, hasTabbedGroup, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForTodoBoardOpen, selectTab, todosTabFocused, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
 import { ChatPageHeader } from './chat-page-header'
 import { SidebarColumn } from './sidebar-column'
-import { formatMessage } from '@/components/chat/chat-messages'
-import { inFileLinkSession } from '@/components/chat/file-link-session-context'
 import { chatHeaderEmployee, chatHeaderEmployeeLine, chatHeaderTitle } from './header-title'
 import { TODOS_TAB_TITLE } from './layout/tab-kind'
 import { PhoneTabView, usePhoneWorkspace } from './phone-workspace'
@@ -54,7 +51,7 @@ import { useEmployeeDeepLink, useNewChatTabHandlers, useNewChatTabOpener, sessio
 import { useTodosTabPage } from './use-todos-tab-page'
 import { ShortcutOverlay } from '@/components/chat/shortcut-overlay'
 import { useChatTabs, type ChatTab } from '@/hooks/use-chat-tabs'
-import { invalidateLiveSessionSnapshot, prefetchLiveSessionSnapshot } from '@/hooks/use-live-session'
+import { invalidateLiveSessionSnapshot } from '@/hooks/use-live-session'
 import { useKeyboardShortcuts, type ShortcutDef } from '@/hooks/use-keyboard-shortcuts'
 import { buildShortcuts } from '@/lib/shortcut-catalog'
 import { useDuplicateSession, useSessions } from '@/hooks/use-sessions'
@@ -177,13 +174,7 @@ function ChatPage() {
   const openListFromEdge = useCallback((next: boolean) => { if (next && !chatsSection) pickSection(CHATS_SECTION); else setListOpenFromDrag(next) }, [chatsSection, pickSection, setListOpenFromDrag])
   // The ribbon's list toggle, from a page section, is the way back to Chats.
   const toggleSidebar = useCallback(() => toggleWorkspaceSidebar(shellSection, toggleList), [shellSection, toggleList])
-  const [threadPreview, setThreadPreview] = useState<CommsPeekData | null>(() => parseHistoryPreview(location.state))
-  const previewHandoffTargetRef = useRef<string | null>(null)
-  const previewAbortRef = useRef<AbortController | null>(null)
-  const previewSourceRef = useRef<{ sessionId: string | null; messageId: string; element: HTMLElement | null } | null>(null)
   const sessionScrollRef = useRef(new Map<string, number>())
-  const returnFocusPendingRef = useRef(false)
-  const destinationFocusPendingRef = useRef(false)
 
   const viewMode = paneState.viewMode
   const [showMoreMenu, setShowMoreMenu] = useState(false)
@@ -437,7 +428,6 @@ function ChatPage() {
   // keyboard nav, "+ New"). The bump lands after ChatPane has settled, so it
   // reaches the ChatInput whether the pane remounted or adopted the session.
   useEffect(() => {
-    if (previewHandoffTargetRef.current === selectedId) return
     if (typeof window !== 'undefined' && !isTabLayoutWidth(window.innerWidth)) return
     if (preservePaneFocusRef.current) {
       const shouldPreserve = preservePaneFocusRef.current === selectedId
@@ -646,113 +636,50 @@ function ChatPage() {
     qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
   }, [qc])
 
-  // Inline child affordances all request this one page-owned preview. The
-  // same-URL history entry makes browser Back an honest close gesture; direct
-  // sidebar/session selections continue through handleSelect without a preview.
+  // A delegation card or a dispatch row opens the chat it names as a preview tab beside the chat it sits in, as the
+  // chat list opens one (handleOpenChat): the next preview replaces it, and the strip's keep gesture keeps it. It is
+  // the operator's focus, so the address follows and history gets an entry: Back returns to the source chat.
   const sessionMetaRef = useRef(sessionMeta)
   useEffect(() => { sessionMetaRef.current = sessionMeta }, [sessionMeta])
+  // A peek from a chat the address is not on waits here while that chat is selected first (below).
+  const peekAfterSourceRef = useRef<{ sourceId: string; open: () => void } | null>(null)
   const requestThreadPreview = useCallback((currentId: string, peek: CommsPeekData) => {
+    const childId = peek.sessionId
+    // A row with no chat behind it (a legacy callback) has nothing to open.
+    if (!childId) return
     const escapedSessionId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
       ? CSS.escape(currentId)
       : currentId.replace(/["\\]/g, '\\$&')
-    const scroller = document.querySelector<HTMLElement>(
-      `[data-chat-pane-session="${escapedSessionId}"] .chat-messages-scroll`,
-    )
-    if (currentId && scroller?.clientHeight) sessionScrollRef.current.set(currentId, scroller.scrollTop)
-    previewSourceRef.current = {
-      sessionId: currentId,
-      messageId: peek.messageId,
-      element: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+    const scroller = document.querySelector<HTMLElement>(`[data-chat-pane-session="${escapedSessionId}"] .chat-messages-scroll`)
+    const scrollTop = scroller?.clientHeight ? scroller.scrollTop : null
+    const open = () => {
+      // The chat the reader is working in is kept, so the child opens beside it, never over it. The selection opens
+      // it as any chosen chat opens (openInFocusedGroup): in the source pane, which as the address's is the focused one
+      // (or the focused pane holds no chat, and a chat opens in the address's), and a chat already in the layout is
+      // shown where it is.
+      workingSet.split.keep(currentId)
+      const meta = sessionMetaRef.current
+      const employee = meta?.sessionId === currentId ? meta.employee : undefined
+      handleSelect(childId, { from: { id: currentId, label: threadOriginLabel(employee, portalName) } })
+      // After the selection, which records the scroll of the first pane on the page: here the source pane's own wins.
+      if (scrollTop !== null) sessionScrollRef.current.set(currentId, scrollTop)
     }
-    previewAbortRef.current?.abort()
-    previewAbortRef.current = null
-    previewHandoffTargetRef.current = null
-    setThreadPreview(peek)
-    const existing = parseHistoryPreview(location.state)
-    navigate(`${location.pathname}${location.search}`, {
-      replace: Boolean(existing),
-      state: { ...historyRecord(location.state), threadPreview: peek },
-    })
-  }, [location.pathname, location.search, location.state, navigate])
-
-  const closeThreadPreview = useCallback(() => {
-    previewAbortRef.current?.abort()
-    previewAbortRef.current = null
-    previewHandoffTargetRef.current = null
-    if (parseHistoryPreview(location.state)) navigate(-1)
-    else setThreadPreview(null)
-  }, [location.state, navigate])
-
-  const openPreviewFullChat = useCallback(async (childId: string) => {
-    previewAbortRef.current?.abort()
-    const controller = new AbortController()
-    previewAbortRef.current = controller
-    try {
-      await prefetchLiveSessionSnapshot(childId, controller.signal)
-      if (controller.signal.aborted) return
-      previewHandoffTargetRef.current = childId
-      returnFocusPendingRef.current = true
-      const parentId = selectedIdRef.current
-      handleSelect(childId, {
-        replace: true,
-        from: parentId
-          ? { id: parentId, label: threadOriginLabel(sessionMetaRef.current?.employee, portalName) }
-          : undefined,
-      })
-    } catch (error) {
-      if (controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) return
-      throw error
-    }
-  }, [handleSelect, portalName])
-
-  // Location state owns open/Back cancellation. A route committed by the
-  // handoff is the one exception: keep the shell until that exact child paints.
+    peekAfterSourceRef.current = null
+    if (currentId === selectedIdRef.current && onChatRouteRef.current) return open()
+    // The card's chat is not the address: nothing focused its pane before the click (Safari and a phone do not focus
+    // a button on click), or a page tab is in front. Select it first, as focusing its pane does, and open the child
+    // once that has landed: two navigations in one tick would be one, the router dropping the first, and Back would
+    // skip the chat the card is in.
+    peekAfterSourceRef.current = { sourceId: currentId, open }
+    handleSelect(currentId, { navigateMobile: false })
+  }, [handleSelect, portalName, workingSet])
+  // The next landing after a parked peek: its source chat opens the child; any other address overtook it and drops it.
   useEffect(() => {
-    const historyPreview = parseHistoryPreview(location.state)
-    if (historyPreview) {
-      setThreadPreview(historyPreview)
-      return
-    }
-    const target = previewHandoffTargetRef.current
-    if (target && selectedId === target) return
-    previewAbortRef.current?.abort()
-    previewAbortRef.current = null
-    previewHandoffTargetRef.current = null
-    setThreadPreview(null)
-  }, [location.state, selectedId])
-
-  const handlePaneContentReady = useCallback((readyId: string) => {
-    if (previewHandoffTargetRef.current === readyId) {
-      previewAbortRef.current = null
-      previewHandoffTargetRef.current = null
-      destinationFocusPendingRef.current = true
-      setThreadPreview(null)
-      return
-    }
-
-    const source = previewSourceRef.current
-    if (returnFocusPendingRef.current && source?.sessionId === readyId) {
-      returnFocusPendingRef.current = false
-      requestAnimationFrame(() => {
-        const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-          ? CSS.escape(source.messageId)
-          : source.messageId.replace(/["\\]/g, '\\$&')
-        const target = source.element?.isConnected
-          ? source.element
-          : document.querySelector<HTMLElement>(`[data-source-message-id="${escaped}"] button, [data-block-id="${escaped}"]`)
-        target?.focus({ preventScroll: true })
-      })
-    }
-  }, [])
-
-  const handlePreviewExited = useCallback(() => {
-    if (!destinationFocusPendingRef.current) return
-    destinationFocusPendingRef.current = false
-    requestAnimationFrame(() => {
-      if (isTabLayoutWidth(window.innerWidth) && focusedSessionId) paneState.bumpFocus(focusedSessionId)
-      else document.querySelector<HTMLElement>('button[aria-label^="Back"]')?.focus({ preventScroll: true })
-    })
-  }, [focusedSessionId, paneState.bumpFocus])
+    const pending = peekAfterSourceRef.current
+    if (!pending) return
+    peekAfterSourceRef.current = null
+    if (selectedId === pending.sourceId && onChatRoute) pending.open()
+  }, [location.key, onChatRoute, selectedId])
 
   // The in-app way back for a drill-in: POP the entry the jump pushed (never
   // push a new one) — browser back and the chip walk the same trail.
@@ -1166,7 +1093,6 @@ function ChatPage() {
                 onPeek={requestThreadPreview}
                 onNewChat={handleNewChat}
                 onRefresh={handleRefresh}
-                onContentReady={handlePaneContentReady}
                 onStartFreshChat={handleStartFreshChat}
                 pickerPane={pickerPane}
                 newChat={newChatTabs}
@@ -1176,15 +1102,6 @@ function ChatPage() {
             <SplitDropOverlay placement={gridAdd.drop.placement} />
           </div>
 
-          {/* Stable above the session-keyed ChatPane: it survives route remount
-              and releases only after the destination reports meaningful paint. */}
-          <ThreadPeek
-            peek={threadPreview}
-            onClose={closeThreadPreview}
-            onOpenFullChat={threadPreview?.sessionId ? openPreviewFullChat : undefined}
-            onExited={handlePreviewExited}
-            renderContent={(text) => inFileLinkSession(threadPreview?.sessionId, formatMessage(text))}
-          />
         </div>
       </div>
 
