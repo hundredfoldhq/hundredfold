@@ -23,10 +23,9 @@ const PACKAGE_TREES = [
   "packages/shell/*.ts",
 ]
 
-// The trees `tsconfig.e2e.json` and `tsconfig.scripts.json` cover. There is no
-// `tsconfig.json` above them for oxlint to find, so they are typed with default
-// compiler options: relative and package imports resolve, the `@/*` alias does
-// not.
+// The trees `tsconfig.e2e.json` and `tsconfig.scripts.json` cover. Those names
+// are not found by walking up, so each tree holds a `tsconfig.json` that extends
+// one of them; a new tree needs its own, or its `node:` promises go unreported.
 const ROOT_TREES = [
   "e2e/**/*.{ts,mjs}",
   "scripts/**/*.mjs",
