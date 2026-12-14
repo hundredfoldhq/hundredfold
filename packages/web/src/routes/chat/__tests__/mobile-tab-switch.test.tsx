@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { ChatHeaderPills } from '@/components/chat/chat-tabs'
 import { MultiChatGrid } from '../multi-chat-grid'
-import { useMobileSessionTabs } from '../use-mobile-session-tabs'
-import { MOBILE_TABS_STORAGE_KEY } from '../mobile-session-tabs-model'
+import { usePhoneStrip } from '../use-mobile-session-tabs'
+import { stripLayout } from './phone-strip-support'
 
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
@@ -43,20 +43,29 @@ function Phone({ ignoreSelect = false, lateTitleFor }: PhoneProps) {
   const [onList, setOnList] = useState(false)
   const openFromList = (id: string) => { setOpenedId(id); setOnList(false) }
   const title = openedId === lateTitleFor && !titleLoaded ? '' : `${titles[openedId]}${renamed ? ' (renamed)' : ''}`
-  const tabs = useMobileSessionTabs({
-    committedId: openedId,
-    systemPrimedId: null,
-    activeId: openedId,
+  // The layout's tabs: the two chats open from the start, and any other the list opens joins them.
+  const [ids, setIds] = useState(['a', 'b'])
+  const shownIds = ids.includes(openedId) ? ids : [...ids, openedId]
+  const strip = usePhoneStrip({
+    enabled: true,
+    layout: stripLayout(shownIds, openedId),
+    frontId: openedId,
     sessions,
     subscribe,
     connectionSeq: 0,
     onSelect: ignoreSelect ? noop : setOpenedId,
-    onCloseAll: noop,
+    // As the page does: the tab leaves the layout and the one beside it comes in front.
+    onClose: (id) => {
+      const rest = shownIds.filter((tab) => tab !== id)
+      setIds(rest)
+      if (id === openedId) setOpenedId(rest[Math.max(0, shownIds.indexOf(id) - 1)] ?? rest[0]!)
+    },
+    dropChat: noop,
   })
   const primary = { paneKey: openedId, sessionId: openedId, pendingUserMessage: undefined, initialEmployee: undefined, onSessionCreated: noop, viewMode: 'chat' as const, focusTrigger: 0, delegatedActivity: undefined }
   return (
     <>
-      <ChatHeaderPills title={title} chatId={openedId} hideOnMobile={onList} onNew={noop} onBack={() => setOnList(true)} mobileWorkingSet={tabs.strip} />
+      <ChatHeaderPills title={title} chatId={openedId} hideOnMobile={onList} onNew={noop} onBack={() => setOnList(true)} mobileWorkingSet={strip} />
       <div hidden={onList}>
       <MultiChatGrid
         sessionIds={[openedId]}
@@ -98,7 +107,6 @@ const press = (name: string) => fireEvent.click(screen.getByRole('tab', { name }
 describe('switching phone tabs', () => {
   beforeEach(() => {
     localStorage.clear()
-    localStorage.setItem(MOBILE_TABS_STORAGE_KEY, JSON.stringify({ version: 1, sessionIds: ['a', 'b'] }))
   })
 
   it('shows the other chat with no crossfade and no title entrance', () => {

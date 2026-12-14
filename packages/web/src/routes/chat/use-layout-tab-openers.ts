@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { hasTodoBoardOpenParam, hasTodosOpenIntent, hasViewOpenParam, todoBoardOpenIntent, viewOpenIntent, withoutOpenIntent, withoutViewIntent } from '@/lib/todos-tab-entry'
 import { hasAppPageBehind, VIEW_NO_TAB_STATE, viewHref, type GatewayFileRef } from '@/lib/gateway-file'
-import { todoPath } from '@/lib/todo-id'
 import type { Message } from '@/lib/conversations'
 import { resolveDeepLink } from '@/components/chat/chat-route-helpers'
 import type { OpenSubagent, OpenTodo, OpenViewTab, PinTodoBoardTab } from '@/components/chat/file-open-context'
@@ -12,42 +11,42 @@ type SplitWorkingSet = ReturnType<typeof useSplitWorkingSet>
 
 /**
  * New chat as a tab of the layout, opened in the focused pane: a composer that can be dragged, split
- * and resized like any other tab. False (so the caller keeps the route's own composer) on a phone,
- * which has no split layout, or when the layout holds no chat to open it beside.
+ * and resized like any other tab, and on a phone the tab in front. False (so the caller keeps the
+ * route's own composer) when the layout holds nothing to open it beside.
  */
-export function useNewChatTabOpener(openNewChat: SplitWorkingSet['openNewChat'], mobile: boolean) {
+export function useNewChatTabOpener(openNewChat: SplitWorkingSet['openNewChat']) {
   return useCallback((employee: string | null) => {
-    if (mobile || !openNewChat(employee)) return false
+    if (!openNewChat(employee)) return false
     // Ready to type, as the route composer is: the new chat's pane is the active one once it lands.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       document.querySelector<HTMLElement>('[data-chat-pane-active="true"] [data-chat-textarea]')?.focus()
     }))
     return true
-  }, [mobile, openNewChat])
+  }, [openNewChat])
 }
 
 /**
- * A Todo mention opened as a tab beside the chat that mentions it. False on a phone, or with no chat
+ * A Todo mention opened as a tab beside the chat that mentions it (on a phone, the tab in front). False with no chat
  * on screen to open it beside, which hands the click back to the mention's link to the Todo's page.
  */
-export function useTodoTabOpener(openTodo: SplitWorkingSet['openTodo'], mobile: boolean): OpenTodo {
-  return useCallback((todoId, sessionId) => !mobile && openTodo(sessionId, todoId), [mobile, openTodo])
+export function useTodoTabOpener(openTodo: SplitWorkingSet['openTodo']): OpenTodo {
+  return useCallback((todoId, sessionId) => openTodo(sessionId, todoId), [openTodo])
 }
 
 /**
- * A gateway file opened as a tab beside the chat that showed it. False on a phone, or with no chat on screen to open
- * it beside, which has `useOpenGatewayFile` push the viewer's full-screen route instead.
+ * A gateway file opened as a tab beside the chat that showed it (on a phone, the viewer's pushed view). False with no
+ * chat on screen to open it beside, which has `useOpenGatewayFile` push the viewer's full-screen route instead.
  */
-export function useViewTabOpener(openView: SplitWorkingSet['openView'], mobile: boolean): OpenViewTab {
-  return useCallback((file, sessionId) => !mobile && openView(sessionId, file), [mobile, openView])
+export function useViewTabOpener(openView: SplitWorkingSet['openView']): OpenViewTab {
+  return useCallback((file, sessionId) => openView(sessionId, file), [openView])
 }
 
 /**
- * A sub-agent's conversation opened as a tab beside the chat that launched it. False on a phone, or
+ * A sub-agent's conversation opened as a tab beside the chat that launched it (on a phone, the tab in front). False
  * with no chat on screen to open it beside, which has the caller show it in a sheet over the chat.
  */
-export function useSubagentTabOpener(openSubagent: SplitWorkingSet['openSubagent'], mobile: boolean): OpenSubagent {
-  return useCallback((subagent) => !mobile && openSubagent(subagent.sessionId, subagent), [mobile, openSubagent])
+export function useSubagentTabOpener(openSubagent: SplitWorkingSet['openSubagent']): OpenSubagent {
+  return useCallback((subagent) => openSubagent(subagent.sessionId, subagent), [openSubagent])
 }
 
 /**
@@ -169,14 +168,12 @@ export function sessionListFailed(query: { isError: boolean; data?: unknown }): 
 
 /**
  * The `?open=todo-board:<id>` link (lib/todos-tab-entry.ts): an intent to pin that Todo's sub-board as a tab, consumed
- * the same way: `open` says whether it moved the route itself (to the chat the tab opened beside), which leaves the
- * address as it set it. A phone has no tab to put it in, so it takes the intent to the Todo's page with the board pop-up
- * open, which is full-screen there; the intent is dropped from the address by that very move (a replace), never replayed.
- * A link naming no valid Todo opens nothing and is dropped from the address all the same, and so is one the layout can
+ * the same way, at every width: `open` says whether it moved the route itself (to the chat the tab opened beside), which
+ * leaves the address as it set it. A link naming no valid Todo opens nothing and is dropped from the address all the same, and so is one the layout can
  * never take because the session list it hydrates from failed (`failed`): nothing is left to wait for, and the link must
  * not stay in the address.
  */
-export function useTodoBoardOpenIntent({ open, ready, mobile, failed = false }: { open: (todoId: string) => boolean; ready: boolean; mobile: boolean; failed?: boolean }) {
+export function useTodoBoardOpenIntent({ open, ready, failed = false }: { open: (todoId: string) => boolean; ready: boolean; failed?: boolean }) {
   const location = useLocation()
   const navigate = useNavigate()
   const consumed = useRef<string | null>(null)
@@ -189,27 +186,21 @@ export function useTodoBoardOpenIntent({ open, ready, mobile, failed = false }: 
     }
     if (!todoId) consumed.current = null
     if (!todoId || consumed.current === todoId) return
-    if (mobile) {
-      consumed.current = todoId
-      void navigate({ pathname: todoPath(todoId), search: '?view=board' }, { replace: true })
-      return
-    }
     if (!ready && !failed) return
     consumed.current = todoId
     if (ready && open(todoId)) return
     void navigate({ pathname: location.pathname, search: withoutOpenIntent(location.search), hash: location.hash }, { replace: true, state: location.state })
-  }, [location.hash, location.pathname, location.search, location.state, failed, mobile, navigate, open, ready, stray, todoId])
+  }, [location.hash, location.pathname, location.search, location.state, failed, navigate, open, ready, stray, todoId])
 }
 
 /**
  * A Todo's sub-board pinned as a tab: the page's opener for the board pop-up's "Pin as tab", and the `?open=` link that asks
- * for the same. False on a phone, which has no tab to pin it in.
+ * for the same. A phone pins it as every width does: it is a tab of its strip.
  */
-export function useTodoBoardTabPinner(pinTodoBoard: (todoId: string) => boolean, { mobile, hydrated, failed = false }: { mobile: boolean; hydrated: boolean; failed?: boolean }): PinTodoBoardTab {
-  useTodoBoardOpenIntent({ open: pinTodoBoard, ready: hydrated, mobile, failed })
+export function useTodoBoardTabPinner(pinTodoBoard: (todoId: string) => boolean, { hydrated, failed = false }: { hydrated: boolean; failed?: boolean }): PinTodoBoardTab {
+  useTodoBoardOpenIntent({ open: pinTodoBoard, ready: hydrated, failed })
   return useCallback((todoId) => {
-    if (mobile) return false
     pinTodoBoard(todoId)
     return true
-  }, [mobile, pinTodoBoard])
+  }, [pinTodoBoard])
 }

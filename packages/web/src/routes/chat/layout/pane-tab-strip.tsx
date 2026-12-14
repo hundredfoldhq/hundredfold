@@ -1,13 +1,8 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type RefObject } from 'react'
-import { splitTitleId } from '@/components/chat/chat-tabs'
 import { CloseAllTabsButton } from '@/components/chat/close-all-tabs-button'
-import { StatusDot } from '@/components/chat/session-signals'
-import { TERMINAL_AVATAR } from '@/components/ui/employee-avatar'
-import { emojiForName } from '@/lib/emoji-pool'
-import { SESSION_WAITING_COLOR } from '@/lib/session-waiting'
 import { activeChatSessionDrag, hasChatSessionDrag, readChatSessionDrop } from '../chat-session-dnd'
-import { TabRenameInput, useInlineRename } from './tab-rename'
-import { PaneKindTabLabel } from './pane-kind-tab-label'
+import { useInlineRename } from './tab-rename'
+import { PaneTabFace } from './pane-tab-face'
 import { PaneTabMenu, TabControls, endsPinnedRun, menuActions, sidewaysWheel, tabClassName, tabTooltip } from './pane-tab-controls'
 import type { PaneTabKind } from './tab-kind'
 import {
@@ -64,12 +59,6 @@ export interface PaneTabStripProps {
   /** Closes every open tab. Offered by the focused strip only: one bar carries the action. */
   onCloseAll?: () => void
 }
-
-const STATUS_DOT = {
-  running: { color: 'var(--system-green)', label: 'running', pulse: true },
-  error: { color: 'var(--system-red)', label: 'error', pulse: false },
-  waiting: { color: SESSION_WAITING_COLOR, label: 'waiting', pulse: false },
-} as const
 
 type TabKeyAction = { kind: 'focus'; index: number } | { kind: 'reorder'; index: number } | { kind: 'close' }
 
@@ -172,25 +161,6 @@ interface PaneTabProps {
   onKeyDown: (event: KeyboardEvent) => void
 }
 
-function PaneTabLabel({ tab, active, rename }: { tab: PaneTabItem; active: boolean; rename?: { onCommit: (title: string, byBlur: boolean) => void; onCancel: (byBlur: boolean) => void } }) {
-  const { id: numericId, rest } = splitTitleId(tab.title)
-  const dot = tab.status ? STATUS_DOT[tab.status] : null
-  return (
-    <>
-      <span aria-hidden data-pane-tab-emoji className={`shrink-0 leading-none transition-[max-width,margin,opacity] hoverable:-mr-1.5 hoverable:max-w-0 hoverable:overflow-hidden hoverable:opacity-0 hoverable:group-hover/pane-tab:mr-0 hoverable:group-hover/pane-tab:max-w-6 hoverable:group-hover/pane-tab:opacity-100 hoverable:group-focus-visible/pane-tab:mr-0 hoverable:group-focus-visible/pane-tab:max-w-6 hoverable:group-focus-visible/pane-tab:opacity-100 ${active ? 'opacity-100' : 'opacity-50'}`}>
-        {tab.employee === TERMINAL_AVATAR ? '\u{1F5A5}\uFE0F' : emojiForName(tab.employee ?? 'chat')}
-      </span>
-      {rename ? <TabRenameInput value={tab.title} onCommit={rename.onCommit} onCancel={rename.onCancel} /> : (
-        <span data-pane-tab-title className={`min-w-0 flex-1 truncate ${tab.preview ? 'italic' : ''}`}>
-          {numericId ? <span data-pane-tab-number>{numericId} </span> : null}
-          {rest || 'Chat'}
-        </span>
-      )}
-      {dot ? <StatusDot color={dot.color} pulse={dot.pulse} title={dot.label} data-pane-tab-status={tab.status} className="size-1.5" /> : null}
-    </>
-  )
-}
-
 /** The presence flags a tab carries for styling and tests: set to "true" or absent, never "false". */
 function tabFlags(tab: PaneTabItem, active: boolean, dropEdge: PaneTabProps['dropEdge']) {
   return {
@@ -240,7 +210,7 @@ function PaneTab({ tab, groupId, active, focused, tabStop, dropEdge, dividerAfte
         className={tabClassName(tab, active, dividerAfter)}
       >
         {active && focused ? <span aria-hidden data-pane-tab-marker className="absolute inset-x-0 top-0 h-[2px] bg-[var(--text-primary)]" /> : null}
-        {tab.kind ? <PaneKindTabLabel kind={tab.kind} title={tab.title} active={active} /> : <PaneTabLabel tab={tab} active={active} rename={edit.input} />}
+        <PaneTabFace tab={tab} active={active} rename={edit.input} />
         <TabControls tab={tab} active={active} onClose={onClose} onPin={onPin} onUnpin={onUnpin} />
       </div>
     </PaneTabMenu>

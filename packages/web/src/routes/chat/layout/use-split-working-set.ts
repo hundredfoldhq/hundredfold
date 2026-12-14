@@ -325,6 +325,8 @@ export function useSplitWorkingSet(
   const afterRemove = useCallback((sessionId: string) => workingSetFromLayout(closeSession(shown, sessionId)), [shown])
   const { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, openRoute, setTabState } = useTabOpeners(shown, hydrated, project, setLayout)
   useForgetClosedBoardTabs(layout)
+  /** Tabs brought in from outside the layout (the phone's old list of chats), by an edit that adds them and moves nothing. */
+  const adoptTabs = useCallback((edit: (layout: SplitLayout) => SplitLayout) => setLayout(edit), [])
 
-  return { state, add, focus, remove, drop, split, afterRemove, openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, openRoute, setTabState, adoptRouteChat, hydrated }
+  return { state, add, focus, remove, drop, split, afterRemove, openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, pinTodoBoard, openRoute, setTabState, adoptRouteChat, adoptTabs, hydrated }
 }

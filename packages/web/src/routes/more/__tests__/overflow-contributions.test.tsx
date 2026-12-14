@@ -1,3 +1,4 @@
+import "@/test/preload-dialogs"
 import type { ReactNode } from "react"
 import { act, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
@@ -43,9 +44,10 @@ function contribute(id: string, data: unknown): void {
   })
 }
 
-describe("the More overflow screen", () => {
-  it("adds a row contributed after the screen mounted", () => {
+describe("the More overflow sheet", () => {
+  it("adds a row contributed after the screen mounted", async () => {
     renderMore()
+    await screen.findByRole("dialog", { name: "More" })
     expect(screen.queryByRole("link", { name: "Inbox Demo" })).toBeNull()
 
     contribute("inbox-demo:nav", { href: "/inbox-demo", label: "Inbox Demo" })
@@ -53,10 +55,10 @@ describe("the More overflow screen", () => {
     expect(screen.getByRole("link", { name: "Inbox Demo" }).getAttribute("href")).toBe("/inbox-demo")
   })
 
-  it("drops the row again when the plugin unloads", () => {
+  it("drops the row again when the plugin unloads", async () => {
     contribute("inbox-demo:nav", { href: "/inbox-demo", label: "Inbox Demo" })
     renderMore()
-    expect(screen.getByRole("link", { name: "Inbox Demo" })).toBeTruthy()
+    expect(await screen.findByRole("link", { name: "Inbox Demo" })).toBeTruthy()
 
     act(() => {
       for (const dispose of disposers.splice(0)) dispose()
@@ -65,10 +67,10 @@ describe("the More overflow screen", () => {
     expect(screen.queryByRole("link", { name: "Inbox Demo" })).toBeNull()
   })
 
-  it("keeps Settings out of the overflow card and in the App group", () => {
+  it("keeps Settings out of the overflow card and in the App group", async () => {
     renderMore()
 
-    const settings = screen.getByRole("link", { name: "Settings" })
+    const settings = await screen.findByRole("link", { name: "Settings" })
     expect(settings.getAttribute("href")).toBe("/settings")
     expect(screen.getAllByRole("link", { name: "Settings" })).toHaveLength(1)
   })

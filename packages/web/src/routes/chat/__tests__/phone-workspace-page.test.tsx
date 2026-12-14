@@ -1,9 +1,12 @@
 import "@/test/preload-menus"
+import "@/test/preload-dialogs"
 import { act } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
+// The harness first: its mocks (the gateway, the API, the sidebar) must be in place before the page loads.
+import { apiMocks, chatTabsMock, gateway, renderRoute, sessionIds } from './multi-pane-page-harness'
 import { WorkspaceShell } from '@/components/shell/workspace-shell'
 import MorePage from '@/routes/more/page'
 import ChatPageWrapper from '../page'
@@ -11,7 +14,6 @@ import { loadSplitLayout } from '../layout/split-layout-storage'
 import { focusedGroup, groupsOf } from '../layout/split-layout'
 import { viewTabId } from '../layout/view-tab'
 import { LEGACY_MOBILE_TABS_STORAGE_KEY } from '../phone-strip'
-import { apiMocks, gateway, renderRoute, sessionIds } from './multi-pane-page-harness'
 import { seedLayout, setViewport } from './todos-tab-page-support'
 
 // What a tab draws is DocView's business; here it says which tab is drawn and the state the workspace hands it.
@@ -58,6 +60,8 @@ describe('the phone holds every kind of tab in one strip', () => {
     sessionIds.splice(0, sessionIds.length, 'a', 'b', 'c', 'd')
     localStorage.clear()
     gateway.listeners.clear()
+    // The open-chats list the page restores from would pull the route to its first chat: this suite starts with none.
+    chatTabsMock.tabs = []
     apiMocks.getFeatures.mockImplementation(async () => ({ notesEnabled: true, staleChat: { enabled: false, tokenThreshold: 300000, staleAfterMinutes: 60 } }))
     setViewport(390, 844)
   })
@@ -85,9 +89,10 @@ describe('the phone holds every kind of tab in one strip', () => {
   })
 
   it('(b) opens or focuses the tab of each section, and changes nothing else in the stored layout', async () => {
-    seedLayout([{ tabs: ['a'] }, { tabs: ['b'] }], { focused: 1 })
-    renderShell(['/?session=b'])
-    await waitFor(() => expect(chatPanes()).toEqual(['b']))
+    // A page in front: the bottom bar stands over the bar's own destinations (on a chat the composer owns the bottom).
+    seedLayout([{ tabs: ['a'] }, { tabs: ['app:settings', 'b'], activeTab: 'app:settings' }], { focused: 1 })
+    renderShell(['/settings'])
+    await waitFor(() => expect(screen.getByTestId('doc-view-probe').dataset.docTab).toBe('app:settings'))
     await settled()
     const before = stored()
 
@@ -112,7 +117,7 @@ describe('the phone holds every kind of tab in one strip', () => {
     expect(groupsOf(after)[0]).toEqual(groupsOf(before)[0])
     expect(groupsOf(after).map((group) => group.id)).toEqual(groupsOf(before).map((group) => group.id))
     expect(focusedGroup(after)!.id).toBe(focusedGroup(before)!.id)
-    expect([...focusedGroup(after)!.tabs].sort()).toEqual(['app:cron', 'app:notes', 'b', 'todos:'])
+    expect([...focusedGroup(after)!.tabs].sort()).toEqual(['app:cron', 'app:notes', 'app:settings', 'b', 'todos:'])
     expect(after.pinned).toEqual(before.pinned)
   })
 
