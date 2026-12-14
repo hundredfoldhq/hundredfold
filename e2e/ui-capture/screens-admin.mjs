@@ -1,0 +1,86 @@
+// The admin and settings screens a restyle of them photographs, beside the ones screens-pages.mjs and
+// screens-org.mjs already list: every Settings section, the member views, the invite and reset pages and
+// the live log widget. They sit in their own file so screens.mjs stays small; it spreads them into SCREENS.
+
+const SETTINGS_SECTIONS = [
+  'appearance', 'branding', 'pairing', 'people', 'shortcuts', 'gateway', 'engines', 'sessions', 'connectors', 'cron', 'logging', 'voice', 'reset',
+]
+
+// One Settings section by its address (Plugins is screens-pages.mjs's settings-plugins). It is ready when its pane is.
+const settingsSection = (id) => ({
+  name: `settings-section-${id}`,
+  title: `Settings, ${id}`,
+  url: () => `/settings/${id}`,
+  readyLocator: (page) => page.locator(`[data-settings-section="${id}"]`),
+  prepare: async (page) => { await page.waitForTimeout(600) },
+})
+
+// A board member signed in on one browser: the gateway reports them, and answers their boards.
+const MEMBER = { kind: 'member', user: { id: 'member-1', email: 'member@example.com', displayName: 'Sample Member' }, boards: [{ department: 'design', role: 'editor' }, { department: 'research', role: 'viewer' }] }
+const asMember = async (page) => {
+  await page.route('**/api/auth/state', (route) => route.fulfill({
+    json: { authRequired: true, authenticated: false, canBootstrapLocal: false, networkExposed: true, accountsEnabled: true, hasAccounts: true, principal: MEMBER },
+  }))
+  await page.route('**/api/member/boards', (route) => route.fulfill({
+    json: { boards: [{ department: 'design', role: 'editor', displayName: 'Design' }, { department: 'research', role: 'viewer', displayName: 'Research' }] },
+  }))
+}
+
+// The invite and reset pages read their token from the fragment and ask the gateway what it is for.
+const signedOut = async (page) => {
+  await page.route('**/api/auth/state', (route) => route.fulfill({
+    json: { authRequired: true, authenticated: false, canBootstrapLocal: false, networkExposed: true, accountsEnabled: true, hasAccounts: true, principal: null },
+  }))
+}
+
+export const ADMIN_SCREENS = [
+  ...SETTINGS_SECTIONS.map(settingsSection),
+  {
+    name: 'member-home',
+    title: 'Member, their boards',
+    url: () => '/',
+    ready: 'Your boards',
+    setup: asMember,
+  },
+  {
+    name: 'member-not-shared',
+    title: 'Member, a board not shared with them',
+    url: () => '/todos/b/finance',
+    ready: "This board isn't shared with you",
+    setup: asMember,
+  },
+  {
+    name: 'invite',
+    title: 'Invite link',
+    url: () => '/invite#token=sample-invite',
+    ready: "You're invited to Design",
+    setup: async (page) => {
+      await signedOut(page)
+      await page.route('**/api/auth/invites/inspect', (route) => route.fulfill({
+        json: { email: 'new.person@example.com', boardName: 'Design', role: 'editor', instanceRole: null, invitedBy: 'Sample Operator' },
+      }))
+    },
+  },
+  {
+    name: 'reset',
+    title: 'Password reset link',
+    url: () => '/reset#token=sample-reset',
+    ready: 'Choose a new password',
+    setup: async (page) => {
+      await signedOut(page)
+      await page.route('**/api/auth/resets/inspect', (route) => route.fulfill({ json: { email: 'member@example.com', displayName: 'Sample Member' } }))
+    },
+  },
+  {
+    // The live log panel, opened the way the Logs page's button opens it.
+    name: 'live-stream',
+    title: 'Live log stream',
+    url: () => '/limits',
+    ready: 'Engine usage windows and quotas',
+    prepare: async (page) => {
+      await page.waitForTimeout(1500)
+      await page.evaluate(() => window.dispatchEvent(new Event('open-live-stream')))
+      await page.waitForTimeout(800)
+    },
+  },
+]

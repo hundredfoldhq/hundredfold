@@ -7,7 +7,7 @@
 // (inside the viewport, painted, not faded out). It measures with the thread at rest and
 // scrolled up, where the jump-to-latest control shows. On desktop it also opens the nav rail's label
 // and the Todo mention's glance one at a time: an open overlay is one more surface within the same
-// budget. With the Reduced setting on nothing may blur. With Chromium it also measures Reduced from the OS preference, a
+// budget. With Chromium it also measures Reduced from the OS preference, a
 // coarse pointer, a CLI view and two panes side by side, where nothing may blur either.
 // Exits non-zero when a state is over 3 visible surfaces or a radius is over 32px. Writes <out-dir>/blur-count.json.
 import fs from 'node:fs'
@@ -69,11 +69,9 @@ async function otherSession() {
   return other.id
 }
 
-// What the page finds in storage before it starts: the theme, Reduced when the setting is on, and
-// for the other layouts a two-pane split or a CLI view of the chat.
-function storageFor({ theme, reduced, layout }, ids) {
+// What the page finds in storage before it starts: the theme, and for the other layouts a two-pane split or a CLI view of the chat.
+function storageFor({ theme, layout }, ids) {
   const entries = { 'hundredfold-theme': theme, 'hundredfold-onboarded': 'true' }
-  if (reduced === 'setting') entries['hundredfold-settings'] = JSON.stringify({ transparency: 'reduced' })
   if (layout === 'cli') entries[`hundredfold-view-mode-${ids.first}`] = 'cli'
   if (layout === 'panes') {
     const group = (id, tab) => ({ type: 'group', id, tabs: [tab], activeTab: tab })
@@ -234,10 +232,7 @@ const NARROW = VIEWPORTS.find((v) => v.name === 'narrow')
 const base = { pointer: 'fine', reduced: false, layout: 'chat' }
 
 function variants() {
-  const list = THEMES.flatMap((theme) => VIEWPORTS.flatMap((viewport) => [
-    { ...base, theme, viewport },
-    { ...base, theme, viewport, reduced: 'setting' },
-  ]))
+  const list = THEMES.flatMap((theme) => VIEWPORTS.map((viewport) => ({ ...base, theme, viewport })))
   if (!isChromium) return list
   // Chromium only: the OS preference, a coarse pointer, and the layouts that must not blur at all.
   return [

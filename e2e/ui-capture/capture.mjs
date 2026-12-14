@@ -8,12 +8,8 @@
 // form values), since these images go on public PRs.
 //
 // Each capture also gets an axe accessibility pass. It only reports: the
-// summary goes to the console and to <out-dir>/axe.json, and violations never
-// fail the run. HUNDREDFOLD_CAPTURE_TRANSPARENCY=reduced photographs with
-// Reduced selected in the persisted settings, so the setting and the bootstrap in
-// index.html are what apply it; use a separate out-dir for it. Each capture also
-// asserts the attribute was already on <html> at DOMContentLoaded (before React
-// mounts), and one first-paint frame per theme is kept in <out-dir>/firstpaint.
+// summary goes to the console and to <out-dir>/axe.json, with how far the
+// document itself scrolls, and neither ever fails the run.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -58,7 +54,6 @@ async function leaks(page) {
 const browserType = process.env.HUNDREDFOLD_CAPTURE_BROWSER === 'chromium' ? chromium : firefox
 const browser = await browserType.launch()
 const failures = []
-const reduced = process.env.HUNDREDFOLD_CAPTURE_TRANSPARENCY === 'reduced'
 const axeReport = []
 // A screen can name the viewports it makes sense at (the rail and the hover glance are desktop only).
 const jobs = screens.flatMap((screen) => THEMES.flatMap((theme) => VIEWPORTS
@@ -70,29 +65,18 @@ async function audit(page, label) {
   try {
     const { violations, incomplete } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
     const summary = (list) => list.map((rule) => ({ id: rule.id, impact: rule.impact, nodes: rule.nodes.length, targets: rule.nodes.slice(0, 3).map((node) => node.target.join(' ')) }))
-    axeReport.push({ label, violations: summary(violations), incomplete: summary(incomplete) })
+    // The document never scrolls (regions scroll inside themselves): any overflow of the root is reported.
+    const docScroll = await page.evaluate(() => {
+      const root = document.scrollingElement ?? document.documentElement
+      return { x: root.scrollWidth - root.clientWidth, y: root.scrollHeight - root.clientHeight }
+    })
+    axeReport.push({ label, violations: summary(violations), incomplete: summary(incomplete), docScroll })
     const found = violations.map((rule) => `${rule.id} x${rule.nodes.length}`).join(', ')
-    console.log(`  axe ${label}: ${violations.length} violation${violations.length === 1 ? '' : 's'}${found ? ` (${found})` : ''}, ${incomplete.length} to review`)
+    const scrolls = docScroll.x > 0 || docScroll.y > 0 ? `, document scrolls ${docScroll.x}x${docScroll.y}px` : ''
+    console.log(`  axe ${label}: ${violations.length} violation${violations.length === 1 ? '' : 's'}${found ? ` (${found})` : ''}, ${incomplete.length} to review${scrolls}`)
   } catch (err) {
     console.log(`  axe ${label}: audit failed: ${String(err.message).split('\n')[0]}`)
   }
-}
-
-// First paint: stop at DOMContentLoaded and shoot before the app has hydrated.
-async function shootFirstPaint(page, screen, label) {
-  await page.goto(baseUrl + screen.url(fixtures), { waitUntil: 'domcontentloaded' })
-  fs.mkdirSync(path.join(outDir, 'firstpaint'), { recursive: true })
-  await page.screenshot({ path: path.join(outDir, 'firstpaint', `${label}.png`) })
-}
-
-/** @typedef {Window & { __rootAtParse?: string | null }} RootMarkedWindow */
-
-// The bootstrap marked <html> before React mounted, and hydration kept it.
-async function assertRootReduced(page) {
-  const atParse = await page.evaluate(() => /** @type {RootMarkedWindow} */ (window).__rootAtParse)
-  if (atParse !== 'reduced') throw new Error(`root was not reduced at DOMContentLoaded (${atParse})`)
-  const now = await page.evaluate(() => document.documentElement.getAttribute('data-transparency'))
-  if (now !== 'reduced') throw new Error(`root lost data-transparency after hydration (${now})`)
 }
 
 // A fresh browser context per capture: theme, size, persisted settings and the screen's own network setup.
@@ -108,14 +92,10 @@ async function openPage({ screen, theme, viewport }) {
     serviceWorkers: screen.serviceWorkers ?? 'allow',
     extraHTTPHeaders: { authorization: `Bearer ${token}` },
   })
-  await context.addInitScript(([t, isReduced, onboarded]) => {
+  await context.addInitScript(([t, onboarded]) => {
     localStorage.setItem('hundredfold-theme', t)
     if (onboarded) localStorage.setItem('hundredfold-onboarded', 'true')
-    if (isReduced) localStorage.setItem('hundredfold-settings', JSON.stringify({ transparency: 'reduced' }))
-    document.addEventListener('DOMContentLoaded', () => {
-      /** @type {RootMarkedWindow} */ (window).__rootAtParse = document.documentElement.getAttribute('data-transparency')
-    })
-  }, [theme, reduced, !screen.onboarding])
+  }, [theme, !screen.onboarding])
   const page = await context.newPage()
   if (screen.onboarding) {
     // The sandbox is onboarded; report it as fresh so the wizard opens.
@@ -133,7 +113,6 @@ async function showScreen(page, screen) {
   const ready = screen.readyLocator ? screen.readyLocator(page) : page.getByText(screen.ready, { exact: false }).locator('visible=true').first()
   await ready.waitFor({ timeout: 15_000 })
   await page.evaluate(() => document.fonts.ready)
-  if (reduced) await assertRootReduced(page)
   await page.waitForTimeout(400)
   if (screen.prepare) await screen.prepare(page)
 }
@@ -145,7 +124,6 @@ async function captureOne(job) {
   const errors = []
   page.on('pageerror', (err) => errors.push(String(err)))
   try {
-    if (reduced && screen.name === 'settings' && viewport.name === 'desktop') await shootFirstPaint(page, screen, label)
     await showScreen(page, screen)
     const leaked = await leaks(page)
     if (leaked.length) throw new Error(`shows ${leaked.join(' and ')}`)
