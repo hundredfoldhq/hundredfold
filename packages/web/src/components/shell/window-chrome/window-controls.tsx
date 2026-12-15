@@ -93,8 +93,8 @@ export function WindowDragStrip({ narrowOnly = false }: { narrowOnly?: boolean }
  * The cutout the macOS window buttons sit in, notched out of the top-left of whichever pane is first beside the rail
  * (the sidebar, or the sheet where it is folded), on wide windows: the buttons end 64px from the window's edge and the
  * pane starts at the rail's 56px, so they overhang it by 8px. Drawn from x 48, 58 tall, so the pane's left edge is at
- * x 8 and its top edge at y 8 (the 8px the panes are inset from the window). The wall stands a gutter past the
- * buttons, at x 24; the row (y 42) ends in an 8px curve, and the pane picks up below it with another.
+ * x 8 and its top edge at y 8 (the 8px the panes are inset from the window). The wall stands a 16px gutter past the
+ * buttons, at x 32; the row (y 42) ends in an 8px curve, and the pane picks up below it with another.
  *
  * The fill is the window's canvas, over the pane's own 16px corner and the part of its row that is left of the wall;
  * the wall's top is rounded to the pane's 16px, like the Windows and Linux cutout's. It also runs 8px past the pane's
@@ -102,13 +102,13 @@ export function WindowDragStrip({ narrowOnly = false }: { narrowOnly?: boolean }
  * the wall. The row's content steps over
  * by the notch's width (`--window-controls-notch`, window-chrome.css).
  */
-const MACOS_CUTOUT_FILL = 'M0 0H40V8A16 16 0 0 0 24 24V34A8 8 0 0 1 16 42A8 8 0 0 0 8 50H0Z'
+const MACOS_CUTOUT_FILL = 'M0 0H48V8A16 16 0 0 0 32 24V34A8 8 0 0 1 24 42H16A8 8 0 0 0 8 50H0Z'
 
 export function MacosButtonsCutout() {
   const { kind, fullscreen } = useWindowChrome()
   if (kind !== 'macos-overlay' || fullscreen) return null
   return (
-    <svg aria-hidden data-window-buttons-cutout width="56" height="58" viewBox="0 0 56 58" className="pointer-events-none fixed left-12 top-0 z-[41] hidden overflow-visible lg:block">
+    <svg aria-hidden data-window-buttons-cutout width="64" height="58" viewBox="0 0 64 58" className="pointer-events-none fixed left-12 top-0 z-[41] hidden overflow-visible lg:block">
       <path d={MACOS_CUTOUT_FILL} style={{ fill: 'var(--background)' }} />
     </svg>
   )
