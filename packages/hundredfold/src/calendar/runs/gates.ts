@@ -5,6 +5,7 @@ import { isBudgetExhausted } from "../../gateway/budgets.js";
 import { orgRegistry } from "../../gateway/org-registry.js";
 import { accountForEmployee } from "../../shared/engine-account.js";
 import { readEngineHealth } from "../../shared/engine-health.js";
+import { priceFor } from "../../shared/model-pricing.js";
 import { engineAvailable, isKnownEngine } from "../../shared/models.js";
 import type { Employee, HundredfoldConfig } from "../../shared/types.js";
 import { scopedDepartmentOf } from "../../work-items/department-scope.js";
@@ -115,6 +116,21 @@ export function checkConfigText(config: HundredfoldConfig, text: string): Config
 
 export function checkConfig(config: HundredfoldConfig, owner: string): ConfigCheck {
   return checkConfigText(config, readConfigText(owner) ?? "");
+}
+
+/** Engines that say what each turn cost. The rest have it worked out from the model's price. */
+const REPORTS_COST: ReadonlySet<string> = new Set(["opencode"]);
+
+/** Why the monthly limit cannot be applied to this runner, or null when its cost can be counted (call C37). */
+export function unpricedProblem(config: HundredfoldConfig, { engine, model }: Runner): string | null {
+  if (config.calendar?.runs?.allowUnpricedModels === true || REPORTS_COST.has(engine)) return null;
+  const engines = config.engines as unknown as Record<string, { model?: string } | undefined>;
+  // A turn with no model of its own is on its engine's configured one.
+  const ranOn = model ?? engines[engine]?.model;
+  if (priceFor(ranOn)) return null;
+  const unknown = ranOn ? `The price of the model ${ranOn} is not known` : `No model is set for ${engine}, so what a run costs is not known`;
+  return `${unknown}, and the monthly limit can't be applied to it. Scheduler runs wait until a model with a known price is chosen, `
+    + "or the operator allows models without one (calendar.runs.allowUnpricedModels).";
 }
 
 /** Why the engine cannot run now, or null. */

@@ -29,18 +29,21 @@ export interface RunsHarness {
 export const settings = {
   calendar: {} as NonNullable<HundredfoldConfig["calendar"]>,
   spawn: "started" as "started" | "refused" | "undispatched",
+  /** The model claude is configured with. */
+  model: "opus",
 };
 
 export function resetSettings(): void {
   settings.calendar = { ...calendar };
   settings.spawn = "started";
+  settings.model = "opus";
 }
 resetSettings();
 
 /** Runs only go on claude or opencode, so those are what this instance has. */
 export const runConfig = (): HundredfoldConfig => ({
   ...config(),
-  engines: { ...config().engines, default: "claude" },
+  engines: { ...config().engines, default: "claude", claude: { ...config().engines.claude, model: settings.model } },
   calendar: settings.calendar,
 });
 

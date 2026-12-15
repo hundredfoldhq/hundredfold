@@ -18,8 +18,8 @@ QA diffs each route below, live, for status and response keys (department rule).
 | Method and path | Query / body | 200 response keys |
 |---|---|---|
 | `GET /api/calendar` | `owner?`, `from`, `to` (instants or dates; at most 42 days) | `owner, timeZone, from, to, schedules, overrides, busy, external, blocks, deadlines, unscheduled, atRisk, days, lastRun, sync, changedSinceSeen` |
-| `GET /api/calendar/settings` | `owner?` | `owner, enabled, timeZone, defaultScheduleId, configPath, configProblems` |
-| `GET /api/calendar/config` | `owner?` | `owner, text, version, problems` (the owner's config file, contracts/config-file.md; FR-051) |
+| `GET /api/calendar/settings` | `owner?` | `owner, enabled, timeZone, defaultScheduleId, configPath, configProblems` (the file's problems, and `runsHeld` below) |
+| `GET /api/calendar/config` | `owner?` | `owner, text, version, problems` (the owner's config file, contracts/config-file.md; FR-051), `runsHeld`: why runs are held although the file has no problem (call C37), or null |
 | `GET /api/calendar/changes` | `owner?`, `limit?`, `since?` | `changes[]` (`id, at, actor, source, entity, entityId, before, after, reason, undoable`) |
 | `GET /api/calendar/runs` | `owner?`, `limit?` | `runs[]` (the `calendar_runs` columns, camelCase) |
 | `GET /api/calendar/runs/:id` | | one run |

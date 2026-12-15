@@ -29,7 +29,7 @@ function readConfig(r: CalendarRequest): void {
   const owner = ownerFor(r, caller, r.route.url.searchParams.get("owner") ?? undefined);
   if (!owner) return;
   const text = readConfigText(owner) ?? "";
-  json(r.res, { owner, text, version: configVersion(text), problems: checkConfigText(r.deps.getConfig(), text).problems });
+  json(r.res, { owner, text, version: configVersion(text), problems: checkConfigText(r.deps.getConfig(), text).problems, runsHeld: r.deps.runs().heldProblem(owner) });
 }
 
 async function writeConfig(r: CalendarRequest): Promise<void> {
