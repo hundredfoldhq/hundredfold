@@ -4,7 +4,7 @@
  */
 
 import { ceilGrid, floorGrid, GRID_MIN, type Calendar, type Hours } from "./free.js"
-import { insert, subtract, within, type Span } from "./intervals.js"
+import { insert, merge, subtract, within, type Span } from "./intervals.js"
 import type { PlacerDate, PlacerTodo } from "./types.js"
 import { addDays, toMin } from "../time.js"
 
@@ -22,6 +22,8 @@ export interface Job {
   hard: boolean
   /** True when the placer may give it time. */
   schedulable: boolean
+  /** Spans it may not be placed in (`PlacerTodo.avoid`). */
+  avoid: readonly Span[]
 }
 
 function startsAt(calendar: Calendar, start: PlacerDate): number {
@@ -44,6 +46,7 @@ export function makeJob(calendar: Calendar, todo: PlacerTodo): Job {
     dueAt: todo.deadline ? endsAt(calendar, todo.deadline.due) : null,
     hard: todo.deadline?.kind === "hard",
     schedulable: todo.autoSchedule && !todo.closed && !todo.fixed,
+    avoid: merge((todo.avoid ?? []).map((span) => ({ start: toMin(span.start), end: toMin(span.end) }))),
   }
 }
 
@@ -264,7 +267,7 @@ export function fill(calendar: Calendar, work: Workload, filling: Filling, until
   const placed: Placement[] = []
   for (const tier of tiersFor(calendar, filling.job, until)) {
     if (filling.left <= 0) break
-    for (const span of freeSpans(calendar, work, tier)) {
+    for (const span of subtract(freeSpans(calendar, work, tier), filling.job.avoid)) {
       const blocks = fillSpan(calendar, work, filling, span, tier.buffered)
       placed.push(...blocks.map((block) => ({ ...block, tier: tier.name })))
     }

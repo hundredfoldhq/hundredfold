@@ -9,9 +9,13 @@ import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { BLOCK_ROUTES } from "./block-routes.js";
 import { BUSY_ROUTES } from "./busy-routes.js";
 import { entryTimeZone, resolveCalendarOwner, type CalendarCaller } from "./caller.js";
+import { EVENT_ROUTES } from "./google/event-routes.js";
 import { configPathOf } from "./config-path.js";
 import type { GoogleAuth } from "./google/oauth.js";
-import { googleFinish, googleStart, googleStatus, type GoogleCall } from "./google/routes.js";
+import {
+  googleDisconnect, googleFinish, googleSettings, googleStart, googleStatus, googleSyncNow, type GoogleCall,
+} from "./google/routes.js";
+import type { GoogleSync } from "./google/sync.js";
 import { PLAN_ROUTES } from "./plan-routes.js";
 import { calendarReply } from "./privacy/calendar-replies.js";
 import type { Visibility } from "./privacy/readable.js";
@@ -51,6 +55,10 @@ export interface CalendarApiDeps {
   repair(): CalendarRepair;
   /** The gateway's Google connections. */
   google(): GoogleAuth;
+  /** The gateway's sync of them. */
+  googleSync(): GoogleSync;
+  /** The instance home. */
+  home: string;
   /** The gateway's scheduler runs. */
   runs(): CalendarRuns;
   /** The calling session, when it proves which one it is. */
@@ -202,7 +210,10 @@ async function patchSchedule(r: CalendarRequest): Promise<void> {
 /** The Google routes' view of a request (google/routes.ts), or undefined once the caller is refused. */
 function googleCall(r: CalendarRequest): GoogleCall | undefined {
   const caller = r.deps.caller();
-  return caller && { res: r.res, caller, auth: r.deps.google(), db: initDb() };
+  return caller && {
+    res: r.res, caller, auth: r.deps.google(), sync: r.deps.googleSync(), db: initDb(), home: r.deps.home,
+    canReadBoard: (department) => r.deps.visibility().canReadBoard(department),
+  };
 }
 
 async function readGoogleStatus(r: CalendarRequest): Promise<void> {
@@ -227,6 +238,10 @@ const ROUTES: readonly CalendarRoute[] = [
   { method: "GET", pattern: "/api/calendar/google/status", run: readGoogleStatus },
   { method: "POST", pattern: "/api/calendar/google/start", run: postGoogle(googleStart) },
   { method: "POST", pattern: "/api/calendar/google/finish", run: postGoogle(googleFinish) },
+  { method: "PATCH", pattern: "/api/calendar/google", run: postGoogle(googleSettings) },
+  { method: "POST", pattern: "/api/calendar/google/sync", run: postGoogle(googleSyncNow) },
+  { method: "POST", pattern: "/api/calendar/google/disconnect", run: postGoogle(googleDisconnect) },
+  ...EVENT_ROUTES,
   ...BUSY_ROUTES,
   ...BLOCK_ROUTES,
   ...PLAN_ROUTES,

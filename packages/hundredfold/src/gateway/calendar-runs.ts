@@ -1,5 +1,6 @@
 import { loadJobs } from "../cron/jobs.js";
 import { reloadScheduler } from "../cron/scheduler.js";
+import type { GoogleSync } from "../calendar/google/sync.js";
 import { CalendarRepair } from "../calendar/repair-service.js";
 import { calendarJobOverrides, ensureCalendarJob } from "../calendar/runs/job.js";
 import { CalendarRuns } from "../calendar/runs/service.js";
@@ -17,6 +18,7 @@ export function calendarRunsOf(context: ApiContext, announce: (todoId: string) =
     config: () => context.getConfig(),
     repair: () => (context.calendarRepair ??= new CalendarRepair({ config: () => context.getConfig() })),
     spawn: gatewaySpawn(context),
+    beforeRun: (owner) => context.googleSync?.sync(owner),
     stopSession: (sessionId, reason) => {
       const session = getSession(sessionId);
       if (session) interruptSessionTurn(context, session, `Interrupted: ${reason}`, reason);
@@ -26,6 +28,11 @@ export function calendarRunsOf(context: ApiContext, announce: (todoId: string) =
     },
     job: () => calendarJobOverrides(loadJobs()),
   }));
+}
+
+/** A change read from Google, to busy time or to which calendars are read, is something to plan around (FR-054). */
+export function followGoogle(runs: CalendarRuns, sync: GoogleSync): () => void {
+  return sync.onExternalChanges((owner) => runs.request(owner, "sync"));
 }
 
 /**

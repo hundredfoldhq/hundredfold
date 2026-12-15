@@ -87,6 +87,9 @@ export interface Config {
     cues?: { enabled?: boolean; volume?: number }
     [key: string]: unknown
   }
+  calendar?: {
+    google?: { clientId?: string; clientSecret?: string }
+  }
   portal?: {
     companyName?: string
     companyPrefix?: string

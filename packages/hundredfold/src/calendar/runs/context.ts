@@ -7,7 +7,7 @@ import { privateBoardsCarried } from "../privacy/detect.js";
 import { personSlots, Visibility } from "../privacy/readable.js";
 import { buildSnapshot } from "../snapshot.js";
 import type { CalendarConfigSource } from "../store.js";
-import { MINUTE_MS, toInstant, toMin, zoneOf } from "../time.js";
+import { DAY_MS, MINUTE_MS, toInstant, toMin, zoneOf } from "../time.js";
 import { ownerSettings } from "./config.js";
 
 /**
@@ -44,6 +44,15 @@ function busyAhead(db: DatabaseType, owner: string, snapshot: PlacerSnapshot, no
   return expandBusy(snapshot.busy, zoneOf(snapshot.timeZone), window)
     .sort((a, b) => a.start - b.start)
     .map(({ block, start, end }) => ({ title: titles.get(block.id) ?? "Busy", start: toInstant(start), end: toInstant(end), allDay: block.allDay }));
+}
+
+/** Meetings that take time, as times alone: the words of an invitation are somebody else's, and no run needs them. */
+function meetingsAhead(snapshot: PlacerSnapshot, now: number) {
+  const until = now + snapshot.settings.horizonDays * DAY_MS;
+  return snapshot.external
+    .filter((event) => event.busy && !event.ignored && Date.parse(event.end) > now && Date.parse(event.start) < until)
+    .map(({ start, end, allDay }) => ({ start, end, allDay }))
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
 }
 
 /** Blocks still to come or running; one of a Todo the owner may not read is only busy time. */
@@ -109,7 +118,7 @@ export function runContext({ db, owner, runId, sessionId, config, now }: RunCont
     schedules: snapshot.schedules,
     overrides: snapshot.overrides,
     busy: busyAhead(db, owner, snapshot, now),
-    external: [],
+    external: meetingsAhead(snapshot, now),
     blocks: blocksAhead(snapshot, now, readable),
     todos: snapshot.todos.filter((todo) => !todo.closed && readable.has(todo.id)).map((todo) => todoEntry(todo, titles.get(todo.id) ?? "")),
     proposal: proposalOf(place(snapshot, at, "replan"), readable),

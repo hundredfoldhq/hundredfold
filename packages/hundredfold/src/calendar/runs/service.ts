@@ -62,6 +62,8 @@ export interface CalendarRunsOptions {
   announce(todoId: string): void;
   /** The `calendar` cron job's own engine, model and effort. */
   job?: () => JobOverrides;
+  /** Bring what others put on the calendar up to date before a run is decided. Must not reject. */
+  beforeRun?: (owner: string) => Promise<unknown> | undefined;
   notify?: Notify;
   now?: () => number;
   quietMs?: number;
@@ -239,12 +241,23 @@ export class CalendarRuns {
 
   /* ── Starting one ─────────────────────────────────────────────────────────── */
 
-  /**
-   * Start a run for this calendar now, or record why not. Everything up to the row that locks the calendar happens
-   * without yielding, so two triggers cannot both pass the checks.
-   */
+  /** A run is decided against the calendar as it is now (FR-054): what comes from outside is read first. */
+  private async bringUpToDate(owner: string): Promise<void> {
+    if (this.options.beforeRun && isPlaced(initDb(), owner, this.options.config())) await this.options.beforeRun(owner);
+  }
+
+  /** Start a run for this calendar now, or record why not. */
   async fire(owner: string, trigger: RunTrigger): Promise<FireResult | undefined> {
     if (!this.enabled()) return undefined;
+    await this.bringUpToDate(owner);
+    return this.decide(owner, trigger);
+  }
+
+  /**
+   * From the first check to the row that locks the calendar nothing yields, so two triggers cannot both pass the
+   * checks.
+   */
+  private async decide(owner: string, trigger: RunTrigger): Promise<FireResult | undefined> {
     const db = initDb();
     const config = this.options.config();
     if (!isPlaced(db, owner, config)) return this.skip(owner, trigger, "disabled");

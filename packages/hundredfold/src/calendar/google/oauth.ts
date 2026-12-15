@@ -29,6 +29,7 @@ export const CALLBACK_PATH = "/api/calendar/google/callback";
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
+const REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 
 /** How long a started connection waits to be finished. */
 export const PENDING_MS = 10 * 60_000;
@@ -269,6 +270,21 @@ export class GoogleAuth {
       writeTokens(this.deps.home, entry.owner, tokens);
     }).immediate();
     return { owner: entry.owner, account };
+  }
+
+  /** Ask Google to forget the grant. Best effort: a grant already gone, or Google down, stops nothing. */
+  async revoke(owner: string): Promise<void> {
+    const tokens = readTokens(this.deps.home, owner);
+    if (!tokens) return;
+    try {
+      await send(this.transport, REVOKE_URL, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ token: tokens.refreshToken }).toString(),
+      });
+    } catch (err) {
+      if (!(err instanceof GoogleError)) throw err;
+    }
   }
 
   /** The stored tokens of a connection that can still be used. */

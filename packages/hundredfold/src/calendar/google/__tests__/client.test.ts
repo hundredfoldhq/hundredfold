@@ -137,7 +137,7 @@ describe("reading events", () => {
   it("reads times, all-day dates and the private marker", async () => {
     await expect(live(timed("a", { extendedProperties: { private: { hundredfoldId: "b1", n: 2 } } }))).resolves.toEqual({
       id: "a", cancelled: false, title: "Event a", start: "2026-03-02T09:00:00+00:00", end: "2026-03-02T10:00:00+00:00", allDay: false,
-      busy: true, organizerSelf: false, attendeeCount: 0, etag: '"a"', updated: "2026-03-01T10:00:00.000Z", private: { hundredfoldId: "b1" },
+      busy: true, declined: false, organizerSelf: false, attendeeCount: 0, etag: '"a"', updated: "2026-03-01T10:00:00.000Z", private: { hundredfoldId: "b1" },
     });
     await expect(live({ id: "d", start: { date: "2026-03-02" }, end: { date: "2026-03-03" } })).resolves
       .toMatchObject({ allDay: true, start: "2026-03-02", end: "2026-03-03", title: "" });

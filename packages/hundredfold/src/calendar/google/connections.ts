@@ -58,14 +58,74 @@ export function saveConnection(db: DatabaseType, owner: string, account: string)
   db.transaction(() => {
     const existing = readConnection(db, owner);
     if (existing && existing.account !== account) {
-      db.prepare("DELETE FROM calendar_external_events WHERE owner = ?").run(owner);
-      db.prepare("DELETE FROM calendar_connections WHERE owner = ?").run(owner);
+      deleteConnectionData(db, owner);
     }
     db.prepare(
       `INSERT INTO calendar_connections (owner, provider, account, status) VALUES (?, 'google', ?, 'ok')
        ON CONFLICT (owner) DO UPDATE SET status = 'ok', last_error = NULL, told_error_at = NULL`,
     ).run(owner, account);
   }).immediate();
+}
+
+/** Everything held about an account: its events, what was written to it, and its events' links to Todos. The Todos stay. */
+export function deleteConnectionData(db: DatabaseType, owner: string): void {
+  db.prepare("DELETE FROM calendar_external_events WHERE owner = ?").run(owner);
+  db.prepare("DELETE FROM calendar_google_events WHERE owner = ?").run(owner);
+  db.prepare("DELETE FROM calendar_connections WHERE owner = ?").run(owner);
+}
+
+export function listConnectedOwners(db: DatabaseType): string[] {
+  return db.prepare("SELECT owner FROM calendar_connections ORDER BY owner").pluck().all() as string[];
+}
+
+export function setDedicatedCalendar(db: DatabaseType, owner: string, calendarId: string): void {
+  db.prepare("UPDATE calendar_connections SET dedicated_calendar_id = ? WHERE owner = ?").run(calendarId, owner);
+}
+
+export interface ConnectionSettings {
+  readCalendars?: ReadCalendar[];
+  hideTitles?: boolean;
+  todoRules?: Record<string, unknown>;
+}
+
+/** Change what the owner chose. A calendar no longer read takes its events and sync token with it. */
+export function saveConnectionSettings(db: DatabaseType, owner: string, settings: ConnectionSettings): void {
+  db.transaction(() => {
+    const set = (column: string, value: unknown) =>
+      db.prepare(`UPDATE calendar_connections SET ${column} = ? WHERE owner = ?`).run(value, owner);
+    if (settings.hideTitles !== undefined) set("hide_titles", settings.hideTitles ? 1 : 0);
+    if (settings.todoRules !== undefined) set("todo_rules", JSON.stringify(settings.todoRules));
+    if (settings.readCalendars === undefined) return;
+    set("read_calendars", JSON.stringify(settings.readCalendars));
+    const kept = JSON.stringify(settings.readCalendars.map((calendar) => calendar.id));
+    db.prepare("DELETE FROM calendar_external_events WHERE owner = ? AND calendar_id NOT IN (SELECT value FROM json_each(?))")
+      .run(owner, kept);
+    const tokens = readSyncTokens(db, owner);
+    for (const id of Object.keys(tokens)) {
+      if (id !== readConnection(db, owner)?.dedicatedCalendarId && !settings.readCalendars.some((c) => c.id === id)) {
+        delete tokens[id];
+      }
+    }
+    set("sync_tokens", JSON.stringify(tokens));
+  }).immediate();
+}
+
+export function readSyncTokens(db: DatabaseType, owner: string): Record<string, string> {
+  const text = db.prepare("SELECT sync_tokens FROM calendar_connections WHERE owner = ?").pluck().get(owner) as string | undefined;
+  return text ? (JSON.parse(text) as Record<string, string>) : {};
+}
+
+export function saveSyncToken(db: DatabaseType, owner: string, calendarId: string, token: string): void {
+  db.prepare("UPDATE calendar_connections SET sync_tokens = json_set(sync_tokens, ?, ?) WHERE owner = ?")
+    .run(`$.${JSON.stringify(calendarId)}`, token, owner);
+}
+
+/** A sync went through: whatever was wrong is over. */
+export function markSynced(db: DatabaseType, owner: string, at: string): void {
+  db.prepare(
+    `UPDATE calendar_connections SET status = 'ok', last_error = NULL, told_error_at = NULL, last_sync_at = ?
+      WHERE owner = ? AND status <> 'auth_expired'`,
+  ).run(at, owner);
 }
 
 export function setConnectionError(db: DatabaseType, owner: string, status: "auth_expired" | "error", message: string): void {

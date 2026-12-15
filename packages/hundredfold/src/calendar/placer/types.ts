@@ -108,6 +108,8 @@ export interface PlacerTodo {
   /** Not before (FR-015). */
   start: PlacerDate | null
   fixed: { start: Instant; durationMin: number } | null
+  /** Times the owner took this Todo's work away from: it is not placed in them again. */
+  avoid?: readonly { start: Instant; end: Instant }[]
 }
 
 export interface PlacerBuffers {
