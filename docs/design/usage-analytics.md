@@ -1,0 +1,89 @@
+# Usage analytics
+
+Settings > Token analytics (`/settings/usage`) charts what agents used: tokens, sessions, time and messages, filtered by
+date, engine, model, employee, department and source. The types are in
+`packages/hundredfold/src/shared/usage-analytics-wire.ts`.
+
+## What already exists
+
+| Where | What it is |
+|---|---|
+| `sessions/registry.ts` `recordTurnAccounting` | The one place a turn's cost is recorded. The usage ledger is written in the same transaction. |
+| `sessions/turn/accounting.ts` `accountingOf` | Turns an `EngineResult` into what is recorded. Token usage passes through here. |
+| `sessions/engine-spend.ts` | Per-turn cost for the allowance meters. No tokens, free turns dropped, pruned at 35 days. Not enough for this. |
+| `GET /api/cost/report` | Lifetime cost per employee or per session start day. Not per turn, no tokens. Stays as it is. |
+| `engines/claude-turn-cost.ts`, `codex-usage.ts`, `musecode-turn-text.ts`, `opencode-turn.ts` | Each reads its turn's token counts, prices them and drops them. |
+| `shared/fallback-chain-wire.ts` | The pattern for a type module the gateway and the web share. |
+
+Tokens were never stored, so token history starts when a gateway first runs this version. The last 35 days of cost are
+copied in from `engine_spend`. Sessions and messages have their full history.
+
+## Recording
+
+`turn_usage` (`sessions/usage-ledger.ts`) has one row per turn and model.
+
+- `EngineResult.usage?: TurnTokenUsage[]`, one entry per model that answered, each
+  `{ model?, inputTokens, outputTokens, cacheReadTokens?, cacheWriteTokens?, cost? }`. Absent: the engine reported no
+  token count. An engine never estimates one.
+- The four kinds never overlap. Engines that count cached tokens inside their input subtract them.
+- `EngineResult.usage` covers exactly the requests `cost` covers. If a cost is refused because its requests were counted
+  meanwhile, so are its tokens.
+- An entry's `cost` goes on its own row. When no entry has one, the turn's cost goes on the first row.
+- A turn with no usage is still one row, with NULL tokens, so the screen can say how many turns are missing.
+- `duration_ms` is the time the engine's `run()` took. Waiting in a queue or for a usage limit to lift is not in it.
+- `at_ms` is when the turn was recorded, which is when it ended.
+
+## What each figure means
+
+| Figure | From | Counted as |
+|---|---|---|
+| Tokens, cost, turns | `turn_usage` | By when the turn ended |
+| Active time | `turn_usage.duration_ms` | By when the turn ended |
+| Sessions | `sessions` | Once, on the day it started |
+| Messages to agents | `messages`, role `user` | Everything sent to a session, people and agents alike. System notifications are not counted. |
+| Messages from agents | `messages`, role `assistant` | The turn's reply. Progress text (`seq` set), partial rows and tool calls are not counted. |
+
+Deleting a session removes its messages and its session count, and leaves its tokens.
+
+## Endpoint
+
+`GET /api/usage/analytics`
+
+| Parameter | |
+|---|---|
+| `from`, `to` | Local days, `YYYY-MM-DD`, both inclusive. Required. |
+| `tz` | IANA time zone. Required. Day boundaries are this zone's, so a day can be 23 or 25 hours. |
+| `bucket` | `day`, `week` (from Monday) or `month`. Default `day`. |
+| `engine`, `model`, `employee`, `department`, `source` | Repeatable. Values of one are OR-ed, filters are AND-ed. `__none__` selects sessions with no employee or department. |
+
+It answers `UsageAnalytics`, or 400 `{ error }` for a bad parameter, `from` after `to`, or more than 400 buckets.
+
+- **Totals reconcile by construction.** One query groups the ledger by bucket, engine and model. `totals`, `buckets`,
+  `byEngine` and `byModel` are all summed from its rows.
+- **Engine and model filters on sessions and messages** match a session set to that engine or model, or one the ledger
+  shows ran on it. A session often names no model of its own.
+- **Departments** are resolved to employees through the current org when the query runs.
+- **Bounded cost.** Every query is limited to the date range by an index, and reads no message content. The gateway's
+  database calls block it, so a 90-day query over 500,000 messages and 100,000 turns must take under 250 ms.
+- **Access.** Operator only, like `/api/cost/report`: refused to board members, department-scoped sessions and the
+  remote MCP connector. The answer holds counts, durations, costs and the names in `options`. Never message text,
+  titles or session ids.
+
+## Screen
+
+- Settings section `usage`, titled "Token analytics", loaded as its own chunk. It uses the pane's full width, not the
+  640px form column.
+- The address holds every filter: `range=7d|30d|90d` or `from=`/`to=`, `bucket=`, repeated filter parameters, and
+  `hide=` for token kinds switched off. An unknown value is ignored. Defaults (`30d`, `day`) are left out of it.
+- One request feeds the whole screen, so a filter change updates every chart together and they cannot disagree.
+- Token charts are stacked by kind with one colour per kind throughout. The legend switches a kind off in all three at
+  once, because cache reads usually dwarf the rest.
+- Engines and models are ranked horizontal bars, not donuts: many models with close shares cannot be compared by angle.
+- Charts are our own SVG and CSS. A bar chart needs a scale and some rectangles; a library would add about 100 kB for that.
+- Every chart has a table with the same figures, its own empty, loading and error state, and works by keyboard.
+- When the range starts before `tokensSince`, or some turns reported no tokens, the screen says so.
+
+### Commands
+
+`open-token-analytics` ("Token Analytics"), and `token-analytics-7d`, `-30d` and `-90d` ("Token Analytics: Last 7 Days"),
+in the Navigation category.
