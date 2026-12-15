@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { call, context, firstUserMessage, home, startRouteHarness, stopRouteHarness } from "./todo-route-harness.js";
-import { clearPrivacy, grantEmployee, makePrivate } from "../../calendar/__tests__/private-boards-fixture.js";
+import { clearPrivacy, grantEmployee, makePrivate, markSession } from "../../calendar/__tests__/private-boards-fixture.js";
 
 /**
  * A Todo on a personal board is never given to an employee, by any route (SC-009), and on another private board only an
@@ -138,6 +138,20 @@ describe("a Todo on another private board", () => {
     expect([assignee(id), employeesOn(id)]).toEqual([null, []]);
   });
 
+  it("keeps a mention out of an outsider's own session on the Todo, even one that may read it", async () => {
+    const owner = session("route-worker");
+    const { recordRequester } = await import("../../calendar/privacy/requesters.js");
+    recordRequester(db, owner, { person: "@operator", source: "started", scopeBoard: null });
+    const id = todo("ours", { source: "session", sourceRef: `session:${owner}:1` });
+    const { owningEmployeeSession } = await import("../../work-items/todo-owner-session.js");
+    expect(owningEmployeeSession(store.getWorkItem(id)!, "route-worker")?.id).toBe(owner);
+    const { routeTodoComment } = await import("../todo-comment-routing.js");
+    const { addComment } = await import("../../work-items/comments.js");
+    routeTodoComment(context, addComment({ workItemId: id, body: "@route-worker please", author: "operator", authorKind: "operator" } as never));
+    expect(registry.getMessages(owner).filter((message) => message.content.includes("please"))).toEqual([]);
+    expect(employeesOn(id)).toEqual([]);
+  });
+
   it("goes to an employee on the board, and stays on it", async () => {
     grantEmployee(db, "household", "insider");
     const id = todo("ours");
@@ -228,6 +242,14 @@ describe("the private-board notice", () => {
   beforeEach(() => {
     shared();
     grantEmployee(db, "household", "insider");
+  });
+
+  it("opens the brief for a new Todo when the delegator holds private content", async () => {
+    const delegator = session("insider");
+    markSession(db, delegator, "household");
+    const reply = await call("POST", "/api/delegations", { employee: "route-worker", task: "tidy the list", title: "tidy" }, as(delegator));
+    expect(reply.status, JSON.stringify(reply.body)).toBeLessThan(300);
+    expect(firstUserMessage(registry, reply.body.sessionId)).toMatch(/^PRIVATE BOARD "household"/);
   });
 
   it("opens every answer that carries private content, and no other", async () => {
