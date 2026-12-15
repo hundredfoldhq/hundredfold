@@ -11,6 +11,7 @@ import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { getWorkItem, type WorkItemEvent } from "../../work-items/store.js";
 import { isPlaced } from "../apply.js";
+import { ownerIsActive } from "../owner-active.js";
 import { onCalendarChanges, type ChangeAuthor, type CalendarChange, type CommittedSet } from "../changes.js";
 import { listBlocks } from "../placement-store.js";
 import type { CalendarRepair } from "../repair-service.js";
@@ -47,6 +48,8 @@ import { checkChanges } from "./validate.js";
 export const RUN_QUIET_MS = 2 * 60_000;
 /** The hourly tick spreads calendars over this long when there are more of them than may run at once. */
 export const STAGGER_MS = 10 * 60_000;
+/** Why the session of a run is stopped when its owner's account is deleted. */
+const GONE = "The calendar's owner no longer has an account";
 /** Why a submit past a closed run is refused. */
 const CLOSED = "That run is closed: nothing more is taken from it";
 
@@ -218,7 +221,8 @@ export class CalendarRuns {
   async tick(trigger: "hourly" | "manual"): Promise<string> {
     if (!this.enabled()) return "the calendar is off";
     const db = initDb();
-    const owners = enabledOwners(db).filter((owner) => trigger === "manual" || ownerSettings(owner).runs.hourly);
+    const owners = enabledOwners(db).filter((owner) => ownerIsActive(db, owner))
+      .filter((owner) => trigger === "manual" || ownerSettings(owner).runs.hourly);
     const concurrency = this.options.config().calendar?.runs?.concurrency ?? DEFAULT_CONCURRENCY;
     if (trigger === "hourly" && owners.length > concurrency) {
       for (const owner of owners) this.fireLater(owner);
@@ -239,6 +243,21 @@ export class CalendarRuns {
     this.staggered.set(owner, timer);
   }
 
+  /** The owner's account is gone: nothing is owed them, and a run in progress is closed and its session stopped. */
+  forget(owner: string): void {
+    for (const timers of [this.timers, this.staggered]) {
+      clearTimeout(timers.get(owner));
+      timers.delete(owner);
+    }
+    this.triggers.delete(owner);
+    const db = initDb();
+    setRunRequested(db, owner, null);
+    const run = runningRun(db, owner);
+    if (!run) return;
+    this.close(run.id, { status: "interrupted" });
+    if (run.sessionId) this.options.stopSession(run.sessionId, GONE);
+  }
+
   /* ── Starting one ─────────────────────────────────────────────────────────── */
 
   /** A run is decided against the calendar as it is now (FR-054): what comes from outside is read first. */
@@ -248,9 +267,11 @@ export class CalendarRuns {
 
   /** Start a run for this calendar now, or record why not. */
   async fire(owner: string, trigger: RunTrigger): Promise<FireResult | undefined> {
-    if (!this.enabled()) return undefined;
+    // Every run starts here, so one for a disabled or deleted account is stopped for the timers, the hourly job, a
+    // restart and Run now alike; and asked again, since the account may go while the calendar is brought up to date.
+    if (!this.enabled() || !ownerIsActive(initDb(), owner)) return undefined;
     await this.bringUpToDate(owner);
-    return this.decide(owner, trigger);
+    return ownerIsActive(initDb(), owner) ? this.decide(owner, trigger) : undefined;
   }
 
   /**
@@ -340,6 +361,8 @@ export class CalendarRuns {
       updateRun(initDb(), runId, { engine: session.engine, model: session.model ?? runner.model ?? null });
       // How the operator finds a run to stop: its ids, and nothing of whose it is or what it holds.
       logger.info(`[calendar] run ${runId} is session ${session.id} (${session.employee ?? "no employee"}, ${session.engine})`);
+      // Its owner's account went while the session was being started, when there was no session yet to stop.
+      if (readRun(initDb(), runId)?.status === "interrupted") this.options.stopSession(session.id, GONE);
       if (!dispatched) this.close(runId, { status: "failed", failReason: "session_error" });
     } catch (error) {
       return this.refused(runId, message(error));

@@ -1,6 +1,7 @@
 import { clearAuthCookieHeaders, currentAuthDeviceId, listAuthSessionsForUser, revokeAuthSession, revokeAuthSessionsForUser } from "../gateway/auth.js";
 import { json, notFound } from "../gateway/route-helpers.js";
 import { notifyTodoChanged } from "../work-items/live-events.js";
+import { memberIdentity } from "../work-items/member-identity.js";
 import { getWorkItem } from "../work-items/store.js";
 import { listGrantsForUser } from "./board-members.js";
 import { closedToOperator } from "./routes-boards.js";
@@ -96,6 +97,8 @@ function removePerson(ctx: AccountRouteContext, id: string): void {
       if (item) notifyTodoChanged(item, "metadata-updated");
     }
   });
+  // Their Google tokens, synced events and sync stop with the account.
+  ctx.deps.forgetCalendar?.(memberIdentity(id));
   notifyUserSessionsRevoked();
   json(ctx.res, { status: "ok" });
 }

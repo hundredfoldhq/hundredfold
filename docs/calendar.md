@@ -346,6 +346,30 @@ An attempt lasts ten minutes, and only the newest one counts. **Start again** ge
 
 An unverified app can have up to **100 users** per client.
 
+### Board members connect their own account
+
+The OAuth client is set up once, by the operator, and is the instance's. A board member then connects **their own**
+Google account from **Calendar settings** in their account menu: the same steps as above, for their own calendar. Their
+tokens, chosen calendars, events and sync state are theirs alone, and the operator's flow is unchanged.
+
+- A member sees whether the client is set up, never its ID or secret. If it is not, their page says the operator has to
+  do it first.
+- A member's requests are always about their own calendar. One that names anyone else's is refused, never answered for
+  theirs. The address pasted back can only finish a connection the same person started.
+- **New Todos go to** offers only the boards the member may write to (collaborator or owner). That is checked when a
+  rule is saved and again when a Todo is made, so a role taken away since sends the Todo to their personal board. With
+  no board named, a Todo made from an event goes to their personal board.
+- If a member's sync fails, it shows on their own Calendar settings page. Nothing of a member's events, calendar names or
+  account is sent to the operator's message channel, which is told only about the operator's own calendar.
+- Deleting a member's account turns their calendar off, stops a scheduler run in progress, deletes their stored access,
+  the events read from Google and their links to Todos, and stops their sync. Their access is withdrawn at Google as far
+  as Google answers. Todos made from their events stay, and so does the **Hundredfold** calendar in their Google account:
+  it is theirs to delete there.
+- While an account is **disabled**, nothing is read from or written to Google for it and no scheduler run is made. Its
+  stored access and events are kept, and syncing goes on from where it was when the account is enabled again.
+- If an account is disabled or deleted while Google is still answering, nothing from that answer is stored. A connection
+  that was just being made is withdrawn at Google again.
+
 The permissions are:
 
 | Permission (`https://www.googleapis.com/auth/…`) | Used for |
@@ -413,16 +437,17 @@ account and your choices are kept.
 
 ## Board members
 
-A board member has a calendar of their own, at `/calendar` on the instance's address. There is no link to it in their app,
-so send them the address.
+A board member has a calendar of their own, at `/calendar` on the instance's address. In their app, open the account menu,
+choose **Calendar settings**, then **Calendar**.
 
 There they can turn it on, see their blocks and deadlines, move and pin blocks, mark work done, add busy time and time
 off, change a single day, re-plan and use the quick fixes their board role allows. Their runs have their own daily and
 monthly limits.
 
-They cannot connect Google, open anyone else's calendar, or edit their calendar file in the app. The Todo page shows
-them the start and due dates but not the other schedule fields. To have their personal Todos planned, set
-`autoScheduleNewPersonalTodos: true` in their [calendar file](#your-calendar-file).
+They can also [connect their own Google account](#board-members-connect-their-own-account). They cannot open anyone else's
+calendar, or edit their calendar file in the app. The Todo page shows them the start and due dates but not the other
+schedule fields. To have their personal Todos planned, set `autoScheduleNewPersonalTodos: true` in their
+[calendar file](#your-calendar-file).
 
 ## Privacy
 
