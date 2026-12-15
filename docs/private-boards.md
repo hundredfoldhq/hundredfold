@@ -44,8 +44,8 @@ runs the machine.
 
 **Reading.** Someone who is not on a board finds nothing of its Todos in lists, searches, trees,
 feeds, live updates or the logs of runs, and every route about one of its Todos answers as for a
-Todo that does not exist. On a calendar its time shows as busy. Agent sessions on the board leave
-private boards out of their lists and searches unless they ask for one.
+Todo that does not exist. On a [calendar](calendar.md#privacy) its time shows as busy. Agent
+sessions on the board leave private boards out of their lists and searches unless they ask for one.
 
 **Sessions.** A session linked to a private Todo, or one that has received private content, is
 read only by members (and by itself): its transcript, files, queue, waits and the sockets that
@@ -94,8 +94,9 @@ These are bound by the session's instructions only:
 - **The network.** A session with a shell or a browser can send what it read anywhere.
 - **The host files API, plugins and the gateway log.** The gateway does not sort files by board. A
   plugin keeps what it is given, and log lines can name Todos.
-- **Anything already synced out.** A work block synced to an external calendar carries its Todo's
-  title there, and whoever that calendar is shared with reads it.
+- **Anything already synced out.** A work block [synced to an external
+  calendar](calendar.md#what-is-read-and-written) carries its Todo's title there, and whoever that
+  calendar is shared with reads it.
 
 **The instance owner can read the database.** Privacy here is between users of the app, not against
 the person running the host.
