@@ -162,9 +162,10 @@ const countOpen = (db: DatabaseType, seriesId: string): number =>
 
 /* ── Periods ────────────────────────────────────────────────────────────────── */
 
-/** The instant a period ends: its next period's first moment, read in the owner's zone, never as 24 hours on. */
-function periodEnd(series: Series, zone: string, date: string): number {
-  return startOfDay(nextPeriodStart(series.rule, series.startsOn, date) ?? addDays(date, 1), zone);
+/** When a period ends: the day before the next one starts, and that one's first moment in the owner's zone, never 24 hours on. */
+function periodEnd(series: Series, zone: string, date: string): Pick<Owed, "lastDay" | "end"> {
+  const next = nextPeriodStart(series.rule, series.startsOn, date) ?? addDays(date, 1);
+  return { lastDay: addDays(next, -1), end: startOfDay(next, zone) };
 }
 
 /** A series that was over, given a later end date or none: it starts again as a resumed one does. */
@@ -190,7 +191,9 @@ export function owedFromAfter(db: DatabaseType, before: Series, next: Series, to
 
 interface Owed {
   date: string;
-  /** The period's end, which is the occurrence's deadline. */
+  /** The period's last day: the Todo's deadline, as the whole day it is. */
+  lastDay: string;
+  /** The instant that day ends, and the period with it. */
   end: number;
 }
 
@@ -205,9 +208,9 @@ function owedPeriods(db: DatabaseType, series: Series, zone: string, now: number
   const owed: Owed[] = [];
   for (const date of periodStarts(series.rule, series.startsOn, series.owedFrom, lead, series.endsOn)) {
     if (known.has(date)) continue;
-    const end = periodEnd(series, zone, date);
-    if (series.kind === "skippable" && end <= now) continue;
-    owed.push({ date, end });
+    const period = periodEnd(series, zone, date);
+    if (series.kind === "skippable" && period.end <= now) continue;
+    owed.push({ date, ...period });
   }
   return owed;
 }
@@ -219,6 +222,9 @@ export interface SweepContext {
   config: CalendarConfigSource;
   now: number;
 }
+
+/** A whole day as a Todo's dates keep it (precision.ts). */
+const wholeDay = (date: string): string => `${date}T00:00:00.000Z`;
 
 const grid = (minutes: number): number => Math.ceil(minutes / GRID_MIN) * GRID_MIN;
 
@@ -259,9 +265,10 @@ function createOccurrence(ctx: SweepContext, series: Series, zone: string, owed:
       ...(template.assignee ? { assignee: template.assignee } : {}),
       createdBy: member ? series.owner : "operator",
       ...(member ? { createdOnBoard: series.board } : {}),
-      dueAt: new Date(owed.end).toISOString(),
+      dueAt: wholeDay(owed.lastDay),
+      dueDateOnly: true,
       // Placed within its period, never before it. A fixed time is at its own time, whatever the period.
-      ...(series.fixedTime === null ? { startAt: new Date(startOfDay(owed.date, zone)).toISOString() } : {}),
+      ...(series.fixedTime === null ? { startAt: wholeDay(owed.date), startDateOnly: true } : {}),
       ...(template.priority !== undefined ? { priority: template.priority } : {}),
       // A connector's Todo is read by no standing of its own: the owner is on it through its person and board.
       source: "connector",

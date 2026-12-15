@@ -63,9 +63,32 @@ describe("making occurrences", () => {
     const [first] = rows(created.id);
     expect(first).toMatchObject({ period: MONDAY, dueAt: at("2027-01-05", "00:00"), outcome: null, closedAt: null });
     const todo = store.getWorkItem(first!.todoId)!;
-    expect(todo).toMatchObject({ title: "Weekly review", department: "platform", dueAt: at("2027-01-05", "00:00"), startAt: at(MONDAY, "00:00") });
+    expect(todo).toMatchObject({ title: "Weekly review", department: "platform", dueAt: at(MONDAY, "00:00"), startAt: at(MONDAY, "00:00") });
+    const { workItem } = await expectStatus(call("GET", `/api/work-items/${first!.todoId}`), 200);
+    expect(workItem).toMatchObject({ dueDateOnly: true, startDateOnly: true });
     const schedule = await expectStatus(call("GET", `/api/work-items/${todo.id}/schedule`), 200);
     expect(schedule).toMatchObject({ seriesId: created.id, autoSchedule: true, estimateMin: 60, estimateKind: "confirmed", fixedStart: null, owner: "@operator" });
+  });
+
+  it("is due on its period's last day, as a whole day, wherever its owner is", async () => {
+    const weekly = { freq: "weekly", interval: 1, days: ["mon"] };
+    for (const [timeZone, ends] of [["Asia/Tokyo", "15:00"], ["Europe/London", "00:00"], ["America/Los_Angeles", "08:00"]] as const) {
+      await expectStatus(call("PATCH", "/api/calendar/settings", { timeZone }), 200);
+      vi.setSystemTime(new Date(at(MONDAY, "20:00")));
+      const today = timeZone === "Asia/Tokyo" ? "2027-01-05" : MONDAY;
+      for (const [rule, lastDay] of [[{ freq: "daily", interval: 1 }, today], [weekly, "2027-01-10"]] as const) {
+        const created = await make({ rule, leadMin: 0, ...(rule === weekly ? {} : { startsOn: today }) });
+        const row = rows(created.id).at(-1)!;
+        // The period's end stays an instant: when it is skipped, stacks and is overdue hang on that.
+        const after = new Date(Date.parse(`${lastDay}T00:00:00.000Z`) + 24 * 60 * 60_000).toISOString().slice(0, 10);
+        expect(row.dueAt).toBe(timeZone === "Asia/Tokyo" ? at(lastDay, ends) : at(after, ends));
+        const { workItem } = await expectStatus(call("GET", `/api/work-items/${row.todoId}`), 200);
+        expect(workItem).toMatchObject({ dueAt: at(lastDay, "00:00"), dueDateOnly: true, startAt: at(row.period, "00:00"), startDateOnly: true });
+        const { deadlines } = await expectStatus(call("GET", "/api/calendar?from=2027-01-04&to=2027-01-11"), 200);
+        expect(deadlines.find((one: { todoId: string }) => one.todoId === row.todoId)).toMatchObject({ dateOnly: true, dueAt: at(lastDay, "00:00") });
+      }
+    }
+    await expectStatus(call("PATCH", "/api/calendar/settings", { timeZone: null }), 200);
   });
 
   it("is placed by the placer, within its period and not before it (placement is not this module's)", async () => {
