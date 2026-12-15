@@ -9,6 +9,7 @@ import {
   type BusyBlock, type DayOverride, type ScheduleRow, type WorkBlock,
 } from "./placement-store.js";
 import { addProgress } from "./progress.js";
+import { makeRoom, PASSED, standing, unsettled, type Placing } from "./put-back.js";
 import { CalendarError } from "./request.js";
 import { withItsRun } from "./runs/store.js";
 import { writeSchedule, type SchedulePatch, type ScheduleWrite, type ScheduleWriteContext } from "./schedule-patch.js";
@@ -29,6 +30,7 @@ interface Undo {
   change: CalendarChange;
   /** The Todo's event actor. */
   actor: string;
+  placing: Placing;
 }
 
 const todoOf = (image: Image | null): string | undefined => (typeof image?.todoId === "string" ? image.todoId : undefined);
@@ -129,11 +131,30 @@ const MAY_RETURN: Partial<Record<CalendarChange["entity"], (db: DatabaseType, ch
   block: blockMayReturn, event: eventMayReturn,
 };
 
-function restoreBlock({ db, set, change, actor }: Undo): void {
+const noRoom = (why: string): CalendarError => new CalendarError(409, "calendar_block_no_room", why);
+
+const ROW_SQL = "SELECT rowid FROM calendar_changes WHERE id = ?";
+
+/** Put a removed block back where it was, or throw why it can't be there. */
+function returnBlock({ db, set, change, placing }: Undo, before: Omit<WorkBlock, "id" | "owner" | "version">): void {
+  const over = Date.parse(before.end);
+  // One already over when it was removed is a record of what was, and nothing was placed in its stead.
+  if (over <= Date.parse(change.at)) return void insertBlock(db, set, before, change.entityId);
+  if (over <= placing.now) throw noRoom(PASSED);
+  const others = standing(db, set.owner, new Set([before.todoId]), placing);
+  const full = makeRoom(db, set, before, db.prepare(ROW_SQL).pluck().get(change.id) as number, placing);
+  if (full) throw noRoom(full);
+  const block = insertBlock(db, set, before, change.entityId);
+  const [why] = unsettled(db, set.owner, [block, ...others], placing).values();
+  if (why) throw noRoom(why);
+}
+
+function restoreBlock(undo: Undo): void {
+  const { db, set, change, actor } = undo;
   const block = readBlock(db, change.entityId);
   if (!change.before) return deleteBlock(db, set, block!, UNDONE);
   const before = withItsRun(db, change.before as Omit<WorkBlock, "id" | "owner" | "version">, UNDONE);
-  if (!block) return void insertBlock(db, set, before, change.entityId);
+  if (!block) return returnBlock(undo, before);
   updateBlock(db, set, block, { ...block, ...before }, UNDONE);
   addProgress(db, set, block.todoId, -progressOf(db, change), actor);
 }
@@ -201,19 +222,20 @@ export interface UndoContext {
   /** Who is undoing it, as the calendar records them and as the Todo's events do. */
   author: ChangeAuthor;
   actor: string;
+  placing: Placing;
   /** How they may write a Todo's scheduling fields, given its version. */
   schedule(expectedVersion: number): ScheduleWriteContext;
 }
 
 /** Put it back, or throw why not. Answers the Todo whose own fields that changed. */
-export function undoChange(db: DatabaseType, named: CalendarChange, { author, actor, schedule }: UndoContext): WorkItem | undefined {
+export function undoChange(db: DatabaseType, named: CalendarChange, { author, actor, placing, schedule }: UndoContext): WorkItem | undefined {
   return db.transaction(() => {
     if (!isUndoable(db, named)) throw refusal(named);
     const change = leadOf(db, named);
     if (change.entity === "todo_schedule") return restoreFields(db, change, schedule(getWorkItem(change.entityId)!.version));
     const todoId = todoOfChange(change);
     const before = todoId && getWorkItem(todoId);
-    commitChangeSet(db, change.owner, { ...author, reason: UNDONE }, (set) => ENTITIES[change.entity]!.restore({ db, set, change, actor }));
+    commitChangeSet(db, change.owner, { ...author, reason: UNDONE }, (set) => ENTITIES[change.entity]!.restore({ db, set, change, actor, placing }));
     const after = todoId && getWorkItem(todoId);
     return before && after && after.version !== before.version ? after : undefined;
   }).immediate();

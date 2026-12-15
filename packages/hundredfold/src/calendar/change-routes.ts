@@ -52,7 +52,7 @@ function undo(r: CalendarRequest): void {
   const todoId = todoOfChange(change);
   if (todoId !== undefined && r.deps.refuseDetached(todoId)) return;
   const item = undoChange(db, change, {
-    author: authorOf(caller, change.owner), actor: caller.actor,
+    author: authorOf(caller, change.owner), actor: caller.actor, placing: { config: r.deps.getConfig(), now: Date.now() },
     schedule: (version) => scheduleWriteFor(db, r.deps.getConfig(), caller, version),
   });
   if (item) r.deps.announce(item);

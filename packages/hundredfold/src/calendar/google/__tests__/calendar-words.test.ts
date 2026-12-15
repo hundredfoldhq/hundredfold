@@ -130,6 +130,89 @@ describe("the operator's calendar, once its events are read", () => {
   });
 });
 
+/** Plan call C49: the tool's most natural use is to read the calendar, then say how long a Todo takes. */
+describe("when a Todo on an open board is worked on, once the calendar is read", () => {
+  let todoId: string;
+  let agent: Agent;
+  const schedule = async () => expectStatus(call("GET", `/api/work-items/${todoId}/schedule`), 200);
+  const version = async () => (await schedule()).version as number;
+  const patch = async (fields: Record<string, unknown>, url = `/api/work-items/${todoId}/schedule`) =>
+    send(agent, "PATCH", url, { expectedVersion: await version(), ...fields });
+  const setTodo = (args: Record<string, unknown>, reason?: string) => agent.calendar({ op: "set_todo", todoId, args, ...(reason ? { reason } : {}) });
+
+  beforeEach(async () => {
+    grantEmployee(h.db, "den", "route-worker");
+    h.google.userAdds(WORK, "m1", timed(MONDAY, "11:00", "12:00", "Client call"));
+    await choose({ id: WORK });
+    todoId = await createTodo({ title: "Release", department: "platform" });
+    await expectStatus(call("PATCH", `/api/work-items/${todoId}/schedule`, { owner: "@operator", expectedVersion: 1 }), 200);
+    agent = await session();
+    expect(await read(agent, "@operator")).toContain("Client call");
+    expect(marks(agent)).toEqual(["den"]);
+  });
+
+  it("is changed without a reason, and refused with one, saying so", async () => {
+    expect(await setTodo({ estimateMin: 90, deadlineKind: "hard" })).toContain("estimate 1h 30m");
+    expect(await schedule()).toMatchObject({ estimateMin: 90, deadlineKind: "hard" });
+
+    const before = await version();
+    expect(await setTodo({ estimateMin: 120 }, "after the client call")).toContain("put a reason on a Todo whose board has readers who are not members of the private board; send the change without it");
+    expect(await refusal(patch({ estimateMin: 120, reason: "after the client call" }))).toContain("send the change without it");
+    // However the path writes the id, and whatever the reason is.
+    expect(await refusal(patch({ estimateMin: 120, reason: "surgery" }, `/api/work-items/${encodedId(todoId)}/schedule`))).toBeDefined();
+    expect(await refusal(patch({ estimateMin: 120, reason: { why: "surgery" } }))).toBeDefined();
+    expect(await version()).toBe(before);
+    expect((await patch({ estimateMin: 120 }, `/api/work-items/${encodedId(todoId)}/schedule`)).status).toBe(200);
+  });
+
+  it("is all that opens: its other edits, comments and new Todos stay refused", async () => {
+    expect(await agent.tool("comment_work_item", { id: todoId, body: "Client call at eleven" })).toContain("may not write to a board whose readers are not all members");
+    for (const [method, url, body] of [
+      ["POST", `/api/work-items/${todoId}/comments`, { body: "Client call" }],
+      ["PATCH", `/api/work-items/${todoId}`, { title: "Client call", expectedVersion: await version() }],
+      ["PATCH", `/api/work-items/${todoId}`, { estimateMin: 60, expectedVersion: await version() }],
+      ["POST", "/api/work-items", { title: "Client call", department: "platform" }],
+    ] as const) expect(await refusal(send(agent, method, url, body)), `${method} ${url}`).toBeDefined();
+  });
+
+  it("is not changed on a calendar the session may not use, nor put on one", async () => {
+    const on = async (owner: string) => expectStatus(call("PATCH", `/api/work-items/${todoId}/schedule`, { owner, expectedVersion: await version() }), 200);
+    expect((await patch({ owner: bob })).body.code).toBe("calendar_owner_forbidden");
+    await on(bob);
+    expect(await setTodo({ estimateMin: 45 })).toContain("on a calendar you may not use");
+    expect((await patch({ estimateMin: 45 })).body.code).toBe("calendar_owner_forbidden");
+    expect((await schedule()).estimateMin).toBeNull();
+  });
+
+  it("carries no words in any other field, and leaves what it refuses nowhere", async () => {
+    const { SCHEDULE_PATCH_FIELDS } = await import("../../schedule-patch.js");
+    const { logger } = await import("../../../shared/logger.js");
+    const logged = (["debug", "info", "warn", "error"] as const).map((level) => vi.spyOn(logger, level));
+    const before = await version();
+    const words = "surgery";
+    const bodies: Array<Record<string, unknown>> = [
+      ...[...SCHEDULE_PATCH_FIELDS].filter((field) => field !== "reason").map((field) => ({ [field]: words })),
+      { [words]: 1 }, { estimateMin: 30, expectedVersion: words },
+      { owner: `user:${words}` }, { owner: `${bob} ${words}` }, { owner: `@operator ${words}` },
+      { fixedStart: `${at(TUESDAY, "09:00")} ${words}`, fixedDurationMin: 60 }, { fixedStart: `${TUESDAY}T09:00 (${words})`, fixedDurationMin: 60 },
+    ];
+    for (const body of bodies) expect((await patch(body)).status, JSON.stringify(body)).toBe(400);
+    expect(await version()).toBe(before);
+    const kept = ["work_item_events", "calendar_changes", "todo_schedule", "messages"].map((table) => h.db.prepare(`SELECT * FROM ${table}`).all());
+    expect(JSON.stringify([kept, logged.map((spy) => spy.mock.calls)])).not.toContain(words);
+    for (const spy of logged) spy.mockRestore();
+  });
+
+  it("names only a schedule that calendar has, and keeps a fixed time as the instant it is", async () => {
+    h.db.prepare("INSERT INTO calendar_schedules (id, owner, name, time_zone, weekly, created_at, updated_at) VALUES ('sch_theirs', ?, 'Recovery', NULL, '{}', '', '')").run(bob);
+    expect((await patch({ scheduleId: "sch_theirs" })).status).toBe(400);
+    const own = h.db.prepare("SELECT id FROM calendar_schedules WHERE owner = '@operator' ORDER BY rowid DESC").pluck().get();
+    expect((await patch({ scheduleId: own })).status).toBe(200);
+    expect((await patch({ fixedStart: ` ${TUESDAY}T10:00:00+01:00 `, fixedDurationMin: 60 })).status).toBe(200);
+    expect(await schedule()).toMatchObject({ scheduleId: own, fixedStart: `${TUESDAY}T09:00:00.000Z` });
+  });
+});
+
 describe("a repeating Todo made on an open board", () => {
   it("is refused without offering to send it without the title it must have", async () => {
     const body = { board: "platform", template: { title: "Surgery check" }, rule: { freq: "daily", interval: 1 }, kind: "must_do", startsOn: TUESDAY };

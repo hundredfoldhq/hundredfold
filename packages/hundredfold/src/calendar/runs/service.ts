@@ -39,6 +39,7 @@ import {
   type RunPatch, type RunTrigger, type SkipReason,
 } from "./store.js";
 import { applyRunChanges } from "./submit.js";
+import type { Placing } from "../put-back.js";
 import { previewUndo, undoRun, type Undone } from "./undo.js";
 import { checkChanges } from "./validate.js";
 
@@ -577,18 +578,22 @@ export class CalendarRuns {
     if (runningRun(db, run.owner)) throw new CalendarError(409, "calendar_run_in_progress", "A run is in progress");
   }
 
+  private placing(): Placing {
+    return { config: this.options.config(), now: this.now() };
+  }
+
   /** What `undo` would put back, and what it would leave, with nothing written. */
   previewUndo(run: CalendarRun): Undone {
     this.refuseUndo(run);
     this.options.repair().flush(run.owner);
-    return previewUndo(initDb(), run);
+    return previewUndo(initDb(), run, this.placing());
   }
 
   /** Take back the last applied run of its calendar (FR-057). */
   undo(run: CalendarRun, author: ChangeAuthor): Undone {
     this.refuseUndo(run);
     const db = initDb();
-    const done = undoRun(db, run, author);
+    const done = undoRun(db, run, author, this.placing());
     this.options.repair().run(run.owner);
     // What was taken back is not a change to plan again for.
     updateRun(db, run.id, { status: "undone", fingerprint: fingerprintOf(db, run.owner, this.options.config()).fingerprint });
