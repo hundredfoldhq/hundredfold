@@ -33,6 +33,43 @@ describe('ComposerCard', () => {
   })
 })
 
+describe('ComposerCard presses that belong to what is inside', () => {
+  function renderCard() {
+    const ref = createRef<HTMLTextAreaElement>()
+    render(
+      <ComposerCard textareaRef={ref} data-testid="card">
+        <ul role="listbox" data-testid="list"><li role="option" data-testid="option">assistant</li></ul>
+        <p data-composer-keep data-testid="hint">Visible to members</p>
+        <button type="button" data-testid="remove">Remove</button>
+        <div data-testid="gap" />
+        <textarea ref={ref} />
+      </ComposerCard>,
+    )
+    return ref
+  }
+
+  it('does not cancel a press on a picker option, so the mousedown the picker chooses on still fires', () => {
+    renderCard()
+    // fireEvent returns false when the event was cancelled.
+    expect(fireEvent.pointerDown(screen.getByTestId('option'))).toBe(true)
+    expect(fireEvent.pointerDown(screen.getByTestId('list'))).toBe(true)
+  })
+
+  it('leaves a control and selectable text their own focus and selection', () => {
+    const ref = renderCard()
+    ;(screen.getByTestId('remove') as HTMLButtonElement).focus()
+    expect(fireEvent.pointerDown(screen.getByTestId('remove'))).toBe(true)
+    expect(fireEvent.pointerDown(screen.getByTestId('hint'))).toBe(true)
+    expect(document.activeElement).not.toBe(ref.current)
+  })
+
+  it('still takes a press in the gaps', () => {
+    const ref = renderCard()
+    expect(fireEvent.pointerDown(screen.getByTestId('gap'))).toBe(false)
+    expect(document.activeElement).toBe(ref.current)
+  })
+})
+
 describe('the attach and send buttons', () => {
   it('attach is the chat\'s plus button and a press on it does not reach the card', () => {
     const onClick = vi.fn()

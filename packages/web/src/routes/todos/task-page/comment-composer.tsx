@@ -152,7 +152,7 @@ function placeholderOf(reply: boolean, phone: boolean): string {
 
 function ReplyingTo({ comment, byName, onCancel }: { comment: WorkItemCommentWire; byName: Map<string, Employee>; onCancel: () => void }) {
   return (
-    <div className="mb-1 flex items-center gap-1.5 px-1 text-[12px] text-[var(--text-secondary)]">
+    <div data-composer-keep className="mb-1 flex items-center gap-1.5 px-1 text-[12px] text-[var(--text-secondary)]">
       Replying to <CommentAuthor comment={comment} byName={byName} />
       <button type="button" onClick={onCancel} className="focus-outline rounded-full px-1.5 font-semibold text-[var(--text-secondary)] outline-none hover:bg-[var(--fill-tertiary)]">
         Cancel
@@ -164,7 +164,7 @@ function ReplyingTo({ comment, byName, onCancel }: { comment: WorkItemCommentWir
 function ReaderHints({ visibleToMembers, creatorReader }: Pick<ComposerProps, "visibleToMembers" | "creatorReader">) {
   if (!visibleToMembers && !creatorReader) return null
   return (
-    <div className="flex flex-col gap-0.5 px-1 pb-0.5">
+    <div data-composer-keep className="flex flex-col gap-0.5 px-1 pb-0.5">
       {visibleToMembers && <VisibleToMembersHint testId="composer-visibility-hint" />}
       {creatorReader && <VisibleToCreatorHint identity={creatorReader} testId="composer-creator-hint" />}
     </div>

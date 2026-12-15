@@ -37,6 +37,10 @@ export const COMPOSER_SEND_ARROW = (
   </svg>
 )
 
+/** What inside the card keeps its own presses: controls, an open picker's list, and anything marked `data-composer-keep`
+ *  (text a person may want to select). */
+const COMPOSER_OWN_PRESS = 'button, a[href], input, select, textarea, label, [role="listbox"], [role="option"], [role="menu"], [role="menuitem"], [data-composer-keep]'
+
 interface ComposerCardProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'className'> {
   /** The focused composer. A pane that is not focused keeps a quiet, edged well. */
   active?: boolean
@@ -49,7 +53,7 @@ interface ComposerCardProps extends Omit<HTMLAttributes<HTMLDivElement>, 'childr
 }
 
 /** The card: soft fill and shadow, no hairline at rest, an accent ring while it holds focus. A press
- *  anywhere on it that is not on a control (controls stop `pointerdown`) lands the caret in the field. */
+ *  anywhere on it that is not on a control (see COMPOSER_OWN_PRESS) lands the caret in the field. */
 export function ComposerCard({ active = true, loading = false, disabled = false, textareaRef, children, onPointerDown, ...rest }: ComposerCardProps) {
   const presentation = composerCardPresentation(active, loading)
   return (
@@ -60,6 +64,9 @@ export function ComposerCard({ active = true, loading = false, disabled = false,
       onPointerDown={(event) => {
         onPointerDown?.(event)
         if (disabled || event.defaultPrevented) return
+        // A press on a control, a picker's list or text marked to be selected is that thing's own: cancelling its
+        // pointerdown would suppress the mousedown the pickers choose on, and would pull focus off Remove or Cancel.
+        if (event.target instanceof Element && event.target.closest(COMPOSER_OWN_PRESS)) return
         event.preventDefault() // don't steal or blur an existing selection
         textareaRef.current?.focus()
       }}
