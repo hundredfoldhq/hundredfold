@@ -73,15 +73,47 @@ function totalsOf(rows, empty) {
 }
 
 /** Each key takes half what the one before it did: a ranking with a clear order. */
-function groupsOf(keys, totals) {
+function groupsOf(keys, totals, buckets) {
   return keys.map((key, rank) => {
-    const part = (value) => Math.round(value * 0.5 ** (rank + 1))
-    const { input, output, cacheRead, cacheWrite } = totals.tokens
-    return { key, tokens: kinds(part(input), part(output), part(cacheRead), part(cacheWrite)), cost: Number(part(totals.cost ?? 0).toFixed(2)), turns: part(totals.turns), turnsWithoutTokens: 0 }
+    const share = 0.5 ** (rank + 1)
+    return { key, ...spendOf(totals, share), perBucket: perBucketOf(buckets, share, rank) }
   })
 }
 
-/** `scenario`: data (a month of days), dense (long model names, the buckets the range asks for) or empty. */
+const MAX_SERIES = 7
+const spendOf = (totals, share) => {
+  const part = (value) => Math.round(value * share)
+  const { input, output, cacheRead, cacheWrite } = totals.tokens
+  return { tokens: kinds(part(input), part(output), part(cacheRead), part(cacheWrite)), cost: Number(part(totals.cost ?? 0).toFixed(2)), turns: part(totals.turns), turnsWithoutTokens: 0 }
+}
+const perBucketOf = (buckets, share, rank) => (rank >= MAX_SERIES ? null : buckets.map((row) => kinds(...['input', 'output', 'cacheRead', 'cacheWrite'].map((kind) => Math.round(row.tokens[kind] * share)))))
+
+/** Every login: engine, key, share of everything, what Limits calls it (name, host) and the models it ran. Ten, so the split has an Other. */
+const LONG_NAME = 'Analytics team shared workstation login with an unreasonably long display name'
+const LONG_HOST = 'build-runner-number-seven.internal.example.invalid'
+/** @typedef {[engine: string, key: string, share: number, name: string | null, host: string | null, models: [string, number][]]} Login */
+/**
+ * @param {string[]} models
+ * @param {boolean} dense
+ * @returns {Login[]}
+ */
+function loginsOf(models, dense) {
+  const [m1, m2, m3] = models
+  return [
+    ['claude', 'claude', 0.3, null, null, [[m1, 0.6], [m2, 0.4]]],
+    ['claude', 'claude:work', 0.18, dense ? LONG_NAME : 'Work', null, [[m1, 0.5], [m3, 0.5]]],
+    ['codex', 'codex', 0.14, null, null, [['gpt-codex-latest', 1]]],
+    ['opencode', 'opencode/alpha', 0.09, 'alpha', null, [[m2, 1]]],
+    ['claude', 'claude@ci@build-host.example', 0.08, dense ? LONG_NAME : 'CI runner', dense ? LONG_HOST : 'build-host.example', [[m2, 1]]],
+    ['opencode', 'opencode/beta', 0.07, 'beta', null, [[m3, 1]]],
+    ['opencode', 'opencode/gamma', 0.05, 'gamma', null, [[m3, 1]]],
+    ['claude', '__none__', 0.04, null, null, [[m1, 1]]],
+    ['opencode', '__none__', 0.03, null, null, [[m2, 1]]],
+    ['codex', 'codex@build-host.example', 0.02, null, dense ? LONG_HOST : 'build-host.example', [['gpt-codex-latest', 1]]],
+  ]
+}
+
+/** `scenario`: data (a month of days), dense (long model and account names, the buckets the range asks for) or empty. */
 export function usageAnswer(url, scenario = 'data') {
   const params = new URL(url, 'http://sandbox').searchParams
   const from = params.get('from')
@@ -91,15 +123,34 @@ export function usageAnswer(url, scenario = 'data') {
   const empty = scenario === 'empty'
   const buckets = bucketRows(from, to, bucket, empty)
   const totals = totalsOf(buckets, empty)
+  const logins = loginsOf(models, scenario === 'dense')
+  const engineShares = ['claude', 'opencode', 'codex'].map((engine) => [engine, logins.filter(([name]) => name === engine).reduce((sum, [, , share]) => sum + share, 0)])
   return {
     range: { from, to, timeZone: params.get('tz') || 'UTC', bucket },
     tokensSince: empty ? null : '2026-12-01T09:00:00.000Z',
     totals,
     buckets,
-    byEngine: empty ? [] : groupsOf(['claude', 'codex'], totals),
-    byModel: empty ? [] : groupsOf(models, totals),
+    byEngine: empty ? [] : engineShares.map(([key, share], rank) => ({ key, ...spendOf(totals, share), perBucket: perBucketOf(buckets, share, rank) })),
+    byModel: empty ? [] : groupsOf(models, totals, buckets),
+    byAccount: empty
+      ? []
+      : logins.map(([engine, key, share, , , byModel], rank) => ({
+          engine,
+          key,
+          ...spendOf(totals, share),
+          perBucket: perBucketOf(buckets, share, rank),
+          byModel: byModel.map(([model, part]) => ({ key: model, ...spendOf(totals, share * part) })),
+        })),
+    accounts: empty ? [] : logins.filter(([, key]) => key !== '__none__').map(([engine, key, , name, host]) => ({ key, engine, name, host })),
     options: empty
-      ? { engine: [], model: [], employee: [], department: [], source: [] }
-      : { engine: ['claude', 'codex'], model: models, employee: ['__none__', 'analyst', 'builder'], department: ['__none__', 'platform'], source: ['agent', 'cron', 'todo', 'web'] },
+      ? { engine: [], account: [], model: [], employee: [], department: [], source: [] }
+      : {
+          engine: ['claude', 'codex', 'opencode'],
+          account: [...new Set(logins.map(([, key]) => key))].sort(),
+          model: models,
+          employee: ['__none__', 'analyst', 'builder'],
+          department: ['__none__', 'platform'],
+          source: ['agent', 'cron', 'todo', 'web'],
+        },
   }
 }

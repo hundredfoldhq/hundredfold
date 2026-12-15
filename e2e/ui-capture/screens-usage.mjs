@@ -66,4 +66,59 @@ export const USAGE_SCREENS = [
     heights: TALL,
     setup: answering('dense'),
   },
+  {
+    // The time chart split by account: the seven largest logins and Other, each bar the same total as by kind.
+    name: 'statistics-split-account',
+    title: 'Statistics, tokens over time split by account',
+    url: () => '/statistics?split=account&hide=cacheRead',
+    ready: 'Tokens over time',
+    serviceWorkers: 'block',
+    heights: TALL,
+    setup: answering('data'),
+  },
+  {
+    // The Accounts section with a login open to its models.
+    name: 'statistics-accounts',
+    title: 'Statistics, tokens by account with a login open',
+    url: () => '/statistics?hide=cacheRead',
+    ready: 'Tokens by account',
+    serviceWorkers: 'block',
+    heights: TALL,
+    setup: answering('data'),
+    prepare: async (page) => {
+      await page.getByRole('button', { name: /^Work/ }).click()
+      await page.getByTestId('chart-accounts').scrollIntoViewIfNeeded()
+    },
+  },
+  {
+    // Long account names and hosts must wrap, not push the page sideways.
+    name: 'statistics-accounts-long-names',
+    title: 'Statistics, long account names and hosts',
+    url: () => '/statistics?split=account&account=claude%3Awork&account=claude%40ci%40build-host.example',
+    ready: 'Tokens by account',
+    serviceWorkers: 'block',
+    heights: TALL,
+    setup: answering('dense'),
+  },
+  {
+    // The sidebar on a desktop, with Statistics in it and its page open.
+    name: 'statistics-in-the-sidebar',
+    title: 'The sidebar with Statistics in it',
+    url: () => '/statistics',
+    ready: 'Tokens over time',
+    serviceWorkers: 'block',
+    viewports: ['desktop'],
+    heights: { desktop: 900 },
+    setup: answering('data'),
+  },
+  {
+    // On a phone it is under More.
+    name: 'statistics-in-more',
+    title: 'More on a phone, with Statistics in it',
+    url: () => '/more',
+    ready: 'Statistics',
+    serviceWorkers: 'block',
+    viewports: ['narrow'],
+    setup: answering('data'),
+  },
 ]

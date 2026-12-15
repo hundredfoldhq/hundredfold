@@ -29,7 +29,7 @@ const check = (name, ok, detail = '') => {
   if (!ok) failures.push(name)
 }
 
-async function openPage(viewport, hasTouch = false) {
+async function openPage(viewport, hasTouch = false, scenario = 'data') {
   const context = await browser.newContext({
     viewport, hasTouch, colorScheme: 'light', serviceWorkers: 'block', extraHTTPHeaders: authHeaders(sandboxHome),
   })
@@ -42,7 +42,7 @@ async function openPage(viewport, hasTouch = false) {
   page.on('request', (request) => { if (request.url().includes('/api/usage/analytics')) requests.push(new URL(request.url())) })
   page.on('pageerror', (error) => failures.push(`page error: ${error.message}`))
   if (!real) {
-    await page.route('**/api/usage/analytics*', (route) => route.fulfill({ json: usageAnswer(route.request().url(), 'data') }))
+    await page.route('**/api/usage/analytics*', (route) => route.fulfill({ json: usageAnswer(route.request().url(), scenario) }))
   }
   return { context, page, requests }
 }
@@ -89,7 +89,8 @@ async function opening(page) {
   await page.locator('nav[aria-label="Primary"]').getByRole('link', { name: 'Statistics', exact: true }).click()
   await screenUp(page)
   await figuresUp(page)
-  check('the sidebar opens the screen', where(page) === '/statistics', where(page))
+  // The command left the tab on its 90-day range; the sidebar brings the tab back as it was.
+  check('the sidebar opens the tab with the filters it had', where(page) === '/statistics?range=90d', where(page))
   return sevenDays
 }
 
@@ -161,6 +162,39 @@ async function commandsKeepTheView(page) {
   await run('the 90-day command replaces a custom range and keeps the filter', 'from=2026-10-01&to=2026-10-31&engine=codex', 'Statistics: Last 90', 'statistics-90d', '/statistics?engine=codex&range=90d')
 }
 
+/** The account filter and the split by keyboard alone: open, tick an engine's choice, close, and the focus returns. */
+async function accountsByKeyboard(page, requests) {
+  await figuresUp(page)
+  const before = requests.length
+  const trigger = page.getByRole('button', { name: /^Account: / })
+  await trigger.focus()
+  await page.keyboard.press('Enter')
+  const popover = page.getByRole('dialog', { name: 'Account filter' })
+  await popover.waitFor({ timeout: 5_000 })
+  const choice = popover.getByRole('checkbox', { name: 'All Claude accounts' })
+  for (let step = 0; step < 12 && !(await choice.evaluate((el) => el === document.activeElement)); step++) await page.keyboard.press('Tab')
+  check('the engine choice is reached by Tab', await choice.evaluate((el) => el === document.activeElement))
+  await page.keyboard.press('Space')
+  await page.waitForFunction(() => new URLSearchParams(location.search).getAll('account').length === 3)
+  check('Space on an engine picks all its logins and the address holds them', new URLSearchParams(new URL(page.url()).search).getAll('account').length === 3, where(page))
+  await page.keyboard.press('Escape')
+  await popover.waitFor({ state: 'hidden', timeout: 5_000 })
+  check('Escape closes the list and gives focus back to the button', await trigger.evaluate((el) => el === document.activeElement))
+  await page.waitForTimeout(400)
+  check('the choice sent one request', requests.length === before + 1, requests.slice(before).map((url) => url.search).join(' | '))
+
+  const split = page.getByRole('radiogroup', { name: 'Split tokens over time by' })
+  await split.getByRole('radio', { name: 'Account' }).focus()
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => new URLSearchParams(location.search).get('split') === 'account')
+  await page.getByTestId('series-legend').waitFor({ timeout: 5_000 })
+  await page.waitForTimeout(400)
+  check('the split is chosen by keyboard and sends no request', requests.length === before + 1, `${requests.length - before} requests`)
+  await page.getByTestId('clear-filters').click()
+  await page.waitForFunction(() => !location.search.includes('account='))
+  await page.screenshot({ path: path.join(outDir, 'live-desktop-split-account.png') })
+}
+
 async function desktop() {
   const { context, page, requests } = await openPage({ width: 1440, height: 900 })
   try {
@@ -168,6 +202,7 @@ async function desktop() {
     await filtering(page, requests, sevenDays)
     await persisting(page)
     await commandsKeepTheView(page)
+    await accountsByKeyboard(page, requests)
   } finally {
     await context.close()
   }
@@ -214,8 +249,39 @@ async function splitPane() {
   }
 }
 
-async function phone(width, height, label) {
-  const { context, page } = await openPage({ width, height }, true)
+/** Every control of the page, and of an open filter list, is at least 44px tall on a phone. */
+async function targetsOnPhone(page, label) {
+  const small = await page.evaluate(() => {
+    const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
+    const roots = [...document.querySelectorAll('[data-testid="usage-section"], [role="dialog"]')]
+    const controls = roots.flatMap((root) => [...root.querySelectorAll('button, [role="radio"], a[href], label:has(input[type="checkbox"])')])
+    return [...new Set(controls)].filter(visible).map((el) => ({ el, r: el.getBoundingClientRect() })).filter(({ r }) => r.height < 43.5).map(({ el, r }) => `${el.tagName} "${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 40)}" ${Math.round(r.height)}px`)
+  })
+  check(`${label}: every control is 44px tall`, small.length === 0, small.slice(0, 6).join('; '))
+}
+
+/** A long account name and host wrap; nothing of the page, an opened login or the filter list is wider than the window. */
+async function accountsOnPhone(page, label) {
+  const logins = page.getByTestId('chart-accounts').locator('[data-row^="login:"] > button[aria-expanded]')
+  for (let at = 0; at < (await logins.count()); at++) await logins.nth(at).click()
+  await page.getByRole('button', { name: /^Account: / }).click()
+  await page.getByRole('dialog', { name: 'Account filter' }).waitFor({ timeout: 5_000 })
+  await page.waitForTimeout(600) // the list scales in: measured mid-way, it is 5% small
+  await targetsOnPhone(page, label)
+  await page.getByTestId('chart-accounts').getByRole('button', { name: 'Show as table' }).click()
+  const wide = await page.evaluate(() => {
+    // A table is wider than a phone and scrolls inside its own region; the region itself must fit.
+    const out = [...document.querySelectorAll('[data-testid="usage-section"] *, [role="dialog"] *')].filter((el) => el.closest('[role="region"] table') === null).filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && (r.right > window.innerWidth + 1 || r.left < -1) }).map((el) => el.tagName + (el.getAttribute('data-testid') ? `[${el.getAttribute('data-testid')}]` : ''))
+    const root = document.scrollingElement
+    return { doc: root.scrollWidth - root.clientWidth, wide: [...new Set(out)].slice(0, 6) }
+  })
+  check(`${label}: long account names and hosts overflow nothing, logins open and the filter list too`, wide.doc <= 1 && wide.wide.length === 0, JSON.stringify(wide))
+  await page.screenshot({ path: path.join(outDir, `live-${label}-accounts-open.png`) })
+  await page.keyboard.press('Escape')
+}
+
+async function phone(width, height, label, scenario = 'data') {
+  const { context, page } = await openPage({ width, height }, true, scenario)
   try {
     await page.goto(`${baseUrl}/more`, { waitUntil: 'networkidle' })
     await page.getByRole('link', { name: 'Statistics', exact: true }).click()
@@ -232,6 +298,7 @@ async function phone(width, height, label) {
     })
     check(`${label}: no sideways scroll`, overflow.doc <= 1 && overflow.wide.length === 0 && !overflow.scroller, JSON.stringify(overflow))
     await page.screenshot({ path: path.join(outDir, `live-${label}.png`), fullPage: false })
+    if (!real) await accountsOnPhone(page, label)
     if (!real) await tapping(page, label) // a bare sandbox has nothing recorded to tap
   } finally {
     await context.close()
@@ -242,7 +309,7 @@ try {
   await desktop()
   await splitPane()
   await phone(390, 844, 'phone')
-  await phone(320, 700, 'narrowest')
+  await phone(320, 700, 'narrowest', 'dense')
 } finally {
   await browser.close()
 }
