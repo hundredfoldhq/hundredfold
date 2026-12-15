@@ -250,6 +250,45 @@ describe("editing, pausing and ending (FR-047, FR-048)", () => {
     expect(rows(created.id).map((row) => [row.period, row.outcome])).toEqual([["2027-01-04", "skipped"], ["2027-01-07", null]]);
   });
 
+  it("owes no period of an edited rule that was over before the edit (FR-047)", async () => {
+    const created = await make({ leadMin: 0, rule: { freq: "weekly", interval: 1, days: ["mon"] } });
+    for (const when of ["2027-01-11", "2027-01-18", "2027-01-25"]) {
+      sweep(at(when, "09:00"));
+      for (const row of rows(created.id)) if (!row.closedAt) done(row.todoId);
+    }
+    sweep(at("2027-01-28", "09:00"));
+    await expectStatus(call("PATCH", `/api/calendar/series/${created.id}`, { rule: { freq: "weekly", interval: 1, days: ["tue"] } }), 200);
+    sweep(at("2027-01-28", "09:05"));
+    expect(rows(created.id).map((row) => row.period)).toEqual(["2027-01-04", "2027-01-11", "2027-01-18", "2027-01-25"]);
+    sweep(at("2027-02-02", "09:00"));
+    expect(rows(created.id).at(-1)!.period).toBe("2027-02-02");
+  });
+
+  it("owes a resumed must-do series no period that passed while it was paused (FR-048)", async () => {
+    const created = await make({ leadMin: 0 });
+    await expectStatus(call("PATCH", `/api/calendar/series/${created.id}`, { paused: true }), 200);
+    sweep(at("2027-01-08", "09:00"));
+    await expectStatus(call("PATCH", `/api/calendar/series/${created.id}`, { paused: false }), 200);
+    expect(rows(created.id).map((row) => row.period)).toEqual(["2027-01-04", "2027-01-08"]);
+  });
+
+  it("keeps what a full stack still owes when a save repeats the same rule, as the editor's does", async () => {
+    const created = await make({ leadMin: 0, stackLimit: 2, rule: { freq: "weekly", interval: 1 } });
+    sweep(at("2027-01-19", "09:00"));
+    expect(rows(created.id).map((row) => row.period)).toEqual(["2027-01-04", "2027-01-11"]);
+    await expectStatus(call("PATCH", `/api/calendar/series/${created.id}`, {
+      template: { title: "Renamed" }, rule: { days: ["mon"], interval: 1, freq: "weekly" }, startsOn: MONDAY, kind: "must_do", paused: false, stackLimit: 3,
+    }), 200);
+    expect(rows(created.id).map((row) => row.period)).toEqual(["2027-01-04", "2027-01-11", "2027-01-18"]);
+  });
+
+  it("owes none of the periods a skippable series left unmade once it becomes a must-do", async () => {
+    const created = await make({ kind: "skippable", leadMin: 0 });
+    sweep(at("2027-01-08", "09:00"));
+    await expectStatus(call("PATCH", `/api/calendar/series/${created.id}`, { kind: "must_do" }), 200);
+    expect(rows(created.id).map((row) => row.period)).toEqual(["2027-01-04", "2027-01-08"]);
+  });
+
   it("makes no period that starts after its end date", async () => {
     const created = await make({ leadMin: 0, endsOn: "2027-01-05" });
     sweep(at("2027-01-09", "09:00"));

@@ -68,6 +68,27 @@ export function nextPeriodStart(rule: SeriesRule, startsOn: string, date: string
   return undefined;
 }
 
+/** The longest a period of the rule lasts, in days: how far back a period still running can have started. */
+function longestPeriodDays(rule: SeriesRule): number {
+  return rule.interval * (rule.freq === "daily" ? 1 : rule.freq === "weekly" ? 7 : 31);
+}
+
+/** The start of the period running on `date`, or `date` itself when the first period is still to come. */
+export function runningPeriodStart(rule: SeriesRule, startsOn: string, date: string): string {
+  return periodStarts(rule, startsOn, addDays(date, -longestPeriodDays(rule)), date).at(-1) ?? date;
+}
+
+/** Whether two rules have the same periods: days in any order, and a day left out read from the first date. */
+export function samePeriods(a: { rule: SeriesRule; startsOn: string }, b: { rule: SeriesRule; startsOn: string }): boolean {
+  return periodsKey(a) === periodsKey(b);
+}
+
+function periodsKey({ rule, startsOn }: { rule: SeriesRule; startsOn: string }): string {
+  const days = rule.freq === "weekly" ? [...(rule.days ?? [weekdayOf(startsOn)])].sort() : [];
+  const monthDay = rule.freq === "monthly" ? rule.monthDay ?? Number(startsOn.slice(8)) : null;
+  return JSON.stringify([rule.freq, rule.interval, days, monthDay, startsOn]);
+}
+
 /** Every period start from `from` to `to`, both included, oldest first, none past `endsOn`. */
 export function periodStarts(rule: SeriesRule, startsOn: string, from: string, to: string, endsOn: string | null = null): string[] {
   const last = endsOn !== null && endsOn < to ? endsOn : to;

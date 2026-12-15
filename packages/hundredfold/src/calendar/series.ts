@@ -12,7 +12,7 @@ import { commitChangeSet, changeVersion, type ChangeAuthor, type ChangeSet } fro
 import { newId } from "./placement-store.js";
 import { personSlots, Visibility } from "./privacy/readable.js";
 import { ownerSettings } from "./runs/config.js";
-import { nextPeriodStart, periodStarts, type SeriesRule } from "./series-rule.js";
+import { nextPeriodStart, periodStarts, runningPeriodStart, samePeriods, type SeriesRule } from "./series-rule.js";
 import { ownerTimeZone, type CalendarConfigSource } from "./store.js";
 import { GRID_MIN, MINUTE_MS, addDays, localDate, startOfDay, zonedInstant } from "./time.js";
 import { writeScheduleFields, type DeadlineKind, type ScheduleFields } from "./todo-schedule.js";
@@ -61,6 +61,8 @@ export interface Series {
   startsOn: string;
   /** The last date a period may start (FR-048). */
   endsOn: string | null;
+  /** The earliest period start the series can still owe: what was over before it was made, changed or resumed is not. */
+  owedFrom: string;
   paused: boolean;
   /** A deleted series: it makes nothing more, and its open occurrences stay. */
   endedAt: string | null;
@@ -81,7 +83,7 @@ export const SERIES_ACTOR = "calendar";
 export const SERIES_AUTHOR: ChangeAuthor = { actor: SERIES_ACTOR, source: "api" };
 
 const SELECT = `SELECT id, owner, board, template, rule, fixed_time AS fixedTime, kind, stack_limit AS stackLimit,
-  lead_min AS leadMin, starts_on AS startsOn, ends_on AS endsOn, paused, ended_at AS endedAt, created_by AS createdBy,
+  lead_min AS leadMin, starts_on AS startsOn, ends_on AS endsOn, owed_from AS owedFrom, paused, ended_at AS endedAt, created_by AS createdBy,
   created_at AS createdAt, updated_at AS updatedAt FROM calendar_series`;
 
 type SeriesRow = Omit<Series, "template" | "rule" | "paused"> & { template: string; rule: string; paused: number };
@@ -115,14 +117,14 @@ export function writeSeries(db: DatabaseType, set: ChangeSet, series: Series): n
   const before = readSeries(db, series.id);
   db.prepare(
     `INSERT INTO calendar_series (id, owner, board, template, rule, fixed_time, kind, stack_limit, lead_min, starts_on, ends_on,
-       paused, ended_at, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       owed_from, paused, ended_at, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET board = excluded.board, template = excluded.template, rule = excluded.rule,
        fixed_time = excluded.fixed_time, kind = excluded.kind, stack_limit = excluded.stack_limit,
-       lead_min = excluded.lead_min, starts_on = excluded.starts_on, ends_on = excluded.ends_on,
+       lead_min = excluded.lead_min, starts_on = excluded.starts_on, ends_on = excluded.ends_on, owed_from = excluded.owed_from,
        paused = excluded.paused, ended_at = excluded.ended_at, updated_at = excluded.updated_at`,
   ).run(series.id, series.owner, series.board, JSON.stringify(series.template), JSON.stringify(series.rule), series.fixedTime,
-    series.kind, series.stackLimit, series.leadMin, series.startsOn, series.endsOn, Number(series.paused), series.endedAt,
+    series.kind, series.stackLimit, series.leadMin, series.startsOn, series.endsOn, series.owedFrom, Number(series.paused), series.endedAt,
     series.createdBy, series.createdAt, set.at);
   return set.record("series", series.id, before ? image(before) : null, image({ ...series, updatedAt: set.at }));
 }
@@ -155,14 +157,23 @@ const countOpen = (db: DatabaseType, seriesId: string): number =>
 
 /* ── Periods ────────────────────────────────────────────────────────────────── */
 
-/** The longest a period of the rule lasts, in days: how far back a period still running can have started. */
-function longestPeriodDays(rule: SeriesRule): number {
-  return rule.interval * (rule.freq === "daily" ? 1 : rule.freq === "weekly" ? 7 : 31);
-}
-
 /** The instant a period ends: its next period's first moment, read in the owner's zone, never as 24 hours on. */
 function periodEnd(series: Series, zone: string, date: string): number {
   return startOfDay(nextPeriodStart(series.rule, series.startsOn, date) ?? addDays(date, 1), zone);
+}
+
+/**
+ * The first period a changed series can owe (FR-047, FR-048). New periods or a new kind count from today, so a change
+ * never makes Todos for days already gone; a series that has made nothing yet counts as just made. A resumed series
+ * starts with the period now running: those that passed while it was paused are not made.
+ */
+export function owedFromAfter(db: DatabaseType, before: Series, next: Series, today: string): string {
+  const running = runningPeriodStart(next.rule, next.startsOn, today);
+  if (before.kind !== next.kind || !samePeriods(before, next)) {
+    const made = db.prepare("SELECT 1 FROM calendar_occurrences WHERE series_id = ? LIMIT 1").get(next.id) !== undefined;
+    return made ? today : running;
+  }
+  return before.paused && !next.paused && running > before.owedFrom ? running : before.owedFrom;
 }
 
 interface Owed {
@@ -172,20 +183,18 @@ interface Owed {
 }
 
 /**
- * The periods that have a right to an occurrence and have none, oldest first. A period over before the series was made
- * is not owed. A skippable period that is over is not either: its successor is due, which is when it would be skipped,
+ * The periods that have a right to an occurrence and have none, oldest first. A period before
+ * `owedFrom` is not owed. A skippable period that is over is not either: its successor is due, which is when it would be skipped,
  * so making it only to close it again would fill the board with what nobody will ever see (FR-045).
  */
 function owedPeriods(db: DatabaseType, series: Series, zone: string, now: number): Owed[] {
-  const createdAt = Date.parse(series.createdAt);
   const lead = localDate(now + series.leadMin * MINUTE_MS, zone);
-  const earliest = addDays(localDate(createdAt, zone), -longestPeriodDays(series.rule));
   const known = new Set(db.prepare("SELECT period_start FROM calendar_occurrences WHERE series_id = ?").pluck().all(series.id) as string[]);
   const owed: Owed[] = [];
-  for (const date of periodStarts(series.rule, series.startsOn, earliest > series.startsOn ? earliest : series.startsOn, lead, series.endsOn)) {
+  for (const date of periodStarts(series.rule, series.startsOn, series.owedFrom, lead, series.endsOn)) {
     if (known.has(date)) continue;
     const end = periodEnd(series, zone, date);
-    if (end <= createdAt || (series.kind === "skippable" && end <= now)) continue;
+    if (series.kind === "skippable" && end <= now) continue;
     owed.push({ date, end });
   }
   return owed;
@@ -457,7 +466,7 @@ export function seriesView(db: DatabaseType, series: Series, config: CalendarCon
   const overdue = open.filter((occurrence) => Date.parse(occurrence.dueAt) <= now).length;
   const problem = seriesProblem(db, series);
   const waiting = problem || series.endedAt || series.paused ? 0 : periodsWaiting(db, series, zone, now, open.length);
-  const { createdBy: _by, createdAt: _at, ...fields } = series;
+  const { createdBy: _by, createdAt: _at, owedFrom: _from, ...fields } = series;
   return {
     ...fields,
     openCount: open.length,

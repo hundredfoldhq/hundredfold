@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS calendar_series (
   lead_min   INTEGER NOT NULL DEFAULT 720 CHECK (lead_min >= 0),
   starts_on  TEXT NOT NULL,
   ends_on    TEXT,
+  owed_from  TEXT NOT NULL,
   paused     INTEGER NOT NULL DEFAULT 0 CHECK (paused IN (0, 1)),
   ended_at   TEXT,
   created_by TEXT NOT NULL,
@@ -63,12 +64,12 @@ const parse = (text: string): unknown => {
 
 /** Boot verification of the rows the DDL's CHECK constraints cannot express. */
 export function seriesRowsAreSound(db: DatabaseType): boolean {
-  const rows = db.prepare("SELECT rule, template, starts_on AS startsOn, ends_on AS endsOn, fixed_time AS fixedTime FROM calendar_series").all() as
-    Array<{ rule: string; template: string; startsOn: string; endsOn: string | null; fixedTime: string | null }>;
+  const rows = db.prepare("SELECT rule, template, starts_on AS startsOn, ends_on AS endsOn, owed_from AS owedFrom, fixed_time AS fixedTime FROM calendar_series").all() as
+    Array<{ rule: string; template: string; startsOn: string; endsOn: string | null; owedFrom: string; fixedTime: string | null }>;
   return rows.every((row) => {
     const template = parse(row.template);
     return isSeriesRule(parse(row.rule)) && typeof template === "object" && template !== null && !Array.isArray(template)
-      && isDate(row.startsOn) && (row.endsOn === null || isDate(row.endsOn))
+      && isDate(row.startsOn) && (row.endsOn === null || isDate(row.endsOn)) && isDate(row.owedFrom)
       && (row.fixedTime === null || /^([01]\d|2[0-3]):[0-5]\d$/.test(row.fixedTime));
   });
 }

@@ -6,9 +6,9 @@ import { getWorkItem } from "../work-items/store.js";
 import type { CalendarCaller } from "./caller.js";
 import { onlyFields, readDay, readInteger, readReason, readText, type Body } from "./input.js";
 import { ownerSettings } from "./runs/config.js";
-import { isSeriesRule, type SeriesRule } from "./series-rule.js";
+import { isSeriesRule, runningPeriodStart, type SeriesRule } from "./series-rule.js";
 import {
-  DEFAULT_LEAD_MIN, endSeries, listSeries, MAX_LEAD_MIN, MAX_STACK_LIMIT, MAX_START_AGE_DAYS, newSeriesId, occurrenceOfTodo,
+  DEFAULT_LEAD_MIN, endSeries, listSeries, MAX_LEAD_MIN, MAX_STACK_LIMIT, MAX_START_AGE_DAYS, newSeriesId, occurrenceOfTodo, owedFromAfter,
   readSeries, seriesView, skipByHand, sweepOneSeries, writeSeries, type Series, type SeriesKind, type SeriesTemplate,
 } from "./series.js";
 import {
@@ -195,9 +195,10 @@ async function createSeries(r: CalendarRequest): Promise<void> {
   const blank: Series = {
     id: newSeriesId(), owner, board: "", template: { title: "" }, rule: { freq: "daily", interval: 1 }, fixedTime: null,
     kind: "must_do", stackLimit: ownerSettings(owner).stackLimit, leadMin: DEFAULT_LEAD_MIN, startsOn: localDate(now, zone),
-    endsOn: null, paused: false, endedAt: null, createdBy: authorOf(write.caller, owner).actor, createdAt: created, updatedAt: created,
+    endsOn: null, owedFrom: localDate(now, zone), paused: false, endedAt: null, createdBy: authorOf(write.caller, owner).actor, createdAt: created, updatedAt: created,
   };
-  const series = applyBody(write, blank, now);
+  const filled = applyBody(write, blank, now);
+  const series = { ...filled, owedFrom: runningPeriodStart(filled.rule, filled.startsOn, localDate(now, zone)) };
   const version = commitChangeSet(write.db, owner, author(write, owner), (set) => writeSeries(write.db, set, series));
   sweepOneSeries({ db: write.db, config, now }, series.id);
   json(r.res, { series: seriesView(write.db, readSeries(write.db, series.id)!, config, now), version }, 201);
@@ -210,7 +211,9 @@ async function patchSeries(r: CalendarRequest): Promise<void> {
   onlyFields(write.body, [...SERIES_FIELDS, "reason"]);
   if (write.body.owner !== undefined && write.body.owner !== series.owner) throw invalid("A repeating Todo stays on its calendar: leave owner out");
   const now = Date.now();
-  const next = applyBody(write, series, now);
+  const changed = applyBody(write, series, now);
+  const today = localDate(now, ownerTimeZone(write.db, series.owner, r.deps.getConfig()));
+  const next = { ...changed, owedFrom: owedFromAfter(write.db, series, changed, today) };
   const version = commitChangeSet(write.db, series.owner, author(write, series.owner), (set) => writeSeries(write.db, set, next));
   sweepOneSeries({ db: write.db, config: r.deps.getConfig(), now }, series.id);
   json(r.res, { series: seriesView(write.db, readSeries(write.db, series.id)!, r.deps.getConfig(), now), version });
