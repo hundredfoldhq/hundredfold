@@ -1,6 +1,7 @@
 import "@/test/preload-menus"
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { runCommand } from '@/lib/commands'
 import { SPLIT_LAYOUT_STORAGE_KEY } from '../layout/split-layout-storage'
 import { apiMocks, chatTabsMock, gateway, renderRoute, sessionIds } from './multi-pane-page-harness'
 import { chatPanes, seedLayout, setViewport, storedGroups } from './todos-tab-page-support'
@@ -79,7 +80,7 @@ describe('the Todos tab on a phone', () => {
     await waitFor(() => expect(tabIds()).toEqual(['todos:', 'b', 'a']))
     expect(stripTab('b').querySelector('[data-mobile-session-tab-pinned]')).not.toBeNull()
 
-    fireEvent.click(within(document.querySelector<HTMLElement>('[data-mobile-session-tabs]')!).getByRole('button', { name: 'Close all tabs' }))
+    act(() => { expect(runCommand('close-all-tabs')).toBe(true) })
 
     await waitFor(() => expect(storedGroups().flatMap((group) => group.tabs).sort()).toEqual(['b', 'todos:']))
     expect(JSON.parse(localStorage.getItem(SPLIT_LAYOUT_STORAGE_KEY)!).pinned).toEqual(['todos:', 'b'])

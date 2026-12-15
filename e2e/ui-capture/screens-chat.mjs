@@ -114,8 +114,7 @@ export const CHAT_SCREENS = [
   },
   {
     // Two tabs in one pane: the chat and the Todo its last message names. A plain click on the
-    // mention opens it beside the chat in the same group, which is what draws the strip — the tab
-    // bar the close-all rides in.
+    // mention opens it beside the chat in the same group, which is what draws the strip.
     name: 'chat-pane-tabs',
     viewports: ['desktop'],
     title: 'Chat, a Todo tab beside it',
@@ -158,9 +157,12 @@ export const CHAT_SCREENS = [
     url: () => '/',
     ready: 'Delegation flow',
     prepare: async (page) => {
+      // Open the Todo the chat's last message names beside it: a second preview from the phone's list
+      // would take the chat's place, leaving no strip to photograph.
       await openFromList(page, 'Chat layout QA')
-      await page.getByRole('button', { name: /back|chats/i }).first().click()
-      await openFromList(page, 'Delegation flow')
+      await page.getByText('SAN-1', { exact: true }).first().click()
+      await page.locator('[data-mobile-session-tabs]').waitFor({ timeout: 10_000 })
+      await page.waitForTimeout(600)
     },
   },
   {

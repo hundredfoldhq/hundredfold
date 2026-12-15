@@ -16,8 +16,6 @@ type ChatGridProps = ComponentProps<typeof ChatGrid>
 export interface SplitGridBinding {
   split: SplitLayoutControls
   sessionForKey: (key: string) => string | null
-  /** Closes every open tab; the pane bars carry it. Absent when there is nothing to close. */
-  onCloseAll?: () => void
   /** The route's chat closed with only standalone tabs left: the page leaves the route, which names no chat now. */
   onLeaveRoute?: () => void
   /** The last tab of the last pane closed: the page shows the empty workspace (use-empty-workspace.ts). */
@@ -150,7 +148,7 @@ export function SplitChatGrid(props: ChatGridProps) {
   const binding = useContext(SplitGridContext)
   if (!binding) throw new Error('SplitChatGrid needs a SplitGridContext provider (routes/chat/page.tsx)')
   return (
-    <PaneTabsProvider split={binding.split} onSelect={props.onFocus} onCloseAll={binding.onCloseAll} onLeaveRoute={binding.onLeaveRoute} onEmptied={binding.onEmptied}>
+    <PaneTabsProvider split={binding.split} onSelect={props.onFocus} onLeaveRoute={binding.onLeaveRoute} onEmptied={binding.onEmptied}>
       <SplitLayoutGrid {...props} {...binding} />
     </PaneTabsProvider>
   )
