@@ -17,6 +17,7 @@ import { mergeToolDetail, type ToolDetail } from '../shared/tool-detail.js';
 import { deleteOrphanedToolDetails } from './tool-details.js';
 import { initDb } from '../shared/db.js';
 import { recordEngineSpend } from './engine-spend.js';
+import { recordCostMark } from './cost-marks.js';
 import { stripControlChars } from '../shared/sanitize.js';
 import { AUTO_COMPACT_BUDGET_HOLD_KEY } from '../shared/auto-compact-config.js';
 import { DROP_RELAY_FTS, getMeta, setMeta, runImmediateMigrationWithRetry, canonicalCallbackIdentityText, canonicalSessionDeliveryIdentity, sessionDeliveryFromRow, validateSessionDeliveryIdentity, type SessionDeliveryRow } from './migrate.js';
@@ -2166,16 +2167,23 @@ export function getInterruptedSessions(): Session[] {
   return rows.map(rowToSession);
 }
 
-/** One turn's cost and turn delta, as an EngineResult reports them, and the model it ran on. */
-export type TurnAccounting = Pick<EngineResult, "cost" | "numTurns" | "unpricedTurns"> & { model?: string };
+/** One turn's cost and turn delta, as an EngineResult reports them, and what it ran on. `engine` is the session's unless given. */
+export type TurnAccounting = Pick<EngineResult, "cost" | "numTurns" | "unpricedTurns" | "costMark"> & { model?: string; engine?: string };
+
+/** What to record of a result, and the model it ran on. */
+export function accountingOf(result: EngineResult, model: string | undefined): TurnAccounting {
+  const { cost, numTurns, unpricedTurns, costMark } = result;
+  return { cost, numTurns, unpricedTurns, ...(costMark ? { costMark } : {}), ...(model ? { model } : {}) };
+}
 
 /**
  * Record one completed turn's cost and turn count against a session.
  *
  * A turn's receipt records it in exactly one place: settleTurn, in
  * sessions/turn/completion.ts. Beside that, only work that writes no receipt of
- * its own records here: a compaction run ahead of a turn (auto-compact.ts), and
- * what a turn spent before a usage limit cut it off (runner.ts).
+ * its own records here: a compaction run ahead of a turn (auto-compact.ts),
+ * what a turn spent before a usage limit cut it off (runner.ts), and what a
+ * Claude session spent with no turn running (claude-between-turns.ts).
  * It exists because two session runners once kept their own copies of the
  * completion sequence and drifted — the web runner had three completion sites
  * and none accumulated, so every web-sourced session recorded
@@ -2184,7 +2192,7 @@ export type TurnAccounting = Pick<EngineResult, "cost" | "numTurns" | "unpricedT
  * settleTurn; a receipt recorded anywhere else is the second copy that opened the hole.
  *
  * `result.cost` MUST be a per-turn delta, not a session-to-date total — see the
- * note on transcriptRequests in claude-interactive.ts.
+ * note on turnSpend in claude-turn-cost.ts.
  *
  * A turn without a cost adds nothing to total_cost, so it is counted in
  * unpriced_turns: unknown has to stay distinguishable from free.
@@ -2200,7 +2208,8 @@ export function recordTurnAccounting(
   // the windowed meters read can never disagree about a turn.
   db.transaction(() => {
     accumulateSessionCost(sessionId, result.cost ?? 0, turns, unpricedTurns);
-    recordEngineSpend(db, sessionId, result.cost ?? 0, Date.now(), result.model);
+    recordEngineSpend(db, sessionId, result.cost ?? 0, Date.now(), result);
+    recordCostMark(db, sessionId, result.costMark, turns);
   })();
 }
 
@@ -2401,6 +2410,7 @@ export function deleteSession(id: string): boolean {
     db.prepare('DELETE FROM tool_details WHERE session_id = ?').run(id);
     db.prepare('DELETE FROM queue_items WHERE session_id = ?').run(id);
     db.prepare('DELETE FROM login_stops WHERE session_id = ?').run(id);
+    db.prepare('DELETE FROM session_cost_marks WHERE session_id = ?').run(id);
     db.prepare('DELETE FROM meta WHERE key = ?').run(stoppedMarkerKey(id));
     db.prepare('DELETE FROM session_detachments WHERE parent_session_id = ? OR child_session_id = ?').run(id, id);
     db.prepare('DELETE FROM chat_pins WHERE pin_key = ?').run(id);
@@ -2426,6 +2436,7 @@ export function deleteSessions(ids: string[]): number {
     db.prepare(`DELETE FROM tool_details WHERE session_id IN (${placeholders})`).run(...deletable);
     db.prepare(`DELETE FROM queue_items WHERE session_id IN (${placeholders})`).run(...deletable);
     db.prepare(`DELETE FROM login_stops WHERE session_id IN (${placeholders})`).run(...deletable);
+    db.prepare(`DELETE FROM session_cost_marks WHERE session_id IN (${placeholders})`).run(...deletable);
     db.prepare(`DELETE FROM meta WHERE key IN (${placeholders})`).run(...deletable.map(stoppedMarkerKey));
     // Two statements, one list each: a single OR over both columns would bind the ids twice
     // and hit SQLite's variable limit at half the batch size.

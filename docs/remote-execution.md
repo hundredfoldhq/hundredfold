@@ -881,12 +881,14 @@ and keep the copies from step 4 for diagnosis.
 ## Known limits
 
 - **A remote turn's cost waits on the host.** Claude Code writes its transcripts,
-  its sub-agents' included, on the remote host. When a turn ends the gateway runs
+  its sub-agents' included, on the remote host. When a turn ends, and when the
+  session goes quiet after working between turns, the gateway runs
   a short Node script there over SSH that prints the usage of the turn's requests,
   and prices it as it does a local turn's. That takes at most 10 seconds, retries
   included. If the host cannot be reached, the read is cut short, or the two
-  clocks are more than ten minutes apart, the turn's cost is recorded as unknown
-  (`unpricedTurns` in the cost report), never as part of the real figure.
+  clocks are more than ten minutes apart, the cost is recorded as unknown (`unpricedTurns` in the cost
+  report), never as part of the real figure. So is what a session spent between
+  turns and had not yet counted when the gateway stopped.
 - **A lost `Stop` hook cannot be recovered from the transcript**: that recovery
   reads only the gateway's own disk, so a genuinely stalled remote turn fails
   rather than recovering its text.

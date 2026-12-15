@@ -1,31 +1,40 @@
 import { costOfUsage, type ModelUsage } from "../shared/model-pricing.js";
+import type { CostMark } from "../shared/cost-mark.js";
 import type { EngineResult } from "../shared/types.js";
 import type { TurnTranscripts, TurnTranscriptsRead } from "./claude-turn-transcripts.js";
 
-/** One model request a transcript records: the model that answered it, and its tokens. */
+/** One model request, put together from every entry that records it. */
 interface TranscriptRequest {
+  /** When its first entry was written. */
+  at: number;
+  /** The session's own, rather than one of its sub-agents'. */
+  own: boolean;
   model?: string;
-  usage: ModelUsage;
+  /** Absent when it was made and what it used is not recorded. */
+  usage?: ModelUsage;
+  /** The API's own id for it. */
+  requestId?: string;
 }
 
-/** Which transcript entries are one turn's, by the gateway's clock. */
-export interface TurnWindow {
-  /** When the turn started. */
-  from: number;
-  /** Where its sub-agents' entries start: at the end of the last costed turn when that is earlier, because a
-   *  background sub-agent works on between turns. */
-  subagentsFrom: number;
-  /** Where its sub-agents' entries end. Later ones are the next turn's. */
-  until: number;
+/** What to count. */
+export interface SpendWindow {
+  /** When the turn started, by the gateway's clock. */
+  turnFrom: number;
+  /** What is counted already. Without one, counting starts at `turnFrom`. */
+  mark?: CostMark;
 }
 
-/** What a set of requests came to. `unpricedTurns` counts those whose model has no known price, in the unit of
- *  `turns`; `cost` is what the others came to, and absent when there were none. */
-interface Spend {
+/** What a set of requests came to. `unpricedTurns` counts those whose cost is not known, in the unit of `turns`;
+ *  `cost` is what the others came to, and absent when there were none. */
+export interface Spend {
   cost?: number;
   turns: number;
   unpricedTurns: number;
 }
+
+/** How long a counted request stays listed in the mark: longer than an entry takes to reach the disk, or a request
+ *  to finish once its first entry is written. */
+const MARK_OVERLAP_MS = 5 * 60_000;
 
 /** When a transcript line was written. */
 export function transcriptLineTimestampMs(msg: any): number | undefined {
@@ -48,132 +57,198 @@ function requestUsage(usage: any): ModelUsage {
   };
 }
 
-/** One transcript line that records a model request. */
-interface RequestEntry {
-  id?: string;
-  at?: number;
-  request: TranscriptRequest;
+/** A transcript's entries that can be placed in time, in file order. One that cannot belongs to no turn. */
+function datedEntries(content: string, mentions: string): Array<{ msg: any; at: number }> {
+  return content.split("\n").flatMap((line) => {
+    if (!line.includes(mentions)) return [];
+    let msg: any;
+    try { msg = JSON.parse(line); } catch { return []; }
+    const at = transcriptLineTimestampMs(msg);
+    return at === undefined ? [] : [{ msg, at }];
+  });
 }
 
-/** The request a transcript line records, or undefined when it records none. */
-function requestEntry(line: string): RequestEntry | undefined {
-  let msg: any;
-  try { msg = JSON.parse(line); } catch { return undefined; }
-  if (msg?.type !== "assistant" || !msg.message?.usage) return undefined;
-  const { id, model, usage } = msg.message;
-  return {
-    ...(typeof id === "string" ? { id } : {}),
-    at: transcriptLineTimestampMs(msg),
-    request: { ...(typeof model === "string" && model ? { model } : {}), usage: requestUsage(usage) },
-  };
-}
+const outputOf = ({ usage }: TranscriptRequest) => usage?.outputTokens ?? 0;
 
-/** Whether this is the first entry of its request. A later one can only add the output tokens the first had yet to
- *  report. Entries without an id are always counted (can't dedupe what we can't key). */
-function isFirstEntry({ id, request }: RequestEntry, seen: Map<string, TranscriptRequest>): boolean {
-  if (id === undefined) return true;
-  const met = seen.get(id);
-  if (!met) {
-    seen.set(id, request);
-    return true;
-  }
-  if ((request.usage.outputTokens ?? 0) > (met.usage.outputTokens ?? 0)) met.usage = request.usage;
-  return false;
-}
+const modelName = (model: unknown) => (typeof model === "string" && model ? { model } : {});
 
 /**
- * The model requests a Claude transcript records, each with its own model and usage.
- *
- * `afterMs` scopes them to ONE turn. A Claude transcript is cumulative — it
- * holds every turn of the session — so an unscoped read returns the session to
- * date. Callers that ADD the result to a running total (accumulateSessionCost)
- * must pass the turn's start time, or an N-turn session is counted
- * quadratically. Codex reports a per-run delta already; this is what makes the
- * two engines agree. An untimestamped line can't be placed in a turn, so a
- * scoped read skips it rather than attribute another turn's tokens to this one.
- *
- * `seen` holds the requests already met by id, in this transcript or another.
- * One request is several entries (one per content block), all with the same id
- * and usage, and a forked sub-agent's transcript opens with a copy of the entry
- * that launched it, whose usage can be an early one with few output tokens: the
- * fullest counts. A request is where its first entry is, so one that began
- * before the turn is not the turn's, whatever it went on to write. Entries from
- * `beforeMs` on are left unseen, for the turn they belong to.
+ * Add the requests a transcript records. One request is several entries (one per content block), all with the same
+ * id, and a forked sub-agent's transcript opens with a copy of the entry that launched it. An early entry can have
+ * few of the output tokens: the fullest counts. The request is where its first entry is.
  */
-export function transcriptRequests(
-  content: string,
-  afterMs = Number.NEGATIVE_INFINITY,
-  beforeMs = Number.POSITIVE_INFINITY,
-  seen: Map<string, TranscriptRequest> = new Map(),
-): TranscriptRequest[] {
-  // Not a number compares false with any bound, so a scoped read takes no untimestamped entry.
-  const undated = Number.isFinite(afterMs) ? Number.NaN : afterMs;
-  return content.split("\n")
-    .map(requestEntry)
-    .filter((entry) => entry !== undefined)
-    .filter((entry) => {
-      const at = entry.at ?? undated;
-      return at < beforeMs && isFirstEntry(entry, seen) && at >= afterMs;
-    })
-    .map((entry) => entry.request);
+function addTranscript(requests: Map<string, TranscriptRequest>, content: string, own: boolean): void {
+  for (const { msg, at } of datedEntries(content, '"usage"')) {
+    if (msg.type !== "assistant" || !msg.message?.usage) continue;
+    const { id, model } = msg.message;
+    const key = typeof id === "string" ? id : `at:${at}`;
+    const request: TranscriptRequest = { at, own, ...modelName(model), usage: requestUsage(msg.message.usage), requestId: msg.requestId };
+    const met = requests.get(key);
+    if (!met) requests.set(key, request);
+    else {
+      met.at = Math.min(met.at, at);
+      if (outputOf(request) > outputOf(met)) met.usage = request.usage;
+    }
+  }
+}
+
+/** A request Claude Code logs apart from the conversation, as it does the one that summarises it for a compaction. */
+interface LoggedCall extends TranscriptRequest {
+  key: string;
+  compacts: boolean;
+}
+
+/** The logged requests. Each is a chain of entries: what was sent, its prompt, and what came back with the usage. */
+function loggedCalls(content: string): LoggedCall[] {
+  const calls: LoggedCall[] = [];
+  const chains = new Map<string, LoggedCall>();
+  for (const { msg, at } of datedEntries(content, "uuid")) {
+    const { sent, came, source } = msg.attachment ?? {};
+    let call = chains.get(msg.parentUuid);
+    if (sent) {
+      call = { key: `call:${msg.uuid}`, at, own: true, compacts: source === "compact", ...modelName(sent.model) };
+      calls.push(call);
+    }
+    if (!call) continue;
+    chains.set(msg.uuid, call);
+    if (came?.requestId) call.requestId = came.requestId;
+    if (came?.usage) call.usage = requestUsage(came.usage);
+  }
+  return calls;
+}
+
+/** Add the requests logged apart, leaving out any the transcripts hold too. A compaction that has none logged, as
+ *  older versions of Claude Code leave it, is a request whose usage is not known. */
+function addLoggedCalls(requests: Map<string, TranscriptRequest>, read: TurnTranscripts): void {
+  const calls = loggedCalls(read.calls);
+  const inTranscripts = new Set([...requests.values()].map(({ requestId }) => requestId));
+  for (const call of calls) {
+    if (!call.requestId || !inTranscripts.has(call.requestId)) requests.set(call.key, call);
+  }
+  let previous = Number.NEGATIVE_INFINITY;
+  for (const { msg, at } of datedEntries(read.main, '"compact_boundary"')) {
+    if (msg.type !== "system" || msg.subtype !== "compact_boundary") continue;
+    if (!calls.some((call) => call.compacts && call.at > previous && call.at <= at)) requests.set(`compaction:${at}`, { at, own: true });
+    previous = at;
+  }
+}
+
+/** Whether the request that summarised a conversation is logged with its usage, at or after `afterMs`. */
+export function holdsCompactionCall(calls: string, afterMs: number): boolean {
+  return loggedCalls(calls).some((call) => call.compacts && call.at >= afterMs && call.usage);
+}
+
+/** Every model request the transcripts record. */
+function requestsOf(read: TurnTranscripts): Map<string, TranscriptRequest> {
+  const requests = new Map<string, TranscriptRequest>();
+  addTranscript(requests, read.main, true);
+  addTranscript(requests, read.subagents, false);
+  addLoggedCalls(requests, read);
+  return requests;
 }
 
 /** One request's cost. Claude Code writes its own notices (an API error, an interruption) as assistant entries
  *  from the model "<synthetic>" with no tokens: those reached no model and cost nothing. */
-function requestCost(request: TranscriptRequest, model: string | undefined): number | undefined {
-  if (!Object.values(request.usage).some((tokens) => tokens > 0)) return 0;
-  return costOfUsage(request.model ?? model, request.usage);
+function requestCost({ model, usage }: TranscriptRequest, fallbackModel: string | undefined): number | undefined {
+  if (!usage) return undefined;
+  if (!Object.values(usage).some((tokens) => tokens > 0)) return 0;
+  return costOfUsage(model ?? fallbackModel, usage);
 }
 
-/** Each request is priced as the model its entry names, because `model` is often an alias ("opus") that moves
- *  to a newer model at a different price. */
-function priceRequests(requests: TranscriptRequest[], model: string | undefined): Spend {
-  const costs = requests.map((request) => requestCost(request, model));
-  const priced = costs.filter((cost) => cost !== undefined);
+/** What is new of a request counted with `before` output tokens, while it was still being answered: the rest of its answer, or nothing. */
+function costOfTheRest(request: TranscriptRequest, model: string | undefined, before: number): number | undefined {
+  if (outputOf(request) <= before) return undefined;
+  const whole = requestCost(request, model);
+  const counted = requestCost({ ...request, usage: { ...request.usage, outputTokens: before } }, model);
+  return whole === undefined || counted === undefined ? undefined : whole - counted;
+}
+
+/** What requests came to, less what each was counted with before. Each is priced as the model its entry names,
+ *  because `model` is often an alias ("opus") that moves to a newer model at a different price. */
+function priceRequests(requests: Array<[string, TranscriptRequest]>, model: string | undefined, counted: CostMark["counted"] = {}): Spend {
+  const spend: Spend = { turns: 0, unpricedTurns: 0 };
+  for (const [key, request] of requests) {
+    const before = counted[key];
+    const cost = before === undefined ? requestCost(request, model) : costOfTheRest(request, model, before);
+    if (cost !== undefined) spend.cost = (spend.cost ?? 0) + cost;
+    if (before !== undefined) continue;
+    spend.turns += 1;
+    if (cost === undefined) spend.unpricedTurns += 1;
+  }
+  return spend;
+}
+
+/** A request counted as unknown stays so, whatever is recorded of it later. */
+const COUNTED_AS_UNKNOWN = Number.MAX_SAFE_INTEGER;
+
+/** The mark once everything in `requests` from `from` on is counted. */
+function nextMark(requests: Map<string, TranscriptRequest>, from: number): CostMark {
+  const latest = [...requests.values()].reduce((max, { at }) => Math.max(max, at), from);
+  const settled = Math.max(from, latest - MARK_OVERLAP_MS);
+  const recent = [...requests].filter(([, { at }]) => at >= settled);
+  return { from: settled, counted: Object.fromEntries(recent.map(([key, { usage }]) => [key, usage ? usage.outputTokens ?? 0 : COUNTED_AS_UNKNOWN])) };
+}
+
+/**
+ * What the transcripts hold that is not counted yet (`all`), and the mark that says it now is.
+ *
+ * A transcript is cumulative: it holds every turn of the session, and the result is ADDED to a running total
+ * (accumulateSessionCost), so a request must never be in two results. `own` is the part of the session's own
+ * requests made since the turn started, counted before or not: it says whether the turn reached a model.
+ */
+export function turnSpend(read: TurnTranscripts, model: string | undefined, { turnFrom, mark }: SpendWindow): { own: Spend; all: Spend; mark: CostMark } {
+  const turnStart = turnFrom + read.clockOffsetMs;
+  const from = mark?.from ?? turnStart;
+  const requests = requestsOf(read);
+  const entries = [...requests];
   return {
-    ...(priced.length > 0 ? { cost: priced.reduce((sum, cost) => sum + cost, 0) } : {}),
-    turns: costs.length,
-    unpricedTurns: costs.length - priced.length,
+    own: priceRequests(entries.filter(([, { own, at }]) => own && at >= turnStart), model),
+    all: priceRequests(entries.filter(([, { at }]) => at >= from), model, mark?.counted),
+    mark: nextMark(requests, from),
   };
 }
 
-/** What ONE turn spent: in its session's own transcript, and in that and its sub-agents' together. */
-export function turnSpend(read: TurnTranscripts, model: string | undefined, window: TurnWindow): { own: Spend; all: Spend } {
-  const offset = read.clockOffsetMs;
-  const seen = new Map<string, TranscriptRequest>();
-  const own = transcriptRequests(read.main, window.from + offset, undefined, seen);
-  const subagents = transcriptRequests(read.subagents, window.subagentsFrom + offset, window.until + offset, seen);
-  return { own: priceRequests(own, model), all: priceRequests([...own, ...subagents], model) };
-}
+/** Nothing up to now is to be counted later: it is part of a cost recorded as unknown. */
+const allSettled = (clockOffsetMs = 0): CostMark => ({ from: Date.now() + clockOffsetMs, counted: {} });
 
-/** Record that what the turn spent is not known. It still answers for its sub-agents' window: their spend is part of what is not known. */
-function applyUnknownCost(result: EngineResult): boolean {
+/** Record that what the turn spent is not known, what was spent between turns before it included. */
+function applyUnknownCost(result: EngineResult, mark: CostMark): void {
   delete result.cost;
   result.unpricedTurns = result.numTurns || 1;
-  return true;
+  result.costMark = mark;
 }
 
-/** Put a turn's cost on its result, however the turn ended: one stopped part-way has spent its tokens too. Returns
- *  whether the turn now answers for its sub-agents' window.
+/** Put a turn's cost on its result, however the turn ended: one stopped part-way has spent its tokens too. With it
+ *  goes what the session spent between turns before it, and the mark that says both are counted.
  *
  *  A read that failed makes the cost unknown, never what little was read. So does a transcript with none of the
- *  requests behind the turn's answer (`hasAnswer`): its sub-agents' alone are not the turn's cost. */
-export function applyTurnCost(result: EngineResult, read: TurnTranscriptsRead, model: string | undefined, window: TurnWindow, hasAnswer = false): boolean {
-  if (read === "missing") return false;
-  if (read === "unreadable") return applyUnknownCost(result);
+ *  requests behind the turn's answer (`hasAnswer`): the others alone are not the turn's cost. */
+export function applyTurnCost(result: EngineResult, read: TurnTranscriptsRead, model: string | undefined, window: SpendWindow, hasAnswer = false): void {
+  if (read === "missing") return;
+  if (read === "unreadable") return applyUnknownCost(result, allSettled());
   const spend = turnSpend(read, model, window);
-  if (hasAnswer && spend.own.turns === 0) return applyUnknownCost(result);
-  return applySpend(result, spend);
+  if (hasAnswer && spend.own.turns === 0) return applyUnknownCost(result, allSettled(read.clockOffsetMs));
+  applySpend(result, spend);
 }
 
 /** A failed turn that reached no model keeps the turn count it settled with, because no cost and no turns is how
- *  `isDeadSessionError` knows a stale resume id; what sub-agents spent before it is left for the next turn. */
-function applySpend(result: EngineResult, { own, all }: { own: Spend; all: Spend }): boolean {
+ *  `isDeadSessionError` knows a stale resume id; what the session spent before it is left uncounted. */
+function applySpend(result: EngineResult, { own, all, mark }: { own: Spend; all: Spend; mark: CostMark }): void {
   const reachedNoModel = !!result.error && !own.cost && own.unpricedTurns === 0;
   const spend = reachedNoModel ? own : all;
-  if (spend.turns === 0) return false;
+  if (spend.turns === 0 && !spend.cost) return;
   result.cost = spend.cost;
   result.unpricedTurns = spend.unpricedTurns;
-  if (!reachedNoModel) result.numTurns = spend.turns;
-  return !reachedNoModel;
+  if (reachedNoModel) return;
+  result.numTurns = spend.turns;
+  result.costMark = mark;
+}
+
+/** What a session spent with no turn to count it, or undefined when that is nothing. */
+export function betweenTurnsCost(read: TurnTranscriptsRead, model: string | undefined, window: SpendWindow): Pick<EngineResult, "cost" | "numTurns" | "unpricedTurns" | "costMark"> | undefined {
+  if (read === "missing") return undefined;
+  if (read === "unreadable") return { numTurns: 1, unpricedTurns: 1, costMark: allSettled() };
+  const { all, mark } = turnSpend(read, model, window);
+  if (all.turns === 0 && !all.cost) return undefined;
+  return { cost: all.cost, numTurns: all.turns, unpricedTurns: all.unpricedTurns, costMark: mark };
 }

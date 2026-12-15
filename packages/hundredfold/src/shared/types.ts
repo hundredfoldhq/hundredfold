@@ -391,6 +391,8 @@ export interface EngineResult {
   numTurns?: number;
   /** How many of `numTurns` have no known cost. Absent: all of them when `cost` is absent, else none. */
   unpricedTurns?: number;
+  /** What counting this cost leaves counted of the conversation. Recorded with the cost, so a later turn starts from it. */
+  costMark?: import("./cost-mark.js").CostMark;
   /** The engine states the conversation is intact whatever `error` says, so a failure is never read as a stale resume id (`isDeadSessionError`). */
   conversationIntact?: boolean;
   /** Most recent turn's INPUT context size (input + cache-read + cache-creation

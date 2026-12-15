@@ -25,6 +25,7 @@ import {
   getSession,
   listChildSessions,
   nextEngineSessionFields,
+  accountingOf,
   recordTurnAccounting,
   updateSessionForAttempt,
   type UpdateSessionFields,
@@ -177,7 +178,7 @@ function recordCompaction(run: TurnRun, compactPlan: TurnPlan, attempt: EngineAt
   const { result } = attempt;
   const meter = compactedMeter(result);
   const sessionId = run.input.session.id;
-  recordTurnAccounting(sessionId, { cost: result.cost, numTurns: result.numTurns, unpricedTurns: result.unpricedTurns, ...(compactPlan.model ? { model: compactPlan.model } : {}) });
+  recordTurnAccounting(sessionId, accountingOf(result, compactPlan.model));
   const nativeId = result.sessionId?.trim() || compactPlan.resumeNativeId;
   updateSessionForAttempt(sessionId, run.input.attemptToken, (current): UpdateSessionFields => ({
     ...(nativeId

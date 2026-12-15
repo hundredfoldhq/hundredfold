@@ -1,6 +1,7 @@
 import { logger } from "../../shared/logger.js";
 import { markTranscriptSyncedThrough } from "../../gateway/external-turns.js";
 import {
+  accountingOf,
   clearEngineSessionRefs,
   deletePartialMessages,
   getEngineSessionRef,
@@ -253,7 +254,7 @@ function answeredReceipt(
     ...interruptionOf(result, quietPreempted),
     cost: result.cost,
     durationMs: result.durationMs,
-    accounting: { cost: result.cost, numTurns: result.numTurns, unpricedTurns: result.unpricedTurns, ...(model ? { model } : {}) },
+    accounting: accountingOf(result, model),
     ...filed,
     ...confirmedCompaction(run, result, quietPreempted),
     fields: servedFields(run.input, buildTerminalFields(run, meteredContextTokens(run, result), verdict, { stillLost: !resumesAfter(run, filed), result }), !result.error && !quietPreempted),

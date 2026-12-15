@@ -88,6 +88,7 @@ import { startScheduledMessageTicker } from "../sessions/scheduled-message-ticke
 import { startTodoDoneArchive, todoArchiveEnv } from "./todo-done-archive.js";
 import { armHundredfoldAttachGate } from "../mcp/attachment.js";
 import { createUnclaimedStopSync } from "./external-turns.js";
+import { claudeSpendLedger } from "./claude-spend-ledger.js";
 import { pickEncoding, isCompressibleExt, compressBuffer, compressStream, type Encoding } from "./compress.js";
 import { MIME_TYPES } from "./static-mime.js";
 import { attachPtyWebSocket } from "./pty-ws.js";
@@ -652,6 +653,7 @@ export async function startGateway(
     thinkingSummaries: () => currentConfig.engines.claude.thinkingSummaries !== false,
     // Read live too: whether Claude Code's own subagent tools are offered.
     disableSubagents: () => currentConfig.engines.claude.disableSubagents !== false,
+    ledger: claudeSpendLedger((event, payload) => emit(event, payload)),
   });
 
   // Codex has two modes: headless `codex exec --json` for chat/default work

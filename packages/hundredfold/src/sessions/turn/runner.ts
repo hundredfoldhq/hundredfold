@@ -10,6 +10,7 @@ import {
   deletePartialMessages,
   getPartialMessages,
   getSession,
+  accountingOf,
   recordTurnAccounting,
   settlePartialMessages,
   updateSession,
@@ -436,8 +437,8 @@ async function settleLimitedTurn(
 ): Promise<Session | undefined> {
   // A limit is answered to a login the provider knows; only a dead key is not.
   noteLoginVerdict(run.input, rateLimit.refused === "auth" ? "refused" : "accepted");
-  const { cost, numTurns, unpricedTurns } = attempt.result;
-  if (cost || unpricedTurns) recordTurnAccounting(run.input.session.id, { cost, numTurns, unpricedTurns, ...(model ? { model } : {}) });
+  const { cost, unpricedTurns } = attempt.result;
+  if (cost || unpricedTurns) recordTurnAccounting(run.input.session.id, accountingOf(attempt.result, model));
   if (run.plan.compaction) {
     await settleRateLimitedCompaction(run, rateLimit.resetsAt);
     return undefined;
