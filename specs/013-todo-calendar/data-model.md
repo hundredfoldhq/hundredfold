@@ -160,7 +160,7 @@ succeeds (the "told once" marker is released on failure).
 |---|---|---|
 | series_id, period_start | text | PK |
 | todo_id | text | the occurrence Todo |
-| due_at | text | end of its period |
+| due_at | text | end of its period: the next one's first moment. The Todo itself is due on the period's last day, as a whole day |
 | kind | text | the series' kind when it was made; changing the series does not change it (FR-047) |
 | outcome | text null | `done` \| `skipped` \| `skipped_by_person` |
 | closed_at | text null | |
