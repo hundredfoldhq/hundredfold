@@ -100,16 +100,24 @@ What a press does:
 
 1. **Reads that login again**, from its own machine and past any cached reading, with its usage behind it. If the
    credentials still say signed out, the page says so with the command to run, and nothing is restarted.
-2. **Lifts what the outage held**: the block on launches, and the "unavailable" record that steers new sessions to
-   another engine. A usage limit on the same login stands.
+2. **Clears the "unavailable" record** that steers new sessions to another engine. A usage limit on the same login stands.
 3. **Restarts one session**, the one waiting longest. Credentials on disk do not prove the provider accepts them, and
    some logins cannot be read at all (state unknown), so this one is the proof. The first answer from the provider is enough; its turn
-   need not finish. A session that fails for a reason of its own says nothing about the login, and the next is tried.
-4. **Restarts the rest**, five seconds apart. If the login refuses one again, the others stay listed for the next press.
+   need not finish. A session that fails for a reason of its own says nothing about the login, and the next is tried, up
+   to three. If the host or the provider cannot be reached, the run ends there.
+4. **Restarts the rest**, five seconds apart. If the login refuses one again, or it cannot be reached, the others stay
+   listed for the next press.
+
+A restarted session whose turn fails before the provider has answered it is still owed its message: it goes back on the
+list, behind the others, so that it does not hold them up at the next press.
 
 A restarted session is the same session, given the message that failed: no new chat and no second copy of the message.
 If several messages failed one after another, each is answered, in order. The row then says how many sessions
-restarted, and names any that did not and why.
+restarted, and names any that did not and why. A chat that came from a messaging connector is answered there, and a
+scheduled job's answer goes where the job delivers.
+
+The default Claude login is read from its credentials file. Where Claude Code signs in some other way (an API key helper)
+and there is no such file, the login reads as signed out and the button restarts nothing.
 
 Only turns refused for the login are kept. A session waiting out a usage limit resumes by itself and is never touched, and
 neither is one stopped by another profile, account or host. These are not restarted: a session that has run or been reset since, was
@@ -117,8 +125,8 @@ stopped or archived, now runs on another login, or whose Todo is closed; a chat 
 held; and all but the latest missed run of a scheduled job. Heartbeat ticks and the board walk's own turns are not kept.
 
 The record is in the instance's database (`login_stops`) and survives a restart of the gateway. A press during a run
-joins it, so two tabs cannot restart anything twice. If the gateway restarts during a run, the run ends, and whatever it had
-not restarted is still listed.
+joins it, so two tabs cannot restart anything twice. If the gateway restarts during a run, the run ends: a session it had
+restarted and not yet seen answered is started again at boot, and whatever it had not restarted is still listed.
 
 ## API
 

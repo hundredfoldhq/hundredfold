@@ -11,7 +11,7 @@ import type { Engine, EngineResult, EngineRunOpts, HundredfoldConfig, Session } 
  * runs under is signed in.
  */
 
-const hoisted = vi.hoisted(() => ({ remote: { ok: true } as { ok: true } | { ok: false; error: string; signedOut?: true } }));
+const hoisted = vi.hoisted(() => ({ remote: { ok: true } as { ok: true } | { ok: false; error: string; signedOut?: true; unreachable?: true } }));
 vi.mock("../../sessions/turn/remote-ready.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../sessions/turn/remote-ready.js")>()),
   ensureRemoteHostReady: async () => hoisted.remote,
@@ -40,6 +40,7 @@ for (const [name, rest] of Object.entries({
   "default-dev": "engine: claude\nmodel: opus\n",
   "work-dev": `engine: claude\nmodel: opus\nclaudeConfigDir: ${workDir}\n`,
   "remote-dev": "engine: claude\nmodel: opus\nremoteHost: buildbox\nremoteUser: dev\nremoteCwd: /srv/hundredfold/work\nremoteClaudeConfigDir: /home/dev/.claude-team\n",
+  "codex-dev": "engine: codex\nmodel: gpt-x\nremoteHost: buildbox\nremoteUser: dev\nremoteCwd: /srv/hundredfold/work\n",
   "open-dev": "engine: opencode\nmodel: acme/model-x\n",
   "other-dev": "engine: opencode\nmodel: other/model-y\n",
   "grok-dev": "engine: grok\nmodel: grok-4\n",
@@ -61,12 +62,13 @@ const { resumePendingWebQueueItems } = await import("../callback-queue-recovery.
 const { LoginRetries } = await import("../login-retry.js");
 const { stoppedSessionsByLogin } = await import("../login-retry-sessions.js");
 const store = await import("../../work-items/store.js");
+const { engineLimitsFeed } = await import("../engine-limits-feed.js");
 const { handleEngineLimitsApi } = await import("../engine-limits-api.js");
 db.initDb();
 
 const config = {
   gateway: {}, sessions: {}, mcp: {}, connectors: {}, portal: {}, remote: { root: "/srv/hundredfold", mount: "/mnt/home" },
-  engines: { default: "claude", claude: { model: "opus" }, codex: {}, opencode: { mode: "run" }, grok: {} },
+  engines: { default: "claude", claude: { model: "opus" }, codex: { bin: "/nonexistent/codex" }, opencode: { mode: "run" }, grok: {} },
 } as unknown as HundredfoldConfig;
 registerAccountRoster(() => orgRegistry(config).values());
 
@@ -77,30 +79,34 @@ function stopKeyOf(employee: string): string {
 }
 
 /** Which logins the provider accepts. */
-const accepts = { default: true, work: true, remote: true, acme: true, other: true, grok: true };
-const runs: Array<{ engine: string; sessionId: string; prompt: string; at: number }> = [];
+const accepts = { default: true, work: true, remote: true, acme: true, other: true, grok: true, codex: true };
+const runs: Array<{ engine: string; sessionId: string; prompt: string; attachments: string[]; operatorTurn: boolean; at: number }> = [];
 let failAnyway: Record<string, string> = {};
+/** Logins at their usage limit: accepted, and not answered. */
+let limited: Partial<typeof accepts> = {};
 /** The default login stops being accepted after this many more turns. */
 let diesAfter = Infinity;
 let hold: Record<string, Promise<void> | undefined> = {};
 
 function loginOf(engine: string, opts: EngineRunOpts): keyof typeof accepts {
   if (engine === "opencode") return String(opts.model).startsWith("acme/") ? "acme" : "other";
-  if (engine === "grok") return "grok";
+  if (engine === "grok" || engine === "codex") return engine;
   if (opts.remoteHost) return "remote";
   return opts.claudeProfile ? "work" : "default";
 }
 const REFUSAL: Record<string, string> = {
-  claude: "authentication_failed: OAuth token has expired", opencode: "provider.auth: Unauthorized, the API key is invalid (HTTP 401)", grok: "HTTP 401 unauthorized: please sign in",
+  claude: "authentication_failed: OAuth token has expired", opencode: "provider.auth: Unauthorized, the API key is invalid (HTTP 401)", grok: "HTTP 401 unauthorized: please sign in", codex: "HTTP 401 unauthorized: please sign in",
 };
 function engine(name: string): Engine {
   return {
     name,
     run: async (opts: EngineRunOpts): Promise<EngineResult> => {
       const sessionId = opts.sessionId!;
-      runs.push({ engine: name, sessionId, prompt: opts.prompt, at: Date.now() });
+      runs.push({ engine: name, sessionId, prompt: opts.prompt, attachments: opts.attachments ?? [], operatorTurn: registry.getSession(sessionId)?.attemptOperatorTurn === true, at: Date.now() });
       if (runs.length > diesAfter) accepts.default = false;
+      if (!accepts[loginOf(name, opts)]) opts.onStream?.({ type: "text", content: REFUSAL[name]! }); // as the CLIs do
       if (!accepts[loginOf(name, opts)]) return { sessionId: "", result: "", error: REFUSAL[name]!, ...(name === "claude" ? { numTurns: 1 } : {}) };
+      if (limited[loginOf(name, opts)]) return { sessionId: "", result: "", error: "Claude usage limit reached", numTurns: 1, rateLimit: { status: "rejected", resetsAt: Math.floor(Date.now() / 1000) + 3600 } };
       if (hold[sessionId]) {
         opts.onStream?.({ type: "tool_use", content: "Bash", toolName: "Bash", toolId: "t1" });
         await hold[sessionId];
@@ -109,7 +115,7 @@ function engine(name: string): Engine {
     },
   };
 }
-const engines = new Map(["claude", "opencode", "grok"].map((name) => [name, engine(name)]));
+const engines = new Map(["claude", "opencode", "grok", "codex"].map((name) => [name, engine(name)]));
 
 type ApiContext = import("../api.js").ApiContext;
 /** A gateway process: a fresh queue over the same database. */
@@ -167,7 +173,8 @@ const idle = (session: Session) => vi.waitFor(() => expect(registry.getSession(s
 beforeEach(() => {
   db.initDb().exec("DELETE FROM login_stops; DELETE FROM queue_items; DELETE FROM messages; DELETE FROM sessions; DELETE FROM meta; DELETE FROM callback_deliveries;");
   fs.rmSync(path.join(home, "tmp"), { recursive: true, force: true });
-  Object.assign(accepts, { default: true, work: true, remote: true, acme: true, other: true, grok: true });
+  Object.assign(accepts, { default: true, work: true, remote: true, acme: true, other: true, grok: true, codex: true });
+  limited = {};
   runs.length = 0;
   failAnyway = {};
   hold = {};
@@ -210,16 +217,26 @@ describe("the sessions a signed-out login stopped", () => {
 
   it("stay stopped while the credentials still say signed out, and nothing is launched", async () => {
     const context = gateway();
-    signOut(claudeDir);
-    const session = await stopped(context);
-    expect(runs).toEqual([]); // refused before a launch
-    expect(await press(context, CLAUDE)).toMatchObject({ outcome: "signed-out", restarted: [] });
+    signOut(workDir);
+    const session = await stopped(context, "work-dev");
+    expect(runs).toEqual([]); // a named profile's turn is refused before a launch
+    const login = { key: WORK(), engine: "claude" };
+    expect(await press(context, login)).toMatchObject({ outcome: "signed-out", restarted: [] });
     expect(runs).toEqual([]);
-    expect(ids(stoppedSessionsByLogin(context).get("claude")!)).toEqual([session.id]);
+    expect(ids(stoppedSessionsByLogin(context).get(login.key)!)).toEqual([session.id]);
 
-    signIn(claudeDir);
-    expect(await press(context, CLAUDE)).toMatchObject({ outcome: "restarted" });
+    signIn(workDir);
+    expect(await press(context, login)).toMatchObject({ outcome: "restarted" });
     await idle(session);
+  });
+
+  it("are only ones the provider refused: a Claude that signs in some other way than its credentials file still runs", async () => {
+    const context = gateway();
+    signOut(claudeDir);
+    const session = chat();
+    await send(context, session, "hello");
+    expect(registry.getSession(session.id)).toMatchObject({ status: "idle", attemptOutcome: "succeeded" });
+    expect(activeClaudeAuthOutage("local")).toBeUndefined();
   });
 
   it("are held back when the provider refuses the first one, which goes back on the list", async () => {
@@ -254,19 +271,19 @@ describe("the sessions a signed-out login stopped", () => {
     expect(stoppedSessionsByLogin(context).get("claude")).toHaveLength(3);
   });
 
-  it("are let through the recheck window that blocks launches on unchanged, expired credentials", async () => {
+  it("are given every message they are owed, in order, each as whoever sent it", async () => {
     const context = gateway();
     signIn(claudeDir, false);
     accepts.default = false;
     const session = await stopped(context);
-    // Blocked without a launch, on the strength of the first refusal.
-    await send(context, session, "And again?");
-    expect(runsOf(session)).toBe(1);
+    const notice = queueItems.enqueueQueueItem(session.id, session.sessionKey, "A report came in", { internal: true });
+    dispatchWebSessionRun(registry.getSession(session.id)!, "A report came in", engines.get("claude")!, context, { queueItemId: notice });
+    await vi.waitFor(() => expect(queueItems.getQueueItem(notice)?.status).toBe("completed"));
     accepts.default = true;
+    runs.length = 0;
     expect(await press(context, CLAUDE)).toMatchObject({ outcome: "restarted" });
+    await vi.waitFor(() => expect(runs.map((entry) => [entry.prompt, entry.operatorTurn])).toEqual([["Please do the thing", true], ["A report came in", false]]));
     await idle(session);
-    // Both messages were owed, and both are answered, in order.
-    await vi.waitFor(() => expect(runs.map((entry) => entry.prompt)).toEqual(["Please do the thing", "Please do the thing", "And again?"]));
   });
 
   it("are restarted once by two presses at the same moment, and by one after the other", async () => {
@@ -316,15 +333,86 @@ describe("the sessions a signed-out login stopped", () => {
     await idle(first!);
   });
 
-  it("ask the next session when the first fails for a reason of its own", async () => {
+  it("ask the next session when the first fails for a reason of its own, which stays listed", async () => {
     const context = gateway();
     accepts.default = false;
     const [first, second, third] = [await stopped(context), await stopped(context), await stopped(context)];
     accepts.default = true;
     failAnyway = { [first!.id]: "the engine crashed" };
-    expect((await press(context, CLAUDE)).outcome).toBe("restarted");
+    const run = await press(context, CLAUDE);
+    expect(run).toMatchObject({ outcome: "restarted", skipped: [{ id: first!.id, reason: expect.stringContaining("before it got an answer") }] });
+    expect(ids(run.restarted)).toEqual([second!.id, third!.id]);
     for (const session of [second!, third!]) await idle(session);
-    expect(listLoginStops()).toEqual([]);
+    expect(ids(stoppedSessionsByLogin(context).get("claude")!)).toEqual([first!.id]);
+  });
+
+  it("are not all spent on a fault they share: a few are tried, and the next press starts with the others", async () => {
+    const context = gateway();
+    accepts.default = false;
+    const sessions: Session[] = [];
+    for (let i = 0; i < 5; i += 1) sessions.push(await stopped(context));
+    accepts.default = true;
+    failAnyway = Object.fromEntries(sessions.map((session) => [session.id, "the engine crashed"]));
+    expect(await press(context, CLAUDE)).toMatchObject({ outcome: "unproven", restarted: [] });
+    expect(sessions.map(runsOf)).toEqual([2, 2, 2, 1, 1]);
+    expect(ids(stoppedSessionsByLogin(context).get("claude")!)).toEqual([3, 4, 0, 1, 2].map((index) => sessions[index]!.id));
+    expect(activeClaudeAuthOutage("local")).toBeDefined();
+
+    failAnyway = {};
+    expect((await press(context, CLAUDE)).restarted).toHaveLength(5);
+    for (const session of sessions) await idle(session);
+  });
+
+  it("stay listed when the provider cannot be reached, and only one of them finds out", async () => {
+    const context = gateway();
+    accepts.default = false;
+    const sessions = [await stopped(context), await stopped(context), await stopped(context)];
+    accepts.default = true;
+    failAnyway = Object.fromEntries(sessions.map((session) => [session.id, "API Error: Connection error."]));
+    expect(await press(context, CLAUDE)).toMatchObject({ outcome: "unreachable", restarted: [], proof: { id: sessions[0]!.id } });
+    expect(sessions.map(runsOf)).toEqual([2, 1, 1]);
+    failAnyway = {};
+    expect((await press(context, CLAUDE)).restarted).toHaveLength(3);
+    for (const session of sessions) await idle(session);
+  });
+
+  it("stay listed when their host is down at the press", async () => {
+    const context = gateway();
+    accepts.remote = false;
+    const sessions = [await stopped(context, "remote-dev"), await stopped(context, "remote-dev"), await stopped(context, "remote-dev")];
+    const login = { key: REMOTE(), engine: "claude", host: "buildbox" };
+    accepts.remote = true;
+    hoisted.remote = { ok: false, error: "Remote host unavailable: it did not answer", unreachable: true };
+    expect(await press(context, login)).toMatchObject({ outcome: "unreachable", restarted: [], proof: { id: sessions[0]!.id } });
+    await vi.waitFor(() => expect(stoppedSessionsByLogin(context).get(login.key)).toHaveLength(3));
+    hoisted.remote = { ok: true };
+    expect((await press(context, login)).restarted).toHaveLength(3);
+    for (const session of sessions) await idle(session);
+    expect(sessions.map(runsOf)).toEqual([2, 2, 2]);
+  });
+
+  it("follow a first session that is answered with a usage limit, spaced out as ever", async () => {
+    const context = gateway();
+    accepts.default = false;
+    const sessions = [await stopped(context), await stopped(context), await stopped(context)];
+    Object.assign(config.engines.claude, { fallback: ["opencode"] });
+    Object.assign(config.engines.opencode!, { model: "other/model-y" });
+    Object.assign(config.sessions!, { fallbackMode: "switch" });
+    try {
+      accepts.default = true;
+      limited = { default: true };
+      runs.length = 0;
+      expect((await press(context, CLAUDE, new LoginRetries({ ...timing, staggerMs: 120 }))).outcome).toBe("restarted");
+      for (const session of sessions) await idle(session);
+      const at = runs.filter((entry) => entry.engine === "claude").map((entry) => entry.at);
+      expect(at).toHaveLength(3);
+      expect(Math.min(at[1]! - at[0]!, at[2]! - at[1]!)).toBeGreaterThanOrEqual(100);
+      expect(activeClaudeAuthOutage("local")).toBeUndefined();
+    } finally {
+      delete (config.engines.claude as { fallback?: unknown }).fallback;
+      delete (config.engines.opencode as { model?: unknown }).model;
+      delete (config.sessions as { fallbackMode?: unknown }).fallbackMode;
+    }
   });
 });
 
@@ -345,6 +433,26 @@ describe("only what that login stopped", () => {
     expect(readEngineHealth()["opencode/acme"]?.state).toBe("ok");
     expect(runsOf(sessions.default)).toBe(1);
     for (const session of [sessions.work, sessions.remote, sessions.acme]) await idle(session);
+  });
+
+  it("is judged by that login's own answers, not by those of a login the session went back to", async () => {
+    const context = gateway();
+    const login = { key: "opencode/acme", engine: "opencode" };
+    // A session on a stand-in whose window has closed: its next turn runs on its own engine again.
+    const goesBack = (session: Session) => registry.updateSession(session.id, { transportMeta: { engineOverride: { originalEngine: "claude", originalModel: "opus", until: new Date(Date.now() - 1000).toISOString(), reason: "rate-limit" } } as never });
+    accepts.acme = false;
+    const [answeredElsewhere, onAcme] = [await stopped(context, "open-dev"), await stopped(context, "open-dev")];
+    goesBack(answeredElsewhere!);
+    // Claude answered the first: that says nothing of acme, so the next is the proof, and is refused.
+    expect(await press(context, login)).toMatchObject({ outcome: "refused", proof: { id: onAcme!.id }, restarted: [{ id: answeredElsewhere!.id }] });
+
+    const refusedElsewhere = await stopped(context, "open-dev");
+    goesBack(refusedElsewhere);
+    Object.assign(accepts, { acme: true, default: false });
+    const run = await press(context, login);
+    expect(run).toMatchObject({ outcome: "restarted", restarted: [{ id: onAcme!.id }], skipped: [{ id: refusedElsewhere.id, reason: expect.stringContaining("another login") }] });
+    expect(ids(stoppedSessionsByLogin(context).get("claude")!)).toEqual([refusedElsewhere.id]);
+    await idle(onAcme!);
   });
 
   it("records a remote account its host says is signed out, and not a host that is down", async () => {
@@ -442,6 +550,40 @@ describe("a session that has moved on since", () => {
     expect(listLoginStops()).toEqual([]);
   });
 
+  it("is still owed its message when a later one never got an answer", async () => {
+    const context = gateway();
+    accepts.remote = false;
+    const session = await stopped(context, "remote-dev");
+    const login = { key: REMOTE(), engine: "claude", host: "buildbox" };
+    hoisted.remote = { ok: false, error: "Remote host unavailable: it did not answer", unreachable: true };
+    await send(context, session, "Are you there?");
+    expect(ids(stoppedSessionsByLogin(context).get(login.key)!)).toEqual([session.id]);
+    hoisted.remote = { ok: true };
+    accepts.remote = true;
+    runs.length = 0;
+    expect(ids((await press(context, login)).restarted)).toEqual([session.id]);
+    await idle(session);
+    expect(runs.map((entry) => entry.prompt)).toEqual(["Please do the thing"]);
+  });
+
+  it("is neither listed nor dropped while it works on another message", async () => {
+    const context = gateway();
+    accepts.default = false;
+    const session = await stopped(context);
+    registry.beginSessionAttempt(session.id);
+    expect(stoppedSessionsByLogin(context).size).toBe(0);
+    expect((await press(context, CLAUDE)).skipped).toMatchObject([{ id: session.id, reason: "it is working on another message" }]);
+    expect(listLoginStops()).toHaveLength(1);
+  });
+
+  it("is not recorded by a turn that a newer one has displaced", () => {
+    const session = chat();
+    const displaced = registry.beginSessionAttempt(session.id)!;
+    registry.beginSessionAttempt(session.id);
+    recordLoginStop({ session: displaced, attemptToken: displaced.attemptToken!, prompt: "old", attachments: [], config } as unknown as Parameters<typeof recordLoginStop>[0]);
+    expect(listLoginStops()).toEqual([]);
+  });
+
   it("keeps a paused session for the next press", async () => {
     const context = gateway();
     accepts.default = false;
@@ -457,8 +599,8 @@ describe("a session that has moved on since", () => {
 
 describe("a turn with no queue row", () => {
   /** A connector's or a cron job's turn, as its runner records it. */
-  function refusedTurn(session: Session, prompt: string, attachments: string[] = []): void {
-    const started = registry.beginSessionAttempt(session.id)!;
+  function refusedTurn(session: Session, prompt: string, attachments: string[] = [], operator = false): void {
+    const started = registry.beginSessionAttempt(session.id, { attemptOperatorTurn: operator })!;
     recordLoginStop({ session: started, attemptToken: started.attemptToken!, prompt, attachments, config } as unknown as Parameters<typeof recordLoginStop>[0]);
     registry.completeSessionAttempt(session.id, started.attemptToken!, { status: "error", attemptOutcome: "failed" });
   }
@@ -470,6 +612,50 @@ describe("a turn with no queue row", () => {
     expect(ids((await press(context, CLAUDE)).restarted)).toEqual([session.id]);
     await idle(session);
     expect(runs.map((entry) => entry.prompt)).toEqual(["from a phone"]);
+  });
+
+  for (const source of ["telegram", "cron"]) {
+    it(`is replayed at boot when the gateway dies before it was answered (${source})`, async () => {
+      const file = path.join(path.dirname(home), `${source}.png`);
+      fs.writeFileSync(file, "x");
+      const session = chat(undefined, { source, connector: source });
+      refusedTurn(session, "owed", [file], true);
+      const { takeLoginStops } = await import("../../sessions/login-stops.js");
+      const [row] = takeLoginStops(registry.getSession(session.id)!);
+      db.__closeDbForTest();
+
+      // Dies again, now with the turn running.
+      hold[session.id] = new Promise<void>(() => {});
+      resumePendingWebQueueItems(gateway());
+      await vi.waitFor(() => expect(runsOf(session)).toBe(1));
+      hold = {};
+      registry.recoverStaleSessions();
+      registry.recoverStaleQueueItems();
+      resumePendingWebQueueItems(gateway());
+      await idle(session);
+      expect(runs).toMatchObject([1, 2].map(() => ({ prompt: "owed", attachments: [file], operatorTurn: true })));
+      await vi.waitFor(() => expect(queueItems.getQueueItem(row!)?.status).toBe("completed"));
+      expect(db.initDb().prepare("SELECT COUNT(*) AS n FROM login_stops").get()).toEqual({ n: 0 });
+    });
+  }
+
+  it("sends a scheduled job's answer where the job delivers, and no later message's", async () => {
+    const context = gateway();
+    const sent: Array<[string, string]> = [];
+    const replyMessage = async (target: { channel: string }, text: string) => { sent.push([target.channel, text]); };
+    context.connectors.set("telegram", { name: "telegram", replyMessage } as never);
+    const session = chat(undefined, { source: "cron", connector: "cron", replyContext: { channel: "42" }, transportMeta: { cronJobId: "daily", deliveryConnector: "telegram", deliveryChannel: "42" } });
+    refusedTurn(session, "scheduled");
+    // Refused once more: it is still the fire, though it has a queue row by now.
+    accepts.default = false;
+    await press(context, CLAUDE);
+    sent.length = 0;
+    accepts.default = true;
+    await press(context, CLAUDE);
+    await idle(session);
+    await vi.waitFor(() => expect(sent).toEqual([["42", "done"]]));
+    await send(context, session, "Thanks, and one more thing");
+    expect(sent).toHaveLength(1);
   });
 
   it("is not sent without the files it came with", async () => {
@@ -491,6 +677,25 @@ describe("a turn with no queue row", () => {
   });
 });
 
+describe("a scheduled job whose last missed fire nobody wants", () => {
+  it("runs the one before it", async () => {
+    const context = gateway();
+    accepts.default = false;
+    const fires: Session[] = [];
+    for (const text of ["monday", "tuesday"]) {
+      const session = chat(undefined, { source: "cron", connector: "cron", transportMeta: { cronJobId: "daily" } });
+      const started = registry.beginSessionAttempt(session.id)!;
+      recordLoginStop({ session: started, attemptToken: started.attemptToken!, prompt: text, attachments: [], config } as unknown as Parameters<typeof recordLoginStop>[0]);
+      registry.completeSessionAttempt(session.id, started.attemptToken!, { status: "error", attemptOutcome: "failed" });
+      fires.push(session);
+    }
+    registry.updateSession(fires[1]!.id, { archivedAt: new Date().toISOString() });
+    accepts.default = true;
+    expect(ids((await press(context, CLAUDE)).restarted)).toEqual([fires[0]!.id]);
+    await idle(fires[0]!);
+  });
+});
+
 describe("the Limits route", () => {
   type Row = { key: string; state: string; detail: string; account: string; stopped?: Array<{ id: string; title: string }>; retry?: { phase: string; outcome?: string } };
   async function call(context: ApiContext, method: string, pathname: string, body?: unknown) {
@@ -505,6 +710,7 @@ describe("the Limits route", () => {
   it("lists what each login stopped on its row, and runs the retry asked of one", async () => {
     const context = gateway();
     signOut(claudeDir);
+    accepts.default = false;
     const session = await stopped(context);
     await call(context, "POST", "/api/engine-limits/refresh");
     // No employee runs on the default login here, so it is read as unused until a session says otherwise.
@@ -516,6 +722,7 @@ describe("the Limits route", () => {
     expect(JSON.stringify(row)).not.toContain("Please do the thing");
 
     signIn(claudeDir);
+    accepts.default = true;
     const started = await call(context, "POST", "/api/engine-limits/logins/retry", { key: "claude" });
     expect(started.status).toBe(202);
     await vi.waitFor(async () => expect((await rows(context)).claude?.retry).toMatchObject({ phase: "done", outcome: "restarted" }));
@@ -553,6 +760,18 @@ describe("the Limits route", () => {
     await call(context, "POST", "/api/engine-limits/logins/retry", { key: "opencode/acme" });
     // The row outlives its sessions: it carries how the retry went.
     await vi.waitFor(async () => expect((await rows(context))["opencode/acme"]).toMatchObject({ state: "unknown", retry: { phase: "done", outcome: "restarted" } }));
+    await idle(session);
+  });
+
+  it("takes a press for an engine installed only on another host, before that host has been read", async () => {
+    const context = gateway();
+    accepts.codex = false;
+    const session = await stopped(context, "codex-dev");
+    accepts.codex = true;
+    const reading = vi.spyOn(engineLimitsFeed, "read").mockImplementation(() => ({ accounts: [], logins: [], loginsPending: ["buildbox"] }) as never);
+    const { status } = await call(context, "POST", "/api/engine-limits/logins/retry", { key: "codex@dev@buildbox" });
+    reading.mockRestore();
+    expect(status).toBe(202);
     await idle(session);
   });
 

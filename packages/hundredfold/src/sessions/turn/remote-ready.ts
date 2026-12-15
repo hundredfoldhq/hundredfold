@@ -96,10 +96,16 @@ function waitNotice(info: WaitStartInfo, who: string): { status: string; operato
   };
 }
 
+/** What a failed wait says: the login is signed out, the host is out of reach, or (a wait ended by stopping the session, a profile that needs consent) neither. */
+function whyNotReady(readiness: { profile?: true; signedOut?: true }, stoppedMeanwhile: boolean): { signedOut?: true; unreachable?: true } {
+  if (readiness.signedOut) return { signedOut: true };
+  return readiness.profile || stoppedMeanwhile ? {} : { unreachable: true };
+}
+
 export async function ensureRemoteHostReady(
   input: TurnInput,
   engineName: string,
-): Promise<{ ok: true } | { ok: false; error: string; signedOut?: true }> {
+): Promise<{ ok: true } | { ok: false; error: string; signedOut?: true; unreachable?: true }> {
   const target = sessionRemoteTarget(input.employee, remoteScopeFor(input.config.remote, input.session), input.session);
   if (!target) return { ok: true };
 
@@ -139,7 +145,8 @@ export async function ensureRemoteHostReady(
   if (!readiness.ready) {
     const error = `Remote host unavailable: ${readiness.reason}`;
     if (announced) notifyOperatorChannel(`❌ ${error}`, undefined, "remoteHost");
-    return { ok: false, error, ...(readiness.signedOut ? { signedOut: true as const } : {}) };
+    const stopped = announced !== undefined && getSession(sessionId)?.status !== "waiting";
+    return { ok: false, error, ...whyNotReady(readiness, stopped) };
   }
 
   return announced ? restoreAfterWait(input, announced) : { ok: true };

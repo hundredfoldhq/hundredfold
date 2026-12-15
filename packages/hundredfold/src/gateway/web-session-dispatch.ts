@@ -10,6 +10,7 @@ import {
 import { FILES_DIR } from "../shared/paths.js";
 import { settleSteeredDelivery } from "../sessions/steered-deliveries.js";
 import { settleTurn } from "../sessions/turn/completion.js";
+import { isKeptPrompt, restartedTurn, settleLoginStops } from "../sessions/login-stops.js";
 import { maybeRevertEngineOverride } from "../sessions/engine-override.js";
 import { applyPendingSwitch } from "../sessions/pending-switch-apply.js";
 import { pendingSwitchOfResume } from "../sessions/pending-switch.js";
@@ -44,8 +45,9 @@ import { announceRemovedMessages } from "./announce-withdrawn.js";
  */
 
 /** The turn surface every web-dispatched turn reports through. */
-export function webTurnSurface(sessionId: string, context: ApiContext) {
+export function webTurnSurface(sessionId: string, context: ApiContext, turn: { cronFire?: boolean } = {}) {
   return createWebTurnSurface({
+    ...turn,
     sessionId,
     emit: context.emit,
     connectors: context.connectors,
@@ -64,6 +66,7 @@ async function settleDispatchFailure(
   session: Session,
   context: ApiContext,
   attemptToken: string | undefined,
+  queueItemId: string | undefined,
   err: unknown,
 ): Promise<void> {
   const errMsg = err instanceof Error ? err.message : String(err);
@@ -76,6 +79,7 @@ async function settleDispatchFailure(
     error: errMsg,
     surface: webTurnSurface(session.id, context),
   });
+  settleLoginStops({ sessionId: session.id, attemptToken, queueItemId, answered: false });
 }
 
 /**
@@ -233,7 +237,7 @@ export function dispatchWebSessionRun(
   };
 
   const launch = () => {
-    run().catch((err) => settleDispatchFailure(session, context, dispatchedAttemptToken, err));
+    run().catch((err) => settleDispatchFailure(session, context, dispatchedAttemptToken, opts?.queueItemId, err));
   };
 
   if (opts?.delayMs && opts.delayMs > 0) {
@@ -302,6 +306,7 @@ async function runWebSession(
   const employee = liveSession.employee ? orgRegistry(context.getConfig()).get(liveSession.employee) : undefined;
   const currentSession = maybeRevertEngineOverride(liveSession, employee, context.getConfig());
 
+  const cronFire = currentSession.source === "cron" && isKeptPrompt(restartedTurn(turnRequest.queueItemId));
   const runtimeEngine = engineForTurn(context, session, currentSession, turnRequest.engine, moved);
 
   await runTurn({
@@ -319,7 +324,7 @@ async function runWebSession(
     roster: await resolveTurnHierarchy(context.getConfig()),
     channel: currentSession.sourceRef,
     user: currentSession.userId ?? "web-user",
-  }, webTurnSurface(currentSession.id, context));
+  }, webTurnSurface(currentSession.id, context, { cronFire }));
 }
 /** Resolve an array of file IDs to local filesystem paths for engine consumption. */
 export function resolveAttachmentPaths(fileIds: unknown): string[] {

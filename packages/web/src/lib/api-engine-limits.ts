@@ -102,7 +102,7 @@ export interface StoppedSession {
   stoppedAt: string
 }
 
-export type LoginRetryOutcome = "restarted" | "signed-out" | "refused" | "unproven" | "signed-in" | "unreadable" | "failed"
+export type LoginRetryOutcome = "restarted" | "signed-out" | "refused" | "unreachable" | "unproven" | "signed-in" | "unreadable" | "failed"
 
 /** One "I've logged in, try again": the login is read, one session goes first, and the rest follow once it is answered. */
 export interface LoginRetry {
@@ -111,7 +111,7 @@ export interface LoginRetry {
   finishedAt?: string
   /** Set when done. */
   outcome?: LoginRetryOutcome
-  /** The session that went first, or the one refused. */
+  /** The session that went first, or the one that ended the run. */
   proof?: StoppedSession
   restarted: StoppedSession[]
   skipped: Array<StoppedSession & { reason: string }>

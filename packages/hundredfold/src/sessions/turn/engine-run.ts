@@ -118,7 +118,7 @@ function handleStreamDelta(args: EngineAttemptArgs, delta: StreamDelta): void {
   }
   noteTurnOutput(sessionId);
   const outgoing = normalized.delta;
-  if (provesLogin(args.plan.engineName, outgoing)) noteLoginVerdict(sessionId, "accepted");
+  if (provesLogin(args.plan.engineName, outgoing)) noteLoginVerdict(args.input, "accepted");
   // Live context-meter: message_start.usage arrives as a `context` delta, once
   // per assistant message, so persisting it here is cheap and makes the meter
   // tick during the turn rather than only at completion.

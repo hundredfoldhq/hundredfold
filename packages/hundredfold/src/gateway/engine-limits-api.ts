@@ -78,16 +78,28 @@ function withStoppedSessions(response: EngineLimitsResponse, context: ApiContext
   return { ...response, logins: [...rows, ...unlisted] };
 }
 
+/** The login a key names, when the page can show it. The page draws from every engine, or from the one it was asked for. */
+function namedLogin(key: string, context: ApiContext): LoginRef | undefined {
+  const ref = refOf(key);
+  if (!ref) return undefined;
+  const config = context.getConfig();
+  const employees = orgRegistry(config);
+  const row = [undefined, ref.engine]
+    .flatMap((engine) => engineLimitsFeed.read(config, { engine, employees: employees.values() }).logins ?? [])
+    .find((login) => login.key === key);
+  if (row) return { ...ref, host: row.host };
+  // One that stopped sessions may not be listed: no reader covers it, or its host is still being read.
+  return stoppedSessionsByLogin(context).has(key) || loginRetries.report(key) ? ref : undefined;
+}
+
 async function handleRetry(req: HttpRequest, res: ServerResponse, context: ApiContext): Promise<void> {
   const parsed = await readJsonBody(req, res);
   if (!parsed.ok) return;
   const key = (parsed.body as { key?: unknown } | null)?.key;
   if (typeof key !== "string" || !key) return badRequest(res, "key must name a login");
-  const ref = refOf(key);
-  const held = ref && withStoppedSessions(engineLimitsFeed.read(context.getConfig(), { engine: ref.engine, employees: orgRegistry(context.getConfig()).values() }), context, ref.engine);
-  const row = held?.logins?.find((login) => login.key === key);
-  if (!ref || !row) return json(res, { error: `no login "${key}"` }, 404);
-  json(res, { key, retry: loginRetries.start({ ...ref, host: row.host }, context) }, 202);
+  const login = namedLogin(key, context);
+  if (!login) return json(res, { error: `no login "${key}"` }, 404);
+  json(res, { key, retry: loginRetries.start(login, context) }, 202);
 }
 
 export async function handleEngineLimitsApi(req: HttpRequest, res: ServerResponse, route: ParsedRoute, context: ApiContext): Promise<boolean> {

@@ -14,6 +14,7 @@ import { isStoppedByUser } from "../sessions/stopped-marker.js";
 import { withdrawPendingQueueItemsForStop } from "../sessions/queue-stop.js";
 import { staleChildWatchWakeReason } from "../heartbeats/child-watch.js";
 import { withdrawDetachedOnlyQueueItems } from "../sessions/detachments.js";
+import { restartedTurn, type LoginStop } from "../sessions/login-stops.js";
 import { retireStaleLateralNotice } from "../sessions/lateral-notice-staleness.js";
 
 /** Why a queued wake (a child-watch tick, an undelivered-messages notice) has nothing left to say, else null. A stale notice is retired as it is found. */
@@ -66,12 +67,10 @@ function dropUnreplayableRow(item: QueueItem, context: ApiContext): void {
   }
 }
 
-/** A replay the operator asked for, and what the turn it replays ran with that its row does not hold. */
-export interface DeliberateReplay { attachments: string[]; operatorTurn: boolean }
-
-function replayOptions(item: QueueItem, deliberate: DeliberateReplay | undefined): Parameters<typeof dispatchWebSessionRun>[4] {
-  if (!deliberate) return { queueItemId: item.id };
-  const { attachments, operatorTurn } = deliberate;
+/** How the row's turn is dispatched. A restart after a sign-in runs as the turn it repeats did, which its row does not hold. */
+function replayOptions(item: QueueItem, restarted: LoginStop | undefined): Parameters<typeof dispatchWebSessionRun>[4] {
+  if (!restarted) return { queueItemId: item.id };
+  const { attachments, operatorTurn } = restarted;
   return { queueItemId: item.id, operatorTurn, ...(attachments.length > 0 ? { attachments } : {}) };
 }
 
@@ -90,19 +89,20 @@ function settleWithoutEngine(item: QueueItem, session: Session, isCallback: bool
 }
 
 /** Ordinary non-web queue ownership is connector-specific. Two replays are the gateway's whatever the source: an accepted
- *  callback, whose internal turn is already committed, and one somebody asked for. */
-function replayableHere(session: Session, isCallback: boolean, deliberate: DeliberateReplay | undefined): boolean {
-  return isCallback || deliberate !== undefined || runtimeSessionSource(session.source) === "web";
+ *  callback, whose internal turn is already committed, and a turn restarted after a sign-in, whose record is the gateway's. */
+function replayableHere(session: Session, isCallback: boolean, restarted: LoginStop | undefined): boolean {
+  return isCallback || restarted !== undefined || runtimeSessionSource(session.source) === "web";
 }
 
-export function resumePendingQueueItem(item: QueueItem, context: ApiContext, deliberate?: DeliberateReplay): boolean {
+export function resumePendingQueueItem(item: QueueItem, context: ApiContext): boolean {
   let session = replayableSession(item.sessionId);
   if (!session) {
     dropUnreplayableRow(item, context);
     return false;
   }
   const callbackDelivery = getSessionDeliveryByQueueItemId(item.id);
-  if (!replayableHere(session, Boolean(callbackDelivery), deliberate)) return false;
+  const restarted = restartedTurn(item.id);
+  if (!replayableHere(session, Boolean(callbackDelivery), restarted)) return false;
   if (callbackDelivery && shouldHoldParentCompletionQueueDispatch(item.id)) {
     context.sessionManager.getQueue().holdForCallbackDrain(item.sessionKey, item.id);
   }
@@ -128,6 +128,6 @@ export function resumePendingQueueItem(item: QueueItem, context: ApiContext, del
   // Ensure the session is in a runnable state
   updateSession(session.id, { status: "running", lastActivity: new Date().toISOString(), lastError: null });
 
-  dispatchWebSessionRun(session, item.prompt, engine, context, replayOptions(item, deliberate));
+  dispatchWebSessionRun(session, item.prompt, engine, context, replayOptions(item, restarted));
   return true;
 }

@@ -23,14 +23,19 @@ function progressText(retry: LoginRetry, waiting: number): string {
 
 /** How a run ended: what was restarted, and what to do about the rest. */
 function outcomeText(retry: LoginRetry, waiting: number, renew: string | undefined): string {
-  const rest = waiting > 0 ? ` ${count(waiting)} still waiting.` : ""
+  if (retry.outcome === "signed-out") return `Still signed out, so nothing was restarted.${renew ? ` To sign in, ${renew}.` : ""}`
+  return restartText(retry, waiting > 0 ? ` ${count(waiting)} still waiting.` : "")
+}
+
+/** The same for a login that was not read as signed out. `rest`: how many sessions still wait. */
+function restartText(retry: LoginRetry, rest: string): string {
   switch (retry.outcome) {
     case "restarted":
       return `Restarted ${count(retry.restarted.length)}.`
-    case "signed-out":
-      return `Still signed out, so nothing was restarted.${renew ? ` To sign in, ${renew}.` : ""}`
     case "refused":
       return `The provider refused this login again when ${quoted(retry.proof)} was restarted.${rest} Sign in, then try again.`
+    case "unreachable":
+      return `The host or the provider could not be reached when ${quoted(retry.proof)} was restarted.${rest} Try again once it is back.`
     case "unproven":
       return `${retry.proof ? `${quoted(retry.proof)} has not shown that the login works; open it to see why.` : "Nothing could be restarted."}${rest}`
     case "signed-in":

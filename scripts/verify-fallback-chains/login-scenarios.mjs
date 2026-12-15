@@ -2,7 +2,7 @@
 // and the Limits page's "I've logged in, try again". The fakes refuse a turn the way the real CLIs do (`signed-out` for
 // claude, a typed 401 for opencode), and "signing in" is the scenario file letting that login through again.
 //
-// Ids la, lb, lc.
+// Ids la, lb, lc, ld.
 import fs from "node:fs";
 import path from "node:path";
 import { expectEqual, expectTrue, waitFor } from "./lib.mjs";
@@ -94,20 +94,21 @@ async function everyLogin(h) {
   expectTrue("nothing is left on any login", Object.values(await loginRows(h)).every((login) => !login.stopped));
 }
 
-/** The credentials file is gone: the turn is refused before a launch, and so is a retry until somebody signs in. */
+/** The credentials file is gone and Claude Code refuses the turn: a retry launches nothing until somebody signs in. */
 async function credentialsGone(h) {
   const file = path.join(h.layout.defaultProfile, ".credentials.json");
   const login = fs.readFileSync(file);
+  h.writeScenario({});
   fs.rmSync(file);
   try {
     const [session] = await stoppedSessions(h, h.layout.employees.onDefault, 1);
-    expectEqual("nothing was launched", turns(h, session), 0);
     const still = await press(h, "claude");
     expectEqual("still signed out", [still.outcome, still.restarted.length], ["signed-out", 0]);
+    expectEqual("the retry launched nothing", turns(h, session), 1);
     expectTrue("the row says how to sign in", /claude auth login/.test((await loginRows(h)).claude.renew));
     fs.writeFileSync(file, login, { mode: 0o600 });
     expectEqual("signed in again", (await press(h, "claude")).outcome, "restarted");
-    await expectAnswered(h, [session], 1);
+    await expectAnswered(h, [session], 2);
   } finally {
     fs.writeFileSync(file, login, { mode: 0o600 });
   }
@@ -125,8 +126,25 @@ async function limitUntouched(h) {
   expectEqual("still waiting for its reset", [(await h.session(limited)).status, h.rowsFor(limitedTag).length], ["waiting", 1]);
 }
 
+/** Signed in again, but the provider is failing: that is not the sessions' fault, so it must not use them up. */
+async function providerDown(h) {
+  h.writeScenario({ claude: { "default|*": "signed-out" } });
+  const sessions = await stoppedSessions(h, h.layout.employees.onDefault, 3);
+  h.writeScenario({ claude: { "default|*": { outcome: "fail", code: "server_error" } } });
+  const run = await press(h, "claude");
+  expectEqual("the provider is down", [run.outcome, run.restarted.length, run.proof.id], ["unreachable", 0, sessions[0].id]);
+  expectEqual("one session found out", sessions.map((session) => turns(h, session)), [2, 1, 1]);
+  await h.settled(sessions[0].id);
+  expectEqual("all three are still listed", (await loginOf(h, sessions[0].id)).stopped.length, 3);
+  h.writeScenario({});
+  expectEqual("the provider is back", (await press(h, "claude")).restarted.length, 3);
+  await expectAnswered(h, sessions.slice(0, 1), 3);
+  await expectAnswered(h, sessions.slice(1), 2);
+}
+
 export const LOGIN_SCENARIOS = [
   { id: "la", title: "sign-outs on the default login, a profile, a remote account and opencode: each restarted once from its own row", run: everyLogin },
   { id: "lb", title: "no credentials on disk: a retry starts nothing until somebody signs in", run: credentialsGone },
   { id: "lc", title: "a session waiting out a usage limit on the same login is left waiting", run: limitUntouched },
+  { id: "ld", title: "the provider is down at the press: one session finds out and all stay listed", run: providerDown },
 ];

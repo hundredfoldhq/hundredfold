@@ -80,11 +80,9 @@ function extendsOutage(existing: ClaudeAuthOutage | undefined, fingerprint: stri
 }
 
 /** Only a failure moves `lastFailureAt`/`lastReason` — see noteClaudeAuthSkipped. */
-function extendedOutage(outage: ClaudeAuthOutage, reason: string, failed: boolean, at: string): ClaudeAuthOutage {
-  const { recheck, ...existing } = outage;
+function extendedOutage(existing: ClaudeAuthOutage, reason: string, failed: boolean, at: string): ClaudeAuthOutage {
   return {
     ...existing,
-    ...(recheck && !failed ? { recheck } : {}),
     failures: existing.failures + (failed ? 1 : 0),
     skipped: existing.skipped + (failed ? 0 : 1),
     ...(failed ? { lastFailureAt: at, lastReason: reason } : {}),
@@ -181,17 +179,6 @@ export function noteClaudeAuthOk(scope: string): ClaudeAuthOutage | undefined {
 }
 
 /**
- * The operator says this scope's login was renewed: the next launch is let through even inside the recheck window. The
- * outage stays open, so a login that is still refused is not announced as a new one, and the launch that authenticates
- * closes it as any other does.
- */
-export function allowClaudeRecheck(scope: string): void {
-  const store = readStore();
-  const outage = store.outages[scope];
-  if (outage) writeStore({ ...store, outages: { ...store.outages, [scope]: { ...outage, recheck: true } } });
-}
-
-/**
  * Why a Claude launch on this host should not be attempted right now, or
  * undefined when it should. Phrased for the session it refuses.
  *
@@ -227,7 +214,7 @@ function diskVerdict(status: ClaudeCredentialStatus, hostname: string): string |
 function provenDeadVerdict(status: ClaudeCredentialStatus, scope: string, hostname: string, now: Date): string | undefined {
   if (status.state !== "access-expired") return undefined;
   const outage = activeClaudeAuthOutage(scope);
-  if (!outage || outage.recheck) return undefined;
+  if (!outage) return undefined;
   if (outage.credentialFingerprint !== undefined && outage.credentialFingerprint !== status.fingerprint) return undefined;
   const lastFailure = Date.parse(outage.lastFailureAt);
   if (!Number.isFinite(lastFailure) || now.getTime() - lastFailure >= CLAUDE_AUTH_RECHECK_MS) return undefined;

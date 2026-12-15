@@ -40,8 +40,8 @@ import { clearSupersededTurnMeta, isTurnSuperseded } from "./superseded.js";
 import type { TurnInput, TurnRun, TurnSurface } from "./types.js";
 import { recordEngineReached } from "../engine-reach.js";
 import { noteTurnServed } from "./served-health.js";
-import { forgetLoginStopsBefore, isSignedOutError, recordLoginStop } from "../login-stops.js";
-import { noteLoginVerdict } from "./login-verdict.js";
+import { isSignedOutError, recordLoginStop, settleLoginStops } from "../login-stops.js";
+import { closeLoginVerdict, isUnreachableError, noteLoginVerdict } from "./login-verdict.js";
 
 /**
  * Run one turn, from preflight to terminal receipt, for every transport.
@@ -57,8 +57,8 @@ export async function runTurn(input: TurnInput, surface: TurnSurface): Promise<v
   } finally {
     // The turn is over, every pass of it: a stale clock must not speak for the next one.
     clearTurnOutput(input.session.id);
-    noteLoginVerdict(input.session.id, "unproven");
-    forgetLoginStopsBefore(input);
+    const { session: { id: sessionId }, attemptToken, queueItemId } = input;
+    closeLoginVerdict(input, (verdict) => settleLoginStops({ sessionId, attemptToken, queueItemId, answered: verdict === "accepted" }));
   }
 }
 
@@ -90,6 +90,7 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   const remoteReady = await ensureRemoteHostReady(input, plan.engineName);
   if (!remoteReady.ok) {
     if (remoteReady.signedOut) keepSignedOutTurn(input);
+    else if (remoteReady.unreachable) noteLoginVerdict(input, "unreachable");
     await settleRefusedTurn(input, surface, remoteReady.error, terminalFields);
     return undefined;
   }
@@ -373,7 +374,8 @@ function noteClaudeLogin(run: TurnRun, result: EngineResult, silent: boolean): v
   // never reached the API, so it is no evidence the login works.
   if (!result.error && !result.result?.trim() && !result.cost) return;
   if (isSignedOutError(run.plan.engineName, result.error)) keepSignedOutTurn(run.input);
-  else if (!result.error) noteLoginVerdict(run.input.session.id, "accepted");
+  else if (!result.error) noteLoginVerdict(run.input, "accepted");
+  else if (isUnreachableError(result.error)) noteLoginVerdict(run.input, "unreachable");
   if (run.plan.engineName === "claude") observeClaudeTurnOutcome(run.input.employee, result.error, new Date(), run.input.session);
   // Every other engine's login: a refusal opens its outage, a served turn closes it.
   else observeEngineLoginOutcome(run.plan.engineName, run.input.employee, result.error);
@@ -382,7 +384,7 @@ function noteClaudeLogin(run: TurnRun, result: EngineResult, silent: boolean): v
 /** The login refused this turn: it is owed once somebody signs in, and whoever is watching the session has their answer. */
 function keepSignedOutTurn(input: TurnInput): void {
   recordLoginStop(input);
-  noteLoginVerdict(input.session.id, "refused");
+  noteLoginVerdict(input, "refused");
 }
 
 /** What the turn's outcome says about its target: the login it ran under, and whether it could serve. A silent turn (preempted, dead, limited) says nothing of either. */
@@ -403,7 +405,7 @@ async function settleLimitedTurn(
   rateLimit: RateLimitDetection,
 ): Promise<Session | undefined> {
   // A limit is answered to a login the provider knows; only a dead key is not.
-  noteLoginVerdict(run.input.session.id, rateLimit.refused === "auth" ? "refused" : "accepted");
+  noteLoginVerdict(run.input, rateLimit.refused === "auth" ? "refused" : "accepted");
   if (run.plan.compaction) {
     await settleRateLimitedCompaction(run, rateLimit.resetsAt);
     return undefined;

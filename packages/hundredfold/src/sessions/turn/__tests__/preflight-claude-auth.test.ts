@@ -57,11 +57,6 @@ describe("preflightTurn and the Claude auth watch", () => {
     expect(preflightTurn(input("claude")).ok).toBe(true);
   });
 
-  it("asks for a dashboard turn, which names the registered engine", () => {
-    vi.mocked(refuseClaudeLaunch).mockReturnValue("Claude is not logged in on gateway-host.");
-    expect(preflightTurn(input("claude", { engineOverride: engines.get("claude") })).ok).toBe(false);
-  });
-
   it("does not ask for a turn on another engine, or for the PTY view's own engine", () => {
     preflightTurn(input("codex"));
     preflightTurn(input("claude", { engineOverride: {} as never }));

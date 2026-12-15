@@ -24,11 +24,10 @@ function refuseUnsignedClaudeProfile(input: TurnInput): string | undefined {
 /**
  * A Claude launch on credentials a launch has already proved dead (or that the
  * disk says cannot work) costs a spawn and a guaranteed `authentication_failed`,
- * and says nothing new. The terminal view's own engine is exempt: that is a human
- * at a terminal who can read the error themselves. Every dashboard turn names its
- * engine, so naming the registered one is not that.
+ * and says nothing new. The PTY view's engine override is a human at a terminal
+ * who can read the error themselves.
  */
 function refuseDeadClaudeLogin(input: TurnInput): string | undefined {
-  if (input.engineOverride && input.engineOverride !== input.engines.get(input.session.engine)) return undefined;
+  if (input.engineOverride) return undefined;
   return refuseClaudeLaunch(input.employee, new Date(), input.session);
 }

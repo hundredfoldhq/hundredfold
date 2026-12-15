@@ -107,6 +107,12 @@ describe("what a finished retry says", () => {
     expect(text).toContain("refused this login again when “Chat 1” was restarted. 3 sessions still waiting.")
   })
 
+  it("that the sessions still wait when the host or provider was out of reach, without asking for a sign-in", () => {
+    const text = says({ state: "refused", stopped: sessions(3), retry: done({ outcome: "unreachable", proof: session(1) }) })
+    expect(text).toContain("could not be reached when “Chat 1” was restarted. 3 sessions still waiting. Try again once it is back.")
+    expect(text).not.toContain("Sign in")
+  })
+
   it("nothing, once the login has stopped something since", () => {
     expect(says({ state: "refused", stopped: [{ ...session(1), stoppedAt: iso(0) }], retry: done({ outcome: "restarted", restarted: sessions(2) }) })).toBe("")
   })
