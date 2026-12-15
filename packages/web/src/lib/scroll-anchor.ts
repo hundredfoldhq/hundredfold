@@ -75,20 +75,59 @@ export function captureVisibleAnchor(
 
   const row = rows[index]
   const scope = scopeOf(row, scopeAttribute)
-  const offsetOf = (el: HTMLElement) => el.getBoundingClientRect().top - containerRect.top
+  const offset = row.getBoundingClientRect().top - containerRect.top
   const neighbours = scopeAttribute === null
     ? []
-    : rows.slice(index + 1)
-      .filter((next) => inView(next) && scopeOf(next, scopeAttribute) === scope)
-      .slice(0, NEIGHBOURS)
-      .map((next) => ({ id: next.getAttribute(attribute) ?? "", offset: offsetOf(next) }))
-  return { id: row.getAttribute(attribute), offset: offsetOf(row), scope, neighbours, ...base }
+    : collectNeighbours(rows, index + 1, { attribute, scopeAttribute, scope, container: containerRect })
+  return { id: row.getAttribute(attribute), offset, scope, neighbours, ...base }
+}
+
+/**
+ * The next rows in view in the anchor's column. Rows run column by column, so the walk ends at the
+ * first row of another column, at the first row below the scrollport, or at `NEIGHBOURS` rows: it
+ * does not touch the rest of a long column, which is read on every scroll event.
+ */
+function collectNeighbours(
+  rows: HTMLElement[],
+  from: number,
+  { attribute, scopeAttribute, scope, container }: { attribute: string; scopeAttribute: string; scope: string | null; container: DOMRect },
+): ScrollAnchor['neighbours'] {
+  const found: ScrollAnchor['neighbours'] = []
+  for (let i = from; i < rows.length && found.length < NEIGHBOURS; i++) {
+    if (scopeOf(rows[i], scopeAttribute) !== scope) break
+    const rect = rows[i].getBoundingClientRect()
+    if (rect.top > container.bottom) break
+    const id = rows[i].getAttribute(attribute)
+    if (id && isInView(rect, container, true)) found.push({ id, offset: rect.top - container.top })
+  }
+  return found
 }
 
 /** Whether a row's rect meets the scrollport's, on both axes when the container has columns. */
 function isInView(rect: DOMRect, container: DOMRect, bothAxes: boolean): boolean {
   if (rect.bottom < container.top || rect.top > container.bottom) return false
   return !bothAxes || (rect.right >= container.left && rect.left <= container.right)
+}
+
+/** An anchor on a row that is there: what a remembered read position keeps. */
+export type RowAnchor = Pick<ScrollAnchor, 'attribute' | 'offset' | 'scopeAttribute' | 'scope' | 'neighbours'> & { id: string }
+
+/**
+ * The row to measure a read position against: the anchored row, else the nearest of its neighbours,
+ * with the offset it stood at. On a board a row now in another column is no row of the reader's: its
+ * position says nothing about theirs, and measured there the shift would be the distance between its
+ * old slot and its new one, which for a card picked up from deep in a column is most of the board.
+ * Null when none of them is where the reader left it.
+ */
+function locateRow(node: HTMLElement, anchor: RowAnchor): { target: HTMLElement; offset: number } | null {
+  const rows = Array.from(node.querySelectorAll<HTMLElement>(`[${anchor.attribute}]`))
+  for (const candidate of [{ id: anchor.id, offset: anchor.offset }, ...anchor.neighbours]) {
+    const target = rows.find((row) => row.getAttribute(anchor.attribute) === candidate.id)
+    if (target && (!anchor.scopeAttribute || scopeOf(target, anchor.scopeAttribute) === anchor.scope)) {
+      return { target, offset: candidate.offset }
+    }
+  }
+  return null
 }
 
 /**
@@ -101,33 +140,24 @@ function isInView(rect: DOMRect, container: DOMRect, bothAxes: boolean): boolean
  * measured first, which is exact; the delta is for when none of them are left.
  */
 export function restoreVisibleAnchor(node: HTMLElement, anchor: ScrollAnchor) {
-  if (anchor.id) {
-    const rows = Array.from(node.querySelectorAll<HTMLElement>(`[${anchor.attribute}]`))
-    for (const candidate of [{ id: anchor.id, offset: anchor.offset }, ...anchor.neighbours]) {
-      const target = rows.find((row) => row.getAttribute(anchor.attribute) === candidate.id)
-      // Measured in another column the row's position says nothing about the reader's: the shift would be
-      // the distance between its old slot and its new one, which for a card picked up from deep in a
-      // column is most of the board.
-      if (target && (!anchor.scopeAttribute || scopeOf(target, anchor.scopeAttribute) === anchor.scope)) {
-        const containerRect = node.getBoundingClientRect()
-        node.scrollTop += target.getBoundingClientRect().top - containerRect.top - candidate.offset
-        return
-      }
-    }
+  const located = anchor.id ? locateRow(node, { ...anchor, id: anchor.id }) : null
+  if (located) {
+    node.scrollTop += located.target.getBoundingClientRect().top - node.getBoundingClientRect().top - located.offset
+    return
   }
   node.scrollTop = anchor.scrollTop + (node.scrollHeight - anchor.scrollHeight)
 }
 
 /**
- * Scroll so the row `id` stands `offset` below the scrollport's top edge, which is where a remembered
- * read position is put back: the row the reader was on, not the pixel it happened to be at, since the
- * pixels above it are whatever the layout makes of them now. False, with nothing moved, when no such
- * row is rendered.
+ * Scroll so the anchored row stands where it did below the scrollport's top edge, which is where a
+ * remembered read position is put back: the row the reader was on, not the pixel it happened to be
+ * at, since the pixels above it are whatever the layout makes of them now. Held to the rules of
+ * `restoreVisibleAnchor`: a row that has changed column is not followed. False, with nothing moved,
+ * when there is no row to measure against.
  */
-export function placeRow(node: HTMLElement, attribute: string, id: string, offset: number): boolean {
-  const target = Array.from(node.querySelectorAll<HTMLElement>(`[${attribute}]`))
-    .find((row) => row.getAttribute(attribute) === id)
-  if (!target) return false
-  node.scrollTop += target.getBoundingClientRect().top - node.getBoundingClientRect().top - offset
+export function placeRow(node: HTMLElement, anchor: RowAnchor): boolean {
+  const located = locateRow(node, anchor)
+  if (!located) return false
+  node.scrollTop += located.target.getBoundingClientRect().top - node.getBoundingClientRect().top - located.offset
   return true
 }

@@ -31,8 +31,10 @@ const READER_INPUT_EVENTS = ["wheel", "touchstart", "pointerdown", "keydown"] as
  */
 function holdPlacedRow(node: HTMLElement, anchor: BoardScrollAnchor): () => void {
   const content = node.firstElementChild
-  if (!content || typeof ResizeObserver === "undefined") return () => {}
-  const observer = new ResizeObserver(() => { placeRow(node, anchor.attribute, anchor.id, anchor.offset) })
+  // A board that is not drawn (hidden on a phone) has nothing settling under it.
+  if (!content || node.clientHeight === 0 || typeof ResizeObserver === "undefined") return () => {}
+  // Placed by the same rule as the first time: a card that changes column in the meantime is not chased.
+  const observer = new ResizeObserver(() => { placeRow(node, anchor) })
   observer.observe(content)
   const release = () => {
     window.clearTimeout(timer)
@@ -41,6 +43,17 @@ function holdPlacedRow(node: HTMLElement, anchor: BoardScrollAnchor): () => void
   }
   const timer = window.setTimeout(release, SETTLE_HOLD_MS)
   for (const type of READER_INPUT_EVENTS) node.addEventListener(type, release, { passive: true })
+  return release
+}
+
+/** Put the board where it was left (`returning`) or at its top: offset, the card the reader was on, and the strip. Returns the hold's release. */
+function restoreBoard(node: HTMLDivElement, key: string, returning: boolean): (() => void) | undefined {
+  node.scrollTop = returning ? recallBoardScroll(key) : 0
+  // Back on a board: the card the reader was on goes where it stood, whatever the pixel offset now means.
+  const anchor = returning ? recallBoardAnchor(key) : null
+  const release = anchor && placeRow(node, anchor) ? holdPlacedRow(node, anchor) : undefined
+  // On a phone the strip is the sideways scroller: back from a card, it is on the column it was on.
+  node.scrollLeft = returning ? recallBoardScrollLeft(key) : 0
   return release
 }
 
@@ -84,8 +97,9 @@ export function useBoardScroll(
       rememberBoardScrollLeft(key, el.scrollLeft)
     }
     const anchor = reanchorBoard()
-    // Not while a card is lifted: no anchor is taken then, and the last one is still where they were.
-    if (anchor?.id) rememberBoardAnchor(key, { attribute: anchor.attribute, id: anchor.id, offset: anchor.offset })
+    // With no anchor (a lifted card's drag autoscrolls the board without taking one, or the board is empty)
+    // the one remembered is no longer where the reader is, and must not outrank the offset just remembered.
+    rememberBoardAnchor(key, anchor?.id ? { ...anchor, id: anchor.id } : null)
   }, [key, reanchorBoard])
   const onListScroll = useCallback(() => {
     const el = listScrollRef.current
@@ -95,17 +109,7 @@ export function useBoardScroll(
 
   useEffect(() => {
     const scrollTop = navigationType === "POP" ? recallBoardScroll(key) : 0
-    let release: (() => void) | undefined
-    if (boardScrollRef.current) {
-      boardScrollRef.current.scrollTop = scrollTop
-      // Back on a board: the card the reader was on goes where it stood, whatever the pixel offset now means.
-      const anchor = navigationType === "POP" ? recallBoardAnchor(key) : null
-      if (anchor && placeRow(boardScrollRef.current, anchor.attribute, anchor.id, anchor.offset)) {
-        release = holdPlacedRow(boardScrollRef.current, anchor)
-      }
-      // On a phone the strip is the sideways scroller: back from a card, it is on the column it was on.
-      boardScrollRef.current.scrollLeft = navigationType === "POP" ? recallBoardScrollLeft(key) : 0
-    }
+    const release = boardScrollRef.current ? restoreBoard(boardScrollRef.current, key, navigationType === "POP") : undefined
     if (listScrollRef.current) listScrollRef.current.scrollTop = scrollTop
     return release
   }, [key, navigationType])

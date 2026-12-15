@@ -237,6 +237,19 @@ describe('a board of columns', () => {
     expect(board.offsetOf('TSK-22')).toBe(30)
   })
 
+  it('measures only the rows near the anchor, however long the columns are', () => {
+    const board = mountBoard({ todo: rows(1, 400), doing: rows(1001, 400) })
+    board.node.scrollTop = 1230
+    const measure = vi.mocked(HTMLElement.prototype.getBoundingClientRect)
+    measure.mockClear()
+
+    captureVisibleAnchor(board.node, ATTRIBUTE, null, COLUMN)
+
+    // The rows above the anchor, the anchor, its few neighbours and the one that ends the walk: this runs
+    // on every scroll event, and a read of every row below the reader forces layout for all of them.
+    expect(measure.mock.calls.length).toBeLessThan(40)
+  })
+
   it('still holds a card that stays in its column', () => {
     const board = mountBoard({ todo: rows(1, 60), doing: [] })
     board.node.scrollTop = 1230
