@@ -70,7 +70,8 @@ into **streams**, and streams into **waves**.
 | 4 | H | Repeating Todos | senior | senior | C2, D3 |
 | 4 | I | Hooks and notifications | senior | senior | E |
 | 4 | D4 | Settings, runs history, live wiring, Hero conformance | senior | senior | B2, D3, E, G2, H |
-| 4 | J | User documentation | junior | junior | B3, E, F, G2, H, I |
+| 4 | G3 | Member Google connect | senior | principal | B3, G2 |
+| 4 | J | User documentation | junior | junior | B3, E, F, G2, G3, H, I |
 
 ```text
 A ──► B1 ──► B2
@@ -81,7 +82,8 @@ A ──► G1
 E ──► I
 B2, B3, E, G2, H ──► F
 B2, D3, E, G2, H ──► D4
-B3, E, F, G2, H, I ──► J
+B3, G2 ──► G3
+B3, E, F, G2, G3, H, I ──► J
 C1, D1: no dependency (wave 1, beside A)
 ```
 
@@ -281,6 +283,12 @@ Producer senior, QA senior. Depends on: B2, D3, E, G2, H. T050's config editor u
 - [ ] T050 [P] [US1] Settings → Calendar as a section of the Settings tab, drawn to `settings.html`: time zone, schedules, buffers, Google, the scheduler, config file editor with problems (`W/routes/settings/page.tsx`); member time zone in `W/components/member/account-menu.tsx`
 - [ ] T063 [P] [US4] Web: runs history, a run's detail and undo, "Run now"
 - [ ] T051a [US1] Hero conformance pass for unit D: render every calendar screen and state at 1440×900 and 390×844 in light and dark, drive the screens with Playwright on a sandbox gateway seeded with calendar data and apply the rules of the mock-ups' `build/contrast.mjs` (WCAG AA: 4.5, or 3 for large text, backgrounds composited from ancestors) plus a check that no element is clipped or overflows its box (scrollWidth against clientWidth, ellipsis only where drawn); `build/check.mjs` itself checks only the static mock-ups, and compare with `calendar.html`, `m-calendar.html`, `settings.html` and `todo.html`
+
+### Stream G3: Member Google connect
+
+Producer senior, QA principal. Depends on: B3 (member calendar routes, T040a), G2. Added during wave 3: G1 and G2 built the operator's connect flow only, and FR-060 gives every user their own Google connection.
+
+- [ ] T080b [US6] A member connects, chooses calendars, syncs and disconnects their own Google account (FR-060, FR-063, FR-065): the G1/G2 connect, paste-back, status, PATCH, sync and disconnect routes opened to members for their own calendar only (`G/accounts/member-routes.ts`), never another owner's; tokens, sync state and events keyed by owner; the instance's OAuth client stays operator-only to set; the member web page shows the same flow as the operator's. Tests: a member connects and syncs their own calendar; a member cannot read, change or disconnect another owner's connection; the operator's flow is unchanged
 
 ### Stream J: User documentation
 
