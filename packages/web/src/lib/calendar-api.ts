@@ -158,6 +158,8 @@ export interface CalendarSettingsWire {
   enabled: boolean
   timeZone: string
   defaultScheduleId: string | null
+  /** The config file, relative to the instance home. */
+  configPath?: string
 }
 
 export type FixKind = "move_deadline" | "make_hard" | "shorten_estimate" | "free_block" | "raise_priority"
@@ -200,6 +202,12 @@ export const getCalendarSettings = (owner?: string) =>
 
 export const enableCalendar = (owner?: string) =>
   patch<CalendarSettingsWire>("/api/calendar/settings", { ...(owner ? { owner } : {}), enabled: true })
+
+/** The caller's own calendar's zone, or which of its schedules is the default. */
+export const patchCalendarSettings = (body: { timeZone?: string; defaultScheduleId?: string }) =>
+  patch<CalendarSettingsWire>("/api/calendar/settings", body)
+export const putSchedule = ({ id, ...schedule }: ScheduleWire) => put(`/api/calendar/schedules/${encodeURIComponent(id)}`, schedule)
+export const deleteSchedule = (id: string) => del(`/api/calendar/schedules/${encodeURIComponent(id)}`)
 
 export interface BusyInput {
   title: string

@@ -89,6 +89,8 @@ export interface Config {
   }
   calendar?: {
     google?: { clientId?: string; clientSecret?: string }
+    maxRunsPerUserPerDay?: number
+    runs?: { monthlyUsdPerUser?: number; concurrency?: number; [key: string]: unknown }
   }
   portal?: {
     companyName?: string

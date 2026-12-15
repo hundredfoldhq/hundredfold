@@ -1,0 +1,76 @@
+import { ApiError, get } from "./api"
+import { authFetch } from "./auth"
+
+/* The scheduler config file (specs/013-todo-calendar/contracts/config-file.md): the whole text for the editor, and
+ * its settings one at a time for the form. Both write the same file, and both name the version they were made from. */
+
+export interface PlanSettings {
+  employee: string | null
+  engine: string | null
+  model: string | null
+  effort: string | null
+  defaultEstimateMin: number
+  defaultMinChunkMin: number
+  bufferBeforeMeetingMin: number
+  bufferAfterMeetingMin: number
+  bufferBetweenBlocksMin: number
+  breakAfterMin: number | null
+  breakMin: number | null
+  freezeWindowMin: number
+  horizonDays: number
+  warnMarginDays: { soft: number; hard: number }
+  stackLimit: number
+  autoScheduleNewPersonalTodos: boolean
+  runs: { hourly: boolean }
+  dayLoadWarnPercent: number
+  notify: { blockStart: boolean; leadMin: number; dailyPlan: boolean }
+}
+
+/** The settings a change names; a nested one may name only the keys it changes. */
+export type PlanChange = {
+  [Key in keyof PlanSettings]?: PlanSettings[Key] extends Record<string, unknown> ? Partial<PlanSettings[Key]> : PlanSettings[Key]
+}
+
+export interface ConfigIssueWire {
+  message: string
+  key: string | null
+  /** The line of the file, from 1. */
+  line: number | null
+}
+
+export interface CapWire { used: number; limit: number }
+
+export interface CalendarConfigWire {
+  owner: string
+  text: string
+  version: string
+  problems: string[]
+  issues: ConfigIssueWire[]
+  /** What the calendar works with now: the last good values while the file has problems. */
+  settings: PlanSettings
+  caps: { runsPerDay: CapWire; monthlyUsd: CapWire }
+  /** What users' files may name. The operator's alone to see. */
+  allowed?: { engines: string[]; models: string[]; employees: string[] }
+}
+
+/** The gateway refused a file because of what it says. Nothing was written. */
+export class ConfigProblemsError extends Error {
+  constructor(readonly issues: ConfigIssueWire[]) {
+    super(issues.map((issue) => issue.message).join(". "))
+    this.name = "ConfigProblemsError"
+  }
+}
+
+const CONFIG = "/api/calendar/config"
+
+async function write(method: "PUT" | "PATCH", body: object): Promise<{ version: string; problems: string[] }> {
+  const res = await authFetch(CONFIG, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+  const reply = await res.json().catch(() => ({})) as { version: string; problems: string[]; issues?: ConfigIssueWire[]; error?: string; code?: string }
+  if (res.ok) return reply
+  if (reply.issues) throw new ConfigProblemsError(reply.issues)
+  throw new ApiError(res.status, reply.error ?? `API error: ${res.status}`, reply.code)
+}
+
+export const getCalendarConfig = () => get<CalendarConfigWire>(CONFIG)
+export const putCalendarConfig = (text: string, expectedVersion: string) => write("PUT", { text, expectedVersion })
+export const patchCalendarConfig = (set: PlanChange, expectedVersion: string) => write("PATCH", { set, expectedVersion })

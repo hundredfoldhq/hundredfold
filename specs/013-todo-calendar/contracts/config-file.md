@@ -45,5 +45,12 @@ Free Markdown the session reads as the user's rules, for example:
 - Keep Friday afternoons light.
 ```
 
+## The settings form
+
+Settings → Calendar shows the same file twice: a form over the settings, and the file itself. The form changes only the
+lines of the settings it is used on (`PATCH /api/calendar/config`, call C35). Comments, keys it does not change and the
+rules below stay. It may tidy the spacing of settings laid out by hand (extra spaces, indents, repeated blank lines).
+While the file has a problem the form is read-only, and the problem is shown beside its line in the file.
+
 The session applies the rules as judgement within the hard rules; the gateway never parses
 the body. A rule the session cannot honour is reported in the run's summary.

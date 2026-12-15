@@ -19,11 +19,15 @@ QA diffs each route below, live, for status and response keys (department rule).
 |---|---|---|
 | `GET /api/calendar` | `owner?`, `from`, `to` (instants or dates; at most 42 days) | `owner, timeZone, from, to, schedules, overrides, busy, external, blocks, deadlines, unscheduled, atRisk, days, lastRun, sync, changedSinceSeen` |
 | `GET /api/calendar/settings` | `owner?` | `owner, enabled, timeZone, defaultScheduleId, configPath, configProblems` |
-| `GET /api/calendar/config` | `owner?` | `owner, text, version, problems` (the owner's config file, contracts/config-file.md; FR-051) |
+| `GET /api/calendar/config` | `owner?` | `owner, text, version, problems, issues, settings, caps` (the owner's config file, contracts/config-file.md; FR-051), and `allowed` for the operator only (call C35) |
 | `GET /api/calendar/changes` | `owner?`, `limit?`, `since?` | `changes[]` (`id, at, actor, source, entity, entityId, before, after, reason, undoable`) |
 | `GET /api/calendar/runs` | `owner?`, `limit?` | `runs[]` (the `calendar_runs` columns, camelCase) |
 | `GET /api/calendar/runs/:id` | | one run |
 
+In the config reply, `issues[]` is `problems` with where each is: `{message, key, line}`, `line` from 1, `key` null for a
+problem of the whole settings block. `settings` are the values the calendar works with now (the last good ones while the
+file has problems). `caps` is `{runsPerDay: {used, limit}, monthlyUsd: {used, limit}}`, counted in the owner's time zone.
+`allowed` is `{engines, models, employees}`, what the operator lets users' files name; a member and a session never get it.
 `blocks[]`: `id, todoId, title, start, end, source, pinned, doneMin, deadlineState, private, reason`.
 `days[]`: `date, freeMin, plannedMin, loadPercent, level` (`ok`, `near`, `over`; FR-035), for the
 days of the range inside the placement horizon.
@@ -110,7 +114,8 @@ moved, removed}`. A block's version is its own; the others count the changes rec
 | `PUT /api/calendar/schedules/:id` | `name, timeZone?, weekly` | |
 | `DELETE /api/calendar/schedules/:id` | | `409` when Todos use it |
 | `PATCH /api/calendar/settings` | `owner?, enabled?, timeZone?, defaultScheduleId?` | enabling seeds schedules and the config file |
-| `PUT /api/calendar/config` | `owner?, text, expectedVersion` | Writes the owner's config file whole (FR-051), for users who cannot reach the instance's files. Owner rules as every route; only the owner, or the operator for `@operator`, may write it, never an employee or session (`403 calendar_config_forbidden`). `409 version_conflict` when `expectedVersion` is not the file's current version (a hash of its bytes), so an edit on disk or in another tab is never overwritten. The file is parsed before it is written: problems that would hold runs are returned as `422 {problems}` and nothing is written; warnings are returned with `200 {version, problems}`. Written atomically (temp file and rename). Records a `calendar_changes` row with no file body. |
+| `PUT /api/calendar/config` | `owner?, text, expectedVersion` | Writes the owner's config file whole (FR-051), for users who cannot reach the instance's files. Owner rules as every route; only the owner, or the operator for `@operator`, may write it, never an employee or session (`403 calendar_config_forbidden`). `409 version_conflict` when `expectedVersion` is not the file's current version (a hash of its bytes), so an edit on disk or in another tab is never overwritten. The file is parsed before it is written: problems that would hold runs are returned as `422 {problems, issues}` and nothing is written; warnings are returned with `200 {version, problems}`. Written atomically (temp file and rename). Records a `calendar_changes` row with no file body. |
+| `PATCH /api/calendar/config` | `owner?, set, expectedVersion` | Changes the settings `set` names and nothing else in the file: its comments, other settings and rules stay (call C35). `set` takes the keys of contracts/config-file.md, a nested one by the keys it changes (`{notify: {blockStart: true}}`), and `null` to turn off a setting that may be null; any other key is `400`. Who may write, `409 version_conflict`, the atomic write and `200 {version, problems}` are the `PUT`'s. `422 {problems, issues}` when the file already has problems that hold runs, or would after the change; `422 calendar_config_uneditable` when the change would alter anything else (an anchor another setting points at). Nothing is written on a refusal. |
 
 ## Runs
 
