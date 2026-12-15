@@ -39,7 +39,7 @@ import { PageLayout } from "../page-layout"
 
 function Page() {
   useRegisterCommands({ "new-chat": { run: newChat }, "next-session": { run: nextSession }, "delete-session": { run: deleteSession } })
-  return <div>Page content</div>
+  return <div>Page content<textarea aria-label="draft" /></div>
 }
 
 function renderLayout() {
@@ -87,6 +87,21 @@ describe("keys typed between opening the palette and its chunk arriving", () => 
     // F1 seeds the command list with >; the text follows it, the Backspace having taken the k back, and e being typed after.
     expect(search.getAttribute("data-initial-query")).toBe(">new e")
     expect(search.getAttribute("data-initial-mode")).toBe("commands")
+  })
+
+  it("are kept out of a page field that has the focus: they belong to the palette", async () => {
+    renderLayout()
+    const draft = screen.getByLabelText("draft")
+    draft.focus()
+    fireEvent.keyDown(window, { key: "F1" })
+    // fireEvent returns false when the key was cancelled, so the letter never reaches the field.
+    expect(fireEvent.keyDown(draft, { key: "n" })).toBe(false)
+    expect(fireEvent.keyDown(draft, { key: "Backspace" })).toBe(false)
+    // Keys the palette does not take stay the field's own.
+    expect(fireEvent.keyDown(draft, { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(draft, { key: "v", metaKey: true })).toBe(true)
+    await act(async () => { chunk.state.release() })
+    expect((await screen.findByTestId("global-search")).getAttribute("data-initial-query")).toBe(">")
   })
 
   it("leave the key that opened the palette closing it, and Escape closing it, while it loads", async () => {
