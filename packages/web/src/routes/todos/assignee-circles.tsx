@@ -123,6 +123,18 @@ export function personChoiceHints(item: { assignee?: string | null; humanAssigne
   return { handsOn, onClear: item.humanAssignee === OPERATOR_ASSIGNEE ? handsOn : "Leaves you as the person" }
 }
 
+/**
+ * The agent row: a Todo on a personal board is never given to an employee, so there it is left out while it would only say
+ * that nobody holds it, and has no picker but to take an agent off.
+ */
+export function agentRowFor<R>(
+  rowFor: (row: "assignee") => R | undefined,
+  item: { assignee: string | null; humanAssignee?: string | null; personalBoard?: true },
+): { shown: boolean; pick: R | undefined } {
+  if (!item.personalBoard || agentOf(item.assignee)) return { shown: true, pick: rowFor("assignee") }
+  return { shown: waitsOnOperator(item), pick: undefined }
+}
+
 /** The person row's clear button's name, carrying what clearing does to the other slot when it does anything. */
 export function removePersonLabel(item: { assignee?: string | null; humanAssignee?: string | null }, viewer: "operator" | "member"): string {
   const { onClear } = personChoiceHints(item, viewer)

@@ -432,6 +432,8 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   /** The person slot: `@operator`, `user:<id>`, or on a member's reads `member` for someone off their boards. Optional: older gateways omit it, which reads as nobody. */
   humanAssignee?: string | null
   department: string | null
+  /** Present on a Todo whose board (its root's) is a personal one: it is never given to an employee, so nothing offers to. */
+  personalBoard?: true
   source: WorkItemSourceWire
   sourceRef: string | null
   sessionRef?: WorkItemSessionRefWire | null
@@ -491,6 +493,8 @@ export interface WorkItemFullWire {
   body: string | null
   status: WorkItemStatusWire
   department: string | null
+  /** As on the compact row. */
+  personalBoard?: true
   assignee: string | null
   /** The person slot, as on the compact row. */
   humanAssignee?: string | null

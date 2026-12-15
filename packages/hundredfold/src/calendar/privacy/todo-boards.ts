@@ -10,3 +10,14 @@ SELECT DISTINCT root.department FROM work_items item
 export function boardsOfTodos(db: DatabaseType, todoIds: readonly string[]): string[] {
   return todoIds.length > 0 ? db.prepare(BOARDS_OF_TODOS_SQL).pluck().all(JSON.stringify(todoIds)) as string[] : [];
 }
+
+const ON_PERSONAL_SQL = `
+SELECT item.id FROM work_items item
+  JOIN work_items root ON root.id = item.root_id
+  JOIN board_privacy privacy ON privacy.department = root.department AND privacy.private = 1 AND privacy.personal_owner IS NOT NULL
+ WHERE item.id IN (SELECT value FROM json_each(?))`;
+
+/** Which of these Todos are on a personal board, and so are never given to an employee (FR-070). A sub-Todo is on its root's. */
+export function onPersonalBoards(db: DatabaseType, todoIds: readonly string[]): Set<string> {
+  return new Set(todoIds.length > 0 ? db.prepare(ON_PERSONAL_SQL).pluck().all(JSON.stringify(todoIds)) as string[] : []);
+}

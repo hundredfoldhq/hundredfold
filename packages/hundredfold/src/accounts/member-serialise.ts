@@ -17,6 +17,7 @@ import { listWorkItemEvents, type WorkItem, type WorkItemEvent, type queryWorkIt
 import { readStopCause } from "../work-items/stop-cause.js";
 import { initDb } from "../shared/db.js";
 import { readDateOnlyOf, withDateOnly } from "../calendar/precision.js";
+import { onPersonalBoards } from "../calendar/privacy/todo-boards.js";
 import { TODO_ID_PATTERN } from "../work-items/id.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { boardOfTodo, creatorAccess, isClosedStatus } from "./member-access.js";
@@ -241,6 +242,7 @@ export function memberPagePayload(page: ReturnType<typeof queryWorkItems>, viewe
     recovery: recoveryByItem(ids),
     waitingOn: dependencyWaitsFor(page.workItems.filter((item) => item.status === "blocked").map((item) => item.id)),
     dateOnly: readDateOnlyOf(initDb(), ids),
+    personal: onPersonalBoards(initDb(), ids),
   };
   const workItems = page.workItems.map((item) => memberCompact(item, extras, viewer));
   // As the operator's list does: the names of the people the rows name, so a reader can say who they are.

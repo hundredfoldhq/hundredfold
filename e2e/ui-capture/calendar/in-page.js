@@ -96,11 +96,14 @@ function nameOf(el) {
 
 /* ── The rules: each adds what breaks it to `found` ─────────────────────────── */
 
+/** A mark between words, which says nothing by itself. */
+const SEPARATOR = /^[/·•|]$/
+
 /** Every element with words of its own. A disabled control is outside the contrast rule (WCAG 1.4.3). */
 function textElements(scope) {
   const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT)
   const holders = new Set()
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.nodeValue.trim() && node.parentElement) holders.add(node.parentElement)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.nodeValue.trim() && !SEPARATOR.test(node.nodeValue.trim()) && node.parentElement) holders.add(node.parentElement)
   return [...holders].filter((el) => isRead(el) && !el.closest(':disabled,[aria-disabled=true],[data-disabled]'))
 }
 

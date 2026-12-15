@@ -380,6 +380,10 @@ const todoPage = (name, title, id, rest) => ({
   name, title, url: ({ world }) => `/todos/${id(world)}`, root: '[data-testid=rail-schedule]', allowTargets: PAGE_ROWS,
   open: async (page, context) => { await showRail(page, context); await page.waitForTimeout(900); await page.getByTestId('rail-schedule').first().evaluate((el) => el.scrollIntoView({ block: 'start' })) }, ...rest,
 })
+/** On a personal board nothing may offer to give a Todo to an employee. */
+const offersNobody = async (page, testIds) => {
+  for (const testId of testIds) if (await page.getByTestId(testId).locator('visible=true').count()) throw new Error(`a Todo on a personal board shows ${testId}`)
+}
 const dispatchRow = (testId) => async (page, context) => {
   await showRail(page, context)
   await page.waitForTimeout(900)
@@ -396,7 +400,7 @@ const TODO = [
   todoPage('todo-dispatch', 'Dispatch, now or later, under the schedule fields', (world) => world.ids.tidy, { root: 'div:has(> [data-testid=rail-dispatch])', open: dispatchRow('rail-dispatchLater') }),
   todoPage('todo-dispatch-later', 'Choosing when to dispatch', (world) => world.ids.tidy, { root: '[data-testid=dispatch-picker]', open: async (page, context) => { await dispatchRow('rail-dispatchLater')(page, context); await page.getByTestId('rail-dispatchLater').click(); await page.getByTestId('dispatch-picker').waitFor(); await page.waitForTimeout(500) } }),
   todoPage('todo-dispatch-set', 'A dispatch set for later', (world) => world.ids.survey, { root: '[data-testid=rail-scheduled-dispatch]', open: dispatchRow('rail-scheduled-dispatch') }),
-  todoPage('todo-dispatch-personal', 'A Todo on the personal board, which is never dispatched', (world) => world.ids.errand, { open: async (page, context) => { await showRail(page, context); await page.waitForTimeout(900); if (await page.locator('[data-testid=rail-dispatch], [data-testid=rail-dispatchLater]').locator('visible=true').count()) throw new Error('a personal Todo offers Dispatch') } }),
+  todoPage('todo-dispatch-personal', 'A Todo on the personal board, which is never dispatched', (world) => world.ids.errand, { open: async (page, context) => { await showRail(page, context); await page.waitForTimeout(900); await offersNobody(page, ['rail-dispatch', 'rail-dispatchLater', 'rail-auto-start', 'rail-assignee']) } }),
   todoPage('todo-rail-viewer', 'The same for a viewer', (world) => world.shared.brochure, { who: 'vic' }),
 ]
 
@@ -405,10 +409,21 @@ const BOARD_TOUCH = 36
 const board = (name, title, open, rest) => ({ name, title, url: ({ world }) => `/todos/b/${world.boards.hiring}`, root: DIALOG, touch: BOARD_TOUCH, open, ...rest })
 const privateSwitch = (page) => page.getByRole('switch', { name: 'Private board' }).locator('visible=true').first()
 const armedCard = async (page) => { const chip = page.getByTestId('card-dispatches').locator('visible=true').first(); await chip.waitFor(); await chip.evaluate((el) => el.scrollIntoView({ block: 'center' })); await settle(page); return chip }
+const personalBoard = { url: ({ world }) => `/todos/b/${world.boards.personal}` }
 const studioBoard = { url: ({ world }) => `/todos/b/${world.boards.studio}` }
 const PRIVATE = [
   board('board-dispatch', 'A card that dispatches later', armedCard, { ...studioBoard, root: ':has(> [data-testid=card-dispatches])' }),
   board('board-dispatch-menu', 'Its menu', async (page) => { await (await armedCard(page)).click({ button: 'right' }); await page.getByTestId('board-card-dispatch').waitFor() }, { ...studioBoard, at: ['desktop'], root: MENU }),
+  board('personal-menu', 'A card on the personal board: its menu', async (page) => { await page.getByText('Collect the parcel').locator('visible=true').first().click({ button: 'right' }); await page.getByRole('menu').waitFor(); await offersNobody(page, ['board-card-dispatch']) }, { ...personalBoard, at: ['desktop'], root: MENU }),
+  board('personal-new', 'A new Todo on the personal board', async (page) => { await page.getByRole('button', { name: 'New todo', exact: true }).locator('visible=true').first().click(); await page.getByTestId('todo-new-person-chip').waitFor(); await offersNobody(page, ['todo-new-assignee-chip']) }, { ...personalBoard, allowTargets: ['[data-testid=todo-new-title]'] }),
+  board('personal-search', 'Assigning a personal Todo from search', async (page) => {
+    await page.getByRole('button', { name: 'Search or run a command' }).click()
+    await inDialog(page).waitFor()
+    await page.keyboard.type('Collect the parcel')
+    await page.getByTestId('workbench-row-assignee').click()
+    await page.getByTestId('assignee-option-@operator').waitFor()
+    await offersNobody(page, ['assignee-option-assistant'])
+  }, { ...personalBoard, at: ['desktop'] }),
   board('private-move', 'Moving a Todo off a private board', async (page, context) => {
     await page.getByText('Compare the candidate notes').locator('visible=true').first().click()
     if (context.phone) await page.getByRole('button', { name: 'All properties' }).click()

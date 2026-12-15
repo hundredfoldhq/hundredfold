@@ -1,0 +1,150 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { Employee, WorkItemCompactWire, WorkItemDetailWire, WorkItemFullWire } from "@/lib/api"
+import type { DepartmentRowWire } from "@/lib/department-api"
+import { workItemNode } from "./fixtures/task-wire"
+import { cardDispatchRow } from "../board/dispatch-row"
+import { NewTodoDialog } from "../new-todo-dialog"
+import { AssigneePickerContent } from "../pickers/picker-contents"
+import TaskPage from "../task-page/task-page"
+import "@/test/preload-dialogs"
+
+/* A Todo on a personal board is never given to an employee, so no screen offers to. What decides is the gateway's
+ * `personalBoard` on the Todo, or `personal` on a board's row: never the board's slug. */
+
+vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
+vi.mock("@/routes/settings-provider", () => ({ useSettings: () => ({ settings: { employeeOverrides: {} } }) }))
+vi.mock("@/routes/providers", () => ({ useTheme: () => ({ theme: "dark" }) }))
+
+const { tree } = vi.hoisted(() => ({ tree: { dispatch: { allowed: true } as unknown } }))
+vi.mock("@/lib/session-tree-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/session-tree-api")>()),
+  getWorkItemSessionTree: () => Promise.resolve({ roots: [], detached: [], dispatch: tree.dispatch, directory: {}, truncated: { depth: false, count: false }, totals: { nodes: 0, live: 0 } }),
+}))
+
+const MASON: Employee = { name: "mason", displayName: "Mason", department: "platform", rank: "senior", engine: "codex", model: "m", persona: "p" }
+const calls = vi.hoisted(() => ({ getWorkItem: vi.fn(), createWorkItem: vi.fn(), assignWorkItem: vi.fn() }))
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  api: {
+    ...calls,
+    getWorkItemTree: vi.fn().mockResolvedValue({ tree: { root: { children: [] }, totals: {}, spendUsd: 0 } }),
+    listWorkItemSessions: vi.fn().mockResolvedValue([]),
+    listWorkItems: vi.fn().mockResolvedValue({ workItems: [], total: 0, nextOffset: null }),
+    listLabels: vi.fn().mockResolvedValue({ labels: [] }),
+    getDepartments: vi.fn().mockResolvedValue({ departments: [] }),
+    getOrg: vi.fn().mockImplementation(async () => ({ departments: ["platform"], employees: [MASON], hierarchy: { root: null, sorted: [], warnings: [] } })),
+  },
+}))
+
+const REFUSED = { allowed: false, code: "personal_board", reason: "Todo TSK-12 is on a personal board: it is never given to an employee" }
+
+const detailOf = (over: Partial<WorkItemFullWire>): WorkItemDetailWire => ({
+  workItem: {
+    id: "TSK-12", version: 3, title: "Collect the parcel", body: null, status: "backlog", department: "mine", assignee: null, priority: 2, rank: null,
+    source: "human", sourceRef: null, rounds: 0, budgetUsd: null, createdBy: "operator", parentId: null, rootId: "TSK-12", depth: 0, dueAt: null,
+    createdAt: "2026-07-20T08:00:00.000Z", updatedAt: "2026-07-23T08:00:00.000Z", closedAt: null, ...over,
+  },
+  spendUsd: 0,
+  events: [],
+})
+
+const wrap = (view: React.ReactNode, at = "/todos/TSK-12") => render(
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <MemoryRouter initialEntries={[at]}>{view}</MemoryRouter>
+  </QueryClientProvider>,
+)
+async function openPage(over: Partial<WorkItemFullWire>, dispatch: unknown) {
+  calls.getWorkItem.mockResolvedValue(detailOf(over))
+  tree.dispatch = dispatch
+  wrap(<Routes><Route path="/todos/:todoId" element={<TaskPage />} /></Routes>)
+  return within(await screen.findByTestId("task-props-rail"))
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  calls.createWorkItem.mockResolvedValue({ workItem: { id: "TSK-20", version: 1 } })
+  calls.assignWorkItem.mockResolvedValue({ workItem: { id: "TSK-20", version: 2 } })
+})
+
+describe("the page of a Todo on a personal board", () => {
+  it("says why it is never dispatched, and offers no dispatch, auto-start or agent", async () => {
+    const rail = await openPage({ personalBoard: true }, REFUSED)
+    expect((await rail.findByTestId("rail-dispatch-held")).textContent).toContain("never given to an employee")
+    for (const offer of ["rail-dispatch", "rail-dispatchLater", "rail-auto-start", "rail-assignee"]) expect(rail.queryByTestId(offer), offer).toBeNull()
+    expect(rail.getByTestId("rail-person")).toBeTruthy()
+  })
+
+  it("still shows an agent it already has, to be taken off it", async () => {
+    const rail = await openPage({ personalBoard: true, assignee: "mason" }, REFUSED)
+    await userEvent.setup().click(rail.getByTestId("rail-assignee"))
+    expect(await rail.findByTestId("assignee-option-unassign")).toBeTruthy()
+    expect(rail.queryByTestId("assignee-option-mason")).toBeNull()
+  })
+
+  it("names no one in a comment's mention list", async () => {
+    await openPage({ personalBoard: true }, REFUSED)
+    await userEvent.setup().type(screen.getByTestId("composer-input"), "@ma")
+    expect(screen.queryByText("Mason")).toBeNull()
+  })
+
+  it("keeps all of it on any other board, one whose slug is `personal` too", async () => {
+    const rail = await openPage({ department: "personal" }, { allowed: true })
+    for (const offer of ["rail-dispatch", "rail-dispatchLater", "rail-auto-start", "rail-assignee"]) expect(await rail.findByTestId(offer), offer).toBeTruthy()
+    await userEvent.setup().type(screen.getByTestId("composer-input"), "@ma")
+    expect(await screen.findByText("Mason")).toBeTruthy()
+  })
+})
+
+describe("the other places that give a Todo to an employee", () => {
+  it("leaves Dispatch out of a card's menu", () => {
+    const card = { ...detailOf({}).workItem } as WorkItemCompactWire
+    expect(cardDispatchRow({ ...card, personalBoard: true }, false)).toBeNull()
+    expect(cardDispatchRow({ ...card, department: "personal" }, false)).toEqual({ disabled: false })
+  })
+
+  it("offers the operator alone where a sub-Todo or a search result is assigned", () => {
+    const detail = { workItem: workItemNode("TSK-13", { personalBoard: true }), spendUsd: 0, events: [] }
+    render(<AssigneePickerContent detail={detail} employees={[MASON]} commit={vi.fn()} onDone={vi.fn()} offerOperator />)
+    expect([...document.querySelectorAll<HTMLElement>("[data-picker-row]")].map((row) => row.dataset.testid)).toEqual(["assignee-option-@operator"])
+    expect(screen.getByText(/never given to an agent/)).toBeTruthy()
+    expect(screen.queryByTestId("assignee-search")).toBeNull()
+  })
+})
+
+describe("a new Todo", () => {
+  const row = (slug: string, more: Partial<DepartmentRowWire> = {}): DepartmentRowWire => ({ slug, prefix: "TSK", createdAt: "2026-07-01T00:00:00.000Z", todoCount: 0, ...more })
+  const BOARDS = [row("platform"), row("personal"), row("personal-2", { private: true, personal: true, owned: true })]
+  const dialog = (defaults: { department?: string; parentId?: string }) =>
+    wrap(<NewTodoDialog onClose={vi.fn()} onCreated={vi.fn()} defaults={{ employees: [MASON], departments: BOARDS, ...defaults }} />)
+
+  it("has no agent on a personal board, and has one on a board that is only called that", () => {
+    const { unmount } = dialog({ department: "personal-2" })
+    expect(screen.queryByTestId("todo-new-assignee-chip")).toBeNull()
+    unmount()
+    dialog({ department: "personal" })
+    expect(screen.getByTestId("todo-new-assignee-chip")).toBeTruthy()
+  })
+
+  it("has none under a Todo of a personal board", async () => {
+    calls.getWorkItem.mockResolvedValue(detailOf({ personalBoard: true }))
+    dialog({ parentId: "TSK-12" })
+    await waitFor(() => expect(screen.queryByTestId("todo-new-assignee-chip")).toBeNull())
+  })
+
+  it("drops an agent chosen before the draft moved to a personal board", async () => {
+    const user = userEvent.setup()
+    dialog({ department: "platform" })
+    await user.type(screen.getByTestId("todo-new-title"), "Mine")
+    await user.click(screen.getByTestId("todo-new-assignee-chip"))
+    await user.click(await screen.findByTestId("assignee-option-mason"))
+    await user.click(screen.getByTestId("todo-new-department-chip"))
+    await user.click(await screen.findByTestId("department-option-personal-2"))
+    await user.click(screen.getByTestId("todo-new-create"))
+    await waitFor(() => expect(calls.createWorkItem).toHaveBeenCalledWith(expect.objectContaining({ department: "personal-2" })))
+    expect(calls.assignWorkItem).not.toHaveBeenCalled()
+  })
+})

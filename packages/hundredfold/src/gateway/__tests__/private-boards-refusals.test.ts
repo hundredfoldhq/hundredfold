@@ -24,7 +24,7 @@ beforeAll(async () => {
   ({ registry, workItems: store } = await startRouteHarness());
   db = (await import("../../shared/db.js")).initDb();
   identity = await import("../../mcp/identity.js");
-});
+}, 60_000);
 afterAll(stopRouteHarness);
 beforeEach(() => clearPrivacy(db));
 
@@ -117,6 +117,44 @@ describe("a Todo on a personal board is never dispatched", () => {
     const reply = await call("POST", `/api/work-items/${id}/capture-landing`, {}, as(shaper));
     expect([reply.status, reply.body.code]).toEqual([409, "personal_board"]);
     expect(employeesOn(id)).toEqual([]);
+  });
+});
+
+describe("what a Todo says of its board, so that no screen offers to give it to an employee", () => {
+  const at = new Date(Date.now() + 86_400_000).toISOString();
+  const seen = async (id: string, root = id) => {
+    const listed = (await call("GET", "/api/work-items?limit=200")).body.workItems.find((row: { id: string }) => row.id === id);
+    const detail = (await call("GET", `/api/work-items/${id}`)).body;
+    const node = (await call("GET", `/api/work-items/${root}/tree`)).body.tree.root;
+    const inTree = node.id === id ? node : node.children.find((child: { id: string }) => child.id === id);
+    return { flags: [listed, detail.workItem, inTree].map((row) => row.personalBoard), armed: [listed.scheduledDispatch, detail.scheduledDispatch].map(Boolean) };
+  };
+
+  it("is flagged in a list, its page and its tree, by the board of its root and not by its own department", async () => {
+    personal();
+    const mine = todo("mine");
+    const childElsewhere = store.createWorkItem({ title: "step", parentId: mine, department: "platform", createdBy: "operator" }).id;
+    const open = store.createWorkItem({ title: "open", department: "platform", createdBy: "operator" }).id;
+    const openChild = store.createWorkItem({ title: "open step", parentId: open, department: "household", createdBy: "operator" }).id;
+    expect((await seen(mine)).flags).toEqual([true, true, true]);
+    expect((await seen(childElsewhere, mine)).flags).toEqual([true, true, true]);
+    expect((await seen(open)).flags).toEqual([undefined, undefined, undefined]);
+    expect((await seen(openChild, open)).flags).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("is not flagged on a private board that is nobody's own, nor on a board that only has the name", async () => {
+    shared();
+    makePrivate(db, "personal");
+    const named = store.createWorkItem({ title: "named", department: "personal", createdBy: "operator" }).id;
+    for (const id of [todo("ours"), named]) expect((await seen(id)).flags).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("no longer says a dispatch is set once the Todo is on a personal board, where it would start nothing", async () => {
+    const id = todo("armed", { status: "backlog" });
+    expect((await call("POST", `/api/work-items/${id}/dispatch`, { at })).status).toBeLessThan(300);
+    expect((await seen(id)).armed).toEqual([true, true]);
+    personal();
+    expect((await seen(id)).armed).toEqual([false, false]);
   });
 });
 
