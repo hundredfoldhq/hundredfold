@@ -218,6 +218,7 @@ and the reason if one was given. It covers employees, other people, the planner,
 touched and the list says so. A run is undone as a whole, from the run. What the planner or Google changed has no Undo.
 Neither has a change to a repeating Todo, and the list says what to do instead: edit the repeating Todo, make a deleted one
 again, or open a skipped Todo again on its page (**Reopen**, or set its status back to To do). It then stays open.
+Closing or skipping one also cancels a dispatch scheduled on it; opening it again does not bring that back.
 
 ### Undo a run
 

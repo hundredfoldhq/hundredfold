@@ -445,6 +445,53 @@ describe("an occurrence opened again", () => {
   });
 });
 
+describe("a dispatch scheduled on an occurrence that is closed", () => {
+  const EVENING = at(MONDAY, "20:00");
+  const status = (id: string, to: string) => expectStatus(call("PUT", `/api/work-items/${id}/status`, { status: to, note: "test" }), 200);
+  const arm = (id: string) => expectStatus(call("POST", `/api/work-items/${id}/dispatch`, { at: EVENING }), 200);
+  /** What is started when the evening comes. */
+  const startedAt = async (when: string): Promise<string[]> => {
+    const { fireDueDispatchSchedules } = await import("../../gateway/dispatch-schedule-fire.js");
+    const start = vi.fn((item: { id: string }) => ({ ok: true, status: 201, body: { workItemId: item.id, sessionId: "s-1", status: "running", reused: false } }));
+    vi.setSystemTime(new Date(when));
+    fireDueDispatchSchedules(context, { start: start as never });
+    return start.mock.calls.map(([item]) => item.id);
+  };
+
+  it.each([
+    ["skipped", (id: string) => expectStatus(call("POST", `/api/calendar/occurrences/${id}/skip`, {}), 200)],
+    ["done", (id: string) => status(id, "done")],
+    ["cancelled", (id: string) => status(id, "cancelled")],
+    ["closed with its series", (_id: string, seriesId: string) => expectStatus(call("DELETE", `/api/calendar/series/${seriesId}?closeOpen=true`), 200)],
+  ])("is dropped when it is %s, so opening it again does not bring it back", async (_how, close) => {
+    const created = await make({ leadMin: 0 });
+    const { todoId } = rows(created.id)[0]!;
+    await arm(todoId);
+    await close(todoId, created.id);
+    expect(store.listWorkItemEvents(todoId).filter((event) => event.kind === "dispatch_schedule_cancelled").map((event) => event.detail)).toEqual([
+      { at: EVENING, by: "operator", reason: "the occurrence was closed" },
+    ]);
+    await status(todoId, "backlog");
+    expect((await expectStatus(call("GET", `/api/work-items/${todoId}`), 200)).scheduledDispatch).toBeUndefined();
+    expect(await startedAt(EVENING)).toEqual([]);
+    expect(statusOf(todoId)).toBe("backlog");
+  });
+
+  it("can be scheduled afresh once it is open again, and stays on a Todo that does not repeat", async () => {
+    const { todoId } = rows((await make({ leadMin: 0 })).id)[0]!;
+    const plain = await createTodo({ title: "once", department: "platform" });
+    for (const id of [todoId, plain]) {
+      await arm(id);
+      await status(id, "done");
+      await status(id, "backlog");
+    }
+    expect(await startedAt(EVENING)).toEqual([plain]);
+    vi.setSystemTime(new Date(at(MONDAY, "19:00")));
+    await arm(todoId);
+    expect(await startedAt(EVENING)).toEqual([todoId]);
+  });
+});
+
 describe("the status follower", () => {
   it("makes room in a full stack as soon as an occurrence is closed, with no sweep", async () => {
     const created = await make({ leadMin: 0, stackLimit: 1 });
