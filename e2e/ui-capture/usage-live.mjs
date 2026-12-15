@@ -102,7 +102,8 @@ async function filtering(page, requests, sevenDays) {
   await figuresUp(page)
   await page.waitForTimeout(600)
   check('a date preset changes the address and sends one request', requests.length === before + 1 && where(page) === '/settings/usage?range=7d', `${requests.length - before} requests, ${where(page)}`)
-  check('the tiles show that answer', (await tokensTile(page)) !== thirtyDays)
+  // A bare sandbox has recorded no tokens, so its real answer is 0 for both ranges; usage-real.mjs compares real figures.
+  if (!real) check('the tiles show that answer', (await tokensTile(page)) !== thirtyDays)
   check('the 7-day tile matches the 7-day command', (await tokensTile(page)) === sevenDays)
 
   const beforeEngine = requests.length
