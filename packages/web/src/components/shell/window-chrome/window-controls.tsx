@@ -97,10 +97,12 @@ export function WindowDragStrip({ narrowOnly = false }: { narrowOnly?: boolean }
  * buttons, at x 24; the row (y 42) ends in an 8px curve, and the pane picks up below it with another.
  *
  * The fill is the window's canvas, over the pane's own 16px corner and the part of its row that is left of the wall;
- * the wall's top is rounded to the pane's 16px, like the Windows and Linux cutout's. The row's content steps over
+ * the wall's top is rounded to the pane's 16px, like the Windows and Linux cutout's. It also runs 8px past the pane's
+ * edge, down to where the pane picks up again, as that cutout does, so the pane's shadow does not show as a line beside
+ * the wall. The row's content steps over
  * by the notch's width (`--window-controls-notch`, window-chrome.css).
  */
-const MACOS_CUTOUT_FILL = 'M8 0H40V8A16 16 0 0 0 24 24V34A8 8 0 0 1 16 42A8 8 0 0 0 8 50Z'
+const MACOS_CUTOUT_FILL = 'M0 0H40V8A16 16 0 0 0 24 24V34A8 8 0 0 1 16 42A8 8 0 0 0 8 50H0Z'
 
 export function MacosButtonsCutout() {
   const { kind, fullscreen } = useWindowChrome()
