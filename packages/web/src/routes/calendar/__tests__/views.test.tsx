@@ -9,19 +9,19 @@ import type { BlockWire, CalendarWire } from "@/lib/calendar-api"
 import { resetCalendarUi, setCalendarUi } from "../calendar-store"
 import { DesktopCalendar } from "../desktop-calendar"
 import { PhoneCalendar } from "../phone/phone-calendar"
-import { calendarFixture } from "./fixtures"
+import { calendarFixture, SETTINGS } from "./fixtures"
 
 const calls = vi.hoisted(() => ({
-  getCalendar: vi.fn(), patchBlock: vi.fn(), createBlock: vi.fn(), markChangesSeen: vi.fn(), deferDayLoad: vi.fn(),
+  getCalendar: vi.fn(), patchBlock: vi.fn(), createBlock: vi.fn(), deferDayLoad: vi.fn(),
   putOverride: vi.fn(), replanFromNow: vi.fn(), principal: null as unknown, zone: "UTC",
 }))
 
 vi.mock("@/lib/calendar-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/calendar-api")>()),
   getCalendar: calls.getCalendar,
+  getCalendarSettings: async () => SETTINGS,
   patchBlock: calls.patchBlock,
   createBlock: calls.createBlock,
-  markChangesSeen: calls.markChangesSeen,
   deferDayLoad: calls.deferDayLoad,
   putOverride: calls.putOverride,
   replanFromNow: calls.replanFromNow,
@@ -117,6 +117,27 @@ describe("the calendar tab", () => {
     await waitFor(() => expect(calls.patchBlock).toHaveBeenCalledWith("wb_1", { doneMin: 60 }))
   })
 
+  it("says an estimate is a guess until somebody confirms it, and nothing of one it was not given", async () => {
+    const at = (hour: string) => ({ start: `${TODAY}T${hour}:00:00.000Z`, end: `${TODAY}T${hour}:45:00.000Z` })
+    show(<DesktopCalendar withLists={false} />, { blocks: [
+      block({ id: "a", title: "Guess", estimateMin: 45, estimateKind: "suggested", ...at("09") }),
+      block({ id: "b", title: "Preset", estimateMin: 30, estimateKind: "default", ...at("10") }),
+      block({ id: "c", title: "Sure", estimateMin: 45, estimateKind: "confirmed", ...at("11") }),
+      { ...block({ id: "d", private: true, ...at("12") }), todoId: undefined, title: undefined },
+    ] })
+    const sub = async (name: RegExp) => (await screen.findByRole("button", { name })).getAttribute("aria-label")
+    expect(await sub(/^Guess/)).toContain("Suggested ~45m")
+    expect(await sub(/^Preset/)).toContain("Default ~30m")
+    expect(await sub(/^Sure/)).not.toContain("~")
+    expect(await sub(/^Busy/)).not.toContain("~")
+  })
+
+  it("says a block's reason was withheld, which is not that it has none", async () => {
+    show(<DesktopCalendar withLists={false} />, { blocks: [block({ reason: "", reasonWithheld: true })] })
+    fireEvent.click(await screen.findByRole("button", { name: /Write the plan/ }))
+    expect((await screen.findByTestId("block-detail")).textContent).toContain("Why here: Private.")
+  })
+
   it("opens the Todo on a double click", async () => {
     show(<DesktopCalendar withLists={false} />, { blocks: [block()] })
     fireEvent.doubleClick(await screen.findByRole("button", { name: /Write the plan/ }))
@@ -133,22 +154,6 @@ describe("the calendar tab", () => {
     const detail = await screen.findByTestId("block-detail")
     expect(detail.textContent).toContain("Private board")
     expect(within(detail).queryAllByRole("button")).toHaveLength(0)
-  })
-
-  it("lists what moved, and marks it reviewed", async () => {
-    calls.markChangesSeen.mockResolvedValue({})
-    show(<DesktopCalendar withLists={false} />, {
-      changedSinceSeen: [{ kind: "moved", blockId: "wb_1", todoId: "TSK-1", title: "Write the plan", start: `${TODAY}T10:00:00.000Z`, end: `${TODAY}T11:00:00.000Z`, from: { start: `${TODAY}T08:00:00.000Z`, end: `${TODAY}T09:00:00.000Z` }, reason: "A meeting landed", actor: "placer", at: "" }],
-    })
-    const banner = await screen.findByTestId("changes-banner")
-    expect(banner.textContent).toContain("Scheduler moved 1 block")
-    // Undo is for a run, which nothing here has recorded.
-    expect(within(banner).queryByRole("button", { name: /Undo/ })).toBeNull()
-    fireEvent.click(within(banner).getByRole("button", { name: "Review" }))
-    const review = await screen.findByTestId("changes-review")
-    expect(review.textContent).toContain("A meeting landed")
-    fireEvent.click(within(review).getByRole("button", { name: "Mark reviewed" }))
-    await waitFor(() => expect(calls.markChangesSeen).toHaveBeenCalledWith(undefined))
   })
 
   it("marks an over-capacity day in words and offers to lighten it", async () => {

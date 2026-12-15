@@ -1,6 +1,6 @@
 import type { AtRiskWire, BlockChangeWire, DeadlineStateWire, DeadlineWire, FixWire, UnplacedWhy } from "@/lib/calendar-api"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
-import { clock, clockRange, dayMonth, dayShort, dueLabel, weekdayShort, zoned } from "./time"
+import { clock, clockRange, dayMonth, dayShort, dueLabel, todayIn, weekdayShort, zoned } from "./time"
 
 /* The calendar's words. Every state a colour shows is also said here. */
 
@@ -58,10 +58,24 @@ export const when = (span: { start: string; end: string }, zone: string): string
   return `${dayShort(start.day)} ${clockRange(start.minute, end.day === start.day ? end.minute : 24 * 60)}`
 }
 
+export interface Clock { zone: string; now: number }
+
+/** `11:02` today, else `Fri 13 Dec, 11:02`: a run or a sync may be weeks old. */
+export function whenText(instant: string, { zone, now }: Clock): string {
+  const at = zoned(instant, zone)
+  return at.day === todayIn(zone, now) ? clock(at.minute) : `${weekdayShort(at.day)} ${dayMonth(at.day)}, ${clock(at.minute)}`
+}
+
+/** The gateway's own words, closed as a sentence. */
+export const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`)
+
 export const startsAt = (instant: string, zone: string): string => {
   const at = zoned(instant, zone)
   return `${dayShort(at.day)} · ${clock(at.minute)}`
 }
+
+/** In place of a reason the gateway kept back: the scheduler's words can name anything it was shown. */
+export const WITHHELD = "Private. The scheduler was shown a board you are not on."
 
 export const CHANGE_GROUPS: { kind: BlockChangeWire["kind"]; label: string }[] = [
   { kind: "moved", label: "Moved" },

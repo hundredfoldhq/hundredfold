@@ -54,6 +54,7 @@ export interface ExternalWire {
   title?: string
 }
 
+export type EstimateKindWire = "confirmed" | "suggested" | "default"
 export type BlockSourceWire = "placer" | "run" | "person" | "fixed" | "google"
 
 export interface BlockWire {
@@ -67,8 +68,12 @@ export interface BlockWire {
   pinned: boolean
   doneMin: number
   deadlineState: DeadlineStateWire | null
+  /** The Todo's own estimate; absent, like its title, for a viewer who may not read it. */
+  estimateMin?: number | null
+  estimateKind?: EstimateKindWire | null
   private: boolean
   reason: string
+  reasonWithheld?: true
 }
 
 export interface DeadlineWire {
@@ -86,7 +91,7 @@ export interface UnscheduledWire {
   todoId: string
   title: string
   dueAt: string | null
-  estimateKind: "confirmed" | "suggested" | "default" | null
+  estimateKind: EstimateKindWire | null
   remainingMin: number | null
   reason: UnplacedWhy | null
 }
@@ -105,14 +110,55 @@ export interface DayLoadWire {
   level: "ok" | "near" | "over"
 }
 
-/** The last scheduler run; null until the runs unit stores one. */
-export interface RunWire {
+export type RunStatusWire = "skipped" | "refused" | "running" | "applied" | "failed" | "interrupted" | "undone"
+export type RunTriggerWire = "hourly" | "time_off" | "busy" | "override" | "sync" | "edit" | "manual" | "hook"
+export type RunFailWire = "deadline" | "no_submit" | "session_error"
+export type RunSkipWire =
+  "unchanged" | "daily_cap" | "monthly_cost_cap" | "concurrency" | "engine_unavailable" | "disabled" | "config_problem" | "unpriced_model"
+
+/** The last scheduler run that was not skipped, as the calendar carries it: none of its words. */
+export interface LastRunWire {
   id: string
-  status: "skipped" | "refused" | "running" | "applied" | "failed" | "interrupted" | "undone"
+  trigger: RunTriggerWire
+  status: RunStatusWire
+  failReason: RunFailWire | null
   startedAt: string
   endedAt: string | null
-  summary?: string | null
+  changeCount: number
 }
+
+export interface SpanWire { start: string; end: string }
+export interface EstimateWire { estimateMin: number | null; estimateKind: EstimateKindWire | null }
+export type RunOpWire = "place" | "move" | "remove" | "estimate"
+
+interface RunChangeBase { todoId: string; title?: string | null; blockId: string | null; why: string }
+export type RunChangeWire =
+  | (RunChangeBase & { op: "place" | "move" | "remove"; before: SpanWire | null; after: SpanWire | null })
+  | (RunChangeBase & { op: "estimate"; before: EstimateWire | null; after: EstimateWire | null })
+
+/** A run's record. `title`s come with one run and not with the list. */
+export interface RunWire extends Omit<LastRunWire, "changeCount"> {
+  skipReason: RunSkipWire | null
+  employee: string | null
+  engine: string | null
+  model: string | null
+  costUsd: number | null
+  summary: string | null
+  changes: RunChangeWire[]
+  rejected: Array<{ todoId?: string; title?: string | null; change: { op: RunOpWire; todoId: string }; reason: string }>
+  atRisk: AtRiskWire[]
+  reasonWithheld?: true
+}
+
+export interface UndoItemWire { op: RunOpWire; todoId: string; title: string | null; blockId: string | null }
+export interface UndoWire {
+  restored: UndoItemWire[]
+  notRestored: Array<UndoItemWire & { reason: string }>
+  /** Some of the run's changes are to Todos the reader may not read, so they are in neither list. */
+  hidden?: true
+}
+
+export type StartRunWire = { runId: string } | { skipped: RunSkipWire } | { followUp: true }
 
 export interface SyncWire {
   connected: boolean
@@ -129,9 +175,35 @@ export interface BlockChangeWire {
   start: string
   end: string
   from: { start: string; end: string } | null
-  reason: string
+  reason: string | null
+  reasonWithheld?: true
   actor: string
   at: string
+}
+
+export type ChangeSourceWire = "web" | "tool" | "api" | "sync" | "placer" | "run"
+export type ChangeEntityWire = "block" | "busy" | "override" | "todo_schedule" | "schedule" | "series" | "config"
+/** What a change was about, as it stood: the keys are its entity's own. */
+export type ChangeImageWire = Record<string, unknown>
+
+/** One thing anybody but the calendar's owner changed on it (FR-072). */
+export interface RecentChangeWire {
+  id: string
+  at: string
+  /** `user:<id>`, `@operator`, `employee:<slug>`, `session:<id>`, `placer`, `run:<id>` or `google`; a member reads plainer words. */
+  actor: string
+  source: ChangeSourceWire
+  entity: ChangeEntityWire
+  entityId: string
+  before: ChangeImageWire | null
+  after: ChangeImageWire | null
+  reason: string | null
+  /** Whether it could be put back when this was read. */
+  undoable: boolean
+  /** The run it was part of. */
+  runId?: string
+  todoId?: string
+  title?: string | null
 }
 
 export interface CalendarWire {
@@ -148,9 +220,10 @@ export interface CalendarWire {
   unscheduled: UnscheduledWire[]
   atRisk: AtRiskWire[]
   days: DayLoadWire[]
-  lastRun: RunWire | null
+  lastRun: LastRunWire | null
   sync: SyncWire
   changedSinceSeen: BlockChangeWire[]
+  nextRunAt: string | null
 }
 
 export interface CalendarSettingsWire {
@@ -158,6 +231,8 @@ export interface CalendarSettingsWire {
   enabled: boolean
   timeZone: string
   defaultScheduleId: string | null
+  /** What is wrong with the owner's config file; runs are held until it is put right. */
+  configProblems: string[]
 }
 
 export type FixKind = "move_deadline" | "make_hard" | "shorten_estimate" | "free_block" | "raise_priority"
@@ -305,6 +380,18 @@ export const replanFromNow = (owner?: string) => post("/api/calendar/replan-from
 export const deferDayLoad = (owner: string | undefined, date: string) =>
   post(`/api/calendar/day-load/${enc(date)}/defer`, owned(owner, {}))
 export const markChangesSeen = (owner?: string) => post("/api/calendar/changes/seen", owned(owner, {}))
+
+export const startRun = (owner?: string) => post<StartRunWire>("/api/calendar/runs", owned(owner, {}))
+export const listRuns = (owner: string | undefined, limit: number) =>
+  get<{ runs: RunWire[] }>(`/api/calendar/runs${query({ owner, limit: String(limit) })}`)
+export const getRun = (id: string) => get<RunWire>(`/api/calendar/runs/${enc(id)}`)
+/** What undoing a run would do; nothing is written. */
+export const previewUndoRun = (id: string) => get<UndoWire>(`/api/calendar/runs/${enc(id)}/undo`)
+export const undoRun = (id: string) => post<UndoWire>(`/api/calendar/runs/${enc(id)}/undo`, {})
+
+export const listChanges = (owner: string | undefined, limit: number, source?: ChangeSourceWire) =>
+  get<{ changes: RecentChangeWire[] }>(`/api/calendar/changes${query({ owner, limit: String(limit), source })}`)
+export const undoChange = (id: string) => post(`/api/calendar/changes/${enc(id)}/undo`, {})
 
 export const getDeadlineFixes = (todoId: string) => get<FixesWire>(`/api/work-items/${enc(todoId)}/deadline-fixes`)
 

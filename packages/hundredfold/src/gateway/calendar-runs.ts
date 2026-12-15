@@ -1,5 +1,6 @@
 import { loadJobs } from "../cron/jobs.js";
-import { reloadScheduler } from "../cron/scheduler.js";
+import { nextFireAt } from "../cron/next-fire.js";
+import { armedActionJob, reloadScheduler } from "../cron/scheduler.js";
 import type { GoogleSync } from "../calendar/google/sync.js";
 import { CalendarRepair } from "../calendar/repair-service.js";
 import { calendarJobOverrides, ensureCalendarJob } from "../calendar/runs/job.js";
@@ -27,6 +28,7 @@ export function calendarRunsOf(context: ApiContext, announce: (todoId: string) =
       if (getWorkItem(todoId)) announce(todoId);
     },
     job: () => calendarJobOverrides(loadJobs()),
+    nextTick: (now) => nextFireAt(armedActionJob("calendar"), now),
   }));
 }
 
