@@ -85,10 +85,33 @@ describe("a deleted block put back", () => {
     const { todoId, block } = await afternoon();
     await remove(block);
     await schedule(todoId, { estimateMin: 120 });
-    expect(spans(await blocksOf(todoId))).toEqual(["04 09:00-10:00", "04 10:00-11:00"]);
+    const [first, second] = await blocksOf(todoId);
+    expect(spans([first!, second!])).toEqual(["04 09:00-10:00", "04 10:00-11:00"]);
     await expectStatus(undo(lastChange(block.id)), 200);
     const now = await blocksOf(todoId);
-    expect([now.length, now.find((one) => one.id === block.id)]).toEqual([2, expect.objectContaining({ start: block.start, end: block.end })]);
+    expect(now.map((one) => [one.id, ...spans([one])])).toEqual([[first!.id, "04 09:00-10:00"], [block.id, "04 14:00-15:00"]]);
+  });
+
+  it("takes the place of what is where it was first, and leaves what was planned later alone", async () => {
+    const todoId = await planned("Report", { estimateMin: 60 });
+    const [block] = await blocksOf(todoId);
+    await remove(block!);
+    await schedule(todoId, { estimateMin: 120 });
+    const [, second] = await blocksOf(todoId);
+    await expectStatus(undo(lastChange(block!.id)), 200);
+    expect((await blocksOf(todoId)).map((one) => one.id)).toEqual([block!.id, second!.id]);
+  });
+
+  it("leaves the Todo's other blocks, planned before it was removed, where they are", async () => {
+    const meetings = [await busy("08:00", "13:50"), await busy("15:00", "15:40")];
+    const todoId = await planned("Report", { estimateMin: 120 });
+    const [block, later] = await blocksOf(todoId);
+    expect(spans([block!, later!])).toEqual(["04 14:00-15:00", "04 15:50-16:50"]);
+    for (const id of meetings) await expectStatus(call("DELETE", `/api/calendar/busy/${id}`, {}, sized), 200);
+    await remove(block!);
+    expect((await blocksOf(todoId))[0]!.start).toBe(at(MONDAY, "09:00"));
+    await expectStatus(undo(lastChange(block!.id)), 200);
+    expect((await blocksOf(todoId)).map((one) => one.id)).toEqual([block!.id, later!.id]);
   });
 
   it("moves another Todo's block that may move, which is placed again", async () => {
@@ -121,13 +144,66 @@ describe("a deleted block put back", () => {
     await expectBack(todoId, first!);
   });
 
+  it("goes back pinned if it was, over nothing that stays put, and the work placed since goes", async () => {
+    const { todoId, block } = await afternoon();
+    await expectStatus(call("PATCH", `/api/calendar/blocks/${block.id}`, { pinned: true }, sized), 200);
+    await remove(block);
+    expect(spans(await blocksOf(todoId))).toEqual(["04 09:00-10:00"]);
+    const meeting = await busy("14:30", "15:00");
+    const reply = await undo(lastChange(block.id));
+    expect([reply.status, reply.body.code, reply.body.error]).toEqual([409, "calendar_block_no_room", expect.stringMatching(/meeting or busy time/i)]);
+    await expectStatus(call("DELETE", `/api/calendar/busy/${meeting}`, {}, sized), 200);
+    await expectStatus(undo(lastChange(block.id)), 200);
+    expect(await blocksOf(todoId)).toEqual([expect.objectContaining({ id: block.id, start: block.start, pinned: true })]);
+  });
+
+  it("goes back as the record it was when it was over before it was removed", async () => {
+    const { todoId, block } = await afternoon();
+    vi.setSystemTime(new Date(at(MONDAY, "15:30")));
+    await readCalendar();
+    await remove(block);
+    const others = (await blocksOf(todoId)).map((one) => one.id);
+    await expectStatus(undo(lastChange(block.id)), 200);
+    expect((await blocksOf(todoId)).map((one) => one.id).sort()).toEqual([...others, block.id].sort());
+  });
+
+  it("has no place of its own afterwards: with less work left, the latest block still goes first", async () => {
+    const { todoId, block } = await afternoon({ estimateMin: 60 });
+    await remove(block);
+    await schedule(todoId, { estimateMin: 120 });
+    await blocksOf(todoId);
+    await expectStatus(undo(lastChange(block.id)), 200);
+    const [early, late] = await blocksOf(todoId);
+    expect(late!.id).toBe(block.id);
+    await schedule(todoId, { estimateMin: 60 });
+    expect((await blocksOf(todoId)).map((one) => one.id)).toEqual([early!.id]);
+  });
+
+  it("goes back on a calendar that is turned off, and moves nothing that would not be placed again", async () => {
+    const { todoId, block } = await afternoon();
+    await remove(block);
+    const other = await planned("Filler", { estimateMin: 60 });
+    const theirs = (await blocksOf(other)).map((one) => one.id);
+    await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: false }), 200);
+    h.db.prepare('UPDATE calendar_work_blocks SET "start" = ?, "end" = ? WHERE todo_id = ?').run(block.start, block.end, other);
+    await busy("14:30", "15:00");
+    const stored = (id: string) => h.db.prepare('SELECT id FROM calendar_work_blocks WHERE todo_id = ? ORDER BY "start"').pluck().all(id);
+    try {
+      await expectStatus(undo(lastChange(block.id)), 200);
+      expect([stored(todoId), stored(other)]).toEqual([[block.id], theirs]);
+    } finally {
+      await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: true }), 200);
+    }
+  });
+
   type Refused = { todoId: string; block: Block };
   it.each<[string, (made: Refused) => Promise<unknown>, RegExp]>([
     ["another block that stays put is there", () => pinAt("Call", "14:30", "15:30"), /another block/i],
     ["a meeting is there", () => busy("14:00", "14:30"), /meeting or busy time/i],
-    ["its owner is off then", () => expectStatus(call("PUT", `/api/calendar/overrides/${MONDAY}`, { kind: "off" }), 200), /time off|hours/i],
+    ["its owner is off then", () => expectStatus(call("PUT", `/api/calendar/overrides/${MONDAY}`, { kind: "off" }), 200), /taken off/i],
     ["the Todo may not start before the next day", ({ todoId }) => startOn(todoId, TUESDAY), /start date/i],
     ["its time has passed", async () => void vi.setSystemTime(new Date(at(MONDAY, "15:00"))), /past|passed/i],
+    ["what took its place has begun", async () => void vi.setSystemTime(new Date(at(MONDAY, "09:30"))), /already planned/i],
     ["a person has pinned what took its place", async ({ todoId }) => {
       const [stand] = await blocksOf(todoId);
       await expectStatus(call("PATCH", `/api/calendar/blocks/${stand!.id}`, { pinned: true }, sized), 200);
@@ -170,6 +246,35 @@ describe("a scheduler run undone", () => {
     expect(await blocksOf(todoId)).toHaveLength(1);
     expect((await undoRun(run)).notRestored).toEqual([]);
     expect(spans(await blocksOf(todoId))).toEqual(["04 14:00-15:00"]);
+  });
+
+  it("puts a block back for the work a smaller estimate had taken away with it", async () => {
+    const { todoId, block } = await afternoon({ estimateMin: 60, estimateKind: "suggested" });
+    const run = await applied([
+      { op: "estimate", todoId, estimateMin: 30, why: "Smaller" }, { op: "remove", todoId, blockId: block.id, why: "Not today" },
+    ]);
+    expect(spans(await blocksOf(todoId))).toEqual(["04 09:00-09:30"]);
+    for (const answer of [await previewUndo(run), await undoRun(run)]) expect(answer.notRestored).toEqual([]);
+    expect(spans(await blocksOf(todoId))).toEqual(["04 14:00-15:00"]);
+  });
+
+  it("does not put a block back at a time that has passed since", async () => {
+    const { todoId, block } = await afternoon();
+    const run = await applied([{ op: "remove", todoId, blockId: block.id, why: "Not today" }]);
+    vi.setSystemTime(new Date(at(MONDAY, "15:00")));
+    for (const answer of [await previewUndo(run), await undoRun(run)]) {
+      expect([answer.restored, answer.notRestored]).toEqual([[], [expect.objectContaining({ op: "remove", reason: "Its time has passed" })]]);
+    }
+  });
+
+  it("leaves a moved block where the run put it when its old time is taken", async () => {
+    const { todoId, block } = await afternoon();
+    const run = await applied([{ op: "move", todoId, blockId: block.id, start: at(TUESDAY, "11:00"), end: at(TUESDAY, "12:00"), why: "Later" }]);
+    await busy("14:30", "15:00");
+    for (const answer of [await previewUndo(run), await undoRun(run)]) {
+      expect([answer.restored, answer.notRestored]).toEqual([[], [expect.objectContaining({ op: "move", reason: expect.stringMatching(/meeting or busy time/i) })]]);
+    }
+    expect((await blocksOf(todoId)).map((one) => [one.id, ...spans([one])])).toEqual([[block.id, "05 11:00-12:00"]]);
   });
 
   it("says which block could not go back, and why, before it is done and after, and puts the rest back", async () => {
