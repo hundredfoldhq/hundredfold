@@ -1,0 +1,152 @@
+import fs from "node:fs";
+import path from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { clearPrivacy, grantEmployee, makePrivate, markSession } from "../../calendar/__tests__/private-boards-fixture.js";
+import { call, home, startRouteHarness, stopRouteHarness, type Registry } from "./todo-route-harness.js";
+
+/**
+ * FR-078 on the session reads: a session carrying private content, by being linked to a private Todo or by having
+ * received some, is read by the board's members and by itself. Everyone else is answered as for no session at all.
+ */
+
+fs.writeFileSync(path.join(home, "org", "insider.yaml"),
+  "name: insider\ndisplayName: Insider\ndepartment: platform\nrank: employee\nengine: codex\nmodel: gpt-5.6-sol\npersona: test\n");
+
+let registry: Registry;
+let db: ReturnType<typeof import("../../shared/db.js")["initDb"]>;
+let identity: typeof import("../../mcp/identity.js");
+let gate: typeof import("../private-session-gate.js");
+let linked: string;
+let marked: string;
+let open: string;
+let todoId: string;
+
+function newSession(employee: string | null, title: string): string {
+  const session = registry.createSession({
+    engine: "codex", source: "web", sourceRef: `web:${Math.random()}`, title, ...(employee ? { employee } : {}),
+  } as never);
+  registry.insertMessage(session.id, "user", `${title} zebrafish`);
+  return session.id;
+}
+
+const asSession = (id: string): Record<string, string> => ({
+  [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
+  [identity.CALLER_SESSION_HEADER]: id,
+  [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(id),
+});
+
+let outsider: string;
+let insider: string;
+
+beforeAll(async () => {
+  ({ registry } = await startRouteHarness());
+  db = (await import("../../shared/db.js")).initDb();
+  identity = await import("../../mcp/identity.js");
+  gate = await import("../private-session-gate.js");
+  outsider = newSession("route-worker", "outsider");
+  insider = newSession("insider", "insider");
+  todoId = (await call("POST", "/api/work-items", { title: "roof", department: "home" })).body.workItem.id;
+  linked = newSession("insider", "linked chat");
+  db.prepare("UPDATE sessions SET work_item_id = ? WHERE id = ?").run(todoId, linked);
+  marked = newSession("insider", "marked chat");
+  open = newSession("route-worker", "open chat");
+  for (const id of [linked, marked, open]) db.prepare("UPDATE sessions SET parent_session_id = ? WHERE id = ?").run(outsider, id);
+  for (const id of [linked, marked, open]) registry.pinChat(id);
+});
+afterAll(stopRouteHarness);
+
+beforeEach(() => {
+  clearPrivacy(db);
+  makePrivate(db, "home");
+  grantEmployee(db, "home", "insider");
+  markSession(db, marked, "home");
+});
+
+const READS = ["", "/messages", "/children", "/context?message=none", "/transcript", "/queue", "/waits"];
+
+describe("a session carrying private content", () => {
+  it.each(READS)("answers GET %s to a non-member as for no session at all", async (suffix) => {
+    for (const id of [linked, marked]) {
+      const refused = await call("GET", `/api/sessions/${id}${suffix}`, undefined, asSession(outsider));
+      const unknown = await call("GET", `/api/sessions/11111111-1111-4111-8111-111111111111${suffix}`, undefined, asSession(outsider));
+      expect(refused.status, `${id}${suffix}`).toBe(404);
+      expect(refused.body).toEqual(unknown.body);
+    }
+  });
+
+  it("is read by a member, by the operator and by itself", async () => {
+    for (const headers of [asSession(insider), {}, asSession(marked)]) {
+      expect((await call("GET", `/api/sessions/${marked}`, undefined, headers)).status).toBe(200);
+    }
+  });
+
+  it("is not copied, renamed or archived back to a non-member", async () => {
+    for (const [method, suffix, body] of [["POST", "/duplicate", {}], ["PATCH", "", { title: "x" }], ["POST", "/archive", {}]] as const) {
+      const refused = await call(method, `/api/sessions/${marked}${suffix}`, body, asSession(outsider));
+      expect(JSON.stringify(refused.body), suffix).not.toContain("zebrafish");
+      expect(refused.status, suffix).toBeGreaterThanOrEqual(400);
+    }
+  });
+});
+
+const LISTS = [
+  "/api/sessions", "/api/sessions?limit=0", "/api/sessions?pinned=1", "/api/sessions?q=chat", "/api/sessions?group=insider",
+  "/api/search/sessions?text=chat", "/api/search/messages?q=zebrafish",
+];
+
+const idsIn = (body: unknown): string[] => {
+  const text = JSON.stringify(body);
+  return [linked, marked].filter((id) => text.includes(id));
+};
+
+describe("session lists and searches", () => {
+  it.each(LISTS)("%s leaves out what the caller may not read", async (url) => {
+    expect(idsIn((await call("GET", url, undefined, asSession(outsider))).body)).toEqual([]);
+    // Agents' default lists leave private boards out, members' too; a person keeps their own.
+    expect(idsIn((await call("GET", url, undefined, asSession(insider))).body)).toEqual([]);
+    expect(idsIn((await call("GET", url)).body).length).toBeGreaterThan(0);
+  });
+
+  it("shows a member the sessions it names, and a non-member nothing for naming them", async () => {
+    for (const url of [`/api/sessions?idPrefix=${marked.slice(0, 8)}`, `/api/search/messages?q=zebrafish&sessionId=${marked}`]) {
+      expect(idsIn((await call("GET", url, undefined, asSession(insider))).body), url).toEqual([marked]);
+      expect(idsIn((await call("GET", url, undefined, asSession(outsider))).body), url).toEqual([]);
+    }
+  });
+
+  it("leaves them out of a parent's children", async () => {
+    const children = await call("GET", `/api/sessions/${outsider}/children`, undefined, asSession(outsider));
+    expect(children.status).toBe(200);
+    expect(JSON.stringify(children.body)).toContain(open);
+    expect(idsIn(children.body)).toEqual([]);
+  });
+
+  it("leaves them out of a Todo's session tree", async () => {
+    const tree = await call("GET", `/api/work-items/${todoId}/sessions?tree=1`, undefined, asSession(insider));
+    expect(idsIn(tree.body)).toContain(linked);
+    const openTodo = (await call("POST", "/api/work-items", { title: "release", department: "platform" })).body.workItem.id;
+    db.prepare("UPDATE sessions SET work_item_id = ? WHERE id = ?").run(openTodo, marked);
+    const reply = await call("GET", `/api/work-items/${openTodo}/sessions?tree=1`, undefined, asSession(outsider));
+    db.prepare("UPDATE sessions SET work_item_id = NULL WHERE id = ?").run(marked);
+    expect(reply.status).toBe(200);
+    expect(idsIn(reply.body)).toEqual([]);
+  });
+
+  it("is unchanged while no board is private", async () => {
+    clearPrivacy(db);
+    for (const url of LISTS) expect(idsIn((await call("GET", url, undefined, asSession(outsider))).body).length, url).toBeGreaterThan(0);
+  });
+});
+
+describe("the sockets that stream a session", () => {
+  it("do not open for someone who may not read it", () => {
+    const nobody = () => ({ kind: "nobody" as const });
+    const operator = () => ({ kind: "person" as const, slots: ["@operator"] });
+    for (const url of [`/ws/pty/${marked}`, `/ws/voice/${linked}?resume=1`]) {
+      expect(gate.hidesSessionSocket(url, nobody), url).toBe(true);
+      expect(gate.hidesSessionSocket(url, operator), url).toBe(false);
+    }
+    expect(gate.hidesSessionSocket(`/ws/pty/${open}`, nobody)).toBe(false);
+    expect(gate.hidesSessionSocket("/ws", nobody)).toBe(false);
+  });
+});

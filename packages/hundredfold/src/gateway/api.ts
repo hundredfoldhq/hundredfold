@@ -156,6 +156,8 @@ import { deletePendingArchive } from "../sessions/todo-archive-pending.js";
 import { refuseRemoteMcpRoute, remoteMcpHasOperatorStanding } from "./remote-mcp/rules.js";
 import { handleScopedCaller, type ScopedGateDeps } from "./department-scope/gate.js";
 import { handlePrivateTodos } from "./private-todo-gate.js";
+import { hidePrivateSession } from "./private-session-gate.js";
+import { canReadSession } from "../calendar/privacy/session-access.js";
 import { handlePluginsApi } from "./plugins-api.js";
 import QRCode from "qrcode";
 import { WhatsAppConnector } from "../connectors/whatsapp/index.js";
@@ -714,21 +716,22 @@ function terminalApiOptions(req: HttpRequest, context: ApiContext): TerminalApiO
 }
 
 /** The Todo's session tree with its runtime activity and the Dispatch answer the Todo page renders. */
-function readSessionTreeOf(todoId: string, context: ApiContext, canSee?: (todoId: string) => boolean) {
+function readSessionTreeOf(todoId: string, context: ApiContext, visibility: Visibility) {
   return readTodoSessionTree(
     todoId,
     (all) => sessionTreeActivity(buildSessionDelegatedActivityIndex(all, context), (session) => currentRuntimeActivity(session, context)),
     (item) => todoDispatchVerdict(item),
-    canSee,
+    visibility.active ? (session) => canReadSession(visibility, session) : undefined,
   );
 }
 
-function scopedGateDeps(context: ApiContext): ScopedGateDeps {
+function scopedGateDeps(req: HttpRequest, context: ApiContext): ScopedGateDeps {
   return {
     context,
+    visibility: () => requestVisibility(req, context),
     serializeSessions: (sessions) => serializeSessionList(sessions, context),
     compactSessionSummary,
-    readSessionTree: (todoId) => readSessionTreeOf(todoId, context),
+    readSessionTree: (todoId) => readSessionTreeOf(todoId, context, requestVisibility(req, context)),
   };
 }
 
@@ -1467,9 +1470,10 @@ export async function handleApiRequest(
     if (identifiedCaller && refuseRemoteMcpRoute(res, method, pathname, resolveScopedWriteCallerIdentity(req, context))) return;
     // FR-073: a Todo on a private board answers "not found" to anyone who is not on the board (private-todo-gate.ts).
     if (await handlePrivateTodos(req, res, { method, pathname, url }, () => requestVisibility(req, context))) return;
-    pathname = url.pathname; // that gate and the next show a Todo the caller may not see to the route as an unknown id
+    hidePrivateSession({ method, pathname: url.pathname, url }, () => requestVisibility(req, context));
+    pathname = url.pathname; // these gates show a Todo or session the caller may not see to the route as an unknown id
     // FR-010: a session of a department-scoped employee reaches only its department (department-scope/gate.ts).
-    if (identifiedCaller && await handleScopedCaller(req, res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), scopedGateDeps(context))) return;
+    if (identifiedCaller && await handleScopedCaller(req, res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), scopedGateDeps(req, context))) return;
     pathname = url.pathname;
     if (await handleTtsApi(req, res, pathname, context.getConfig())) return;
     if (!identifiedCaller && rejectUnverifiedIdentifiedApiCaller(req, res, method, pathname, context)) return;
@@ -2070,7 +2074,7 @@ export async function handleApiRequest(
     }
 
     // GET /api/sessions: the list, in its own module (api.ts is over its size budget).
-    if (await handleSessionsListApi(res, { method, pathname, url }, { serialize: (sessions) => serializeSessionList(sessions, context), portalSlug: () => context.getConfig().portal?.portalName })) return;
+    if (await handleSessionsListApi(res, { method, pathname, url }, { serialize: (sessions) => serializeSessionList(sessions, context), portalSlug: () => context.getConfig().portal?.portalName, visibility: () => requestVisibility(req, context) })) return;
 
     // GET /api/sessions/:id/waits: what the session waits on, in its own module (api.ts is over its size budget).
     if (handleSessionWaitsApi(res, { method, pathname, url }, {
@@ -2488,7 +2492,8 @@ export async function handleApiRequest(
     if (method === "GET" && params) {
       const session = getSession(params.id);
       if (!session) return notFound(res);
-      const children = listChildSessions(params.id);
+      const visibility = requestVisibility(req, context);
+      const children = listChildSessions(params.id).filter((child) => canReadSession(visibility, child));
       return json(res, serializeSessionList(children, context));
     }
 
@@ -3135,7 +3140,7 @@ export async function handleApiRequest(
     if (method === "GET" && params) {
       if (!requireTodoRouteId(res, params.id)) return;
       // Opt-in: the flat shape stays the default so its existing callers keep parsing.
-      if (url.searchParams.get("tree") === "1") return json(res, readSessionTreeOf(params.id, context, requestVisibility(req, context).canSee));
+      if (url.searchParams.get("tree") === "1") return json(res, readSessionTreeOf(params.id, context, requestVisibility(req, context)));
       const linked = listSessionsByWorkItem(params.id);
       // `stopped` lets the Todo page tell an idle session that is waiting between turns from one stopped on purpose, which takes no message.
       return json(res, serializeSessionList(linked, context).map((session) => ({ ...session, stopped: isStoppedByUser(session) })));

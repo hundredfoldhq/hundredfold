@@ -67,3 +67,16 @@ export function privateBoardsCarried(db: DatabaseType, content: CarriedContent):
   add(BOARDS_MARKED_SQL, sessionIds);
   return [...boards].sort();
 }
+
+const SESSIONS_CARRYING_SQL = `
+SELECT session_id FROM session_private_marks WHERE department IN (SELECT value FROM json_each(?1))
+UNION
+SELECT session.id FROM sessions session
+  JOIN work_items item ON item.id = session.work_item_id
+  JOIN work_items root ON root.id = item.root_id
+ WHERE root.department IN (SELECT value FROM json_each(?1))`;
+
+/** The detector asked the other way round: every session carrying something of one of these private boards. */
+export function sessionsCarrying(db: DatabaseType, boards: readonly string[]): string[] {
+  return boards.length > 0 ? db.prepare(SESSIONS_CARRYING_SQL).pluck().all(JSON.stringify(boards)) as string[] : [];
+}

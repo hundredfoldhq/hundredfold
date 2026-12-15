@@ -74,6 +74,7 @@ import { emitTodoProjectionEvent, interruptSessionTurn, isSameOriginBrowserReque
 import { startTodoSweeps } from "./todo-sweeps.js";
 import { CalendarRepair } from "../calendar/repair-service.js";
 import { startCalendarRealtime } from "./calendar-realtime.js";
+import { hidesSessionSocket } from "./private-session-gate.js";
 import { startTodoTreeWake } from "./todo-tree-wake.js";
 import { startTodoQuietWatch } from "./todo-quiet-watch.js";
 import { startLateralSendWatch } from "./lateral-send-watch.js";
@@ -1182,6 +1183,8 @@ export async function startGateway(
       pluginEvents.handleUpgrade(req, socket, head, pluginEventsId);
       return;
     }
+    // FR-078: neither socket below streams a session to someone who may not read it.
+    if (hidesSessionSocket(reqUrl, readerOfUpgrade(req))) { socket.destroy(); return; }
     // A spoken conversation with one session (voice mode); not reached when voice is off.
     if (voice?.handleUpgrade(req, socket, head)) return;
     // Dedicated per-session PTY channel for the live xterm CLI view.

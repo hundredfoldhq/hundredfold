@@ -1,4 +1,5 @@
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
+import type { Visibility } from "../../calendar/privacy/readable.js";
 import type { Session } from "../../shared/types.js";
 import { getSession } from "../../sessions/registry.js";
 import { departmentPathRefusal, insideDepartmentRoots } from "../../shared/department-file-roots.js";
@@ -36,6 +37,8 @@ import { unknownTodoLike } from "../unknown-todo.js";
 
 export interface ScopedGateDeps {
   context: ApiContext;
+  /** What the private boards let this request see. */
+  visibility: () => Visibility;
   /** api.ts's live serialisation of a session list. */
   serializeSessions: (sessions: readonly Session[]) => Session[];
   /** The reference-layer session summary the search routes answer with. */

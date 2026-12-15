@@ -1,5 +1,6 @@
 import type { ServerResponse } from "node:http";
 import type { Visibility } from "../calendar/privacy/readable.js";
+import { canReadSession } from "../calendar/privacy/session-access.js";
 import type { Engine, Session } from "../shared/types.js";
 import { listHeartbeatsForSession } from "../heartbeats/store.js";
 import { getSession, listChildSessions, listSessions } from "../sessions/registry.js";
@@ -57,14 +58,15 @@ export function handleSessionWaitsApi(res: ServerResponse, route: ParsedRoute, d
   const params = route.method === "GET" ? matchRoute("/api/sessions/:id/waits", route.pathname) : null;
   if (!params) return false;
   const department = deps.callerDepartment();
-  const readable = (session: Session) => department === null || session.scopeDepartment === department;
+  const inDepartment = (session: Session) => department === null || session.scopeDepartment === department;
+  const privacy = deps.visibility();
+  const readable = (session: Session) => inDepartment(session) && canReadSession(privacy, session);
   const session = getSession(params.id);
   if (!session || !readable(session)) {
     notFound(res);
     return true;
   }
   const sessions = walkedSessions(session);
-  const privacy = deps.visibility();
   json(res, buildSessionWaits({
     sessionId: session.id,
     now: Date.now(),
