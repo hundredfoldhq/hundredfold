@@ -708,7 +708,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
     },
   };
 
-  const { dispatch, dispatchConfig, landOn } = workItemDispatchTools();
-  const tools = [list, get, tree, search, create, update, edit, assign, archive, moveDepartment, dispatch, landOn, comment, listComments, attach, listAttachments, link, unlink, ...labelTools(), dispatchConfig, departments];
+  const { dispatch, dispatchConfig } = workItemDispatchTools();
+  const tools = [list, get, tree, search, create, update, edit, assign, archive, moveDepartment, dispatch, comment, listComments, attach, listAttachments, link, unlink, ...labelTools(), dispatchConfig, departments];
   return tools.map((tool) => ({ ...tool, handler: async (args, ctx) => neutralisePeople(await tool.handler(args, ctx)) }));
 }

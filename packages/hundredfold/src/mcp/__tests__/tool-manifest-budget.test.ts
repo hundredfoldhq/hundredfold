@@ -8,7 +8,7 @@ import { EXPECTED_ENUMS, EXPECTED_REQUIRED, EXPECTED_TOOL_NAMES } from "./tool-m
 // concise rather than growing into this ceiling. Rebased down when the
 // Experiments and Workflow tools were removed, so the ceiling again sits ON
 // the largest wrapper (Pi).
-const MAX_MANIFEST_TOKENS = 4760;
+const MAX_MANIFEST_TOKENS = 4692;
 // Exact gate: js-tiktoken 1.0.21 with its local o200k_base ranks. The provider
 // projection is the OpenAI Responses API function-tool request shape pinned on 2026-07-12.
 const ATTESTED = {
@@ -142,10 +142,9 @@ const ATTESTED = {
   // creation no longer writes ownership — the assign flow is its only writer. It
   // gives 8 tokens back on each wrapper. The ceiling does not move, so Pi comes off
   // it and sits 8 under: this refactor hands the next addition its room back.
-  // Rebased for `dispatch_work_item`: the Todo Shaper's handoff. The
-  // Shaper's whole contract is to create one Todo and hand it on, and without
-  // this verb it cannot — the dispatch route exists but has no MCP hand, so the
-  // shaping half of quick capture would end at a Todo nobody starts. It is the
+  // Rebased for `dispatch_work_item`: a session that creates a Todo hands it
+  // to the Dispatcher. The dispatch route exists, but without this verb it has
+  // no MCP hand, so the Todo would wait for nobody to start it. It is the
   // cheapest shape the capability has: a six-word description and one `id`
   // property, no prose the schema already carries. That is 64 tokens. Unlike
   // the earlier rebases there was nothing dead left to buy any of it back with
@@ -153,18 +152,8 @@ const ATTESTED = {
   // field list, and the assign flow's 8 are the headroom this spends first. So the
   // ceiling moves by exactly the remaining 56 and Pi sits ON it again: the next
   // addition to this surface has to buy its room before it spends any.
-  // Rebased for `land_on_work_item`: the third way a capture can end.
-  // Without it a capture that restated a Todo the board already had leaves only
-  // a comment, and a comment is prose — the derived stage is not allowed to
-  // pattern-match it, so the strip reported a correct dedupe as `failed`. The
-  // verb writes the one fact the stage can read. It is the same minimal shape
-  // as `dispatch_work_item`: a seven-word description and one `id` property.
-  // That is 68 tokens. Four were bought back by cutting "on a Todo" from
-  // `dispatch_work_item` — its own `id` property already names which Todo — and
-  // there was nothing else left to cut, since S1 and the `mode` change between them took
-  // the last of the restated enums and duplicated field lists. So the ceiling
-  // moves by the remaining 64 and Pi sits ON it again. As before: the next
-  // addition to this surface has to buy its room before it spends any.
+  // Rebased DOWN for the removal of `land_on_work_item`: the ceiling, all
+  // three totals and the tool count moved down with it.
   // Rebased for `intent` on delegate_task. A delegation links
   // the delegate's session to the Todo, and the self-review ban reads that link
   // as "you produced this" — so a reviewer delegated to close a Todo was
@@ -363,9 +352,9 @@ const ATTESTED = {
   // that a sprint is the default and where the scope is reported. A new public capability, not prose growth: an agent that
   // does not know the default reads a scoped page as the whole board. Measured: +102 on every wrapper (rpc 4254 -> 4356,
   // Pi 4658 -> 4760, OpenAI 4400 -> 4502), so the ceiling moves by exactly the Pi 102 and Pi sits 0 under it.
-  rpc: { tokens: 4356, sha256: "2c8fa9918b81f20b4bdbea0f57cd1f041ba8de02d1e13fd231b6dda0414f690b" },
-  pi: { tokens: 4760, sha256: "f27fb08e68896ba6e4988cf4c8643aecaa530dd671b12d3721a3b37773950b34" },
-  openai: { tokens: 4502, sha256: "64d2d1649abe88c2e52da32e5c9830c442472c453b13e5541a64c2b035b13489" },
+  rpc: { tokens: 4297, sha256: "ee994bce62ef29946f158af0f0a8048796de0a018077240de2a0bf47b40326bf" },
+  pi: { tokens: 4692, sha256: "7a81c74cf0f270ae55c60bcec9bf690e65f3f2232160bd9b478e519419475997" },
+  openai: { tokens: 4440, sha256: "84a34f42ce1cd6e35ef6c16bb7cf5b1bece95d5f715f7158df7521092d290f7c" },
 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;
@@ -432,7 +421,7 @@ describe("tool manifest budget", () => {
   it("keeps tool names, required arrays, and enum arrays stable", () => {
     const tools = buildTools();
     expect(tools.map((t) => t.name).sort()).toEqual([...EXPECTED_TOOL_NAMES].sort());
-    expect(tools).toHaveLength(53);
+    expect(tools).toHaveLength(52);
 
     const required = Object.fromEntries(tools.map((t) => [t.name, t.inputSchema.required ?? []]));
     expect(required).toEqual(EXPECTED_REQUIRED);

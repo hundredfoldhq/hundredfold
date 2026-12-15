@@ -12,10 +12,10 @@ describe("reportLoadFailure", () => {
     const sink = vi.fn()
     registerNoticeSink(sink)
 
-    reportLoadFailure("Quick capture")
+    reportLoadFailure("The filter sheet")
 
     expect(sink).toHaveBeenCalledTimes(1)
-    expect(sink).toHaveBeenCalledWith({ title: "Quick capture couldn't load. Reload the page and try again.", level: "error" })
+    expect(sink).toHaveBeenCalledWith({ title: "The filter sheet couldn't load. Reload the page and try again.", level: "error" })
   })
 
   it("uses one wording for everything that loads lazily", () => {

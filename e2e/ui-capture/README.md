@@ -186,10 +186,3 @@ exactly one column: it fails on a frame that finds it in none — the blink when
 the column it left refetches first — or in two, and prints the per-move frame
 counts so a green run shows the probe watched.
 
-`HUNDREDFOLD_CAPTURE_TOOL=capture-bar-load.mjs` presses the board's Quick capture button
-while the bar's chunk is held on its way (a route that releases it later), at
-desktop and phone width: an inert, `aria-hidden` scrim must stand in, the board's
-columns and cards must not move by a pixel while it is pending or when the bar
-arrives, and a chunk that cannot be fetched must take the scrim down and show a
-message. It photographs `<viewport>-pending.png` and `<viewport>-arrived.png`.
-

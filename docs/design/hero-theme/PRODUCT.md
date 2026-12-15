@@ -137,7 +137,7 @@ Regions, left to right: rail (56px) | chat list | work area.
 - **Header:**
   - the title **is** the board switcher: "Everything ▾", with lenses Attention (badge) and Everything, then departments with prefix and count;
   - open and blocked counts;
-  - Quick capture, Share, and an accent "New Todo" button.
+  - Share, and an accent "New Todo" button.
 - **Filter bar:**
   - chips Person, Agent, Label and Sprint;
   - a "Filter" menu (Status / Department / Source / Date);

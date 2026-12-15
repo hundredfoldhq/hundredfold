@@ -33,7 +33,6 @@ function renderHeader(board: BoardId) {
           title="Board"
           departments={departments}
           deptPrefix="DES"
-          onQuickCapture={() => {}}
           isAttention={board.kind === "attention"}
           attentionCount={0}
           openCount={1}
@@ -85,7 +84,6 @@ describe("Share for a board owner in the member shell", () => {
         title="Board"
         departments={departments}
         deptPrefix="DES"
-        onQuickCapture={() => {}}
         isAttention={false}
         attentionCount={0}
         openCount={1}

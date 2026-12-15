@@ -5,7 +5,7 @@ import { reportLoadFailure } from "@/lib/report-load-failure"
 
 /* The dialog's loading mode: what stands in while a dialog's code is fetched, and what happens when it cannot be.
  * The dialog uses it for its own React Aria half (`dialog-content.tsx`); a dialog that is a chunk of its own (the
- * quick-capture bar, the new-Todo dialog, the sub-board) uses it through `lazy-overlay.tsx`. */
+ * new-Todo dialog, the sub-board) uses it through `lazy-overlay.tsx`. */
 
 /** Stands where the box will be: the scrim, which takes no press, so the page behind keeps working. */
 export function DialogLoadingScrim({ className, testId }: { className?: string; testId?: string }) {

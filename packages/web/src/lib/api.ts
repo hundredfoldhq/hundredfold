@@ -11,11 +11,9 @@ import type {
 import { createConfigApi } from "@/lib/api-config"
 import { createDictationApi } from "@/lib/api-dictation"
 import { createVoiceApi } from "@/lib/api-voice"
-import { createTodoCaptureApi } from "@/lib/api-todo-capture"
 import type { EngineLimitReadState, EngineLimitsResponse } from "@/lib/api-engine-limits"
 import type { SessionWaitsResponse } from "@/lib/session-waits"
 export type { EngineLimitAccountSnapshot, EngineLimitsResponse, EngineLogin, EngineLoginState, ProviderUsage } from "@/lib/api-engine-limits"
-export type { TodoCaptureWire, TodoCaptureStageWire, TodoCaptureRouteWire } from "@/lib/api-todo-capture"
 import type { StaleChatPolicy } from "@/lib/stale-chat"
 import type { EnginesResponse, ModelInfo } from "@/lib/engine-registry"
 import {
@@ -747,7 +745,6 @@ export const api = {
     post<{ status: string; portal: { companyName?: string; companyPrefix?: string; portalName?: string; operatorName?: string; operatorEmoji?: string; language?: string } }>("/api/onboarding", data),
   ...createDictationApi({ authFetch }),
   ...createVoiceApi({ get, post }),
-  ...createTodoCaptureApi({ get, post }),
   getSessionQueue: (id: string) => get<QueueItem[]>(`/api/sessions/${id}/queue`),
   cancelQueueItem: (sessionId: string, itemId: string) => del<{ status: string; messageId?: string }>(`/api/sessions/${sessionId}/queue/${itemId}`),
   editQueueItem: (sessionId: string, itemId: string, prompt: string) => patch<{ status: string; item: QueueItem }>(`/api/sessions/${sessionId}/queue/${itemId}`, { prompt }),
@@ -863,7 +860,7 @@ export const api = {
   createWorkItem: (input: {
     title: string
     body?: string
-    /** Todos v2 slice 6: quick-adds carry the board scope / parent. */
+    /** Todos v2 slice 6: board creation carries the board scope / parent. */
     parentId?: string
     department?: string
     priority?: number

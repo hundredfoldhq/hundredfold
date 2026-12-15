@@ -1,6 +1,3 @@
-import { Zap } from "@/components/ui/icon"
-import { Button } from "@/components/ui/button"
-import { preloadQuickCapture } from "../quick-add/capture-bar-lazy"
 import { LargeTitleHeader } from "@/components/shell/large-title-header"
 import type { DepartmentRowWire } from "@/lib/department-api"
 import { departmentTitleOf } from "@/lib/department-name"
@@ -24,7 +21,6 @@ type BoardHeaderProps = BoardCounts & {
   title: string
   departments: DepartmentRowWire[] | undefined
   deptPrefix: string | undefined
-  onQuickCapture: () => void
 }
 
 /** The department board's department, when there is one. */
@@ -34,32 +30,6 @@ function boardDepartment(board: BoardId, departments: DepartmentRowWire[] | unde
 
 function Dot() {
   return <span aria-hidden className="size-[2.5px] rounded-full bg-[var(--text-quaternary)]" />
-}
-
-/**
- * Quick capture is the cheap way onto the board — a rough sentence thrown at the
- * system — so it rides the title bar as a quiet secondary control. `New Todo`
- * opens the full form and keeps the accent, and it reaches the same bar through
- * the scaffold's primary-action slot; the two are deliberately not the same
- * weight.
- */
-function QuickCaptureButton({ onClick }: { onClick: () => void }) {
-  return (
-    <Button
-      variant="secondary"
-      size="icon"
-      data-testid="todo-quick-capture"
-      onClick={onClick}
-      onPointerEnter={preloadQuickCapture}
-      onFocus={preloadQuickCapture}
-      onTouchStart={preloadQuickCapture}
-      aria-label="Quick capture"
-      title="Quick capture — type or dictate a rough idea"
-      className="size-10 rounded-full"
-    >
-      <Zap className="size-4" aria-hidden />
-    </Button>
-  )
 }
 
 function BoardSubtitle({
@@ -115,7 +85,7 @@ function BoardShare({ department }: { department: DepartmentRowWire }) {
   return auth?.authState?.accountsEnabled === true ? <ShareBoardButton department={department.slug} mode="operator" /> : null
 }
 
-export function BoardHeader({ board, title, departments, deptPrefix, onQuickCapture, ...counts }: BoardHeaderProps) {
+export function BoardHeader({ board, title, departments, deptPrefix, ...counts }: BoardHeaderProps) {
   const department = boardDepartment(board, departments)
   const member = useMember()
   return (
@@ -126,7 +96,6 @@ export function BoardHeader({ board, title, departments, deptPrefix, onQuickCapt
         <div className="flex items-center gap-2">
           {department && <BoardShare department={department} />}
           {department && !member && <DepartmentArchiveMenu slug={department.slug} title={departmentTitleOf(department, department.slug)} prefix={department.prefix} archived={department.archived === true} />}
-          {!member && <QuickCaptureButton onClick={onQuickCapture} />}
         </div>
       }
     />
