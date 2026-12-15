@@ -28,13 +28,16 @@ export interface SplitGridBinding {
  * ChatGrid's own props through. */
 export const SplitGridContext = createContext<SplitGridBinding | null>(null)
 
+interface PaneCorners { topRight: boolean; topLeft: boolean }
+
 interface PaneFrameProps {
   paneKey: string
   active: boolean
   singlePane: boolean
   rect: Rect
-  /** The pane's top row reaches the window's top-right corner (see touchesTopRight): where the desktop shell's window controls sit. */
-  topRight: boolean
+  /** The corners of the window the pane's top row reaches: where the desktop shell's window controls (top right, see
+   * touchesTopRight) or macOS window buttons (top left) sit. */
+  corners: PaneCorners
   folded: boolean
   /** The pane mounts because its group switched to a tab it already held. */
   byTabSwitch: boolean
@@ -43,8 +46,14 @@ interface PaneFrameProps {
   children: ReactNode
 }
 
+/** The attributes window-chrome.css finds a pane in a window corner by. */
+const cornerAttrs = (corners: PaneCorners) => ({
+  'data-pane-top-right': corners.topRight ? '' : undefined,
+  'data-pane-top-left': corners.topLeft ? '' : undefined,
+})
+
 /** chat-grid.tsx's PaneFrame, placed by geometry instead of by CSS grid flow. */
-function PaneFrame({ paneKey, active, singlePane, rect, topRight, folded, byTabSwitch, onFocus, paneRef, children }: PaneFrameProps) {
+function PaneFrame({ paneKey, active, singlePane, rect, corners, folded, byTabSwitch, onFocus, paneRef, children }: PaneFrameProps) {
   // Latched at mount: how the pane arrived does not change while it is showing.
   const [arrival] = useState(byTabSwitch ? 'tab-switch' : undefined)
   return (
@@ -56,7 +65,7 @@ function PaneFrame({ paneKey, active, singlePane, rect, topRight, folded, byTabS
       data-grid-active={String(active)}
       data-grid-motion="idle"
       data-chat-grid-folded={folded ? '' : undefined}
-      data-pane-top-right={topRight ? '' : undefined}
+      {...cornerAttrs(corners)}
       hidden={folded}
       aria-current={!singlePane && active ? 'true' : undefined}
       onClick={() => onFocus(paneKey)}
@@ -104,6 +113,24 @@ export function touchesTopRight(rect: Rect, box: Rect, spacing: number, singlePa
   const edge = 1.5
   const within = (offset: number) => offset >= -edge && offset <= spacing + edge
   return within(rect.top - box.top) && within(box.left + box.width - (rect.left + rect.width))
+}
+
+/** The same for the top-left corner, where the macOS window buttons are (window-chrome.css). */
+export function touchesTopLeft(rect: Rect, box: Rect, spacing: number, singlePane: boolean): boolean {
+  if (singlePane) return true
+  const edge = 1.5
+  const within = (offset: number) => offset >= -edge && offset <= spacing + edge
+  return within(rect.top - box.top) && within(rect.left - box.left)
+}
+
+/** Which window corners a placed pane's top row reaches. A folded pane is hidden, so it holds neither. */
+function paneCorners(placed: { rect: Rect; folded: boolean } | undefined, grid: { box: Rect; spacing: number }, singlePane: boolean): PaneCorners {
+  const rect = placed?.rect ?? grid.box
+  const shown = !(placed?.folded ?? false)
+  return {
+    topRight: shown && touchesTopRight(rect, grid.box, grid.spacing, singlePane),
+    topLeft: shown && touchesTopLeft(rect, grid.box, grid.spacing, singlePane),
+  }
 }
 
 interface DragOverride {
@@ -251,7 +278,7 @@ function SplitLayoutGrid(binding: ChatGridProps & SplitGridBinding) {
           active={paneKey === focusedId}
           singlePane={singlePane}
           rect={paneFor.get(paneKey)?.rect ?? grid.box}
-          topRight={touchesTopRight(paneFor.get(paneKey)?.rect ?? grid.box, grid.box, grid.spacing, singlePane) && !(paneFor.get(paneKey)?.folded ?? false)}
+          corners={paneCorners(paneFor.get(paneKey), grid, singlePane)}
           folded={paneFor.get(paneKey)?.folded ?? false}
           byTabSwitch={switchedIn.has(paneKey)}
           onFocus={onFocus}

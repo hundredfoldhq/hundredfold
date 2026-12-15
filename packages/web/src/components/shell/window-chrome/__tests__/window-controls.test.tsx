@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { startWindowChrome } from '../window-chrome-state'
-import { WindowControls, WindowDragStrip } from '../window-controls'
+import { MacosButtonsCutout, WindowControls, WindowDragStrip } from '../window-controls'
 import { fakeWindow, installBridge, removeBridge } from './bridge'
 
 const chromeCss = readFileSync(path.resolve(__dirname, '../window-chrome.css'), 'utf8')
@@ -174,6 +174,32 @@ describe('WindowControls', () => {
     expect(z).toBeGreaterThan(Number(header![1]))
     expect(z).toBeGreaterThan(40)
     expect(z).toBeLessThan(50)
+  })
+
+  it('notches the macOS buttons out of the first pane on wide windows, while the buttons are drawn', async () => {
+    installBridge('macos', fakeWindow().controls)
+    stop = startWindowChrome()
+    const view = render(<MacosButtonsCutout />)
+    await flush()
+    const cutout = view.container.querySelector('[data-window-buttons-cutout]')!
+    expect(cutout).not.toBeNull()
+    // Wide windows only (the phone layout gives the buttons a row of their own), and never in the way of a press.
+    expect(cutout.getAttribute('class')).toMatch(/\bhidden\b.*\blg:block\b/)
+    expect(cutout.getAttribute('class')).toMatch(/pointer-events-none/)
+  })
+
+  it('draws no macOS cutout in native fullscreen, where the buttons are gone, nor on Windows or Linux', async () => {
+    installBridge('macos', fakeWindow({ maximized: false, fullscreen: true }).controls)
+    stop = startWindowChrome()
+    const fullscreen = render(<MacosButtonsCutout />)
+    await flush()
+    expect(fullscreen.container.querySelector('[data-window-buttons-cutout]')).toBeNull()
+    stop?.(); removeBridge()
+    installBridge('linux', fakeWindow().controls)
+    stop = startWindowChrome()
+    const linux = render(<MacosButtonsCutout />)
+    await flush()
+    expect(linux.container.querySelector('[data-window-buttons-cutout]')).toBeNull()
   })
 
   it('gives a narrow macOS window the strip too, over the row it keeps clear of the native buttons', async () => {
