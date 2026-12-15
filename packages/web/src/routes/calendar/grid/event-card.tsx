@@ -23,7 +23,8 @@ export const EventCard = forwardRef<HTMLButtonElement, EventCardProps>(function 
       title={label}
       data-tone={text.tone}
       className={cn(
-        "focus-outline flex w-full min-w-0 flex-col items-stretch justify-start overflow-hidden rounded-[var(--radius-sm)] border px-2 py-0.5 text-left outline-none",
+        "focus-outline flex w-full min-w-0 flex-col items-stretch justify-start overflow-hidden rounded-[var(--radius-sm)] border px-2 text-left outline-none",
+        compact ? "py-0 leading-4" : "py-0.5",
         TONE_CLASS[text.tone],
         selected && "border-[var(--accent)] shadow-overlay",
         className,

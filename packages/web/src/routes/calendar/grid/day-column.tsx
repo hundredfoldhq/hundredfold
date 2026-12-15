@@ -45,7 +45,7 @@ function dragOf(item: CalendarItem, sheet: boolean, onDrop: ColumnProps["onDrop"
 }
 
 /** The shortest a card is drawn, so a title still reads. */
-const MIN_PX = 18
+const MIN_PX = 20
 
 /** Items as they are drawn: one too short to read takes the room of the shortest card, and lanes are laid out on
  *  that, so whatever follows it sits beside it and not over it. */
