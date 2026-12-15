@@ -180,12 +180,15 @@ describe("bundled Tauri shell", () => {
     })
     expect(sizes).toEqual(expect.arrayContaining([48, 128, 256, 512]))
     expect(icons).toEqual(expect.arrayContaining(["icons/icon.icns", "icons/icon.ico"]))
-    // The first PNG is the window icon X11 sessions get; 1024px is too large for that and for the theme.
+    // The order is meaningful: the first PNG becomes the window icon on every non-Windows target (and what X11
+    // sessions show), so it stays the 256px one; 1024px is too large for that and for the theme.
     expect(sizes[0]).toBe(256)
     expect(pngs).not.toContain("icons/icon.png")
     // The same sizes the icon generator writes (`brand-icons.mjs --check` keeps the files themselves current).
     const generator = readFileSync(resolve(here, "../web/scripts/brand-icons.mjs"), "utf8")
-    const generated = /LINUX_ICON_SIZES = \[([\d, ]+)\]/.exec(generator)?.[1]?.split(",").map(Number)
+    const generatedList = /LINUX_ICON_SIZES = \[([\d, ]+)\]/.exec(generator)?.[1]
+    expect(generatedList, "brand-icons.mjs exports LINUX_ICON_SIZES as a one-line number array").toBeDefined()
+    const generated = generatedList?.split(",").map(Number)
     expect([...sizes].sort((a, b) => a - b)).toEqual(generated)
   })
 

@@ -87,7 +87,8 @@ on KDE Plasma and had no usable application-menu icon):
   `index.theme` lists directories up to 512 px and none for 1024 px, so the single 1024 px `icon.png` the bundle
   once carried was never found by the menu or the task manager. `bundle.icon` now lists the sizes the theme
   searches, generated from the mark's SVG by `packages/web/scripts/brand-icons.mjs` (do not edit them by hand);
-  `icon.png` stays as the 1024 px source for the other platforms and is not bundled.
+  `icon.png` stays as the 1024 px source for the other platforms and is not bundled. The list's order matters:
+  the first PNG (256 px) is the window icon Tauri embeds on every non-Windows target.
 - **Window to launcher.** On Wayland a window has no icon of its own; the compositor reads its `app_id` (GTK uses
   the binary's file name) and looks for `<app_id>.desktop`. KWin (KDE Plasma) does not fall back to `StartupWMClass`
   there. The bundler names the desktop file after `productName` (`Hundredfold.desktop`) but the cargo binary is
@@ -96,7 +97,8 @@ on KDE Plasma and had no usable application-menu icon):
   `Hundredfold`. (`enableGtkAppId` would instead make the `app_id` the bundle identifier, which names no file the
   bundler writes.)
 
-The entry appears in the application menu under Office (the bundle `category` is Productivity); a `.deb` adds no
+The capitalised `/usr/bin/Hundredfold` is deliberate (it is what the desktop file and `app_id` match); `cargo build`,
+`cargo test` and `tauri dev` still produce `hundredfold-shell`. The entry appears in the application menu under Office (the bundle `category` is Productivity); a `.deb` adds no
 desktop shortcut, which is normal. `tauri.config.test.ts` checks the bundled icon sizes against the hicolor sizes
 and that the Linux binary name equals the product name. To check a built package by hand, extract it
 (`dpkg-deb -x`), put its `usr/share` first in `XDG_DATA_DIRS`, run `kiconfinder6 Hundredfold` (KDE) and start the
