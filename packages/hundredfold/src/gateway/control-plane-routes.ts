@@ -18,6 +18,7 @@ const OPERATOR_ONLY_ROUTES: ReadonlyArray<readonly [method: string, route: strin
   ["DELETE", "/api/auth/devices/*", "auth device revoke"],
   ["POST", "/api/engines/refresh", "engine registry refresh"],
   ["POST", "/api/engine-limits/refresh", "engine limits refresh"],
+  ["POST", "/api/engine-limits/logins/retry", "retry after signing in"],
   ["POST", "/api/board-walk/tick", "board walk manual tick"],
   ["GET", "/api/hooks", "board hooks list"],
   ["GET", "/api/hooks/runs", "board hook run log"],

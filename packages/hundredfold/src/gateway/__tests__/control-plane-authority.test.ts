@@ -419,6 +419,7 @@ describe("control-plane writes require operator authority", () => {
     { method: "DELETE", path: "/api/skills/sample-skill", body: undefined, label: "skill removal" },
     { method: "POST", path: "/api/engines/refresh", body: {}, label: "engine registry refresh" },
     { method: "POST", path: "/api/engine-limits/refresh", body: {}, label: "engine limits refresh" },
+    { method: "POST", path: "/api/engine-limits/logins/retry", body: { key: "codex" }, label: "retry after signing in" },
     { method: "POST", path: "/api/connectors/reload", body: {}, label: "connector reload" },
     { method: "POST", path: "/api/onboarding", body: { portalName: "Worker Portal" }, label: "onboarding config write" },
     { method: "DELETE", path: "/api/auth/devices/device-1", body: undefined, label: "auth device revoke" },
