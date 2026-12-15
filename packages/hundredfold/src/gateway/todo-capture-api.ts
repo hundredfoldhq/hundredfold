@@ -7,6 +7,7 @@ import { getWorkItem, linkSession } from "../work-items/store.js";
 import { logger } from "../shared/logger.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { requestAccountId, requestUserId } from "../accounts/request-account.js";
+import { dispatchRefusal, PERSONAL_BOARD_CODE } from "../calendar/privacy/dispatch-refusal.js";
 import { recordRequester, startedRequester } from "../calendar/privacy/requesters.js";
 import { initDb } from "../shared/db.js";
 import { readJsonBody } from "./http-helpers.js";
@@ -197,6 +198,9 @@ function recordCaptureLanding(req: HttpRequest, res: ServerResponse, todoId: str
   }
   const item = getWorkItem(todoId);
   if (!item) return json(res, { error: `Todo ${todoId} not found` }, 404), true;
+  // Landing binds an employee's session to the Todo, which on a personal board is dispatch (FR-070).
+  const barred = dispatchRefusal(initDb(), item, getSession(identity.callerId)?.employee ?? null);
+  if (barred?.code === PERSONAL_BOARD_CODE) return json(res, { error: barred.message, code: barred.code, workItemId: item.id }, 409), true;
   try {
     linkSession(item.id, identity.callerId, getSession(identity.callerId)?.employee ?? null);
   } catch (error) {

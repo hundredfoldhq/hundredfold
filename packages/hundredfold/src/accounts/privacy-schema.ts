@@ -60,6 +60,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_board_privacy_personal_owner ON board_priva
   { name: "session_private_marks", tableDdl: SESSION_PRIVATE_MARKS_TABLE_DDL, ddl: `${SESSION_PRIVATE_MARKS_TABLE_DDL};` },
 ];
 
+export function isPrivateBoard(db: DatabaseType, department: string | null): boolean {
+  return department !== null && db.prepare("SELECT 1 FROM board_privacy WHERE department = ? AND private = 1").get(department) !== undefined;
+}
+
 /** Boot verification of the rows the DDL's CHECK constraints cannot express: every person named is a person slot. */
 export function privacyRowsAreSound(db: DatabaseType): boolean {
   const people = db.prepare(

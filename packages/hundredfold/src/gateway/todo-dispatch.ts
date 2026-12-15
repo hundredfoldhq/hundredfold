@@ -1,3 +1,4 @@
+import { dispatcherRefusal } from "../calendar/privacy/dispatch-refusal.js";
 import { dispatchRequester, recordRequester } from "../calendar/privacy/requesters.js";
 import { initDb } from "../shared/db.js";
 import { createSession, getSession, insertMessage, listSessionsByWorkItem, updateSession } from "../sessions/registry.js";
@@ -231,10 +232,12 @@ function runDispatcherSession(item: WorkItem, session: Session, plan: Dispatcher
 
 type DispatchRefusal = Extract<StartTodoDispatcherResult, { ok: false }>;
 
-/** The refusals a start makes before it plans or spawns anything: an execution already under way, a holding a hand
+/** The refusals a start makes before it plans or spawns anything: a private board's rule (FR-070), an execution already under way, a holding a hand
  *  edit left outside the department rules (FR-015), and a start date still ahead. Every start comes through here
  *  (the button, the board walk), and the tree's `dispatch` answer reads the same checks. Restarts are not held by a date. */
 function preSpawnRefusal(item: WorkItem, now: number): DispatchRefusal | undefined {
+  const barred = dispatcherRefusal(initDb(), item);
+  if (barred) return { ok: false, status: 409, body: { error: barred.message, code: barred.code, workItemId: item.id } };
   const existing = existingExecution(item);
   if (existing) return alreadyExecuting(item, existing) as DispatchRefusal;
   const held = todoHoldRefusal(item);

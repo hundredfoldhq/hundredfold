@@ -45,6 +45,8 @@ export interface HundredfoldMcpContext {
   /** False when the caller has no host of its own to read files on (the remote
    *  connector): results then omit this-host paths and URLs. */
   hostLocations?: boolean;
+  /** Collects the private-board notices of the gateway answers one tools/call reads (private-notice.ts). */
+  privateNotices?: Set<string>;
 }
 
 /**
@@ -174,6 +176,8 @@ export async function gatewayRequest(
   } catch {
     /* non-JSON body: keep the raw text */
   }
+  const notice = (parsed as { privateNotice?: unknown } | null)?.privateNotice;
+  if (typeof notice === "string") ctx.privateNotices?.add(notice);
   return { status: result.status, body: parsed };
 }
 
