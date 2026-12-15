@@ -11,6 +11,7 @@ import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { getWorkItem, type WorkItemEvent } from "../../work-items/store.js";
 import { isPlaced } from "../apply.js";
+import { ownerIsActive } from "../owner-active.js";
 import { onCalendarChanges, type ChangeAuthor, type CalendarChange, type CommittedSet } from "../changes.js";
 import { listBlocks } from "../placement-store.js";
 import type { CalendarRepair } from "../repair-service.js";
@@ -47,6 +48,8 @@ import { checkChanges } from "./validate.js";
 export const RUN_QUIET_MS = 2 * 60_000;
 /** The hourly tick spreads calendars over this long when there are more of them than may run at once. */
 export const STAGGER_MS = 10 * 60_000;
+/** Why the session of a run is stopped when its owner's account is deleted. */
+const GONE = "The calendar's owner no longer has an account";
 /** Why a submit past a closed run is refused. */
 const CLOSED = "That run is closed: nothing more is taken from it";
 
@@ -193,11 +196,13 @@ export class CalendarRuns {
 
   private nextHourly(owner: string): number | null {
     const tick = ownerSettings(owner).runs.hourly ? this.options.nextTick?.(this.now()) ?? null : null;
-    return tick !== null && this.staggers(this.hourlyOwners().length) ? tick + staggerOf(owner) : tick;
+    return tick !== null && this.staggers(this.ownersToCheck("hourly").length) ? tick + staggerOf(owner) : tick;
   }
 
-  private hourlyOwners(): string[] {
-    return enabledOwners(initDb()).filter((owner) => ownerSettings(owner).runs.hourly);
+  /** Whose calendars a check goes over: the hourly one leaves out those that switched it off. */
+  private ownersToCheck(trigger: "hourly" | "manual"): string[] {
+    const db = initDb();
+    return enabledOwners(db).filter((owner) => ownerIsActive(db, owner) && (trigger === "manual" || ownerSettings(owner).runs.hourly));
   }
 
   /** More calendars than may run at once take their places over the first minutes of the hour. */
@@ -262,8 +267,7 @@ export class CalendarRuns {
   /** The cron job's tick: one run for each calendar that takes part (FR-052). */
   async tick(trigger: "hourly" | "manual"): Promise<string> {
     if (!this.enabled()) return "the calendar is off";
-    const db = initDb();
-    const owners = enabledOwners(db).filter((owner) => trigger === "manual" || ownerSettings(owner).runs.hourly);
+    const owners = this.ownersToCheck(trigger);
     if (trigger === "hourly" && this.staggers(owners.length)) {
       for (const owner of owners) this.fireLater(owner);
       return `${owners.length} calendars queued over the next ${Math.round(STAGGER_MS / 60_000)} minutes`;
@@ -283,6 +287,21 @@ export class CalendarRuns {
     this.staggered.set(owner, { timer, at: this.now() + staggerOf(owner) });
   }
 
+  /** The owner's account is gone: nothing is owed them, and a run in progress is closed and its session stopped. */
+  forget(owner: string): void {
+    for (const timers of [this.timers, this.staggered]) {
+      clearTimeout(timers.get(owner)?.timer);
+      timers.delete(owner);
+    }
+    this.triggers.delete(owner);
+    const db = initDb();
+    setRunRequested(db, owner, null);
+    const run = runningRun(db, owner);
+    if (!run) return;
+    this.close(run.id, { status: "interrupted" });
+    if (run.sessionId) this.options.stopSession(run.sessionId, GONE);
+  }
+
   /* ── Starting one ─────────────────────────────────────────────────────────── */
 
   /** A run is decided against the calendar as it is now (FR-054): what comes from outside is read first. */
@@ -292,9 +311,11 @@ export class CalendarRuns {
 
   /** Start a run for this calendar now, or record why not. */
   async fire(owner: string, trigger: RunTrigger): Promise<FireResult | undefined> {
-    if (!this.enabled()) return undefined;
+    // Every run starts here, so one for a disabled or deleted account is stopped for the timers, the hourly job, a
+    // restart and Run now alike; and asked again, since the account may go while the calendar is brought up to date.
+    if (!this.enabled() || !ownerIsActive(initDb(), owner)) return undefined;
     await this.bringUpToDate(owner);
-    return this.decide(owner, trigger);
+    return ownerIsActive(initDb(), owner) ? this.decide(owner, trigger) : undefined;
   }
 
   /**
@@ -383,6 +404,8 @@ export class CalendarRuns {
       if (!outcome.ok) return this.refused(runId, outcome.error);
       const { session, dispatched } = outcome;
       updateRun(initDb(), runId, { sessionId: session.id, engine: session.engine, model: session.model ?? runner.model ?? null });
+      // Its owner's account went while the session was being started, when there was no session yet to stop.
+      if (readRun(initDb(), runId)?.status === "interrupted") this.options.stopSession(session.id, GONE);
       if (!dispatched) this.close(runId, { status: "failed", failReason: "session_error" });
     } catch (error) {
       return this.refused(runId, message(error));
