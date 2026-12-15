@@ -102,14 +102,34 @@ export function AssigneeCircles({
   humanAssignee,
   byName,
   size = 20,
+  assignId,
 }: {
   assignee: string | null
   humanAssignee?: string | null
   byName: Map<string, Employee>
   size?: number
+  /** Set (to the Todo's id) where the circles open the assign menu: they are then one button, found by the board's menu through its
+   *  `data-assign-trigger`, which opens it on a press. Absent = plain circles. */
+  assignId?: string
 }) {
   const agent = agentOf(assignee)
-  return <CirclePair assignee={assignee} humanAssignee={humanAssignee} agentName={agent ? byName.get(agent)?.displayName : undefined} size={size} />
+  const pair = <CirclePair assignee={assignee} humanAssignee={humanAssignee} agentName={agent ? byName.get(agent)?.displayName : undefined} size={size} />
+  if (!assignId) return pair
+  return (
+    <button
+      type="button"
+      data-assign-trigger=""
+      data-testid={`assign-trigger-${assignId}`}
+      aria-haspopup="menu"
+      aria-label={`Assign ${assignId}`}
+      // The press is the circles' own: it neither lifts the card nor opens the Todo. The menu opens from the board's click handler.
+      onPointerDown={(event) => event.stopPropagation()}
+      // Raised above the card title's stretched hit area (card.tsx). The hit area is larger than the circles, with the margin taking it back, so the layout is the plain circles'.
+      className="focus-outline relative z-[1] -m-1 flex-none cursor-pointer rounded-full p-1 outline-none transition-colors duration-150 hover:bg-[var(--fill-quaternary)] max-[700px]:-m-2 max-[700px]:p-2"
+    >
+      {pair}
+    </button>
+  )
 }
 
 /**
