@@ -5,6 +5,11 @@ import { emptyRuns, runConfig, startRuns, stopRuns, type RunsHarness } from "./r
 import { at, emptyCalendar, MONDAY, planned, settle } from "./placement-harness.js";
 
 vi.mock("../../shared/models.js", async (original) => ({ ...await original<object>(), engineAvailable: () => true }));
+// The template as the package ships it: from source, the built layout's path points elsewhere.
+vi.mock("../../shared/paths.js", async (original) => ({
+  ...await original<object>(),
+  TEMPLATE_DIR: decodeURIComponent(new URL("../../../template", import.meta.url).pathname),
+}));
 
 /** A run's session has its two tools and nothing else (research R5), whoever sends it a message. */
 
