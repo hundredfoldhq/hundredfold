@@ -39,9 +39,16 @@ const press = async (page, locator) => {
 
 /** One thing on the calendar, by the words of its card, on whichever day it is. */
 const card = (page, name) => page.locator('[data-tone]').filter({ hasText: name }).first()
+/** On a phone, the day that has it: which one depends on the time of day the check is run at. */
+const toDayOf = async (page, name) => {
+  for (let offset = 0; offset < 7; offset += 1) {
+    await goToDay(page, dayFrom(offset))
+    if (await card(page, name).waitFor({ timeout: 1500 }).then(() => true, () => false)) return
+  }
+}
 const openCard = (name, day) => async (page, { phone }) => {
   await calendar(page)
-  if (phone && day) await goToDay(page, day())
+  if (phone) await (day ? goToDay(page, day()) : toDayOf(page, name))
   await press(page, card(page, name))
   await page.getByTestId('block-detail').or(page.getByTestId('event-detail')).or(page.getByRole('dialog')).first().waitFor()
 }

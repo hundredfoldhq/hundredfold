@@ -118,7 +118,7 @@ export function inspect({ root, touch, ellipsis, allowTargets }) {
     // Something else answers a press on its middle.
     const middle = document.elementFromPoint((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2)
     // The tab bar and the Todo page's comment box lie over the end of what scrolls under them.
-    if (middle && !middle.closest('nav, [data-testid=composer-input]') && !el.contains(middle) && !middle.contains(el) && !(middle.closest('label')?.control === el)) found.covered.push(`${name(el)} is under ${name(middle)}`)
+    if (middle && !middle.closest('nav, [data-testid=task-composer-mobile]') && !el.contains(middle) && !middle.contains(el) && !(middle.closest('label')?.control === el)) found.covered.push(`${name(el)} is under ${name(middle)}`)
     if (touch !== null && !allowTargets.some((selector) => el.matches(selector))) {
       // A control may answer further out than it is drawn: what counts is where a press lands on it.
       const reach = (dx, dy) => { const hit = document.elementFromPoint((box.left + box.right) / 2 + dx, (box.top + box.bottom) / 2 + dy); return hit !== null && (el.contains(hit) || hit.closest('label')?.control === el || hit === el.parentElement?.closest('label')) }
