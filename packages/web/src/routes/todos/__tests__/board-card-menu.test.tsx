@@ -12,6 +12,7 @@ import { answerCascadeClose } from "@/test/cascade-close"
 import { cardDispatchRow } from "../board/dispatch-row"
 import { useDispatchWorkItem } from "../board/use-board"
 import { clearBoardScrollCache } from "../board/board-route"
+import { titleOf } from "@/test/board-card"
 
 /* Right-click a card on the board: the menu of what the board can do with it
  * (Open, Keep on Home, a move to any column it can legally go to, a sprint),
@@ -370,14 +371,14 @@ describe("right-clicking a card on the board", () => {
   it("opens from the keyboard on a focused card, with the first row focused", async () => {
     renderBoard()
     const card = await screen.findByTestId("board-card-TSK-3")
-    card.focus()
-    fireEvent.keyDown(card, { key: "F10", shiftKey: true })
+    titleOf(card).focus()
+    fireEvent.keyDown(titleOf(card), { key: "F10", shiftKey: true })
     const menu = await menuOf()
     await waitFor(() => expect(menu.getByTestId("board-card-open")).toBe(document.activeElement))
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
     await waitFor(() => expect(screen.queryByTestId("board-card-menu")).toBeNull())
     // Focus is back on the card the menu was opened from, not lost to the page.
-    await waitFor(() => expect(document.activeElement).toBe(card))
+    await waitFor(() => expect(document.activeElement).toBe(titleOf(card)))
   })
 
   it("puts focus on the card in its new column after a move chosen from the keyboard", async () => {
@@ -385,8 +386,8 @@ describe("right-clicking a card on the board", () => {
     updateWorkItem.mockResolvedValue({ workItem: { ...compact("TSK-1", "executing"), version: 5 } })
     renderBoard()
     const card = await screen.findByTestId("board-card-TSK-1")
-    card.focus()
-    fireEvent.keyDown(card, { key: "ContextMenu" })
+    titleOf(card).focus()
+    fireEvent.keyDown(titleOf(card), { key: "ContextMenu" })
     await menuOf()
 
     fireEvent.click(screen.getByTestId("board-card-move-executing"))
@@ -395,7 +396,7 @@ describe("right-clicking a card on the board", () => {
     await waitFor(() => {
       const moved = screen.getByTestId("board-card-TSK-1")
       expect(screen.getByTestId("board-column-executing").contains(moved)).toBe(true)
-      expect(document.activeElement).toBe(moved)
+      expect(document.activeElement).toBe(titleOf(moved))
     })
   })
 
@@ -469,8 +470,8 @@ describe("right-clicking a card on the board", () => {
       renderBoard()
       const card = await screen.findByTestId("board-card-TSK-3")
       await waitFor(() => expect(screen.getByTestId("board-rollup-TSK-3")).toBeTruthy())
-      card.focus()
-      fireEvent.keyDown(card, { key: "F10", shiftKey: true })
+      titleOf(card).focus()
+      fireEvent.keyDown(titleOf(card), { key: "F10", shiftKey: true })
       fireEvent.click((await menuOf()).getByTestId("board-card-view-board"))
       await waitFor(() => expect(screen.getByTestId("location").getAttribute("data-where")).toBe("/?open=todo-board:TSK-3"))
       expect(screen.queryByRole("dialog")).toBeNull()
@@ -610,8 +611,8 @@ describe("Dispatch on a card's menu", () => {
     })
     renderBoard()
     const card = await screen.findByTestId("board-card-TSK-1")
-    card.focus()
-    fireEvent.keyDown(card, { key: "F10", shiftKey: true })
+    titleOf(card).focus()
+    fireEvent.keyDown(titleOf(card), { key: "F10", shiftKey: true })
     const menu = await menuOf()
     await waitFor(() => expect(menu.getByTestId("board-card-open")).toBe(document.activeElement))
     fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" })
@@ -623,7 +624,7 @@ describe("Dispatch on a card's menu", () => {
     await waitFor(() => {
       const moved = screen.getByTestId("board-card-TSK-1")
       expect(screen.getByTestId("board-column-executing").contains(moved)).toBe(true)
-      expect(document.activeElement).toBe(moved)
+      expect(document.activeElement).toBe(titleOf(moved))
     })
     expect(dispatchTodo).toHaveBeenCalledTimes(1)
   })
@@ -640,8 +641,8 @@ describe("Dispatch on a card's menu", () => {
     try {
       renderBoard()
       const card = await screen.findByTestId("board-card-TSK-1")
-      card.focus()
-      fireEvent.keyDown(card, { key: "F10", shiftKey: true })
+      titleOf(card).focus()
+      fireEvent.keyDown(titleOf(card), { key: "F10", shiftKey: true })
       const menu = await menuOf()
       await waitFor(() => expect(menu.getByTestId("board-card-open")).toBe(document.activeElement))
       fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" })
@@ -651,7 +652,7 @@ describe("Dispatch on a card's menu", () => {
       await waitFor(() => {
         const moved = screen.getByTestId("board-card-TSK-1")
         expect(screen.getByTestId("board-column-executing").contains(moved)).toBe(true)
-        expect(document.activeElement).toBe(moved)
+        expect(document.activeElement).toBe(titleOf(moved))
       })
     } finally {
       other.remove()

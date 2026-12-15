@@ -62,7 +62,7 @@ function Row({ name, account, live }: { name: string; account: OpencodeAccountSe
  *  limits snapshot, which only this list asks for (so an instance with no accounts
  *  never makes the request). */
 export function OpencodeAccountsList({ accounts }: { accounts: [string, OpencodeAccountSettings][] }) {
-  const { data } = useEngineLimits()
+  const { data } = useEngineLimits("opencode")
   const live = data?.accounts?.opencode ?? []
   return (
     <div className="flex flex-col gap-[var(--space-2)]" data-testid="opencode-accounts">

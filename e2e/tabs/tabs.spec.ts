@@ -199,6 +199,105 @@ test('the arrow keys walk the strip across chats and the keyboard stays on the s
   await context.close()
 })
 
+/**
+ * Where focus is, as something stable to compare across renders: the strip replaced by an arrow is a new element, so
+ * identity will not do. `before` is whether it sits before the strip's tab list in document order.
+ */
+async function focusDescriptor(page: Page, group: string) {
+  return page.evaluate((groupId) => {
+    const active = document.activeElement
+    const list = document.querySelector(`[data-pane-tab-group="${groupId}"]`)
+    if (!active || !list) return { where: 'none', before: false, inList: false, inComposer: false }
+    const label = active.getAttribute('aria-label') ?? active.getAttribute('data-testid') ?? active.getAttribute('data-pane-tab-id') ?? (active.textContent ?? '').trim().slice(0, 24)
+    return {
+      where: `${active.tagName.toLowerCase()}:${label}`,
+      before: active !== document.body && Boolean(list.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_PRECEDING) && !active.contains(list),
+      inList: list.contains(active),
+      inComposer: active.hasAttribute('data-chat-textarea'),
+    }
+  }, group)
+}
+
+/** Where the browser takes a key from a tab of the strip once it is out of the tab list (Firefox stops on the scrollable list first). */
+async function nativeStopOutsideList(page: Page, key: 'Tab' | 'Shift+Tab') {
+  let landed = await focusDescriptor(page, 'g1')
+  for (let presses = 0; presses < 3 && (presses === 0 || landed.inList); presses += 1) {
+    await page.keyboard.press(key)
+    landed = await focusDescriptor(page, 'g1')
+  }
+  return landed
+}
+
+/** How long the key waits after the arrow, in ms: before the new strip is drawn, as it is, and after (the race moves with the machine's load). */
+const KEY_DELAYS = [0, 10, 25, 50, 80, 120, 180, 260, 350]
+
+/** What the keyboard has to say after an arrow and then Tab (or Shift+Tab), at each delay of KEY_DELAYS (one step of the walk each, round the tabs). */
+for (const [arrow, key] of [['ArrowRight', 'Shift+Tab'], ['ArrowLeft', 'Shift+Tab'], ['ArrowRight', 'Tab'], ['ArrowLeft', 'Tab']] as const) {
+  const where = key === 'Tab' ? 'the first control after the tab list' : 'the control before the tab list'
+  test(`${key} right after ${arrow} on a chat tab goes to ${where}, never to the body or the other way`, async ({ browser }) => {
+    const { context, page, chats: [a] } = await openTwoPanes(browser, { first: (chats) => [chats[0]!, chats[2]!, chats[3]!] })
+    const order = focused(await storedLayout(page)).tabs
+    const strip = page.locator('[data-pane-tab-group="g1"]')
+    const tab = (id: string) => strip.locator(`[data-pane-tab-id="${id}"]`)
+    const settled = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+
+    // Where the browser itself takes the key from a tab of this strip, out of the tab list: the answer it must give after an arrow.
+    await tab(a).focus()
+    const expected = await nativeStopOutsideList(page, key)
+    expect(expected.inList).toBe(false)
+    expect(expected.before).toBe(key === 'Shift+Tab')
+    expect(expected.where).not.toMatch(/^body:/)
+
+    // The arrow replaces the strip with the next chat's; the key follows at once, in the gap before the new one is drawn, or
+    // as it is drawn, or after.
+    let current = a
+    for (const delay of KEY_DELAYS) {
+      await tab(current).focus()
+      const next = order[(order.indexOf(current) + (arrow === 'ArrowRight' ? 1 : -1) + order.length) % order.length]!
+      await page.keyboard.press(arrow)
+      if (delay > 0) await page.waitForTimeout(delay)
+      await page.keyboard.press(key)
+      await expect(page.locator(`[data-chat-pane-session="${next}"]`)).toBeVisible()
+      await settled()
+      await page.waitForTimeout(250)
+      expect(await focusDescriptor(page, 'g1'), `${arrow} to ${next}, ${delay}ms, then ${key}`).toEqual(expected)
+      // The strip shows the chat the arrow went to, and the key moved nothing else.
+      await expect(tab(next)).toHaveAttribute('aria-selected', 'true')
+      current = next
+    }
+    await context.close()
+  })
+}
+
+test('a chat tab chosen while its transcript is slow comes in front at once, over the chat it left', async ({ browser }) => {
+  // The first pane holds a chat with a second one behind it, never opened, so its transcript is fetched on the click.
+  const { context, page, chats: [a] } = await openTwoPanes(browser, { first: (chats) => [chats[0]!, chats[2]!] })
+  const hidden = focused(await storedLayout(page)).tabs.find((id) => id !== a)!
+  // A slow gateway: the chosen chat's transcript answers after a few seconds.
+  let release = () => {}
+  const answered = new Promise<void>((done) => { release = done })
+  await page.route((url) => url.pathname === `/api/sessions/${hidden}`, async (route) => {
+    await Promise.race([answered, new Promise((done) => setTimeout(done, 8_000))])
+    await route.continue()
+  })
+  const pane = (id: string) => page.locator(`[data-chat-pane-session="${id}"]`)
+
+  await page.locator(`[data-pane-tab-group="g1"] [data-pane-tab-id="${hidden}"]`).click()
+
+  // Before the transcript answers: the address, the strip and the pane all name the chosen chat.
+  await expect.poll(() => address(page), { timeout: 2_000 }).toBe(`/?session=${hidden}`)
+  await expect(pane(hidden)).toBeVisible({ timeout: 2_000 })
+  await expect(pane(a)).toHaveCount(0)
+  await expect(page.locator(`[data-pane-tab-id="${hidden}"]`)).toHaveAttribute('aria-selected', 'true')
+  await page.screenshot({ path: artifactPath('held-transcript-chosen-tab-in-front.png') })
+
+  release()
+  await expect(pane(hidden)).toBeVisible()
+  await expect(pane(a)).toHaveCount(0)
+  expect(await address(page)).toBe(`/?session=${hidden}`)
+  await context.close()
+})
+
 test('a deep link opens its tab in the focused pane', async ({ browser }) => {
   const { context, page, chats: [a, b] } = await openTwoPanes(browser)
   await page.goto('/skills', { waitUntil: 'networkidle' })

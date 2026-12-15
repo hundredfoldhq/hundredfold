@@ -11,6 +11,7 @@ import { engineDisplayName } from "@/lib/engine-names"
 import { authFetch } from "@/lib/auth"
 import { useModelRegistry } from "@/hooks/use-model-registry"
 import { useFeatures } from "@/hooks/use-features"
+import { engineChoices } from "@/lib/engine-registry"
 import { useOnboarding } from "@/hooks/use-onboarding"
 import { cn } from "@/lib/utils"
 import { resolveTodoIdPrefix } from "@/lib/todo-id"
@@ -551,7 +552,7 @@ export default function SettingsPage() {
                     ariaLabel="Default Engine"
                     value={config.engines?.default ?? "claude"}
                     onChange={(v) => updateConfig(["engines", "default"], v)}
-                    options={Object.values(modelRegistry?.engines ?? {}).map((e) => ({ value: e.name, label: engineDisplayName(e.name), disabled: !e.available }))}
+                    options={engineChoices(modelRegistry, config.engines?.default ?? "claude").map((e) => ({ value: e.name, label: engineDisplayName(e.name), disabled: !e.available }))}
                   />
                 </FieldRow>
               </Section>}

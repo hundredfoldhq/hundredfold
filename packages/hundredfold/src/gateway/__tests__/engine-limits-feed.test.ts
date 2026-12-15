@@ -1,4 +1,8 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { baseSnapshot } from "../../shared/engine-limits-util.js";
 import type { EngineLogin } from "../../shared/engine-logins.js";
 import { UNREACHABLE } from "../../shared/engine-logins.js";
 import type { Employee, EngineLimitEngineSnapshot, HundredfoldConfig } from "../../shared/types.js";
@@ -12,7 +16,7 @@ import { HOST_SILENT, keepSnapshot, keepUsage, NO_FIGURES, READ_FAILED, SLOW_ENG
  */
 
 const config = {
-  engines: { default: "claude", claude: { bin: "claude", model: "opus" }, codex: { bin: "codex", model: "gpt-5.5" } },
+  engines: { default: "claude", claude: { bin: "claude", model: "opus", fallback: ["codex"] }, codex: { bin: "codex", model: "gpt-5.5" } },
 } as unknown as HundredfoldConfig;
 
 const remoteEmployee = { name: "remote-dev", engine: "claude", remoteHost: "buildbox", remoteCwd: "/srv/work" } as unknown as Employee;
@@ -37,6 +41,8 @@ function fakes(over: Partial<LimitsSources> = {}) {
     account: vi.fn<LimitsSources["account"]>(over.account ?? (async () => ({ snapshot: reading("claude"), reachable: true }))),
     logins: vi.fn<LimitsSources["logins"]>(over.logins ?? (async (_config, _engines, options) =>
       (options?.employees?.length ? [login(REMOTE_ACCOUNT, "claude", "remote")] : [login("claude", "claude", "local"), login("codex", "codex", "local")]))),
+    // Which CLIs this machine has is not what these tests are about: everything asked about is installed unless one says otherwise.
+    installed: vi.fn<LimitsSources["installed"]>(over.installed ?? ((_config, engines) => new Set(engines))),
   };
 }
 
@@ -226,5 +232,59 @@ describe("a deliberate refresh", () => {
     release.splice(0).forEach((done) => done());
     await settled(feed);
     expect(sources.engine).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("the engines the instance has and uses", () => {
+  const withBlocks = { engines: { default: "claude", claude: {}, codex: {}, grok: {} } } as unknown as HundredfoldConfig;
+  const rows: LimitsSources["logins"] = async (_config, engines) => engines.map((engine) => login(engine, engine, "local", engine === "claude" ? {} : { state: "unknown" }));
+
+  // A live quota reading is itself a sign-in, so these engines have none to give.
+  const unmetered: LimitsSources["engine"] = async (_config, name) => reading(name, { status: "unsupported", windows: undefined });
+
+  it("leaves out an engine that is not installed, and an installed one nothing uses or signed in to", async () => {
+    const feed = new EngineLimitsFeed(fakes({ engine: unmetered, logins: rows, installed: () => new Set(["claude", "codex"]) }));
+    feed.read(withBlocks);
+    await vi.waitFor(() => expect(feed.read(withBlocks).refreshing).toBeUndefined());
+    const response = feed.read(withBlocks);
+    expect(Object.keys(response.engines)).toEqual(["claude"]);
+    expect(response.logins!.map((row) => row.key)).toEqual(["claude"]);
+  });
+
+  it("adds an engine once its login shows a sign-in, and answers for one asked by name whatever its state", async () => {
+    const feed = new EngineLimitsFeed(fakes({
+      engine: unmetered,
+      logins: async (_config, engines) => engines.map((engine) => login(engine, engine, "local", engine === "codex" ? { signedIn: true } : {})),
+    }));
+    expect(Object.keys(feed.read(withBlocks).engines)).toEqual(["claude"]);
+    await vi.waitFor(() => expect(Object.keys(feed.read(withBlocks).engines)).toEqual(["claude", "codex"]));
+    expect(Object.keys(feed.read(withBlocks, { engine: "grok" }).engines)).toEqual(["grok"]);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("an engine installed while the gateway runs", () => {
+  it("is shown as installed here at once, not as the reading taken without it", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-feed-install-"));
+    const bin = path.join(dir, "codex");
+    const installing = {
+      engines: { default: "claude", claude: { bin: path.join(dir, "claude"), fallback: ["codex"] }, codex: { bin } },
+    } as unknown as HundredfoldConfig;
+    // The real presence check and the registry's own snapshot; logins play no part for an engine in use.
+    const feed = new EngineLimitsFeed({ engine: async (from, name) => baseSnapshot(from, name), logins: async () => [] }, { revalidateMs: 60_000 });
+    try {
+      feed.read(installing);
+      await vi.waitFor(() => expect(feed.read(installing).refreshing).toBeUndefined());
+      expect(Object.keys(feed.read(installing).engines)).toEqual([]);
+
+      fs.writeFileSync(bin, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+      await vi.waitFor(() => {
+        const { engines, refreshing } = feed.read(installing);
+        expect(refreshing).toBeUndefined();
+        expect(engines.codex).toMatchObject({ available: true });
+        expect(engines.codex!.unsupportedReason ?? "").not.toMatch(/remote host/);
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

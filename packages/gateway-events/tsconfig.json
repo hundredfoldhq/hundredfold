@@ -2,7 +2,10 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "rootDir": "src",
-    "outDir": "dist"
+    "outDir": "dist",
+    // TypeScript 7 loads no ambient types unless asked: without this, type-aware
+    // lint does not report an un-awaited `node:` promise in this package.
+    "types": ["node"]
   },
   "include": ["src/**/*.ts"]
 }

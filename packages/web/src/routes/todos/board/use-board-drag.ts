@@ -117,8 +117,10 @@ export function useBoardDrag(
     (event: React.PointerEvent, item: WorkItemCompactWire) => {
       if (event.button !== 0 && event.pointerType !== "touch") return
       const target = event.target as HTMLElement
-      // Interactive children (roll-up pill, tray, links) own their pointer.
-      if (target.closest("button, a, input, [data-board-card-tree]")) return
+      // Interactive children (pin, move menu, roll-up pill, tray, links) own their pointer. The card's own title is a
+      // button stretched over the whole card, so a press anywhere on the card lands on it and must still lift.
+      const control = target.closest("button, a, input, [data-board-card-tree]")
+      if (control && !control.hasAttribute("data-board-card-open")) return
       const cardEl = (event.currentTarget as HTMLElement).closest<HTMLElement>("[data-board-card]")
         ?? (event.currentTarget as HTMLElement)
       const startX = event.clientX

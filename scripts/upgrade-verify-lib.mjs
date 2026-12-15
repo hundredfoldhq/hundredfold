@@ -1,5 +1,5 @@
 import crypto from "node:crypto"
-import { LEGACY } from "./legacy-names.mjs"
+import { LEGACY, legacyEnv } from "./legacy-names.mjs"
 import fs from "node:fs"
 import net from "node:net"
 import os from "node:os"
@@ -45,11 +45,61 @@ export function createDisposableRoot() {
   return fs.realpathSync(root)
 }
 
+function disposableRootProcessIds(root) {
+  if (process.platform === "win32") return []
+  const result = spawnSync("ps", ["axeww", "-o", "pid=,command="], { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 })
+  if (result.error || result.status !== 0) {
+    const detail = result.error?.message ?? result.stderr.trim()
+    throw new Error(`could not inspect upgrade-verifier processes: ${detail}`)
+  }
+  const prefix = `${root}${path.sep}`
+  const markers = ["HUNDREDFOLD_HOME", ...legacyEnv("HOME")]
+  const owners = new Set()
+  for (const row of result.stdout.split("\n")) {
+    const match = /^\s*(\d+)\s+(.*)$/.exec(row)
+    if (!match) continue
+    const pid = Number(match[1])
+    if (pid === process.pid) continue
+    const fields = match[2].split(/\s+/)
+    if (fields.some((field) => markers.some((name) => {
+      if (!field.startsWith(`${name}=`)) return false
+      const value = field.slice(name.length + 1)
+      return value === root || value.startsWith(prefix)
+    }))) owners.add(pid)
+  }
+  return [...owners]
+}
+
+async function stopDisposableRootProcesses(root) {
+  if (process.platform === "win32") return
+  let remaining = disposableRootProcessIds(root)
+  if (remaining.length === 0) return
+  const signalAll = (signal) => {
+    for (const pid of disposableRootProcessIds(root)) {
+      try {
+        process.kill(pid, signal)
+      } catch (error) {
+        if (/** @type {NodeJS.ErrnoException} */ (error).code !== "ESRCH") throw error
+      }
+    }
+  }
+  signalAll("SIGTERM")
+  const termDeadline = Date.now() + 2_000
+  while ((remaining = disposableRootProcessIds(root)).length > 0 && Date.now() < termDeadline) await sleep(50)
+  if (remaining.length > 0) {
+    signalAll("SIGKILL")
+    const killDeadline = Date.now() + 3_000
+    while ((remaining = disposableRootProcessIds(root)).length > 0 && Date.now() < killDeadline) await sleep(50)
+  }
+  if (remaining.length > 0) throw new Error(`disposable root processes survived cleanup: ${remaining.join(", ")}`)
+}
+
 export async function removeDisposableRoot(root) {
   const resolved = fs.realpathSync(root)
   const marker = path.join(resolved, NONCE_FILE)
   if (!fs.existsSync(marker) || !fs.lstatSync(marker).isFile()) throw new Error(`refusing cleanup without ${NONCE_FILE}: ${resolved}`)
   const nonce = fs.readFileSync(marker)
+  await stopDisposableRootProcesses(resolved)
   // Engine CLI writers can outlive the gateway. Keep the ownership proof out of
   // recursive removal so an exhausted retry still leaves a cleanable root.
   for (let attempt = 0; ; attempt++) {
@@ -81,11 +131,11 @@ export async function assertPortAvailable(port) {
     throw new Error(`refusing unsafe upgrade-verifier port ${port}`)
   }
   const server = net.createServer()
-  await new Promise((resolve, reject) => {
+  await /** @type {Promise<void>} */ (new Promise((resolve, reject) => {
     server.once("error", (error) => reject(new Error(`upgrade-verifier port ${port} is unavailable: ${error.message}`)))
     server.listen(port, "127.0.0.1", () => resolve())
-  })
-  await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+  }))
+  await /** @type {Promise<void>} */ (new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())))
 }
 
 export function buildEnvironment(root, scenario, port) {
@@ -118,6 +168,10 @@ export function buildEnvironment(root, scenario, port) {
     CI: "1",
     NO_COLOR: "1",
     TERM: "dumb",
+  }
+  // A published baseline from before the rename reads the old names; the candidate adopts them and prefers the new.
+  for (const key of Object.keys(env)) {
+    if (key.startsWith("HUNDREDFOLD_")) for (const old of legacyEnv(key.slice("HUNDREDFOLD_".length))) env[old] = env[key]
   }
   return { scenarioRoot, home, prefix, env }
 }

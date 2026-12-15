@@ -35,6 +35,13 @@ import { moveOptionsOf, moveRows, type MoveOptions } from "./move-menu"
  * menu wrapped around each card: a per-card wrapper re-rendered every card on
  * unrelated page state, which the board's render-cost budget forbids. */
 
+/** The data attributes a card wears for this menu: `card` holds the Todo id on the element a right-click lands in, `open` the same id on its title, the one focus stop. */
+export interface CardAnchors {
+  card: string
+  open: string
+}
+const BOARD_ANCHORS: CardAnchors = { card: "data-board-card", open: "data-board-card-open" }
+
 const MENU_CLASS = "min-w-[220px] rounded-[var(--radius-xl)] p-1.5"
 
 interface MenuTarget {
@@ -53,6 +60,9 @@ export interface BoardCardMenuOptions {
   onOpen: (id: string, item: WorkItemCompactWire) => void
   /** The element holding this board's cards, where a card is looked up to put focus back on it. Absent = the page. */
   scope?: () => ParentNode | null
+  /** The data attributes that mark a card and its one focus stop. Absent = the board's own (`data-board-card`, `data-board-card-open`);
+   *  the task page's sub-task rows carry their own, so a row takes no card styling and no board drag or scroll reads it. */
+  anchors?: CardAnchors
   /** Opens the card's sub-Todos as a board. Absent = no row. */
   onViewAsBoard?: (id: string) => void
   /** Sub-Todos at any level, from the board's roll-up (0 until it lands): the row is only offered for a Todo that has some. */
@@ -72,9 +82,9 @@ export function useBoardCardMenu(options: BoardCardMenuOptions) {
   latest.current = options
 
   const open = useCallback((event: Event, card: HTMLElement | null, point: (card: HTMLElement) => MenuPoint) => {
-    const { enabled, itemsByStatus } = latest.current
+    const { enabled, itemsByStatus, anchors = BOARD_ANCHORS } = latest.current
     if (!enabled || !card) return false
-    const item = findCard(itemsByStatus, card.dataset.boardCard ?? "")
+    const item = findCard(itemsByStatus, card.getAttribute(anchors.card) ?? "")
     // Anywhere but a card keeps the browser's own menu.
     if (!item) return false
     event.preventDefault()
@@ -83,14 +93,17 @@ export function useBoardCardMenu(options: BoardCardMenuOptions) {
   }, [])
 
   const onContextMenu = useCallback((event: React.MouseEvent) => {
-    const card = (event.target as HTMLElement).closest<HTMLElement>("[data-board-card]")
+    const { card: cardAttr } = latest.current.anchors ?? BOARD_ANCHORS
+    const card = (event.target as HTMLElement).closest<HTMLElement>(`[${cardAttr}]`)
     open(event.nativeEvent, card, () => ({ x: event.clientX, y: event.clientY }))
   }, [open])
 
   // Shift+F10 and the Menu key, on a focused card: the menu opens under the card, with its first row focused.
   const onKeyDown = useCallback((event: React.KeyboardEvent) => {
     if (!(event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) return
-    const card = event.target instanceof HTMLElement && event.target.matches("[data-board-card]") ? event.target : null
+    // From the card's own title, the one focus stop the card is: not from the pin or the move menu inside it.
+    const { card: cardAttr, open: openAttr } = latest.current.anchors ?? BOARD_ANCHORS
+    const card = event.target instanceof HTMLElement && event.target.matches(`[${openAttr}]`) ? event.target.closest<HTMLElement>(`[${cardAttr}]`) : null
     open(event.nativeEvent, card, (el) => {
       const rect = el.getBoundingClientRect()
       return { x: rect.left + Math.min(rect.width / 2, 24), y: rect.bottom, keyboard: true }
@@ -106,7 +119,7 @@ export function useBoardCardMenu(options: BoardCardMenuOptions) {
 
   const close = () => {
     setTarget(null)
-    if (target?.point.keyboard) focusCardSoon(target.item.id, latest.current.scope)
+    if (target?.point.keyboard) focusCardSoon(target.item.id, latest.current.scope, latest.current.anchors)
   }
   const menu = target && live
     ? <BoardCardMenu key={target.seq} target={{ ...target, item: live }} options={options} onClose={close} />
@@ -114,13 +127,13 @@ export function useBoardCardMenu(options: BoardCardMenuOptions) {
   return { onContextMenu, onKeyDown, menu }
 }
 
-/** The menu was opened from a card by the keyboard: focus goes back to that card, which a move has by now put in
+/** The menu was opened from a card by the keyboard: focus goes back to that card's title, which a move has by now put in
  *  another column. (A pointer open leaves focus where it was.) A dispatch is not optimistic, so its card changes column
  *  when the board next reads, and the dispatch asks for the focus again then. */
-export function focusCardSoon(id: string, scope?: () => ParentNode | null) {
+export function focusCardSoon(id: string, scope?: () => ParentNode | null, anchors: CardAnchors = BOARD_ANCHORS) {
   // Looked up in the board that has the card, not the page: the same Todo can be on two boards at once (a pop-up's flat
   // board under another pop-up), and the first copy in the document is not always the one the person came from.
-  window.setTimeout(() => (scope?.() ?? document).querySelector<HTMLElement>(`[data-board-card="${CSS.escape(id)}"]`)?.focus(), 0)
+  window.setTimeout(() => (scope?.() ?? document).querySelector<HTMLElement>(`[${anchors.open}="${CSS.escape(id)}"]`)?.focus(), 0)
 }
 
 function findCard(itemsByStatus: BoardCardMenuOptions["itemsByStatus"], id: string): WorkItemCompactWire | undefined {

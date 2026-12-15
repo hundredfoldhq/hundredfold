@@ -5,6 +5,7 @@ import { toWorkItemLinkRole } from '../work-items/link-role.js';
 import { getWorkItem, type WorkItem } from '../work-items/store.js';
 import { openTodoDetachments, type TodoDetachment } from '../work-items/todo-detachments.js';
 import { listSessions } from './registry.js';
+import { isTerminalSession } from '../terminals/session.js';
 import { reportedSessionStatus } from './background-work.js';
 import { isProbingLimit } from './limit-probe.js';
 
@@ -177,12 +178,13 @@ function nodeFor(session: Session, todoId: string, activity: SessionTreeActivity
 }
 
 /** Children indexed by parent, ordered newest activity first so siblings read
- *  in the same order the session lists elsewhere use. */
+ *  in the same order the session lists elsewhere use. A terminal is no child: its parent is the chat it was
+ *  opened from (terminals/session.ts NOT_TERMINAL_SQL). */
 function childIndex(sessions: readonly Session[]): Map<string, Session[]> {
   const index = new Map<string, Session[]>();
   for (const session of sessions) {
     const parent = session.parentSessionId;
-    if (!parent) continue;
+    if (!parent || isTerminalSession(session)) continue;
     const bucket = index.get(parent);
     if (bucket) bucket.push(session);
     else index.set(parent, [session]);

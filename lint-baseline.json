@@ -1,5 +1,5 @@
 {
-  "_instructions": "Every entry is code that predates the lint floor, exempt from exactly the rules listed. To leave the list: split the function at its seams into named helpers, give the branchy part its own function with an early return per case, hoist a nested loop or condition into a helper so the body reads flat, group related parameters into one options object, await the promise or hand it to `void`. Then run `node scripts/eslint-baseline.mjs` and commit the shrunken file. Add nothing here by hand — inline eslint-disable comments are ignored outright, so this file is the only suppression channel, and it is meant to shrink.",
+  "_instructions": "Every entry is code that predates the lint floor, exempt from exactly the rules listed. To leave the list: split the function at its seams into named helpers, give the branchy part its own function with an early return per case, hoist a nested loop or condition into a helper so the body reads flat, group related parameters into one options object, await the promise or hand it to `void`. Then run `node scripts/lint-baseline.mjs` and commit the shrunken file. Add nothing here by hand — inline lint directive comments are rejected outright, so this file is the only suppression channel, and it is meant to shrink.",
   "files": {
     "packages/hundredfold/scripts/instance-migration-bundle.mjs": [
       "complexity"
@@ -44,9 +44,9 @@
       "max-lines-per-function"
     ],
     "packages/hundredfold/src/connectors/telegram/index.ts": [
-      "@typescript-eslint/no-floating-promises",
       "complexity",
-      "max-lines-per-function"
+      "max-lines-per-function",
+      "typescript/no-floating-promises"
     ],
     "packages/hundredfold/src/connectors/whatsapp/index.ts": [
       "complexity",
@@ -61,7 +61,7 @@
       "complexity"
     ],
     "packages/hundredfold/src/engines/__tests__/claude-interactive.test.ts": [
-      "@typescript-eslint/no-floating-promises"
+      "typescript/no-floating-promises"
     ],
     "packages/hundredfold/src/engines/antigravity-protocol.ts": [
       "complexity"
@@ -106,8 +106,8 @@
       "max-lines-per-function"
     ],
     "packages/hundredfold/src/engines/hermes-jsonrpc.ts": [
-      "@typescript-eslint/no-floating-promises",
-      "complexity"
+      "complexity",
+      "typescript/no-floating-promises"
     ],
     "packages/hundredfold/src/engines/hermes-mcp.ts": [
       "complexity"
@@ -141,10 +141,6 @@
       "max-depth",
       "max-lines-per-function",
       "max-params"
-    ],
-    "packages/hundredfold/src/gateway/approval-authority.ts": [
-      "complexity",
-      "max-lines-per-function"
     ],
     "packages/hundredfold/src/gateway/auth.ts": [
       "complexity"
@@ -234,9 +230,6 @@
     "packages/hundredfold/src/instances/start.ts": [
       "complexity"
     ],
-    "packages/hundredfold/src/mcp/approval-tools.ts": [
-      "max-lines-per-function"
-    ],
     "packages/hundredfold/src/mcp/attachment.ts": [
       "complexity",
       "max-lines-per-function"
@@ -260,10 +253,10 @@
       "max-lines-per-function"
     ],
     "packages/hundredfold/src/mcp/resolver.ts": [
-      "@typescript-eslint/no-unused-vars",
       "complexity",
       "max-depth",
-      "max-lines-per-function"
+      "max-lines-per-function",
+      "no-unused-vars"
     ],
     "packages/hundredfold/src/mcp/search-tools.ts": [
       "complexity",
@@ -386,24 +379,10 @@
       "complexity",
       "max-lines-per-function"
     ],
-    "packages/hundredfold/src/stt/model-store.ts": [
-      "complexity",
-      "max-depth"
-    ],
-    "packages/hundredfold/src/stt/settings-store.ts": [
-      "complexity"
-    ],
-    "packages/hundredfold/src/stt/stt.ts": [
-      "max-lines-per-function"
-    ],
     "packages/hundredfold/src/tts/kokoro.ts": [
       "max-lines-per-function"
     ],
     "packages/hundredfold/src/voice/speakable.ts": [
-      "max-lines-per-function"
-    ],
-    "packages/hundredfold/src/work-items/approvals.ts": [
-      "complexity",
       "max-lines-per-function"
     ],
     "packages/hundredfold/src/work-items/attachments.ts": [
@@ -438,8 +417,8 @@
       "max-lines-per-function"
     ],
     "packages/web/src/components/chat/__tests__/comms-v2.test.tsx": [
-      "@typescript-eslint/no-floating-promises",
-      "max-depth"
+      "max-depth",
+      "typescript/no-floating-promises"
     ],
     "packages/web/src/components/chat/agent-relay.tsx": [
       "complexity"
@@ -458,9 +437,9 @@
       "max-lines-per-function"
     ],
     "packages/web/src/components/chat/chat-input.tsx": [
-      "@typescript-eslint/no-floating-promises",
       "complexity",
-      "max-lines-per-function"
+      "max-lines-per-function",
+      "typescript/no-floating-promises"
     ],
     "packages/web/src/components/chat/chat-messages.tsx": [
       "complexity",
@@ -468,14 +447,14 @@
       "max-lines-per-function"
     ],
     "packages/web/src/components/chat/chat-pane.tsx": [
-      "@typescript-eslint/no-floating-promises",
       "complexity",
-      "max-lines-per-function"
+      "max-lines-per-function",
+      "typescript/no-floating-promises"
     ],
     "packages/web/src/components/chat/chat-sidebar.tsx": [
-      "@typescript-eslint/no-floating-promises",
       "complexity",
-      "max-lines-per-function"
+      "max-lines-per-function",
+      "typescript/no-floating-promises"
     ],
     "packages/web/src/components/chat/chat-tabs.tsx": [
       "max-lines-per-function"
@@ -537,17 +516,13 @@
     "packages/web/src/components/chat/teammate-reply.tsx": [
       "complexity"
     ],
-    "packages/web/src/components/chat/thread-peek.tsx": [
-      "complexity",
-      "max-lines-per-function"
-    ],
     "packages/web/src/components/chat/todo-activity-burst.tsx": [
       "max-lines-per-function"
     ],
     "packages/web/src/components/chat/tts-engine.ts": [
-      "@typescript-eslint/no-floating-promises",
       "max-depth",
-      "max-lines-per-function"
+      "max-lines-per-function",
+      "typescript/no-floating-promises"
     ],
     "packages/web/src/components/chat/voice-message.tsx": [
       "max-lines-per-function"
@@ -561,7 +536,6 @@
       "max-lines-per-function"
     ],
     "packages/web/src/components/global-search.tsx": [
-      "@typescript-eslint/no-floating-promises",
       "complexity",
       "max-lines-per-function"
     ],
@@ -570,14 +544,14 @@
       "max-lines-per-function"
     ],
     "packages/web/src/components/markdown-view.tsx": [
-      "@typescript-eslint/no-unused-vars",
-      "max-lines-per-function"
+      "max-lines-per-function",
+      "no-unused-vars"
     ],
     "packages/web/src/components/onboarding-wizard.tsx": [
-      "@typescript-eslint/no-floating-promises",
       "complexity",
       "max-depth",
-      "max-lines-per-function"
+      "max-lines-per-function",
+      "typescript/no-floating-promises"
     ],
     "packages/web/src/components/org/employee-detail.tsx": [
       "complexity",
@@ -603,15 +577,11 @@
     "packages/web/src/components/pill-nav.tsx": [
       "max-lines-per-function"
     ],
-    "packages/web/src/components/stt/whisper-download-modal.tsx": [
-      "max-lines-per-function"
-    ],
     "packages/web/src/components/ui/emoji-picker.tsx": [
-      "@typescript-eslint/no-floating-promises",
-      "max-lines-per-function"
+      "max-lines-per-function",
+      "typescript/no-floating-promises"
     ],
     "packages/web/src/components/ui/image-lightbox.tsx": [
-      "complexity",
       "max-lines-per-function"
     ],
     "packages/web/src/components/ui/state-line.tsx": [
@@ -639,19 +609,19 @@
       "complexity"
     ],
     "packages/web/src/hooks/use-live-session.ts": [
-      "@typescript-eslint/no-floating-promises",
       "complexity",
       "max-depth",
-      "max-lines-per-function"
+      "max-lines-per-function",
+      "typescript/no-floating-promises"
     ],
     "packages/web/src/hooks/use-query-invalidation.ts": [
-      "@typescript-eslint/no-floating-promises",
       "complexity",
-      "max-lines-per-function"
+      "max-lines-per-function",
+      "typescript/no-floating-promises"
     ],
     "packages/web/src/hooks/use-sessions.ts": [
-      "@typescript-eslint/no-floating-promises",
-      "complexity"
+      "complexity",
+      "typescript/no-floating-promises"
     ],
     "packages/web/src/hooks/use-stick-to-bottom.ts": [
       "max-lines-per-function"
@@ -690,21 +660,19 @@
       "max-lines-per-function"
     ],
     "packages/web/src/routes/chat/page.tsx": [
-      "@typescript-eslint/no-floating-promises",
       "complexity",
-      "max-lines-per-function"
+      "max-lines-per-function",
+      "typescript/no-floating-promises"
     ],
     "packages/web/src/routes/cron/detail.tsx": [
       "complexity",
       "max-lines-per-function"
     ],
     "packages/web/src/routes/cron/page.tsx": [
-      "complexity",
       "max-lines-per-function"
     ],
     "packages/web/src/routes/limits/use-engine-limits.ts": [
-      "complexity",
-      "max-lines-per-function"
+      "complexity"
     ],
     "packages/web/src/routes/logs/page.tsx": [
       "max-lines-per-function"
@@ -725,9 +693,9 @@
       "max-lines-per-function"
     ],
     "packages/web/src/routes/notes/page.tsx": [
-      "@typescript-eslint/no-floating-promises",
       "complexity",
-      "max-lines-per-function"
+      "max-lines-per-function",
+      "typescript/no-floating-promises"
     ],
     "packages/web/src/routes/org/page.tsx": [
       "max-lines-per-function"
@@ -747,12 +715,10 @@
       "max-lines-per-function"
     ],
     "packages/web/src/routes/todos/board/board-page.tsx": [
-      "@typescript-eslint/no-floating-promises",
       "complexity",
       "max-lines-per-function"
     ],
     "packages/web/src/routes/todos/board/board-switcher.tsx": [
-      "@typescript-eslint/no-floating-promises",
       "max-lines-per-function"
     ],
     "packages/web/src/routes/todos/board/card-tree.tsx": [
@@ -798,9 +764,6 @@
       "complexity",
       "max-lines-per-function"
     ],
-    "packages/web/src/routes/todos/task-page/acceptance.tsx": [
-      "max-lines-per-function"
-    ],
     "packages/web/src/routes/todos/task-page/activity.tsx": [
       "complexity",
       "max-lines-per-function"
@@ -810,10 +773,6 @@
       "max-lines-per-function"
     ],
     "packages/web/src/routes/todos/task-page/attachments.tsx": [
-      "max-lines-per-function"
-    ],
-    "packages/web/src/routes/todos/task-page/banner.tsx": [
-      "complexity",
       "max-lines-per-function"
     ],
     "packages/web/src/routes/todos/task-page/body-editor.tsx": [
@@ -840,9 +799,9 @@
       "max-lines-per-function"
     ],
     "packages/web/src/routes/todos/task-page/task-page.tsx": [
-      "@typescript-eslint/no-floating-promises",
       "complexity",
-      "max-lines-per-function"
+      "max-lines-per-function",
+      "typescript/no-floating-promises"
     ],
     "packages/web/src/routes/todos/task-page/use-task-pickers.tsx": [
       "max-lines-per-function"

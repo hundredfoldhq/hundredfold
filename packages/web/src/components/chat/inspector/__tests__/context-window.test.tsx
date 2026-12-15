@@ -106,21 +106,52 @@ describe('the context reading', () => {
 })
 
 describe('the context window body', () => {
-  it('shows the figures, the model and the auto-compact budget', async () => {
-    serve(usageFixture({ autoCompact: { enabled: true, budgetTokens: 150_000 } }))
+  const COLD = { enabled: true, minContextTokens: 100_000, cacheWindowSeconds: 3600 }
+  const claudeOn = (over: Partial<ContextUsageWire['autoCompact']> = {}): ContextUsageWire['autoCompact'] =>
+    ({ enabled: true, budgetTokens: 400_000, coldTrigger: COLD, lastActivityAt: null, ...over })
+
+  it('measures against the budget and says where it compacts', async () => {
+    serve(usageFixture({ contextTokens: 312_000, contextWindow: 1_000_000, autoCompact: claudeOn() }))
     renderContext()
-    const dialog = await contextBody()
-    expect((dialog).textContent).toContain('100k / 200k')
-    expect((dialog).textContent).toContain('Opus 5.5')
-    expect((dialog).textContent).toContain('Auto-compact')
-    expect((dialog).textContent).toContain('at 150k')
+    const body = await contextBody()
+    expect(screen.getByTestId('context-meter-usage').textContent).toBe('312k / 400k · 78%')
+    expect(screen.getByTestId('context-meter-bar').getAttribute('aria-label')).toBe('Context 78% used of the 400k compaction point; compacts between turns')
+    expect(screen.getByTestId('context-compacts-at').textContent).toBe('Compacts at 400k · between turns')
+    expect(body.textContent).toContain('Idle over 1h')
+    expect(body.textContent).toContain('at 100k')
+    expect(body.textContent).toContain('Window')
+    expect(body.textContent).toContain('1M')
+    expect(body.textContent).toContain('Opus 5.5')
+    expect(body.textContent).toContain('Claude Code compacts mid-turn near the window')
+    expect(body.textContent).not.toContain('967k')
     expect(((screen.getByRole('button', { name: 'Compact now' })) as HTMLButtonElement).disabled).toBe(false)
   })
 
-  it('leaves the auto-compact row out when it is off', async () => {
-    serve(usageFixture())
+  it('shows the real figure past the budget, with the bar full', async () => {
+    serve(usageFixture({ contextTokens: 412_000, contextWindow: 1_000_000, autoCompact: claudeOn() }))
     renderContext()
-    expect((await contextBody()).textContent).not.toContain('Auto-compact')
+    await contextBody()
+    expect(screen.getByTestId('context-meter-usage').textContent).toBe('412k / 400k · 103%')
+    expect(screen.getByTestId('context-meter-bar').getAttribute('aria-label')).toContain('103% used, past the 400k compaction point')
+    expect((screen.getByTestId('context-meter-bar').firstElementChild as HTMLElement).style.width).toBe('100%')
+  })
+
+  it('says auto-compact is off, and measures against the window', async () => {
+    serve(usageFixture({ contextTokens: 312_000, contextWindow: 1_000_000, autoCompact: { enabled: false, budgetTokens: null, coldTrigger: { ...COLD, enabled: false }, lastActivityAt: null } }))
+    renderContext()
+    const body = await contextBody()
+    expect(screen.getByTestId('context-meter-usage').textContent).toBe('312k / 1M · 31%')
+    expect(screen.getByTestId('context-compacts-at').textContent).toBe('Auto-compact off')
+    expect(body.textContent).not.toContain('Idle over')
+    expect(body.textContent).toContain('Claude Code compacts mid-turn near the window')
+  })
+
+  it('leaves the policy rows out for an engine with no auto-compact policy', async () => {
+    serve(usageFixture({ engine: 'codex' }))
+    renderContext()
+    const body = await contextBody()
+    expect(body.textContent).not.toContain('Idle over')
+    expect(body.textContent).not.toContain('Claude Code compacts')
   })
 
   it('disables Compact now with the gateway reason', async () => {

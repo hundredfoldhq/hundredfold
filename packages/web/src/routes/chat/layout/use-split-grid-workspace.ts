@@ -1,22 +1,21 @@
 import { useCallback } from 'react'
 import { useChatGridState } from '../use-chat-grid-state'
 import { useGridPickerPane } from '../use-grid-picker-pane'
-import { useSplitWorkingSet } from './use-split-working-set'
+import { routeChatShown, useSplitWorkingSet } from './use-split-working-set'
 
 /** use-chat-grid-workspace.ts with the split layout owning the working set. */
 export function useSplitGridWorkspace(
   committedId: string | null,
   sessions: Array<{ id?: unknown }> | undefined,
-  systemPrimedId: string | null = null,
+  heldId: string | null = null,
 ) {
-  const workingSet = useSplitWorkingSet(committedId, sessions)
+  const workingSet = useSplitWorkingSet(committedId, sessions, heldId)
   const gridPicker = useGridPickerPane()
   const gridState = useChatGridState({
-    committedId,
+    // The grid puts the route's chat in the focused slot: the URL's own while the pane is held, when it is a tab already.
+    committedId: routeChatShown(workingSet.split.layout, committedId, heldId),
     workingSet: workingSet.state,
-    sessions,
     pickerOpen: Boolean(gridPicker.paneKey),
-    systemPrimedId,
     layout: workingSet.split.layout,
   })
   // As upstream: on a phone the picker is the whole grid and nothing inside it can close it,

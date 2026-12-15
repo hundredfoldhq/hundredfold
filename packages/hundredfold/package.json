@@ -27,8 +27,7 @@
     "build": "node scripts/build.mjs",
     "dev": "tsc && (tsc --watch &) && node --watch-path=dist dist/bin/hundredfold.js start",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint .",
-    "test": "pnpm build && node --test scripts/gateway-events-artifact.test.mjs scripts/package-contents.test.mjs scripts/dist-integrity.test.mjs scripts/legacy-forwarder.test.mjs && node ../../scripts/vitest-flaky-retry.mjs --testTimeout=30000 --hookTimeout=30000",
+    "test": "pnpm build && node --test --test-concurrency=1 scripts/gateway-events-artifact.test.mjs scripts/package-contents.test.mjs scripts/dist-integrity.test.mjs scripts/legacy-forwarder.test.mjs && node ../../scripts/vitest-flaky-retry.mjs --testTimeout=30000 --hookTimeout=30000",
     "coverage": "vitest run --coverage --maxWorkers=1 --fileParallelism=false --hookTimeout=30000",
     "test:watch": "vitest",
     "notices:generate": "node scripts/third-party-notices.mjs",
@@ -78,7 +77,7 @@
     "@types/ws": "^8.5.0",
     "@vitest/coverage-v8": "^4.1.0",
     "js-tiktoken": "1.0.21",
-    "typescript": "^5.8.0",
+    "typescript": "7.1.1-rc",
     "vitest": "^4.1.0"
   },
   "keywords": [

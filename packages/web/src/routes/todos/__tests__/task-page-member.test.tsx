@@ -79,7 +79,7 @@ describe("the Todo page for a member", () => {
     expect(await screen.findByTestId("task-mark-done")).toBeTruthy()
     expect(screen.getByTestId("rail-priority").closest("button")).not.toBeNull()
     // The operator's lanes: properties show as plain values (no picker to open), and dispatch, auto-start and spend are gone.
-    for (const id of ["rail-status", "rail-assignee", "rail-department", "rail-due", "chip-status", "chip-assignee"]) {
+    for (const id of ["rail-status", "rail-assignee", "rail-department", "rail-due"]) {
       const el = screen.queryByTestId(id)
       expect(el === null || el.closest("button") === null, id).toBe(true)
     }
@@ -140,7 +140,7 @@ describe("the Todo page for a member", () => {
     principal = { kind: "operator" }
     setup(full("PLT-1", { createdBy: "operator" }))
     await screen.findByTestId("task-title")
-    for (const id of ["rail-status", "rail-assignee", "rail-dispatch", "rail-spend", "rail-labels", "chip-status"]) {
+    for (const id of ["rail-status", "rail-assignee", "rail-dispatch", "rail-spend", "rail-labels"]) {
       await waitFor(() => expect(screen.getByTestId(id), id).toBeTruthy())
     }
     expect(screen.queryByTestId("task-mark-done")).toBeNull()

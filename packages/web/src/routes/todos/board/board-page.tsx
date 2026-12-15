@@ -104,7 +104,7 @@ export default function TodoBoardPage() {
 
 /** The board over whatever location it is given (board-location.tsx). `embedded` is the chat layout
  *  tab: its pane supplies the chrome, so the route's shell is left out. */
-export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
+export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?: boolean; /** A sub-board drawn as a page of its own: its Todo's title is the page's h1. */ pageHeading?: boolean }) {
   const { board, setBoard, searchParams, setSearchParams, navigationType, openTodo } = useBoardLocation()
   const key = boardKey(board)
   const Frame = embedded ? TAB_FRAME : ROUTE_FRAME
@@ -635,6 +635,7 @@ export function TodoBoard({ embedded = false }: { embedded?: boolean }) {
             onRetry={subRoot.retry}
             depth={subtree.depth}
             onDepth={(depth) => setBoard({ ...subtree, depth })}
+            pageHeading={pageHeading}
             onOpenRoot={() => openTodo(subtree.rootId, { fromBoard: key })}
           />
         ) : (

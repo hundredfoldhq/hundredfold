@@ -1,0 +1,9 @@
+// Type-aware lint (and editors) find a file's project by walking up to the nearest
+// tsconfig.json, and TypeScript 7 loads no ambient types unless a project asks.
+// Without this file an un-awaited `node:` promise here goes unreported.
+{
+  "extends": "../../tsconfig.scripts.json",
+  // The default, this directory, would leave out what these files import from elsewhere.
+  "compilerOptions": { "rootDir": "../.." },
+  "include": ["**/*.mjs"]
+}

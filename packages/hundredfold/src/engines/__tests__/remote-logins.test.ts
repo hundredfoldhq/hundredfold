@@ -26,7 +26,7 @@ afterEach(() => fs.rmSync(home, { recursive: true, force: true }));
 
 /** Run the real script under this machine's node with the fixture as the host's home. */
 function runScript(request: RemoteLoginRequest): string {
-  const res = spawnSync(process.execPath, ["-", JSON.stringify({ claudeDirs: request.claudeDirs, codex: request.codex, opencode: request.opencode })], {
+  const res = spawnSync(process.execPath, ["-", JSON.stringify({ claudeDirs: request.claudeDirs, codex: request.codex, opencode: request.opencode, bins: request.bins })], {
     input: REMOTE_LOGIN_SCRIPT, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"],
     env: { PATH: process.env.PATH ?? "", HOME: home, CODEX_HOME: path.join(home, ".codex"), XDG_DATA_HOME: path.join(home, "data") },
   });
@@ -82,6 +82,25 @@ describe("the script a host runs", () => {
     fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
     fs.writeFileSync(path.join(home, ".claude", ".credentials.json"), JSON.stringify({ other: true }));
     expect(remoteLoginFactsFromOutput(runScript(REQUEST), REQUEST)!.claude[""]).toEqual({ found: true, hasAccess: false, hasRefresh: false });
+  });
+});
+
+describe("the script a host runs: installed engines", () => {
+  // The script's common install dirs include real system ones, so the CLI names here are ones no machine has.
+  const request: RemoteLoginRequest = { ...REQUEST, bins: { claude: "fixture-claude", musecode: "fixture-muse", pi: "fixture-pi" } };
+
+  it.skipIf(process.platform === "win32")("reports the engines whose CLI the host has, in a login shell's dirs too, and no other", () => {
+    const bin = path.join(home, ".local", "bin");
+    fs.mkdirSync(bin, { recursive: true });
+    fs.writeFileSync(path.join(bin, "fixture-muse"), "#!/bin/sh\n", { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, "fixture-pi"), "not executable", { mode: 0o644 });
+    expect(remoteLoginFactsFromOutput(runScript(request), request)!.installed).toEqual(["musecode"]);
+  });
+
+  it("keeps only names that were asked about, and says nothing when nothing was asked", () => {
+    const stdout = JSON.stringify({ claude: {}, installed: ["pi", "rm -rf", 3] });
+    expect(remoteLoginFactsFromOutput(stdout, request)!.installed).toEqual(["pi"]);
+    expect(remoteLoginFactsFromOutput(stdout, REQUEST)!.installed).toBeUndefined();
   });
 });
 

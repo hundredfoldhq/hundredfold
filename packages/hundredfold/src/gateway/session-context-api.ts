@@ -1,10 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { autoCompactActive, resolveAutoCompactPolicy } from "../shared/auto-compact-config.js";
+import { autoCompactActive, resolveAutoCompactPolicy, type AutoCompactPolicy } from "../shared/auto-compact-config.js";
 import { resolveContextWindow } from "../shared/context-window.js";
 import { logger } from "../shared/logger.js";
 import { getModelRegistry } from "../shared/models.js";
 import type { HundredfoldConfig, Session } from "../shared/types.js";
-import { isAutoCompacting } from "../sessions/auto-compaction.js";
+import { isAutoCompacting, lastEngineActivityMs } from "../sessions/auto-compaction.js";
 import { reportedSessionStatus } from "../sessions/background-work.js";
 import { compactCommandRefusal } from "../sessions/compact-command.js";
 import { listPendingQueueItemIdsForSession, runningQueuePromptsForSession } from "../sessions/queue-item-registry.js";
@@ -134,6 +134,24 @@ function availabilityDeps(options: SessionContextApiOptions): AvailabilityDeps {
   };
 }
 
+/**
+ * The policy as the meter reads it. `coldTrigger` is the cold-cache trigger's settings (null for an engine
+ * that cannot compact) and `lastActivityAt` the idle clock that trigger reads (`lastEngineActivityMs`, the
+ * instant the engine's prompt cache was last refreshed), so the web can say when the next message will
+ * compact the session first. Both are additive.
+ */
+function autoCompactWire(session: Session, policy: AutoCompactPolicy | undefined): Record<string, unknown> {
+  const lastActivity = policy ? lastEngineActivityMs(session, session.engine) : undefined;
+  return {
+    enabled: policy !== undefined && autoCompactActive(policy),
+    budgetTokens: policy?.maxContextTokens ?? null,
+    coldTrigger: policy
+      ? { enabled: policy.coldTrigger, minContextTokens: policy.minContextTokens, cacheWindowSeconds: policy.cacheWindowSeconds }
+      : null,
+    lastActivityAt: lastActivity === undefined ? null : new Date(lastActivity).toISOString(),
+  };
+}
+
 function contextUsage(session: Session, options: SessionContextApiOptions): Record<string, unknown> {
   const config = options.getConfig();
   const policy = resolveAutoCompactPolicy(config, session.engine);
@@ -145,7 +163,7 @@ function contextUsage(session: Session, options: SessionContextApiOptions): Reco
     modelLabel: window.modelLabel,
     contextTokens: typeof session.lastContextTokens === "number" ? session.lastContextTokens : null,
     contextWindow: window.contextWindow,
-    autoCompact: { enabled: policy !== undefined && autoCompactActive(policy), budgetTokens: policy?.maxContextTokens ?? null },
+    autoCompact: autoCompactWire(session, policy),
     compact: compactAvailability(session, availabilityDeps(options)),
   };
 }

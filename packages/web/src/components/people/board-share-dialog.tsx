@@ -6,6 +6,7 @@ import { HumanAvatar } from "@/components/ui/human-avatar"
 import { SettingsSelect } from "@/routes/settings/shared"
 import { PEOPLE_DIRECTORY_KEY } from "@/hooks/use-people-directory"
 import { MEMBER_BOARDS_KEY } from "@/hooks/use-principal"
+import { useDepartmentName } from "@/hooks/use-department-name"
 import {
   BOARD_ROLE_LABEL,
   type BoardMemberWire,
@@ -99,6 +100,7 @@ function ErrorBanner({ message }: { message: string }) {
 
 export function BoardShareDialog({ department, mode, ownRole, selfUserId, isCreator, open, onClose, onLeft }: BoardShareDialogProps) {
   const ceiling = ceilingOf(mode, ownRole)
+  const departmentName = useDepartmentName()
   const roster = useQuery<BoardRosterWire>({ queryKey: rosterKey(mode, department), queryFn: () => endpoints(mode).roster(department), enabled: open })
   const [error, setError] = useState<string | null>(null)
   const writes = useRosterWrites(mode, department, selfUserId, {
@@ -114,7 +116,7 @@ export function BoardShareDialog({ department, mode, ownRole, selfUserId, isCrea
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose() }}>
       <DialogContent className="max-h-[85dvh] max-w-[520px] overflow-y-auto border-0" overlayClassName="bg-[var(--scrim)]" showCloseButton>
-        <DialogTitle>Share {department}</DialogTitle>
+        <DialogTitle>Share {departmentName(department)}</DialogTitle>
         <DialogDescription>
           People you add see this board and nothing else. Each one has a role that decides what they can do on it.
         </DialogDescription>

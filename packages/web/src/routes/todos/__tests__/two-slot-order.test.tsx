@@ -74,13 +74,13 @@ describe.each(AUTH_STATES)("the Todo page with %s", (_name, state) => {
     getWorkItem.mockResolvedValue({ workItem: item("TSK-12"), spendUsd: 0, events: [] })
   })
 
-  it("runs the chip row Status, Agent, Person, Priority", async () => {
+  it("shows the agent and the person once, in the rail, with no chip row under the title", async () => {
     renderTask()
-    const row = await screen.findByTestId("chip-person")
-    const cluster = row.closest<HTMLElement>('[data-testid="task-chip-cluster"]')!
-    expect(ids(cluster, ["chip-status", "chip-assignee", "chip-person", "chip-priority"])).toEqual(["chip-status", "chip-assignee", "chip-person", "chip-priority"])
-    expect(within(cluster).getByTestId("chip-assignee").textContent).toContain("Mason")
-    await waitFor(() => expect(within(cluster).getByTestId("chip-person").textContent).toContain("You (operator)"))
+    const rail = (await screen.findByTestId("rail-person")).closest<HTMLElement>('[data-testid="task-props-rail"]')!
+    expect(within(rail).getByTestId("rail-assignee").textContent).toContain("Mason")
+    await waitFor(() => expect(within(rail).getByTestId("rail-person").textContent).toContain("You (operator)"))
+    expect(screen.queryByTestId("task-chip-cluster")).toBeNull()
+    expect(screen.queryByTestId("chip-person")).toBeNull()
   })
 
   it("runs the rail Status, Priority, Agent, Person, then Dispatch, with no Assignee row", async () => {
@@ -95,9 +95,9 @@ describe.each(AUTH_STATES)("the Todo page with %s", (_name, state) => {
 
   it("keeps its own × on each slot", async () => {
     renderTask()
-    expect(await screen.findByTestId("chip-assignee-clear")).toBeTruthy()
-    expect(screen.getByTestId("chip-person-clear")).toBeTruthy()
-    expect(screen.getByTestId("rail-assignee-clear")).toBeTruthy()
+    expect(await screen.findByTestId("rail-assignee-clear")).toBeTruthy()
     expect(screen.getByTestId("rail-person-clear")).toBeTruthy()
+    expect(screen.queryByTestId("chip-assignee-clear")).toBeNull()
+    expect(screen.queryByTestId("chip-person-clear")).toBeNull()
   })
 })

@@ -14,13 +14,20 @@ const api = vi.hoisted(() => ({
   memberRevokeBoardInvite: vi.fn(),
   memberSetBoardRole: vi.fn(),
   memberRemoveBoardMember: vi.fn(),
+  listMemberBoards: vi.fn(),
 }))
+const auth = vi.hoisted(() => ({ principal: null as unknown }))
+const departmentsApi = vi.hoisted(() => ({ getDepartments: vi.fn() }))
 vi.mock("@/lib/accounts-api", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/accounts-api")>()
   return { ...actual, accountsApi: api }
 })
 vi.mock("@/platform", () => ({ copyText: vi.fn(async () => ({ status: "performed" })) }))
-vi.mock("@/routes/auth-provider", () => ({ useAuthOptional: () => null }))
+vi.mock("@/routes/auth-provider", () => ({ useAuthOptional: () => (auth.principal ? { principal: auth.principal } : null) }))
+vi.mock("@/lib/api", async (importActual) => {
+  const actual = await importActual<typeof import("@/lib/api")>()
+  return { ...actual, api: { ...actual.api, getDepartments: departmentsApi.getDepartments } }
+})
 
 import "@/test/preload-dialogs"
 import { BoardShareDialog, type BoardShareDialogProps } from "../board-share-dialog"
@@ -48,7 +55,42 @@ beforeEach(() => {
   api.getBoardRoster.mockResolvedValue(roster)
   api.getMemberBoardRoster.mockResolvedValue(roster)
 })
-afterEach(() => vi.clearAllMocks())
+afterEach(() => {
+  vi.clearAllMocks()
+  auth.principal = null
+})
+
+describe("the dialog's title names the board as the boards do", () => {
+  it("shows the department's display name to the operator", async () => {
+    departmentsApi.getDepartments.mockResolvedValue({ departments: [{ slug: "design", displayName: "Design Studio" }] })
+    renderDialog()
+    expect(await screen.findByRole("heading", { name: "Share Design Studio" })).toBeTruthy()
+  })
+
+  it("falls back to the slug in words when the department has no display name", async () => {
+    departmentsApi.getDepartments.mockResolvedValue({ departments: [{ slug: "design", displayName: null }] })
+    renderDialog({ department: "design" })
+    await waitFor(() => expect(departmentsApi.getDepartments).toHaveBeenCalled())
+    expect(screen.getByRole("heading", { name: "Share Design" })).toBeTruthy()
+  })
+
+  it("reads a member's board title from their own boards, never the operator's departments route", async () => {
+    auth.principal = { kind: "member", user: { id: "usr_me" }, boards: [{ department: "design", role: "owner" }] }
+    api.listMemberBoards.mockResolvedValue([{ department: "design", role: "owner", displayName: "Design Studio" }])
+    renderDialog({ mode: "member", ownRole: "owner", selfUserId: "usr_me" })
+    expect(await screen.findByRole("heading", { name: "Share Design Studio" })).toBeTruthy()
+    expect(departmentsApi.getDepartments).not.toHaveBeenCalled()
+  })
+
+  it("names a member's board by the slug in words when it carries no title", async () => {
+    auth.principal = { kind: "member", user: { id: "usr_me" }, boards: [{ department: "design", role: "owner" }] }
+    api.listMemberBoards.mockResolvedValue([{ department: "design", role: "owner" }])
+    renderDialog({ mode: "member", ownRole: "owner", selfUserId: "usr_me" })
+    await waitFor(() => expect(api.listMemberBoards).toHaveBeenCalled())
+    expect(screen.getByRole("heading", { name: "Share Design" })).toBeTruthy()
+    expect(departmentsApi.getDepartments).not.toHaveBeenCalled()
+  })
+})
 
 describe("BoardShareDialog as the operator", () => {
   it("lists members and pending invites", async () => {
