@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { buildActivity, commentThreads, filterActivity, stripCommentMarkers } from "../task-page/activity-feed"
+import { buildActivity, commentThreads, stripCommentMarkers } from "../task-page/activity-feed"
 import { whisperOf } from "../task-page/whisper"
 import { comment, event, run } from "./fixtures/task-wire"
 
@@ -9,7 +9,7 @@ import { comment, event, run } from "./fixtures/task-wire"
  * rendered sections that sit on top of them live in task-sections.test.tsx. */
 
 const buildHistory = (events: Parameters<typeof buildActivity>[0]["events"], runs: Parameters<typeof buildActivity>[0]["runs"]) =>
-  filterActivity(buildActivity({ events, runs }), "all")
+  buildActivity({ events, runs })
 
 describe("the history model", () => {
   it("keeps every field change, oldest first, and drops the audit shadows of comments", () => {
