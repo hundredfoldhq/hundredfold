@@ -76,11 +76,11 @@ describe('Settings, the Google calendar', () => {
     const link = await screen.findByRole('link', { name: 'Open Google' })
     expect([link.getAttribute('href'), link.getAttribute('target')]).toEqual(['https://accounts.example/consent', '_blank'])
     fireEvent.change(screen.getByRole('textbox', { name: 'Address from the browser bar' }), {
-      target: { value: ' http://127.0.0.1:7777/cb?code=c&state=s-1 ' },
+      target: { value: ' http://127.0.0.1:8123/cb?code=c&state=s-1 ' },
     })
     await press('Connect')
 
-    await waitFor(() => expect(calls.finishGoogle).toHaveBeenCalledWith('s-1', 'http://127.0.0.1:7777/cb?code=c&state=s-1'))
+    await waitFor(() => expect(calls.finishGoogle).toHaveBeenCalledWith('s-1', 'http://127.0.0.1:8123/cb?code=c&state=s-1'))
   })
 
   it('keeps the pasted address and says why when Google refuses it', async () => {
