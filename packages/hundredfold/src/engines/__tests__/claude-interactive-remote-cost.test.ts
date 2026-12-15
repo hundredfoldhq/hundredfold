@@ -44,6 +44,8 @@ vi.mock("../remote-stage.js", async (importOriginal) => {
 import { InteractiveClaudeEngine } from "../claude-interactive.js";
 import { PtyLifecycleManager } from "../pty-lifecycle.js";
 import { HookRegistry } from "../../gateway/hook-registry.js";
+import type { MarkedCost } from "../claude-between-turns.js";
+import type { StoredCostMark } from "../../shared/cost-mark.js";
 import type { EngineResult } from "../../shared/types.js";
 
 const REMOTE = { remoteHost: "build-box", remoteUser: "builder", remoteCwd: "/srv/agents/proj" };
@@ -161,31 +163,49 @@ describe.skipIf(process.platform === "win32")("what a remote Claude turn costs",
   describe.each([["local", {}], ["remote", REMOTE]])("what a %s session spends between turns", (_where, target) => {
     const ONE = 0.01432; // what each `entry` costs
     let registry: HookRegistry;
-    let recorded: Array<Pick<EngineResult, "cost" | "numTurns" | "unpricedTurns">>;
-    let mark: EngineResult["costMark"];
+    let recorded: MarkedCost[];
+    let turnOpen: boolean;
+    let failing: boolean;
+    let marks: Map<string, StoredCostMark>;
+
+    /** As the gateway does: a cost counted from a mark that has been replaced since is refused. */
+    const record = (cost: MarkedCost): boolean => {
+      if (failing) throw new Error("the database is busy");
+      const { conversation, mark, after } = cost.costMark ?? {};
+      if (conversation !== undefined) {
+        const revision = marks.get(conversation)?.revision ?? 0;
+        if (revision !== after) return false;
+        marks.set(conversation, { mark: mark!, revision: revision + 1 });
+      }
+      recorded.push(cost);
+      return true;
+    };
+    /** Run a turn whose caller does not record it. */
+    let unrecorded: typeof engine.run;
 
     beforeEach(() => {
       recorded = [];
-      mark = undefined;
+      marks = new Map();
+      turnOpen = false;
+      failing = false;
       registry = new HookRegistry(30_000, 5_000, 10);
       hook = (h) => registry.deliver("s1", { session_id: "c1", transcript_path: transcript, ...h } as never);
-      const record = ({ costMark, ...cost }: EngineResult) => {
-        recorded.push(cost);
-        mark = costMark ?? mark;
-      };
       engine = new InteractiveClaudeEngine(lifecycle, registry, {
         remote: () => ({ root: "/srv/agents", mount: "/mnt/home" }) as never, gatewayPort: () => 8722,
-        ledger: { mark: () => mark, turnOpen: () => false, record: (_id, cost) => record(cost as EngineResult) },
+        ledger: { mark: (_id, conversation) => marks.get(conversation), turnOpen: () => turnOpen, record: (_id, cost) => record(cost) },
       });
       (engine as unknown as { betweenTurns: { deps: { quietMs: number } } }).betweenTurns.deps.quietMs = 60;
-      const run = engine.run.bind(engine);
+      unrecorded = engine.run.bind(engine);
       engine.run = async (opts) => {
-        const result = await run(opts);
+        const result = await unrecorded(opts);
         record(result);
         return result;
       };
     });
-    afterEach(() => registry.dispose());
+    afterEach(() => {
+      engine.killAll();
+      registry.dispose();
+    });
 
     const requests = () => recorded.reduce((sum, cost) => sum + (cost.numTurns ?? 0), 0);
     const total = () => recorded.reduce((sum, cost) => sum + (cost.cost ?? 0), 0);
@@ -258,16 +278,111 @@ describe.skipIf(process.platform === "win32")("what a remote Claude turn costs",
       expect(total()).toBeCloseTo(2 * ONE, 10);
     });
 
-    it("does not count a request again that was counted while the turn that made it ran", async () => {
+    it("makes a turn wait for a count under way, so each counts its own", async () => {
       await plainTurn("m1");
       followUp("f1");
-      // Already under way when the turn starts, and ends after it has made its request.
-      const between = (engine as unknown as { betweenTurns: { settleNow: (id: string) => void } }).betweenTurns;
-      between.settleNow("s1");
+      // The quiet timer fires while the turn starts; on a remote host the read is still going when the turn makes its request.
+      const { betweenTurns } = engine as unknown as { betweenTurns: { settleAllNow: () => void } };
+      betweenTurns.settleAllNow();
       await plainTurn("m2");
       await quiet();
       expect(requests()).toBe(3);
       expect(total()).toBeCloseTo(3 * ONE, 10);
+      expect(recorded).toHaveLength(3);
+    });
+
+    /** One turn in another conversation, or back in an earlier one, on a process of its own. */
+    const turnIn = async (conversation: string, ...ids: string[]) => {
+      const file = path.join(dir, `${conversation}.jsonl`);
+      lifecycle.killAll();
+      const deliver = hook;
+      hook = (h) => deliver({ ...h, session_id: conversation, transcript_path: file });
+      try {
+        return await turn(target, () => fs.appendFileSync(file, ids.map((id) => entry(id, id)).join("")), ids.at(-1));
+      } finally {
+        hook = deliver;
+      }
+    };
+
+    it("counts each conversation once when the session goes back to an earlier one", async () => {
+      await turnIn("c1", "a1", "a2", "a3");
+      await turnIn("c2", "b1");
+      await turnIn("c1", "a4");
+      await turnIn("c2", "b2");
+      await quiet();
+      expect(requests()).toBe(6);
+      expect(total()).toBeCloseTo(6 * ONE, 10);
+    });
+
+    it("still counts what a conversation spent when the next turn is in another", async () => {
+      await turnIn("c1", "a1");
+      followUp("f1");
+      await turnIn("c2", "b1");
+      await quiet();
+      expect(requests()).toBe(3);
+      expect(total()).toBeCloseTo(3 * ONE, 10);
+    });
+
+    it("counts a turn typed before the session's first counted one", async () => {
+      fs.writeFileSync(transcript, JSON.stringify({ ...JSON.parse(entry("long ago")), timestamp: "2026-01-01T00:00:00.000Z" }) + "\n");
+      // The terminal view: the engine knows where the session runs, and no turn has.
+      (engine as unknown as { noteLaunch: (id: string, opts: object) => void }).noteLaunch("s1", { model: "opus", ...target });
+      hook({ hook_event_name: "SessionStart" });
+      hook({ hook_event_name: "UserPromptSubmit", prompt: "typed" });
+      fs.appendFileSync(transcript, entry("typed", "typed"));
+      hook({ hook_event_name: "Stop", last_assistant_message: "typed" });
+      await plainTurn("m1");
+      await quiet();
+      expect(requests()).toBe(2);
+    });
+
+    it("counts a turn whose result its caller drops, and what it had taken in", async () => {
+      await plainTurn("m0");
+      followUp("f1");
+      const { run } = engine;
+      engine.run = unrecorded;
+      await turn(target, () => fs.appendFileSync(transcript, entry("m1")));
+      engine.run = run;
+      expect(requests()).toBe(1);
+      await quiet();
+      expect(requests()).toBe(3);
+    });
+
+    it("leaves a turn alone while its caller has yet to record it", async () => {
+      turnOpen = true;
+      const { run } = engine;
+      engine.run = unrecorded;
+      const result = await plainTurn("m1");
+      engine.run = run;
+      await quiet();
+      expect(recorded).toEqual([]);
+      expect(record(result)).toBe(true);
+      turnOpen = false;
+      await quiet();
+      expect(recorded).toHaveLength(1);
+    });
+
+    it("counts a turn once when the gateway stops before its caller has recorded it", async () => {
+      const { run } = engine;
+      engine.run = unrecorded;
+      const result = await plainTurn("m1");
+      engine.run = run;
+      engine.killAll();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(record(result)).toBe(false);
+      expect(recorded).toHaveLength(1);
+    });
+
+    it("tries again when the count could not be written", async () => {
+      await plainTurn("m0");
+      failing = true;
+      followUp("f1");
+      await quiet();
+      failing = false;
+      expect(requests()).toBe(1);
+      engine.killAll();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(requests()).toBe(2);
     });
 
     it("counts what is pending when the gateway stops, as unknown if it is on another host", async () => {

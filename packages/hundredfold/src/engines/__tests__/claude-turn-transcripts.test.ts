@@ -27,7 +27,7 @@ const shell: Run = (_destination, args, opts = {}) => new Promise((resolve) => {
 
 const NOW = Date.now();
 const FROM = NOW - 60_000;
-const WINDOW = { turnFrom: FROM };
+const WINDOW = { turnFrom: FROM, conversation: "c" };
 
 function entry(id: string, at: number, text = "x"): string {
   return JSON.stringify({

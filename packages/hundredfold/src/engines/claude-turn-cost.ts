@@ -1,5 +1,5 @@
 import { costOfUsage, type ModelUsage } from "../shared/model-pricing.js";
-import type { CostMark } from "../shared/cost-mark.js";
+import type { CostMark, StoredCostMark } from "../shared/cost-mark.js";
 import type { EngineResult } from "../shared/types.js";
 import type { TurnTranscripts, TurnTranscriptsRead } from "./claude-turn-transcripts.js";
 
@@ -22,8 +22,12 @@ interface TranscriptRequest {
 export interface SpendWindow {
   /** When the turn started, by the gateway's clock. */
   turnFrom: number;
-  /** What is counted already. Without one, counting starts at `turnFrom`. */
-  mark?: CostMark;
+  /** The conversation the transcripts are of. */
+  conversation: string;
+  /** What of it is counted already. */
+  stored?: StoredCostMark;
+  /** Where counting starts without a mark, when that is before `turnFrom`. */
+  since?: number;
   /** The process that wrote the transcripts has gone, so a request still unanswered never will be. */
   ended?: boolean;
 }
@@ -172,6 +176,8 @@ function costOfTheRest(request: TranscriptRequest, model: string | undefined, be
   return whole === undefined || counted === undefined ? undefined : whole - counted;
 }
 
+const isNothing = ({ cost, turns }: Spend) => turns === 0 && !cost;
+
 /** What requests came to, less what each was counted with before. Each is priced as the model its entry names,
  *  because `model` is often an alias ("opus") that moves to a newer model at a different price. */
 function priceRequests(requests: Array<[string, TranscriptRequest]>, model: string | undefined, counted: CostMark["counted"] = {}): Spend {
@@ -200,6 +206,12 @@ function nextMark(requests: Array<[string, TranscriptRequest]>, before: CostMark
   return { from, counted: Object.fromEntries(recent.map((entry) => [entry[0], countedAs(entry)])) };
 }
 
+/** Where counting starts, by the transcript's clock, which is `offset` ahead of the gateway's. */
+function countingStart({ turnFrom, stored, since }: SpendWindow, offset: number): number {
+  if (!stored) return Math.min(turnFrom, since ?? turnFrom) + offset;
+  return stored.mark.from + (stored.mark.gatewayClock ? offset : 0);
+}
+
 interface TurnSpend {
   own: Spend;
   all: Spend;
@@ -215,9 +227,11 @@ interface TurnSpend {
  * requests made since the turn started, counted before or not: it says whether the turn reached a model.
  * `inFlight` says that a request is still to be answered: it is left for a later count.
  */
-export function turnSpend(read: TurnTranscripts, model: string | undefined, { turnFrom, mark, ended }: SpendWindow): TurnSpend {
+export function turnSpend(read: TurnTranscripts, model: string | undefined, window: SpendWindow): TurnSpend {
+  const { turnFrom, ended } = window;
+  const mark = window.stored?.mark;
   const turnStart = turnFrom + read.clockOffsetMs;
-  const from = mark?.from ?? turnStart;
+  const from = countingStart(window, read.clockOffsetMs);
   const all = [...requestsOf(read)].filter(([, { at }]) => at >= Math.min(from, turnStart));
   const inFlight = ended ? [] : all.filter(([key, { at, unanswered }]) => unanswered && at >= from && mark?.counted[key] === undefined);
   const requests = all.filter((request) => !inFlight.includes(request));
@@ -231,13 +245,15 @@ export function turnSpend(read: TurnTranscripts, model: string | undefined, { tu
 }
 
 /** Nothing up to now is to be counted later: it is part of a cost recorded as unknown. */
-const allSettled = (clockOffsetMs = 0): CostMark => ({ from: Date.now() + clockOffsetMs, counted: {} });
+const allSettled = (): CostMark => ({ from: Date.now(), gatewayClock: true, counted: {} });
+
+const markUpdate = ({ conversation, stored }: SpendWindow, mark: CostMark) => ({ conversation, mark, after: stored?.revision ?? 0 });
 
 /** Record that what the turn spent is not known, what was spent between turns before it included. */
-function applyUnknownCost(result: EngineResult, mark: CostMark): void {
+function applyUnknownCost(result: EngineResult, window: SpendWindow): void {
   delete result.cost;
   result.unpricedTurns = result.numTurns || 1;
-  result.costMark = mark;
+  result.costMark = markUpdate(window, allSettled());
 }
 
 /** Put a turn's cost on its result, however the turn ended: one stopped part-way has spent its tokens too. With it
@@ -251,21 +267,22 @@ export function applyTurnCost(result: EngineResult, read: TurnTranscriptsRead, m
   if (read === "missing") return false;
   const spend = read === "unreadable" ? undefined : turnSpend(read, model, window);
   if (!spend || (hasAnswer && spend.own.turns === 0)) {
-    applyUnknownCost(result, allSettled(read === "unreadable" ? 0 : read.clockOffsetMs));
+    applyUnknownCost(result, window);
     return true;
   }
-  applySpend(result, spend);
+  applySpend(result, spend, window);
   return !!result.costMark && !spend.inFlight;
 }
 
 /** A failed turn that reached no model keeps the turn count it settled with, because no cost and no turns is how
  *  `isDeadSessionError` knows a stale resume id; what the session spent before it is left uncounted. */
-function applySpend(result: EngineResult, { own, all, mark }: TurnSpend): void {
+function applySpend(result: EngineResult, { own, all, mark }: TurnSpend, window: SpendWindow): void {
   const reachedNoModel = !!result.error && !own.cost && own.unpricedTurns === 0;
   const spend = reachedNoModel ? own : all;
-  if (own.turns === 0 && spend.turns === 0 && !spend.cost) return;
+  if (own.turns === 0 && isNothing(spend)) return;
   result.cost = spend.cost;
   result.unpricedTurns = spend.unpricedTurns;
+  result.ownCost = own.cost ?? 0;
   if (reachedNoModel) return;
   if (spend.turns === 0) {
     // A count that was under way when the turn started took in every request of it. It did work, and adds nothing.
@@ -273,7 +290,7 @@ function applySpend(result: EngineResult, { own, all, mark }: TurnSpend): void {
     result.conversationIntact = true;
   }
   result.numTurns = spend.turns;
-  result.costMark = mark;
+  result.costMark = markUpdate(window, mark);
 }
 
 /** What a session spent with no turn to count it. No `cost` when that is nothing; `inFlight` when there is more to come. */
@@ -281,8 +298,8 @@ export function betweenTurnsCost(
   read: TurnTranscriptsRead, model: string | undefined, window: SpendWindow,
 ): { cost?: Pick<EngineResult, "cost" | "numTurns" | "unpricedTurns" | "costMark">; inFlight: boolean } {
   if (read === "missing") return { inFlight: false };
-  if (read === "unreadable") return { cost: { numTurns: 1, unpricedTurns: 1, costMark: allSettled() }, inFlight: false };
+  if (read === "unreadable") return { cost: { numTurns: 1, unpricedTurns: 1, costMark: markUpdate(window, allSettled()) }, inFlight: false };
   const { all, mark, inFlight } = turnSpend(read, model, window);
-  if (all.turns === 0 && !all.cost) return { inFlight };
-  return { cost: { cost: all.cost, numTurns: all.turns, unpricedTurns: all.unpricedTurns, costMark: mark }, inFlight };
+  if (isNothing(all)) return { inFlight };
+  return { cost: { cost: all.cost, numTurns: all.turns, unpricedTurns: all.unpricedTurns, costMark: markUpdate(window, mark) }, inFlight };
 }

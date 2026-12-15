@@ -18,7 +18,7 @@ import { argumentLimitApplies, assertArgumentsFit } from "./argv-limit.js";
 import { PtyStreamManager, createPtyHandle, setCapped } from "./pty-stream.js";
 import type { PtyControlEvent, PtyViewEngine, PtyIdleSpawnOpts, PtySnapshotSubscription } from "./pty-view-engine.js";
 import type { HookRegistry, HookPayload } from "../gateway/hook-registry.js";
-import { BetweenTurns, type SpendLedger } from "./claude-between-turns.js";
+import { BetweenTurns, type SpendLedger, type SpendSource } from "./claude-between-turns.js";
 import { applyTurnCost, betweenTurnsCost, holdsCompaction, transcriptLineTimestampMs } from "./claude-turn-cost.js";
 import { readRemoteTurnTranscripts, readTurnTranscripts, writtenSince, type TurnTranscripts, type TurnTranscriptsRead } from "./claude-turn-transcripts.js";
 import { SsePtyProxy, MAIN_AGENT_SENTINEL, type SseDataEvent, type UpstreamActivityInfo } from "./sse-pty-proxy.js";
@@ -278,6 +278,11 @@ function holdsTurnAnswer(content: string, afterMs: number, answer: string): bool
     const text = promptFingerprint(sanitizeAssistantText(lastAssistantText(line, afterMs) ?? ""));
     return text !== "" && wanted.endsWith(text);
   });
+}
+
+/** The conversation a transcript is of. Its file keeps the name when it moves to another account. */
+function conversationOf(transcriptPath: string): string {
+  return transcriptPath.slice(transcriptPath.lastIndexOf("/") + 1).replace(/\.jsonl$/, "");
 }
 
 /** Where this turn's transcript entries start. Entries before it belong to a
@@ -1794,7 +1799,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
   /** Per session, where its Claude Code last ran and the transcript its hooks last
    *  named. Outlives the PTY, whose last spend is counted after it has gone.
    *  Growth is bounded by setCapped. */
-  private spendSources = new Map<string, { launch?: SessionRemoteTarget & { model?: string }; transcriptPath?: string }>();
+  private spendSources = new Map<string, Partial<Pick<SpendSource, "launch" | "transcriptPath">>>();
   /** sessions where Claude Code is running a background re-invocation
    *  that started while no gateway turn owned the session. Opened by its
    *  `<task-notification>` UserPromptSubmit, closed by the next Stop/StopFailure.
@@ -1887,7 +1892,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     this.ledger = opts.ledger;
     this.betweenTurns = new BetweenTurns({
       busy: (id) => this.hasUnsettledWork(id),
-      settle: (id, since) => this.countBetweenTurns(id, since),
+      settle: (source, since) => this.countBetweenTurns(source, since),
     });
     this.autoApproveSafetyPrompts = opts.autoApproveSafetyPrompts ?? true;
     this.readRemoteConfig = opts.remote ?? (() => undefined);
@@ -1913,7 +1918,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       // the background tasks it was running died with it.
       this.reportLostBackgroundTasks(id);
       this.clearBackground(id);
-      this.betweenTurns.arm(id);
+      this.betweenTurns.wake(id);
     });
   }
 
@@ -2034,7 +2039,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     if (!st) this.bgActivity.set(hundredfoldSessionId, { info: merged, emitted: false });
     else st.info = merged;
     // Only requests with tools: those without are Claude Code's own asides, which no transcript records.
-    if ((info.activeAgents ?? 0) > 0 && !this.active.has(hundredfoldSessionId)) this.betweenTurns.note(hundredfoldSessionId);
+    if ((info.activeAgents ?? 0) > 0) this.noteBetweenTurns(hundredfoldSessionId);
     this.maybeEmitBackground(hundredfoldSessionId);
   }
 
@@ -2216,17 +2221,28 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
   /** Notice from the hook stream that Claude Code is at work with no turn running,
    *  and which transcript it is writing. */
   private observeSpend(hundredfoldSessionId: string, h: HookPayload): void {
-    const transcriptPath = typeof h.transcript_path === "string" && h.transcript_path ? h.transcript_path : undefined;
-    const source = this.spendSources.get(hundredfoldSessionId);
-    // Another conversation (a `/clear` in the terminal): the one it leaves is never read again after this.
-    if (transcriptPath && source?.transcriptPath && source.transcriptPath !== transcriptPath) this.betweenTurns.settleNow(hundredfoldSessionId);
-    if (transcriptPath) setCapped(this.spendSources, hundredfoldSessionId, { ...source, transcriptPath });
-    if (this.active.has(hundredfoldSessionId) || h.hook_event_name === "SessionStart" || h.hook_event_name === "Notification") return;
-    this.betweenTurns.note(hundredfoldSessionId);
+    if (typeof h.transcript_path === "string" && h.transcript_path) {
+      setCapped(this.spendSources, hundredfoldSessionId, { ...this.spendSources.get(hundredfoldSessionId), transcriptPath: h.transcript_path });
+    }
+    if (h.hook_event_name !== "SessionStart" && h.hook_event_name !== "Notification") this.noteBetweenTurns(hundredfoldSessionId);
+  }
+
+  /** Where the session is spending now, as far as that is known. */
+  private spendSource(hundredfoldSessionId: string): SpendSource | undefined {
+    const { launch, transcriptPath } = this.spendSources.get(hundredfoldSessionId) ?? {};
+    return launch && transcriptPath ? { sessionId: hundredfoldSessionId, launch, transcriptPath } : undefined;
+  }
+
+  private noteBetweenTurns(hundredfoldSessionId: string): void {
+    const source = this.active.has(hundredfoldSessionId) ? undefined : this.spendSource(hundredfoldSessionId);
+    if (source) this.betweenTurns.note(source);
   }
 
   private noteLaunch(hundredfoldSessionId: string, { model, remoteHost, remoteUser }: SessionRemoteTarget & { model?: string }): void {
-    setCapped(this.spendSources, hundredfoldSessionId, { ...this.spendSources.get(hundredfoldSessionId), launch: { model, remoteHost, remoteUser } });
+    const { launch, transcriptPath } = this.spendSources.get(hundredfoldSessionId) ?? {};
+    // On another host the path would name nothing, until a hook from there names its own.
+    const moved = launch !== undefined && (launch.remoteHost !== remoteHost || launch.remoteUser !== remoteUser);
+    setCapped(this.spendSources, hundredfoldSessionId, { launch: { model, remoteHost, remoteUser }, ...(moved ? {} : { transcriptPath }) });
   }
 
   /** Whether a session with no turn of its own running has more to spend, or a turn whose cost is yet to be recorded. */
@@ -2242,18 +2258,20 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     return this.backgroundReruns.has(hundredfoldSessionId) || this.taskStore.count(hundredfoldSessionId, "subagent") > 0;
   }
 
-  /** Record what a session spent since its cost was last counted, or since `since` when it never was. A local session's is
+  /** Record what a conversation spent since its cost was last counted, or since `since` when it never was. A local one's is
    *  recorded before this returns, so that shutdown can wait for it. Returns whether that is all of it. */
-  private countBetweenTurns(hundredfoldSessionId: string, since: number): Promise<boolean> | boolean {
-    const { launch, transcriptPath } = this.spendSources.get(hundredfoldSessionId) ?? {};
-    if (!this.ledger || !launch || !transcriptPath) return true;
-    const mark = this.ledger.mark(hundredfoldSessionId);
+  private countBetweenTurns({ sessionId, launch, transcriptPath }: SpendSource, since: number): Promise<boolean> | boolean {
+    const { ledger } = this;
+    if (!ledger) return true;
+    const conversation = conversationOf(transcriptPath);
+    const stored = ledger.mark(sessionId, conversation);
+    const from = stored?.mark.from ?? since;
     const record = (read: TurnTranscriptsRead) => {
-      const { cost, inFlight } = betweenTurnsCost(read, launch.model, { turnFrom: since, mark, ended: !this.lifecycle.getWarm(hundredfoldSessionId) });
-      if (cost) this.ledger?.record(hundredfoldSessionId, { ...cost, ...(launch.model ? { model: launch.model } : {}) });
+      const ended = !this.lifecycle.getWarm(sessionId) || this.spendSources.get(sessionId)?.transcriptPath !== transcriptPath;
+      const { cost, inFlight } = betweenTurnsCost(read, launch.model, { turnFrom: since, conversation, stored, ended });
+      if (cost && !ledger.record(sessionId, { ...cost, ...(launch.model ? { model: launch.model } : {}) })) throw new Error("part of it was counted meanwhile");
       return !inFlight;
     };
-    const from = mark?.from ?? since;
     if (isRemoteTarget(launch)) return this.readRemoteTranscripts(launch, transcriptPath, from, () => true).then(record);
     // Most of what Claude Code sends after a turn reaches no transcript, and reading one can take a second.
     return !writtenSince(transcriptPath, since) || record(readTurnTranscripts(transcriptPath, from));
@@ -2608,7 +2626,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     try {
       return await this.runUnlessHeld(opts);
     } finally {
-      this.betweenTurns.turnEnded(sessionId, this.hasActiveUpstream(sessionId) || this.hasDiscreteWork(sessionId));
+      if (this.hasActiveUpstream(sessionId) || this.hasDiscreteWork(sessionId)) this.noteBetweenTurns(sessionId);
+      this.betweenTurns.turnEnded(sessionId);
     }
   }
 
@@ -3206,10 +3225,13 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       const answer = answered && !nativeCommand ? result.result ?? "" : "";
       // What the session spent between turns may be on its way into the mark.
       await this.betweenTurns.settled(hundredfoldSessionId);
-      const mark = this.ledger?.mark(hundredfoldSessionId);
-      const readFrom = Date.now();
+      const source: SpendSource = { sessionId: hundredfoldSessionId, transcriptPath, launch: { model: opts.model, remoteHost: opts.remoteHost, remoteUser: opts.remoteUser } };
+      const conversation = conversationOf(transcriptPath);
+      const stored = this.ledger?.mark(hundredfoldSessionId, conversation);
+      const since = Math.min(turnStartedAt, this.betweenTurns.since(source) ?? turnStartedAt);
+      const readAt = Date.now();
       const read = await this.readTranscripts(opts, transcriptPath, {
-        turnFrom: turnTranscriptFrom, since: mark?.from ?? turnTranscriptFrom, answer, compacted: !!compactedBy,
+        turnFrom: turnTranscriptFrom, since: stored?.mark.from ?? since, answer, compacted: !!compactedBy,
       });
       // Context-meter: most recent turn's input context (input + cache), mirroring
       // headless claude.ts so interactive/CLI-view turns also populate the meter.
@@ -3221,8 +3243,13 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       // Only what no cost has counted yet: the transcript is cumulative and the
       // caller adds result.cost to the session total.
       const ended = !this.lifecycle.getWarm(hundredfoldSessionId);
-      if (applyTurnCost(result, read, opts.model, { turnFrom: turnTranscriptFrom, mark, ended }, answer.trim() !== "")) this.betweenTurns.counted(hundredfoldSessionId, readFrom);
-      else this.betweenTurns.note(hundredfoldSessionId, turnStartedAt);
+      const all = applyTurnCost(result, read, opts.model, { turnFrom: turnTranscriptFrom, since, conversation, stored, ended }, answer.trim() !== "");
+      if (result.costMark) {
+        this.betweenTurns.countedByTurn(source, turnStartedAt, {
+          to: readAt, recorded: () => (this.ledger?.mark(hundredfoldSessionId, conversation)?.revision ?? 0) > (stored?.revision ?? 0),
+        });
+      }
+      if (!all) this.betweenTurns.note(source, turnStartedAt);
     }
     // A `/compact` that Claude Code confirmed. The context meter takes the size
     // after it; the pre-compaction reading streamed during the summary is stale.

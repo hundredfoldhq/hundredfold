@@ -1,49 +1,63 @@
 import { logger } from "../shared/logger.js";
-import type { CostMark } from "../shared/cost-mark.js";
-import type { EngineResult } from "../shared/types.js";
+import type { StoredCostMark } from "../shared/cost-mark.js";
+import type { EngineResult, RemoteTarget } from "../shared/types.js";
 
 /** A cost as an engine reports it, with the mark that says what it covers. */
 export type MarkedCost = Pick<EngineResult, "cost" | "numTurns" | "unpricedTurns" | "costMark"> & { model?: string };
 
 /** Where the gateway keeps what its sessions spent. */
 export interface SpendLedger {
-  /** What of the session's conversation is in its cost already. */
-  mark(sessionId: string): CostMark | undefined;
+  /** What of a conversation is in the session's cost already. */
+  mark(sessionId: string, conversation: string): StoredCostMark | undefined;
   /** Whether the session has a turn whose cost is yet to be recorded. */
   turnOpen(sessionId: string): boolean;
-  /** Add what the session spent with no turn to count it. */
-  record(sessionId: string, cost: MarkedCost): void;
+  /** Add what the session spent with no turn to count it. False when some of it has been counted since it was read. */
+  record(sessionId: string, cost: MarkedCost): boolean;
+}
+
+/** One conversation of a session, and where its transcripts are. A session can leave it, and its host, with spend uncounted. */
+export interface SpendSource {
+  sessionId: string;
+  transcriptPath: string;
+  launch: Pick<RemoteTarget, "remoteHost" | "remoteUser"> & { model?: string };
 }
 
 /** How long a session must have been quiet before its transcripts are read: they are read whole, and Claude Code writes
  *  the last entries a little after the hook that says it is done. */
 export const BETWEEN_TURNS_QUIET_MS = 3_000;
+/** How long to leave a settlement that failed before it is tried again. */
+export const BETWEEN_TURNS_RETRY_MS = 60_000;
 
 interface Pending {
-  /** When the work nobody has counted was first and last seen. */
+  source: SpendSource;
+  /** When the work not known to be recorded was first and last seen. */
   since: number;
   last: number;
+  /** A turn counted everything up to `to`. It is recorded once `recorded` says so, which its caller may never do. */
+  turn?: { to: number; recorded: () => boolean };
   timer?: NodeJS.Timeout;
 }
 
+const keyOf = ({ sessionId, transcriptPath }: SpendSource) => `${sessionId}\n${transcriptPath}`;
+
 /**
- * Sees that what a session spends with no turn running is counted.
+ * Sees that what a session spends is recorded when no turn does it.
  *
  * Claude Code works between turns: it answers a background task that finished, a sub-agent carries on, someone types
- * in the terminal. The next turn counts that with its own cost, but there may never be one. So every sign of such
- * work is noted here, and once the session is quiet its spend is settled. Nothing is settled while a turn is open:
- * the turn counts it, and two readers of one mark would each count the same requests.
+ * in the terminal. The next turn counts that with its own cost, but there may never be one, it may be in another
+ * conversation, and its result may be dropped. So every sign of work is noted here, by conversation, and once the
+ * session is quiet whatever is not recorded by then is settled. That waits for an open turn, which counts it better.
  */
 export class BetweenTurns {
   private pending = new Map<string, Pending>();
   private openTurns = new Map<string, number>();
-  private settling = new Map<string, Promise<void>>();
+  private settling = new Map<string, { sessionId: string; done: Promise<void> }>();
 
   constructor(private deps: {
     /** Whether the session is still at work, or a turn's cost is yet to be recorded. */
     busy: (sessionId: string) => boolean;
-    /** Count what the session spent, from `since` when it has no mark. False when a request is still to be answered. */
-    settle: (sessionId: string, since: number) => Promise<boolean> | boolean;
+    /** Count what the conversation spent, from `since` when it has no mark. False when there is more to come. */
+    settle: (source: SpendSource, since: number) => Promise<boolean> | boolean;
     quietMs?: number;
   }) {}
 
@@ -51,80 +65,91 @@ export class BetweenTurns {
     this.openTurns.set(sessionId, (this.openTurns.get(sessionId) ?? 0) + 1);
   }
 
-  /** `stillWorking`: the turn left work running behind it. */
-  turnEnded(sessionId: string, stillWorking: boolean): void {
+  turnEnded(sessionId: string): void {
     const others = (this.openTurns.get(sessionId) ?? 1) - 1;
     if (others > 0) this.openTurns.set(sessionId, others);
     else this.openTurns.delete(sessionId);
-    if (stillWorking) this.note(sessionId);
-    else this.arm(sessionId);
+    this.wake(sessionId);
   }
 
-  /** The session is at work, or has been from `since` on, and no turn is known to count it. */
-  note(sessionId: string, since = Date.now()): void {
-    const pending = this.pending.get(sessionId);
-    this.pending.set(sessionId, { since: Math.min(since, pending?.since ?? since), last: Date.now(), timer: pending?.timer });
-    this.arm(sessionId);
+  /** The conversation is being worked in, or has been from `since` on. */
+  note(source: SpendSource, since = Date.now()): void {
+    const key = keyOf(source);
+    const pending = this.pending.get(key);
+    this.pending.set(key, { ...pending, source, since: Math.min(since, pending?.since ?? since), last: Date.now() });
+    this.arm(key);
   }
 
-  /** A turn has counted everything up to `at`. */
-  counted(sessionId: string, at: number): void {
-    const pending = this.pending.get(sessionId);
-    if (!pending) return;
-    if (pending.last > at) pending.since = Math.max(pending.since, at);
-    else this.forget(sessionId);
+  /** Since when the conversation has work that may not be recorded. */
+  since(source: SpendSource): number | undefined {
+    return this.pending.get(keyOf(source))?.since;
   }
 
-  /** Resolves once no settlement is under way for the session, so its mark is current. */
+  /** A turn that began at `since` has counted everything up to `turn.to`. */
+  countedByTurn(source: SpendSource, since: number, turn: { to: number; recorded: () => boolean }): void {
+    const key = keyOf(source);
+    const pending = this.pending.get(key);
+    this.pending.set(key, { ...pending, source, since: Math.min(since, pending?.since ?? since), last: pending?.last ?? since, turn });
+    this.arm(key);
+  }
+
+  /** Resolves once no settlement is under way for the session, so its marks are current. */
   async settled(sessionId: string): Promise<void> {
-    await this.settling.get(sessionId);
+    await Promise.all([...this.settling.values()].filter((work) => work.sessionId === sessionId).map(({ done }) => done));
   }
 
-  /** Settle now what is pending for a session with no turn open, whether or not it is quiet. */
-  settleNow(sessionId: string): void {
-    const pending = this.pending.get(sessionId);
-    if (!pending || this.openTurns.has(sessionId) || this.settling.has(sessionId)) return;
-    this.forget(sessionId);
+  /** Settle what the session has pending once it is quiet. */
+  wake(sessionId: string): void {
+    for (const [key, { source }] of this.pending) if (source.sessionId === sessionId) this.arm(key);
+  }
+
+  /** Settle everything now, for a shutdown. A turn still to be recorded loses nothing by it: its cost is then refused. */
+  settleAllNow(): void {
+    for (const key of [...this.pending.keys()]) if (!this.settling.has(key)) this.settleNow(key);
+  }
+
+  private settleNow(key: string): void {
+    const pending = this.pending.get(key);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    this.pending.delete(key);
+    const { source, turn } = pending;
     try {
-      const work = this.deps.settle(sessionId, pending.since);
-      if (typeof work === "boolean") return this.keep(sessionId, pending, work);
-      this.settling.set(sessionId, work
-        .then((all) => this.keep(sessionId, pending, all))
-        .catch((err) => this.failed(sessionId, err))
-        .finally(() => this.settling.delete(sessionId)));
+      const recorded = turn?.recorded() === true;
+      if (recorded && pending.last < turn!.to) return;
+      const work = this.deps.settle(source, recorded ? turn!.to : pending.since);
+      if (typeof work === "boolean") return this.keep(key, pending, work);
+      const done = work.then((all) => this.keep(key, pending, all)).catch((err) => this.failed(key, pending, err)).finally(() => this.settling.delete(key));
+      this.settling.set(key, { sessionId: source.sessionId, done });
     } catch (err) {
-      this.failed(sessionId, err);
+      this.failed(key, pending, err);
     }
   }
 
-  settleAllNow(): void {
-    for (const sessionId of [...this.pending.keys()]) this.settleNow(sessionId);
-  }
-
-  /** What is still to be answered waits for the session's next sign of work, or for its process to end: there is nothing to
+  /** What is still to come waits for the conversation's next sign of work, or for its process to end: there is nothing to
    *  read before either. */
-  private keep(sessionId: string, { since, last }: Pending, all: boolean): void {
-    if (!all && !this.pending.has(sessionId)) this.pending.set(sessionId, { since, last });
+  private keep(key: string, pending: Pending, all: boolean): void {
+    if (all) return;
+    const newer = this.pending.get(key);
+    if (newer) newer.since = Math.min(newer.since, pending.since);
+    else this.pending.set(key, { ...pending, timer: undefined });
   }
 
-  private failed(sessionId: string, err: unknown): void {
-    logger.warn(`Could not count what ${sessionId} spent between turns: ${err instanceof Error ? err.message : String(err)}. Its next turn counts it.`);
+  private failed(key: string, pending: Pending, err: unknown): void {
+    logger.warn(`Could not count what ${pending.source.sessionId} spent between turns: ${err instanceof Error ? err.message : String(err)}. It is tried again.`);
+    this.keep(key, pending, false);
+    this.arm(key, BETWEEN_TURNS_RETRY_MS);
   }
 
-  private forget(sessionId: string): void {
-    clearTimeout(this.pending.get(sessionId)?.timer);
-    this.pending.delete(sessionId);
-  }
-
-  /** Settle what is pending for the session once it is quiet. */
-  arm(sessionId: string): void {
-    const pending = this.pending.get(sessionId);
+  private arm(key: string, delayMs = this.deps.quietMs ?? BETWEEN_TURNS_QUIET_MS): void {
+    const pending = this.pending.get(key);
     if (!pending) return;
     clearTimeout(pending.timer);
+    const { sessionId } = pending.source;
     pending.timer = setTimeout(() => {
-      if (this.openTurns.has(sessionId) || this.settling.has(sessionId) || this.deps.busy(sessionId)) this.arm(sessionId);
-      else this.settleNow(sessionId);
-    }, this.deps.quietMs ?? BETWEEN_TURNS_QUIET_MS);
+      if (this.openTurns.has(sessionId) || this.settling.has(key) || this.deps.busy(sessionId)) this.arm(key);
+      else this.settleNow(key);
+    }, delayMs);
     pending.timer.unref?.();
   }
 }

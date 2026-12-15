@@ -17,7 +17,7 @@ import { mergeToolDetail, type ToolDetail } from '../shared/tool-detail.js';
 import { deleteOrphanedToolDetails } from './tool-details.js';
 import { initDb } from '../shared/db.js';
 import { recordEngineSpend } from './engine-spend.js';
-import { recordCostMark } from './cost-marks.js';
+import { isCurrentCostMark, recordCostMark } from './cost-marks.js';
 import { stripControlChars } from '../shared/sanitize.js';
 import { AUTO_COMPACT_BUDGET_HOLD_KEY } from '../shared/auto-compact-config.js';
 import { DROP_RELAY_FTS, getMeta, setMeta, runImmediateMigrationWithRetry, canonicalCallbackIdentityText, canonicalSessionDeliveryIdentity, sessionDeliveryFromRow, validateSessionDeliveryIdentity, type SessionDeliveryRow } from './migrate.js';
@@ -2190,20 +2190,25 @@ export type TurnAccounting = Pick<EngineResult, "cost" | "numTurns" | "unpricedT
  *
  * A turn without a cost adds nothing to total_cost, so it is counted in
  * unpriced_turns: unknown has to stay distinguishable from free.
+ *
+ * Returns false, and records nothing, when the requests it covers have been
+ * counted since it was worked out (CostMarkUpdate).
  */
 export function recordTurnAccounting(
   sessionId: string,
   result: TurnAccounting,
-): void {
+): boolean {
   const db = initDb();
   const turns = result.numTurns ?? 1;
   const unpricedTurns = result.unpricedTurns ?? (result.cost === undefined ? turns : 0);
   // One transaction, so the session's running total and the timestamped ledger
   // the windowed meters read can never disagree about a turn.
-  db.transaction(() => {
+  return db.transaction(() => {
+    if (result.costMark && !isCurrentCostMark(db, sessionId, result.costMark)) return false;
     accumulateSessionCost(sessionId, result.cost ?? 0, turns, unpricedTurns);
     recordEngineSpend(db, sessionId, result.cost ?? 0, Date.now(), result);
     recordCostMark(db, sessionId, result.costMark, turns);
+    return true;
   })();
 }
 

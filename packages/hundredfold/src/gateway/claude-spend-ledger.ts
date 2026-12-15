@@ -7,11 +7,13 @@ import type { GatewayEmit } from "../shared/gateway-events.js";
 /** What Claude sessions spent, kept in the session registry. Recorded as Claude's even when the session has since moved to another engine. */
 export function claudeSpendLedger(emit: GatewayEmit): SpendLedger {
   return {
-    mark: (sessionId) => readCostMark(initDb(), sessionId),
+    mark: (sessionId, conversation) => readCostMark(initDb(), sessionId, conversation),
     turnOpen: (sessionId) => getSession(sessionId)?.status === "running",
     record: (sessionId, cost) => {
-      recordTurnAccounting(sessionId, { ...cost, engine: "claude" });
-      emit("session:updated", { sessionId });
+      if (!getSession(sessionId)) return true; // deleted: there is no cost to add to
+      const recorded = recordTurnAccounting(sessionId, { ...cost, engine: "claude" });
+      if (recorded) emit("session:updated", { sessionId });
+      return recorded;
     },
   };
 }

@@ -873,7 +873,7 @@ describe("neutralizeImagePathsForPaste", () => {
  */
 /** What a whole transcript came to, with no sub-agents. */
 const spendOf = (main: string, model: string) =>
-  turnSpend({ main, subagents: "", calls: "", clockOffsetMs: 0 }, model, { turnFrom: 0 }).all;
+  turnSpend({ main, subagents: "", calls: "", clockOffsetMs: 0 }, model, { turnFrom: 0, conversation: "c" }).all;
 
 describe("turnSpend — per-turn scoping", () => {
   const line = (id: string, ts: string, input: number, output: number) =>
@@ -882,7 +882,7 @@ describe("turnSpend — per-turn scoping", () => {
       timestamp: ts,
       message: { id, model: "claude-opus-5", usage: { input_tokens: input, output_tokens: output } },
     });
-  const spentSince = (main: string, turnFrom = 0) => turnSpend({ main, subagents: "", calls: "", clockOffsetMs: 0 }, "opus", { turnFrom }).all;
+  const spentSince = (main: string, turnFrom = 0) => turnSpend({ main, subagents: "", calls: "", clockOffsetMs: 0 }, "opus", { turnFrom, conversation: "c" }).all;
   const priced = (inputTokens: number, outputTokens: number) => costOfUsage("claude-opus-5", { inputTokens, outputTokens })!;
 
   // A two-turn session: turn 1 at 10:00, turn 2 at 10:05.

@@ -8,6 +8,24 @@
 export interface CostMark {
   /** Requests that began before this are settled. By the clock that stamped the transcript, ms since the epoch. */
   from: number;
+  /** `from` is by the gateway's clock instead: the transcript could not be read, so how far its own is off is not known. */
+  gatewayClock?: true;
   /** Requests since then that are counted: the output tokens each was counted with, by request. */
   counted: Record<string, number>;
+}
+
+/** A mark as it is kept. A session has one for each conversation it has had: it can go back to an earlier one. */
+export interface StoredCostMark {
+  mark: CostMark;
+  /** Goes up each time the mark is replaced. */
+  revision: number;
+}
+
+/** The mark that goes with a cost, and the one that cost was counted from. A cost counted from a mark that has been
+ *  replaced since covers requests another has counted, and is not recorded. */
+export interface CostMarkUpdate {
+  conversation: string;
+  mark: CostMark;
+  /** The revision counted from; 0 when there was no mark. */
+  after: number;
 }
