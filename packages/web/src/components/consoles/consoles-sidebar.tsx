@@ -1,5 +1,6 @@
 import { useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 import { Search, SquareTerminal } from "@/components/ui/icon"
+import { dragRegionProps } from "@/components/shell/window-chrome/window-chrome"
 import { useOpenSession } from "@/components/chat/file-open-context"
 import { useLayoutTabActions } from "@/components/chat/pane-tabs-context"
 import { TabHostContext } from "@/components/shell/tabs/tab-state"
@@ -253,8 +254,8 @@ export function ConsolesSidebar({ onOpenBeside, onDelete, chatId, phone = false 
   const { sections, hosts, emptyText } = useConsoleList(useDeferredValue(query))
   return (
     <aside aria-label="Consoles" data-consoles-sidebar className={cn("flex h-full min-w-0 flex-col", phone && "bg-[var(--sidebar-bg)]")}>
-      <div className={cn("flex flex-wrap items-center gap-2 px-4 pb-2", phone ? "pt-[max(var(--safe-top),8px)]" : "pt-3")}>
-        <h2 className={cn("flex-1 font-[var(--weight-semibold)] text-[var(--text-primary)]", phone ? "text-[length:var(--text-title2)]" : "text-[length:var(--text-headline)]")}>Consoles</h2>
+      <div {...dragRegionProps()} data-window-top-row="" className={cn("flex flex-wrap items-center gap-2 px-4 pb-2", phone ? "pt-[max(var(--safe-top),8px)]" : "pt-3")}>
+        <h2 {...dragRegionProps()} className={cn("flex-1 font-[var(--weight-semibold)] text-[var(--text-primary)]", phone ? "text-[length:var(--text-title2)]" : "text-[length:var(--text-headline)]")}>Consoles</h2>
         <NewConsoleMenu hosts={hosts} onOpen={open} onOpenBeside={onOpenBeside} chatId={parentChatId} className={phone ? "h-11 px-3" : undefined} />
       </div>
       <ConsoleSearch value={query} onChange={setQuery} phone={phone} />

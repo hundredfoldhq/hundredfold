@@ -81,7 +81,7 @@ describe("comment session link", () => {
   it("shows a session link in the header of a comment that has a sessionId", () => {
     renderThread([comment("wic_000000000001", "handing this over", AT, { author: "mason", sessionId: "sess-abc-123" })])
     const header = screen.getByTestId("activity-comment-wic_000000000001")
-    const link = screen.getByTestId("session-ref-sess-abc-123")
+    const link = screen.getByTestId("session-link-sess-abc-123")
     expect(header.contains(link)).toBe(true)
     expect(link.textContent).toBe("session")
     expect(link.getAttribute("data-session-id")).toBe("sess-abc-123")
@@ -89,14 +89,14 @@ describe("comment session link", () => {
 
   it("opens the session when the link is clicked", () => {
     renderThread([comment("wic_000000000001", "handing this over", AT, { author: "mason", sessionId: "sess-abc-123" })])
-    fireEvent.click(screen.getByTestId("session-ref-sess-abc-123"))
+    fireEvent.click(screen.getByTestId("session-link-sess-abc-123"))
     expect(screen.getByTestId("where").textContent).toBe("/?session=sess-abc-123")
   })
 
   it("shows no session link on a comment without a sessionId", () => {
     renderThread([comment("wic_000000000001", "written in the browser", AT, { authorKind: "operator", author: "operator" })])
     expect(screen.getByTestId("activity-comment-wic_000000000001")).toBeTruthy()
-    expect(document.querySelector('[data-testid^="session-ref-"]')).toBeNull()
+    expect(document.querySelector('[data-testid^="session-link-"]')).toBeNull()
     expect(screen.queryByText("session")).toBeNull()
   })
 
@@ -106,8 +106,8 @@ describe("comment session link", () => {
       comment("wic_000000000002", "from the browser", "2026-07-20T09:05:00.000Z", { authorKind: "operator", author: "operator" }),
     ])
     expect(screen.getAllByText("session")).toHaveLength(1)
-    expect(screen.getByTestId("activity-comment-wic_000000000001").querySelector('[data-testid="session-ref-sess-1"]')).toBeTruthy()
-    expect(screen.getByTestId("activity-comment-wic_000000000002").querySelector('[data-testid^="session-ref-"]')).toBeNull()
+    expect(screen.getByTestId("activity-comment-wic_000000000001").querySelector('[data-testid="session-link-sess-1"]')).toBeTruthy()
+    expect(screen.getByTestId("activity-comment-wic_000000000002").querySelector('[data-testid^="session-link-"]')).toBeNull()
   })
 
   it("shows a repliedToId-carrying comment like any other, without a second link", () => {
@@ -117,6 +117,7 @@ describe("comment session link", () => {
         author: "alex", parentCommentId: "wic_000000000001", repliedToId: "wic_000000000001",
       }),
     ])
+    fireEvent.click(screen.getByTestId("comment-replies-toggle-wic_000000000001"))
     expect(screen.getAllByText("session")).toHaveLength(1)
     expect(screen.getByTestId("activity-comment-wic_000000000002").textContent).toContain("the answer")
   })
@@ -127,6 +128,6 @@ describe("comment session link", () => {
       { "sess-gone": { id: "sess-gone", missing: true } as SessionDirectoryEntryWire },
     )
     expect(screen.getByTestId("session-ref-missing-sess-gone").tagName).not.toBe("BUTTON")
-    expect(screen.queryByTestId("session-ref-sess-gone")).toBeNull()
+    expect(screen.queryByTestId("session-link-sess-gone")).toBeNull()
   })
 })

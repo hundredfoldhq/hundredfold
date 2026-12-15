@@ -904,14 +904,26 @@ and keep the copies from step 4 for diagnosis.
   for a rule of this kind.
 - **The database refusal reads the command's text too.** It refuses a literal
   path to a `.db`, `-wal`, `-shm` or `-journal` file under the mount, the
-  gateway's home or the session's staged home, quoted code included. It does not
-  see a relative path after a `cd`, a path assembled at runtime, or a script
-  file that opens one, and a glob that leaves off `.db` (`sessions/reg*`) gets
-  past it. An `ssh` command is not judged at all, its redirections included,
-  since the paths in it name files on the host it connects to. The lines of a
-  heredoc fed to `ssh`, and `scp` from the gateway's home, are judged as local
-  and so may be refused. The rule applies to `claude` sessions only. The
-  filtered export is what actually keeps the databases out of reach.
+  gateway's home or the session's staged home, quoted code included, and a glob
+  or brace pattern the shell can expand to the registry there
+  (`sessions/registry.d?`, `sessions/*`). It follows a `cd` within one command,
+  so `cd <home>/sessions && sqlite3 registry.db` is refused too: each `cd` is
+  taken to succeed, one inside `( )` ends with it, and after `cd A || cd B` a
+  relative path is judged from both. After a `cd`, only a SQLite client is held
+  to every database; other commands are held to the registry, and the relative
+  names given to `grep` and its kin are not judged. It does not see a `cd` made
+  by an earlier command, one to a place it cannot read from the text (`cd -`,
+  `popd`, `cd "$DIR"`), a brace group inside another, a path assembled at
+  runtime, or a script file that opens a database. It also loses track of a
+  `cd` that comes after a heredoc with an odd quote in it (`it's`), one inside
+  backticks within double quotes, one before a `case … esac` in the same
+  `( )`, and one in a `bash -c` run by `timeout` with an option that takes a
+  number (`timeout -k 5 30`). An `ssh` command is not judged at all, its
+  redirections included, since the paths in it name files on the host it
+  connects to. The lines of a heredoc fed to `ssh`, and `scp` from the
+  gateway's home, are judged as local and so may be refused. The rule applies
+  to `claude` sessions only. The filtered export is what actually keeps the
+  databases out of reach.
 - **Only the `claude`, `pi`, `opencode` and `musecode` engines can go remote.** Every other
   engine ignores `remoteHost`, so a remote employee configured with one has its turns
   refused rather than silently run on the gateway. `hundredfold remote status` says so

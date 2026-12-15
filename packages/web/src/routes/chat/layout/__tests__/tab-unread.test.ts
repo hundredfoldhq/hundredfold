@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { GATEWAY_EVENTS, type GatewayEvent } from '@hundredfold/gateway-events'
+import { switchProfileBoundStorage } from '@/lib/native-gateway-layout'
 import { countUnread, loadUnread, markSeen, resetTabUnreadForTests, TAB_UNREAD_STORAGE_KEY, useTabUnreadCount, useTrackTabUnread } from '../tab-unread'
 
 const open = new Set(['a', 'b'])
@@ -67,5 +68,24 @@ describe('useTrackTabUnread and useTabUnreadCount', () => {
     expect(count.result.current).toBe(0)
     tracked.unmount()
     expect(listeners).toHaveLength(0)
+  })
+})
+
+describe('switching gateway: the counts of one are never read as the next one\'s', () => {
+  beforeEach(() => { localStorage.clear(); resetTabUnreadForTests() })
+  afterEach(() => { localStorage.clear(); resetTabUnreadForTests() })
+
+  it('re-reads the stored counts after the layout changes hands, and writes into the right gateway\'s key', () => {
+    localStorage.setItem(TAB_UNREAD_STORAGE_KEY, JSON.stringify({ 'a-session': 3 }))
+    const first = renderHook(() => useTabUnreadCount('a-session'))
+    expect(first.result.current).toBe(3)
+    act(() => switchProfileBoundStorage(localStorage, 'native:a', 'native:b'))
+    // A hook mounted afterwards, as the remount of the providers does, and the mounted one both see none.
+    expect(first.result.current).toBe(0)
+    expect(renderHook(() => useTabUnreadCount('a-session')).result.current).toBe(0)
+    expect(localStorage.getItem(TAB_UNREAD_STORAGE_KEY)).toBeNull()
+    // Gateway B's own counts come back with its stash, and A's return with A's.
+    act(() => switchProfileBoundStorage(localStorage, 'native:b', 'native:a'))
+    expect(renderHook(() => useTabUnreadCount('a-session')).result.current).toBe(3)
   })
 })

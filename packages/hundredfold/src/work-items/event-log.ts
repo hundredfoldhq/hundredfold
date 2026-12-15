@@ -54,7 +54,13 @@ export type WorkItemEventKind =
   | 'recovery_exhausted'
   | 'anomaly_observed'
   | 'quiet_nudged'
-  | 'quiet_escalated';
+  | 'quiet_escalated'
+  // A scheduled dispatch (work-items/dispatch-schedule.ts): armed, cancelled, fired, skipped or failed at its time.
+  | 'dispatch_scheduled'
+  | 'dispatch_schedule_cancelled'
+  | 'dispatch_schedule_fired'
+  | 'dispatch_schedule_skipped'
+  | 'dispatch_schedule_failed';
 
 /** Actor recorded on the reconciler's own derived writes. */
 export const RECONCILER_ACTOR = 'reconciler';

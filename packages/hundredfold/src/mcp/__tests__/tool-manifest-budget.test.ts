@@ -8,7 +8,7 @@ import { EXPECTED_ENUMS, EXPECTED_REQUIRED, EXPECTED_TOOL_NAMES } from "./tool-m
 // concise rather than growing into this ceiling. Rebased down when the
 // Experiments and Workflow tools were removed, so the ceiling again sits ON
 // the largest wrapper (Pi).
-const MAX_MANIFEST_TOKENS = 4760;
+const MAX_MANIFEST_TOKENS = 4803;
 // Exact gate: js-tiktoken 1.0.21 with its local o200k_base ranks. The provider
 // projection is the OpenAI Responses API function-tool request shape pinned on 2026-07-12.
 const ATTESTED = {
@@ -363,9 +363,23 @@ const ATTESTED = {
   // that a sprint is the default and where the scope is reported. A new public capability, not prose growth: an agent that
   // does not know the default reads a scoped page as the whole board. Measured: +102 on every wrapper (rpc 4254 -> 4356,
   // Pi 4658 -> 4760, OpenAI 4400 -> 4502), so the ceiling moves by exactly the Pi 102 and Pi sits 0 under it.
-  rpc: { tokens: 4356, sha256: "2c8fa9918b81f20b4bdbea0f57cd1f041ba8de02d1e13fd231b6dda0414f690b" },
-  pi: { tokens: 4760, sha256: "f27fb08e68896ba6e4988cf4c8643aecaa530dd671b12d3721a3b37773950b34" },
-  openai: { tokens: 4502, sha256: "64d2d1649abe88c2e52da32e5c9830c442472c453b13e5541a64c2b035b13489" },
+  // Rebased for send-later messages on send_to_session (rung 1: fields on the existing tool, no new tool). `at` (a string,
+  // or null to cancel) and `scheduledId` (edit or cancel that send), and the clause that says so: "at (ISO) sends later;
+  // scheduledId edits that send, at:null cancels." `message` leaves `required`, since cancelling a send names no text; the
+  // handler asks for it whenever there is no scheduledId. Measured +33 on every wrapper; "Reuse employees for parallel
+  // sessions." came off spawn_session (the operating prompt says it, and the `employee` property already teaches
+  // selection) and bought 7 back. Net +26 (rpc 4254 -> 4280, Pi 4658 -> 4684, OpenAI 4400 -> 4426), so the ceiling moves by
+  // exactly the Pi 26 and Pi sits ON it again. Nothing else on this surface is dead prose.
+  // Rebased for `at` on dispatch_work_item: starting a Todo's Dispatcher at a later time, which has to be on the tool, since
+  // the route reads it from the body and a caller that cannot say it can only start now. The property and the description's
+  // "now or at `at` (ISO)" cost 17 on each wrapper (rpc 4271, Pi 4675, OpenAI 4417), and the ceiling moves by exactly that;
+  // Pi sits ON it again. No dead prose was found to buy it back with: the one clause that repeats its own schema field,
+  // "Choose employee by role/persona fit." on delegate_task, is pinned by that tool's own test.
+  // The three rebases above landed together, so the attested values carry all three: +102, +26 and +17 (rpc 4399,
+  // Pi 4803, OpenAI 4545).
+  rpc: { tokens: 4399, sha256: "6c0d283929a2572b8ad28ab429b5aaaf6bcc89ec717659892e50d2ecc06c1dc1" },
+  pi: { tokens: 4803, sha256: "7c457a0e9997da0f89181b072e87041164ff2ce75d2123eaa68821d0e64a8f82" },
+  openai: { tokens: 4545, sha256: "b6d42829d8e9d354ee0bda6d446507ae160ba2978ce27ed333b125b0f3a68aee" },
 } as const;
 
 // The belt with `calendar.enabled` on carries one tool more (specs/013-todo-calendar, research R4). Its ceiling is the

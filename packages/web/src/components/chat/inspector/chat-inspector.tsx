@@ -1,7 +1,7 @@
 import { useState, type MouseEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
-import { DollarSign, Gauge, ListTodo, Paperclip, Plug, Users, Bot, FileText, Image as ImageIcon } from '@/components/ui/icon'
+import { DollarSign, Gauge, ListTodo, Paperclip, Plug, Users, Clock, Bot, FileText, Image as ImageIcon } from '@/components/ui/icon'
 import { ChildSessionsList, useSessionChildren } from '@/components/chat/session-detach-panel'
 import { useOpenGatewayFile, useOpenTodo } from '@/components/chat/file-open-context'
 import { FileLinkSessionContext } from '@/components/chat/file-link-session-context'
@@ -11,10 +11,11 @@ import { StatusCircle } from '@/routes/todos/state-glyph'
 import { STATUS_LABEL } from '@/lib/todos'
 import type { WorkItemStatusWire } from '@/lib/api'
 import { todoPath } from '@/lib/todo-id'
-import { engineDisplayName } from '@/lib/engine-names'
 import { gatewayFileRef, viewHref } from '@/lib/gateway-file'
 import { cn } from '@/lib/utils'
-import { useSessionInspector, type InspectorAttachment, type InspectorTodo, type SessionInspectorWire } from './inspector-api'
+import { formatWhen } from '@/lib/schedule-time'
+import { requestScheduledEdit } from '@/components/chat/scheduled-edit-request'
+import { useSessionInspector, type ScheduledSend, type InspectorAttachment, type InspectorTodo, type SessionInspectorWire } from './inspector-api'
 import { useInspectorReveal } from './inspector-store'
 import { InspectorFrame, INSPECTOR_LABEL as LABEL, InspectorRow as Row, InspectorSectionBlock as Section, type InspectorLayout, type InspectorReveal as Reveal } from './inspector-frame'
 
@@ -35,7 +36,7 @@ export interface ChatInspectorProps {
   liveContextTokens?: number | null
   /** The model and effort chooser (Switch). */
   modelControl: ReactNode
-  /** The usage-limit fallback control. */
+  /** The usage-limit fallback block (session-fallback.tsx): the mode, the chain and the way to edit it. */
   fallbackControl: ReactNode
   onClose: () => void
   /** `column` beside the chat; `overlay` over a narrow pane's right side; `sheet` in a phone's sheet. */
@@ -59,7 +60,7 @@ export function ChatInspector(props: ChatInspectorProps) {
     <InspectorFrame layout={layout} onClose={onClose} topInset={topInset}>
       <FileLinkSessionContext.Provider value={sessionId}>
         <TodosSection data={data} reveal={reveal} sessionId={sessionId} />
-        <ModelSection data={data} {...props} reveal={reveal} />
+        <ModelSection {...props} reveal={reveal} />
         <ContextSection {...props} reveal={reveal} />
         {children.hasChildren && (
           <Section id="teammates" title="Teammates" icon={<Users aria-hidden />} count={children.byId.size} sessionId={sessionId} reveal={reveal}>
@@ -69,6 +70,7 @@ export function ChatInspector(props: ChatInspectorProps) {
         <AttachmentsSection attachments={data?.attachments ?? []} sessionId={sessionId} reveal={reveal} />
         <ToolsSection data={data} sessionId={sessionId} reveal={reveal} />
         <SpendSection data={data} sessionId={sessionId} reveal={reveal} />
+        <ScheduledSection data={data} sessionId={sessionId} reveal={reveal} onPick={layout === 'column' ? undefined : onClose} />
       </FileLinkSessionContext.Provider>
     </InspectorFrame>
   )
@@ -128,24 +130,17 @@ function TodoRow({ todo, main = false, sessionId }: { todo: InspectorTodo; main?
 
 /* ── Model ─────────────────────────────────────────────── */
 
-function ModelSection({ data, modelControl, fallbackControl, sessionId, reveal }: { data?: SessionInspectorWire; sessionId: string; reveal: Reveal } & Pick<ChatInspectorProps, 'modelControl' | 'fallbackControl'>) {
-  const engine = data?.engine
+function ModelSection({ modelControl, fallbackControl, sessionId, reveal }: { sessionId: string; reveal: Reveal } & Pick<ChatInspectorProps, 'modelControl' | 'fallbackControl'>) {
   return (
     <Section id="model" title="Model" icon={<Bot aria-hidden />} defaultOpen sessionId={sessionId} reveal={reveal}>
       <dl className="m-0 flex flex-col">
-        {engine && <Row label="Engine">{engineDisplayName(engine.engine)}</Row>}
-        {/* The chooser names the model, effort, engine and account, so it gets the full width rather than a value's half. */}
+        {/* Each fact is a label over its value, on one left edge. The chooser names the engine and account as well as
+            the model, so neither has a row of its own. */}
         <div className="flex flex-col gap-0.5 py-1">
           <dt className={LABEL}>Model</dt>
           <dd className="m-0 -mx-1.5 flex min-w-0" data-inspector-model-control>{modelControl}</dd>
         </div>
-        <Row label="Fallback">{fallbackControl}</Row>
-        {engine?.fallback && engine.fallback.chain.length > 0 && (
-          <p className="m-0 mb-1 text-right text-[length:var(--text-caption2)] text-[var(--text-tertiary)]" data-testid="inspector-fallback-chain">
-            {engine.fallback.active ? 'On a fallback · ' : 'Then '}{engine.fallback.chain.join(' → ')}
-          </p>
-        )}
-        {engine?.engine === 'claude' && <Row label="Profile"><span className="truncate">{engine.profile ?? 'Own login'}</span></Row>}
+        {fallbackControl}
       </dl>
     </Section>
   )
@@ -252,13 +247,44 @@ function ToolsSection({ data, sessionId, reveal }: { data?: SessionInspectorWire
 }
 
 /* ── Spend ───────────────────────────────────────────── */
-// Scheduled sends are not drawn: send-later is not in this build (plan D16), and the route answers null.
 
 function SpendSection({ data, sessionId, reveal }: { data?: SessionInspectorWire; sessionId: string; reveal: Reveal }) {
   if (!data || data.spendUsd === null) return null
   return (
     <Section id="spend" title="Spend" icon={<DollarSign aria-hidden />} defaultOpen sessionId={sessionId} reveal={reveal}>
       <dl className="m-0"><Row label="This chat"><span className="font-[family-name:var(--font-mono)] tabular-nums" data-testid="inspector-spend">{formatUsd(data.spendUsd)}</span></Row></dl>
+    </Section>
+  )
+}
+
+/* ── Scheduled sends ─────────────────────────────────── */
+
+/**
+ * The chat's pending send-later messages, earliest first. A row opens that message's editor in the strip above the composer.
+ * Where the inspector covers the chat (the sheet, the overlay), `onPick` closes it so the editor is not left hidden behind it.
+ */
+function ScheduledSection({ data, sessionId, reveal, onPick }: { data?: SessionInspectorWire; sessionId: string; reveal: Reveal; onPick?: () => void }) {
+  const sends: ScheduledSend[] = data?.scheduledSends ?? []
+  if (sends.length === 0) return null
+  const now = new Date()
+  return (
+    <Section id="scheduled" title="Scheduled sends" icon={<Clock aria-hidden />} count={sends.length} defaultOpen sessionId={sessionId} reveal={reveal}>
+      <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+        {sends.map((send) => (
+          <li key={send.id}>
+            <button
+              type="button"
+              data-inspector-scheduled={send.id}
+              title={send.preview}
+              onClick={() => { requestScheduledEdit(sessionId, send.id); onPick?.() }}
+              className="flex min-h-11 w-full flex-col items-start gap-0.5 rounded-[var(--radius-md)] px-2 py-1.5 text-left text-[var(--text-primary)] transition-colors hover:bg-[var(--fill-secondary)] md:min-h-0"
+            >
+              <span className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] tabular-nums text-[var(--text-secondary)]">{formatWhen(send.at, now)}</span>
+              <span className="line-clamp-2 min-w-0 max-w-full [overflow-wrap:anywhere] text-[length:var(--text-footnote)]">{send.preview}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </Section>
   )
 }

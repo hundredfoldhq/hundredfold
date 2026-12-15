@@ -33,7 +33,7 @@ import { findSessionTranscript } from "./claude-transcript-path.js";
 import { extractActivityReceiptId } from "../shared/activity-receipts.js";
 import { toolEndParts, toolStartParts } from "../shared/tool-detail.js";
 import { extractToolImages } from "../shared/tool-images.js";
-import { costOfUsage } from "../shared/model-pricing.js";
+import { costOfUsage, type ModelUsage } from "../shared/model-pricing.js";
 import { claudeResetsAtSeconds, type ClaudeResetSource } from "../shared/engine-reset-times.js";
 import { writeMcpConfigFile } from "../mcp/resolver.js";
 import { findBuiltinMcp } from "../mcp/builtin-name.js";
@@ -93,12 +93,10 @@ interface InteractiveArgsOpts {
   appendSystemPrompt?: string;
 }
 
-interface TranscriptUsage {
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheWriteTokens: number;
-  assistantTurns: number;
+/** One model request a transcript records: the model that answered it, and its tokens. */
+interface TranscriptRequest {
+  model?: string;
+  usage: ModelUsage;
 }
 
 /** The profile a local PTY runs as, in the form `spawnParams` records it. */
@@ -125,24 +123,32 @@ function hasCompanyTools(opts: { resolvedMcp?: ResolvedMcpConfig }): boolean {
   return Boolean(findBuiltinMcp(opts.resolvedMcp?.mcpServers));
 }
 
+/** A request's usage record as priceable tokens. A cache write that does not say how long it is kept counts
+ *  as a five-minute one, the API's default. */
+function requestUsage(usage: any): ModelUsage {
+  const cacheWrites = Number(usage.cache_creation_input_tokens ?? 0);
+  const cacheWrites1h = Math.min(cacheWrites, Number(usage.cache_creation?.ephemeral_1h_input_tokens ?? 0));
+  return {
+    inputTokens: Number(usage.input_tokens ?? 0),
+    cachedInputTokens: Number(usage.cache_read_input_tokens ?? 0),
+    cacheWriteInputTokens: cacheWrites - cacheWrites1h,
+    cacheWrite1hInputTokens: cacheWrites1h,
+    outputTokens: Number(usage.output_tokens ?? 0),
+  };
+}
+
 /**
- * Sum assistant-message usage from a Claude transcript.
+ * The model requests a Claude transcript records, each with its own model and usage.
  *
- * `afterMs` scopes the sum to ONE turn. A Claude transcript is cumulative — it
- * holds every turn of the session — so an unscoped sum returns session-to-date
- * totals. Callers that ADD the result to a running total (accumulateSessionCost)
+ * `afterMs` scopes them to ONE turn. A Claude transcript is cumulative — it
+ * holds every turn of the session — so an unscoped read returns the session to
+ * date. Callers that ADD the result to a running total (accumulateSessionCost)
  * must pass the turn's start time, or an N-turn session is counted
  * quadratically. Codex reports a per-run delta already; this is what makes the
  * two engines agree.
  */
-export function sumTranscriptUsage(content: string, afterMs?: number): TranscriptUsage {
-  const u: TranscriptUsage = {
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheReadTokens: 0,
-    cacheWriteTokens: 0,
-    assistantTurns: 0,
-  };
+export function transcriptRequests(content: string, afterMs?: number): TranscriptRequest[] {
+  const requests: TranscriptRequest[] = [];
   const seen = new Set<string>();
   for (const line of content.split("\n")) {
     const t = line.trim();
@@ -167,13 +173,10 @@ export function sumTranscriptUsage(content: string, afterMs?: number): Transcrip
       if (seen.has(id)) continue;
       seen.add(id);
     }
-    u.assistantTurns += 1;
-    u.inputTokens += Number(usage.input_tokens ?? 0);
-    u.outputTokens += Number(usage.output_tokens ?? 0);
-    u.cacheReadTokens += Number(usage.cache_read_input_tokens ?? 0);
-    u.cacheWriteTokens += Number(usage.cache_creation_input_tokens ?? 0);
+    const model = msg.message.model;
+    requests.push({ ...(typeof model === "string" && model ? { model } : {}), usage: requestUsage(usage) });
   }
-  return u;
+  return requests;
 }
 
 /** The input-context size (input + cache-read + cache-creation tokens) of this
@@ -503,21 +506,41 @@ export function sanitizeAssistantText(text: string): string {
   return stripSuggestionBlocks(stripReasoningBlocks(text));
 }
 
+/** One request's cost. Claude Code writes its own notices (an API error, an interruption) as assistant entries
+ *  from the model "<synthetic>" with no tokens: those reached no model and cost nothing. */
+function requestCost(request: TranscriptRequest, model: string | undefined): number | undefined {
+  if (!Object.values(request.usage).some((tokens) => tokens > 0)) return 0;
+  return costOfUsage(request.model ?? model, request.usage);
+}
+
 /** Cost for ONE turn. `afterMs` (the turn's start) scopes the cumulative
- *  transcript to this turn — see sumTranscriptUsage. */
-export function computeInteractiveCost(transcriptPath: string, model?: string, afterMs?: number): { cost: number; turns: number } | null {
+ *  transcript to this turn — see transcriptRequests. Each request is priced as
+ *  the model its entry names, because `model` is often an alias ("opus") that
+ *  moves to a newer model at a different price. `unpricedTurns` counts the
+ *  requests, in the unit of `turns`, whose model has no known price; `cost` is
+ *  what the others came to, and absent when there were none. */
+export function computeInteractiveCost(transcriptPath: string, model?: string, afterMs?: number): { cost?: number; turns: number; unpricedTurns: number } | null {
   let content: string;
   try { content = fs.readFileSync(transcriptPath, "utf-8"); } catch { return null; }
-  const u = sumTranscriptUsage(content, afterMs);
-  if (u.assistantTurns === 0) return null;
-  const cost = costOfUsage(model, {
-    inputTokens: u.inputTokens,
-    cachedInputTokens: u.cacheReadTokens,
-    cacheWriteInputTokens: u.cacheWriteTokens,
-    outputTokens: u.outputTokens,
-  });
-  if (cost === undefined) return null;
-  return { cost, turns: u.assistantTurns };
+  const costs = transcriptRequests(content, afterMs).map((request) => requestCost(request, model));
+  if (costs.length === 0) return null;
+  const priced = costs.filter((cost) => cost !== undefined);
+  return {
+    ...(priced.length > 0 ? { cost: priced.reduce((sum, cost) => sum + cost, 0) } : {}),
+    turns: costs.length,
+    unpricedTurns: costs.length - priced.length,
+  };
+}
+
+/** Put a turn's cost on its result, however the turn ended: one stopped part-way has spent its tokens too. A failed
+ *  turn that reached no model keeps the turn count it settled with, because no cost and no turns is how
+ *  `isDeadSessionError` knows a stale resume id. */
+function applyTurnCost(result: EngineResult, transcriptPath: string, model: string | undefined, afterMs: number): void {
+  const spent = computeInteractiveCost(transcriptPath, model, afterMs);
+  if (!spent) return;
+  result.cost = spent.cost;
+  result.unpricedTurns = spent.unpricedTurns;
+  if (!result.error || spent.cost || spent.unpricedTurns > 0) result.numTurns = spent.turns;
 }
 
 /**
@@ -3179,10 +3202,6 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       if (!nativeCommand && result.result?.trim()) {
         await awaitTurnAnswerInTranscript(transcriptPath, turnTranscriptFrom, result.result);
       }
-      // Scope to THIS turn: the transcript is cumulative and the caller adds
-      // result.cost to the session total, so an unscoped sum over-counts.
-      const cost = computeInteractiveCost(transcriptPath, opts.model, turnTranscriptFrom);
-      if (cost) { result.cost = cost.cost; result.numTurns = cost.turns; }
       // Context-meter: most recent turn's input context (input + cache), mirroring
       // headless claude.ts so interactive/CLI-view turns also populate the meter.
       const ctx = lastTurnContextTokens(transcriptPath, turnTranscriptFrom);
@@ -3193,6 +3212,11 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       const spent = computeInteractiveCost((transcriptPath ?? entry.transcriptPath)!, opts.model, turnTranscriptFrom);
       if (spent) { result.cost = spent.cost; result.numTurns = spent.turns; }
     }
+    // An interrupted turn has no Stop or StopFailure to name its transcript, but its earlier hooks did.
+    // Scope to THIS turn: the transcript is cumulative and the caller adds
+    // result.cost to the session total, so an unscoped sum over-counts.
+    const spentPath = transcriptPath ?? entry.transcriptPath;
+    if (spentPath) applyTurnCost(result, spentPath, opts.model, turnTranscriptFrom);
     // A remote session's transcript is on its own host, so the read above found
     // nothing and there is no live stream either: ask that host.
     // (A confirmed /compact discards the figure below, so it is not read for one.)

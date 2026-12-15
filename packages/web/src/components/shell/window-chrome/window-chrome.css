@@ -1,0 +1,81 @@
+/*
+ * The desktop shell's own title bar (components/shell/window-chrome). Everything here is keyed on
+ * the attributes the shell state puts on <html>, so a browser, a phone and a shell that predates
+ * the controls match none of it and render as before.
+ *
+ *   html[data-window-chrome="macos-overlay"]   the native window buttons sit over the rail's top, the page's top left
+ *   html[data-window-chrome="custom-controls"] the page draws minimise / maximise / close at the top right
+ *   html[data-window-fullscreen]               macOS hides its buttons in native fullscreen
+ *
+ * --window-top-row-height is the page's top row: the 8px the panes are inset from the window's edge plus their
+ * 34px bars, whose middle is 25px down. The shell's window_chrome.rs mirrors both (TOP_ROW_HEIGHT, TOP_ROW_MIDDLE)
+ * to put the macOS buttons on that middle; a shell test keeps the two in step.
+ */
+:root {
+  --window-top-row-height: 42px;
+  --window-controls-inset-right: 0px;
+}
+
+/* Windows and Linux: three 44px caption buttons. */
+html[data-window-chrome="custom-controls"] {
+  --window-controls-inset-right: calc(3 * 44px);
+  /* The cutout they sit in: the buttons plus a gutter as wide as the one between panes. */
+  --window-controls-gutter: 8px;
+  --window-controls-cutout-width: calc(var(--window-controls-inset-right) + var(--window-controls-gutter));
+  /* A caption button under the pointer: a shade off the canvas it sits on, in either theme. */
+  --window-control-hover: color-mix(in oklab, var(--foreground) 8%, transparent);
+}
+
+/*
+ * Below 64rem the workspace is the phone's, edge to edge, and its headers fill the top row. The controls get a row of
+ * their own there: the phone's top inset, which every phone surface already clears for a notch, becomes that row.
+ */
+@media (max-width: 63.999rem) {
+  html[data-window-chrome="custom-controls"] {
+    --safe-top: var(--window-top-row-height);
+  }
+}
+
+/*
+ * Where the panes are panels on the window's canvas (wide windows), the controls belong to the window, not to the
+ * pane under them: they sit in a cutout of the canvas colour, notched out of that pane's top-right corner. The pane's
+ * row stops a gutter short of them with a rounded corner, and the pane picks up again below them with another
+ * (the cutout's shape is in window-controls.tsx). The pane's row leaves the cutout's width free.
+ */
+@media (min-width: 64rem) {
+  html[data-window-chrome="custom-controls"] {
+    /* A lone pane is the sheet, which has no ring; split panes carry theirs, accented on the focused one (globals.css). */
+    --window-controls-cutout-ring: transparent;
+  }
+  html[data-window-chrome="custom-controls"]:has([data-single-pane="false"] [data-pane-top-right]) {
+    --window-controls-cutout-ring: var(--border);
+  }
+  html[data-window-chrome="custom-controls"]:has([data-single-pane="false"] [data-pane-top-right][data-grid-active="true"]) {
+    --window-controls-cutout-ring: color-mix(in oklab, var(--accent) 50%, var(--border));
+  }
+  html[data-window-chrome="custom-controls"] [data-window-controls] {
+    isolation: isolate;
+    padding-left: var(--window-controls-gutter);
+  }
+  html[data-window-chrome="custom-controls"] [data-window-controls-cutout] {
+    display: block;
+  }
+  html[data-window-chrome="custom-controls"] [data-pane-top-right] [data-window-top-row] {
+    padding-right: var(--window-controls-cutout-width);
+  }
+}
+
+/* The sidebar's header is a row of its own with the 8px inset above it: its middle is the bars' middle too. (The phone
+   list below 64rem keeps its top inset, which clears the controls' row.) */
+@media (min-width: 64rem) {
+  html[data-window-chrome] [data-chat-list-controls] {
+    padding-top: 0;
+  }
+}
+html[data-window-chrome="custom-controls"] nav[aria-label="Primary"] {
+  padding-top: 4px;
+}
+/* macOS: the native buttons sit over the rail's top, so its icons start below them (none in native fullscreen). */
+html[data-window-chrome="macos-overlay"]:not([data-window-fullscreen]) nav[aria-label="Primary"] {
+  padding-top: calc(var(--window-top-row-height) + 8px);
+}

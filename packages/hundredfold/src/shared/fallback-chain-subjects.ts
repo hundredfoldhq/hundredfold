@@ -1,10 +1,10 @@
-import { declaredAccountByKey, declaredClaudeAccounts, declaredRemoteClaudeAccounts, type DeclaredClaudeAccount } from "./claude-accounts-config.js";
+import { declaredClaudeAccounts, declaredRemoteClaudeAccounts, type DeclaredClaudeAccount } from "./claude-accounts-config.js";
 import { accountForEmployee, DEFAULT_CLAUDE_ACCOUNT } from "./engine-account.js";
 import { employeeOwnLink } from "./employee-fallback.js";
 import type { FallbackExpansionMode } from "./fallback-chain-expand.js";
 import {
   inheritedChain, ownTargetLink, resolveFallbackLinks,
-  type FallbackChainEnv, type FallbackChainSpec,
+  type FallbackChainEnv, type FallbackChainSpec, type WrittenChain,
 } from "./fallback-chain.js";
 import { homeGroupOf, opencodeHomeGroupOf, startPickOf } from "./fallback-chain-group.js";
 import { opencodeOwnModel } from "./fallback-chain-opencode-group.js";
@@ -115,13 +115,11 @@ export function accountSubject(env: FallbackChainEnv, account: DeclaredClaudeAcc
   return subjectOf(env, { kind: "account", id: account.name }, spec, account.fallback, { problems });
 }
 
-/** Where an employee's chain comes from, and the account or engine that names it. */
-function inheritedSource(
-  config: HundredfoldConfig, engine: string, ownAccount: string, source: FallbackChainSource | undefined,
-): { source: Exclude<FallbackChainSource, "session">; sourceId?: string } {
-  if (source === undefined) return { source: "employee" };
-  if (source === "account") return { source, sourceId: declaredAccountByKey(config, ownAccount)?.name };
-  return source === "engine" ? { source, sourceId: engine } : { source: "none" };
+/** Where an employee's chain comes from: its own when it inherits none, else the account or engine that names the one it does. */
+function sourceOf(inherited: WrittenChain | undefined): Pick<WrittenChain, "source" | "sourceId"> {
+  if (!inherited) return { source: "employee" };
+  const { source, sourceId } = inherited;
+  return { source, ...(sourceId === undefined ? {} : { sourceId }) };
 }
 
 /**
@@ -135,7 +133,7 @@ export function employeeSubject(env: FallbackChainEnv, employee: Employee, scope
   const inherited = employee.fallback === undefined ? inheritedChain(env.config, employee.engine, mode, ownAccount) : undefined;
   const entries = employee.fallback ?? inherited?.entries ?? [];
   const own = employeeOwnLink(env.config, employee);
-  const where = inheritedSource(env.config, employee.engine, ownAccount, inherited?.source);
+  const where = sourceOf(inherited);
   const spec: FallbackChainSpec = { own, ownAccount, claudeAccount: accountForEmployee(employee, "claude"), entries, mode, scope };
   const subject = { ...subjectOf(env, { kind: "employee", id: employee.name }, spec, employee.fallback, { pickSource: where.source }), ...where };
   const problems = [...(employee.fallbackProblems ?? []), ...opencodeProblems(env, "fallback", employee.fallback)];

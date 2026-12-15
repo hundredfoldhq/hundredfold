@@ -1,9 +1,7 @@
-import { InlineSessionMessage } from './inline-session-message'
 import type { Message } from '@/lib/conversations'
 
 /**
- * Agent-to-agent relay (send_to_session), rendered inline in the transcript as an
- * InlineSessionMessage, with a hop badge when the chain runs deeper than one hop.
+ * Agent-to-agent relay (send_to_session), read from its notification row.
  *
  * Preferred source is the structured gateway contract
  * (meta.kind === "agent-relay": fromSessionId/fromLabel/fromEmployee/hops/
@@ -76,32 +74,3 @@ export function parseAgentRelay(message: Message): AgentRelayData | null {
   return null
 }
 
-interface AgentRelayProps {
-  data: AgentRelayData
-  timestamp: number
-  messageId: string
-  arriving?: boolean
-  arrivalDelayMs?: number
-}
-
-export function AgentRelay({ data, timestamp, messageId, arriving, arrivalDelayMs }: AgentRelayProps) {
-  return (
-    <InlineSessionMessage
-      sessionId={data.fromSessionId}
-      displayName={data.fromDisplay}
-      employee={data.fromLabel}
-      text={data.text}
-      timestamp={timestamp}
-      messageId={messageId}
-      state="relay"
-      ariaLabel={(name, time) => `Message from ${name}, ${time}`}
-      badge={data.hops && data.hops > 1 ? (
-        <span className="shrink-0 rounded-[var(--radius-sm)] bg-[var(--fill-secondary)] px-1.5 py-0.5 text-[length:var(--text-caption2)] font-[var(--weight-medium)] text-[var(--text-tertiary)]">
-          {`hop ${data.hops}`}
-        </span>
-      ) : undefined}
-      arriving={arriving}
-      arrivalDelayMs={arrivalDelayMs}
-    />
-  )
-}

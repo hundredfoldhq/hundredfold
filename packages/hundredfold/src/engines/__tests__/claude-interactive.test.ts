@@ -10,7 +10,7 @@ import path from "node:path";
 // focused and CI-portable.
 vi.mock("node-pty", () => ({ spawn: vi.fn() }));
 
-import { SUBMIT_ACK_HOOKS, InteractiveClaudeEngine, TurnResolver, buildAttachmentSuffix, buildInteractiveArgs, claudeHookToDeltas, computeInteractiveCost, neutralizeImagePathsForPaste, pasteAndSubmit, sanitizeAssistantText, shouldSettleStalledTurn, stripSuggestionBlocks, sumTranscriptUsage } from "../claude-interactive.js";
+import { SUBMIT_ACK_HOOKS, InteractiveClaudeEngine, TurnResolver, buildAttachmentSuffix, buildInteractiveArgs, claudeHookToDeltas, computeInteractiveCost, neutralizeImagePathsForPaste, pasteAndSubmit, sanitizeAssistantText, shouldSettleStalledTurn, stripSuggestionBlocks, transcriptRequests } from "../claude-interactive.js";
 import { costOfUsage } from "../../shared/model-pricing.js";
 import { MAIN_AGENT_SENTINEL } from "../sse-pty-proxy.js";
 import { buildPromptWithPlatformContext } from "../platform-context.js";
@@ -873,7 +873,12 @@ describe("neutralizeImagePathsForPaste", () => {
  * already reports a per-run delta; scoping by the turn's start timestamp is
  * what makes the two engines agree.
  */
-describe("sumTranscriptUsage — per-turn scoping", () => {
+describe("transcriptRequests — per-turn scoping", () => {
+  const sumTranscriptUsage = (content: string, afterMs?: number) => {
+    const requests = transcriptRequests(content, afterMs);
+    const sum = (key: "inputTokens" | "outputTokens") => requests.reduce((total, r) => total + (r.usage[key] ?? 0), 0);
+    return { assistantTurns: requests.length, inputTokens: sum("inputTokens"), outputTokens: sum("outputTokens") };
+  };
   const line = (id: string, ts: string, input: number, output: number) =>
     JSON.stringify({
       type: "assistant",
@@ -951,11 +956,57 @@ describe("sumTranscriptUsage — per-turn scoping", () => {
           outputTokens: 10_000,
         }),
         turns: 1,
+        unpricedTurns: 0,
       });
-      expect(computeInteractiveCost(transcriptPath, "some-model-nobody-priced")).toBeNull();
+      expect(computeInteractiveCost(transcriptPath, "some-model-nobody-priced")).toEqual({ turns: 1, unpricedTurns: 1 });
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("computeInteractiveCost — priced by the model each request ran on", () => {
+  const entry = (id: string, model: string, usage: Record<string, unknown>) =>
+    JSON.stringify({ type: "assistant", timestamp: "2026-12-15T10:00:00.000Z", message: { id, model, usage } });
+  const costOf = (model: string, ...entries: string[]) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "claude-request-cost-"));
+    try {
+      const transcriptPath = path.join(root, "turn.jsonl");
+      fs.writeFileSync(transcriptPath, entries.join("\n"));
+      return computeInteractiveCost(transcriptPath, model);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  };
+
+  it("charges the model the transcript names, not the alias the turn was started with", () => {
+    const ran = costOf("opus", entry("m1", "claude-opus-5", { input_tokens: 1_000_000 }));
+    expect(ran).toEqual({ cost: 5, turns: 1, unpricedTurns: 0 });
+  });
+
+  it("charges one-hour cache writes apart from five-minute ones", () => {
+    const ran = costOf("opus", entry("m1", "claude-opus-5-5", {
+      cache_creation_input_tokens: 2_000_000,
+      cache_creation: { ephemeral_1h_input_tokens: 1_000_000, ephemeral_5m_input_tokens: 1_000_000 },
+    }));
+    expect(ran?.cost).toBe(13);
+  });
+
+  it("prices each request's prompt on its own, so a long turn of short Haiku prompts is not a long prompt", () => {
+    const short = (id: string) => entry(id, "claude-haiku-5-5", { input_tokens: 80_000 });
+    expect(costOf("haiku", short("m1"), short("m2"))?.cost).toBeCloseTo(0.016, 10);
+  });
+
+  it("keeps what is known when only some requests ran on an unpriced model", () => {
+    const ran = costOf("opus",
+      entry("m1", "claude-opus-5-5", { input_tokens: 1_000_000 }),
+      entry("m2", "claude-unreleased-9", { input_tokens: 1_000_000 }));
+    expect(ran).toEqual({ cost: 4, turns: 2, unpricedTurns: 1 });
+  });
+
+  it("does not call Claude Code's own token-free notice unpriced", () => {
+    const ran = costOf("opus", entry("m1", "<synthetic>", { input_tokens: 0, output_tokens: 0 }));
+    expect(ran).toEqual({ cost: 0, turns: 1, unpricedTurns: 0 });
   });
 });
 

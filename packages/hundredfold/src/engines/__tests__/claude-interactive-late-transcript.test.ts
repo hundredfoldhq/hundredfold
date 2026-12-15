@@ -55,6 +55,7 @@ import os from "node:os";
 import path from "node:path";
 import { InteractiveClaudeEngine, transcriptHasTurnAnswer } from "../claude-interactive.js";
 import { PtyLifecycleManager } from "../pty-lifecycle.js";
+import { isDeadSessionError } from "../../shared/rateLimit.js";
 
 /** An assistant transcript line with `context` tokens of input. */
 function assistantLine(at: number, id: string, context: number, text?: string): string {
@@ -170,6 +171,57 @@ describe("InteractiveClaudeEngine — a Stop that beats the transcript", () => {
     } finally {
       fs.chmodSync(transcript, 0o644);
     }
+  });
+
+  describe("a turn stopped part-way", () => {
+    type Stopped = { error?: string; cost?: number; numTurns?: number; unpricedTurns?: number; contextTokens?: number };
+
+    /** Answer the turn's first request on disk, or nothing, then stop the turn before its Stop. */
+    async function stopped(sessionId: string, answered: boolean, stop: (transcript: string) => void): Promise<Stopped> {
+      const { transcript, turn } = await turnWithEarlierAnswer(sessionId);
+      hookCb!({ hook_event_name: "UserPromptSubmit", session_id: "c1", prompt: "any news?", transcript_path: transcript });
+      if (answered) fs.appendFileSync(transcript, assistantLine(Date.now(), "msg-now", 500_005, "looking") + "\n");
+      stop(transcript);
+      await vi.advanceTimersByTimeAsync(600_000);
+      return (await turn) as Stopped;
+    }
+    const interrupt = (sessionId: string) => () => engine.kill(sessionId, "Interrupted: stopped by the operator");
+    const apiError = (transcript: string) => hookCb!({ hook_event_name: "StopFailure", error: "server_error", transcript_path: transcript });
+    // 500,000 cached tokens, 5 fresh and 40 out on claude-opus-5.
+    const SPENT = 0.251025;
+
+    it("costs an interrupted turn's requests", async () => {
+      const result = await stopped("s-interrupted", true, interrupt("s-interrupted"));
+      expect(result.error).toMatch(/^Interrupted/);
+      expect(result.cost).toBeCloseTo(SPENT, 10);
+      expect(result).toMatchObject({ numTurns: 1, unpricedTurns: 0 });
+    });
+
+    it("costs the requests of a turn an API error ended", async () => {
+      const result = await stopped("s-api-error", true, apiError);
+      expect(result.error).toMatch(/server_error/);
+      expect(result.cost).toBeCloseTo(SPENT, 10);
+      expect(result).toMatchObject({ numTurns: 1, unpricedTurns: 0 });
+    });
+
+    it("leaves a turn stopped before any request with no work to its name, so a stale resume id is still told apart", async () => {
+      const result = await stopped("s-untouched", false, interrupt("s-untouched"));
+      expect(result.cost).toBeUndefined();
+      expect(result.numTurns).toBeUndefined();
+      expect(isDeadSessionError({ sessionId: "c1", result: "", ...result })).toBe(true);
+    });
+
+    it("does not count Claude Code's own error notice as work", async () => {
+      const result = await stopped("s-notice", false, (transcript) => {
+        fs.appendFileSync(transcript, JSON.stringify({
+          type: "assistant", timestamp: new Date().toISOString(),
+          message: { id: "notice", model: "<synthetic>", content: [], usage: { input_tokens: 0, output_tokens: 0 } },
+        }) + "\n");
+        interrupt("s-notice")();
+      });
+      expect(result.numTurns).toBeUndefined();
+      expect(result.cost).toBe(0);
+    });
   });
 });
 

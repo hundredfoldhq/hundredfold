@@ -1,3 +1,4 @@
+import { useCallback } from "react"
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import type { WorkItemDetailWire, WorkItemEditPatch } from "@/lib/api"
 import { BoardMoveCancelled } from "@/lib/private-board-move-confirm"
@@ -9,22 +10,26 @@ import { invalidateTodoCaches, newTodoEditRequest, saveTodoDetailRemote } from "
 
 export const todoWriteScope = (id: string | undefined) => ({ id: `todo-write:${id}` })
 
+interface QueuedTodoEdit { todoId: string; patch: WorkItemEditPatch; version: number }
+
 /** The version the page's copy of the Todo is at when a queued write's turn comes. */
 export function latestTodoVersion(qc: QueryClient, id: string, fallback: number): number {
   return qc.getQueryData<WorkItemDetailWire>(["work-item", id])?.workItem.version ?? fallback
 }
 
-/** The task page's edit of one Todo's own fields, queued. `onRefused` is told of a write the gateway would not take. */
+/** The task page's edit of one Todo's own fields, queued. `onRefused` is told of a write the gateway would not take.
+ *  The answer is whether the edit was saved. */
 export function useQueuedTodoEdit(id: string | undefined, onRefused: (error: unknown) => void) {
   const qc = useQueryClient()
-  return useMutation({
+  const { mutateAsync } = useMutation({
     scope: todoWriteScope(id),
-    mutationFn: (edit: { todoId: string; patch: WorkItemEditPatch; version: number }) =>
+    mutationFn: (edit: QueuedTodoEdit) =>
       saveTodoDetailRemote(qc, edit.todoId, newTodoEditRequest(edit.patch, latestTodoVersion(qc, edit.todoId, edit.version))),
     onError: (error, { todoId }) => {
       // A move the person declined is not a failure to report; the page just goes back to what is saved.
       if (!(error instanceof BoardMoveCancelled)) onRefused(error)
       void invalidateTodoCaches(qc, todoId)
     },
-  }).mutate
+  })
+  return useCallback((edit: QueuedTodoEdit) => mutateAsync(edit).then(() => true, () => false), [mutateAsync])
 }

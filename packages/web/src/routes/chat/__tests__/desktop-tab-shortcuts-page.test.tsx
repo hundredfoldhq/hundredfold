@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, waitFor } from '@testing-library/react'
 import { SPLIT_LAYOUT_STORAGE_KEY } from '../layout/split-layout-storage'
 import { closedTabs } from '../layout/closed-tabs'
-import { resetShortcutPressMemory } from '@/hooks/use-keyboard-shortcuts'
+import { resetCommandPressMemory } from '@/lib/commands/dispatcher'
 import type { HundredfoldNativeBridge } from '@/platform/native-bridge'
 import { apiMocks, chatTabsMock, gateway, renderRoute, seededChatTabs, sessionIds } from './multi-pane-page-harness'
 
@@ -35,7 +35,7 @@ describe('browser-style tab shortcuts in the desktop app', () => {
   beforeEach(() => {
     vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Linux x86_64')
     asDesktopApp('linux')
-    resetShortcutPressMemory()
+    resetCommandPressMemory()
     closedTabs.clear()
     sessionIds.splice(0, sessionIds.length, 'a', 'b', 'c', 'd')
     localStorage.clear()
@@ -183,7 +183,7 @@ describe('an ordinary web browser keeps its own tab keys', () => {
   beforeEach(() => {
     vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Linux x86_64')
     delete window.__HUNDREDFOLD_NATIVE__
-    resetShortcutPressMemory()
+    resetCommandPressMemory()
     closedTabs.clear()
     sessionIds.splice(0, sessionIds.length, 'a', 'b', 'c', 'd')
     localStorage.clear()

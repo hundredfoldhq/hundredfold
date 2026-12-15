@@ -1,23 +1,28 @@
-import type { WorkItemCommentWire, WorkItemEventWire, WorkItemRunWire } from "@/lib/api"
+import type { LinkedSessionWire, WorkItemCommentWire, WorkItemEventWire, WorkItemRunWire } from "@/lib/api"
 import { buildCommentThread, type CommentThreadNode } from "../comment-thread"
 
-/* The pure models behind two tabs of Todo detail. Activity is the history:
- * audit events (field changes) and run attempts, oldest first, one line each and
- * nothing folded away, since that tab exists to be read in full. Comments is the
- * thread: newest first, so what was just said, or just arrived, is at the top by the
- * composer. The rendering lives in history.tsx and activity.tsx. */
+/* The pure models behind two tabs of Todo detail. Activity is one feed of field
+ * changes, session links, comments and run attempts, oldest first, cut into
+ * days, with consecutive field changes and consecutive comments folded into one
+ * group. Comments is the thread: newest first, so what was just said, or just
+ * arrived, is at the top by the composer. The rendering lives in history.tsx and activity.tsx. */
 
 const HTML_COMMENT_LINE = /^\s*<!--(?:(?!-->).)*-->\s*$/
 
-/** Comment voices have their own tab; their audit shadows would double them in the history. */
+/** A comment's audit shadows would double the comment itself in the feed. */
 const HISTORY_HIDDEN_KINDS = new Set(["comment_added", "comment_edited", "comment_deleted", "none"])
 
-/* A run is one line, placed where it settled, or where it started while it is
- * still in flight: the history has no outcome to show for it and must not invent one. */
-export type HistoryEntry =
-  | { kind: "blocked-note"; at: string; event: WorkItemEventWire; note: string }
-  | { kind: "event"; at: string; event: WorkItemEventWire }
-  | { kind: "run"; at: string; run: WorkItemRunWire }
+/** Events that put a session on the Todo: each reads as a link row, not a field change. */
+const LINK_KINDS = new Set(["session_linked", "session_reattached"])
+
+/* A run sits where it settled, or where it started while it is still in flight:
+ * there is no outcome to show for it and the feed must not invent one. */
+export type ActivityItem =
+  | { kind: "field"; id: string; at: string; event: WorkItemEventWire }
+  | { kind: "blocked-note"; id: string; at: string; event: WorkItemEventWire; note: string }
+  | { kind: "link"; id: string; at: string; sessionId: string; event: WorkItemEventWire | null }
+  | { kind: "comment"; id: string; at: string; comment: WorkItemCommentWire }
+  | { kind: "run"; id: string; at: string; run: WorkItemRunWire }
 
 /** A `person_changed` the gateway marked `withAgent`: the write named only the agent slot (assigning or unassigning the operator),
  *  and that write's own line already says it, so one action leaves one line. A person set on its own keeps its line. */
@@ -41,22 +46,109 @@ export function blockedMoveNote(event: WorkItemEventWire): string | null {
   return note || null
 }
 
-function blockedNoteEntries(events: WorkItemEventWire[]): HistoryEntry[] {
-  return events.flatMap((event): HistoryEntry[] => {
+function blockedNotes(events: WorkItemEventWire[]): ActivityItem[] {
+  return events.flatMap((event): ActivityItem[] => {
     const note = blockedMoveNote(event)
-    return note ? [{ kind: "blocked-note", at: event.createdAt, event, note }] : []
+    return note ? [{ kind: "blocked-note", id: `note-${event.id}`, at: event.createdAt, event, note }] : []
   })
 }
 
-export function buildHistory(events: WorkItemEventWire[], runs: WorkItemRunWire[]): HistoryEntry[] {
+function eventItem(event: WorkItemEventWire): ActivityItem {
+  const sessionId = event.detail?.sessionId
+  if (LINK_KINDS.has(event.kind) && typeof sessionId === "string" && sessionId) {
+    return { kind: "link", id: event.id, at: event.createdAt, sessionId, event }
+  }
+  return { kind: "field", id: event.id, at: event.createdAt, event }
+}
+
+/** Adds a row for a linked session no event names. */
+function withLinkedSessions(items: ActivityItem[], sessions: LinkedSessionWire[] = [], fallbackAt: string): ActivityItem[] {
+  const named = new Set(items.flatMap((item) => (item.kind === "link" ? [item.sessionId] : [])))
+  const unnamed = sessions.filter((session) => !named.has(session.id)).map((session): ActivityItem => {
+    const at = [session.createdAt, session.lastActivity].find((value): value is string => typeof value === "string") ?? fallbackAt
+    return { kind: "link", id: `session-${session.id}`, at, sessionId: session.id, event: null }
+  })
+  return [...items, ...unnamed]
+}
+
+export function buildActivity({ events, runs, comments = [], sessions, fallbackAt = "" }: {
+  events: WorkItemEventWire[]
+  runs: WorkItemRunWire[]
+  comments?: WorkItemCommentWire[]
+  sessions?: LinkedSessionWire[]
+  /** Where a linked session with no time of its own sits: the Todo's creation. */
+  fallbackAt?: string
+}): ActivityItem[] {
+  const audit = events.filter((event) => !HISTORY_HIDDEN_KINDS.has(event.kind) && !impliedByAssignment(event)).map(eventItem)
   // Ahead of the audit lines: at one instant the reason reads before the move that it explains.
   return [
-    ...blockedNoteEntries(events),
-    ...events
-      .filter((event) => !HISTORY_HIDDEN_KINDS.has(event.kind) && !impliedByAssignment(event))
-      .map((event): HistoryEntry => ({ kind: "event", at: event.createdAt, event })),
-    ...runs.map((run): HistoryEntry => ({ kind: "run", at: run.endedAt ?? run.startedAt, run })),
+    ...blockedNotes(events),
+    ...withLinkedSessions(audit, sessions, fallbackAt),
+    ...comments.filter((comment) => !comment.deletedAt).map((comment): ActivityItem => ({ kind: "comment", id: comment.id, at: comment.createdAt, comment })),
+    ...runs.map((run): ActivityItem => ({ kind: "run", id: run.id, at: run.endedAt ?? run.startedAt, run })),
   ].sort((a, b) => a.at.localeCompare(b.at))
+}
+
+export type GroupKind = "field" | "comment"
+
+export type ActivityRow =
+  | { kind: "item"; item: ActivityItem }
+  | { kind: "group"; group: GroupKind; id: string; items: ActivityItem[] }
+
+/** The events that change one of the Todo's fields. Anything else the gateway records (an escalation, a held
+ *  dispatch, a recovery) keeps its own line, where its words can be read. */
+const FIELD_CHANGE_KINDS = new Set([
+  "created", "child_created", "status_change", "metadata_edited", "note", "person_changed", "label_changed",
+  "sprint_changed", "attachment_added", "attachment_removed", "relation_added", "relation_removed",
+])
+
+function groupKindOf(item: ActivityItem): GroupKind | null {
+  if (item.kind === "comment") return "comment"
+  return item.kind === "field" && FIELD_CHANGE_KINDS.has(item.event.kind) ? "field" : null
+}
+
+/** Two or more field changes, or comments, in a row fold into one group; anything else between them ends it. */
+export function groupRows(items: ActivityItem[]): ActivityRow[] {
+  const runs: ActivityItem[][] = []
+  for (const item of items) {
+    const last = runs[runs.length - 1]
+    const group = groupKindOf(item)
+    if (group && last && groupKindOf(last[0]) === group) last.push(item)
+    else runs.push([item])
+  }
+  return runs.map((run): ActivityRow => {
+    const group = groupKindOf(run[0])
+    return group && run.length > 1 ? { kind: "group", group, id: run[0].id, items: run } : { kind: "item", item: run[0] }
+  })
+}
+
+/** "Today", "Yesterday", then the date in the reader's own time zone; a past year is named. */
+export function dayLabel(at: string, now: Date): string {
+  const date = new Date(at)
+  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  // Rounded, not divided exactly: a day the clocks change is 23 or 25 hours long.
+  const back = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000)
+  if (back === 0) return "Today"
+  if (back === 1) return "Yesterday"
+  const year = date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" as const }
+  return date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", ...year })
+}
+
+export interface ActivityDay {
+  label: string
+  rows: ActivityRow[]
+}
+
+/** The feed cut into days, each grouped on its own: a fold never spans two days. */
+export function groupByDay(items: ActivityItem[], now: Date): ActivityDay[] {
+  const days: Array<{ label: string; items: ActivityItem[] }> = []
+  for (const item of items) {
+    const label = dayLabel(item.at, now)
+    const last = days[days.length - 1]
+    if (last?.label === label) last.items.push(item)
+    else days.push({ label, items: [item] })
+  }
+  return days.map((day) => ({ label: day.label, rows: groupRows(day.items) }))
 }
 
 /** Newest first; one instant (same millisecond) falls back to the id so the order is stable. */

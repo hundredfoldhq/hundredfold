@@ -26,7 +26,7 @@ import { toWorkItemLinkRole } from '../work-items/link-role.js';
 import { scopedDepartmentOf } from '../work-items/department-scope.js';
 import { TODO_ANCESTRY_CTE_SQL, TODO_DETACHED_DELIVERY_REASON, TODO_SESSION_TAG_DELIVERY_KIND } from '../work-items/todo-detachments-schema.js';
 import { storedFallbackMode, storedFallbackTarget, type SessionFallbackMode, type StoredFallbackTarget } from '../shared/session-fallback-config.js';
-import type { ChatBlock, ChatBlockEnvelope, EngineSessionRef, EngineSessionRefs, JsonObject, ReplyContext, Session, SessionAttemptOutcome, SessionDelivery, SessionDeliveryIdentity, SessionDeliveryPayload, SessionAttemptInterruptionCause } from '../shared/types.js';
+import type { ChatBlock, ChatBlockEnvelope, EngineResult, EngineSessionRef, EngineSessionRefs, JsonObject, ReplyContext, Session, SessionAttemptOutcome, SessionDelivery, SessionDeliveryIdentity, SessionDeliveryPayload, SessionAttemptInterruptionCause } from '../shared/types.js';
 import { blockFallbackText, mergeBlock, validateBlockEnvelope } from '../shared/blocks.js';
 import { ptySnapshotStore } from '../engines/pty-snapshot.js';
 import { isLegacyWorkflowPhaseRow, isLegacyWorkflowPhaseSession, LEGACY_WORKFLOW_PHASE_SQL } from './legacy-workflow-phase.js';
@@ -2190,29 +2190,40 @@ export function getInterruptedSessions(): Session[] {
   return rows.map(rowToSession);
 }
 
+/** One turn's cost and turn delta, as an EngineResult reports them, and the model it ran on. */
+export type TurnAccounting = Pick<EngineResult, "cost" | "numTurns" | "unpricedTurns"> & { model?: string };
+
 /**
  * Record one completed turn's cost and turn count against a session.
  *
- * Called from exactly one place: settleTurn, in sessions/turn/completion.ts.
+ * A turn's receipt records it in exactly one place: settleTurn, in
+ * sessions/turn/completion.ts. Beside that, only work that writes no receipt of
+ * its own records here: a compaction run ahead of a turn (auto-compact.ts), and
+ * what a turn spent before a usage limit cut it off (runner.ts).
  * It exists because two session runners once kept their own copies of the
  * completion sequence and drifted — the web runner had three completion sites
  * and none accumulated, so every web-sourced session recorded
  * total_turns = 0 and total_cost = 0, silently disabling the employee budget
  * caps enforced from SUM(total_cost). Both runners now settle through
- * settleTurn; a caller anywhere else is the second copy that opened the hole.
+ * settleTurn; a receipt recorded anywhere else is the second copy that opened the hole.
  *
  * `result.cost` MUST be a per-turn delta, not a session-to-date total — see the
- * note on sumTranscriptUsage in claude-interactive.ts.
+ * note on transcriptRequests in claude-interactive.ts.
+ *
+ * A turn without a cost adds nothing to total_cost, so it is counted in
+ * unpriced_turns: unknown has to stay distinguishable from free.
  */
 export function recordTurnAccounting(
   sessionId: string,
-  result: { cost?: number; numTurns?: number; model?: string },
+  result: TurnAccounting,
 ): void {
   const db = initDb();
+  const turns = result.numTurns ?? 1;
+  const unpricedTurns = result.unpricedTurns ?? (result.cost === undefined ? turns : 0);
   // One transaction, so the session's running total and the timestamped ledger
   // the windowed meters read can never disagree about a turn.
   db.transaction(() => {
-    accumulateSessionCost(sessionId, result.cost ?? 0, result.numTurns ?? 1);
+    accumulateSessionCost(sessionId, result.cost ?? 0, turns, unpricedTurns);
     recordEngineSpend(db, sessionId, result.cost ?? 0, Date.now(), result.model);
   })();
 }
@@ -2220,11 +2231,11 @@ export function recordTurnAccounting(
 /**
  * Accumulate cost and turns for a session (called after each engine run).
  */
-export function accumulateSessionCost(id: string, cost: number, turns: number): void {
+export function accumulateSessionCost(id: string, cost: number, turns: number, unpricedTurns = 0): void {
   const db = initDb();
   db.prepare(
-    'UPDATE sessions SET total_cost = total_cost + ?, total_turns = total_turns + ? WHERE id = ?',
-  ).run(cost, turns, id);
+    'UPDATE sessions SET total_cost = total_cost + ?, total_turns = total_turns + ?, unpriced_turns = unpriced_turns + ? WHERE id = ?',
+  ).run(cost, turns, unpricedTurns, id);
 }
 
 export function getSessionSpend(sessionIds: string[]): number {
@@ -2248,6 +2259,8 @@ export interface CostReportRow {
   key: string;
   cost: number;
   turns: number;
+  /** Of `turns`, those whose cost is unknown and so missing from `cost`. */
+  unpricedTurns: number;
   sessions: number;
 }
 
@@ -2255,13 +2268,13 @@ export interface CostReport {
   range: { since: string | null; until: string | null };
   groupBy: 'employee' | 'day';
   rows: CostReportRow[];
-  total: { cost: number; turns: number; sessions: number };
+  total: Omit<CostReportRow, 'key'>;
 }
 
 /**
  * Deterministic cost/spend report over existing session accounting only.
- * No budgets, no work-item joins, no judgment: this wraps sessions.total_cost
- * and sessions.total_turns exactly as the engines recorded them.
+ * No budgets, no work-item joins, no judgment: this wraps sessions.total_cost,
+ * total_turns and unpriced_turns exactly as recordTurnAccounting wrote them.
  */
 export function getCostReport(filter: CostReportFilter = {}): CostReport {
   const db = initDb();
@@ -2290,21 +2303,23 @@ export function getCostReport(filter: CostReportFilter = {}): CostReport {
     `SELECT ${keyExpr} AS key,
             ROUND(COALESCE(SUM(total_cost), 0), 6) AS cost,
             COALESCE(SUM(total_turns), 0) AS turns,
+            COALESCE(SUM(unpriced_turns), 0) AS unpricedTurns,
             COUNT(*) AS sessions
      FROM sessions
      ${whereSql}
      GROUP BY key
      ORDER BY cost DESC, key ASC
      LIMIT ?`,
-  ).all(...values, limit) as Array<{ key: string | null; cost: number | null; turns: number | null; sessions: number }>;
+  ).all(...values, limit) as Array<{ key: string | null; cost: number | null; turns: number | null; unpricedTurns: number | null; sessions: number }>;
 
   const total = db.prepare(
     `SELECT ROUND(COALESCE(SUM(total_cost), 0), 6) AS cost,
             COALESCE(SUM(total_turns), 0) AS turns,
+            COALESCE(SUM(unpriced_turns), 0) AS unpricedTurns,
             COUNT(*) AS sessions
      FROM sessions
      ${whereSql}`,
-  ).get(...values) as { cost: number | null; turns: number | null; sessions: number };
+  ).get(...values) as { cost: number | null; turns: number | null; unpricedTurns: number | null; sessions: number };
 
   return {
     range: { since: filter.since ?? null, until: filter.until ?? null },
@@ -2313,11 +2328,13 @@ export function getCostReport(filter: CostReportFilter = {}): CostReport {
       key: r.key ?? '__unassigned__',
       cost: Number(r.cost ?? 0),
       turns: Number(r.turns ?? 0),
+      unpricedTurns: Number(r.unpricedTurns ?? 0),
       sessions: Number(r.sessions ?? 0),
     })),
     total: {
       cost: Number(total.cost ?? 0),
       turns: Number(total.turns ?? 0),
+      unpricedTurns: Number(total.unpricedTurns ?? 0),
       sessions: Number(total.sessions ?? 0),
     },
   };

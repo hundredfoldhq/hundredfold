@@ -33,7 +33,7 @@ function followedPick(meta: Session["transportMeta"], source: FallbackChainSourc
 
 export function sessionFallbackChainView(options: SessionFallbackChainOptions): SessionFallbackChainView {
   // A session standing on a stand-in has the chain of the target it was moved off: resolve against that.
-  const { source, links } = sessionFallbackChain({ ...options, session: sessionAtOwnTarget(options.session) });
+  const { source, origin, links } = sessionFallbackChain({ ...options, session: sessionAtOwnTarget(options.session) });
   const meta = metaOf(options.session);
   const run = readFallbackRun(meta);
   const position = effectivePosition(links, run);
@@ -44,6 +44,7 @@ export function sessionFallbackChainView(options: SessionFallbackChainOptions): 
   const ranOut = hops[0]?.to === null && options.session.status === "waiting";
   return {
     source,
+    origin,
     links,
     position,
     servedBy: servedKeyOf(meta),

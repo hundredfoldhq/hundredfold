@@ -217,6 +217,10 @@ export function useQueryInvalidation() {
             qc.invalidateQueries({ queryKey: queryKeys.sessions.detail(p.sessionId as string) })
           }
           break
+        case GATEWAY_EVENTS.scheduledMessagesUpdated:
+          // The context inspector lists the pending sends beside the strip's own list: both read again.
+          if (p?.sessionId) qc.invalidateQueries({ queryKey: queryKeys.sessions.inspector(p.sessionId as string) })
+          return
         case 'session:compacted':
           // The session's context size just changed under any figure a view cached.
           if (p?.sessionId) {

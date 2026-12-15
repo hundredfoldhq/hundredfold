@@ -35,7 +35,7 @@ department-scoped caller gets the same 403/404 that route gives).
   "skills": [ "string" ],
   "mcpServers": [ "string" ],          // the MCP servers the gateway attaches for this session
   "spendUsd": 1.23 | null,
-  "scheduledSends": [ { "id": "string", "at": "ISO-8601", "preview": "string" } ] | null   // null when send-later is not on main
+  "scheduledSends": [ { "id": "string", "at": "ISO-8601", "preview": "string" } ] | null   // pending sends to this chat, earliest first, as GET /api/sessions/:id/scheduled-messages lists them to this caller; null where that route would refuse the caller
 }
 ```
 
