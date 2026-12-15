@@ -2,11 +2,10 @@ import type { LinkedSessionWire, WorkItemCommentWire, WorkItemEventWire, WorkIte
 import { buildCommentThread, type CommentThreadNode } from "../comment-thread"
 
 /* The pure models behind two tabs of Todo detail. Activity is one feed of field
- * changes, session links, comments and run attempts, oldest first: filtered by
- * the tab's segmented control, cut into days, with consecutive field changes and
- * consecutive comments folded into one group. Comments is the thread: newest
- * first, so what was just said, or just arrived, is at the top by the composer.
- * The rendering lives in history.tsx and activity.tsx. */
+ * changes, session links, comments and run attempts, oldest first, cut into
+ * days, with consecutive field changes and consecutive comments folded into one
+ * group. Comments is the thread: newest first, so what was just said, or just
+ * arrived, is at the top by the composer. The rendering lives in history.tsx and activity.tsx. */
 
 const HTML_COMMENT_LINE = /^\s*<!--(?:(?!-->).)*-->\s*$/
 
@@ -16,15 +15,12 @@ const HISTORY_HIDDEN_KINDS = new Set(["comment_added", "comment_edited", "commen
 /** Events that put a session on the Todo: each reads as a link row, not a field change. */
 const LINK_KINDS = new Set(["session_linked", "session_reattached"])
 
-export type ActivityFilter = "all" | "history" | "runs" | "sessions"
-
 /* A run sits where it settled, or where it started while it is still in flight:
  * there is no outcome to show for it and the feed must not invent one. */
 export type ActivityItem =
   | { kind: "field"; id: string; at: string; event: WorkItemEventWire }
   | { kind: "blocked-note"; id: string; at: string; event: WorkItemEventWire; note: string }
-  /** `current` marks the one row per session the Todo has linked now: what the Sessions filter lists. */
-  | { kind: "link"; id: string; at: string; sessionId: string; event: WorkItemEventWire | null; current: boolean }
+  | { kind: "link"; id: string; at: string; sessionId: string; event: WorkItemEventWire | null }
   | { kind: "comment"; id: string; at: string; comment: WorkItemCommentWire }
   | { kind: "run"; id: string; at: string; run: WorkItemRunWire }
 
@@ -60,27 +56,19 @@ function blockedNotes(events: WorkItemEventWire[]): ActivityItem[] {
 function eventItem(event: WorkItemEventWire): ActivityItem {
   const sessionId = event.detail?.sessionId
   if (LINK_KINDS.has(event.kind) && typeof sessionId === "string" && sessionId) {
-    return { kind: "link", id: event.id, at: event.createdAt, sessionId, event, current: false }
+    return { kind: "link", id: event.id, at: event.createdAt, sessionId, event }
   }
   return { kind: "field", id: event.id, at: event.createdAt, event }
 }
 
-/** Marks the newest link row of each linked session, and adds a row for a linked session no event names. */
-function withLinkedSessions(items: ActivityItem[], sessions: LinkedSessionWire[] | undefined, fallbackAt: string): ActivityItem[] {
-  const linked = sessions && new Set(sessions.map((session) => session.id))
-  const latest = new Map<string, ActivityItem>()
-  for (const item of items) {
-    if (item.kind !== "link") continue
-    const seen = latest.get(item.sessionId)
-    if (!seen || seen.at <= item.at) latest.set(item.sessionId, item)
-  }
-  const marked = items.map((item): ActivityItem =>
-    item.kind === "link" && latest.get(item.sessionId) === item && (linked?.has(item.sessionId) ?? true) ? { ...item, current: true } : item)
-  const unnamed = (sessions ?? []).filter((session) => !latest.has(session.id)).map((session): ActivityItem => {
+/** Adds a row for a linked session no event names. */
+function withLinkedSessions(items: ActivityItem[], sessions: LinkedSessionWire[] = [], fallbackAt: string): ActivityItem[] {
+  const named = new Set(items.flatMap((item) => (item.kind === "link" ? [item.sessionId] : [])))
+  const unnamed = sessions.filter((session) => !named.has(session.id)).map((session): ActivityItem => {
     const at = [session.createdAt, session.lastActivity].find((value): value is string => typeof value === "string") ?? fallbackAt
-    return { kind: "link", id: `session-${session.id}`, at, sessionId: session.id, event: null, current: true }
+    return { kind: "link", id: `session-${session.id}`, at, sessionId: session.id, event: null }
   })
-  return [...marked, ...unnamed]
+  return [...items, ...unnamed]
 }
 
 export function buildActivity({ events, runs, comments = [], sessions, fallbackAt = "" }: {
@@ -99,17 +87,6 @@ export function buildActivity({ events, runs, comments = [], sessions, fallbackA
     ...comments.filter((comment) => !comment.deletedAt).map((comment): ActivityItem => ({ kind: "comment", id: comment.id, at: comment.createdAt, comment })),
     ...runs.map((run): ActivityItem => ({ kind: "run", id: run.id, at: run.endedAt ?? run.startedAt, run })),
   ].sort((a, b) => a.at.localeCompare(b.at))
-}
-
-const FILTERS: Record<ActivityFilter, (item: ActivityItem) => boolean> = {
-  all: () => true,
-  history: (item) => item.kind === "field" || item.kind === "blocked-note" || item.kind === "link",
-  runs: (item) => item.kind === "run",
-  sessions: (item) => item.kind === "link" && item.current,
-}
-
-export function filterActivity(items: ActivityItem[], filter: ActivityFilter): ActivityItem[] {
-  return items.filter(FILTERS[filter])
 }
 
 export type GroupKind = "field" | "comment"

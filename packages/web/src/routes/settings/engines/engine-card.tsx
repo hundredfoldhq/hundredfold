@@ -12,6 +12,9 @@ const TONE_COLOR: Record<EngineHealthTone, string> = {
   degraded: "var(--system-yellow)",
 }
 
+/** Room above a card an address scrolls to. */
+const CARD = "scroll-mt-[var(--space-4)] outline-none"
+
 /** What the map editor needs of the chain it translates for. */
 export interface ModelMapProps {
   /** Engines of the links the map applies to, in order; empty when none does. */
@@ -44,7 +47,7 @@ export function EngineCard({ entry, body, map }: {
   const health = classifyEngineHealth(entry.health)
 
   return (
-    <div data-engine-card={entry.name}>
+    <div data-engine-card={entry.name} className={CARD}>
       <div className="flex items-baseline justify-between gap-[var(--space-3)]">
         <span className="text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]">
           {engineDisplayName(entry.name)}
@@ -98,7 +101,7 @@ export function RemoteAccountCard({ account }: { account: RemoteAccount }) {
  *  engine's chain has. It is its own block under Claude's, named for the account. */
 export function AccountCard({ name, body }: { name: string; body: ChainBodyProps }) {
   return (
-    <div data-account-card={name} className="border-t border-[var(--separator)] pt-[var(--space-3)] pl-[var(--space-4)]">
+    <div data-account-card={name} className={`${CARD} border-t border-[var(--separator)] pt-[var(--space-3)] pl-[var(--space-4)]`}>
       <div className="flex items-baseline justify-between gap-[var(--space-3)]">
         <span className="min-w-0 truncate text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]">
           {name}

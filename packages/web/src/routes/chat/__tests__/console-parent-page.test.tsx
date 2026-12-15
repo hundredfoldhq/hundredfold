@@ -12,6 +12,7 @@ vi.mock('@/components/consoles/consoles-sidebar', () => ({
 vi.mock('@/routes/todos/board/todos-tab-view', () => ({ default: () => <div data-testid="todos-board-stub" /> }))
 
 const linkedChat = () => screen.getByTestId('consoles-list').getAttribute('data-chat-id')
+const storedFrontTab = () => JSON.parse(localStorage.getItem('hundredfold-chat-split-layout') ?? 'null')?.root?.activeTab ?? null
 const frontTab = () => document.querySelector('[data-pane-tab-id][aria-selected="true"]')?.getAttribute('data-pane-tab-id') ?? null
 const consolesEntry = (search: string, pathname = '/') => ({ pathname, search, state: { section: CONSOLES_SECTION } })
 
@@ -61,6 +62,17 @@ describe('the chat a console opened from the phone consoles list is linked to', 
     renderRoute(consolesEntry('', '/'))
     await screen.findByTestId('consoles-list')
     await waitFor(() => expect(linkedChat()).toBe('none'))
+  })
+
+  it('stays none, and the Todos page stays in front, once the list has settled on a chat of its own', async () => {
+    seedLayout([{ tabs: ['a', 'todos:'], activeTab: 'todos:' }])
+    renderRoute(consolesEntry('', '/'))
+    await screen.findByTestId('consoles-list')
+    // The list reports the newest chat and the page settles on it: the address names it, the pane behind the list does not move.
+    await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/?session=a'))
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    expect(linkedChat()).toBe('none')
+    expect(storedFrontTab()).toBe('todos:')
   })
 })
 

@@ -47,9 +47,19 @@ vi.mock('@/hooks/use-gateway', () => {
   return { useGateway: () => gateway }
 })
 
-vi.mock('@/components/page-layout', () => ({
-  PageLayout: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}))
+// The shell reduced to the app's keyboard dispatcher and its own commands: the page's shortcuts are read there.
+vi.mock('@/components/page-layout', async () => {
+  const { SearchOverlayProvider } = await import('@/components/search-overlay-context')
+  const { CommandDispatcher } = await import('@/components/command-dispatcher')
+  return {
+    PageLayout: ({ children }: { children: React.ReactNode }) => (
+      <SearchOverlayProvider>
+        <CommandDispatcher />
+        {children}
+      </SearchOverlayProvider>
+    ),
+  }
+})
 
 /** The sidebar reduced to a search result for an unlisted chat and a bulk archive of it. */
 vi.mock('@/components/chat/chat-sidebar', () => ({
